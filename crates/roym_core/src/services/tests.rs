@@ -245,6 +245,23 @@ fn every_hook_service_is_a_dependency_of_transaction() {
     }
 }
 
+/// The conversation service reaches the deal core only through cards. A
+/// sibling call needs a declared dependency, so a driver that called
+/// `transaction` from `conversation` would have to list it here.
+#[test]
+fn conversation_declares_no_dependency_on_transaction() {
+    let manifest: toml::Value = toml::from_str(&read("app/roym.toml")).unwrap();
+    let depends_on = manifest["services"]["conversation"]["depends_on"]
+        .as_array()
+        .expect("conversation depends_on");
+    let names: Vec<&str> = depends_on.iter().filter_map(toml::Value::as_str).collect();
+    assert!(
+        !names.contains(&"transaction"),
+        "app/roym.toml: conversation must not depend on transaction; the driver lives in the \
+         substrate and calls transaction itself"
+    );
+}
+
 // Linked-build wake registration is verified by the substrate unit test
 // the_linked_build_registers_every_wake_of_the_manifest in
 // crates/substrate/src/runtime/tests.rs.

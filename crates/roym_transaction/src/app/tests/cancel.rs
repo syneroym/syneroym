@@ -26,7 +26,7 @@ use crate::app::{
     hooks::{ExtensionHooks, Reservations},
     progress,
     progress_ops::{self, AgreementCancelInput},
-    put_row,
+    get_row, put_row,
 };
 
 fn make_service_commitment(id: &str) -> Commitment {
@@ -284,6 +284,45 @@ async fn cancel_is_refused_once_a_commitment_moved() {
     .unwrap_err();
 
     assert!(err.error.unwrap().message.contains("commitment-moved"));
+}
+
+#[tokio::test]
+async fn cancel_by_the_counterparty_is_refused() {
+    let fix = fixture();
+    let counterparty = Identity::generate().expect("generate counterparty");
+    let cp_did = substrate::derive_did_key(&counterparty.public_key());
+    let agreed_at = clock::now_secs();
+    let (agreement, _terms) =
+        setup_agreed_deal(&fix, &counterparty, vec![make_service_commitment("c1")], agreed_at)
+            .await;
+
+    // The counterparty's node holds the deal, but its own person did not write
+    // the quote.
+    let mut row: AgreementRow = get_row(&fix.host, AGREEMENTS, &agreement)
+        .await
+        .expect("read agreement")
+        .expect("agreement row");
+    row.quote_author_did = cp_did.clone();
+    put_row(&fix.host, AGREEMENTS, &agreement, &row).await.expect("store agreement");
+
+    let err = progress_ops::cancel_at(
+        &fix.host,
+        AgreementCancelInput {
+            agreement: agreement.clone(),
+            reason: CancelReason::CannotDeliver,
+        },
+        agreed_at + 10,
+    )
+    .await
+    .unwrap_err();
+    assert!(err.error.unwrap().message.contains("quote-author-only"));
+
+    let after: AgreementRow = get_row(&fix.host, AGREEMENTS, &agreement)
+        .await
+        .expect("read agreement")
+        .expect("agreement row");
+    assert_eq!(after.state, Some(AgreementState::Agreed));
+    assert_eq!(after.seq, Some(1), "a refused cancel writes no snapshot");
 }
 
 #[tokio::test]

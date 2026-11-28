@@ -582,6 +582,103 @@ fn presentation_without_disclosures_shows_kinds_and_outcomes() {
     assert_eq!(c2.claimed, Some(false));
 }
 
+fn sample_three_commitment_terms() -> DealTerms {
+    let mut terms = sample_two_commitment_terms();
+    terms.commitments.push(Commitment {
+        commitment_id: "c3".to_string(),
+        giver: DealRole::QuoteAuthor,
+        resource_kind: ResourceKind::GoodsOrService,
+        kind: CommitmentKind::Fulfilment,
+        extension: None,
+        after: vec![],
+        description: LocalText::plain(lang_en(), "Follow-up session"),
+        declared_value_minor: 30_000,
+        details: None,
+        window: None,
+        location: None,
+        payee: None,
+        payment_methods: None,
+        tax_minor: None,
+        fees_minor: None,
+        eep: None,
+    });
+    terms
+}
+
+/// A third party sees every failure end from the snapshot alone: no name,
+/// no amount and no disclosure.
+#[test]
+fn outcomes_show_with_no_disclosures() {
+    let fix = setup_test_deal(sample_three_commitment_terms());
+
+    let progress_payload = AgreementProgressPayload {
+        agreement: fix.quote_record_id.clone(),
+        conversation: "conv_music_deal_1234".to_string(),
+        counterparty_did: fix.counterparty_did.clone(),
+        quote_author_did: fix.author_did.clone(),
+        seq: 2,
+        state: AgreementState::Cancelled,
+        state_reason: None,
+        formed_as: FormedAs::Quote,
+        cancel_reason: Some(CancelReason::CannotDeliver),
+        commitments: vec![
+            CommitmentProgress {
+                commitment_id: "c1".to_string(),
+                state: CommitmentState::EndedUnconfirmed,
+                reason: None,
+                claimed: Some(false),
+                halves: vec![],
+            },
+            CommitmentProgress {
+                commitment_id: "c2".to_string(),
+                state: CommitmentState::Failed,
+                reason: Some("reservation-lost".to_string()),
+                claimed: Some(false),
+                halves: vec![],
+            },
+            CommitmentProgress {
+                commitment_id: "c3".to_string(),
+                state: CommitmentState::Cancelled,
+                reason: Some("other-commitment-failed".to_string()),
+                claimed: None,
+                halves: vec![],
+            },
+        ],
+    };
+
+    let snap_env = sign_test_record(
+        &fix.author_key,
+        RECORD_AGREEMENT_PROGRESS,
+        AGREEMENT_PROGRESS_VERSION,
+        &fix.quote_record_id,
+        serde_json::to_value(&progress_payload).expect("json"),
+        None,
+        1_200,
+    );
+
+    let presentation = Presentation {
+        presentation_version: 1,
+        records: vec![fix.author_half_env, fix.cp_half_env, snap_env],
+        disclosures: vec![],
+    };
+
+    let view = verify_presentation(&presentation, 1_300).expect("verify presentation");
+    assert_eq!(view.commitments.len(), 3);
+
+    let c1 = &view.commitments[0];
+    assert_eq!(c1.state, Some(CommitmentState::EndedUnconfirmed));
+    assert_eq!(c1.claimed, Some(false));
+    assert!(c1.reason.is_none());
+
+    let c2 = &view.commitments[1];
+    assert_eq!(c2.state, Some(CommitmentState::Failed));
+    assert_eq!(c2.reason.as_deref(), Some("reservation-lost"));
+
+    let c3 = &view.commitments[2];
+    assert_eq!(c3.state, Some(CommitmentState::Cancelled));
+    assert_eq!(c3.reason.as_deref(), Some("other-commitment-failed"));
+}
+
 #[test]
 fn records_of_two_deals_are_refused() {
     let fix1 = setup_test_deal(sample_two_commitment_terms());

@@ -229,11 +229,25 @@ pub(crate) fn make_counterparty_receipt(
     now: u64,
 ) -> (String, String) {
     let cp_did = substrate::derive_did_key(&cp.public_key());
+    make_receipt_half(cp, DealRole::Counterparty, &cp_did, author_did, quote_record_id, terms, now)
+}
+
+/// One signed receipt half, for the role whose person signs it.
+pub(crate) fn make_receipt_half(
+    signer: &Identity,
+    role: DealRole,
+    counterparty_did: &str,
+    author_did: &str,
+    quote_record_id: &str,
+    terms: &SignedTerms,
+    now: u64,
+) -> (String, String) {
+    let signer_did = substrate::derive_did_key(&signer.public_key());
     let payload = AgreementReceiptPayload {
         quote_record_id: quote_record_id.to_string(),
-        counterparty_did: cp_did.clone(),
+        counterparty_did: counterparty_did.to_string(),
         quote_author_did: author_did.to_string(),
-        role: DealRole::Counterparty,
+        role,
         terms: terms.clone(),
         viewed_lang: LangTag::parse_canonical("en").expect("lang"),
         viewed_via_mt: false,
@@ -246,8 +260,8 @@ pub(crate) fn make_counterparty_receipt(
         expires_at_secs: None,
         supersedes: None,
     };
-    let (mut env, bytes) = Envelope::unsigned(draft, cp_did, None, now).expect("draft receipt env");
-    let sig = cp.sign(&bytes).to_bytes();
+    let (mut env, bytes) = Envelope::unsigned(draft, signer_did, None, now).expect("draft receipt env");
+    let sig = signer.sign(&bytes).to_bytes();
     env.attach_signature(z32::encode(&sig)).expect("attach receipt sig");
     let record_id = env.record_id().expect("record id");
     let envelope_json = env.to_json().expect("receipt json");

@@ -6,11 +6,13 @@ use syneroym_roym_core::{
     transaction::{ReceiptHalf, verify_quote},
 };
 
-use super::helpers::{build_and_sign_enquiry, build_and_sign_quote, sample_terms_input};
+use super::helpers::{
+    build_and_sign_enquiry, build_and_sign_quote, make_counterparty_receipt, sample_terms_input,
+};
 use crate::app::{
-    AGREEMENTS, AgreementRow, ENQUIRY_HISTORY, LEDGER,
+    AGREEMENTS, AgreementRow, ENQUIRY_HISTORY, LEDGER, QUOTES, RecordPointerRow,
     agreement_ops::{self, AgreementAcceptInput},
-    decline_ops, disclosures, put_bytes, put_row,
+    decline_ops, disclosures, get_row, put_bytes, put_row,
     quote_ops::{self, QuoteSetInput, store_received_quote},
     tests::fixture,
 };
@@ -281,4 +283,105 @@ async fn revision_after_an_end_is_refused() {
 
     let err_dec_str = serde_json::to_string(&revise_declined_err).expect("err json");
     assert!(err_dec_str.contains("quote-ended"));
+}
+
+/// A filed counterparty half for the quote, as an accepted deal holds one.
+fn filed_counterparty_half(
+    quote_row: &RecordPointerRow,
+    counterparty: &Identity,
+    author_did: &str,
+    now: u64,
+) -> ReceiptHalf {
+    let envelope = Envelope::from_json(&quote_row.envelope).expect("quote envelope");
+    let payload: syneroym_roym_core::transaction::QuotePayload =
+        serde_json::from_value(envelope.payload).expect("quote payload");
+    let terms = &payload.terms;
+    let (record_id, envelope) = make_counterparty_receipt(
+        counterparty,
+        author_did,
+        &quote_row.record_id,
+        terms,
+        now,
+    );
+    let counterparty_did = substrate::derive_did_key(&counterparty.public_key());
+    ReceiptHalf { record_id, envelope, issuer: counterparty_did, issued_at_secs: now }
+}
+
+/// A new version of a deal that has ended is refused. Once a counterparty
+/// half is filed, that refusal names the filed acceptance first.
+#[tokio::test]
+async fn revision_after_a_deal_end_is_refused_with_its_real_code() {
+    let fix = fixture();
+    let counterparty = Identity::generate().expect("counterparty identity");
+    let counterparty_did = substrate::derive_did_key(&counterparty.public_key());
+    let now = clock::now_secs();
+
+    let cases = [
+        (syneroym_roym_core::progress::AgreementState::Cancelled, None),
+        (syneroym_roym_core::progress::AgreementState::Closed, None),
+        (syneroym_roym_core::progress::AgreementState::NotFormed, Some("slot-taken")),
+    ];
+
+    for (state, reason) in cases {
+        let (enq_rec, enq_env) = build_and_sign_enquiry(&counterparty, now);
+        put_bytes(&fix.host, ENQUIRY_HISTORY, &enq_rec, enq_env.as_bytes())
+            .await
+            .expect("store enquiry");
+
+        let quote_res = quote_ops::set_at(
+            &fix.host,
+            QuoteSetInput {
+                enquiry_record_id: enq_rec.clone(),
+                quote_id: None,
+                expires_in_secs: 3600,
+                terms: sample_terms_input("Service that ended"),
+            },
+            now,
+        )
+        .await
+        .expect("set quote");
+
+        let quote_row: RecordPointerRow =
+            get_row(&fix.host, QUOTES, &quote_res.quote_id).await.expect("read").expect("quote");
+        let half = filed_counterparty_half(&quote_row, &counterparty, &fix.master_did, now);
+
+        let row = AgreementRow {
+            formed_as: None,
+            quote_record_id: quote_res.record_id.clone(),
+            quote_id: quote_res.quote_id.clone(),
+            conversation: "conv_1".to_string(),
+            counterparty_did: counterparty_did.clone(),
+            quote_author_did: fix.master_did.clone(),
+            terms: sample_terms_input("Service that ended").into_deal_terms(now + 3600),
+            agreed_at_secs: Some(now),
+            counterparty: Some(half),
+            quote_author: None,
+            state: Some(state),
+            state_reason: reason.map(str::to_string),
+            cancel_reason: None,
+            seq: Some(1),
+            commitments: vec![],
+            updated_at_secs: now,
+        };
+        put_row(&fix.host, AGREEMENTS, &quote_res.record_id, &row).await.expect("put agreement");
+
+        let err = quote_ops::set_at(
+            &fix.host,
+            QuoteSetInput {
+                enquiry_record_id: enq_rec,
+                quote_id: Some(quote_res.quote_id),
+                expires_in_secs: 3600,
+                terms: sample_terms_input("A new version"),
+            },
+            now + 10,
+        )
+        .await
+        .unwrap_err();
+
+        let text = serde_json::to_string(&err).expect("err json");
+        assert!(
+            text.contains("quote-already-accepted"),
+            "{state:?} must refuse with the filed acceptance first: {text}"
+        );
+    }
 }
