@@ -1,5 +1,5 @@
 ---
-status: draft
+status: done
 living-docs-touched:
   - docs/system-requirements-spec.md
   - docs/roym-integrated-experience-spec.md
@@ -1023,7 +1023,7 @@ The reserve, confirm and release methods are the extension's, not `transaction`'
 | `deal-decline` | new |
 | `commitment-failure` | new |
 
-With the three generic cards of the extensions change (`step`, `widget`, `widget-answer`), the fixed card table grows from seven types to twelve.
+The fixed card table grows from seven types to ten, with `deal-decline` and `commitment-failure`. A `step` is a card of the extensions change. Widgets and widget answers are chat messages with their own content types, not cards.
 
 ### Where other changes connect
 
@@ -1063,19 +1063,19 @@ Each row is a rule from another document that this document changes. The last co
 
 | Rule there | This document | Why | Updated at close-out |
 | --- | --- | --- | --- |
-| VX-45 and the overview's "event log": one log holds every agreement and EEP event | Agreement events are in `transaction`'s log. EEP events are in `obligation`'s own log. The statement joins both through `obligation.statement-part`. | One writer per log, and each log is repaired by its own derive step. | The overview's VX-45. The obligations document owns VX-45 for EEP events and needs its own test row for it. |
-| Overview: "each field of the quote is hashed with its own random salt"; amounts are "hidden fields by default" | A fixed set of hidden fields per object. Ids, parties, kinds and structure stay visible. The author cannot change the set. | Reputation needs outcomes with no disclosure. A choice by the author could make the price visible. | Overview, selective-disclosure paragraph. |
-| Overview agreement life: `requested → quoted → agreed → closed, or expired, or cancelled` | Adds `accepted`, `declined`, `not-formed`. Every end ends the quote id. | Each is a real wait or end that a person sees. One rule for every end. | Overview; integrated spec. |
-| Overview term "declared value": "what the giver would charge" | The quote author writes every value, and the other party agrees by signing (open question 1a). | One writer for the quote. | Overview Terms. |
-| Overview term "barter" | Not used. Every agreement has one shape (open question 1). | Owner decision. | Overview Terms and text. |
-| Extensions EX-5 ("the deal core calls the reserve hook of each extension"), and its text that the writer reserves on the owner's node | Each giver reserves on its own node when it signs. The writer reserves inside its decision (open question 5). | No wire-reachable method. | Extensions change. |
-| Extensions change: the card table grows to 10 types | It grows to 12, with `deal-decline` and `commitment-failure`. | Two new records. | Extensions change. |
-| Extensions EX-21: release of an unknown or already released reservation succeeds | `release` also frees a reservation that is already confirmed, while no settlement half exists for its commitment. | The writer's step 4 confirms its own reservations one by one. When one confirm is refused, the confirmed ones must be freed, or a slot stays taken by a deal that never formed. | Extensions change, EX-21. |
-| FW-7: a forwarded quote "verifies as it does today" | It verifies, but shows only visible fields: no scope, no description, no value (open question 11). | Amounts need the other party's grant. | Forwarding change, FW-7. |
-| Multilingual change: one `translations` list per record | A `LocalText` per field, with one set of translation languages per record. | Each field can be hidden on its own. One set keeps `bestVersion` and `viewed_lang` working. | Multilingual change. |
-| M08C `task.md`: demo "request, quote and agreement"; slice C6 "Barter"; the content of slices C1 to C3 | "enquiry" (open question 8); "mixed exchanges"; the slice cut in [Tasks](#tasks) (open question 12). | | M08C `task.md`. |
-| Overview line reference `transaction.rs:192` for `AgreementReceiptPayload` | It is now `transaction.rs:234`. | The code moved. | Overview. |
-| Integrated spec, step C12: a request always has a description | An enquiry with `as_listed` may leave out `description` (Enquiry table). | The offering already says what is wanted. | Integrated spec. |
+| VX-45 and the overview's "event log": one log holds every agreement and EEP event | Agreement events are in `transaction`'s log. EEP events are in `obligation`'s own log. The statement joins both through `obligation.statement-part`. | One writer per log, and each log is repaired by its own derive step. | The overview's VX-45. The obligations document owns VX-45 for EEP events and needs its own test row for it. Done (C8): a Deviation bullet records the split. |
+| Overview: "each field of the quote is hashed with its own random salt"; amounts are "hidden fields by default" | A fixed set of hidden fields per object. Ids, parties, kinds and structure stay visible. The author cannot change the set. | Reputation needs outcomes with no disclosure. A choice by the author could make the price visible. | Overview, selective-disclosure paragraph. Done (C8). |
+| Overview agreement life: `requested → quoted → agreed → closed, or expired, or cancelled` | Adds `accepted`, `declined`, `not-formed`. Every end ends the quote id. | Each is a real wait or end that a person sees. One rule for every end. | Overview; integrated spec. Done (C8). |
+| Overview term "declared value": "what the giver would charge" | The quote author writes every value, and the other party agrees by signing (open question 1a). | One writer for the quote. | Overview Terms. Done (C8). |
+| Overview term "barter" | Not used. Every agreement has one shape (open question 1). | Owner decision. | Overview Terms and text. Done (C8): the term is gone and the text says "mixed exchange". |
+| Extensions EX-5 ("the deal core calls the reserve hook of each extension"), and its text that the writer reserves on the owner's node | Each giver reserves on its own node when it signs. The writer reserves inside its decision (open question 5). | No wire-reachable method. | Extensions change. Done (C8). |
+| Extensions change: the card table grows to 10 types | It grows to ten, with `deal-decline` and `commitment-failure`. Widgets and widget answers are chat messages, not cards. | Two new records. | Extensions change. Done (C8). |
+| Extensions EX-21: release of an unknown or already released reservation succeeds | `release` also frees a reservation that is already confirmed, while no settlement half exists for its commitment. | The writer's step 4 confirms its own reservations one by one. When one confirm is refused, the confirmed ones must be freed, or a slot stays taken by a deal that never formed. | Extensions change, EX-21. Done (C8). |
+| FW-7: a forwarded quote "verifies as it does today" | It verifies, but shows only visible fields: no scope, no description, no value (open question 11). | Amounts need the other party's grant. | Forwarding change, FW-7. Done (C8). |
+| Multilingual change: one `translations` list per record | A `LocalText` per field, with one set of translation languages per record. | Each field can be hidden on its own. One set keeps `bestVersion` and `viewed_lang` working. | Multilingual change. Done (C8). |
+| M08C `task.md`: demo "request, quote and agreement"; slice C6 "Barter"; the content of slices C1 to C3 | "enquiry" (open question 8); "mixed exchanges"; the slice cut in [Tasks](#tasks) (open question 12). | | M08C `task.md`. Done (C8). |
+| Overview line reference `transaction.rs:192` for `AgreementReceiptPayload` | It is now `AgreementReceiptPayload` in `crates/roym_core/src/transaction.rs`. | The code moved. | Overview. Done (C8): the type is named, with no line number. |
+| Integrated spec, step C12: a request always has a description | An enquiry with `as_listed` may leave out `description` (Enquiry table). | The offering already says what is wanted. | Integrated spec. Done (C8). |
 | Integrated spec, step C14: the counterparty accepts | On the as-listed path the counterparty's node signs the acceptance half, with no person at the screen, on the person's earlier tap (Agree as listed). | One action for the most common deal (open question 13). | Integrated spec. |
 
 ### Rejected options
@@ -1110,7 +1110,7 @@ Each has a recommendation. The owner decides. Questions 1 and 3 to 15 are decide
    Owner decision (2026-11-10): agreed, a, b and c as above.
 
 2. **The forward mode default: `signed` or `not-forwardable`.**
-   This belongs to C0's ADR on signed message origins. It is listed here only as a cross-reference. The forwarding change recommends `not-forwardable`.
+   Decided by [ADR-0030](../../../decisions/0030-signed-message-origins.md): the shipped default is `not-forwardable`, and each person can change it in settings.
 
 3. **The extension manifest format, and where installed extensions are recorded.**
    Recommendation: a TOML manifest per extension, in the extension's crate, read at build time. The registry is a fixed list in `roym_core` of the extensions that ship with Roym. There is no runtime record of installed extensions in M8. An offering names its extension by `id` and `version`.
@@ -1207,11 +1207,11 @@ This document does not write the two ADRs. They must decide:
 
 ## Tasks
 
-- [ ] Owner review of this draft and the open questions.
-- [ ] Write the two C0 ADRs (owner decides).
-- [ ] C1: commitment model with plain `DealTerms`, records, states and transition tables, the writer's decision, the version check, `deal-decline`, per-commitment settlement records. Today's slot path stays inside `transaction` behind the new shapes. Replace today's shapes in place. (Slice cut: open question 12; kept apart from C2.)
-- [ ] C2: `_sd` and the hidden fields of every record, the disclosure encoder and verifier, `deal.present`; disclosures in the card wrapper and the backup bundle.
-- [ ] C3 (with the extensions change): move slots to the scheduling extension; the reserve, confirm and release calls at the points above; `commitment-failure`.
+- [x] Owner review of this draft and the open questions.
+- [x] The C0 ADR for signed message origins was written ([ADR-0030](../../../decisions/0030-signed-message-origins.md)); the deal-grants ADR moved out of M08C with C5.
+- [x] C1: commitment model with plain `DealTerms`, records, states and transition tables, the writer's decision, the version check, `deal-decline`, per-commitment settlement records. Today's slot path stays inside `transaction` behind the new shapes. Replace today's shapes in place. (Slice cut: open question 12; kept apart from C2.)
+- [x] C2: `_sd` and the hidden fields of every record, the disclosure encoder and verifier, `deal.present`; disclosures in the card wrapper and the backup bundle.
+- [x] C3 (with the extensions change): move slots to the scheduling extension; the reserve, confirm and release calls at the points above; `commitment-failure`.
 - [x] C3c: agree as listed: the driver, `terms_from_listing`, the enquiry's `as_listed`, the listing's `acceptance`, `not_limited`, `instant_cap` and `deal_terms`, `quote.from-listing`, the automatic acceptance, the Hub's "Agree as listed", the owner's confirm and the waiting line, and `formed_as` in the progress snapshot (AG-44, AG-45, AG-49 to AG-51).
 - [x] C6: mixed exchanges in the Hub (totals and difference), the event log, `eventlog.*`, `statement.export` with the EEP section, the Hub's statement screen. Closing in one action, the combined summary of changes, the quote form defaults, and "Suggest changes" (AG-46 to AG-48, AG-52).
 - [x] Demo story 50 for enquiry, quote and agreement, as the M08C `task.md` asks.
@@ -1528,6 +1528,16 @@ The owner answered that plan's questions Q1 to Q8 on 2026-11-23; the rows below 
 - **Hub test hooks.** A `window.RoymDeals` object is exposed on `window` in `main.ts` alongside `RoymRegistry` and `RoymMessages` to allow E2E and component test suites to mount the agreement panel and quote form in isolated test harnesses.
 - **Story 50 mixed exchange values and steps.** Story 50 Case 3 uses mixed values of ₹600 (lesson), ₹400 (wheat), and ₹100 (money) so the live difference line ("You receive ₹100 more") is proven end-to-end. Alice confirms receipt of the lesson in the agreement panel, Bob closes his receiver side with "I received everything", both nodes assert agreement closed with 3 settled commitments, and Alice downloads and verifies the statement CSV and JSON files.
 - **Closing list confirmation message.** The closing list (`close_list.ts`) renders the interactive commitment checklist and "Sign selected" action directly within the agreement panel without a separate intermediate modal prompt.
+
+**Written when the M08C C8 slice closed out (2026-11-28).**
+
+- **AG-9: a cancel by anyone but the quote author is refused with `quote-author-only`.** The row says every other cancel gets `commitment-moved`. That code belongs to the quote author's cancel after a commitment moved (`crates/roym_transaction/src/app/progress_ops.rs`, `cancel_at`). A cancel from the counterparty's node stops at `quote-author-only`. The test is `cancel_by_the_counterparty_is_refused` in `crates/roym_transaction/src/app/tests/cancel.rs`.
+- **AG-35: after an accepted deal ends, `quote.set` is refused with `quote-already-accepted`.** The row says `quote-ended`. `quote.set` checks a filed, unrefused counterparty half first (`decline_ops::has_unrefused_counterparty_half`) and the deal end second (`app::is_deal_ended`). A deal that reached `cancelled` or `closed`, and a `not-formed` deal whose end has a deal-level reason (`slot-taken`, `quote-expired`, an extension reason), has such a half, so a new version is refused with `quote-already-accepted`. The new version is refused either way; the code names the stronger fact first. The test is `revision_after_a_deal_end_is_refused_with_its_real_code` in `crates/roym_transaction/src/app/tests/refuse/version.rs`.
+
+**Different from the C8 plan.**
+
+- **`two_quote_ids_for_one_enquiry_both_form` lives in `crates/roym_transaction/src/app/tests/decide.rs`, not `refuse/version.rs`.** The writer's countersign helpers are in `decide.rs`, and the test drives two real countersigns. A copy in `version.rs` would need a second copy of those helpers.
+- **`revision_after_a_deal_end_is_refused_with_its_real_code` seeds the three end states.** The criterion is what `quote.set` answers after an end. The transitions themselves are covered by `cancel.rs` (`cancelled`), `settle.rs` (`closed`) and `decide.rs` (`not-formed`, `slot-taken`). Driving each one again here would repeat them without checking a new rule.
 
 ## Close-out
 

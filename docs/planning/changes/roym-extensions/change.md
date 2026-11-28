@@ -1,5 +1,5 @@
 ---
-status: draft
+status: done
 demo:
   - crates/substrate/tests/e2e/demo/60-roym-step.spec.ts
   - crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts
@@ -146,7 +146,7 @@ A new record type `step`, signed by its author, with: agreement id, commitment i
 
 A second new record type, `widget-answer`, holds an answer to a widget: conversation id, widget card id, the answer data, signed by the person who answers. It needs no deal. A poll in a family chat uses it.
 
-These travel as three new generic card types: `step`, `widget` and `widget-answer`. The fixed card table grows from seven types to ten. It does not grow with each extension.
+These travel as one new generic card type, `step`. Widgets and widget answers are chat messages with their own content types, not cards. The fixed card table grows from seven types to ten (with `deal-decline` and `commitment-failure`). It does not grow with each extension.
 
 ### Widgets
 
@@ -162,9 +162,9 @@ Example: a doctor's `documents` extension. The patient's node uploads reports to
 
 ### Reserve and release hooks
 
-Today a slot claim is one write under one fence, on one node. With extensions, a reserve can run on several nodes (a barter with a booking on each side), and maybe in a separate extension service. So a crash between "reserved" and "agreement formed" must not leak holds.
+Today a slot claim is one write under one fence, on one node. With extensions, a reserve can run on several nodes (a mixed exchange with a booking on each side), and maybe in a separate extension service. So a crash between "reserved" and "agreement formed" must not leak holds.
 
-1. **Reserve.** When a party accepts, the agreement writer calls `reserve` on each extension named in a commitment, on the resource owner's node. The owner's node takes a **reservation** under its own fence, with an expiry (EX-20). The call is idempotent, keyed by (agreement id, commitment id) (EX-21).
+1. **Reserve.** Each giver's `transaction` calls the `reserve` hook of its own extension service, on its own node, when it signs. The writer reserves inside its decision. The owner's node takes a **reservation** under its own fence, with an expiry (EX-20). The call is idempotent, keyed by (agreement id, commitment id) (EX-21).
 2. **Form.** When every reserve succeeded, the writer forms the agreement and sends it to each resource owner.
 3. **Confirm.** The owner's node confirms the reservation when it receives the formed agreement. Only then is the resource given for good (EX-22).
 4. **Release.** If any reserve fails, the writer calls `release` on the ones that succeeded. Release is idempotent.
@@ -199,14 +199,14 @@ The manifest reserves `kind = "insight"`, with a `reads` list (for example `even
 
 ## Tasks
 
-- [ ] ADR: deal grants (counterparty access to an extension service, scoped to one deal).
-- [ ] Write the M08C slice plans.
+- [ ] Moved out of M08C with C5: the deal-grants ADR (counterparty access to an extension service, scoped to one deal).
+- [x] Write the M08C slice plans.
 - [x] Manifest format and the extension registry inside Roym.
 - [x] Commitment `details` in the deal core, and schema checks.
 - [x] `step` record and card, the generic step view in the Hub.
 - [x] Widget definition (inline up to the size limit), `widget` and `widget-answer` chat messages, node methods (`widget.send`, `widget.answer`, `widget.list`) and tests (C4a); Hub renderers are C4b.
 - [x] Reserve, confirm and release hooks, with expiry, idempotency and owner-side cleanup.
-- [ ] Extension services: event subscription, deal grants.
+- [ ] Moved out of M08C (Deviations, EX-15 and EX-16): extension services with event subscription and deal grants.
 - [x] Move scheduling out of `catalog` and `transaction`.
 - [x] Add one-shot.
 - [x] The `insight` kind in the manifest only.
