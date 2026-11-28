@@ -260,7 +260,8 @@ pub(crate) fn make_receipt_half(
         expires_at_secs: None,
         supersedes: None,
     };
-    let (mut env, bytes) = Envelope::unsigned(draft, signer_did, None, now).expect("draft receipt env");
+    let (mut env, bytes) =
+        Envelope::unsigned(draft, signer_did, None, now).expect("draft receipt env");
     let sig = signer.sign(&bytes).to_bytes();
     env.attach_signature(z32::encode(&sig)).expect("attach receipt sig");
     let record_id = env.record_id().expect("record id");

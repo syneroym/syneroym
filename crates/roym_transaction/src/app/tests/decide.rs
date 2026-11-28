@@ -750,14 +750,10 @@ async fn two_quote_ids_for_one_enquiry_both_form() {
             .unwrap()
             .expect("agreement row");
         assert_eq!(agr.state, Some(AgreementState::Agreed));
-        let dec: DecisionRow = get_row(
-            &f.host,
-            LEDGER,
-            &decision_id(&quote_res.quote_id),
-        )
-        .await
-        .unwrap()
-        .expect("decision row");
+        let dec: DecisionRow = get_row(&f.host, LEDGER, &decision_id(&quote_res.quote_id))
+            .await
+            .unwrap()
+            .expect("decision row");
         assert_eq!(dec.state, DecisionState::Agreed);
     }
 }

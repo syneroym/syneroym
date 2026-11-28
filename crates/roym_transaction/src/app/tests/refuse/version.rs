@@ -296,13 +296,8 @@ fn filed_counterparty_half(
     let payload: syneroym_roym_core::transaction::QuotePayload =
         serde_json::from_value(envelope.payload).expect("quote payload");
     let terms = &payload.terms;
-    let (record_id, envelope) = make_counterparty_receipt(
-        counterparty,
-        author_did,
-        &quote_row.record_id,
-        terms,
-        now,
-    );
+    let (record_id, envelope) =
+        make_counterparty_receipt(counterparty, author_did, &quote_row.record_id, terms, now);
     let counterparty_did = substrate::derive_did_key(&counterparty.public_key());
     ReceiptHalf { record_id, envelope, issuer: counterparty_did, issued_at_secs: now }
 }

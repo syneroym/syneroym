@@ -23,10 +23,11 @@ use crate::app::{
     decide::{SnapshotRow, snapshot_id},
     disclosures, ensure_collections,
     fulfilment_ops::{self, FulfilmentSignInput},
+    get_row,
     hooks::{ExtensionHooks, Reservations},
     progress,
     progress_ops::{self, AgreementCancelInput},
-    get_row, put_row,
+    put_row,
 };
 
 fn make_service_commitment(id: &str) -> Commitment {
@@ -307,10 +308,7 @@ async fn cancel_by_the_counterparty_is_refused() {
 
     let err = progress_ops::cancel_at(
         &fix.host,
-        AgreementCancelInput {
-            agreement: agreement.clone(),
-            reason: CancelReason::CannotDeliver,
-        },
+        AgreementCancelInput { agreement: agreement.clone(), reason: CancelReason::CannotDeliver },
         agreed_at + 10,
     )
     .await

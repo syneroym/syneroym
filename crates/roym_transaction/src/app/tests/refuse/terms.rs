@@ -14,7 +14,8 @@ use crate::app::{
     AGREEMENT_PROGRESS, AGREEMENTS, AgreementRow, CARDS, CardRow, ENQUIRY_HISTORY, disclosures,
     get_row, put_bytes,
     quote_ops::{self, QuoteSetInput},
-    sync, tests::fixture,
+    sync,
+    tests::fixture,
 };
 
 /// The counterparty's node keeps the quote, but a half whose terms differ is
@@ -84,22 +85,15 @@ async fn a_half_whose_terms_differ_is_not_filed() {
         "content_type": CARD_CONTENT_TYPE,
         "sender_timestamp_ms": ((now + 5) * 1000) as i64,
     });
-    let filed = sync::file_incoming_card(
-        &cp_fix.host,
-        &half_msg,
-        "conv_1",
-        now + 5,
-        &cp_fix.master_did,
-    )
-    .await
-    .expect("file half");
+    let filed =
+        sync::file_incoming_card(&cp_fix.host, &half_msg, "conv_1", now + 5, &cp_fix.master_did)
+            .await
+            .expect("file half");
     assert!(filed.filed, "the card row is kept for the thread");
     assert!(filed.refused, "a half with other terms is refused");
 
-    let row: CardRow = get_row(&cp_fix.host, CARDS, "msg_half_terms")
-        .await
-        .expect("read card")
-        .expect("card row");
+    let row: CardRow =
+        get_row(&cp_fix.host, CARDS, "msg_half_terms").await.expect("read card").expect("card row");
     assert_eq!(row.reason.as_deref(), Some("terms differ from the quote"));
 
     let agreement: Option<AgreementRow> =
