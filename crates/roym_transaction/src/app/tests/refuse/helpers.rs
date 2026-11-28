@@ -119,6 +119,44 @@ pub(crate) fn sample_terms_input(scope_text: &str) -> DealTermsInput {
     }
 }
 
+/// Terms whose one commitment is a slot the fake scheduling service knows.
+pub(crate) fn slot_terms_input(
+    scope_text: &str,
+    listing_id: &str,
+    start_secs: u64,
+    end_secs: u64,
+) -> DealTermsInput {
+    let slot_id = derive_slot_id(listing_id, start_secs, end_secs).expect("derive slot id");
+    let mut terms = sample_terms_input(scope_text);
+    terms.listing_id = Some(listing_id.to_string());
+    terms.commitments = vec![CommitmentInput {
+        giver: DealRole::QuoteAuthor,
+        resource_kind: ResourceKind::ServiceInSlot,
+        kind: CommitmentKind::Fulfilment,
+        extension: Some(ExtensionRef { id: "scheduling".to_string(), version: 1 }),
+        after: vec![],
+        description: LocalText::plain(
+            LangTag::parse_canonical("en").expect("parse lang"),
+            scope_text,
+        ),
+        declared_value_minor: 5000,
+        details: Some(Details {
+            extension: "scheduling".to_string(),
+            schema: "scheduling/slot@1".to_string(),
+            data: json!({ "listing_id": listing_id, "slot_id": slot_id }),
+            extra: vec![],
+        }),
+        window: Some(TimeWindow { earliest_secs: start_secs, latest_secs: end_secs }),
+        location: None,
+        payee: None,
+        payment_methods: None,
+        tax_minor: None,
+        fees_minor: None,
+        eep: None,
+    }];
+    terms
+}
+
 pub(crate) fn build_and_sign_enquiry(enquirer: &Identity, now: u64) -> (String, String) {
     build_and_sign_enquiry_conv(enquirer, "conv_1", now)
 }

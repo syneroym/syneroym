@@ -156,7 +156,7 @@ fn build_and_sign_author_quote(
     (held, record_id, envelope_json)
 }
 
-fn make_counterparty_receipt(
+pub(super) fn make_counterparty_receipt(
     cp: &Identity,
     author_did: &str,
     quote_record_id: &str,
@@ -190,7 +190,7 @@ fn make_counterparty_receipt(
     (payload, record_id, envelope_json)
 }
 
-fn unformed_agreement_row(
+pub(super) fn unformed_agreement_row(
     quote_rec_id: &str,
     quote: &HeldQuote,
     author_did: &str,

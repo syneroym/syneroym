@@ -2,19 +2,28 @@ use serde_json::json;
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     clock,
+    listing::derive_slot_id,
+    progress::{AgreementState, CancelReason},
     record::{Envelope, RECORD_QUOTE, RecordDraft},
     transaction::{ReceiptHalf, verify_quote},
 };
 
 use super::helpers::{
-    build_and_sign_enquiry, build_and_sign_quote, make_counterparty_receipt, sample_terms_input,
+    build_and_sign_enquiry, build_and_sign_quote, sample_terms_input, slot_terms_input,
 };
 use crate::app::{
-    AGREEMENTS, AgreementRow, ENQUIRY_HISTORY, LEDGER, QUOTES, RecordPointerRow,
+    AGREEMENTS, AgreementRow, ENQUIRY_HISTORY, LEDGER,
     agreement_ops::{self, AgreementAcceptInput},
-    decline_ops, disclosures, get_row, put_bytes, put_row,
+    decide, decline_ops, disclosures,
+    progress_ops::{self, AgreementCancelInput},
+    put_bytes, put_row,
     quote_ops::{self, QuoteSetInput, store_received_quote},
-    tests::fixture,
+    tests::{
+        TestFixture,
+        decide::{make_counterparty_receipt as decide_receipt, unformed_agreement_row},
+        fixture,
+        hooks_fake::{FAKE_END, FAKE_LISTING, FAKE_START},
+    },
 };
 
 #[tokio::test]
@@ -285,98 +294,131 @@ async fn revision_after_an_end_is_refused() {
     assert!(err_dec_str.contains("quote-ended"));
 }
 
-/// A filed counterparty half for the quote, as an accepted deal holds one.
-fn filed_counterparty_half(
-    quote_row: &RecordPointerRow,
+#[derive(Debug, Clone, Copy)]
+enum End {
+    Cancelled,
+    SlotTaken,
+    QuoteExpired,
+    Closed,
+}
+
+/// Sets up a deal with a real quote and drives it to `end`. `closed` stays
+/// seeded: driving it runs two settlement paths that other tests already
+/// cover, and this test only needs the row the end writes.
+async fn deal_ended(
+    fix: &TestFixture,
     counterparty: &Identity,
-    author_did: &str,
+    end: End,
     now: u64,
-) -> ReceiptHalf {
-    let envelope = Envelope::from_json(&quote_row.envelope).expect("quote envelope");
-    let payload: syneroym_roym_core::transaction::QuotePayload =
-        serde_json::from_value(envelope.payload).expect("quote payload");
-    let terms = &payload.terms;
-    let (record_id, envelope) =
-        make_counterparty_receipt(counterparty, author_did, &quote_row.record_id, terms, now);
+) -> (String, String) {
+    let terms = match end {
+        End::SlotTaken => {
+            slot_terms_input("Service that ended", FAKE_LISTING, FAKE_START, FAKE_END)
+        }
+        End::Cancelled | End::QuoteExpired | End::Closed => {
+            sample_terms_input("Service that ended")
+        }
+    };
+    let (enquiring, enquiry_env) = build_and_sign_enquiry(counterparty, now);
+    put_bytes(&fix.host, ENQUIRY_HISTORY, &enquiring, enquiry_env.as_bytes())
+        .await
+        .expect("store enquiry");
+    let quote = quote_ops::set_at(
+        &fix.host,
+        QuoteSetInput {
+            enquiry_record_id: enquiring.clone(),
+            quote_id: None,
+            expires_in_secs: 3600,
+            terms,
+        },
+        now,
+    )
+    .await
+    .expect("set quote");
+    let held = disclosures::load_quote(&fix.host, &quote.record_id, now).await.expect("load quote");
     let counterparty_did = substrate::derive_did_key(&counterparty.public_key());
-    ReceiptHalf { record_id, envelope, issuer: counterparty_did, issued_at_secs: now }
+    let (_payload, half_record, half_env) =
+        decide_receipt(counterparty, &fix.master_did, &quote.record_id, &held.signed.terms, now);
+    let mut row = unformed_agreement_row(
+        &quote.record_id,
+        &held,
+        &fix.master_did,
+        &counterparty_did,
+        &half_record,
+        &half_env,
+        now,
+    );
+
+    match end {
+        End::Cancelled => {
+            decide::run(&fix.host, &mut row, &held, now).await.expect("the writer agrees");
+            progress_ops::cancel_at(
+                &fix.host,
+                AgreementCancelInput {
+                    agreement: quote.record_id.clone(),
+                    reason: CancelReason::Other,
+                },
+                now + 10,
+            )
+            .await
+            .expect("cancel the open deal");
+        }
+        End::SlotTaken => {
+            let slot_id = derive_slot_id(FAKE_LISTING, FAKE_START, FAKE_END).expect("slot id");
+            fix.scheduling.take_seat(&slot_id, "rec_other_agreement");
+            decide::run(&fix.host, &mut row, &held, now).await.expect("the writer decides");
+        }
+        End::QuoteExpired => {
+            decide::run(&fix.host, &mut row, &held, now + 4_000)
+                .await
+                .expect("the writer refuses after the expiry");
+        }
+        End::Closed => {
+            row.state = Some(AgreementState::Closed);
+            row.agreed_at_secs = Some(now);
+            row.seq = Some(1);
+            put_row(&fix.host, AGREEMENTS, &quote.record_id, &row).await.expect("store closed row");
+        }
+    }
+
+    (enquiring, quote.quote_id)
+}
+
+async fn new_version_refusal(fix: &TestFixture, enquiry: &str, quote_id: &str, now: u64) -> String {
+    let err = quote_ops::set_at(
+        &fix.host,
+        QuoteSetInput {
+            enquiry_record_id: enquiry.to_string(),
+            quote_id: Some(quote_id.to_string()),
+            expires_in_secs: 3600,
+            terms: sample_terms_input("A new version"),
+        },
+        now,
+    )
+    .await
+    .unwrap_err();
+    serde_json::to_string(&err).expect("err json")
 }
 
 /// A new version of a deal that has ended is refused. Once a counterparty
-/// half is filed, that refusal names the filed acceptance first.
+/// half is filed and unrefused, that refusal names the filed acceptance
+/// first; a refusal the writer filed answers the end check instead.
 #[tokio::test]
 async fn revision_after_a_deal_end_is_refused_with_its_real_code() {
     let fix = fixture();
     let counterparty = Identity::generate().expect("counterparty identity");
-    let counterparty_did = substrate::derive_did_key(&counterparty.public_key());
     let now = clock::now_secs();
 
-    let cases = [
-        (syneroym_roym_core::progress::AgreementState::Cancelled, None),
-        (syneroym_roym_core::progress::AgreementState::Closed, None),
-        (syneroym_roym_core::progress::AgreementState::NotFormed, Some("slot-taken")),
-    ];
-
-    for (state, reason) in cases {
-        let (enq_rec, enq_env) = build_and_sign_enquiry(&counterparty, now);
-        put_bytes(&fix.host, ENQUIRY_HISTORY, &enq_rec, enq_env.as_bytes())
-            .await
-            .expect("store enquiry");
-
-        let quote_res = quote_ops::set_at(
-            &fix.host,
-            QuoteSetInput {
-                enquiry_record_id: enq_rec.clone(),
-                quote_id: None,
-                expires_in_secs: 3600,
-                terms: sample_terms_input("Service that ended"),
-            },
-            now,
-        )
-        .await
-        .expect("set quote");
-
-        let quote_row: RecordPointerRow =
-            get_row(&fix.host, QUOTES, &quote_res.quote_id).await.expect("read").expect("quote");
-        let half = filed_counterparty_half(&quote_row, &counterparty, &fix.master_did, now);
-
-        let row = AgreementRow {
-            formed_as: None,
-            quote_record_id: quote_res.record_id.clone(),
-            quote_id: quote_res.quote_id.clone(),
-            conversation: "conv_1".to_string(),
-            counterparty_did: counterparty_did.clone(),
-            quote_author_did: fix.master_did.clone(),
-            terms: sample_terms_input("Service that ended").into_deal_terms(now + 3600),
-            agreed_at_secs: Some(now),
-            counterparty: Some(half),
-            quote_author: None,
-            state: Some(state),
-            state_reason: reason.map(str::to_string),
-            cancel_reason: None,
-            seq: Some(1),
-            commitments: vec![],
-            updated_at_secs: now,
-        };
-        put_row(&fix.host, AGREEMENTS, &quote_res.record_id, &row).await.expect("put agreement");
-
-        let err = quote_ops::set_at(
-            &fix.host,
-            QuoteSetInput {
-                enquiry_record_id: enq_rec,
-                quote_id: Some(quote_res.quote_id),
-                expires_in_secs: 3600,
-                terms: sample_terms_input("A new version"),
-            },
-            now + 10,
-        )
-        .await
-        .unwrap_err();
-
-        let text = serde_json::to_string(&err).expect("err json");
+    for end in [End::Cancelled, End::SlotTaken, End::Closed] {
+        let (enquiry, quote_id) = deal_ended(&fix, &counterparty, end, now).await;
+        let text = new_version_refusal(&fix, &enquiry, &quote_id, now + 20).await;
         assert!(
             text.contains("quote-already-accepted"),
-            "{state:?} must refuse with the filed acceptance first: {text}"
+            "{end:?} must refuse with the filed acceptance first: {text}"
         );
     }
+
+    let (enquiry, quote_id) = deal_ended(&fix, &counterparty, End::QuoteExpired, now).await;
+    let text = new_version_refusal(&fix, &enquiry, &quote_id, now + 4_010).await;
+    assert!(text.contains("quote-ended"), "quote-expired must answer the end: {text}");
 }
