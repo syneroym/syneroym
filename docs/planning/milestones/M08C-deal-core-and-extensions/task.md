@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: started (2026-11-15). C1 plan written and reviewed (2026-11-16). The owner answered every question in section 6 on 2026-11-15.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: done (2026-11-28). C1 plan written and reviewed (2026-11-16). The owner answered every question in section 6 on 2026-11-15.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -439,6 +439,8 @@ Change docs: roym-message-forwarding.
 - Set `roym-agreements`, `roym-extensions` and `roym-message-forwarding` to `status: done`. The overview stays `draft`; tick its M08C task.
 - Close the deferred-backlog rows in section 7.
 
+**C8 result (2026-11-28):** every built `AG-*`, `EX-*` and `FW-*` row names its tests, and every name is found in the code. The thirteen rows of section 3 that had no test for one part now have one. The living docs describe the deal, the slot rule and the statement. `roym-agreements` and `roym-extensions` are `done`; `roym-message-forwarding` is `done` from C7b; the overview stays `draft` with its M08C task ticked. `mise run verify` passed. The one code gap the slice found (a declined as-listed enquiry was still auto-accepted) was fixed in [PR #402](https://github.com/syneroym/syneroym/pull/402), and C8 is based on it.
+
 Change docs: all four.
 
 ## 4. Order and parallel work
@@ -493,21 +495,21 @@ Questions the old outline listed are now answered in the agreements doc: the dec
 
 ## 7. Deferred-backlog rows for M08C
 
-| Row | Section | What M08C does |
-| --- | --- | --- |
-| The payment and fulfilment records name the deal parties, not the giver and receiver of the resource | §12 | C1 closes it (per-commitment records with `giver` and `receiver`). |
-| The receipt card does not show what each party read | §10 | C1 adds the line when it redraws the receipt card. |
-| Widget labels and extension step names do not come from the catalog yet | §10 | C3a (step names) and C4 (widget labels) close it. |
-| Translation hook points for widget answers, opinions, and offering, want and storefront display | §10 | C4 builds the widget-answer hook point. The row keeps M08D and M08G. |
-| Services can only pull events | §10 | Not in M08C. Its target moves with the new row "Extension services cannot receive events or take calls from a counterparty" (question 3). |
-| Extension services cannot receive events or take calls from a counterparty (new, 2026-11-15) | §10 | Records C5's move (question 3). |
-| A widget definition larger than 8 KB is refused (new, 2026-11-15) | §10 | Records question 4. C4 builds the refusal. |
-| Hub transaction action panel and Playwright transaction spec (cases 33-39) are not built | §12 | C1 changes the quote and decline actions. C6 adds the settlement actions (question 2). The row then keeps booking steps and payment requests. |
-| More demo stories | §13 | Story 50 adds one. C4 and C7 extend story 20. |
-| Two Roym outputs carry another node's card data as an untyped `Value` | §10 | Not targeted. C3b moves `PeerStep` (in `booking_ops.rs`) to the scheduling extension; it updates the row's file names. |
-| `RECORD_TYPES` is not read by any verifier | §12 | Not targeted. C1, C3a, C3b and C4 add record types to the table. |
-| A request made from a directory hit does not name the listing | §10 | The Engage fix closes it (section 4). C3c then adds "Agree as listed" to the same hit. |
-| Agree as listed refuses offerings priced per hour, per unit or by quote, priced before tax, and work at the counterparty's address (new, 2026-11-20) | §10 | Records the v1 limits of `terms_from_listing`. Target M08D or later. |
+| Row | Section | What M08C does | Result |
+| --- | --- | --- | --- |
+| The payment and fulfilment records name the deal parties, not the giver and receiver of the resource | §12 | C1 closes it (per-commitment records with `giver` and `receiver`). | resolved |
+| The receipt card does not show what each party read | §10 | C1 adds the line when it redraws the receipt card. | resolved |
+| Widget labels and extension step names do not come from the catalog yet | §10 | C3a (step names) and C4 (widget labels) close it. | resolved |
+| Translation hook points for widget answers, opinions, and offering, want and storefront display | §10 | C4 builds the widget-answer hook point. The row keeps M08D and M08G. | narrowed as planned |
+| Services can only pull events | §10 | Not in M08C. Its target moves with the new row "Extension services cannot receive events or take calls from a counterparty" (question 3). | moved, as planned |
+| Extension services cannot receive events or take calls from a counterparty (new, 2026-11-15) | §10 | Records C5's move (question 3). | open, as planned |
+| A widget definition larger than 8 KB is refused (new, 2026-11-15) | §10 | Records question 4. C4 builds the refusal. | open, as planned |
+| Hub transaction action panel and Playwright transaction spec (cases 33-39) are not built | §12 | C1 changes the quote and decline actions. C6 adds the settlement actions (question 2). The row then keeps booking steps and payment requests. | narrowed as planned |
+| More demo stories | §13 | Story 50 adds one. C4 and C7 extend story 20. | updated |
+| Two Roym outputs carry another node's card data as an untyped `Value` | §10 | Not targeted. C3b moves `PeerStep` (in `booking_ops.rs`) to the scheduling extension; it updates the row's file names. | updated as planned |
+| `RECORD_TYPES` is not read by any verifier | §12 | Not targeted. C1, C3a, C3b and C4 add record types to the table. | open |
+| A request made from a directory hit does not name the listing | §10 | The Engage fix closes it (section 4). C3c then adds "Agree as listed" to the same hit. | resolved |
+| Agree as listed refuses offerings priced per hour, per unit or by quote, priced before tax, and work at the counterparty's address (new, 2026-11-20) | §10 | Records the v1 limits of `terms_from_listing`. Target M08D or later. | open, as planned |
 
 ## 8. Not in this plan
 

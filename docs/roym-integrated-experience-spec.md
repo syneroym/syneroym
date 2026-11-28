@@ -95,12 +95,12 @@ through shared database access.
 
 | Service | Runs on | Owns | Main API |
 |---|---|---|---|
-| **Web entrypoint** | Every participant's substrate | The UI bundle; nothing else | serves static assets; forwards JSON-RPC to the four services below |
+| **Web entrypoint** | Every participant's substrate | The UI bundle; nothing else | serves static assets; forwards JSON-RPC to the six services below |
 | **Conversation** | Every participant's substrate | Conversations, messages, delivery state, outbox, group keys, message bodies, and the search index over them. Changes appear on the host event feed (`/_syneroym/events`, ADR-0027) | `open`, `send`, `history`, `conversations`, `delivery-status`, `outbox`, `retry`, `search`, `delete-message`, `transcript-digest`, `group.*`, `export`/`import` |
 | **Profile & Contacts** | Every participant's substrate | Own profile, contact list, favourites, block list, reports | `profile.get/set`, `contacts.*`, `block.*`, `report.*` |
 | **Catalog** | Listing owner's substrate | Listings, prices, service area | `listing.*` (incl. `verify`, `limits`/`set-limits`), `export`/`import` |
 | **Scheduling** | The substrate of the party that gives a slot | Availability slots and the seat reservations on them. Only `transaction` calls the reservation hooks, and no other node can | `availability.*`, `export`/`import` (the hooks `reservation.prepare`, `.reserve`, `.confirm` and `.release` are local calls with no route from the Hub) |
-| **Transaction** | Quote author's substrate | Requests, quotes/offers, agreements, settlements, event log, statements, receipts. Changes appear on the host event feed (`/_syneroym/events`, ADR-0027) | `request.*`, `quote.*`, `agreement.*`, `receipt.*`, `eventlog.*`, `statement.*`, `deal.*` |
+| **Transaction** | Quote author's substrate | Enquiries, quotes/offers, agreements, commitments, settlements, event log, statements. Changes appear on the host event feed (`/_syneroym/events`, ADR-0027) | `enquiry.*`, `quote.*`, `agreement.*`, `payment.*`, `fulfilment.*`, `step.*`, `eventlog.*`, `statement.*`, `deal.*` |
 | **Directory** | SynOrg's substrate, on every installation (deployed everywhere the SynApp is; the column names where the server half *matters*, not where the component lives) — and, on a searcher's own node, that person's list of directories | Member list, published listings, search index, membership credentials, revocations | Server half: `directory.search`, `directory.info`, `directory.publish`, `directory.unpublish`, `member.*`, `credential.*`, `revocation.*`. Client half (local-only, one node's own list of directories and search runs): `directory.add-source`/`remove-source`/`sources`, `directory.find`, `directory.run-envelope` |
 
 Four rules follow from this split:
@@ -152,7 +152,7 @@ originally rested on two independent reasons. **Only the second survives**
    removes that entirely. This reason is untouched by M06A and still holds, so
    the entrypoint stays — as a WASM component.
 
-The entrypoint reaches the other four services by declared dependency, which is
+The entrypoint reaches the other six services by declared dependency, which is
 intra-app and works today.
 
 - Every Roym capability the UI uses is a public JSON-RPC method. If the UI
@@ -403,6 +403,9 @@ C14.  Counterparty accepts, rejects, or asks for changes
         — an `instant` offering accepts the matching quote with no person
           at the screen; any different term shows the quote first
         — a material change produces a new version, not an edit
+        — the progress snapshot records how the agreement formed: from a
+          quote, as listed with no owner action, or as listed after the
+          owner confirmed
 ```
 
 Booking, payment, completion:
@@ -539,10 +542,10 @@ service on the quote author's substrate**. The counterparty's client sends reque
 the Transaction service decides.
 
 ```
-  enquiry ──▶ quoted ──▶ agreed ──▶ closed
-                │           │
-                ▼           ▼
-             expired    cancelled / ended-unconfirmed / not-formed
+  enquiry ──▶ quoted ──▶ accepted ──▶ agreed ──▶ closed
+                │           │              │
+                ▼           ▼              ▼
+             declined     expired    cancelled / not-formed
 ```
 
 - **Writer:** the quote author's Transaction service, always. There is no
@@ -550,11 +553,14 @@ the Transaction service decides.
 - **Commitments:** each agreed quote binds one or more bilateral commitments
   (`Commitment`). Each commitment progresses from `promised` through
   `payment-requested`, `claimed`, `fulfilled`, `acknowledged`, `ended-unconfirmed`,
-  `failed`, or `cancelled`. The agreement closes once every commitment is final.
-- **A quote that names an availability slot of the listing holds seats on
-  acceptance**: the quote author's Transaction service decides the agreement
-  the moment it files the counterparty's signed acceptance, claiming the
-  slot under the single-writer fence.
+  `failed`, or `cancelled`. The deal itself also reports `accepted` and
+  `declined` before or instead of `agreed`, as `transaction.thread`'s
+  `deal_state` does. The agreement closes once every commitment is final.
+- **A quote that names an availability slot reserves it when each giver
+  signs.** The giver's node takes the reservation through the `scheduling`
+  extension on its own node. The writer confirms its own reservation inside
+  its decision; a refused confirm ends that commitment in a
+  `commitment-failure` record.
 - **Idempotency:** every state-changing request carries an idempotency key.
   A retry after a lost connection reaches the same final state; it never
   creates a second agreement. Content-derived identities ensure a second call
@@ -562,8 +568,8 @@ the Transaction service decides.
 - **Expiry:** a quote has an explicit expiry. An unaccepted quote expires
   rather than sitting open forever.
 - **Cancellation:** permitted states and actors are explicit and are part of
-  the agreed terms. Only the quote author cancels, and only while all
-  commitments remain open (`promised`); a counterparty asks in the
+  the agreed terms. Only the quote author cancels, and only while every commitment is
+  `promised` or `payment-requested`; a counterparty asks in the
   conversation. The UI shows when cancellation is no longer guaranteed.
 - **Tracks end:** each commitment has a track end (the later of its scheduled
   window end plus 30 days, or agreement plus 30 days), holding whatever claim
@@ -687,7 +693,7 @@ Syneroym.
   and calls other apps through their APIs.
 - Roym calls services two ways, and the difference matters for what has to be
   built. A **declared dependency** (`Bind`) is fixed at deploy time and resolved
-  against Roym's own app instance — right for Roym's five services calling each
+  against Roym's own app instance — right for Roym's six services calling each
   other. A **direct service call** names a DID at runtime — the only shape that
   fits a directory the *user* chose after deployment, since a deploy-time
   binding cannot express "the directories this person added last week".
@@ -809,7 +815,8 @@ Each renders through a **fixed template chosen by `(type, version)`**. The Hub
 ships ten templates plus one fallback; it is not a general interpreter.
 For quotes and settlement cards, the card wrapper carries RFC 9901 `disclosures`
 that reveal concealed fields to the filing node. The card row stores and draws
-the verified plain form.
+the verified plain form. One `payment-request` and one `payment-acknowledgement`
+belong to each `currency` commitment.
 
 "Renders it safely and never executes sender-supplied code" means, precisely:
 
@@ -871,7 +878,7 @@ rule above, which is why building the directory first does not create rework.
   shows its English label, and a code outside the base taxonomy shows as the
   code. So two people who speak different languages search with the same code
   and get the same results.
-- Each signed record with free text (`profile`, `listing`, `request`,
+- Each signed record with free text (`profile`, `listing`, `enquiry`,
   `quote`) says the language of its text. The author may add up to 4 signed
   translations. The Hub shows the version that best matches the reader and
   always lets the reader open the original. The original is what binds.
