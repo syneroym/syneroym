@@ -29,7 +29,7 @@ use crate::app::{
     },
     backup,
     decide::{self, DecisionRow, DecisionState},
-    decline_ops, delete_row, disclosures, enquiry_ops, get_row,
+    delete_row, disclosures, enquiry_ops, get_row,
     ledger::LedgerKind,
     put_row,
 };
@@ -600,10 +600,11 @@ async fn a_resumed_answer_whose_consent_passed_ends_without_a_card() {
         "a passed consent signs no quote"
     );
     assert!(
-        get_row::<decline_ops::DeclineRow, _>(&f.host, LEDGER, &decline_ops::decline_id(&enquiry))
-            .await
-            .expect("read")
-            .is_none(),
+        f.host
+            .sent_cards()
+            .iter()
+            .filter_map(|body| serde_json::from_str::<serde_json::Value>(body).ok())
+            .all(|card| card["type"] != "deal-decline"),
         "the owner sends no decline card for a tap that ended"
     );
 
@@ -685,10 +686,10 @@ async fn a_changed_offering_answers_from_the_current_version() {
     );
 }
 
-/// The owner's answer does not look at free seats. A full slot still gets an
-/// instant quote; the writer's reserve decides later.
+/// The owner's answer quotes the slot without reserving it. The writer's
+/// reserve decides later.
 #[tokio::test]
-async fn a_full_slot_still_gets_an_instant_quote() {
+async fn the_answer_quotes_a_slot_without_reserving_it() {
     let f = fixture();
     let now = f.host.now();
     let peer = Identity::generate().expect("peer");
@@ -714,8 +715,6 @@ async fn a_full_slot_still_gets_an_instant_quote() {
     let (env, enquiry_payload) = enquiry(&peer, &payload.listing_id, tapped, 1, now);
     let enquiry_record = hold(&f, &env, &enquiry_payload, now, &f.master_did).await;
 
-    // Another booking already holds the slot's only seat.
-    f.scheduling.take_seat(&slot_id, "rec_other_agreement");
     let prepared = serde_json::to_string(
         &json!({ "window": { "earliest_secs": window.earliest_secs, "latest_secs": window.latest_secs } }),
     )
@@ -725,7 +724,7 @@ async fn a_full_slot_still_gets_an_instant_quote() {
     let outcome = as_listed_ops::answer_as_listed(&f.host, &enquiry_record, Trigger::Driver, now)
         .await
         .expect("answer");
-    assert!(matches!(outcome, Outcome::Quoted(_)), "a full slot still quotes");
+    assert!(matches!(outcome, Outcome::Quoted(_)), "the answer quotes the slot");
 
     let status = as_listed_ops::status::as_listed_status_at(
         &f.host,

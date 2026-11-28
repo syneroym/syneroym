@@ -46,6 +46,10 @@ async fn cancel_of_unconfirmed_instant_agreements_frees_their_places() {
     .await
     .expect("status");
     assert_eq!(before.open_instant.len(), 2);
+    assert!(
+        before.waiting.iter().any(|w| w.reason == "cap-reached"),
+        "the cap line shows while both places are taken"
+    );
 
     for agreement in &seeded {
         let cancelled = progress_ops::cancel_at(
