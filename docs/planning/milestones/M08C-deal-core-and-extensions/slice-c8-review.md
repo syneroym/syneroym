@@ -661,7 +661,7 @@ PR #403 holds the commit of PR #402. Merge #402 first. If it is
 squash-merged, rebase #403 on the new `main`, so the fix is not applied
 twice.
 
-### R1 — The AG-35 Deviation is false for `quote-expired`, and its test cannot tell an ended deal from an open one (major)
+### R1 — The AG-35 Deviation is false for `quote-expired`, and its test cannot tell an ended deal from an open one (major)R1
 
 *Where:* `docs/planning/changes/roym-agreements/change.md:1535` (the AG-35
 bullet) and the AG-35 row (`:127`);
@@ -715,9 +715,9 @@ C8 plan" bullet to match. (4) While editing `version.rs`, import
 `AgreementState` and `QuotePayload` instead of the two inline
 `syneroym_roym_core::…` paths.
 
-*Status:* Open
+*Status:* Fixed (9213a2e1). Proof: with the writer's refused-row write disabled, the `quote-expired` case failed with `quote-already-accepted`; the write was restored.
 
-### R2 — The integrated spec's records table still leaves out `deal-decline` and `step`, and its paragraph about the missing types is false (major)
+### R2 — The integrated spec's records table still leaves out `deal-decline` and `step`, and its paragraph about the missing types is false (major)R2
 
 *Where:* `docs/roym-integrated-experience-spec.md:478-494` (the table
 "Records and what each one proves") and `:511-515`; plan section 9
@@ -749,9 +749,9 @@ not in the table (`payment-request`, `agreement-progress`) and why. Add
 the spec to the agreements doc's `living-docs-touched` if it is not
 there (it is).
 
-*Status:* Open
+*Status:* Fixed (d208243a)
 
-### R3 — task.md says `mise run verify` passed, but no run is recorded, and the CI test shards had not finished (major)
+### R3 — task.md says `mise run verify` passed, but no run is recorded, and the CI test shards had not finished (major)R3
 
 *Where:* `docs/planning/milestones/M08C-deal-core-and-extensions/task.md:442`
 ("`mise run verify` passed"); `status.md:30` (the C8 row); plan step 11.4
@@ -778,9 +778,9 @@ cite the CI run id once all shards pass. Until then, remove "`mise run
 verify` passed" from task.md. Change "13 rows" and "thirteen rows" to
 "12 rows" (13 new tests).
 
-*Status:* Open
+*Status:* Fixed (2db84e0a)
 
-### R4 — The AG-45 Test column dropped three tests that exist, and names none for "a full slot ends `not-formed`" (minor)
+### R4 — The AG-45 Test column dropped three tests that exist, and names none for "a full slot ends `not-formed`" (minor)R4
 
 *Where:* `docs/planning/changes/roym-agreements/change.md:161` (AG-45);
 plan section 3.1, row AG-45.
@@ -808,9 +808,9 @@ test named for it, though one exists.
 column, and `crates/roym_transaction/src/app/tests/decide.rs`
 (`losing_the_last_seat_ends_not_formed`) for the full-slot end.
 
-*Status:* Open
+*Status:* Fixed (d208243a)
 
-### R5 — The AG-12 Test column names a file that does not exist (minor)
+### R5 — The AG-12 Test column names a file that does not exist (minor)R5
 
 *Where:* `docs/planning/changes/roym-agreements/change.md:126` (AG-12).
 
@@ -825,9 +825,9 @@ name was checked with `git grep`; the name was, the path was not.
 *Fix.* Use `crates/roym_transaction/src/app/sync/tests.rs`. Check the
 paths of every column with a loop like the names loop (`[ -e <path> ]`).
 
-*Status:* Open
+*Status:* Fixed (d208243a)
 
-### R6 — The new state diagram puts `expired` and `not-formed` under the wrong states (minor)
+### R6 — The new state diagram puts `expired` and `not-formed` under the wrong states (minor)R6
 
 *Where:* `docs/roym-integrated-experience-spec.md:545-548`.
 
@@ -848,9 +848,9 @@ acceptance.
 from `enquiry`), `not-formed` under `accepted`, and `cancelled` under
 `agreed`. Check it against `deal_state` in `transaction.thread`.
 
-*Status:* Open
+*Status:* Fixed (d208243a)
 
-### R7 — The architecture doc's list of `transaction` collections is not complete, and one word changed meaning (minor)
+### R7 — The architecture doc's list of `transaction` collections is not complete, and one word changed meaning (minor)R7
 
 *Where:* `docs/system-architecture.md:1159` and `:1270`;
 `crates/roym_transaction/src/app.rs` (the collection constants).
@@ -868,9 +868,9 @@ misses the driver's state.
 *Fix.* Add the three collections (or say "among others" and name only the
 ones the sentence needs). Change "signing" back to "signed".
 
-*Status:* Open
+*Status:* Fixed (d208243a)
 
-### R8 — Two new as-listed tests prove less than their names say (minor)
+### R8 — Two new as-listed tests prove less than their names say (minor)R8
 
 *Where:* `crates/roym_transaction/src/app/tests/as_listed_owner.rs:691`
 (`a_full_slot_still_gets_an_instant_quote`, `:718`, `:723`);
@@ -902,9 +902,9 @@ to what it checks (for example
 `assert!(before.waiting.iter().any(|w| w.reason == "cap-reached"))`
 before the cancels.
 
-*Status:* Open
+*Status:* Fixed (3f6bdb78). Proof: with the tap cap raised to 3 while two places were held, the new cap-line assert failed; restored.
 
-### R9 — PR #402: the new helper copies an existing one, and its fallback key can never match (minor)
+### R9 — PR #402: the new helper copies an existing one, and its fallback key can never match (minor)R9
 
 *Where:* `crates/roym_transaction/src/app/as_listed_ops/accept.rs:222`
 and `:238` (`held_enquiry_id`);
@@ -936,9 +936,9 @@ module) and call it from `status.rs` and `accept.rs`. When it answers
 already uses when the listing does not verify) instead of looking up a
 key that cannot match. Set `deal: enquiry2_id.clone()` in the test row.
 
-*Status:* Open
+*Status:* Fixed (b212036d). Proof: with the missing-envelope case falling back to the record id, `a_tap_with_no_enquiry_envelope_is_shown` failed with `Accepted`; the lookup was restored.
 
-### R10 — An AG-49 test asserts "no decline" under a key no decline uses (minor, pre-existing)
+### R10 — An AG-49 test asserts "no decline" under a key no decline uses (minor, pre-existing)R10
 
 *Where:* `crates/roym_transaction/src/app/tests/as_listed_owner.rs:563`
 (`a_resumed_answer_whose_consent_passed_ends_without_a_card`), the
@@ -959,9 +959,9 @@ a tap whose consent passed. The test still passes.
 &peer_did, 1)`, as PR #402's test does) and use it for the key, or,
 better, assert that `f.host.sent_cards()` holds no `deal-decline` card.
 
-*Status:* Open
+*Status:* Fixed (3f6bdb78). Proof: with the consent-expired resume sending a decline card, the new sent-card assert failed; restored.
 
-### R11 — The FW-7 row has no "Narrowed" pointer, but the Differences row says it is done (minor)
+### R11 — The FW-7 row has no "Narrowed" pointer, but the Differences row says it is done (minor)R11
 
 *Where:* `docs/planning/changes/roym-message-forwarding/change.md:72`
 (FW-7); `docs/planning/changes/roym-agreements/change.md`, Differences
@@ -981,9 +981,9 @@ its price.
 *Fix.* Add `Narrowed: see Deviations, "Forwarded records (FW-7)".` (with
 the bullet's exact title) to the FW-7 Test column.
 
-*Status:* Open
+*Status:* Fixed (d208243a)
 
-### R12 — status.md: the C3c2 sentence is missing, and the Hindi table holds keys the owner already reviewed (minor)
+### R12 — status.md: the C3c2 sentence is missing, and the Hindi table holds keys the owner already reviewed (minor)R12
 
 *Where:* `docs/planning/milestones/M08C-deal-core-and-extensions/status.md:21`
 (C3c2), `:30` (C8), `:35` (the table header); plan step 10.3 and its exit
@@ -1008,9 +1008,9 @@ were never reviewed, or spends time on 49 rows again.
 per-commit diff (keys of reviewed commits out), or change the header to
 say what it holds. Write "rounds 1, 2" in the C8 row.
 
-*Status:* Open
+*Status:* Fixed (2db84e0a)
 
-### R13 — The EX-17 cell says the slot search is clean, but `catalog` still describes itself as holding availability (minor)
+### R13 — The EX-17 cell says the slot search is clean, but `catalog` still describes itself as holding availability (minor)R13
 
 *Where:* `docs/planning/changes/roym-extensions/change.md:94` (EX-17);
 `crates/roym_catalog/src/app.rs:5`.
@@ -1030,4 +1030,4 @@ one stale module comment names availability and add a backlog row to fix
 it, or let the fix session change that one doc comment (a comment-only
 change) with the owner's OK.
 
-*Status:* Open
+*Status:* Fixed (d208243a)

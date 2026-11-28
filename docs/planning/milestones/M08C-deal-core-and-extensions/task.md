@@ -439,7 +439,7 @@ Change docs: roym-message-forwarding.
 - Set `roym-agreements`, `roym-extensions` and `roym-message-forwarding` to `status: done`. The overview stays `draft`; tick its M08C task.
 - Close the deferred-backlog rows in section 7.
 
-**C8 result (2026-11-28):** every built `AG-*`, `EX-*` and `FW-*` row names its tests, and every name is found in the code. The 12 rows of section 3 that had no test for one part now have one (13 new tests). The living docs describe the deal, the slot rule and the statement. `roym-agreements` and `roym-extensions` are `done`; `roym-message-forwarding` is `done` from C7b; the overview stays `draft` with its M08C task ticked. The full suite runs in CI on push, and its result is recorded in the C8 row. The one code gap the slice found (a declined as-listed enquiry was still auto-accepted) was fixed in [PR #402](https://github.com/syneroym/syneroym/pull/402), and C8 is based on it.
+**C8 result (2026-11-28):** every built `AG-*`, `EX-*` and `FW-*` row names its tests, and every name is found in the code. The 12 rows of section 3 that had no test for one part now have one (13 new tests). The living docs describe the deal, the slot rule and the statement. `roym-agreements` and `roym-extensions` are `done`; `roym-message-forwarding` is `done` from C7b; the overview stays `draft` with its M08C task ticked. The full suite runs in CI on push; the C8 row records its result when it is known. The one code gap the slice found (a declined as-listed enquiry was still auto-accepted) was fixed in [PR #402](https://github.com/syneroym/syneroym/pull/402), and C8 is based on it.
 
 Change docs: all four.
 
