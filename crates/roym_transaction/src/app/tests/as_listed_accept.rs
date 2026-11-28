@@ -26,12 +26,12 @@ use super::{
     fixture,
 };
 use crate::app::{
-    AGREEMENTS, AS_LISTED, AgreementRow, LEDGER,
+    AGREEMENTS, AS_LISTED, AgreementRow, ENQUIRIES, LEDGER, RecordPointerRow,
     as_listed_ops::{
         AutoAcceptRow,
         accept::{AutoAccept, accept_waiting, auto_accept, auto_accept_id, same_terms},
     },
-    backup, delete_row, disclosures,
+    backup, decline_ops, delete_row, disclosures,
     enquiry_ops::{
         self,
         as_listed::{AsListedRow, AsListedState},
@@ -451,4 +451,85 @@ async fn the_import_checks_autoaccept_rows() {
     let message = err.error.expect("error").message;
     assert!(message.contains("autoaccept:"), "{message}");
     assert!(message.contains("unheld quote"), "{message}");
+}
+
+/// A held decline and a withdrawal are the same answer: the quote is shown,
+/// never signed with no person.
+#[tokio::test]
+async fn a_declined_or_withdrawn_enquiry_is_never_accepted_with_no_person() {
+    // Case one: the enquiry pointer records the withdrawal.
+    let f = fixture();
+    let now = f.host.now();
+    let owner = Identity::generate().expect("owner");
+    let peer = Identity::generate().expect("peer");
+    let offering = tap(&owner, now);
+    let enquiry_record =
+        hold_enquiry(&f.host, &peer, &offering, now + 3_600, now, &f.master_did).await;
+    hold_tap(&f.host, &offering, &enquiry_record, now + 3_600, now).await;
+    let quote_record = store_quote(
+        &f.host,
+        &f.master_did,
+        &owner,
+        &enquiry_record,
+        offering.terms.clone(),
+        now + 3_600,
+        now,
+    )
+    .await;
+    let peer_did = substrate::derive_did_key(&peer.public_key());
+    let enquiry_id =
+        transaction::derive_enquiry_id(CONVERSATION, &peer_did, 1).expect("enquiry id");
+    let mut ptr: RecordPointerRow =
+        get_row(&f.host, ENQUIRIES, &enquiry_id).await.expect("read").expect("enquiry");
+    ptr.declined_at_secs = Some(now);
+    put_row(&f.host, ENQUIRIES, &enquiry_id, &ptr).await.expect("store withdrawal");
+    let outcome =
+        auto_accept(&f.host, &enquiry_record, &quote_record, now).await.expect("auto accept");
+    assert_eq!(outcome, AutoAccept::Shown("withdrawn".to_string()));
+    let agreement: Option<AgreementRow> =
+        get_row(&f.host, AGREEMENTS, &quote_record).await.expect("read");
+    assert!(agreement.is_none(), "a withdrawn enquiry signs nothing");
+
+    // Case two: the same decline arrives as a ledger row.
+    let f2 = fixture();
+    let owner2 = Identity::generate().expect("owner");
+    let peer2 = Identity::generate().expect("peer");
+    let offering2 = tap(&owner2, now);
+    let enquiry2 =
+        hold_enquiry(&f2.host, &peer2, &offering2, now + 3_600, now, &f2.master_did).await;
+    hold_tap(&f2.host, &offering2, &enquiry2, now + 3_600, now).await;
+    let quote2 = store_quote(
+        &f2.host,
+        &f2.master_did,
+        &owner2,
+        &enquiry2,
+        offering2.terms.clone(),
+        now + 3_600,
+        now,
+    )
+    .await;
+    let peer2_did = substrate::derive_did_key(&peer2.public_key());
+    let enquiry2_id =
+        transaction::derive_enquiry_id(CONVERSATION, &peer2_did, 1).expect("enquiry id");
+    put_row(
+        &f2.host,
+        LEDGER,
+        &decline_ops::decline_id(&enquiry2_id),
+        &decline_ops::DeclineRow {
+            kind: "decline".to_string(),
+            deal: enquiry2.clone(),
+            declines: enquiry2.clone(),
+            record_id: "rec_decline".to_string(),
+            envelope: "{}".to_string(),
+            created_at_secs: now,
+            message_id: None,
+        },
+    )
+    .await
+    .expect("store decline row");
+    let outcome2 = auto_accept(&f2.host, &enquiry2, &quote2, now).await.expect("auto accept");
+    assert_eq!(outcome2, AutoAccept::Shown("withdrawn".to_string()));
+    let agreement2: Option<AgreementRow> =
+        get_row(&f2.host, AGREEMENTS, &quote2).await.expect("read");
+    assert!(agreement2.is_none(), "a declined enquiry signs nothing");
 }

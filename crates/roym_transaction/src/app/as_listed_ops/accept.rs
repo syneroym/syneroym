@@ -8,15 +8,15 @@ use syneroym_roym_core::{
     as_listed::{self, AsListed, MAX_CONSENT_SECS},
     deal::DealTerms,
     envelope::Response,
-    listing, paging,
+    listing, paging, transaction,
 };
 
 use super::super::{
-    AS_LISTED, ENQUIRIES, LEDGER, QUOTES, RecordPointerRow,
+    AS_LISTED, ENQUIRIES, ENQUIRY_HISTORY, LEDGER, QUOTES, RecordPointerRow,
     agreement_ops::{self, AgreementAcceptInput},
     decline_ops, disclosures,
     enquiry_ops::as_listed::{AsListedRow, AsListedState},
-    get_row,
+    get_bytes, get_row,
     ledger::LedgerKind,
     put_row,
 };
@@ -79,7 +79,7 @@ pub(crate) async fn auto_accept<H: AppHost>(
     if issued_at > row.valid_until_secs {
         return Ok(shown(host, &row, "consent-expired", now).await);
     }
-    if declined(host, enquiry_record_id).await? {
+    if declined(host, enquiry_record_id, now).await? {
         return Ok(shown(host, &row, "withdrawn", now).await);
     }
     if !latest_version(host, &quote.signed.quote_id, quote_record_id).await? {
@@ -211,18 +211,44 @@ async fn mark<H: AppHost>(
     put_row(host, AS_LISTED, &row.enquiry_record_id, &row).await.map_err(Response::internal_error)
 }
 
-async fn declined<H: AppHost>(host: &H, enquiry_record_id: &str) -> Result<bool, Response> {
-    if let Some(ptr) = get_row::<RecordPointerRow, _>(host, ENQUIRIES, enquiry_record_id)
+async fn declined<H: AppHost>(
+    host: &H,
+    enquiry_record_id: &str,
+    now: u64,
+) -> Result<bool, Response> {
+    // Both stores name a decline by the enquiry's own id. The as-listed row is
+    // keyed by the enquiry record id, so the two must not be used as one.
+    let enquiry_id = held_enquiry_id(host, enquiry_record_id, now).await?;
+    let key = enquiry_id.as_deref().unwrap_or(enquiry_record_id);
+    if let Some(ptr) = get_row::<RecordPointerRow, _>(host, ENQUIRIES, key)
         .await
         .map_err(Response::internal_error)?
         && ptr.declined_at_secs.is_some()
     {
         return Ok(true);
     }
-    get_row::<decline_ops::DeclineRow, _>(host, LEDGER, &decline_ops::decline_id(enquiry_record_id))
+    get_row::<decline_ops::DeclineRow, _>(host, LEDGER, &decline_ops::decline_id(key))
         .await
         .map(|held| held.is_some())
         .map_err(Response::internal_error)
+}
+
+/// The enquiry's own id from its held envelope. `None` when the envelope is
+/// missing, which leaves the caller with the id it already has.
+async fn held_enquiry_id<H: AppHost>(
+    host: &H,
+    record_id: &str,
+    now: u64,
+) -> Result<Option<String>, Response> {
+    let Some(bytes) =
+        get_bytes(host, ENQUIRY_HISTORY, record_id).await.map_err(Response::internal_error)?
+    else {
+        return Ok(None);
+    };
+    let Ok(envelope) = String::from_utf8(bytes) else {
+        return Ok(None);
+    };
+    Ok(transaction::verify_enquiry(&envelope, now).payload.map(|p| p.enquiry_id))
 }
 
 async fn latest_version<H: AppHost>(
