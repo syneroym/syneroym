@@ -219,6 +219,78 @@ async fn each_party_quotes_the_other_at_once() {
     assert!(q_on_y["declined_at_secs"].is_null());
 }
 
+#[tokio::test]
+async fn each_party_quotes_the_other_and_both_deals_agree() {
+    let _guard = common::serial_guard().await;
+    let _ = ring::default_provider().install_default();
+    if !roym_artifacts_present() {
+        eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
+        return;
+    }
+
+    let CrossQuoteFixture { _dir_x, _dir_y, node_x, node_y, conv_x, conv_y, req_x, req_y } =
+        setup_cross_quote_fixture().await;
+
+    let quote_x = node_x
+        .rpc_ok(
+            "quote.set",
+            json!({
+                "enquiry_record_id": req_y,
+                "expires_in_secs": 3600,
+                "terms": simple_service_terms("Math lesson", 4000),
+            }),
+        )
+        .await;
+    let quote_y = node_y
+        .rpc_ok(
+            "quote.set",
+            json!({
+                "enquiry_record_id": req_x,
+                "expires_in_secs": 3600,
+                "terms": simple_service_terms("Brake repair", 4500),
+            }),
+        )
+        .await;
+    let quote_x_id = quote_x["record_id"].as_str().unwrap().to_string();
+    let quote_y_id = quote_y["record_id"].as_str().unwrap().to_string();
+    assert!(wait_delivered(&node_x, quote_x["message_id"].as_str().unwrap()).await);
+    assert!(wait_delivered(&node_y, quote_y["message_id"].as_str().unwrap()).await);
+
+    node_x.rpc_ok("transaction.sync", json!({ "conversation": conv_x })).await;
+    node_y.rpc_ok("transaction.sync", json!({ "conversation": conv_y })).await;
+
+    // Each person accepts the other person's quote.
+    let accept_x =
+        node_x.rpc_ok("agreement.accept", json!({ "quote_record_id": quote_y_id })).await;
+    let accept_y =
+        node_y.rpc_ok("agreement.accept", json!({ "quote_record_id": quote_x_id })).await;
+    assert!(wait_delivered(&node_x, accept_x["message_id"].as_str().unwrap()).await);
+    assert!(wait_delivered(&node_y, accept_y["message_id"].as_str().unwrap()).await);
+
+    let both_agreed = wait_until(Duration::from_secs(60), || async {
+        node_x.rpc_ok("transaction.sync", json!({ "conversation": conv_x })).await;
+        node_y.rpc_ok("transaction.sync", json!({ "conversation": conv_y })).await;
+        let x_own = node_x.rpc_ok("agreement.get", json!({ "quote_record_id": quote_x_id })).await;
+        let x_other =
+            node_x.rpc_ok("agreement.get", json!({ "quote_record_id": quote_y_id })).await;
+        let y_own = node_y.rpc_ok("agreement.get", json!({ "quote_record_id": quote_y_id })).await;
+        let y_other =
+            node_y.rpc_ok("agreement.get", json!({ "quote_record_id": quote_x_id })).await;
+        x_own["state"] == "agreed"
+            && x_other["state"] == "agreed"
+            && y_own["state"] == "agreed"
+            && y_other["state"] == "agreed"
+    })
+    .await;
+    assert!(both_agreed, "both deals reach agreed on both nodes");
+
+    let author_side = node_x.rpc_ok("quote.get", json!({ "quote_id": quote_x["quote_id"] })).await;
+    let counterparty_side =
+        node_x.rpc_ok("quote.get", json!({ "quote_id": quote_y["quote_id"] })).await;
+    assert_eq!(author_side["mine"], true, "X wrote one quote");
+    assert_eq!(counterparty_side["mine"], false, "X accepted the other");
+}
+
 async fn wait_both_agreements_closed(
     node_x: &Node,
     node_y: &Node,
@@ -592,6 +664,15 @@ async fn refused_superseded_acceptance_shows_on_that_version() {
     })
     .await;
     assert!(x_refused, "X files refusal snapshot with quote-superseded on version 1");
+
+    for (node, conv) in [(&node_x, &conv_x), (&node_y, &conv_y)] {
+        let thread = node.rpc_ok("transaction.thread", json!({ "conversation": conv })).await;
+        let cards = thread["cards"].as_array().unwrap();
+        let v1 = cards.iter().find(|c| c["record_id"] == q1_rec_id).expect("version 1 card");
+        let v2 = cards.iter().find(|c| c["record_id"] == q2_rec_id).expect("version 2 card");
+        assert_eq!(v1["deal_state"], "not-formed", "version 1 shows its refusal");
+        assert_eq!(v2["deal_state"], "quoted", "version 2 is still quoted");
+    }
 
     let accept_v2 =
         node_x.rpc_ok("agreement.accept", json!({ "quote_record_id": q2_rec_id })).await;
