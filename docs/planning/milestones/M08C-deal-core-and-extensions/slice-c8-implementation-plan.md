@@ -640,10 +640,9 @@ no single "cancel all" method.
 ### Step 6 — Hub tests (T10)
 
 `cd crates/roym_web/ui && TZ=UTC npx vitest run
-src/listings/as_listed_section.test.ts src/screens/messages.test.ts
+src/listings/as_listed_section.test.ts src/screens/messages_as_listed.test.ts
 src/screens/listings.test.ts src/listings/editor.test.ts` (then return
-the shell to the repo root). Run `messages.test.ts` only if the new case
-goes there; otherwise run its new sibling.
+the shell to the repo root).
 
 ### Step 7 — Two-node tests (T1, T4)
 
@@ -733,7 +732,7 @@ replaced by Deviation bullets and backlog rows.
 | T7 | AG-20 | new `RT/tests/refuse/terms.rs`, with `mod terms;` in `refuse.rs` and the helpers of `refuse/helpers.rs` | `a_half_whose_terms_differ_is_not_filed` | The counterparty's node files a countersigned half whose `terms` differ from the held quote by one field. `transaction.sync` stores the card as filed but refused: the card row exists, `refused` is true, and `reason` is "terms differ from the quote". The agreement row and the progress snapshot do not change, and nothing is countersigned. Change one field so the other checks of `validate_receipt_against_quote` ("names the wrong parties", "accepted after the quote expired") are not what fails |
 | T8 | AG-44 | `RT/tests/as_listed_accept.rs` (454) | `a_quote_with_a_missing_disclosure_is_shown` | An as-listed quote whose card leaves out one disclosure is not accepted with no person; it shows as a normal quote |
 | T9 | AG-45 | `RT/tests/as_listed_owner.rs` (639); if it would pass 800 lines, a new sibling `as_listed_cancel.rs` with `mod as_listed_cancel;` in `app/tests.rs` | `cancel_of_unconfirmed_instant_agreements_frees_their_places`; `a_full_slot_still_gets_an_instant_quote` | First: there is no single "cancel all" method. The Hub loops over `deal.as-listed-status`'s `open_instant` and calls `agreement.cancel` once for each (`listings.ts:236-247`). The service test cancels each id through `agreement.cancel`, then `deal.as-listed-status` has an empty `open_instant` and the `cap-reached` line is gone. The Hub loop is T10 case (3). Second: the owner's node answers an instant quote although the slot is full (no `waiting` in `deal.as-listed-status`, no confirm-first fallback). The `not-formed, slot-taken` end is the writer's decision, already covered by `losing_the_last_seat_ends_not_formed`. Use the scheduling stub of `hooks_fake.rs` if the fixture needs it |
-| T10 | AG-45 | `UI/listings/as_listed_section.test.ts` (68); `UI/screens/messages.test.ts` (1201) or a new sibling; `UI/screens/listings.test.ts` (211) | three cases | (1) In `as_listed_section.test.ts`: `transaction.signing-status` is not installed; `instant` is disabled and `listing-instant-needs-signing` is shown. The existing cases all stub `installed`. (2) In `messages.test.ts` (check the 800-line rule; use a new sibling file if it would pass): one case per reason of `asListedReasonText` (`messages.ts:950-996`), or one table case over the six keys, and one case for the counterparty's waiting line (`messages-waiting-for-other-side`, `deal_state: accepted`). (3) In `screens/listings.test.ts`: the `cap-reached` line, and the cancel loop (one `agreement.cancel` per id of `open_instant`; a refused id is not counted). Keep the existing AG-45 Hub files `as_listed_section.test.ts` and `editor.test.ts` in the Test column |
+| T10 | AG-45 | `UI/listings/as_listed_section.test.ts` (68); new `UI/screens/messages_as_listed.test.ts` (`messages.test.ts` is 1,201 lines and must not grow); `UI/screens/listings.test.ts` (211) | three cases | (1) In `as_listed_section.test.ts`: `transaction.signing-status` is not installed; `instant` is disabled and `listing-instant-needs-signing` is shown. The existing cases all stub `installed`. (2) In the new `messages_as_listed.test.ts`: one case per reason of `asListedReasonText` (`messages.ts:950-996`), or one table case over the six keys, and one case for the counterparty's waiting line (`messages-waiting-for-other-side`, `deal_state: accepted`). (3) In `screens/listings.test.ts`: the `cap-reached` line, and the cancel loop (one `agreement.cancel` per id of `open_instant`; a refused id is not counted). Keep the existing AG-45 Hub files `as_listed_section.test.ts` and `editor.test.ts` in the Test column |
 | T11 | AG-49 | `RT/tests/as_listed_owner.rs`; `RT/tests/as_listed_accept.rs` | `a_changed_offering_answers_from_the_current_version`; `a_declined_or_withdrawn_enquiry_is_never_accepted_with_no_person` | First: the owner changes the listing after the tap; the quote is built from the current version, so the counterparty shows it as a normal quote. Second: one test with two cases for the two storage forms of the same `declined()` function (`as_listed_ops/accept.rs:214`): the enquiry pointer's `declined_at_secs`, and a `DeclineRow` in the ledger. Each shows the quote as a normal quote with reason `withdrawn`; it is not signed with no person |
 | T12 | AG-50 | `RC/services/tests.rs` (250) | `conversation_declares_no_dependency_on_transaction` | Reads `app/roym.toml` as the other tests there do. The `conversation` table's `depends_on` does not name `transaction`. A sibling call (`call_sibling`) uses `CallTarget::Dependency`, and `HostState::resolve_target` (`crates/sandbox_wasm/src/host_capabilities/capabilities_proxy.rs`) refuses an unbound dependency in both builds (`DependencyNotBound`). So a call from `conversation` to `transaction` needs the declaration. Step 1 confirms this before the test is written |
 | T13 | EX-4 | `RT/tests/extension.rs` (300) | change `scheduling_and_one_shot_pass_the_same_states` | Record the `(CommitmentState, AgreementState)` pair after each step for each deal, and compare the two lists, not only the last pair. Rename only if the name no longer says what it checks |
@@ -754,8 +753,9 @@ nodes. No new Playwright case.
   the same `tests/` folder, with its `mod` line in `app/tests.rs`.
 - `RC/presentation/tests.rs` is 657 lines; T2 adds about 70 and stays
   under 800. If it would pass, use the sibling and its `mod` line.
-- `UI/screens/messages.test.ts` is 1201 lines, already over 800. Put the
-  T10 cases in a new sibling test file; do not grow it.
+- `UI/screens/messages.test.ts` is 1,201 lines, already over 800. Put the
+  T10 cases in the new `UI/screens/messages_as_listed.test.ts`; do not
+  grow `messages.test.ts`.
 - `RT/tests/accept.rs` (732) and `settle.rs` (739) get nothing.
 - `ST/roym_deal_e2e.rs` 605 + T1 and T4 (about 80) stays under 800.
 - The agreements doc is 1,541 lines; the file-length check covers source
