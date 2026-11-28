@@ -516,3 +516,518 @@ sibling.
 - The status.md C8 row and plan sections 2.2 points 1 and 2 still say the
   plan "starts only after PR #400 merges". It is merged now. This is only
   old wording; step 0.1 handles it.
+
+## Code review round 1 — Claude Opus 5.5, 2026-11-28
+
+This is the first code review of slice C8 (close-out), PR #403 (draft),
+branch `feat/m08e-c8-closeout` at `00bdf928`, main checkout (not a
+worktree), `git pull` up to date. The diff is `git diff
+origin/main...HEAD` (37 files). The code was written by Deepseek V4.1.
+There was no earlier code review, so new findings start at R1.
+
+The branch sits on PR #402 (`fix/as-listed-declined-lookup`, one commit
+`24cf96a3`, written by the owner). Its commit is the first commit of this
+branch, so this round also reviews it.
+
+**T8 checklist.** The owner's answer to Q1 asks this review to use the T8
+checklist ("Close a milestone", `prompt-templates.md`). This round does.
+Each of its points is under "Checked and found correct" or in a finding:
+(1) every slice row in status.md is "Merged" with a PR, except C8 itself;
+(2) the change docs that name M08C are the four in the prompt, plus
+`roym-multilingual` (`done`, gets its bullet), `demo-stories` and
+`roym-open-foundation` (both `done`; their M08C lines are history, no
+change needed); (3) criteria: see the table checks below and R1, R4, R5,
+R11, R13; (4) living docs: R2, R6, R7; (5) backlog: checked, below;
+(6) demo: stories 20, 50 and 60 are named, and C8 shows nothing new;
+(7) task.md, `M08-overview.md` and `roadmap.md` mark M08C done (R3 is
+about one claim there); (8) the one code gap was fixed by the owner in
+PR #402, not in this PR.
+
+**CHANGE_DOCS.** The prompt names `roym-roym-message-forwarding`. That
+directory does not exist; I read
+`docs/planning/changes/roym-message-forwarding/change.md`.
+
+**CI.** `gh pr checks 403` on `00bdf928` (run 46173079467): "Lints,
+licenses & checks", Playwright E2E and the CLA check **passed**. Test 1/6
+to 6/6 were still **pending**. So CI does not yet prove that the full
+Rust suite passes on this branch. `gh pr checks 402` (run 46171358479):
+all ten jobs passed, the six test shards included.
+
+**Tests I ran** (targeted only; the tree was clean after each):
+
+- `cargo nextest list`: `syneroym-roym-transaction` 299 tests,
+  `syneroym-roym-core` 612, `syneroym-substrate --test roym_deal_e2e` 6.
+  These match the C8 row. The roym WASM artifacts in `target/` were built
+  today, after the last product change (`24cf96a3`), so the
+  `roym_artifacts_present()` guard of the two-node tests does not skip.
+- A temporary print in `cancel_of_unconfirmed_instant_agreements_frees_their_places`:
+  before the cancels `waiting` is `["cap-reached"]`, after them it is
+  `[]` (see R8).
+- A temporary test in `decide.rs` that drives a real `not-formed`
+  `quote-expired` decision with `decide::run` and then calls `quote.set`
+  for a new version. The answer is `quote-ended`, not
+  `quote-already-accepted` (see R1).
+
+### Checked and found correct
+
+- **PR #402.** The fix is right. Both stores of a decline are keyed by the
+  enquiry's own id: the `enquiries` pointer (`put_row(host, ENQUIRIES,
+  &ep.enquiry_id, …)` in `sync/decline.rs` and `enquiry_ops.rs`) and the
+  ledger row (`decline_id(&deal)` where `deal` is `e_payload.enquiry_id`
+  in `decline_ops.rs` and `payload.deal` in `sync/decline.rs`). The old
+  code used the enquiry record id, which is the key of the `as_listed`
+  row only. `verify_enquiry` allows expired certificates, so a held
+  enquiry verifies later too. The new test fails with the old lookup (the
+  commit says so; the two cases set exactly the two keys). Smaller points
+  are in R9.
+- **No other product change.** `git diff --name-only 24cf96a3...HEAD --
+  ':!*.md' ':!**/tests/**' ':!**/tests.rs' ':!*.test.ts'` prints only
+  `xtask/src/duplication.rs` (the ratchet, 7.0 → 6.9). No wire, method,
+  error code or stored row changes. No WASM difference can hide in
+  test-only code.
+- **Test names and paths.** I took every snake_case name in the Test
+  column of every `AG-*`, `EX-*`, `FW-*` and `VX-*` row (111, 67, 10 and 1
+  names) and ran `git grep -w -F 'fn <name>'`: all exist. Every file path
+  in those columns exists, except one (R5).
+- **The new tests, against plan section 7.1.** T1
+  (`each_party_quotes_the_other_and_both_deals_agree`) accepts both cross
+  quotes and waits for `agreed` on both nodes, and checks `mine` for each
+  side. T2 adds `ended-unconfirmed` with `claimed: false`, `failed` with
+  `reservation-lost` and `cancelled` with `other-commitment-failed`. T3
+  reaches `quote-author-only` in `cancel_at` (the owner is not the row's
+  `quote_author_did`) and checks that the row and `seq` do not change. T4
+  checks the version-1 card `not-formed` and the version-2 card `quoted`
+  on both nodes. T6's `refuse_confirm_number` counts per method from 0
+  (`seen` in `FakeScheduling::handle`), so `1` refuses only the second
+  confirm, and the test checks both releases. T7 checks the stored,
+  refused card with reason "terms differ from the quote", no agreement row
+  and no snapshot. T8 drops one disclosure and sees `not-disclosed`. T10's
+  three Hub cases test the signing gate, the six reason lines, the waiting
+  line, the cap line and the cancel loop (a refused id is not counted).
+  T12 reads `roym.toml`. T13 records the state pair after each of the four
+  steps and compares the lists.
+- **The AG-9 Deviation** (D-M08C8-5) matches `cancel_at`
+  (`progress_ops.rs`) and its test.
+- **D-M08C8-3.** The eight VX pointers are the plan's, row by row.
+- **D-M08C8-4.** Every Differences row has its target edit, except the
+  FW-7 pointer (R11) and the integrated spec part of "Agreement life"
+  (R6). The card count says ten in all three places, and matches
+  `CARD_TYPES`. "barter" is gone from the overview and the extensions
+  doc.
+- **D-M08C8-6.** The multilingual bullet is at the end of its Deviations;
+  `QuoteTranslation` and `RequestPayload` do not exist; `listing.rs` and
+  `person.rs` keep `translations`.
+- **Front matter.** `roym-agreements` and `roym-extensions` are `done`
+  with `living-docs-touched` and `demo:` filled; the overview stays
+  `draft` with its M08C task ticked. "Lints, licenses & checks" passed, so
+  `check-change-docs` passes.
+- **Living docs.** The developer guide's `availability.*` paragraph
+  matches `crates/roym_scheduling/src/app/availability.rs` and
+  `roym_core::method::scheduling` (fields and answers). The `formed_as`
+  values match `FormedAs`. The requirements spec's commitment states match
+  `CommitmentState`, and the cancel rule matches `apply_cancel`. The
+  traceability rows say seven services and link `roym_scheduling`. The
+  step 9 grep (`barter`, `BookingMode`, `request.set`, `request.*`,
+  `BookingProgressPayload`, `InteractionReceipt`) over the seven living
+  docs finds nothing. No added living-doc line names a slice or change
+  doc.
+- **Backlog.** The rows of plan section 8 are updated as planned: the
+  as-listed row targets M08D with its trigger, the "withdraw a sent quote"
+  row is narrowed and drops `D-06C-3`, `enquiry.set` is renamed, the demo
+  row lists the six stories, `RECORD_TYPES` has no line numbers. task.md
+  section 7 has its Result column. PR #402 closes its own gap, so no new
+  row is needed.
+- **Hindi table.** Every key that an unreviewed slice added or changed is
+  in the table (I compared the `+key =` lines of each squash commit since
+  `3dfada58` with the table: none is missing). See R12 for keys that
+  should not be there.
+- **AGENTS.md rules.** Every changed test file is under 800 lines (the
+  largest is `decide.rs`, 759). No new test function is over 100 lines.
+  No added code line names a plan, slice or review id. Imports are
+  grouped; the new code has no long inline paths, except the
+  `syneroym_roym_core::progress::AgreementState` and
+  `syneroym_roym_core::transaction::QuotePayload` paths in
+  `refuse/version.rs` (fold into R1's fix). The duplication ratchet is
+  lowered to match (6.69%).
+
+### Counts
+
+Round 1: blocker 0, major 3 (R1, R2, R3), minor 10 (R4 to R13).
+**13 open.**
+
+### Process note (no finding)
+
+PR #403 holds the commit of PR #402. Merge #402 first. If it is
+squash-merged, rebase #403 on the new `main`, so the fix is not applied
+twice.
+
+### R1 — The AG-35 Deviation is false for `quote-expired`, and its test cannot tell an ended deal from an open one (major)
+
+*Where:* `docs/planning/changes/roym-agreements/change.md:1535` (the AG-35
+bullet) and the AG-35 row (`:127`);
+`crates/roym_transaction/src/app/tests/refuse/version.rs:308`
+(`revision_after_a_deal_end_is_refused_with_its_real_code`, the seeded
+row at `:354`); `crates/roym_transaction/src/app/decide.rs:102` and `:217`
+(`handle_refusal` writes `refused:<half>`);
+`crates/roym_transaction/src/app/decline_ops.rs:360`.
+
+*Problem.* The bullet says that a `not-formed` deal with a deal-level
+reason "(`slot-taken`, `quote-expired`, an extension reason)" has a filed,
+unrefused counterparty half, so `quote.set` answers
+`quote-already-accepted`. For `quote-expired` this is false. The writer
+ends such a deal through `handle_refusal`, which writes the row
+`refused:<counterparty half record id>`. `has_unrefused_counterparty_half`
+skips a half that has this row. So `quote.set` goes on to
+`is_deal_ended`, which is true, and answers `quote-ended`. Only
+`slot-taken` and the extension reasons (through `handle_not_formed`)
+write no `refused:` row.
+
+The test did not catch this because it does not reach any end. It writes
+an `AgreementRow` by hand with a counterparty half and a `state`. The
+first check in `quote.set` looks only at the half and the `refused:`
+row, never at `state`. The test passes the same with `state:
+Some(AgreementState::Agreed)`: it proves the existing
+`revision_after_acceptance_is_refused` again, three times. The
+Deviation's "Different from the C8 plan" bullet says seeding is enough
+because "the criterion is what `quote.set` answers after an end". But the
+answer depends on the rows the real end writes (`refused:`), which the
+seed leaves out. That is exactly the case that is wrong.
+
+*Failure case.* I drove a real `quote-expired` end with `decide::run` after
+the quote's expiry: the row is `not-formed`, `quote-expired`. A new
+version through `quote_ops::set_at` answers
+`{"code":-32602,"message":"quote-ended"}`. The Deviation tells a reader
+`quote-already-accepted`.
+
+*Fix.* (1) In the AG-35 bullet, remove `quote-expired` from the list. Say
+that a `not-formed` deal whose half was refused by the writer
+(`quote-expired`, `quote-superseded`, `quote-already-agreed`) answers
+`quote-ended`, and only `cancelled`, `closed`, and `not-formed` with
+`slot-taken` or an extension reason answer `quote-already-accepted`.
+(2) Make the test reach the ends with the rows they really write:
+`cancelled` with `progress_ops::cancel_at` on an agreed deal (as
+`cancel.rs` does), `not-formed` `slot-taken` with `decide::run` and the
+reserve stub (as `losing_the_last_seat_ends_not_formed`), and add a
+`not-formed` `quote-expired` case with `decide::run` after the expiry that
+asserts `quote-ended`. `closed` can stay seeded if driving it is long,
+but then say so in the doc comment. (3) Rewrite the "Different from the
+C8 plan" bullet to match. (4) While editing `version.rs`, import
+`AgreementState` and `QuotePayload` instead of the two inline
+`syneroym_roym_core::…` paths.
+
+*Status:* Open
+
+### R2 — The integrated spec's records table still leaves out `deal-decline` and `step`, and its paragraph about the missing types is false (major)
+
+*Where:* `docs/roym-integrated-experience-spec.md:478-494` (the table
+"Records and what each one proves") and `:511-515`; plan section 9
+("Records table … add `deal-decline` and `step` … The paragraph at
+`:508` to `:512` … name the card types that are not in the records
+list, from the code"); `crates/roym_core/src/record.rs` (`RECORD_TYPES`).
+
+*Problem.* Plan section 9 lists this edit, and the exit criterion says
+every statement of section 9 is true. The branch does not touch the
+table. `RECORD_TYPES` holds `deal-decline` and `step`, and both are
+signed records a person makes, but the table that says what each signed
+record proves has no row for them. The paragraph under it says "Two
+types in the card table carry a *Signed by* column but are not in the
+list above", naming `payment-request` and `agreement-progress`. With
+`deal-decline` and `step` also missing, that count is wrong.
+
+*Failure case.* A reader asks what a signed `deal-decline` proves (for
+example, that the counterparty withdrew an enquiry at a stated time). The
+spec that is meant to say this for every record has no answer, and its
+own paragraph says only two types are left out.
+
+*Fix.* Add the two rows: `deal-decline` (signed by the decliner; proves
+that this party declined this quote or enquiry, or withdrew its own
+enquiry, at this time; does not prove why) and `step` (signed by the
+party the extension's manifest allows; proves that this party recorded
+this step for this commitment; does not prove the work happened). Then
+rewrite the paragraph from the code: which card types of `CARD_TYPES` are
+not in the table (`payment-request`, `agreement-progress`) and why. Add
+the spec to the agreements doc's `living-docs-touched` if it is not
+there (it is).
+
+*Status:* Open
+
+### R3 — task.md says `mise run verify` passed, but no run is recorded, and the CI test shards had not finished (major)
+
+*Where:* `docs/planning/milestones/M08C-deal-core-and-extensions/task.md:442`
+("`mise run verify` passed"); `status.md:30` (the C8 row); plan step 11.4
+and the exit criterion "`mise run verify` with no `--skip` passes; the
+result is in the C8 row"; AGENTS.md "Mandatory Pre-Completion
+Verification".
+
+*Problem.* The C8 row lists only targeted runs (`roym-transaction`,
+`roym_deal_e2e`, Vitest, `roym-core`, the four xtask checks, clippy) and
+says "CI runs the full suite on push". It records no `mise run verify`
+run. task.md states that it passed. At review time `gh pr checks 403`
+shows the six test shards still pending, so CI does not show it either.
+The row also says "The 13 rows of the plan's section 3 that had no test",
+and task.md says "thirteen rows". The plan (after P10) says 12 rows (11
+AG rows and EX-4) and 13 tests.
+
+*Failure case.* M08C is marked done in task.md, the overview and the
+roadmap on the strength of a verify run that nobody can find. If a test
+shard fails, the done docs already say it passed.
+
+*Fix.* Run `mise run verify` with no `--skip` on the final commit (in the
+background, sandbox off), and write its summary line into the C8 row, or
+cite the CI run id once all shards pass. Until then, remove "`mise run
+verify` passed" from task.md. Change "13 rows" and "thirteen rows" to
+"12 rows" (13 new tests).
+
+*Status:* Open
+
+### R4 — The AG-45 Test column dropped three tests that exist, and names none for "a full slot ends `not-formed`" (minor)
+
+*Where:* `docs/planning/changes/roym-agreements/change.md:161` (AG-45);
+plan section 3.1, row AG-45.
+
+*Problem.* The plan's AG-45 line names
+`instant_needs_an_offering_open_to_anyone`
+(`crates/roym_core/src/listing/as_listed/tests.rs:78`),
+`the_cap_makes_an_instant_offering_wait` and
+`a_failing_certificate_makes_the_offering_wait`
+(`as_listed_owner.rs:246`, `:312`). The last one is the real name of the
+wrong `a_failing_certificate_on_transaction_answers_as_confirm_first` on
+`main`, so it was meant to replace it. The new column has none of the
+three. These are the only tests of three parts of the criterion:
+`open_to` must be `anyone`, the owner's node waits at `instant_cap`, and
+it waits while signing fails. The criterion's "A full slot ends
+`not-formed` with `slot-taken`, with no fallback" is the writer's
+decision; the plan says `losing_the_last_seat_ends_not_formed` covers it,
+but that name is not in the column either.
+
+*Failure case.* A reader checks AG-45's "otherwise it refuses with
+`instant-not-allowed`" for `open_to` other than `anyone` and finds no
+test named for it, though one exists.
+
+*Fix.* Add the three names to the Unit and Service parts of the AG-45
+column, and `crates/roym_transaction/src/app/tests/decide.rs`
+(`losing_the_last_seat_ends_not_formed`) for the full-slot end.
+
+*Status:* Open
+
+### R5 — The AG-12 Test column names a file that does not exist (minor)
+
+*Where:* `docs/planning/changes/roym-agreements/change.md:126` (AG-12).
+
+*Problem.* The column names
+`crates/roym_transaction/src/app/tests/sync/tests.rs`
+(`test_progress_fork_detection`). The test is in
+`crates/roym_transaction/src/app/sync/tests.rs:12`. The C8 row says every
+name was checked with `git grep`; the name was, the path was not.
+
+*Failure case.* A reader opens the named path and finds nothing.
+
+*Fix.* Use `crates/roym_transaction/src/app/sync/tests.rs`. Check the
+paths of every column with a loop like the names loop (`[ -e <path> ]`).
+
+*Status:* Open
+
+### R6 — The new state diagram puts `expired` and `not-formed` under the wrong states (minor)
+
+*Where:* `docs/roym-integrated-experience-spec.md:545-548`.
+
+*Problem.* The diagram draws `declined` under `quoted`, `expired` under
+`accepted`, and `cancelled / not-formed` under `agreed`. A quote expires
+while it is `quoted` (nobody accepted). `not-formed` is the writer's
+decision on an `accepted` deal (`slot-taken`, `quote-expired`,
+`quote-superseded`); an `agreed` deal never becomes `not-formed`
+(`AgreementState::NotFormed` is only set by the decision). Only
+`cancelled` follows `agreed`. `declined` also follows `enquiry` (an
+enquiry decline or withdrawal).
+
+*Failure case.* A developer reads the diagram and writes Hub code that
+expects `not-formed` after `agreed`, or `expired` only after an
+acceptance.
+
+*Fix.* Draw `declined` and `expired` under `quoted` (and `declined` also
+from `enquiry`), `not-formed` under `accepted`, and `cancelled` under
+`agreed`. Check it against `deal_state` in `transaction.thread`.
+
+*Status:* Open
+
+### R7 — The architecture doc's list of `transaction` collections is not complete, and one word changed meaning (minor)
+
+*Where:* `docs/system-architecture.md:1159` and `:1270`;
+`crates/roym_transaction/src/app.rs` (the collection constants).
+
+*Problem.* (1) The sentence "`transaction` keeps its state in …" reads as
+the full list, but it leaves out `sync_state`, `drive_state` and
+`drive_pending`, which `app.rs` defines and `ensure_collections` creates.
+The plan says "Step 9 reads the full list from the code before writing."
+(2) "The signing `agreement-progress` snapshot writes the reason" was
+"signed" on `main`; "signing" is not a word that fits a snapshot.
+
+*Failure case.* An operator who restores a node from the doc's list
+misses the driver's state.
+
+*Fix.* Add the three collections (or say "among others" and name only the
+ones the sentence needs). Change "signing" back to "signed".
+
+*Status:* Open
+
+### R8 — Two new as-listed tests prove less than their names say (minor)
+
+*Where:* `crates/roym_transaction/src/app/tests/as_listed_owner.rs:691`
+(`a_full_slot_still_gets_an_instant_quote`, `:718`, `:723`);
+`crates/roym_transaction/src/app/tests/as_listed_cancel.rs:48`, `:69`.
+
+*Problem.* (1) The full-slot test fills the slot with
+`f.scheduling.take_seat`, then replaces the fake's `reservation.prepare`
+with its own stub. The answer path calls only `prepare` (`answer.rs`,
+`SlotCheck`), and neither the fake's nor the real `prepare`
+(`roym_scheduling/src/app/prepare.rs`) reads seats. So `take_seat` has no
+effect, and the test passes the same with a free slot. What it really
+shows is "the answer reserves nothing and does not look at seats". (2)
+The cancel test asserts after the cancels that no waiting row has
+`cap-reached`, but never asserts that one had it before. My probe shows
+it did (`["cap-reached"]` before, `[]` after), so the test works today,
+but a change to the fixture that stops the cap line from showing would
+leave the last assert true for the wrong reason.
+
+*Failure case.* (1) A later change makes `prepare` refuse full slots (so
+the owner's node quotes into a slot it knows is full no more). The test
+still passes, because its stub never looks. (2) The cap rule changes
+and the `waiting` list is empty from the start; the test still passes.
+
+*Fix.* (1) Keep the fake's `prepare` (give the listing the fake's
+`FAKE_LISTING` id and window, as the other slot tests do), so the seat
+state is the fake's real state; or drop `take_seat` and rename the test
+to what it checks (for example
+`the_answer_quotes_a_slot_without_reserving_it`). (2) Add
+`assert!(before.waiting.iter().any(|w| w.reason == "cap-reached"))`
+before the cancels.
+
+*Status:* Open
+
+### R9 — PR #402: the new helper copies an existing one, and its fallback key can never match (minor)
+
+*Where:* `crates/roym_transaction/src/app/as_listed_ops/accept.rs:222`
+and `:238` (`held_enquiry_id`);
+`crates/roym_transaction/src/app/as_listed_ops/status.rs:160`
+(`held_enquiry`); `crates/roym_transaction/src/app/tests/as_listed_accept.rs:521`.
+
+*Problem.* (1) `held_enquiry_id` reads `ENQUIRY_HISTORY`, decodes UTF-8
+and runs `verify_enquiry`, the same body as `status.rs`'s
+`held_enquiry` (which also returns the issuer). AGENTS.md asks to reuse
+an existing helper. (2) When the envelope is missing or does not verify,
+`declined` falls back to the enquiry record id. No decline store is
+keyed by a record id, so this lookup always answers "not declined", and
+the auto-accept goes on to sign. The commit says the fallback keeps
+"no other caller" changed, but `declined` has one caller. On today's
+paths the envelope is stored before the `as_listed` row, so the case is
+rare (a backup import of the row without its history is the likely
+one); still, the check fails open. (3) The second test case writes a
+`DeclineRow` whose `deal` is the record id; a real row has the enquiry
+id there (`payload.deal`). The lookup reads only the key, so the test
+still proves the fix, but the fixture shows a row the code never writes.
+
+*Failure case.* A restored node holds an `as_listed` row whose enquiry
+envelope is missing, and a decline row for that enquiry. The next
+driver pass signs the quote with no person at the screen.
+
+*Fix.* Move one `held_enquiry` helper to `as_listed_ops` (the parent
+module) and call it from `status.rs` and `accept.rs`. When it answers
+`None`, make `auto_accept` show the quote (`not-complete`, which it
+already uses when the listing does not verify) instead of looking up a
+key that cannot match. Set `deal: enquiry2_id.clone()` in the test row.
+
+*Status:* Open
+
+### R10 — An AG-49 test asserts "no decline" under a key no decline uses (minor, pre-existing)
+
+*Where:* `crates/roym_transaction/src/app/tests/as_listed_owner.rs:563`
+(`a_resumed_answer_whose_consent_passed_ends_without_a_card`), the
+assert at `:602-607`. Named in AG-49's Test column by C8.
+
+*Problem.* This is the same key mistake that PR #402 fixed in product
+code. The test asserts that `LEDGER` has no row at
+`decline_ops::decline_id(&enquiry)`, where `enquiry` is the enquiry
+**record** id (from `tap`). The owner's decline is keyed by the enquiry
+id (`resolve_declined_target` answers `e_payload.enquiry_id`), so this
+row can never exist, and the assert is always true. The test's claim
+"the owner sends no decline card for a tap that ended" is not checked.
+
+*Failure case.* A change makes the owner's node send a `deal-decline` for
+a tap whose consent passed. The test still passes.
+
+*Fix.* Derive the enquiry id (`transaction::derive_enquiry_id(CONVERSATION,
+&peer_did, 1)`, as PR #402's test does) and use it for the key, or,
+better, assert that `f.host.sent_cards()` holds no `deal-decline` card.
+
+*Status:* Open
+
+### R11 — The FW-7 row has no "Narrowed" pointer, but the Differences row says it is done (minor)
+
+*Where:* `docs/planning/changes/roym-message-forwarding/change.md:72`
+(FW-7); `docs/planning/changes/roym-agreements/change.md`, Differences
+row "FW-7 … Done (C8)"; plan D-M08C8-1, D-M08C8-4 and section 3.3 ("C8
+adds no `FW-*` text, except the FW-7 pointer of D-M08C8-4").
+
+*Problem.* FW-7's criterion says a forwarded quote "verifies as it does
+today", and the forwarding doc's Deviation "Forwarded records (FW-7)"
+narrows it (visible fields only). D-M08C8-1 says a narrowed row ends with
+"Narrowed: see Deviations, \"<bullet title>\"." The FW-7 Test column has
+no such line, and the forwarding doc is not in the diff. The Differences
+row is still marked "Done (C8)".
+
+*Failure case.* A reader of FW-7 alone expects a forwarded quote to show
+its price.
+
+*Fix.* Add `Narrowed: see Deviations, "Forwarded records (FW-7)".` (with
+the bullet's exact title) to the FW-7 Test column.
+
+*Status:* Open
+
+### R12 — status.md: the C3c2 sentence is missing, and the Hindi table holds keys the owner already reviewed (minor)
+
+*Where:* `docs/planning/milestones/M08C-deal-core-and-extensions/status.md:21`
+(C3c2), `:30` (C8), `:35` (the table header); plan step 10.3 and its exit
+criterion ("the C3c2 row says its review was not recorded").
+
+*Problem.* (1) The C3c2 row has no sentence about its Hindi review. (2)
+The table header says it lists the changed keys "minus the keys that a
+status row above says the owner reviewed (C2a, C3b1, C3b2, C4b, C6b)".
+It has 156 keys. The keys that the unreviewed commits (C1b, the Engage
+fix, C3a1, C3c2, C4a, C7a, C7b) add or change, minus the ones a reviewed
+commit changed later, are 106. About 49 rows come only from reviewed
+slices, for example `commitment-failure-title` and
+`commitment-state-failed` (C3b2), `quote-size-line` (C2a) and
+`receipt-quote-by`. The owner will review more than needed; the header
+does not say what was done. (3) The C8 row's "Plan review by" says
+"round 1", but there were two rounds (both Claude Sonnet 5.5).
+
+*Failure case.* The owner trusts the header and thinks the C3b2 messages
+were never reviewed, or spends time on 49 rows again.
+
+*Fix.* Add the plain sentence to the C3c2 row. Rebuild the table from the
+per-commit diff (keys of reviewed commits out), or change the header to
+say what it holds. Write "rounds 1, 2" in the C8 row.
+
+*Status:* Open
+
+### R13 — The EX-17 cell says the slot search is clean, but `catalog` still describes itself as holding availability (minor)
+
+*Where:* `docs/planning/changes/roym-extensions/change.md:94` (EX-17);
+`crates/roym_catalog/src/app.rs:5`.
+
+*Problem.* The cell says the search "finds no `availability`, `booking`
+or `seat` code in `crates/roym_catalog/src`". The catalog module doc
+still says the service holds "unsigned availability state". That was
+true before availability moved to `scheduling`. It is a comment, not
+code, but it is a false statement in the crate the criterion is about,
+and the cell's result hides it.
+
+*Failure case.* A developer reads the catalog module doc and looks for
+availability there.
+
+*Fix.* C8 changes no product code, so either say in the EX-17 cell that
+one stale module comment names availability and add a backlog row to fix
+it, or let the fix session change that one doc comment (a comment-only
+change) with the owner's OK.
+
+*Status:* Open
