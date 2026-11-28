@@ -11,9 +11,10 @@ pub(crate) use answer::{
     answer_waiting,
 };
 pub(crate) use status::{AsListedStatusInput, AsListedStatusOutput, as_listed_status};
-use syneroym_roym_core::{paging, progress::FormedAs};
+use syneroym_app_host::AppHost;
+use syneroym_roym_core::{envelope::Response, paging, progress::FormedAs, transaction};
 
-use super::{AGREEMENTS, AgreementRow};
+use super::{AGREEMENTS, AgreementRow, ENQUIRY_HISTORY, get_bytes};
 
 /// How long an instant agreement counts as open for the cap. A deal nobody
 /// touched for a week no longer holds a place.
@@ -46,8 +47,28 @@ pub(crate) fn is_open_instant(row: &AgreementRow, listing_id: &str, now: u64) ->
     row.agreed_at_secs.is_some_and(|at| now.saturating_sub(at) < OPEN_INSTANT_SECS)
 }
 
+/// The enquiry behind a held as-listed tap, with the issuer that signed it.
+/// `None` when the envelope is missing or does not verify.
+pub(crate) async fn held_enquiry<H: AppHost>(
+    host: &H,
+    record_id: &str,
+    now: u64,
+) -> Result<Option<(transaction::EnquiryPayload, String)>, Response> {
+    let Some(bytes) =
+        get_bytes(host, ENQUIRY_HISTORY, record_id).await.map_err(Response::internal_error)?
+    else {
+        return Ok(None);
+    };
+    let Ok(envelope) = String::from_utf8(bytes) else { return Ok(None) };
+    let verdict = transaction::verify_enquiry(&envelope, now);
+    let (Some(payload), Some(issuer)) = (verdict.payload, verdict.issuer) else {
+        return Ok(None);
+    };
+    Ok(Some((payload, issuer)))
+}
+
 /// Every open instant agreement of `listing_id`, oldest first.
-pub(crate) async fn open_instant<H: syneroym_app_host::AppHost>(
+pub(crate) async fn open_instant<H: AppHost>(
     host: &H,
     listing_id: &str,
     now: u64,

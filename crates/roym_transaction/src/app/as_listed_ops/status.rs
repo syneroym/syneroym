@@ -4,20 +4,17 @@ use serde::{Deserialize, Serialize};
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     as_listed::AsListed, clock, envelope::Response, listing::Acceptance, method::Reply, paging,
-    signing, transaction,
+    signing,
 };
 
 use super::{
-    super::{
-        ENQUIRIES, ENQUIRY_HISTORY, LEDGER, RecordPointerRow, ensure_collections, get_bytes,
-        get_row,
-    },
+    super::{ENQUIRIES, LEDGER, RecordPointerRow, ensure_collections, get_row},
     WAITING_ANSWER_IN_PROGRESS,
     answer::{
         AnswerRow, AnswerState, CurrentListing, Trigger, Verdict, answer_id, evaluate,
         in_flight_instant, load_current_listing,
     },
-    open_instant,
+    held_enquiry, open_instant,
 };
 
 #[derive(Debug, Deserialize)]
@@ -155,22 +152,4 @@ async fn answer_state<H: AppHost>(
         .await
         .map_err(Response::internal_error)?
         .map(|row| row.state))
-}
-
-async fn held_enquiry<H: AppHost>(
-    host: &H,
-    record_id: &str,
-    now: u64,
-) -> Result<Option<(transaction::EnquiryPayload, String)>, Response> {
-    let Some(bytes) =
-        get_bytes(host, ENQUIRY_HISTORY, record_id).await.map_err(Response::internal_error)?
-    else {
-        return Ok(None);
-    };
-    let Ok(envelope) = String::from_utf8(bytes) else { return Ok(None) };
-    let verdict = transaction::verify_enquiry(&envelope, now);
-    let (Some(payload), Some(issuer)) = (verdict.payload, verdict.issuer) else {
-        return Ok(None);
-    };
-    Ok(Some((payload, issuer)))
 }

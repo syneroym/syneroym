@@ -26,7 +26,8 @@ use super::{
     fixture,
 };
 use crate::app::{
-    AGREEMENTS, AS_LISTED, AgreementRow, DISCLOSURES, ENQUIRIES, LEDGER, RecordPointerRow,
+    AGREEMENTS, AS_LISTED, AgreementRow, DISCLOSURES, ENQUIRIES, ENQUIRY_HISTORY, LEDGER,
+    RecordPointerRow,
     as_listed_ops::{
         AutoAcceptRow,
         accept::{AutoAccept, accept_waiting, auto_accept, auto_accept_id, same_terms},
@@ -518,7 +519,7 @@ async fn a_declined_or_withdrawn_enquiry_is_never_accepted_with_no_person() {
         &decline_ops::decline_id(&enquiry2_id),
         &decline_ops::DeclineRow {
             kind: "decline".to_string(),
-            deal: enquiry2.clone(),
+            deal: enquiry2_id.clone(),
             declines: enquiry2.clone(),
             record_id: "rec_decline".to_string(),
             envelope: "{}".to_string(),
@@ -533,6 +534,54 @@ async fn a_declined_or_withdrawn_enquiry_is_never_accepted_with_no_person() {
     let agreement2: Option<AgreementRow> =
         get_row(&f2.host, AGREEMENTS, &quote2).await.expect("read");
     assert!(agreement2.is_none(), "a declined enquiry signs nothing");
+}
+
+/// A restored node can hold a decline but lose the enquiry envelope. Its own
+/// id cannot be read, and no decline store is keyed by the record id, so the
+/// quote is shown, never signed.
+#[tokio::test]
+async fn a_tap_with_no_enquiry_envelope_is_shown() {
+    let f = fixture();
+    let now = f.host.now();
+    let owner = Identity::generate().expect("owner");
+    let peer = Identity::generate().expect("peer");
+    let offering = tap(&owner, now);
+    let enquiry = hold_enquiry(&f.host, &peer, &offering, now + 3_600, now, &f.master_did).await;
+    hold_tap(&f.host, &offering, &enquiry, now + 3_600, now).await;
+    let quote = store_quote(
+        &f.host,
+        &f.master_did,
+        &owner,
+        &enquiry,
+        offering.terms.clone(),
+        now + 3_600,
+        now,
+    )
+    .await;
+    let peer_did = substrate::derive_did_key(&peer.public_key());
+    let enquiry_id =
+        transaction::derive_enquiry_id(CONVERSATION, &peer_did, 1).expect("enquiry id");
+    put_row(
+        &f.host,
+        LEDGER,
+        &decline_ops::decline_id(&enquiry_id),
+        &decline_ops::DeclineRow {
+            kind: "decline".to_string(),
+            deal: enquiry_id.clone(),
+            declines: enquiry.clone(),
+            record_id: "rec_decline".to_string(),
+            envelope: "{}".to_string(),
+            created_at_secs: now,
+            message_id: None,
+        },
+    )
+    .await
+    .expect("store decline row");
+    delete_row(&f.host, ENQUIRY_HISTORY, &enquiry).await.expect("drop the enquiry envelope");
+    let outcome = auto_accept(&f.host, &enquiry, &quote, now).await.expect("auto accept");
+    assert_eq!(outcome, AutoAccept::Shown("not-complete".to_string()));
+    let agreement: Option<AgreementRow> = get_row(&f.host, AGREEMENTS, &quote).await.expect("read");
+    assert!(agreement.is_none(), "a tap with no held envelope signs nothing");
 }
 
 /// A quote whose card leaves out one disclosure cannot be checked as listed,
