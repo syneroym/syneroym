@@ -489,6 +489,8 @@ one.
 | `payment-acknowledgement` | Each side, separately | Each party stated what they observed about a payment | **That money moved.** Only a supported payment provider's own attestation could show that, and none is integrated |
 | `fulfilment-receipt` | Both | Both parties agreed the work was done | Quality, or that no dispute follows |
 | `commitment-failure` | The giver of one commitment | This giver's node could not keep the reservation it took for one commitment (the only reason today is `reservation-lost`) | That the giver is at fault, or that the resource was given to anyone in particular |
+| `deal-decline` | The decliner | This party declined this quote or enquiry, or withdrew its own enquiry, at this time | Why it declined; the reason text and code are its own words, not proof |
+| `step` | The party the extension's manifest allows | This party recorded this step for this commitment, at this time | That the work happened |
 | `moderation-decision` | SynOrg | This group applied this rule to this member at this time | Global truth; another group is free to disagree |
 | `bundle-manifest` | The person | This person exported these sections with these content hashes | That the export is complete, or that any section's content is honest |
 | `message-origin` | The message author, as a person | The holder of this master DID wrote this text, with these language tags, at this time | That the author is a person the reader knows; that the message was sent to any one chat; or that a later copy was not changed. The reader's own contacts decide the name shown |
@@ -508,11 +510,10 @@ that step on its own, because the matching self-serving half adds nothing a
 reader should weigh. The missing half is never invented: this list always
 says only what was actually signed.
 
-Two types in the [card table](#cards) carry a *Signed by* column but are not
-in the list above. `payment-request` belongs in it, as a quote author attestation.
-`agreement-progress` deliberately does not — it is state written by the
-quote author's Transaction service, not a statement by a party, and it is never
-evidence of anything.
+Two card types are still not in the list above. `payment-request` belongs in
+it, as a quote author attestation, but it has no row yet. `agreement-progress`
+deliberately does not: it is state written by the quote author's Transaction
+service, not a statement by a party, and it is never evidence of anything.
 
 Two rules that follow:
 
@@ -543,9 +544,9 @@ the Transaction service decides.
 
 ```
   enquiry ──▶ quoted ──▶ accepted ──▶ agreed ──▶ closed
-                │           │              │
-                ▼           ▼              ▼
-             declined     expired    cancelled / not-formed
+      │          │  │         │           │
+      ▼          ▼  ▼         ▼           ▼
+  declined   declined expired  not-formed  cancelled
 ```
 
 - **Writer:** the quote author's Transaction service, always. There is no
