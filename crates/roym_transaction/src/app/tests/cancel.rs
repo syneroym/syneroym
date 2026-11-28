@@ -126,7 +126,7 @@ fn make_receipt_half(
     ReceiptHalf { record_id, envelope: envelope_json, issuer: signer_did, issued_at_secs: now }
 }
 
-async fn store_open_snapshot(
+pub(super) async fn store_open_snapshot(
     fix: &super::TestFixture,
     quote_record_id: &str,
     terms: &DealTerms,

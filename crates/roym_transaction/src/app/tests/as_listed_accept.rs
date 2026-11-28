@@ -26,12 +26,13 @@ use super::{
     fixture,
 };
 use crate::app::{
-    AGREEMENTS, AS_LISTED, AgreementRow, ENQUIRIES, LEDGER, RecordPointerRow,
+    AGREEMENTS, AS_LISTED, AgreementRow, DISCLOSURES, ENQUIRIES, LEDGER, RecordPointerRow,
     as_listed_ops::{
         AutoAcceptRow,
         accept::{AutoAccept, accept_waiting, auto_accept, auto_accept_id, same_terms},
     },
     backup, decline_ops, delete_row, disclosures,
+    disclosures::DisclosureRow,
     enquiry_ops::{
         self,
         as_listed::{AsListedRow, AsListedState},
@@ -532,4 +533,44 @@ async fn a_declined_or_withdrawn_enquiry_is_never_accepted_with_no_person() {
     let agreement2: Option<AgreementRow> =
         get_row(&f2.host, AGREEMENTS, &quote2).await.expect("read");
     assert!(agreement2.is_none(), "a declined enquiry signs nothing");
+}
+
+/// A quote whose card leaves out one disclosure cannot be checked as listed,
+/// so it is shown as a normal quote.
+#[tokio::test]
+async fn a_quote_with_a_missing_disclosure_is_shown() {
+    let f = fixture();
+    let now = f.host.now();
+    let owner = Identity::generate().expect("owner");
+    let peer = Identity::generate().expect("peer");
+    let offering = tap(&owner, now);
+    let enquiry_record =
+        hold_enquiry(&f.host, &peer, &offering, now + 3_600, now, &f.master_did).await;
+    hold_tap(&f.host, &offering, &enquiry_record, now + 3_600, now).await;
+    let quote_record = store_quote(
+        &f.host,
+        &f.master_did,
+        &owner,
+        &enquiry_record,
+        offering.terms.clone(),
+        now + 3_600,
+        now,
+    )
+    .await;
+
+    let mut row: DisclosureRow =
+        get_row(&f.host, DISCLOSURES, &quote_record).await.expect("read").expect("disclosures");
+    assert!(row.disclosures.len() > 1, "the quote has several hidden fields");
+    row.disclosures.pop();
+    put_row(&f.host, DISCLOSURES, &quote_record, &row).await.expect("drop one disclosure");
+
+    let outcome =
+        auto_accept(&f.host, &enquiry_record, &quote_record, now).await.expect("auto accept");
+    assert_eq!(outcome, AutoAccept::Shown("not-disclosed".to_string()));
+    let row = held_tap(&f.host, &enquiry_record).await;
+    assert_eq!(row.state, AsListedState::Shown);
+    assert_eq!(row.reason.as_deref(), Some("not-disclosed"));
+    let agreement: Option<AgreementRow> =
+        get_row(&f.host, AGREEMENTS, &quote_record).await.expect("read");
+    assert!(agreement.is_none(), "nobody signed with no person at the screen");
 }
