@@ -509,7 +509,7 @@ code in a file over 800 lines).
 `messages.test.ts` is already over 800 lines". Update step 6 to run the
 sibling.
 
-*Status:* Open
+*Status:* Fixed (108e9fa1)
 
 ### Smaller notes (no finding)
 
