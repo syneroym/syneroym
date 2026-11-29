@@ -65,4 +65,23 @@ describe("asListedSection", () => {
     expect(read.cancellation_terms).toBe("");
     expect(read.quote_valid_hours).toBe("1");
   });
+
+  it("offers instant only while signing is installed", async () => {
+    stubRpc({
+      "transaction.signing-status": () => ({ certificate: { state: "absent" } }),
+      "deal.defaults-get": () => null,
+    });
+
+    const section = asListedSection();
+    const select = section.element.querySelector<HTMLSelectElement>(".as-listed-acceptance")!;
+    const instant = [...select.options].find((o) => o.value === "instant")!;
+    await vi.waitFor(() => expect(instant.disabled).toBe(true));
+    expect(section.read().acceptance).toBe("confirm-first");
+
+    select.value = "instant";
+    select.dispatchEvent(new Event("change"));
+    const note = section.element.querySelector<HTMLElement>(".listing-instant-note")!;
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toBe("Agree at once needs this device's signing certificate.");
+  });
 });

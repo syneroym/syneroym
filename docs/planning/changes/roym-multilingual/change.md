@@ -646,6 +646,8 @@ Checked: `@fluent/bundle` 0.19.1 (Apache-2.0, no runtime dependencies) adds 4,20
 - **Free-text widget answers provide translation hook points (ML-26).** In `renderGenericWidget`, string answers provide translation hooks (`messageText`) so reader language translations can be displayed.
 - **All 18 new English and Hindi widget messages are staged for owner review.**
 
+- **Deal records use a `LocalText` per field (M08C).** Each free-text field of an enquiry, quote and settlement record is a `LocalText` with its own translations. All `LocalText` fields of one record have the same set of translation languages (`translation-set-mismatch` otherwise). This replaces the one `translations` list for these records; `QuoteTranslation` and `RequestPayload` no longer exist. Listings and profiles keep their `translations` list.
+
 ## Close-out
 
 Before merge, update the living docs (requirements, architecture, user guide) so they describe the result. Then set `status: done` and fill in `living-docs-touched`. Record anything you postponed in [deferred-backlog.md](../../deferred-backlog.md).

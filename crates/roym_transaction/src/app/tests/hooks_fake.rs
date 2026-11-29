@@ -50,6 +50,7 @@ struct State {
     reservations: Vec<Reservation>,
     calls: Vec<Call>,
     refuse_confirms: Option<String>,
+    refuse_confirm_nth: Option<(usize, String)>,
     refuse_reserves: Option<String>,
     fail_nth: HashMap<String, usize>,
     failure_hit: bool,
@@ -106,7 +107,7 @@ impl FakeScheduling {
         match method.strip_prefix("reservation.").unwrap_or_default() {
             "prepare" => state.prepare(&params),
             "reserve" => state.reserve(&params),
-            "confirm" => state.confirm(&params),
+            "confirm" => state.confirm(&params, seen),
             _ => state.release(&params),
         }
     }
@@ -119,6 +120,11 @@ impl FakeScheduling {
     /// Every `confirm` is refused with `code`.
     pub(crate) fn refuse_confirms(&self, code: &str) {
         self.state.lock().unwrap().refuse_confirms = Some(code.to_string());
+    }
+
+    /// Only the `nth` confirm (from 0) is refused with `code`.
+    pub(crate) fn refuse_confirm_number(&self, nth: usize, code: &str) {
+        self.state.lock().unwrap().refuse_confirm_nth = Some((nth, code.to_string()));
     }
 
     /// Every `reserve` is refused with `code`.
@@ -268,7 +274,12 @@ impl State {
         Ok(view.to_string())
     }
 
-    fn confirm(&mut self, params: &Value) -> Result<String, ProxyError> {
+    fn confirm(&mut self, params: &Value, seen: usize) -> Result<String, ProxyError> {
+        if let Some((nth, code)) = self.refuse_confirm_nth.clone()
+            && nth == seen
+        {
+            return refusal(&code);
+        }
         if let Some(code) = self.refuse_confirms.clone() {
             return refusal(&code);
         }

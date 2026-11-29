@@ -48,7 +48,7 @@ This change merges them into one design: the **Roym Value Exchange**.
 ## What the reader can do after this change
 
 - Anyone is a **participant**. There is no separate consumer or provider role. In every deal, each side gives something of value to the other.
-- Everything that changes hands is a **resource**: a service, goods, currency, or an EEP. A deal is resources for resources. Paying in currency and bartering are the same kind of deal.
+- Everything that changes hands is a **resource**: a service, goods, currency, or an EEP. A deal is resources for resources. Paying in currency and a mixed exchange are the same kind of deal.
 - A participant starts an exchange in one of **two ways**:
   - **Want-Bid:** publish a **want** (what they need). Others answer with **bids**. The participant compares bids, asks for changes, and accepts or rejects.
   - **List-Search:** publish an **offering** (what they can give). Others find it by search. When the offering states complete terms, another participant can **agree to it as listed**, in one action. Otherwise they send an **enquiry**, and the two sides change the terms until one accepts or rejects.
@@ -72,12 +72,12 @@ This change merges them into one design: the **Roym Value Exchange**.
 - **Enquiry:** a request that answers an offering (today's `request`).
 - **Bid:** a quote that answers a want.
 - **Quote author:** the participant who writes the quote. In Want-Bid it is the bidder. In List-Search it is the owner of the offering.
-- **Barter:** a deal in which no currency changes hands. It is not a separate mechanism or record. It is an agreement whose resources are all goods, services or EEPs.
+- **Mixed exchange:** a deal in which no currency changes hands. It is not a separate mechanism or record. It is an agreement whose resources are all goods, services or EEPs.
 - **Agreement:** the signed terms both parties accepted. It is made of commitments.
 - **Commitment:** one item inside an agreement: one party gives one resource to the other. It may carry signed **details** defined by a Roym extension (see [Roym extensions](../roym-extensions/change.md)), such as the chosen slot. Examples: "P delivers the service", "C pays ₹500", "C issues an EEP of ₹300". Each commitment has a **kind**, set by the resource kind, and is settled by its own record.
 - **Economic event:** the signed record that settles a commitment: a fulfilment receipt, a payment acknowledgement, an issued EEP.
-- **Declared value:** the value of a commitment's resource in the unit of account, in minor units. For a resource that is not currency, it is what the giver would charge for it in currency.
-- **Event log:** an append-only log on each participant's node of every agreement and EEP event it took part in. The statement is read from it.
+- **Declared value:** the value of a commitment's resource in the unit of account, in minor units. The quote author writes every value, and the other party agrees by signing.
+- **Event log:** an append-only log on each participant's node of the events it took part in. Agreement events are in `transaction`'s log; EEP events will be in `obligation`'s own log. The statement is read from both.
 - **Earnest effort promise (EEP):** a signed commitment by its **issuer** to make an earnest effort to accept it against what the issuer offers when it is redeemed (see [What an EEP promises](#what-an-eep-promises)). It names its current **holder**, a face value and an expiry. The holder can redeem it, or pass it on. Each change of holder is a new version of the signed EEP record. "EEP" is used in the product as well as in this document.
 - **Home exchange:** the exchange that holds the intent a deal came from. It pairs and publishes the two parties' opinions of that deal.
 - **Reissue:** the issuer signs a new version of an EEP that names a new holder. A transfer is final only when the issuer reissues.
@@ -101,7 +101,7 @@ These hold for every module.
 7. **No evidence is not good evidence.** A new identity with no history shows as "no evidence", never as neutral or positive.
 8. **Published evidence carries its publisher's standing.** Every published evidence record and opinion is labelled with whether its publisher holds a credential from an authority the reader trusts. One without such a credential shows as "no trusted credential", never as equal.
 9. **A party may tell others how a deal went, not what it cost.** Either party may disclose the outcome of each commitment without the other's consent. Amounts and payment details stay hidden unless the other party grants their disclosure. See [Disclosure of deal evidence](#disclosure-of-deal-evidence).
-10. **EEPs and barter are enforced by reputation, not by Roym.** An EEP is a commitment to make an earnest effort, not a debt. Roym records how each one was honoured and makes the pattern visible. It makes no claim about legal enforceability.
+10. **EEPs and mixed exchanges are enforced by reputation, not by Roym.** An EEP is a commitment to make an earnest effort, not a debt. Roym records how each one was honoured and makes the pattern visible. It makes no claim about legal enforceability.
 11. **Credit grows only as far as people believe each issuer can deliver.** No interest, no issuance granted by the system, no pooled risk. Any participant with an offering can issue. Holders decide whose EEPs to accept.
 12. **Language-neutral structure, language-tagged text.** Participants speak many languages. Structured fields (categories, units, areas, commitment kinds) are codes with a label per language, so people can find and trade with each other across languages with no translation. Every free-text field (a description, a want, a quote's scope, an opinion) carries a language tag. A machine translation is shown on the reader's own node, labelled, and never signed. The signed original always wins. The rules are in the multilingual foundation change document.
 13. **The common case has the least ceremony.** Agreeing to an offering as listed is one action. Closing a deal is one action for each side, and it is optional. A deal that goes wrong needs no extra step: a commitment that nobody confirms ends `ended-unconfirmed`, with the giver's claim if there is one, and the reason belongs in an opinion. Signatures and records stay out of sight. The Hub shows them on request. When the other party's node has not answered yet, the Hub says the deal is waiting. It never shows a deal as agreed or done before the records exist. A deal that is easy to record gets recorded. Reputation counts only recorded deals (VX-37).
@@ -142,23 +142,23 @@ These are overview criteria. Each module change document refines them into tests
 | ID | Criterion | Test |
 | --- | --- | --- |
 | **Participants and resources** | | |
-| VX-1 | One identity can publish an offering, publish a want, and give and receive resources in deals, with no role switch. | |
+| VX-1 | One identity can publish an offering, publish a want, and give and receive resources in deals, with no role switch. | Through AG-1. |
 | VX-2 | Any resource kind can be on either side of an agreement: a service for currency, a service for a service, goods for an EEP, an EEP for an EEP. | Through AG-2. Unit: `crates/roym_core/src/deal/tests.rs` (`every_giver_can_give_every_built_resource_kind`). Hub: `crates/roym_web/ui/src/quote_form/quote_form.test.ts` (`builds DealTerms with after dependencies for rows on either side`). E2E: `crates/substrate/tests/e2e/tests/roym-deal.spec.ts` (case 1). |
 | **Want-Bid** | | |
 | VX-3 | A want is published to an exchange and found by search. Another participant answers it with a bid. The wanter sees all bids side by side, can ask a bidder for a revised bid, and can accept or reject each one. | |
 | VX-4 | A public want shows only an approximate area. The exact address is shared only inside a conversation, as today. | |
 | **List-Search** | | |
-| VX-5 | An offering found by search gets an enquiry, or is agreed as listed (VX-54). The owner answers an enquiry with a quote. The other side can ask for changes, and the owner answers each with a new version, until one side accepts or rejects. | |
+| VX-5 | An offering found by search gets an enquiry, or is agreed as listed (VX-54). The owner answers an enquiry with a quote. The other side can ask for changes, and the owner answers each with a new version, until one side accepts or rejects. | Through AG-52. |
 | VX-54 | A participant agrees to an offering with complete terms in one action. The owner chooses for each offering: **instant** (the owner's node forms the agreement with no action by the owner) or **confirm first** (the owner confirms in one action). Instant is possible only for an offering open to anyone whose availability the owner's node can check (a slot), or that the owner marked as not limited. The owner's node limits how many open instant agreements it holds. The result is the same agreement record as any other deal. | Through AG-44, AG-45, AG-49. Service: `crates/roym_transaction/src/app/tests/as_listed_owner.rs`, `tests/as_listed_accept.rs`; Hub: `as_listed_tap.test.ts`; E2E demo: `crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts`. |
-| VX-6 | Want-Bid and List-Search end in the same agreement record and the same commitment states. | |
+| VX-6 | Want-Bid and List-Search end in the same agreement record and the same commitment states. | Through AG-3. |
 | VX-56 | Before agreeing, each party sees what it gives, what it receives and the difference: on the quote, or, on the as-listed path, on the offering. When a quote has more than one version, each party also sees one combined summary of what changed from the first version to the latest, for each side. | Through AG-23, AG-47. Hub: `crates/roym_web/ui/src/deals/deal_totals.test.ts`, `crates/roym_web/ui/src/cards/templates/quote_totals.test.ts`, `crates/roym_web/ui/src/deals/version_summary.test.ts`. E2E: `crates/substrate/tests/e2e/tests/roym-deal.spec.ts` (cases 1 and 3). |
 | **Agreements** | | |
 | VX-7 | One agreement can hold several commitments, for example a service, ₹300 in currency and ₹200 as a new EEP. Each commitment carries its kind, its two parties and its declared value in the agreement's one currency. | Through AG-4. Unit: `crates/roym_core/src/deal/tests.rs` (`commitment_count_table`). Hub: `crates/roym_web/ui/src/quote_form/quote_form.test.ts` (`supports adding and removing rows up to 16 rows`). Demo: `crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts`. |
-| VX-8 | Each commitment moves only through the states of its kind, and every kind has a failure end (see the table under Design). An agreement closes when every commitment has reached a final state. | |
-| VX-9 | The quote author is the single writer of the agreement. A second, conflicting change gets a named conflict, never a merge. | |
-| VX-10 | A booking reserves its slot under the slot owner's single-writer fence, through the scheduling extension's reserve hook, also when the slot owner is not the quote author. If the reserve fails, the agreement is not formed. | |
-| VX-11 | A party can show a quote or an agreement with chosen fields hidden (for example the price), and the signatures still verify. Neither record carries the hidden terms in plain form. | |
-| VX-12 | Reputation shows which party failed which commitment, not only that a deal failed. | |
+| VX-8 | Each commitment moves only through the states of its kind, and every kind has a failure end (see the table under Design). An agreement closes when every commitment has reached a final state. | Through AG-6, AG-7. |
+| VX-9 | The quote author is the single writer of the agreement. A second, conflicting change gets a named conflict, never a merge. | Through AG-11, AG-12. |
+| VX-10 | A booking reserves its slot under the slot owner's single-writer fence, through the scheduling extension's reserve hook, also when the slot owner is not the quote author. If the reserve fails, the agreement is not formed. | Through AG-14, AG-15. |
+| VX-11 | A party can show a quote or an agreement with chosen fields hidden (for example the price), and the signatures still verify. Neither record carries the hidden terms in plain form. | Through AG-17, AG-18, AG-34. |
+| VX-12 | Reputation shows which party failed which commitment, not only that a deal failed. | Through AG-7, AG-8. |
 | VX-55 | Each party can settle, in one action, every commitment of an agreement that it gives (a claim) or receives (a confirmation). Closing is optional. A commitment that nobody confirms ends `ended-unconfirmed` at the end of its track, and the agreement still counts as a recorded deal. Evidence shows that commitment as unconfirmed, not as failed. | Through AG-46. Service: `crates/roym_transaction/src/app/tests/close.rs`; Parity: `crates/roym_web/tests/dual_build_parity/statement.rs` (scenarios 271-273); Substrate: `crates/substrate/tests/roym_statement_e2e.rs`. |
 | **EEPs between two parties** | | |
 | VX-13 | A participant with no published offering cannot issue an EEP. | |
@@ -270,9 +270,9 @@ Rules:
 
 - Every participant runs the same services. "Provider" and "consumer" now mean only "the side that gives this resource" and "the side that receives it".
 - A **resource** has a kind: a service in a time slot, goods or a service without a slot, currency, or an EEP. The kind decides how a commitment to give it is settled (see [Agreements made of commitments](#agreements-made-of-commitments)).
-- **Currency has two roles.** As a resource, it is money that one side pays. As the unit of account, it is how every price, declared value and EEP face value is stated. A barter deal has no currency resource, but it still has a unit of account, so each side's resources can be compared and reported.
+- **Currency has two roles.** As a resource, it is money that one side pays. As the unit of account, it is how every price, declared value and EEP face value is stated. A mixed exchange has no currency resource, but it still has a unit of account, so each side's resources can be compared and reported.
 - **One currency per agreement in v1.** Every declared value in an agreement uses the same unit of account.
-- An **offering** is today's `listing`: what the participant gives, its price in the unit of account, and what it **accepts in return**. Its `PaymentTerms` (`crates/roym_core/src/listing.rs:77`) becomes this list of accepted resource kinds: currency methods, goods or services (barter), EEPs. "Accepts EEPs" means EEPs at face value. Which issuer and how much are negotiated in the quote and fixed in the agreement. Acceptance rules are never published in detail.
+- An **offering** is today's `listing`: what the participant gives, its price in the unit of account, and what it **accepts in return**. Its `PaymentTerms` (`crates/roym_core/src/listing.rs:77`) becomes this list of accepted resource kinds: currency methods, goods or services (a mixed exchange), EEPs. "Accepts EEPs" means EEPs at face value. Which issuer and how much are negotiated in the quote and fixed in the agreement. Acceptance rules are never published in detail.
 - A **want** is the mirror of an offering: what the participant needs (categories, description), an approximate area, a time window, a close time, and what it can **give in return** (currency, its own goods or services, EEPs). Offerings and wants are one intent record in `catalog`, with a kind field.
 - An EEP is a resource like any other. Once transfer is enabled, a holder can list an EEP in an offering, and a participant can publish a want for EEPs of one issuer.
 
@@ -335,7 +335,7 @@ An agreement is a set of commitments. Each commitment names who gives, who recei
 | EEP the giver holds | eep-transfer | endorsement, then the issuer's reissue | promised → endorsed → reissued; or refused |
 | EEP returned to its issuer (redemption or set-off) | eep-return | endorsement back to the issuer, then the issuer's closing record | promised → returned → closed; or ended unconfirmed |
 
-The agreement itself has a short life: requested → quoted → agreed → closed, or expired, or cancelled. It closes when every commitment is final.
+The agreement itself has a short life: enquiry → quoted → accepted → agreed → closed, with the ends `declined`, `expired`, `not-formed` and `cancelled`. Every end ends the quote id. It closes when every commitment is final.
 
 **Work steps belong to extensions, not to commitment states** (owner decision, 2026-10-26). A booked slot, "started", "documents received" or "driver arrived" is a step record of a Roym extension (see [Roym extensions](../roym-extensions/change.md)). The first two extensions are **scheduling** (a service in a time slot, today's booking) and **one-shot** (pay and deliver, today's order). Both use the same `fulfilment` kind. Reputation reads only whether a commitment settled. An opinion can still point at one step.
 
@@ -343,12 +343,12 @@ Rules:
 
 - **The list of kinds is fixed in code.** An offering names the extension that runs its work steps (for example scheduling or one-shot), not a kind of its own. Strangers can then compare "delivered" across all participants, and reputation and the statement can read every state. A configurable workflow engine is rejected (see [Rejected options](#rejected-options)). A new kind is added in code when a real need appears.
 - **One writer per record.** The quote author's node writes the agreement and the commitment states. Both parties keep a copy. This generalises today's rule that the provider's Transaction service is the single writer. The issuer writes each EEP. One deal can therefore involve two writers, each for its own record.
-- **The resource owner reserves its own resource.** Today a slot is claimed under the slot owner's single-writer fence when it files the acceptance (integrated spec, `D-C8-2`). This becomes the generic reserve hook of [Roym extensions](../roym-extensions/change.md) (EX-5, EX-6). In List-Search the quote author owns the slot, as today. In a bid, or a barter with a booking on each side, the quote author may not own every slot. Then each owner reserves its own resource as a separate step when the agreement is accepted, and the agreement writer records the result. If a reserve fails, the agreement is not formed, and the other reserves are released.
+- **The resource owner reserves its own resource.** Today a slot is claimed under the slot owner's single-writer fence when it files the acceptance (integrated spec, `D-C8-2`). This becomes the generic reserve hook of [Roym extensions](../roym-extensions/change.md) (EX-5, EX-6). In List-Search the quote author owns the slot, as today. In a bid, or a mixed exchange with a booking on each side, the quote author may not own every slot. Then each owner reserves its own resource as a separate step when the agreement is accepted, and the agreement writer records the result. If a reserve fails, the agreement is not formed, and the other reserves are released.
 - **How an agreement and an EEP point to each other.** For `eep-issue`, the agreement names the issuer, the currency and the face value. The EEP does not exist yet, so the agreement cannot name it. The EEP's version 1 names the agreement's content hash, and the settlement record names the EEP id. For `eep-transfer` and `eep-return`, the EEP already exists, so the agreement names its id and version. The agreement writer marks an EEP commitment settled when it holds the issuer's signed EEP that names the right holder.
 - **The agreement records its home exchange.** It is the exchange that holds the intent the deal came from: the source exchange named in the search result, not an exchange that relayed it. A deal that began from a direct link has no home unless the two parties name one in the agreement. See [Publishing an opinion](#reputation-evidence-and-opinions).
 - **Cancellation:** only the quote author, and only while no commitment has moved. This generalises today's rule.
 - **Every commitment carries a declared value** in the agreement's unit of account, in minor units. The statement export uses it.
-- **Selective disclosure covers the quote and the agreement**, including each commitment's details block. Today `AgreementReceiptPayload` (`crates/roym_core/src/transaction.rs:192`) carries a plain copy of `terms`, and `quote_record_id`, a hash of the whole quote. Salting only the receipt would hide nothing, because showing the quote shows everything. So: each field of the quote is hashed with its own random salt, and the quote's signature covers the list of hashes. The receipt carries the same list of hashes and no plain terms. To show a deal to a third party, a party reveals the fields it chooses, with their salts. The others stay hidden, and both signatures still verify. This changes the canonical bytes of the quote and of `agreement-receipt`, so it is done in the first phase, before any EEP or evidence record depends on them. The product is not released, so the records change in place, with no migration.
+- **Selective disclosure covers the quote and the agreement**, including each commitment's details block. Today `AgreementReceiptPayload` in `crates/roym_core/src/transaction.rs` carries a plain copy of `terms`, and `quote_record_id`, a hash of the whole quote. Salting only the receipt would hide nothing, because showing the quote shows everything. So: a fixed set of hidden fields per object is hashed with its own random salt, and the quote's signature covers the list of hashes. Ids, parties, kinds and structure stay visible, and the author cannot change the set. The receipt carries the same list of hashes and no plain terms. To show a deal to a third party, a party reveals the fields it chooses, with their salts. The others stay hidden, and both signatures still verify. This changes the canonical bytes of the quote and of `agreement-receipt`, so it is done in the first phase, before any EEP or evidence record depends on them. The product is not released, so the records change in place, with no migration.
 
 ### Disclosure of deal evidence
 
@@ -610,9 +610,9 @@ Agree as listed and closing in one action make a fake deal cheaper: a script can
 
 ### Event log and statement
 
-- **The event log** is append-only, on the participant's node. It records: agreement signed; commitment settled or failed; EEP issued, redeemed, declined, split, set off, transferred, reissued, refused, expired. Each entry points at the signed record behind it.
+- **The event log** is append-only, on the participant's node. It records: agreement signed; commitment settled or failed; EEP issued, redeemed, declined, split, set off, transferred, reissued, refused, expired. Each entry points at the signed record behind it. One writer keeps one log: agreement events are in `transaction`'s log, and EEP events will be in `obligation`'s own log. The statement joins both.
 - Nothing reads the log in a way that can block, change or delay a deal.
-- **Statement export (built in):** for a chosen period, every commitment given and received, with its resource kind, counterparty, unit of account and declared value. Barter appears like any other deal: each side's resources with their declared values.
+- **Statement export (built in):** for a chosen period, every commitment given and received, with its resource kind, counterparty, unit of account and declared value. A mixed exchange appears like any other deal: each side's resources with their declared values.
 - **Policy hooks are later work.** A policy package (for example from an accountant or a public body) would read the event log as an observer, on the participant's node, after the participant installs it. A hook that can block a deal before signing is added only when a real policy needs it.
 - **Tax is not an acceptance rule.** Acceptance happens before a deal. A person decides it at quote time, or by the tap on an offering agreed as listed (VX-54). Tax is computed after a commitment settles.
 
@@ -644,7 +644,7 @@ EEP redemption demands and reissue requests use the [service mailbox](../service
 
 ### Rejected options
 
-- **Separate words for what is offered and how it is paid** ("offering" against "medium"). It made one side of every deal look like the seller and the other like the payer, and barter did not fit either word. Every side now gives resources. The words **asset** (suggests ownership and finance, and a service is not owned), **good** (excludes services in plain English) and **consideration** (a legal term, hard for many readers) were also considered for "resource".
+- **Separate words for what is offered and how it is paid** ("offering" against "medium"). It made one side of every deal look like the seller and the other like the payer, and a mixed exchange did not fit either word. Every side now gives resources. The words **asset** (suggests ownership and finance, and a service is not owned), **good** (excludes services in plain English) and **consideration** (a legal term, hard for many readers) were also considered for "resource".
 - **Two separate protocols for Want-Bid and List-Search.** Double the states and records, and deals made in different ways could not be compared. One flow after the first quote.
 - **Other names for the EEP.** Each one says more, or something else, than an earnest effort:
   - **IOU** stands for "I owe you" and reads as a debt.
@@ -700,7 +700,7 @@ These are correct to leave out of the overview. They are listed so the module au
 
 **Agreements**
 - Use the SD-JWT disclosure format instead of inventing one. Both receipt halves sign the same list of hashes, and the quote author picks the salts.
-- Barter declared value: who declares it, and whether both sides must match.
+- Mixed-exchange declared value: answered by the [agreements change](../roym-agreements/change.md), open question 1: the quote author writes every value, and the other party agrees by signing.
 - VX-13, VX-14 and VX-27 can be checked only on one party's node, or only against the reference code. Word their tests that way.
 
 **Obligations**
@@ -727,7 +727,7 @@ Milestone 8 is split into sub-milestones, in dependency order. Each has a folder
 
 - [x] **M08A, open foundation.** [Roym open foundation](../roym-open-foundation/change.md): the participant rename, the federated query library, the event feed, remote clients, typed methods.
 - [x] **M08B, language and structure.** [Roym multilingual foundation](../roym-multilingual/change.md): string catalog, local formats, taxonomy with attributes, language tags, search keys and FTS5, translation hook points.
-- [ ] **M08C, deal core and extensions.** Resource kinds. Commitments with kinds, states (each with a failure end), details and declared values, in one currency. Quote author as the single writer. Reserve and release hooks. Selective disclosure on the quote and the receipt. Barter. Agree as listed (instant or confirm first) and closing in one action. The event log and the statement export. [Roym extensions](../roym-extensions/change.md), with scheduling and one-shot. [Message forwarding](../roym-message-forwarding/change.md).
+- [x] **M08C, deal core and extensions.** Resource kinds. Commitments with kinds, states (each with a failure end), details and declared values, in one currency. Quote author as the single writer. Reserve and release hooks. Selective disclosure on the quote and the receipt. Agree as listed (instant or confirm first) and closing in one action. The event log and the statement export. [Roym extensions](../roym-extensions/change.md), with scheduling and one-shot. [Message forwarding](../roym-message-forwarding/change.md).
 - [ ] **M08D, intents and shop.** Offerings and wants as one intent record in `catalog`, with in-return terms. The instant or confirm-first mode moves into the intent record. [Roym shop](../roym-shop/change.md).
 - [ ] **M08E, EEPs between two parties.** First: revocations gain `effective_from` and a reason, with the countersign rule after a key compromise, and the mailbox signs its `stored` receipt. Then the `obligation` service, deployed `public`, with its wire-reachable methods and mailbox paths: issue, redemption with the claim rule, decline, set-off, split signed by the issuer, expiry, holder acknowledgements, the restore rule, the per-issuer limit, the stated outstanding total. Work items: a wallet screen in the Hub and card types for EEP records.
 - [ ] **M08F, discovery and matching.** Wants and bids (Want-Bid) next to offerings and enquiries (List-Search), with one negotiation flow. [Roym intent matching](../roym-intent-matching/change.md). Split the directory into `membership` and `exchange`. Friend exchanges with one-hop forwarding and the v1 merge rule.
@@ -771,6 +771,11 @@ change doc refines each row below through its `AG-*` rows.
 - **VX-45, VX-46, VX-55 (M08C C6a):** C6a implements the node-side event log derive step, event log query, statement export, and agreement closing on the node. VX-45's "agreement signed" event is named `agreement-formed`; EEP events are deferred to M08E. VX-46 is satisfied through the statement export rules defined in AG-29. Hub screens for mixed quote builder, agreement actions, and statement export land in C6b.
 
 - **VX-2, VX-7, VX-55, VX-56 (M08C C6b):** C6b adds the Hub screens: the quote builder for mixed commitments on either side, live totals and difference (AG-23), the combined change summary (AG-47), the one-action close list and settlement dialogs (AG-46), and the statement downloads (AG-29). The test columns of VX-2, VX-7, VX-45, VX-46, VX-55 and VX-56 name the files that prove them.
+
+**Written when the M08C C8 slice closed out (2026-11-28).**
+
+- **VX-45: one event log per writer, and the statement joins them.** Agreement events are in `transaction`'s log. EEP events will be in `obligation`'s own log. The statement joins both. One writer per log, and each log is repaired by its own derive step. The VX-45 criterion text stays as written.
+- **The overview now describes what M08C built.** The agreement life, the declared value, selective disclosure and the card count follow the agreements change. The term "barter" is gone; the text says "mixed exchange".
 
 ## Close-out
 

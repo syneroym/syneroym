@@ -26,7 +26,7 @@ The Value Exchange document is an overview. Before each of M08C, M08E, M08F and 
 | --- | --- | --- | --- |
 | 1 | M08A Open foundation | [M08A](M08A-open-foundation/task.md) | Participant rename, typed methods, batched outbound call, federated query library, event feed, remote clients |
 | 2 | M08B Language and structure | [M08B](M08B-language-and-structure/task.md) | Hub string catalog and formats, taxonomy with attributes, language tags, search keys and FTS5, translation hook points |
-| 3 | M08C Deal core and extensions | [M08C](M08C-deal-core-and-extensions/task.md) | Commitments with details, reserve hooks, selective disclosure, barter, event log, statement, extensions (scheduling, one-shot), widgets, forwarding |
+| 3 | M08C Deal core and extensions | [M08C](M08C-deal-core-and-extensions/task.md) | Commitments with details, reserve hooks, selective disclosure, mixed exchanges, event log, statement, extensions (scheduling, one-shot), widgets, forwarding |
 | 4 | M08D Intents and shop | [M08D](M08D-intents-and-shop/task.md) | Offerings and wants as one intent record with in-return terms; images, attributes, variants, storefront, browse query |
 | 5 | M08E EEPs between two parties | [M08E](M08E-eeps/task.md) | Revocation `effective_from`, signed mailbox `stored` receipt, the `obligation` service: issue, redemption, decline, set-off, split |
 | 6 | M08F Discovery and matching | [M08F](M08F-discovery-and-matching/task.md) | Directory split into membership and exchange, wants and bids, matching, standing wants, notifications, friend exchanges |
@@ -34,7 +34,7 @@ The Value Exchange document is an overview. Before each of M08C, M08E, M08F and 
 | 8 | M08H EEP transfer | [M08H](M08H-eep-transfer/task.md) | Endorsement and reissue, bundles, two-party swaps, EEPs listed for trade |
 | later | Analytics and insight extensions | — | Exchange aggregates, suggestions on the node, insight extensions. Backlog rows. |
 
-**Progress:** M08A is done (2026-11-05). M08B is done (2026-11-15): every slice is merged and every criterion `ML-1` to `ML-29` is met, four in part (see [M08B task.md](M08B-language-and-structure/task.md), section 9). M08C started on 2026-11-15: its plan is refreshed and no slice is planned yet (see [M08C status.md](M08C-deal-core-and-extensions/status.md)). See [M08A task.md](M08A-open-foundation/task.md) and the M08B close-out for what moved to later sub-milestones.
+**Progress:** M08A is done (2026-11-05). M08B is done (2026-11-15): every slice is merged and every criterion `ML-1` to `ML-29` is met, four in part (see [M08B task.md](M08B-language-and-structure/task.md), section 9). M08C is done (2026-11-28): every slice is merged, every built criterion names its tests, and the living docs describe the deal core (see [M08C task.md](M08C-deal-core-and-extensions/task.md), [M08C status.md](M08C-deal-core-and-extensions/status.md)). What M08C left to later sub-milestones is in its task.md section 5: EEP kinds (M08E, M08H), the Want-Bid test (M08F), reputation (M08G), EX-9, EX-15, EX-16 and fetch by hash.
 
 ## Why this order
 

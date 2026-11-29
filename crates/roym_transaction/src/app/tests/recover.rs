@@ -624,3 +624,34 @@ async fn refused_confirm_with_crash_after_not_formed_snapshot_stays_not_formed_o
     assert_eq!(dec.state, DecisionState::NotFormed);
     assert_eq!(dec.reason.as_deref(), Some("slot-expired"));
 }
+
+/// A refused confirm after another confirm succeeded releases both, the
+/// confirmed reservation too.
+#[tokio::test]
+async fn a_refused_second_confirm_releases_the_confirmed_first() {
+    let f = fixture();
+    let now = f.host.now();
+    let (first, _) = slot_commitment("c1", "listing_1", now + 1000, now + 4600);
+    let (second, _) = slot_commitment("c2", "listing_1", now + 5000, now + 8600);
+    let (quote, q_rec_id, mut row, now) =
+        setup_test_deal(&f, vec![first, second], now + 3600).await;
+    put_row(&f.host, AGREEMENTS, &q_rec_id, &row).await.unwrap();
+
+    f.scheduling.refuse_confirm_number(1, "slot-taken");
+
+    let res = decide::run(&f.host, &mut row, &quote, now).await;
+    assert_eq!(res, Ok(false));
+
+    let dec_key = decision_id(&quote.signed.quote_id);
+    let dec: DecisionRow = get_row(&f.host, LEDGER, &dec_key).await.unwrap().unwrap();
+    assert_eq!(dec.state, DecisionState::NotFormed);
+    assert_eq!(dec.reason.as_deref(), Some("slot-taken"));
+
+    assert_eq!(
+        f.scheduling.calls("reservation.confirm"),
+        2,
+        "the first confirm succeeded, the second was refused"
+    );
+    assert!(f.scheduling.is_released(&q_rec_id, "c1"), "the confirmed reservation is released");
+    assert!(f.scheduling.is_released(&q_rec_id, "c2"), "the held reservation is released");
+}

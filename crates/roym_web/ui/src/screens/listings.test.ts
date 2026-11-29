@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import HINDI from "../i18n/hi.ftl?raw";
 import { activate, activateWith } from "../i18n/i18n";
+import { RpcError } from "../rpc";
 import { stubRpc } from "../testing/stub-rpc";
 import { PAYMENT_METHODS, unitLabel, UNITS } from "../taxonomy/taxonomy";
 import { renderListings, verifyParams } from "./listings.js";
@@ -207,5 +208,57 @@ describe("the listing list", () => {
     rmBtn.click();
     expect(host.querySelectorAll(".listing-translation-row")).toHaveLength(3);
     expect(addBtn.disabled).toBe(false);
+  });
+
+  it("shows the cap line while a tap waits for a place", async () => {
+    stubRpc({
+      "listing.list": () => ({ listings: [row("active")] }),
+      "deal.as-listed-status": () => ({
+        instant_cap: 2,
+        open_instant: [],
+        waiting: [{ enquiry_record_id: "rec_enq", reason: "cap-reached" }],
+      }),
+    });
+    const host = document.createElement("div");
+    await renderListings(host);
+    await vi.waitFor(() => {
+      const line = host.querySelector(".as-listed-limit-line");
+      expect(line?.textContent).toContain("limit of 2 open instant agreements");
+    });
+  });
+
+  it("cancels each open instant agreement and counts only the ones that worked", async () => {
+    const cancelled: string[] = [];
+    stubRpc({
+      "listing.list": () => ({ listings: [row("active")] }),
+      "deal.as-listed-status": () => ({
+        instant_cap: 5,
+        open_instant: ["rec_a", "rec_b"],
+        waiting: [],
+      }),
+      "agreement.cancel": (params) => {
+        const agreement = String(params.agreement);
+        cancelled.push(agreement);
+        if (agreement === "rec_b") {
+          throw new RpcError(-32602, "commitment-moved", "Other");
+        }
+        return { state: "cancelled" };
+      },
+    });
+
+    const host = document.createElement("div");
+    await renderListings(host);
+    await vi.waitFor(() => {
+      expect(host.querySelector(".as-listed-cancel-open")).not.toBeNull();
+    });
+
+    host.querySelector<HTMLButtonElement>(".as-listed-cancel-open")!.click();
+    host.querySelector<HTMLButtonElement>(".as-listed-cancel-confirm")!.click();
+
+    await vi.waitFor(() => {
+      const result = host.querySelector(".as-listed-cancel-result");
+      expect(result?.textContent).toContain("Cancelled 1");
+    });
+    expect(cancelled).toEqual(["rec_a", "rec_b"]);
   });
 });

@@ -182,10 +182,28 @@ async fn accept_refuses_when_this_node_gives_an_unknown_extension() {
     assert!(row.is_none_or(|r| r.counterparty.is_none()), "nothing was signed");
 }
 
+/// The commitment and agreement states the node sees now.
+async fn state_pair(
+    fix: &super::TestFixture,
+    agreement: &str,
+    now: u64,
+) -> (CommitmentState, AgreementState) {
+    let progress = progress_ops::progress_at(
+        &fix.host,
+        AgreementRef { agreement: agreement.to_string() },
+        now,
+    )
+    .await
+    .expect("progress");
+    let snapshot = &progress.snapshots[0].snapshot;
+    (snapshot.commitments[0].state, snapshot.state)
+}
+
 /// A deal whose `c1` is `goods`, given by the node under test and paid for in
 /// `c2`: the payment is acknowledged, the giver fulfils and the receiver
-/// confirms. Answers the states the agreement ends in.
-async fn settled_states(goods: Commitment) -> (CommitmentState, AgreementState) {
+/// confirms. Answers the state pair after every step, so two deals must walk
+/// the same path, not only reach the same end.
+async fn settled_states(goods: Commitment) -> Vec<(CommitmentState, AgreementState)> {
     let fix = fixture();
     let counterparty = Identity::generate().expect("generate counterparty");
     let cp_did = substrate::derive_did_key(&counterparty.public_key());
@@ -194,6 +212,7 @@ async fn settled_states(goods: Commitment) -> (CommitmentState, AgreementState) 
     let (agreement, terms) =
         setup_agreed_deal(&fix, &counterparty, vec![goods, payment], agreed_at).await;
     terms.validate().expect("the deal is valid");
+    let mut states = vec![state_pair(&fix, &agreement, agreed_at).await];
     payment_ops::acknowledge(
         &fix.host,
         PaymentAckInput {
@@ -208,6 +227,7 @@ async fn settled_states(goods: Commitment) -> (CommitmentState, AgreementState) 
     )
     .await
     .expect("payment acknowledgement");
+    states.push(state_pair(&fix, &agreement, agreed_at + 55).await);
 
     fulfilment_ops::sign_at(
         &fix.host,
@@ -220,6 +240,7 @@ async fn settled_states(goods: Commitment) -> (CommitmentState, AgreementState) 
     )
     .await
     .expect("giver fulfilment");
+    states.push(state_pair(&fix, &agreement, agreed_at + 65).await);
 
     let (receipt, disclosures) = conceal_fulfilment(
         PlainFulfilment {
@@ -261,20 +282,20 @@ async fn settled_states(goods: Commitment) -> (CommitmentState, AgreementState) 
     .expect("receiver fulfilment card");
     assert!(filed.filed && !filed.refused);
 
-    let progress = progress_ops::progress_at(&fix.host, AgreementRef { agreement }, agreed_at + 80)
-        .await
-        .expect("progress");
-    let snapshot = &progress.snapshots[0].snapshot;
-    (snapshot.commitments[0].state, snapshot.state)
+    states.push(state_pair(&fix, &agreement, agreed_at + 80).await);
+    states
 }
 
 #[tokio::test]
 async fn one_shot_commitment_settles_like_today() {
     let goods =
         with_extension(make_service_commitment("c1"), "one-shot", one_shot_details(json!({})));
-    let (commitment, agreement) = settled_states(goods).await;
-    assert_eq!(commitment, CommitmentState::Fulfilled);
-    assert_eq!(agreement, AgreementState::Closed);
+    let states = settled_states(goods).await;
+    assert_eq!(
+        states.last(),
+        Some(&(CommitmentState::Fulfilled, AgreementState::Closed)),
+        "the deal ends settled"
+    );
 }
 
 #[tokio::test]
@@ -296,5 +317,9 @@ async fn scheduling_and_one_shot_pass_the_same_states() {
             extra: vec![],
         },
     );
-    assert_eq!(settled_states(slot).await, settled_states(one_shot).await);
+    assert_eq!(
+        settled_states(slot).await,
+        settled_states(one_shot).await,
+        "both extensions pass through the same state pairs, in the same order"
+    );
 }

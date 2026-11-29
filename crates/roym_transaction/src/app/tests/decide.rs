@@ -23,15 +23,19 @@ use syneroym_roym_core::{
     },
 };
 
-use super::{TestFixture, fixture};
+use super::{
+    TestFixture, fixture,
+    refuse::helpers::{build_and_sign_enquiry, sample_terms_input},
+};
 use crate::app::{
-    AGREEMENT_PROGRESS, AGREEMENTS, AgreementRow, LEDGER,
+    AGREEMENT_PROGRESS, AGREEMENTS, AgreementRow, ENQUIRY_HISTORY, LEDGER,
     decide::{
         self, CountersignRow, DecisionRow, DecisionState, SnapshotRow, countersign_id, decision_id,
         snapshot_id,
     },
-    disclosures::HeldQuote,
-    get_row, progress_ops, put_row,
+    disclosures::{self, HeldQuote},
+    get_row, progress_ops, put_bytes, put_row,
+    quote_ops::{self, QuoteSetInput},
 };
 
 fn author_service_commitment(id: &str) -> Commitment {
@@ -152,7 +156,7 @@ fn build_and_sign_author_quote(
     (held, record_id, envelope_json)
 }
 
-fn make_counterparty_receipt(
+pub(super) fn make_counterparty_receipt(
     cp: &Identity,
     author_did: &str,
     quote_record_id: &str,
@@ -186,7 +190,7 @@ fn make_counterparty_receipt(
     (payload, record_id, envelope_json)
 }
 
-fn unformed_agreement_row(
+pub(super) fn unformed_agreement_row(
     quote_rec_id: &str,
     quote: &HeldQuote,
     author_did: &str,
@@ -679,4 +683,77 @@ async fn cancel_before_the_decision_row_is_final_is_kept() {
     let dec_key = decision_id(&quote.signed.quote_id);
     let dec: Option<DecisionRow> = get_row(&f.host, LEDGER, &dec_key).await.unwrap();
     assert_eq!(dec.expect("decision exists").state, DecisionState::Agreed);
+}
+
+/// Two quote ids may answer one enquiry, and each may form its own agreement.
+#[tokio::test]
+async fn two_quote_ids_for_one_enquiry_both_form() {
+    let f = fixture();
+    let cp = Identity::generate().expect("generate cp");
+    let cp_did = substrate::derive_did_key(&cp.public_key());
+    let now = f.host.now();
+
+    let (enq_rec, enq_env) = build_and_sign_enquiry(&cp, now);
+    put_bytes(&f.host, ENQUIRY_HISTORY, &enq_rec, enq_env.as_bytes()).await.unwrap();
+
+    let first = quote_ops::set_at(
+        &f.host,
+        QuoteSetInput {
+            enquiry_record_id: enq_rec.clone(),
+            quote_id: None,
+            expires_in_secs: 3600,
+            terms: sample_terms_input("First offer"),
+        },
+        now,
+    )
+    .await
+    .expect("first quote");
+    let second = quote_ops::set_at(
+        &f.host,
+        QuoteSetInput {
+            enquiry_record_id: enq_rec,
+            quote_id: None,
+            expires_in_secs: 3600,
+            terms: sample_terms_input("Second offer"),
+        },
+        now + 10,
+    )
+    .await
+    .expect("second quote");
+    assert_ne!(first.quote_id, second.quote_id, "two quote ids answer one enquiry");
+
+    for quote_res in [first, second] {
+        let held = disclosures::load_quote(&f.host, &quote_res.record_id, now + 20)
+            .await
+            .expect("load quote");
+        let (_cp_payload, cp_rec_id, cp_env) = make_counterparty_receipt(
+            &cp,
+            &f.master_did,
+            &quote_res.record_id,
+            &held.signed.terms,
+            now + 20,
+        );
+        let mut row = unformed_agreement_row(
+            &quote_res.record_id,
+            &held,
+            &f.master_did,
+            &cp_did,
+            &cp_rec_id,
+            &cp_env,
+            now + 20,
+        );
+        let res = decide::run(&f.host, &mut row, &held, now + 20).await;
+        assert_eq!(res, Ok(true), "the writer countersigns {}", quote_res.quote_id);
+
+        let agr: AgreementRow = get_row(&f.host, AGREEMENTS, &quote_res.record_id)
+            .await
+            .unwrap()
+            .expect("agreement row");
+        assert_eq!(agr.state, Some(AgreementState::Agreed));
+        let dec: DecisionRow = get_row(&f.host, LEDGER, &decision_id(&quote_res.quote_id))
+            .await
+            .unwrap()
+            .expect("decision row");
+        assert_eq!(dec.state, DecisionState::Agreed);
+    }
 }

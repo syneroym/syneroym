@@ -5,15 +5,15 @@ use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     as_listed::{self, AsListed},
     backup::{Bundle, ImportInput, SECTION_LEDGER},
-    deal::transition::CommitmentState,
-    listing::{self, Acceptance, DEFAULT_INSTANT_CAP, ListingPayload, ListingStatus},
+    deal::{ExtensionRef, transition::CommitmentState},
+    listing::{self, Acceptance, BookingTerms, DEFAULT_INSTANT_CAP, ListingPayload, ListingStatus},
     method::NoParams,
     paging,
     progress::{AgreementState, CommitmentProgress, FormedAs},
     record::{Envelope, RecordDraft},
     signing::{self, CERTIFICATE_ID, CERTIFICATES},
     testing::TestHost,
-    transaction::{self, DEFAULT_DATA_USE_NOTICE, ENQUIRY_VERSION, RECORD_ENQUIRY},
+    transaction::{self, DEFAULT_DATA_USE_NOTICE, ENQUIRY_VERSION, RECORD_ENQUIRY, TimeWindow},
 };
 use z32;
 
@@ -29,7 +29,7 @@ use crate::app::{
     },
     backup,
     decide::{self, DecisionRow, DecisionState},
-    decline_ops, delete_row, enquiry_ops, get_row,
+    delete_row, disclosures, enquiry_ops, get_row,
     ledger::LedgerKind,
     put_row,
 };
@@ -103,7 +103,7 @@ async fn hold(
 
 /// Signs a listing owned by this fixture's owner, serves it from the catalog
 /// stub, and holds one tap from `peer`.
-async fn tap(
+pub(super) async fn tap(
     f: &super::TestFixture,
     peer: &Identity,
     acceptance: Acceptance,
@@ -345,7 +345,7 @@ async fn two_answers_of_one_tap_make_one_quote() {
     assert_eq!(quotes, 1, "one tap makes at most one quote");
 }
 
-async fn agreement_row(
+pub(super) async fn agreement_row(
     f: &super::TestFixture,
     listing: &ListingPayload,
     record_id: &str,
@@ -600,10 +600,11 @@ async fn a_resumed_answer_whose_consent_passed_ends_without_a_card() {
         "a passed consent signs no quote"
     );
     assert!(
-        get_row::<decline_ops::DeclineRow, _>(&f.host, LEDGER, &decline_ops::decline_id(&enquiry))
-            .await
-            .expect("read")
-            .is_none(),
+        f.host
+            .sent_cards()
+            .iter()
+            .filter_map(|body| serde_json::from_str::<serde_json::Value>(body).ok())
+            .all(|card| card["type"] != "deal-decline"),
         "the owner sends no decline card for a tap that ended"
     );
 
@@ -636,4 +637,107 @@ async fn the_import_checks_answer_rows() {
     let err = backup::import(&f.host, ImportInput { bundle: tampered }).await.expect_err("refused");
     let message = err.error.expect("error").message;
     assert!(message.contains("answer:"), "{message}");
+}
+
+/// A changed offering is answered from its current version, so the quote
+/// differs from the tapped one and the counterparty sees a normal quote.
+#[tokio::test]
+async fn a_changed_offering_answers_from_the_current_version() {
+    let f = fixture();
+    let now = f.host.now();
+    let peer = Identity::generate().expect("peer");
+    let (enquiry_record, tapped, tapped_record_id) =
+        tap(&f, &peer, Acceptance::Instant, DEFAULT_INSTANT_CAP, now).await;
+    let tapped_terms = as_listed::terms_from_listing(
+        &tapped,
+        &f.master_did,
+        &consent(&tapped_record_id, now + 3_600),
+        now,
+    )
+    .expect("tapped terms");
+
+    let mut changed = tapped.clone();
+    let payment = changed.payment.as_mut().expect("payment terms");
+    payment.amount_minor = Some(9_900);
+    let (envelope, changed) = sign_listing(&f.master, changed, now + 10);
+    let record_id =
+        listing::verify_envelope(&envelope, now + 10).record_id.expect("listing record");
+    stub_catalog(&f.host, &envelope, &record_id, &changed.listing_id, "active");
+
+    let outcome =
+        as_listed_ops::answer_as_listed(&f.host, &enquiry_record, Trigger::Driver, now + 10)
+            .await
+            .expect("answer");
+    let Outcome::Quoted(quoted) = outcome else {
+        panic!("the owner's node must answer the changed offering");
+    };
+
+    let quoted = disclosures::load_quote(&f.host, &quoted.record_id, now + 10)
+        .await
+        .expect("load the answer's quote");
+    let quoted_amounts: Vec<i64> =
+        quoted.terms.commitments.iter().map(|c| c.declared_value_minor).collect();
+    let tapped_amounts: Vec<i64> =
+        tapped_terms.commitments.iter().map(|c| c.declared_value_minor).collect();
+    assert_ne!(quoted_amounts, tapped_amounts, "the answer follows the current version");
+    assert!(
+        quoted_amounts.contains(&9_900),
+        "the quote carries the current price: {quoted_amounts:?}"
+    );
+}
+
+/// The owner's answer quotes the slot without reserving it. The writer's
+/// reserve decides later.
+#[tokio::test]
+async fn the_answer_quotes_a_slot_without_reserving_it() {
+    let f = fixture();
+    let now = f.host.now();
+    let peer = Identity::generate().expect("peer");
+
+    let mut payload = listing(Acceptance::Instant, DEFAULT_INSTANT_CAP);
+    payload.extension = Some(ExtensionRef { id: "scheduling".to_string(), version: 1 });
+    payload.booking = Some(BookingTerms {
+        lead_time_secs: 0,
+        cancellation_window_secs: 3_600,
+        max_per_booking: 1,
+    });
+    payload.not_limited = false;
+    let (envelope, payload) = sign_listing(&f.master, payload, now);
+    let record_id = listing::verify_envelope(&envelope, now).record_id.expect("listing record");
+    stub_catalog(&f.host, &envelope, &record_id, &payload.listing_id, "active");
+
+    let window = TimeWindow { earliest_secs: now + 1_000, latest_secs: now + 4_600 };
+    let slot_id =
+        listing::derive_slot_id(&payload.listing_id, window.earliest_secs, window.latest_secs)
+            .expect("slot id");
+    let mut tapped = consent(&record_id, now + 3_600);
+    tapped.slot = Some(as_listed::SlotChoice { slot_id: slot_id.clone(), window });
+    let (env, enquiry_payload) = enquiry(&peer, &payload.listing_id, tapped, 1, now);
+    let enquiry_record = hold(&f, &env, &enquiry_payload, now, &f.master_did).await;
+
+    let prepared = serde_json::to_string(
+        &json!({ "window": { "earliest_secs": window.earliest_secs, "latest_secs": window.latest_secs } }),
+    )
+    .expect("prepare answer");
+    f.host.on_call("scheduling", "reservation.prepare", move |_params| Ok(prepared.clone()));
+
+    let outcome = as_listed_ops::answer_as_listed(&f.host, &enquiry_record, Trigger::Driver, now)
+        .await
+        .expect("answer");
+    assert!(matches!(outcome, Outcome::Quoted(_)), "the answer quotes the slot");
+
+    let status = as_listed_ops::status::as_listed_status_at(
+        &f.host,
+        as_listed_ops::AsListedStatusInput { listing_id: payload.listing_id },
+        now,
+    )
+    .await
+    .expect("status");
+    assert!(status.waiting.is_empty(), "the tap is not left waiting");
+    assert_eq!(status.acceptance, Acceptance::Instant);
+    assert_eq!(
+        f.scheduling.calls("reservation.reserve"),
+        0,
+        "the answer reserves nothing; the writer decides later"
+    );
 }
