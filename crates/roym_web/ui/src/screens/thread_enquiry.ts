@@ -75,7 +75,9 @@ export function cardAgreementId(card: CardRow): string | undefined {
 export function computeNewestAgreementCardMap(allCards: CardRow[]): Map<string, string> {
   const map = new Map<string, string>();
   for (const c of allCards) {
-    if (c.verified && c.message_id) {
+    // Repeat cards are skipped when rendering the thread, so attaching the
+    // agreement panel to a repeat message_id would hide the panel completely.
+    if (c.verified && !c.repeat && c.message_id) {
       const agrId = cardAgreementId(c);
       if (agrId) {
         map.set(agrId, c.message_id);

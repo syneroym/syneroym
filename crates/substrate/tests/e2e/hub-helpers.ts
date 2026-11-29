@@ -557,30 +557,24 @@ export async function addCommitment(
 
 /**
  * Locates the agreement panel in the thread under the newest card of the agreement.
+ * When `agreementIdOrTag` is given, waits for that specific agreement's panel instead
+ * of falling back to another agreement in the thread.
  */
-export async function openAgreementPanel(page: Page, agreementIdOrTag?: string): Promise<Locator> {
-  let panel = page.locator('.agreement-panel');
-  if (agreementIdOrTag) {
-    const byClass = page.locator(`.agreement-panel-${agreementIdOrTag}`);
-    const byScope = page.locator(`.agreement-panel[data-scope*="${agreementIdOrTag}"]`);
-    const byText = page.locator('.agreement-panel', { hasText: agreementIdOrTag });
-    if ((await byClass.count()) > 0) {
-      panel = byClass;
-    } else if ((await byScope.count()) > 0) {
-      panel = byScope;
-    } else if ((await byText.count()) > 0) {
-      panel = byText;
-    } else {
-      const msgWithTag = threadMessage(page, agreementIdOrTag);
-      if ((await msgWithTag.count()) > 0 && (await msgWithTag.locator('.agreement-panel').count()) > 0) {
-        panel = msgWithTag.locator('.agreement-panel');
-      } else {
-        panel = page.locator('.agreement-panel');
-      }
-    }
-  }
-  await expect(panel.last().locator('.agreement-commitments-list')).toBeVisible({ timeout: 15_000 });
-  return panel.last();
+export async function openAgreementPanel(
+  page: Page,
+  agreementIdOrTag?: string,
+  timeoutMs = 15_000,
+): Promise<Locator> {
+  const panel = agreementIdOrTag
+    ? page
+        .locator(`.agreement-panel-${agreementIdOrTag}`)
+        .or(page.locator(`.agreement-panel[data-scope*="${agreementIdOrTag}"]`))
+        .or(page.locator('.agreement-panel', { hasText: agreementIdOrTag }))
+        .or(threadMessage(page, agreementIdOrTag).locator('.agreement-panel'))
+    : page.locator('.agreement-panel');
+  const target = panel.last();
+  await expect(target.locator('.agreement-commitments-list')).toBeVisible({ timeout: timeoutMs });
+  return target;
 }
 
 /**
@@ -590,8 +584,7 @@ export async function closeEverything(scope: Page | Locator, asSide: 'giver' | '
   const cls = asSide === 'receiver' ? '.deal-close-receive-button' : '.deal-close-give-button';
   const btn = scope.locator(cls).last();
   await btn.click();
-  const page = 'page' in scope ? scope.page() : scope;
-  const list = page.locator('.close-list').last();
+  const list = scope.locator('.close-list').last();
   await expect(list).toBeVisible({ timeout: 15_000 });
   await list.locator('.deal-close-sign-button').click();
   await expect(list).toHaveCount(0, { timeout: 15_000 });
@@ -608,8 +601,7 @@ export async function settle(
 ) {
   const btn = scope.locator(`.deal-action-${action}-button`).last();
   await btn.click();
-  const page = 'page' in scope ? scope.page() : scope;
-  const dialog = page.locator('.settle-dialog').last();
+  const dialog = scope.locator('.settle-dialog').last();
   await expect(dialog).toBeVisible();
   if (note) {
     await dialog.locator('.settlement_note').fill(note);
