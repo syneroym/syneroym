@@ -1110,7 +1110,7 @@ for `slot-taken`.
 `slot-taken`; `closed`; `not-formed` with `quote-expired`), and for
 `QuoteExpired` that the `refused:<half>` row exists.
 
-*Status:* Open
+*Status:* Fixed (10ad1bf1). Proof: with `SEATS_PER_SLOT` set to 2, the slot-taken case failed with `Some(Agreed)` instead of `Some(NotFormed)`; restored.
 
 ### R15 — The R9 fix changes product code in C8, and no doc says so (minor)
 
@@ -1144,4 +1144,4 @@ held enquiry envelope is missing or does not verify is shown as
 `a_tap_with_no_enquiry_envelope_is_shown` to the AG-49 Test column, and
 say the same in one sentence of task.md's "C8 result".
 
-*Status:* Open
+*Status:* Fixed (e1a3a0ce)
