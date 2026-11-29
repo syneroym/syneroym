@@ -1145,3 +1145,44 @@ held enquiry envelope is missing or does not verify is shown as
 say the same in one sentence of task.md's "C8 result".
 
 *Status:* Fixed (e1a3a0ce)
+
+## Code review round 3 — Claude Opus 5.5, 2026-11-29
+
+This round checks the fixes of round 2 on branch `feat/m08e-c8-closeout`
+at `374a6294`, main checkout (not a worktree), `git pull` up to date. The
+fix commits are `10ad1bf1` (R14), `e1a3a0ce` (R15) and `374a6294`
+(statuses). I read `git diff fede054a..HEAD` in full: one test file and
+four docs.
+
+**CI.** `gh pr checks 403` on `374a6294` (run 46215357342): "Lints, licenses
+& checks", Playwright E2E and the CLA check **passed**; Test 1/6 to 6/6
+were still **pending**. The last full green run is on `b2ec83bd` (run
+46177937393, every job passed). Since then the only code change is the
+assertions that R14 added to `refuse/version.rs`, and I ran that crate
+(below). Before merge, read `gh pr checks 403` again.
+
+**Tests I ran:** `cargo nextest run -p syneroym-roym-transaction`: 300
+passed, 0 skipped.
+
+### Round 2 items
+
+- **R14 — Fixed (10ad1bf1), verified.** `deal_ended` now reads the
+  agreement row after each end and asserts `cancelled`; `not-formed`
+  with `slot-taken`; `not-formed` with `quote-expired` and the
+  `refused:<half>` row (through `decide::refused_id` and `RefusedRow`);
+  and `closed`. These are the same states my round 2 probe printed. The
+  fix note's proof (two seats make the slot case fail with `Agreed`) is
+  the failure case of R14.
+- **R15 — Fixed (e1a3a0ce), verified.** The agreements doc has a bullet
+  under "Different from the C8 plan" that says what `auto_accept` now
+  does with a missing or unverified held enquiry, why, where
+  `held_enquiry` moved, and the test. AG-49 names
+  `a_tap_with_no_enquiry_envelope_is_shown`, and task.md's "C8 result"
+  says C8 changes this one product path.
+
+I found no new problem in the fix commits.
+
+### Counts
+
+Round 3: blocker 0, major 0, minor 0. R14 and R15 are verified fixed.
+Every finding of rounds 1 and 2 (R1 to R15) is closed. **0 open.**
