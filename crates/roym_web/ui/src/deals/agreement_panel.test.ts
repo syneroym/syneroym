@@ -5,7 +5,7 @@ import {
   renderAgreementPanel,
   renderAgreementPanelView,
 } from "./agreement_panel";
-import { type CardRow, messageElement } from "../screens/messages";
+import { type CardRow, messageElement, renderMessages } from "../screens/messages";
 
 describe("agreement panel", () => {
   afterEach(() => {
@@ -330,6 +330,153 @@ describe("agreement panel", () => {
     document.body.appendChild(el);
 
     const panel = el.querySelector(".agreement-panel-rec_agr_1");
+    expect(panel).not.toBeNull();
+  });
+
+  it("thread wiring: renders agreement panel when every loaded card for an agreement is a repeat", async () => {
+    stubRpc({
+      whoami: () => ({ person_did: "did:key:alice_author" }),
+      "conversation.list": () => ({
+        conversations: [{ id: "conv_1", peer_address: "peer-1", message_count: 2 }],
+      }),
+      "transaction.sync": () => ({}),
+      "transaction.thread": () => ({
+        cards: [
+          {
+            message_id: "m_dup_1",
+            conversation: "conv_1",
+            direction: "incoming",
+            sender_timestamp_ms: 1000,
+            card_type: "agreement-receipt",
+            version: 1,
+            known: true,
+            verified: true,
+            expired: false,
+            repeat: true,
+            record_id: "rec_receipt_1",
+            data: { quote_record_id: "rec_agr_1" },
+            stored_at_secs: 1,
+          },
+          {
+            message_id: "m_dup_2",
+            conversation: "conv_1",
+            direction: "incoming",
+            sender_timestamp_ms: 2000,
+            card_type: "agreement-progress",
+            version: 1,
+            known: true,
+            verified: true,
+            expired: false,
+            repeat: true,
+            record_id: "rec_prog_1",
+            data: { agreement: "rec_agr_1" },
+            stored_at_secs: 2,
+          },
+        ],
+      }),
+      "conversation.history": () => ({
+        messages: [
+          {
+            id: "m_dup_1",
+            conversation: "conv_1",
+            author: "peer-1",
+            direction: "incoming",
+            sender_timestamp_ms: 1000,
+            content_type: "application/vnd.roym.card+json",
+            body_encoding: "utf8",
+            body: "{}",
+            state: "delivered",
+          },
+          {
+            id: "m_dup_2",
+            conversation: "conv_1",
+            author: "peer-1",
+            direction: "incoming",
+            sender_timestamp_ms: 2000,
+            content_type: "application/vnd.roym.card+json",
+            body_encoding: "utf8",
+            body: "{}",
+            state: "delivered",
+          },
+        ],
+      }),
+      "agreement.get": () => baseView,
+    });
+
+    const host = document.createElement("div");
+    await renderMessages(host);
+    await new Promise((r) => setTimeout(r, 10));
+
+    const msgs = host.querySelectorAll(".thread-messages .message");
+    expect(msgs).toHaveLength(1);
+    const panel = host.querySelector(".agreement-panel-rec_agr_1");
+    expect(panel).not.toBeNull();
+  });
+
+  it("thread wiring: renders agreement panel on newest loaded message when newer card is absent from history page", async () => {
+    stubRpc({
+      whoami: () => ({ person_did: "did:key:alice_author" }),
+      "conversation.list": () => ({
+        conversations: [{ id: "conv_1", peer_address: "peer-1", message_count: 1 }],
+      }),
+      "transaction.sync": () => ({}),
+      "transaction.thread": () => ({
+        cards: [
+          {
+            message_id: "m_in_page",
+            conversation: "conv_1",
+            direction: "incoming",
+            sender_timestamp_ms: 1000,
+            card_type: "agreement-receipt",
+            version: 1,
+            known: true,
+            verified: true,
+            expired: false,
+            repeat: false,
+            record_id: "rec_receipt_1",
+            data: { quote_record_id: "rec_agr_1" },
+            stored_at_secs: 1,
+          },
+          {
+            message_id: "m_not_in_page",
+            conversation: "conv_1",
+            direction: "incoming",
+            sender_timestamp_ms: 2000,
+            card_type: "agreement-progress",
+            version: 1,
+            known: true,
+            verified: true,
+            expired: false,
+            repeat: false,
+            record_id: "rec_prog_1",
+            data: { agreement: "rec_agr_1" },
+            stored_at_secs: 2,
+          },
+        ],
+      }),
+      "conversation.history": () => ({
+        messages: [
+          {
+            id: "m_in_page",
+            conversation: "conv_1",
+            author: "peer-1",
+            direction: "incoming",
+            sender_timestamp_ms: 1000,
+            content_type: "application/vnd.roym.card+json",
+            body_encoding: "utf8",
+            body: "{}",
+            state: "delivered",
+          },
+        ],
+      }),
+      "agreement.get": () => baseView,
+    });
+
+    const host = document.createElement("div");
+    await renderMessages(host);
+    await new Promise((r) => setTimeout(r, 10));
+
+    const panel = host.querySelector(".agreement-panel-rec_agr_1");
     expect(panel).not.toBeNull();
   });
 });

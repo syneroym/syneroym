@@ -13,7 +13,6 @@ import {
   renderMessages,
   stateHint,
 } from "./messages.js";
-import { computeNewestAgreementCardMap } from "./thread_enquiry";
 import { canRetry, messageStateWord } from "../chat/message_state";
 import { pollDefinition, type WidgetView } from "../widgets/view";
 import { RpcError } from "../rpc";
@@ -1198,48 +1197,5 @@ describe("a refused signed send", () => {
     host.querySelector<HTMLButtonElement>(".forward-send-not-forwardable")!.click();
     await vi.waitFor(() => expect(calls).toHaveLength(2));
     expect(calls[1]["forward_mode"]).toBe("not-forwardable");
-  });
-});
-
-describe("computeNewestAgreementCardMap", () => {
-  it("ignores repeat cards so the agreement panel stays attached to a rendered message", () => {
-    const first: CardRow = {
-      message_id: "m_receipt_1",
-      conversation: "conv1",
-      direction: "incoming",
-      sender_timestamp_ms: 1000,
-      card_type: "agreement-receipt",
-      version: 1,
-      known: true,
-      verified: true,
-      expired: false,
-      record_id: "rec_r1",
-      data: { quote_record_id: "rec_agr_1" },
-      stored_at_secs: 1,
-    };
-    const progress: CardRow = {
-      message_id: "m_prog_1",
-      conversation: "conv1",
-      direction: "incoming",
-      sender_timestamp_ms: 2000,
-      card_type: "agreement-progress",
-      version: 1,
-      known: true,
-      verified: true,
-      expired: false,
-      record_id: "rec_p1",
-      data: { agreement: "rec_agr_1" },
-      stored_at_secs: 2,
-    };
-    const duplicateProgress: CardRow = {
-      ...progress,
-      message_id: "m_prog_dup",
-      sender_timestamp_ms: 3000,
-      repeat: true,
-      stored_at_secs: 3,
-    };
-
-    const map = computeNewestAgreementCardMap([first, progress, duplicateProgress]);
-    expect(map.get("rec_agr_1")).toBe("m_prog_1");
   });
 });

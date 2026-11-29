@@ -247,7 +247,7 @@ test('Roym deal story: Alice agrees as listed and both Hubs see the agreement', 
       const hit = await findListingHit(page, bob.directoryDid, 'language-lessons', listingId, listingTitle, 'en');
       await expect(hit.locator('.hit-agree-as-listed')).toBeVisible();
       await hit.locator('.hit-agree-as-listed').click();
-      const panel = page.locator('.hit-as-listed');
+      const panel = hit.locator('.hit-as-listed');
       await expect(panel.locator('.as-listed-price')).toBeVisible({ timeout: DELIVERY_WAIT_MS });
       await expect(panel).toContainText('Free until 24 hours before');
       await expect(panel).toContainText('Full refund');
@@ -256,7 +256,8 @@ test('Roym deal story: Alice agrees as listed and both Hubs see the agreement', 
     });
 
     await step(page, "Alice's screen: agree and send the listing's own terms", async () => {
-      await page.locator('.hit-as-listed button.as-listed-send').click();
+      const hit = page.locator(`.search-hit[data-listing-id="${listingId}"]`);
+      await hit.locator('.hit-as-listed button.as-listed-send').click();
       await expect(page.locator('.messages-screen')).toBeVisible({ timeout: DELIVERY_WAIT_MS });
     });
 
@@ -382,16 +383,23 @@ test('Roym deal story: Bob offers a lesson for wheat and money, Alice agrees, bo
       await expect(runReceiptCard(bobPage, runTag).first()).toBeVisible({ timeout: DELIVERY_WAIT_MS });
     });
 
+    let quoteRecordId = '';
+
     await step(page, "Alice's screen: confirm receipt of the lesson", async () => {
       await page.bringToFront();
       await expect(runReceiptCard(page, runTag)).toHaveCount(2, { timeout: DELIVERY_WAIT_MS });
-      const panel = await openAgreementPanel(page, runTag, DELIVERY_WAIT_MS);
-      // Wait for Bob's agreement-progress card to move the deal into `agreed` state
-      // so the settlement button is rendered on Alice's panel before clicking.
-      await expect(panel.locator('.deal-action-received-button').last()).toBeVisible({
-        timeout: DELIVERY_WAIT_MS,
-      });
-      await settle(panel, 'received');
+      const aliceConversation = await conversationWith(page, bob.addr);
+      await expect
+        .poll(
+          async () => {
+            quoteRecordId = (await fetchAgreement(page, aliceConversation, runTag))?.quote_record_id ?? '';
+            return quoteRecordId;
+          },
+          { timeout: DELIVERY_WAIT_MS },
+        )
+        .not.toBe('');
+      const panel = await openAgreementPanel(page, quoteRecordId, DELIVERY_WAIT_MS);
+      await settle(panel, 'received', undefined, DELIVERY_WAIT_MS);
     });
 
     await step(bobPage, "Bob's screen: receive everything and close the deal", async () => {
@@ -406,20 +414,20 @@ test('Roym deal story: Bob offers a lesson for wheat and money, Alice agrees, bo
       // node shows it before his own close writes the same progress row, so
       // this step reads a state both sides have finished writing.
       await expect.poll(settled, { timeout: DELIVERY_WAIT_MS }).toBe(1);
-      const panel = await openAgreementPanel(bobPage, runTag, DELIVERY_WAIT_MS);
-      await closeEverything(panel, 'receiver');
+      const panel = await openAgreementPanel(bobPage, quoteRecordId, DELIVERY_WAIT_MS);
+      await closeEverything(panel, 'receiver', DELIVERY_WAIT_MS);
       await expect.poll(settled, { timeout: DELIVERY_WAIT_MS }).toBe(3);
     });
 
     await step(bobPage, "Bob's screen: deal panel shows closed", async () => {
       await bobPage.bringToFront();
-      const panel = await openAgreementPanel(bobPage, runTag, DELIVERY_WAIT_MS);
+      const panel = await openAgreementPanel(bobPage, quoteRecordId, DELIVERY_WAIT_MS);
       await expect(panel.locator('.state-fulfilled, .state-acknowledged')).toHaveCount(3, { timeout: DELIVERY_WAIT_MS });
     });
 
     await step(page, "Alice's screen: view and download statement", async () => {
       await page.bringToFront();
-      const panel = await openAgreementPanel(page, runTag, DELIVERY_WAIT_MS);
+      const panel = await openAgreementPanel(page, quoteRecordId, DELIVERY_WAIT_MS);
       await expect(panel.locator('.state-fulfilled, .state-acknowledged')).toHaveCount(3, { timeout: DELIVERY_WAIT_MS });
 
       await page.getByRole('button', { name: 'Statement', exact: true }).click();
