@@ -14,7 +14,8 @@ use super::helpers::{
 use crate::app::{
     AGREEMENTS, AgreementRow, ENQUIRY_HISTORY, LEDGER,
     agreement_ops::{self, AgreementAcceptInput},
-    decide, decline_ops, disclosures,
+    decide::{self, RefusedRow, refused_id},
+    decline_ops, disclosures, get_row,
     progress_ops::{self, AgreementCancelInput},
     put_bytes, put_row,
     quote_ops::{self, QuoteSetInput, store_received_quote},
@@ -379,6 +380,27 @@ async fn deal_ended(
             row.seq = Some(1);
             put_row(&fix.host, AGREEMENTS, &quote.record_id, &row).await.expect("store closed row");
         }
+    }
+
+    let stored: AgreementRow = get_row(&fix.host, AGREEMENTS, &quote.record_id)
+        .await
+        .expect("read agreement")
+        .expect("agreement row");
+    match end {
+        End::Cancelled => assert_eq!(stored.state, Some(AgreementState::Cancelled)),
+        End::SlotTaken => {
+            assert_eq!(stored.state, Some(AgreementState::NotFormed));
+            assert_eq!(stored.state_reason.as_deref(), Some("slot-taken"));
+        }
+        End::QuoteExpired => {
+            assert_eq!(stored.state, Some(AgreementState::NotFormed));
+            assert_eq!(stored.state_reason.as_deref(), Some("quote-expired"));
+            let refused: Option<RefusedRow> = get_row(&fix.host, LEDGER, &refused_id(&half_record))
+                .await
+                .expect("read refused row");
+            assert!(refused.is_some(), "the writer records its refusal");
+        }
+        End::Closed => assert_eq!(stored.state, Some(AgreementState::Closed)),
     }
 
     (enquiring, quote.quote_id)
