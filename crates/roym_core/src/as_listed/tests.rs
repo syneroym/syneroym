@@ -34,8 +34,8 @@ fn fixed_payment(currency: &str, amount_minor: i64) -> PaymentTerms {
     }
 }
 
-/// A text in the listing's own language with a translation for each of its
-/// translations, as `DealTerms::validate` and the listing's own check require.
+/// A text in the offering's own language with a translation for each of its
+/// translations, as `DealTerms::validate` and the offering's own check require.
 fn translated(body: &str) -> LocalText {
     LocalText {
         lang: lang("en"),
@@ -56,7 +56,7 @@ fn deal_terms() -> OfferingDealTerms {
 
 fn base() -> IntentPayload {
     IntentPayload {
-        intent_id: intent::derive_intent_id(OWNER, "hedge-trimming").expect("listing id"),
+        intent_id: intent::derive_intent_id(OWNER, "hedge-trimming").expect("intent id"),
         slug: "hedge-trimming".to_string(),
         title: "Hedge trimming".to_string(),
         summary: "Neat hedges, fortnightly.".to_string(),
@@ -90,7 +90,7 @@ fn base() -> IntentPayload {
 
 fn consent() -> AsListed {
     AsListed {
-        record_id: "rec_listing".to_string(),
+        record_id: "rec_intent".to_string(),
         slot: None,
         variant: None,
         valid_until_secs: NOW + 3_600,
@@ -195,7 +195,7 @@ fn a_slot_offering_fills_the_scheduling_details_and_window() {
     let details = owner.details.as_ref().expect("details");
     assert_eq!(details.extension, SCHEDULING_EXTENSION);
     assert_eq!(details.schema, SCHEDULING_SLOT_SCHEMA);
-    assert_eq!(details.data["listing_id"], offering.intent_id);
+    assert_eq!(details.data["intent_id"], offering.intent_id);
     assert_eq!(details.data["slot_id"], slot_id);
 }
 
@@ -223,7 +223,7 @@ fn an_offering_with_another_extension_fills_its_details_block() {
 fn each_refusal_has_its_code() {
     let mut draft = base();
     draft.status = IntentStatus::Draft;
-    assert_eq!(refusal(&draft), "listing-not-active");
+    assert_eq!(refusal(&draft), "offering-not-active");
 
     let mut per_hour = base();
     per_hour.payment.as_mut().expect("payment").model = PaymentModel::PerHour;
@@ -279,7 +279,7 @@ fn each_refusal_has_its_code() {
         terms_from_offering(&base(), "did:key:zSomeoneElse", &consent(), NOW)
             .expect_err("refused")
             .code(),
-        "listing-id-mismatch"
+        "intent-id-mismatch"
     );
 }
 
@@ -289,7 +289,7 @@ fn a_refusal_that_breaks_two_rules_reports_the_first_one() {
     offering.status = IntentStatus::Draft;
     offering.payment.as_mut().expect("payment").model = PaymentModel::PerHour;
     offering.payment.as_mut().expect("payment").tax_included = false;
-    assert_eq!(refusal(&offering), "listing-not-active");
+    assert_eq!(refusal(&offering), "offering-not-active");
 
     let mut offering = base();
     offering.payment.as_mut().expect("payment").model = PaymentModel::PerHour;
@@ -313,7 +313,7 @@ fn a_refusal_that_breaks_two_rules_reports_the_first_one() {
     assert_eq!(refusal(&offering), "no-deal-terms");
 }
 
-/// Listings that cover every refusal, every shipped extension and the
+/// Offerings that cover every refusal, every shipped extension and the
 /// shapes just outside them.
 fn generated_intents() -> Vec<IntentPayload> {
     let mut out = vec![base()];
@@ -451,7 +451,7 @@ fn the_largest_offering_builds_terms_that_pass_the_size_check() {
         }),
         ..base()
     };
-    assert!(offering.validate().is_ok(), "the fixture itself must be a valid listing");
+    assert!(offering.validate().is_ok(), "the fixture itself must be a valid offering");
 
     let terms = built(&offering);
     let size = terms.disclosure_size().expect("size");
@@ -499,3 +499,4 @@ fn an_offering_with_empty_payee_refuses_price_not_fixed() {
         assert_eq!(as_listed_ready(&offering).expect_err("refused").code(), "price-not-fixed");
     }
 }
+mod golden;

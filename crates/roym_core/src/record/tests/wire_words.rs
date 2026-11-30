@@ -43,16 +43,16 @@ const QUOTE_AUTHOR: &str = "did:key:zQuoteAuthor";
 
 /// Records every key and every string value that holds an old word, with
 /// its path in the JSON.
-fn find_old_words(path: &str, value: &Value, found: &mut Vec<String>) {
+pub(super) fn find_old_words(path: &str, value: &Value, words: &[&str], found: &mut Vec<String>) {
     let has_old_word = |text: &str| {
         let lower = text.to_lowercase();
-        OLD_WORDS.iter().any(|word| lower.contains(word))
+        words.iter().any(|word| lower.contains(word))
     };
     match value {
         Value::String(text) if has_old_word(text) => found.push(format!("{path} = {text:?}")),
         Value::Array(items) => {
             for (i, item) in items.iter().enumerate() {
-                find_old_words(&format!("{path}[{i}]"), item, found);
+                find_old_words(&format!("{path}[{i}]"), item, words, found);
             }
         }
         Value::Object(map) => {
@@ -60,7 +60,7 @@ fn find_old_words(path: &str, value: &Value, found: &mut Vec<String>) {
                 if has_old_word(key) {
                     found.push(format!("{path}.{key} (key)"));
                 }
-                find_old_words(&format!("{path}.{key}"), item, found);
+                find_old_words(&format!("{path}.{key}"), item, words, found);
             }
         }
         _ => {}
@@ -70,7 +70,7 @@ fn find_old_words(path: &str, value: &Value, found: &mut Vec<String>) {
 fn assert_no_old_words(name: &str, sample: &impl Serialize) {
     let value = serde_json::to_value(sample).unwrap();
     let mut found = Vec::new();
-    find_old_words(name, &value, &mut found);
+    find_old_words(name, &value, &OLD_WORDS, &mut found);
     assert!(found.is_empty(), "old deal-role words on the wire: {found:#?}");
 }
 
@@ -78,7 +78,12 @@ fn assert_no_old_words_in_disclosures(name: &str, disclosures: &[String]) {
     for (i, d) in disclosures.iter().enumerate() {
         if let Ok(decoded) = decode_disclosure(d) {
             let mut found = Vec::new();
-            find_old_words(&format!("{name}.disclosures[{i}]"), &decoded.value, &mut found);
+            find_old_words(
+                &format!("{name}.disclosures[{i}]"),
+                &decoded.value,
+                &OLD_WORDS,
+                &mut found,
+            );
             assert!(found.is_empty(), "old deal-role words in disclosures: {found:#?}");
         }
     }
@@ -191,7 +196,7 @@ fn terms(place: ServiceLocation) -> DealTerms {
             fees_minor: None,
             eep: None,
         }],
-        intent_id: Some("lst_1".to_string()),
+        intent_id: Some("int_1".to_string()),
         scope: LocalText {
             lang: LangTag::parse("en").unwrap(),
             text: "Trim the hedge".to_string(),
@@ -232,7 +237,7 @@ fn enquiry() -> EnquiryPayload {
         enquiry_id: "enq_1".to_string(),
         conversation: "conv_1".to_string(),
         sequence: 1,
-        intent_id: Some("lst_1".to_string()),
+        intent_id: Some("int_1".to_string()),
         categories: vec!["gardening".to_string()],
         description: Some(LocalText {
             lang: LangTag::parse("en").unwrap(),
@@ -279,7 +284,7 @@ fn agreement_progress(
 
 fn offering(place: ServiceLocation, open_to: OpenTo) -> IntentPayload {
     IntentPayload {
-        intent_id: "lst_1".to_string(),
+        intent_id: "int_1".to_string(),
         slug: "hedge-trimming".to_string(),
         title: "Hedge trimming".to_string(),
         summary: "Neat hedges.".to_string(),
@@ -384,7 +389,7 @@ fn the_other_wire_enums_say_no_old_word_in_any_variant() {
     );
     let disclosures =
         every!(AddressDisclosure, [AddressDisclosure::OnAgreement, AddressDisclosure::Public]);
-    assert_no_old_words("listing status", &statuses);
+    assert_no_old_words("offering status", &statuses);
     assert_no_old_words("payment model", &models);
     assert_no_old_words("product condition", &conditions);
     assert_no_old_words("address disclosure", &disclosures);
@@ -531,7 +536,7 @@ fn an_agreement_progress_snapshot_says_no_old_word() {
 fn an_offering_says_no_old_word_for_any_place_or_audience() {
     for place in every_place() {
         for open_to in every_audience() {
-            assert_no_old_words("listing", &offering(place, open_to));
+            assert_no_old_words("intent", &offering(place, open_to));
         }
     }
 }
@@ -540,6 +545,6 @@ fn an_offering_says_no_old_word_for_any_place_or_audience() {
 fn the_guard_finds_an_old_word_in_a_key_and_in_a_value() {
     let mut found = Vec::new();
     let sample = serde_json::json!({ "consumer_did": "x", "role": ["fine", "the Provider"] });
-    find_old_words("sample", &sample, &mut found);
+    find_old_words("sample", &sample, &OLD_WORDS, &mut found);
     assert_eq!(found, ["sample.consumer_did (key)", "sample.role[1] = \"the Provider\""]);
 }
