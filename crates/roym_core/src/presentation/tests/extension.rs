@@ -5,14 +5,14 @@ use super::*;
 use crate::{
     deal::{Details, ExtensionRef},
     extension::{SCHEDULING_EXTENSION, SCHEDULING_SLOT_SCHEMA},
-    listing,
+    intent,
 };
 
 const NOT_CHECKED: &str = "terms.commitments[c1].details_matches_extension";
 
 fn slot_terms() -> DealTerms {
     let mut terms = sample_two_commitment_terms();
-    let slot_id = listing::derive_slot_id("lis_slot_1", 5_000, 8_000).expect("slot");
+    let slot_id = intent::derive_slot_id("lis_slot_1", 5_000, 8_000).expect("slot");
     let c1 = &mut terms.commitments[0];
     c1.resource_kind = ResourceKind::ServiceInSlot;
     c1.extension = Some(ExtensionRef { id: SCHEDULING_EXTENSION.to_string(), version: 1 });

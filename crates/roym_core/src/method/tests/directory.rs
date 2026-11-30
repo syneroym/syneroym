@@ -101,7 +101,7 @@ fn search_query_ignores_an_unknown_key_and_refuses_an_unknown_open_to_word() {
 #[test]
 fn publish_output_writes_both_shapes_and_reads_them_back() {
     let p_published = PublishOutput {
-        listing_id: "listing-1".to_string(),
+        intent_id: "listing-1".to_string(),
         record_id: Some("record-1".to_string()),
         withdrawn: None,
     };
@@ -113,7 +113,7 @@ fn publish_output_writes_both_shapes_and_reads_them_back() {
     assert_eq!(read_pub, p_published);
 
     let p_withdrawn = PublishOutput {
-        listing_id: "listing-2".to_string(),
+        intent_id: "listing-2".to_string(),
         record_id: None,
         withdrawn: Some(true),
     };

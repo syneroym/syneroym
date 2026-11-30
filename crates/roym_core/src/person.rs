@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use syneroym_text_lang::{self, TagListError};
 
 use crate::{
+    intent::revocation_status_word,
     lang::{LangTag, TranslationError, check_text, check_translation_langs},
-    listing::revocation_status_word,
     record::{self, RECORD_PROFILE, VerifyOptions},
     verdict::RecordVerdict,
 };

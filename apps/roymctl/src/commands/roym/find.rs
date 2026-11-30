@@ -95,14 +95,14 @@ pub(crate) fn print_find_reply<W: Write>(mut out: W, reply: &Value) -> Result<()
     let hits = reply.get("hits").and_then(|v| v.as_array()).unwrap_or(&empty_vec);
     writeln!(out, "{} result(s):", hits.len())?;
     for hit in hits {
-        let listing_id = hit.get("listing_id").and_then(|v| v.as_str()).unwrap_or("?");
+        let intent_id = hit.get("listing_id").and_then(|v| v.as_str()).unwrap_or("?");
         let title = hit.get("title").and_then(|v| v.as_str()).unwrap_or("");
         let issuer = hit.get("issuer").and_then(|v| v.as_str()).unwrap_or("?");
         let age = hit.get("age_secs").and_then(|v| v.as_u64()).unwrap_or(0);
         let revocation = hit.get("revocation_status").and_then(|v| v.as_str()).unwrap_or("unknown");
         writeln!(
             out,
-            "- {listing_id} \"{title}\" by {issuer}, age {age}s, revocation: {revocation}"
+            "- {intent_id} \"{title}\" by {issuer}, age {age}s, revocation: {revocation}"
         )?;
         let empty_sources = vec![];
         for source in hit.get("sources").and_then(|v| v.as_array()).unwrap_or(&empty_sources) {

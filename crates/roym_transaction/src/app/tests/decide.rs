@@ -6,8 +6,8 @@ use syneroym_roym_core::{
         Commitment, CommitmentKind, DealTerms, Details, ExtensionRef, LocalText, ResourceKind,
         SettlementRole, SignedTerms, transition::CommitmentState,
     },
+    intent::derive_slot_id,
     lang::LangTag,
-    listing::derive_slot_id,
     progress::{
         AgreementEvent, AgreementProgressPayload, AgreementState, CancelReason, CommitmentProgress,
         FormedAs,
@@ -64,11 +64,11 @@ fn author_service_commitment(id: &str) -> Commitment {
 
 fn author_slot_commitment(
     id: &str,
-    listing_id: &str,
+    intent_id: &str,
     start_secs: u64,
     end_secs: u64,
 ) -> (Commitment, String) {
-    let slot_id = derive_slot_id(listing_id, start_secs, end_secs).expect("derive slot id");
+    let slot_id = derive_slot_id(intent_id, start_secs, end_secs).expect("derive slot id");
     let commitment = Commitment {
         commitment_id: id.to_string(),
         giver: DealRole::QuoteAuthor,
@@ -84,7 +84,7 @@ fn author_slot_commitment(
         details: Some(Details {
             extension: "scheduling".to_string(),
             schema: "scheduling/slot@1".to_string(),
-            data: json!({ "listing_id": listing_id, "slot_id": slot_id }),
+            data: json!({ "listing_id": intent_id, "slot_id": slot_id }),
             extra: vec![],
         }),
         window: Some(TimeWindow { earliest_secs: start_secs, latest_secs: end_secs }),
@@ -111,7 +111,7 @@ fn build_and_sign_author_quote(
         currency: "EUR".to_string(),
         commitments,
         home_exchange: None,
-        listing_id: None,
+        intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("parse lang"), "Lesson deal"),
         cancellation_terms: LocalText::plain(
             LangTag::parse_canonical("en").expect("parse lang"),

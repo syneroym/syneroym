@@ -7,8 +7,8 @@ use thiserror::Error;
 use crate::{
     deal::{Commitment, LocalText, SettlementRole},
     disclosure::check_sd_shape,
+    intent::{self, MAX_PAYMENT_METHOD_LEN},
     lang::TranslationError,
-    listing::{self, MAX_PAYMENT_METHOD_LEN},
     person,
     record::{self, RECORD_PAYMENT_ACKNOWLEDGEMENT, RECORD_PAYMENT_REQUEST, VerifyOptions},
     verdict::{self, PartyRecordPayload, RecordVerdict},
@@ -172,7 +172,7 @@ pub struct PaymentAckHidden {
 impl PaymentAckHidden {
     pub fn validate(&self) -> Result<(), PaymentError> {
         if let Some(m) = &self.method
-            && !listing::valid_token(m, MAX_PAYMENT_METHOD_LEN)
+            && !intent::valid_token(m, MAX_PAYMENT_METHOD_LEN)
         {
             return Err(PaymentError::MethodShape(m.clone()));
         }
@@ -260,7 +260,7 @@ pub fn verify_payment_request(
         verified: true,
         expired: false,
         reason: None,
-        revocation_status: Some(listing::revocation_status_word(verified.revocation_status)),
+        revocation_status: Some(intent::revocation_status_word(verified.revocation_status)),
         record_id: Some(verified.record_id),
         issuer: Some(verified.issuer),
         signer_did: Some(verified.signer_did),

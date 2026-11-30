@@ -9,8 +9,8 @@ use crate::{
         commitment_id,
     },
     extension::{SCHEDULING_EXTENSION, SCHEDULING_SLOT_SCHEMA},
+    intent,
     lang::LangTag,
-    listing,
     progress::FormedAs,
     testing::sd,
     transaction::{AgreementReceiptPayload, DealRole, QuotePayload, TimeWindow},
@@ -68,8 +68,8 @@ fn sample_currency_commitment(id: &str, giver: DealRole, value: i64) -> Commitme
 
 fn sample_slot_commitment(id: &str, giver: DealRole, value: i64) -> Commitment {
     let window = TimeWindow { earliest_secs: 1_000_000, latest_secs: 1_003_600 };
-    let listing_id = "listing_123";
-    let slot_id = listing::derive_slot_id(listing_id, window.earliest_secs, window.latest_secs)
+    let intent_id = "listing_123";
+    let slot_id = intent::derive_slot_id(intent_id, window.earliest_secs, window.latest_secs)
         .expect("derive slot id");
     Commitment {
         commitment_id: id.to_string(),
@@ -84,7 +84,7 @@ fn sample_slot_commitment(id: &str, giver: DealRole, value: i64) -> Commitment {
             extension: SCHEDULING_EXTENSION.to_string(),
             schema: SCHEDULING_SLOT_SCHEMA.to_string(),
             data: json!({
-                "listing_id": listing_id,
+                "listing_id": intent_id,
                 "slot_id": slot_id,
             }),
             extra: Vec::new(),
@@ -105,7 +105,7 @@ fn sample_deal_terms(commitments: Vec<Commitment>) -> DealTerms {
         quote_expires_at_secs: 2_000_000,
         home_exchange: None,
         commitments,
-        listing_id: None,
+        intent_id: None,
         scope: sample_local_text("High school mathematics tutoring"),
         cancellation_terms: sample_local_text("Free cancellation up to 24h before start"),
         refund_terms: sample_local_text("Full refund if session is cancelled"),

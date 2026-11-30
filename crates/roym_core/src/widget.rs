@@ -8,7 +8,7 @@ use serde_json::Value;
 use crate::{
     deal::{ExtensionRef, MAX_EXTENSION_ID_LEN},
     extension::{FieldType, WidgetTypes, is_extension_id, schema},
-    listing,
+    intent,
 };
 
 #[cfg(test)]
@@ -215,10 +215,10 @@ pub fn check_shape(def: &WidgetDefinition) -> Result<(), WidgetError> {
     }
     let name = def.widget_type.strip_prefix(&def.extension.id).and_then(|r| r.strip_prefix('/'));
     match name {
-        Some(n) if listing::valid_token(n, MAX_EXTENSION_ID_LEN) => {}
+        Some(n) if intent::valid_token(n, MAX_EXTENSION_ID_LEN) => {}
         _ => return Err(WidgetError::Shape("widget_type must be <extension>/<code>".to_string())),
     }
-    if !listing::valid_token(&def.semantic, MAX_SEMANTIC_LEN) {
+    if !intent::valid_token(&def.semantic, MAX_SEMANTIC_LEN) {
         return Err(WidgetError::Shape("semantic must be a valid code".to_string()));
     }
     if def.prompt.trim().is_empty() || def.prompt.len() > MAX_PROMPT_LEN {

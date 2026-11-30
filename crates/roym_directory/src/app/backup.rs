@@ -18,7 +18,7 @@ use syneroym_roym_core::{
     },
     clock,
     envelope::Response,
-    listing,
+    intent,
     method::{NoParams, Reply},
 };
 
@@ -105,7 +105,7 @@ pub(crate) async fn import<H: AppHost>(
             if name == SECTION_PUBLICATIONS
                 && let Some(env_str) = payload_val.get("envelope").and_then(Value::as_str)
             {
-                let verdict = listing::verify_envelope(env_str, now);
+                let verdict = intent::verify_envelope(env_str, now);
                 if !verdict.verified {
                     return Err(Response::invalid_params(format!(
                         "publication record '{id}' failed verification: {}",

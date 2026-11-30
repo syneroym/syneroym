@@ -90,7 +90,7 @@ fn a_permanent_membership_suspension_outranks_a_newer_timed_one() {
 /// the fallback -- it alone hides every listing while it lasts, unlike
 /// any one of them.
 #[test]
-fn a_timed_membership_suspension_outranks_newer_listing_suspensions_in_the_fallback() {
+fn a_timed_membership_suspension_outranks_newer_offering_suspensions_in_the_fallback() {
     let mut all = vec![suspend("membership", 100, Some(50_000), true)];
     for i in 0..membership::MAX_EVIDENCE_DECISIONS {
         all.push(suspend(&format!("listing{i}"), 1_000 + i as u64, None, false));
@@ -107,7 +107,7 @@ fn a_timed_membership_suspension_outranks_newer_listing_suspensions_in_the_fallb
 /// on its own, since every row here is equally not-membership-scope and
 /// the shortcut above never fires for any of them.
 #[test]
-fn an_old_permanent_listing_suspension_outranks_many_newer_timed_ones_in_the_fallback() {
+fn an_old_permanent_offering_suspension_outranks_many_newer_timed_ones_in_the_fallback() {
     let mut all = vec![suspend("permanent-listing", 100, None, false)];
     for i in 0..membership::MAX_EVIDENCE_DECISIONS {
         all.push(suspend(&format!("timed{i}"), 1_000 + i as u64, Some(50_000 + i as u64), false));

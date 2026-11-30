@@ -1,30 +1,30 @@
 use syneroym_roym_core::{
     deal::ExtensionRef,
     directory::SearchQuery,
-    lang::LangTag,
-    listing::{
-        Acceptance, DEFAULT_INSTANT_CAP, ListingPayload, ListingStatus, ListingTranslation,
-        PaymentModel, PaymentTerms, derive_listing_id,
+    intent::{
+        Acceptance, DEFAULT_INSTANT_CAP, IntentPayload, IntentStatus, IntentTranslation,
+        PaymentModel, PaymentTerms, derive_intent_id,
     },
+    lang::LangTag,
 };
 
 use super::{build_index_rows, build_search_filter, index_text};
 
-fn sample_payload() -> ListingPayload {
-    ListingPayload {
-        listing_id: derive_listing_id("did:key:zIssuer", "pipe-fix").unwrap(),
+fn sample_payload() -> IntentPayload {
+    IntentPayload {
+        intent_id: derive_intent_id("did:key:zIssuer", "pipe-fix").unwrap(),
         slug: "pipe-fix".to_string(),
         title: "नल वाला".to_string(),
         summary: "काम अच्छा".to_string(),
         lang: LangTag::parse("hi").unwrap(),
-        translations: vec![ListingTranslation {
+        translations: vec![IntentTranslation {
             lang: LangTag::parse("en").unwrap(),
             title: "Tap fixer".to_string(),
             summary: "Good work".to_string(),
         }],
         categories: vec!["plumbing".to_string(), "repair".to_string()],
         conversation_address: "did:key:zListingOwnerConv".to_string(),
-        status: ListingStatus::Active,
+        status: IntentStatus::Active,
         extension: None,
         booking: None,
         payment: Some(PaymentTerms {

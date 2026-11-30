@@ -9,7 +9,7 @@ use crate::{
         CommitmentKind, DealTerms, SettlementRole,
         transition::{CommitmentEvent, CommitmentState, Step, is_final, step, track_end},
     },
-    listing, person,
+    intent, person,
     record::{self, VerifyOptions},
     verdict::RecordVerdict,
 };
@@ -445,7 +445,7 @@ pub fn verify_agreement_progress(
         verified: true,
         expired: false,
         reason: None,
-        revocation_status: Some(listing::revocation_status_word(verified.revocation_status)),
+        revocation_status: Some(intent::revocation_status_word(verified.revocation_status)),
         record_id: Some(verified.record_id),
         issuer: Some(verified.issuer),
         signer_did: Some(verified.signer_did),

@@ -16,7 +16,7 @@ use syneroym_roym_core::{
 
 use crate::app::availability::{self, AvailabilitySetInput, SlotInput};
 
-pub(crate) const LISTING: &str = "lst_demo";
+pub(crate) const INTENT_ID: &str = "lst_demo";
 pub(crate) const SLOT_START: u64 = 10_000;
 pub(crate) const SLOT_END: u64 = 13_600;
 pub(crate) const NOW: u64 = 1_000;
@@ -30,7 +30,7 @@ pub(crate) fn host() -> TestHost {
 /// Stores one slot of the given capacity and answers its id.
 pub(crate) async fn slot(host: &TestHost, capacity: u32) -> String {
     let input = AvailabilitySetInput {
-        listing_id: LISTING.to_string(),
+        intent_id: INTENT_ID.to_string(),
         slots: vec![SlotInput { start_secs: SLOT_START, end_secs: SLOT_END, capacity }],
     };
     let out = availability::set(host, input).await.unwrap();
@@ -41,7 +41,7 @@ pub(crate) fn details(slot_id: &str) -> Details {
     Details {
         extension: "scheduling".to_string(),
         schema: "scheduling/slot@1".to_string(),
-        data: json!({ "listing_id": LISTING, "slot_id": slot_id }),
+        data: json!({ "listing_id": INTENT_ID, "slot_id": slot_id }),
         extra: Vec::new(),
     }
 }

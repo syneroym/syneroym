@@ -13,7 +13,7 @@ use crate::{
         sd::{PartialTerms, SignedCommitment, SignedTerms},
     },
     extension::{self, PartialCheck},
-    listing::{self, MAX_PAYMENT_METHOD_LEN},
+    intent::{self, MAX_PAYMENT_METHOD_LEN},
     transaction::{AgreementReceiptPayload, QuoteLocation, RecordVerdict, TimeWindow},
 };
 
@@ -291,7 +291,7 @@ fn validate_currency_commitment_fields_partial(
             ));
         }
         for m in &methods {
-            if !listing::valid_token(m, MAX_PAYMENT_METHOD_LEN) {
+            if !intent::valid_token(m, MAX_PAYMENT_METHOD_LEN) {
                 return Err(PresentationError::FieldInvalid(
                     format!("terms.commitments[{cid}].payment_methods"),
                     "invalid payment method token".to_string(),

@@ -5,13 +5,13 @@ use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     as_listed::AsListed,
     deal::LocalText,
-    lang::LangTag,
-    listing::{
-        self, Acceptance, AddressDisclosure, DEFAULT_INSTANT_CAP, ListingDealTerms, ListingPayload,
-        ListingStatus, LocationTerms, OpenTo, PaymentModel, PaymentTerms, RelationshipTerms,
+    intent::{
+        self, Acceptance, AddressDisclosure, DEFAULT_INSTANT_CAP, IntentPayload, IntentStatus,
+        LocationTerms, OfferingDealTerms, OpenTo, PaymentModel, PaymentTerms, RelationshipTerms,
         ServiceLocation,
     },
-    record::{Envelope, RECORD_LISTING, RecordDraft},
+    lang::LangTag,
+    record::{Envelope, RECORD_INTENT, RecordDraft},
 };
 use z32;
 
@@ -27,8 +27,8 @@ pub(crate) fn text(body: &str) -> LocalText {
     LocalText::plain(lang("en"), body)
 }
 
-pub(crate) fn deal_terms() -> ListingDealTerms {
-    ListingDealTerms {
+pub(crate) fn deal_terms() -> OfferingDealTerms {
+    OfferingDealTerms {
         cancellation_terms: text("Free until 24 hours before"),
         refund_terms: text("Full refund"),
         dispute_path: text("Write to us first"),
@@ -37,9 +37,9 @@ pub(crate) fn deal_terms() -> ListingDealTerms {
     }
 }
 
-fn base_listing() -> ListingPayload {
-    ListingPayload {
-        listing_id: String::new(),
+fn base_offering() -> IntentPayload {
+    IntentPayload {
+        intent_id: String::new(),
         slug: SLUG.to_string(),
         title: "Hedge trimming".to_string(),
         summary: "Neat hedges.".to_string(),
@@ -47,7 +47,7 @@ fn base_listing() -> ListingPayload {
         translations: Vec::new(),
         categories: vec!["gardening".to_string()],
         conversation_address: CONVERSATION_ADDRESS.to_string(),
-        status: ListingStatus::Active,
+        status: IntentStatus::Active,
         extension: None,
         booking: None,
         payment: Some(PaymentTerms {
@@ -76,20 +76,20 @@ fn base_listing() -> ListingPayload {
 }
 
 /// The owner's listing with the requested acceptance and cap.
-pub(crate) fn listing(acceptance: Acceptance, cap: u16) -> ListingPayload {
-    ListingPayload { acceptance, instant_cap: cap, ..base_listing() }
+pub(crate) fn offering(acceptance: Acceptance, cap: u16) -> IntentPayload {
+    IntentPayload { acceptance, instant_cap: cap, ..base_offering() }
 }
 
 /// The counterparty's listing with the requested payment model.
-pub(crate) fn listing_payload(model: PaymentModel) -> ListingPayload {
-    let mut payload = base_listing();
+pub(crate) fn offering_payload(model: PaymentModel) -> IntentPayload {
+    let mut payload = base_offering();
     payload.acceptance = Acceptance::Instant;
     if let Some(payment) = &mut payload.payment {
         payment.model = model;
         payment.fees_minor = Some(100);
     }
-    payload.deal_terms = Some(ListingDealTerms {
-        payment_timing: Some(listing::PaymentTiming::AfterWork),
+    payload.deal_terms = Some(OfferingDealTerms {
+        payment_timing: Some(intent::PaymentTiming::AfterWork),
         ..deal_terms()
     });
     payload
@@ -97,8 +97,8 @@ pub(crate) fn listing_payload(model: PaymentModel) -> ListingPayload {
 
 /// The enquiry test's listing: confirm first, and not open until the owner
 /// says it is.
-pub(crate) fn ready_listing(model: PaymentModel) -> ListingPayload {
-    let mut payload = listing_payload(model);
+pub(crate) fn ready_offering(model: PaymentModel) -> IntentPayload {
+    let mut payload = offering_payload(model);
     payload.acceptance = Acceptance::ConfirmFirst;
     payload.not_limited = false;
     payload
@@ -106,17 +106,17 @@ pub(crate) fn ready_listing(model: PaymentModel) -> ListingPayload {
 
 /// Signs the offering under `key`, which must be its own issuer so the id
 /// derives from it.
-pub(crate) fn sign_listing(
+pub(crate) fn sign_offering(
     key: &Identity,
-    mut payload: ListingPayload,
+    mut payload: IntentPayload,
     now: u64,
-) -> (String, ListingPayload) {
+) -> (String, IntentPayload) {
     let issuer = substrate::derive_did_key(&key.public_key());
-    payload.listing_id = listing::derive_listing_id(&issuer, &payload.slug).expect("listing id");
+    payload.intent_id = intent::derive_intent_id(&issuer, &payload.slug).expect("listing id");
     let draft = RecordDraft {
-        version: listing::LISTING_VERSION,
-        record_type: RECORD_LISTING.to_string(),
-        subject: payload.listing_id.clone(),
+        version: intent::INTENT_VERSION,
+        record_type: RECORD_INTENT.to_string(),
+        subject: payload.intent_id.clone(),
         payload: serde_json::to_value(&payload).expect("payload"),
         expires_at_secs: None,
         supersedes: None,

@@ -1,13 +1,13 @@
 use crate::merge::{Row, merge_rows};
 
-fn test_row(source: &str, listing_id: &str, record_id: &str, issued_at: u64) -> Row {
+fn test_row(source: &str, intent_id: &str, record_id: &str, issued_at: u64) -> Row {
     Row {
-        listing_id: listing_id.to_string(),
+        intent_id: intent_id.to_string(),
         record_id: record_id.to_string(),
         source: source.to_string(),
         issuer: "did:key:issuer".to_string(),
-        title: format!("Title {listing_id}"),
-        summary: format!("Summary {listing_id}"),
+        title: format!("Title {intent_id}"),
+        summary: format!("Summary {intent_id}"),
         categories: vec!["services".to_string()],
         conversation_address: "did:key:conv".to_string(),
         status: "active".to_string(),
@@ -19,9 +19,9 @@ fn test_row(source: &str, listing_id: &str, record_id: &str, issued_at: u64) -> 
     }
 }
 
-fn test_refused_row(source: &str, listing_id: &str, record_id: &str, reason: &str) -> Row {
+fn test_refused_row(source: &str, intent_id: &str, record_id: &str, reason: &str) -> Row {
     Row {
-        listing_id: listing_id.to_string(),
+        intent_id: intent_id.to_string(),
         record_id: record_id.to_string(),
         source: source.to_string(),
         issuer: "did:key:issuer".to_string(),
@@ -54,14 +54,14 @@ fn one_source_gets_at_most_its_share_of_the_page() {
 }
 
 #[test]
-fn sources_take_turns_in_did_order_not_listing_id_order() {
+fn sources_take_turns_in_did_order_not_intent_id_order() {
     let a1 = test_row("did:key:sA", "L2", "r_a1", 100);
     let a2 = test_row("did:key:sA", "L4", "r_a2", 90);
     let b1 = test_row("did:key:sB", "L1", "r_b1", 100);
     let b2 = test_row("did:key:sB", "L3", "r_b2", 90);
 
     let res = merge_rows(vec![a1, a2, b1, b2], Vec::new(), 200);
-    let ids: Vec<&str> = res.hits.iter().map(|h| h.listing_id.as_str()).collect();
+    let ids: Vec<&str> = res.hits.iter().map(|h| h.intent_id.as_str()).collect();
     assert_eq!(ids, vec!["L2", "L1", "L4", "L3"]);
 }
 
@@ -85,7 +85,7 @@ fn the_page_is_cut_at_the_total_cap_and_says_so() {
 }
 
 #[test]
-fn the_same_listing_from_two_sources_is_one_hit_with_two_sources() {
+fn the_same_offering_from_two_sources_is_one_hit_with_two_sources() {
     let a = test_row("did:key:sA", "listing_shared", "rec_a", 100);
     let b = test_row("did:key:sB", "listing_shared", "rec_b", 200);
 
@@ -138,7 +138,7 @@ fn refused_hits_are_capped_apart_and_cannot_crowd_out_a_hit() {
 }
 
 #[test]
-fn a_forged_listing_id_that_sorts_first_cannot_fill_the_refused_page() {
+fn a_forged_intent_id_that_sorts_first_cannot_fill_the_refused_page() {
     let mut refused = Vec::new();
     for i in 0..25 {
         refused.push(test_refused_row(
@@ -152,7 +152,7 @@ fn a_forged_listing_id_that_sorts_first_cannot_fill_the_refused_page() {
 
     let res = merge_rows(Vec::new(), refused, 200);
     assert_eq!(res.refused.len(), 20);
-    assert!(res.refused.iter().any(|r| r.listing_id == "zzz_honest"));
+    assert!(res.refused.iter().any(|r| r.intent_id == "zzz_honest"));
 }
 
 #[test]
@@ -166,11 +166,11 @@ fn an_empty_input_gives_an_empty_page() {
 
 #[test]
 fn winning_row_language_and_translations_propagate_to_hit() {
-    use syneroym_roym_core::{lang::LangTag, listing::ListingTranslation};
+    use syneroym_roym_core::{intent::IntentTranslation, lang::LangTag};
 
     let mut row = test_row("did:key:sA", "listing_lang", "rec_lang", 100);
     row.lang = "hi".to_string();
-    row.translations = vec![ListingTranslation {
+    row.translations = vec![IntentTranslation {
         lang: LangTag::parse_canonical("en").unwrap(),
         title: "English Title".to_string(),
         summary: "English Summary".to_string(),

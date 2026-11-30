@@ -5,7 +5,7 @@ use super::*;
 use crate::{
     deal::{Details, ExtensionRef, ResourceKind},
     extension::{SCHEDULING_EXTENSION, SCHEDULING_SLOT_SCHEMA},
-    listing,
+    intent,
     method::{all_terms_hidden_paths, reveal_disclosed_terms},
     presentation::{Presentation, verify_presentation},
     record::RECORD_QUOTE,
@@ -107,7 +107,7 @@ fn null_disclosed_for_required_fields_is_refused() {
 #[test]
 fn scheduling_details_validation_with_and_without_window() {
     let mut terms = sample_two_commitment_terms();
-    let slot_id = listing::derive_slot_id("lis_slot_1", 5_000, 8_000).expect("slot");
+    let slot_id = intent::derive_slot_id("lis_slot_1", 5_000, 8_000).expect("slot");
     terms.commitments[0].resource_kind = ResourceKind::ServiceInSlot;
     terms.commitments[0].extension =
         Some(ExtensionRef { id: SCHEDULING_EXTENSION.to_string(), version: 1 });

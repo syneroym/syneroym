@@ -70,7 +70,11 @@ pub enum ModerationAction {
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum ModerationScope {
     Membership,
-    Listing { listing_id: String },
+    #[serde(rename = "listing")]
+    Intent {
+        #[serde(rename = "listing_id")]
+        intent_id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -151,8 +155,8 @@ pub enum MembershipVerdict {
 /// does not judge scope (the directory's search filter, and a
 /// listing-free membership check).
 #[derive(Debug, Clone, Copy)]
-pub struct ListingRef<'a> {
-    pub listing_id: &'a str,
+pub struct IntentRef<'a> {
+    pub intent_id: &'a str,
     pub categories: Option<&'a [String]>,
     pub areas: Option<&'a [Area]>,
 }
@@ -161,7 +165,7 @@ pub struct ListingRef<'a> {
 pub struct CheckInput<'a> {
     pub pinned_issuer: Option<&'a str>,
     pub member_did: &'a str,
-    pub listing: Option<ListingRef<'a>>,
+    pub offering: Option<IntentRef<'a>>,
     pub now_secs: u64,
     pub evidence_as_of_secs: u64,
 }
@@ -406,12 +410,10 @@ fn find_revocation(
     })
 }
 
-fn applies(scope: &ModerationScope, listing: Option<ListingRef<'_>>) -> bool {
+fn applies(scope: &ModerationScope, offering: Option<IntentRef<'_>>) -> bool {
     match scope {
         ModerationScope::Membership => true,
-        ModerationScope::Listing { listing_id } => {
-            listing.is_some_and(|l| l.listing_id == listing_id)
-        }
+        ModerationScope::Intent { intent_id } => offering.is_some_and(|l| l.intent_id == intent_id),
     }
 }
 
@@ -451,7 +453,7 @@ fn active_suspension(
 ) -> Option<VerifiedDecision> {
     suspend_decisions(evidence, issuer, input.member_did, input.now_secs).into_iter().find(|d| {
         d.payload.until_secs.is_none_or(|u| input.now_secs < u)
-            && applies(&d.payload.scope, input.listing)
+            && applies(&d.payload.scope, input.offering)
     })
 }
 
@@ -460,17 +462,17 @@ fn active_suspension(
 /// geometric areas fall back to *intersects* (a listing area that pokes
 /// outside the SynOrg's area still counts as in scope -- a known
 /// limitation, not a bug, tracked in the deferred backlog).
-fn area_within(listing_area: &Area, scope_area: &Area) -> bool {
-    match (listing_area, scope_area) {
-        (Area::Named { .. }, Area::Named { .. }) => labels_match(listing_area, scope_area),
+fn area_within(offering_area: &Area, scope_area: &Area) -> bool {
+    match (offering_area, scope_area) {
+        (Area::Named { .. }, Area::Named { .. }) => labels_match(offering_area, scope_area),
         (Area::Named { .. }, _) | (_, Area::Named { .. }) => false,
-        _ => areas_intersect(listing_area, scope_area) == Some(true),
+        _ => areas_intersect(offering_area, scope_area) == Some(true),
     }
 }
 
-fn scope_violations(cred_scope: &MembershipScope, listing: ListingRef<'_>) -> Vec<String> {
+fn scope_violations(cred_scope: &MembershipScope, offering: IntentRef<'_>) -> Vec<String> {
     let mut outside = Vec::new();
-    if let Some(cats) = listing.categories {
+    if let Some(cats) = offering.categories {
         for c in cats {
             let normalized = directory::normalize_category(c);
             if !cred_scope.categories.iter().any(|sc| sc == &normalized) {
@@ -478,7 +480,7 @@ fn scope_violations(cred_scope: &MembershipScope, listing: ListingRef<'_>) -> Ve
             }
         }
     }
-    if let Some(areas) = listing.areas
+    if let Some(areas) = offering.areas
         && !cred_scope.area.is_empty()
         && areas.iter().any(|a| !cred_scope.area.iter().any(|sa| area_within(a, sa)))
     {
@@ -537,8 +539,8 @@ pub fn evaluate(evidence: &MembershipEvidence, input: &CheckInput<'_>) -> Member
         };
     }
 
-    if let Some(listing) = input.listing {
-        let outside = scope_violations(&cred.payload.scope, listing);
+    if let Some(offering) = input.offering {
+        let outside = scope_violations(&cred.payload.scope, offering);
         if !outside.is_empty() {
             return MembershipVerdict::OutOfScope {
                 credential_record_id: cred.record_id.clone(),
@@ -565,7 +567,7 @@ pub fn listed_window(
     evidence: &MembershipEvidence,
     issuer: &str,
     member_did: &str,
-    listing_id: &str,
+    intent_id: &str,
     now_secs: u64,
 ) -> (u64, u64) {
     let mut good = Vec::new();
@@ -583,10 +585,10 @@ pub fn listed_window(
     }
 
     let until = cred.expires_at_secs;
-    let listing = ListingRef { listing_id, categories: None, areas: None };
+    let offering = IntentRef { intent_id, categories: None, areas: None };
     let mut from = 0u64;
     for d in suspend_decisions(evidence, issuer, member_did, now_secs) {
-        if !applies(&d.payload.scope, Some(listing)) {
+        if !applies(&d.payload.scope, Some(offering)) {
             continue;
         }
         match d.payload.until_secs {

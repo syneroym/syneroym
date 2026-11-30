@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::listing;
+use crate::intent;
 
 #[cfg(test)]
 mod tests;
@@ -227,7 +227,7 @@ fn check_choices(field: &Field) -> Result<(), String> {
         (FieldType::Choice, Some(choices)) if !choices.is_empty() => {
             let mut seen = Vec::with_capacity(choices.len());
             for choice in choices {
-                if !listing::valid_token(choice, MAX_CHOICE_LEN) {
+                if !intent::valid_token(choice, MAX_CHOICE_LEN) {
                     return Err(format!("field '{name}': choice '{choice}' is not a code"));
                 }
                 if seen.contains(&choice) {

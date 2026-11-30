@@ -12,7 +12,7 @@ use syneroym_roym_core::{
         transition::CommitmentState,
     },
     fulfilment::FULFILMENT_RECEIPT_VERSION,
-    listing::derive_slot_id,
+    intent::derive_slot_id,
     progress::AgreementState,
     record::{RECORD_FULFILMENT_RECEIPT, RECORD_QUOTE},
     testing::sd::{PlainFulfilment, conceal_fulfilment},

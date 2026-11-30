@@ -63,11 +63,11 @@ mod common;
 use common::{
     roym::{RoymNode as Node, roym_artifacts_present},
     roym_flow::{
-        deliver_one_message, hits, listing_envelope, run_client_loop, stranger_wire_invoke,
+        deliver_one_message, hits, offering_envelope, run_client_loop, stranger_wire_invoke,
     },
 };
 
-fn listing_params(title: &str, summary: &str) -> Value {
+fn offering_params(title: &str, summary: &str) -> Value {
     json!({
         "title": title,
         "summary": summary,
@@ -161,11 +161,11 @@ async fn roym_directory_search_half_across_three_substrates() {
             json!({ "display_name": "Yara", "conversation_address": y_conv_did, "lang": "en" }),
         )
         .await;
-    let y_listing = node_y
-        .rpc_ok("listing.set", listing_params("Bike repair", "Same-day, at your door."))
+    let y_offering = node_y
+        .rpc_ok("listing.set", offering_params("Bike repair", "Same-day, at your door."))
         .await;
-    let y_listing_id = y_listing["listing_id"].as_str().unwrap().to_string();
-    let y_envelope = listing_envelope(&node_y, &y_listing_id).await;
+    let y_intent_id = y_offering["listing_id"].as_str().unwrap().to_string();
+    let y_envelope = offering_envelope(&node_y, &y_intent_id).await;
 
     // --- Step 4: X reaches Y by direct link, no directory in the path.
     //     Runs BEFORE any publication exists anywhere. ------------------
@@ -206,10 +206,10 @@ async fn roym_directory_search_half_across_three_substrates() {
     let published = node_y
         .rpc_ok(
             "directory.publish-to-source",
-            json!({ "source": z_dir_did, "listing_id": y_listing_id }),
+            json!({ "source": z_dir_did, "listing_id": y_intent_id }),
         )
         .await;
-    assert_eq!(published["listing_id"], y_listing_id, "Y publishes to Z: {published}");
+    assert_eq!(published["listing_id"], y_intent_id, "Y publishes to Z: {published}");
     let z_pubs = node_z.rpc_ok("directory.publications", json!({})).await;
     assert_eq!(
         z_pubs["publications"].as_array().map(Vec::len),
@@ -225,7 +225,7 @@ async fn roym_directory_search_half_across_three_substrates() {
     let merged_hits = hits(&merged);
     assert_eq!(merged_hits.len(), 1, "one hit from Z: {merged}");
     let hit = merged_hits[0].clone();
-    assert_eq!(hit["listing_id"], y_listing_id);
+    assert_eq!(hit["listing_id"], y_intent_id);
     assert_eq!(hit["issuer"], owner_y_did);
     assert_eq!(hit["revocation_status"], "unknown", "revocation renders unknown, never positive");
     assert_eq!(
@@ -306,14 +306,17 @@ async fn roym_directory_search_half_across_three_substrates() {
     node_z
         .rpc_ok("directory.set-limits", json!({ "window_secs": 24 * 3600, "max_per_window": 1 }))
         .await;
-    let y_listing_2 = node_y
-        .rpc_ok("listing.set", listing_params("Wheel truing", "Bring the wheel, wait ten minutes."))
+    let y_offering_2 = node_y
+        .rpc_ok(
+            "listing.set",
+            offering_params("Wheel truing", "Bring the wheel, wait ten minutes."),
+        )
         .await;
-    let y_listing_2_id = y_listing_2["listing_id"].as_str().unwrap().to_string();
+    let y_offering_2_id = y_offering_2["listing_id"].as_str().unwrap().to_string();
     let refused = node_y
         .rpc_err(
             "directory.publish-to-source",
-            json!({ "source": z_dir_did, "listing_id": y_listing_2_id }),
+            json!({ "source": z_dir_did, "listing_id": y_offering_2_id }),
         )
         .await;
     assert_eq!(refused["code"], -32602, "over the limit is refused visibly: {refused}");
@@ -327,7 +330,7 @@ async fn roym_directory_search_half_across_three_substrates() {
 
     // --- Step 11: Z unpublishes Y's listing; X's next search no longer
     //     returns it, and X's already-held copy is untouched. ----------
-    node_z.rpc_ok("directory.unpublish", json!({ "listing_id": y_listing_id })).await;
+    node_z.rpc_ok("directory.unpublish", json!({ "listing_id": y_intent_id })).await;
     let (_, after_unpublish) = run_client_loop(&node_x, json!({ "categories": ["cycling"] })).await;
     assert!(
         hits(&after_unpublish).is_empty(),
@@ -404,7 +407,7 @@ async fn roym_directory_search_half_across_three_substrates() {
     node_y
         .rpc_ok(
             "directory.publish-to-source",
-            json!({ "source": z_dir_did, "listing_id": y_listing_id }),
+            json!({ "source": z_dir_did, "listing_id": y_intent_id }),
         )
         .await;
 
@@ -485,14 +488,14 @@ async fn roym_directory_search_half_across_three_substrates() {
             }),
         )
         .await;
-    let w_listing =
-        node_w.rpc_ok("listing.set", listing_params("Frame welding", "Steel and titanium.")).await;
-    let w_listing_id = w_listing["listing_id"].as_str().unwrap().to_string();
+    let w_offering =
+        node_w.rpc_ok("listing.set", offering_params("Frame welding", "Steel and titanium.")).await;
+    let w_intent_id = w_offering["listing_id"].as_str().unwrap().to_string();
     node_w.rpc_ok("directory.add-source", json!({ "did": z_dir_did })).await;
     let w_refused = node_w
         .rpc_err(
             "directory.publish-to-source",
-            json!({ "source": z_dir_did, "listing_id": w_listing_id }),
+            json!({ "source": z_dir_did, "listing_id": w_intent_id }),
         )
         .await;
     let w_text = w_refused.to_string();

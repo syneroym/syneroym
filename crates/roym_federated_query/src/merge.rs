@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use syneroym_roym_core::{
     area::Area,
     directory::{MAX_HITS_PER_SOURCE, MAX_REFUSED_RESULTS, MAX_SEARCH_RESULTS},
-    listing::ListingTranslation,
-    membership::{self, CheckInput, ListingRef, MembershipEvidence, MembershipVerdict},
+    intent::IntentTranslation,
+    membership::{self, CheckInput, IntentRef, MembershipEvidence, MembershipVerdict},
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -20,7 +20,8 @@ pub struct HitSource {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MergedHit {
-    pub listing_id: String,
+    #[serde(rename = "listing_id")]
+    pub intent_id: String,
     pub record_id: String,
     pub issuer: String,
     pub title: String,
@@ -34,7 +35,7 @@ pub struct MergedHit {
     pub sources: Vec<HitSource>,
     pub versions_differ: bool,
     pub lang: String,
-    pub translations: Vec<ListingTranslation>,
+    pub translations: Vec<IntentTranslation>,
     /// Whether "Agree as listed" can succeed for this offering without a
     /// slot. A directory computes it; a searcher only shows the action then.
     #[serde(default)]
@@ -43,14 +44,15 @@ pub struct MergedHit {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RefusedHit {
-    pub listing_id: String,
+    #[serde(rename = "listing_id")]
+    pub intent_id: String,
     pub reason: String,
     pub sources: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Row {
-    pub listing_id: String,
+    pub intent_id: String,
     pub record_id: String,
     pub source: String,
     pub issuer: String,
@@ -67,7 +69,7 @@ pub struct Row {
     pub pinned_issuer: Option<String>,
     pub areas: Vec<Area>,
     pub lang: String,
-    pub translations: Vec<ListingTranslation>,
+    pub translations: Vec<IntentTranslation>,
     pub can_agree_as_listed: bool,
 }
 
@@ -83,13 +85,13 @@ pub struct MergedRows {
 pub fn merge_rows(verified: Vec<Row>, refused: Vec<Row>, now_secs: u64) -> MergedRows {
     let by_source = dedupe_and_cap_verified(verified);
     let (order, seen, merge_truncated) = round_robin_merge(&by_source, MAX_SEARCH_RESULTS);
-    let candidates = candidates_by_listing(&by_source, &seen);
+    let candidates = candidates_by_offering(&by_source, &seen);
     let hits = build_hits(order, candidates, now_secs);
 
     let refused_by_source = group_and_sort_refused(refused);
     let (refused_order, refused_seen, refused_truncated) =
         round_robin_merge(&refused_by_source, MAX_REFUSED_RESULTS);
-    let refused_candidates = candidates_by_listing(&refused_by_source, &refused_seen);
+    let refused_candidates = candidates_by_offering(&refused_by_source, &refused_seen);
     let refused = build_refused(refused_order, refused_candidates);
 
     MergedRows { hits, hits_truncated: merge_truncated, refused, refused_truncated }
@@ -105,21 +107,21 @@ pub fn merge_rows(verified: Vec<Row>, refused: Vec<Row>, now_secs: u64) -> Merge
 fn dedupe_and_cap_verified(verified_rows: Vec<Row>) -> BTreeMap<String, Vec<Row>> {
     let mut by_source: BTreeMap<String, BTreeMap<String, Row>> = BTreeMap::new();
     for row in verified_rows {
-        let per_listing = by_source.entry(row.source.clone()).or_default();
-        match per_listing.get(&row.listing_id) {
+        let per_offering = by_source.entry(row.source.clone()).or_default();
+        match per_offering.get(&row.intent_id) {
             Some(existing) if existing.issued_at_secs >= row.issued_at_secs => {}
             _ => {
-                per_listing.insert(row.listing_id.clone(), row);
+                per_offering.insert(row.intent_id.clone(), row);
             }
         }
     }
     let mut by_source: BTreeMap<String, Vec<Row>> = by_source
         .into_iter()
-        .map(|(source, per_listing)| (source, per_listing.into_values().collect()))
+        .map(|(source, per_offering)| (source, per_offering.into_values().collect()))
         .collect();
     for rows in by_source.values_mut() {
         rows.sort_by(|a, b| {
-            b.issued_at_secs.cmp(&a.issued_at_secs).then(a.listing_id.cmp(&b.listing_id))
+            b.issued_at_secs.cmp(&a.issued_at_secs).then(a.intent_id.cmp(&b.intent_id))
         });
         rows.truncate(MAX_HITS_PER_SOURCE as usize);
     }
@@ -140,7 +142,7 @@ fn group_and_sort_refused(refused_rows: Vec<Row>) -> BTreeMap<String, Vec<Row>> 
         refused_by_source.entry(row.source.clone()).or_default().push(row);
     }
     for rows in refused_by_source.values_mut() {
-        rows.sort_by(|a, b| a.listing_id.cmp(&b.listing_id).then(a.record_id.cmp(&b.record_id)));
+        rows.sort_by(|a, b| a.intent_id.cmp(&b.intent_id).then(a.record_id.cmp(&b.record_id)));
     }
     refused_by_source
 }
@@ -171,21 +173,21 @@ fn round_robin_merge(
         let mut advanced = false;
         for (source, rows) in by_source {
             let Some(pos) = positions.get_mut(source) else { continue };
-            while *pos < rows.len() && seen.contains(&rows[*pos].listing_id) {
+            while *pos < rows.len() && seen.contains(&rows[*pos].intent_id) {
                 *pos += 1;
             }
             if *pos >= rows.len() {
                 continue;
             }
-            let listing_id = rows[*pos].listing_id.clone();
+            let intent_id = rows[*pos].intent_id.clone();
             *pos += 1;
             advanced = true;
             if seen.len() as u32 >= cap {
                 truncated = true;
                 break 'outer;
             }
-            seen.insert(listing_id.clone());
-            order.push(listing_id);
+            seen.insert(intent_id.clone());
+            order.push(intent_id);
         }
         if !advanced {
             break;
@@ -198,15 +200,15 @@ fn round_robin_merge(
 /// (source, listing_id) pair, by construction of the grouping that
 /// produced `by_source` (`dedupe_and_cap_verified` or
 /// `group_and_sort_refused`).
-fn candidates_by_listing<'a>(
+fn candidates_by_offering<'a>(
     by_source: &'a BTreeMap<String, Vec<Row>>,
     seen: &BTreeSet<String>,
 ) -> BTreeMap<String, Vec<&'a Row>> {
     let mut out: BTreeMap<String, Vec<&Row>> = BTreeMap::new();
     for rows in by_source.values() {
         for row in rows {
-            if seen.contains(&row.listing_id) {
-                out.entry(row.listing_id.clone()).or_default().push(row);
+            if seen.contains(&row.intent_id) {
+                out.entry(row.intent_id.clone()).or_default().push(row);
             }
         }
     }
@@ -215,15 +217,15 @@ fn candidates_by_listing<'a>(
 
 fn build_hits(
     order: Vec<String>,
-    mut candidates_by_listing: BTreeMap<String, Vec<&Row>>,
+    mut candidates_by_offering: BTreeMap<String, Vec<&Row>>,
     now: u64,
 ) -> Vec<MergedHit> {
     order
         .into_iter()
-        .filter_map(|listing_id| {
+        .filter_map(|intent_id| {
             // Keep the row with the greatest `issued_at_secs`, ties by
             // `record_id` ascending; union every source that answered.
-            let mut candidates = candidates_by_listing.remove(&listing_id)?;
+            let mut candidates = candidates_by_offering.remove(&intent_id)?;
             candidates.sort_by(|a, b| {
                 b.issued_at_secs.cmp(&a.issued_at_secs).then(a.record_id.cmp(&b.record_id))
             });
@@ -240,7 +242,7 @@ fn build_hits(
             let distinct_record_ids: BTreeSet<&str> =
                 candidates.iter().map(|r| r.record_id.as_str()).collect();
             Some(MergedHit {
-                listing_id: winner.listing_id.clone(),
+                intent_id: winner.intent_id.clone(),
                 record_id: winner.record_id.clone(),
                 issuer: winner.issuer.clone(),
                 title: winner.title.clone(),
@@ -268,8 +270,8 @@ fn membership_of(row: &Row, now: u64) -> Option<MembershipVerdict> {
         &CheckInput {
             pinned_issuer: row.pinned_issuer.as_deref(),
             member_did: &row.issuer,
-            listing: Some(ListingRef {
-                listing_id: &row.listing_id,
+            offering: Some(IntentRef {
+                intent_id: &row.intent_id,
                 categories: Some(&row.categories),
                 areas: Some(&row.areas),
             }),
@@ -285,11 +287,11 @@ fn build_refused(
 ) -> Vec<RefusedHit> {
     refused_order
         .into_iter()
-        .filter_map(|listing_id| {
-            let rows = refused_candidates.remove(&listing_id)?;
+        .filter_map(|intent_id| {
+            let rows = refused_candidates.remove(&intent_id)?;
             let sources: Vec<String> = rows.iter().map(|r| r.source.clone()).collect();
             Some(RefusedHit {
-                listing_id,
+                intent_id,
                 reason: rows.first().and_then(|r| r.reason.clone()).unwrap_or_default(),
                 sources,
             })

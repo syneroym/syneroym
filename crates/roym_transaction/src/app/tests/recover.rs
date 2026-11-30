@@ -5,8 +5,8 @@ use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     card::{self, CARD_CONTENT_TYPE},
     deal::{Commitment, CommitmentKind, DealTerms, Details, ExtensionRef, LocalText, ResourceKind},
+    intent::derive_slot_id,
     lang::LangTag,
-    listing::derive_slot_id,
     progress::AgreementState,
     record::{Envelope, RECORD_AGREEMENT_RECEIPT, RECORD_QUOTE, RecordDraft},
     testing::sd::{PlainQuote, conceal_quote},
@@ -31,11 +31,11 @@ use crate::app::{
 
 fn slot_commitment(
     id: &str,
-    listing_id: &str,
+    intent_id: &str,
     start_secs: u64,
     end_secs: u64,
 ) -> (Commitment, String) {
-    let slot_id = derive_slot_id(listing_id, start_secs, end_secs).expect("slot id");
+    let slot_id = derive_slot_id(intent_id, start_secs, end_secs).expect("slot id");
     let commitment = Commitment {
         commitment_id: id.to_string(),
         giver: DealRole::QuoteAuthor,
@@ -52,7 +52,7 @@ fn slot_commitment(
             extension: "scheduling".to_string(),
             schema: "scheduling/slot@1".to_string(),
             data: serde_json::json!({
-                "listing_id": listing_id,
+                "listing_id": intent_id,
                 "slot_id": slot_id,
             }),
             extra: vec![],
@@ -81,7 +81,7 @@ fn build_quote(
         currency: "EUR".to_string(),
         commitments,
         home_exchange: None,
-        listing_id: None,
+        intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "Service"),
         cancellation_terms: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "24h"),
         refund_terms: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "Full"),

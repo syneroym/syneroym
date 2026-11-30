@@ -18,7 +18,8 @@ pub struct PublishInput {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PublishOutput {
     // Required field: a default listing ID would produce a false record reference.
-    pub listing_id: String,
+    #[serde(rename = "listing_id")]
+    pub intent_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub record_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

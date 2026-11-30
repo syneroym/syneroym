@@ -35,7 +35,7 @@ use syneroym_roym_core::{
     clock,
     directory::{self, DIRECTORY_SCHEMA_VERSION},
     envelope::{Request, Response},
-    membership::{self, CheckInput, ListingRef, MembershipVerdict},
+    membership::{self, CheckInput, IntentRef, MembershipVerdict},
     paging, person,
     record::{self, Envelope},
     services,

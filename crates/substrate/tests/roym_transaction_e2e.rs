@@ -102,7 +102,7 @@ async fn an_offer_is_agreed_across_two_installations() {
         )
         .await;
 
-    let y_listing = node_y
+    let y_offering = node_y
         .rpc_ok(
             "listing.set",
             json!({
@@ -117,11 +117,12 @@ async fn an_offer_is_agreed_across_two_installations() {
             }),
         )
         .await;
-    let y_listing_id = y_listing["listing_id"].as_str().unwrap().to_string();
-    let y_listing_row = node_y.rpc_ok("listing.get", json!({ "listing_id": y_listing_id })).await;
-    let y_listing_envelope = y_listing_row["envelope"].as_str().unwrap().to_string();
+    let y_intent_id = y_offering["listing_id"].as_str().unwrap().to_string();
+    let y_offering_row = node_y.rpc_ok("listing.get", json!({ "listing_id": y_intent_id })).await;
+    let y_offering_envelope = y_offering_row["envelope"].as_str().unwrap().to_string();
 
-    let x_verify = node_x.rpc_ok("listing.verify", json!({ "envelope": y_listing_envelope })).await;
+    let x_verify =
+        node_x.rpc_ok("listing.verify", json!({ "envelope": y_offering_envelope })).await;
     assert_eq!(x_verify["verified"], true);
     let y_conv_address = x_verify["conversation_address"].as_str().unwrap().to_string();
     assert_eq!(y_conv_address, y_conv_did);

@@ -23,7 +23,8 @@ pub struct SlotKeyInput {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SlotRow {
     pub slot_id: String,
-    pub listing_id: String,
+    #[serde(rename = "listing_id")]
+    pub intent_id: String,
     pub start_secs: u64,
     pub end_secs: u64,
     pub capacity: u32,
@@ -46,7 +47,8 @@ pub struct PrepareInput {
     pub window: Option<TimeWindow>,
     /// The listing id of the quote's terms, when it has one.
     #[serde(default)]
-    pub listing_id: Option<String>,
+    #[serde(rename = "listing_id")]
+    pub intent_id: Option<String>,
 }
 
 /// Output of the `prepare` hook: the window the quote will carry.
@@ -94,7 +96,7 @@ pub struct ReleaseOutput {
 /// The refusal codes of the reservation hooks, in `data.code`.
 pub mod code {
     pub const NO_SUCH_SLOT: &str = "no-such-slot";
-    pub const SLOT_NOT_IN_LISTING: &str = "slot-not-in-listing";
+    pub const SLOT_NOT_IN_OFFERING: &str = "slot-not-in-listing";
     pub const SCHEDULE_DIFFERS_FROM_SLOT: &str = "schedule-differs-from-slot";
     pub const SLOT_UNAVAILABLE: &str = "slot-unavailable";
     pub const SLOT_TAKEN: &str = "slot-taken";

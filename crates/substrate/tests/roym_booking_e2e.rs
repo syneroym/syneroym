@@ -33,7 +33,7 @@ struct BootedCluster {
     node_x: Node,
     node_w: Node,
     node_y: Node,
-    listing_id: String,
+    intent_id: String,
     slot_id: String,
 }
 
@@ -99,7 +99,7 @@ async fn boot_three_nodes(
         )
         .await;
 
-    let listing = node_y
+    let offering = node_y
         .rpc_ok(
             "listing.set",
             json!({
@@ -114,7 +114,7 @@ async fn boot_three_nodes(
             }),
         )
         .await;
-    let listing_id = listing["listing_id"].as_str().unwrap().to_string();
+    let intent_id = offering["listing_id"].as_str().unwrap().to_string();
 
     let slot_start = 1_800_000_000_u64;
     let slot_end = slot_start + 3600;
@@ -122,14 +122,14 @@ async fn boot_three_nodes(
         .rpc_ok(
             "availability.set",
             json!({
-                "listing_id": listing_id,
+                "listing_id": intent_id,
                 "slots": [{ "start_secs": slot_start, "end_secs": slot_end, "capacity": 1 }],
             }),
         )
         .await;
     let slot_id = avail["slot_ids"][0].as_str().unwrap().to_string();
 
-    BootedCluster { node_x, node_w, node_y, listing_id, slot_id }
+    BootedCluster { node_x, node_w, node_y, intent_id, slot_id }
 }
 
 struct QuoteExchange {
@@ -145,7 +145,7 @@ async fn exchange_quotes_and_accept(
     node_x: &Node,
     node_w: &Node,
     node_y: &Node,
-    listing_id: &str,
+    intent_id: &str,
     slot_id: &str,
 ) -> QuoteExchange {
     let x_conv_did = node_x.dids["conversation"].clone();
@@ -164,10 +164,10 @@ async fn exchange_quotes_and_accept(
     let w_req_record_id = request_record_on_quote_author(node_y, &y_conv_for_w).await;
 
     let x_quote_record_id =
-        send_quote(node_y, &x_req_record_id, listing_id, slot_id, quote_terms("Y Gardens", 6000))
+        send_quote(node_y, &x_req_record_id, intent_id, slot_id, quote_terms("Y Gardens", 6000))
             .await;
     let w_quote_record_id =
-        send_quote(node_y, &w_req_record_id, listing_id, slot_id, quote_terms("Y Gardens", 6000))
+        send_quote(node_y, &w_req_record_id, intent_id, slot_id, quote_terms("Y Gardens", 6000))
             .await;
 
     accept_quote(node_x, &x_conv_id, &x_quote_record_id).await;
@@ -216,14 +216,9 @@ async fn a_losing_concurrent_booking_is_arbitrated_and_the_winner_completes() {
             .await;
     let (node_x, node_w, mut node_y) = (cluster.node_x, cluster.node_w, cluster.node_y);
 
-    let quotes = exchange_quotes_and_accept(
-        &node_x,
-        &node_w,
-        &node_y,
-        &cluster.listing_id,
-        &cluster.slot_id,
-    )
-    .await;
+    let quotes =
+        exchange_quotes_and_accept(&node_x, &node_w, &node_y, &cluster.intent_id, &cluster.slot_id)
+            .await;
 
     // Restart Y between the accepts landing and the booking decision
     // running, so the decision itself must survive a fresh process.

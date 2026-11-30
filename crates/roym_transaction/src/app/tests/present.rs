@@ -184,7 +184,7 @@ fn tamper_quote_commitment_disclosure_for_verify(
     let quote_id = derive_quote_id("conv_1", &fix.master_did, 1).expect("quote id");
     let terms = DealTerms {
         currency: "INR".to_string(),
-        listing_id: None,
+        intent_id: None,
         quote_expires_at_secs: 10_000,
         home_exchange: None,
         commitments: vec![

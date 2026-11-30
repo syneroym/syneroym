@@ -55,20 +55,20 @@ fn peer_counterparty_receipt_with_identity(
 fn slot_quote(
     conv: &str,
     req_rec_id: &str,
-    listing_id: &str,
+    intent_id: &str,
     slot_id: &str,
     earliest: u64,
     latest: u64,
 ) -> Value {
     let mut q = valid_quote_params(conv, req_rec_id);
-    q["terms"]["listing_id"] = json!(listing_id);
+    q["terms"]["listing_id"] = json!(intent_id);
     q["terms"]["commitments"][0]["resource_kind"] = json!("service-in-slot");
     q["terms"]["commitments"][0]["extension"] = json!({ "id": "scheduling", "version": 1 });
     q["terms"]["commitments"][0]["details"] = json!({
         "extension": "scheduling",
         "schema": "scheduling/slot@1",
         "data": {
-            "listing_id": listing_id,
+            "listing_id": intent_id,
             "slot_id": slot_id,
         },
     });
@@ -87,11 +87,11 @@ async fn scenario_151_quote_set_with_slot_parity() {
     let conv = open_conv(&h, &peer_did()).await;
 
     let (start, end) = future_schedule(1_000_000);
-    let (listing_id, slot_id) = setup_listing_with_slot(&h, "fence-repair", start, end, 1).await;
+    let (intent_id, slot_id) = setup_offering_with_slot(&h, "fence-repair", start, end, 1).await;
     let (req_rec_id, _req_env) = setup_peer_request(&h, &conv).await;
 
     // Quote with matching slot binds slot_id and window
-    let mut q_params = slot_quote(&conv, &req_rec_id, &listing_id, &slot_id, start, end);
+    let mut q_params = slot_quote(&conv, &req_rec_id, &intent_id, &slot_id, start, end);
     let (qw, qn) = both_rpc(&h, "quote.set", q_params.clone()).await;
     assert_eq!(qw["result"]["state"], qn["result"]["state"]);
 
@@ -125,10 +125,10 @@ async fn scenario_151_quote_set_with_slot_parity() {
 
     // Slot from another listing is refused
     let (other_start, other_end) = future_schedule(2_000_000);
-    let (other_listing, _) =
-        setup_listing_with_slot(&h, "fence-repair-other", other_start, other_end, 1).await;
-    q_params["terms"]["listing_id"] = json!(other_listing);
-    q_params["terms"]["commitments"][0]["details"]["data"]["listing_id"] = json!(other_listing);
+    let (other_offering, _) =
+        setup_offering_with_slot(&h, "fence-repair-other", other_start, other_end, 1).await;
+    q_params["terms"]["listing_id"] = json!(other_offering);
+    q_params["terms"]["commitments"][0]["details"]["data"]["listing_id"] = json!(other_offering);
     let (bad_w, bad_n) = both_rpc(&h, "quote.set", q_params).await;
     assert!(is_err(&bad_w, -32602));
     assert!(is_err(&bad_n, -32602));
@@ -142,10 +142,10 @@ async fn scenario_152_counterparty_half_slot_quote_schedules_and_countersigns_pa
     let conv = open_conv(&h, &peer_did()).await;
 
     let (start, end) = future_schedule(1_000_000);
-    let (listing_id, slot_id) = setup_listing_with_slot(&h, "fence-repair", start, end, 1).await;
+    let (intent_id, slot_id) = setup_offering_with_slot(&h, "fence-repair", start, end, 1).await;
     let (req_rec_id, _req_env) = setup_peer_request(&h, &conv).await;
 
-    let q_params = slot_quote(&conv, &req_rec_id, &listing_id, &slot_id, start, end);
+    let q_params = slot_quote(&conv, &req_rec_id, &intent_id, &slot_id, start, end);
     let (qw, _) = both_rpc(&h, "quote.set", q_params).await;
     let quote_rec_id = qw["result"]["record_id"].as_str().unwrap().to_string();
     let quote_id = qw["result"]["quote_id"].as_str().unwrap().to_string();
@@ -199,7 +199,7 @@ async fn scenario_153_two_counterparty_halves_capacity_1_concurrent_sync_parity(
     let conv2 = open_conv(&h, &peer2_did_str).await;
 
     let (start, end) = future_schedule(1_000_000);
-    let (listing_id, slot_id) = setup_listing_with_slot(&h, "fence-repair", start, end, 1).await;
+    let (intent_id, slot_id) = setup_offering_with_slot(&h, "fence-repair", start, end, 1).await;
     let (req_rec1, _r1_env) = setup_peer_request(&h, &conv1).await;
 
     let (_, req2_id, req2_env) = peer_signed_request_with_identity(&peer2, &conv2, 1, 1_000_000);
@@ -215,12 +215,12 @@ async fn scenario_153_two_counterparty_halves_capacity_1_concurrent_sync_parity(
     .await;
     both_rpc(&h, "transaction.sync", json!({ "conversation": conv2, "full": true })).await;
 
-    let q1_params = slot_quote(&conv1, &req_rec1, &listing_id, &slot_id, start, end);
+    let q1_params = slot_quote(&conv1, &req_rec1, &intent_id, &slot_id, start, end);
     let (q1w, _) = both_rpc(&h, "quote.set", q1_params).await;
     let q1_rec = q1w["result"]["record_id"].as_str().unwrap().to_string();
     let q1_id = q1w["result"]["quote_id"].as_str().unwrap().to_string();
 
-    let q2_params = slot_quote(&conv2, &req2_id, &listing_id, &slot_id, start, end);
+    let q2_params = slot_quote(&conv2, &req2_id, &intent_id, &slot_id, start, end);
     let (q2w, _) = both_rpc(&h, "quote.set", q2_params).await;
     let q2_rec = q2w["result"]["record_id"].as_str().unwrap().to_string();
     let q2_id = q2w["result"]["quote_id"].as_str().unwrap().to_string();
@@ -298,10 +298,10 @@ async fn scenario_154_duplicate_counterparty_half_delivery_idempotent_parity() {
     let conv = open_conv(&h, &peer_did()).await;
 
     let (start, end) = future_schedule(1_000_000);
-    let (listing_id, slot_id) = setup_listing_with_slot(&h, "fence-repair", start, end, 1).await;
+    let (intent_id, slot_id) = setup_offering_with_slot(&h, "fence-repair", start, end, 1).await;
     let (req_rec_id, _req_env) = setup_peer_request(&h, &conv).await;
 
-    let q_params = slot_quote(&conv, &req_rec_id, &listing_id, &slot_id, start, end);
+    let q_params = slot_quote(&conv, &req_rec_id, &intent_id, &slot_id, start, end);
     let (qw, _) = both_rpc(&h, "quote.set", q_params).await;
     let quote_rec_id = qw["result"]["record_id"].as_str().unwrap().to_string();
     let quote_id = qw["result"]["quote_id"].as_str().unwrap().to_string();
@@ -362,10 +362,10 @@ async fn scenario_155_slot_removed_before_acceptance_conflict_parity() {
     let conv = open_conv(&h, &peer_did()).await;
 
     let (start, end) = future_schedule(1_000_000);
-    let (listing_id, slot_id) = setup_listing_with_slot(&h, "fence-repair", start, end, 1).await;
+    let (intent_id, slot_id) = setup_offering_with_slot(&h, "fence-repair", start, end, 1).await;
     let (req_rec_id, _req_env) = setup_peer_request(&h, &conv).await;
 
-    let q_params = slot_quote(&conv, &req_rec_id, &listing_id, &slot_id, start, end);
+    let q_params = slot_quote(&conv, &req_rec_id, &intent_id, &slot_id, start, end);
     let (qw, _) = both_rpc(&h, "quote.set", q_params).await;
     let quote_rec_id = qw["result"]["record_id"].as_str().unwrap().to_string();
     let quote_id = qw["result"]["quote_id"].as_str().unwrap().to_string();
@@ -415,10 +415,10 @@ async fn scenario_156_booking_start_cancel_and_seat_reuse_parity() {
     let conv = open_conv(&h, &peer_did()).await;
 
     let (start, end) = future_schedule(1_000_000);
-    let (listing_id, slot_id) = setup_listing_with_slot(&h, "fence-repair", start, end, 1).await;
+    let (intent_id, slot_id) = setup_offering_with_slot(&h, "fence-repair", start, end, 1).await;
     let (req_rec_id, _req_env) = setup_peer_request(&h, &conv).await;
 
-    let q_params = slot_quote(&conv, &req_rec_id, &listing_id, &slot_id, start, end);
+    let q_params = slot_quote(&conv, &req_rec_id, &intent_id, &slot_id, start, end);
     let (qw, _) = both_rpc(&h, "quote.set", q_params).await;
     let quote_rec_id = qw["result"]["record_id"].as_str().unwrap().to_string();
     let quote_id = qw["result"]["quote_id"].as_str().unwrap().to_string();
@@ -476,7 +476,7 @@ async fn scenario_156_booking_start_cancel_and_seat_reuse_parity() {
     .await;
     both_rpc(&h, "transaction.sync", json!({ "conversation": conv3, "full": true })).await;
 
-    let q3_params = slot_quote(&conv3, &req3_id, &listing_id, &slot_id, start, end);
+    let q3_params = slot_quote(&conv3, &req3_id, &intent_id, &slot_id, start, end);
     let (q3w, _) = both_rpc(&h, "quote.set", q3_params).await;
     let q3_rec = q3w["result"]["record_id"].as_str().unwrap().to_string();
     let q3_id = q3w["result"]["quote_id"].as_str().unwrap().to_string();

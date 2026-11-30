@@ -14,42 +14,43 @@ use syneroym_roym_core::{
     deal::{DealError, ExtensionRef},
     envelope::Response,
     extension,
+    intent::{self, IntentPayload, IntentStatus, IntentTranslation, IntentVerdict},
     lang::LangTag,
-    listing::{self, ListingPayload, ListingStatus, ListingTranslation, ListingVerdict},
     method::{
         EnvelopeHistoryOutput, Reply, SiblingError, VerifyInput, call_sibling,
-        catalog::{ListingGetOutput, ListingKeyInput},
+        catalog::{IntentGetOutput, IntentKeyInput},
         profile::{ProfileGetInput, ProfileRecord},
         verify_with,
     },
     paging,
     person::ProfilePayload,
-    record::{Envelope, RECORD_LISTING},
+    record::{Envelope, RECORD_INTENT},
     safety::{self, Admission},
     services,
     signing::{self, CertificateError},
 };
 
-use super::{LISTING_HISTORY, LISTINGS, PUBLICATIONS, ensure_coll, ensure_listings, idx, limits};
+use super::{INTENT_HISTORY, INTENTS, PUBLICATIONS, ensure_coll, ensure_intents, idx, limits};
 
 /// The pointer row `listings/<listing_id>`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-struct ListingRow {
+struct IntentRow {
     envelope: String,
     record_id: String,
-    listing_id: String,
+    #[serde(rename = "listing_id")]
+    intent_id: String,
     slug: String,
-    status: ListingStatus,
+    status: IntentStatus,
     updated_at_secs: u64,
     version_count: u64,
 }
 
-async fn load_listing_row<H: AppHost>(
+async fn load_intent_row<H: AppHost>(
     host: &H,
-    listing_id: &str,
-) -> Result<Option<ListingRow>, String> {
-    ensure_listings(host).await?;
-    let row = AppDataLayer::get(host, LISTINGS.to_string(), listing_id.to_string())
+    intent_id: &str,
+) -> Result<Option<IntentRow>, String> {
+    ensure_intents(host).await?;
+    let row = AppDataLayer::get(host, INTENTS.to_string(), intent_id.to_string())
         .await
         .map_err(|e| e.to_string())?;
     match row {
@@ -81,59 +82,60 @@ async fn address_from_profile<H: AppHost>(host: &H) -> Result<Option<String>, St
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SetListingInput {
+pub struct SetIntentInput {
     pub slug: Option<String>,
     pub title: String,
     #[serde(default)]
     pub summary: String,
     pub lang: LangTag,
     #[serde(default)]
-    pub translations: Vec<ListingTranslation>,
+    pub translations: Vec<IntentTranslation>,
     #[serde(default)]
     pub categories: Vec<String>,
     pub conversation_address: Option<String>,
-    pub status: Option<ListingStatus>,
+    pub status: Option<IntentStatus>,
     #[serde(default)]
     pub extension: Option<ExtensionRef>,
     #[serde(default)]
-    pub booking: Option<listing::BookingTerms>,
+    pub booking: Option<intent::BookingTerms>,
     #[serde(default)]
-    pub payment: Option<listing::PaymentTerms>,
+    pub payment: Option<intent::PaymentTerms>,
     #[serde(default)]
-    pub product: Option<listing::ProductDetail>,
+    pub product: Option<intent::ProductDetail>,
     #[serde(default)]
-    pub service: Option<listing::ServiceDetail>,
+    pub service: Option<intent::ServiceDetail>,
     #[serde(default)]
-    pub location: Option<listing::LocationTerms>,
+    pub location: Option<intent::LocationTerms>,
     #[serde(default)]
-    pub relationship: Option<listing::RelationshipTerms>,
+    pub relationship: Option<intent::RelationshipTerms>,
     #[serde(default)]
-    pub service_record: Option<listing::ServiceRecordTerms>,
+    pub service_record: Option<intent::ServiceRecordTerms>,
     #[serde(default)]
-    pub acceptance: listing::Acceptance,
+    pub acceptance: intent::Acceptance,
     #[serde(default)]
     pub not_limited: bool,
     #[serde(default = "default_instant_cap")]
     pub instant_cap: u16,
     #[serde(default)]
-    pub deal_terms: Option<listing::ListingDealTerms>,
+    pub deal_terms: Option<intent::OfferingDealTerms>,
 }
 
 fn default_instant_cap() -> u16 {
-    listing::DEFAULT_INSTANT_CAP
+    intent::DEFAULT_INSTANT_CAP
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ListingWriteOutput {
-    pub listing_id: String,
+pub struct IntentWriteOutput {
+    #[serde(rename = "listing_id")]
+    pub intent_id: String,
     pub record_id: String,
     pub version_count: u64,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ListingListInput {
-    pub status: Option<ListingStatus>,
+pub struct IntentListInput {
+    pub status: Option<IntentStatus>,
     #[serde(default)]
     pub offset: Option<u64>,
     #[serde(default)]
@@ -141,19 +143,21 @@ pub struct ListingListInput {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ListingListItem {
-    pub listing_id: String,
+pub struct IntentListItem {
+    #[serde(rename = "listing_id")]
+    pub intent_id: String,
     pub slug: String,
     pub title: String,
-    pub status: ListingStatus,
+    pub status: IntentStatus,
     pub record_id: String,
     pub updated_at_secs: u64,
     pub version_count: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ListingListOutput {
-    pub listings: Vec<ListingListItem>,
+pub struct IntentListOutput {
+    #[serde(rename = "listings")]
+    pub intents: Vec<IntentListItem>,
 }
 
 async fn resolve_principal_and_owner<H: AppHost>(
@@ -231,9 +235,9 @@ async fn check_and_prune_publication_limits<H: AppHost>(
     Ok(())
 }
 
-async fn sign_listing_draft<H: AppHost>(
+async fn sign_offering_draft<H: AppHost>(
     host: &H,
-    payload: &ListingPayload,
+    payload: &IntentPayload,
     supersedes: Option<String>,
     principal: Principal,
     owner: &str,
@@ -243,9 +247,9 @@ async fn sign_listing_draft<H: AppHost>(
         Err(e) => return Err(Response::internal_error(e.to_string())),
     };
     let draft = RecordDraft {
-        version: listing::LISTING_VERSION,
-        record_type: RECORD_LISTING.to_string(),
-        subject: payload.listing_id.clone(),
+        version: intent::INTENT_VERSION,
+        record_type: RECORD_INTENT.to_string(),
+        subject: payload.intent_id.clone(),
         payload: payload_json,
         expires_at_secs: None,
         supersedes,
@@ -274,26 +278,26 @@ async fn sign_listing_draft<H: AppHost>(
     Ok((envelope_json, record_id))
 }
 
-async fn persist_listing_records<H: AppHost>(
+async fn persist_offering_records<H: AppHost>(
     host: &H,
-    payload: &ListingPayload,
+    payload: &IntentPayload,
     record_id: &str,
     envelope_json: String,
     next_count: u64,
     count_publication: bool,
     now: u64,
 ) -> Result<(), Response> {
-    if let Err(e) = ensure_listings(host).await {
+    if let Err(e) = ensure_intents(host).await {
         return Err(Response::internal_error(e));
     }
-    if let Err(e) = ensure_coll(host, LISTING_HISTORY, &[]).await {
+    if let Err(e) = ensure_coll(host, INTENT_HISTORY, &[]).await {
         return Err(Response::internal_error(e));
     }
 
-    let row = ListingRow {
+    let row = IntentRow {
         envelope: envelope_json.clone(),
         record_id: record_id.to_string(),
-        listing_id: payload.listing_id.clone(),
+        intent_id: payload.intent_id.clone(),
         slug: payload.slug.clone(),
         status: payload.status,
         updated_at_secs: now,
@@ -309,8 +313,8 @@ async fn persist_listing_records<H: AppHost>(
     // harmless -- `profile.set`'s own rule.
     if let Err(e) = AppDataLayer::put(
         host,
-        LISTINGS.to_string(),
-        RecordWriteValue { id: payload.listing_id.clone(), payload: row_bytes },
+        INTENTS.to_string(),
+        RecordWriteValue { id: payload.intent_id.clone(), payload: row_bytes },
     )
     .await
     {
@@ -318,7 +322,7 @@ async fn persist_listing_records<H: AppHost>(
     }
     if let Err(e) = AppDataLayer::put(
         host,
-        LISTING_HISTORY.to_string(),
+        INTENT_HISTORY.to_string(),
         RecordWriteValue { id: record_id.to_string(), payload: envelope_json.into_bytes() },
     )
     .await
@@ -336,8 +340,8 @@ async fn persist_listing_records<H: AppHost>(
         // `version_count`, so a `{listing_id}:{next_count}` key would let
         // the second write overwrite the first's publication row and one
         // unit of the flood budget would cover two published versions.
-        let pub_id = format!("{}:{}", payload.listing_id, record_id);
-        let pub_row = json!({ "listing_id": payload.listing_id, "at_secs": now });
+        let pub_id = format!("{}:{}", payload.intent_id, record_id);
+        let pub_row = json!({ "listing_id": payload.intent_id, "at_secs": now });
         if let Err(e) = AppDataLayer::put(
             host,
             PUBLICATIONS.to_string(),
@@ -361,10 +365,10 @@ async fn persist_listing_records<H: AppHost>(
 /// listing owner is never rate-limited out of taking an offer down.
 async fn write_version<H: AppHost>(
     host: &H,
-    payload: ListingPayload,
+    payload: IntentPayload,
     count_publication: bool,
     now: u64,
-) -> Reply<ListingWriteOutput> {
+) -> Reply<IntentWriteOutput> {
     let (principal, owner) = match resolve_principal_and_owner(host, now).await {
         Ok(v) => v,
         Err(resp) => return Err(resp),
@@ -381,7 +385,7 @@ async fn write_version<H: AppHost>(
         });
     }
 
-    let prior = match load_listing_row(host, &payload.listing_id).await {
+    let prior = match load_intent_row(host, &payload.intent_id).await {
         Ok(r) => r,
         Err(e) => return Err(Response::internal_error(e)),
     };
@@ -393,9 +397,9 @@ async fn write_version<H: AppHost>(
     }
 
     let (envelope_json, record_id) =
-        sign_listing_draft(host, &payload, supersedes, principal, &owner).await?;
+        sign_offering_draft(host, &payload, supersedes, principal, &owner).await?;
 
-    persist_listing_records(
+    persist_offering_records(
         host,
         &payload,
         &record_id,
@@ -406,18 +410,18 @@ async fn write_version<H: AppHost>(
     )
     .await?;
 
-    Ok(ListingWriteOutput { listing_id: payload.listing_id, record_id, version_count: next_count })
+    Ok(IntentWriteOutput { intent_id: payload.intent_id, record_id, version_count: next_count })
 }
 
 async fn build_payload<H: AppHost>(
     host: &H,
-    p: SetListingInput,
+    p: SetIntentInput,
     owner: &str,
-    forced_status: Option<ListingStatus>,
-) -> Result<ListingPayload, Response> {
+    forced_status: Option<IntentStatus>,
+) -> Result<IntentPayload, Response> {
     let slug = match p.slug {
         Some(s) => s,
-        None => match listing::slug_from_title(&p.title) {
+        None => match intent::slug_from_title(&p.title) {
             Some(s) => s,
             None => {
                 return Err(Response::invalid_params(
@@ -426,7 +430,7 @@ async fn build_payload<H: AppHost>(
             }
         },
     };
-    let listing_id = match listing::derive_listing_id(owner, &slug) {
+    let intent_id = match intent::derive_intent_id(owner, &slug) {
         Ok(id) => id,
         Err(e) => return Err(Response::internal_error(e.to_string())),
     };
@@ -446,9 +450,9 @@ async fn build_payload<H: AppHost>(
     // than defaulting to `Active` -- editing the title of a withdrawn
     // listing must not silently republish it. `Active` is the default only
     // for a brand-new listing.
-    let prior_status = load_listing_row(host, &listing_id).await.ok().flatten().map(|r| r.status);
-    Ok(ListingPayload {
-        listing_id,
+    let prior_status = load_intent_row(host, &intent_id).await.ok().flatten().map(|r| r.status);
+    Ok(IntentPayload {
+        intent_id,
         slug,
         title: p.title,
         summary: p.summary,
@@ -456,7 +460,7 @@ async fn build_payload<H: AppHost>(
         translations: p.translations,
         categories: p.categories,
         conversation_address: address,
-        status: forced_status.or(p.status).or(prior_status).unwrap_or(ListingStatus::Active),
+        status: forced_status.or(p.status).or(prior_status).unwrap_or(IntentStatus::Active),
         extension: p.extension,
         booking: p.booking,
         payment: p.payment,
@@ -472,7 +476,7 @@ async fn build_payload<H: AppHost>(
     })
 }
 
-pub(crate) async fn set<H: AppHost>(host: &H, input: SetListingInput) -> Reply<ListingWriteOutput> {
+pub(crate) async fn set<H: AppHost>(host: &H, input: SetIntentInput) -> Reply<IntentWriteOutput> {
     let now = clock::now_secs();
     let owner = match signing::owner_did(host).await {
         Ok(o) => o,
@@ -501,34 +505,34 @@ fn require_known_extension(ext: Option<&ExtensionRef>) -> Result<(), Response> {
 
 pub(crate) async fn withdraw<H: AppHost>(
     host: &H,
-    input: ListingKeyInput,
-) -> Reply<ListingWriteOutput> {
+    input: IntentKeyInput,
+) -> Reply<IntentWriteOutput> {
     let now = clock::now_secs();
-    let prior = match load_listing_row(host, &input.listing_id).await {
+    let prior = match load_intent_row(host, &input.intent_id).await {
         Ok(Some(r)) => r,
         Ok(None) => return Err(Response::invalid_params("no such listing")),
         Err(e) => return Err(Response::internal_error(e)),
     };
-    let mut payload: ListingPayload = match serde_json::from_str::<Envelope>(&prior.envelope)
+    let mut payload: IntentPayload = match serde_json::from_str::<Envelope>(&prior.envelope)
         .ok()
         .and_then(|e| serde_json::from_value(e.payload).ok())
     {
         Some(p) => p,
         None => return Err(Response::internal_error("stored listing envelope is unreadable")),
     };
-    payload.status = ListingStatus::Withdrawn;
+    payload.status = IntentStatus::Withdrawn;
     write_version(host, payload, false, now).await
 }
 
 pub(crate) async fn get<H: AppHost>(
     host: &H,
-    input: ListingKeyInput,
-) -> Reply<Option<ListingGetOutput>> {
-    match load_listing_row(host, &input.listing_id).await {
-        Ok(Some(r)) => Ok(Some(ListingGetOutput {
+    input: IntentKeyInput,
+) -> Reply<Option<IntentGetOutput>> {
+    match load_intent_row(host, &input.intent_id).await {
+        Ok(Some(r)) => Ok(Some(IntentGetOutput {
             envelope: r.envelope,
             record_id: r.record_id,
-            listing_id: r.listing_id,
+            intent_id: r.intent_id,
             status: r.status,
             updated_at_secs: r.updated_at_secs,
         })),
@@ -537,11 +541,8 @@ pub(crate) async fn get<H: AppHost>(
     }
 }
 
-pub(crate) async fn list<H: AppHost>(
-    host: &H,
-    input: ListingListInput,
-) -> Reply<ListingListOutput> {
-    if let Err(e) = ensure_listings(host).await {
+pub(crate) async fn list<H: AppHost>(host: &H, input: IntentListInput) -> Reply<IntentListOutput> {
+    if let Err(e) = ensure_intents(host).await {
         return Err(Response::internal_error(e));
     }
     let offset = usize::try_from(input.offset.unwrap_or(0)).unwrap_or(usize::MAX);
@@ -550,12 +551,12 @@ pub(crate) async fn list<H: AppHost>(
     // rather than every row crossing the boundary to be dropped here.
     let filter = input.status.map(|s| json!({ "status": s }).to_string());
 
-    let mut rows: Vec<ListingRow> = match paging::query_all(host, LISTINGS, filter).await {
+    let mut rows: Vec<IntentRow> = match paging::query_all(host, INTENTS, filter).await {
         Ok(r) => r,
         Err(e) => return Err(Response::internal_error(e)),
     };
     rows.sort_by_key(|r| Reverse(r.updated_at_secs));
-    let listings: Vec<ListingListItem> = rows
+    let intents: Vec<IntentListItem> = rows
         .into_iter()
         .skip(offset)
         .take(limit)
@@ -566,8 +567,8 @@ pub(crate) async fn list<H: AppHost>(
                 .ok()
                 .and_then(|e| e.payload.get("title").and_then(Value::as_str).map(str::to_string))
                 .unwrap_or_default();
-            ListingListItem {
-                listing_id: r.listing_id,
+            IntentListItem {
+                intent_id: r.intent_id,
                 slug: r.slug,
                 title,
                 status: r.status,
@@ -577,14 +578,14 @@ pub(crate) async fn list<H: AppHost>(
             }
         })
         .collect();
-    Ok(ListingListOutput { listings })
+    Ok(IntentListOutput { intents })
 }
 
 pub(crate) async fn history<H: AppHost>(
     host: &H,
-    input: ListingKeyInput,
+    input: IntentKeyInput,
 ) -> Reply<EnvelopeHistoryOutput> {
-    if let Err(e) = ensure_coll(host, LISTING_HISTORY, &[]).await {
+    if let Err(e) = ensure_coll(host, INTENT_HISTORY, &[]).await {
         return Err(Response::internal_error(e));
     }
     // The history rows are keyed by record_id, so this gathers every
@@ -593,9 +594,9 @@ pub(crate) async fn history<H: AppHost>(
     // needs to separate two versions minted in the same second.
     let history = match paging::envelope_history(
         host,
-        LISTING_HISTORY,
+        INTENT_HISTORY,
         "listing_id",
-        &input.listing_id,
+        &input.intent_id,
     )
     .await
     {
@@ -605,6 +606,6 @@ pub(crate) async fn history<H: AppHost>(
     Ok(EnvelopeHistoryOutput { history })
 }
 
-pub(crate) async fn verify<H: AppHost>(_host: &H, input: VerifyInput) -> Reply<ListingVerdict> {
-    verify_with(input, listing::verify_envelope)
+pub(crate) async fn verify<H: AppHost>(_host: &H, input: VerifyInput) -> Reply<IntentVerdict> {
+    verify_with(input, intent::verify_envelope)
 }

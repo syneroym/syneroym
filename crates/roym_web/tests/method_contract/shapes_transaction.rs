@@ -6,7 +6,7 @@ use super::{
     deal_fixtures::{
         deliver_peer_card_with_disclosures, peer_signed_payment_ack, peer_signed_progress,
         peer_signed_quote, seed_row, setup_active_agreement_native,
-        setup_author_slot_quote_accepted_by_peer, setup_listing_with_slot, setup_peer_request,
+        setup_author_slot_quote_accepted_by_peer, setup_offering_with_slot, setup_peer_request,
         setup_synced_counterparty_quote,
     },
     fixtures::{

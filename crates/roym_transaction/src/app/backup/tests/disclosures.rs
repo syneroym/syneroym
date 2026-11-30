@@ -77,7 +77,7 @@ fn sample_deal_terms(now: u64) -> DealTerms {
             },
         ],
         home_exchange: None,
-        listing_id: None,
+        intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "Scope"),
         cancellation_terms: LocalText::plain(
             LangTag::parse_canonical("en").expect("lang"),

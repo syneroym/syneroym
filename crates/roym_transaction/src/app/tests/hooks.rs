@@ -231,7 +231,7 @@ async fn quote_measure_refuses_the_same_codes_as_quote_set() {
                     .to_string();
                 author.scheduling.remove_slot(&slot);
             }
-            Some(_) => terms.listing_id = Some("other-listing".to_string()),
+            Some(_) => terms.intent_id = Some("other-listing".to_string()),
             None => {}
         }
         let set = quote_ops::set_at(

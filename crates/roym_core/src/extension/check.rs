@@ -12,7 +12,7 @@ use crate::{
         MAX_DETAILS_EXTRA_LABEL_LEN, MAX_DETAILS_EXTRA_VALUE_LEN, MAX_EXTENSION_ID_LEN,
         ResourceKind,
     },
-    listing,
+    intent,
     transaction::TimeWindow,
 };
 
@@ -64,7 +64,7 @@ fn check_no_extension(resource_kind: ResourceKind) -> Result<ExtensionCheck, Dea
 }
 
 fn check_extension_ref(ext: &ExtensionRef) -> Result<(), DealError> {
-    if !listing::valid_token(&ext.id, MAX_EXTENSION_ID_LEN) {
+    if !intent::valid_token(&ext.id, MAX_EXTENSION_ID_LEN) {
         return Err(DealError::ExtensionShape(format!("invalid extension id: {}", ext.id)));
     }
     if ext.version == 0 {
@@ -271,14 +271,14 @@ fn slot_matches_window(window: Option<&TimeWindow>, details: &Details) -> Result
             .and_then(Value::as_str)
             .ok_or_else(|| DealError::SlotDetails(format!("{key} must be a string")))
     };
-    let listing_id = text("listing_id")?;
+    let intent_id = text("listing_id")?;
     let slot_id = text("slot_id")?;
     if window.latest_secs <= window.earliest_secs {
         return Err(DealError::SlotDetails(
             "window latest must be greater than earliest".to_string(),
         ));
     }
-    let expected = listing::derive_slot_id(listing_id, window.earliest_secs, window.latest_secs)
+    let expected = intent::derive_slot_id(intent_id, window.earliest_secs, window.latest_secs)
         .map_err(|e| DealError::SlotDetails(e.to_string()))?;
     if slot_id != expected {
         return Err(DealError::SlotDetails(format!(

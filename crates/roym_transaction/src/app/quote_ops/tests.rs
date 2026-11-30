@@ -50,7 +50,7 @@ fn deal_terms_input_assigns_commitment_ids_and_expiry() {
                 eep: None,
             },
         ],
-        listing_id: None,
+        intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").unwrap(), "Delivery of goods"),
         cancellation_terms: LocalText::plain(LangTag::parse_canonical("en").unwrap(), "24h"),
         refund_terms: LocalText::plain(LangTag::parse_canonical("en").unwrap(), "Full refund"),

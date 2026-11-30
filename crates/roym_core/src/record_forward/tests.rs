@@ -8,7 +8,7 @@ fn envelope() -> String {
 
 #[test]
 fn a_forwarded_record_body_round_trips_through_its_bytes() {
-    let body = RecordForwardBody::new(record::RECORD_LISTING, &envelope()).unwrap();
+    let body = RecordForwardBody::new(record::RECORD_INTENT, &envelope()).unwrap();
     let bytes = body.to_bytes().unwrap();
     let read = RecordForwardBody::parse(&bytes).unwrap();
     assert_eq!(read, body);
@@ -51,7 +51,7 @@ fn a_body_over_the_size_limit_is_refused_before_it_parses() {
 #[test]
 fn an_envelope_over_the_size_limit_is_refused_on_the_send_path() {
     let too_long = "x".repeat(MAX_CARD_BODY_BYTES + 1);
-    let err = RecordForwardBody::new(record::RECORD_LISTING, &too_long).unwrap_err();
+    let err = RecordForwardBody::new(record::RECORD_INTENT, &too_long).unwrap_err();
     assert_eq!(err, RecordForwardError::TooLarge);
 }
 

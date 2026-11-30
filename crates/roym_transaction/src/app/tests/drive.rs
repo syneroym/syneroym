@@ -64,7 +64,7 @@ fn dummy_agreement_row(conv: &str, state: Option<AgreementState>, now: u64) -> A
             currency: "EUR".to_string(),
             commitments: vec![],
             home_exchange: None,
-            listing_id: None,
+            intent_id: None,
             scope: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "Test"),
             cancellation_terms: LocalText::plain(
                 LangTag::parse_canonical("en").expect("lang"),

@@ -118,7 +118,7 @@ struct BootedRestoreCluster {
     node_x: Node,
     node_y: Node,
     shared_registry: Option<String>,
-    listing_id: String,
+    intent_id: String,
     slot_id_1: String,
     slot_id_2: String,
 }
@@ -165,7 +165,7 @@ async fn boot_restore_cluster(
         )
         .await;
 
-    let listing = node_y
+    let offering = node_y
         .rpc_ok(
             "listing.set",
             json!({
@@ -180,14 +180,14 @@ async fn boot_restore_cluster(
             }),
         )
         .await;
-    let listing_id = listing["listing_id"].as_str().unwrap().to_string();
+    let intent_id = offering["listing_id"].as_str().unwrap().to_string();
     let slot_start = 1_800_000_000_u64;
     let slot_end = slot_start + 3600;
     let avail = node_y
         .rpc_ok(
             "availability.set",
             json!({
-                "listing_id": listing_id,
+                "listing_id": intent_id,
                 "slots": [
                     { "start_secs": slot_start, "end_secs": slot_end, "capacity": 1 },
                     { "start_secs": slot_start + 7200, "end_secs": slot_end + 7200, "capacity": 1 },
@@ -202,7 +202,7 @@ async fn boot_restore_cluster(
         node_x,
         node_y,
         shared_registry: Some(shared_registry),
-        listing_id,
+        intent_id,
         slot_id_1,
         slot_id_2,
     }
@@ -218,7 +218,7 @@ struct ActiveTransaction {
 async fn setup_scheduled_transaction(
     node_x: &Node,
     node_y: &Node,
-    listing_id: &str,
+    intent_id: &str,
     slot_id: &str,
     description: &str,
 ) -> ActiveTransaction {
@@ -267,7 +267,7 @@ async fn setup_scheduled_transaction(
                             "details": {
                                 "extension": "scheduling",
                                 "schema": "scheduling/slot@1",
-                                "data": { "listing_id": listing_id, "slot_id": slot_id },
+                                "data": { "listing_id": intent_id, "slot_id": slot_id },
                                 "extra": []
                             },
                             "location": { "where": "at-receiver", "address": "1 Kitchen Way" },
@@ -285,7 +285,7 @@ async fn setup_scheduled_transaction(
                             "fees_minor": 0,
                         }
                     ],
-                    "listing_id": listing_id,
+                    "listing_id": intent_id,
                     "scope": { "lang": "en", "text": description },
                     "cancellation_terms": { "lang": "en", "text": "24 hours notice required" },
                     "refund_terms": { "lang": "en", "text": "Full refund if work not completed" },
@@ -603,7 +603,7 @@ async fn a_quote_author_transaction_survives_an_encrypted_backup_and_restore() {
     let tx_active = setup_scheduled_transaction(
         &node_x,
         &node_y,
-        &cluster.listing_id,
+        &cluster.intent_id,
         &cluster.slot_id_1,
         "Deep clean the kitchen",
     )
@@ -613,7 +613,7 @@ async fn a_quote_author_transaction_survives_an_encrypted_backup_and_restore() {
     let tx_sched = setup_scheduled_transaction(
         &node_x,
         &node_y,
-        &cluster.listing_id,
+        &cluster.intent_id,
         &cluster.slot_id_2,
         "Deep clean the bathroom",
     )

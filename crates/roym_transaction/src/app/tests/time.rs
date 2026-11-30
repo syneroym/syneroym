@@ -137,7 +137,7 @@ async fn setup_agreed_deal(
         currency: "EUR".to_string(),
         commitments: vec![make_service_commitment("c1", window)],
         home_exchange: None,
-        listing_id: None,
+        intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("parse lang"), "Lesson deal"),
         cancellation_terms: LocalText::plain(
             LangTag::parse_canonical("en").expect("parse lang"),

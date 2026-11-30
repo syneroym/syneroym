@@ -3,7 +3,7 @@
 use syneroym_identity::Identity;
 use syneroym_roym_core::{
     clock,
-    listing::Acceptance,
+    intent::Acceptance,
     progress::{AgreementState, CancelReason},
 };
 
@@ -26,13 +26,13 @@ async fn cancel_of_unconfirmed_instant_agreements_frees_their_places() {
     let f = fixture();
     let now = clock::now_secs();
     let peer = Identity::generate().expect("peer");
-    let (_, listing, _) = tap(&f, &peer, Acceptance::Instant, 2, now).await;
+    let (_, offering, _) = tap(&f, &peer, Acceptance::Instant, 2, now).await;
 
     let mut seeded = Vec::new();
     for (name, counterparty) in [("a", "did:key:zCounterpartyA"), ("b", "did:key:zCounterpartyB")] {
         let quote_record = format!("rec_open_{name}");
         let quote_id = format!("quo_open_{name}");
-        let row = agreement_row(&f, &listing, &quote_record, &quote_id, counterparty, now).await;
+        let row = agreement_row(&f, &offering, &quote_record, &quote_id, counterparty, now).await;
         store_open_snapshot(&f, &quote_record, &row.terms.clone(), counterparty, now).await;
         put_row(&f.host, AGREEMENTS, &quote_record, &row).await.expect("seed agreement");
         seeded.push(quote_record);
@@ -40,7 +40,7 @@ async fn cancel_of_unconfirmed_instant_agreements_frees_their_places() {
 
     let before = as_listed_ops::status::as_listed_status_at(
         &f.host,
-        AsListedStatusInput { listing_id: listing.listing_id.clone() },
+        AsListedStatusInput { intent_id: offering.intent_id.clone() },
         now,
     )
     .await
@@ -64,7 +64,7 @@ async fn cancel_of_unconfirmed_instant_agreements_frees_their_places() {
 
     let after = as_listed_ops::status::as_listed_status_at(
         &f.host,
-        AsListedStatusInput { listing_id: listing.listing_id },
+        AsListedStatusInput { intent_id: offering.intent_id },
         now + 1,
     )
     .await

@@ -11,7 +11,7 @@ use syneroym_roym_core::{
         CommitmentKind, DealTerms, Details, DetailsExtra, ExtensionRef, LocalText, ResourceKind,
         TextTranslation,
     },
-    listing::ServiceLocation,
+    intent::ServiceLocation,
     transaction::{DealRole, QuoteLocation, TimeWindow},
 };
 
@@ -109,7 +109,7 @@ fn change_field(terms: &mut DealTerms, field: &str) -> bool {
             let first = terms.commitments[0].clone();
             terms.commitments.push(first);
         }
-        "listing_id" => terms.listing_id = Some("lst_other".to_string()),
+        "listing_id" => terms.intent_id = Some("lst_other".to_string()),
         _ => {
             return change_text_field(terms, field)
                 || change_commitment_field(terms, field)
@@ -325,7 +325,7 @@ fn full_terms(base: &DealTerms, now: u64) -> DealTerms {
     let mut terms = base.clone();
     terms.quote_expires_at_secs = now + 3_600;
     terms.home_exchange = Some("RE".to_string());
-    terms.listing_id = Some("lst_full".to_string());
+    terms.intent_id = Some("lst_full".to_string());
     for text in each_text(&mut terms) {
         text.translations =
             vec![TextTranslation { lang: lang("fr"), text: "Traduction".to_string() }];

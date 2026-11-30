@@ -98,7 +98,7 @@ fn sample_two_commitment_terms() -> DealTerms {
                 eep: None,
             },
         ],
-        listing_id: None,
+        intent_id: None,
         scope: LocalText::plain(lang_en(), "60 minute music instruction"),
         cancellation_terms: LocalText::plain(lang_en(), "24 hour notice"),
         refund_terms: LocalText::plain(lang_en(), "Full refund if cancelled in time"),

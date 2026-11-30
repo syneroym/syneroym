@@ -6,7 +6,8 @@ use syneroym_roym_core::services;
 use super::{
     contract::post_rpc,
     fixtures::{
-        both_rpc, enrol_signing, ensure_synorg, env, full_listing_params, one_rpc, wire_invoke_with,
+        both_rpc, enrol_signing, ensure_synorg, env, full_offering_params, one_rpc,
+        wire_invoke_with,
     },
     helpers::{HttpDriver, foreign_searcher_caller, harness, owner_did, stripped},
     trust_fixtures::{FIXTURE_CATEGORIES, grant_owner_credential, stranger_did},
@@ -164,11 +165,11 @@ async fn directory_wire_unknown_fields_and_parameters() {
     let (lw, _) = post_rpc(
         &h,
         "listing.set",
-        Some(full_listing_params("wire-publish-extra-key", "Extra key listing")),
+        Some(full_offering_params("wire-publish-extra-key", "Extra key listing")),
     )
     .await;
-    let listing_id = lw["result"]["listing_id"].as_str().unwrap();
-    let (gw, _) = post_rpc(&h, "listing.get", Some(json!({ "listing_id": listing_id }))).await;
+    let intent_id = lw["result"]["listing_id"].as_str().unwrap();
+    let (gw, _) = post_rpc(&h, "listing.get", Some(json!({ "listing_id": intent_id }))).await;
     let envelope = gw["result"]["envelope"].as_str().unwrap();
 
     let (w, n) = h
@@ -179,7 +180,7 @@ async fn directory_wire_unknown_fields_and_parameters() {
         .await;
     assert_eq!(w, n);
     assert!(w.get("error").is_none(), "wire publish with extra field should succeed: {w}");
-    assert_eq!(w["result"]["listing_id"], listing_id);
+    assert_eq!(w["result"]["listing_id"], intent_id);
     assert!(w["result"]["record_id"].is_string());
 }
 
@@ -228,7 +229,7 @@ async fn a_wire_publish_is_recorded_under_the_verified_caller() {
     let (l1, _) = post_rpc(
         &h,
         "listing.set",
-        Some(full_listing_params("wire-caller-l1", "Caller listing 1")),
+        Some(full_offering_params("wire-caller-l1", "Caller listing 1")),
     )
     .await;
     let (g1, _) =
@@ -261,7 +262,7 @@ async fn a_wire_publish_is_recorded_under_the_verified_caller() {
     let (l2, _) = post_rpc(
         &h,
         "listing.set",
-        Some(full_listing_params("wire-caller-l2", "Caller listing 2")),
+        Some(full_offering_params("wire-caller-l2", "Caller listing 2")),
     )
     .await;
     let (g2, _) =

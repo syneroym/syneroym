@@ -89,8 +89,8 @@ impl DealTerms {
 
         // Terms fields: listing_id, scope, cancellation_terms, refund_terms,
         // dispute_path
-        let listing_val =
-            serde_json::to_value(&self.listing_id).map_err(|e| SdError::SdShape(e.to_string()))?;
+        let offering_val =
+            serde_json::to_value(&self.intent_id).map_err(|e| SdError::SdShape(e.to_string()))?;
         let scope_val =
             serde_json::to_value(&self.scope).map_err(|e| SdError::SdShape(e.to_string()))?;
         let cancel_val = serde_json::to_value(&self.cancellation_terms)
@@ -101,7 +101,7 @@ impl DealTerms {
             .map_err(|e| SdError::SdShape(e.to_string()))?;
 
         for (name, val) in [
-            ("listing_id", &listing_val),
+            ("listing_id", &offering_val),
             ("scope", &scope_val),
             ("cancellation_terms", &cancel_val),
             ("refund_terms", &refund_val),

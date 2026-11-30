@@ -238,7 +238,7 @@ async fn roym_conversation_survives_restarts_blocks_and_round_trips() {
 
     // --- Step 11: B publishes a signed listing carrying its conversation
     //     address; A verifies it locally -- no directory anywhere. --------
-    let b_listing = node_b
+    let b_offering = node_b
         .rpc_ok(
             "listing.set",
             json!({
@@ -253,10 +253,11 @@ async fn roym_conversation_survives_restarts_blocks_and_round_trips() {
             }),
         )
         .await;
-    let b_listing_id = b_listing["listing_id"].as_str().unwrap().to_string();
-    let b_listing_row = node_b.rpc_ok("listing.get", json!({ "listing_id": b_listing_id })).await;
-    let b_listing_envelope = b_listing_row["envelope"].as_str().unwrap().to_string();
-    let a_verify = node_a.rpc_ok("listing.verify", json!({ "envelope": b_listing_envelope })).await;
+    let b_intent_id = b_offering["listing_id"].as_str().unwrap().to_string();
+    let b_offering_row = node_b.rpc_ok("listing.get", json!({ "listing_id": b_intent_id })).await;
+    let b_offering_envelope = b_offering_row["envelope"].as_str().unwrap().to_string();
+    let a_verify =
+        node_a.rpc_ok("listing.verify", json!({ "envelope": b_offering_envelope })).await;
     assert_eq!(a_verify["verified"], true, "A verifies B's listing: {a_verify}");
     assert_eq!(
         a_verify["conversation_address"], b_conv_did,
@@ -310,17 +311,17 @@ async fn roym_conversation_survives_restarts_blocks_and_round_trips() {
     //     acceptance test (listing_id preserved, signature still verifying,
     //     schema version preserved). The wipe variant is parity 49-51. ----
     let b_catalog_export = node_b.rpc_ok("catalog.export", json!({})).await;
-    let listings_declared = b_catalog_export["manifest"]["sections"]["listings"]["schema_version"]
+    let intents_declared = b_catalog_export["manifest"]["sections"]["listings"]["schema_version"]
         .as_u64()
         .unwrap_or(0);
-    assert_eq!(listings_declared, 5, "the bundle declares the listings schema version");
+    assert_eq!(intents_declared, 5, "the bundle declares the listings schema version");
     node_b.rpc_ok("catalog.import", json!({ "bundle": b_catalog_export })).await;
-    let b_listing_back = node_b.rpc_ok("listing.get", json!({ "listing_id": b_listing_id })).await;
-    assert_eq!(b_listing_back["listing_id"], b_listing_id, "same listing id after import");
+    let b_offering_back = node_b.rpc_ok("listing.get", json!({ "listing_id": b_intent_id })).await;
+    assert_eq!(b_offering_back["listing_id"], b_intent_id, "same listing id after import");
     let b_reverify = node_b
         .rpc_ok(
             "listing.verify",
-            json!({ "envelope": b_listing_back["envelope"].as_str().unwrap() }),
+            json!({ "envelope": b_offering_back["envelope"].as_str().unwrap() }),
         )
         .await;
     assert_eq!(b_reverify["verified"], true, "the imported listing still verifies");

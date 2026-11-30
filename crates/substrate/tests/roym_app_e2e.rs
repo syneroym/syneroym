@@ -520,15 +520,15 @@ async fn test_roym_app_e2e_lifecycle() {
         }),
     )
     .await;
-    let listing_id = set["result"]["listing_id"].as_str().unwrap_or_default().to_string();
-    assert!(listing_id.starts_with("lst_"), "listing.set: {set}");
+    let intent_id = set["result"]["listing_id"].as_str().unwrap_or_default().to_string();
+    assert!(intent_id.starts_with("lst_"), "listing.set: {set}");
 
-    let got = rpc("listing.get", json!({ "listing_id": listing_id })).await;
+    let got = rpc("listing.get", json!({ "listing_id": intent_id })).await;
     let envelope = got["result"]["envelope"].as_str().unwrap().to_string();
 
     let verified = rpc("listing.verify", json!({ "envelope": envelope })).await;
     assert_eq!(verified["result"]["verified"], true, "listing.verify: {verified}");
-    assert_eq!(verified["result"]["listing_id"], listing_id);
+    assert_eq!(verified["result"]["listing_id"], intent_id);
     assert_eq!(verified["result"]["issuer"], alice_did);
     assert_eq!(verified["result"]["conversation_address"], conv_address);
 

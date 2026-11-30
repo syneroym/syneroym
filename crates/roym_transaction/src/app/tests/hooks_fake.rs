@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use syneroym_app_host::types::proxy::ProxyError;
 use syneroym_roym_core::testing::TestHost;
 
-pub(crate) const FAKE_LISTING: &str = "listing_123";
+pub(crate) const FAKE_OFFERING: &str = "listing_123";
 pub(crate) const FAKE_START: u64 = 1_000_000;
 pub(crate) const FAKE_END: u64 = 1_003_600;
 /// Every slot of the fake has one seat.
@@ -210,12 +210,12 @@ impl State {
             return refusal("no-such-slot");
         }
         let data = params.get("details").and_then(|d| d.get("data")).unwrap_or(&Value::Null);
-        let listing = params
+        let offering = params
             .get("listing_id")
             .and_then(Value::as_str)
             .or_else(|| data.get("listing_id").and_then(Value::as_str))
             .unwrap_or_default();
-        if listing != FAKE_LISTING {
+        if offering != FAKE_OFFERING {
             return refusal("slot-not-in-listing");
         }
         if let Some(window) = params.get("window").filter(|w| !w.is_null())

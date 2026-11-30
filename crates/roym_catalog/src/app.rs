@@ -24,8 +24,8 @@ use crate::api;
 /// refused. Version 5 moves slots to the scheduling service.
 pub const SCHEMA_VERSION: u32 = 5;
 
-pub const LISTINGS: &str = "listings";
-pub const LISTING_HISTORY: &str = "listing_history";
+pub const INTENTS: &str = "listings";
+pub const INTENT_HISTORY: &str = "listing_history";
 pub const PUBLICATIONS: &str = "publications";
 pub const SETTINGS: &str = "settings";
 pub const PUBLICATION_LIMITS_KEY: &str = "publication_limits";
@@ -55,10 +55,10 @@ pub(crate) fn idx(field: &str, ty: IndexType) -> IndexDefinition {
     IndexDefinition { field_name: field.to_string(), type_: ty }
 }
 
-pub(crate) async fn ensure_listings<H: AppHost>(host: &H) -> Result<(), String> {
+pub(crate) async fn ensure_intents<H: AppHost>(host: &H) -> Result<(), String> {
     ensure_coll(
         host,
-        LISTINGS,
+        INTENTS,
         &[idx("status", IndexType::String), idx("updated_at_secs", IndexType::Numeric)],
     )
     .await
@@ -75,5 +75,5 @@ pub async fn invoke<H: AppHost>(host: &H, req: Request) -> Response {
 }
 
 pub(crate) mod backup;
+pub(crate) mod intent_ops;
 pub(crate) mod limits;
-pub(crate) mod listing_ops;

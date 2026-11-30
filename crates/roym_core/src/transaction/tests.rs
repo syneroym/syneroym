@@ -46,7 +46,7 @@ pub(super) fn sample_terms() -> DealTerms {
             fees_minor: None,
             eep: None,
         }],
-        listing_id: Some("lst_abc123".to_string()),
+        intent_id: Some("lst_abc123".to_string()),
         scope: LocalText {
             lang: LangTag::parse("en").unwrap(),
             text: "Install garden fence".to_string(),
@@ -78,7 +78,7 @@ pub(super) fn sample_enquiry(issuer: &str) -> EnquiryPayload {
         enquiry_id,
         conversation: conversation.to_string(),
         sequence,
-        listing_id: Some("lst_abc123".to_string()),
+        intent_id: Some("lst_abc123".to_string()),
         categories: vec!["gardening".to_string()],
         description: Some(LocalText {
             lang: LangTag::parse("en").unwrap(),

@@ -118,12 +118,12 @@ async fn count_includes_rows_that_do_not_decode() {
     assert_eq!(count(&host, "things", None).await.unwrap(), 4);
 }
 
-fn envelope(listing_id: &str, issued_at_secs: u64) -> Vec<u8> {
+fn envelope(intent_id: &str, issued_at_secs: u64) -> Vec<u8> {
     let draft = RecordDraft {
         version: 1,
         record_type: "listing".to_string(),
         subject: "did:key:zSubject".to_string(),
-        payload: json!({ "listing_id": listing_id }),
+        payload: json!({ "listing_id": intent_id }),
         expires_at_secs: None,
         supersedes: None,
     };

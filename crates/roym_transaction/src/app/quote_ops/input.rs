@@ -17,7 +17,8 @@ pub struct DealTermsInput {
     pub home_exchange: Option<String>,
     pub commitments: Vec<CommitmentInput>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub listing_id: Option<String>,
+    #[serde(rename = "listing_id")]
+    pub intent_id: Option<String>,
     pub scope: LocalText,
     pub cancellation_terms: LocalText,
     pub refund_terms: LocalText,
@@ -86,7 +87,7 @@ impl DealTermsInput {
             quote_expires_at_secs,
             home_exchange: self.home_exchange,
             commitments,
-            listing_id: self.listing_id,
+            intent_id: self.intent_id,
             scope: self.scope,
             cancellation_terms: self.cancellation_terms,
             refund_terms: self.refund_terms,

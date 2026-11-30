@@ -22,12 +22,12 @@ pub(crate) async fn prepare<H: AppHost>(host: &H, input: PrepareInput) -> Reply<
         .get("slot_id")
         .and_then(Value::as_str)
         .ok_or_else(|| Response::invalid_params("details.data requires slot_id"))?;
-    let listing_id =
-        match (input.listing_id.as_deref(), data.get("listing_id").and_then(Value::as_str)) {
+    let intent_id =
+        match (input.intent_id.as_deref(), data.get("listing_id").and_then(Value::as_str)) {
             (Some(terms), Some(detail)) if terms != detail => {
-                return Err(refuse(code::SLOT_NOT_IN_LISTING));
+                return Err(refuse(code::SLOT_NOT_IN_OFFERING));
             }
-            (Some(listing), _) | (None, Some(listing)) => listing,
+            (Some(offering), _) | (None, Some(offering)) => offering,
             (None, None) => return Err(Response::invalid_params("slot requires listing_id")),
         };
     ensure_availability(host).await.map_err(Response::internal_error)?;
@@ -35,8 +35,8 @@ pub(crate) async fn prepare<H: AppHost>(host: &H, input: PrepareInput) -> Reply<
     else {
         return Err(refuse(code::NO_SUCH_SLOT));
     };
-    if slot.listing_id != listing_id {
-        return Err(refuse(code::SLOT_NOT_IN_LISTING));
+    if slot.intent_id != intent_id {
+        return Err(refuse(code::SLOT_NOT_IN_OFFERING));
     }
     if let Some(given) = input.window
         && (given.earliest_secs != slot.start_secs || given.latest_secs != slot.end_secs)

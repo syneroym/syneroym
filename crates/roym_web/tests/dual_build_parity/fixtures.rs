@@ -86,7 +86,7 @@ pub(crate) async fn enrol_signing(h: &Harness, service: &str) {
 
 /// A `listing.set` params object with every one of the seven optional
 /// blocks filled and no non-integer number anywhere.
-pub(crate) fn full_listing_params(slug: &str, title: &str) -> Value {
+pub(crate) fn full_offering_params(slug: &str, title: &str) -> Value {
     json!({
         "slug": slug, "lang": "en",
         "title": title,
@@ -472,7 +472,7 @@ pub(crate) async fn wire_invoke_with(
     (unwrap_payload(wasm), unwrap_payload(native.payload))
 }
 
-pub(crate) async fn publish_signed_listing(h: &Harness, envelope: &str) -> (Value, Value) {
+pub(crate) async fn publish_signed_offering(h: &Harness, envelope: &str) -> (Value, Value) {
     wire_invoke(h, services::DIRECTORY, &env("directory.publish", json!({ "envelope": envelope })))
         .await
 }
@@ -543,8 +543,8 @@ pub(crate) async fn ensure_dir2_synorg(h: &Harness) {
 /// directory (a local dispatch on that instance -- this is setup, not the
 /// path under test, and `directory.publish` over the wire needs a verified
 /// caller). Returns the signed envelope string.
-pub(crate) async fn publish_listing_to_dir2(h: &Harness, slug: &str, title: &str) -> String {
-    let (_id, gw, _gn) = set_and_get(h, full_listing_params(slug, title)).await;
+pub(crate) async fn publish_offering_to_dir2(h: &Harness, slug: &str, title: &str) -> String {
+    let (_id, gw, _gn) = set_and_get(h, full_offering_params(slug, title)).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
     let (pw, pn) = h.dir2_local("directory.publish", json!({ "envelope": e })).await;
     assert!(pw["result"]["listing_id"].is_string(), "dir2 publish wasm: {pw}");
@@ -553,10 +553,10 @@ pub(crate) async fn publish_listing_to_dir2(h: &Harness, slug: &str, title: &str
 }
 
 /// The same, into this node's own (primary) directory over the wire.
-pub(crate) async fn publish_listing_to_primary(h: &Harness, slug: &str, title: &str) -> String {
-    let (_id, gw, _gn) = set_and_get(h, full_listing_params(slug, title)).await;
+pub(crate) async fn publish_offering_to_primary(h: &Harness, slug: &str, title: &str) -> String {
+    let (_id, gw, _gn) = set_and_get(h, full_offering_params(slug, title)).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
-    let (pw, pn) = publish_signed_listing(h, &e).await;
+    let (pw, pn) = publish_signed_offering(h, &e).await;
     assert!(pw["result"]["listing_id"].is_string(), "primary publish wasm: {pw}");
     assert!(pn["result"]["listing_id"].is_string(), "primary publish native: {pn}");
     e

@@ -5,12 +5,12 @@ use crate::{
     deal::{CommitmentKind, ExtensionRef, LocalText, ResourceKind, TextTranslation, commitment_id},
     disclosure::{MAX_DETAILS_DISCLOSURE_BYTES, MAX_RECORD_DISCLOSURE_BYTES},
     extension::{self, SCHEDULING_EXTENSION, SCHEDULING_SLOT_SCHEMA},
-    lang::LangTag,
-    listing::{
-        self, Acceptance, AddressDisclosure, DEFAULT_INSTANT_CAP, ListingDealTerms, ListingPayload,
-        ListingStatus, ListingTranslation, LocationTerms, OpenTo, PaymentModel, PaymentTerms,
+    intent::{
+        self, Acceptance, AddressDisclosure, DEFAULT_INSTANT_CAP, IntentPayload, IntentStatus,
+        IntentTranslation, LocationTerms, OfferingDealTerms, OpenTo, PaymentModel, PaymentTerms,
         PaymentTiming, RelationshipTerms, ServiceLocation,
     },
+    lang::LangTag,
     money,
     transaction::{DealRole, QuoteLocation, TimeWindow},
 };
@@ -44,8 +44,8 @@ fn translated(body: &str) -> LocalText {
     }
 }
 
-fn deal_terms() -> ListingDealTerms {
-    ListingDealTerms {
+fn deal_terms() -> OfferingDealTerms {
+    OfferingDealTerms {
         cancellation_terms: translated("Free until 24 hours before"),
         refund_terms: translated("Full refund"),
         dispute_path: translated("Write to us first"),
@@ -54,21 +54,21 @@ fn deal_terms() -> ListingDealTerms {
     }
 }
 
-fn base() -> ListingPayload {
-    ListingPayload {
-        listing_id: listing::derive_listing_id(OWNER, "hedge-trimming").expect("listing id"),
+fn base() -> IntentPayload {
+    IntentPayload {
+        intent_id: intent::derive_intent_id(OWNER, "hedge-trimming").expect("listing id"),
         slug: "hedge-trimming".to_string(),
         title: "Hedge trimming".to_string(),
         summary: "Neat hedges, fortnightly.".to_string(),
         lang: lang("en"),
-        translations: vec![ListingTranslation {
+        translations: vec![IntentTranslation {
             lang: lang("hi"),
             title: "झाड़ी काटना".to_string(),
             summary: "साफ झाड़ियाँ".to_string(),
         }],
         categories: vec!["gardening".to_string()],
         conversation_address: "did:key:zListingOwnerConv".to_string(),
-        status: ListingStatus::Active,
+        status: IntentStatus::Active,
         extension: None,
         booking: None,
         payment: Some(fixed_payment("EUR", 3_500)),
@@ -97,21 +97,21 @@ fn consent() -> AsListed {
     }
 }
 
-fn built(listing: &ListingPayload) -> DealTerms {
-    terms_from_listing(listing, OWNER, &consent(), NOW).expect("terms")
+fn built(offering: &IntentPayload) -> DealTerms {
+    terms_from_offering(offering, OWNER, &consent(), NOW).expect("terms")
 }
 
-fn refusal(listing: &ListingPayload) -> &'static str {
-    terms_from_listing(listing, OWNER, &consent(), NOW).expect_err("refused").code()
+fn refusal(offering: &IntentPayload) -> &'static str {
+    terms_from_offering(offering, OWNER, &consent(), NOW).expect_err("refused").code()
 }
 
 #[test]
 fn each_mapping_row_builds_its_field() {
-    let listing = base();
-    let terms = built(&listing);
+    let offering = base();
+    let terms = built(&offering);
 
     assert_eq!(terms.currency, "EUR");
-    assert_eq!(terms.listing_id.as_deref(), Some(listing.listing_id.as_str()));
+    assert_eq!(terms.intent_id.as_deref(), Some(offering.intent_id.as_str()));
     assert_eq!(terms.scope.lang, lang("en"));
     assert_eq!(terms.scope.text, "Hedge trimming");
     assert_eq!(terms.scope.translations[0].lang, lang("hi"));
@@ -173,44 +173,44 @@ fn payment_timing_orders_the_commitments() {
 }
 
 #[test]
-fn a_slot_listing_fills_the_scheduling_details_and_window() {
-    let mut listing = base();
-    listing.extension = Some(ExtensionRef { id: SCHEDULING_EXTENSION.to_string(), version: 1 });
-    listing.booking = Some(listing::BookingTerms {
+fn a_slot_offering_fills_the_scheduling_details_and_window() {
+    let mut offering = base();
+    offering.extension = Some(ExtensionRef { id: SCHEDULING_EXTENSION.to_string(), version: 1 });
+    offering.booking = Some(intent::BookingTerms {
         lead_time_secs: 3_600,
         cancellation_window_secs: 86_400,
         max_per_booking: 2,
     });
     let window = TimeWindow { earliest_secs: NOW + 86_400, latest_secs: NOW + 90_000 };
     let slot_id =
-        listing::derive_slot_id(&listing.listing_id, window.earliest_secs, window.latest_secs)
+        intent::derive_slot_id(&offering.intent_id, window.earliest_secs, window.latest_secs)
             .expect("slot id");
     let mut as_listed = consent();
     as_listed.slot = Some(SlotChoice { slot_id: slot_id.clone(), window });
 
-    let terms = terms_from_listing(&listing, OWNER, &as_listed, NOW).expect("terms");
+    let terms = terms_from_offering(&offering, OWNER, &as_listed, NOW).expect("terms");
     let owner = &terms.commitments[0];
     assert_eq!(owner.resource_kind, ResourceKind::ServiceInSlot);
     assert_eq!(owner.window, Some(window));
     let details = owner.details.as_ref().expect("details");
     assert_eq!(details.extension, SCHEDULING_EXTENSION);
     assert_eq!(details.schema, SCHEDULING_SLOT_SCHEMA);
-    assert_eq!(details.data["listing_id"], listing.listing_id);
+    assert_eq!(details.data["listing_id"], offering.intent_id);
     assert_eq!(details.data["slot_id"], slot_id);
 }
 
 #[test]
-fn a_listing_with_another_extension_fills_its_details_block() {
-    let mut listing = base();
-    listing.extension = Some(ExtensionRef { id: "one-shot".to_string(), version: 1 });
+fn an_offering_with_another_extension_fills_its_details_block() {
+    let mut offering = base();
+    offering.extension = Some(ExtensionRef { id: "one-shot".to_string(), version: 1 });
     assert!(
         !extension::registry()
-            .workflow(listing.extension.as_ref().unwrap())
+            .workflow(offering.extension.as_ref().unwrap())
             .expect("manifest")
             .has_reserve_hook()
     );
 
-    let terms = built(&listing);
+    let terms = built(&offering);
     let owner = &terms.commitments[0];
     assert_eq!(owner.extension.as_ref().map(|e| e.id.as_str()), Some("one-shot"));
     let details = owner.details.as_ref().expect("details");
@@ -222,7 +222,7 @@ fn a_listing_with_another_extension_fills_its_details_block() {
 #[test]
 fn each_refusal_has_its_code() {
     let mut draft = base();
-    draft.status = ListingStatus::Draft;
+    draft.status = IntentStatus::Draft;
     assert_eq!(refusal(&draft), "listing-not-active");
 
     let mut per_hour = base();
@@ -249,15 +249,15 @@ fn each_refusal_has_its_code() {
     no_terms.deal_terms = None;
     assert_eq!(refusal(&no_terms), "no-deal-terms");
 
-    let mut slot_listing = base();
-    slot_listing.extension =
+    let mut slot_offering = base();
+    slot_offering.extension =
         Some(ExtensionRef { id: SCHEDULING_EXTENSION.to_string(), version: 1 });
-    slot_listing.booking = Some(listing::BookingTerms {
+    slot_offering.booking = Some(intent::BookingTerms {
         lead_time_secs: 3_600,
         cancellation_window_secs: 86_400,
         max_per_booking: 2,
     });
-    assert_eq!(refusal(&slot_listing), "slot-required");
+    assert_eq!(refusal(&slot_offering), "slot-required");
 
     let mut unknown = base();
     unknown.extension = Some(ExtensionRef { id: "future".to_string(), version: 2 });
@@ -269,14 +269,14 @@ fn each_refusal_has_its_code() {
         window: TimeWindow { earliest_secs: NOW + 10, latest_secs: NOW + 20 },
     });
     assert_eq!(
-        terms_from_listing(&base(), OWNER, &offered_unasked, NOW).expect_err("refused").code(),
+        terms_from_offering(&base(), OWNER, &offered_unasked, NOW).expect_err("refused").code(),
         "slot-not-offered"
     );
 
     assert_eq!(NotComplete::QuoteTooLarge.code(), "quote-too-large");
     assert_eq!(NotComplete::Invalid("deal-bug").code(), "deal-bug");
     assert_eq!(
-        terms_from_listing(&base(), "did:key:zSomeoneElse", &consent(), NOW)
+        terms_from_offering(&base(), "did:key:zSomeoneElse", &consent(), NOW)
             .expect_err("refused")
             .code(),
         "listing-id-mismatch"
@@ -285,48 +285,48 @@ fn each_refusal_has_its_code() {
 
 #[test]
 fn a_refusal_that_breaks_two_rules_reports_the_first_one() {
-    let mut listing = base();
-    listing.status = ListingStatus::Draft;
-    listing.payment.as_mut().expect("payment").model = PaymentModel::PerHour;
-    listing.payment.as_mut().expect("payment").tax_included = false;
-    assert_eq!(refusal(&listing), "listing-not-active");
+    let mut offering = base();
+    offering.status = IntentStatus::Draft;
+    offering.payment.as_mut().expect("payment").model = PaymentModel::PerHour;
+    offering.payment.as_mut().expect("payment").tax_included = false;
+    assert_eq!(refusal(&offering), "listing-not-active");
 
-    let mut listing = base();
-    listing.payment.as_mut().expect("payment").model = PaymentModel::PerHour;
-    listing.payment.as_mut().expect("payment").tax_included = false;
-    assert_eq!(refusal(&listing), "price-not-fixed");
+    let mut offering = base();
+    offering.payment.as_mut().expect("payment").model = PaymentModel::PerHour;
+    offering.payment.as_mut().expect("payment").tax_included = false;
+    assert_eq!(refusal(&offering), "price-not-fixed");
 
-    let mut listing = base();
-    listing.payment.as_mut().expect("payment").tax_included = false;
-    listing.location.as_mut().expect("location").where_ = ServiceLocation::AtReceiver;
-    listing.deal_terms = None;
-    assert_eq!(refusal(&listing), "tax-not-included");
+    let mut offering = base();
+    offering.payment.as_mut().expect("payment").tax_included = false;
+    offering.location.as_mut().expect("location").where_ = ServiceLocation::AtReceiver;
+    offering.deal_terms = None;
+    assert_eq!(refusal(&offering), "tax-not-included");
 
-    let mut listing = base();
-    listing.location.as_mut().expect("location").where_ = ServiceLocation::AtReceiver;
-    listing.deal_terms = None;
-    assert_eq!(refusal(&listing), "at-receiver");
+    let mut offering = base();
+    offering.location.as_mut().expect("location").where_ = ServiceLocation::AtReceiver;
+    offering.deal_terms = None;
+    assert_eq!(refusal(&offering), "at-receiver");
 
-    let mut listing = base();
-    listing.deal_terms = None;
-    listing.extension = Some(ExtensionRef { id: SCHEDULING_EXTENSION.to_string(), version: 1 });
-    assert_eq!(refusal(&listing), "no-deal-terms");
+    let mut offering = base();
+    offering.deal_terms = None;
+    offering.extension = Some(ExtensionRef { id: SCHEDULING_EXTENSION.to_string(), version: 1 });
+    assert_eq!(refusal(&offering), "no-deal-terms");
 }
 
 /// Listings that cover every refusal, every shipped extension and the
 /// shapes just outside them.
-fn generated_listings() -> Vec<ListingPayload> {
+fn generated_intents() -> Vec<IntentPayload> {
     let mut out = vec![base()];
 
-    for status in [ListingStatus::Draft, ListingStatus::Withdrawn] {
-        let mut listing = base();
-        listing.status = status;
-        out.push(listing);
+    for status in [IntentStatus::Draft, IntentStatus::Withdrawn] {
+        let mut offering = base();
+        offering.status = status;
+        out.push(offering);
     }
     for model in [PaymentModel::PerHour, PaymentModel::PerUnit, PaymentModel::QuoteOnly] {
-        let mut listing = base();
-        listing.payment.as_mut().expect("payment").model = model;
-        out.push(listing);
+        let mut offering = base();
+        offering.payment.as_mut().expect("payment").model = model;
+        out.push(offering);
     }
     let mut no_payment = base();
     no_payment.payment = None;
@@ -344,15 +344,15 @@ fn generated_listings() -> Vec<ListingPayload> {
     empty_payee.payment.as_mut().expect("payment").payee = "   ".to_string();
     out.push(empty_payee);
 
-    let mut slot_listing = base();
-    slot_listing.extension =
+    let mut slot_offering = base();
+    slot_offering.extension =
         Some(ExtensionRef { id: SCHEDULING_EXTENSION.to_string(), version: 1 });
-    slot_listing.booking = Some(listing::BookingTerms {
+    slot_offering.booking = Some(intent::BookingTerms {
         lead_time_secs: 3_600,
         cancellation_window_secs: 86_400,
         max_per_booking: 2,
     });
-    out.push(slot_listing.clone());
+    out.push(slot_offering.clone());
 
     let mut one_shot = base();
     one_shot.extension = Some(ExtensionRef { id: "one-shot".to_string(), version: 1 });
@@ -365,8 +365,8 @@ fn generated_listings() -> Vec<ListingPayload> {
     out
 }
 
-fn has_reserve_hook(listing: &ListingPayload) -> bool {
-    listing
+fn has_reserve_hook(offering: &IntentPayload) -> bool {
+    offering
         .extension
         .as_ref()
         .and_then(|ext| extension::registry().workflow(ext))
@@ -375,55 +375,55 @@ fn has_reserve_hook(listing: &ListingPayload) -> bool {
 
 #[test]
 fn ready_agrees_with_the_full_build_without_a_slot() {
-    for listing in generated_listings() {
-        if has_reserve_hook(&listing) {
-            assert!(as_listed_ready(&listing).is_ok(), "{}", listing.slug);
+    for offering in generated_intents() {
+        if has_reserve_hook(&offering) {
+            assert!(as_listed_ready(&offering).is_ok(), "{}", offering.slug);
             assert_eq!(
-                terms_from_listing(&listing, OWNER, &consent(), NOW).expect_err("slot").code(),
+                terms_from_offering(&offering, OWNER, &consent(), NOW).expect_err("slot").code(),
                 "slot-required"
             );
             continue;
         }
         assert_eq!(
-            as_listed_ready(&listing).is_ok(),
-            terms_from_listing(&listing, OWNER, &consent(), NOW).is_ok(),
+            as_listed_ready(&offering).is_ok(),
+            terms_from_offering(&offering, OWNER, &consent(), NOW).is_ok(),
             "{}",
-            listing.slug
+            offering.slug
         );
     }
 }
 
 #[test]
 fn a_built_quote_never_fails_validate() {
-    for listing in generated_listings() {
-        if listing.validate().is_err() || as_listed_ready(&listing).is_err() {
+    for offering in generated_intents() {
+        if offering.validate().is_err() || as_listed_ready(&offering).is_err() {
             continue;
         }
         let mut as_listed = consent();
-        if has_reserve_hook(&listing) {
+        if has_reserve_hook(&offering) {
             let window = TimeWindow { earliest_secs: NOW + 86_400, latest_secs: NOW + 90_000 };
-            let slot_id = listing::derive_slot_id(
-                &listing.listing_id,
+            let slot_id = intent::derive_slot_id(
+                &offering.intent_id,
                 window.earliest_secs,
                 window.latest_secs,
             )
             .expect("slot id");
             as_listed.slot = Some(SlotChoice { slot_id, window });
         }
-        let terms = terms_from_listing(&listing, OWNER, &as_listed, NOW).expect("terms");
-        assert!(terms.validate().is_ok(), "{}", listing.slug);
+        let terms = terms_from_offering(&offering, OWNER, &as_listed, NOW).expect("terms");
+        assert!(terms.validate().is_ok(), "{}", offering.slug);
     }
 }
 
 #[test]
-fn the_largest_listing_builds_terms_that_pass_the_size_check() {
+fn the_largest_offering_builds_terms_that_pass_the_size_check() {
     let others = ["hi", "fr", "de", "es"];
-    let title = "t".repeat(listing::MAX_TITLE_LEN);
-    let summary = "s".repeat(listing::MAX_SUMMARY_LEN);
+    let title = "t".repeat(intent::MAX_TITLE_LEN);
+    let summary = "s".repeat(intent::MAX_SUMMARY_LEN);
     let long = "x".repeat(crate::deal::MAX_TERMS_TEXT_LEN);
-    let translations: Vec<ListingTranslation> = others
+    let translations: Vec<IntentTranslation> = others
         .iter()
-        .map(|code| ListingTranslation {
+        .map(|code| IntentTranslation {
             lang: lang(code),
             title: title.clone(),
             summary: summary.clone(),
@@ -438,22 +438,22 @@ fn the_largest_listing_builds_terms_that_pass_the_size_check() {
             .collect(),
     };
 
-    let listing = ListingPayload {
+    let offering = IntentPayload {
         title: title.clone(),
         summary: summary.clone(),
         translations,
-        deal_terms: Some(ListingDealTerms {
+        deal_terms: Some(OfferingDealTerms {
             cancellation_terms: translated(&long),
             refund_terms: translated(&long),
             dispute_path: translated(&long),
-            quote_valid_secs: listing::as_listed::MAX_LISTING_QUOTE_VALID_SECS,
+            quote_valid_secs: intent::as_listed::MAX_INTENT_QUOTE_VALID_SECS,
             payment_timing: Some(PaymentTiming::BeforeWork),
         }),
         ..base()
     };
-    assert!(listing.validate().is_ok(), "the fixture itself must be a valid listing");
+    assert!(offering.validate().is_ok(), "the fixture itself must be a valid listing");
 
-    let terms = built(&listing);
+    let terms = built(&offering);
     let size = terms.disclosure_size().expect("size");
     assert!(size.total_bytes <= MAX_RECORD_DISCLOSURE_BYTES);
     assert!(size.details.iter().all(|(_, bytes)| *bytes <= MAX_DETAILS_DISCLOSURE_BYTES));
@@ -471,31 +471,31 @@ fn the_amount_text_uses_a_dot_and_the_currency_exponent() {
     for (currency, amount, text) in
         [("INR", 123_456, "INR 1234.56"), ("JPY", 1_234, "JPY 1234"), ("BHD", 1_234, "BHD 1.234")]
     {
-        let mut listing = base();
-        listing.payment = Some(fixed_payment(currency, amount));
-        let terms = built(&listing);
+        let mut offering = base();
+        offering.payment = Some(fixed_payment(currency, amount));
+        let terms = built(&offering);
         assert_eq!(terms.commitments[1].description.text, text);
     }
 }
 
 #[test]
 fn expiry_is_now_plus_quote_valid_secs() {
-    let mut listing = base();
-    listing.deal_terms.as_mut().expect("terms").quote_valid_secs = 60;
-    assert_eq!(built(&listing).quote_expires_at_secs, NOW + 60);
+    let mut offering = base();
+    offering.deal_terms.as_mut().expect("terms").quote_valid_secs = 60;
+    assert_eq!(built(&offering).quote_expires_at_secs, NOW + 60);
 
-    listing.deal_terms.as_mut().expect("terms").quote_valid_secs =
-        listing::as_listed::MAX_LISTING_QUOTE_VALID_SECS;
-    assert!(listing.validate().is_ok());
-    assert_eq!(built(&listing).quote_expires_at_secs, NOW + 7 * 86_400);
+    offering.deal_terms.as_mut().expect("terms").quote_valid_secs =
+        intent::as_listed::MAX_INTENT_QUOTE_VALID_SECS;
+    assert!(offering.validate().is_ok());
+    assert_eq!(built(&offering).quote_expires_at_secs, NOW + 7 * 86_400);
 }
 
 #[test]
-fn a_listing_with_empty_payee_refuses_price_not_fixed() {
+fn an_offering_with_empty_payee_refuses_price_not_fixed() {
     for payee in ["", " ", "\t\n"] {
-        let mut listing = base();
-        listing.payment.as_mut().expect("payment").payee = payee.to_string();
-        assert_eq!(refusal(&listing), "price-not-fixed");
-        assert_eq!(as_listed_ready(&listing).expect_err("refused").code(), "price-not-fixed");
+        let mut offering = base();
+        offering.payment.as_mut().expect("payment").payee = payee.to_string();
+        assert_eq!(refusal(&offering), "price-not-fixed");
+        assert_eq!(as_listed_ready(&offering).expect_err("refused").code(), "price-not-fixed");
     }
 }

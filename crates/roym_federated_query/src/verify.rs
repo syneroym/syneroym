@@ -6,7 +6,7 @@ use serde::Serialize;
 use syneroym_roym_core::{
     as_listed::as_listed_ready,
     directory::{MAX_REFUSED_RESULTS, MAX_STORED_PER_SOURCE, SearchHit},
-    listing::{self, ListingStatus, ListingVerdict},
+    intent::{self, IntentStatus, IntentVerdict},
     membership::MembershipEvidence,
 };
 
@@ -87,7 +87,7 @@ fn verify_single_source(
     let mut refused_count = 0u32;
 
     for hit in hits {
-        let verdict = listing::verify_envelope(&hit.envelope, now_secs);
+        let verdict = intent::verify_envelope(&hit.envelope, now_secs);
         if verdict.verified {
             if verified_count >= MAX_STORED_PER_SOURCE {
                 continue;
@@ -119,13 +119,13 @@ fn verify_single_source(
 fn build_verified_row(
     source: &Source,
     hit: &SearchHit,
-    verdict: ListingVerdict,
+    verdict: IntentVerdict,
     envelopes_by_record_id: &mut BTreeMap<String, String>,
     evidence: &mut Vec<HeldEvidence>,
 ) -> Option<Row> {
     let payload = verdict.payload?;
     let issuer = verdict.issuer.unwrap_or_default();
-    let listing_id = verdict.listing_id.unwrap_or_default();
+    let intent_id = verdict.intent_id.unwrap_or_default();
     let areas = payload.location.as_ref().map(|l| l.service_area.clone()).unwrap_or_default();
     let record_id = verdict.record_id.unwrap_or_default();
     let can_agree_as_listed = as_listed_ready(&payload).is_ok();
@@ -138,7 +138,7 @@ fn build_verified_row(
     });
 
     Some(Row {
-        listing_id,
+        intent_id,
         record_id,
         source: source.did.clone(),
         issuer,
@@ -146,7 +146,7 @@ fn build_verified_row(
         summary: payload.summary,
         categories: payload.categories,
         conversation_address: verdict.conversation_address.unwrap_or_default(),
-        status: serde_str(&verdict.status.unwrap_or(ListingStatus::Active)),
+        status: serde_str(&verdict.status.unwrap_or(IntentStatus::Active)),
         reason: None,
         revocation_status: verdict.revocation_status.unwrap_or_else(|| "unknown".to_string()),
         issued_at_secs: verdict.issued_at_secs.unwrap_or(hit.issued_at_secs),
@@ -160,9 +160,9 @@ fn build_verified_row(
     })
 }
 
-pub(crate) fn build_refused_row(source: &Source, hit: SearchHit, verdict: ListingVerdict) -> Row {
+pub(crate) fn build_refused_row(source: &Source, hit: SearchHit, verdict: IntentVerdict) -> Row {
     Row {
-        listing_id: hit.listing_id,
+        intent_id: hit.intent_id,
         record_id: hit.record_id,
         source: source.did.clone(),
         reason: verdict.reason,

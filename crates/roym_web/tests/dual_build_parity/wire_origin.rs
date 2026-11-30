@@ -69,8 +69,8 @@ async fn scenario_73_every_catalog_and_conversation_verb_is_wired_and_locally_ad
     enrol_signing(&h, "catalog").await;
     enrol_signing(&h, "conversation").await;
 
-    let (listing_id, gw, _gn) =
-        set_and_get(&h, full_listing_params("guard-listing", "Guard listing")).await;
+    let (intent_id, gw, _gn) =
+        set_and_get(&h, full_offering_params("guard-listing", "Guard listing")).await;
     let env_val = gw["result"]["envelope"].clone();
     let conv_id = open_conv(&h, "did:key:zPeer73").await;
     let (sent, _) =
@@ -88,21 +88,21 @@ async fn scenario_73_every_catalog_and_conversation_verb_is_wired_and_locally_ad
     // that reach the handler. A -32601 means the verb was never wired; a
     // -32013 means the local admission rule is wrong.
     let calls: Vec<(&str, Value)> = vec![
-        ("listing.set", full_listing_params("guard-listing", "Guard listing")),
-        ("listing.get", json!({ "listing_id": listing_id })),
+        ("listing.set", full_offering_params("guard-listing", "Guard listing")),
+        ("listing.get", json!({ "listing_id": intent_id })),
         ("listing.list", json!({})),
-        ("listing.history", json!({ "listing_id": listing_id })),
-        ("listing.withdraw", json!({ "listing_id": listing_id })),
+        ("listing.history", json!({ "listing_id": intent_id })),
+        ("listing.withdraw", json!({ "listing_id": intent_id })),
         ("listing.verify", json!({ "envelope": env_val })),
         ("listing.limits", json!({})),
         ("listing.set-limits", json!({ "window_secs": 3600, "max_per_window": 20 })),
         (
             "availability.set",
-            json!({ "listing_id": listing_id, "slots": [
+            json!({ "listing_id": intent_id, "slots": [
             { "start_secs": 1_000_000, "end_secs": 1_003_600, "capacity": 1 }
         ] }),
         ),
-        ("availability.list", json!({ "listing_id": listing_id })),
+        ("availability.list", json!({ "listing_id": intent_id })),
         ("availability.get", json!({ "slot_id": "slot_missing" })),
         ("availability.remove", json!({ "slot_id": "slot_missing" })),
         ("catalog.export", json!({})),

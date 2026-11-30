@@ -50,9 +50,9 @@ async fn scenario_289_a_forwarded_record_travels_as_itself_parity() {
     let conv = open_conv(&h, "did:key:zPeer289").await;
 
     let (_, gw, gn) =
-        set_and_get(&h, full_listing_params("forward-289", "Forwarded listing")).await;
+        set_and_get(&h, full_offering_params("forward-289", "Forwarded listing")).await;
     assert_eq!(gw["result"]["envelope"], gn["result"]["envelope"]);
-    let listing_env = gw["result"]["envelope"].as_str().unwrap().to_string();
+    let offering_env = gw["result"]["envelope"].as_str().unwrap().to_string();
 
     let (pw, pn) = both_rpc(
         &h,
@@ -67,7 +67,7 @@ async fn scenario_289_a_forwarded_record_travels_as_itself_parity() {
         peer_signed_quote(&conv, 1, "rec_289", "did:key:zPeer289", None, 1_000_000);
 
     for (record_type, envelope) in [
-        ("listing", listing_env.as_str()),
+        ("listing", offering_env.as_str()),
         ("profile", profile_env.as_str()),
         ("quote", quote_env.as_str()),
     ] {
@@ -84,7 +84,7 @@ async fn scenario_289_a_forwarded_record_travels_as_itself_parity() {
 
     // The receiver's own services check each record, and a quote with no
     // disclosures verifies.
-    let (lw, ln) = both_rpc(&h, "listing.verify", json!({ "envelope": listing_env })).await;
+    let (lw, ln) = both_rpc(&h, "listing.verify", json!({ "envelope": offering_env })).await;
     assert_eq!(lw, ln);
     assert_eq!(lw["result"]["verified"], true, "{lw}");
 

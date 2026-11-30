@@ -10,8 +10,8 @@ use thiserror::Error;
 
 use crate::{
     deal::LocalText,
+    intent,
     lang::TranslationError,
-    listing,
     record::{self, RECORD_DEAL_DECLINE},
     verdict::RecordVerdict,
 };
@@ -104,7 +104,7 @@ pub fn verify_deal_decline(envelope: &str, now_secs: u64) -> RecordVerdict<DealD
         verified: true,
         expired: false,
         reason: None,
-        revocation_status: Some(listing::revocation_status_word(verified.revocation_status)),
+        revocation_status: Some(intent::revocation_status_word(verified.revocation_status)),
         record_id: Some(verified.record_id),
         issuer: Some(verified.issuer),
         signer_did: Some(verified.signer_did),

@@ -83,10 +83,10 @@ async fn scenario_79_publish_from_verified_wire_caller_stores_the_envelope_byte_
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
     let (_id, gw, _gn) =
-        set_and_get(&h, full_listing_params("hedge-trimming-79", "Hedge trimming")).await;
+        set_and_get(&h, full_offering_params("hedge-trimming-79", "Hedge trimming")).await;
     let envelope = gw["result"]["envelope"].as_str().unwrap().to_string();
 
-    let (pw, pn) = publish_signed_listing(&h, &envelope).await;
+    let (pw, pn) = publish_signed_offering(&h, &envelope).await;
     assert_eq!(pw, pn);
     assert!(pw["result"]["listing_id"].is_string(), "{pw}");
 
@@ -102,7 +102,7 @@ async fn scenario_80_publish_from_anonymous_wire_caller_is_refused_parity() {
     let h = harness().await;
     enrol_signing(&h, "catalog").await;
     let (_id, gw, _gn) =
-        set_and_get(&h, full_listing_params("hedge-trimming-80", "Hedge trimming")).await;
+        set_and_get(&h, full_offering_params("hedge-trimming-80", "Hedge trimming")).await;
     let envelope = gw["result"]["envelope"].as_str().unwrap().to_string();
 
     let (w, n) = wire_invoke_as(
@@ -121,12 +121,12 @@ async fn scenario_81_publish_of_a_tampered_envelope_is_refused_with_a_reason_par
     let h = harness().await;
     enrol_signing(&h, "catalog").await;
     let (_id, gw, _gn) =
-        set_and_get(&h, full_listing_params("hedge-trimming-81", "Hedge trimming")).await;
+        set_and_get(&h, full_offering_params("hedge-trimming-81", "Hedge trimming")).await;
     let mut envelope: Value =
         serde_json::from_str(gw["result"]["envelope"].as_str().unwrap()).unwrap();
     envelope["payload"]["title"] = json!("Tampered");
 
-    let (w, n) = publish_signed_listing(&h, &envelope.to_string()).await;
+    let (w, n) = publish_signed_offering(&h, &envelope.to_string()).await;
     assert_eq!(w, n);
     assert_eq!(w["error"]["code"], -32602);
     assert!(w["error"]["message"].as_str().unwrap().contains("signature"), "{w}");
@@ -150,16 +150,16 @@ async fn scenario_83_publication_limiter_refuses_past_the_budget_with_a_usable_r
     .await;
     grant_owner_credential(&h).await;
 
-    let (_id, gw, _gn) = set_and_get(&h, full_listing_params("hedge-trimming-83a", "First")).await;
+    let (_id, gw, _gn) = set_and_get(&h, full_offering_params("hedge-trimming-83a", "First")).await;
     let e1 = gw["result"]["envelope"].as_str().unwrap().to_string();
-    let (pw1, pn1) = publish_signed_listing(&h, &e1).await;
+    let (pw1, pn1) = publish_signed_offering(&h, &e1).await;
     assert_eq!(pw1, pn1);
     assert!(pw1["result"].is_object(), "{pw1}");
 
     let (_id2, gw2, _gn2) =
-        set_and_get(&h, full_listing_params("hedge-trimming-83b", "Second")).await;
+        set_and_get(&h, full_offering_params("hedge-trimming-83b", "Second")).await;
     let e2 = gw2["result"]["envelope"].as_str().unwrap().to_string();
-    let (pw2, pn2) = publish_signed_listing(&h, &e2).await;
+    let (pw2, pn2) = publish_signed_offering(&h, &e2).await;
     assert_eq!(stripped(&pw2), stripped(&pn2));
     assert_eq!(pw2["error"]["code"], -32602);
     assert!(pw2["error"]["data"]["retry_after_secs"].as_u64().unwrap() > 0);
@@ -171,15 +171,15 @@ async fn scenario_84_a_withdrawn_publication_consumes_no_budget_and_clears_the_i
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
     let (id, gw, _gn) =
-        set_and_get(&h, full_listing_params("hedge-trimming-84", "Withdraw me")).await;
+        set_and_get(&h, full_offering_params("hedge-trimming-84", "Withdraw me")).await;
     let e1 = gw["result"]["envelope"].as_str().unwrap().to_string();
-    publish_signed_listing(&h, &e1).await;
+    publish_signed_offering(&h, &e1).await;
 
     both_rpc(&h, "listing.withdraw", json!({ "listing_id": id })).await;
     let (gw2, gn2) = both_rpc(&h, "listing.get", json!({ "listing_id": id })).await;
     assert_eq!(stripped(&gw2), stripped(&gn2));
     let e2 = gw2["result"]["envelope"].as_str().unwrap().to_string();
-    let (pw, pn) = publish_signed_listing(&h, &e2).await;
+    let (pw, pn) = publish_signed_offering(&h, &e2).await;
     assert_eq!(pw, pn);
     assert_eq!(pw["result"]["withdrawn"], true);
 
@@ -196,17 +196,17 @@ async fn scenario_84b_republishing_with_fewer_service_areas_leaves_no_stale_inde
     let five_areas: Vec<Value> = (0..5)
         .map(|i| json!({ "kind": "circle", "lat_e6": 52_000_000 + i, "lon_e6": 13_000_000, "radius_m": 1000 }))
         .collect();
-    let mut params = full_listing_params("hedge-trimming-84b", "Many areas");
+    let mut params = full_offering_params("hedge-trimming-84b", "Many areas");
     params["location"]["service_area"] = json!(five_areas);
     let (_id, gw, _gn) = set_and_get(&h, params).await;
     let e1 = gw["result"]["envelope"].as_str().unwrap().to_string();
-    publish_signed_listing(&h, &e1).await;
+    publish_signed_offering(&h, &e1).await;
 
-    let mut params2 = full_listing_params("hedge-trimming-84b", "Many areas");
+    let mut params2 = full_offering_params("hedge-trimming-84b", "Many areas");
     params2["location"]["service_area"] = json!([five_areas[0].clone(), five_areas[1].clone()]);
     let (_id2, gw2, _gn2) = set_and_get(&h, params2).await;
     let e2 = gw2["result"]["envelope"].as_str().unwrap().to_string();
-    let (pw, pn) = publish_signed_listing(&h, &e2).await;
+    let (pw, pn) = publish_signed_offering(&h, &e2).await;
     assert_eq!(pw, pn);
     assert!(pw["result"]["listing_id"].is_string(), "{pw}");
 
@@ -224,14 +224,14 @@ async fn scenario_84b_republishing_with_fewer_service_areas_leaves_no_stale_inde
 }
 
 #[tokio::test]
-async fn scenario_84c_a_draft_listing_is_refused_at_publish_parity() {
+async fn scenario_84c_a_draft_offering_is_refused_at_publish_parity() {
     let h = harness().await;
     enrol_signing(&h, "catalog").await;
-    let mut params = full_listing_params("hedge-trimming-84c", "Draft");
+    let mut params = full_offering_params("hedge-trimming-84c", "Draft");
     params["status"] = json!("draft");
     let (_id, gw, _gn) = set_and_get(&h, params).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
-    let (w, n) = publish_signed_listing(&h, &e).await;
+    let (w, n) = publish_signed_offering(&h, &e).await;
     assert_eq!(w, n);
     assert_eq!(w["error"]["code"], -32602);
     assert!(w["error"]["message"].as_str().unwrap().contains("draft"), "{w}");
@@ -243,9 +243,9 @@ async fn scenario_86_search_by_category_parity() {
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
     let (_id, gw, _gn) =
-        set_and_get(&h, full_listing_params("hedge-trimming-86", "Hedge trimming")).await;
+        set_and_get(&h, full_offering_params("hedge-trimming-86", "Hedge trimming")).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
-    publish_signed_listing(&h, &e).await;
+    publish_signed_offering(&h, &e).await;
 
     let (hit_w, hit_n) = wire_invoke(
         &h,
@@ -272,9 +272,9 @@ async fn scenario_87_search_by_free_text_case_insensitive_parity() {
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
     let (_id, gw, _gn) =
-        set_and_get(&h, full_listing_params("hedge-trimming-87", "Hedge Trimming")).await;
+        set_and_get(&h, full_offering_params("hedge-trimming-87", "Hedge Trimming")).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
-    publish_signed_listing(&h, &e).await;
+    publish_signed_offering(&h, &e).await;
 
     let (w, n) =
         wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({ "text": "HEDGE" })))
@@ -290,9 +290,9 @@ async fn scenario_88_89_geometric_search_refines_exactly_parity() {
     enrol_signing(&h, "catalog").await;
     // The listing's own circle is centred at (52.0, 13.0) with radius 5 km.
     let (_id, gw, _gn) =
-        set_and_get(&h, full_listing_params("hedge-trimming-89", "Hedge trimming")).await;
+        set_and_get(&h, full_offering_params("hedge-trimming-89", "Hedge trimming")).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
-    publish_signed_listing(&h, &e).await;
+    publish_signed_offering(&h, &e).await;
 
     // A box that intersects the listing's own bounding box.
     let (hit_w, hit_n) = wire_invoke(
@@ -328,15 +328,15 @@ async fn scenario_88_89_geometric_search_refines_exactly_parity() {
 }
 
 #[tokio::test]
-async fn scenario_90_a_named_area_listing_matches_only_by_label_parity() {
+async fn scenario_90_a_named_arean_offering_matches_only_by_label_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    let mut params = full_listing_params("hedge-trimming-90", "Hedge trimming");
+    let mut params = full_offering_params("hedge-trimming-90", "Hedge trimming");
     params["location"]["service_area"] = json!([{ "kind": "named", "label": "Bengaluru" }]);
     let (_id, gw, _gn) = set_and_get(&h, params).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
-    publish_signed_listing(&h, &e).await;
+    publish_signed_offering(&h, &e).await;
 
     let (geo_w, geo_n) = wire_invoke(
         &h,
@@ -367,11 +367,11 @@ async fn scenario_91_no_location_block_shows_only_under_a_no_area_query_parity()
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    let mut params = full_listing_params("hedge-trimming-91", "Hedge trimming");
+    let mut params = full_offering_params("hedge-trimming-91", "Hedge trimming");
     params.as_object_mut().unwrap().remove("location");
     let (_id, gw, _gn) = set_and_get(&h, params).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
-    publish_signed_listing(&h, &e).await;
+    publish_signed_offering(&h, &e).await;
 
     let (none_w, none_n) =
         wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
@@ -395,9 +395,9 @@ async fn scenario_93_a_search_response_carries_no_verification_verdict_parity() 
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
     let (_id, gw, _gn) =
-        set_and_get(&h, full_listing_params("hedge-trimming-93", "Hedge trimming")).await;
+        set_and_get(&h, full_offering_params("hedge-trimming-93", "Hedge trimming")).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
-    publish_signed_listing(&h, &e).await;
+    publish_signed_offering(&h, &e).await;
 
     let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
     assert_eq!(stripped(&w), stripped(&n));
@@ -410,9 +410,9 @@ async fn scenario_94_search_over_the_wire_anonymous_succeeds_parity() {
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
     let (_id, gw, _gn) =
-        set_and_get(&h, full_listing_params("hedge-trimming-94", "Hedge trimming")).await;
+        set_and_get(&h, full_offering_params("hedge-trimming-94", "Hedge trimming")).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
-    publish_signed_listing(&h, &e).await;
+    publish_signed_offering(&h, &e).await;
 
     let (w, n) = wire_invoke_as(
         &h,
@@ -445,13 +445,13 @@ async fn scenario_96_client_sources_add_list_remove_round_trip_parity() {
 }
 
 #[tokio::test]
-async fn scenario_106_listing_history_returns_only_the_named_listings_versions_parity() {
+async fn scenario_106_offering_history_returns_only_the_named_intents_versions_parity() {
     let h = harness().await;
     enrol_signing(&h, "catalog").await;
-    let (id_a, _, _) = set_and_get(&h, full_listing_params("hedge-trimming-106a", "A")).await;
-    let (id_b, _, _) = set_and_get(&h, full_listing_params("hedge-trimming-106b", "B")).await;
+    let (id_a, _, _) = set_and_get(&h, full_offering_params("hedge-trimming-106a", "A")).await;
+    let (id_b, _, _) = set_and_get(&h, full_offering_params("hedge-trimming-106b", "B")).await;
     set_and_get(&h, {
-        let mut p = full_listing_params("hedge-trimming-106a", "A v2");
+        let mut p = full_offering_params("hedge-trimming-106a", "A v2");
         p["slug"] = json!("hedge-trimming-106a");
         p
     })
@@ -500,14 +500,14 @@ async fn scenario_109_no_wire_reachable_method_calls_a_sibling_parity() {
     // return, settings info can read, and a valid envelope publish can
     // reach the handler body -- so the proxy counter has a genuine chance
     // to move if any handler were to call a sibling.
-    let e = publish_listing_to_primary(&h, "hedge-109", "Hedge 109").await;
+    let e = publish_offering_to_primary(&h, "hedge-109", "Hedge 109").await;
 
     let before_w = h.wasm_proxy.invocations.load(Ordering::SeqCst);
     let before_n = h.native_proxy.invocations.load(Ordering::SeqCst);
 
     // A valid-envelope publish (reaches the handler, consumes budget, writes
     // rows), an anonymous search that returns the hit, and info.
-    let (_pw, _pn) = publish_signed_listing(&h, &e).await;
+    let (_pw, _pn) = publish_signed_offering(&h, &e).await;
     let (sw, _sn) = wire_invoke_as(
         &h,
         services::DIRECTORY,
@@ -614,9 +614,9 @@ async fn scenario_112_publish_is_refused_on_a_node_with_no_synorg_parity() {
     // Deliberately no `ensure_synorg`: this node has never declared
     // itself a SynOrg (no `settings` row).
     let (_id, gw, _gn) =
-        set_and_get(&h, full_listing_params("hedge-trimming-112", "Hedge trimming")).await;
+        set_and_get(&h, full_offering_params("hedge-trimming-112", "Hedge trimming")).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
-    let (w, n) = publish_signed_listing(&h, &e).await;
+    let (w, n) = publish_signed_offering(&h, &e).await;
     assert_eq!(w, n);
     assert_eq!(w["error"]["code"], -32602, "{w}");
     assert!(w["error"]["message"].as_str().unwrap().contains("no SynOrg"), "{w}");
@@ -628,7 +628,7 @@ async fn scenario_113_a_local_publish_uses_this_installations_own_owner_as_publi
     enrol_signing(&h, "catalog").await;
     ensure_synorg(&h).await;
     let (_id, gw, _gn) =
-        set_and_get(&h, full_listing_params("hedge-trimming-113", "Hedge trimming")).await;
+        set_and_get(&h, full_offering_params("hedge-trimming-113", "Hedge trimming")).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
     // `both_rpc` drives this through `web`'s local dispatch path (`
     // Caller::Internal`), not the wire -- the case the review found
@@ -649,11 +649,11 @@ async fn scenario_114_search_filters_by_the_serde_spelling_of_a_multi_word_enum_
     let h = harness().await;
     enrol_signing(&h, "catalog").await;
     ensure_synorg(&h).await;
-    let mut params = full_listing_params("hedge-trimming-114", "Hedge trimming");
+    let mut params = full_offering_params("hedge-trimming-114", "Hedge trimming");
     params["relationship"] = json!({ "open_to": "past-counterparties" });
     let (_id, gw, _gn) = set_and_get(&h, params).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
-    publish_signed_listing(&h, &e).await;
+    publish_signed_offering(&h, &e).await;
 
     // Before the fix this indexed as `Debug`'s "pastcounterparties" and a
     // query for the documented, serde-spelled value matched nothing.
@@ -675,9 +675,9 @@ async fn scenario_115_a_replayed_older_envelope_is_refused_while_a_same_second_e
     ensure_synorg(&h).await;
 
     let (_id, gw1, _gn1) =
-        set_and_get(&h, full_listing_params("hedge-trimming-115", "Version one")).await;
+        set_and_get(&h, full_offering_params("hedge-trimming-115", "Version one")).await;
     let e1 = gw1["result"]["envelope"].as_str().unwrap().to_string();
-    let (pw1, pn1) = publish_signed_listing(&h, &e1).await;
+    let (pw1, pn1) = publish_signed_offering(&h, &e1).await;
     assert_eq!(pw1, pn1);
     assert!(pw1["result"]["listing_id"].is_string(), "{pw1}");
 
@@ -686,15 +686,15 @@ async fn scenario_115_a_replayed_older_envelope_is_refused_while_a_same_second_e
     // correct `supersedes` chain (not the timestamp) tells the two
     // apart.
     let (_id2, gw2, _gn2) =
-        set_and_get(&h, full_listing_params("hedge-trimming-115", "Version two")).await;
+        set_and_get(&h, full_offering_params("hedge-trimming-115", "Version two")).await;
     let e2 = gw2["result"]["envelope"].as_str().unwrap().to_string();
-    let (pw2, pn2) = publish_signed_listing(&h, &e2).await;
+    let (pw2, pn2) = publish_signed_offering(&h, &e2).await;
     assert_eq!(pw2, pn2);
     assert!(pw2["result"]["listing_id"].is_string(), "a same-second edit must be accepted: {pw2}");
 
     // Replaying the *first* envelope now must be refused: it neither
     // supersedes the currently-stored version (e2) nor postdates it.
-    let (rw, rn) = publish_signed_listing(&h, &e1).await;
+    let (rw, rn) = publish_signed_offering(&h, &e1).await;
     assert_eq!(rw, rn);
     assert_eq!(rw["error"]["code"], -32602, "a replayed older envelope must be refused: {rw}");
 }
@@ -706,9 +706,9 @@ async fn scenario_117_directory_export_import_round_trip_reindexes_and_carries_t
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
     let (_id, gw, _gn) =
-        set_and_get(&h, full_listing_params("hedge-trimming-117", "Hedge trimming")).await;
+        set_and_get(&h, full_offering_params("hedge-trimming-117", "Hedge trimming")).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
-    publish_signed_listing(&h, &e).await;
+    publish_signed_offering(&h, &e).await;
 
     let (xw, xn) = both_rpc(&h, "directory.export", json!({})).await;
     assert_eq!(stripped(&xw), stripped(&xn));
@@ -754,8 +754,8 @@ async fn scenario_98_two_directories_disagreeing_about_a_version_merge_to_one_hi
     // listing_id, superseding version one) into the primary. The two
     // directories now genuinely hold different current versions of one
     // listing.
-    let e1 = publish_listing_to_dir2(&h, "hedge-trimming-98", "Version one").await;
-    let e2 = publish_listing_to_primary(&h, "hedge-trimming-98", "Version two").await;
+    let e1 = publish_offering_to_dir2(&h, "hedge-trimming-98", "Version one").await;
+    let e2 = publish_offering_to_primary(&h, "hedge-trimming-98", "Version two").await;
     assert_ne!(e1, e2, "the two versions must be distinct signed envelopes");
 
     let (run_w, run_n, mw, mn) =
@@ -802,10 +802,10 @@ async fn scenario_102c_a_source_is_capped_at_its_per_source_share_of_the_merged_
     // of the page -- only the per-source cap in `merge` does.
     let over = MAX_HITS_PER_SOURCE as usize + 1;
     for i in 0..over {
-        publish_listing_to_dir2(&h, &format!("crowd-{i}"), &format!("Crowd {i}")).await;
+        publish_offering_to_dir2(&h, &format!("crowd-{i}"), &format!("Crowd {i}")).await;
     }
     for i in 0..2 {
-        publish_listing_to_primary(&h, &format!("primary-{i}"), &format!("Primary {i}")).await;
+        publish_offering_to_primary(&h, &format!("primary-{i}"), &format!("Primary {i}")).await;
     }
 
     let (_rw, _rn, mw, mn) = fan_out(&h, &["did:key:hForeignWire", "did:key:hForeignWire2"]).await;
@@ -833,7 +833,7 @@ async fn scenario_102d_forged_sources_are_refused_round_robined_and_crowd_out_no
     enrol_signing(&h, "catalog").await;
 
     for i in 0..3 {
-        publish_listing_to_primary(&h, &format!("good-{i}"), &format!("Good {i}")).await;
+        publish_offering_to_primary(&h, &format!("good-{i}"), &format!("Good {i}")).await;
     }
 
     let (_rw, _rn, mw, mn) =
@@ -860,7 +860,7 @@ async fn scenario_102d_forged_sources_are_refused_round_robined_and_crowd_out_no
 }
 
 #[tokio::test]
-async fn scenario_119_merged_page_is_round_robin_order_not_listing_id_order_parity() {
+async fn scenario_119_merged_page_is_round_robin_order_not_intent_id_order_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     ensure_dir2_synorg(&h).await;
@@ -873,10 +873,10 @@ async fn scenario_119_merged_page_is_round_robin_order_not_listing_id_order_pari
     // `listing_id` -- a content hash -- which cannot equal that sequence
     // except by a 1-in-120 coincidence, and is never *un*sorted.
     for i in 0..3 {
-        publish_listing_to_primary(&h, &format!("rr-p-{i}"), &format!("Primary {i}")).await;
+        publish_offering_to_primary(&h, &format!("rr-p-{i}"), &format!("Primary {i}")).await;
     }
     for i in 0..2 {
-        publish_listing_to_dir2(&h, &format!("rr-d-{i}"), &format!("Dir2 {i}")).await;
+        publish_offering_to_dir2(&h, &format!("rr-d-{i}"), &format!("Dir2 {i}")).await;
     }
 
     let (_rw, _rn, mw, mn) = fan_out(&h, &["did:key:hForeignWire", "did:key:hForeignWire2"]).await;
@@ -942,14 +942,14 @@ async fn scenario_121_a_named_area_query_discriminates_by_label_parity() {
 
     let mut blr_id = String::new();
     for (slug, label) in [("area-blr", "Bengaluru"), ("area-bom", "Mumbai")] {
-        let mut params = full_listing_params(slug, label);
+        let mut params = full_offering_params(slug, label);
         params["location"]["service_area"] = json!([{ "kind": "named", "label": label }]);
         let (id, gw, _gn) = set_and_get(&h, params).await;
         if label == "Bengaluru" {
             blr_id = id;
         }
         let e = gw["result"]["envelope"].as_str().unwrap().to_string();
-        publish_signed_listing(&h, &e).await;
+        publish_signed_offering(&h, &e).await;
     }
 
     let (w, n) = wire_invoke(

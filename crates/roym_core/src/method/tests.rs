@@ -16,7 +16,7 @@ use syneroym_text_lang::LangTag;
 
 use super::{
     MethodInfo, NoParams, ParamError, Reply, SiblingError, VerifyInput, call_sibling,
-    catalog::ListingGetOutput,
+    catalog::IntentGetOutput,
     check::assert_service_table,
     conversation::SendInput,
     parse_value,
@@ -31,7 +31,7 @@ use crate::{
     backup::ImportInput,
     conversation::MessageView,
     envelope::{Request, Response},
-    listing::ListingStatus,
+    intent::IntentStatus,
     services::PROFILE,
     signing::{
         CertificateStatus, InstallCertificateInput, install_signing_certificate, signing_status,
@@ -722,19 +722,19 @@ fn slot_row_reads_the_five_keys_the_scheduling_service_writes() {
     }))
     .unwrap();
     assert_eq!(row.slot_id, "slot-1");
-    assert_eq!(row.listing_id, "list-1");
+    assert_eq!(row.intent_id, "list-1");
     assert_eq!(row.start_secs, 100);
     assert_eq!(row.end_secs, 200);
     assert_eq!(row.capacity, 3);
 }
 
 #[test]
-fn listing_get_output_keeps_the_five_keys() {
-    let out = ListingGetOutput {
+fn offering_get_output_keeps_the_five_keys() {
+    let out = IntentGetOutput {
         envelope: "env-text".to_string(),
         record_id: "rec-1".to_string(),
-        listing_id: "list-1".to_string(),
-        status: ListingStatus::Active,
+        intent_id: "list-1".to_string(),
+        status: IntentStatus::Active,
         updated_at_secs: 500,
     };
     let val = serde_json::to_value(&out).unwrap();
@@ -744,7 +744,7 @@ fn listing_get_output_keeps_the_five_keys() {
     assert_eq!(val["status"], "active");
     assert_eq!(val["updated_at_secs"], 500);
 
-    let back: ListingGetOutput = serde_json::from_value(val).unwrap();
+    let back: IntentGetOutput = serde_json::from_value(val).unwrap();
     assert_eq!(back, out);
 }
 

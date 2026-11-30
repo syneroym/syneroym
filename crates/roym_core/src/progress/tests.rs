@@ -60,7 +60,7 @@ fn sample_terms() -> DealTerms {
                 eep: None,
             },
         ],
-        listing_id: None,
+        intent_id: None,
         scope: LocalText {
             lang: LangTag::parse("en").unwrap(),
             text: "Tutoring".to_string(),

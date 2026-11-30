@@ -10,7 +10,7 @@ use super::{
     fixtures::*,
     helpers::*,
     trust_fixtures::*,
-    trust_harness::{claimed_issuer_did, listing_owner_did, trust_issuer_did},
+    trust_harness::{claimed_issuer_did, offering_owner_did, trust_issuer_did},
 };
 
 const SEARCHER_SEARCH_HIT: &str = "the one listing the trust source serves";
@@ -31,7 +31,7 @@ async fn canned_verdicts(h: &Harness, target: &str) -> (Value, Value) {
     let (cw, cn) = both_rpc(
         h,
         "directory.check-standing",
-        json!({ "source": target, "member_did": listing_owner_did() }),
+        json!({ "source": target, "member_did": offering_owner_did() }),
     )
     .await;
     assert_eq!(stripped(&cw), stripped(&cn));
@@ -44,8 +44,8 @@ async fn scenario_182_a_searcher_sees_valid_membership_per_source_parity() {
     ensure_synorg(&h).await;
     ensure_dir2_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    publish_listing_to_dir2(&h, "hedge-trimming-182", "Version one").await;
-    publish_listing_to_primary(&h, "hedge-trimming-182", "Version two").await;
+    publish_offering_to_dir2(&h, "hedge-trimming-182", "Version one").await;
+    publish_offering_to_primary(&h, "hedge-trimming-182", "Version two").await;
 
     let (_rw, _rn, mw, mn) = fan_out(&h, &["did:key:hForeignWire", "did:key:hForeignWire2"]).await;
     assert_eq!(stripped(&mw), stripped(&mn));
@@ -123,7 +123,7 @@ async fn scenario_187_a_changed_issuer_is_never_re_pinned_parity() {
     ensure_synorg(&h).await;
     ensure_dir2_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    publish_listing_to_dir2(&h, "pin-187", "Pinned").await;
+    publish_offering_to_dir2(&h, "pin-187", "Pinned").await;
     let second = "did:key:hForeignWire2";
 
     // The wrong SynOrg's owner, chosen explicitly at add time.

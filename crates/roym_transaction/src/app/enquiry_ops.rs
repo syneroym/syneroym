@@ -34,7 +34,8 @@ pub struct EnquirySetInput {
     #[serde(default)]
     pub enquiry_id: Option<String>,
     #[serde(default)]
-    pub listing_id: Option<String>,
+    #[serde(rename = "listing_id")]
+    pub intent_id: Option<String>,
     #[serde(default)]
     pub categories: Vec<String>,
     /// Required unless `as_listed` is set: a tap agrees to the offering, not
@@ -107,7 +108,7 @@ pub(crate) async fn set<H: AppHost>(host: &H, input: EnquirySetInput) -> Reply<E
         enquiry_id: enquiry_id.clone(),
         conversation: input.conversation.clone(),
         sequence,
-        listing_id: tap.as_ref().map(|t| t.listing.listing_id.clone()).or(input.listing_id),
+        intent_id: tap.as_ref().map(|t| t.offering.intent_id.clone()).or(input.intent_id),
         categories: input.categories,
         description: input.description,
         as_listed: tap.as_ref().map(|t| t.consent.clone()),

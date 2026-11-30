@@ -145,10 +145,10 @@ pub(crate) async fn prepare_terms<H: AppHost>(
     expires_at_secs: u64,
 ) -> Result<DealTerms, Response> {
     let mut terms_input = input.clone();
-    let listing_id = terms_input.listing_id.clone();
+    let intent_id = terms_input.intent_id.clone();
     for c in &mut terms_input.commitments {
         if c.giver == DealRole::QuoteAuthor && hooks::has_prepare_hook(c.extension.as_ref()) {
-            c.window = Some(hooks::prepare(host, c, listing_id.as_deref()).await?);
+            c.window = Some(hooks::prepare(host, c, intent_id.as_deref()).await?);
         }
     }
     Ok(terms_input.into_deal_terms(expires_at_secs))

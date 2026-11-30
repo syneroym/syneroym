@@ -64,7 +64,7 @@ fn sample_terms_with_markers() -> DealTerms {
                 eep: None,
             },
         ],
-        listing_id: None,
+        intent_id: None,
         scope: LocalText::plain(tag("en"), "scope-marker-71"),
         cancellation_terms: LocalText::plain(tag("en"), "No refund"),
         refund_terms: LocalText::plain(tag("en"), "No refund"),

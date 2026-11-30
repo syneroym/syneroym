@@ -8,11 +8,11 @@ use syneroym_roym_core::{
     area::Area,
     clock,
     envelope::Response,
-    listing::{self, ListingStatus, ListingVerdict},
-    membership::{self, ListingRef, MembershipVerdict},
+    intent::{self, IntentStatus, IntentVerdict},
+    membership::{self, IntentRef, MembershipVerdict},
     method::{
         NoParams, PublicationLimitsInput, Reply,
-        catalog::ListingKeyInput,
+        catalog::IntentKeyInput,
         directory::{PublishInput, PublishOutput},
     },
     paging,
@@ -30,18 +30,18 @@ use super::{
 /// listing down.
 async fn require_member<H: AppHost>(
     host: &H,
-    listing_issuer: &str,
-    payload: &listing::ListingPayload,
+    offering_issuer: &str,
+    payload: &intent::IntentPayload,
     now: u64,
 ) -> Result<(), Response> {
     let areas: Vec<Area> =
         payload.location.as_ref().map(|l| l.service_area.clone()).unwrap_or_default();
-    let listing = ListingRef {
-        listing_id: &payload.listing_id,
+    let offering = IntentRef {
+        intent_id: &payload.intent_id,
         categories: Some(&payload.categories),
         areas: Some(&areas),
     };
-    let verdict = standing::own_verdict(host, listing_issuer, Some(listing), now)
+    let verdict = standing::own_verdict(host, offering_issuer, Some(offering), now)
         .await
         .map_err(Response::internal_error)?;
     match verdict {
@@ -58,7 +58,8 @@ async fn require_member<H: AppHost>(
 pub(crate) struct PublicationRow {
     pub(crate) envelope: String,
     pub(crate) record_id: String,
-    pub(crate) listing_id: String,
+    #[serde(rename = "listing_id")]
+    pub(crate) intent_id: String,
     pub(crate) issuer: String,
     pub(crate) published_by: String,
     /// The envelope's own signed clock -- never the directory's
@@ -70,7 +71,8 @@ pub(crate) struct PublicationRow {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct UnpublishOutput {
-    pub listing_id: String,
+    #[serde(rename = "listing_id")]
+    pub intent_id: String,
     pub unpublished: bool,
 }
 
@@ -124,12 +126,12 @@ async fn publication_secs_in_window<H: AppHost>(
 /// Deletes every `search_index` row for `listing_id`, whatever `area_index`
 /// values it holds -- the fix for the stale-row bug a republish with fewer
 /// areas would otherwise leave behind.
-async fn delete_search_index_for<H: AppHost>(host: &H, listing_id: &str) -> Result<(), String> {
+async fn delete_search_index_for<H: AppHost>(host: &H, intent_id: &str) -> Result<(), String> {
     ensure_search_index(host).await?;
     AppDataLayer::delete_many(
         host,
         SEARCH_INDEX.to_string(),
-        json!({ "listing_id": listing_id }).to_string(),
+        json!({ "listing_id": intent_id }).to_string(),
     )
     .await
     .map(|_| ())
@@ -144,7 +146,7 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
     };
     let envelope = input.envelope;
     let now = clock::now_secs();
-    let verdict: ListingVerdict = listing::verify_envelope(&envelope, now);
+    let verdict: IntentVerdict = intent::verify_envelope(&envelope, now);
     if !verdict.verified {
         return Err(Response::invalid_params(
             verdict.reason.unwrap_or_else(|| "not verified".to_string()),
@@ -181,14 +183,14 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
         return Err(Response::internal_error(e));
     }
 
-    let existing_row = match load_publication_for_listing(host, &payload.listing_id).await {
+    let existing_row = match load_publication_for_offering(host, &payload.intent_id).await {
         Ok(v) => v,
         Err(e) => return Err(Response::internal_error(e)),
     };
     check_not_stale(existing_row.as_ref(), &record_id, issued_at_secs, supersedes.as_deref())?;
 
-    if matches!(payload.status, ListingStatus::Withdrawn) {
-        return withdraw_publication(host, &payload.listing_id).await;
+    if matches!(payload.status, IntentStatus::Withdrawn) {
+        return withdraw_publication(host, &payload.intent_id).await;
     }
 
     require_member(host, &issuer, &payload, now).await?;
@@ -221,11 +223,7 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
         return Err(Response::internal_error(e));
     }
 
-    Ok(PublishOutput {
-        listing_id: payload.listing_id,
-        record_id: Some(record_id),
-        withdrawn: None,
-    })
+    Ok(PublishOutput { intent_id: payload.intent_id, record_id: Some(record_id), withdrawn: None })
 }
 
 /// A local dispatch (this node's own owner, through the Hub or
@@ -249,12 +247,12 @@ async fn resolve_published_by<H: AppHost>(caller: Caller, host: &H) -> Result<St
     }
 }
 
-fn validate_publishable(payload: &listing::ListingPayload) -> Result<(), Response> {
+fn validate_publishable(payload: &intent::IntentPayload) -> Result<(), Response> {
     match payload.status {
-        ListingStatus::Draft => {
+        IntentStatus::Draft => {
             return Err(Response::invalid_params("a draft listing may not be published"));
         }
-        ListingStatus::Active | ListingStatus::Withdrawn => {}
+        IntentStatus::Active | IntentStatus::Withdrawn => {}
     }
     if payload.conversation_address.trim().is_empty() {
         return Err(Response::internal_error(
@@ -293,20 +291,20 @@ fn check_not_stale(
 
 /// Removes the stored publication and its index rows, consuming no rate
 /// budget. Called only when `payload.status` is `Withdrawn`.
-async fn withdraw_publication<H: AppHost>(host: &H, listing_id: &str) -> Reply<PublishOutput> {
+async fn withdraw_publication<H: AppHost>(host: &H, intent_id: &str) -> Reply<PublishOutput> {
     if let Err(e) = AppDataLayer::delete_many(
         host,
         PUBLICATIONS.to_string(),
-        json!({ "listing_id": listing_id }).to_string(),
+        json!({ "listing_id": intent_id }).to_string(),
     )
     .await
     {
         return Err(Response::internal_error(e.to_string()));
     }
-    if let Err(e) = delete_search_index_for(host, listing_id).await {
+    if let Err(e) = delete_search_index_for(host, intent_id).await {
         return Err(Response::internal_error(e));
     }
-    Ok(PublishOutput { listing_id: listing_id.to_string(), record_id: None, withdrawn: Some(true) })
+    Ok(PublishOutput { intent_id: intent_id.to_string(), record_id: None, withdrawn: Some(true) })
 }
 
 /// Keyed on `published_by` -- the identity the router verified for this
@@ -405,7 +403,7 @@ struct PublishedRecord {
 async fn store_publication_and_index<H: AppHost>(
     host: &H,
     record: PublishedRecord,
-    payload: &listing::ListingPayload,
+    payload: &intent::IntentPayload,
     published_by: &str,
     now: u64,
 ) -> Result<(), String> {
@@ -413,7 +411,7 @@ async fn store_publication_and_index<H: AppHost>(
     let pub_row = PublicationRow {
         envelope,
         record_id: record_id.clone(),
-        listing_id: payload.listing_id.clone(),
+        intent_id: payload.intent_id.clone(),
         issuer: issuer.clone(),
         published_by: published_by.to_string(),
         issued_at_secs,
@@ -424,7 +422,7 @@ async fn store_publication_and_index<H: AppHost>(
         host,
         PUBLICATIONS.to_string(),
         json!({ "$and": [
-            { "listing_id": payload.listing_id },
+            { "listing_id": payload.intent_id },
             { "record_id": { "$ne": record_id } },
         ] })
         .to_string(),
@@ -432,9 +430,8 @@ async fn store_publication_and_index<H: AppHost>(
     .await
     .map_err(|e| e.to_string())?;
 
-    delete_search_index_for(host, &payload.listing_id).await?;
-    let listed_window =
-        standing::listed_window_for(host, &issuer, &payload.listing_id, now).await?;
+    delete_search_index_for(host, &payload.intent_id).await?;
+    let listed_window = standing::listed_window_for(host, &issuer, &payload.intent_id, now).await?;
     for row in search_ops::build_index_rows(
         payload,
         &record_id,
@@ -443,7 +440,7 @@ async fn store_publication_and_index<H: AppHost>(
         now,
         listed_window,
     ) {
-        let key = search_ops::search_index_key(&row.listing_id, row.area_index);
+        let key = search_ops::search_index_key(&row.intent_id, row.area_index);
         put_json(host, SEARCH_INDEX, &key, &row).await?;
     }
     Ok(())
@@ -502,35 +499,35 @@ async fn prune_expired_publications_now<H: AppHost>(
     Ok(())
 }
 
-async fn load_publication_for_listing<H: AppHost>(
+async fn load_publication_for_offering<H: AppHost>(
     host: &H,
-    listing_id: &str,
+    intent_id: &str,
 ) -> Result<Option<PublicationRow>, String> {
     let rows: Vec<PublicationRow> = paging::query_all(host, PUBLICATIONS, None).await?;
-    Ok(rows.into_iter().find(|row| row.listing_id == listing_id))
+    Ok(rows.into_iter().find(|row| row.intent_id == intent_id))
 }
 
 pub(crate) async fn unpublish<H: AppHost>(
     host: &H,
-    input: ListingKeyInput,
+    input: IntentKeyInput,
 ) -> Reply<UnpublishOutput> {
-    let listing_id = input.listing_id;
+    let intent_id = input.intent_id;
     if let Err(e) = ensure_coll(host, PUBLICATIONS, &[]).await {
         return Err(Response::internal_error(e));
     }
     if let Err(e) = AppDataLayer::delete_many(
         host,
         PUBLICATIONS.to_string(),
-        json!({ "listing_id": listing_id }).to_string(),
+        json!({ "listing_id": intent_id }).to_string(),
     )
     .await
     {
         return Err(Response::internal_error(e.to_string()));
     }
-    if let Err(e) = delete_search_index_for(host, &listing_id).await {
+    if let Err(e) = delete_search_index_for(host, &intent_id).await {
         return Err(Response::internal_error(e));
     }
-    Ok(UnpublishOutput { listing_id, unpublished: true })
+    Ok(UnpublishOutput { intent_id, unpublished: true })
 }
 
 pub(crate) async fn publications<H: AppHost>(

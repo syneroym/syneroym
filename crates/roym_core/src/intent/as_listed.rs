@@ -13,8 +13,8 @@ use crate::{
     as_listed::translation_langs,
     deal::{LocalText, MAX_TERMS_TEXT_LEN},
     extension,
-    listing::{
-        ListingError, ListingPayload, ListingStatus, OpenTo, PaymentModel, PaymentTerms,
+    intent::{
+        IntentError, IntentPayload, IntentStatus, OpenTo, PaymentModel, PaymentTerms,
         ServiceLocation,
     },
     transaction::MIN_QUOTE_LIFETIME_SECS,
@@ -28,7 +28,7 @@ pub const MAX_INSTANT_CAP: u16 = 500;
 /// The cap a listing gets when it names none.
 pub const DEFAULT_INSTANT_CAP: u16 = 20;
 /// The longest a quote built from a listing may stay valid.
-pub const MAX_LISTING_QUOTE_VALID_SECS: u64 = 7 * 86_400;
+pub const MAX_INTENT_QUOTE_VALID_SECS: u64 = 7 * 86_400;
 
 /// Whether the owner answers a tap at once or confirms each one.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,7 +50,7 @@ pub enum PaymentTiming {
 /// The texts and the validity a quote built from this listing carries.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ListingDealTerms {
+pub struct OfferingDealTerms {
     pub cancellation_terms: LocalText,
     pub refund_terms: LocalText,
     pub dispute_path: LocalText,
@@ -88,7 +88,7 @@ pub enum NotComplete {
     /// The listing names an extension this build does not know, so it cannot
     /// say what the owner's commitment would carry.
     ExtensionUnknown,
-    ListingNotActive,
+    OfferingNotActive,
     QuoteTooLarge,
     /// The build mapped a field wrongly. It carries the `DealError` code, so a
     /// person sees a normal refusal instead of a quote that `quote.set` would
@@ -107,7 +107,7 @@ impl NotComplete {
             Self::SlotNotOffered => "slot-not-offered",
             Self::NoDealTerms => "no-deal-terms",
             Self::ExtensionUnknown => "extension-unknown",
-            Self::ListingNotActive => "listing-not-active",
+            Self::OfferingNotActive => "listing-not-active",
             Self::QuoteTooLarge => "quote-too-large",
             Self::Invalid(code) => code,
         }
@@ -116,26 +116,26 @@ impl NotComplete {
 
 /// The listing-only part: what a directory can decide without a slot or a
 /// clock. It runs the same first refusals as [`terms_from_listing`].
-pub fn as_listed_ready(listing: &ListingPayload) -> Result<(), NotComplete> {
-    ready(listing).map(|_| ())
+pub fn as_listed_ready(offering: &IntentPayload) -> Result<(), NotComplete> {
+    ready(offering).map(|_| ())
 }
 
 /// The refusals that do not depend on the tap's slot.
 pub(crate) fn ready(
-    listing: &ListingPayload,
-) -> Result<(&PaymentTerms, &ListingDealTerms), NotComplete> {
-    if listing.status != ListingStatus::Active {
-        return Err(NotComplete::ListingNotActive);
+    offering: &IntentPayload,
+) -> Result<(&PaymentTerms, &OfferingDealTerms), NotComplete> {
+    if offering.status != IntentStatus::Active {
+        return Err(NotComplete::OfferingNotActive);
     }
-    let payment = fixed_payment(listing)?;
+    let payment = fixed_payment(offering)?;
     if !payment.tax_included {
         return Err(NotComplete::TaxNotIncluded);
     }
-    if listing.location.as_ref().is_some_and(|l| l.where_ == ServiceLocation::AtReceiver) {
+    if offering.location.as_ref().is_some_and(|l| l.where_ == ServiceLocation::AtReceiver) {
         return Err(NotComplete::AtReceiver);
     }
-    let deal_terms = listing.deal_terms.as_ref().ok_or(NotComplete::NoDealTerms)?;
-    if let Some(ext) = &listing.extension
+    let deal_terms = offering.deal_terms.as_ref().ok_or(NotComplete::NoDealTerms)?;
+    if let Some(ext) = &offering.extension
         && !extension::is_known_workflow(ext)
     {
         return Err(NotComplete::ExtensionUnknown);
@@ -143,8 +143,8 @@ pub(crate) fn ready(
     Ok((payment, deal_terms))
 }
 
-fn fixed_payment(listing: &ListingPayload) -> Result<&PaymentTerms, NotComplete> {
-    let payment = listing.payment.as_ref().ok_or(NotComplete::PriceNotFixed)?;
+fn fixed_payment(offering: &IntentPayload) -> Result<&PaymentTerms, NotComplete> {
+    let payment = offering.payment.as_ref().ok_or(NotComplete::PriceNotFixed)?;
     if payment.model != PaymentModel::Fixed
         || payment.amount_minor.is_none()
         || payment.payee.trim().is_empty()
@@ -154,39 +154,39 @@ fn fixed_payment(listing: &ListingPayload) -> Result<&PaymentTerms, NotComplete>
     Ok(payment)
 }
 
-impl ListingPayload {
+impl IntentPayload {
     /// The rules of the "agree as listed" section. Runs inside
     /// [`ListingPayload::validate`], so `listing.set` and every verifier
     /// apply them.
-    pub(crate) fn validate_as_listed(&self) -> Result<(), ListingError> {
+    pub(crate) fn validate_as_listed(&self) -> Result<(), IntentError> {
         if self.acceptance == Acceptance::Instant {
             if self.relationship.as_ref().map(|r| r.open_to) != Some(OpenTo::Anyone) {
-                return Err(ListingError::InstantNotAllowed { reason: "not-open-to-anyone" });
+                return Err(IntentError::InstantNotAllowed { reason: "not-open-to-anyone" });
             }
             let slot_offering =
                 self.extension.as_ref().is_some_and(extension::is_known_workflow_with_reserve_hook);
             if !slot_offering && !self.not_limited {
-                return Err(ListingError::InstantNotAllowed { reason: "not-limited-or-slot" });
+                return Err(IntentError::InstantNotAllowed { reason: "not-limited-or-slot" });
             }
         }
         if !(1..=MAX_INSTANT_CAP).contains(&self.instant_cap) {
-            return Err(ListingError::InstantCapRange(self.instant_cap));
+            return Err(IntentError::InstantCapRange(self.instant_cap));
         }
         let Some(terms) = &self.deal_terms else {
             return Ok(());
         };
-        let listing_langs: HashSet<String> =
+        let offering_langs: HashSet<String> =
             self.translations.iter().map(|t| t.lang.to_string()).collect();
         for text in [&terms.cancellation_terms, &terms.refund_terms, &terms.dispute_path] {
             text.validate("deal_terms", MAX_TERMS_TEXT_LEN)?;
-            if text.lang != self.lang || translation_langs(text) != listing_langs {
-                return Err(ListingError::DealTermsLanguages);
+            if text.lang != self.lang || translation_langs(text) != offering_langs {
+                return Err(IntentError::DealTermsLanguages);
             }
         }
-        if !(MIN_QUOTE_LIFETIME_SECS..=MAX_LISTING_QUOTE_VALID_SECS)
+        if !(MIN_QUOTE_LIFETIME_SECS..=MAX_INTENT_QUOTE_VALID_SECS)
             .contains(&terms.quote_valid_secs)
         {
-            return Err(ListingError::QuoteValidRange(terms.quote_valid_secs));
+            return Err(IntentError::QuoteValidRange(terms.quote_valid_secs));
         }
         Ok(())
     }

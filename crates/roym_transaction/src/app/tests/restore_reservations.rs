@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use syneroym_roym_core::{
-    backup::ImportInput, listing::derive_slot_id, method::NoParams, progress::CancelReason,
+    backup::ImportInput, intent::derive_slot_id, method::NoParams, progress::CancelReason,
     transaction::DealRole,
 };
 

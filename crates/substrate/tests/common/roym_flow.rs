@@ -58,8 +58,8 @@ pub async fn run_client_loop(node: &Node, query: Value) -> (String, Value) {
     (run_id, find_res)
 }
 
-pub async fn listing_envelope(node: &Node, listing_id: &str) -> String {
-    let row = node.rpc_ok("listing.get", json!({ "listing_id": listing_id })).await;
+pub async fn offering_envelope(node: &Node, intent_id: &str) -> String {
+    let row = node.rpc_ok("listing.get", json!({ "listing_id": intent_id })).await;
     row["envelope"].as_str().unwrap().to_string()
 }
 
@@ -196,13 +196,13 @@ pub fn quote_terms(payee: &str, amount_minor: u64) -> Value {
 pub async fn send_quote(
     quote_author: &Node,
     request_record_id: &str,
-    listing_id: &str,
+    intent_id: &str,
     slot_id: &str,
     terms: Value,
 ) -> String {
     let mut terms = terms;
-    if !slot_id.is_empty() && !listing_id.is_empty() {
-        terms["listing_id"] = json!(listing_id);
+    if !slot_id.is_empty() && !intent_id.is_empty() {
+        terms["listing_id"] = json!(intent_id);
         if let Some(c) =
             terms.get_mut("commitments").and_then(|v| v.as_array_mut()).and_then(|a| a.get_mut(0))
         {
@@ -212,7 +212,7 @@ pub async fn send_quote(
                 "extension": "scheduling",
                 "schema": "scheduling/slot@1",
                 "data": {
-                    "listing_id": listing_id,
+                    "listing_id": intent_id,
                     "slot_id": slot_id,
                 },
                 "extra": []

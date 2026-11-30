@@ -276,7 +276,7 @@ pub(crate) async fn standing_verb<H: AppHost>(
 pub(in crate::app) async fn own_verdict<H: AppHost>(
     host: &H,
     member_did: &str,
-    listing: Option<ListingRef<'_>>,
+    offering: Option<IntentRef<'_>>,
     now: u64,
 ) -> Result<MembershipVerdict, String> {
     let Some(issuer) = issuer_did(host).await else {
@@ -288,7 +288,7 @@ pub(in crate::app) async fn own_verdict<H: AppHost>(
         &CheckInput {
             pinned_issuer: Some(&issuer),
             member_did,
-            listing,
+            offering,
             now_secs: now,
             evidence_as_of_secs: now,
         },
@@ -300,14 +300,14 @@ pub(in crate::app) async fn own_verdict<H: AppHost>(
 pub(in crate::app) async fn listed_window_for<H: AppHost>(
     host: &H,
     member_did: &str,
-    listing_id: &str,
+    intent_id: &str,
     now: u64,
 ) -> Result<(u64, u64), String> {
     let Some(issuer) = issuer_did(host).await else {
         return Ok((0, 0));
     };
     let evidence = load(host, member_did).await?;
-    Ok(membership::listed_window(&evidence, &issuer, member_did, listing_id, now))
+    Ok(membership::listed_window(&evidence, &issuer, member_did, intent_id, now))
 }
 
 #[cfg(test)]

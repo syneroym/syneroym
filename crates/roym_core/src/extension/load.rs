@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     deal::{MAX_EXTENSION_ID_LEN, ResourceKind},
-    listing, services,
+    intent, services,
 };
 
 /// Why a manifest does not load.
@@ -30,7 +30,7 @@ impl ManifestError {
 
 pub(super) fn check_manifest(m: &Manifest) -> Result<(), ManifestError> {
     let fail = |rule: String| ManifestError::rule(&m.id, rule);
-    if !listing::valid_token(&m.id, MAX_EXTENSION_ID_LEN) {
+    if !intent::valid_token(&m.id, MAX_EXTENSION_ID_LEN) {
         return Err(fail(format!("id must be [a-z0-9-]{{1,{MAX_EXTENSION_ID_LEN}}}")));
     }
     if m.version == 0 {
@@ -55,7 +55,7 @@ fn check_insight(m: &Manifest) -> Result<(), String> {
     if m.reads.is_empty() {
         return Err("an insight must say what it reads".to_string());
     }
-    if let Some(read) = m.reads.iter().find(|r| !listing::valid_token(r, MAX_EXTENSION_ID_LEN)) {
+    if let Some(read) = m.reads.iter().find(|r| !intent::valid_token(r, MAX_EXTENSION_ID_LEN)) {
         return Err(format!("read '{read}' is not a code"));
     }
     Ok(())
@@ -95,7 +95,7 @@ fn check_chat(m: &Manifest) -> Result<(), String> {
         if !type_names.insert(widget.widget_type.as_str()) {
             return Err(format!("widget type '{}' is listed twice", widget.widget_type));
         }
-        if !listing::valid_token(&widget.semantic, widget::MAX_SEMANTIC_LEN) {
+        if !intent::valid_token(&widget.semantic, widget::MAX_SEMANTIC_LEN) {
             return Err(format!("semantic '{}' is not a code", widget.semantic));
         }
         if widget.fields.is_empty() {
@@ -211,7 +211,7 @@ fn name_after_prefix<'a>(ext_id: &str, full: &'a str) -> Result<&'a str, String>
         .strip_prefix(ext_id)
         .and_then(|rest| rest.strip_prefix('/'))
         .ok_or_else(|| format!("'{full}' must start with '{ext_id}/'"))?;
-    if !listing::valid_token(name, MAX_EXTENSION_ID_LEN) {
+    if !intent::valid_token(name, MAX_EXTENSION_ID_LEN) {
         return Err(format!("the name in '{full}' must be [a-z0-9-]{{1,{MAX_EXTENSION_ID_LEN}}}"));
     }
     Ok(name)

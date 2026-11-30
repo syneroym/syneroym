@@ -7,16 +7,16 @@ use syneroym_app_host::{
     types::data_layer::{Mutation, RecordWriteValue},
 };
 use syneroym_roym_core::{
-    backup::{self, Bundle, ImportInput, SECTION_LISTINGS},
+    backup::{self, Bundle, ImportInput, SECTION_INTENTS},
     clock,
     envelope::Response,
-    listing,
+    intent,
     method::{NoParams, Reply},
-    record::{RECORD_LISTING, VerifyOptions, verify_json},
+    record::{RECORD_INTENT, VerifyOptions, verify_json},
     signing,
 };
 
-use super::{LISTINGS, SCHEMA_VERSION, ensure_coll, ensure_listings};
+use super::{INTENTS, SCHEMA_VERSION, ensure_coll, ensure_intents};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CatalogImportOutput {
@@ -29,10 +29,10 @@ pub(crate) async fn export<H: AppHost>(host: &H, _: NoParams) -> Reply<Bundle> {
         Err(e) => return Err(Response::internal_error(e.to_string())),
     };
     let now = clock::now_secs();
-    if let Err(e) = ensure_listings(host).await {
+    if let Err(e) = ensure_intents(host).await {
         return Err(Response::internal_error(e));
     }
-    let sections = match backup::collect_sections(host, &[(SECTION_LISTINGS, LISTINGS)]).await {
+    let sections = match backup::collect_sections(host, &[(SECTION_INTENTS, INTENTS)]).await {
         Ok(s) => s,
         Err(e) => return Err(Response::internal_error(e)),
     };
@@ -61,7 +61,7 @@ pub(crate) async fn import<H: AppHost>(host: &H, input: ImportInput) -> Reply<Ca
     let mut prepared: Vec<(&'static str, Vec<Mutation>)> = Vec::new();
     for (name, records) in &bundle.sections {
         let collection = match name.as_str() {
-            SECTION_LISTINGS => LISTINGS,
+            SECTION_INTENTS => INTENTS,
             other => return Err(Response::invalid_params(format!("unknown section '{other}'"))),
         };
         let mut muts = Vec::new();
@@ -74,7 +74,7 @@ pub(crate) async fn import<H: AppHost>(host: &H, input: ImportInput) -> Reply<Ca
                 Some(p) => p.clone(),
                 None => return Err(Response::invalid_params("record missing payload")),
             };
-            if name == SECTION_LISTINGS {
+            if name == SECTION_INTENTS {
                 let env_str = match payload_val.get("envelope").and_then(Value::as_str) {
                     Some(s) => s,
                     None => {
@@ -89,8 +89,8 @@ pub(crate) async fn import<H: AppHost>(host: &H, input: ImportInput) -> Reply<Ca
                         )));
                     }
                 };
-                if verified.record_type != RECORD_LISTING
-                    || verified.version != listing::LISTING_VERSION
+                if verified.record_type != RECORD_INTENT
+                    || verified.version != intent::INTENT_VERSION
                 {
                     return Err(Response::invalid_params("record is not a listing"));
                 }

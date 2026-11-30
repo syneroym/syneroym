@@ -79,9 +79,9 @@ async fn scenario_145_currency_unknown_refused_and_jpy_accepted_parity() {
     let conv = open_conv(&h, &peer_did()).await;
 
     // 1. listing.set with "XYZ" is refused
-    let mut listing_params = full_listing_params("unknown-cur-listing", "Unknown cur");
-    listing_params["payment"]["currency"] = json!("XYZ");
-    let (lw, ln) = both_rpc(&h, "listing.set", listing_params).await;
+    let mut offering_params = full_offering_params("unknown-cur-listing", "Unknown cur");
+    offering_params["payment"]["currency"] = json!("XYZ");
+    let (lw, ln) = both_rpc(&h, "listing.set", offering_params).await;
     assert_eq!(lw, ln);
     assert_eq!(lw["error"]["code"], -32602);
     assert!(lw["error"]["message"].as_str().unwrap().contains("XYZ"));

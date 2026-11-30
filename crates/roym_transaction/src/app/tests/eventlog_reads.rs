@@ -23,7 +23,7 @@ fn lesson_terms(payee: &str) -> DealTermsInput {
     DealTermsInput {
         currency: "EUR".to_string(),
         home_exchange: None,
-        listing_id: None,
+        intent_id: None,
         scope: LocalText::plain(en(), "Lesson deal"),
         cancellation_terms: LocalText::plain(en(), "none"),
         refund_terms: LocalText::plain(en(), "none"),

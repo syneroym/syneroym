@@ -47,7 +47,7 @@ struct Pair {
     x_conv: String,
     y_conv: String,
     request: String,
-    listing_id: String,
+    intent_id: String,
     slot_id: String,
     slot_start: u64,
     _dirs: [tempfile::TempDir; 2],
@@ -88,7 +88,7 @@ async fn pair_with_a_slot() -> Pair {
         )
         .await;
     }
-    let (listing_id, slot_id, slot_start) = offer_one_slot(&node_y).await;
+    let (intent_id, slot_id, slot_start) = offer_one_slot(&node_y).await;
 
     let (y_conv, _) = open_request_conv(&node_y, &x_address, "A lesson", &["gardening"]).await;
     let x_conv = quote_author_conv_for(&node_x, &y_address).await;
@@ -100,7 +100,7 @@ async fn pair_with_a_slot() -> Pair {
         x_conv,
         y_conv,
         request,
-        listing_id,
+        intent_id,
         slot_id,
         slot_start,
         _dirs: [dir_x, dir_y],
@@ -109,7 +109,7 @@ async fn pair_with_a_slot() -> Pair {
 
 /// A listing on `node` with one slot of capacity 1.
 async fn offer_one_slot(node: &Node) -> (String, String, u64) {
-    let listing = node
+    let offering = node
         .rpc_ok(
             "listing.set",
             json!({
@@ -130,24 +130,24 @@ async fn offer_one_slot(node: &Node) -> (String, String, u64) {
             }),
         )
         .await;
-    let listing_id = listing["listing_id"].as_str().unwrap().to_string();
+    let intent_id = offering["listing_id"].as_str().unwrap().to_string();
     let start = 1_800_000_000_u64;
     let avail = node
         .rpc_ok(
             "availability.set",
             json!({
-                "listing_id": listing_id,
+                "listing_id": intent_id,
                 "slots": [{ "start_secs": start, "end_secs": start + 3600, "capacity": 1 }],
             }),
         )
         .await;
-    (listing_id, avail["slot_ids"][0].as_str().unwrap().to_string(), start)
+    (intent_id, avail["slot_ids"][0].as_str().unwrap().to_string(), start)
 }
 
 /// X's quote: Y (the counterparty) gives the lesson in its slot, and X pays.
 fn lesson_for_payment(pair: &Pair) -> Value {
     let mut terms = quote_terms("Y Gardens", 6000);
-    terms["listing_id"] = json!(pair.listing_id);
+    terms["listing_id"] = json!(pair.intent_id);
     let lesson = &mut terms["commitments"][0];
     lesson["giver"] = json!("counterparty");
     lesson["resource_kind"] = json!("service-in-slot");
@@ -159,7 +159,7 @@ fn lesson_for_payment(pair: &Pair) -> Value {
     lesson["details"] = json!({
         "extension": "scheduling",
         "schema": "scheduling/slot@1",
-        "data": { "listing_id": pair.listing_id, "slot_id": pair.slot_id },
+        "data": { "listing_id": pair.intent_id, "slot_id": pair.slot_id },
         "extra": []
     });
     terms["commitments"][1]["giver"] = json!("quote-author");

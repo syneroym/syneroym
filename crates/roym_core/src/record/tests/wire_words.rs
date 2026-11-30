@@ -17,13 +17,13 @@ use crate::{
         Answers, Commitment, CommitmentKind, DealTerms, ExtensionRef, LocalText, ResourceKind,
         SettlementRole, TextTranslation, transition::CommitmentState,
     },
-    lang::LangTag,
-    listing::{
-        Acceptance, AddressDisclosure, BookingTerms, DEFAULT_INSTANT_CAP, ListingPayload,
-        ListingStatus, ListingTranslation, LocationTerms, OpenTo, PaymentModel, PaymentTerms,
+    intent::{
+        Acceptance, AddressDisclosure, BookingTerms, DEFAULT_INSTANT_CAP, IntentPayload,
+        IntentStatus, IntentTranslation, LocationTerms, OpenTo, PaymentModel, PaymentTerms,
         ProductCondition, ProductDetail, RelationshipTerms, ServiceDetail, ServiceLocation,
         ServiceRecordTerms,
     },
+    lang::LangTag,
     progress::{
         AgreementProgressPayload, AgreementState, CancelReason, CommitmentProgress, FormedAs,
     },
@@ -191,7 +191,7 @@ fn terms(place: ServiceLocation) -> DealTerms {
             fees_minor: None,
             eep: None,
         }],
-        listing_id: Some("lst_1".to_string()),
+        intent_id: Some("lst_1".to_string()),
         scope: LocalText {
             lang: LangTag::parse("en").unwrap(),
             text: "Trim the hedge".to_string(),
@@ -232,7 +232,7 @@ fn enquiry() -> EnquiryPayload {
         enquiry_id: "enq_1".to_string(),
         conversation: "conv_1".to_string(),
         sequence: 1,
-        listing_id: Some("lst_1".to_string()),
+        intent_id: Some("lst_1".to_string()),
         categories: vec!["gardening".to_string()],
         description: Some(LocalText {
             lang: LangTag::parse("en").unwrap(),
@@ -277,21 +277,21 @@ fn agreement_progress(
     }
 }
 
-fn listing(place: ServiceLocation, open_to: OpenTo) -> ListingPayload {
-    ListingPayload {
-        listing_id: "lst_1".to_string(),
+fn offering(place: ServiceLocation, open_to: OpenTo) -> IntentPayload {
+    IntentPayload {
+        intent_id: "lst_1".to_string(),
         slug: "hedge-trimming".to_string(),
         title: "Hedge trimming".to_string(),
         summary: "Neat hedges.".to_string(),
         lang: LangTag::parse("en").unwrap(),
-        translations: vec![ListingTranslation {
+        translations: vec![IntentTranslation {
             lang: LangTag::parse("hi").unwrap(),
             title: "झाड़ी कटाई".to_string(),
             summary: "साफ झाड़ियाँ।".to_string(),
         }],
         categories: vec!["gardening".to_string()],
         conversation_address: "did:key:zListingOwnerConv".to_string(),
-        status: ListingStatus::Active,
+        status: IntentStatus::Active,
         extension: Some(ExtensionRef { id: "scheduling".to_string(), version: 1 }),
         booking: Some(BookingTerms {
             lead_time_secs: 3_600,
@@ -367,10 +367,8 @@ fn the_other_wire_enums_say_no_old_word_in_any_variant() {
     for c_state in every_commitment_state() {
         assert_no_old_words("commitment state", &c_state);
     }
-    let statuses = every!(
-        ListingStatus,
-        [ListingStatus::Draft, ListingStatus::Active, ListingStatus::Withdrawn]
-    );
+    let statuses =
+        every!(IntentStatus, [IntentStatus::Draft, IntentStatus::Active, IntentStatus::Withdrawn]);
     let models = every!(
         PaymentModel,
         [
@@ -530,10 +528,10 @@ fn an_agreement_progress_snapshot_says_no_old_word() {
 }
 
 #[test]
-fn a_listing_says_no_old_word_for_any_place_or_audience() {
+fn an_offering_says_no_old_word_for_any_place_or_audience() {
     for place in every_place() {
         for open_to in every_audience() {
-            assert_no_old_words("listing", &listing(place, open_to));
+            assert_no_old_words("listing", &offering(place, open_to));
         }
     }
 }

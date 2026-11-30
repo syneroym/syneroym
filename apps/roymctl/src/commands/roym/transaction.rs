@@ -57,8 +57,8 @@ pub struct QuoteArgs {
     pub dispute: String,
     #[arg(long)]
     pub expires_hours: u64,
-    #[arg(long)]
-    pub listing_id: Option<String>,
+    #[arg(long = "listing-id")]
+    pub intent_id: Option<String>,
     #[arg(long)]
     pub slot: Option<String>,
     #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
@@ -80,8 +80,8 @@ pub enum TransactionCommands {
         lang: String,
         #[arg(long = "category")]
         categories: Vec<String>,
-        #[arg(long)]
-        listing: Option<String>,
+        #[arg(long = "listing")]
+        offering: Option<String>,
         /// A file holding the offering envelope the person agreed to.
         #[arg(long)]
         as_listed: Option<PathBuf>,
@@ -112,7 +112,8 @@ pub enum TransactionCommands {
     /// Send a signed quote card answering a request.
     Quote(Box<QuoteArgs>),
     /// Answer a waiting as-listed enquiry from the current offering.
-    FromListing {
+    #[command(name = "from-listing")]
+    FromOffering {
         #[arg(long)]
         enquiry: String,
         #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
@@ -194,7 +195,7 @@ struct EnquiryParamsArgs<'a> {
     description: Option<&'a str>,
     lang: &'a str,
     categories: &'a [String],
-    listing: Option<&'a str>,
+    offering: Option<&'a str>,
     as_listed: Option<&'a Path>,
     slot: Option<&'a str>,
     slot_window: Option<&'a str>,
@@ -250,7 +251,7 @@ fn build_enquiry_params(args: EnquiryParamsArgs<'_>) -> Result<Value> {
         }
         params["as_listed"] = entry;
     }
-    if let Some(l) = args.listing {
+    if let Some(l) = args.offering {
         params["listing_id"] = json!(l);
     }
     if let Some(n) = args.near {
@@ -269,7 +270,7 @@ async fn handle_enquiry(
     description: Option<&str>,
     lang: &str,
     categories: &[String],
-    listing: Option<&str>,
+    offering: Option<&str>,
     as_listed: Option<&Path>,
     slot: Option<&str>,
     slot_window: Option<&str>,
@@ -289,7 +290,7 @@ async fn handle_enquiry(
         description,
         lang,
         categories,
-        listing,
+        offering,
         as_listed,
         slot,
         slot_window,
@@ -325,7 +326,7 @@ fn build_quote_params(
     refund_file: &Path,
     dispute: &str,
     expires_hours: u64,
-    listing_id: Option<&str>,
+    intent_id: Option<&str>,
     slot: Option<&str>,
 ) -> Result<Value> {
     let parsed_lang = LangTag::parse(lang)?;
@@ -384,7 +385,7 @@ fn build_quote_params(
         &timing_str,
         location,
         schedule_val,
-        listing_id,
+        intent_id,
         slot,
     );
 
@@ -419,7 +420,7 @@ fn build_quote_commitments(
     timing_str: &str,
     location: Value,
     schedule: Option<Value>,
-    listing_id: Option<&str>,
+    intent_id: Option<&str>,
     slot: Option<&str>,
 ) -> Vec<Value> {
     let mut c1 = json!({
@@ -439,7 +440,7 @@ fn build_quote_commitments(
         c1["details"] = json!({
             "extension": SCHEDULING_EXTENSION,
             "schema": SCHEDULING_SLOT_SCHEMA,
-            "data": { "listing_id": listing_id.unwrap_or_default(), "slot_id": sl },
+            "data": { "listing_id": intent_id.unwrap_or_default(), "slot_id": sl },
         });
     } else {
         c1["resource_kind"] = json!("goods-or-service");
@@ -585,7 +586,7 @@ async fn handle_quote_command(args: &QuoteArgs, ctx: RpcCtx<'_>) -> Result<()> {
         &args.refund_file,
         &args.dispute,
         args.expires_hours,
-        args.listing_id.as_deref(),
+        args.intent_id.as_deref(),
         args.slot.as_deref(),
     )?;
     call_and_print(ctx, &args.gateway_url, args.host.as_deref(), "quote.set", params).await
@@ -621,7 +622,7 @@ pub(super) async fn handle_transaction(
             description,
             lang,
             categories,
-            listing,
+            offering,
             as_listed,
             slot,
             slot_window,
@@ -638,7 +639,7 @@ pub(super) async fn handle_transaction(
                 description.as_deref(),
                 lang,
                 categories,
-                listing.as_deref(),
+                offering.as_deref(),
                 as_listed.as_deref(),
                 slot.as_deref(),
                 slot_window.as_deref(),
@@ -661,7 +662,7 @@ pub(super) async fn handle_transaction(
             let params = json!({ "quote_record_id": quote });
             call_and_print(ctx, gateway_url, host.as_deref(), "agreement.accept", params).await?;
         }
-        TransactionCommands::FromListing { enquiry, gateway_url, host } => {
+        TransactionCommands::FromOffering { enquiry, gateway_url, host } => {
             let ctx = RpcCtx { run_as, ucan_path, dir };
             let params = json!({ "enquiry_record_id": enquiry });
             call_and_print(ctx, gateway_url, host.as_deref(), "quote.from-listing", params).await?;
@@ -764,7 +765,7 @@ mod tests {
             description: Some("desc"),
             lang: "HI-latn",
             categories: &[],
-            listing: None,
+            offering: None,
             as_listed: None,
             slot: None,
             slot_window: None,
@@ -783,7 +784,7 @@ mod tests {
             description: Some("desc"),
             lang: "hi_IN",
             categories: &[],
-            listing: None,
+            offering: None,
             as_listed: None,
             slot: None,
             slot_window: None,

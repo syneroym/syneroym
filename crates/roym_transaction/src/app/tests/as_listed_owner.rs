@@ -6,7 +6,7 @@ use syneroym_roym_core::{
     as_listed::{self, AsListed},
     backup::{Bundle, ImportInput, SECTION_LEDGER},
     deal::{ExtensionRef, transition::CommitmentState},
-    listing::{self, Acceptance, BookingTerms, DEFAULT_INSTANT_CAP, ListingPayload, ListingStatus},
+    intent::{self, Acceptance, BookingTerms, DEFAULT_INSTANT_CAP, IntentPayload, IntentStatus},
     method::NoParams,
     paging,
     progress::{AgreementState, CommitmentProgress, FormedAs},
@@ -18,14 +18,14 @@ use syneroym_roym_core::{
 use z32;
 
 use super::{
-    as_listed_fixture::{CONVERSATION, consent, listing, sign_listing},
+    as_listed_fixture::{CONVERSATION, consent, offering, sign_offering},
     fixture,
 };
 use crate::app::{
     AGREEMENTS, AgreementRow, LEDGER, QUOTES, RecordPointerRow,
     as_listed_ops::{
-        self, AnswerRow, AnswerState, FromListingInput, OPEN_INSTANT_SECS, Trigger,
-        answer::{Outcome, answer_from_listing_at, answer_id},
+        self, AnswerRow, AnswerState, FromOfferingInput, OPEN_INSTANT_SECS, Trigger,
+        answer::{Outcome, answer_from_offering_at, answer_id},
     },
     backup,
     decide::{self, DecisionRow, DecisionState},
@@ -34,11 +34,11 @@ use crate::app::{
     put_row,
 };
 
-fn stub_catalog(host: &TestHost, envelope: &str, record_id: &str, listing_id: &str, status: &str) {
+fn stub_catalog(host: &TestHost, envelope: &str, record_id: &str, intent_id: &str, status: &str) {
     let value = json!({
         "envelope": envelope,
         "record_id": record_id,
-        "listing_id": listing_id,
+        "listing_id": intent_id,
         "status": status,
         "updated_at_secs": 0,
     })
@@ -52,7 +52,7 @@ fn stub_catalog_missing(host: &TestHost) {
 
 fn enquiry(
     peer: &Identity,
-    listing_id: &str,
+    intent_id: &str,
     consent: AsListed,
     sequence: u32,
     issued_at: u64,
@@ -64,7 +64,7 @@ fn enquiry(
         enquiry_id: enquiry_id.clone(),
         conversation: CONVERSATION.to_string(),
         sequence,
-        listing_id: Some(listing_id.to_string()),
+        intent_id: Some(intent_id.to_string()),
         categories: Vec::new(),
         description: None,
         as_listed: Some(consent),
@@ -109,13 +109,13 @@ pub(super) async fn tap(
     acceptance: Acceptance,
     cap: u16,
     now: u64,
-) -> (String, ListingPayload, String) {
-    let (envelope, payload) = sign_listing(&f.master, listing(acceptance, cap), now);
-    let v = listing::verify_envelope(&envelope, now);
+) -> (String, IntentPayload, String) {
+    let (envelope, payload) = sign_offering(&f.master, offering(acceptance, cap), now);
+    let v = intent::verify_envelope(&envelope, now);
     let record_id = v.record_id.expect("listing record id");
-    stub_catalog(&f.host, &envelope, &record_id, &payload.listing_id, "active");
+    stub_catalog(&f.host, &envelope, &record_id, &payload.intent_id, "active");
     let (env, enquiry_payload) =
-        enquiry(peer, &payload.listing_id, consent(&record_id, now + 3_600), 1, now);
+        enquiry(peer, &payload.intent_id, consent(&record_id, now + 3_600), 1, now);
     let enquiry_record = hold(f, &env, &enquiry_payload, now, &f.master_did).await;
     (enquiry_record, payload, record_id)
 }
@@ -144,7 +144,7 @@ async fn an_instant_offering_is_answered_by_the_driver_with_no_owner_action() {
 }
 
 #[tokio::test]
-async fn a_confirm_first_offering_waits_and_from_listing_answers_it() {
+async fn a_confirm_first_offering_waits_and_from_offering_answers_it() {
     let f = fixture();
     let now = f.host.now();
     let peer = Identity::generate().expect("peer");
@@ -163,9 +163,9 @@ async fn a_confirm_first_offering_waits_and_from_listing_answers_it() {
         "a waiting outcome writes nothing"
     );
 
-    answer_from_listing_at(
+    answer_from_offering_at(
         &f.host,
-        FromListingInput { enquiry_record_id: enquiry_record.clone() },
+        FromOfferingInput { enquiry_record_id: enquiry_record.clone() },
         now,
     )
     .await
@@ -187,10 +187,10 @@ async fn a_withdrawn_offering_is_declined_with_offering_withdrawn() {
         tap(&f, &peer, Acceptance::Instant, DEFAULT_INSTANT_CAP, now).await;
 
     let mut withdrawn = payload.clone();
-    withdrawn.status = ListingStatus::Withdrawn;
-    let (envelope, withdrawn) = sign_listing(&f.master, withdrawn, now);
-    let record_id = listing::verify_envelope(&envelope, now).record_id.expect("record");
-    stub_catalog(&f.host, &envelope, &record_id, &withdrawn.listing_id, "withdrawn");
+    withdrawn.status = IntentStatus::Withdrawn;
+    let (envelope, withdrawn) = sign_offering(&f.master, withdrawn, now);
+    let record_id = intent::verify_envelope(&envelope, now).record_id.expect("record");
+    stub_catalog(&f.host, &envelope, &record_id, &withdrawn.intent_id, "withdrawn");
 
     let outcome = as_listed_ops::answer_as_listed(&f.host, &enquiry_record, Trigger::Driver, now)
         .await
@@ -223,11 +223,11 @@ async fn an_expired_consent_is_declined_with_consent_expired() {
     let f = fixture();
     let now = f.host.now();
     let peer = Identity::generate().expect("peer");
-    let (envelope, payload) = sign_listing(&f.master, listing(Acceptance::Instant, 20), now);
-    let record_id = listing::verify_envelope(&envelope, now).record_id.expect("record");
-    stub_catalog(&f.host, &envelope, &record_id, &payload.listing_id, "active");
+    let (envelope, payload) = sign_offering(&f.master, offering(Acceptance::Instant, 20), now);
+    let record_id = intent::verify_envelope(&envelope, now).record_id.expect("record");
+    stub_catalog(&f.host, &envelope, &record_id, &payload.intent_id, "active");
     let (env, enquiry_payload) =
-        enquiry(&peer, &payload.listing_id, consent(&record_id, now + 60), 1, now);
+        enquiry(&peer, &payload.intent_id, consent(&record_id, now + 60), 1, now);
     let enquiry_record = hold(&f, &env, &enquiry_payload, now, &f.master_did).await;
 
     let outcome =
@@ -249,7 +249,7 @@ async fn the_cap_makes_an_instant_offering_wait() {
     let peer = Identity::generate().expect("peer");
     let (enquiry_record, payload, record_id) = tap(&f, &peer, Acceptance::Instant, 1, now).await;
 
-    let terms = as_listed::terms_from_listing(
+    let terms = as_listed::terms_from_offering(
         &payload,
         &f.master_did,
         &consent(&record_id, now + 3_600),
@@ -300,7 +300,7 @@ async fn a_second_tap_from_one_counterparty_waits() {
     assert!(matches!(first, Outcome::Quoted(_)));
 
     let (env, enquiry_payload) =
-        enquiry(&peer, &payload.listing_id, consent(&record_id, now + 3_600), 2, now);
+        enquiry(&peer, &payload.intent_id, consent(&record_id, now + 3_600), 2, now);
     let second = hold(&f, &env, &enquiry_payload, now, &f.master_did).await;
     let outcome = as_listed_ops::answer_as_listed(&f.host, &second, Trigger::Driver, now)
         .await
@@ -347,14 +347,14 @@ async fn two_answers_of_one_tap_make_one_quote() {
 
 pub(super) async fn agreement_row(
     f: &super::TestFixture,
-    listing: &ListingPayload,
+    offering: &IntentPayload,
     record_id: &str,
     quote_id: &str,
     counterparty: &str,
     now: u64,
 ) -> AgreementRow {
-    let terms = as_listed::terms_from_listing(
-        listing,
+    let terms = as_listed::terms_from_offering(
+        offering,
         &f.master_did,
         &consent(record_id, now + 3_600),
         now,
@@ -508,7 +508,7 @@ async fn one_counterparty_tapping_twice_gets_one_instant_quote() {
         .expect("first answer");
 
     let (env, enquiry_payload) =
-        enquiry(&peer, &payload.listing_id, consent(&record_id, now + 3_600), 2, now);
+        enquiry(&peer, &payload.intent_id, consent(&record_id, now + 3_600), 2, now);
     let second = hold(&f, &env, &enquiry_payload, now, &f.master_did).await;
     let outcome = as_listed_ops::answer_as_listed(&f.host, &second, Trigger::Driver, now)
         .await
@@ -533,7 +533,7 @@ async fn an_answer_that_reached_its_fence_is_resumed_with_the_same_quote_id() {
             kind: LedgerKind::Answer,
             enquiry_record_id: enquiry.clone(),
             conversation: CONVERSATION.to_string(),
-            listing_id: payload.listing_id.clone(),
+            intent_id: payload.intent_id.clone(),
             quote_id: quote_id.clone(),
             sequence: 1,
             quote_record_id: None,
@@ -574,7 +574,7 @@ async fn a_resumed_answer_whose_consent_passed_ends_without_a_card() {
             kind: LedgerKind::Answer,
             enquiry_record_id: enquiry.clone(),
             conversation: CONVERSATION.to_string(),
-            listing_id: payload.listing_id.clone(),
+            intent_id: payload.intent_id.clone(),
             quote_id: quote_id.clone(),
             sequence: 1,
             quote_record_id: None,
@@ -648,7 +648,7 @@ async fn a_changed_offering_answers_from_the_current_version() {
     let peer = Identity::generate().expect("peer");
     let (enquiry_record, tapped, tapped_record_id) =
         tap(&f, &peer, Acceptance::Instant, DEFAULT_INSTANT_CAP, now).await;
-    let tapped_terms = as_listed::terms_from_listing(
+    let tapped_terms = as_listed::terms_from_offering(
         &tapped,
         &f.master_did,
         &consent(&tapped_record_id, now + 3_600),
@@ -659,10 +659,9 @@ async fn a_changed_offering_answers_from_the_current_version() {
     let mut changed = tapped.clone();
     let payment = changed.payment.as_mut().expect("payment terms");
     payment.amount_minor = Some(9_900);
-    let (envelope, changed) = sign_listing(&f.master, changed, now + 10);
-    let record_id =
-        listing::verify_envelope(&envelope, now + 10).record_id.expect("listing record");
-    stub_catalog(&f.host, &envelope, &record_id, &changed.listing_id, "active");
+    let (envelope, changed) = sign_offering(&f.master, changed, now + 10);
+    let record_id = intent::verify_envelope(&envelope, now + 10).record_id.expect("listing record");
+    stub_catalog(&f.host, &envelope, &record_id, &changed.intent_id, "active");
 
     let outcome =
         as_listed_ops::answer_as_listed(&f.host, &enquiry_record, Trigger::Driver, now + 10)
@@ -694,7 +693,7 @@ async fn the_answer_quotes_a_slot_without_reserving_it() {
     let now = f.host.now();
     let peer = Identity::generate().expect("peer");
 
-    let mut payload = listing(Acceptance::Instant, DEFAULT_INSTANT_CAP);
+    let mut payload = offering(Acceptance::Instant, DEFAULT_INSTANT_CAP);
     payload.extension = Some(ExtensionRef { id: "scheduling".to_string(), version: 1 });
     payload.booking = Some(BookingTerms {
         lead_time_secs: 0,
@@ -702,17 +701,17 @@ async fn the_answer_quotes_a_slot_without_reserving_it() {
         max_per_booking: 1,
     });
     payload.not_limited = false;
-    let (envelope, payload) = sign_listing(&f.master, payload, now);
-    let record_id = listing::verify_envelope(&envelope, now).record_id.expect("listing record");
-    stub_catalog(&f.host, &envelope, &record_id, &payload.listing_id, "active");
+    let (envelope, payload) = sign_offering(&f.master, payload, now);
+    let record_id = intent::verify_envelope(&envelope, now).record_id.expect("listing record");
+    stub_catalog(&f.host, &envelope, &record_id, &payload.intent_id, "active");
 
     let window = TimeWindow { earliest_secs: now + 1_000, latest_secs: now + 4_600 };
     let slot_id =
-        listing::derive_slot_id(&payload.listing_id, window.earliest_secs, window.latest_secs)
+        intent::derive_slot_id(&payload.intent_id, window.earliest_secs, window.latest_secs)
             .expect("slot id");
     let mut tapped = consent(&record_id, now + 3_600);
     tapped.slot = Some(as_listed::SlotChoice { slot_id: slot_id.clone(), window });
-    let (env, enquiry_payload) = enquiry(&peer, &payload.listing_id, tapped, 1, now);
+    let (env, enquiry_payload) = enquiry(&peer, &payload.intent_id, tapped, 1, now);
     let enquiry_record = hold(&f, &env, &enquiry_payload, now, &f.master_did).await;
 
     let prepared = serde_json::to_string(
@@ -728,7 +727,7 @@ async fn the_answer_quotes_a_slot_without_reserving_it() {
 
     let status = as_listed_ops::status::as_listed_status_at(
         &f.host,
-        as_listed_ops::AsListedStatusInput { listing_id: payload.listing_id },
+        as_listed_ops::AsListedStatusInput { intent_id: payload.intent_id },
         now,
     )
     .await

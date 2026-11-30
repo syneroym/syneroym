@@ -15,7 +15,7 @@ async fn scenario_194_an_unlifted_suspension_survives_past_the_decision_cap_pari
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    publish_listing_to_primary(&h, "hedge-trimming-194", "Hedge trimming").await;
+    publish_offering_to_primary(&h, "hedge-trimming-194", "Hedge trimming").await;
 
     let (sw, _) = both_rpc(
         &h,
@@ -130,12 +130,12 @@ async fn scenario_197_directory_standing_refuses_a_member_did_that_is_not_a_did_
 }
 
 #[tokio::test]
-async fn scenario_198_a_membership_wide_suspension_survives_many_concurrent_listing_suspensions_parity()
+async fn scenario_198_a_membership_wide_suspension_survives_many_concurrent_offering_suspensions_parity()
  {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    publish_listing_to_primary(&h, "hedge-trimming-198", "Hedge trimming").await;
+    publish_offering_to_primary(&h, "hedge-trimming-198", "Hedge trimming").await;
 
     let (sw, _) = both_rpc(
         &h,
@@ -192,7 +192,7 @@ async fn scenario_199_a_permanent_membership_suspension_survives_a_later_timed_o
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    publish_listing_to_primary(&h, "hedge-trimming-199", "Hedge trimming").await;
+    publish_offering_to_primary(&h, "hedge-trimming-199", "Hedge trimming").await;
 
     let (sw, _) = both_rpc(
         &h,
@@ -243,11 +243,11 @@ async fn scenario_199_a_permanent_membership_suspension_survives_a_later_timed_o
 }
 
 #[tokio::test]
-async fn scenario_200_a_timed_membership_suspension_outranks_newer_listing_suspensions_parity() {
+async fn scenario_200_a_timed_membership_suspension_outranks_newer_offering_suspensions_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    publish_listing_to_primary(&h, "hedge-trimming-200", "Hedge trimming").await;
+    publish_offering_to_primary(&h, "hedge-trimming-200", "Hedge trimming").await;
 
     // A timed membership-wide suspension, issued first -- no permanent
     // suspension exists anywhere here, so the shortcut above never fires

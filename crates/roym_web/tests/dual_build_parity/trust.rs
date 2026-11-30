@@ -155,17 +155,17 @@ async fn scenario_176_publish_by_a_non_member_is_refused_then_admitted_after_iss
     enrol_signing(&h, "catalog").await;
 
     let (_id, gw, _gn) =
-        set_and_get(&h, full_listing_params("hedge-trimming-176", "Hedge trimming")).await;
+        set_and_get(&h, full_offering_params("hedge-trimming-176", "Hedge trimming")).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
 
-    let (pw, pn) = publish_signed_listing(&h, &e).await;
+    let (pw, pn) = publish_signed_offering(&h, &e).await;
     assert_eq!(stripped(&pw), stripped(&pn));
     assert!(is_err(&pw, -32602), "{pw}");
     assert_eq!(pw["error"]["data"]["admission"], "not-admitted", "{pw}");
     assert_eq!(pw["error"]["data"]["membership"]["state"], "none", "{pw}");
 
     issue_credential(&h, &owner_did()).await;
-    let (pw2, pn2) = publish_signed_listing(&h, &e).await;
+    let (pw2, pn2) = publish_signed_offering(&h, &e).await;
     assert_eq!(stripped(&pw2), stripped(&pn2));
     assert!(pw2["result"]["listing_id"].is_string(), "{pw2}");
 }
@@ -197,9 +197,9 @@ async fn scenario_177_publish_out_of_scope_is_refused_parity() {
     .await;
 
     let (_id, gw, _gn) =
-        set_and_get(&h, full_listing_params("hedge-trimming-177", "Hedge trimming")).await;
+        set_and_get(&h, full_offering_params("hedge-trimming-177", "Hedge trimming")).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
-    let (pw, pn) = publish_signed_listing(&h, &e).await;
+    let (pw, pn) = publish_signed_offering(&h, &e).await;
     assert_eq!(stripped(&pw), stripped(&pn));
     assert!(is_err(&pw, -32602), "{pw}");
     assert_eq!(pw["error"]["data"]["membership"]["state"], "out-of-scope", "{pw}");
@@ -211,9 +211,9 @@ async fn scenario_178_a_withdrawal_is_accepted_from_a_suspended_member_parity() 
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
     let (id, gw, _gn) =
-        set_and_get(&h, full_listing_params("hedge-trimming-178", "Hedge trimming")).await;
+        set_and_get(&h, full_offering_params("hedge-trimming-178", "Hedge trimming")).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
-    publish_signed_listing(&h, &e).await;
+    publish_signed_offering(&h, &e).await;
 
     let (sw, _) = both_rpc(
         &h,
@@ -227,7 +227,7 @@ async fn scenario_178_a_withdrawal_is_accepted_from_a_suspended_member_parity() 
     let (gw2, gn2) = both_rpc(&h, "listing.get", json!({ "listing_id": id })).await;
     assert_eq!(stripped(&gw2), stripped(&gn2));
     let withdrawn = gw2["result"]["envelope"].as_str().unwrap().to_string();
-    let (pw, pn) = publish_signed_listing(&h, &withdrawn).await;
+    let (pw, pn) = publish_signed_offering(&h, &withdrawn).await;
     assert_eq!(stripped(&pw), stripped(&pn));
     assert_eq!(pw["result"]["withdrawn"], true, "a withdrawal must pass while suspended: {pw}");
 }
@@ -237,7 +237,7 @@ async fn scenario_179_revocation_removes_the_member_from_search_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    publish_listing_to_primary(&h, "hedge-trimming-179", "Hedge trimming").await;
+    publish_offering_to_primary(&h, "hedge-trimming-179", "Hedge trimming").await;
 
     let (sw, sn) = wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
     assert_eq!(stripped(&sw), stripped(&sn));
@@ -275,7 +275,7 @@ async fn scenario_180_suspend_hides_and_lift_restores_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    publish_listing_to_primary(&h, "hedge-trimming-180", "Hedge trimming").await;
+    publish_offering_to_primary(&h, "hedge-trimming-180", "Hedge trimming").await;
 
     let (sw, _) = both_rpc(
         &h,
@@ -309,20 +309,20 @@ async fn scenario_180_suspend_hides_and_lift_restores_parity() {
 }
 
 #[tokio::test]
-async fn scenario_181_a_listing_scoped_suspension_hides_only_that_listing_parity() {
+async fn scenario_181_an_offering_scoped_suspension_hides_only_that_offering_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    let e1 = publish_listing_to_primary(&h, "hedge-trimming-181a", "First").await;
-    publish_listing_to_primary(&h, "hedge-trimming-181b", "Second").await;
-    let listing_id_1 = syneroym_signed_record::Envelope::from_json(&e1).unwrap().subject;
+    let e1 = publish_offering_to_primary(&h, "hedge-trimming-181a", "First").await;
+    publish_offering_to_primary(&h, "hedge-trimming-181b", "Second").await;
+    let intent_id_1 = syneroym_signed_record::Envelope::from_json(&e1).unwrap().subject;
 
     both_rpc(
         &h,
         "member.suspend",
         json!({
             "member_did": owner_did(), "rule": "r1", "reason": "t",
-            "scope": { "kind": "listing", "listing_id": listing_id_1 },
+            "scope": { "kind": "listing", "listing_id": intent_id_1 },
         }),
     )
     .await;
@@ -331,7 +331,7 @@ async fn scenario_181_a_listing_scoped_suspension_hides_only_that_listing_parity
     assert_eq!(stripped(&w), stripped(&n));
     let hits = w["result"]["hits"].as_array().unwrap();
     assert_eq!(hits.len(), 1, "only the suspended listing must vanish: {w}");
-    assert_ne!(hits[0]["listing_id"], json!(listing_id_1), "{w}");
+    assert_ne!(hits[0]["listing_id"], json!(intent_id_1), "{w}");
 }
 
 #[tokio::test]
@@ -339,7 +339,7 @@ async fn scenario_186_a_held_copy_shows_the_withdrawal_on_next_check_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    publish_listing_to_primary(&h, "hedge-trimming-186", "Hedge trimming").await;
+    publish_offering_to_primary(&h, "hedge-trimming-186", "Hedge trimming").await;
 
     both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeignWire" })).await;
     let (run_w, mw) = fan_out_one(&h, true, &["did:key:hForeignWire"]).await;
@@ -377,7 +377,7 @@ async fn scenario_188_trust_state_round_trips_through_a_signed_export_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    publish_listing_to_primary(&h, "hedge-trimming-188", "Hedge trimming").await;
+    publish_offering_to_primary(&h, "hedge-trimming-188", "Hedge trimming").await;
     // Suspend the owner, who actually holds the published listing -- a
     // withdrawal about a member with no listing would leave search
     // unaffected either way, proving nothing about the round trip.
@@ -502,16 +502,16 @@ async fn scenario_191_search_reply_with_full_page_of_evidence_fits_the_proxy_lim
     let (cw, _) = both_rpc(&h, "credential.list", json!({ "member_did": owner_did() })).await;
     let one_credential_bytes = cw["result"]["records"][0]["envelope"].as_str().unwrap().len();
 
-    let mut one_listing_bytes = 0;
+    let mut one_offering_bytes = 0;
     for i in 0..MAX_HITS_PER_QUERY {
-        let e = publish_listing_to_primary(
+        let e = publish_offering_to_primary(
             &h,
             &format!("hedge-trimming-191-{i}"),
             &format!("Listing {i}"),
         )
         .await;
         if i == 0 {
-            one_listing_bytes = e.len();
+            one_offering_bytes = e.len();
         }
     }
     let (w, _) = wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
@@ -532,13 +532,13 @@ async fn scenario_191_search_reply_with_full_page_of_evidence_fits_the_proxy_lim
     // legitimate hit's own overhead, but a further, accidental full
     // duplicate of one hit's evidence (2x the true per-hit cost) is
     // enough to trip it.
-    let one_hit_floor = one_credential_bytes * MAX_EVIDENCE_CREDENTIALS + one_listing_bytes;
+    let one_hit_floor = one_credential_bytes * MAX_EVIDENCE_CREDENTIALS + one_offering_bytes;
     let budget = one_hit_floor * MAX_HITS_PER_QUERY as usize * 3 / 2;
     assert!(
         bytes < budget,
         "a full page is {bytes} bytes, over the {budget}-byte budget for {MAX_HITS_PER_QUERY} \
          hits at a floor of {one_hit_floor} bytes each ({MAX_EVIDENCE_CREDENTIALS} credentials at \
-         {one_credential_bytes} bytes plus one listing at {one_listing_bytes} bytes)"
+         {one_credential_bytes} bytes plus one offering at {one_offering_bytes} bytes)"
     );
 }
 
@@ -547,7 +547,7 @@ async fn scenario_192_a_suspended_members_index_rows_are_not_listed_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    publish_listing_to_primary(&h, "hedge-trimming-192", "Hedge trimming").await;
+    publish_offering_to_primary(&h, "hedge-trimming-192", "Hedge trimming").await;
 
     for wasm in [true, false] {
         let rows = service_rows(&h, wasm, "directory", "search_index").await;

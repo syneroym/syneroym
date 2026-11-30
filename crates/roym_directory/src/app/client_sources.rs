@@ -12,7 +12,7 @@ use syneroym_roym_core::{
     envelope::Response,
     method::{
         self, NoParams, Reply, SiblingError, call_sibling,
-        catalog::{ListingGetOutput, ListingKeyInput},
+        catalog::{IntentGetOutput, IntentKeyInput},
         directory::{DirectoryInfoOutput, PublishOutput},
     },
     paging, person, services,
@@ -60,7 +60,8 @@ pub(crate) struct SourcesOutput {
 #[serde(deny_unknown_fields)]
 pub(crate) struct PublishToSourceInput {
     pub source: String,
-    pub listing_id: String,
+    #[serde(rename = "listing_id")]
+    pub intent_id: String,
 }
 
 /// One `invoke` reply from a remote directory: its result read as `O`,
@@ -276,16 +277,16 @@ pub(crate) async fn publish_to_source<H: AppHost>(
     input: PublishToSourceInput,
 ) -> Reply<PublishOutput> {
     let source = input.source;
-    let listing_id = input.listing_id;
+    let intent_id = input.intent_id;
 
-    let got = call_sibling::<_, ListingKeyInput, Option<ListingGetOutput>>(
+    let got = call_sibling::<_, IntentKeyInput, Option<IntentGetOutput>>(
         host,
         services::CATALOG,
         "listing.get",
-        &ListingKeyInput { listing_id: listing_id.clone() },
+        &IntentKeyInput { intent_id: intent_id.clone() },
     )
     .await;
-    let listing = match got {
+    let offering = match got {
         Ok(Some(l)) => l,
         Ok(None) | Err(SiblingError::Refused(_)) => {
             return Err(Response::invalid_params("no such listing on this installation"));
@@ -294,7 +295,7 @@ pub(crate) async fn publish_to_source<H: AppHost>(
             return Err(Response::internal_error(e));
         }
     };
-    let envelope = listing.envelope;
+    let envelope = offering.envelope;
 
     let publish_req =
         json!({ "method": "directory.publish", "params": { "envelope": envelope } }).to_string();

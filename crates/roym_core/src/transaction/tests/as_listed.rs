@@ -5,10 +5,10 @@ use syneroym_identity::Identity;
 use super::*;
 use crate::{
     as_listed::{AsListed, MAX_CONSENT_SECS, SlotChoice},
-    listing,
+    intent,
 };
 
-const LISTING_ID: &str = "lst_as_listed";
+const INTENT_ID: &str = "lst_as_listed";
 const WINDOW: TimeWindow = TimeWindow { earliest_secs: 10_000, latest_secs: 13_600 };
 
 fn consent(valid_until_secs: u64) -> AsListed {
@@ -25,7 +25,7 @@ fn payload(issuer: &str, as_listed: Option<AsListed>) -> EnquiryPayload {
         enquiry_id: derive_enquiry_id("conv_1", issuer, 1).expect("enquiry id"),
         conversation: "conv_1".to_string(),
         sequence: 1,
-        listing_id: Some(LISTING_ID.to_string()),
+        intent_id: Some(INTENT_ID.to_string()),
         categories: Vec::new(),
         description: None,
         as_listed,
@@ -36,9 +36,9 @@ fn payload(issuer: &str, as_listed: Option<AsListed>) -> EnquiryPayload {
 }
 
 #[test]
-fn as_listed_needs_a_listing() {
+fn as_listed_needs_an_offering() {
     let mut p = payload("did:key:zAsker", Some(consent(2_000)));
-    p.listing_id = None;
+    p.intent_id = None;
     assert_eq!(p.validate().expect_err("refused").code(), Some("as-listed-needs-listing"));
 }
 
@@ -52,7 +52,7 @@ fn variant_is_reserved_and_refused() {
 
 #[test]
 fn a_slot_id_must_match_its_window() {
-    let derived = listing::derive_slot_id(LISTING_ID, WINDOW.earliest_secs, WINDOW.latest_secs)
+    let derived = intent::derive_slot_id(INTENT_ID, WINDOW.earliest_secs, WINDOW.latest_secs)
         .expect("slot id");
     let mut as_listed = consent(2_000);
     as_listed.slot = Some(SlotChoice { slot_id: derived, window: WINDOW });

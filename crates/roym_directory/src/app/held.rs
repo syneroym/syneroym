@@ -199,7 +199,7 @@ async fn handle_standing_reply<H: AppHost>(
         &CheckInput {
             pinned_issuer,
             member_did,
-            listing: None,
+            offering: None,
             now_secs: now,
             evidence_as_of_secs: now,
         },
@@ -243,7 +243,7 @@ async fn stale_or_unknown<H: AppHost>(
             &CheckInput {
                 pinned_issuer,
                 member_did,
-                listing: None,
+                offering: None,
                 now_secs: clock::now_secs(),
                 evidence_as_of_secs: row.as_of_secs,
             },
@@ -282,7 +282,7 @@ pub(crate) async fn memberships<H: AppHost>(
                 &CheckInput {
                     pinned_issuer: row.issuer_did.as_deref(),
                     member_did: &row.member_did,
-                    listing: None,
+                    offering: None,
                     now_secs: now,
                     evidence_as_of_secs: row.as_of_secs,
                 },

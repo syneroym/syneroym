@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{area::Area, listing, safety::PublicationLimits};
+use crate::{area::Area, intent, safety::PublicationLimits};
 
 /// New `credentials`/`revocations`/`moderation_decisions`/
 /// `held_memberships` bundle sections and `SourceRow::issuer_did` /
@@ -130,7 +130,7 @@ impl SynOrgSettings {
             return Err(SynOrgSettingsError::TooManyCategories);
         }
         for c in &self.categories {
-            if !listing::valid_token(c, MAX_CATEGORY_LEN) {
+            if !intent::valid_token(c, MAX_CATEGORY_LEN) {
                 return Err(SynOrgSettingsError::CategoryShape(c.clone()));
             }
         }
@@ -168,7 +168,7 @@ pub struct SearchQuery {
     #[serde(default)]
     pub area: Option<Area>,
     #[serde(default)]
-    pub open_to: Option<listing::OpenTo>,
+    pub open_to: Option<intent::OpenTo>,
     /// An extension id, such as `scheduling`. Listings with no extension
     /// cannot be asked for.
     #[serde(default)]
@@ -181,7 +181,8 @@ pub struct SearchQuery {
 /// verdict at all -- a directory's own answer is never a verified answer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SearchHit {
-    pub listing_id: String,
+    #[serde(rename = "listing_id")]
+    pub intent_id: String,
     pub record_id: String,
     /// The bytes the listing owner signed. Never a projection.
     pub envelope: String,

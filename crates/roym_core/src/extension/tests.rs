@@ -539,7 +539,7 @@ fn a_widget_field_of_type_money_is_refused() {
 }
 
 #[test]
-fn a_listing_cannot_name_a_chat_extension() {
+fn an_offering_cannot_name_a_chat_extension() {
     let reference = ext("poll", 1);
     assert!(!super::is_known_workflow(&reference));
     assert!(registry().workflow(&reference).is_none());

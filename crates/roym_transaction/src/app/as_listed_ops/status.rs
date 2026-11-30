@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
-    as_listed::AsListed, clock, envelope::Response, listing::Acceptance, method::Reply, paging,
+    as_listed::AsListed, clock, envelope::Response, intent::Acceptance, method::Reply, paging,
     signing,
 };
 
@@ -11,8 +11,8 @@ use super::{
     super::{ENQUIRIES, LEDGER, RecordPointerRow, ensure_collections, get_row},
     WAITING_ANSWER_IN_PROGRESS,
     answer::{
-        AnswerRow, AnswerState, CurrentListing, Trigger, Verdict, answer_id, evaluate,
-        in_flight_instant, load_current_listing,
+        AnswerRow, AnswerState, CurrentOffering, Trigger, Verdict, answer_id, evaluate,
+        in_flight_instant, load_current_offering,
     },
     held_enquiry, open_instant,
 };
@@ -20,7 +20,8 @@ use super::{
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AsListedStatusInput {
-    pub listing_id: String,
+    #[serde(rename = "listing_id")]
+    pub intent_id: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -54,21 +55,21 @@ pub(crate) async fn as_listed_status_at<H: AppHost>(
     now: u64,
 ) -> Reply<AsListedStatusOutput> {
     ensure_collections(host).await.map_err(Response::internal_error)?;
-    let listing_id = input.listing_id;
-    let Some(current) = load_current_listing(host, &listing_id, now).await? else {
+    let intent_id = input.intent_id;
+    let Some(current) = load_current_offering(host, &intent_id, now).await? else {
         return Err(Response::invalid_params("no such listing"));
     };
     let signing_ready = signing::person_principal(host, now).await.is_ok();
-    let open: Vec<String> = open_instant(host, &listing_id, now)
+    let open: Vec<String> = open_instant(host, &intent_id, now)
         .await
         .map_err(Response::internal_error)?
         .into_iter()
         .map(|row| row.quote_record_id)
         .collect();
     let in_flight =
-        in_flight_instant(host, &listing_id, now).await.map_err(Response::internal_error)?;
+        in_flight_instant(host, &intent_id, now).await.map_err(Response::internal_error)?;
 
-    let waiting = waiting_enquiries(host, &listing_id, &current, now).await?;
+    let waiting = waiting_enquiries(host, &intent_id, &current, now).await?;
 
     Ok(AsListedStatusOutput {
         acceptance: current.payload.acceptance,
@@ -82,8 +83,8 @@ pub(crate) async fn as_listed_status_at<H: AppHost>(
 
 async fn waiting_enquiries<H: AppHost>(
     host: &H,
-    listing_id: &str,
-    current: &CurrentListing,
+    intent_id: &str,
+    current: &CurrentOffering,
     now: u64,
 ) -> Result<Vec<WaitingEnquiry>, Response> {
     let rows: Vec<RecordPointerRow> =
@@ -96,11 +97,11 @@ async fn waiting_enquiries<H: AppHost>(
         let Some((payload, issuer)) = held_enquiry(host, &row.record_id, now).await? else {
             continue;
         };
-        let (Some(consent), Some(enquiry_listing)) = (&payload.as_listed, &payload.listing_id)
+        let (Some(consent), Some(enquiry_offering)) = (&payload.as_listed, &payload.intent_id)
         else {
             continue;
         };
-        if enquiry_listing != listing_id || now > consent.valid_until_secs {
+        if enquiry_offering != intent_id || now > consent.valid_until_secs {
             continue;
         }
         match answer_state(host, &row.record_id).await? {

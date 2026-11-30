@@ -19,8 +19,8 @@ use syneroym_signed_record::{EnvelopeError, VerifyOptions, content_digest};
 use crate::{
     area::Area,
     deal::LocalText,
+    intent::{self, ServiceLocation},
     lang::LangTag,
-    listing::{self, ServiceLocation},
     person, record,
 };
 pub use crate::{
@@ -139,7 +139,8 @@ pub struct EnquiryPayload {
     /// The nth enquiry this issuer made in this conversation, from 1.
     pub sequence: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub listing_id: Option<String>,
+    #[serde(rename = "listing_id")]
+    pub intent_id: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub categories: Vec<String>,
     /// Required unless `as_listed` is set: a tap agrees to the listing, not to
@@ -276,13 +277,13 @@ impl EnquiryPayload {
             (None, Some(_)) => {}
         }
         if let Some(as_listed) = &self.as_listed {
-            as_listed.validate(self.listing_id.as_deref())?;
+            as_listed.validate(self.intent_id.as_deref())?;
         }
         if self.categories.len() > MAX_CATEGORIES {
             return Err(TransactionError::TooManyCategories);
         }
         for cat in &self.categories {
-            if !listing::valid_token(cat, MAX_CATEGORY_LEN) {
+            if !intent::valid_token(cat, MAX_CATEGORY_LEN) {
                 return Err(TransactionError::InvalidCategory(cat.clone()));
             }
         }
@@ -444,7 +445,7 @@ pub fn verify_enquiry(envelope: &str, now_secs: u64) -> RecordVerdict<EnquiryPay
         verified: true,
         expired: false,
         reason: None,
-        revocation_status: Some(listing::revocation_status_word(verified.revocation_status)),
+        revocation_status: Some(intent::revocation_status_word(verified.revocation_status)),
         record_id: Some(verified.record_id),
         issuer: Some(verified.issuer),
         signer_did: Some(verified.signer_did),
@@ -496,7 +497,7 @@ pub fn verify_quote(envelope: &str, now_secs: u64) -> RecordVerdict<QuotePayload
         verified: true,
         expired,
         reason: None,
-        revocation_status: Some(listing::revocation_status_word(verified.revocation_status)),
+        revocation_status: Some(intent::revocation_status_word(verified.revocation_status)),
         record_id: Some(verified.record_id),
         issuer: Some(verified.issuer),
         signer_did: Some(verified.signer_did),
@@ -554,7 +555,7 @@ pub fn verify_agreement_receipt(
         verified: true,
         expired: false,
         reason: None,
-        revocation_status: Some(listing::revocation_status_word(verified.revocation_status)),
+        revocation_status: Some(intent::revocation_status_word(verified.revocation_status)),
         record_id: Some(verified.record_id),
         issuer: Some(verified.issuer),
         signer_did: Some(verified.signer_did),
