@@ -21,7 +21,7 @@ Read them first. Each slice below names the change docs it builds part of.
 | Change doc | Status | Criteria built here |
 | --- | --- | --- |
 | [roym-intents](../../changes/roym-intents/change.md) | draft (D0). The owner answered its eight questions on 2026-11-30 (all recommendations accepted). Review round 1 is folded in ([review.md](../../changes/roym-intents/review.md)). | `IN-1` to `IN-18` |
-| [roym-shop](../../changes/roym-shop/change.md) | draft. Review round 1 is folded in ([review.md](../../changes/roym-shop/review.md)). Its open question 4 (which service makes the outbound shop call) waits for the owner. | `SH-1` to `SH-17`. `SH-5` is mostly built in M08B (section 2). Browse across many directories through the federated query library is M08F (section 5). |
+| [roym-shop](../../changes/roym-shop/change.md) | draft. Review round 1 is folded in ([review.md](../../changes/roym-shop/review.md)). The owner answered its question 4 on 2026-11-30: `directory` makes the outbound shop call (`directory.shop-call`). | `SH-1` to `SH-17`. `SH-5` is mostly built in M08B (section 2). Browse across many directories through the federated query library is M08F (section 5). |
 | [roym-value-exchange](../../changes/roym-value-exchange/change.md) (overview) | draft | `VX-1`, and `VX-4` for the record only, through the intents doc |
 | [roym-agreements](../../changes/roym-agreements/change.md) | done (M08C) | The M08D parts of `AG-44`, `AG-45`, `AG-48` (and `VX-54`) that M08C's task.md, section 5, lists |
 | [roym-intent-matching](../../changes/roym-intent-matching/change.md) | draft | `IM-1`, and `IM-2` for the record only. Everything else is M08F. |

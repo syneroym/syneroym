@@ -170,7 +170,7 @@ A thumbnail adds up to 32 KB per offering at a directory, next to an envelope of
 
 ## Open questions
 
-The owner decides. Question 2 is already settled.
+The owner decides. Questions 2 and 4 are settled.
 
 1. **Price filter across currencies.** Recommendation: a price filter names one currency and skips offerings in other currencies. No conversion. The answer says how many offerings it skipped for another currency, so a client can tell "no results" from "results in another currency".
 2. **Directory storage per offering.** Settled by M08D task.md section 6, question 3: one thumbnail per offering (the first image), no per-member byte cap. See [Directory storage](#directory-storage) for the backlog row.
@@ -179,7 +179,7 @@ The owner decides. Question 2 is already settled.
    - (a) `directory`, as `directory.shop-call`.
    - (b) `web`, next to the Hub.
    - (c) `catalog`, next to the shop methods.
-   - **Recommendation: (a).** `directory` is already the one Roym service that calls a stranger's node, and it links the federated query library with its time limit and size cap. (b) and (c) would add a second service with outbound calls, and `catalog` would then both answer strangers and call them. The design above follows (a) until the owner answers.
+   - **Recommendation: (a).** `directory` is already the one Roym service that calls a stranger's node, and it links the federated query library with its time limit and size cap. (b) and (c) would add a second service with outbound calls, and `catalog` would then both answer strangers and call them. **Owner answer, 2026-11-30: (a).** The design above follows it.
 
 ## Tasks
 
