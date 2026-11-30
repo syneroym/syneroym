@@ -161,3 +161,32 @@ No question was reopened. Each answer has a consequence that the doc does not st
 The author's fix session. Each finding was checked again against `main` at `b953571e` before it was changed. The fixes are in commit `7001cd33` (the change docs, M08D task.md and the deferred backlog).
 
 **Result:** 17 fixed. Of those, 4 are fixed in part, with the rejected part and its reason in the status: P1 (no separate `kind-change` code), P6 (no gate on `open_to`), P7 (no new time or memory bound), P13 (no address guard). P8 and P10 chose a simpler fix than the one proposed. 0 open.
+
+## Confirm round 1 — Claude Sonnet 5.5 (Claude Code), 2026-11-30
+
+Checked the fixes of commit `7001cd33` and the owner's answer in `0ab0e9bf` against the change docs and the code on `main` at `b953571e`. I read both change docs in full. I did not edit them.
+
+**Result:** P1 to P17 are all confirmed fixed. The 4 push-backs are accepted. 1 new finding, P26 (major), is open. It is in the fix for P7.
+
+### What was checked
+
+- **P1 (id has `kind`).** IN-3 and the record block now use `content_digest("int_", {issuer, kind, slug})`. The verify path derives the id again from the payload and refuses a mismatch (`listing.rs:639`), so the kind is bound to every version. Push-back accepted: a version of another kind has another id, so it cannot supersede, and no extra `kind-change` code is needed. One wording point: the doc says "`validate`" derives the id. The check is in the envelope verify function, which has the issuer. The D1b plan should name the right function.
+- **P2, P15.** The source of `shop_address` is stated, with the profile field, the Hub field and `shop-address-required` from D2. The field is optional in D1b. The "wrong value is safe" paragraph is right: a signed record is checked by signature and an image by hash.
+- **P3, P9.** The Names table has the new rows (route row, moderation scope, report subject, `scheduling.json`, record forward). IN-1 now lists what it covers, and says Hub words and Fluent keys keep "listing" (Q2). The bump list in IN-17 and the D1a task name `profile`, `conversation` and `scheduling`, and D1a runs `mise run build:roym`.
+- **P4.** `Variant.label` is signed text, and the scope is title, `" — "`, label. Both nodes build the same value with no lookup.
+- **P5.** All four rules are in IN-6 and "The want": record forward refuses a want, `intent.list` defaults to offerings, a want does not count against the publication limit, and `shop.browse` with `kind: want` answers an empty page.
+- **P6 (push-back).** Accepted. The owner's Q5 answer (a) stands. `open_to` says who may agree, and a directory already filters on it. The Hub note "anyone who has the shop address can see it" and the user doc cover the visible part. The product is not released, so the upgrade case has no real users.
+- **P7 (push-back on (c)).** Accepted. I checked that the sandbox has a wall-clock limit per dispatch (`dispatch_epoch_timeout_secs`) and a memory limit (`memory_limit`) in `core/src/config/sandbox.rs`. The "no per-caller limit" statement matches the code. The costs, the `open-download` read and the backlog row are in the doc and the backlog. The one-row-read fix has a new problem: see P26.
+- **P8.** IN-18 (`intent-too-large`) measures the real payload before signing. The browse page ends before the result that would pass 2 MiB. Accepted as a simpler fix than a size table.
+- **P10 to P12.** The payee is 0 to 256 bytes. The "Refusal codes" table has a code for each refusal of IN-4 and IN-5. The check for `acceptance`, `not_limited` and `instant_cap` runs on the `Option` input and on the verified payload.
+- **P13 (push-back).** Accepted. Neither proposed guard works: a digit pattern refuses "Sector 21", and a `code` is checked by shape only. The limit is stated, the editor warns in M08F, and the backlog row exists.
+- **P14, P16, P17.** The Differences rows 1 and 2 are there. The clock is `issued_at_secs`. The three backlog rows exist in `deferred-backlog.md` (rate limit, storage, `Named` label), and the "Agree as listed refuses some offerings" row names the no-currency case. The size rule names `catalog`, `directory` and `transaction` for D1b.
+- **Agreement between the two docs.** The admit table rows, the image limits, `directory.shop-call` (SH-17), and `shop_address` in the profile are the same in both docs and in task.md. `directory.` already has an owner route row in `router.rs:59`, so `directory.shop-call` needs no new route row.
+
+### Findings
+
+- [ ] **P26 — major.** *Where:* "The admit table of `catalog`", bound "Images only by reference, with one row read"; D2 task; shop change SH-3.
+  *Problem:* The fix for P7 keeps one row per image hash in `intent_images`, and the hash is the row id. `intent.set` "removes the rows when a version no longer names the hash or the offering is withdrawn". The store is content-addressed, so two records often name the same hash: two offerings that use the same photo, an offering and the storefront banner, or two variants. The doc does not say what happens to the row when only one of them stops naming the hash. Also, `shop.image` stops at "the `bytes` that the record declares", but the row as described holds nothing. The row needs the declared size and the media type, or `shop.image` must read the record again.
+  *Failure case:* Bob's storefront banner and his "Honey" offering use the same photo (one hash). He withdraws "Honey". `intent.set` removes the row for that hash. `shop.image` now answers `not-found` for the storefront's banner, and the Hub shows a broken image on his shop page. Nothing in the record changed, so nothing tells him.
+  *Fix:* Let the row hold the list of record owners that name the hash, plus `bytes` and `media_type`: `{ hash, bytes, media_type, owners: [intent_id or "storefront"] }`. `intent.set` adds the owner to the row and removes the owner from the rows of hashes it no longer names. It deletes a row only when `owners` is empty. Say so in the bound, and add a test: two offerings with one image, one withdrawn, the image still served.
+  *Status:* Open

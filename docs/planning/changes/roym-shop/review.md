@@ -103,3 +103,28 @@ The doc has three open questions. I give a view for each, and say whether task.m
 The fix session, run by the intents doc's author. Each finding was checked again against `main` at `b953571e` before it was changed. The fixes are in commit `7001cd33`.
 
 **Result:** 8 fixed. Of those, 2 are fixed in part: P18 (no check that the address came from a verified record) and P23 (statements corrected in place, not listed as deviations). P18 adds open question 4 (which service makes the outbound shop call). The owner answered it on 2026-11-30: `directory`, as recommended. The reviewer's views on open questions 1 to 3 are folded in: question 1 gains the "skipped" count, question 2 is marked settled with the right reason, and question 3 names the data file. 0 open.
+
+## Confirm round 1 — Claude Sonnet 5.5 (Claude Code), 2026-11-30
+
+Checked the fixes of commit `7001cd33` and the owner's answer in `0ab0e9bf` against the change docs and the code on `main` at `b953571e`. I did not edit the docs. The intents doc has its own confirm round, with P26.
+
+**Result:** P18 to P25 are all confirmed fixed. The 2 push-backs are accepted. 1 new finding, P27 (minor), is open. It is in the fix for P18.
+
+### What was checked
+
+- **P18 (push-back).** Accepted. SH-17 and the section "How a client reaches another person's shop" name the owner: `directory.shop-call`. The call is owner-only (`directory` admits only four methods off the node; `directory.` has an owner route row), takes only the three `shop.*` method names, and has a time limit and a cap per method. I agree that a signature does not limit where the call goes, since anyone can sign a record with any `shop_address`. `directory` already makes outbound service calls to chosen targets (`client_sources.rs:86`, `held.rs:128`), so this adds no new kind of call. Open question 4 holds the owner's answer. The Tasks and task.md name the slice of each part.
+- **P19.** Each link to another participant's record carries a signed `shop_address` hint. The client checks the answer's signature, owner and record id, so a wrong hint can only fail. SH-9 names the cross-participant test.
+- **P20.** SH-1 has the media types (no SVG), the pixel limit read from the header, the re-encode and the three codes. The fallback keeps the metadata check on the node.
+- **P21.** SH-4 says the thumbnail travels in the publish input, is checked against `thumb_hash` and 32 KB, and the directory never calls the publisher. The "Directory storage" section and the backlog row are there, and task.md D4 no longer says the limits bound storage. Open question 2 now says it is settled, with the right reason.
+- **P22.** The `Variant` block is there. The currency, tax and fees come from the offering. `price.amount_minor` is the lowest variant amount, and the price filter matches any variant and names which.
+- **P23 (push-back).** Accepted. The five statements are corrected in place, and `## Deviations` is for differences from built code or a slice plan, so an empty section is right for a draft.
+- **P24, P25.** SH-12 and the browse section follow Q5, give the `want` rule, say what `text` and `relevance` do, and cap the scan with `truncated: true`. Tasks are D2 to D5 with SH ids, `demo:` lists story 70, and the Test cells say "Through IN-n".
+- **Views on the open questions.** Questions 1 to 3 match the views in round 1 (the "skipped" count, the right reason, and the data-file process). Question 4 has the owner's answer, and the design follows it.
+
+### Findings
+
+- [ ] **P27 — minor.** *Where:* "How a client reaches another person's shop", last bullet ("The Hub's own shop … is read with the local `intent.*` methods, not through this path"); intents change, Names table (no `shop.` route row); "Images".
+  *Problem:* The fix for P18 says the owner's own shop is read through `intent.*` methods. But the image bytes are served only by `shop.image`, and `shop.image` has no route row for the Hub, because the intents doc says "the Hub does not call its own node's `shop.*` methods". The Hub also needs a way to put an image in the store, and neither doc names a method for that. `intent.get` and `intent.list` return the record, which holds hashes, not bytes.
+  *Failure case:* In D5, Bob opens his own shop page. The cards show hashes with no way to fetch the images. Or the implementer sends the own-node read through `directory.shop-call` to Bob's own `shop_address`, which makes a node call itself and counts against its own limits.
+  *Fix:* Decide in the D2 plan, and write the decision in both docs. The smallest: add a `shop.` owner route row to `router.rs` so the Hub calls the node's own `shop.image`, `shop.browse` and `shop.resolve` locally (`admit::admit` already answers `Internal` for a local call, so nothing else changes), and name the method that stores an image (for example `intent.image-put`, owner-only, one image per call, with the SH-1 checks). Change the two sentences that say otherwise.
+  *Status:* Open
