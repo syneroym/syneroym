@@ -79,28 +79,29 @@ The names in these rows are the ones the owner chose for [Q1](#open-questions) (
 | ID | Criterion | Test |
 | --- | --- | --- |
 | **Names** | | |
-| IN-1 | No Roym record type, method name, wire field, error code, id prefix or card label names the record "listing". The record type is `intent`, its id field is `intent_id` with the prefix `int_`, and its methods are `intent.*`. The act "agree as listed" keeps its name (`as_listed`, `can_agree_as_listed`). A test lists every name and fails on the old word. | |
-| IN-2 | The rename changes no behaviour. The parity harness, `method_contract` and the e2e and demo stories pass with only names changed, in a PR that contains nothing else. | |
+| IN-1 | No Roym record type, method name, route prefix, wire field, signed tag value, error code, id prefix, collection name or backup section names the record "listing". The record type is `intent`, its id field is `intent_id` with the prefix `int_`, and its methods are `intent.*`. The act "agree as listed" keeps its name (`as_listed`, `can_agree_as_listed`). The Hub's visible words and their Fluent keys keep "listing" ([Q2](#open-questions)), and IN-1 does not cover them. A test lists every name in the covered sets (the record registry, the method tables, the route table, `method_shapes/`, the error codes) and fails on the old word. | |
+| IN-2 | The rename changes no behaviour except the names and the values derived from them: record ids, slot ids, collection names and backup sections. Each service whose stored names change bumps its `SCHEMA_VERSION` in the same PR. The parity harness, `method_contract` and the e2e and demo stories pass with only these changes, in a PR that contains nothing else. | |
 | **The intent record** | | |
-| IN-3 | An intent has `kind` `offer` or `want`. One identity can hold intents of both kinds on one node, with no role switch (VX-1). `intent.set` refuses a field that the kind does not allow (see [The fields of each kind](#the-fields-of-each-kind)) with `field-not-for-kind` and the field name. | |
-| IN-4 | An offering states an optional `price` and an optional `accepts` list. `accepts` holds 1 to 3 entries, at most one of each kind (`currency`, `eep`, `goods-or-service`). The `currency` entry names the price's currency and carries the payment methods and the payee. A `goods-or-service` entry names 1 to 8 category codes. An offering with a `currency` entry needs a `price`. Each refusal has its own code. | |
-| IN-5 | A want carries 1 to 8 categories, a description, optional required attribute values, one approximate area, a time window, a close time, a `gives` list and an optional budget. The area, the time window and the close time follow the limits of [Q8](#open-questions). A want has no address field, no price, no variants and no as-listed fields (IM-2 and VX-4 for the record). | |
-| IN-6 | A want stays on its owner's node. `directory.publish` refuses a want with `want-not-published`. `directory.publish-to-source` refuses it before it calls out. No wire-reachable `catalog` method returns a want. | |
+| IN-3 | An intent has `kind` `offer` or `want`. One identity can hold intents of both kinds on one node, with no role switch (VX-1). The `kind` is part of the `intent_id` digest, so an offering and a want with the same slug have two different ids, and no version can change the kind. `intent.set` refuses a field that the kind does not allow (see [The fields of each kind](#the-fields-of-each-kind)) with `field-not-for-kind` and the field name. | |
+| IN-4 | An offering states an optional `price` and an optional `accepts` list. `accepts` holds 1 to 3 entries, at most one of each kind (`currency`, `eep`, `goods-or-service`). The `currency` entry names the price's currency and carries the payment methods and the payee. A `goods-or-service` entry names 1 to 8 category codes. An offering with a `currency` entry needs a `price`. Each refusal has the code in [Refusal codes](#refusal-codes). | |
+| IN-5 | A want carries 1 to 8 categories, a description, optional required attribute values, one approximate area, a time window, a close time, a `gives` list and an optional budget. The area, the time window and the close time follow the limits of [Q8](#open-questions); the close time is measured from the envelope's `issued_at_secs`. A want has no address field, no price, no variants and no as-listed fields (IM-2 and VX-4 for the record). Each refusal has the code in [Refusal codes](#refusal-codes). | |
+| IN-6 | A want stays on its owner's node. `directory.publish` refuses a want with `want-not-published`. `directory.publish-to-source` refuses it before it calls out. A record forward refuses a want (`want-not-published`), on the sender and on the receiver. No wire-reachable `catalog` method returns a want, and `shop.browse` with `kind: want` answers an empty page. `intent.list` lists offerings unless the caller asks for wants. Saving a want does not count against the publication limit. | |
 | **Agree as listed** | | |
 | IN-7 | An offering has complete terms only when it has a fixed price, tax included, a `currency` entry in `accepts` with a payee, and `deal_terms`, and its other fields pass today's rules. With no `currency` entry, `terms_from_offering` refuses with `no-currency-accepted`, and the directory hit carries `can_agree_as_listed: false`. Other entries in `accepts` never change the built terms ([Q3](#open-questions)). | |
 | IN-8 | `terms_from_offering` builds the same terms as today's `terms_from_listing` for an offering whose `price` and `currency` entry hold today's `PaymentTerms` values. The counterparty commitment takes `payee` and `methods` from the `currency` entry. Both nodes build and compare as today (AG-44). | |
 | IN-9 | `acceptance`, `not_limited`, `instant_cap` and `deal_terms` stay on the offering and keep today's rules (AG-45). `intent.set` refuses them on a want. `not_limited` is set for the whole offering ([Q4](#open-questions)). | |
 | IN-10 | An enquiry with `as_listed` that names a want is refused (`not-an-offering`), and `quote.from-offering` refuses a want. | |
-| IN-11 | For an offering with variants, `as_listed.variant` must name one variant of the stored version (`variant-required`, `variant-unknown`). For an offering without variants it must be absent (`variant-not-offered`). The built terms take the variant's price as both declared values, and the scope names the variant's attribute values. Both nodes build and compare as before (the variant part of AG-44). | |
+| IN-11 | For an offering with variants, `as_listed.variant` must name one variant of the stored version (`variant-required`, `variant-unknown`). For an offering without variants it must be absent (`variant-not-offered`). The built terms take the variant's amount as both declared values, and the scope's text is the offering title joined with the variant's signed `label`, in each language of the offering. Both nodes build and compare as before (the variant part of AG-44). | |
 | **Clients** | | |
 | IN-12 | The Hub's quote form fills the currency and the amount from the offering's `price`, and the payee and the payment methods from its `currency` entry, in the order of AG-48. The listing editor shows and edits `accepts`. | |
 | IN-13 | A service list item (`includes`, `excludes`, `prerequisites`) has an author translation in each of the offering's translation languages. `intent.set` refuses a translation whose lists do not have the same number of items as the original (`service-list-translation`). | |
+| IN-18 | `intent.set` refuses an intent whose signed payload would pass the 64 KiB envelope limit with `intent-too-large`, before it signs, and the error names the size and the limit. A test saves an offering with full service lists in five languages and checks the code. | |
 | **Wire reach of `catalog`** | | |
 | IN-14 | `catalog` has an admit table. Only the methods in it answer a call from another node. Every other `catalog` method answers `-32013` off the node. A test probes every `catalog` method off the node and checks the answer against the table. | |
-| IN-15 | A method in the admit table only reads. It answers only from the current version of an active offering, or the current storefront, of this node's owner. It never returns a want, a draft, a withdrawn or older version, the history, the limits, the settings or the signing state. An image read answers only for a hash that such a record names. Each method has the size caps in [The admit table of `catalog`](#the-admit-table-of-catalog). Each ignores unknown input fields (OF-18). | |
-| IN-16 | Every offering and every storefront carries `shop_address`, the routing id of the owner's `catalog`, under the owner's signature. `intent.set` fills it, as it fills `conversation_address` today ([Q6](#open-questions)). | |
+| IN-15 | A method in the admit table only reads. It answers only from the current version of an active offering, or the current storefront, of this node's owner. It never returns a want, a draft, a withdrawn or older version, the history, the limits, the settings or the signing state. An image read answers only for a hash that such a record names, checked by one row read (no scan), and reads at most the image's declared bytes. Each method has the size caps in [The admit table of `catalog`](#the-admit-table-of-catalog), and `shop.browse` ends a page before the next result would pass the cap. Each ignores unknown input fields (OF-18). | |
+| IN-16 | Every offering carries `shop_address`, the routing id of the owner's `catalog`, under the owner's signature. The `profile` record carries it next to `conversation_address`, and `intent.set` copies it from the input or the profile, as it does `conversation_address` today ([Q6](#open-questions)). From D2, `intent.set` refuses an offering with none (`shop-address-required`). The storefront half is the shop change's SH-8. | |
 | **Storage** | | |
-| IN-17 | The stored shapes change in place. `SCHEMA_VERSION` of `catalog` goes from 5 to 6, and of each other service whose stored shapes change. A backup bundle of the old version is refused. No migration code is written. | |
+| IN-17 | The stored shapes change in place. Each slice that changes a stored shape bumps the `SCHEMA_VERSION` of that service: `catalog` (5 today), `directory` (6), `transaction` (9), `scheduling` (1), `profile` (2) and `conversation` (5) are each touched by D1a, D1b or D2. A backup bundle of an older version is refused. No migration code is written. | |
 
 ### Criteria of other change docs that this change builds
 
@@ -115,7 +116,8 @@ Each criterion stays in the document that defines it. Its test column there says
 | AG-44 | agreements | IN-7, IN-8 (D1), IN-11 (D3a) | the actions on the offering page: SH-16 (D5) |
 | AG-45 | agreements | IN-9 | — |
 | AG-48 | agreements | IN-12 | — |
-| SH-3, SH-12, SH-14 (the wire path) | shop | the admit table and its bounds: IN-14, IN-15, IN-16 | what each method returns: the shop change |
+| SH-3, SH-12, SH-14 (the wire path) | shop | the admit table and its bounds: IN-14, IN-15, IN-16 | what each method returns, and the caller's outbound call: the shop change |
+| SH-8 (the storefront's `shop_address`) | shop | where the value comes from: IN-16 | the storefront record: the shop change |
 | SH-7 | shop | how a variant becomes deal terms: IN-11 | the variant record: the shop change |
 
 The shop change owns every `SH-*` criterion. This document owns the gate that the shop's wire methods pass through, and the intent record that the shop's fields are added to. When a slice changes both, the slice plan names both documents.
@@ -136,9 +138,16 @@ Checked on `main` at `b953571e` (2026-11-30).
 - `directory` admits off-node calls through `admit::admit` with its table `WIRE_REACHABLE` ([`roym_directory/src/api.rs:35`](../../../../crates/roym_directory/src/api.rs#L35), used at [`app.rs:218`](../../../../crates/roym_directory/src/app.rs#L218)). `admit` and `WireRule` are in [`roym_core/src/admit.rs:35`](../../../../crates/roym_core/src/admit.rs#L35) and [`:66`](../../../../crates/roym_core/src/admit.rs#L66).
 - `directory.publish` verifies the envelope and refuses only a draft ([`publication_ops.rs:252`](../../../../crates/roym_directory/src/app/publication_ops.rs#L252)). It would accept a want today, if a want could be signed.
 - The federated query library computes `can_agree_as_listed` with `as_listed_ready` ([`roym_federated_query/src/verify.rs:131`](../../../../crates/roym_federated_query/src/verify.rs#L131)). A search reply is capped at 2 MiB ([`gather.rs:23`](../../../../crates/roym_federated_query/src/gather.rs#L23)). An RPC frame is capped at 16 MiB ([`rpc/src/framing.rs:20`](../../../../crates/rpc/src/framing.rs#L20)).
-- The blob store host API is `AppBlobStore` ([`app_host/src/lib.rs:272`](../../../../crates/app_host/src/lib.rs#L272)): `put_blob` returns a hash, `get_blob` reads by hash. `catalog` already imports `syneroym:blob-store` ([`roym_catalog/Cargo.toml`](../../../../crates/roym_catalog/Cargo.toml)). Which hash algorithm it uses is `unverified`; D2 checks it before the image reference names it.
+- The blob store host API is `AppBlobStore` ([`app_host/src/lib.rs:272`](../../../../crates/app_host/src/lib.rs#L272)): `put_blob` returns a hash, `get_blob` reads by hash. `catalog` already imports `syneroym:blob-store` ([`roym_catalog/Cargo.toml`](../../../../crates/roym_catalog/Cargo.toml)). The hash is SHA-256 of the plaintext ([`data_blob/src/object_store_impl.rs:16`](../../../../crates/data_blob/src/object_store_impl.rs#L16)). A blob is stored under the service id ([`:66`](../../../../crates/data_blob/src/object_store_impl.rs#L66)), so only `catalog` reads the images that `catalog` wrote. `get-blob` reads the whole blob into memory; `open-download` reads it in parts ([`blob-store.wit:28`](../../../../crates/wit_interfaces/wit/blob-store/blob-store.wit#L28), [`:33`](../../../../crates/wit_interfaces/wit/blob-store/blob-store.wit#L33)).
+- A signed payload is capped at 64 KiB (`MAX_PAYLOAD_BYTES`, [`signed_record/src/envelope.rs:7`](../../../../crates/signed_record/src/envelope.rs#L7)). Today a payload over the cap fails only at sign time.
+- `validate` derives the id again from the payload and refuses a mismatch ([`listing.rs:639`](../../../../crates/roym_core/src/listing.rs#L639)). So whatever goes into the id digest is bound to every version.
+- Other names that hold the word "listing" outside the record: the Hub's route row `("listing.", CATALOG, MethodAuth::Owner)` ([`router.rs:32`](../../../../crates/roym_core/src/router.rs#L32)); the signed moderation scope `ModerationScope::Listing { listing_id }` ([`membership.rs:73`](../../../../crates/roym_core/src/membership.rs#L73)); the stored report subject `ReportSubject::Listing` ([`roym_profile/src/app/moderation.rs:71`](../../../../crates/roym_profile/src/app/moderation.rs#L71)); the field `listing_id` of the details schema in [`extensions/scheduling.json:12`](../../../../crates/roym_core/extensions/scheduling.json#L12), which the Hub imports too; and `RECORD_FORWARD_TYPES` ([`record_forward.rs:19`](../../../../crates/roym_core/src/record_forward.rs#L19)), whose values are stored inside `conversation` messages.
+- `listing.set` counts every save against the owner's publication limit (`count_publication`, [`listing_ops.rs:391`](../../../../crates/roym_catalog/src/app/listing_ops.rs#L391)).
+- The attribute definitions in the taxonomy hold codes only ([`taxonomy.rs:40`](../../../../crates/roym_core/src/taxonomy.rs#L40)). Their labels are in the Hub's Fluent files, for English and Hindi. `roym_core` cannot turn an attribute value into a label.
+- `catalog` collections have no text fields ([`app.rs:48`](../../../../crates/roym_catalog/src/app.rs#L48)), and a filtered query scans the collection (backlog row "Roym's `conversation` / `catalog` read verbs scan the whole collection").
+- The substrate has no per-caller rate limit for a service call. Only the mailbox has one.
 - The Hub's quote form reads `listing.payment` ([`quote_form/defaults.ts:74`](../../../../crates/roym_web/ui/src/quote_form/defaults.ts#L74)). The listing editor is `crates/roym_web/ui/src/listings/editor.ts`.
-- The profile's `conversation_address` is "the routing service id `open-direct` takes" ([`person.rs:37`](../../../../crates/roym_core/src/person.rs#L37)). How a service learns its own routing id, and whether a `catalog` routing id can be derived from the same source, is `unverified`. D2 checks it ([Q6](#open-questions)).
+- The profile's `conversation_address` is "the routing service id `open-direct` takes" ([`person.rs:37`](../../../../crates/roym_core/src/person.rs#L37)). The service does not compute it. The person types it in the Hub's profile screen ([`profile.ts:70`](../../../../crates/roym_web/ui/src/screens/profile.ts#L70)), and `listing.set` copies it from the input or the profile ([`listing_ops.rs:433`](../../../../crates/roym_catalog/src/app/listing_ops.rs#L433)). No host interface tells a service its own routing id: `signing` answers a derived signing DID, `invocation` answers only the caller, and `app-config` has no such key. So `catalog` cannot fill `shop_address` by itself ([Q6](#open-questions), [How another node finds the shop](#how-another-node-finds-the-shop)).
 
 ### Names
 
@@ -149,6 +158,12 @@ As decided for [Q1](#open-questions) and [Q2](#open-questions). Developer names 
 | record type `listing` | `intent` | `record.rs`, record forward (`FW-*`), backup bundle |
 | `listing_id`, prefix `lst_` | `intent_id`, prefix `int_` | every record, method, row and test that names it; `DealTerms.listing_id` (a hidden field); the enquiry; `SearchHit`; the scheduling `details` |
 | `listing.ping`, `.set`, `.withdraw`, `.get`, `.list`, `.history`, `.verify`, `.limits`, `.set-limits` | `intent.ping`, `.set`, `.withdraw`, `.get`, `.list`, `.history`, `.verify`, `.limits`, `.set-limits` | `catalog` |
+| route row `("listing.", CATALOG, MethodAuth::Owner)` | `("intent.", CATALOG, MethodAuth::Owner)` | `roym_core/src/router.rs`. No `shop.` row: the Hub does not call its own node's `shop.*` methods. |
+| collections `listings`, `listing_history`; backup section `SECTION_LISTINGS = "listings"` | `intents`, `intent_history`; `"intents"` | `catalog`, `roym_core/src/backup.rs` |
+| `ModerationScope::Listing { listing_id }`, `ListingRef` (signed tag `listing`) | `ModerationScope::Intent { intent_id }`, `IntentRef` (tag `intent`) | `roym_core/src/membership.rs`, inside the signed `moderation-decision` record |
+| `ReportSubject::Listing` (stored as `"listing"`) | `ReportSubject::Intent` (`"intent"`) | `profile` report rows |
+| details field `listing_id` of `scheduling/slot@1` | `intent_id`; the schema id stays `@1` and the manifest `version` stays, because the product is not released and nothing older reads it | `roym_core/extensions/scheduling.json` (also read by the Hub) |
+| record forward type `listing` | `intent` | `RECORD_FORWARD_TYPES` (Rust and the Hub); stored forwards in `conversation` messages |
 | — | `shop.image`, `shop.resolve`, `shop.browse` | the wire-reachable reads of `catalog` (D2, D3b, D4). The prefix marks every method that another node can call. |
 | `quote.from-listing` | `quote.from-offering` | `transaction` |
 | `terms_from_listing`, `as_listed_ready` | `terms_from_offering`, `as_listed_ready` | `roym_core` |
@@ -156,7 +171,7 @@ As decided for [Q1](#open-questions) and [Q2](#open-questions). Developer names 
 | `PaymentTerms` | `Price` and `Accepts` (below) | `roym_core` |
 | error `listing-not-active` | `offering-not-active` | `NotComplete` codes |
 | `as_listed`, `can_agree_as_listed`, `AsListed` | unchanged | "Agree as listed" is the name of the act a person does, and the Hub button says it |
-| Hub words "listing", "listing owner" | unchanged ([Q2](#open-questions)); a want is "want" | Hub, user docs, `TERMINOLOGY.md` |
+| Hub words "listing", "listing owner", and their Fluent keys (`listing-*`) | unchanged ([Q2](#open-questions)); a want is "want" | Hub, user docs, `TERMINOLOGY.md` |
 
 `directory` keeps its own method names. It becomes `exchange` and `membership` in M08F, which renames it then.
 
@@ -166,11 +181,11 @@ Record type `intent`, version 1. One current version per `intent_id`, as today: 
 
 ```text
 IntentPayload {
-  intent_id:            "int_…"   // content_digest("int_", {issuer, slug}), as today
+  intent_id:            "int_…"   // content_digest("int_", {issuer, kind, slug}); kind is new
   kind:                 offer | want
   slug, title, summary, lang, translations, categories, status   // as today
   conversation_address: string    // as today
-  shop_address:         string    // new, IN-16; offerings only (Q6)
+  shop_address:         string?   // new, IN-16; offerings only (Q6); optional in D1b, required by intent.set from D2
 
   // offerings only
   price:        Price?
@@ -185,6 +200,10 @@ IntentPayload {
 
 The shop change adds `images`, `attributes`, `variants` and `links` to offerings in D2, D3a and D3b. Each slice adds its field to this table in its plan.
 
+The id digest includes `kind` (IN-3). Without it, a want and an offering with the same title get the same slug, so the same id, and saving the want would supersede the offering. `validate` already derives the id again and refuses a mismatch, so no version can change the kind, and no separate refusal code is needed.
+
+`intent.set` measures the signed payload before it signs and refuses one over 64 KiB with `intent-too-large` (IN-18). It names the size and the limit, so the person knows to shorten the translations or the lists. The check measures the real payload, so it needs no table of worst cases, and the item limits stay as they are. Most offerings are far below the limit. The full service lists in five languages can pass it.
+
 #### The fields of each kind
 
 | Field | `offer` | `want` |
@@ -197,6 +216,8 @@ The shop change adds `images`, `attributes`, `variants` and `links` to offerings
 | `want` | no | yes, required |
 
 A field that the kind does not allow is refused with `field-not-for-kind` and the field name in `error.data.field` (IN-3). This is one check over the table, so a field added later must name its kinds.
+
+The check runs in two places. `SetIntentInput` takes `acceptance`, `not_limited` and `instant_cap` as `Option`, and `intent.set` refuses any `Some` on a want. On a verified payload, these three fields have serde defaults and are left out when they hold the default, so a default value and an absent field have the same bytes. There, a want with a non-default value is refused, and a default value counts as absent. The IN-9 test covers both cases.
 
 #### Price and in-return terms
 
@@ -212,7 +233,7 @@ Price {
 }
 
 AcceptEntry =
-  | { kind: "currency", methods: [code], payee: string }       // methods 0..16, payee 1..256 bytes
+  | { kind: "currency", methods: [code], payee: string }       // methods 0..16, payee 0..256 bytes, as today
   | { kind: "eep" }                                            // yes or no; the rest is M08E
   | { kind: "goods-or-service", categories: [code] }           // 1..8 category codes
 ```
@@ -221,7 +242,7 @@ Rules (IN-4):
 
 - `accepts` is absent, or holds 1 to 3 entries with at most one entry of each kind (`accepts-duplicate-kind`).
 - A `currency` entry needs a `price` (`price-required`), and its currency is the price's currency. The entry does not repeat the currency, so the two cannot differ. One currency per agreement is an overview rule, and an offering that accepts two currencies would need two prices.
-- `payee` and `methods` move from `PaymentTerms` to the `currency` entry with today's limits ([`listing.rs:39`](../../../../crates/roym_core/src/listing.rs#L39) to `:41`). The rule on `payee` stays: it is a free string, and it becomes binding only inside an `agreement-receipt`.
+- `payee` and `methods` move from `PaymentTerms` to the `currency` entry with today's limits ([`listing.rs:39`](../../../../crates/roym_core/src/listing.rs#L39) to `:41`). The rule on `payee` stays: it is a free string, and it becomes binding only inside an `agreement-receipt`. An empty payee is valid in the record, as today: the offering can still say which methods it takes, and it is answered by "Ask". It only blocks agree as listed (`no-currency-accepted`, IN-7).
 - `fees_minor` stays on the price, because it is part of what the counterparty pays, whatever kind they pay with.
 - An offering with a price and no `accepts` is allowed. It says "ask me". It cannot be agreed as listed (IN-7).
 - An offering that names an extension still needs a price, as today (`payment-required` becomes `price-required`).
@@ -257,14 +278,51 @@ Rules (IN-5):
 - `description` is a `LocalText`, as in the agreements change, so a want's text has a language tag and author translations in one value. The title and summary of the common fields still use `lang` and `translations`, as offerings do.
 - A want's `status` is `draft`, `active` or `withdrawn`, as for an offering. In M08D only the owner's own node reads it.
 - `required_attributes` is checked by shape in D1 and by type in D3a, when attribute values exist (SH-6).
+- `closes_at_secs` is measured from the envelope's `issued_at_secs`, the one clock that both the owner's node and a later reader see.
+- A `Named` area holds a free `label` ([`area.rs:29`](../../../../crates/roym_core/src/area.rs#L29)). The record cannot tell whether a person typed a town or a street address, as it cannot for `description`. The rule of [Q8](#open-questions) bounds what a client sends as coordinates. It does not check free text. The want editor (M08F) warns the person not to type an address, and a backlog row records the limit.
+- Saving a want does not count against the publication limit. Nothing leaves the node in M08D, and `listing.set` counts every save today ([`listing_ops.rs:391`](../../../../crates/roym_catalog/src/app/listing_ops.rs#L391)), so without this rule 20 wants would block a new offering for a day.
 
-**A want stays on the owner's node in M08D** (IN-6). Three places refuse it:
+**A want stays on the owner's node in M08D** (IN-6). These places refuse it or leave it out:
 
 1. `directory.publish` refuses an envelope of kind `want` with `want-not-published`, before it stores anything. Without this, a directory would accept a want today, because it checks only that the record verifies and is not a draft.
 2. `directory.publish-to-source` refuses it before it calls out, so the person gets a clear error with no network call.
-3. No `shop.*` method returns a want (IN-15).
+3. A record forward refuses it: `RecordForwardBody::new` on the sender and the check on the receiver both refuse an `intent` of kind `want` with `want-not-published`. Forwarding is sharing with one person, but a signed want is meant to stay local until M08F decides its rules.
+4. No `shop.*` method returns a want (IN-15). `shop.browse` with `kind: want` answers an empty page.
+5. `intent.list` without a `kind` filter lists offerings only, so today's callers (the Hub's listing screen, the publish picker) see no wants.
 
-M08F removes the first two refusals when the exchange takes wants.
+M08F removes refusals 1 to 3 when the exchange takes wants.
+
+**How tests save a want.** The Hub has no want editor in M08D, and `roymctl` has no `intent` command. Rust tests save a want by calling `intent.set` with `kind: want`: `method_contract`, the `catalog` tests, the parity harness, and a substrate integration test for the wire half of IN-6 (a second node calls each `shop.*` method and never gets the want). No e2e story saves a want in M08D.
+
+#### Refusal codes
+
+Each code goes in `error.data.code`. Today's checks keep today's codes (for example a payee that is too long, too many methods, an unknown currency). Only a code that names "listing" is renamed. These are the new codes:
+
+| Code | Where | When |
+| --- | --- | --- |
+| `field-not-for-kind` | `intent.set`, `validate` | a field that the kind does not allow; `error.data.field` names it (IN-3) |
+| `accepts-too-many` | `intent.set`, `validate` | more than 3 entries in `accepts` (IN-4) |
+| `accepts-duplicate-kind` | `intent.set`, `validate` | two entries of one kind in `accepts` (IN-4) |
+| `price-required` | `intent.set`, `validate` | a `currency` entry or an extension with no `price`; replaces `payment-required` (IN-4) |
+| `accepts-categories` | `intent.set`, `validate` | a `goods-or-service` entry with 0 or more than 8 codes, in `accepts` or `gives` (IN-4, IN-5) |
+| `want-required` | `intent.set`, `validate` | a want with no `want` block (IN-5) |
+| `want-description` | `intent.set`, `validate` | an empty or too long `description` (IN-5) |
+| `want-categories` | `intent.set`, `validate` | a want with 0 or more than 8 categories (IN-5) |
+| `want-gives` | `intent.set`, `validate` | `gives` with 0 or more than 3 entries, or two of one kind (IN-5) |
+| `want-area` | `intent.set`, `validate` | a `Bbox`, a `Circle` under 1,000 m, or a centre not rounded to 0.01 degree (IN-5) |
+| `want-close-time` | `intent.set`, `validate` | `closes_at_secs` before `issued_at_secs`, or more than 90 days after it (IN-5) |
+| `want-window` | `intent.set`, `validate` | a window that ends before it starts, or ends more than 90 days after `closes_at_secs` (IN-5) |
+| `want-budget` | `intent.set`, `validate` | a budget with an unknown currency, or `max_minor` of 0 or less (IN-5) |
+| `service-list-translation` | `intent.set`, `validate` | a translated list with a different number of items (IN-13) |
+| `intent-too-large` | `intent.set` | the payload would pass 64 KiB (IN-18) |
+| `shop-address-required` | `intent.set` | an offering with no `shop_address` in the input or the profile, from D2 (IN-16) |
+| `want-not-published` | `directory.publish`, `publish-to-source`, record forward | the record is a want (IN-6) |
+| `not-an-offering` | `AsListed::validate`, `terms_from_offering`, `quote.from-offering` | the record is a want (IN-10) |
+| `no-currency-accepted` | `ready`, `terms_from_offering` | no `currency` entry, or an empty payee (IN-7) |
+| `offering-not-active` | `ready` | replaces `listing-not-active` |
+| `variant-required`, `variant-unknown`, `variant-not-offered` | `AsListed::validate`, `terms_from_offering` | see IN-11 (D3a) |
+
+The D1b plan may merge two rows into one code if a test shows no client needs them apart. It records that as a deviation.
 
 ### Agree as listed with intents
 
@@ -302,8 +360,8 @@ Every other row is unchanged. The `eep` and `goods-or-service` entries never ent
 
 - Each variant has a `variant_id`, stable across versions of the offering, `[a-z0-9-]`, 1 to 32 characters, unique in the offering. The shop change confirms the shape in its D3a plan.
 - `AsListed.variant` is no longer refused. For an offering with variants it is required (`variant-required`) and must name a variant of the stored version (`variant-unknown`). For an offering with no variants it must be absent (`variant-not-offered`).
-- The built terms take the variant's price as both declared values. The variant's price uses the offering's `price.currency`, `tax_included` and `fees_minor`; only the amount differs.
-- The scope's text is the offering title followed by the variant's attribute labels in the offering's language, for example `"Cotton kurta — size M"`, and the same rule for each translation. The exact join text is fixed in the D3a plan and is part of the contract, because both nodes must build the same value.
+- Each variant has its own `amount_minor`. The currency, `tax_included` and `fees_minor` come from the offering's `price`, so a variant can never change them. The built terms take the variant's amount as both declared values.
+- Each variant has a signed `label: LocalText` that the owner writes, for example "size M", in the offering's language and its translation languages. The scope's text is the offering title, then `" — "`, then the label, in each language: `"Cotton kurta — size M"`. The join text is part of the contract, because both nodes must build the same value. The label is signed text, not a lookup of attribute labels, because those labels are in the Hub's Fluent files only and `roym_core` cannot read them. The shop change defines `label` in SH-7.
 - D3a also reconsiders the two-node as-listed test and parity scenario 255 (backlog row). Its plan says whether it builds them.
 
 ### Service list translations
@@ -316,13 +374,14 @@ Rejected: one `LocalText` per item. It allows a different set of languages per i
 
 | Place | Change |
 | --- | --- |
-| `catalog` storage | The collections `listings` and `listing_history` become `intents` and `intent_history`, with an index on `kind`. `intent.list` takes an optional `kind` filter. `SCHEMA_VERSION` 5 → 6 (IN-17). |
-| `catalog` backup bundle | The same shapes. A bundle of version 5 is refused, as today for an older version. |
-| `directory` | Stores and indexes offerings only (IN-6). `SearchHit.listing_id` becomes `intent_id`. Its stored rows name `intent_id`, so its schema version goes up too. |
+| `catalog` storage | The collections `listings` and `listing_history` become `intents` and `intent_history`, with an index on `kind`. `intent.list` takes an optional `kind` filter, and lists offerings when it is absent. D2 adds a collection `intent_images` (see the admit table bounds). `SCHEMA_VERSION` goes up in D1a and again in each later slice that changes a stored shape (IN-17). |
+| `catalog` backup bundle | The same shapes, and the section `"intents"`. A bundle of an older version is refused, as today. |
+| `directory` | Stores and indexes offerings only (IN-6). `SearchHit.listing_id` becomes `intent_id`. Its stored rows name `intent_id`, so its schema version goes up too. `ModerationScope::Intent` in its moderation decisions. |
 | federated query library | `MergedHit` names `intent_id`. `can_agree_as_listed` uses the new `ready`. |
 | `transaction` | The enquiry's `listing_id`, `DealTerms.listing_id`, `quote.from-offering`, the as-listed rows. `SCHEMA_VERSION` goes up. |
-| `scheduling` | `details.data.listing_id` becomes `intent_id`. `derive_slot_id` takes the intent id, so every slot id changes value. Development nodes start empty. |
-| `conversation` | A record forward of type `intent` (FW-*). The receiver checks it with `intent.verify`. |
+| `scheduling` | `details.data.listing_id` becomes `intent_id`, in `scheduling.json` too. `derive_slot_id` takes the intent id, so every slot id changes value. `SCHEMA_VERSION` goes up. Development nodes start empty. |
+| `profile` | `ReportSubject::Intent` in stored reports (D1a). The profile record gains an optional `shop_address` and the profile screen a field for it (D2). `SCHEMA_VERSION` goes up in each. |
+| `conversation` | A record forward of type `intent` (FW-*). The receiver checks it with `intent.verify` and refuses a want. Stored forwards of type `listing` no longer parse, so `SCHEMA_VERSION` goes up and development nodes start empty. |
 | Hub | Every call, card and screen that names the old names. The editor edits `price` and `accepts`. A want editor is not built in M08D: the Hub shows wants only in M08F. `intent.set` with `kind: want` is reached by tests and `roymctl` only. |
 | `roymctl` | `roymctl roym transaction` uses the new names. `roymctl roym browse` (SH-15, D4) is the first command that reads intents. |
 | parity harness, `method_contract`, `method_shapes/` | renamed, and the new fields added; new rows for each refusal code. |
@@ -335,18 +394,20 @@ The owner chose a named admit table on `catalog` (M08D task.md section 6, questi
 | --- | --- | --- | --- |
 | `shop.image` | `Open` | D2 | one image or one thumbnail per call; at most 3 MiB of JSON (a 2 MB image in base64 is about 2.7 MB) |
 | `shop.resolve` | `Open` | D3b | one record envelope per call; at most 256 KiB |
-| `shop.browse` | `Open` | D4 | page size at most 50; at most 2 MiB, the same cap as a search reply |
+| `shop.browse` | `Open` | D4 | page size at most 50; at most 2 MiB, the same cap as a search reply. The page ends before the result that would pass the cap, and the cursor points at that result. 50 offerings near the 64 KiB limit would pass 2 MiB. |
 
 `Open` admits any caller, as `directory.search` does. A shop reads only what the owner publishes on purpose, so asking for an identity adds nothing. `VerifiedOnly` is kept for a method that writes, and the table has none.
 
 Bounds:
 
-- **Read only.** No method in the table writes a row, calls another service, or calls another node. So a stranger's call costs one read of the owner's own store.
-- **Only current, active offerings and the current storefront.** Each answer is built from the current version of an offering with `kind: offer` and `status: active`, or the current `storefront` record (D3b). Drafts, withdrawn and older versions, wants, `intent_history`, publication limits, settings and signing state are never read by these methods ([Q5](#open-questions)).
-- **Images only by reference.** `shop.image` answers only for a hash that the current version of an active offering, or the current storefront, names as an image or a thumbnail. Any other hash, even one in the blob store, answers `not-found`. So the blob store is never a general read path.
+- **Read only.** No method in the table writes a row, calls another service, or calls another node.
+- **Only current, active offerings and the current storefront.** Each answer is built from the current version of an offering with `kind: offer` and `status: active`, or the current `storefront` record (D3b). Drafts, withdrawn and older versions, wants, `intent_history`, publication limits, settings and signing state are never read by these methods ([Q5](#open-questions)). `relationship.open_to` does not hide an offering. It says who may agree, not who may see, and a directory already shows such offerings and filters on `open_to`. Because `active` now means "anyone who has the shop address can read it", the Hub says so next to the status in the editor (D5), and the user doc says it.
+- **Images only by reference, with one row read.** `intent.set` writes one row per image and thumbnail hash in the collection `intent_images` (the hash is the row id), and removes the rows when a version no longer names the hash or the offering is withdrawn. The storefront does the same (D3b). `shop.image` reads that one row. If there is no row, it answers `not-found`, even for a hash that is in the blob store. So the blob store is never a general read path, and a call for a wrong hash costs one row read, not a scan.
+- **Images read in parts, up to the declared size.** `shop.image` reads with `open-download`, not `get-blob`, and stops after the `bytes` that the record declares. A blob whose length differs from the declared size answers an error. So the 3 MiB answer cap holds whatever is in the store.
+- **Cost of one call.** `shop.image`: one row read, then at most 2 MB read and about 2.7 MB of base64 written; a few copies of the image sit in guest memory at once (about 10 MB). `shop.resolve`: one row read. `shop.browse`: a scan of the current active offerings, because `catalog` has no index for filters or text (the backlog row on `catalog` scans); the shop change caps the work per call (SH-12). Each call also runs inside the sandbox's per-call time limit and the component's memory cap, as every guest call does.
 - **Unknown fields are ignored.** As every wire-reachable method (OF-18), so a newer node can call an older one.
 - **No new deploy visibility.** `catalog` is already `public`. It holds no `mailbox_methods`, and none of these methods is mailbox-eligible: a read is useless after a delay.
-- **Rate.** No per-caller limit in M08D, as for `directory.search`. The answer caps bound the cost of one call. A backlog row records the missing limit.
+- **Rate.** Nothing limits how often one caller calls. The substrate has no per-caller limit for a service call (only the mailbox has one), and `directory.search` has none either. Many parallel `shop.image` calls for a real hash can slow the owner's node. The answer caps bound the cost of each call, not the number of calls. A backlog row records this with the costs above.
 
 Every other `catalog` method stays local-only and answers `-32013` off the node, with the same message as today. A test probes each method of the table and each method outside it from a verified and an anonymous caller (IN-14), as `every_method_answers_off_the_node_as_its_wire_rule_says` does for `directory`.
 
@@ -354,7 +415,13 @@ Every other `catalog` method stays local-only and answers `-32013` off the node,
 
 A wire call needs the routing id of the owner's `catalog`. A record link (`roym:<owner-did>/<record-type>/<record-id>`, shop change SH-10) names the owner's master DID, which is a person, not a service. A directory hit names the offering's `conversation_address`, which reaches `conversation`, not `catalog`. So today nothing tells another node where the shop is.
 
-Owner decision ([Q6](#open-questions), 2026-11-30): every offering and every storefront carries `shop_address`, the routing id of the owner's `catalog`, signed with the rest of the record (IN-16). `intent.set` fills it, as it fills `conversation_address` from the profile today. The record link stays address-free, as the shop change says. A client that holds a link resolves it through the `shop_address` of the record that holds the link, or through a directory that holds the target record. How `catalog` learns its own routing id is `unverified`; D2 checks it first, because `shop.image` is the first method that needs it.
+Owner decision ([Q6](#open-questions), 2026-11-30): every offering and every storefront carries `shop_address`, the routing id of the owner's `catalog`, signed with the rest of the record (IN-16). The record link stays address-free, as the shop change says.
+
+**Where the value comes from.** A service cannot learn its own routing id (see [Facts checked in the code](#facts-checked-in-the-code)). So `shop_address` comes from the same place as `conversation_address`: the person's `profile` record. D2 adds an optional `shop_address` to the profile, and a field for it on the Hub's profile screen. The person gets the value as they get the conversation address today. `intent.set` copies it from its input, or from the profile through the existing `catalog -> profile` call. From D2, an offering with neither is refused (`shop-address-required`). D1b adds the field to the record as optional, because nobody can fill it before D2.
+
+**A wrong value is safe.** A client that calls a wrong address reaches a service that is not a `catalog`, and gets `-32601`, `-32013` or a time-out. The client then shows no image and no shop. It cannot be misled: a record read through `shop.resolve` is checked by its signature and owner, and an image is checked by its hash.
+
+A client that holds a record link to another person's record reads the target's `shop_address` from the link hint that the shop change adds next to each link (SH-9), or from a directory that holds the target record. How the buyer's node makes the call is the shop change's section "How a client reaches another person's shop".
 
 ### Image limits
 
@@ -366,11 +433,11 @@ Recorded from the owner's answer of 2026-11-30 (M08D task.md section 6, question
 | Bytes per image | 2 MB (2,000,000 bytes) |
 | Bytes per thumbnail | 32 KB (32,768 bytes) |
 | Thumbnails per offering at a directory | 1 (the first image) |
-| Per-member byte cap at a directory | none; the directory's existing publication limits bound its storage |
+| Per-member byte cap at a directory | none (owner answer). The publication limit bounds the rate (20 per 24 hours by default), not the total, so a backlog row records the growth (shop change, SH-4). |
 
 ### Size of the components
 
-The M08B rule applies to every slice (M08D task.md, section 1). The rename (D1a) adds no code and should change no component size by more than a few KB. D1b adds the want validation and the kind table to `roym_core`, which every Roym component links. It counts as new record code (limit 15%).
+The M08B rule applies to every slice (M08D task.md, section 1). The rename (D1a) adds no code and should change no component size by more than a few KB. D1b adds the want validation and the kind table to `roym_core`. A component counts as having new record code only when it calls that code: in D1b that is `catalog`, `directory` and `transaction` (limit 15%). Every other component (`profile`, `scheduling`, `conversation`, `web`) stays on the 40 KB limit, and the linker drops code it does not call. Each slice plan copies the start value of every component from M08C's C7b table, not only `catalog` and `directory`.
 
 ## Differences from the overview and sibling changes
 
@@ -381,11 +448,13 @@ Each row is a statement in another document that this document changes. The last
 | Overview: `PaymentTerms` "becomes this list of accepted resource kinds" | The price stays a block of its own (`Price`). Only the payment methods and the payee move into the `currency` entry of `accepts`. | The overview also says an offering has "its price in the unit of account". A mixed offering still needs a price. | Overview, "Resources and intents", at D1 close-out. |
 | Overview M08D task: "The instant or confirm-first mode moves into the intent record" | Nothing moves. M08C already put the four fields on the listing, which becomes the intent record in place. | The code changed after the overview was written. | Overview, Tasks, at D5. |
 | Agreements, "Where other changes connect": "the listing's `acceptance` and `not_limited` fields move into the intent record" | Nothing moves (as above). `listing_id` becomes `intent_id`; `as_listed` keeps its name ([Q1](#open-questions)). | "Agree as listed" names the act, which stays. | Agreements Deviations, at D1. |
-| Agreements and `deal.rs:198`: `Answers::Want { intent_id, version: u32 }` | `{ intent_id, record_id }` ([Q7](#open-questions)). | An intent has no version counter. Its versions are record ids, as `AsListed.record_id` already uses. | Agreements Deviations and the code, at D1. |
+| Agreements and `deal.rs:198`: `Answers::Want { intent_id, version: u32 }` | `{ intent_id, record_id }` ([Q7](#open-questions)). `Answers::Enquiry`, the only other kind, is unchanged. | An intent has no version counter. Its versions are record ids, as `AsListed.record_id` already uses. | Agreements Deviations and the code, at D1. |
 | Intent matching IM-1: an offering's currency entry has "payment method codes" | It also carries the payee. A want's currency entry has no payee. | The payee was on `PaymentTerms` and must go somewhere. | Intent matching, IM-1, at D1. |
+| Intent matching IM-2 and IM-3: a want carries "a category", and O's category must be W's category or under it | A want carries 1 to 8 categories, the common field of every intent. M08F decides whether one matching category is enough. | One shape for the common fields of both kinds. | Intent matching, IM-2 and IM-3, at D1. |
+| Intent matching IM-3 and IM-21: the time filter checks the offering's "validity dates" | The intent record has no validity or expiry field. Only `deal_terms` has a validity, and it is the validity of a quote built from the offering. | M08D adds no field that M08D does not use. | Intent matching, at D1: M08F adds a field or drops the rule. |
 | Intent matching, "Why not `catalog`": "`catalog` is local-only today … making it `public` would put its mailbox and a wire path on the network" | `catalog` is already deployed `public`. The gate is the admit check, and no method is mailbox-eligible. M08D opens three read-only methods through an admit table, and still no mailbox. The argument for a separate `inbox` service stays: `notify` writes, and these methods only read. | Checked in the code. | Intent matching, at D2. |
-| Shop: "the Roym services do not import the `blob-store` interface today" | They all import it, and the native build has `AppBlobStore`. No service calls it yet. | Checked in the code. | Shop Deviations, at D2. |
-| Shop: a record link "carries no host or address. Resolution uses the normal discovery path." | The link stays address-free. The records carry `shop_address` ([Q6](#open-questions)), because no discovery path maps a person's DID to their `catalog`. | A wire call needs a service routing id. | Shop, "Record links", at D3b. |
+| Shop: "the Roym services do not import the `blob-store` interface today" | They all import it, and the native build has `AppBlobStore`. No service calls it yet. | Checked in the code. | Shop, "Problem" and "Images". Done (D0 review fixes). |
+| Shop: a record link "carries no host or address. Resolution uses the normal discovery path." | The link stays address-free. The records carry `shop_address` ([Q6](#open-questions)), and each link has a `shop_address` hint next to it, because no discovery path maps a person's DID to their `catalog`. | A wire call needs a service routing id. | Shop, "Record links". Done (D0 review fixes). |
 | M08D task.md, section 2: the `catalog` methods are at `roym_core/src/method/catalog.rs:27` to `:39` | They are at `roym_catalog/src/api.rs:27` to `:39`. | Line reference. | M08D task.md. Done (D0). |
 | Message forwarding: a record forward carries "a `listing`, a `profile` or a `quote`" | an `intent`, a `profile` or a `quote` | The rename. | Forwarding change and `TERMINOLOGY.md`, at D1. |
 | Extensions: the scheduling `details` hold `listing_id` | `intent_id`; slot ids change value | The rename. | Extensions change, at D1. |
@@ -445,19 +514,20 @@ The owner answered all eight on 2026-11-30 and accepted every recommendation. Th
 
 Mapped to the slices of [M08D task.md](../../milestones/M08D-intents-and-shop/task.md), section 3.
 
-- [ ] **D0 (docs).** This document. Written, and the owner answered its questions (2026-11-30). The M08D task.md links to it, and its line reference is fixed. Still open: the review by a different tool, together with the shop change, before the D1 plan, with a review file next to each.
-- [ ] **D1a: names only** (if the D1 plan finds the clean cut). The [Names](#names) table across `roym_core`, `catalog`, `transaction`, `scheduling`, `directory`, the federated query library, `conversation`'s record forward, the Hub, `roymctl`, the parity harness, `method_contract`, `method_shapes/`, the e2e and demo stories, and the backup bundle. `Answers::Want` to `{ intent_id, record_id }`. IN-1, IN-2.
-- [ ] **D1b: the intent record.** `kind` and the kind table; `Price` and `accepts`; `WantTerms` and `gives`; the refusal codes; `directory.publish` and `publish-to-source` refuse a want; `ready` and `terms_from_offering` with `no-currency-accepted` and `not-an-offering`; service list translations; `SCHEMA_VERSION` bumps; the Hub's quote form fill and the editor's `accepts` section; the stale `catalog` module comment (backlog row). Story 50: the quote form fills from what Bob's offering accepts. IN-3 to IN-10, IN-12, IN-13, IN-17; through them VX-1, IM-1, IM-2 and VX-4 (record), AG-45, AG-48.
-- [ ] **D2: the admit table and `shop_address`.** `catalog`'s `WIRE_REACHABLE` with `shop.image`, the off-node probe test, `shop_address` filled by `intent.set`. IN-14, IN-15 (for `shop.image`), IN-16. The image work itself is the shop change's.
+- [x] **D0 (docs).** This document. Written, and the owner answered its questions (2026-11-30). The M08D task.md links to it, and its line reference is fixed. Reviewed by a different tool together with the shop change ([review.md](review.md), round 1), and the findings folded in.
+- [ ] **D1a: names only** (if the D1 plan finds the clean cut). The [Names](#names) table across `roym_core` (the route row, moderation scope, record forward, backup sections), `catalog`, `transaction`, `scheduling` (and `scheduling.json`), `directory`, `profile`'s report subject, the federated query library, `conversation`'s record forward, the Hub, `roymctl`, the parity harness, `method_contract`, `method_shapes/`, the e2e and demo stories. `Answers::Want` to `{ intent_id, record_id }`. Each changed `SCHEMA_VERSION` goes up. Run `mise run build:roym` before the parity run, because the WASM side loads built components. IN-1, IN-2.
+- [ ] **D1b: the intent record.** `kind` in the record and the id; the kind table; `Price` and `accepts`; `WantTerms` and `gives`; the refusal codes; `intent-too-large`; `directory.publish`, `publish-to-source` and the record forward refuse a want; `intent.list` lists offerings by default; a want does not count against the publication limit; `ready` and `terms_from_offering` with `no-currency-accepted` and `not-an-offering`; service list translations; `shop_address` as an optional field; `SCHEMA_VERSION` bumps; the Hub's quote form fill and the editor's `accepts` section; the stale `catalog` module comment (backlog row). Story 50: the quote form fills from what Bob's offering accepts. IN-3 to IN-10, IN-12, IN-13, IN-17, IN-18; through them VX-1, IM-1, IM-2 and VX-4 (record), AG-45, AG-48.
+- [ ] **D2: the admit table and `shop_address`.** `catalog`'s `WIRE_REACHABLE` with `shop.image`, the `intent_images` collection, the off-node probe test, `shop_address` in the profile and the profile screen, `intent.set` copies it and refuses an offering without it, the Hub's "visible to anyone" note next to `active`. IN-14, IN-15 (for `shop.image`), IN-16. The image work itself is the shop change's.
 - [ ] **D3a: variants in deal terms.** `AsListed.variant`, the three variant refusals, the variant's price and scope in `terms_from_offering`. IN-11; through it the variant part of AG-44.
 - [ ] **D3b:** `shop.resolve` added to the table, inside IN-15's bounds.
 - [ ] **D4:** `shop.browse` added to the table, inside IN-15's bounds.
 - [ ] **D5: close-out.** Every `IN-*` row names its tests. The criteria of other docs in [the ownership table](#criteria-of-other-change-docs-that-this-change-builds) say "Through IN-n". Living docs updated. `status: done`.
 
-**On approval**
+**On approval** (done in the D0 PR)
 
-- [ ] Add a backlog row: the `shop.*` methods have no per-caller rate limit (target TBD, with the exchange's limits in M08F).
-- [ ] Extend the row "Agree as listed refuses some offerings" with offerings that accept no currency ([Q3](#open-questions)).
+- [x] Add a backlog row: the `shop.*` methods have no per-caller rate limit (target TBD, with the exchange's limits in M08F).
+- [x] Extend the row "Agree as listed refuses some offerings" with offerings that accept no currency ([Q3](#open-questions)).
+- [x] Add a backlog row: a want's `Named` area label is free text and can hold an exact address.
 
 ## Decisions
 

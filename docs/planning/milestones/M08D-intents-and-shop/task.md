@@ -20,8 +20,8 @@ Read them first. Each slice below names the change docs it builds part of.
 
 | Change doc | Status | Criteria built here |
 | --- | --- | --- |
-| [roym-intents](../../changes/roym-intents/change.md) | draft (D0). The owner answered its eight questions on 2026-11-30 (all recommendations accepted). No review file yet. | `IN-1` to `IN-17` |
-| [roym-shop](../../changes/roym-shop/change.md) | draft. No review file. | `SH-1` to `SH-16`. `SH-5` is mostly built in M08B (section 2). Browse across many directories through the federated query library is M08F (section 5). |
+| [roym-intents](../../changes/roym-intents/change.md) | draft (D0). The owner answered its eight questions on 2026-11-30 (all recommendations accepted). Review round 1 is folded in ([review.md](../../changes/roym-intents/review.md)). | `IN-1` to `IN-18` |
+| [roym-shop](../../changes/roym-shop/change.md) | draft. Review round 1 is folded in ([review.md](../../changes/roym-shop/review.md)). Its open question 4 (which service makes the outbound shop call) waits for the owner. | `SH-1` to `SH-17`. `SH-5` is mostly built in M08B (section 2). Browse across many directories through the federated query library is M08F (section 5). |
 | [roym-value-exchange](../../changes/roym-value-exchange/change.md) (overview) | draft | `VX-1`, and `VX-4` for the record only, through the intents doc |
 | [roym-agreements](../../changes/roym-agreements/change.md) | done (M08C) | The M08D parts of `AG-44`, `AG-45`, `AG-48` (and `VX-54`) that M08C's task.md, section 5, lists |
 | [roym-intent-matching](../../changes/roym-intent-matching/change.md) | draft | `IM-1`, and `IM-2` for the record only. Everything else is M08F. |
@@ -115,13 +115,15 @@ Change docs: roym-intents, roym-value-exchange (VX-1, VX-4), roym-intent-matchin
 
 ### D2 — Images (M)
 
-- First, a size probe: build `catalog` with the chosen image library for `wasm32-wasip2` and measure it against the 15% limit. If no library builds, or it is over the limit, use the shop doc's fallback: the Hub makes the thumbnail in the browser, and the node checks only the size and the media type. The plan reports the result and the choice.
+- First, a size probe: build `catalog` with the chosen image library for `wasm32-wasip2` and measure it against the 15% limit. If no library builds, or it is over the limit, use the shop doc's fallback: the Hub re-encodes the image and makes the thumbnail in the browser, and the node checks the media type, the size, the pixel limit and that no metadata is left. The plan reports the result and the choice.
 - W2. An owner adds images to an offering. Each image goes to the owner's blob store. The signed record holds the image reference (SH-1, offerings only; storefront images come in D3b).
 - One thumbnail per image, up to the size cap, with its hash in the record (SH-2).
-- W3 and the first read method on it: another node gets a full image by hash, for published, active offerings only. A changed byte fails the hash check, and the Hub does not show the image (SH-3).
+- W3 and the first read method on it (`shop.image`): another node gets a full image by hash, for current active offerings only. A changed byte fails the hash check, and the Hub does not show the image (SH-3).
+- The buyer's side: `directory.shop-call`, the local method that calls another node's `shop.*` methods (SH-17), first for `shop.image`.
+- `shop_address` in the profile and the profile screen; `intent.set` copies it (IN-16).
 - Limits: 8 images per offering, 2 MB each, 32 KB per thumbnail (section 6, question 3).
 - Hub: image upload in the listing editor, and the image on the owner's own listing.
-- Criteria: SH-1 (offerings), SH-2, SH-3.
+- Criteria: SH-1 (offerings), SH-2, SH-3, SH-17 (`shop.image`); IN-14, IN-15, IN-16.
 - Demo: starts story 70 (Bob adds an image to an offering).
 
 Change docs: roym-shop, roym-intents.
@@ -144,9 +146,9 @@ Change docs: roym-shop, roym-intents, roym-agreements.
 - `storefront`: a new signed record type, one current version per participant: name, about text, language tag, images, collections (each a name and an ordered list of offering ids) and featured offerings (SH-8). Storefront images use W2 (the rest of SH-1).
 - The shop name has search keys, so a name in any script is found (the rest of ML-23, backlog row "A shop name in any script has no record and no search keys").
 - Links between offerings by record link, with a relation code (`related`, `accessory`, `alternative`, `part-of`). A link to another participant's offering is verified when it is shown (SH-9).
-- A record resolve read method on W3, so a client can resolve a link at the owner's node.
+- A record resolve read method on W3 (`shop.resolve`), so a client can resolve a link at the owner's node, and `directory.shop-call` accepts it. A link to another participant's record carries that participant's `shop_address` as a signed hint (SH-9).
 - Hub: a storefront editor.
-- Criteria: SH-1 (storefront), SH-8, SH-9, SH-10; ML-23 (the rest).
+- Criteria: SH-1 (storefront), SH-8, SH-9, SH-10, SH-17 (`shop.resolve`); ML-23 (the rest).
 - Demo: none of its own, or a step in story 70 (the plan confirms).
 
 Change docs: roym-shop, roym-multilingual (ML-23).
@@ -154,12 +156,12 @@ Change docs: roym-shop, roym-multilingual (ML-23).
 ### D4 — Browse query (L)
 
 - W5. One browse query: category code with its sub-categories, attribute filters, price range in one currency, area, text, intent kind, sort, page size and cursor (SH-11).
-- On the owner's node: a wire-reachable, read-only browse method on W3 over the owner's own active, published offerings (SH-12).
+- On the owner's node: a wire-reachable, read-only browse method on W3 (`shop.browse`) over the owner's own current active offerings, with a scan limit per call (SH-12). `directory.shop-call` accepts it.
 - At the directory: the same query over published offerings, with attribute and price columns in the projection, and facets: counts per attribute value and per sub-category (SH-13). A category group now finds its children (backlog row). Price and attribute terms become filters (backlog row "`SearchQuery` filters on category, area, free text, `open_to` and `extension` only").
 - Each result is the signed offering, or a projection that names the record and its hash, plus its thumbnail hash and source. The client verifies it as today (SH-14).
-- The directory stores one thumbnail per offering published to it (the first image), so its existing publication limits bound the storage. There is no separate per-member byte cap (SH-4, section 6, question 3).
+- The directory stores one thumbnail per offering published to it (the first image). The thumbnail travels in the publish input, and the directory never calls the publisher. There is no per-member byte cap (SH-4, section 6, question 3). The publication limit bounds only the rate, so a backlog row records the growth.
 - `roymctl roym browse` drives the same answer with no Hub logic (SH-15, the `roymctl` part).
-- Criteria: SH-4, SH-11 to SH-14; SH-15 (`roymctl`).
+- Criteria: SH-4, SH-11 to SH-14; SH-15 (`roymctl`), SH-17 (`shop.browse`).
 - Demo: none (D5 shows it in the Hub).
 
 Change docs: roym-shop.
