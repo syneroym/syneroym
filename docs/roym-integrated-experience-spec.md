@@ -98,7 +98,7 @@ through shared database access.
 | **Web entrypoint** | Every participant's substrate | The UI bundle; nothing else | serves static assets; forwards JSON-RPC to the six services below |
 | **Conversation** | Every participant's substrate | Conversations, messages, delivery state, outbox, group keys, message bodies, and the search index over them. Changes appear on the host event feed (`/_syneroym/events`, ADR-0027) | `open`, `send`, `history`, `conversations`, `delivery-status`, `outbox`, `retry`, `search`, `delete-message`, `transcript-digest`, `group.*`, `export`/`import` |
 | **Profile & Contacts** | Every participant's substrate | Own profile, contact list, favourites, block list, reports | `profile.get/set`, `contacts.*`, `block.*`, `report.*` |
-| **Catalog** | Listing owner's substrate | Listings, prices, service area | `listing.*` (incl. `verify`, `limits`/`set-limits`), `export`/`import` |
+| **Catalog** | Listing owner's substrate | Listings, prices, service area | `intent.*` (incl. `verify`, `limits`/`set-limits`), `export`/`import` |
 | **Scheduling** | The substrate of the party that gives a slot | Availability slots and the seat reservations on them. Only `transaction` calls the reservation hooks, and no other node can | `availability.*`, `export`/`import` (the hooks `reservation.prepare`, `.reserve`, `.confirm` and `.release` are local calls with no route from the Hub) |
 | **Transaction** | Quote author's substrate | Enquiries, quotes/offers, agreements, commitments, settlements, event log, statements. Changes appear on the host event feed (`/_syneroym/events`, ADR-0027) | `enquiry.*`, `quote.*`, `agreement.*`, `payment.*`, `fulfilment.*`, `step.*`, `eventlog.*`, `statement.*`, `deal.*` |
 | **Directory** | SynOrg's substrate, on every installation (deployed everywhere the SynApp is; the column names where the server half *matters*, not where the component lives) — and, on a searcher's own node, that person's list of directories | Member list, published listings, search index, membership credentials, revocations | Server half: `directory.search`, `directory.info`, `directory.publish`, `directory.unpublish`, `member.*`, `credential.*`, `revocation.*`. Client half (local-only, one node's own list of directories and search runs): `directory.add-source`/`remove-source`/`sources`, `directory.find`, `directory.run-envelope` |
@@ -480,7 +480,7 @@ one.
 | Record | Signed by | Proves | Does **not** prove |
 |---|---|---|---|
 | `profile` | The person | Who published this person's card, and the Conversation address they claim | That the person is who they say they are outside this network |
-| `listing` | Listing owner | Who published this offer, and when | That the offer is honest or the listing owner is competent; a listing's stated payee is not agreed terms until an `agreement-receipt` binds it |
+| `intent` | Listing owner | Who published this offer, and when | That the offer is honest or the listing owner is competent; a listing's stated payee is not agreed terms until an `agreement-receipt` binds it |
 | `membership-credential` | SynOrg | This SynOrg approved this listing owner, within a scope, until an expiry date | That the SynOrg vetted them well, or that any other group agrees |
 | `revocation` | SynOrg | This SynOrg withdrew a credential at a stated time. A revocation is permanent; a suspension is a `moderation-decision`, and the searcher's check shows either | That every cached copy is gone |
 | `enquiry` | Counterparty | What the counterparty asked for | — |
@@ -766,7 +766,7 @@ same. It cannot take back an origin or a copy that someone already forwarded.
 forwarded as itself, in a message of its own content type. The record is never
 sent as a deal card, so the receiver's transaction service never files it as a
 deal. It keeps the signature of its author and checks as it does today: the
-client asks the service that owns the record (`listing.verify`,
+client asks the service that owns the record (`intent.verify`,
 `profile.verify-envelope`, or `quote.verify`) and draws the record only when
 that answer says it checks. A forwarded quote carries no disclosures. The
 receiver sees both people of the deal, the currency, the expiry and each
@@ -879,7 +879,7 @@ rule above, which is why building the directory first does not create rework.
   shows its English label, and a code outside the base taxonomy shows as the
   code. So two people who speak different languages search with the same code
   and get the same results.
-- Each signed record with free text (`profile`, `listing`, `enquiry`,
+- Each signed record with free text (`profile`, `intent`, `enquiry`,
   `quote`) says the language of its text. The author may add up to 4 signed
   translations. The Hub shows the version that best matches the reader and
   always lets the reader open the original. The original is what binds.

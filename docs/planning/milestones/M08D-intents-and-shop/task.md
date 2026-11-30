@@ -41,6 +41,20 @@ The intents doc is the module doc for this sub-milestone. It is written in D0 an
 
 **Component size limit.** The M08B rule stays (see [M08B task.md](../M08B-language-and-structure/task.md), section 1). Each slice that changes a `roym_*` crate reports the size of every Roym component for `wasm32-wasip2`, before and after, from one build folder. A component with no new record code may grow by at most 40 KB. A component with new record code may grow by at most 15%. Over a limit, stop and tell the owner. The start values are the "after" column of M08C's C7b table (for example `catalog` 960,811 bytes, `directory` 1,504,735 bytes). The main risk is an image library in `catalog` (D2).
 
+**D1a component sizes** (release `wasm32-wasip2`, one `target/` folder, measured 2026-11-30). The "before" column is the start value above.
+
+| Component | Before (bytes) | D1a after (bytes) | Change (bytes) |
+| --- | --- | --- | --- |
+| `conversation` | 1,068,527 | 1,068,391 | −136 |
+| `profile` | 783,897 | 783,710 | −187 |
+| `transaction` | 2,884,213 | 2,886,246 | +2,033 |
+| `catalog` | 960,811 | 960,538 | −273 |
+| `directory` | 1,504,735 | 1,504,348 | −387 |
+| `scheduling` | 716,840 | 716,632 | −208 |
+| `web` | 311,299 | 311,299 | 0 |
+
+Every component is within its +40 KB limit.
+
 **Parity runs need a fresh WASM build.** The dual-build parity harness loads pre-built `wasm32-wasip2` components. Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 
 ## 2. Facts checked in the code for this plan

@@ -30,6 +30,7 @@ copy-paste block. Every step says what you should see.
 7. **Some stories have no CLI "call" command yet** (row security, messaging). They use the
    browser app, `curl`, or run an existing end-to-end test live. Those tests are listed in the story.
 8. **Build the test binaries the day before** (section 1.1) so nothing compiles on stage.
+9. **Delete the demo node's data folder before the first start on a build with the intent names.** The record's stored names changed, so an older row may fail to read. There is no migration. Use a fresh `$DEMO_HOME` for a clean run.
 
 **How to read the markers**
 
@@ -1343,7 +1344,7 @@ Automated: `mise run demo`. The script is the source of truth. This text may lag
 
 In alice's Hub, **Listings** tab: publish a listing and add one time slot for tomorrow. In
 bob's Hub, send alice an enquiry. In a terminal, alice answers it with a quote for the slot
-(`roymctl roym transaction quote ... --listing-id <LISTING-ID> --slot <SLOT-ID> --schedule
+(`roymctl roym transaction quote ... --intent-id <INTENT-ID> --slot <SLOT-ID> --schedule
 <START>,<END>`). Bob presses **Accept**. When the agreement is formed, alice marks the work as
 started:
 
@@ -1377,7 +1378,7 @@ roymctl --dir "$S1_DIR" --as owner roym directory serve \
   --gateway-url "http://127.0.0.1:$S1_GW" --host "$ROYM1_HOST"
 
 ROYM1_DIRECTORY_DID=$(did_of "$S1_DIR" "member-roym#directory-0")
-roymctl --dir "$S1_DIR" --as owner roym directory publish <LISTING-ID> --to "$ROYM1_DIRECTORY_DID" \
+roymctl --dir "$S1_DIR" --as owner roym directory publish <INTENT-ID> --to "$ROYM1_DIRECTORY_DID" \
   --gateway-url "http://127.0.0.1:$S1_GW" --host "$ROYM1_HOST"
 
 roymctl --dir "$S2_DIR" --as owner roym directory add "$ROYM1_DIRECTORY_DID" --label "Garden Guild" \

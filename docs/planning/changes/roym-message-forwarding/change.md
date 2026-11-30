@@ -245,3 +245,7 @@ From [ADR-0030](../../../decisions/0030-signed-message-origins.md) (2026-11-16).
 ## Close-out
 
 Before merge, update the living docs (integrated spec, requirements, terminology) so they describe the result. Then set `status: done` and fill in `living-docs-touched`. Record anything you postponed in [deferred-backlog.md](../../deferred-backlog.md).
+
+**The intent rename (M08D D1a, 2026-11-30).**
+
+- **The forward types are `intent`, `profile` and `quote`.** A stored forward of the old type `listing` no longer parses after the rename, so the `conversation` schema version goes from 5 to 6.

@@ -300,3 +300,7 @@ The manifest reserves `kind = "insight"`, with a `reads` list (for example `even
 ## Close-out
 
 Before merge, update the living docs (requirements, architecture, integrated spec, developer guide, terminology) so they describe the result. Then set `status: done` and fill in `living-docs-touched`. Record anything you postponed in [deferred-backlog.md](../../deferred-backlog.md).
+
+**The intent rename (M08D D1a, 2026-11-30).**
+
+- **The scheduling `details` field is `intent_id`, not `listing_id`.** The schema id stays `scheduling/slot@1` and the manifest version stays. Every slot id is a digest of the intent id and the window, so every stored slot id changes value; the `scheduling` schema version goes from 1 to 2.
