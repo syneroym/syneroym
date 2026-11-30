@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: started (2026-11-30). The task list is refreshed against `main` at `b953571e`. No slice is planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: started (2026-11-30). The task list is refreshed against `main` at `b953571e`. The owner answered every question in section 6 on 2026-11-30. No slice is planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -12,7 +12,7 @@ Both parts reshape today's `listing` record, so they are built together, once.
 
 Terms: an **intent** is an offering or a want. An **offering** is today's `listing`. A **want** is the mirror of an offering: what a participant needs. See the [Value Exchange](../../changes/roym-value-exchange/change.md) change, section "Terms", and the [shop](../../changes/roym-shop/change.md) change, which defines attribute, facet, variant, collection, storefront and record link.
 
-**Demo** (proposed, owner to confirm, section 6, question 4)**:** a new story `demo/70-roym-shop.spec.ts`. Bob publishes an offering with an image, a fabric attribute and two sizes. Alice opens Bob's shop, filters by size, sees the image, and taps "Agree as listed" on size M. D2 starts the story (the image). D3a adds the attribute and the sizes. D5 adds the shop page, the filter and the tap. D1 extends story 50: the quote form fills from what the offering accepts in return.
+**Demo** (owner confirmed, 2026-11-30, section 6, question 4)**:** a new story `demo/70-roym-shop.spec.ts`. Bob publishes an offering with an image, a fabric attribute and two sizes. Alice opens Bob's shop, filters by size, sees the image, and taps "Agree as listed" on size M. D2 starts the story (the image). D3a adds the attribute and the sizes. D5 adds the shop page, the filter and the tap. D1 extends story 50: the quote form fills from what the offering accepts in return.
 
 ## Change docs
 
@@ -35,7 +35,7 @@ The intents doc is the module doc for this sub-milestone. It is written in D0 an
 | --- | --- | --- | --- |
 | W1 | **Intent record types** in `roym_core`: the kind (`offer` or `want`), in-return terms (`accepts` on an offering, `gives` on a want), the want's fields (category, required attribute values, approximate area, time window, close time, optional budget). | Every later slice; wants and matching in M08F | D1 |
 | W2 | **Image reference** in `roym_core` (`hash`, `media_type`, `width`, `height`, `bytes`, `thumb_hash`, `alt`, `lang`) and the read of an image by hash. | Offerings (D2), storefront (D3b), directory thumbnails (D4), Hub (D5) | D2 |
-| W3 | **Wire read gate on `catalog`**: a named table of read-only methods that other nodes may call, as `directory` has (`roym_core::admit::admit` with `api::WIRE_REACHABLE`, `crates/roym_directory/src/app.rs:218`). Every other `catalog` method stays local-only. The intents doc confirms the place (section 6, question 5). | Image by hash (D2), record resolve (D3b), shop browse (D4) | D2 |
+| W3 | **Wire read gate on `catalog`**: a named table of read-only methods that other nodes may call, as `directory` has (`roym_core::admit::admit` with `api::WIRE_REACHABLE`, `crates/roym_directory/src/app.rs:218`). Every other `catalog` method stays local-only. The intents doc writes its bounds (section 6, question 5). | Image by hash (D2), record resolve (D3b), shop browse (D4) | D2 |
 | W4 | **Record link** grammar and parser (`roym:<owner-did>/<record-type>/<record-id>`), in `roym_core` and the Hub. | Links and collections (D3b), offering page (D5); later evidence (M08G) | D3b |
 | W5 | **Browse query** type and one evaluator over a set of offerings, shared by `catalog` (one shop) and `directory` (many shops). | D4, D5; hard filters in M08F | D4 |
 
@@ -91,9 +91,10 @@ Every slice is one PR that passes `mise run verify`. Sizes are S, M and L, as in
 - It names the record and the methods: whether `listing.*` and `listing_id` keep their names on the wire or become `intent.*` (or `offering.*`). The agreements doc renames `listing_id` and `as_listed` "in place when M08D renames listings to intents" (its section "Where other changes connect"). D0 decides it once, for every service, the Hub and `roymctl`.
 - It says how `PaymentTerms` becomes `accepts` (currency with payment methods, EEPs yes or no, goods or services by category code), and what a want's `gives` and budget are (IM-1, IM-2).
 - It says which in-return terms count as complete terms for `terms_from_listing` (AG-44), and whether `not_limited` is set for the offering or for each variant (AG-45).
-- It confirms the place of the shop's wire read methods (W3), with the security bounds: read-only, published and active offerings only, a size cap per answer.
+- It writes the bounds of the shop's wire read methods on `catalog` (W3, section 6, question 5): read-only, published and active offerings only, a size cap per answer.
+- It records the image limits of section 6, question 3.
 - It records the deviations from the shop and intent-matching docs that section 2 lists.
-- A different tool reviews it before the D1 plan, in a review file next to it.
+- A different tool reviews it, and the shop doc with it, before the D1 plan (section 6, question 6). Each doc gets a review file next to it.
 - Demo: none (docs only).
 
 Change docs: roym-intents (new), roym-value-exchange, roym-intent-matching, roym-agreements, roym-shop.
@@ -118,7 +119,7 @@ Change docs: roym-intents, roym-value-exchange (VX-1, VX-4), roym-intent-matchin
 - W2. An owner adds images to an offering. Each image goes to the owner's blob store. The signed record holds the image reference (SH-1, offerings only; storefront images come in D3b).
 - One thumbnail per image, up to the size cap, with its hash in the record (SH-2).
 - W3 and the first read method on it: another node gets a full image by hash, for published, active offerings only. A changed byte fails the hash check, and the Hub does not show the image (SH-3).
-- Limits: the shop doc's first values (8 images, 2 MB each, 32 KB thumbnails), unless the owner answers otherwise (section 6, question 3).
+- Limits: 8 images per offering, 2 MB each, 32 KB per thumbnail (section 6, question 3).
 - Hub: image upload in the listing editor, and the image on the owner's own listing.
 - Criteria: SH-1 (offerings), SH-2, SH-3.
 - Demo: starts story 70 (Bob adds an image to an offering).
@@ -156,7 +157,7 @@ Change docs: roym-shop, roym-multilingual (ML-23).
 - On the owner's node: a wire-reachable, read-only browse method on W3 over the owner's own active, published offerings (SH-12).
 - At the directory: the same query over published offerings, with attribute and price columns in the projection, and facets: counts per attribute value and per sub-category (SH-13). A category group now finds its children (backlog row). Price and attribute terms become filters (backlog row "`SearchQuery` filters on category, area, free text, `open_to` and `extension` only").
 - Each result is the signed offering, or a projection that names the record and its hash, plus its thumbnail hash and source. The client verifies it as today (SH-14).
-- The directory stores the thumbnails of offerings published to it, within a per-member cap (SH-4, section 6, question 3).
+- The directory stores one thumbnail per offering published to it (the first image), so its existing publication limits bound the storage. There is no separate per-member byte cap (SH-4, section 6, question 3).
 - `roymctl roym browse` drives the same answer with no Hub logic (SH-15, the `roymctl` part).
 - Criteria: SH-4, SH-11 to SH-14; SH-15 (`roymctl`).
 - Demo: none (D5 shows it in the Hub).
@@ -199,17 +200,19 @@ Record each in the change doc's `## Deviations` when its slice is planned.
 | IM-2, VX-4 | The want record and its validation (D1) | Publishing wants, want screens and the public want's approximate area: M08F |
 | IM-3 to IM-21 | The browse query that the hard filters reuse (D4) | M08F |
 | SH-13 (many directories) | One directory (D4) | Browse across many directories through the federated query library: M08F (backlog row "The federated query library runs only `directory.search`") |
-| AG-44, AG-45, VX-54 | The mode in the intent record (D1), variants (D3a), the actions on the offering page (D5) | Per-hour, per-unit, by-quote, before-tax and at-receiver offerings: section 6, question 2. Choosing a slot before the tap: section 6, question 1 |
+| AG-44, AG-45, VX-54 | The mode in the intent record (D1), variants (D3a), the actions on the offering page (D5) | Per-hour, per-unit, by-quote, before-tax and at-receiver offerings: TBD (section 6, question 2). Choosing a slot before the tap: TBD (section 6, question 1). On a slot offering, the offering page shows "Ask" alone, as the directory hit does |
 | ML-26 | Offering, want and storefront display (D5) | Opinions: M08G |
 
 ## 6. Questions for the owner
 
-1. **Choosing a slot before "Agree as listed".** M08C's Value Exchange deviation (VX-54) says choosing a slot before agreeing is "in the deferred backlog, for the offering page in M08D". There was no such row; this PR adds it. Building it needs a new wire read of an owner's free slots, from `scheduling`, which is `private`. The outline did not include it. **Recommendation:** leave it out of M08D. The offering page shows "Ask" alone on a slot offering, as the directory hit does. Target TBD.
-2. **Agree as listed for more offering kinds.** The backlog row "Agree as listed refuses some offerings" targets "M08D or later" (per hour, per unit, by quote, before tax, at the receiver's address). A variant does not carry a quantity or a duration, so M08D does not make these possible on its own. **Recommendation:** M08D lifts none of them. The row's target becomes TBD.
-3. **Image and thumbnail limits.** **Recommendation:** the shop doc's first values: 8 images per offering, 2 MB each, 32 KB per thumbnail. At a directory, one thumbnail per offering (the first image), so the directory's existing publication limits bound its storage. No separate per-member byte cap.
-4. **The demo.** **Recommendation:** story 70 as in the Demo line above, and D1 extends story 50.
-5. **The place of the shop's wire read methods.** **Recommendation:** a named admit table on `catalog` (W3), as `directory` has, with only read-only methods in it. A separate `shop` service would need its own copy of the offerings. D0 writes the bounds.
-6. **A review of the shop doc.** The shop doc is `draft` and has no review file. **Recommendation:** a different tool reviews it together with the intents doc in D0, before the D1 plan, as M08C did for the agreements doc.
+All six were answered on 2026-11-30. The owner accepted each recommendation.
+
+1. **Choosing a slot before "Agree as listed".** M08C's Value Exchange deviation (VX-54) says choosing a slot before agreeing is "in the deferred backlog, for the offering page in M08D". There was no such row; this PR adds it. Building it needs a new wire read of an owner's free slots, from `scheduling`, which is `private`. The outline did not include it. **Answer:** leave it out of M08D. The offering page shows "Ask" alone on a slot offering, as the directory hit does. Target TBD.
+2. **Agree as listed for more offering kinds.** The backlog row "Agree as listed refuses some offerings" targets "M08D or later" (per hour, per unit, by quote, before tax, at the receiver's address). A variant does not carry a quantity or a duration, so M08D does not make these possible on its own. **Answer:** M08D lifts none of them. The row's target becomes TBD.
+3. **Image and thumbnail limits.** **Answer:** the shop doc's first values: 8 images per offering, 2 MB each, 32 KB per thumbnail. At a directory, one thumbnail per offering (the first image), so the directory's existing publication limits bound its storage. No separate per-member byte cap.
+4. **The demo.** **Answer:** story 70 as in the Demo line above, and D1 extends story 50.
+5. **The place of the shop's wire read methods.** **Answer:** a named admit table on `catalog` (W3), as `directory` has, with only read-only methods in it. A separate `shop` service would need its own copy of the offerings. D0 writes the bounds.
+6. **A review of the shop doc.** The shop doc is `draft` and has no review file. **Answer:** a different tool reviews it together with the intents doc in D0, before the D1 plan, as M08C did for the agreements doc.
 
 ## 7. Deferred-backlog rows for M08D
 
@@ -224,10 +227,10 @@ Record each in the change doc's `## Deviations` when its slice is planned.
 | The Hub shows no other person's product unit | §10 | D5 shows it on hits and on the offering page. |
 | The listing form's as-listed texts have no translation rows | §12 | D5 adds them. |
 | Translation hook points for opinions, and offering, want and storefront display | §10 | D5 builds the offering, want and storefront hook points. The row keeps M08G. |
-| Agree as listed refuses some offerings | §10 | Not in M08D, if the owner agrees (section 6, question 2). |
-| A slot offering cannot be agreed as listed from a search hit (new, 2026-11-30) | §12 | Not in M08D, if the owner agrees (section 6, question 1). |
+| Agree as listed refuses some offerings | §10 | Not in M08D (section 6, question 2). Target is now TBD. |
+| A slot offering cannot be agreed as listed from a search hit (new, 2026-11-30) | §12 | Not in M08D (section 6, question 1). Target TBD. |
 | Two instant taps at the same moment can pass the instant cap by one (new, 2026-11-30) | §12 | Not targeted. Recorded because M08C's deviation says it is in the backlog. |
-| More demo stories | §13 | Story 70 (section 6, question 4). |
+| More demo stories | §13 | Story 70, and a step in story 50 (section 6, question 4). The row no longer lists M08D as `TBD at planning`. |
 | Shop media is images only; a shop cannot be opened by a visitor who has no node | §10 | Not in M08D (shop doc non-goals). |
 
 ## 8. Not in this plan

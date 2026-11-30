@@ -16,4 +16,4 @@ The plan and the slice order are in [task.md](task.md). This file records what i
 | D4 | Not started | — | — | — | — | — |
 | D5 | Not started | — | — | — | — | — |
 
-**Milestone start (2026-11-30, Claude Opus 5.5):** `task.md` refreshed against `main` at `b953571e`, and this file created. Six questions for the owner are open in [task.md](task.md), section 6.
+**Milestone start (2026-11-30, Claude Opus 5.5):** `task.md` refreshed against `main` at `b953571e`, and this file created. The owner answered the six questions of [task.md](task.md), section 6, on 2026-11-30 (all recommendations accepted).
