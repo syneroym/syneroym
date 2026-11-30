@@ -57,7 +57,7 @@ pub struct QuoteArgs {
     pub dispute: String,
     #[arg(long)]
     pub expires_hours: u64,
-    #[arg(long = "listing-id")]
+    #[arg(long)]
     pub intent_id: Option<String>,
     #[arg(long)]
     pub slot: Option<String>,
@@ -80,8 +80,8 @@ pub enum TransactionCommands {
         lang: String,
         #[arg(long = "category")]
         categories: Vec<String>,
-        #[arg(long = "listing")]
-        offering: Option<String>,
+        #[arg(long)]
+        intent: Option<String>,
         /// A file holding the offering envelope the person agreed to.
         #[arg(long)]
         as_listed: Option<PathBuf>,
@@ -112,7 +112,6 @@ pub enum TransactionCommands {
     /// Send a signed quote card answering a request.
     Quote(Box<QuoteArgs>),
     /// Answer a waiting as-listed enquiry from the current offering.
-    #[command(name = "from-listing")]
     FromOffering {
         #[arg(long)]
         enquiry: String,
@@ -195,7 +194,7 @@ struct EnquiryParamsArgs<'a> {
     description: Option<&'a str>,
     lang: &'a str,
     categories: &'a [String],
-    offering: Option<&'a str>,
+    intent: Option<&'a str>,
     as_listed: Option<&'a Path>,
     slot: Option<&'a str>,
     slot_window: Option<&'a str>,
@@ -251,8 +250,8 @@ fn build_enquiry_params(args: EnquiryParamsArgs<'_>) -> Result<Value> {
         }
         params["as_listed"] = entry;
     }
-    if let Some(l) = args.offering {
-        params["listing_id"] = json!(l);
+    if let Some(l) = args.intent {
+        params["intent_id"] = json!(l);
     }
     if let Some(n) = args.near {
         params["area"] = parse_near(n)?;
@@ -270,7 +269,7 @@ async fn handle_enquiry(
     description: Option<&str>,
     lang: &str,
     categories: &[String],
-    offering: Option<&str>,
+    intent: Option<&str>,
     as_listed: Option<&Path>,
     slot: Option<&str>,
     slot_window: Option<&str>,
@@ -290,7 +289,7 @@ async fn handle_enquiry(
         description,
         lang,
         categories,
-        offering,
+        intent,
         as_listed,
         slot,
         slot_window,
@@ -440,7 +439,7 @@ fn build_quote_commitments(
         c1["details"] = json!({
             "extension": SCHEDULING_EXTENSION,
             "schema": SCHEDULING_SLOT_SCHEMA,
-            "data": { "listing_id": intent_id.unwrap_or_default(), "slot_id": sl },
+            "data": { "intent_id": intent_id.unwrap_or_default(), "slot_id": sl },
         });
     } else {
         c1["resource_kind"] = json!("goods-or-service");
@@ -622,7 +621,7 @@ pub(super) async fn handle_transaction(
             description,
             lang,
             categories,
-            offering,
+            intent,
             as_listed,
             slot,
             slot_window,
@@ -639,7 +638,7 @@ pub(super) async fn handle_transaction(
                 description.as_deref(),
                 lang,
                 categories,
-                offering.as_deref(),
+                intent.as_deref(),
                 as_listed.as_deref(),
                 slot.as_deref(),
                 slot_window.as_deref(),
@@ -665,7 +664,8 @@ pub(super) async fn handle_transaction(
         TransactionCommands::FromOffering { enquiry, gateway_url, host } => {
             let ctx = RpcCtx { run_as, ucan_path, dir };
             let params = json!({ "enquiry_record_id": enquiry });
-            call_and_print(ctx, gateway_url, host.as_deref(), "quote.from-listing", params).await?;
+            call_and_print(ctx, gateway_url, host.as_deref(), "quote.from-offering", params)
+                .await?;
         }
         TransactionCommands::Decline { quote, note, gateway_url, host } => {
             let ctx = RpcCtx { run_as, ucan_path, dir };
@@ -765,7 +765,7 @@ mod tests {
             description: Some("desc"),
             lang: "HI-latn",
             categories: &[],
-            offering: None,
+            intent: None,
             as_listed: None,
             slot: None,
             slot_window: None,
@@ -784,7 +784,7 @@ mod tests {
             description: Some("desc"),
             lang: "hi_IN",
             categories: &[],
-            offering: None,
+            intent: None,
             as_listed: None,
             slot: None,
             slot_window: None,

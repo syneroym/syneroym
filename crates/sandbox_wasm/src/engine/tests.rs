@@ -467,7 +467,7 @@ async fn test_list_interfaces() {
     let component: Component =
         Component::new(&engine, &wasm_bytes).expect("Failed to compile WASM component");
     for interface in component.component_type().exports(&engine) {
-        println!("Listing interface: {interface:?}");
+        println!("Offering interface: {interface:?}");
     }
 
     match linker.instantiate_async(&mut store, &component).await {

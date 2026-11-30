@@ -38,16 +38,16 @@ fn stub_catalog(host: &TestHost, envelope: &str, record_id: &str, intent_id: &st
     let value = json!({
         "envelope": envelope,
         "record_id": record_id,
-        "listing_id": intent_id,
+        "intent_id": intent_id,
         "status": status,
         "updated_at_secs": 0,
     })
     .to_string();
-    host.on_call("catalog", "listing.get", move |_params| Ok(value.clone()));
+    host.on_call("catalog", "intent.get", move |_params| Ok(value.clone()));
 }
 
 fn stub_catalog_missing(host: &TestHost) {
-    host.on_call("catalog", "listing.get", |_params| Ok("null".to_string()));
+    host.on_call("catalog", "intent.get", |_params| Ok("null".to_string()));
 }
 
 fn enquiry(
@@ -101,7 +101,7 @@ async fn hold(
     v.record_id.expect("record id")
 }
 
-/// Signs a listing owned by this fixture's owner, serves it from the catalog
+/// Signs an offering owned by this fixture's owner, serves it from the catalog
 /// stub, and holds one tap from `peer`.
 pub(super) async fn tap(
     f: &super::TestFixture,
@@ -112,7 +112,7 @@ pub(super) async fn tap(
 ) -> (String, IntentPayload, String) {
     let (envelope, payload) = sign_offering(&f.master, offering(acceptance, cap), now);
     let v = intent::verify_envelope(&envelope, now);
-    let record_id = v.record_id.expect("listing record id");
+    let record_id = v.record_id.expect("intent record id");
     stub_catalog(&f.host, &envelope, &record_id, &payload.intent_id, "active");
     let (env, enquiry_payload) =
         enquiry(peer, &payload.intent_id, consent(&record_id, now + 3_600), 1, now);
@@ -660,7 +660,7 @@ async fn a_changed_offering_answers_from_the_current_version() {
     let payment = changed.payment.as_mut().expect("payment terms");
     payment.amount_minor = Some(9_900);
     let (envelope, changed) = sign_offering(&f.master, changed, now + 10);
-    let record_id = intent::verify_envelope(&envelope, now + 10).record_id.expect("listing record");
+    let record_id = intent::verify_envelope(&envelope, now + 10).record_id.expect("intent record");
     stub_catalog(&f.host, &envelope, &record_id, &changed.intent_id, "active");
 
     let outcome =
@@ -702,7 +702,7 @@ async fn the_answer_quotes_a_slot_without_reserving_it() {
     });
     payload.not_limited = false;
     let (envelope, payload) = sign_offering(&f.master, payload, now);
-    let record_id = intent::verify_envelope(&envelope, now).record_id.expect("listing record");
+    let record_id = intent::verify_envelope(&envelope, now).record_id.expect("intent record");
     stub_catalog(&f.host, &envelope, &record_id, &payload.intent_id, "active");
 
     let window = TimeWindow { earliest_secs: now + 1_000, latest_secs: now + 4_600 };

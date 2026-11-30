@@ -259,7 +259,7 @@ fn run_named_check(
     }
 }
 
-/// `slot_id` is the id derived from `listing_id` and the commitment's window.
+/// `slot_id` is the id derived from `intent_id` and the commitment's window.
 fn slot_matches_window(window: Option<&TimeWindow>, details: &Details) -> Result<(), DealError> {
     let window = window.ok_or_else(|| {
         DealError::SlotDetails("scheduling commitment requires window".to_string())
@@ -271,7 +271,7 @@ fn slot_matches_window(window: Option<&TimeWindow>, details: &Details) -> Result
             .and_then(Value::as_str)
             .ok_or_else(|| DealError::SlotDetails(format!("{key} must be a string")))
     };
-    let intent_id = text("listing_id")?;
+    let intent_id = text("intent_id")?;
     let slot_id = text("slot_id")?;
     if window.latest_secs <= window.earliest_secs {
         return Err(DealError::SlotDetails(

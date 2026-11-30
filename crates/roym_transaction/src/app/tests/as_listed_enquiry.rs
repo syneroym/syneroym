@@ -1,4 +1,4 @@
-//! Service tests for an enquiry that agrees to a listing as listed.
+//! Service tests for an enquiry that agrees to an offering as listed.
 
 use serde_json::json;
 use syneroym_identity::Identity;
@@ -108,7 +108,7 @@ async fn an_offering_of_this_nodes_owner_is_refused() {
 
     let err =
         enquiry_ops::set(&f.host, input(Some(tap(&envelope)), None)).await.expect_err("refused");
-    assert_eq!(error_data(err)["code"], "as-listed-own-listing");
+    assert_eq!(error_data(err)["code"], "as-listed-own-offering");
 }
 
 #[tokio::test]

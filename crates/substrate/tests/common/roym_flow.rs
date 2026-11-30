@@ -59,7 +59,7 @@ pub async fn run_client_loop(node: &Node, query: Value) -> (String, Value) {
 }
 
 pub async fn offering_envelope(node: &Node, intent_id: &str) -> String {
-    let row = node.rpc_ok("listing.get", json!({ "listing_id": intent_id })).await;
+    let row = node.rpc_ok("intent.get", json!({ "intent_id": intent_id })).await;
     row["envelope"].as_str().unwrap().to_string()
 }
 
@@ -86,7 +86,7 @@ pub async fn deliver_one_message(from: &Node, to_label: &str, address: &str, bod
     assert!(delivered, "{} -> {to_label} message must deliver: {body}", from.label);
 }
 
-/// Opens a conversation to the listing owner at `peer_address` and files one
+/// Opens a conversation to the offering owner at `peer_address` and files one
 /// request in it, delivered. Returns `(conversation id, request record id)`.
 pub async fn open_request_conv(
     node: &Node,
@@ -202,7 +202,7 @@ pub async fn send_quote(
 ) -> String {
     let mut terms = terms;
     if !slot_id.is_empty() && !intent_id.is_empty() {
-        terms["listing_id"] = json!(intent_id);
+        terms["intent_id"] = json!(intent_id);
         if let Some(c) =
             terms.get_mut("commitments").and_then(|v| v.as_array_mut()).and_then(|a| a.get_mut(0))
         {
@@ -212,7 +212,7 @@ pub async fn send_quote(
                 "extension": "scheduling",
                 "schema": "scheduling/slot@1",
                 "data": {
-                    "listing_id": intent_id,
+                    "intent_id": intent_id,
                     "slot_id": slot_id,
                 },
                 "extra": []

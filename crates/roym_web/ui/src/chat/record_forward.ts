@@ -7,9 +7,9 @@ import { openForwardPicker } from "./forward_picker";
 /** The content type of a message that forwards a signed Roym record. */
 export const RECORD_FORWARD_CONTENT_TYPE = "application/vnd.roym.record-forward+json";
 
-export type RecordForwardType = "listing" | "profile" | "quote";
+export type RecordForwardType = "intent" | "profile" | "quote";
 
-const RECORD_FORWARD_TYPES: RecordForwardType[] = ["listing", "profile", "quote"];
+const RECORD_FORWARD_TYPES: RecordForwardType[] = ["intent", "profile", "quote"];
 
 export interface RecordForwardBody {
   record_forward_version: number;
@@ -49,8 +49,8 @@ export function isRecordForwardType(value: string | undefined): value is RecordF
 /** The service that owns a record type is the one that checks it. */
 async function verifyRecord(type: RecordForwardType, envelope: string): Promise<Verdict> {
   switch (type) {
-    case "listing":
-      return call<Verdict>("listing.verify", { envelope });
+    case "intent":
+      return call<Verdict>("intent.verify", { envelope });
     case "profile":
       return call<Verdict>("profile.verify-envelope", { envelope });
     case "quote":
@@ -60,7 +60,7 @@ async function verifyRecord(type: RecordForwardType, envelope: string): Promise<
 
 function headingFor(type: RecordForwardType): string {
   switch (type) {
-    case "listing":
+    case "intent":
       return t("record-forward-listing-heading");
     case "profile":
       return t("record-forward-profile-heading");
@@ -187,7 +187,7 @@ function renderVerified(
   verdict: Verdict,
 ): void {
   switch (type) {
-    case "listing":
+    case "intent":
       renderListing(box, verdict.payload);
       break;
     case "profile":

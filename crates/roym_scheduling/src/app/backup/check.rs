@@ -22,7 +22,7 @@ fn record_parts(record: &Value) -> Result<(&str, &Value), Response> {
     Ok((id, payload))
 }
 
-/// Slot rows: each parses, and its id is the one its listing and window give.
+/// Slot rows: each parses, and its id is the one its offering and window give.
 pub(super) fn availability_rows(records: &[Value]) -> Result<Vec<(String, Value)>, Response> {
     let mut out = Vec::with_capacity(records.len());
     for record in records {

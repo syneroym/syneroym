@@ -52,7 +52,6 @@ pub(crate) struct Resolved {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct AsListedRow {
     pub(crate) enquiry_record_id: String,
-    #[serde(rename = "listing_id")]
     pub(crate) intent_id: String,
     pub(crate) conversation: String,
     pub(crate) envelope: String,
@@ -100,7 +99,7 @@ pub(crate) async fn resolve<H: AppHost>(
     };
     if issuer == owner {
         return Err(refusal(
-            "as-listed-own-listing",
+            "as-listed-own-offering",
             "this node's owner issued the offering, so the enquiry would be to itself",
         ));
     }
@@ -144,7 +143,7 @@ pub(crate) async fn resolve<H: AppHost>(
 }
 
 /// Stores the tap's row, keyed by the enquiry's record id. The payload is
-/// read from the signed enquiry so the listing and the consent cannot drift
+/// read from the signed enquiry so the offering and the consent cannot drift
 /// from what was signed.
 pub(crate) async fn store<H: AppHost>(
     host: &H,
@@ -175,7 +174,7 @@ pub(crate) async fn store<H: AppHost>(
     put_row(host, AS_LISTED, record_id, &row).await.map_err(Response::internal_error)
 }
 
-/// The refusal `terms_from_listing` gave, as `enquiry.set` reports it.
+/// The refusal `terms_from_offering` gave, as `enquiry.set` reports it.
 fn as_listed_refusal(e: NotComplete) -> Response {
     Response::invalid_params(format!("as-listed-not-complete: {}", e.code()))
         .with_data(json!({ "code": "as-listed-not-complete", "reason": e.code() }))

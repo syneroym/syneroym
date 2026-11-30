@@ -13,9 +13,9 @@ use super::{
     trust_harness::{claimed_issuer_did, offering_owner_did, trust_issuer_did},
 };
 
-const SEARCHER_SEARCH_HIT: &str = "the one listing the trust source serves";
+const SEARCHER_SEARCH_HIT: &str = "the one offering the trust source serves";
 
-/// Adds `target` as a source, searches it and asks it for the listing owner's
+/// Adds `target` as a source, searches it and asks it for the offering owner's
 /// standing, on both builds. Returns `(search hit's membership verdict,
 /// check-standing's reply)`, having asserted the two builds agree.
 async fn canned_verdicts(h: &Harness, target: &str) -> (Value, Value) {
@@ -23,7 +23,7 @@ async fn canned_verdicts(h: &Harness, target: &str) -> (Value, Value) {
     assert_eq!(stripped(&mw), stripped(&mn));
     let hits = mw["result"]["hits"].as_array().unwrap();
     assert_eq!(hits.len(), 1, "{SEARCHER_SEARCH_HIT}: {mw}");
-    assert_eq!(hits[0]["verified"], true, "the listing itself is genuine: {mw}");
+    assert_eq!(hits[0]["verified"], true, "the offering itself is genuine: {mw}");
     let sources = hits[0]["sources"].as_array().unwrap();
     assert_eq!(sources.len(), 1, "{mw}");
     let search_verdict = sources[0]["membership"].clone();
@@ -50,7 +50,7 @@ async fn scenario_182_a_searcher_sees_valid_membership_per_source_parity() {
     let (_rw, _rn, mw, mn) = fan_out(&h, &["did:key:hForeignWire", "did:key:hForeignWire2"]).await;
     assert_eq!(stripped(&mw), stripped(&mn));
     let hits = mw["result"]["hits"].as_array().unwrap();
-    assert_eq!(hits.len(), 1, "one listing, two sources: {mw}");
+    assert_eq!(hits.len(), 1, "one offering, two sources: {mw}");
     let issuer_of = |directory: &str| {
         let sources = hits[0]["sources"].as_array().unwrap();
         let s = sources.iter().find(|s| s["directory"] == directory).expect("source present");
@@ -84,7 +84,7 @@ async fn scenario_183_a_forged_credential_is_refused_on_the_searchers_node_parit
     assert_eq!(search["issuer"], json!(trust_issuer_did(control)), "{search}");
     assert_eq!(standing["verdict"]["state"], "valid", "{standing}");
 
-    // A validly signed listing, and a credential whose signature is the
+    // A validly signed offering, and a credential whose signature is the
     // *peer's*, not the pinned issuer's.
     let forged = "did:key:hTrustForged";
     let (search, standing) = canned_verdicts(&h, forged).await;
@@ -111,9 +111,9 @@ async fn scenario_185_a_directory_asserting_an_out_of_scope_credential_does_not_
     let (search, standing) = canned_verdicts(&h, target).await;
     assert_eq!(search["state"], "out-of-scope", "{search}");
     assert_eq!(search["outside"], json!(["gardening"]), "names the category: {search}");
-    // A listing-free membership check does not judge scope: the credential
+    // An offering-free membership check does not judge scope: the credential
     // is real and current, so it stays `valid` there. Scope is the
-    // listing's question, asked only on a search hit.
+    // offering's question, asked only on a search hit.
     assert_eq!(standing["verdict"]["state"], "valid", "{standing}");
 }
 

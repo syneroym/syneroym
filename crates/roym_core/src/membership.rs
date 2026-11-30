@@ -70,11 +70,7 @@ pub enum ModerationAction {
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum ModerationScope {
     Membership,
-    #[serde(rename = "listing")]
-    Intent {
-        #[serde(rename = "listing_id")]
-        intent_id: String,
-    },
+    Intent { intent_id: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -153,7 +149,7 @@ pub enum MembershipVerdict {
 
 /// What is being judged. `categories`/`areas` are `None` when the caller
 /// does not judge scope (the directory's search filter, and a
-/// listing-free membership check).
+/// offering-free membership check).
 #[derive(Debug, Clone, Copy)]
 pub struct IntentRef<'a> {
     pub intent_id: &'a str,
@@ -459,7 +455,7 @@ fn active_suspension(
 
 /// `(Named, Named)` compares labels; a `Named` paired with a geometric
 /// area cannot show containment either way, so it counts as outside; two
-/// geometric areas fall back to *intersects* (a listing area that pokes
+/// geometric areas fall back to *intersects* (an offering area that pokes
 /// outside the SynOrg's area still counts as in scope -- a known
 /// limitation, not a bug, tracked in the deferred backlog).
 fn area_within(offering_area: &Area, scope_area: &Area) -> bool {
@@ -559,7 +555,7 @@ pub fn evaluate(evidence: &MembershipEvidence, input: &CheckInput<'_>) -> Member
     }
 }
 
-/// The time window in which one listing of this member may appear in
+/// The time window in which one offering of this member may appear in
 /// this directory's search, as `(listed_from_secs, listed_until_secs)`.
 /// `(0, 0)` means "not listed". Used only by the directory on its own
 /// evidence, so the search filter can run at the host.

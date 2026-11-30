@@ -58,7 +58,7 @@ async fn hold_enquiry(
         enquiry_id: enquiry_id.clone(),
         conversation: CONVERSATION.to_string(),
         sequence: 1,
-        intent_id: Some("lst_tap".to_string()),
+        intent_id: Some("int_tap".to_string()),
         categories: Vec::new(),
         description: None,
         as_listed: Some(AsListed {
@@ -145,7 +145,7 @@ pub(super) struct Tap {
 pub(super) fn tap(owner: &Identity, now: u64) -> Tap {
     let (envelope, payload) = sign_offering(owner, offering_payload(PaymentModel::Fixed), now);
     let verdict = intent::verify_envelope(&envelope, now);
-    let record_id = verdict.record_id.expect("listing record");
+    let record_id = verdict.record_id.expect("intent record");
     let consent = AsListed {
         record_id: record_id.clone(),
         slot: None,
@@ -166,7 +166,7 @@ async fn hold_tap(
 ) {
     let row = AsListedRow {
         enquiry_record_id: enquiry_record.to_string(),
-        intent_id: "lst_tap".to_string(),
+        intent_id: "int_tap".to_string(),
         conversation: CONVERSATION.to_string(),
         envelope: tap.envelope.clone(),
         record_id: tap.record_id.clone(),

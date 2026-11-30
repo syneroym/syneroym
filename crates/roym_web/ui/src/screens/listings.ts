@@ -22,7 +22,7 @@ import { categoryPicker } from "../taxonomy/category_picker";
 import { methodLabel, PAYMENT_METHODS, unitLabel, UNITS } from "../taxonomy/taxonomy";
 
 interface ListingListRow {
-  listing_id: string;
+  intent_id: string;
   slug: string;
   title: string;
   status: string;
@@ -101,8 +101,8 @@ export async function renderListings(container: HTMLElement) {
     into.appendChild(text("h3", t("listing-your-heading")));
     let rows: ListingListRow[] = [];
     try {
-      const res = await call<{ listings: ListingListRow[] }>("listing.list");
-      rows = res.listings;
+      const res = await call<{ intents: ListingListRow[] }>("intent.list");
+      rows = res.intents;
     } catch (err) {
       into.appendChild(text("p", t("listing-load-failed", { detail: errText(err) })));
       return;
@@ -139,8 +139,8 @@ function listingRow(row: ListingListRow, reload: () => Promise<void>): HTMLEleme
   const fillHistory = refiller(historyHost, async (into: DocumentFragment, show: boolean) => {
     if (!show) return;
     try {
-      const res = await call<{ history: string[] }>("listing.history", {
-        listing_id: row.listing_id,
+      const res = await call<{ history: string[] }>("intent.history", {
+        intent_id: row.intent_id,
       });
       res.history.forEach((envStr, i) => {
         const env = JSON.parse(envStr) as {
@@ -172,7 +172,7 @@ function listingRow(row: ListingListRow, reload: () => Promise<void>): HTMLEleme
   withdrawBtn.onclick = async () => {
     withdrawBtn.disabled = true;
     try {
-      await call("listing.withdraw", { listing_id: row.listing_id });
+      await call("intent.withdraw", { intent_id: row.intent_id });
       await reload();
     } catch (err) {
       withdrawBtn.disabled = false;
@@ -183,9 +183,9 @@ function listingRow(row: ListingListRow, reload: () => Promise<void>): HTMLEleme
   };
 
   wrap.append(historyBtn, withdrawBtn, historyHost);
-  wrap.appendChild(asListedStatus(row.listing_id));
-  wrap.appendChild(publishToDirectory(row.listing_id));
-  wrap.appendChild(availabilityEditor(row.listing_id));
+  wrap.appendChild(asListedStatus(row.intent_id));
+  wrap.appendChild(publishToDirectory(row.intent_id));
+  wrap.appendChild(availabilityEditor(row.intent_id));
   return wrap;
 }
 
@@ -208,7 +208,7 @@ function asListedStatus(listingId: string): HTMLElement {
   void (async () => {
     let status: AsListedStatus;
     try {
-      status = await call("deal.as-listed-status", { listing_id: listingId });
+      status = await call("deal.as-listed-status", { intent_id: listingId });
     } catch {
       // The transaction service is not reachable, or this build does not
       // know the method. Nothing to show.
@@ -280,7 +280,7 @@ function publishToDirectory(listingId: string): HTMLElement {
     if (!source) return;
     btn.disabled = true;
     try {
-      await call("directory.publish-to-source", { source, listing_id: listingId });
+      await call("directory.publish-to-source", { source, intent_id: listingId });
       status.textContent = t("listing-published");
     } catch (err) {
       status.textContent = t("listing-not-published", {
@@ -644,12 +644,12 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
     }
     saveBtn.disabled = true;
     try {
-      const res = await call<{ listing_id: string; record_id: string; version_count: number }>(
-        "listing.set",
+      const res = await call<{ intent_id: string; record_id: string; version_count: number }>(
+        "intent.set",
         params,
       );
       result.textContent = t("listing-saved", {
-        id: res.listing_id,
+        id: res.intent_id,
         version: String(res.version_count),
         record: res.record_id,
       });
@@ -684,7 +684,7 @@ function availabilityEditor(listingId: string): HTMLElement {
     try {
       const res = await call<{
         slots: Array<{ slot_id: string; start_secs: number; end_secs: number; capacity: number }>;
-      }>("availability.list", { listing_id: listingId });
+      }>("availability.list", { intent_id: listingId });
       for (const s of res.slots) {
         const line = document.createElement("div");
         line.className = "slot-line";
@@ -710,7 +710,7 @@ function availabilityEditor(listingId: string): HTMLElement {
     err.textContent = "";
     try {
       const slot = slotFromLocalDatetimes(start.value, end.value, capacity.value);
-      await call("availability.set", { listing_id: listingId, slots: [slot] });
+      await call("availability.set", { intent_id: listingId, slots: [slot] });
       await reloadSlots();
     } catch (e) {
       err.textContent = errText(e);
@@ -759,7 +759,7 @@ function buildVerifyBox(): HTMLElement {
         issuer?: string;
         conversation_address?: string;
         status?: string;
-      }>("listing.verify", verifyParams(area.value));
+      }>("intent.verify", verifyParams(area.value));
       if (res.verified) {
         out.appendChild(text("p", t("listing-verified"), "verify-ok"));
         out.appendChild(text("div", t("listing-verify-issuer", { issuer: res.issuer ?? "" })));

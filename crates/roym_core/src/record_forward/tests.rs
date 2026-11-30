@@ -3,7 +3,7 @@ use serde_json::json;
 use super::*;
 
 fn envelope() -> String {
-    json!({ "envelope_version": 1, "record_type": "listing" }).to_string()
+    json!({ "envelope_version": 1, "record_type": "intent" }).to_string()
 }
 
 #[test]
@@ -13,7 +13,7 @@ fn a_forwarded_record_body_round_trips_through_its_bytes() {
     let read = RecordForwardBody::parse(&bytes).unwrap();
     assert_eq!(read, body);
     assert_eq!(read.record_forward_version, 1);
-    assert_eq!(read.record_type, "listing");
+    assert_eq!(read.record_type, "intent");
 }
 
 #[test]
@@ -33,7 +33,7 @@ fn a_type_that_is_not_offered_is_refused() {
 fn another_body_version_is_refused() {
     let bytes = json!({
         "record_forward_version": 2,
-        "record_type": "listing",
+        "record_type": "intent",
         "envelope": envelope(),
     })
     .to_string();

@@ -48,7 +48,7 @@ interface signing {
     record record-draft {
         /// The record body's own schema version. Never 0.
         version: u32,
-        /// `listing`, `quote`, ... Lowercase ASCII letters, digits and
+        /// `intent`, `quote`, ... Lowercase ASCII letters, digits and
         /// `-`, 1 to 64 bytes. The host checks the shape, not the
         /// vocabulary: which types exist is the app's to decide.
         record-type: string,

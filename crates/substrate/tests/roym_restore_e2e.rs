@@ -167,7 +167,7 @@ async fn boot_restore_cluster(
 
     let offering = node_y
         .rpc_ok(
-            "listing.set",
+            "intent.set",
             json!({
                 "title": "Deep clean",
                 "summary": "One-off deep clean",
@@ -180,14 +180,14 @@ async fn boot_restore_cluster(
             }),
         )
         .await;
-    let intent_id = offering["listing_id"].as_str().unwrap().to_string();
+    let intent_id = offering["intent_id"].as_str().unwrap().to_string();
     let slot_start = 1_800_000_000_u64;
     let slot_end = slot_start + 3600;
     let avail = node_y
         .rpc_ok(
             "availability.set",
             json!({
-                "listing_id": intent_id,
+                "intent_id": intent_id,
                 "slots": [
                     { "start_secs": slot_start, "end_secs": slot_end, "capacity": 1 },
                     { "start_secs": slot_start + 7200, "end_secs": slot_end + 7200, "capacity": 1 },
@@ -267,7 +267,7 @@ async fn setup_scheduled_transaction(
                             "details": {
                                 "extension": "scheduling",
                                 "schema": "scheduling/slot@1",
-                                "data": { "listing_id": intent_id, "slot_id": slot_id },
+                                "data": { "intent_id": intent_id, "slot_id": slot_id },
                                 "extra": []
                             },
                             "location": { "where": "at-receiver", "address": "1 Kitchen Way" },
@@ -285,7 +285,7 @@ async fn setup_scheduled_transaction(
                             "fees_minor": 0,
                         }
                     ],
-                    "listing_id": intent_id,
+                    "intent_id": intent_id,
                     "scope": { "lang": "en", "text": description },
                     "cancellation_terms": { "lang": "en", "text": "24 hours notice required" },
                     "refund_terms": { "lang": "en", "text": "Full refund if work not completed" },

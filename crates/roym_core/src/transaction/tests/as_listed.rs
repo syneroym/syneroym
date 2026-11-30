@@ -8,12 +8,12 @@ use crate::{
     intent,
 };
 
-const INTENT_ID: &str = "lst_as_listed";
+const INTENT_ID: &str = "int_as_listed";
 const WINDOW: TimeWindow = TimeWindow { earliest_secs: 10_000, latest_secs: 13_600 };
 
 fn consent(valid_until_secs: u64) -> AsListed {
     AsListed {
-        record_id: "rec_listing_version".to_string(),
+        record_id: "rec_intent_version".to_string(),
         slot: None,
         variant: None,
         valid_until_secs,
@@ -39,7 +39,7 @@ fn payload(issuer: &str, as_listed: Option<AsListed>) -> EnquiryPayload {
 fn as_listed_needs_an_offering() {
     let mut p = payload("did:key:zAsker", Some(consent(2_000)));
     p.intent_id = None;
-    assert_eq!(p.validate().expect_err("refused").code(), Some("as-listed-needs-listing"));
+    assert_eq!(p.validate().expect_err("refused").code(), Some("as-listed-needs-offering"));
 }
 
 #[test]

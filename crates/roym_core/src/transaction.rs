@@ -2,7 +2,7 @@
 //! the exact terms the quote author offered, and each party's attestation
 //! that they accepted those terms.
 //!
-//! Every number here is an integer, for the reason `listing` states:
+//! Every number here is an integer, for the reason `offering` states:
 //! a signed payload may hold no number that is not an integer, so money
 //! is minor units with an explicit currency and geography is
 //! micro-degrees.
@@ -139,11 +139,10 @@ pub struct EnquiryPayload {
     /// The nth enquiry this issuer made in this conversation, from 1.
     pub sequence: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "listing_id")]
     pub intent_id: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub categories: Vec<String>,
-    /// Required unless `as_listed` is set: a tap agrees to the listing, not to
+    /// Required unless `as_listed` is set: a tap agrees to the offering, not to
     /// words the person typed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<LocalText>,

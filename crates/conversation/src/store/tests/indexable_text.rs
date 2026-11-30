@@ -144,7 +144,7 @@ fn a_forwarded_record_body_is_not_indexed() {
     let conv = s.get_or_create_direct("did:key:zPeer", "conv:ix-5", 1_000).unwrap();
     let body = serde_json::json!({
         "record_forward_version": 1,
-        "record_type": "listing",
+        "record_type": "intent",
         "envelope": "{\"payload\":{\"title\":\"Garden fence\"}}",
     })
     .to_string()

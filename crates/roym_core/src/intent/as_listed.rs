@@ -1,8 +1,8 @@
-//! The listing fields that make "agree as listed" possible: how the owner
+//! The offering fields that make "agree as listed" possible: how the owner
 //! answers, how many instant agreements the offering may hold, and the texts
-//! a quote built from the listing carries.
+//! a quote built from the offering carries.
 //!
-//! Each field is left out of the signed payload at its default, so a listing
+//! Each field is left out of the signed payload at its default, so an offering
 //! that sets none of them signs the same bytes it did before.
 
 use std::collections::HashSet;
@@ -25,9 +25,9 @@ mod tests;
 
 /// The most open instant agreements one offering may hold.
 pub const MAX_INSTANT_CAP: u16 = 500;
-/// The cap a listing gets when it names none.
+/// The cap an offering gets when it names none.
 pub const DEFAULT_INSTANT_CAP: u16 = 20;
-/// The longest a quote built from a listing may stay valid.
+/// The longest a quote built from an offering may stay valid.
 pub const MAX_INTENT_QUOTE_VALID_SECS: u64 = 7 * 86_400;
 
 /// Whether the owner answers a tap at once or confirms each one.
@@ -47,7 +47,7 @@ pub enum PaymentTiming {
     AfterWork,
 }
 
-/// The texts and the validity a quote built from this listing carries.
+/// The texts and the validity a quote built from this offering carries.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OfferingDealTerms {
@@ -75,7 +75,7 @@ pub(crate) fn is_default_cap(value: &u16) -> bool {
     *value == DEFAULT_INSTANT_CAP
 }
 
-/// Why a listing cannot become the terms of a quote without a person filling
+/// Why an offering cannot become the terms of a quote without a person filling
 /// the gaps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotComplete {
@@ -85,7 +85,7 @@ pub enum NotComplete {
     SlotRequired,
     SlotNotOffered,
     NoDealTerms,
-    /// The listing names an extension this build does not know, so it cannot
+    /// The offering names an extension this build does not know, so it cannot
     /// say what the owner's commitment would carry.
     ExtensionUnknown,
     OfferingNotActive,
@@ -107,15 +107,15 @@ impl NotComplete {
             Self::SlotNotOffered => "slot-not-offered",
             Self::NoDealTerms => "no-deal-terms",
             Self::ExtensionUnknown => "extension-unknown",
-            Self::OfferingNotActive => "listing-not-active",
+            Self::OfferingNotActive => "offering-not-active",
             Self::QuoteTooLarge => "quote-too-large",
             Self::Invalid(code) => code,
         }
     }
 }
 
-/// The listing-only part: what a directory can decide without a slot or a
-/// clock. It runs the same first refusals as [`terms_from_listing`].
+/// The offering-only part: what a directory can decide without a slot or a
+/// clock. It runs the same first refusals as [`terms_from_offering`].
 pub fn as_listed_ready(offering: &IntentPayload) -> Result<(), NotComplete> {
     ready(offering).map(|_| ())
 }
@@ -156,7 +156,7 @@ fn fixed_payment(offering: &IntentPayload) -> Result<&PaymentTerms, NotComplete>
 
 impl IntentPayload {
     /// The rules of the "agree as listed" section. Runs inside
-    /// [`ListingPayload::validate`], so `listing.set` and every verifier
+    /// [`IntentPayload::validate`], so `intent.set` and every verifier
     /// apply them.
     pub(crate) fn validate_as_listed(&self) -> Result<(), IntentError> {
         if self.acceptance == Acceptance::Instant {

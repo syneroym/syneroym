@@ -1,5 +1,5 @@
 {
-  "listing_id": "string",
+  "intent_id": "string",
   "record_id": "string",
   "version_count": "number"
 }

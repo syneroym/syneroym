@@ -1,4 +1,4 @@
 {
-  "listing_id": "string",
+  "intent_id": "string",
   "unpublished": "boolean"
 }

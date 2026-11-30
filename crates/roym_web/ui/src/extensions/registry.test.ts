@@ -44,7 +44,7 @@ describe("the Hub's list of extensions", () => {
   it("finds a schema and a step type", () => {
     const ext = { id: "scheduling", version: 1 };
     expect(detailsSchema(ext, "scheduling/slot@1")?.fields.map((f) => f.name)).toEqual([
-      "listing_id",
+      "intent_id",
       "slot_id",
     ]);
     expect(detailsSchema(ext, "scheduling/other@1")).toBeUndefined();
@@ -54,15 +54,15 @@ describe("the Hub's list of extensions", () => {
 
 describe("the message ids", () => {
   it("are derived as the node derives them", () => {
-    expect(fieldLabelId("scheduling", "scheduling/slot@1", "listing_id")).toBe(
-      "ext-scheduling-slot-listing-id",
+    expect(fieldLabelId("scheduling", "scheduling/slot@1", "intent_id")).toBe(
+      "ext-scheduling-slot-intent-id",
     );
     expect(stepNameId("scheduling", "scheduling/started")).toBe("ext-scheduling-step-started");
     expect(choiceLabelId("a-b", "a-b/some_form@2", "kind_of", "big-one")).toBe(
       "ext-a-b-some-form-kind-of-big-one",
     );
     expect(allManifestMessageIds()).toEqual([
-      "ext-scheduling-slot-listing-id",
+      "ext-scheduling-slot-intent-id",
       "ext-scheduling-slot-slot-id",
       "ext-scheduling-step-started",
       "ext-poll-widget-single",
@@ -82,7 +82,7 @@ describe("the message ids", () => {
   it("are keyed by field name, and by field and choice, for a schema", () => {
     const ids = labelIds({ id: "scheduling", version: 1 }, "scheduling/slot@1");
     expect([...ids.entries()]).toEqual([
-      ["listing_id", "ext-scheduling-slot-listing-id"],
+      ["intent_id", "ext-scheduling-slot-intent-id"],
       ["slot_id", "ext-scheduling-slot-slot-id"],
     ]);
     expect(labelIds({ id: "future", version: 1 }, "future/x@1").size).toBe(0);

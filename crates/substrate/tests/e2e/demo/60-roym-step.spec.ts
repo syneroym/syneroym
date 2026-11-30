@@ -75,7 +75,7 @@ test('Roym step story: the giver marks work started and both Hubs show the card'
       await expect(row.locator('.slot-line')).toHaveCount(1, { timeout: 15_000 });
 
       // The slot id and its window come from the node, so the quote names the slot exactly.
-      const slots = await rpcCall(page, 'availability.list', { listing_id: listingId });
+      const slots = await rpcCall(page, 'availability.list', { intent_id: listingId });
       const added = slots.result?.slots?.[0];
       expect(added?.slot_id, 'the node lists the slot').toBeTruthy();
       process.env.DEMO_STEP_LISTING_ID = listingId;

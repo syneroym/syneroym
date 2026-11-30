@@ -32,8 +32,8 @@ fn test_refused_row(source: &str, intent_id: &str, record_id: &str, reason: &str
 
 #[test]
 fn newer_version_wins_inside_one_source() {
-    let row1 = test_row("did:key:s1", "listing_1", "rec_v1", 100);
-    let row2 = test_row("did:key:s1", "listing_1", "rec_v2", 200);
+    let row1 = test_row("did:key:s1", "intent_1", "rec_v1", 100);
+    let row2 = test_row("did:key:s1", "intent_1", "rec_v2", 200);
 
     let res = merge_rows(vec![row1, row2], Vec::new(), 300);
     assert_eq!(res.hits.len(), 1);
@@ -72,7 +72,7 @@ fn the_page_is_cut_at_the_total_cap_and_says_so() {
         for l in 0..10 {
             rows.push(test_row(
                 &format!("did:key:s{s}"),
-                &format!("listing_{s}_{l}"),
+                &format!("intent_{s}_{l}"),
                 &format!("rec_{s}_{l}"),
                 100,
             ));
@@ -86,8 +86,8 @@ fn the_page_is_cut_at_the_total_cap_and_says_so() {
 
 #[test]
 fn the_same_offering_from_two_sources_is_one_hit_with_two_sources() {
-    let a = test_row("did:key:sA", "listing_shared", "rec_a", 100);
-    let b = test_row("did:key:sB", "listing_shared", "rec_b", 200);
+    let a = test_row("did:key:sA", "intent_shared", "rec_a", 100);
+    let b = test_row("did:key:sB", "intent_shared", "rec_b", 200);
 
     let res = merge_rows(vec![a, b], Vec::new(), 300);
     assert_eq!(res.hits.len(), 1);
@@ -168,7 +168,7 @@ fn an_empty_input_gives_an_empty_page() {
 fn winning_row_language_and_translations_propagate_to_hit() {
     use syneroym_roym_core::{intent::IntentTranslation, lang::LangTag};
 
-    let mut row = test_row("did:key:sA", "listing_lang", "rec_lang", 100);
+    let mut row = test_row("did:key:sA", "intent_lang", "rec_lang", 100);
     row.lang = "hi".to_string();
     row.translations = vec![IntentTranslation {
         lang: LangTag::parse_canonical("en").unwrap(),

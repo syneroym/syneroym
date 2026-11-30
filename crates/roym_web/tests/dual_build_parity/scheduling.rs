@@ -3,14 +3,14 @@ use syneroym_roym_core::{backup::Bundle, services};
 
 use super::{fixtures::*, helpers::*};
 
-const INTENT_ID: &str = "lst_parity_slots";
+const INTENT_ID: &str = "int_parity_slots";
 
 /// The id of a slot with `capacity` seats, stored on both builds.
 async fn seeded_slot(h: &Harness, capacity: u32) -> String {
     let (w, n) = both_rpc(
         h,
         "availability.set",
-        json!({ "listing_id": INTENT_ID, "slots": [
+        json!({ "intent_id": INTENT_ID, "slots": [
             { "start_secs": 1_000_000, "end_secs": 1_003_600, "capacity": capacity }
         ] }),
     )
@@ -23,7 +23,7 @@ fn details(slot_id: &str) -> Value {
     json!({
         "extension": "scheduling",
         "schema": "scheduling/slot@1",
-        "data": { "listing_id": INTENT_ID, "slot_id": slot_id },
+        "data": { "intent_id": INTENT_ID, "slot_id": slot_id },
     })
 }
 

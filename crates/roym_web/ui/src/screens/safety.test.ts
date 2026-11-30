@@ -46,7 +46,7 @@ describe("the report list", () => {
     await activateWith("hi", { hi: async () => HINDI });
     const rows = await reportRows([
       report("constructor", "toString", "__proto__"),
-      report("new-kind", "listing", "open"),
+      report("new-kind", "intent", "open"),
     ]);
     expect(rows[0]).toContain("constructor - toString Zq-id [__proto__]");
     expect(rows[1]).toContain("new-kind");

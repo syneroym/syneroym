@@ -523,10 +523,10 @@ async fn absent_params_is_accepted_for_no_params_method() {
 async fn invalid_field_types_and_unknown_fields_in_catalog_and_transaction_are_rejected() {
     let h = harness().await;
 
-    // listing.get with listing_id: 5
-    let (w, _) = post_rpc(&h, "listing.get", Some(json!({ "listing_id": 5 }))).await;
+    // intent.get with intent_id: 5
+    let (w, _) = post_rpc(&h, "intent.get", Some(json!({ "intent_id": 5 }))).await;
     assert_eq!(w["error"]["code"], -32602);
-    assert_eq!(w["error"]["data"]["field"], "listing_id");
+    assert_eq!(w["error"]["data"]["field"], "intent_id");
     assert!(w["error"]["message"].as_str().unwrap().contains("invalid type"));
 
     // availability.set with a slot having capacity: "two"
@@ -534,7 +534,7 @@ async fn invalid_field_types_and_unknown_fields_in_catalog_and_transaction_are_r
         &h,
         "availability.set",
         Some(json!({
-            "listing_id": "lst_test",
+            "intent_id": "int_test",
             "slots": [{
                 "start_secs": 100,
                 "end_secs": 200,
@@ -551,7 +551,7 @@ async fn invalid_field_types_and_unknown_fields_in_catalog_and_transaction_are_r
         &h,
         "availability.set",
         Some(json!({
-            "listing_id": "lst_test",
+            "intent_id": "int_test",
             "slots": [{
                 "start_secs": 100,
                 "end_secs": 200,
@@ -564,9 +564,9 @@ async fn invalid_field_types_and_unknown_fields_in_catalog_and_transaction_are_r
     assert_eq!(w["error"]["code"], -32602);
     assert_eq!(w["error"]["data"]["field"], "slots[0].colour");
 
-    // listing.verify with envelope as an object
+    // intent.verify with envelope as an object
     let (w, _) =
-        post_rpc(&h, "listing.verify", Some(json!({ "envelope": { "issuer": "x" } }))).await;
+        post_rpc(&h, "intent.verify", Some(json!({ "envelope": { "issuer": "x" } }))).await;
     assert_eq!(w["error"]["code"], -32602);
     assert_eq!(w["error"]["data"]["field"], "envelope");
 
@@ -648,10 +648,10 @@ async fn invalid_language_tags_in_record_set_methods_are_rejected() {
     assert_eq!(w["error"]["code"], -32602);
     assert_eq!(w["error"]["data"]["field"], "locale");
 
-    // listing.set with no lang
+    // intent.set with no lang
     let (w, _) = post_rpc(
         &h,
-        "listing.set",
+        "intent.set",
         Some(json!({
             "title": "Hedge trimming",
         })),
@@ -660,10 +660,10 @@ async fn invalid_language_tags_in_record_set_methods_are_rejected() {
     assert_eq!(w["error"]["code"], -32602);
     assert_eq!(w["error"]["data"]["field"], "lang");
 
-    // listing.set with malformed lang: hi_IN
+    // intent.set with malformed lang: hi_IN
     let (w, _) = post_rpc(
         &h,
-        "listing.set",
+        "intent.set",
         Some(json!({
             "title": "Hedge trimming",
             "lang": "hi_IN",

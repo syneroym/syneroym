@@ -285,7 +285,7 @@ fn details_over_8_kib_is_refused() {
         extension: "scheduling".to_string(),
         schema: "scheduling/slot@1".to_string(),
         data: json!({
-            "listing_id": "lis_1",
+            "intent_id": "lis_1",
             "slot_id": "s_1"
         }),
         extra: vec![DetailsExtra { label: "notes".to_string(), value: big_value }],

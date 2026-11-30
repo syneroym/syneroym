@@ -83,7 +83,7 @@ pub fn sign_test_offering(slug: &str, title: &str, now: u64) -> (String, String,
     sign_test_offering_with_issuer(&key, &issuer, slug, title, now)
 }
 
-/// A listing that `as_listed_ready` accepts: a fixed price, tax included,
+/// An offering that `as_listed_ready` accepts: a fixed price, tax included,
 /// and the deal terms a quote needs.
 pub fn sign_ready_offering(slug: &str, title: &str, now: u64) -> (String, String, String) {
     let key = Identity::generate().unwrap();

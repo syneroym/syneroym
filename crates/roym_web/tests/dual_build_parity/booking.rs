@@ -61,14 +61,14 @@ fn slot_quote(
     latest: u64,
 ) -> Value {
     let mut q = valid_quote_params(conv, req_rec_id);
-    q["terms"]["listing_id"] = json!(intent_id);
+    q["terms"]["intent_id"] = json!(intent_id);
     q["terms"]["commitments"][0]["resource_kind"] = json!("service-in-slot");
     q["terms"]["commitments"][0]["extension"] = json!({ "id": "scheduling", "version": 1 });
     q["terms"]["commitments"][0]["details"] = json!({
         "extension": "scheduling",
         "schema": "scheduling/slot@1",
         "data": {
-            "listing_id": intent_id,
+            "intent_id": intent_id,
             "slot_id": slot_id,
         },
     });
@@ -123,12 +123,12 @@ async fn scenario_151_quote_set_with_slot_parity() {
     }
     assert_eq!(stripped(&gw), stripped(&gn));
 
-    // Slot from another listing is refused
+    // Slot from another offering is refused
     let (other_start, other_end) = future_schedule(2_000_000);
     let (other_offering, _) =
         setup_offering_with_slot(&h, "fence-repair-other", other_start, other_end, 1).await;
-    q_params["terms"]["listing_id"] = json!(other_offering);
-    q_params["terms"]["commitments"][0]["details"]["data"]["listing_id"] = json!(other_offering);
+    q_params["terms"]["intent_id"] = json!(other_offering);
+    q_params["terms"]["commitments"][0]["details"]["data"]["intent_id"] = json!(other_offering);
     let (bad_w, bad_n) = both_rpc(&h, "quote.set", q_params).await;
     assert!(is_err(&bad_w, -32602));
     assert!(is_err(&bad_n, -32602));
@@ -374,7 +374,7 @@ async fn scenario_155_slot_removed_before_acceptance_conflict_parity() {
     let quote_env = Envelope::from_json(get_q["result"]["envelope"].as_str().unwrap()).unwrap();
     let q_payload = &quote_env.payload;
 
-    // Remove the slot from the listing owner's catalog. `availability.set` only
+    // Remove the slot from the offering owner's catalog. `availability.set` only
     // adds/replaces the slots it is given; an empty list is a no-op, so
     // the slot must be deleted with its own verb.
     both_rpc(&h, "availability.remove", json!({ "slot_id": slot_id })).await;

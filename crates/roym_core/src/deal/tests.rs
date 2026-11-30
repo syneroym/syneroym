@@ -68,7 +68,7 @@ fn sample_currency_commitment(id: &str, giver: DealRole, value: i64) -> Commitme
 
 fn sample_slot_commitment(id: &str, giver: DealRole, value: i64) -> Commitment {
     let window = TimeWindow { earliest_secs: 1_000_000, latest_secs: 1_003_600 };
-    let intent_id = "listing_123";
+    let intent_id = "intent_123";
     let slot_id = intent::derive_slot_id(intent_id, window.earliest_secs, window.latest_secs)
         .expect("derive slot id");
     Commitment {
@@ -84,7 +84,7 @@ fn sample_slot_commitment(id: &str, giver: DealRole, value: i64) -> Commitment {
             extension: SCHEDULING_EXTENSION.to_string(),
             schema: SCHEDULING_SLOT_SCHEMA.to_string(),
             data: json!({
-                "listing_id": intent_id,
+                "intent_id": intent_id,
                 "slot_id": slot_id,
             }),
             extra: Vec::new(),
@@ -314,7 +314,7 @@ fn scheduling_details_must_name_the_slot_of_the_window() {
     let mut c = sample_slot_commitment("c1", DealRole::QuoteAuthor, 100);
     let details = c.details.as_mut().unwrap();
     details.data = json!({
-        "listing_id": "listing_123",
+        "intent_id": "intent_123",
         "slot_id": "wrong_slot_id",
     });
     assert_eq!(sample_deal_terms(vec![c]).validate().unwrap_err().code(), "slot-details");

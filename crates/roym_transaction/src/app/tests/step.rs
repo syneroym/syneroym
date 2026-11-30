@@ -51,7 +51,7 @@ pub(super) async fn slot_deal(slot_giver: DealRole) -> StepDeal {
     let fix = fixture();
     let counterparty = Identity::generate().expect("generate counterparty");
     let agreed_at = clock::now_secs();
-    let (mut slot, _) = slot_commitment("c1", "listing_1", agreed_at + 1000, agreed_at + 4600);
+    let (mut slot, _) = slot_commitment("c1", "intent_1", agreed_at + 1000, agreed_at + 4600);
     slot.giver = slot_giver;
     let payment = make_currency_commitment("c2", &fix.master_did);
     let (agreement, _) =

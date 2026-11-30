@@ -50,7 +50,7 @@ pub(super) fn slot_commitment(
         details: Some(Details {
             extension: "scheduling".to_string(),
             schema: "scheduling/slot@1".to_string(),
-            data: json!({ "listing_id": intent_id, "slot_id": slot_id }),
+            data: json!({ "intent_id": intent_id, "slot_id": slot_id }),
             extra: vec![],
         }),
         window: Some(TimeWindow { earliest_secs: start_secs, latest_secs: end_secs }),
@@ -274,7 +274,7 @@ async fn repeated_accept_returns_the_same_half() {
     let f = fixture();
     let now = f.host.now();
     let author = Identity::generate().expect("generate author");
-    let (c1, slot_id) = slot_commitment("c1", "listing_123", 1_000_000, 1_003_600);
+    let (c1, slot_id) = slot_commitment("c1", "intent_123", 1_000_000, 1_003_600);
 
     let (quote, record_id, envelope_json) =
         build_and_sign_quote(&author, &f.master_did, vec![c1], now + 3600, now);
@@ -315,7 +315,7 @@ async fn counterparty_holds_its_own_seat_before_signing() {
     let f = fixture();
     let now = f.host.now();
     let author = Identity::generate().expect("generate author");
-    let (c1, slot_id) = slot_commitment("c1", "listing_123", 1_000_000, 1_003_600);
+    let (c1, slot_id) = slot_commitment("c1", "intent_123", 1_000_000, 1_003_600);
 
     let (quote, record_id, envelope_json) =
         build_and_sign_quote(&author, &f.master_did, vec![c1], now + 3600, now);
@@ -346,7 +346,7 @@ async fn taken_seat_answers_reserve_failed_and_signs_nothing() {
     let f = fixture();
     let now = f.host.now();
     let author = Identity::generate().expect("generate author");
-    let (c1, slot_id) = slot_commitment("c1", "listing_123", 1_000_000, 1_003_600);
+    let (c1, slot_id) = slot_commitment("c1", "intent_123", 1_000_000, 1_003_600);
 
     f.scheduling.take_seat(&slot_id, "agr_earlier_winner");
 
@@ -391,7 +391,7 @@ async fn counterparty_releases_holds_on_not_formed_and_expiry() {
     let author = Identity::generate().expect("generate author");
 
     // Part 1: Hold released when author notifies not-formed
-    let (c1, slot_id1) = slot_commitment("c1", "listing_123", 1_000_000, 1_003_600);
+    let (c1, slot_id1) = slot_commitment("c1", "intent_123", 1_000_000, 1_003_600);
     let (quote1, rec_id1, env1) =
         build_and_sign_quote(&author, &f.master_did, vec![c1], now + 3600, now);
     let v1 = verify_quote(&env1, now);
@@ -430,7 +430,7 @@ async fn counterparty_releases_holds_on_not_formed_and_expiry() {
 
     // Part 2: Hold released on quote expiry
     let author2 = Identity::generate().expect("generate author 2");
-    let (c2, slot_id2) = slot_commitment("c1", "listing_123", 1_000_000, 1_003_600);
+    let (c2, slot_id2) = slot_commitment("c1", "intent_123", 1_000_000, 1_003_600);
     let (quote2, rec_id2, env2) =
         build_and_sign_quote(&author2, &f.master_did, vec![c2], now + 300, now);
     let v2 = verify_quote(&env2, now);
@@ -461,7 +461,7 @@ async fn file_repeated_card_stores_repeat_true() {
     let f = fixture();
     let author = Identity::generate().expect("generate author");
     let now = 1_000_000;
-    let (c1, _slot_id) = slot_commitment("c1", "listing_123", 1_000_000, 1_003_600);
+    let (c1, _slot_id) = slot_commitment("c1", "intent_123", 1_000_000, 1_003_600);
     let (quote, rec_id, env) =
         build_and_sign_quote(&author, &f.master_did, vec![c1], now + 300, now);
     let v = verify_quote(&env, now);
@@ -604,7 +604,7 @@ async fn counterparty_files_author_countersigned_half_delivered_after_expiry() {
     let author = Identity::generate().expect("author identity");
     let author_did = substrate::derive_did_key(&author.public_key());
     let now = 1_000_000;
-    let (c1, _slot_id) = slot_commitment("c1", "listing_123", now + 1_000, now + 4_600);
+    let (c1, _slot_id) = slot_commitment("c1", "intent_123", now + 1_000, now + 4_600);
     // Quote expires at now + 300
     let (quote_payload, q_rec_id, q_env) =
         build_and_sign_quote(&author, &f.master_did, vec![c1], now + 300, now);

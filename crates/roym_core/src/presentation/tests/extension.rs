@@ -19,7 +19,7 @@ fn slot_terms() -> DealTerms {
     c1.details = Some(Details {
         extension: SCHEDULING_EXTENSION.to_string(),
         schema: SCHEDULING_SLOT_SCHEMA.to_string(),
-        data: json!({ "listing_id": "lis_slot_1", "slot_id": slot_id }),
+        data: json!({ "intent_id": "lis_slot_1", "slot_id": slot_id }),
         extra: vec![],
     });
     terms

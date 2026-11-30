@@ -2,7 +2,7 @@
 //! *service*, never a person, and person-to-substrate resolution needs a
 //! Primary Substrate designation that is unbuilt. So the mapping is this
 //! product's own, and this is its one definition: Profile & Contacts
-//! stores it, a `profile` record signs it, and a listing embeds it.
+//! stores it, a `profile` record signs it, and an offering embeds it.
 
 use serde::{Deserialize, Serialize};
 use syneroym_text_lang::{self, TagListError};

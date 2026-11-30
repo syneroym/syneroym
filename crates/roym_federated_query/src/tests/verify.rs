@@ -178,8 +178,10 @@ async fn evidence_is_kept_for_every_counted_hit_in_order() {
     let key = Identity::generate().unwrap();
     let issuer = substrate::derive_did_key(&key.public_key());
 
-    let (l1, r1, env1) = sign_test_offering_with_issuer(&key, &issuer, "slug-1", "Listing 1", 1000);
-    let (l2, r2, env2) = sign_test_offering_with_issuer(&key, &issuer, "slug-2", "Listing 2", 1000);
+    let (l1, r1, env1) =
+        sign_test_offering_with_issuer(&key, &issuer, "slug-1", "Offering 1", 1000);
+    let (l2, r2, env2) =
+        sign_test_offering_with_issuer(&key, &issuer, "slug-2", "Offering 2", 1000);
 
     let ev1 = MembershipEvidence {
         credentials: vec!["cred_1".to_string()],

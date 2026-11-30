@@ -215,7 +215,7 @@ pub struct QueuedCall {
     pub timeout_ms: Option<u64>,
 }
 
-/// One queued call, as an operator listing shows it.
+/// One queued call, as an operator offering shows it.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct QueuedCallInfo {
     pub id: u64,
@@ -260,7 +260,7 @@ pub enum DepositStatus {
     Retry { reason: String },
 }
 
-/// One terminally failed queued call, as an operator listing shows it.
+/// One terminally failed queued call, as an operator offering shows it.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct DeadLetterInfo {
     pub id: u64,
@@ -307,7 +307,7 @@ pub enum SagaState {
     Failed,
 }
 
-/// One saga, as an operator or guest listing shows it.
+/// One saga, as an operator or guest offering shows it.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SagaInfo {
     pub saga_id: String,

@@ -461,7 +461,7 @@ fn roym_transaction_subcommands_help() -> Result<(), Box<dyn Error>> {
         .stdout(contains("--conversation"))
         .stdout(contains("--description"))
         .stdout(contains("--category"))
-        .stdout(contains("--listing"))
+        .stdout(contains("--intent"))
         .stdout(contains("--near"))
         .stdout(contains("--window"))
         .stdout(contains("--notice"));

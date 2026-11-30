@@ -106,13 +106,13 @@ pub enum TransactionError {
     #[error("description is required when as_listed is absent")]
     DescriptionRequired,
 
-    #[error("an as-listed enquiry needs a listing_id")]
+    #[error("an as-listed enquiry needs a intent_id")]
     AsListedNeedsOffering,
 
     #[error("as_listed.variant is reserved and must be absent")]
     VariantNotSupported,
 
-    #[error("as_listed.slot.slot_id does not match the id derived from listing_id and the window")]
+    #[error("as_listed.slot.slot_id does not match the id derived from intent_id and the window")]
     SlotDiffers,
 
     #[error(
@@ -133,10 +133,10 @@ pub enum TransactionError {
     #[error("data_use_notice is over {MAX_NOTICE_LEN} characters")]
     DataUseNoticeTooLong,
 
-    #[error("slot_id requires both listing_id and terms.schedule")]
+    #[error("slot_id requires both intent_id and terms.schedule")]
     SlotNeedsOfferingAndSchedule,
 
-    #[error("slot_id does not match the id derived from listing_id and terms.schedule")]
+    #[error("slot_id does not match the id derived from intent_id and terms.schedule")]
     SlotIdMismatch,
 
     #[error("viewed_via_mt is true, but viewed_lang is the language of the original terms")]
@@ -160,7 +160,7 @@ impl TransactionError {
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::DescriptionRequired => Some("description-required"),
-            Self::AsListedNeedsOffering => Some("as-listed-needs-listing"),
+            Self::AsListedNeedsOffering => Some("as-listed-needs-offering"),
             Self::VariantNotSupported => Some("variant-not-supported"),
             Self::SlotDiffers => Some("slot-differs"),
             _ => None,

@@ -62,8 +62,8 @@ service_type = "wasm"
 source = "target/wasm32-wasip2/release/syneroym_roym_catalog.wasm"
 interfaces = ["syneroym-roym:catalog/api@0.1.0"]
 visibility = "public"
-# A listing carries the person's own conversation address, read from
-# their `profile` record when `listing.set` omits it.
+# An offering carries the person's own conversation address, read from
+# their `profile` record when `intent.set` omits it.
 depends_on = ["profile"]
 
 [services.catalog.health_check.rpc]
@@ -79,7 +79,7 @@ visibility = "public"
 # extension names the service that answers its reserve hooks, and
 # `transaction` calls those hooks as a sibling. So every such service
 # (today `scheduling`) must be in this list. `catalog` is here because the
-# as-listed answer reads the current offering version with `listing.get`.
+# as-listed answer reads the current offering version with `intent.get`.
 depends_on = ["conversation", "scheduling", "catalog"]
 
 [services.transaction.health_check.rpc]
@@ -110,7 +110,7 @@ source = "target/wasm32-wasip2/release/syneroym_roym_directory.wasm"
 interfaces = ["syneroym-roym:directory/api@0.1.0"]
 visibility = "public"
 topology_visibility = "open"
-# The listing owner publishes their own listing to a directory they chose, so
+# The offering owner publishes their own offering to a directory they chose, so
 # the directory service reads the signed envelope from the service that
 # holds it.
 depends_on = ["catalog"]

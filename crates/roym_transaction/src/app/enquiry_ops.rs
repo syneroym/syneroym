@@ -34,7 +34,6 @@ pub struct EnquirySetInput {
     #[serde(default)]
     pub enquiry_id: Option<String>,
     #[serde(default)]
-    #[serde(rename = "listing_id")]
     pub intent_id: Option<String>,
     #[serde(default)]
     pub categories: Vec<String>,

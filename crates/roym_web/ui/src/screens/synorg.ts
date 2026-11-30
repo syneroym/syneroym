@@ -236,7 +236,7 @@ async function buildPublications(): Promise<HTMLElement> {
   wrap.className = "synorg-publications";
   wrap.appendChild(text("h3", t("synorg-published-heading")));
   try {
-    const res = await call<{ publications: Array<{ listing_id: string; issuer: string; published_by: string }> }>(
+    const res = await call<{ publications: Array<{ intent_id: string; issuer: string; published_by: string }> }>(
       "directory.publications",
     );
     if (res.publications.length === 0) {
@@ -245,11 +245,11 @@ async function buildPublications(): Promise<HTMLElement> {
     for (const p of res.publications) {
       const line = document.createElement("div");
       line.className = "publication-row";
-      line.appendChild(text("span", p.listing_id, "publication-listing"));
+      line.appendChild(text("span", p.intent_id, "publication-listing"));
       line.appendChild(text("span", t("synorg-published-by", { issuer: p.issuer }), "publication-issuer"));
       const rm = text("button", t("common-remove"), "button unpublish") as HTMLButtonElement;
       rm.onclick = async () => {
-        await call("directory.unpublish", { listing_id: p.listing_id });
+        await call("directory.unpublish", { intent_id: p.intent_id });
         rm.disabled = true;
         line.appendChild(text("span", t("synorg-unpublished"), "publication-removed"));
       };

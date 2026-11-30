@@ -9,7 +9,7 @@
     {
       "schema": "scheduling/slot@1",
       "fields": [
-        { "name": "listing_id", "type": "code", "max_len": 128, "required": true },
+        { "name": "intent_id", "type": "code", "max_len": 128, "required": true },
         { "name": "slot_id", "type": "code", "max_len": 128, "required": true }
       ],
       "checks": ["slot-matches-window"]

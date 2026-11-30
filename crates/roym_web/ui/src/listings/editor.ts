@@ -306,7 +306,7 @@ function asListedBlock(f: AsListedFields, lang: string): Block | undefined {
   return block;
 }
 
-/// The `listing.set` params for this form. Every number in the result is an
+/// The `intent.set` params for this form. Every number in the result is an
 /// integer; blocks whose checkbox is off are omitted entirely.
 export function buildSetListingParams(form: ListingForm): Record<string, unknown> {
   const title = form.title.trim();

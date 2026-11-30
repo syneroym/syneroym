@@ -84,7 +84,7 @@ fn author_slot_commitment(
         details: Some(Details {
             extension: "scheduling".to_string(),
             schema: "scheduling/slot@1".to_string(),
-            data: json!({ "listing_id": intent_id, "slot_id": slot_id }),
+            data: json!({ "intent_id": intent_id, "slot_id": slot_id }),
             extra: vec![],
         }),
         window: Some(TimeWindow { earliest_secs: start_secs, latest_secs: end_secs }),
@@ -293,7 +293,7 @@ async fn losing_the_last_seat_ends_not_formed() {
     let cp_did = substrate::derive_did_key(&cp.public_key());
     let now = f.host.now();
 
-    let (commitment, slot_id) = author_slot_commitment("c1", "listing_123", 1_000_000, 1_003_600);
+    let (commitment, slot_id) = author_slot_commitment("c1", "intent_123", 1_000_000, 1_003_600);
     let (quote, quote_rec_id, _) =
         build_and_sign_author_quote(&f.master, &cp_did, vec![commitment], now + 3600, now);
     let (_cp_receipt, cp_rec_id, cp_envelope) =

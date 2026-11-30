@@ -24,7 +24,7 @@ describe("the import line of each bundle", () => {
   const REPLIES = [
     { sections: 3, profiles_verified: 1 },
     { imported: { messages: 3, admissions: 2 } },
-    { imported: { listings: 4 } },
+    { imported: { intents: 4 } },
     { imported: { availability: 1, reservations: 3 } },
     { imported: true },
     { imported: { requests: 2 } },

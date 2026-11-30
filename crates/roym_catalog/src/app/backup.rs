@@ -78,25 +78,25 @@ pub(crate) async fn import<H: AppHost>(host: &H, input: ImportInput) -> Reply<Ca
                 let env_str = match payload_val.get("envelope").and_then(Value::as_str) {
                     Some(s) => s,
                     None => {
-                        return Err(Response::invalid_params("listing record missing envelope"));
+                        return Err(Response::invalid_params("intent record missing envelope"));
                     }
                 };
                 let verified = match verify_json(env_str, &VerifyOptions::new(now)) {
                     Ok(v) => v,
                     Err(e) => {
                         return Err(Response::invalid_params(format!(
-                            "listing record '{id}' failed verification: {e}"
+                            "intent record '{id}' failed verification: {e}"
                         )));
                     }
                 };
                 if verified.record_type != RECORD_INTENT
                     || verified.version != intent::INTENT_VERSION
                 {
-                    return Err(Response::invalid_params("record is not a listing"));
+                    return Err(Response::invalid_params("record is not an offering"));
                 }
                 if verified.issuer != owner {
                     return Err(Response::invalid_params(format!(
-                        "listing record '{id}' was signed by '{}', not this node's owner",
+                        "intent record '{id}' was signed by '{}', not this node's owner",
                         verified.issuer
                     )));
                 }

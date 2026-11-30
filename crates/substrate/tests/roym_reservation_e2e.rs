@@ -107,11 +107,11 @@ async fn pair_with_a_slot() -> Pair {
     }
 }
 
-/// A listing on `node` with one slot of capacity 1.
+/// An offering on `node` with one slot of capacity 1.
 async fn offer_one_slot(node: &Node) -> (String, String, u64) {
     let offering = node
         .rpc_ok(
-            "listing.set",
+            "intent.set",
             json!({
                 "title": "Garden lessons",
                 "summary": "One lesson in the garden",
@@ -130,13 +130,13 @@ async fn offer_one_slot(node: &Node) -> (String, String, u64) {
             }),
         )
         .await;
-    let intent_id = offering["listing_id"].as_str().unwrap().to_string();
+    let intent_id = offering["intent_id"].as_str().unwrap().to_string();
     let start = 1_800_000_000_u64;
     let avail = node
         .rpc_ok(
             "availability.set",
             json!({
-                "listing_id": intent_id,
+                "intent_id": intent_id,
                 "slots": [{ "start_secs": start, "end_secs": start + 3600, "capacity": 1 }],
             }),
         )
@@ -147,7 +147,7 @@ async fn offer_one_slot(node: &Node) -> (String, String, u64) {
 /// X's quote: Y (the counterparty) gives the lesson in its slot, and X pays.
 fn lesson_for_payment(pair: &Pair) -> Value {
     let mut terms = quote_terms("Y Gardens", 6000);
-    terms["listing_id"] = json!(pair.intent_id);
+    terms["intent_id"] = json!(pair.intent_id);
     let lesson = &mut terms["commitments"][0];
     lesson["giver"] = json!("counterparty");
     lesson["resource_kind"] = json!("service-in-slot");
@@ -159,7 +159,7 @@ fn lesson_for_payment(pair: &Pair) -> Value {
     lesson["details"] = json!({
         "extension": "scheduling",
         "schema": "scheduling/slot@1",
-        "data": { "listing_id": pair.intent_id, "slot_id": pair.slot_id },
+        "data": { "intent_id": pair.intent_id, "slot_id": pair.slot_id },
         "extra": []
     });
     terms["commitments"][1]["giver"] = json!("quote-author");

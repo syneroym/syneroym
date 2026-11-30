@@ -8,7 +8,7 @@
       },
       "envelope": "string",
       "issued_at_secs": "number",
-      "listing_id": "string",
+      "intent_id": "string",
       "membership": {
         "credentials": [
           "string"

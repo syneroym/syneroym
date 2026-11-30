@@ -1,7 +1,7 @@
 {
-  "listings": [
+  "intents": [
     {
-      "listing_id": "string",
+      "intent_id": "string",
       "record_id": "string",
       "slug": "string",
       "status": "active",
@@ -10,7 +10,7 @@
       "version_count": "number"
     },
     {
-      "listing_id": "string",
+      "intent_id": "string",
       "record_id": "string",
       "slug": "string",
       "status": "withdrawn",

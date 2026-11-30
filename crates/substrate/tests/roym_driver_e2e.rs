@@ -147,7 +147,7 @@ async fn two_nodes_reach_agreement_through_driver_without_manual_sync() {
 
     node_x
         .rpc_ok(
-            "listing.set",
+            "intent.set",
             json!({
                 "title": "Garden cleanup",
                 "summary": "Full garden cleanup service",
@@ -208,7 +208,7 @@ async fn stopped_quote_author_restarts_and_countersigns() {
 
     node_x
         .rpc_ok(
-            "listing.set",
+            "intent.set",
             json!({
                 "title": "Lawn mowing",
                 "summary": "Regular lawn mowing service",

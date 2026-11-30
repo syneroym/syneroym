@@ -20,7 +20,6 @@ use super::{
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AsListedStatusInput {
-    #[serde(rename = "listing_id")]
     pub intent_id: String,
 }
 
@@ -57,7 +56,7 @@ pub(crate) async fn as_listed_status_at<H: AppHost>(
     ensure_collections(host).await.map_err(Response::internal_error)?;
     let intent_id = input.intent_id;
     let Some(current) = load_current_offering(host, &intent_id, now).await? else {
-        return Err(Response::invalid_params("no such listing"));
+        return Err(Response::invalid_params("no such offering"));
     };
     let signing_ready = signing::person_principal(host, now).await.is_ok();
     let open: Vec<String> = open_instant(host, &intent_id, now)

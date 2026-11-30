@@ -27,7 +27,7 @@ pub(crate) struct IssuedRecordRow {
     /// for every other record type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) until_secs: Option<u64>,
-    /// A suspend decision whose scope is `Membership`, not one `Listing`.
+    /// A suspend decision whose scope is `Membership`, not one `Offering`.
     /// False for every other record type. `applies(Membership, _)` is
     /// always true, so an active one of these makes every other
     /// suspension -- active or not -- redundant to `evaluate`.
@@ -98,10 +98,10 @@ fn select_evidence_decisions(all: &[IssuedRecordRow], now: u64) -> Vec<IssuedRec
     } else {
         // No permanent membership suspension exists, so nothing here is
         // provably redundant on its own: a *timed* membership suspension
-        // still covers every listing for as long as it lasts, and one
+        // still covers every offering for as long as it lasts, and one
         // that ends later matters more than one that ends sooner. Rank
         // both ahead of plain age, or a cap-forced drop could lose an
-        // active membership suspension while several newer listing-scope
+        // active membership suspension while several newer offering-scope
         // ones survive instead.
         let mut active: Vec<&Group<'_>> = groups.iter().filter(|g| g.active).collect();
         active.sort_by(|a, b| {

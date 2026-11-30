@@ -23,7 +23,7 @@
         "payload": {
           "capacity": "number",
           "end_secs": "number",
-          "listing_id": "string",
+          "intent_id": "string",
           "slot_id": "string",
           "start_secs": "number"
         }

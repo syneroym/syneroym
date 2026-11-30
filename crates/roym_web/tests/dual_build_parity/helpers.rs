@@ -125,7 +125,7 @@ pub(crate) fn strip_volatile(val: &mut Value) {
             // time (stored/opened/updated/deleted seconds) and the host's
             // millisecond clock at send time (activity / sender timestamp),
             // neither of which is the pinned signing clock. The signed
-            // listing envelope stays compared byte for byte -- its
+            // offering envelope stays compared byte for byte -- its
             // timestamp is the pinned `RecordClock`.
             for k in [
                 "stored_at_secs",
@@ -154,7 +154,7 @@ pub(crate) fn strip_volatile(val: &mut Value) {
             // `answered_at_secs`) and anything computed from a difference
             // of two wall-clock reads across the two builds
             // (`retry_after_secs`, `age_secs`) -- neither build's clock is
-            // pinned, only the signed listing envelope's `issued_at_secs`
+            // pinned, only the signed offering envelope's `issued_at_secs`
             // is, so these can legitimately differ by the odd second.
             //
             // `age_secs` could in principle be value-asserted (it must be
@@ -1016,7 +1016,7 @@ pub(crate) async fn harness_with_unbound(skip: Option<&'static str>) -> Harness 
     // and compare byte for byte. The value has to clear two windows at
     // once: a delegated record must be dated at or after its certificate's
     // own `issued_at` (the certificate is minted a few seconds into each
-    // scenario, after this harness is built), and on import a listing is
+    // scenario, after this harness is built), and on import an offering is
     // re-verified against the verifier's wall clock, which rejects a record
     // more than `max_clock_skew_secs` (300s) in the future. A step ahead of
     // "now" satisfies both.

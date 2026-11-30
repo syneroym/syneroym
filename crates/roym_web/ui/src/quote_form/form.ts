@@ -328,14 +328,14 @@ async function populateFromListingAndDefaults(
     onRowChange: () => void;
   },
 ) {
-  const listingId = (reqCard.data as Record<string, unknown> | undefined)?.listing_id as string | undefined;
+  const listingId = (reqCard.data as Record<string, unknown> | undefined)?.intent_id as string | undefined;
 
   let listingPayload: ListingLike | null = null;
   if (listingId) {
     try {
-      const getRes = await call<{ envelope?: string }>("listing.get", { listing_id: listingId });
+      const getRes = await call<{ envelope?: string }>("intent.get", { intent_id: listingId });
       if (getRes?.envelope) {
-        const verifyRes = await call<{ verified: boolean; payload?: Record<string, unknown> }>("listing.verify", {
+        const verifyRes = await call<{ verified: boolean; payload?: Record<string, unknown> }>("intent.verify", {
           envelope: getRes.envelope,
         });
         if (verifyRes?.verified && verifyRes.payload) {

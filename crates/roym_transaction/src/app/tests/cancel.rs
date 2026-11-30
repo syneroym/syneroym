@@ -76,7 +76,7 @@ fn make_slot_commitment(
         details: Some(Details {
             extension: "scheduling".to_string(),
             schema: "scheduling/slot@1".to_string(),
-            data: json!({ "listing_id": intent_id, "slot_id": slot_id }),
+            data: json!({ "intent_id": intent_id, "slot_id": slot_id }),
             extra: vec![],
         }),
         window: Some(TimeWindow { earliest_secs: start_secs, latest_secs: end_secs }),
@@ -329,7 +329,7 @@ async fn cancel_releases_writer_seat_holds() {
     let counterparty = Identity::generate().expect("generate counterparty");
     let agreed_at = clock::now_secs();
 
-    let (comm, slot_id) = make_slot_commitment("c1", "lst_music", agreed_at + 100, agreed_at + 200);
+    let (comm, slot_id) = make_slot_commitment("c1", "int_music", agreed_at + 100, agreed_at + 200);
     let (agreement, terms) = setup_agreed_deal(&fix, &counterparty, vec![comm], agreed_at).await;
     let commitment = &terms.commitments[0];
 

@@ -48,11 +48,11 @@ function credentialView(row: IssuedRow): CredentialView {
 
 function decisionView(row: IssuedRow): DecisionView {
   const { payload } = parseEnvelope(row);
-  const scope = payload.scope as { kind?: string; listing_id?: string } | undefined;
+  const scope = payload.scope as { kind?: string; intent_id?: string } | undefined;
   return {
     row,
     action: payload.action === "lift" ? "lift" : "suspend",
-    listingId: scope?.kind === "listing" ? String(scope.listing_id) : undefined,
+    listingId: scope?.kind === "intent" ? String(scope.intent_id) : undefined,
     rule: String(payload.rule ?? ""),
     reason: String(payload.reason ?? ""),
     untilSecs: typeof payload.until_secs === "number" ? payload.until_secs : undefined,
@@ -199,7 +199,7 @@ function buildSuspendForm(reload: () => Promise<void>): HTMLElement {
       rule: rule.value.trim(),
       reason: reason.value.trim(),
     };
-    if (listing.value.trim()) params.scope = { kind: "listing", listing_id: listing.value.trim() };
+    if (listing.value.trim()) params.scope = { kind: "intent", intent_id: listing.value.trim() };
     if (days.value.trim()) {
       const n = Number.parseInt(days.value, 10);
       if (!Number.isInteger(n) || n < 1) {

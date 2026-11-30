@@ -2,7 +2,7 @@
   "conversation_address": "string",
   "issued_at_secs": "number",
   "issuer": "string",
-  "listing_id": "string",
+  "intent_id": "string",
   "payload": {
     "booking": {
       "cancellation_window_secs": "number",
@@ -18,7 +18,7 @@
       "version": "number"
     },
     "lang": "string",
-    "listing_id": "string",
+    "intent_id": "string",
     "location": {
       "address_disclosure": "string",
       "service_area": [

@@ -32,12 +32,11 @@ use syneroym_roym_core::{
 
 use super::{INTENT_HISTORY, INTENTS, PUBLICATIONS, ensure_coll, ensure_intents, idx, limits};
 
-/// The pointer row `listings/<listing_id>`.
+/// The pointer row `offerings/<intent_id>`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct IntentRow {
     envelope: String,
     record_id: String,
-    #[serde(rename = "listing_id")]
     intent_id: String,
     slug: String,
     status: IntentStatus,
@@ -126,7 +125,6 @@ fn default_instant_cap() -> u16 {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IntentWriteOutput {
-    #[serde(rename = "listing_id")]
     pub intent_id: String,
     pub record_id: String,
     pub version_count: u64,
@@ -144,7 +142,6 @@ pub struct IntentListInput {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IntentListItem {
-    #[serde(rename = "listing_id")]
     pub intent_id: String,
     pub slug: String,
     pub title: String,
@@ -156,7 +153,6 @@ pub struct IntentListItem {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IntentListOutput {
-    #[serde(rename = "listings")]
     pub intents: Vec<IntentListItem>,
 }
 
@@ -336,12 +332,12 @@ async fn persist_offering_records<H: AppHost>(
             return Err(Response::internal_error(e));
         }
         // Keyed by `record_id` (unique per signed version), not by a
-        // counter: two concurrent `listing.set` calls both read the same
-        // `version_count`, so a `{listing_id}:{next_count}` key would let
+        // counter: two concurrent `intent.set` calls both read the same
+        // `version_count`, so a `{intent_id}:{next_count}` key would let
         // the second write overwrite the first's publication row and one
         // unit of the flood budget would cover two published versions.
         let pub_id = format!("{}:{}", payload.intent_id, record_id);
-        let pub_row = json!({ "listing_id": payload.intent_id, "at_secs": now });
+        let pub_row = json!({ "intent_id": payload.intent_id, "at_secs": now });
         if let Err(e) = AppDataLayer::put(
             host,
             PUBLICATIONS.to_string(),
@@ -359,10 +355,10 @@ async fn persist_offering_records<H: AppHost>(
     Ok(())
 }
 
-/// The shared body of `listing.set` and `listing.withdraw`. `withdraw`
+/// The shared body of `intent.set` and `intent.withdraw`. `withdraw`
 /// forces `status = withdrawn` and skips the publication limiter
 /// entirely: the limiter counts versions that put an offer *out*, and a
-/// listing owner is never rate-limited out of taking an offer down.
+/// offering owner is never rate-limited out of taking an offer down.
 async fn write_version<H: AppHost>(
     host: &H,
     payload: IntentPayload,
@@ -448,8 +444,8 @@ async fn build_payload<H: AppHost>(
     };
     // A `set` that names no status keeps the prior version's status rather
     // than defaulting to `Active` -- editing the title of a withdrawn
-    // listing must not silently republish it. `Active` is the default only
-    // for a brand-new listing.
+    // offering must not silently republish it. `Active` is the default only
+    // for a brand-new offering.
     let prior_status = load_intent_row(host, &intent_id).await.ok().flatten().map(|r| r.status);
     Ok(IntentPayload {
         intent_id,
@@ -490,7 +486,7 @@ pub(crate) async fn set<H: AppHost>(host: &H, input: SetIntentInput) -> Reply<In
     write_version(host, payload, true, now).await
 }
 
-/// A listing may name only an extension this node's registry knows, so the
+/// An offering may name only an extension this node's registry knows, so the
 /// owner never publishes an offering that its own node cannot book.
 fn require_known_extension(ext: Option<&ExtensionRef>) -> Result<(), Response> {
     match ext {
@@ -510,7 +506,7 @@ pub(crate) async fn withdraw<H: AppHost>(
     let now = clock::now_secs();
     let prior = match load_intent_row(host, &input.intent_id).await {
         Ok(Some(r)) => r,
-        Ok(None) => return Err(Response::invalid_params("no such listing")),
+        Ok(None) => return Err(Response::invalid_params("no such offering")),
         Err(e) => return Err(Response::internal_error(e)),
     };
     let mut payload: IntentPayload = match serde_json::from_str::<Envelope>(&prior.envelope)
@@ -518,7 +514,7 @@ pub(crate) async fn withdraw<H: AppHost>(
         .and_then(|e| serde_json::from_value(e.payload).ok())
     {
         Some(p) => p,
-        None => return Err(Response::internal_error("stored listing envelope is unreadable")),
+        None => return Err(Response::internal_error("stored offering envelope is unreadable")),
     };
     payload.status = IntentStatus::Withdrawn;
     write_version(host, payload, false, now).await
@@ -561,7 +557,7 @@ pub(crate) async fn list<H: AppHost>(host: &H, input: IntentListInput) -> Reply<
         .skip(offset)
         .take(limit)
         .map(|r| {
-            // The title lives inside the signed envelope; a listing row that
+            // The title lives inside the signed envelope; an offering row that
             // could not be parsed still lists, with an empty title.
             let title = serde_json::from_str::<Envelope>(&r.envelope)
                 .ok()
@@ -589,20 +585,14 @@ pub(crate) async fn history<H: AppHost>(
         return Err(Response::internal_error(e));
     }
     // The history rows are keyed by record_id, so this gathers every
-    // envelope whose payload names this listing_id, oldest first. The
+    // envelope whose payload names this intent_id, oldest first. The
     // `supersedes` chain in each payload is the exact order if a searcher
     // needs to separate two versions minted in the same second.
-    let history = match paging::envelope_history(
-        host,
-        INTENT_HISTORY,
-        "listing_id",
-        &input.intent_id,
-    )
-    .await
-    {
-        Ok(h) => h,
-        Err(e) => return Err(Response::internal_error(e)),
-    };
+    let history =
+        match paging::envelope_history(host, INTENT_HISTORY, "intent_id", &input.intent_id).await {
+            Ok(h) => h,
+            Err(e) => return Err(Response::internal_error(e)),
+        };
     Ok(EnvelopeHistoryOutput { history })
 }
 

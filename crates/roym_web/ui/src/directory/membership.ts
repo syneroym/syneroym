@@ -8,7 +8,7 @@ import { RpcError } from "../rpc";
 import { formatAge, formatUtcDate } from "../i18n/format";
 import { t } from "../i18n/i18n";
 
-export type ModerationScope = { kind: "membership" } | { kind: "listing"; listing_id: string };
+export type ModerationScope = { kind: "membership" } | { kind: "intent"; intent_id: string };
 
 export interface MembershipScope {
   categories: string[];

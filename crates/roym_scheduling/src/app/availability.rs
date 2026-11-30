@@ -24,14 +24,12 @@ pub struct SlotInput {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AvailabilitySetInput {
-    #[serde(rename = "listing_id")]
     pub intent_id: String,
     pub slots: Vec<SlotInput>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AvailabilitySetOutput {
-    #[serde(rename = "listing_id")]
     pub intent_id: String,
     pub slot_ids: Vec<String>,
 }
@@ -78,7 +76,6 @@ pub(crate) async fn set<H: AppHost>(
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AvailabilityListInput {
-    #[serde(rename = "listing_id")]
     pub intent_id: String,
     #[serde(default)]
     pub from_secs: Option<u64>,
@@ -104,7 +101,7 @@ pub(crate) async fn list<H: AppHost>(
     };
     let mut slots: Vec<SlotRow> = rows
         .into_iter()
-        .filter(|p| p.get("listing_id").and_then(Value::as_str) == Some(input.intent_id.as_str()))
+        .filter(|p| p.get("intent_id").and_then(Value::as_str) == Some(input.intent_id.as_str()))
         .filter_map(|p| serde_json::from_value::<SlotRow>(p).ok())
         .filter(|r| {
             input.from_secs.is_none_or(|f| r.start_secs >= f)

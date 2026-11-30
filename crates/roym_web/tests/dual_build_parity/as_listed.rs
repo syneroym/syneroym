@@ -127,7 +127,7 @@ async fn scenario_stop_rule_measurement_200_agreements_8_conversations() {
     assert!(elapsed < Duration::from_secs(2), "stop rule: must run under 2s, took {:?}", elapsed);
 }
 
-/// Signs a listing owned by `key` whose conversation address is the peer's
+/// Signs an offering owned by `key` whose conversation address is the peer's
 /// own DID, so a direct conversation to that peer matches it.
 fn peer_offering(key: &Identity, peer_did: &str, model: &str, now: u64) -> (String, String) {
     use syneroym_roym_core::{
@@ -141,7 +141,7 @@ fn peer_offering(key: &Identity, peer_did: &str, model: &str, now: u64) -> (Stri
     };
 
     let issuer = derive_did_key(&key.public_key());
-    let intent_id = intent::derive_intent_id(&issuer, "peer-hedges").expect("listing id");
+    let intent_id = intent::derive_intent_id(&issuer, "peer-hedges").expect("intent id");
     let text = |body: &str| LocalText::plain(LangTag::parse_canonical("en").expect("lang"), body);
     let payload = IntentPayload {
         intent_id: intent_id.clone(),
@@ -242,10 +242,10 @@ async fn scenario_259_deal_as_listed_status_parity() {
         "dispute_path": { "lang": "en", "text": "Write to us first" },
         "quote_valid_secs": 3600
     });
-    let (set, _) = both_rpc(&h, "listing.set", params).await;
-    let intent_id = set["result"]["listing_id"].as_str().expect("listing id").to_string();
+    let (set, _) = both_rpc(&h, "intent.set", params).await;
+    let intent_id = set["result"]["intent_id"].as_str().expect("intent id").to_string();
 
-    let (w, n) = both_rpc(&h, "deal.as-listed-status", json!({ "listing_id": intent_id })).await;
+    let (w, n) = both_rpc(&h, "deal.as-listed-status", json!({ "intent_id": intent_id })).await;
     assert_eq!(w, n);
     assert_eq!(w["result"]["acceptance"], "instant", "{w}");
     assert_eq!(w["result"]["instant_cap"], 3);
@@ -254,7 +254,7 @@ async fn scenario_259_deal_as_listed_status_parity() {
     assert_eq!(w["result"]["in_flight_instant"], 0);
 }
 
-/// A listing both nodes can agree as listed: no reserve hook, a fixed price,
+/// An offering both nodes can agree as listed: no reserve hook, a fixed price,
 /// and the deal texts the tap shows.
 fn as_listed_offering_params(slug: &str, acceptance: &str, peer_did: &str) -> Value {
     json!({
@@ -286,7 +286,7 @@ fn as_listed_offering_params(slug: &str, acceptance: &str, peer_did: &str) -> Va
     })
 }
 
-/// Signs an as-listed enquiry from `peer` against one listing version.
+/// Signs an as-listed enquiry from `peer` against one offering version.
 fn peer_as_listed_enquiry(
     peer: &Identity,
     conv: &str,
@@ -302,7 +302,7 @@ fn peer_as_listed_enquiry(
         "enquiry_id": req_id,
         "conversation": conv,
         "sequence": seq,
-        "listing_id": intent_id,
+        "intent_id": intent_id,
         "as_listed": { "record_id": record_id, "valid_until_secs": valid_until_secs },
         "data_use_notice": transaction::DEFAULT_DATA_USE_NOTICE,
     });
@@ -327,7 +327,7 @@ fn thread_has_quote(thread: &Value) -> bool {
         .is_some_and(|cards| cards.iter().any(|c| c["card_type"] == "quote"))
 }
 
-/// Creates the listing on both stacks, delivers one as-listed enquiry to each,
+/// Creates the offering on both stacks, delivers one as-listed enquiry to each,
 /// and returns the two enquiry record ids.
 async fn hold_as_listed_tap(
     h: &Harness,
@@ -339,8 +339,8 @@ async fn hold_as_listed_tap(
     let peer_did = derive_did_key(&peer.public_key());
     let mut records = Vec::new();
     for (index, wasm) in [true, false].into_iter().enumerate() {
-        let got = one_rpc(h, wasm, "listing.get", json!({ "listing_id": intent_id })).await;
-        let record_id = got["result"]["record_id"].as_str().expect("listing record id");
+        let got = one_rpc(h, wasm, "intent.get", json!({ "intent_id": intent_id })).await;
+        let record_id = got["result"]["record_id"].as_str().expect("intent record id");
         let (enquiry_record, envelope) =
             peer_as_listed_enquiry(peer, conv, 1, intent_id, record_id, now + 3_600, now);
         let card = inbound_card_with_disclosures(
@@ -372,11 +372,11 @@ async fn scenario_253_the_driver_answers_an_as_listed_enquiry_parity() {
     let now = wall_now();
     let (set, _) = both_rpc(
         &h,
-        "listing.set",
+        "intent.set",
         as_listed_offering_params("as-listed-driver", "instant", &peer_did),
     )
     .await;
-    let intent_id = set["result"]["listing_id"].as_str().expect("listing id").to_string();
+    let intent_id = set["result"]["intent_id"].as_str().expect("intent id").to_string();
     hold_as_listed_tap(&h, &peer, &conv, &intent_id, now).await;
 
     let w = one_rpc(&h, true, "transaction.drive", json!({})).await;
@@ -408,11 +408,11 @@ async fn scenario_254_quote_from_offering_answers_a_confirm_first_tap_parity() {
     let now = wall_now();
     let (set, _) = both_rpc(
         &h,
-        "listing.set",
+        "intent.set",
         as_listed_offering_params("as-listed-confirm", "confirm-first", &peer_did),
     )
     .await;
-    let intent_id = set["result"]["listing_id"].as_str().expect("listing id").to_string();
+    let intent_id = set["result"]["intent_id"].as_str().expect("intent id").to_string();
     let (wasm_enquiry, native_enquiry) =
         hold_as_listed_tap(&h, &peer, &conv, &intent_id, now).await;
 
@@ -423,10 +423,10 @@ async fn scenario_254_quote_from_offering_answers_a_confirm_first_tap_parity() {
     assert!(!thread_has_quote(&tw), "confirm-first waits: {tw}");
     assert!(!thread_has_quote(&tn), "confirm-first waits: {tn}");
 
-    let aw =
-        one_rpc(&h, true, "quote.from-listing", json!({ "enquiry_record_id": wasm_enquiry })).await;
+    let aw = one_rpc(&h, true, "quote.from-offering", json!({ "enquiry_record_id": wasm_enquiry }))
+        .await;
     let an =
-        one_rpc(&h, false, "quote.from-listing", json!({ "enquiry_record_id": native_enquiry }))
+        one_rpc(&h, false, "quote.from-offering", json!({ "enquiry_record_id": native_enquiry }))
             .await;
     assert!(aw["result"]["quote_id"].is_string(), "{aw}");
     assert!(an["result"]["quote_id"].is_string(), "{an}");

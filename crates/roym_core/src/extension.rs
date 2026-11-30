@@ -185,7 +185,7 @@ impl Registry {
         self.manifests.iter().find(|m| m.id == ext.id && m.version == ext.version)
     }
 
-    /// A `workflow` manifest only. The deal and listing paths use this, so an
+    /// A `workflow` manifest only. The deal and offering paths use this, so an
     /// `insight` id is unknown to them.
     pub fn workflow(&self, ext: &ExtensionRef) -> Option<&Manifest> {
         self.get(ext).filter(|m| m.kind == ManifestKind::Workflow)
@@ -210,7 +210,7 @@ impl Registry {
 /// Whether this build ships a `workflow` extension with this id and version.
 ///
 /// It reads only the header of each manifest, so a component that needs just
-/// this answer (the catalog, for `listing.set`) does not link the schema
+/// this answer (the catalog, for `intent.set`) does not link the schema
 /// checks. It always agrees with [`Registry::workflow`].
 pub fn is_known_workflow(ext: &ExtensionRef) -> bool {
     known_workflow_in(MANIFESTS, ext)
@@ -231,7 +231,7 @@ fn known_workflow_in(sources: &[&str], ext: &ExtensionRef) -> bool {
 
 /// Whether this build ships a `workflow` extension with this id and version
 /// that declares the reserve hook. It reads only the header of each manifest,
-/// so a component that needs just this answer (the catalog, for `listing.set`)
+/// so a component that needs just this answer (the catalog, for `intent.set`)
 /// does not link the schema checks. It always agrees with
 /// [`Registry::workflow`] and [`Manifest::has_reserve_hook`].
 #[must_use]

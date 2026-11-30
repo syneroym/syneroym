@@ -13,12 +13,12 @@
 //! Three people, three installations:
 //!   * **Z** runs a SynOrg -- a directory whose owner issues signed membership
 //!     credentials, and hosts the registry.
-//!   * **Y** is a listing owner: a member of Z's SynOrg.
+//!   * **Y** is an offering owner: a member of Z's SynOrg.
 //!   * **X** is a searcher, who knows nothing but Z's directory address.
 //!
 //! The one test walks a searcher from a stranger's directory to a finished,
-//! signed booking with a listing owner on a third installation, then watches
-//! the SynOrg withdraw that listing owner: the verdict on the searcher's node
+//! signed booking with an offering owner on a third installation, then watches
+//! the SynOrg withdraw that offering owner: the verdict on the searcher's node
 //! is the searcher's own, computed there from signed evidence, and a withdrawal
 //! reaches a copy the searcher already holds only when they check again. It
 //! ends by carrying the searcher's data, trust records included, onto a
@@ -111,8 +111,8 @@ fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()
 }
 
-/// Steps 1-2: Z declares its SynOrg; Y has a profile, a `cycling` listing
-/// and one bookable slot. Returns `(listing_id, slot_id)`.
+/// Steps 1-2: Z declares its SynOrg; Y has a profile, a `cycling` offering
+/// and one bookable slot. Returns `(intent_id, slot_id)`.
 async fn set_up_synorg_and_offering_owner(t: &Trio) -> (String, String) {
     t.z.rpc_ok(
         "directory.set-settings",
@@ -140,7 +140,7 @@ async fn set_up_synorg_and_offering_owner(t: &Trio) -> (String, String) {
     .await;
     let offering =
         t.y.rpc_ok(
-            "listing.set",
+            "intent.set",
             json!({
                 "title": "Bike repair",
                 "summary": "Same-day, at your door.",
@@ -153,10 +153,10 @@ async fn set_up_synorg_and_offering_owner(t: &Trio) -> (String, String) {
             }),
         )
         .await;
-    let intent_id = offering["listing_id"].as_str().unwrap().to_string();
+    let intent_id = offering["intent_id"].as_str().unwrap().to_string();
     let slots = json!([{ "start_secs": SLOT_START_SECS, "end_secs": SLOT_START_SECS + 3600, "capacity": 1 }]);
     let avail =
-        t.y.rpc_ok("availability.set", json!({ "listing_id": intent_id, "slots": slots })).await;
+        t.y.rpc_ok("availability.set", json!({ "intent_id": intent_id, "slots": slots })).await;
     (intent_id, avail["slot_ids"][0].as_str().unwrap().to_string())
 }
 
@@ -166,7 +166,7 @@ async fn set_up_synorg_and_offering_owner(t: &Trio) -> (String, String) {
 async fn admit_the_offering_owner(t: &Trio, intent_id: &str) -> (String, u64) {
     let z_dir = &t.z.dids["directory"];
     t.y.rpc_ok("directory.add-source", json!({ "did": z_dir, "label": "Cycling Guild" })).await;
-    let publish = json!({ "source": z_dir, "listing_id": intent_id });
+    let publish = json!({ "source": z_dir, "intent_id": intent_id });
 
     let refused = t.y.rpc_err("directory.publish-to-source", publish.clone()).await;
     assert_eq!(refused["data"]["admission"], "not-admitted", "a non-member is refused: {refused}");
@@ -184,7 +184,7 @@ async fn admit_the_offering_owner(t: &Trio, intent_id: &str) -> (String, u64) {
         )
         .await;
     let published = t.y.rpc_ok("directory.publish-to-source", publish).await;
-    assert_eq!(published["listing_id"], intent_id, "a member's publish is accepted: {published}");
+    assert_eq!(published["intent_id"], intent_id, "a member's publish is accepted: {published}");
     (issued["record_id"].as_str().unwrap().to_string(), expires_at_secs)
 }
 
@@ -248,7 +248,7 @@ async fn searcher_searches(t: &Trio, intent_id: &str, expires_at_secs: u64) -> V
     let found = hits(&merged);
     assert_eq!(found.len(), 1, "one hit from Z: {merged}");
     let hit = found[0].clone();
-    assert_eq!(hit["listing_id"], intent_id);
+    assert_eq!(hit["intent_id"], intent_id);
     let membership = &hit["sources"][0]["membership"];
     assert_eq!(membership["state"], "valid", "{hit}");
     assert_eq!(membership["issuer"], t.z_owner_did, "{hit}");
@@ -305,7 +305,7 @@ async fn suspension_reaches_the_searcher_only_on_check(t: &Trio) {
     .await;
 
     let (_run, merged) = run_client_loop(&t.x, json!({ "categories": ["cycling"] })).await;
-    assert!(hits(&merged).is_empty(), "the suspended member's listing is gone: {merged}");
+    assert!(hits(&merged).is_empty(), "the suspended member's offering is gone: {merged}");
 
     let (state_stale, as_of_stale) = held_verdict(t).await;
     assert_eq!(state_stale, "valid", "the copy X already holds is not rewritten by a search");

@@ -35,7 +35,7 @@ async fn scenario_70_local_call_with_delegated_caller_admitted_on_both_builds() 
     // the wasm build passed.
     let h = harness().await;
     for (svc, method, params) in [
-        (services::CATALOG, "listing.get", json!({ "listing_id": "lst_x" })),
+        (services::CATALOG, "intent.get", json!({ "intent_id": "int_x" })),
         (services::CONVERSATION, "conversation.history", json!({ "conversation": "c" })),
     ] {
         let (w, n) = h.local_invoke(svc, &env(method, params)).await;
@@ -58,9 +58,9 @@ async fn scenario_71_api_status_over_the_wire_is_never_refused_parity() {
 #[tokio::test]
 async fn scenario_72_web_http_path_unaffected_parity() {
     let h = harness().await;
-    let (w, n) = both_rpc(&h, "listing.list", json!({})).await;
+    let (w, n) = both_rpc(&h, "intent.list", json!({})).await;
     assert_eq!(w, n);
-    assert!(w["result"]["listings"].is_array(), "listing.list via /rpc must succeed: {w}");
+    assert!(w["result"]["intents"].is_array(), "intent.list via /rpc must succeed: {w}");
 }
 
 #[tokio::test]
@@ -70,7 +70,7 @@ async fn scenario_73_every_catalog_and_conversation_verb_is_wired_and_locally_ad
     enrol_signing(&h, "conversation").await;
 
     let (intent_id, gw, _gn) =
-        set_and_get(&h, full_offering_params("guard-listing", "Guard listing")).await;
+        set_and_get(&h, full_offering_params("guard-offering", "Guard offering")).await;
     let env_val = gw["result"]["envelope"].clone();
     let conv_id = open_conv(&h, "did:key:zPeer73").await;
     let (sent, _) =
@@ -83,26 +83,26 @@ async fn scenario_73_every_catalog_and_conversation_verb_is_wired_and_locally_ad
         both_rpc(&h, "widget.send", json!({ "conversation": conv_id, "widget": poll_def })).await;
     let widget_id = w_send["result"]["message_id"].as_str().unwrap_or("missing").to_string();
 
-    // The guard test: every listing, availability and conversation verb,
+    // The guard test: every offering, availability and conversation verb,
     // driven once through the local path with params
     // that reach the handler. A -32601 means the verb was never wired; a
     // -32013 means the local admission rule is wrong.
     let calls: Vec<(&str, Value)> = vec![
-        ("listing.set", full_offering_params("guard-listing", "Guard listing")),
-        ("listing.get", json!({ "listing_id": intent_id })),
-        ("listing.list", json!({})),
-        ("listing.history", json!({ "listing_id": intent_id })),
-        ("listing.withdraw", json!({ "listing_id": intent_id })),
-        ("listing.verify", json!({ "envelope": env_val })),
-        ("listing.limits", json!({})),
-        ("listing.set-limits", json!({ "window_secs": 3600, "max_per_window": 20 })),
+        ("intent.set", full_offering_params("guard-offering", "Guard offering")),
+        ("intent.get", json!({ "intent_id": intent_id })),
+        ("intent.list", json!({})),
+        ("intent.history", json!({ "intent_id": intent_id })),
+        ("intent.withdraw", json!({ "intent_id": intent_id })),
+        ("intent.verify", json!({ "envelope": env_val })),
+        ("intent.limits", json!({})),
+        ("intent.set-limits", json!({ "window_secs": 3600, "max_per_window": 20 })),
         (
             "availability.set",
-            json!({ "listing_id": intent_id, "slots": [
+            json!({ "intent_id": intent_id, "slots": [
             { "start_secs": 1_000_000, "end_secs": 1_003_600, "capacity": 1 }
         ] }),
         ),
-        ("availability.list", json!({ "listing_id": intent_id })),
+        ("availability.list", json!({ "intent_id": intent_id })),
         ("availability.get", json!({ "slot_id": "slot_missing" })),
         ("availability.remove", json!({ "slot_id": "slot_missing" })),
         ("catalog.export", json!({})),

@@ -19,7 +19,7 @@ async fn hit_ids(h: &Harness, filter: serde_json::Value) -> Vec<String> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|hit| hit["listing_id"].as_str().unwrap().to_string())
+        .map(|hit| hit["intent_id"].as_str().unwrap().to_string())
         .collect();
     ids.sort();
     ids

@@ -377,13 +377,13 @@ test.describe('Roym Hub', () => {
     await page.waitForLoadState('networkidle');
     await loginWithDelegatedKey(page);
 
-    // Capture the listing.set request body so we can assert it carries no
+    // Capture the intent.set request body so we can assert it carries no
     // decimal number -- the host refuses one before it signs.
     const setBodies: string[] = [];
     page.on('request', (req) => {
       if (req.method() === 'POST' && req.url().endsWith('/rpc')) {
         const body = req.postData() || '';
-        if (body.includes('"listing.set"')) setBodies.push(body);
+        if (body.includes('"intent.set"')) setBodies.push(body);
       }
     });
 
@@ -396,7 +396,7 @@ test.describe('Roym Hub', () => {
     await page.locator('.block-service .block-enabled').check();
 
     await page.locator('.save-listing').click();
-    await expect(page.locator('.listing-save-result')).toContainText('Saved lst_', { timeout: 15_000 });
+    await expect(page.locator('.listing-save-result')).toContainText('Saved int_', { timeout: 15_000 });
 
     expect(setBodies.length).toBeGreaterThan(0);
     for (const body of setBodies) {
@@ -520,7 +520,7 @@ test.describe('Roym Hub', () => {
     await page.locator('.block-payment .block-enabled').check();
     await page.locator('.payment-amount-input').fill('10');
     await page.locator('.save-listing').click();
-    await expect(page.locator('.listing-save-result')).toContainText('Saved lst_', { timeout: 15_000 });
+    await expect(page.locator('.listing-save-result')).toContainText('Saved int_', { timeout: 15_000 });
 
     await page.reload();
     await page.waitForLoadState('domcontentloaded');
@@ -751,7 +751,7 @@ test.describe('Roym Hub', () => {
     await page.locator('.block-payment .block-enabled').check();
     await page.locator('.payment-amount-input').fill('30');
     await page.locator('.save-listing').click();
-    await expect(page.locator('.listing-save-result')).toContainText('Saved lst_', { timeout: 15_000 });
+    await expect(page.locator('.listing-save-result')).toContainText('Saved int_', { timeout: 15_000 });
     const row = page.locator('.listing-row', { hasText: 'Over-the-limit listing' });
     await row.locator('.publish-directory-did').fill(DIRECTORY_DID!);
     await row.locator('.publish-listing').click();
@@ -805,7 +805,7 @@ test.describe('Roym Hub', () => {
     await page.locator('.block-payment .block-enabled').check();
     await page.locator('.payment-amount-input').fill('25');
     await page.locator('.save-listing').click();
-    await expect(page.locator('.listing-save-result')).toContainText('Saved lst_', { timeout: 15_000 });
+    await expect(page.locator('.listing-save-result')).toContainText('Saved int_', { timeout: 15_000 });
     const active = page.locator('.listing-row', { hasText: 'Journey step S7 listing' });
     await active.locator('.publish-directory-did').fill(DIRECTORY_DID!);
     await active.locator('.publish-listing').click();
@@ -818,7 +818,7 @@ test.describe('Roym Hub', () => {
     await page.locator('.block-payment .block-enabled').check();
     await page.locator('.payment-amount-input').fill('25');
     await page.locator('.save-listing').click();
-    await expect(page.locator('.listing-save-result')).toContainText('Saved lst_', { timeout: 15_000 });
+    await expect(page.locator('.listing-save-result')).toContainText('Saved int_', { timeout: 15_000 });
     const draft = page.locator('.listing-row', { hasText: 'Draft that cannot publish' });
     await draft.locator('.publish-directory-did').fill(DIRECTORY_DID!);
     await draft.locator('.publish-listing').click();
@@ -1209,7 +1209,7 @@ test.describe('Roym Hub', () => {
     // the listing it holds, so the row draws the record, not raw JSON.
     await page.getByRole('button', { name: 'Messages' }).click();
     await openConversation(page, peer);
-    const record = page.locator('.thread-messages .record-forward-card.record-forward-listing').first();
+    const record = page.locator('.thread-messages .record-forward-card.record-forward-intent').first();
     await expect(record).toBeVisible({ timeout: 15_000 });
     await expect(record).toContainText('Forwarded offering');
     await expect(record).toContainText('Forwardable listing 44');
@@ -1431,8 +1431,8 @@ test.describe('Roym Hub', () => {
     const hitEn = page.locator('.search-hit', { hasText: 'Multilingual bike repair listing' });
     await expect(hitEn).toHaveCount(1, { timeout: 20_000 });
     const enResponse = await enResponsePromise;
-    const enJson = (await enResponse.json()) as { result?: { hits?: Array<{ listing_id: string }> } };
-    const englishListingIds = (enJson.result?.hits ?? []).map((h) => h.listing_id).sort();
+    const enJson = (await enResponse.json()) as { result?: { hits?: Array<{ intent_id: string }> } };
+    const englishListingIds = (enJson.result?.hits ?? []).map((h) => h.intent_id).sort();
     expect(englishListingIds.length).toBeGreaterThan(0);
 
     await chooseHubLanguage(page, 'hi');
@@ -1446,8 +1446,8 @@ test.describe('Roym Hub', () => {
     const hitHi = page.locator('.search-hit', { hasText: 'Multilingual bike repair listing' });
     await expect(hitHi).toHaveCount(1, { timeout: 20_000 });
     const hiResponse = await hiResponsePromise;
-    const hiJson = (await hiResponse.json()) as { result?: { hits?: Array<{ listing_id: string }> } };
-    const hindiListingIds = (hiJson.result?.hits ?? []).map((h) => h.listing_id).sort();
+    const hiJson = (await hiResponse.json()) as { result?: { hits?: Array<{ intent_id: string }> } };
+    const hindiListingIds = (hiJson.result?.hits ?? []).map((h) => h.intent_id).sort();
     expect(hindiListingIds).toEqual(englishListingIds);
 
     const hitCategories = await hitHi.locator('.hit-categories').innerText();
@@ -1473,8 +1473,8 @@ test.describe('Roym Hub', () => {
     await addListingTranslation(page, 'en', 'Hedge trimming');
     await page.locator('.save-listing').click();
     const saveResult = page.locator('.listing-save-result');
-    await expect(saveResult).toContainText('Saved lst_', { timeout: 15_000 });
-    const listingIdMatch = (await saveResult.innerText()).match(/lst_[a-zA-Z0-9]+/);
+    await expect(saveResult).toContainText('Saved int_', { timeout: 15_000 });
+    const listingIdMatch = (await saveResult.innerText()).match(/int_[a-zA-Z0-9]+/);
     expect(listingIdMatch).toBeTruthy();
     const listingId = listingIdMatch![0];
 

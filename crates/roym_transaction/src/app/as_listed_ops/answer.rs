@@ -68,7 +68,6 @@ pub(crate) struct AnswerRow {
     pub(crate) kind: LedgerKind,
     pub(crate) enquiry_record_id: String,
     pub(crate) conversation: String,
-    #[serde(rename = "listing_id")]
     pub(crate) intent_id: String,
     pub(crate) quote_id: String,
     /// The quote sequence the id was derived from, kept so a retry after a
@@ -95,7 +94,7 @@ pub(crate) fn answer_id(enquiry_record_id: &str) -> String {
     format!("answer:{enquiry_record_id}")
 }
 
-/// `quote.from-listing` for the owner's Hub.
+/// `quote.from-offering` for the owner's Hub.
 pub(crate) async fn answer_from_offering<H: AppHost>(
     host: &H,
     input: FromOfferingInput,
@@ -119,7 +118,7 @@ pub(crate) async fn answer_from_offering_at<H: AppHost>(
         .with_data(json!({ "code": "as-listed-waiting", "reason": reason }))),
         Outcome::Declined => Err(Response::invalid_params("the tap was answered with a decline")),
         Outcome::NotAsListed => {
-            Err(Response::invalid_params("this enquiry does not agree to a listing as listed"))
+            Err(Response::invalid_params("this enquiry does not agree to an offering as listed"))
         }
     }
 }
@@ -406,7 +405,7 @@ pub(super) async fn evaluate<H: AppHost>(
     Ok(Verdict::Answer { terms: Box::new(terms), formed_as: FormedAs::AsListedInstant })
 }
 
-/// The instant quotes that still hold a place for `listing_id`: answered
+/// The instant quotes that still hold a place for `intent_id`: answered
 /// rows whose quote has no decision fence and has not ended. A quote that
 /// formed an agreement is counted by the agreement, not here.
 async fn in_flight_rows<H: AppHost>(
@@ -438,7 +437,7 @@ async fn in_flight_rows<H: AppHost>(
     Ok(in_flight)
 }
 
-/// Counts quotes already issued for a listing that wait for their answer.
+/// Counts quotes already issued for an offering that wait for their answer.
 pub(crate) async fn in_flight_instant<H: AppHost>(
     host: &H,
     intent_id: &str,
@@ -470,7 +469,7 @@ async fn holds_one<H: AppHost>(
     Ok(false)
 }
 
-/// The owner's own listing, as the catalog holds it, with the verified
+/// The owner's own offering, as the catalog holds it, with the verified
 /// payload and the consent time the quote may use.
 pub(super) struct CurrentOffering {
     pub(super) payload: IntentPayload,
@@ -485,7 +484,7 @@ pub(super) async fn load_current_offering<H: AppHost>(
 ) -> Result<Option<CurrentOffering>, Response> {
     let input = IntentKeyInput { intent_id: intent_id.to_string() };
     let found: Option<IntentGetOutput> =
-        match call_sibling(host, services::CATALOG, "listing.get", &input).await {
+        match call_sibling(host, services::CATALOG, "intent.get", &input).await {
             Ok(found) => found,
             Err(SiblingError::Refused(_)) => None,
             Err(e) => return Err(Response::internal_error(e.to_string())),
@@ -536,7 +535,7 @@ async fn check_author_slots<H: AppHost>(
             continue;
         }
         let Some(details) = commitment.details.clone() else {
-            return Ok(SlotCheck::Refused("slot-not-in-listing"));
+            return Ok(SlotCheck::Refused("slot-not-in-offering"));
         };
         let answer = hooks::prepare_window(
             host,
@@ -548,7 +547,7 @@ async fn check_author_slots<H: AppHost>(
         .await;
         match answer {
             Ok(window) if Some(window) == commitment.window => {}
-            Ok(_) => return Ok(SlotCheck::Refused("slot-not-in-listing")),
+            Ok(_) => return Ok(SlotCheck::Refused("slot-not-in-offering")),
             Err(response) => return Ok(slot_refusal(response)),
         }
     }
@@ -563,8 +562,8 @@ fn slot_refusal(response: Response) -> SlotCheck {
     let code = error.data.as_ref().and_then(|data| data.get("code")).and_then(|code| code.as_str());
     match code {
         Some("no-such-slot") => SlotCheck::Refused("no-such-slot"),
-        Some("slot-not-in-listing") => SlotCheck::Refused("slot-not-in-listing"),
-        _ => SlotCheck::Refused("slot-not-in-listing"),
+        Some("slot-not-in-offering") => SlotCheck::Refused("slot-not-in-offering"),
+        _ => SlotCheck::Refused("slot-not-in-offering"),
     }
 }
 

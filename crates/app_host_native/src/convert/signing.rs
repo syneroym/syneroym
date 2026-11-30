@@ -47,7 +47,7 @@ mod tests {
     fn draft_out_round_trips() {
         let g = GuestRecordDraft {
             version: 1,
-            record_type: "listing".to_string(),
+            record_type: "intent".to_string(),
             subject: "sub1".to_string(),
             payload: r#"{"price":100}"#.to_string(),
             expires_at_secs: Some(3600),
@@ -55,7 +55,7 @@ mod tests {
         };
         let h = draft_out(g);
         assert_eq!(h.version, 1);
-        assert_eq!(h.record_type, "listing");
+        assert_eq!(h.record_type, "intent");
         assert_eq!(h.subject, "sub1");
         assert_eq!(h.payload, r#"{"price":100}"#);
         assert_eq!(h.expires_at_secs, Some(3600));

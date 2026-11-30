@@ -251,13 +251,13 @@ describe("quote form", () => {
 
   it("populates from listing and defaults with payee defaulting to myDid", async () => {
     stubRpc({
-      "listing.get": () => ({
+      "intent.get": () => ({
         envelope: "env_test_123",
       }),
-      "listing.verify": () => ({
+      "intent.verify": () => ({
         verified: true,
         payload: {
-          listing_id: "list_1",
+          intent_id: "list_1",
           payment: { amount_minor: 75000, currency: "INR", payee: "did:key:bob_custom" },
           deal_terms: {
             cancellation_terms: { lang: "en", text: "Listing cancellation" },
@@ -276,7 +276,7 @@ describe("quote form", () => {
       card_type: "enquiry",
       record_id: "rec_enq_1",
       data: {
-        listing_id: "list_1",
+        intent_id: "list_1",
       },
     };
 

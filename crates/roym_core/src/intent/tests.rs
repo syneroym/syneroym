@@ -6,7 +6,7 @@ use syneroym_signed_record::{Envelope, RecordDraft};
 use super::*;
 use crate::record;
 
-/// Signs with the issuer this payload's `listing_id` was actually
+/// Signs with the issuer this payload's `intent_id` was actually
 /// derived from -- the only shape `verify_envelope` accepts as
 /// `verified: true`.
 fn sign_offering_with_own_issuer(payload: &IntentPayload, now: u64) -> String {
@@ -54,7 +54,7 @@ fn verify_envelope_refuses_a_tampered_envelope() {
 fn verify_envelope_refuses_a_intent_id_not_derivable_from_the_issuer() {
     let key = Identity::generate().unwrap();
     let issuer = substrate::derive_did_key(&key.public_key());
-    // `core()`'s listing_id is derived from a different issuer entirely.
+    // `core()`'s intent_id is derived from a different issuer entirely.
     let p = core();
     let draft = syneroym_signed_record::RecordDraft {
         version: INTENT_VERSION,
@@ -73,7 +73,7 @@ fn verify_envelope_refuses_a_intent_id_not_derivable_from_the_issuer() {
     assert!(!verdict.verified);
     assert_eq!(
         verdict.reason.as_deref(),
-        Some("listing_id is not derivable from the signature's own issuer")
+        Some("intent_id is not derivable from the signature's own issuer")
     );
 }
 
@@ -183,7 +183,7 @@ fn derive_intent_id_is_stable_and_issuer_separated() {
     assert_eq!(a, derive_intent_id("did:key:zA", "x").unwrap());
     assert_ne!(a, derive_intent_id("did:key:zB", "x").unwrap());
     assert_ne!(a, derive_intent_id("did:key:zA", "y").unwrap());
-    assert!(a.starts_with("lst_"));
+    assert!(a.starts_with("int_"));
 }
 
 #[test]
@@ -274,7 +274,7 @@ fn the_extension_has_a_shape() {
     }
     p.extension = Some(ExtensionRef { id: "one-shot".to_string(), version: 0 });
     assert!(matches!(p.validate(), Err(IntentError::ExtensionShape(_))));
-    // A shape that no registry knows is still a valid listing: a stranger's
+    // A shape that no registry knows is still a valid offering: a stranger's
     // directory checks shape only.
     p.extension = Some(ExtensionRef { id: "future".to_string(), version: 7 });
     assert!(p.validate().is_ok());
@@ -300,7 +300,7 @@ fn scheduling_needs_booking_terms_and_the_other_choices_do_not() {
 #[test]
 fn old_offering_with_booking_mode_has_no_extension() {
     let old = serde_json::json!({
-        "listing_id": derive_intent_id("did:key:zIssuer", "hedge-trimming").unwrap(),
+        "intent_id": derive_intent_id("did:key:zIssuer", "hedge-trimming").unwrap(),
         "slug": "hedge-trimming",
         "title": "Hedge trimming",
         "summary": "Neat hedges.",
@@ -424,12 +424,12 @@ fn payment_method_code_rules() {
 
 #[test]
 fn derive_slot_id_is_stable_and_scoped() {
-    let s1 = derive_slot_id("lst_abc", 1000, 2000).unwrap();
-    assert_eq!(s1, derive_slot_id("lst_abc", 1000, 2000).unwrap());
+    let s1 = derive_slot_id("int_abc", 1000, 2000).unwrap();
+    assert_eq!(s1, derive_slot_id("int_abc", 1000, 2000).unwrap());
     assert!(s1.starts_with("slot_"));
-    let s2 = derive_slot_id("lst_abc", 1000, 3000).unwrap();
+    let s2 = derive_slot_id("int_abc", 1000, 3000).unwrap();
     assert_ne!(s1, s2);
-    let s3 = derive_slot_id("lst_other", 1000, 2000).unwrap();
+    let s3 = derive_slot_id("int_other", 1000, 2000).unwrap();
     assert_ne!(s1, s3);
 }
 
@@ -457,7 +457,7 @@ fn sign_raw_payload(payload: serde_json::Value, slug: &str, now: u64) -> String 
     let issuer = substrate::derive_did_key(&issuer_key.public_key());
     let intent_id = derive_intent_id(&issuer, slug).unwrap();
     let mut p = payload;
-    p["listing_id"] = serde_json::json!(intent_id);
+    p["intent_id"] = serde_json::json!(intent_id);
     let draft = RecordDraft {
         version: INTENT_VERSION,
         record_type: record::RECORD_INTENT.to_string(),

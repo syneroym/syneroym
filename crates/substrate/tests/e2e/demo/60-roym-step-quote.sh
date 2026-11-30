@@ -27,7 +27,7 @@ run rc1 roym transaction quote \
   --currency INR --amount 100 --payee "$ALICE_DID" --method cash \
   --timing after-work --where at-receiver \
   --schedule "$DEMO_STEP_SLOT_START,$DEMO_STEP_SLOT_END" \
-  --listing-id "$DEMO_STEP_LISTING_ID" --slot "$DEMO_STEP_SLOT_ID" \
+  --intent-id "$DEMO_STEP_LISTING_ID" --slot "$DEMO_STEP_SLOT_ID" \
   --cancellation-file "$terms_dir/cancellation.txt" \
   --refund-file "$terms_dir/refund.txt" \
   --dispute "Informal mediation" --expires-hours 1 \

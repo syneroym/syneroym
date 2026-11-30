@@ -148,11 +148,11 @@ pub(in crate::app) fn search_runs_indexes() -> [IndexDefinition; 2] {
 /// `SEARCH_INDEX` is created with these everywhere it is created (a
 /// literal list here would let one call site's indexes drift from
 /// another's). `issuer` backs `rewrite_listed_windows`'s per-member
-/// query, `listing_id`/`status` back the plain listing lookups, and
+/// query, `intent_id`/`status` back the plain offering lookups, and
 /// `listed_until_secs` backs the host-side listed-window filter.
 pub(in crate::app) fn search_index_indexes() -> [IndexDefinition; 4] {
     [
-        idx("listing_id", IndexType::String),
+        idx("intent_id", IndexType::String),
         idx("status", IndexType::String),
         idx("issuer", IndexType::String),
         idx("listed_until_secs", IndexType::Numeric),

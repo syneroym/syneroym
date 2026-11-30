@@ -214,9 +214,9 @@ pub(crate) async fn search<H: AppHost>(host: &H, query: SearchQuery) -> Reply<Se
         Err(resp) => return Err(resp),
     };
 
-    // The ceiling counts *distinct listings*, not index rows: one listing
+    // The ceiling counts *distinct offerings*, not index rows: one offering
     // holds up to `MAX_AREAS` rows, so a row count would let a page of
-    // multi-area listings starve the limit.
+    // multi-area offerings starve the limit.
     let ceiling = (MAX_HITS_PER_QUERY as usize) * 4;
     let (candidates, truncated) = match collect_search_candidates(host, &filter, ceiling).await {
         Ok(v) => v,
@@ -312,7 +312,7 @@ fn build_search_filter(query: &SearchQuery, now: u64) -> Result<Value, Response>
     }
     // A named-area query narrows the sieve by label, the way a geometric
     // one narrows it by bounding box -- so a directory with more matching
-    // listings than the candidate ceiling cannot truncate the wanted
+    // offerings than the candidate ceiling cannot truncate the wanted
     // label away in hash order.
     if let Some(Area::Named { label, .. }) = &query.area {
         and_clauses.push(json!({ "area_label": area::normalize_label(label) }));
@@ -326,7 +326,7 @@ enum CandidateError {
 }
 
 /// Pages through `search_index` rows matching `filter` until either the
-/// host runs out of pages or the number of distinct listings seen
+/// host runs out of pages or the number of distinct offerings seen
 /// reaches `ceiling`.
 async fn collect_search_candidates<H: AppHost>(
     host: &H,
@@ -362,11 +362,11 @@ async fn collect_search_candidates<H: AppHost>(
     Ok((candidates, truncated))
 }
 
-/// Refines candidates to exactly one row per listing and computes each
+/// Refines candidates to exactly one row per offering and computes each
 /// one's `AreaMatch`. A geometric query keeps only rows whose stored area
 /// actually intersects; a named-area query keeps only matching labels; no
 /// area at all keeps everything the filter already admitted. Among a
-/// listing's several rows the more specific `AreaMatch` wins (see
+/// offering's several rows the more specific `AreaMatch` wins (see
 /// `area_match_precedence`).
 fn refine_by_offering(
     candidates: Vec<SearchIndexRow>,
@@ -395,7 +395,7 @@ fn refine_by_offering(
                 None => continue,
             },
         };
-        // A listing with no location block at all, under a query with no
+        // An offering with no location block at all, under a query with no
         // area, is reported honestly as `NoAreaStated` rather than as
         // `NotQueried`.
         let effective = if query_area.is_none() && row.area.is_none() {
@@ -432,7 +432,7 @@ async fn standing_by_issuer<'a, H: AppHost>(
     Ok(out)
 }
 
-/// Membership only, listing-scoped suspension included, scope not
+/// Membership only, offering-scoped suspension included, scope not
 /// judged (the index row carries no payload to judge it against). This
 /// is the guest-side second guard: the host filter has already removed
 /// rows outside their listed window, so this re-checks the returned hits
@@ -465,7 +465,7 @@ fn listed(
 }
 
 /// Recomputes the listed window on every index row of `member_did`'s
-/// listings. Rows are rewritten with `put` (same key), never deleted, so
+/// offerings. Rows are rewritten with `put` (same key), never deleted, so
 /// a crash half-way leaves some rows with an old window and a later
 /// rebuild fixes them.
 pub(in crate::app) async fn rewrite_listed_windows<H: AppHost>(
@@ -492,7 +492,7 @@ pub(in crate::app) async fn rewrite_listed_windows<H: AppHost>(
 }
 
 /// Attaches each hit's stored envelope, keyed by `record_id` -- a direct
-/// get, not the full-collection scan `load_publication_for_listing` does
+/// get, not the full-collection scan `load_publication_for_intent` does
 /// for the (rare, owner-only) withdrawal/republish path. A row this node
 /// cannot itself parse (e.g. an older schema left over from before a
 /// field was added) drops that one hit rather than failing the whole
@@ -538,7 +538,7 @@ pub(crate) async fn reindex<H: AppHost>(host: &H, _input: NoParams) -> Reply<Rei
 /// `directory.reindex` verb and `import()`: an imported bundle writes
 /// `publications` directly and nothing else would ever populate the
 /// projection from it, so `directory.search` would answer zero hits for
-/// listings that are demonstrably present until an owner happened to
+/// offerings that are demonstrably present until an owner happened to
 /// notice and reindex by hand.
 pub(in crate::app) async fn rebuild_search_index<H: AppHost>(host: &H) -> Result<u64, String> {
     ensure_search_index(host).await?;

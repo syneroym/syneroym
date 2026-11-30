@@ -748,7 +748,7 @@ async fn a_read_only_host_state_refuses_sign_record() {
 
     let draft = WitRecordDraft {
         version: 1,
-        record_type: "listing".to_string(),
+        record_type: "intent".to_string(),
         subject: "sub".to_string(),
         payload: "{}".to_string(),
         expires_at_secs: None,

@@ -27,7 +27,7 @@ async fn scenario_251_a_peers_commitment_failure_is_filed_and_ends_the_deal_on_b
     // The peer gives the slot; this node is the writer and gives nothing that
     // needs a reservation.
     let agreement =
-        setup_slot_quote_accepted_by_peer(&h, &conv, "failure-listing", "counterparty").await;
+        setup_slot_quote_accepted_by_peer(&h, &conv, "failure-offering", "counterparty").await;
 
     let payload = json!({
         "agreement": agreement,

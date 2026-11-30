@@ -16,9 +16,9 @@ use syneroym_roym_directory::api as directory_api;
 
 use super::{fixtures::*, helpers::*};
 
-/// The categories `full_listing_params` (and so `publish_listing_to_*`)
+/// The categories `full_offering_params` (and so `publish_offering_to_*`)
 /// signs. A SynOrg that does not list these itself refuses `credential.
-/// issue` for them, so every fixture that expects a listing to
+/// issue` for them, so every fixture that expects an offering to
 /// publish grants exactly these.
 pub(crate) const FIXTURE_CATEGORIES: &[&str] = &["gardening", "outdoor"];
 

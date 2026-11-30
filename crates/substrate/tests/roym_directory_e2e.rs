@@ -11,12 +11,12 @@
 //! owner identity, over real transports and one shared registry.
 //!
 //! Three nodes:
-//!   * **Z** runs the SynOrg (the directory a listing owner publishes to and a
-//!     searcher queries).
-//!   * **Y** is the listing owner: it signs a listing and publishes it to Z.
+//!   * **Z** runs the SynOrg (the directory an offering owner publishes to and
+//!     a searcher queries).
+//!   * **Y** is the offering owner: it signs an offering and publishes it to Z.
 //!   * **X** is the searcher: it adds Z as a source, calls `directory.find` to
 //!     fan out and merge in parallel, verifies every returned envelope, and
-//!     engages the listing owner from the search result's own conversation
+//!     engages the offering owner from the search result's own conversation
 //!     address.
 //!
 //! It proves the non-visual half of the directory acceptance test: a
@@ -27,16 +27,16 @@
 //! sees is computed on their own clock; missing evidence renders as
 //! `unknown`, never as a positive default; the directory verifies nothing
 //! on the searcher's behalf; a publication past the SynOrg's limit is
-//! refused visibly to the listing owner; a stranger dialling in from a
+//! refused visibly to the offering owner; a stranger dialling in from a
 //! self-minted identity reaches `directory.search` and is refused
 //! `member.list`, and -- because a generated key is still a verified
 //! connection -- is admitted to `VerifiedOnly` `directory.publish` (the
 //! truly key-less anonymous arm lives in the parity suite); a stale or
 //! absent certificate on
-//! the listing owner's own node is indistinguishable, at the listing owner,
+//! the offering owner's own node is indistinguishable, at the offering owner,
 //! from "this directory does not want you"; two directories disagreeing about a
 //! version surface the disagreement rather than resolve it silently; and
-//! `directory.unpublish` removes a listing from future search without
+//! `directory.unpublish` removes an offering from future search without
 //! touching a copy a searcher already holds.
 //!
 //! Each node's substrate comes from `common::SubstrateNode` (with the Roym
@@ -75,7 +75,7 @@ fn offering_params(title: &str, summary: &str) -> Value {
         "categories": ["cycling"],
         "payment": {
             "currency": "EUR", "model": "per-hour", "amount_minor": 4000,
-            "tax_included": true, "payee": "listing owner"
+            "tax_included": true, "payee": "offering owner"
         }
     })
 }
@@ -153,7 +153,7 @@ async fn roym_directory_search_half_across_three_substrates() {
     assert!(z_info.get("members").is_none(), "directory.info carries no roster: {z_info}");
     assert_eq!(z_info["member_count"], 0);
 
-    // --- Step 3: Y creates a profile and a signed listing, in no
+    // --- Step 3: Y creates a profile and a signed offering, in no
     //     directory. -----------------------------------------------------
     node_y
         .rpc_ok(
@@ -162,22 +162,22 @@ async fn roym_directory_search_half_across_three_substrates() {
         )
         .await;
     let y_offering = node_y
-        .rpc_ok("listing.set", offering_params("Bike repair", "Same-day, at your door."))
+        .rpc_ok("intent.set", offering_params("Bike repair", "Same-day, at your door."))
         .await;
-    let y_intent_id = y_offering["listing_id"].as_str().unwrap().to_string();
+    let y_intent_id = y_offering["intent_id"].as_str().unwrap().to_string();
     let y_envelope = offering_envelope(&node_y, &y_intent_id).await;
 
     // --- Step 4: X reaches Y by direct link, no directory in the path.
     //     Runs BEFORE any publication exists anywhere. ------------------
-    let x_verify = node_x.rpc_ok("listing.verify", json!({ "envelope": y_envelope })).await;
-    assert_eq!(x_verify["verified"], true, "X verifies Y's listing with no directory: {x_verify}");
+    let x_verify = node_x.rpc_ok("intent.verify", json!({ "envelope": y_envelope })).await;
+    assert_eq!(x_verify["verified"], true, "X verifies Y's offering with no directory: {x_verify}");
     assert_eq!(x_verify["conversation_address"], y_conv_did);
     deliver_one_message(&node_x, "node-y", &y_conv_did, "hello via direct link").await;
 
     // --- Step 5: Z adds Y to the roster and issues a membership
     //     credential -- a publish now needs one. -----------------------
     let member = node_z
-        .rpc_ok("member.add", json!({ "did": owner_y_did, "note": "verified listing owner" }))
+        .rpc_ok("member.add", json!({ "did": owner_y_did, "note": "verified offering owner" }))
         .await;
     assert_eq!(member["did"], owner_y_did);
     let z_info_after = node_x.rpc_ok("directory.probe-info", json!({ "did": z_dir_did })).await;
@@ -206,10 +206,10 @@ async fn roym_directory_search_half_across_three_substrates() {
     let published = node_y
         .rpc_ok(
             "directory.publish-to-source",
-            json!({ "source": z_dir_did, "listing_id": y_intent_id }),
+            json!({ "source": z_dir_did, "intent_id": y_intent_id }),
         )
         .await;
-    assert_eq!(published["listing_id"], y_intent_id, "Y publishes to Z: {published}");
+    assert_eq!(published["intent_id"], y_intent_id, "Y publishes to Z: {published}");
     let z_pubs = node_z.rpc_ok("directory.publications", json!({})).await;
     assert_eq!(
         z_pubs["publications"].as_array().map(Vec::len),
@@ -225,7 +225,7 @@ async fn roym_directory_search_half_across_three_substrates() {
     let merged_hits = hits(&merged);
     assert_eq!(merged_hits.len(), 1, "one hit from Z: {merged}");
     let hit = merged_hits[0].clone();
-    assert_eq!(hit["listing_id"], y_intent_id);
+    assert_eq!(hit["intent_id"], y_intent_id);
     assert_eq!(hit["issuer"], owner_y_did);
     assert_eq!(hit["revocation_status"], "unknown", "revocation renders unknown, never positive");
     assert_eq!(
@@ -307,16 +307,13 @@ async fn roym_directory_search_half_across_three_substrates() {
         .rpc_ok("directory.set-limits", json!({ "window_secs": 24 * 3600, "max_per_window": 1 }))
         .await;
     let y_offering_2 = node_y
-        .rpc_ok(
-            "listing.set",
-            offering_params("Wheel truing", "Bring the wheel, wait ten minutes."),
-        )
+        .rpc_ok("intent.set", offering_params("Wheel truing", "Bring the wheel, wait ten minutes."))
         .await;
-    let y_offering_2_id = y_offering_2["listing_id"].as_str().unwrap().to_string();
+    let y_offering_2_id = y_offering_2["intent_id"].as_str().unwrap().to_string();
     let refused = node_y
         .rpc_err(
             "directory.publish-to-source",
-            json!({ "source": z_dir_did, "listing_id": y_offering_2_id }),
+            json!({ "source": z_dir_did, "intent_id": y_offering_2_id }),
         )
         .await;
     assert_eq!(refused["code"], -32602, "over the limit is refused visibly: {refused}");
@@ -328,15 +325,15 @@ async fn roym_directory_search_half_across_three_substrates() {
         .rpc_ok("directory.set-limits", json!({ "window_secs": 24 * 3600, "max_per_window": 20 }))
         .await;
 
-    // --- Step 11: Z unpublishes Y's listing; X's next search no longer
+    // --- Step 11: Z unpublishes Y's offering; X's next search no longer
     //     returns it, and X's already-held copy is untouched. ----------
-    node_z.rpc_ok("directory.unpublish", json!({ "listing_id": y_intent_id })).await;
+    node_z.rpc_ok("directory.unpublish", json!({ "intent_id": y_intent_id })).await;
     let (_, after_unpublish) = run_client_loop(&node_x, json!({ "categories": ["cycling"] })).await;
     assert!(
         hits(&after_unpublish).is_empty(),
-        "the unpublished listing is gone from Z's search: {after_unpublish}"
+        "the unpublished offering is gone from Z's search: {after_unpublish}"
     );
-    let held_still_valid = node_x.rpc_ok("listing.verify", json!({ "envelope": y_envelope })).await;
+    let held_still_valid = node_x.rpc_ok("intent.verify", json!({ "envelope": y_envelope })).await;
     assert_eq!(
         held_still_valid["verified"], true,
         "unpublish never touches a copy the searcher already holds"
@@ -348,14 +345,14 @@ async fn roym_directory_search_half_across_three_substrates() {
     node_x.rpc_ok("directory.remove-source", json!({ "did": z_dir_did })).await;
     let (_, empty_run) = run_client_loop(&node_x, json!({})).await;
     assert!(hits(&empty_run).is_empty(), "no sources -> zero hits, no error: {empty_run}");
-    let reverify = node_x.rpc_ok("listing.verify", json!({ "envelope": y_envelope })).await;
+    let reverify = node_x.rpc_ok("intent.verify", json!({ "envelope": y_envelope })).await;
     assert_eq!(reverify["verified"], true, "the direct-link path still works with no directory");
     deliver_one_message(&node_x, "node-y", &y_conv_did, "still reachable without a directory")
         .await;
 
     // --- Step 13: two directories disagree about a version. Y's own node
     //     becomes a second SynOrg holding the older version of Y's
-    //     listing; a search over both merges to one hit with
+    //     offering; a search over both merges to one hit with
     //     versions_differ. ---------------------------------------------
     node_y
         .rpc_ok(
@@ -391,7 +388,7 @@ async fn roym_directory_search_half_across_three_substrates() {
     node_y.rpc_ok("directory.publish", json!({ "envelope": y_envelope })).await;
     node_y
         .rpc_ok(
-            "listing.set",
+            "intent.set",
             json!({
                 "title": "Bike repair",
                 "summary": "Same-day, at your door. Now with loan bikes.",
@@ -399,7 +396,7 @@ async fn roym_directory_search_half_across_three_substrates() {
                 "categories": ["cycling"],
                 "payment": {
                     "currency": "EUR", "model": "per-hour", "amount_minor": 4500,
-                    "tax_included": true, "payee": "listing owner"
+                    "tax_included": true, "payee": "offering owner"
                 }
             }),
         )
@@ -407,7 +404,7 @@ async fn roym_directory_search_half_across_three_substrates() {
     node_y
         .rpc_ok(
             "directory.publish-to-source",
-            json!({ "source": z_dir_did, "listing_id": y_intent_id }),
+            json!({ "source": z_dir_did, "intent_id": y_intent_id }),
         )
         .await;
 
@@ -463,7 +460,7 @@ async fn roym_directory_search_half_across_three_substrates() {
     );
 
     // --- Step 7b: the certificate dependency, over a real transport.
-    //     A fresh listing owner whose directory service holds no instance
+    //     A fresh offering owner whose directory service holds no instance
     //     certificate at all: publish-to-source fails with -32013,
     //     indistinguishable from "not yours to call". X stays up so the
     //     shared registry keeps resolving Z's directory for the newcomer.
@@ -489,13 +486,13 @@ async fn roym_directory_search_half_across_three_substrates() {
         )
         .await;
     let w_offering =
-        node_w.rpc_ok("listing.set", offering_params("Frame welding", "Steel and titanium.")).await;
-    let w_intent_id = w_offering["listing_id"].as_str().unwrap().to_string();
+        node_w.rpc_ok("intent.set", offering_params("Frame welding", "Steel and titanium.")).await;
+    let w_intent_id = w_offering["intent_id"].as_str().unwrap().to_string();
     node_w.rpc_ok("directory.add-source", json!({ "did": z_dir_did })).await;
     let w_refused = node_w
         .rpc_err(
             "directory.publish-to-source",
-            json!({ "source": z_dir_did, "listing_id": w_intent_id }),
+            json!({ "source": z_dir_did, "intent_id": w_intent_id }),
         )
         .await;
     let w_text = w_refused.to_string();

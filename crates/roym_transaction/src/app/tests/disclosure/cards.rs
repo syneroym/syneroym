@@ -324,7 +324,7 @@ async fn largest_quote_card_fits_in_the_card_body() {
             extension: SCHEDULING_EXTENSION.to_string(),
             schema: SCHEDULING_SLOT_SCHEMA.to_string(),
             data: json!({
-                "listing_id": intent_id,
+                "intent_id": intent_id,
                 "slot_id": slot_id,
             }),
             extra: (0..16)

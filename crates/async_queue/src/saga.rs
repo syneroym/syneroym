@@ -465,7 +465,7 @@ impl SagaLog {
     }
 
     /// Every saga this log holds, oldest first -- the operator/guest
-    /// listing.
+    /// offering.
     pub fn list(&self) -> Result<Vec<SagaInfo>> {
         let conn = self.conn.lock().expect("saga log connection lock poisoned");
         let ids: Vec<String> = {

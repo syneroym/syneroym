@@ -24,10 +24,10 @@ use super::{
     ensure_search_index, get_json, idx, owner_did_or_node, put_json, search_ops, standing, synorg,
 };
 
-/// A listing is admitted only from a member whose credential from this
-/// SynOrg checks out on this node for exactly this listing. A withdrawal
+/// An offering is admitted only from a member whose credential from this
+/// SynOrg checks out on this node for exactly this offering. A withdrawal
 /// never reaches here: a suspended member must still be able to take a
-/// listing down.
+/// offering down.
 async fn require_member<H: AppHost>(
     host: &H,
     offering_issuer: &str,
@@ -47,7 +47,7 @@ async fn require_member<H: AppHost>(
     match verdict {
         MembershipVerdict::Valid { .. } => Ok(()),
         other => Err(Response::invalid_params(format!(
-            "this SynOrg does not admit this listing: {}",
+            "this SynOrg does not admit this offering: {}",
             membership::verdict_word(&other)
         ))
         .with_data(json!({ "admission": "not-admitted", "membership": other }))),
@@ -58,7 +58,6 @@ async fn require_member<H: AppHost>(
 pub(crate) struct PublicationRow {
     pub(crate) envelope: String,
     pub(crate) record_id: String,
-    #[serde(rename = "listing_id")]
     pub(crate) intent_id: String,
     pub(crate) issuer: String,
     pub(crate) published_by: String,
@@ -71,7 +70,6 @@ pub(crate) struct PublicationRow {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct UnpublishOutput {
-    #[serde(rename = "listing_id")]
     pub intent_id: String,
     pub unpublished: bool,
 }
@@ -123,7 +121,7 @@ async fn publication_secs_in_window<H: AppHost>(
     .await
 }
 
-/// Deletes every `search_index` row for `listing_id`, whatever `area_index`
+/// Deletes every `search_index` row for `intent_id`, whatever `area_index`
 /// values it holds -- the fix for the stale-row bug a republish with fewer
 /// areas would otherwise leave behind.
 async fn delete_search_index_for<H: AppHost>(host: &H, intent_id: &str) -> Result<(), String> {
@@ -131,7 +129,7 @@ async fn delete_search_index_for<H: AppHost>(host: &H, intent_id: &str) -> Resul
     AppDataLayer::delete_many(
         host,
         SEARCH_INDEX.to_string(),
-        json!({ "listing_id": intent_id }).to_string(),
+        json!({ "intent_id": intent_id }).to_string(),
     )
     .await
     .map(|_| ())
@@ -176,7 +174,7 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
         Err(e) => return Err(Response::internal_error(e)),
     };
 
-    if let Err(e) = ensure_coll(host, PUBLICATIONS, &[idx("listing_id", IndexType::String)]).await {
+    if let Err(e) = ensure_coll(host, PUBLICATIONS, &[idx("intent_id", IndexType::String)]).await {
         return Err(Response::internal_error(e));
     }
     if let Err(e) = ensure_search_index(host).await {
@@ -250,13 +248,13 @@ async fn resolve_published_by<H: AppHost>(caller: Caller, host: &H) -> Result<St
 fn validate_publishable(payload: &intent::IntentPayload) -> Result<(), Response> {
     match payload.status {
         IntentStatus::Draft => {
-            return Err(Response::invalid_params("a draft listing may not be published"));
+            return Err(Response::invalid_params("a draft offering may not be published"));
         }
         IntentStatus::Active | IntentStatus::Withdrawn => {}
     }
     if payload.conversation_address.trim().is_empty() {
         return Err(Response::internal_error(
-            "a verified listing had an empty conversation_address",
+            "a verified offering had an empty conversation_address",
         ));
     }
     Ok(())
@@ -264,9 +262,9 @@ fn validate_publishable(payload: &intent::IntentPayload) -> Result<(), Response>
 
 /// Refuses an envelope that is neither strictly newer than, nor a
 /// declared edit of, whatever this directory already holds for the
-/// listing. Without this, replaying an old signed envelope -- of any
+/// offering. Without this, replaying an old signed envelope -- of any
 /// status, withdrawal included -- silently rewrites or deletes a
-/// listing owner's current, live listing. Strict `issued_at_secs` alone is
+/// offering owner's current, live offering. Strict `issued_at_secs` alone is
 /// not enough: the signing clock's resolution is one second, so a
 /// second, legitimate edit issued in the same second as the one it
 /// replaces would tie on timestamp -- `supersedes` naming the stored
@@ -283,7 +281,7 @@ fn check_not_stale(
         && supersedes != Some(existing.record_id.as_str())
     {
         return Err(Response::invalid_params(
-            "a newer or equal version of this listing is already published here",
+            "a newer or equal version of this offering is already published here",
         ));
     }
     Ok(())
@@ -295,7 +293,7 @@ async fn withdraw_publication<H: AppHost>(host: &H, intent_id: &str) -> Reply<Pu
     if let Err(e) = AppDataLayer::delete_many(
         host,
         PUBLICATIONS.to_string(),
-        json!({ "listing_id": intent_id }).to_string(),
+        json!({ "intent_id": intent_id }).to_string(),
     )
     .await
     {
@@ -396,8 +394,8 @@ struct PublishedRecord {
 /// deleted: a crash between the two steps then leaves both the old and
 /// the new publication briefly present (a later publish or `reindex`
 /// reconciles), never neither -- losing the row outright would also have
-/// spent one of the listing owner's daily publications on nothing. Then
-/// rebuilds this listing's search-index rows -- deleted before the
+/// spent one of the offering owner's daily publications on nothing. Then
+/// rebuilds this offering's search-index rows -- deleted before the
 /// rebuild so a republish with fewer areas never leaves an orphaned row
 /// behind.
 async fn store_publication_and_index<H: AppHost>(
@@ -422,7 +420,7 @@ async fn store_publication_and_index<H: AppHost>(
         host,
         PUBLICATIONS.to_string(),
         json!({ "$and": [
-            { "listing_id": payload.intent_id },
+            { "intent_id": payload.intent_id },
             { "record_id": { "$ne": record_id } },
         ] })
         .to_string(),
@@ -518,7 +516,7 @@ pub(crate) async fn unpublish<H: AppHost>(
     if let Err(e) = AppDataLayer::delete_many(
         host,
         PUBLICATIONS.to_string(),
-        json!({ "listing_id": intent_id }).to_string(),
+        json!({ "intent_id": intent_id }).to_string(),
     )
     .await
     {

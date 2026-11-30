@@ -184,7 +184,6 @@ pub struct DealTerms {
     pub home_exchange: Option<String>,
     pub commitments: Vec<Commitment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "listing_id")]
     pub intent_id: Option<String>,
     pub scope: LocalText,
     pub cancellation_terms: LocalText,

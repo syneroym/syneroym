@@ -1,4 +1,4 @@
-//! Step record signing, listing and verification.
+//! Step record signing, offering and verification.
 //!
 //! A step is one work step of an extension, for one commitment of a formed
 //! agreement. It changes no deal state: it is a signed card that both

@@ -42,18 +42,18 @@ async fn prepare_refuses_a_slot_that_does_not_exist() {
 async fn prepare_refuses_a_slot_of_another_offering() {
     let host = host();
     let slot_id = slot(&host, 1).await;
-    let refused = prepare::prepare(&host, input(&slot_id, None, Some("lst_other"))).await;
+    let refused = prepare::prepare(&host, input(&slot_id, None, Some("int_other"))).await;
     let refused = refused.unwrap_err();
     assert_eq!(code_of(&refused), code::SLOT_NOT_IN_OFFERING);
-    assert_eq!(refused.error.unwrap().message, "slot-not-in-listing");
+    assert_eq!(refused.error.unwrap().message, "slot-not-in-offering");
 }
 
 #[tokio::test]
 async fn prepare_refuses_details_that_name_another_offering_than_the_terms() {
     let host = host();
     let slot_id = slot(&host, 1).await;
-    let mut given = input(&slot_id, None, Some("lst_terms"));
-    given.details.data = json!({ "listing_id": INTENT_ID, "slot_id": slot_id });
+    let mut given = input(&slot_id, None, Some("int_terms"));
+    given.details.data = json!({ "intent_id": INTENT_ID, "slot_id": slot_id });
     let refused = prepare::prepare(&host, given).await.unwrap_err();
     assert_eq!(code_of(&refused), code::SLOT_NOT_IN_OFFERING);
 }

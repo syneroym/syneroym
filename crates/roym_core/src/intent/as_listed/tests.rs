@@ -1,4 +1,4 @@
-//! Tests for the listing's agree-as-listed fields.
+//! Tests for the offering's agree-as-listed fields.
 
 use serde_json::json;
 
@@ -34,7 +34,7 @@ fn deal_terms() -> OfferingDealTerms {
 fn base() -> IntentPayload {
     IntentPayload {
         intent_id: intent::derive_intent_id("did:key:zIssuer", "hedge-trimming")
-            .expect("listing id"),
+            .expect("intent id"),
         slug: "hedge-trimming".to_string(),
         title: "Hedge trimming".to_string(),
         summary: "Neat hedges.".to_string(),
@@ -145,7 +145,7 @@ fn deal_terms_texts_keep_the_intents_language_set() {
         summary: String::new(),
     }];
 
-    // A text with no translation while the listing has one.
+    // A text with no translation while the offering has one.
     assert_eq!(error(&offering).code(), Some("deal-terms-languages"));
 
     // A text in another language.
@@ -153,7 +153,7 @@ fn deal_terms_texts_keep_the_intents_language_set() {
     wrong_lang.deal_terms.as_mut().expect("terms").refund_terms.lang = lang("fr");
     assert_eq!(error(&wrong_lang).code(), Some("deal-terms-languages"));
 
-    // Every text with the listing's translation set passes.
+    // Every text with the offering's translation set passes.
     let translated = LocalText {
         lang: lang("en"),
         text: "Full refund".to_string(),
@@ -188,7 +188,7 @@ fn quote_valid_secs_is_the_quote_floor_to_seven_days() {
 #[test]
 fn an_offering_without_the_new_fields_signs_the_same_bytes() {
     let before = json!({
-        "listing_id": "lst_old",
+        "intent_id": "int_old",
         "slug": "hedge-trimming",
         "title": "Hedge trimming",
         "summary": "Neat hedges.",

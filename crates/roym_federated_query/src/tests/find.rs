@@ -186,7 +186,7 @@ async fn ten_hits_with_maximum_evidence_fit_under_size_cap_and_are_read() {
             &issuer_key,
             &issuer_did,
             &format!("max-slug-{i}"),
-            &format!("Max Listing {i}"),
+            &format!("Max Offering {i}"),
             1000,
         );
         let evidence = build_max_evidence(&issuer_key, &issuer_did, &issuer_did, &intent_id, 1000);
@@ -221,7 +221,7 @@ async fn a_fifty_hit_maximum_evidence_reply_exceeds_size_cap_and_is_unreadable()
             &issuer_key,
             &issuer_did,
             &format!("max-slug-{i}"),
-            &format!("Max Listing {i}"),
+            &format!("Max Offering {i}"),
             1000,
         );
         let evidence = build_max_evidence(&issuer_key, &issuer_did, &issuer_did, &intent_id, 1000);

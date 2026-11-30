@@ -20,7 +20,6 @@ pub struct HitSource {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MergedHit {
-    #[serde(rename = "listing_id")]
     pub intent_id: String,
     pub record_id: String,
     pub issuer: String,
@@ -44,7 +43,6 @@ pub struct MergedHit {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RefusedHit {
-    #[serde(rename = "listing_id")]
     pub intent_id: String,
     pub reason: String,
     pub sources: Vec<String>,
@@ -97,12 +95,12 @@ pub fn merge_rows(verified: Vec<Row>, refused: Vec<Row>, now_secs: u64) -> Merge
     MergedRows { hits, hits_truncated: merge_truncated, refused, refused_truncated }
 }
 
-/// Per source, first: dedupe by `listing_id`, keeping the newer row.
+/// Per source, first: dedupe by `intent_id`, keeping the newer row.
 /// A source is untrusted by construction and its response is
 /// arbitrary JSON, so nothing stops it returning two genuinely-signed
-/// versions of one listing in a single answer; an honest directory's
-/// own `search()` collapsing to one hit per listing narrows this but
-/// does not close it. Then sort by (issued_at desc, listing_id asc) and take
+/// versions of one offering in a single answer; an honest directory's
+/// own `search()` collapsing to one hit per offering narrows this but
+/// does not close it. Then sort by (issued_at desc, intent_id asc) and take
 /// at most `MAX_HITS_PER_SOURCE`.
 fn dedupe_and_cap_verified(verified_rows: Vec<Row>) -> BTreeMap<String, Vec<Row>> {
     let mut by_source: BTreeMap<String, BTreeMap<String, Row>> = BTreeMap::new();
@@ -129,10 +127,10 @@ fn dedupe_and_cap_verified(verified_rows: Vec<Row>) -> BTreeMap<String, Vec<Row>
 }
 
 /// Refused evidence: grouped by source, sorted by a key no single
-/// source fully controls (`listing_id` then `record_id`). A per-source
-/// sort key alone -- an earlier version used the row's own `listing_id`,
+/// source fully controls (`intent_id` then `record_id`). A per-source
+/// sort key alone -- an earlier version used the row's own `intent_id`,
 /// which a forger fully controls -- buys no resistance: a hostile source
-/// whose forged `listing_id` (or whose DID) happens to sort first would
+/// whose forged `intent_id` (or whose DID) happens to sort first would
 /// otherwise fill every slot before a second, honest source's evidence
 /// is ever reached. `round_robin_merge` is what actually bounds one
 /// source's share.
@@ -148,15 +146,15 @@ fn group_and_sort_refused(refused_rows: Vec<Row>) -> BTreeMap<String, Vec<Row>> 
 }
 
 /// Round-robin across sources, visited in DID order, to decide *which*
-/// listings make the merged page (or the refused-evidence page) and to
+/// offerings make the merged page (or the refused-evidence page) and to
 /// enforce the per-source share and the total cap `cap`. The returned
 /// order is the merged page order the round-robin produces -- recency
 /// within a source, interleaved across sources; the returned set is only
 /// the membership check. Iterating that set instead of the order (it is
-/// a `BTreeSet`) would re-sort the page by `listing_id`, a content hash a
+/// a `BTreeSet`) would re-sort the page by `intent_id`, a content hash a
 /// forger picks, discarding the round-robin entirely. The value each
-/// selected listing carries is still computed afterward, in one pass
-/// over every source's row for it (`candidates_by_listing`), so which
+/// selected offering carries is still computed afterward, in one pass
+/// over every source's row for it (`candidates_by_offering`), so which
 /// source's turn selected it first cannot change the result. Shared by
 /// the verified merge and the refused-evidence merge, which round-robin
 /// identically over differently-ordered, differently-capped input.
@@ -196,8 +194,8 @@ fn round_robin_merge(
     (order, seen, truncated)
 }
 
-/// Every source's row for each selected listing -- at most one per
-/// (source, listing_id) pair, by construction of the grouping that
+/// Every source's row for each selected offering -- at most one per
+/// (source, intent_id) pair, by construction of the grouping that
 /// produced `by_source` (`dedupe_and_cap_verified` or
 /// `group_and_sort_refused`).
 fn candidates_by_offering<'a>(

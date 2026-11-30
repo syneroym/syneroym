@@ -185,12 +185,12 @@ describe("the SynOrg members panel", () => {
       reason: "late",
     });
 
-    set(".suspend-listing-id", "lst_x");
+    set(".suspend-listing-id", "int_x");
     set(".suspend-days", "7");
     click();
     await vi.waitFor(() => expect(calls.filter((c) => c.method === "member.suspend")).toHaveLength(2));
     const second = calls.filter((c) => c.method === "member.suspend")[1].params;
-    expect(second.scope).toEqual({ kind: "listing", listing_id: "lst_x" });
+    expect(second.scope).toEqual({ kind: "intent", intent_id: "int_x" });
     expect(Math.round(((second.until_secs as number) - NOW) / 86400)).toBe(7);
   });
 });

@@ -192,7 +192,7 @@ fn a_quote_with_no_disclosures_shows_only_its_visible_fields() {
     assert_eq!(payload.terms.commitments[0].sd.len(), 10);
 
     let visible = serde_json::to_value(&payload.terms).unwrap();
-    assert!(visible.get("listing_id").is_none());
+    assert!(visible.get("intent_id").is_none());
     assert!(visible.get("scope").is_none());
     let commitment = &visible["commitments"][0];
     assert!(commitment.get("commitment_id").is_some());

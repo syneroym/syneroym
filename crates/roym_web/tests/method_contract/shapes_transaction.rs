@@ -178,7 +178,7 @@ async fn step_shapes(h: &Harness, agreement: &str) {
 
 async fn deal_agreement_shapes(h: &Harness, conv: &str) {
     let q_slot_rec_id =
-        setup_author_slot_quote_accepted_by_peer(h, conv, "deal-slot-listing").await;
+        setup_author_slot_quote_accepted_by_peer(h, conv, "deal-slot-offering").await;
 
     let agr_accept_author =
         rpc_err(h, "agreement.accept", json!({ "quote_record_id": q_slot_rec_id })).await;
@@ -474,10 +474,10 @@ async fn sync_backup_shapes() {
     assert_shape("statement_export", &st_exp);
 
     let status_missing =
-        rpc_err(&h, "deal.as-listed-status", json!({ "listing_id": "lst_nonexistent" })).await;
+        rpc_err(&h, "deal.as-listed-status", json!({ "intent_id": "int_nonexistent" })).await;
     assert_shape("deal_as_listed_status_missing", &status_missing);
 
     let from_missing =
-        rpc_err(&h, "quote.from-listing", json!({ "enquiry_record_id": "req_nonexistent" })).await;
-    assert_shape("quote_from_listing_missing", &from_missing);
+        rpc_err(&h, "quote.from-offering", json!({ "enquiry_record_id": "req_nonexistent" })).await;
+    assert_shape("quote_from_offering_missing", &from_missing);
 }

@@ -1,6 +1,6 @@
 //! Catalog service application logic, target-independent.
 //!
-//! The listing owner's offer: a signed `listing` record with a stable
+//! The offering owner's offer: a signed `offering` record with a stable
 //! content-derived id, edited only by producing a new version that
 //! `supersedes` the last, plus unsigned availability state and the
 //! catalog-side publication limiter.
@@ -19,13 +19,15 @@ use syneroym_roym_core::{
 use crate::api;
 
 /// Version 2 gave the service its first state. Version 3 renames the
-/// service-location values inside signed listings. Version 4 makes a listing
+/// service-location values inside signed offerings. Version 4 makes an offering
 /// name its extension, and `booking.mode` is gone, so an older bundle is
-/// refused. Version 5 moves slots to the scheduling service.
-pub const SCHEMA_VERSION: u32 = 5;
+/// refused. Version 5 moves slots to the scheduling service. Version 6
+/// renames the record to `intent` and its collections, backup section and
+/// stored ids with it.
+pub const SCHEMA_VERSION: u32 = 6;
 
-pub const INTENTS: &str = "listings";
-pub const INTENT_HISTORY: &str = "listing_history";
+pub const INTENTS: &str = "intents";
+pub const INTENT_HISTORY: &str = "intent_history";
 pub const PUBLICATIONS: &str = "publications";
 pub const SETTINGS: &str = "settings";
 pub const PUBLICATION_LIMITS_KEY: &str = "publication_limits";

@@ -88,7 +88,7 @@ async fn scenario_79_publish_from_verified_wire_caller_stores_the_envelope_byte_
 
     let (pw, pn) = publish_signed_offering(&h, &envelope).await;
     assert_eq!(pw, pn);
-    assert!(pw["result"]["listing_id"].is_string(), "{pw}");
+    assert!(pw["result"]["intent_id"].is_string(), "{pw}");
 
     let (sw, sn) = wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
     assert_eq!(stripped(&sw), stripped(&sn));
@@ -175,8 +175,8 @@ async fn scenario_84_a_withdrawn_publication_consumes_no_budget_and_clears_the_i
     let e1 = gw["result"]["envelope"].as_str().unwrap().to_string();
     publish_signed_offering(&h, &e1).await;
 
-    both_rpc(&h, "listing.withdraw", json!({ "listing_id": id })).await;
-    let (gw2, gn2) = both_rpc(&h, "listing.get", json!({ "listing_id": id })).await;
+    both_rpc(&h, "intent.withdraw", json!({ "intent_id": id })).await;
+    let (gw2, gn2) = both_rpc(&h, "intent.get", json!({ "intent_id": id })).await;
     assert_eq!(stripped(&gw2), stripped(&gn2));
     let e2 = gw2["result"]["envelope"].as_str().unwrap().to_string();
     let (pw, pn) = publish_signed_offering(&h, &e2).await;
@@ -208,7 +208,7 @@ async fn scenario_84b_republishing_with_fewer_service_areas_leaves_no_stale_inde
     let e2 = gw2["result"]["envelope"].as_str().unwrap().to_string();
     let (pw, pn) = publish_signed_offering(&h, &e2).await;
     assert_eq!(pw, pn);
-    assert!(pw["result"]["listing_id"].is_string(), "{pw}");
+    assert!(pw["result"]["intent_id"].is_string(), "{pw}");
 
     let (sw, sn) = wire_invoke(
         &h,
@@ -217,7 +217,7 @@ async fn scenario_84b_republishing_with_fewer_service_areas_leaves_no_stale_inde
     )
     .await;
     assert_eq!(stripped(&sw), stripped(&sn));
-    // One listing, whatever the surviving area count -- if a stale row
+    // One offering, whatever the surviving area count -- if a stale row
     // referencing the old record_id survived, this would either double the
     // hit or leave a dangling reference `directory.search` cannot resolve.
     assert_eq!(sw["result"]["hits"].as_array().unwrap().len(), 1);
@@ -288,13 +288,13 @@ async fn scenario_88_89_geometric_search_refines_exactly_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    // The listing's own circle is centred at (52.0, 13.0) with radius 5 km.
+    // The offering's own circle is centred at (52.0, 13.0) with radius 5 km.
     let (_id, gw, _gn) =
         set_and_get(&h, full_offering_params("hedge-trimming-89", "Hedge trimming")).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
     publish_signed_offering(&h, &e).await;
 
-    // A box that intersects the listing's own bounding box.
+    // A box that intersects the offering's own bounding box.
     let (hit_w, hit_n) = wire_invoke(
         &h,
         services::DIRECTORY,
@@ -457,10 +457,10 @@ async fn scenario_106_offering_history_returns_only_the_named_intents_versions_p
     })
     .await;
 
-    let (w, n) = both_rpc(&h, "listing.history", json!({ "listing_id": id_a })).await;
+    let (w, n) = both_rpc(&h, "intent.history", json!({ "intent_id": id_a })).await;
     assert_eq!(w, n);
     assert_eq!(w["result"]["history"].as_array().unwrap().len(), 2);
-    let (w2, n2) = both_rpc(&h, "listing.history", json!({ "listing_id": id_b })).await;
+    let (w2, n2) = both_rpc(&h, "intent.history", json!({ "intent_id": id_b })).await;
     assert_eq!(w2, n2);
     assert_eq!(w2["result"]["history"].as_array().unwrap().len(), 1);
 }
@@ -496,7 +496,7 @@ async fn scenario_109_no_wire_reachable_method_calls_a_sibling_parity() {
     both_rpc(&h, "member.add", json!({ "did": "did:key:zMember109" })).await;
     enrol_signing(&h, "catalog").await;
 
-    // Real state, not an empty directory: a published listing search can
+    // Real state, not an empty directory: a published offering search can
     // return, settings info can read, and a valid envelope publish can
     // reach the handler body -- so the proxy counter has a genuine chance
     // to move if any handler were to call a sibling.
@@ -635,7 +635,7 @@ async fn scenario_113_a_local_publish_uses_this_installations_own_owner_as_publi
     // `publish()` could never complete before.
     let (pw, pn) = both_rpc(&h, "directory.publish", json!({ "envelope": e })).await;
     assert_eq!(pw, pn);
-    assert!(pw["result"]["listing_id"].is_string(), "{pw}");
+    assert!(pw["result"]["intent_id"].is_string(), "{pw}");
 
     let (lw, ln) = both_rpc(&h, "directory.publications", json!({})).await;
     assert_eq!(stripped(&lw), stripped(&ln));
@@ -679,7 +679,7 @@ async fn scenario_115_a_replayed_older_envelope_is_refused_while_a_same_second_e
     let e1 = gw1["result"]["envelope"].as_str().unwrap().to_string();
     let (pw1, pn1) = publish_signed_offering(&h, &e1).await;
     assert_eq!(pw1, pn1);
-    assert!(pw1["result"]["listing_id"].is_string(), "{pw1}");
+    assert!(pw1["result"]["intent_id"].is_string(), "{pw1}");
 
     // A same-second edit: the parity harness pins the signing clock, so
     // this envelope's `issued_at_secs` ties `e1`'s exactly -- only a
@@ -690,7 +690,7 @@ async fn scenario_115_a_replayed_older_envelope_is_refused_while_a_same_second_e
     let e2 = gw2["result"]["envelope"].as_str().unwrap().to_string();
     let (pw2, pn2) = publish_signed_offering(&h, &e2).await;
     assert_eq!(pw2, pn2);
-    assert!(pw2["result"]["listing_id"].is_string(), "a same-second edit must be accepted: {pw2}");
+    assert!(pw2["result"]["intent_id"].is_string(), "a same-second edit must be accepted: {pw2}");
 
     // Replaying the *first* envelope now must be refused: it neither
     // supersedes the currently-stored version (e2) nor postdates it.
@@ -714,7 +714,7 @@ async fn scenario_117_directory_export_import_round_trip_reindexes_and_carries_t
     assert_eq!(stripped(&xw), stripped(&xn));
     for section in DIRECTORY_BUNDLE_SECTIONS {
         assert_eq!(
-            xw["result"]["manifest"]["sections"][section]["schema_version"], 6,
+            xw["result"]["manifest"]["sections"][section]["schema_version"], 7,
             "section '{section}' must carry the bumped schema version: {xw}"
         );
     }
@@ -751,9 +751,9 @@ async fn scenario_98_two_directories_disagreeing_about_a_version_merge_to_one_hi
     enrol_signing(&h, "catalog").await;
 
     // Version one into the second directory; version two (same slug -> same
-    // listing_id, superseding version one) into the primary. The two
+    // intent_id, superseding version one) into the primary. The two
     // directories now genuinely hold different current versions of one
-    // listing.
+    // offering.
     let e1 = publish_offering_to_dir2(&h, "hedge-trimming-98", "Version one").await;
     let e2 = publish_offering_to_primary(&h, "hedge-trimming-98", "Version two").await;
     assert_ne!(e1, e2, "the two versions must be distinct signed envelopes");
@@ -762,7 +762,7 @@ async fn scenario_98_two_directories_disagreeing_about_a_version_merge_to_one_hi
         fan_out(&h, &["did:key:hForeignWire", "did:key:hForeignWire2"]).await;
     assert_eq!(stripped(&mw), stripped(&mn));
     let hits = mw["result"]["hits"].as_array().unwrap();
-    assert_eq!(hits.len(), 1, "one listing_id, whatever the version disagreement: {mw}");
+    assert_eq!(hits.len(), 1, "one intent_id, whatever the version disagreement: {mw}");
     assert_eq!(hits[0]["versions_differ"], true, "{mw}");
     assert_eq!(
         hits[0]["sources"].as_array().unwrap().len(),
@@ -796,7 +796,7 @@ async fn scenario_102c_a_source_is_capped_at_its_per_source_share_of_the_merged_
     ensure_dir2_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
 
-    // The second directory holds more valid, recent listings than one
+    // The second directory holds more valid, recent offerings than one
     // source is allowed to contribute to a merged page; the primary holds
     // two. Splitting the stores alone does not bound one source's share
     // of the page -- only the per-source cap in `merge` does.
@@ -866,11 +866,11 @@ async fn scenario_119_merged_page_is_round_robin_order_not_intent_id_order_parit
     ensure_dir2_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
 
-    // Three listings in one directory, two in the other. `merge` visits
+    // Three offerings in one directory, two in the other. `merge` visits
     // sources in DID order (`hForeignWire` < `hForeignWire2`), so
     // round-robin produces exactly [W, W2, W, W2, W]. Iterating the
     // `seen` set instead (a `BTreeSet`) would emit the page sorted by
-    // `listing_id` -- a content hash -- which cannot equal that sequence
+    // `intent_id` -- a content hash -- which cannot equal that sequence
     // except by a 1-in-120 coincidence, and is never *un*sorted.
     for i in 0..3 {
         publish_offering_to_primary(&h, &format!("rr-p-{i}"), &format!("Primary {i}")).await;
@@ -882,7 +882,7 @@ async fn scenario_119_merged_page_is_round_robin_order_not_intent_id_order_parit
     let (_rw, _rn, mw, mn) = fan_out(&h, &["did:key:hForeignWire", "did:key:hForeignWire2"]).await;
     assert_eq!(stripped(&mw), stripped(&mn));
     let hits = mw["result"]["hits"].as_array().unwrap();
-    assert_eq!(hits.len(), 5, "all five listings make the page: {mw}");
+    assert_eq!(hits.len(), 5, "all five offerings make the page: {mw}");
 
     let source_of = |hit: &Value| {
         hit["sources"].as_array().unwrap()[0]["directory"].as_str().unwrap().to_string()
@@ -901,12 +901,12 @@ async fn scenario_119_merged_page_is_round_robin_order_not_intent_id_order_parit
     );
 
     // The bulletproof half: a `BTreeSet` iteration is *always* sorted by
-    // listing_id, so this fails 100% of the time against that regression.
+    // intent_id, so this fails 100% of the time against that regression.
     let ids: Vec<String> =
-        hits.iter().map(|h| h["listing_id"].as_str().unwrap().to_string()).collect();
+        hits.iter().map(|h| h["intent_id"].as_str().unwrap().to_string()).collect();
     let mut sorted = ids.clone();
     sorted.sort();
-    assert_ne!(ids, sorted, "the merged page must not be sorted by listing_id: {mw}");
+    assert_ne!(ids, sorted, "the merged page must not be sorted by intent_id: {mw}");
 }
 
 #[tokio::test]
@@ -915,7 +915,7 @@ async fn scenario_120_a_source_that_truncates_says_so_per_source_parity() {
     ensure_synorg(&h).await;
 
     // `did:key:hTrunc` answers with no hits but `truncated: true` -- the
-    // "500 listings, wanted rows hashed late, zero results" case. The flag
+    // "500 offerings, wanted rows hashed late, zero results" case. The flag
     // must reach the `directory.find` outcomes.
     both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hTrunc" })).await;
     let (fw, fn_res) = both_rpc(&h, "directory.find", json!({})).await;
@@ -960,8 +960,8 @@ async fn scenario_121_a_named_area_query_discriminates_by_label_parity() {
     .await;
     assert_eq!(stripped(&w), stripped(&n));
     let hits = w["result"]["hits"].as_array().unwrap();
-    assert_eq!(hits.len(), 1, "only the Bengaluru listing matches: {w}");
-    assert_eq!(hits[0]["listing_id"], blr_id, "{w}");
+    assert_eq!(hits.len(), 1, "only the Bengaluru offering matches: {w}");
+    assert_eq!(hits[0]["intent_id"], blr_id, "{w}");
     assert_eq!(hits[0]["area_match"]["kind"], "named");
 }
 

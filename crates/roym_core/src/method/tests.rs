@@ -715,7 +715,7 @@ async fn call_sibling_with_test_host() {
 fn slot_row_reads_the_five_keys_the_scheduling_service_writes() {
     let row: SlotRow = serde_json::from_value(json!({
         "slot_id": "slot-1",
-        "listing_id": "list-1",
+        "intent_id": "list-1",
         "start_secs": 100u64,
         "end_secs": 200u64,
         "capacity": 3u32,
@@ -740,7 +740,7 @@ fn offering_get_output_keeps_the_five_keys() {
     let val = serde_json::to_value(&out).unwrap();
     assert_eq!(val["envelope"], "env-text");
     assert_eq!(val["record_id"], "rec-1");
-    assert_eq!(val["listing_id"], "list-1");
+    assert_eq!(val["intent_id"], "list-1");
     assert_eq!(val["status"], "active");
     assert_eq!(val["updated_at_secs"], 500);
 

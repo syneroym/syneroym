@@ -75,7 +75,7 @@ pub enum RoymCommands {
         #[arg(long, default_value = "localhost")]
         domain: String,
     },
-    /// The SynOrg / Directory service: publishing a listing, adding
+    /// The SynOrg / Directory service: publishing an offering, adding
     /// sources, and searching -- the same JSON-RPC API the Hub drives,
     /// through the gateway, with no browser involved.
     Directory {

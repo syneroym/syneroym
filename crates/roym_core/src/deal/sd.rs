@@ -87,7 +87,7 @@ impl DealTerms {
         let zero_salt = Salt::from_bytes([0u8; 16]);
         let mut total_bytes = 0;
 
-        // Terms fields: listing_id, scope, cancellation_terms, refund_terms,
+        // Terms fields: intent_id, scope, cancellation_terms, refund_terms,
         // dispute_path
         let offering_val =
             serde_json::to_value(&self.intent_id).map_err(|e| SdError::SdShape(e.to_string()))?;
@@ -101,7 +101,7 @@ impl DealTerms {
             .map_err(|e| SdError::SdShape(e.to_string()))?;
 
         for (name, val) in [
-            ("listing_id", &offering_val),
+            ("intent_id", &offering_val),
             ("scope", &scope_val),
             ("cancellation_terms", &cancel_val),
             ("refund_terms", &refund_val),

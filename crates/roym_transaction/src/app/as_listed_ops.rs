@@ -28,7 +28,7 @@ pub(crate) const WAITING_COUNTERPARTY_HOLDS_ONE: &str = "counterparty-holds-one"
 pub(crate) const WAITING_SIGNING_NOT_READY: &str = "signing-not-ready";
 pub(crate) const WAITING_SLOT_CHECK_FAILED: &str = "slot-check-failed";
 
-/// Whether an agreement is one of the listing's open instant agreements:
+/// Whether an agreement is one of the offering's open instant agreements:
 /// formed as instant, still open, no half filed, and younger than a week.
 #[must_use]
 pub(crate) fn is_open_instant(row: &AgreementRow, intent_id: &str, now: u64) -> bool {
@@ -67,7 +67,7 @@ pub(crate) async fn held_enquiry<H: AppHost>(
     Ok(Some((payload, issuer)))
 }
 
-/// Every open instant agreement of `listing_id`, oldest first.
+/// Every open instant agreement of `intent_id`, oldest first.
 pub(crate) async fn open_instant<H: AppHost>(
     host: &H,
     intent_id: &str,

@@ -96,7 +96,7 @@ export function renderAsListedTap(
     }
     let verdict: VerifyAnswer;
     try {
-      verdict = await call("listing.verify", { envelope });
+      verdict = await call("intent.verify", { envelope });
     } catch {
       panel.textContent = t("as-listed-bad-offering");
       return;

@@ -52,7 +52,7 @@ syneroym_roym_core::service_methods! {
     "quote.list": quote_ops::list [ListInput => quote_ops::QuoteListOutput],
     "quote.history": quote_ops::history [quote_ops::QuoteKeyInput => quote_ops::QuoteHistoryOutput],
     "quote.verify": quote_ops::verify [DisclosedVerifyInput => DisclosedVerdict<QuotePayload>],
-    "quote.from-listing": as_listed_ops::answer_from_offering [as_listed_ops::FromOfferingInput => quote_ops::QuoteSetOutput],
+    "quote.from-offering": as_listed_ops::answer_from_offering [as_listed_ops::FromOfferingInput => quote_ops::QuoteSetOutput],
 
     "deal.decline": decline_ops::decline [decline_ops::DealDeclineInput => decline_ops::DealDeclineOutput],
     "deal.present": present_ops::present [present_ops::PresentInput => Presentation],

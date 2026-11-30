@@ -121,9 +121,9 @@ async fn count_includes_rows_that_do_not_decode() {
 fn envelope(intent_id: &str, issued_at_secs: u64) -> Vec<u8> {
     let draft = RecordDraft {
         version: 1,
-        record_type: "listing".to_string(),
+        record_type: "intent".to_string(),
         subject: "did:key:zSubject".to_string(),
-        payload: json!({ "listing_id": intent_id }),
+        payload: json!({ "intent_id": intent_id }),
         expires_at_secs: None,
         supersedes: None,
     };
@@ -146,11 +146,11 @@ async fn envelope_history_keeps_matches_oldest_first() {
         None,
     )]);
 
-    let history = envelope_history(&host, "history", "listing_id", "L1").await.unwrap();
+    let history = envelope_history(&host, "history", "intent_id", "L1").await.unwrap();
 
     let expected: Vec<String> =
         [oldest, newest].into_iter().map(|b| String::from_utf8(b).unwrap()).collect();
     assert_eq!(history, expected);
     let queries = host.queries();
-    assert_eq!(queries[0].1.filter.as_deref(), Some(r#"{"payload.listing_id":"L1"}"#));
+    assert_eq!(queries[0].1.filter.as_deref(), Some(r#"{"payload.intent_id":"L1"}"#));
 }

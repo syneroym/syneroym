@@ -211,6 +211,6 @@ async fn full_deal_path_never_reads_event_log_until_list_called() {
     let reads_after_list = author_fix.host.reads();
     assert!(
         reads_after_list.iter().any(|(coll, _)| coll == "event_log"),
-        "expected read of event_log when listing, but none found"
+        "expected read of event_log when offering, but none found"
     );
 }

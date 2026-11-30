@@ -13,7 +13,7 @@
 //! from the host's own answer and never optimistically `delivered`; Roym's
 //! own copy on each side is the same message; a blocked sender's message
 //! reaches no conversation, no search result and no count, and the sender
-//! is never told; a listing carries the listing owner's conversation address
+//! is never told; an offering carries the offering owner's conversation address
 //! under their own signature so a stranger can engage them with no
 //! directory anywhere; every service's own copy round-trips through
 //! export/import; deleting a message removes the local copy, keeps a
@@ -236,11 +236,11 @@ async fn roym_conversation_survives_restarts_blocks_and_round_trips() {
         "the blocked message is in no search result -- counted nowhere"
     );
 
-    // --- Step 11: B publishes a signed listing carrying its conversation
+    // --- Step 11: B publishes a signed offering carrying its conversation
     //     address; A verifies it locally -- no directory anywhere. --------
     let b_offering = node_b
         .rpc_ok(
-            "listing.set",
+            "intent.set",
             json!({
                 "title": "Bike repair",
                 "summary": "Same-day, at your door.",
@@ -253,15 +253,14 @@ async fn roym_conversation_survives_restarts_blocks_and_round_trips() {
             }),
         )
         .await;
-    let b_intent_id = b_offering["listing_id"].as_str().unwrap().to_string();
-    let b_offering_row = node_b.rpc_ok("listing.get", json!({ "listing_id": b_intent_id })).await;
+    let b_intent_id = b_offering["intent_id"].as_str().unwrap().to_string();
+    let b_offering_row = node_b.rpc_ok("intent.get", json!({ "intent_id": b_intent_id })).await;
     let b_offering_envelope = b_offering_row["envelope"].as_str().unwrap().to_string();
-    let a_verify =
-        node_a.rpc_ok("listing.verify", json!({ "envelope": b_offering_envelope })).await;
-    assert_eq!(a_verify["verified"], true, "A verifies B's listing: {a_verify}");
+    let a_verify = node_a.rpc_ok("intent.verify", json!({ "envelope": b_offering_envelope })).await;
+    assert_eq!(a_verify["verified"], true, "A verifies B's offering: {a_verify}");
     assert_eq!(
         a_verify["conversation_address"], b_conv_did,
-        "the address A gets from the listing is the one it can already message"
+        "the address A gets from the offering is the one it can already message"
     );
 
     // --- Step 12: A: conversation.export, then conversation.import of the
@@ -307,24 +306,23 @@ async fn roym_conversation_survives_restarts_blocks_and_round_trips() {
     );
 
     // --- Step 13: B: catalog.export, then catalog.import of the same
-    //     bundle against the running substrate -> the listing round-trip
-    //     acceptance test (listing_id preserved, signature still verifying,
+    //     bundle against the running substrate -> the offering round-trip
+    //     acceptance test (intent_id preserved, signature still verifying,
     //     schema version preserved). The wipe variant is parity 49-51. ----
     let b_catalog_export = node_b.rpc_ok("catalog.export", json!({})).await;
-    let intents_declared = b_catalog_export["manifest"]["sections"]["listings"]["schema_version"]
-        .as_u64()
-        .unwrap_or(0);
-    assert_eq!(intents_declared, 5, "the bundle declares the listings schema version");
+    let intents_declared =
+        b_catalog_export["manifest"]["sections"]["intents"]["schema_version"].as_u64().unwrap_or(0);
+    assert_eq!(intents_declared, 6, "the bundle declares the offerings schema version");
     node_b.rpc_ok("catalog.import", json!({ "bundle": b_catalog_export })).await;
-    let b_offering_back = node_b.rpc_ok("listing.get", json!({ "listing_id": b_intent_id })).await;
-    assert_eq!(b_offering_back["listing_id"], b_intent_id, "same listing id after import");
+    let b_offering_back = node_b.rpc_ok("intent.get", json!({ "intent_id": b_intent_id })).await;
+    assert_eq!(b_offering_back["intent_id"], b_intent_id, "same intent id after import");
     let b_reverify = node_b
         .rpc_ok(
-            "listing.verify",
+            "intent.verify",
             json!({ "envelope": b_offering_back["envelope"].as_str().unwrap() }),
         )
         .await;
-    assert_eq!(b_reverify["verified"], true, "the imported listing still verifies");
+    assert_eq!(b_reverify["verified"], true, "the imported offering still verifies");
 
     // --- Step 14: A deletes a message it sent B, ask_peer true. A's copy
     //     loses its body and keeps its row; B honours it *because A authored

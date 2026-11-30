@@ -68,7 +68,6 @@ pub struct BlockListInput {
 #[serde(rename_all = "kebab-case")]
 pub enum ReportSubject {
     Person,
-    #[serde(rename = "listing")]
     Intent,
     Message,
 }
@@ -77,7 +76,7 @@ impl ReportSubject {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Person => "person",
-            Self::Intent => "listing",
+            Self::Intent => "intent",
             Self::Message => "message",
         }
     }

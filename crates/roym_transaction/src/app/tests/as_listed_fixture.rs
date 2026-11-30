@@ -1,4 +1,4 @@
-//! Shared fixtures for the "agree as listed" service tests: the small listing
+//! Shared fixtures for the "agree as listed" service tests: the small offering
 //! shapes, their signing, and the consent a tap carries.
 
 use syneroym_identity::{Identity, substrate};
@@ -75,12 +75,12 @@ fn base_offering() -> IntentPayload {
     }
 }
 
-/// The owner's listing with the requested acceptance and cap.
+/// The owner's offering with the requested acceptance and cap.
 pub(crate) fn offering(acceptance: Acceptance, cap: u16) -> IntentPayload {
     IntentPayload { acceptance, instant_cap: cap, ..base_offering() }
 }
 
-/// The counterparty's listing with the requested payment model.
+/// The counterparty's offering with the requested payment model.
 pub(crate) fn offering_payload(model: PaymentModel) -> IntentPayload {
     let mut payload = base_offering();
     payload.acceptance = Acceptance::Instant;
@@ -95,7 +95,7 @@ pub(crate) fn offering_payload(model: PaymentModel) -> IntentPayload {
     payload
 }
 
-/// The enquiry test's listing: confirm first, and not open until the owner
+/// The enquiry test's offering: confirm first, and not open until the owner
 /// says it is.
 pub(crate) fn ready_offering(model: PaymentModel) -> IntentPayload {
     let mut payload = offering_payload(model);
@@ -112,7 +112,7 @@ pub(crate) fn sign_offering(
     now: u64,
 ) -> (String, IntentPayload) {
     let issuer = substrate::derive_did_key(&key.public_key());
-    payload.intent_id = intent::derive_intent_id(&issuer, &payload.slug).expect("listing id");
+    payload.intent_id = intent::derive_intent_id(&issuer, &payload.slug).expect("intent id");
     let draft = RecordDraft {
         version: intent::INTENT_VERSION,
         record_type: RECORD_INTENT.to_string(),

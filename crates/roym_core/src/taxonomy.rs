@@ -14,7 +14,7 @@ const MAX_ATTRIBUTE_LEN: usize = 64;
 const MAX_CHOICE_LEN: usize = 64;
 
 /// The base taxonomy that the Roym project keeps. A record may also
-/// carry a code that is not here; `ListingPayload::validate` checks only
+/// carry a code that is not here; `IntentPayload::validate` checks only
 /// the shape of a code.
 pub const BASE_JSON: &str = include_str!("../taxonomy/base.json");
 

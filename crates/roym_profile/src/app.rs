@@ -21,8 +21,9 @@ use syneroym_roym_core::{
 use crate::api;
 
 /// This service's own schema version. Bumped by whichever slice changes
-/// what this service stores; read by `status` and by nothing else.
-pub const SCHEMA_VERSION: u32 = 2;
+/// what this service stores; read by `status` and by nothing else. Version 3
+/// stores the report subject `intent`.
+pub const SCHEMA_VERSION: u32 = 3;
 
 pub const PROFILES: &str = "profiles";
 pub const PROFILE_HISTORY: &str = "profile_history";

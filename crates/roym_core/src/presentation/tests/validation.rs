@@ -115,7 +115,7 @@ fn scheduling_details_validation_with_and_without_window() {
         extension: SCHEDULING_EXTENSION.to_string(),
         schema: SCHEDULING_SLOT_SCHEMA.to_string(),
         data: json!({
-            "listing_id": "lis_slot_1",
+            "intent_id": "lis_slot_1",
             "slot_id": slot_id,
         }),
         extra: vec![],
@@ -149,7 +149,7 @@ fn scheduling_details_validation_with_and_without_window() {
         extension: SCHEDULING_EXTENSION.to_string(),
         schema: SCHEDULING_SLOT_SCHEMA.to_string(),
         data: json!({
-            "listing_id": "lis_slot_1",
+            "intent_id": "lis_slot_1",
             "slot_id": "slot_wrong_id",
         }),
         extra: vec![],
@@ -362,5 +362,5 @@ fn refusal_path_hidden_list_equals_all_hidden_list_with_no_disclosures() {
 
     assert_eq!(hidden_refused, hidden_empty);
     assert_eq!(hidden_refused, all_terms_hidden_paths(&fix.terms));
-    assert!(hidden_refused.contains(&"terms.listing_id".to_string()));
+    assert!(hidden_refused.contains(&"terms.intent_id".to_string()));
 }

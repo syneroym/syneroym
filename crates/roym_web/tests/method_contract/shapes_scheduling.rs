@@ -8,8 +8,7 @@ use super::{
 };
 
 async fn availability_shapes(h: &Harness, intent_id: &str) {
-    let avail_list_empty =
-        rpc(h, "availability.list", json!({ "listing_id": "nonexistent" })).await;
+    let avail_list_empty = rpc(h, "availability.list", json!({ "intent_id": "nonexistent" })).await;
     assert_shape("availability_list_empty", &avail_list_empty);
 
     let slots = json!([
@@ -17,7 +16,7 @@ async fn availability_shapes(h: &Harness, intent_id: &str) {
         { "start_secs": 1_010_000, "end_secs": 1_013_600, "capacity": 1 }
     ]);
     let avail_set =
-        rpc(h, "availability.set", json!({ "listing_id": intent_id, "slots": slots })).await;
+        rpc(h, "availability.set", json!({ "intent_id": intent_id, "slots": slots })).await;
     assert_shape("availability_set", &avail_set);
     let slot_id1 = avail_set["slot_ids"][0].as_str().unwrap().to_string();
     let slot_id2 = avail_set["slot_ids"][1].as_str().unwrap().to_string();
@@ -28,7 +27,7 @@ async fn availability_shapes(h: &Harness, intent_id: &str) {
     let avail_get_missing = rpc(h, "availability.get", json!({ "slot_id": "nonexistent" })).await;
     assert_shape("availability_get_missing", &avail_get_missing);
 
-    let avail_list_two = rpc(h, "availability.list", json!({ "listing_id": intent_id })).await;
+    let avail_list_two = rpc(h, "availability.list", json!({ "intent_id": intent_id })).await;
     assert_shape("availability_list_two_slots", &avail_list_two);
 
     let avail_rem_found = rpc(h, "availability.remove", json!({ "slot_id": slot_id2 })).await;
@@ -51,12 +50,12 @@ async fn reservation_shapes(h: &Harness) {
     let slots = json!([{ "start_secs": 2_000_000, "end_secs": 2_003_600, "capacity": 1 }]);
     // Both builds need the slot: a hook is called on each of them.
     let (_, set) =
-        both_rpc(h, "availability.set", json!({ "listing_id": "lst_shape", "slots": slots })).await;
+        both_rpc(h, "availability.set", json!({ "intent_id": "int_shape", "slots": slots })).await;
     let slot_id = set["result"]["slot_ids"][0].as_str().unwrap().to_string();
     let details = json!({
         "extension": "scheduling",
         "schema": "scheduling/slot@1",
-        "data": { "listing_id": "lst_shape", "slot_id": slot_id },
+        "data": { "intent_id": "int_shape", "slot_id": slot_id },
     });
 
     let prepared = hook(h, "reservation.prepare", json!({ "details": details })).await;
@@ -92,7 +91,7 @@ async fn scheduling_shapes() {
     assert_shape("scheduling_install_signing_certificate", &inst);
     assert_shape("scheduling_signing_status", &conf);
 
-    availability_shapes(&h, "lst_shape_listing").await;
+    availability_shapes(&h, "intent_shape_1").await;
     reservation_shapes(&h).await;
 
     let exp = rpc(&h, "scheduling.export", json!({})).await;

@@ -1,9 +1,9 @@
 //! "Agree as listed": the enquiry's consent to one offering version, and the
-//! one pure function that turns a listing into the terms of a quote.
+//! one pure function that turns an offering into the terms of a quote.
 //!
-//! Both nodes call [`terms_from_listing`] on their own verified payload, so
+//! Both nodes call [`terms_from_offering`] on their own verified payload, so
 //! the owner's quote and the counterparty's check cannot drift apart. A
-//! refusal names the first thing the listing lacks, so the code a person
+//! refusal names the first thing the offering lacks, so the code a person
 //! sees is stable.
 
 use std::collections::HashSet;
@@ -57,7 +57,7 @@ pub struct SlotChoice {
 }
 
 impl AsListed {
-    /// The checks that need no clock. `listing_id` is the enquiry's, which
+    /// The checks that need no clock. `intent_id` is the enquiry's, which
     /// must be set for an as-listed enquiry.
     pub fn validate(&self, intent_id: Option<&str>) -> Result<(), TransactionError> {
         let Some(intent_id) = intent_id else {
@@ -101,7 +101,7 @@ fn has_reserve_hook(ext: &ExtensionRef) -> bool {
 }
 
 /// Builds the terms both nodes compare. `owner_did` is checked against the
-/// payload's own `listing_id`, never copied.
+/// payload's own `intent_id`, never copied.
 pub fn terms_from_offering(
     offering: &IntentPayload,
     owner_did: &str,
@@ -116,9 +116,9 @@ pub fn terms_from_offering(
         (slot, _) => slot,
     };
     let derived = intent::derive_intent_id(owner_did, &offering.slug)
-        .map_err(|_| NotComplete::Invalid("listing-id-mismatch"))?;
+        .map_err(|_| NotComplete::Invalid("intent-id-mismatch"))?;
     if derived != offering.intent_id {
-        return Err(NotComplete::Invalid("listing-id-mismatch"));
+        return Err(NotComplete::Invalid("intent-id-mismatch"));
     }
 
     let amount_minor = payment.amount_minor.ok_or(NotComplete::Invalid("amount-minor-missing"))?;
@@ -205,7 +205,7 @@ fn owner_commitment(
     }
 }
 
-/// The counterparty's side: the money, the payee and the methods the listing
+/// The counterparty's side: the money, the payee and the methods the offering
 /// states.
 fn counterparty_commitment(
     offering: &IntentPayload,
@@ -249,7 +249,7 @@ fn counterparty_commitment(
 /// The owner's `details` block. The scheduling extension carries the slot the
 /// person picked. Any other workflow extension carries its first schema with
 /// empty data: `DealTerms::validate` refuses a known extension with no block,
-/// and a listing that names one must build a quote that `quote.set` accepts.
+/// and an offering that names one must build a quote that `quote.set` accepts.
 fn extension_details(offering: &IntentPayload, slot: Option<&SlotChoice>) -> Option<Details> {
     let ext = offering.extension.as_ref()?;
     if ext.id == SCHEDULING_EXTENSION {
@@ -258,7 +258,7 @@ fn extension_details(offering: &IntentPayload, slot: Option<&SlotChoice>) -> Opt
             extension: ext.id.clone(),
             schema: SCHEDULING_SLOT_SCHEMA.to_string(),
             data: serde_json::json!({
-                "listing_id": offering.intent_id,
+                "intent_id": offering.intent_id,
                 "slot_id": slot.slot_id,
             }),
             extra: Vec::new(),
@@ -295,7 +295,7 @@ fn non_empty_or<'a>(text: &'a str, fallback: &'a str) -> &'a str {
 }
 
 /// The set of a `LocalText`'s translation languages, for comparison with the
-/// listing's own set.
+/// offering's own set.
 #[must_use]
 pub fn translation_langs(text: &LocalText) -> HashSet<String> {
     text.translations.iter().map(|t| t.lang.to_string()).collect()

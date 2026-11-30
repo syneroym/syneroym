@@ -70,7 +70,7 @@
             },
             "details": {
               "data": {
-                "listing_id": "string",
+                "intent_id": "string",
                 "slot_id": "string"
               },
               "extension": "string",
@@ -103,7 +103,7 @@
           "lang": "string",
           "text": "string"
         },
-        "listing_id": "string",
+        "intent_id": "string",
         "quote_expires_at_secs": "number",
         "refund_terms": {
           "lang": "string",

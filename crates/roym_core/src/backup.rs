@@ -21,7 +21,7 @@ pub const SECTION_BLOCKS: &str = "blocks";
 pub const SECTION_REPORTS: &str = "reports";
 pub const SECTION_CONVERSATIONS: &str = "conversations";
 pub const SECTION_MESSAGES: &str = "messages";
-pub const SECTION_INTENTS: &str = "listings";
+pub const SECTION_INTENTS: &str = "intents";
 pub const SECTION_AVAILABILITY: &str = "availability";
 pub const SECTION_RESERVATIONS: &str = "reservations";
 pub const SECTION_SYNORG: &str = "synorg";
@@ -508,14 +508,14 @@ mod tests {
         host.push_query_page(page(vec![row("l1", br#"{"t":1}"#), row("bad", b"not json")], None));
         let sections = collect_sections(
             &host,
-            &[(SECTION_INTENTS, "listings"), (SECTION_AVAILABILITY, "availability")],
+            &[(SECTION_INTENTS, "intents"), (SECTION_AVAILABILITY, "availability")],
         )
         .await
         .unwrap();
         assert_eq!(sections[SECTION_INTENTS], [json!({ "id": "l1", "payload": { "t": 1 } })]);
         assert!(sections[SECTION_AVAILABILITY].is_empty());
         let collections: Vec<String> = host.queries().into_iter().map(|(c, _)| c).collect();
-        assert_eq!(collections, ["listings", "availability"]);
+        assert_eq!(collections, ["intents", "availability"]);
     }
 
     #[tokio::test]

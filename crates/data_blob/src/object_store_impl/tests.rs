@@ -209,7 +209,7 @@ async fn abort_discards_partial_upload() {
     let mut session = provider.open_upload("svc-a", None).await.unwrap();
     session.write(b"partial".to_vec()).await.unwrap();
     session.abort().await;
-    // Nothing was ever committed, so listing svc-a's namespace is empty.
+    // Nothing was ever committed, so offering svc-a's namespace is empty.
     let mut stream = provider.store.list(Some(&ObjectPath::from("svc-a")));
     assert!(stream.next().await.is_none());
 }

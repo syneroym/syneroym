@@ -101,7 +101,7 @@ async fn boot_three_nodes(
 
     let offering = node_y
         .rpc_ok(
-            "listing.set",
+            "intent.set",
             json!({
                 "title": "Garden clearance",
                 "summary": "Same-day one-off garden clearance",
@@ -114,7 +114,7 @@ async fn boot_three_nodes(
             }),
         )
         .await;
-    let intent_id = offering["listing_id"].as_str().unwrap().to_string();
+    let intent_id = offering["intent_id"].as_str().unwrap().to_string();
 
     let slot_start = 1_800_000_000_u64;
     let slot_end = slot_start + 3600;
@@ -122,7 +122,7 @@ async fn boot_three_nodes(
         .rpc_ok(
             "availability.set",
             json!({
-                "listing_id": intent_id,
+                "intent_id": intent_id,
                 "slots": [{ "start_secs": slot_start, "end_secs": slot_end, "capacity": 1 }],
             }),
         )

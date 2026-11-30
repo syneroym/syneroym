@@ -138,7 +138,7 @@ pub struct StepRow {
     pub attempts: u32,
 }
 
-/// The operator/guest listing shape for one saga.
+/// The operator/guest offering shape for one saga.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SagaInfo {
     pub saga_id: String,

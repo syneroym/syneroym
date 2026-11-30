@@ -236,7 +236,7 @@ mod tests {
     fn sample_draft() -> RecordDraft {
         RecordDraft {
             version: 1,
-            record_type: "listing".to_string(),
+            record_type: "intent".to_string(),
             subject: "sub_123".to_string(),
             payload: json!({"title": "test item", "price": 100}),
             expires_at_secs: None,
@@ -375,26 +375,26 @@ mod tests {
 
     #[test]
     fn envelope_without_version_fails_to_parse() {
-        let json_str = r#"{"envelope_version":1,"record_type":"listing","issuer":"did:key:z6M123","subject":"","issued_at_secs":100,"payload":{},"signature":""}"#;
+        let json_str = r#"{"envelope_version":1,"record_type":"intent","issuer":"did:key:z6M123","subject":"","issued_at_secs":100,"payload":{},"signature":""}"#;
         assert!(Envelope::from_json(json_str).is_err());
     }
 
     #[test]
     fn envelope_without_envelope_version_fails_to_parse() {
-        let json_str = r#"{"version":1,"record_type":"listing","issuer":"did:key:z6M123","subject":"","issued_at_secs":100,"payload":{},"signature":""}"#;
+        let json_str = r#"{"version":1,"record_type":"intent","issuer":"did:key:z6M123","subject":"","issued_at_secs":100,"payload":{},"signature":""}"#;
         assert!(Envelope::from_json(json_str).is_err());
     }
 
     #[test]
     fn record_draft_deserializes_kebab_and_snake_case() {
-        let kebab = r#"{"version":1,"record-type":"listing","subject":"s1","payload":{},"expires-at-secs":100}"#;
+        let kebab = r#"{"version":1,"record-type":"intent","subject":"s1","payload":{},"expires-at-secs":100}"#;
         let d1: RecordDraft = serde_json::from_str(kebab).unwrap();
-        assert_eq!(d1.record_type, "listing");
+        assert_eq!(d1.record_type, "intent");
         assert_eq!(d1.expires_at_secs, Some(100));
 
-        let snake = r#"{"version":1,"record_type":"listing","subject":"s1","payload":{},"expires_at_secs":100}"#;
+        let snake = r#"{"version":1,"record_type":"intent","subject":"s1","payload":{},"expires_at_secs":100}"#;
         let d2: RecordDraft = serde_json::from_str(snake).unwrap();
-        assert_eq!(d2.record_type, "listing");
+        assert_eq!(d2.record_type, "intent");
         assert_eq!(d2.expires_at_secs, Some(100));
     }
 }

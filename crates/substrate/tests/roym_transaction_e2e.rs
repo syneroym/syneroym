@@ -11,7 +11,7 @@
 //! identity.
 //!
 //! Proves an offer is agreed across two installations:
-//! the counterparty finds the quote author by signed listing without a
+//! the counterparty finds the quote author by signed offering without a
 //! directory, sends a signed request, receives a signed quote, and accepts
 //! it. The quote author
 //! countersigns and both parties reach a completed agreement pair with
@@ -88,7 +88,7 @@ async fn an_offer_is_agreed_across_two_installations() {
     let x_conv_did = node_x.dids["conversation"].clone();
     let y_conv_did = node_y.dids["conversation"].clone();
 
-    // Step 2: Y sets a profile and an active listing; X sets a profile.
+    // Step 2: Y sets a profile and an active offering; X sets a profile.
     node_x
         .rpc_ok(
             "profile.set",
@@ -104,7 +104,7 @@ async fn an_offer_is_agreed_across_two_installations() {
 
     let y_offering = node_y
         .rpc_ok(
-            "listing.set",
+            "intent.set",
             json!({
                 "title": "Bike repair",
                 "summary": "Same-day service at your door",
@@ -117,18 +117,17 @@ async fn an_offer_is_agreed_across_two_installations() {
             }),
         )
         .await;
-    let y_intent_id = y_offering["listing_id"].as_str().unwrap().to_string();
-    let y_offering_row = node_y.rpc_ok("listing.get", json!({ "listing_id": y_intent_id })).await;
+    let y_intent_id = y_offering["intent_id"].as_str().unwrap().to_string();
+    let y_offering_row = node_y.rpc_ok("intent.get", json!({ "intent_id": y_intent_id })).await;
     let y_offering_envelope = y_offering_row["envelope"].as_str().unwrap().to_string();
 
-    let x_verify =
-        node_x.rpc_ok("listing.verify", json!({ "envelope": y_offering_envelope })).await;
+    let x_verify = node_x.rpc_ok("intent.verify", json!({ "envelope": y_offering_envelope })).await;
     assert_eq!(x_verify["verified"], true);
     let y_conv_address = x_verify["conversation_address"].as_str().unwrap().to_string();
     assert_eq!(y_conv_address, y_conv_did);
 
     // Step 3: X conversation.open to Y's conversation address from the signed
-    // listing.
+    // offering.
     let opened = node_x.rpc_ok("conversation.open", json!({ "address": y_conv_address })).await;
     let x_conv_id = opened["conversation_id"].as_str().unwrap().to_string();
 

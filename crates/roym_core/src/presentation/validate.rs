@@ -78,13 +78,13 @@ fn validate_terms_level_texts(
     obj: &Map<String, Value>,
     all_texts: &mut Vec<LocalText>,
 ) -> Result<(), PresentationError> {
-    if let Some(val) = obj.get("listing_id")
+    if let Some(val) = obj.get("intent_id")
         && !val.is_null()
         && val.as_str().is_none()
     {
         return Err(PresentationError::FieldInvalid(
-            "listing_id".to_string(),
-            "listing_id must be a string".to_string(),
+            "intent_id".to_string(),
+            "intent_id must be a string".to_string(),
         ));
     }
     for &(field, limit) in TERMS_TEXT_FIELDS {

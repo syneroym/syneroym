@@ -86,14 +86,14 @@ fn a_permanent_membership_suspension_outranks_a_newer_timed_one() {
 }
 
 /// When no permanent membership suspension exists, an active *timed*
-/// membership suspension must still outrank newer listing-scope ones in
-/// the fallback -- it alone hides every listing while it lasts, unlike
+/// membership suspension must still outrank newer offering-scope ones in
+/// the fallback -- it alone hides every offering while it lasts, unlike
 /// any one of them.
 #[test]
 fn a_timed_membership_suspension_outranks_newer_offering_suspensions_in_the_fallback() {
     let mut all = vec![suspend("membership", 100, Some(50_000), true)];
     for i in 0..membership::MAX_EVIDENCE_DECISIONS {
-        all.push(suspend(&format!("listing{i}"), 1_000 + i as u64, None, false));
+        all.push(suspend(&format!("offering{i}"), 1_000 + i as u64, None, false));
     }
     let selected = select_evidence_decisions(&all, 10_000);
     assert_eq!(selected.len(), membership::MAX_EVIDENCE_DECISIONS, "{:?}", ids(&selected));
@@ -101,20 +101,20 @@ fn a_timed_membership_suspension_outranks_newer_offering_suspensions_in_the_fall
 }
 
 /// The same fallback ranking also applies with no membership-scope
-/// suspension in the mix at all: an old permanent *listing*-scope
-/// suspension must outrank many newer *timed* listing-scope ones, not
+/// suspension in the mix at all: an old permanent *offering*-scope
+/// suspension must outrank many newer *timed* offering-scope ones, not
 /// just lose to them on age. This is the ranked-fallback path exercised
 /// on its own, since every row here is equally not-membership-scope and
 /// the shortcut above never fires for any of them.
 #[test]
 fn an_old_permanent_offering_suspension_outranks_many_newer_timed_ones_in_the_fallback() {
-    let mut all = vec![suspend("permanent-listing", 100, None, false)];
+    let mut all = vec![suspend("permanent-offering", 100, None, false)];
     for i in 0..membership::MAX_EVIDENCE_DECISIONS {
         all.push(suspend(&format!("timed{i}"), 1_000 + i as u64, Some(50_000 + i as u64), false));
     }
     let selected = select_evidence_decisions(&all, 10_000);
     assert_eq!(selected.len(), membership::MAX_EVIDENCE_DECISIONS, "{:?}", ids(&selected));
-    assert!(ids(&selected).contains(&"permanent-listing"), "{:?}", ids(&selected));
+    assert!(ids(&selected).contains(&"permanent-offering"), "{:?}", ids(&selected));
 }
 
 /// A suspend and its lift are one unit for the cap: if there is not room
@@ -124,7 +124,7 @@ fn an_old_permanent_offering_suspension_outranks_many_newer_timed_ones_in_the_fa
 #[test]
 fn a_suspend_and_its_lift_are_never_split() {
     let mut all = Vec::new();
-    // Fill every slot but one with single-cost active listing suspensions.
+    // Fill every slot but one with single-cost active offering suspensions.
     for i in 0..(membership::MAX_EVIDENCE_DECISIONS - 1) {
         all.push(suspend(&format!("filler{i}"), 1_000 + i as u64, None, false));
     }
@@ -150,12 +150,12 @@ fn a_suspend_and_its_lift_ride_together_when_there_is_room() {
 }
 
 /// The selection never exceeds the cap, however many active, unrelated
-/// listing-scope suspensions exist and however they are ordered.
+/// offering-scope suspensions exist and however they are ordered.
 #[test]
 fn selection_never_exceeds_the_cap() {
     let mut all = Vec::new();
     for i in 0..(membership::MAX_EVIDENCE_DECISIONS * 3) {
-        all.push(suspend(&format!("listing{i}"), (i as u64).wrapping_mul(37), None, false));
+        all.push(suspend(&format!("offering{i}"), (i as u64).wrapping_mul(37), None, false));
     }
     let selected = select_evidence_decisions(&all, 10_000);
     assert!(selected.len() <= membership::MAX_EVIDENCE_DECISIONS, "{}", selected.len());

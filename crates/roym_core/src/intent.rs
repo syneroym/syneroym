@@ -1,4 +1,4 @@
-//! The listing owner's offer: one signed record type, a small required core
+//! The offering owner's offer: one signed record type, a small required core
 //! plus seven optional named blocks. An edit is a new envelope carrying
 //! `supersedes`; nothing is rewritten.
 //!
@@ -34,7 +34,7 @@ pub const MAX_SLUG_LEN: usize = 64;
 pub const MAX_CATEGORY_LEN: usize = 64;
 pub use crate::area::MAX_AREAS;
 
-/// A stranger's listing is stored on a directory owner's disk, so every field
+/// A stranger's offering is stored on a directory owner's disk, so every field
 /// has a bound.
 pub const MAX_PAYEE_LEN: usize = 256;
 pub const MAX_PAYMENT_METHODS: usize = 16;
@@ -44,9 +44,9 @@ pub const MAX_SKU_LEN: usize = 64;
 pub const MAX_SERVICE_LIST_ITEMS: usize = 32;
 pub const MAX_SERVICE_LIST_ITEM_LEN: usize = 128;
 
-/// The id prefix, so a listing id can never be mistaken for a record id or
+/// The id prefix, so an offering id can never be mistaken for a record id or
 /// a report id.
-const INTENT_ID_PREFIX: &str = "lst_";
+const INTENT_ID_PREFIX: &str = "int_";
 pub const SLOT_ID_PREFIX: &str = "slot_";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -171,7 +171,7 @@ pub struct ServiceRecordTerms {
     pub issues_fulfilment_receipt: bool,
     /// Seconds; `0` means no stated warranty.
     pub warranty_secs: u64,
-    /// Seconds the listing owner states it retains the record for.
+    /// Seconds the offering owner states it retains the record for.
     pub retention_secs: u64,
 }
 
@@ -185,10 +185,9 @@ pub struct IntentTranslation {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IntentPayload {
-    /// Stable across every version of this listing, content-derived from
+    /// Stable across every version of this offering, content-derived from
     /// `(issuer, slug)`. A new version supersedes the previous envelope
     /// and keeps this value.
-    #[serde(rename = "listing_id")]
     pub intent_id: String,
     pub slug: String,
     pub title: String,
@@ -201,9 +200,9 @@ pub struct IntentPayload {
     /// only the shape.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub categories: Vec<String>,
-    /// Under the listing owner's own signature, so a stranger who verifies this
-    /// listing can start a conversation with no directory and no prior
-    /// contact entry.
+    /// Under the offering owner's own signature, so a stranger who verifies
+    /// this offering can start a conversation with no directory and no
+    /// prior contact entry.
     pub conversation_address: String,
     pub status: IntentStatus,
 
@@ -230,7 +229,7 @@ pub struct IntentPayload {
     #[serde(default, skip_serializing_if = "as_listed::is_default")]
     pub acceptance: Acceptance,
     /// The owner says the offering never runs out, so `instant` is allowed
-    /// even when the listing books no slots.
+    /// even when the offering books no slots.
     #[serde(default, skip_serializing_if = "as_listed::is_false")]
     pub not_limited: bool,
     /// Open instant agreements this offering may hold at one time.
@@ -239,7 +238,7 @@ pub struct IntentPayload {
         skip_serializing_if = "as_listed::is_default_cap"
     )]
     pub instant_cap: u16,
-    /// The texts and validity a quote built from this listing carries.
+    /// The texts and validity a quote built from this offering carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deal_terms: Option<OfferingDealTerms>,
 }
@@ -260,17 +259,17 @@ pub enum IntentError {
     CategoryShape(String),
     #[error("conversation_address is empty")]
     ConversationAddressEmpty,
-    #[error("listing_id is empty")]
+    #[error("intent_id is empty")]
     OfferingIdEmpty,
     #[error("currency '{0}' is not a currency code this build knows")]
     CurrencyUnknown(String),
-    #[error("payment terms are required when the listing names an extension")]
+    #[error("payment terms are required when the offering names an extension")]
     PaymentRequired,
     #[error(
         "extension '{0}' is not an id of 1..=32 chars of [a-z0-9-] with a version of 1 or more"
     )]
     ExtensionShape(String),
-    #[error("booking terms are required when the listing names the scheduling extension")]
+    #[error("booking terms are required when the offering names the scheduling extension")]
     BookingRequired,
     #[error("amount_minor is required for a non-quote-only payment model")]
     AmountMinorRequired,
@@ -302,7 +301,7 @@ pub enum IntentError {
     InstantNotAllowed { reason: &'static str },
     #[error("instant_cap must be 1..={MAX_INSTANT_CAP}, got {0}")]
     InstantCapRange(u16),
-    #[error("deal terms texts must use the listing's language and translation languages")]
+    #[error("deal terms texts must use the offering's language and translation languages")]
     DealTermsLanguages,
     #[error(
         "quote_valid_secs must be {MIN_QUOTE_LIFETIME_SECS}..={MAX_INTENT_QUOTE_VALID_SECS}, got \
@@ -443,8 +442,9 @@ impl IntentPayload {
         Ok(())
     }
 
-    /// The shape of the extension a listing names. A stranger's directory runs
-    /// this too, so it needs no registry: the one rule on an id is a constant.
+    /// The shape of the extension an offering names. A stranger's directory
+    /// runs this too, so it needs no registry: the one rule on an id is a
+    /// constant.
     fn validate_extension(&self) -> Result<(), IntentError> {
         let Some(ext) = &self.extension else {
             return Ok(());
@@ -495,9 +495,9 @@ impl IntentPayload {
     }
 }
 
-/// `content_digest("lst_", {"issuer": issuer, "slug": slug})`. A clock-free
+/// `content_digest("int_", {"issuer": issuer, "slug": slug})`. A clock-free
 /// identifier: the same content produces the same id on every call and on
-/// both builds, and a second `listing.create` for the same slug is the
+/// both builds, and a second `offering.create` for the same slug is the
 /// edit path, not a duplicate.
 pub fn derive_intent_id(issuer: &str, slug: &str) -> Result<String, EnvelopeError> {
     content_digest(INTENT_ID_PREFIX, &json!({ "issuer": issuer, "slug": slug }))
@@ -513,7 +513,7 @@ pub fn derive_slot_id(
 ) -> Result<String, EnvelopeError> {
     content_digest(
         SLOT_ID_PREFIX,
-        &json!({ "listing_id": intent_id, "start_secs": start_secs, "end_secs": end_secs }),
+        &json!({ "intent_id": intent_id, "start_secs": start_secs, "end_secs": end_secs }),
     )
 }
 
@@ -550,8 +550,8 @@ pub fn slug_from_title(title: &str) -> Option<String> {
 /// `area` for it.
 pub use area::bounding_box;
 
-/// One verification body, shared by `catalog.listing.verify` and the
-/// directory client -- so a stranger's listing is never verified twice by
+/// One verification body, shared by `catalog.intent.verify` and the
+/// directory client -- so a stranger's offering is never verified twice by
 /// two copies of the same logic that could quietly disagree. Pure: no
 /// host, no storage.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -565,7 +565,6 @@ pub struct IntentVerdict {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revocation_status: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "listing_id")]
     pub intent_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub record_id: Option<String>,
@@ -578,7 +577,7 @@ pub struct IntentVerdict {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub issued_at_secs: Option<u64>,
     /// The envelope's own `supersedes` -- the prior version's `record_id`,
-    /// when this one is an edit. `None` for a listing's first version, or
+    /// when this one is an edit. `None` for an offering's first version, or
     /// when `verified` is `false`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub supersedes: Option<String>,
@@ -616,8 +615,8 @@ pub fn revocation_status_word(status: crate::record::RevocationStatus) -> String
     .to_string()
 }
 
-/// Checks a signed `listing` envelope on the caller's own node: signature,
-/// record shape, `listing_id` derivability, and payload validity. Never
+/// Checks a signed `offering` envelope on the caller's own node: signature,
+/// record shape, `intent_id` derivability, and payload validity. Never
 /// consults a directory's own claim about any of this -- the searcher's
 /// own node is the only party whose verdict counts.
 #[must_use]
@@ -628,7 +627,7 @@ pub fn verify_envelope(envelope: &str, now_secs: u64) -> IntentVerdict {
             Err(e) => return IntentVerdict::refused(e.to_string()),
         };
     if verified.record_type != crate::record::RECORD_INTENT || verified.version != INTENT_VERSION {
-        return IntentVerdict::refused("not a listing record this build understands");
+        return IntentVerdict::refused("not an offering record this build understands");
     }
     let payload: IntentPayload = match serde_json::from_value(verified.payload.clone()) {
         Ok(p) => p,
@@ -643,7 +642,7 @@ pub fn verify_envelope(envelope: &str, now_secs: u64) -> IntentVerdict {
     };
     if payload.intent_id != expected_id {
         return IntentVerdict::refused(
-            "listing_id is not derivable from the signature's own issuer",
+            "intent_id is not derivable from the signature's own issuer",
         );
     }
     IntentVerdict {
