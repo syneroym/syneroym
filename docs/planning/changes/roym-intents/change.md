@@ -558,6 +558,13 @@ Written when the D1 plan was written (2026-11-30, [slice-d1-implementation-plan.
 - **IN-12: the quote form fills no payment methods.** The quote form has no payment methods field, and AG-48 lists none. D1b fills the currency and the amount from `price` and the payee from the `currency` entry. A backlog row records the missing methods field (target TBD).
 - **IN-6: one more place.** The federated query library refuses a verified hit of kind `want` with the reason `not-an-offering`, so a hostile or broken directory cannot make a searcher's Hub show a want as an offering.
 
+Written at the D1 plan's fix round 1 (2026-11-30, after its [plan review](../../milestones/M08D-intents-and-shop/slice-d1-review.md)). The last row follows that plan's recommended answer to its question Q7; if the owner chooses otherwise, the row is removed.
+
+- **IN-5: the time rules apply only to an `active` want.** `want-close-time` and `want-window` are checked for a version whose `status` is `active`, not for a `draft` or `withdrawn` one. Every want passes its close time, and `intent.withdraw` signs a new version with a later `issued_at_secs`. If the rules ran on every version, the owner could not withdraw an expired want, and the withdrawn version would fail verification in `intent.history` and the backup import. An expired `active` want is still refused. The "90 days after" sums saturate, so a hostile `issued_at_secs` cannot overflow.
+- **IN-6: two more places.** (1) `RecordForwardBody::new` refuses a body whose `record_type` label differs from the envelope's own `record_type` (code `record-type-not-supported`). Without it, a want sent with the label `quote` would pass the want check. (2) The `directory` backup import refuses a publication of kind `want` with `want-not-published`, right after it verifies it, so a hand-made bundle cannot put a want into the store or the search index.
+- **Tasks: `Answers::Want` moves to D1b.** The D1a task lists `Answers::Want` to `{ intent_id, record_id }`. That changes a type, not a name, so it does not belong in a names-only PR (IN-2). D1b, step B1, makes the change. The field is still reserved and still refused.
+- **IN-16: `shop_address` has a length limit.** At most 256 bytes (as `MAX_PAYEE_LEN`), refused with a message and no code, because a directory stores a stranger's record and every field has a bound. `conversation_address` has only "not empty"; a backlog row records it for D2.
+
 ## Close-out
 
 Before merge of D5, update the living docs so they describe the result, then set `status: done` and fill in `living-docs-touched`. Expected changes:
