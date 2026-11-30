@@ -8,7 +8,7 @@ The plan and the slice order are in [task.md](task.md). This file records what i
 
 | Slice | Step | Plan by | Plan review by | Implemented by | Code review by | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| D0 | Implemented | no plan (docs only) | no plan (docs only) | Claude Opus 5.5 | — | [roym-intents change doc](../../changes/roym-intents/change.md) written; owner answered its 8 questions (2026-11-30). The review by a different tool (with the shop doc) is next. |
+| D0 | Code reviewed | no plan (docs only) | no plan (docs only) | Claude Opus 5.5 | Claude Sonnet 5.5 | [roym-intents change doc](../../changes/roym-intents/change.md) written; owner answered its 8 questions (2026-11-30). Review round 1 (2026-11-30): [intents review](../../changes/roym-intents/review.md) has 17 open (1 blocker, 7 major, 9 minor); [shop review](../../changes/roym-shop/review.md) has 8 open (0 blocker, 5 major, 3 minor). The fix session is next, before the D1 plan. |
 | D1 | Not started | — | — | — | — | — |
 | D2 | Not started | — | — | — | — | — |
 | D3a | Not started | — | — | — | — | — |
