@@ -1,6 +1,8 @@
 ---
 status: draft
 living-docs-touched:
+demo:
+  - crates/substrate/tests/e2e/demo/70-roym-shop.spec.ts
 ---
 # Roym shop primitives
 
@@ -8,93 +10,145 @@ living-docs-touched:
 
 This change gives every participant a **shop**: a browsable set of their offerings with images, attributes, variants, sections and links. A buyer can browse one shop, or filter offerings from many shops through a directory (an exchange after M08F), with the same query. Every answer is JSON with stable record links. The Hub renders it as pages. Any other client can render it in its own way.
 
+It is built in [M08D](../../milestones/M08D-intents-and-shop/task.md), slices D2 to D5, together with the [intents](../roym-intents/change.md) change. The intents change owns the intent record, the names, and the gate that the shop's wire methods pass through (IN-14 to IN-16). This document owns every `SH-*` criterion: what each shop method returns, and how a buyer's node calls it.
+
 Terms used here:
 
 - **Participant, offering, want, intent, exchange:** see the [Value Exchange](../roym-value-exchange/change.md) change. An **offering** is today's `listing`. An **intent** is an offering or a want.
 - **Directory:** today's SynOrg search service (`roym_directory`). This change is built in M08D at the directory. In M08F the directory's search half becomes the **exchange**, and everything this document says about the directory moves with it.
-- **Taxonomy:** the shared list of category codes with labels per language (see the [multilingual](../roym-multilingual/change.md) change). This change adds attribute definitions to it.
+- **Taxonomy:** the shared list of category codes with labels per language (see the [multilingual](../roym-multilingual/change.md) change). M08B already added attribute definitions to it.
 - **Attribute:** a typed property of an offering, defined per category. Examples: `fabric = cotton` for clothes, `veg = true` for food, `seats = 4` for a taxi.
 - **Facet:** a count of matching offerings per attribute value, returned with a browse answer so a client can show filters ("Cotton (12)").
 - **Variant:** one buyable version of an offering, such as size M in blue.
 - **Collection:** a named section of one shop, such as "Breakfast" or "Kids".
 - **Storefront:** a signed record that describes one shop as a whole.
 - **Record link:** a stable reference to a signed record, which any client can resolve.
+- **`shop_address`:** the routing id of the owner's `catalog` service, signed into each offering and the storefront (intents change, IN-16).
 
 ## Problem
 
-A listing today has a title, a summary, up to 8 free-form categories, prices, and product or service details (`crates/roym_core/src/listing.rs:177`). It has:
+A listing today has a title, a summary, up to 8 categories, prices, and product or service details ([`listing.rs:187`](../../../../crates/roym_core/src/listing.rs#L187)). It has:
 
-- no images (the Roym services do not import the `blob-store` interface today);
-- no typed attributes, so a buyer cannot filter by size, material or diet;
+- no images. Every Roym service imports the `blob-store` interface, and the native build has `AppBlobStore` ([`app_host/src/lib.rs:272`](../../../../crates/app_host/src/lib.rs#L272)), but no service calls it yet;
+- no attribute values. The taxonomy defines attributes since M08B ([`taxonomy.rs:40`](../../../../crates/roym_core/src/taxonomy.rs#L40)), but an offering cannot carry them, so a buyer cannot filter by size, material or diet;
 - no variants;
 - no way to group listings into sections or to link related ones;
 - no shop page. A buyer sees single listings in a directory search, never one participant's whole range.
 
-Directory search filters only by category, area, free text, `open_to` and booking mode. Price and product terms are signed but not filterable (a deferred-backlog row from M06C).
+Directory search filters only by category, area, free text, `open_to` and `extension` ([`directory.rs:163`](../../../../crates/roym_core/src/directory.rs#L163)). Price and product terms are signed but not filterable (a deferred-backlog row from M06C).
 
 ## Scope and non-goals
 
 - In scope:
   - Images on offerings and on the storefront: stored in the owner's blob store, referenced by content hash, with a small thumbnail.
-  - Attribute definitions per taxonomy category, and attribute values on offerings.
-  - Variants with their own attribute values and price.
+  - Attribute values on offerings, checked against the taxonomy's definitions, and the parent rule.
+  - Variants with their own attribute values, label and amount.
   - Collections and featured offerings, in a signed storefront record.
   - Links between offerings (own and other participants').
   - One **browse query** shape, used on a participant's own node (to browse one shop) and at a directory (to browse many). It returns results, facets and a cursor.
   - Wire-reachable, read-only shop methods on a participant's node, so another node can browse a shop with no directory.
+  - The local method on the buyer's node that calls another person's shop.
   - Hub pages: shop page, offering page with images, filter side panel.
 - Not in scope:
   - Stock counts, carts, delivery tracking. These are work steps, so they belong in [Roym extensions](../roym-extensions/change.md).
   - Video. Images only in M8.
   - A web page for visitors who have no node (for example a link opened in any browser). The JSON answer would serve it later. The delivery path (the WebRTC browser path or a public gateway) is a backlog row.
   - Ranking by reputation. See the [intent matching](../roym-intent-matching/change.md) change.
+  - Browse across many directories through the federated query library (M08F, M08D task.md section 5).
 
 ## Acceptance criteria
 
 | ID | Criterion | Test |
 | --- | --- | --- |
 | **Images** | | |
-| SH-1 | An owner adds up to a fixed number of images to an offering and to the storefront. Each image is stored in the owner's blob store. The signed record holds its content hash, media type, width, height, and alt text with a language tag. | |
-| SH-2 | The owner's node makes one thumbnail per image, up to a size cap. The thumbnail's hash is in the signed record too. | |
-| SH-3 | A client gets a full image from the owner's node by hash. A changed image byte fails the hash check and is not shown. | |
-| SH-4 | A directory stores the thumbnails of the offerings published to it, so search results show images when the owner's node is offline. | |
+| SH-1 | An owner adds up to 8 images to an offering and to the storefront. Each image is stored in the owner's blob store. The signed record holds its SHA-256 hash, media type, width, height, bytes, and alt text with a language tag. Only `image/jpeg`, `image/png` and `image/webp` are accepted (`image-type`). An image over 2 MB, or whose header declares more than the pixel limit, is refused before it is decoded (`image-too-large`). The stored image carries no metadata: the node re-encodes it, or, in the fallback, refuses one that carries metadata (`image-metadata`). | |
+| SH-2 | The owner's node makes one thumbnail per image, at most 32 KB. The thumbnail's hash is in the signed record too. | |
+| SH-3 | A client gets a full image from the owner's node by hash, in parts of at most 512 KiB (`shop.image` with an offset), through the buyer's node (SH-17). A changed image byte fails the hash check over the whole image, and the image is not shown. | Through IN-14, IN-15, IN-16 |
+| SH-4 | A directory stores one thumbnail per offering published to it (the first image), so search results show an image when the owner's node is offline. The thumbnail travels in the publish input. The directory checks it against `thumb_hash` and the 32 KB limit, and never calls the publisher to fetch it. | |
 | **Attributes and variants** | | |
 | SH-5 | The taxonomy defines attributes per category: a code, a type (choice, number with unit, yes or no, text), allowed value codes for a choice, and labels per language. A child category has its parent's attributes too. | |
 | SH-6 | An offering carries attribute values. A value of a defined attribute is checked against its type. A value of an unknown attribute is allowed, and shown as raw code and text. | |
-| SH-7 | An offering can have variants. Each variant has attribute values, a price, and an optional SKU. A buyer's enquiry names one variant. | |
+| SH-7 | An offering can have variants. Each variant has a `variant_id`, a signed `label`, attribute values, an `amount_minor`, and an optional SKU. The currency, the tax rule and the fees are the offering's. The offering's `price.amount_minor` is the lowest variant amount (`variant-price`). A buyer's enquiry names one variant. | Through IN-11 for the deal terms |
 | **Storefront, collections, links** | | |
-| SH-8 | A participant signs one storefront record: name, about text, language tag, images, collections (each with a name and an ordered list of offering ids) and featured offerings. | |
-| SH-9 | An offering can link to other offerings by record link, with a relation code (`related`, `accessory`, `alternative`, `part-of`). A link to another participant's offering is verified when it is shown. | |
+| SH-8 | A participant signs one storefront record: name, about text, language tag, images, collections (each with a name and an ordered list of offering ids), featured offerings and `shop_address`. | Through IN-16 for `shop_address` |
+| SH-9 | An offering can link to other offerings by record link, with a relation code (`related`, `accessory`, `alternative`, `part-of`). A link to another participant's offering carries that participant's `shop_address` as a signed hint next to the link, and is verified when it is shown. A test shows a link to another participant's offering, resolved and verified. | |
 | SH-10 | A record link has one text form that any client can parse and resolve: the owner's DID, the record type and the record id. | |
 | **Browse** | | |
 | SH-11 | One browse query shape: category code (with sub-categories), attribute filters, price range in one currency, area, text, intent kind, sort, page size and cursor. | |
-| SH-12 | A participant's node answers the browse query over its own offerings, through a wire-reachable read-only method. It returns only active offerings that the owner has published. | |
-| SH-13 | A directory answers the same query over the offerings published to it, and returns facets: counts per attribute value and per sub-category for the current filters. | |
-| SH-14 | Each result is the signed offering itself (or a projection that names the record and its hash), plus its thumbnail hash and source. The client verifies it as it does today. | |
+| SH-12 | A participant's node answers the browse query over its own active offerings, through a wire-reachable read-only method (`shop.browse`). `kind: want` answers an empty page. On the owner's node, `text` is a substring test over the title and the summary, `sort: relevance` is the same as `newest`, and the method scans at most a fixed number of offerings per call and says so in the answer when it stopped early. | Through IN-14, IN-15 |
+| SH-13 | A directory answers the same query over the offerings published to it, and returns facets: counts per attribute value and per sub-category for the current filters. A browse answer is at most 768 KiB of JSON, so it fits the 1 MiB limit of the Hub's route. The page ends before the result that would pass the cap, and the cursor points at that result. The facets, and any thumbnail sent in the page, count in the cap. | |
+| SH-14 | Each result is the signed offering itself (or a projection that names the record and its hash), plus its thumbnail hash and source. The client verifies it as it does today. | Through IN-15 |
 | SH-15 | A browse answer is JSON only. The Hub renders it as a shop page and a filtered list. A test drives the same answer through `roymctl` to prove no Hub logic is needed. | |
 | **Actions on an offering** | | |
-| SH-16 | An offering page and a search result each offer two actions. "Agree as listed" appears when the offering has complete terms (agreements AG-44). For an offering with variants it names the chosen variant in `as_listed.variant`. "Ask" opens the conversation with the owner, with an enquiry form that already names the offering (and the variant) and its category. Neither action asks the person to copy an address or an id. | |
+| SH-16 | An offering page and a search result each offer two actions. "Agree as listed" appears when the offering has complete terms (agreements AG-44). For an offering with variants it names the chosen variant in `as_listed.variant`. "Ask" opens the conversation with the owner, with an enquiry form that already names the offering (and the variant) and its category. Neither action asks the person to copy an address or an id. | Depends on AG-44 and IN-11 |
+| **Reaching another shop** | | |
+| SH-17 | The buyer's node has one local, owner-only method that calls a `shop.*` method on another node's `catalog`: `directory.shop-call`. It takes a `shop_address`, a method name and its input. It accepts only the three `shop.*` method names, makes one outbound call with a time limit, refuses an answer over that method's cap, and returns the answer unchanged. The client verifies the answer (signature, owner, hash). | |
+| SH-18 | The owner's Hub uploads an image in parts of at most 512 KiB (`intent.image-part`), joins them into one image (`intent.image-put`), and reads any of the owner's own images in parts, drafts too (`intent.image-get`). Every request and every answer on the Hub's path stays under its 1 MiB limit. `intent.set` refuses an image reference whose hash `intent.image-put` did not store, or whose size or type differs from the stored one (`image-unknown`). | |
 
 ## Design
 
 ### Images
 
-- Roym services get the `blob-store` host interface. Images are written to the owner's blob store, which is already content-addressed and encrypted at rest.
-- The record holds `{hash, media_type, width, height, bytes, thumb_hash, alt, lang}` per image. Limits (number of images, bytes per image, thumbnail size) are set in the plan. A first value: 8 images, 2 MB each, 32 KB thumbnails.
-- Thumbnails are made on the owner's node at upload, in Rust (`unverified`: an image crate that builds for `wasm32-wasip2` with the needed formats). If none fits, the Hub makes the thumbnail in the browser and the node checks only size and type.
-- Full images are served by a wire-reachable read method on the owner's node, by hash, for published offerings only.
+- Roym services use the `blob-store` host interface they already import. Images are written to the owner's blob store, which is content-addressed (SHA-256 of the plaintext) and encrypted at rest. A blob is stored under the service id, so only `catalog` reads the images that `catalog` wrote.
+- The record holds `{hash, media_type, width, height, bytes, thumb_hash, alt, lang}` per image. Limits (owner answer, 2026-11-30): 8 images, 2 MB each, 32 KB thumbnails.
+- **Allowed types:** `image/jpeg`, `image/png`, `image/webp`. SVG is refused, because it can hold a script. The node checks the type from the file's first bytes, not from the name the client gives.
+- **Decoding cost:** "2 MB" bounds the file, not the pixels. A small PNG can decode to hundreds of MB, and `catalog` runs in a WASM component with a 256 MiB cap. So the node reads the width and the height from the header first, and refuses an image over a pixel limit before it decodes it. The D2 plan sets the limit (a first value: 4,096 × 4,096) and chooses a library that decodes with bounded memory.
+- **No metadata:** a phone photo often holds its GPS position in EXIF data. A seller's product photo taken at home could publish the home. The node re-encodes each image when it makes the thumbnail, and stores the re-encoded image, so no metadata is kept.
+- **Fallback:** thumbnails are made on the owner's node, in Rust (`unverified`: an image crate that builds for `wasm32-wasip2` with the needed formats, within the size limit). If none fits, the Hub re-encodes the image and makes the thumbnail in the browser (drawing to a canvas removes metadata). The node then checks the type, the size and the pixel limit from the header, and refuses an image that still carries metadata (a JPEG `APP1` EXIF segment, a PNG `eXIf` chunk, a WebP `EXIF` chunk).
+- **One call is under 1 MiB.** The Hub reaches its own node on a route that caps a request and an answer at 1 MiB each, so a 2 MB image travels in parts of at most 512 KiB (about 683 KiB of base64), up and down. The blob store's `blob-writer` cannot live across two calls, so each uploaded part is stored as its own small blob until the parts are joined.
+- **Upload (SH-18).** Three local, owner-only methods on `catalog`, under the existing `intent.` route row:
+  - `intent.image-part { data }` stores one part (at most 512 KiB) as a blob, with a row in `image_parts`, and answers `{ part_hash }`.
+  - `intent.image-put { parts: [part_hash] }` (1 to 4 parts, at most 2 MB in total) reads the parts in order, checks the type, the size and the pixel limit from the header, decodes, re-encodes, makes the thumbnail, and stores both with `open-upload`. It writes an `intent_images` row for each, with no owners yet, deletes the parts, and answers `{ hash, media_type, width, height, bytes, thumb_hash }`. The Hub puts that reference into the offering, and `intent.set` adds the offering as an owner (intents change, "The admit table of `catalog`"). In the fallback, the call also takes `thumb_parts`, the thumbnail that the browser made, and checks it instead of making one.
+  - `intent.image-get { hash, offset }` answers one part of any image that has an `intent_images` row, with or without owners. The editor uses it to show the image of a draft. `shop.image` cannot, because it answers only for active offerings.
+- An upload that is never joined, or an image that is joined but never named by a record, stays in the blob store. A backlog row records the cleanup.
+- Full images are served to other nodes by `shop.image` on the owner's node, by hash and offset, only for a hash that a current active offering or the current storefront names. The bounds of this method are in the intents change, "The admit table of `catalog`".
+
+### How a client reaches another person's shop
+
+The Hub is a page in a browser. It talks to one node, its own, through `web`, and `web` passes a method to a sibling service through the route table. No Roym service calls another person's `catalog` today. Only `directory` calls other nodes (`client_sources.rs`, and the federated query library it links). So a buyer's client needs a local method that makes the outbound call.
+
+- **Where:** `directory`, as `directory.shop-call`. `directory` is already the one Roym service that talks to a stranger's node, and it links the federated query library, whose outbound call has a time limit and a size cap. A second service with outbound calls would need a second review of the same risks. In M08F the method moves with the directory's client half.
+- **Who can call:** the owner's own clients only (`require_internal`, as every `directory` method except the four in its admit table). It is not in `directory`'s admit table, so another node cannot use it to make this node call out.
+- **Input:** `{ shop_address, method, input }`. `method` must be `shop.image`, `shop.resolve` or `shop.browse`. Any other name is refused before a call is made.
+- **The call:** one outbound call with `CallTarget::Service(shop_address)`, a time limit (a first value: 10 s), and the answer cap of that method (768 KiB, 256 KiB, 768 KiB). An answer over the cap is refused. Nothing is stored. Every cap leaves room under the 1 MiB answer limit of the Hub's route. For a full image, the Hub calls once per part.
+- **Checks:** the method returns the answer as it came. The client verifies it: a record by its signature and its owner DID, an image by its hash. The method does not need to check that `shop_address` came from a verified record. Anyone can sign a record with any `shop_address`, so a signature would not limit where the call goes. What limits the call is the owner-only caller, the three method names, the time limit and the cap.
+- **The Hub:** reads `shop_address` from a verified offering, a directory hit, the storefront, or a link hint (SH-9), and calls `directory.shop-call`. The Hub's own shop (the person's own offerings, drafts too) is read with the local `intent.*` methods, and its images with `intent.image-get`, not through this path. There is no `shop.` route row.
 
 ### Attributes in the taxonomy
 
-The multilingual change adds a taxonomy of category codes. This change adds attribute definitions to it, in the same data file. Values of a choice attribute are codes with labels, so filtering works across languages with no translation. Text attributes are free text with the record's language tag.
+M08B added the attribute definitions to the taxonomy data file (`crates/roym_core/taxonomy/base.json`), with labels in the Hub's label files (English and Hindi). This change adds attribute values on offerings and the rule that a child category has its parent's attributes (D3a). Values of a choice attribute are codes with labels, so filtering works across languages with no translation. Text attributes are free text with the record's language tag.
+
+### Variants
+
+```text
+Variant {
+  variant_id:   [a-z0-9-], 1..32 characters, unique in the offering, stable across versions
+  label:        LocalText   // "size M", in the offering's languages; part of the deal scope (IN-11)
+  attributes:   [AttributeValue]
+  amount_minor: i64         // in the offering's price.currency
+  sku:          string?
+}
+```
+
+- The currency, `tax_included` and `fees_minor` come from the offering's `price`. A variant cannot change them, so the complete terms that IN-7 checks on the offering hold for every variant.
+- An offering with variants still has a `price`. Its `amount_minor` must be the lowest variant amount (`variant-price`), so a reader that does not know variants (a directory sort, an older client) shows a "from" price.
+- The browse price filter tests every variant. An offering matches when at least one variant's amount is inside the range, and the result names the variant ids that are inside it.
 
 ### Storefront and collections
 
-`storefront` is a new signed record type, one current version per participant, published with the participant's offerings. Collections live in the storefront, not in each offering, so reordering a section changes one record.
+`storefront` is a new signed record type, one current version per participant, published with the participant's offerings. Collections live in the storefront, not in each offering, so reordering a section changes one record. The storefront carries `shop_address`, copied from the profile as for an offering (intents change, IN-16).
 
 ### Record links
 
-Text form: `roym:<owner-did>/<record-type>/<record-id>`. The exact grammar is set in the plan. A client resolves a link by asking the owner's node (read method), or a directory that holds the record. The link carries no host or address. Resolution uses the normal discovery path.
+Text form: `roym:<owner-did>/<record-type>/<record-id>`. The exact grammar is set in the D3b plan. The link text carries no host or address, so it stays valid when the owner moves to another node.
+
+To resolve a link to another participant's record, a client needs that participant's `shop_address`. No discovery path maps a person's DID to their `catalog`, and the `shop_address` of the linking record names the linker's shop, not the target's. So each link in a record carries the target's `shop_address` as a signed hint next to the link text:
+
+```text
+links: [ { relation, link, shop_address? } ]   // shop_address is required when the link's owner is not the record's owner
+```
+
+The client calls `shop.resolve` at the hint through `directory.shop-call` (SH-17), then checks the answer: its signature, its owner (must be the DID in the link) and its record id (must be the id in the link). A wrong hint can only make the check fail. It cannot make a wrong record look right. A link to the owner's own record uses the record's own `shop_address`.
 
 ### Browse query
 
@@ -111,29 +165,43 @@ page:        { size, cursor }
 
 The same shape serves:
 
-1. **One shop**, on the owner's node. No facets are needed for a small shop, but the same code returns them.
-2. **Many shops**, at a directory. The directory's index adds attribute and price columns to today's projection.
-3. **Many directories**, through the federated query library (see [Roym open foundation](../roym-open-foundation/change.md)).
+1. **One shop**, on the owner's node (`shop.browse`). Every current active offering counts (intents change, [Q5](../roym-intents/change.md#open-questions)). `kind: want` answers an empty page, because no wire method returns a want (IN-15). `catalog` has no text index, so `text` is a substring test over the title and the summary, and `relevance` sorts as `newest`. The method scans the current active offerings, because `catalog` has no index for these filters. A shop has no limit on offerings, so the method scans at most a fixed number of them per call (the D4 plan sets it), and the answer says `truncated: true` when it stopped early. Facets are computed over the scanned offerings.
+2. **Many shops**, at a directory. The directory's index adds attribute and price columns to today's projection, and its FTS5 text index serves `text` and `relevance`. A result is the signed envelope, as a search hit is today (`SearchHit.envelope` is never a projection, so a client can verify it). An envelope can be up to 64 KiB, so a page of 50 can be about 3 MiB. The Hub reaches its own directory on a route that caps an answer at 1 MiB, so the page is cut by bytes: at most 768 KiB, ending before the result that would pass it. The cap is the same as for `shop.browse`, for every caller, so a client pages in the same way on one shop and on many.
+3. **Many directories**, through the federated query library (see [Roym open foundation](../roym-open-foundation/change.md)), in M08F.
 
 The [intent matching](../roym-intent-matching/change.md) change uses this query shape as the "hard filter" step.
 
+### Directory storage
+
+A thumbnail adds up to 32 KB per offering at a directory, next to an envelope of up to 64 KiB. The owner chose no per-member cap (M08D task.md section 6, question 3). The publication limit bounds the rate (20 per 24 hours by default, `PublicationLimits` in [`roym_core/src/safety.rs`](../../../../crates/roym_core/src/safety.rs)), not the total: a member who publishes new offerings every day grows the directory with no end. A backlog row records this, with the trigger to add a per-member count cap.
+
 ## Open questions
 
-- **Price filter across currencies.** Recommendation: a price filter names one currency and skips offerings in other currencies. No conversion.
-- **Directory storage per offering.** Thumbnails add bytes per offering at each directory. Set a per-member cap at the directory.
-- **Who adds attributes to the taxonomy.** The same process as category codes (multilingual change, open question).
+The owner decides. Questions 2 and 4 are settled.
+
+1. **Price filter across currencies.** Recommendation: a price filter names one currency and skips offerings in other currencies. No conversion. The answer says how many offerings it skipped for another currency, so a client can tell "no results" from "results in another currency".
+2. **Directory storage per offering.** Settled by M08D task.md section 6, question 3: one thumbnail per offering (the first image), no per-member byte cap. See [Directory storage](#directory-storage) for the backlog row.
+3. **Who adds attributes to the taxonomy.** Recommendation: the same process as category codes, which today is a pull request to the project's data file (`crates/roym_core/taxonomy/base.json`). Nobody is blocked meanwhile, because SH-6 allows an unknown attribute and shows it as a raw code.
+4. **Which service makes the outbound shop call** (SH-17).
+   - (a) `directory`, as `directory.shop-call`.
+   - (b) `web`, next to the Hub.
+   - (c) `catalog`, next to the shop methods.
+   - **Recommendation: (a).** `directory` is already the one Roym service that calls a stranger's node, and it links the federated query library with its time limit and size cap. (b) and (c) would add a second service with outbound calls, and `catalog` would then both answer strangers and call them. **Owner answer, 2026-11-30: (a).** The design above follows it.
 
 ## Tasks
 
-- [ ] Write the M08D slice plans (together with the intent record change from the Value Exchange change, because both reshape `listing`).
-- [ ] `blob-store` for Roym services. Image upload, thumbnail, serve by hash.
-- [ ] Attribute definitions in the taxonomy. Attribute values and variants on offerings.
-- [ ] `storefront` record. Collections, featured, links. Record link grammar.
-- [ ] Browse query on the owner's node (wire-reachable, read-only) and at the directory, with facets.
-- [ ] Hub: shop page, offering page, filter panel. `roymctl` browse.
+Mapped to the slices of [M08D task.md](../../milestones/M08D-intents-and-shop/task.md), section 3. The intents change's tasks cover the gate on `catalog` in the same slices.
+
+- [ ] **D2: images.** Size probe for the image library first. Image upload in parts on offerings (`intent.image-part`, `intent.image-put`) with the type, size, pixel and metadata rules; thumbnails; `intent.image-get` for the editor; `shop.image` in parts; `directory.shop-call` with `shop.image`. SH-1 (offerings), SH-2, SH-3, SH-17 (for `shop.image`), SH-18.
+- [ ] **D3a: attribute values and variants.** Attribute values and the parent rule; variants with `label` and `amount_minor`; `variant-price`. SH-5 (the rest), SH-6, SH-7.
+- [ ] **D3b: storefront, collections and links.** The record link grammar and parser; the `storefront` record with images and `shop_address`; links with the `shop_address` hint; `shop.resolve`, and `directory.shop-call` accepts it. SH-1 (storefront), SH-8, SH-9, SH-10, SH-17 (for `shop.resolve`).
+- [ ] **D4: browse.** The browse query type and one evaluator; `shop.browse` on the owner's node with its scan limit; the same query at the directory with price and attribute columns and facets; the directory stores the thumbnail from the publish input; `directory.shop-call` accepts `shop.browse`; `roymctl roym browse`. SH-4, SH-11 to SH-14, SH-15 (`roymctl`), SH-17 (for `shop.browse`).
+- [ ] **D5: Hub and close-out.** The shop page, the offering page with images, the filter panel and the results list; the two actions on each offering. Story 70. SH-15 (Hub), SH-16. Every `SH-*` row names its tests. Living docs updated. `status: done`.
 
 ## Deviations
 
+Add one line each time the code or a slice plan differs from what this document says. Write it at the moment you notice, not at the end.
+
 ## Close-out
 
-Before merge, update the living docs (integrated spec, requirements, architecture, terminology) so they describe the result. Then set `status: done` and fill in `living-docs-touched`. Record anything you postponed in [deferred-backlog.md](../../deferred-backlog.md).
+Before merge of D5, update the living docs (integrated spec, requirements, architecture, terminology) so they describe the result. Then set `status: done` and fill in `living-docs-touched`. Record anything you postponed in [deferred-backlog.md](../../deferred-backlog.md).

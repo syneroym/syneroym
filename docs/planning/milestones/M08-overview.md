@@ -15,6 +15,7 @@ This file gives the order and the reasons for it. It holds no design. The design
 | [roym-extensions](../changes/roym-extensions/change.md) | `EX-*` | M08C |
 | [roym-message-forwarding](../changes/roym-message-forwarding/change.md) | `FW-*` | M08C |
 | [roym-value-exchange](../changes/roym-value-exchange/change.md) (overview) | `VX-*` | M08C to M08H |
+| [roym-intents](../changes/roym-intents/change.md) | `IN-*` | M08D |
 | [roym-shop](../changes/roym-shop/change.md) | `SH-*` | M08D |
 | [roym-intent-matching](../changes/roym-intent-matching/change.md) | `IM-*` | M08D (intent fields), M08F |
 
@@ -34,7 +35,7 @@ The Value Exchange document is an overview. Before each of M08C, M08E, M08F and 
 | 8 | M08H EEP transfer | [M08H](M08H-eep-transfer/task.md) | Endorsement and reissue, bundles, two-party swaps, EEPs listed for trade |
 | later | Analytics and insight extensions | — | Exchange aggregates, suggestions on the node, insight extensions. Backlog rows. |
 
-**Progress:** M08A is done (2026-11-05). M08B is done (2026-11-15): every slice is merged and every criterion `ML-1` to `ML-29` is met, four in part (see [M08B task.md](M08B-language-and-structure/task.md), section 9). M08C is done (2026-11-28): every slice is merged, every built criterion names its tests, and the living docs describe the deal core (see [M08C task.md](M08C-deal-core-and-extensions/task.md), [M08C status.md](M08C-deal-core-and-extensions/status.md)). What M08C left to later sub-milestones is in its task.md section 5: EEP kinds (M08E, M08H), the Want-Bid test (M08F), reputation (M08G), EX-9, EX-15, EX-16 and fetch by hash.
+**Progress:** M08A is done (2026-11-05). M08B is done (2026-11-15): every slice is merged and every criterion `ML-1` to `ML-29` is met, four in part (see [M08B task.md](M08B-language-and-structure/task.md), section 9). M08C is done (2026-11-28): every slice is merged, every built criterion names its tests, and the living docs describe the deal core (see [M08C task.md](M08C-deal-core-and-extensions/task.md), [M08C status.md](M08C-deal-core-and-extensions/status.md)). What M08C left to later sub-milestones is in its task.md section 5: EEP kinds (M08E, M08H), the Want-Bid test (M08F), reputation (M08G), EX-9, EX-15, EX-16 and fetch by hash. M08D started on 2026-11-30: its [task.md](M08D-intents-and-shop/task.md) is refreshed and its [status.md](M08D-intents-and-shop/status.md) exists. No slice is planned yet.
 
 ## Why this order
 
