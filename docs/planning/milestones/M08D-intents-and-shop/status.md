@@ -8,7 +8,7 @@ The plan and the slice order are in [task.md](task.md). This file records what i
 
 | Slice | Step | Plan by | Plan review by | Implemented by | Code review by | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| D0 | Code reviewed | no plan (docs only) | no plan (docs only) | Claude Opus 5.5 | Claude Sonnet 5.5 | [roym-intents change doc](../../changes/roym-intents/change.md) written; owner answered its 8 questions (2026-11-30). Review round 1 (2026-11-30): [intents review](../../changes/roym-intents/review.md) has 17 open (1 blocker, 7 major, 9 minor); [shop review](../../changes/roym-shop/review.md) has 8 open (0 blocker, 5 major, 3 minor). The fix session is next, before the D1 plan. |
+| D0 | Fixes done | no plan (docs only) | no plan (docs only) | Claude Opus 5.5 | Claude Sonnet 5.5 | [roym-intents change doc](../../changes/roym-intents/change.md) written; owner answered its 8 questions (2026-11-30). Review round 1 (2026-11-30): [intents review](../../changes/roym-intents/review.md) has 17 open (1 blocker, 7 major, 9 minor); [shop review](../../changes/roym-shop/review.md) has 8 open (0 blocker, 5 major, 3 minor). Fix round 1 (2026-11-30, Claude Opus 5.5, `7001cd33`): all 25 fixed, 6 with a push-back on part of the fix; 0 open. The shop doc's open question 4 (which service makes the outbound shop call) waits for the owner. Next: a confirm round by a different tool, then the D1 plan. |
 | D1 | Not started | — | — | — | — | — |
 | D2 | Not started | — | — | — | — | — |
 | D3a | Not started | — | — | — | — | — |
