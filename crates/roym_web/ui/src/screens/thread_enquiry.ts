@@ -72,16 +72,65 @@ export function cardAgreementId(card: CardRow): string | undefined {
   return undefined;
 }
 
-export function computeNewestAgreementCardMap(allCards: CardRow[]): Map<string, string> {
-  const map = new Map<string, string>();
+function isBetterAgreementCard(candidate: CardRow, current: CardRow): boolean {
+  const candidateRepeat = Boolean(candidate.repeat);
+  const currentRepeat = Boolean(current.repeat);
+  if (candidateRepeat !== currentRepeat) {
+    return !candidateRepeat;
+  }
+  if (candidate.sender_timestamp_ms !== current.sender_timestamp_ms) {
+    return candidate.sender_timestamp_ms > current.sender_timestamp_ms;
+  }
+  return candidate.message_id > current.message_id;
+}
+
+/**
+ * Picks the message ID that hosts each agreement's panel in the thread.
+ *
+ * Compares `(sender_timestamp_ms, message_id)` directly (matching
+ * `transaction.thread` sort order) rather than relying on input array order.
+ * When `loadedMessageIds` is supplied, only cards present in the loaded
+ * `conversation.history` page are considered. Non-repeat cards are preferred
+ * over repeat cards; when every loaded card for an agreement is a repeat, the
+ * newest repeat card hosts the panel so the panel is still drawn.
+ */
+export function computeNewestAgreementCardMap(
+  allCards: CardRow[],
+  loadedMessageIds?: ReadonlySet<string>,
+): Map<string, string> {
+  const bestByAgreement = new Map<string, CardRow>();
   for (const c of allCards) {
-    if (c.verified && c.message_id) {
-      const agrId = cardAgreementId(c);
-      if (agrId) {
-        map.set(agrId, c.message_id);
-      }
+    if (!c.verified || !c.message_id) continue;
+    if (loadedMessageIds && !loadedMessageIds.has(c.message_id)) continue;
+    const agrId = cardAgreementId(c);
+    if (!agrId) continue;
+    const current = bestByAgreement.get(agrId);
+    if (!current || isBetterAgreementCard(c, current)) {
+      bestByAgreement.set(agrId, c);
     }
   }
+  const map = new Map<string, string>();
+  for (const [agrId, card] of bestByAgreement) {
+    map.set(agrId, card.message_id);
+  }
   return map;
+}
+
+/**
+ * Whether a card message is a duplicate repeat that should be skipped when
+ * rendering the thread. A repeat card that was selected to host its
+ * agreement's panel (because no non-repeat card for that agreement is in the
+ * loaded page) is kept so the panel can be drawn.
+ */
+export function isSkippedRepeatCard(
+  cardRow: CardRow | undefined,
+  newestAgreementCardMap?: Map<string, string>,
+): boolean {
+  if (!cardRow?.repeat) return false;
+  const agrId = cardAgreementId(cardRow);
+  if (agrId && newestAgreementCardMap?.get(agrId) === cardRow.message_id) {
+    return false;
+  }
+  return true;
 }
 

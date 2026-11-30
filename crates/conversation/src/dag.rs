@@ -384,10 +384,10 @@ pub fn verify_peer_assertion(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::derive_entry_id;
+    use crate::{crypto::os_rng, ids::derive_entry_id};
 
     fn sample_message_entry() -> (SigningKey, [u8; 32], WireEntry) {
-        let signing_key = SigningKey::generate(&mut rand_core::OsRng);
+        let signing_key = SigningKey::generate(&mut os_rng());
         let epoch_key = [7u8; 32];
         let prefix =
             canonical_entry_prefix("conv:group1", "svc:alice", 1000, 1, EntryKind::Message, &[]);
@@ -484,7 +484,7 @@ mod tests {
 
     #[test]
     fn peer_assertion_signs_and_verifies() {
-        let sk = SigningKey::generate(&mut rand_core::OsRng);
+        let sk = SigningKey::generate(&mut os_rng());
         let vk = sk.verifying_key();
         let nonce = [42u8; 16];
         let assertion = sign_peer_assertion(&sk, "svc:alice", "conv:group1", 1000, &nonce);

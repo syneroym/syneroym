@@ -18,6 +18,7 @@ use syneroym_rpc::{
 };
 
 use crate::{
+    crypto::os_rng,
     dag::{
         self, DELETION_REQUEST_CONTENT_TYPE, GroupPushRequest, MembershipPayload,
         REFUSAL_NOTICE_CONTENT_TYPE, WireEntry, encode_body,
@@ -216,8 +217,8 @@ async fn sending_a_group_message_records_one_message_event() {
     let dir = tempfile::tempdir().unwrap();
     let (service, bus) = event_service(dir.path()).await;
     let store = service.store_for(ME).await.unwrap();
-    let alice = SigningKey::generate(&mut rand_core::OsRng);
-    let me = SigningKey::generate(&mut rand_core::OsRng);
+    let alice = SigningKey::generate(&mut os_rng());
+    let me = SigningKey::generate(&mut os_rng());
     let conv = group_with(&store, &[(ME, &me), ("svc:alice", &alice)]);
 
     let probe_called = Arc::new(AtomicUsize::new(0));
@@ -481,8 +482,8 @@ async fn a_group_deletion_entry_is_visible_to_history_when_its_event_arrives() {
     let _notifier = register_accept_notifier(&service);
     let store = service.store_for(ME).await.unwrap();
 
-    let alice = SigningKey::generate(&mut rand_core::OsRng);
-    let me = SigningKey::generate(&mut rand_core::OsRng);
+    let alice = SigningKey::generate(&mut os_rng());
+    let me = SigningKey::generate(&mut os_rng());
     let conv = group_with(&store, &[(ME, &me), ("svc:alice", &alice)]);
     let msg_entry = make_entry(&alice, "svc:alice", 1000, "text/plain", b"group msg to delete");
     let target_id = msg_entry.entry_id.clone();
@@ -657,8 +658,8 @@ async fn an_accepted_group_entry_records_a_message_event() {
     let _notifier = register_accept_notifier(&service);
     let store = service.store_for(ME).await.unwrap();
 
-    let alice = SigningKey::generate(&mut rand_core::OsRng);
-    let me = SigningKey::generate(&mut rand_core::OsRng);
+    let alice = SigningKey::generate(&mut os_rng());
+    let me = SigningKey::generate(&mut os_rng());
     let conv = group_with(&store, &[(ME, &me), ("svc:alice", &alice)]);
     let msg_entry = make_entry(&alice, "svc:alice", 1000, "text/plain", b"group welcome");
     let target_id = msg_entry.entry_id.clone();

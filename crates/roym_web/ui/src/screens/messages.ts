@@ -50,6 +50,7 @@ import {
   computeNewestQuoteMap,
   computeNewestRequestMap,
   isQuoteSuperseded,
+  isSkippedRepeatCard,
   newestVersionMap,
 } from "./thread_enquiry";
 import { renderVersionSummary, versionSummary, type DealTerms, type Role } from "../deals/version_summary";
@@ -436,7 +437,6 @@ async function renderThread(
 
     const newestRequestMap = computeNewestRequestMap(allCards);
     const newestQuoteMap = computeNewestQuoteMap(allCards);
-    const newestAgreementCardMap = computeNewestAgreementCardMap(allCards);
 
     let messages: MessageRow[] = [];
     try {
@@ -448,6 +448,9 @@ async function renderThread(
       into.appendChild(text("p", t("messages-load-failed", { detail: errText(err) })));
       return;
     }
+
+    const loadedMessageIds = new Set(messages.map((m) => m.id));
+    const newestAgreementCardMap = computeNewestAgreementCardMap(allCards, loadedMessageIds);
 
     let forwardContacts: Map<string, string> | undefined;
     if (messages.some((m) => m.forward)) {
@@ -489,7 +492,10 @@ async function renderThread(
     }
 
     for (const m of messages) {
-      if (m.content_type === "application/vnd.roym.card+json" && cardMap.get(m.id)?.repeat) {
+      if (
+        m.content_type === "application/vnd.roym.card+json" &&
+        isSkippedRepeatCard(cardMap.get(m.id), newestAgreementCardMap)
+      ) {
         continue;
       }
       into.appendChild(
@@ -673,7 +679,7 @@ function renderCardMessage(
   recordForwardStatus?: HTMLElement,
 ): void {
   const cardRow = cardMap.get(m.id);
-  if (cardRow?.repeat) {
+  if (isSkippedRepeatCard(cardRow, newestAgreementCardMap)) {
     wrap.style.display = "none";
     return;
   }
