@@ -166,3 +166,50 @@ I do not answer for the owner. My view:
 ### Items the plan marks or leaves for the owner
 
 None of the plan's questions needs more than the views above. The three owner points that came out of this review are: P6 (whether a refuse-to-start check on old data is wanted), P13 (the byte limit of a translated list item) and P17 (a bound for `shop_address`, and for `conversation_address`).
+
+## Plan confirm round 1 — Claude Sonnet 5.5, 2026-11-30
+
+Checked the fix round of commit `a8c10c82` (Claude Opus 5.5) against the new text of [slice-d1-implementation-plan.md](slice-d1-implementation-plan.md) (sections 1 to 8 and 10, read in full), the new rows of the intents doc's `## Deviations` (4 rows, read), and the code in the working tree. This branch changes only docs, so the working tree equals `main` (`b953571e`) for every code fact. I did not edit the plan or any change doc.
+
+**Result:** P1 to P19 are all confirmed fixed. No push-back was needed. 1 new minor finding, P20, is open. **1 open** (0 blocker, 0 major, 1 minor).
+
+### What was checked
+
+- **P1 (build order).** B1 is now one build unit in `roym_core`: the new types, the as-listed switch, `Answers::Want` and the core's own fixtures. The dependency table of the crates confirms the later order is free: `catalog`, `transaction`, `scheduling`, `profile` and `conversation` depend only on `roym_core`, and `directory` depends on `roym_core` and `roym_federated_query`. So B2 (`catalog`), B3 (`directory` with the query library) and B4 (`transaction`) each build alone, and `roym_web` (which links them all) builds from B5. The rule at the head of section 6 and the "at its end" line of each step match this. The core files that build `ListingPayload {` (`as_listed/tests.rs`, `listing/as_listed/tests.rs`, `listing/tests.rs`, `record/tests/wire_words.rs`) are the four the plan names for B1.
+- **P2 (fixtures).** I listed every Rust file with a `PaymentTerms` type or a `"payment"` key and removed the ones about payment cards (`payment::…`, `PAYMENT_*_VERSION` in `deal_fixtures.rs`, `fulfilment.rs`, `payment.rs`, `presentation/*`, `payment_ops.rs`, `backup*`). What is left matches the plan: the core (B1), `directory` and the query library (B3), `transaction`'s `as_listed_fixture.rs` (B4), and parity's `as_listed.rs`, `catalog.rs`, `directory_extension.rs`, `fixtures.rs`, `transaction_validation.rs` plus `method_contract/shapes.rs`, `listing_verify_good.json` and the 10 `roym_*_e2e.rs` files (B5). No file is left without an owning step. On the Hub side, the 9 files of B7 are the ones that read the offering's `payment` block (`listings/as_listed_section.ts` and `quote_terms.test.ts` only use the word for timing and deal terms). B9 now names the right e2e files (`hub-helpers.ts:159`, the 6 places in `roym-hub.spec.ts`, `roym-trust.spec.ts:84`, and the JSON param of `roym-deal.spec.ts:394`).
+- **P3 (expired want).** D-D1-10 applies the time rules to an `active` want only, `saturating_add` for both sums, and the second call after signing. The history case is right: each older version is checked against its own `issued_at_secs`, so an old `active` version still verifies after its close time. The four tests of section 6.3 cover it (`a_withdrawn_want_verifies_after_its_close_time`, `a_draft_want_has_no_time_check`, `an_expired_want_can_be_withdrawn`, `an_expired_active_want_is_refused_on_save`). P18 is fixed by the same text, with `a_huge_issue_time_does_not_overflow`.
+- **P4, P5.** A1 pins the `roymctl` names with `#[arg(long = …)]`, `#[command(name = "from-listing")]` and `value_name`; proof 1 of section 7.2 allows exactly those lines. A1 runs `mise run build:roym`; A2 runs `mise run test:e2e`. Guard part 2 scans `apps/roymctl/src`, so `find.rs:98` (`hit.get("listing_id")`) and `directory.rs:416` are caught; `quote_disclosure_claims_hold_no_old_word` covers the base64 claim names; proof 4 has the second `git grep` over `crates/substrate/tests/e2e`. One gap is left in the Hub part of the guard: see P20.
+- **P6, P13, P17 (owner questions).** Each is now a question with options and a recommendation (Q5, Q6, Q7), and the plan is written for the recommended answer. Section 4.1 lists the services that keep old rows, and the demo and PR text tell a developer to delete the data folder.
+- **P7.** `Answers::Want` is out of D1a. The field is already `intent_id` today ([deal.rs:198](../../../../crates/roym_core/src/deal.rs#L198)), so the move is the `version: u32` to `record_id: String` change only. The readers named in B1 are right: `transaction.rs:322`, `deal/tests.rs:370` and `:405`; `backup.rs:421` and `cards.rs:129` match `Want { .. }`.
+- **P8.** `docs/demo/demo.md:1346` and `:1380` hold the old flag and the `<LISTING-ID>` argument, and step A4 now names both. The traceability matrix and ADR sentence are in A4.
+- **P9, P10.** The `price-required` row no longer cites parity 258. The golden-terms text now replaces both derived ids before the first write. I checked that nothing else in the terms comes from the ids: `commitment_id(0)` and `commitment_id(1)` are plain indexes ([as_listed.rs:177](../../../../crates/roym_core/src/as_listed.rs#L177), `:218`), and the slot commitment's `details` hold `listing_id` and `slot_id` ([scheduling.json](../../../../crates/roym_core/extensions/scheduling.json)), the two fields the plan replaces.
+- **P11, P19.** `validate` is a list of seven calls in six files; `write_version` gets one helper in `intent_ops/checks.rs`, and the input and list types go to `intent_ops/input.rs` from the start.
+- **P12.** The new table "Checks with no code" in section 6.3 has one unit row for each of the 8 checks. It follows the rule of [listing.rs:316](../../../../crates/roym_core/src/listing.rs#L316) (only extension and as-listed refusals have a code). `IntentError::Area` exists today ([listing.rs:281](../../../../crates/roym_core/src/listing.rs#L281)).
+- **P14.** D-D1-13 reads the label against the envelope's own `record_type`. B3 adds `refuse_want` to `validate_publishable` and to the backup import, which today only calls `verify_envelope` ([backup.rs:108](../../../../crates/roym_directory/src/app/backup.rs#L108)). The claim that `rebuild_search_index` needs no change holds, because every writer of the store now refuses a want. The Hub's want check at draw time can read `kind`, because `intent.verify` answers the whole `payload` (`ListingVerdict.payload`).
+- **P15, P16.** B7 says the payee and `currency` entry check is new, with three test rows. Section 3.3 has the rule for a bump, and `scheduling` goes 2 to 3 in B5, with the other rows consistent with it.
+- **Deviations.** The intents doc has the four new rows (IN-5, IN-6, Tasks, IN-16). The plan's list of nine matches the doc: five from the plan, four from fix round 1.
+- **Line references.** The lines I checked again on `main` still hold what the plan says: `validate_publishable` at `publication_ops.rs:252`, `rebuild_search_index` at `search_ops.rs:543`, `publish_to_source` at `client_sources.rs:274`, `verify.rs:131`, `record_forward.rs:93`, `as_listed_tap.ts:114`, `write_version` at `listing_ops.rs:362`.
+
+### Findings
+
+- [ ] **P20 — minor.** *Where:* D1a; D-D1-4 (the Hub part of the guard); section 7.2 proof 4; step A2.
+  *Problem:* The Hub guard looks for `listing_id`, `lst_`, a quoted `listing.` method string and the quoted value `"listing"`. It does not look for the renamed error-code values of the mapping table. The Hub reads one of them: [deal_decline.ts:32](../../../../crates/roym_web/ui/src/cards/templates/deal_decline.ts#L32) has `case "slot-not-in-listing":`, and step A2 must change it to `slot-not-in-offering`. The string `slot-not-in-listing` matches none of the guard patterns. The Rust part 2 of the guard reads only Rust source, and the `git grep` of proof 4 has no code pattern either.
+  *Failure case:* An implementer misses the `case` in step A2. The node now sends `slot-not-in-offering`, the card falls to the default text, and the guard, `npm test` and the e2e run stay green.
+  *Fix:* Add the five renamed code values (`slot-not-in-listing`, `listing-not-active`, `as-listed-needs-listing`, `as-listed-own-listing`, `listing-id-mismatch`) to the patterns of the Hub guard and to the second `git grep` of proof 4. Add one Hub test that `deal_decline.ts` gives the `decline-code-slot-not-in-listing` text for the code `slot-not-in-offering`.
+  *Status:* Open.
+
+### Owner answers — recorded 2026-11-30
+
+The owner agreed with the reviewer's recommendations for all the questions of the plan (section 2.1). My view on Q5, Q6 and Q7, which the first round did not hold because they came from the fix, is (a) for each, and it is the plan's own recommendation.
+
+| Question | Answer | Note |
+| --- | --- | --- |
+| Q1. One PR or two? | (a) Two PRs, D1a then D1b | |
+| Q2. Names in the Hub's own code | (a) Wire names only | The Hub guard also covers the codes (P20). |
+| Q3. Payment methods in the quote form | (a) Fill the payee only | The new backlog row and the IN-12 deviation stay as written. |
+| Q4. A searcher drops a want hit | (a) Refuse it with `not-an-offering` | The IN-6 deviation stays. |
+| Q5. Refuse to start on old data | (a) No start check | A developer deletes the data folder. |
+| Q6. Limit of a translated list item | (a) The same 128 bytes | The backlog row on byte limits stays. |
+| Q7. Limit of `shop_address` | (a) 256 bytes | The IN-16 deviation and the `conversation_address` backlog row stay. |
+
+**For the plan's author.** The plan's status line (top of the file) and its section 2.1 still say the owner has not answered. When you fix P20, change that text to the answers above. The deviations that depend on a recommended answer (IN-6 for Q4, IN-12 for Q3, IN-16 for Q7) now stand as final, so the sentences "the row is removed if the owner chooses (b)" in the plan and the intents doc can be dropped in the same pass.
