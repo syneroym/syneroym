@@ -35,11 +35,10 @@ blake3.workspace = true
 ed25519-dalek = { workspace = true, features = ["rand_core"] }
 vodozemac.workspace = true
 rand.workspace = true
-# `ed25519-dalek` 2 pins `rand_core` 0.6's `CryptoRngCore`, one major
-# behind workspace `rand` 0.9's own `rand_core` --
-# `crates/coordinator_webrtc`'s own Cargo.toml sets this same precedent for
-# the same reason.
-rand_core = { version = "0.6", features = ["getrandom"] }
+# `ed25519-dalek` 3 takes its RNG traits from `rand_core` 0.10. `getrandom`'s
+# `SysRng` is its OS source, and the feature re-exports the matching
+# `rand_core` so `UnwrapErr` comes from the same version.
+getrandom = { workspace = true, features = ["sys_rng"] }
 zeroize.workspace = true
 hex.workspace = true
 chrono.workspace = true

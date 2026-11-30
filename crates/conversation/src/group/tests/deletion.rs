@@ -13,7 +13,10 @@ use syneroym_rpc::{
 };
 
 use super::*;
-use crate::dag::{DELETION_REQUEST_CONTENT_TYPE, MembershipPayload, deletion_request_body};
+use crate::{
+    crypto::os_rng,
+    dag::{DELETION_REQUEST_CONTENT_TYPE, MembershipPayload, deletion_request_body},
+};
 
 const CONV: &str = "conv:withdrawn";
 const KEY: [u8; 32] = [9u8; 32];
@@ -76,7 +79,7 @@ fn entry(sk: &SigningKey, author: &str, at: i64, content_type: &str, body: &[u8]
 #[test]
 fn a_request_that_arrives_first_is_applied_when_the_message_arrives() {
     let s = store();
-    let alice = SigningKey::generate(&mut rand_core::OsRng);
+    let alice = SigningKey::generate(&mut os_rng());
     let conv = group_with(&s, &[("svc:alice", &alice)]);
     let message = entry(&alice, "svc:alice", 1_000, "text/plain", b"take this back");
     let request = entry(
@@ -101,8 +104,8 @@ fn a_request_that_arrives_first_is_applied_when_the_message_arrives() {
 #[test]
 fn a_request_from_someone_else_does_not_withdraw_the_message() {
     let s = store();
-    let alice = SigningKey::generate(&mut rand_core::OsRng);
-    let mallory = SigningKey::generate(&mut rand_core::OsRng);
+    let alice = SigningKey::generate(&mut os_rng());
+    let mallory = SigningKey::generate(&mut os_rng());
     let conv = group_with(&s, &[("svc:alice", &alice), ("svc:mallory", &mallory)]);
     let message = entry(&alice, "svc:alice", 1_000, "text/plain", b"mine to keep");
     let forged = entry(
@@ -137,7 +140,7 @@ fn message_and_request(alice: &SigningKey) -> (WireEntry, WireEntry) {
 
 #[test]
 fn every_order_of_arrival_gives_the_same_transcript_code() {
-    let alice = SigningKey::generate(&mut rand_core::OsRng);
+    let alice = SigningKey::generate(&mut os_rng());
     let (message, request) = message_and_request(&alice);
 
     // Request first: the message is stored already withdrawn.
@@ -190,7 +193,7 @@ async fn a_sync_that_brings_a_message_and_its_withdrawal_never_shows_the_app() {
     let dir = tempfile::tempdir().unwrap();
     let service = service_for_rekey_test(dir.path(), 3600).await;
     let store = service.store_for("svc:me").await.unwrap();
-    let alice = SigningKey::generate(&mut rand_core::OsRng);
+    let alice = SigningKey::generate(&mut os_rng());
     let conv = group_without_key(&store, &[("svc:alice", &alice)]);
     let (message, request) = message_and_request(&alice);
     // Both arrive in one sync, in the author's order, before the key.

@@ -5,7 +5,10 @@ use syneroym_core::config::RetryPolicy;
 use syneroym_rpc::{Admission, ConversationHistoryItem, ConversationHost};
 
 use super::*;
-use crate::store::{self, ConversationConfig, SessionRow, StoredDagEntry};
+use crate::{
+    crypto::os_rng,
+    store::{self, ConversationConfig, SessionRow, StoredDagEntry},
+};
 
 fn store() -> ConversationStore {
     let dir = tempfile::tempdir().unwrap();
@@ -163,7 +166,7 @@ fn an_entry_whose_epoch_key_is_absent_stays_unapplied_and_applies_when_the_key_a
     let s = store();
     let conv_id = "conv:g1";
     let now = 1000;
-    let sk = SigningKey::generate(&mut rand_core::OsRng);
+    let sk = SigningKey::generate(&mut os_rng());
     let vk_bytes = sk.verifying_key().to_bytes();
     let conv = {
         let conn = s.conn().lock().unwrap();
@@ -280,7 +283,7 @@ fn members_excludes_a_removed_member_but_the_row_survives_for_signature_checks()
 fn membership_history_orders_on_the_same_three_part_key_as_messages() {
     let s = store();
     let conv_id = "conv:g1";
-    let sk = SigningKey::generate(&mut rand_core::OsRng);
+    let sk = SigningKey::generate(&mut os_rng());
     {
         let conn = s.conn().lock().unwrap();
         let tx = conn.unchecked_transaction().unwrap();
@@ -361,8 +364,8 @@ fn row_7_joiner_cannot_decrypt_pre_join_and_removed_cannot_decrypt_post_removal(
     let s = store();
     let conv_id = "conv:g1";
     let now = 1000;
-    let owner_sk = SigningKey::generate(&mut rand_core::OsRng);
-    let alice_sk = SigningKey::generate(&mut rand_core::OsRng);
+    let owner_sk = SigningKey::generate(&mut os_rng());
+    let alice_sk = SigningKey::generate(&mut os_rng());
 
     // Epoch 1 key is created by owner
     let epoch1_key = [1u8; 32];
@@ -418,7 +421,7 @@ fn row_7_joiner_cannot_decrypt_pre_join_and_removed_cannot_decrypt_post_removal(
     // Now Bob, who is removed at epoch 3, cannot decrypt a message sent at epoch
     // 3 either — the group-key distribution for epoch 3 is addressed to the
     // remaining members only, so Bob's store never receives that key.
-    let bob_sk = SigningKey::generate(&mut rand_core::OsRng);
+    let bob_sk = SigningKey::generate(&mut os_rng());
     {
         let conn = s.conn().lock().unwrap();
         let tx = conn.unchecked_transaction().unwrap();

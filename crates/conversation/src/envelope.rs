@@ -171,9 +171,10 @@ pub fn verify(verifying_key: &VerifyingKey, payload: &DeliveryPayload) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::crypto::os_rng;
 
     fn payload() -> (SigningKey, DeliveryPayload) {
-        let signing_key = SigningKey::generate(&mut rand_core::OsRng);
+        let signing_key = SigningKey::generate(&mut os_rng());
         let signature = sign(
             &signing_key,
             "msg:1",
@@ -207,7 +208,7 @@ mod tests {
 
     #[test]
     fn payload_with_languages_verifies_and_detects_tampering() {
-        let signing_key = SigningKey::generate(&mut rand_core::OsRng);
+        let signing_key = SigningKey::generate(&mut os_rng());
         let langs = vec!["hi".to_string(), "en".to_string()];
         let signature = sign(
             &signing_key,
@@ -314,7 +315,7 @@ mod tests {
     #[test]
     fn wrong_verifying_key_fails() {
         let (_, payload) = payload();
-        let other_key = SigningKey::generate(&mut rand_core::OsRng);
+        let other_key = SigningKey::generate(&mut os_rng());
         assert!(!verify(&other_key.verifying_key(), &payload));
     }
 }

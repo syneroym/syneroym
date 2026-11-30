@@ -20,6 +20,7 @@
 use std::{fmt, sync::Arc};
 
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use getrandom::{SysRng, rand_core::UnwrapErr};
 use rusqlite::Transaction;
 use tokio::sync::Mutex as AsyncMutex;
 use vodozemac::{
@@ -155,6 +156,13 @@ pub trait SessionCrypto: Send + Sync + fmt::Debug {
     fn commit_in(&self, tx: &Transaction<'_>, s: &Session) -> Result<(), CryptoError>;
 }
 
+/// A fresh handle to the OS random source, adapted to the RNG traits
+/// `ed25519-dalek` expects.
+#[must_use]
+pub(crate) fn os_rng() -> UnwrapErr<SysRng> {
+    UnwrapErr(SysRng)
+}
+
 /// Generates a fresh (vodozemac `Account` pickle, ed25519 signing key)
 /// pair for `ConversationStore::local_identity_or_generate` to persist.
 #[must_use]
@@ -163,7 +171,7 @@ pub fn generate_identity_bytes() -> (Vec<u8>, Vec<u8>) {
     #[allow(clippy::expect_used)]
     let account_bytes =
         serde_json::to_vec(&account.pickle()).expect("AccountPickle always serializes");
-    let sig = SigningKey::generate(&mut rand_core::OsRng);
+    let sig = SigningKey::generate(&mut os_rng());
     (account_bytes, sig.to_bytes().to_vec())
 }
 

@@ -13,7 +13,7 @@ use syneroym_rpc::ConversationHost;
 use super::*;
 use crate::{
     ConversationConfig as ServiceConfig,
-    crypto::{SessionCrypto, X3dhDoubleRatchetCrypto},
+    crypto::{SessionCrypto, X3dhDoubleRatchetCrypto, os_rng},
     dag::{self, EntryKind, GroupSyncRequest, PeerAssertion},
     envelope, group,
     store::{self, ConversationConfig, ConversationStore, SessionRow},
@@ -274,7 +274,7 @@ async fn group_push_with_unregistered_assertion_sender_is_refused() {
     }
 
     // Stranger attempts group-push
-    let sk = SigningKey::generate(&mut rand_core::OsRng);
+    let sk = SigningKey::generate(&mut os_rng());
     let entry = crate::dag::WireEntry {
         entry_id: "ent:1".to_string(),
         conversation_id: "conv:g1".to_string(),
