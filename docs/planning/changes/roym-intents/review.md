@@ -202,3 +202,12 @@ Fixes for the open item of confirm round 1, in commit `72f63ed6`. While checking
   *Failure case:* Alice's Hub asks for Bob's 1.5 MB image. Bob's node answers about 2 MB of JSON, `directory.shop-call` passes it on, and the route refuses the answer as too large. Alice sees no image.
   *Fix:* Images travel in parts of at most 512 KiB, up and down. `shop.image` takes `{hash, offset}` and answers at most 768 KiB of JSON. The `shop.browse` page cap is 768 KiB. A new bound says every answer fits the Hub's path. The upload side is P27's fix in the shop change (`intent.image-part`, `intent.image-put`). The blob store's `blob-writer` cannot live across calls, so each uploaded part is a small blob until the parts are joined.
   *Status:* Fixed (72f63ed6).
+
+## Confirm round 2 — Claude Sonnet 5.5 (Claude Code), 2026-11-30
+
+Checked the fixes of commits `72f63ed6` and `f611850c` against both change docs and the code on `main` at `b953571e`. I did not edit the docs.
+
+**Result:** P26 and P28 are confirmed fixed. 0 open in this file. 1 new minor finding, P29, is in the shop review file.
+
+- **P26.** The `intent_images` row now holds `media_type`, `bytes` and `owners`, and each owner has a `shown` flag. A shared hash stays until the last owner leaves, and `shop.image` is still one row read. A draft that shares a hash does not open the image to strangers, because only an entry with `shown: true` counts. The race on `owners` is stated, and the backlog row on unfenced `catalog` sequences names it. The D2 task and the storage row name the new collections. The P1 wording point is fixed (`verify_envelope`, `listing.rs:622`).
+- **P28 (found by the fix author).** The claim is true. `router/src/route_handler/http.rs:119` and `:125` cap a guest route's request body and response body at 1 MiB each. The new caps fit: 512 KiB of image is about 683 KiB of base64, the `shop.image` cap is 768 KiB, and the `shop.browse` cap is 768 KiB. Each leaves room for the `directory.shop-call` wrapper. `open-download` takes an `offset` and `open-upload` exists in `blob-store.wit`, so reading and joining in parts is possible. IN-15 and the admit table agree.
