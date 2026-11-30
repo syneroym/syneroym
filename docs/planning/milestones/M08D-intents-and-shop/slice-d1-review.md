@@ -171,7 +171,7 @@ None of the plan's questions needs more than the views above. The three owner po
 
 Checked the fix round of commit `a8c10c82` (Claude Opus 5.5) against the new text of [slice-d1-implementation-plan.md](slice-d1-implementation-plan.md) (sections 1 to 8 and 10, read in full), the new rows of the intents doc's `## Deviations` (4 rows, read), and the code in the working tree. This branch changes only docs, so the working tree equals `main` (`b953571e`) for every code fact. I did not edit the plan or any change doc.
 
-**Result:** P1 to P19 are all confirmed fixed. No push-back was needed. 1 new minor finding, P20, is open. **1 open** (0 blocker, 0 major, 1 minor).
+**Result:** P1 to P19 are all confirmed fixed. No push-back was needed. 1 new minor finding, P20, is open. **1 open** (0 blocker, 0 major, 1 minor). P20 fixed in fix round 2 (see its status); **0 open**.
 
 ### What was checked
 
@@ -192,11 +192,11 @@ Checked the fix round of commit `a8c10c82` (Claude Opus 5.5) against the new tex
 
 ### Findings
 
-- [ ] **P20 — minor.** *Where:* D1a; D-D1-4 (the Hub part of the guard); section 7.2 proof 4; step A2.
+- [x] **P20 — minor.** *Where:* D1a; D-D1-4 (the Hub part of the guard); section 7.2 proof 4; step A2.
   *Problem:* The Hub guard looks for `listing_id`, `lst_`, a quoted `listing.` method string and the quoted value `"listing"`. It does not look for the renamed error-code values of the mapping table. The Hub reads one of them: [deal_decline.ts:32](../../../../crates/roym_web/ui/src/cards/templates/deal_decline.ts#L32) has `case "slot-not-in-listing":`, and step A2 must change it to `slot-not-in-offering`. The string `slot-not-in-listing` matches none of the guard patterns. The Rust part 2 of the guard reads only Rust source, and the `git grep` of proof 4 has no code pattern either.
   *Failure case:* An implementer misses the `case` in step A2. The node now sends `slot-not-in-offering`, the card falls to the default text, and the guard, `npm test` and the e2e run stay green.
   *Fix:* Add the five renamed code values (`slot-not-in-listing`, `listing-not-active`, `as-listed-needs-listing`, `as-listed-own-listing`, `listing-id-mismatch`) to the patterns of the Hub guard and to the second `git grep` of proof 4. Add one Hub test that `deal_decline.ts` gives the `decline-code-slot-not-in-listing` text for the code `slot-not-in-offering`.
-  *Status:* Open.
+  *Status:* Fixed (fix round 2, Claude Opus 5.5). D-D1-4's Hub part now looks for the five code values, quoted (`"slot-not-in-listing"`, `"listing-not-active"`, `"as-listed-needs-listing"`, `"as-listed-own-listing"`, `"listing-id-mismatch"`). The quote before the code keeps the Fluent key `"decline-code-slot-not-in-listing"` (which stays) out of the match. The second `git grep` of proof 4 has the five values too. Step A3 adds the Hub test "gives the slot sentence for slot-not-in-offering" in `cards/templates/templates.test.ts`: `declineCodeSentence("slot-not-in-offering")` gives the key's text, not `undefined`. I checked `main`: of the Hub, the e2e folder and `apps`, only `deal_decline.ts:32` holds one of the five values (`:33` and the `.ftl` files hold the key). The plan's status line and section 2.1 now record the owner's answers, and the "if the owner chooses (b)" sentences are gone from the plan and the intents doc.
 
 ### Owner answers — recorded 2026-11-30
 

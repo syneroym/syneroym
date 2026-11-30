@@ -7,8 +7,11 @@ conversation. This plan is meant to stand alone.*
 **Status: plan written, 2026-11-30, by Claude Opus 5.5 (Claude Code), on
 `docs/roym-intents-change-doc` (the D0 branch, PR #406). Plan review round
 1 by Claude Sonnet 5.5 ([slice-d1-review.md](slice-d1-review.md)): 19
-findings, all fixed in this text (fix round 1, Claude Opus 5.5). The owner
-has not answered section 2.1 yet.**
+findings, all fixed in this text (fix round 1, Claude Opus 5.5). Confirm
+round 1 by Claude Sonnet 5.5: P1 to P19 confirmed; P20 (the Hub guard
+misses the renamed error codes) fixed in this text (fix round 2, Claude
+Opus 5.5). The owner answered section 2.1 on 2026-11-30: (a) for Q1 to
+Q7.**
 
 **Base.** Every file path and line number below was checked on `main` at
 `b953571e` (2026-11-30). The D0 branch changes only docs, so the code is
@@ -198,9 +201,14 @@ How a developer can see it work:
 
 ### 2.1 Questions
 
-Each question has options and a recommendation. The plan is written for
-the recommended answer. A decision that a change doc already records is
-not asked again (section 5 lists the ones this plan follows).
+Each question has options and a recommendation. A decision that a change
+doc already records is not asked again (section 5 lists the ones this plan
+follows).
+
+**Owner answers (2026-11-30):** (a) for each of Q1 to Q7, the recommended
+answer. The plan is written for these answers. The questions stay below as
+the record of what was decided and why
+([slice-d1-review.md](slice-d1-review.md), "Owner answers").
 
 #### Q1. One PR or two?
 
@@ -433,10 +441,8 @@ first five came with the plan; the last four came from plan review round
 - The Names table gets the missing rows of section 2.2, point 2.
 - IN-10: `AsListed::validate` does not refuse a want (point 3).
 - IN-6, place 3: the receiver's check is the Hub (point 4).
-- IN-12: the quote form fills no payment methods (Q3, recommended answer;
-  the row is changed if the owner chooses (b)).
-- IN-6: the federated query library refuses a want hit (Q4, recommended
-  answer; the row is removed if the owner chooses (b)).
+- IN-12: the quote form fills no payment methods (Q3 (a)).
+- IN-6: the federated query library refuses a want hit (Q4 (a)).
 - IN-5: the close-time and window rules apply only to an `active` version,
   so an expired want can be withdrawn (D-D1-10).
 - IN-6: two more places. The record forward refuses a body whose label
@@ -444,8 +450,7 @@ first five came with the plan; the last four came from plan review round
   import refuses a want (D-D1-13, step B3).
 - Tasks: `Answers::Want { intent_id, record_id }` moves from D1a to D1b,
   because it changes a type, not a name (IN-2).
-- IN-16: `shop_address` has a 256-byte limit (Q7, recommended answer; the
-  row is removed if the owner chooses (b)).
+- IN-16: `shop_address` has a 256-byte limit (Q7 (a)).
 
 The other docs' `## Deviations` and texts that the intents doc's
 "Differences" table says are updated "at D1" are changed by the D1 PRs, not
@@ -761,11 +766,24 @@ adds noise. The guard scans only Roym code (D-D1-5).
   names in `json!` and tag values, which have no central list.
 - **Hub** (`crates/roym_web/ui/src/old_record_word.test.ts`): no `.ts`
   file under `src/` holds `listing_id`, `lst_`, a quoted `listing.` method
-  string, or the quoted value `"listing"`; the `.ftl` files are not read.
-  The e2e specs and demo stories (`crates/substrate/tests/e2e`) are
-  outside the Hub's `npm test`, so a proof covers them (section 7.2,
-  proof 4): a `git grep` of the same patterns over that folder prints
-  nothing.
+  string, the quoted value `"listing"`, or one of the five renamed error
+  code values of the mapping table, quoted: `"slot-not-in-listing"`,
+  `"listing-not-active"`, `"as-listed-needs-listing"`,
+  `"as-listed-own-listing"` and `"listing-id-mismatch"`. The Hub reads
+  codes as quoted `case` values
+  ([deal_decline.ts:32](../../../../crates/roym_web/ui/src/cards/templates/deal_decline.ts#L32)).
+  The quote before the code keeps the Fluent key
+  `"decline-code-slot-not-in-listing"` (which stays, Q2 (a)) out of the
+  match. The `.ftl` files are not read. One Hub test in
+  `cards/templates/templates.test.ts`,
+  `it("gives the slot sentence for slot-not-in-offering")`, checks that
+  `declineCodeSentence("slot-not-in-offering")` gives the text of the key
+  `decline-code-slot-not-in-listing`, not `undefined`. Without it, a
+  missed `case` makes the card fall to the default text and every other
+  test stays green. The e2e specs and demo stories
+  (`crates/substrate/tests/e2e`) are outside the Hub's `npm test`, so a
+  proof covers them (section 7.2, proof 4): a `git grep` of the same
+  patterns over that folder prints nothing.
 
 The guard files must hold the old words to look for them, and so does
 `wire_words.rs`. Every "prints nothing" proof leaves these files out.
@@ -1080,7 +1098,8 @@ before any parity run.
 
 **Commit:** `test(roym): keep the old record word off the wire`.
 
-- The three guard files of D-D1-4, and the disclosure test.
+- The three guard files of D-D1-4, the disclosure test, and the Hub test
+  "gives the slot sentence for slot-not-in-offering" (D-D1-4).
 - `find_old_words` in `wire_words.rs` takes the word list.
 - `golden.rs` and `golden_terms.json` (D-D1-9).
 - Make `router::ROUTES` `pub(crate)`.
@@ -1644,10 +1663,12 @@ error variant and that `code()` is `None`:
      must hold the old words to look for them, these print nothing:
      ```bash
      git grep -n 'lst_' -- crates apps ':!*old_record_word*' ':!*wire_words.rs'
-     git grep -nE 'listing_id|"listing\.|listing\.(set|get|list|withdraw|history|verify|ping|limits|set-limits)|quote\.from-listing|"listing"' -- crates/substrate/tests/e2e
+     git grep -nE 'listing_id|"listing\.|listing\.(set|get|list|withdraw|history|verify|ping|limits|set-limits)|quote\.from-listing|"listing"|slot-not-in-listing|listing-not-active|as-listed-needs-listing|as-listed-own-listing|listing-id-mismatch' -- crates/substrate/tests/e2e
      ```
      The second line covers the e2e specs and demo stories, which the
-     Hub's `npm test` does not read.
+     Hub's `npm test` does not read. The five code values have no quote in
+     this pattern, because the e2e folder holds no Fluent key; on `main`
+     it holds none of them.
   5. Story 50 and every other demo story pass in `mise run verify`.
 - **What proves "same as before" in D1a.** The existing tests, unchanged
   except for the names of the mapping table (proof 2). The golden terms
