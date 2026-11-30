@@ -8,7 +8,7 @@ The plan and the slice order are in [task.md](task.md). This file records what i
 
 | Slice | Step | Plan by | Plan review by | Implemented by | Code review by | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| D0 | Not started | no plan (docs only) | no plan (docs only) | — | — | — |
+| D0 | Implemented | no plan (docs only) | no plan (docs only) | Claude Opus 5.5 | — | [roym-intents change doc](../../changes/roym-intents/change.md) written; owner answered its 8 questions (2026-11-30). The review by a different tool (with the shop doc) is next. |
 | D1 | Not started | — | — | — | — | — |
 | D2 | Not started | — | — | — | — | — |
 | D3a | Not started | — | — | — | — | — |

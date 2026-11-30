@@ -15,6 +15,7 @@ This file gives the order and the reasons for it. It holds no design. The design
 | [roym-extensions](../changes/roym-extensions/change.md) | `EX-*` | M08C |
 | [roym-message-forwarding](../changes/roym-message-forwarding/change.md) | `FW-*` | M08C |
 | [roym-value-exchange](../changes/roym-value-exchange/change.md) (overview) | `VX-*` | M08C to M08H |
+| [roym-intents](../changes/roym-intents/change.md) | `IN-*` | M08D |
 | [roym-shop](../changes/roym-shop/change.md) | `SH-*` | M08D |
 | [roym-intent-matching](../changes/roym-intent-matching/change.md) | `IM-*` | M08D (intent fields), M08F |
 

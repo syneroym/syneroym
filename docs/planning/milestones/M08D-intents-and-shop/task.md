@@ -20,7 +20,7 @@ Read them first. Each slice below names the change docs it builds part of.
 
 | Change doc | Status | Criteria built here |
 | --- | --- | --- |
-| roym-intents (`docs/planning/changes/roym-intents/change.md`) | **not written yet.** D0 writes it; D0 makes this a link. | All of its rows |
+| [roym-intents](../../changes/roym-intents/change.md) | draft (D0). The owner answered its eight questions on 2026-11-30 (all recommendations accepted). No review file yet. | `IN-1` to `IN-17` |
 | [roym-shop](../../changes/roym-shop/change.md) | draft. No review file. | `SH-1` to `SH-16`. `SH-5` is mostly built in M08B (section 2). Browse across many directories through the federated query library is M08F (section 5). |
 | [roym-value-exchange](../../changes/roym-value-exchange/change.md) (overview) | draft | `VX-1`, and `VX-4` for the record only, through the intents doc |
 | [roym-agreements](../../changes/roym-agreements/change.md) | done (M08C) | The M08D parts of `AG-44`, `AG-45`, `AG-48` (and `VX-54`) that M08C's task.md, section 5, lists |
@@ -77,7 +77,7 @@ Checked on `main` at `b953571e` (2026-11-30). Each item corrects or confirms a l
 
 **Methods and clients**
 
-- `catalog` methods: `listing.ping`, `.set`, `.withdraw`, `.get`, `.list`, `.history`, `.verify`, `.limits`, `.set-limits`, and `catalog.export`, `.import`, `.signing-status`, `.install-signing-certificate` (`crates/roym_core/src/method/catalog.rs:27` to `:39`).
+- `catalog` methods: `listing.ping`, `.set`, `.withdraw`, `.get`, `.list`, `.history`, `.verify`, `.limits`, `.set-limits`, and `catalog.export`, `.import`, `.signing-status`, `.install-signing-certificate` (`crates/roym_catalog/src/api.rs:27` to `:39`).
 - `roymctl roym` has `directory`, `find`, `transaction` and other commands, but no command for listings. SH-15 needs a `roymctl` browse command (D4).
 - Demo stories: 10, 20, 30, 40, 50 and 60. The newest ADR is 0031.
 

@@ -74,7 +74,7 @@ Two more needs come from the shop change. Other nodes must be able to read a sho
 
 ## Acceptance criteria
 
-The names in these rows follow the recommendation of [Q1](#open-questions). If the owner picks another option, the names change and the criteria stay.
+The names in these rows are the ones the owner chose for [Q1](#open-questions) (2026-11-30).
 
 | ID | Criterion | Test |
 | --- | --- | --- |
@@ -142,7 +142,7 @@ Checked on `main` at `b953571e` (2026-11-30).
 
 ### Names
 
-The recommendation of [Q1](#open-questions) and [Q2](#open-questions). Developer names follow the overview's terms. The Hub keeps the words people already see.
+As decided for [Q1](#open-questions) and [Q2](#open-questions). Developer names follow the overview's terms. The Hub keeps the words people already see.
 
 | Today | After | Where |
 | --- | --- | --- |
@@ -354,7 +354,7 @@ Every other `catalog` method stays local-only and answers `-32013` off the node,
 
 A wire call needs the routing id of the owner's `catalog`. A record link (`roym:<owner-did>/<record-type>/<record-id>`, shop change SH-10) names the owner's master DID, which is a person, not a service. A directory hit names the offering's `conversation_address`, which reaches `conversation`, not `catalog`. So today nothing tells another node where the shop is.
 
-Recommendation ([Q6](#open-questions)): every offering and every storefront carries `shop_address`, the routing id of the owner's `catalog`, signed with the rest of the record (IN-16). `intent.set` fills it, as it fills `conversation_address` from the profile today. The record link stays address-free, as the shop change says. A client that holds a link resolves it through the `shop_address` of the record that holds the link, or through a directory that holds the target record. How `catalog` learns its own routing id is `unverified`; D2 checks it first, because `shop.image` is the first method that needs it.
+Owner decision ([Q6](#open-questions), 2026-11-30): every offering and every storefront carries `shop_address`, the routing id of the owner's `catalog`, signed with the rest of the record (IN-16). `intent.set` fills it, as it fills `conversation_address` from the profile today. The record link stays address-free, as the shop change says. A client that holds a link resolves it through the `shop_address` of the record that holds the link, or through a directory that holds the target record. How `catalog` learns its own routing id is `unverified`; D2 checks it first, because `shop.image` is the first method that needs it.
 
 ### Image limits
 
@@ -386,7 +386,7 @@ Each row is a statement in another document that this document changes. The last
 | Intent matching, "Why not `catalog`": "`catalog` is local-only today … making it `public` would put its mailbox and a wire path on the network" | `catalog` is already deployed `public`. The gate is the admit check, and no method is mailbox-eligible. M08D opens three read-only methods through an admit table, and still no mailbox. The argument for a separate `inbox` service stays: `notify` writes, and these methods only read. | Checked in the code. | Intent matching, at D2. |
 | Shop: "the Roym services do not import the `blob-store` interface today" | They all import it, and the native build has `AppBlobStore`. No service calls it yet. | Checked in the code. | Shop Deviations, at D2. |
 | Shop: a record link "carries no host or address. Resolution uses the normal discovery path." | The link stays address-free. The records carry `shop_address` ([Q6](#open-questions)), because no discovery path maps a person's DID to their `catalog`. | A wire call needs a service routing id. | Shop, "Record links", at D3b. |
-| M08D task.md, section 2: the `catalog` methods are at `roym_core/src/method/catalog.rs:27` to `:39` | They are at `roym_catalog/src/api.rs:27` to `:39`. | Line reference. | M08D task.md, when D0 updates it. |
+| M08D task.md, section 2: the `catalog` methods are at `roym_core/src/method/catalog.rs:27` to `:39` | They are at `roym_catalog/src/api.rs:27` to `:39`. | Line reference. | M08D task.md. Done (D0). |
 | Message forwarding: a record forward carries "a `listing`, a `profile` or a `quote`" | an `intent`, a `profile` or a `quote` | The rename. | Forwarding change and `TERMINOLOGY.md`, at D1. |
 | Extensions: the scheduling `details` hold `listing_id` | `intent_id`; slot ids change value | The rename. | Extensions change, at D1. |
 
@@ -402,7 +402,7 @@ Each row is a statement in another document that this document changes. The last
 
 ## Open questions
 
-All are questions for the owner. Each has a recommendation. The design above follows the recommendations, and changes if the owner picks another option.
+The owner answered all eight on 2026-11-30 and accepted every recommendation. The answers are in [Decisions](#decisions). The design above follows them. The options stay here as the record of what was weighed.
 
 1. **The names on the wire** (D0's main question, M08D task.md slice D0).
    - (a) The record type, its id and its methods become `intent`, `intent_id` (`int_`) and `intent.*`. `quote.from-listing` becomes `quote.from-offering`. The wire-reachable reads are `shop.*`. "As listed" keeps its name everywhere. The full table is in [Names](#names).
@@ -445,7 +445,7 @@ All are questions for the owner. Each has a recommendation. The design above fol
 
 Mapped to the slices of [M08D task.md](../../milestones/M08D-intents-and-shop/task.md), section 3.
 
-- [ ] **D0 (docs).** This document. Review by a different tool, together with the shop change, before the D1 plan, with a review file next to each. Make the M08D task.md link to it and fix its line reference (see [Differences](#differences-from-the-overview-and-sibling-changes)).
+- [ ] **D0 (docs).** This document. Written, and the owner answered its questions (2026-11-30). The M08D task.md links to it, and its line reference is fixed. Still open: the review by a different tool, together with the shop change, before the D1 plan, with a review file next to each.
 - [ ] **D1a: names only** (if the D1 plan finds the clean cut). The [Names](#names) table across `roym_core`, `catalog`, `transaction`, `scheduling`, `directory`, the federated query library, `conversation`'s record forward, the Hub, `roymctl`, the parity harness, `method_contract`, `method_shapes/`, the e2e and demo stories, and the backup bundle. `Answers::Want` to `{ intent_id, record_id }`. IN-1, IN-2.
 - [ ] **D1b: the intent record.** `kind` and the kind table; `Price` and `accepts`; `WantTerms` and `gives`; the refusal codes; `directory.publish` and `publish-to-source` refuse a want; `ready` and `terms_from_offering` with `no-currency-accepted` and `not-an-offering`; service list translations; `SCHEMA_VERSION` bumps; the Hub's quote form fill and the editor's `accepts` section; the stale `catalog` module comment (backlog row). Story 50: the quote form fills from what Bob's offering accepts. IN-3 to IN-10, IN-12, IN-13, IN-17; through them VX-1, IM-1, IM-2 and VX-4 (record), AG-45, AG-48.
 - [ ] **D2: the admit table and `shop_address`.** `catalog`'s `WIRE_REACHABLE` with `shop.image`, the off-node probe test, `shop_address` filled by `intent.set`. IN-14, IN-15 (for `shop.image`), IN-16. The image work itself is the shop change's.
@@ -460,6 +460,17 @@ Mapped to the slices of [M08D task.md](../../milestones/M08D-intents-and-shop/ta
 - [ ] Extend the row "Agree as listed refuses some offerings" with offerings that accept no currency ([Q3](#open-questions)).
 
 ## Decisions
+
+Owner answers, 2026-11-30. Each accepts the recommendation of the question with the same number.
+
+1. **Names on the wire:** option (a). The record type is `intent`, its id is `intent_id` with the prefix `int_`, and its methods are `intent.*`. `quote.from-listing` becomes `quote.from-offering`. The wire-reachable reads are `shop.*`. "As listed" keeps its name. D1a ships the rename alone, with no behaviour change, if the D1 plan finds the clean cut.
+2. **Words a person sees:** option (a). The Hub and the user docs keep "listing" and "listing owner" for an offering, and say "want" for a want.
+3. **Complete terms:** option (a). Agree as listed needs a `currency` entry with a payee, and it always builds one currency commitment.
+4. **`not_limited`:** option (a). One value for the whole offering.
+5. **What the shop shows off the node:** option (a). Every offering with `status: active`.
+6. **Reaching the owner's `catalog`:** option (a). Every offering and storefront carries a signed `shop_address`. Record links stay address-free. D2 checks first how a service learns its own routing id.
+7. **The reserved bid field:** option (a). `Answers::Want` becomes `{ intent_id, record_id }`, in D1.
+8. **First values for a want:** option (a). Close time at most 90 days after signing. The window ends at most 90 days after the close time. The area is one `Named` area, or one `Circle` of at least 1,000 m with its centre rounded to 0.01 degree. A `Bbox` is refused.
 
 ## Deviations
 
