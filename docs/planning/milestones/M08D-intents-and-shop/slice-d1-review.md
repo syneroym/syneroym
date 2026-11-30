@@ -213,3 +213,14 @@ The owner agreed with the reviewer's recommendations for all the questions of th
 | Q7. Limit of `shop_address` | (a) 256 bytes | The IN-16 deviation and the `conversation_address` backlog row stay. |
 
 **For the plan's author.** The plan's status line (top of the file) and its section 2.1 still say the owner has not answered. When you fix P20, change that text to the answers above. The deviations that depend on a recommended answer (IN-6 for Q4, IN-12 for Q3, IN-16 for Q7) now stand as final, so the sentences "the row is removed if the owner chooses (b)" in the plan and the intents doc can be dropped in the same pass.
+
+## Plan confirm round 2 — Claude Sonnet 5.5, 2026-11-30
+
+Checked the fix of P20 (commit `e11329cc`, Claude Opus 5.5) against the plan text and the code on this branch. I did not edit the plan or any change doc.
+
+**Result:** P20 is confirmed fixed. **0 open** (0 blocker, 0 major, 0 minor). P1 to P20 are all closed.
+
+- D-D1-4 now makes the Hub guard look for the five renamed code values, each quoted. The quote keeps the Fluent key `"decline-code-slot-not-in-listing"`, which stays, out of the match. The second `git grep` of proof 4 has the five values too.
+- Step A3 adds one Hub test in `cards/templates/templates.test.ts`: `declineCodeSentence("slot-not-in-offering")` must give the text of the key. `declineCodeSentence` exists ([deal_decline.ts:24](../../../../crates/roym_web/ui/src/cards/templates/deal_decline.ts#L24)).
+- I searched `crates/roym_web/ui/src`, `crates/substrate/tests/e2e` and `apps` for the five quoted values. Only `deal_decline.ts:32` holds one, as the fix says.
+- The plan's status line and section 2.1 record the owner's answers (Q1 to Q7, all (a)). The sentences "the row is removed if the owner chooses (b)" are gone from the plan and the intents doc.
