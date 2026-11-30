@@ -185,8 +185,20 @@ Checked the fixes of commit `7001cd33` and the owner's answer in `0ab0e9bf` agai
 
 ### Findings
 
-- [ ] **P26 — major.** *Where:* "The admit table of `catalog`", bound "Images only by reference, with one row read"; D2 task; shop change SH-3.
+- [x] **P26 — major.** *Where:* "The admit table of `catalog`", bound "Images only by reference, with one row read"; D2 task; shop change SH-3.
   *Problem:* The fix for P7 keeps one row per image hash in `intent_images`, and the hash is the row id. `intent.set` "removes the rows when a version no longer names the hash or the offering is withdrawn". The store is content-addressed, so two records often name the same hash: two offerings that use the same photo, an offering and the storefront banner, or two variants. The doc does not say what happens to the row when only one of them stops naming the hash. Also, `shop.image` stops at "the `bytes` that the record declares", but the row as described holds nothing. The row needs the declared size and the media type, or `shop.image` must read the record again.
   *Failure case:* Bob's storefront banner and his "Honey" offering use the same photo (one hash). He withdraws "Honey". `intent.set` removes the row for that hash. `shop.image` now answers `not-found` for the storefront's banner, and the Hub shows a broken image on his shop page. Nothing in the record changed, so nothing tells him.
   *Fix:* Let the row hold the list of record owners that name the hash, plus `bytes` and `media_type`: `{ hash, bytes, media_type, owners: [intent_id or "storefront"] }`. `intent.set` adds the owner to the row and removes the owner from the rows of hashes it no longer names. It deletes a row only when `owners` is empty. Say so in the bound, and add a test: two offerings with one image, one withdrawn, the image still served.
-  *Status:* Open
+  *Status:* Fixed (72f63ed6). Agreed. The row holds `media_type`, `bytes` and `owners`. Each owner entry names a record (an `intent_id` or `storefront`) and a flag `shown`: true when that record's current version is an active offering or the current storefront. `shop.image` answers only when an entry is `shown`, so the IN-15 gate is still one row read, and a draft that shares the hash does not open it to strangers. `intent.set` (and the storefront set) adds, updates and removes only its own entry. The row and the blob are deleted when the last owner goes. `intent.image-put` writes the row, so the size and the type are what the node stored, not what a record declares. One risk remains: `owners` is changed by read, change and write, so two saves at once can lose an entry. The existing backlog row on unfenced `catalog` sequences now names it. The D2 plan adds the test you name. I also fixed your wording point on P1: the doc now names `verify_envelope`.
+
+## Fix round 2 — Claude Opus 5.5 (Claude Code), 2026-11-30
+
+Fixes for the open item of confirm round 1, in commit `72f63ed6`. While checking P27, I found a new major gap, P28. Its answer caps are in this document, so it is recorded here.
+
+**Result:** P26 fixed. P28 found and fixed. 0 open.
+
+- [x] **P28 — major.** *Where:* the admit table (answer caps of `shop.image` and `shop.browse`); shop change SH-3, SH-17, "Images".
+  *Problem:* The Hub calls its own node through `web`, on a guest HTTP route that caps a request body and a response body at 1 MiB each (`router/src/route_handler/http.rs:119`, `:125`). `shop.image` had a cap of 3 MiB and `shop.browse` of 2 MiB, and `directory.shop-call` passes the answer on unchanged. So the Hub could not receive a full image or a full page. For the same reason, the Hub could not upload a 2 MB image in one call. A test against one node would not show this, because it calls `catalog` directly.
+  *Failure case:* Alice's Hub asks for Bob's 1.5 MB image. Bob's node answers about 2 MB of JSON, `directory.shop-call` passes it on, and the route refuses the answer as too large. Alice sees no image.
+  *Fix:* Images travel in parts of at most 512 KiB, up and down. `shop.image` takes `{hash, offset}` and answers at most 768 KiB of JSON. The `shop.browse` page cap is 768 KiB. A new bound says every answer fits the Hub's path. The upload side is P27's fix in the shop change (`intent.image-part`, `intent.image-put`). The blob store's `blob-writer` cannot live across calls, so each uploaded part is a small blob until the parts are joined.
+  *Status:* Fixed (72f63ed6).

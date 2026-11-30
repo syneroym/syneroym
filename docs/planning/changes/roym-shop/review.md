@@ -123,8 +123,14 @@ Checked the fixes of commit `7001cd33` and the owner's answer in `0ab0e9bf` agai
 
 ### Findings
 
-- [ ] **P27 — minor.** *Where:* "How a client reaches another person's shop", last bullet ("The Hub's own shop … is read with the local `intent.*` methods, not through this path"); intents change, Names table (no `shop.` route row); "Images".
+- [x] **P27 — minor.** *Where:* "How a client reaches another person's shop", last bullet ("The Hub's own shop … is read with the local `intent.*` methods, not through this path"); intents change, Names table (no `shop.` route row); "Images".
   *Problem:* The fix for P18 says the owner's own shop is read through `intent.*` methods. But the image bytes are served only by `shop.image`, and `shop.image` has no route row for the Hub, because the intents doc says "the Hub does not call its own node's `shop.*` methods". The Hub also needs a way to put an image in the store, and neither doc names a method for that. `intent.get` and `intent.list` return the record, which holds hashes, not bytes.
   *Failure case:* In D5, Bob opens his own shop page. The cards show hashes with no way to fetch the images. Or the implementer sends the own-node read through `directory.shop-call` to Bob's own `shop_address`, which makes a node call itself and counts against its own limits.
   *Fix:* Decide in the D2 plan, and write the decision in both docs. The smallest: add a `shop.` owner route row to `router.rs` so the Hub calls the node's own `shop.image`, `shop.browse` and `shop.resolve` locally (`admit::admit` already answers `Internal` for a local call, so nothing else changes), and name the method that stores an image (for example `intent.image-put`, owner-only, one image per call, with the SH-1 checks). Change the two sentences that say otherwise.
-  *Status:* Open
+  *Status:* Fixed (72f63ed6), in part. Agreed that methods are missing. I decided in the doc, not in the D2 plan, because the method names are on the wire. Three local, owner-only methods under the existing `intent.` route row: `intent.image-part` (one part of at most 512 KiB), `intent.image-put` (joins the parts, runs the SH-1 checks, re-encodes, makes the thumbnail, writes the `intent_images` row) and `intent.image-get` (reads any of the owner's images in parts). New SH-18. Parts are needed because the Hub's route caps a request and an answer at 1 MiB (P28, intents review), so "one image per call" cannot work for a 2 MB image. I rejected the `shop.` route row. `shop.image` answers only for active offerings, so through that row the editor still could not show the image of a draft. `intent.image-get` covers drafts and active offerings, so the Hub needs no second path, and `shop.*` stays the surface for other nodes. A backlog row records uploads that are never joined or never named.
+
+## Fix round 2 — Claude Opus 5.5 (Claude Code), 2026-11-30
+
+Fix for the open item of confirm round 1, in commit `72f63ed6`.
+
+**Result:** P27 fixed, with a push-back on the `shop.` route row (see its status). P28, found in this round, is in the intents review file. It changes this doc too: SH-3 and SH-17 now work in parts under the Hub's 1 MiB limit. 0 open.
