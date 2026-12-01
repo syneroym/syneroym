@@ -2,8 +2,8 @@ use serde_json::json;
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     deal::{Commitment, CommitmentKind, DealTerms, Details, ExtensionRef, LocalText, ResourceKind},
+    intent::derive_slot_id,
     lang::LangTag,
-    listing::derive_slot_id,
     record::{Envelope, RECORD_AGREEMENT_RECEIPT, RECORD_ENQUIRY, RECORD_QUOTE, RecordDraft},
     testing::sd::{PlainQuote, conceal_quote},
     transaction::{
@@ -44,11 +44,11 @@ pub(crate) fn sample_commitment(id: &str) -> Commitment {
 
 pub(crate) fn slot_commitment(
     id: &str,
-    listing_id: &str,
+    intent_id: &str,
     start_secs: u64,
     end_secs: u64,
 ) -> (Commitment, String) {
-    let slot_id = derive_slot_id(listing_id, start_secs, end_secs).expect("derive slot id");
+    let slot_id = derive_slot_id(intent_id, start_secs, end_secs).expect("derive slot id");
     let commitment = Commitment {
         commitment_id: id.to_string(),
         giver: DealRole::Counterparty,
@@ -64,7 +64,7 @@ pub(crate) fn slot_commitment(
         details: Some(Details {
             extension: "scheduling".to_string(),
             schema: "scheduling/slot@1".to_string(),
-            data: json!({ "listing_id": listing_id, "slot_id": slot_id }),
+            data: json!({ "intent_id": intent_id, "slot_id": slot_id }),
             extra: vec![],
         }),
         window: Some(TimeWindow { earliest_secs: start_secs, latest_secs: end_secs }),
@@ -102,7 +102,7 @@ pub(crate) fn sample_terms_input(scope_text: &str) -> DealTermsInput {
             fees_minor: None,
             eep: None,
         }],
-        listing_id: None,
+        intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("parse lang"), scope_text),
         cancellation_terms: LocalText::plain(
             LangTag::parse_canonical("en").expect("parse lang"),
@@ -122,13 +122,13 @@ pub(crate) fn sample_terms_input(scope_text: &str) -> DealTermsInput {
 /// Terms whose one commitment is a slot the fake scheduling service knows.
 pub(crate) fn slot_terms_input(
     scope_text: &str,
-    listing_id: &str,
+    intent_id: &str,
     start_secs: u64,
     end_secs: u64,
 ) -> DealTermsInput {
-    let slot_id = derive_slot_id(listing_id, start_secs, end_secs).expect("derive slot id");
+    let slot_id = derive_slot_id(intent_id, start_secs, end_secs).expect("derive slot id");
     let mut terms = sample_terms_input(scope_text);
-    terms.listing_id = Some(listing_id.to_string());
+    terms.intent_id = Some(intent_id.to_string());
     terms.commitments = vec![CommitmentInput {
         giver: DealRole::QuoteAuthor,
         resource_kind: ResourceKind::ServiceInSlot,
@@ -143,7 +143,7 @@ pub(crate) fn slot_terms_input(
         details: Some(Details {
             extension: "scheduling".to_string(),
             schema: "scheduling/slot@1".to_string(),
-            data: json!({ "listing_id": listing_id, "slot_id": slot_id }),
+            data: json!({ "intent_id": intent_id, "slot_id": slot_id }),
             extra: vec![],
         }),
         window: Some(TimeWindow { earliest_secs: start_secs, latest_secs: end_secs }),
@@ -181,7 +181,7 @@ pub(crate) fn build_and_sign_enquiry_conv(
         data_use_notice: "Standard notice".to_string(),
         window: None,
         area: None,
-        listing_id: None,
+        intent_id: None,
     };
     let draft = RecordDraft {
         version: ENQUIRY_VERSION,
@@ -214,7 +214,7 @@ pub(crate) fn build_and_sign_quote(
         currency: "EUR".to_string(),
         commitments: vec![sample_commitment("c1")],
         home_exchange: None,
-        listing_id: None,
+        intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("parse lang"), "Repair job"),
         cancellation_terms: LocalText::plain(
             LangTag::parse_canonical("en").expect("parse lang"),

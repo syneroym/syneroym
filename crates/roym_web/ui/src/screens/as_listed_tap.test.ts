@@ -7,7 +7,7 @@ import { setTargetsForTest } from "../translation/translation";
 import { renderAsListedTap } from "./as_listed_tap";
 
 const HIT = {
-  listing_id: "lst_1",
+  intent_id: "int_1",
   record_id: "rec_listing_1",
   issuer: "did:key:zOwner",
   title: "Hedge trimming",
@@ -26,7 +26,7 @@ const HIT = {
 } as unknown as MergedHit;
 
 const PAYLOAD = {
-  listing_id: "lst_1",
+  intent_id: "int_1",
   lang: "en",
   acceptance: "confirm-first",
   payment: {
@@ -56,7 +56,7 @@ describe("agree as listed tap", () => {
     let sent: Record<string, unknown> | undefined;
     stubRpc({
       "directory.run-envelope": () => ({ envelope: "{}" }),
-      "listing.verify": () => ({ verified: true, payload: PAYLOAD }),
+      "intent.verify": () => ({ verified: true, payload: PAYLOAD }),
       "conversation.open": () => ({ conversation_id: "conv_1" }),
       "enquiry.set": (params) => {
         sent = params as Record<string, unknown>;
@@ -99,7 +99,7 @@ describe("agree as listed tap", () => {
     let sent: Record<string, unknown> | undefined;
     stubRpc({
       "directory.run-envelope": () => ({ envelope: "{}" }),
-      "listing.verify": () => ({ verified: true, payload: translated }),
+      "intent.verify": () => ({ verified: true, payload: translated }),
       "conversation.open": () => ({ conversation_id: "conv_1" }),
       "enquiry.set": (params) => {
         sent = params as Record<string, unknown>;
@@ -123,7 +123,7 @@ describe("agree as listed tap", () => {
     let sent: Record<string, unknown> | undefined;
     stubRpc({
       "directory.run-envelope": () => ({ envelope: "{}" }),
-      "listing.verify": () => ({ verified: true, payload: PAYLOAD }),
+      "intent.verify": () => ({ verified: true, payload: PAYLOAD }),
       "conversation.open": () => ({ conversation_id: "conv_1" }),
       "translation.translate": fakeEngine([]),
       "enquiry.set": (params) => {
@@ -151,7 +151,7 @@ describe("agree as listed tap", () => {
   it("shows Ask alone on an offering that books a slot", async () => {
     stubRpc({
       "directory.run-envelope": () => ({ envelope: "{}" }),
-      "listing.verify": () => ({
+      "intent.verify": () => ({
         verified: true,
         payload: { ...PAYLOAD, extension: { id: "scheduling", version: 1 } },
       }),

@@ -116,7 +116,7 @@ fn an_unclassified_field_cannot_be_concealed() {
 fn field_paths_parse_and_print() {
     let paths = [
         "terms.scope",
-        "terms.listing_id",
+        "terms.intent_id",
         "terms.commitments[c1].description",
         "terms.commitments[c16].declared_value_minor",
         "rec_12345.note",

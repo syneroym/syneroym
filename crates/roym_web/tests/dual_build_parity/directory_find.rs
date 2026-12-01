@@ -15,7 +15,7 @@ async fn find_over_one_source_matches_the_native_and_wasm_builds() {
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
 
-    let mut params = full_listing_params("find-single-source", "Single Source");
+    let mut params = full_offering_params("find-single-source", "Single Source");
     params["translations"] = json!([{
         "lang": "hi",
         "title": "एकल स्रोत",
@@ -23,7 +23,7 @@ async fn find_over_one_source_matches_the_native_and_wasm_builds() {
     }]);
     let (_id, gw, _gn) = set_and_get(&h, params).await;
     let env_bytes = gw["result"]["envelope"].as_str().unwrap().to_string();
-    publish_signed_listing(&h, &env_bytes).await;
+    publish_signed_offering(&h, &env_bytes).await;
 
     both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeign" })).await;
 
@@ -83,9 +83,9 @@ async fn find_marks_an_unreachable_source_not_found_and_keeps_the_others() {
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
 
-    let (_id, gw, _gn) = set_and_get(&h, full_listing_params("find-unreach", "Unreach")).await;
+    let (_id, gw, _gn) = set_and_get(&h, full_offering_params("find-unreach", "Unreach")).await;
     let env_bytes = gw["result"]["envelope"].as_str().unwrap().to_string();
-    publish_signed_listing(&h, &env_bytes).await;
+    publish_signed_offering(&h, &env_bytes).await;
 
     both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeign" })).await;
     both_rpc(&h, "directory.add-source", json!({ "did": "did:key:zunbound" })).await;
@@ -142,9 +142,9 @@ async fn run_envelope_returns_the_signed_bytes_of_a_page_record() {
     enrol_signing(&h, "catalog").await;
 
     let (_id, gw, _gn) =
-        set_and_get(&h, full_listing_params("find-envelope-hit", "Envelope Hit")).await;
+        set_and_get(&h, full_offering_params("find-envelope-hit", "Envelope Hit")).await;
     let env_bytes = gw["result"]["envelope"].as_str().unwrap().to_string();
-    publish_signed_listing(&h, &env_bytes).await;
+    publish_signed_offering(&h, &env_bytes).await;
 
     both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeign" })).await;
 
@@ -179,9 +179,9 @@ async fn run_envelope_does_not_find_a_record_that_is_not_on_the_page() {
     enrol_signing(&h, "catalog").await;
 
     let (_id, gw, _gn) =
-        set_and_get(&h, full_listing_params("find-env-missing", "Env Missing")).await;
+        set_and_get(&h, full_offering_params("find-env-missing", "Env Missing")).await;
     let env_bytes = gw["result"]["envelope"].as_str().unwrap().to_string();
-    publish_signed_listing(&h, &env_bytes).await;
+    publish_signed_offering(&h, &env_bytes).await;
 
     both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeign" })).await;
 
@@ -290,9 +290,9 @@ async fn find_names_the_slow_source_and_keeps_the_other_hits() {
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
 
-    let (_id, gw, _gn) = set_and_get(&h, full_listing_params("slow-test-hedge", "Hedge")).await;
+    let (_id, gw, _gn) = set_and_get(&h, full_offering_params("slow-test-hedge", "Hedge")).await;
     let env_bytes = gw["result"]["envelope"].as_str().unwrap().to_string();
-    publish_signed_listing(&h, &env_bytes).await;
+    publish_signed_offering(&h, &env_bytes).await;
 
     both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeign" })).await;
     both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hSlow" })).await;
@@ -345,9 +345,9 @@ async fn find_marks_an_oversized_reply_unreadable_and_keeps_the_others() {
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
 
-    let (_id, gw, _gn) = set_and_get(&h, full_listing_params("oversized-hedge", "Hedge")).await;
+    let (_id, gw, _gn) = set_and_get(&h, full_offering_params("oversized-hedge", "Hedge")).await;
     let env_bytes = gw["result"]["envelope"].as_str().unwrap().to_string();
-    publish_signed_listing(&h, &env_bytes).await;
+    publish_signed_offering(&h, &env_bytes).await;
 
     both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeign" })).await;
     both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hOversized" })).await;
@@ -380,7 +380,7 @@ async fn find_marks_an_oversized_reply_unreadable_and_keeps_the_others() {
 }
 
 #[tokio::test]
-async fn a_second_find_for_one_source_does_not_duplicate_a_listing() {
+async fn a_second_find_for_one_source_does_not_duplicate_an_offering() {
     let h = harness().await;
     both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hTwoVersions" })).await;
 
@@ -486,9 +486,9 @@ async fn source_ignoring_limit_with_fifty_hits_exceeds_reply_cap_and_is_unreadab
     enrol_signing(&h, "catalog").await;
 
     let (_id, gw, _gn) =
-        set_and_get(&h, full_listing_params("fifty-hits-companion", "Companion")).await;
+        set_and_get(&h, full_offering_params("fifty-hits-companion", "Companion")).await;
     let env_bytes = gw["result"]["envelope"].as_str().unwrap().to_string();
-    publish_signed_listing(&h, &env_bytes).await;
+    publish_signed_offering(&h, &env_bytes).await;
 
     both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hFiftyHits" })).await;
     both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeign" })).await;

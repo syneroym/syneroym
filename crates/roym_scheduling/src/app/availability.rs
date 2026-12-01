@@ -3,7 +3,7 @@ use serde_json::Value;
 use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::RecordWriteValue};
 use syneroym_roym_core::{
     envelope::Response,
-    listing,
+    intent,
     method::{
         Reply,
         scheduling::{SlotKeyInput, SlotRow},
@@ -24,13 +24,13 @@ pub struct SlotInput {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AvailabilitySetInput {
-    pub listing_id: String,
+    pub intent_id: String,
     pub slots: Vec<SlotInput>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AvailabilitySetOutput {
-    pub listing_id: String,
+    pub intent_id: String,
     pub slot_ids: Vec<String>,
 }
 
@@ -46,13 +46,13 @@ pub(crate) async fn set<H: AppHost>(
         if s.end_secs <= s.start_secs {
             return Err(Response::invalid_params("slot end_secs must be after start_secs"));
         }
-        let id = match listing::derive_slot_id(&input.listing_id, s.start_secs, s.end_secs) {
+        let id = match intent::derive_slot_id(&input.intent_id, s.start_secs, s.end_secs) {
             Ok(id) => id,
             Err(e) => return Err(Response::internal_error(e.to_string())),
         };
         let row = SlotRow {
             slot_id: id.clone(),
-            listing_id: input.listing_id.clone(),
+            intent_id: input.intent_id.clone(),
             start_secs: s.start_secs,
             end_secs: s.end_secs,
             capacity: s.capacity,
@@ -70,13 +70,13 @@ pub(crate) async fn set<H: AppHost>(
         }
         ids.push(id);
     }
-    Ok(AvailabilitySetOutput { listing_id: input.listing_id, slot_ids: ids })
+    Ok(AvailabilitySetOutput { intent_id: input.intent_id, slot_ids: ids })
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AvailabilityListInput {
-    pub listing_id: String,
+    pub intent_id: String,
     #[serde(default)]
     pub from_secs: Option<u64>,
     #[serde(default)]
@@ -101,7 +101,7 @@ pub(crate) async fn list<H: AppHost>(
     };
     let mut slots: Vec<SlotRow> = rows
         .into_iter()
-        .filter(|p| p.get("listing_id").and_then(Value::as_str) == Some(input.listing_id.as_str()))
+        .filter(|p| p.get("intent_id").and_then(Value::as_str) == Some(input.intent_id.as_str()))
         .filter_map(|p| serde_json::from_value::<SlotRow>(p).ok())
         .filter(|r| {
             input.from_secs.is_none_or(|f| r.start_secs >= f)

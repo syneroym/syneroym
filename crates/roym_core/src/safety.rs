@@ -49,7 +49,7 @@ impl ContactLimits {
     }
 }
 
-/// Same shape for listing publication. No writer in this slice: the
+/// Same shape for offering publication. No writer in this slice: the
 /// producer is the catalog's publish path and the directory's admission,
 /// neither of which exists yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

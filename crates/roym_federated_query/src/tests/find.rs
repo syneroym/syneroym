@@ -8,7 +8,7 @@ use syneroym_roym_core::{
 
 use super::helpers::{
     FakeProxy, build_max_evidence, canned_search_hit, canned_search_response,
-    sign_max_payload_listing_with_issuer, sign_test_listing,
+    sign_max_payload_offering_with_issuer, sign_test_offering,
 };
 use crate::{FindError, Source, find, gather::MAX_SEARCH_REPLY_BYTES};
 
@@ -158,8 +158,8 @@ async fn a_reply_over_the_size_cap_is_unreadable_and_does_not_stop_the_others() 
 
     let huge_text = "x".repeat(MAX_SEARCH_REPLY_BYTES + 1024);
 
-    let (listing_id, record_id, envelope) = sign_test_listing("slug-good", "Good", 1000);
-    let hit = canned_search_hit(&listing_id, &record_id, &envelope, Default::default(), 1000);
+    let (intent_id, record_id, envelope) = sign_test_offering("slug-good", "Good", 1000);
+    let hit = canned_search_hit(&intent_id, &record_id, &envelope, Default::default(), 1000);
     let good_text = canned_search_response(vec![hit], false);
 
     let proxy = FakeProxy::new(Ok(vec![Ok(huge_text), Ok(good_text)]));
@@ -182,15 +182,15 @@ async fn ten_hits_with_maximum_evidence_fit_under_size_cap_and_are_read() {
 
     let mut hits = Vec::new();
     for i in 0..10 {
-        let (listing_id, record_id, envelope) = sign_max_payload_listing_with_issuer(
+        let (intent_id, record_id, envelope) = sign_max_payload_offering_with_issuer(
             &issuer_key,
             &issuer_did,
             &format!("max-slug-{i}"),
-            &format!("Max Listing {i}"),
+            &format!("Max Offering {i}"),
             1000,
         );
-        let evidence = build_max_evidence(&issuer_key, &issuer_did, &issuer_did, &listing_id, 1000);
-        hits.push(canned_search_hit(&listing_id, &record_id, &envelope, evidence, 1000));
+        let evidence = build_max_evidence(&issuer_key, &issuer_did, &issuer_did, &intent_id, 1000);
+        hits.push(canned_search_hit(&intent_id, &record_id, &envelope, evidence, 1000));
     }
 
     let resp_text = canned_search_response(hits, true);
@@ -217,15 +217,15 @@ async fn a_fifty_hit_maximum_evidence_reply_exceeds_size_cap_and_is_unreadable()
 
     let mut hits = Vec::new();
     for i in 0..50 {
-        let (listing_id, record_id, envelope) = sign_max_payload_listing_with_issuer(
+        let (intent_id, record_id, envelope) = sign_max_payload_offering_with_issuer(
             &issuer_key,
             &issuer_did,
             &format!("max-slug-{i}"),
-            &format!("Max Listing {i}"),
+            &format!("Max Offering {i}"),
             1000,
         );
-        let evidence = build_max_evidence(&issuer_key, &issuer_did, &issuer_did, &listing_id, 1000);
-        hits.push(canned_search_hit(&listing_id, &record_id, &envelope, evidence, 1000));
+        let evidence = build_max_evidence(&issuer_key, &issuer_did, &issuer_did, &intent_id, 1000);
+        hits.push(canned_search_hit(&intent_id, &record_id, &envelope, evidence, 1000));
     }
 
     let resp_text = canned_search_response(hits, true);
@@ -267,7 +267,7 @@ async fn a_truncated_flag_that_is_not_a_boolean_is_unreadable() {
 #[tokio::test]
 async fn the_result_truncated_flag_is_reported_per_source() {
     let s = Source { did: "did:key:s1".to_string(), pinned_issuer: None };
-    let (l, r, env) = sign_test_listing("slug", "Title", 1000);
+    let (l, r, env) = sign_test_offering("slug", "Title", 1000);
     let hit = canned_search_hit(&l, &r, &env, Default::default(), 1000);
     let resp = canned_search_response(vec![hit], true);
     let proxy = FakeProxy::new(Ok(vec![Ok(resp)]));

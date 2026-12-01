@@ -9,8 +9,8 @@ use syneroym_roym_core::{
         Commitment, CommitmentKind, DealTerms, Details, ExtensionRef, LocalText, ResourceKind,
         transition::CommitmentState,
     },
+    intent::derive_slot_id,
     lang::LangTag,
-    listing::derive_slot_id,
     method::conversation::ChangesInput,
     progress::{
         AGREEMENT_PROGRESS_VERSION, AgreementProgressPayload, AgreementState, CancelReason,
@@ -37,8 +37,8 @@ use crate::app::{
     tests::{TestFixture, fixture},
 };
 
-fn sample_commitment(id: &str, listing_id: &str, start_secs: u64, end_secs: u64) -> Commitment {
-    let slot_id = derive_slot_id(listing_id, start_secs, end_secs).expect("slot id");
+fn sample_commitment(id: &str, intent_id: &str, start_secs: u64, end_secs: u64) -> Commitment {
+    let slot_id = derive_slot_id(intent_id, start_secs, end_secs).expect("slot id");
     Commitment {
         commitment_id: id.to_string(),
         giver: DealRole::QuoteAuthor,
@@ -54,7 +54,7 @@ fn sample_commitment(id: &str, listing_id: &str, start_secs: u64, end_secs: u64)
         details: Some(Details {
             extension: "scheduling".to_string(),
             schema: "scheduling/slot@1".to_string(),
-            data: json!({ "listing_id": listing_id, "slot_id": slot_id }),
+            data: json!({ "intent_id": intent_id, "slot_id": slot_id }),
             extra: vec![],
         }),
         window: Some(TimeWindow { earliest_secs: start_secs, latest_secs: end_secs }),
@@ -79,7 +79,7 @@ async fn build_test_quote(
         currency: "EUR".to_string(),
         commitments: vec![sample_commitment("c1", "list_1", now + 1000, now + 4000)],
         home_exchange: None,
-        listing_id: None,
+        intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "Scope"),
         cancellation_terms: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "None"),
         refund_terms: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "None"),

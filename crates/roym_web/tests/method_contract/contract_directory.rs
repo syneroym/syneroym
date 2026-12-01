@@ -6,7 +6,8 @@ use syneroym_roym_core::services;
 use super::{
     contract::post_rpc,
     fixtures::{
-        both_rpc, enrol_signing, ensure_synorg, env, full_listing_params, one_rpc, wire_invoke_with,
+        both_rpc, enrol_signing, ensure_synorg, env, full_offering_params, one_rpc,
+        wire_invoke_with,
     },
     helpers::{HttpDriver, foreign_searcher_caller, harness, owner_did, stripped},
     trust_fixtures::{FIXTURE_CATEGORIES, grant_owner_credential, stranger_did},
@@ -163,12 +164,12 @@ async fn directory_wire_unknown_fields_and_parameters() {
     enrol_signing(&h, "catalog").await;
     let (lw, _) = post_rpc(
         &h,
-        "listing.set",
-        Some(full_listing_params("wire-publish-extra-key", "Extra key listing")),
+        "intent.set",
+        Some(full_offering_params("wire-publish-extra-key", "Extra key offering")),
     )
     .await;
-    let listing_id = lw["result"]["listing_id"].as_str().unwrap();
-    let (gw, _) = post_rpc(&h, "listing.get", Some(json!({ "listing_id": listing_id }))).await;
+    let intent_id = lw["result"]["intent_id"].as_str().unwrap();
+    let (gw, _) = post_rpc(&h, "intent.get", Some(json!({ "intent_id": intent_id }))).await;
     let envelope = gw["result"]["envelope"].as_str().unwrap();
 
     let (w, n) = h
@@ -179,7 +180,7 @@ async fn directory_wire_unknown_fields_and_parameters() {
         .await;
     assert_eq!(w, n);
     assert!(w.get("error").is_none(), "wire publish with extra field should succeed: {w}");
-    assert_eq!(w["result"]["listing_id"], listing_id);
+    assert_eq!(w["result"]["intent_id"], intent_id);
     assert!(w["result"]["record_id"].is_string());
 }
 
@@ -227,13 +228,12 @@ async fn a_wire_publish_is_recorded_under_the_verified_caller() {
     enrol_signing(&h, "catalog").await;
     let (l1, _) = post_rpc(
         &h,
-        "listing.set",
-        Some(full_listing_params("wire-caller-l1", "Caller listing 1")),
+        "intent.set",
+        Some(full_offering_params("wire-caller-l1", "Caller offering 1")),
     )
     .await;
     let (g1, _) =
-        post_rpc(&h, "listing.get", Some(json!({ "listing_id": l1["result"]["listing_id"] })))
-            .await;
+        post_rpc(&h, "intent.get", Some(json!({ "intent_id": l1["result"]["intent_id"] }))).await;
     let env1 = g1["result"]["envelope"].as_str().unwrap();
 
     // Wire publish with foreign_searcher_caller()
@@ -253,20 +253,19 @@ async fn a_wire_publish_is_recorded_under_the_verified_caller() {
     assert_eq!(pubs_w, pubs_n);
     let rows = pubs_w["result"]["publications"].as_array().unwrap();
     let row =
-        rows.iter().find(|r| r["listing_id"] == l1["result"]["listing_id"]).expect("row present");
+        rows.iter().find(|r| r["intent_id"] == l1["result"]["intent_id"]).expect("row present");
     assert_eq!(row["published_by"], "did:key:zForeignSearcher");
 
     // Second wire publish by the same caller is refused with data.admission ==
     // "rate-limited"
     let (l2, _) = post_rpc(
         &h,
-        "listing.set",
-        Some(full_listing_params("wire-caller-l2", "Caller listing 2")),
+        "intent.set",
+        Some(full_offering_params("wire-caller-l2", "Caller offering 2")),
     )
     .await;
     let (g2, _) =
-        post_rpc(&h, "listing.get", Some(json!({ "listing_id": l2["result"]["listing_id"] })))
-            .await;
+        post_rpc(&h, "intent.get", Some(json!({ "intent_id": l2["result"]["intent_id"] }))).await;
     let env2 = g2["result"]["envelope"].as_str().unwrap();
 
     let (pw2, pn2) = wire_invoke_with(

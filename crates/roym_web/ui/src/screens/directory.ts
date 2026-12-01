@@ -364,7 +364,7 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
   const card = document.createElement("div");
   card.className = "search-hit";
   card.dataset.verified = String(hit.verified);
-  card.dataset.listingId = hit.listing_id;
+  card.dataset.listingId = hit.intent_id;
 
   interface HitTextFields {
     title: string;
@@ -401,7 +401,7 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
     summaryEl.setAttribute("lang", langAttr(v.lang));
 
     return [titleEl, summaryEl];
-  }, textFields<HitTextFields>(["title", "summary"]), `hit:${hit.listing_id}`);
+  }, textFields<HitTextFields>(["title", "summary"]), `hit:${hit.intent_id}`);
   if (hit.categories.length) {
     const labels = hit.categories.map((c) => categoryLabel(c)).join(", ");
     card.appendChild(
@@ -463,7 +463,7 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
         await openTab("messages", {
           conversationId: res.conversation_id,
           preFill: {
-            listingId: hit.listing_id,
+            listingId: hit.intent_id,
             categories: hit.categories,
           },
         });
@@ -476,7 +476,7 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
     card.append(engage, engageOut);
     card.appendChild(
       recordForwardAction({
-        type: "listing",
+        type: "intent",
         loadEnvelope: () => runEnvelope(runId, hit.record_id),
       }),
     );

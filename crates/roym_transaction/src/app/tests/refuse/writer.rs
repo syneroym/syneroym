@@ -317,13 +317,13 @@ async fn store_sample_slot_quote(
     author_did: &str,
     now: u64,
 ) -> (HeldQuote, String) {
-    let (slot_comm, _) = slot_commitment("c1", "listing_99", now + 1000, now + 4600);
+    let (slot_comm, _) = slot_commitment("c1", "intent_99", now + 1000, now + 4600);
     let quote_id = derive_quote_id("conv_1", author_did, 1).expect("quote id");
     let terms = DealTerms {
         currency: "EUR".to_string(),
         commitments: vec![slot_comm],
         home_exchange: None,
-        listing_id: None,
+        intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "Lesson"),
         cancellation_terms: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "24h"),
         refund_terms: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "Full"),

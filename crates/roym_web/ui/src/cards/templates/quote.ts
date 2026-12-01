@@ -67,7 +67,7 @@ export interface QuoteData {
   conversation?: string;
   sequence?: number;
   request_record_id?: string;
-  listing_id?: string;
+  intent_id?: string;
   counterparty_did?: string;
   quote_author_did?: string;
   counterparty_name?: string;

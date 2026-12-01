@@ -1,0 +1,451 @@
+{
+  "after-work": {
+    "cancellation_terms": {
+      "lang": "en",
+      "text": "Free until 24 hours before",
+      "translations": [
+        {
+          "lang": "hi",
+          "text": "Free until 24 hours before"
+        }
+      ]
+    },
+    "commitments": [
+      {
+        "commitment_id": "c1",
+        "declared_value_minor": 3500,
+        "description": {
+          "lang": "en",
+          "text": "Neat hedges, fortnightly.",
+          "translations": [
+            {
+              "lang": "hi",
+              "text": "साफ झाड़ियाँ"
+            }
+          ]
+        },
+        "details": null,
+        "eep": null,
+        "fees_minor": null,
+        "giver": "quote-author",
+        "kind": "fulfilment",
+        "location": {
+          "where": "at-giver"
+        },
+        "payee": null,
+        "payment_methods": null,
+        "resource_kind": "goods-or-service",
+        "tax_minor": null,
+        "window": null
+      },
+      {
+        "after": [
+          "c1"
+        ],
+        "commitment_id": "c2",
+        "declared_value_minor": 3500,
+        "description": {
+          "lang": "en",
+          "text": "EUR 35.00",
+          "translations": [
+            {
+              "lang": "hi",
+              "text": "EUR 35.00"
+            }
+          ]
+        },
+        "details": null,
+        "eep": null,
+        "fees_minor": 100,
+        "giver": "counterparty",
+        "kind": "currency",
+        "location": null,
+        "payee": "A. Gardener",
+        "payment_methods": [
+          "cash"
+        ],
+        "resource_kind": "currency",
+        "tax_minor": null,
+        "window": null
+      }
+    ],
+    "currency": "EUR",
+    "dispute_path": {
+      "lang": "en",
+      "text": "Write to us first",
+      "translations": [
+        {
+          "lang": "hi",
+          "text": "Write to us first"
+        }
+      ]
+    },
+    "intent_id": "<intent-id>",
+    "quote_expires_at_secs": 1700003600,
+    "refund_terms": {
+      "lang": "en",
+      "text": "Full refund",
+      "translations": [
+        {
+          "lang": "hi",
+          "text": "Full refund"
+        }
+      ]
+    },
+    "scope": {
+      "lang": "en",
+      "text": "Hedge trimming",
+      "translations": [
+        {
+          "lang": "hi",
+          "text": "झाड़ी काटना"
+        }
+      ]
+    }
+  },
+  "before-work": {
+    "cancellation_terms": {
+      "lang": "en",
+      "text": "Free until 24 hours before",
+      "translations": [
+        {
+          "lang": "hi",
+          "text": "Free until 24 hours before"
+        }
+      ]
+    },
+    "commitments": [
+      {
+        "after": [
+          "c2"
+        ],
+        "commitment_id": "c1",
+        "declared_value_minor": 3500,
+        "description": {
+          "lang": "en",
+          "text": "Neat hedges, fortnightly.",
+          "translations": [
+            {
+              "lang": "hi",
+              "text": "साफ झाड़ियाँ"
+            }
+          ]
+        },
+        "details": null,
+        "eep": null,
+        "fees_minor": null,
+        "giver": "quote-author",
+        "kind": "fulfilment",
+        "location": {
+          "where": "at-giver"
+        },
+        "payee": null,
+        "payment_methods": null,
+        "resource_kind": "goods-or-service",
+        "tax_minor": null,
+        "window": null
+      },
+      {
+        "commitment_id": "c2",
+        "declared_value_minor": 3500,
+        "description": {
+          "lang": "en",
+          "text": "EUR 35.00",
+          "translations": [
+            {
+              "lang": "hi",
+              "text": "EUR 35.00"
+            }
+          ]
+        },
+        "details": null,
+        "eep": null,
+        "fees_minor": 100,
+        "giver": "counterparty",
+        "kind": "currency",
+        "location": null,
+        "payee": "A. Gardener",
+        "payment_methods": [
+          "cash"
+        ],
+        "resource_kind": "currency",
+        "tax_minor": null,
+        "window": null
+      }
+    ],
+    "currency": "EUR",
+    "dispute_path": {
+      "lang": "en",
+      "text": "Write to us first",
+      "translations": [
+        {
+          "lang": "hi",
+          "text": "Write to us first"
+        }
+      ]
+    },
+    "intent_id": "<intent-id>",
+    "quote_expires_at_secs": 1700003600,
+    "refund_terms": {
+      "lang": "en",
+      "text": "Full refund",
+      "translations": [
+        {
+          "lang": "hi",
+          "text": "Full refund"
+        }
+      ]
+    },
+    "scope": {
+      "lang": "en",
+      "text": "Hedge trimming",
+      "translations": [
+        {
+          "lang": "hi",
+          "text": "झाड़ी काटना"
+        }
+      ]
+    }
+  },
+  "fees-methods-translations": {
+    "cancellation_terms": {
+      "lang": "en",
+      "text": "Free until 24 hours before",
+      "translations": [
+        {
+          "lang": "hi",
+          "text": "Free until 24 hours before"
+        },
+        {
+          "lang": "fr",
+          "text": "Free until 24 hours before"
+        }
+      ]
+    },
+    "commitments": [
+      {
+        "commitment_id": "c1",
+        "declared_value_minor": 3500,
+        "description": {
+          "lang": "en",
+          "text": "Neat hedges, fortnightly.",
+          "translations": [
+            {
+              "lang": "hi",
+              "text": "साफ झाड़ियाँ"
+            },
+            {
+              "lang": "fr",
+              "text": "Haies nettes"
+            }
+          ]
+        },
+        "details": null,
+        "eep": null,
+        "fees_minor": null,
+        "giver": "quote-author",
+        "kind": "fulfilment",
+        "location": {
+          "where": "at-giver"
+        },
+        "payee": null,
+        "payment_methods": null,
+        "resource_kind": "goods-or-service",
+        "tax_minor": null,
+        "window": null
+      },
+      {
+        "commitment_id": "c2",
+        "declared_value_minor": 3500,
+        "description": {
+          "lang": "en",
+          "text": "EUR 35.00",
+          "translations": [
+            {
+              "lang": "hi",
+              "text": "EUR 35.00"
+            },
+            {
+              "lang": "fr",
+              "text": "EUR 35.00"
+            }
+          ]
+        },
+        "details": null,
+        "eep": null,
+        "fees_minor": 250,
+        "giver": "counterparty",
+        "kind": "currency",
+        "location": null,
+        "payee": "A. Gardener",
+        "payment_methods": [
+          "cash",
+          "upi"
+        ],
+        "resource_kind": "currency",
+        "tax_minor": null,
+        "window": null
+      }
+    ],
+    "currency": "EUR",
+    "dispute_path": {
+      "lang": "en",
+      "text": "Write to us first",
+      "translations": [
+        {
+          "lang": "hi",
+          "text": "Write to us first"
+        },
+        {
+          "lang": "fr",
+          "text": "Write to us first"
+        }
+      ]
+    },
+    "intent_id": "<intent-id>",
+    "quote_expires_at_secs": 1700003600,
+    "refund_terms": {
+      "lang": "en",
+      "text": "Full refund",
+      "translations": [
+        {
+          "lang": "hi",
+          "text": "Full refund"
+        },
+        {
+          "lang": "fr",
+          "text": "Full refund"
+        }
+      ]
+    },
+    "scope": {
+      "lang": "en",
+      "text": "Hedge trimming",
+      "translations": [
+        {
+          "lang": "hi",
+          "text": "झाड़ी काटना"
+        },
+        {
+          "lang": "fr",
+          "text": "Taille de haie"
+        }
+      ]
+    }
+  },
+  "slot": {
+    "cancellation_terms": {
+      "lang": "en",
+      "text": "Free until 24 hours before",
+      "translations": [
+        {
+          "lang": "hi",
+          "text": "Free until 24 hours before"
+        }
+      ]
+    },
+    "commitments": [
+      {
+        "commitment_id": "c1",
+        "declared_value_minor": 3500,
+        "description": {
+          "lang": "en",
+          "text": "Neat hedges, fortnightly.",
+          "translations": [
+            {
+              "lang": "hi",
+              "text": "साफ झाड़ियाँ"
+            }
+          ]
+        },
+        "details": {
+          "data": {
+            "intent_id": "<intent-id>",
+            "slot_id": "<slot-id>"
+          },
+          "extension": "scheduling",
+          "schema": "scheduling/slot@1"
+        },
+        "eep": null,
+        "extension": {
+          "id": "scheduling",
+          "version": 1
+        },
+        "fees_minor": null,
+        "giver": "quote-author",
+        "kind": "fulfilment",
+        "location": {
+          "where": "at-giver"
+        },
+        "payee": null,
+        "payment_methods": null,
+        "resource_kind": "service-in-slot",
+        "tax_minor": null,
+        "window": {
+          "earliest_secs": 1700086400,
+          "latest_secs": 1700090000
+        }
+      },
+      {
+        "commitment_id": "c2",
+        "declared_value_minor": 3500,
+        "description": {
+          "lang": "en",
+          "text": "EUR 35.00",
+          "translations": [
+            {
+              "lang": "hi",
+              "text": "EUR 35.00"
+            }
+          ]
+        },
+        "details": null,
+        "eep": null,
+        "fees_minor": 100,
+        "giver": "counterparty",
+        "kind": "currency",
+        "location": null,
+        "payee": "A. Gardener",
+        "payment_methods": [
+          "cash"
+        ],
+        "resource_kind": "currency",
+        "tax_minor": null,
+        "window": null
+      }
+    ],
+    "currency": "EUR",
+    "dispute_path": {
+      "lang": "en",
+      "text": "Write to us first",
+      "translations": [
+        {
+          "lang": "hi",
+          "text": "Write to us first"
+        }
+      ]
+    },
+    "intent_id": "<intent-id>",
+    "quote_expires_at_secs": 1700003600,
+    "refund_terms": {
+      "lang": "en",
+      "text": "Full refund",
+      "translations": [
+        {
+          "lang": "hi",
+          "text": "Full refund"
+        }
+      ]
+    },
+    "scope": {
+      "lang": "en",
+      "text": "Hedge trimming",
+      "translations": [
+        {
+          "lang": "hi",
+          "text": "झाड़ी काटना"
+        }
+      ]
+    }
+  }
+}

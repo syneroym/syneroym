@@ -256,7 +256,7 @@ describe("the small screens, in Hindi", () => {
       "block.list": () => [{ person_did: PEER }],
       "report.list": () => [
         { report_id: "r1", subject_kind: "person", subject_id: "Zq-id", category: "fraud", status: "open" },
-        { report_id: "r2", subject_kind: "listing", subject_id: "Zq-id", category: "harassment", status: "withdrawn" },
+        { report_id: "r2", subject_kind: "intent", subject_id: "Zq-id", category: "harassment", status: "withdrawn" },
       ],
       "contacts.limits": () => ({ window_secs: 60, max_per_window: 3 }),
     });
@@ -393,7 +393,7 @@ describe("the groups screen, in Hindi", () => {
 describe("the listing screen, in Hindi", () => {
   it("draws an active and a draft listing, its slots and the editor", async () => {
     const row = (status: string) => ({
-      listing_id: `Zq-${status}`,
+      intent_id: `Zq-${status}`,
       slug: "Zq-slug",
       title: "Zq-title",
       status,
@@ -402,7 +402,7 @@ describe("the listing screen, in Hindi", () => {
       version_count: 2,
     });
     stubRpc({
-      "listing.list": () => ({ listings: [row("active"), row("draft")] }),
+      "intent.list": () => ({ intents: [row("active"), row("draft")] }),
       "availability.list": () => ({
         slots: [{ slot_id: "s1", start_secs: NOW, end_secs: NOW + 3600, capacity: 2 }],
       }),
@@ -450,7 +450,7 @@ describe("the directory screens, in Hindi", () => {
         ],
         hits: [
           {
-            listing_id: "Zq-l",
+            intent_id: "Zq-l",
             record_id: "Zq-r",
             issuer: "did:key:zZqOwner",
             title: "Zq-title",
@@ -470,7 +470,7 @@ describe("the directory screens, in Hindi", () => {
           },
         ],
         hits_truncated: true,
-        refused: [{ listing_id: "Zq-x", reason: "", sources: ["did:key:zZqDirA"] }],
+        refused: [{ intent_id: "Zq-x", reason: "", sources: ["did:key:zZqDirA"] }],
         refused_truncated: true,
       }),
     });
@@ -540,7 +540,7 @@ describe("the SynOrg screen, in Hindi", () => {
       envelope: JSON.stringify({
         payload: {
           action,
-          scope: { kind: "listing", listing_id: "Zq-listing" },
+          scope: { kind: "intent", intent_id: "Zq-listing" },
           rule: "Zq-rule",
           reason: "Zq-reason",
           until_secs: NOW + 86400,
@@ -554,7 +554,7 @@ describe("the SynOrg screen, in Hindi", () => {
       "directory.settings": () => SETTINGS,
       "member.list": () => ({ members: [{ did: PEER, note: "Zq-note" }] }),
       "directory.publications": () => ({
-        publications: [{ listing_id: "Zq-listing", issuer: PEER, published_by: ME }],
+        publications: [{ intent_id: "Zq-listing", issuer: PEER, published_by: ME }],
       }),
       "credential.list": () => ({
         records: [credential("Zq-c0", NOW - 300), credential("Zq-c1", NOW - 200), credential("Zq-c2", NOW - 100)],
@@ -684,7 +684,7 @@ describe("the cards, in Hindi", () => {
             {
               extension: "scheduling",
               schema: "scheduling/slot@1",
-              data: { listing_id: "Zq-lst", slot_id: "Zq-slot" },
+              data: { intent_id: "Zq-lst", slot_id: "Zq-slot" },
             },
           ),
           commitment(

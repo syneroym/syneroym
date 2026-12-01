@@ -257,7 +257,7 @@ fn ended_unconfirmed_says_whether_the_giver_claimed() {
 
 fn sample_terms_two_commitments() -> DealTerms {
     DealTerms {
-        listing_id: None,
+        intent_id: None,
         currency: "EUR".to_string(),
         quote_expires_at_secs: 15000,
         home_exchange: None,

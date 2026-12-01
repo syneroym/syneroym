@@ -7,7 +7,7 @@ pub(crate) mod status;
 
 pub(crate) use accept::{AutoAcceptRow, accept_waiting, auto_accept};
 pub(crate) use answer::{
-    AnswerRow, AnswerState, FromListingInput, Trigger, answer_as_listed, answer_from_listing,
+    AnswerRow, AnswerState, FromOfferingInput, Trigger, answer_as_listed, answer_from_offering,
     answer_waiting,
 };
 pub(crate) use status::{AsListedStatusInput, AsListedStatusOutput, as_listed_status};
@@ -28,14 +28,14 @@ pub(crate) const WAITING_COUNTERPARTY_HOLDS_ONE: &str = "counterparty-holds-one"
 pub(crate) const WAITING_SIGNING_NOT_READY: &str = "signing-not-ready";
 pub(crate) const WAITING_SLOT_CHECK_FAILED: &str = "slot-check-failed";
 
-/// Whether an agreement is one of the listing's open instant agreements:
+/// Whether an agreement is one of the offering's open instant agreements:
 /// formed as instant, still open, no half filed, and younger than a week.
 #[must_use]
-pub(crate) fn is_open_instant(row: &AgreementRow, listing_id: &str, now: u64) -> bool {
+pub(crate) fn is_open_instant(row: &AgreementRow, intent_id: &str, now: u64) -> bool {
     if row.formed_as() != FormedAs::AsListedInstant {
         return false;
     }
-    if row.terms.listing_id.as_deref() != Some(listing_id) {
+    if row.terms.intent_id.as_deref() != Some(intent_id) {
         return false;
     }
     if row.state.is_some_and(|state| state.is_terminal()) {
@@ -67,15 +67,15 @@ pub(crate) async fn held_enquiry<H: AppHost>(
     Ok(Some((payload, issuer)))
 }
 
-/// Every open instant agreement of `listing_id`, oldest first.
+/// Every open instant agreement of `intent_id`, oldest first.
 pub(crate) async fn open_instant<H: AppHost>(
     host: &H,
-    listing_id: &str,
+    intent_id: &str,
     now: u64,
 ) -> Result<Vec<AgreementRow>, String> {
     let rows: Vec<AgreementRow> = paging::query_all(host, AGREEMENTS, None).await?;
     let mut open: Vec<AgreementRow> =
-        rows.into_iter().filter(|row| is_open_instant(row, listing_id, now)).collect();
+        rows.into_iter().filter(|row| is_open_instant(row, intent_id, now)).collect();
     open.sort_by_key(|row| (row.agreed_at_secs.unwrap_or(0), row.quote_record_id.clone()));
     Ok(open)
 }

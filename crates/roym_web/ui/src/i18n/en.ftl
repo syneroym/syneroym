@@ -665,7 +665,7 @@ membership-revoked = Membership revoked: the group withdrew it on { $date }.{ $h
     }
 membership-suspended =
     { $scope ->
-        [listing] This listing is suspended
+        [intent] This listing is suspended
        *[membership] Membership suspended
     } by the group under its rule "{ $rule }", since { $since }, { $until ->
         [date] until { $date }
@@ -849,7 +849,7 @@ ext-details-heading = Extra terms
 ext-not-checked = Not checked on this device
 ext-poll-widget-single = Poll
 ext-poll-widget-single-option = Your choice
-ext-scheduling-slot-listing-id = Listing code:
+ext-scheduling-slot-intent-id = Listing code:
 ext-scheduling-slot-slot-id = Slot code:
 ext-scheduling-step-started = Work started
 

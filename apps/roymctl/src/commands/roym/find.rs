@@ -82,7 +82,7 @@ pub(crate) fn print_find_reply<W: Write>(mut out: W, reply: &Value) -> Result<()
 
     if outcomes.is_empty() {
         writeln!(out, "No directories added. Add one with `roymctl roym directory add <did>`,")?;
-        writeln!(out, "or reach a listing owner directly by link -- a directory is optional.")?;
+        writeln!(out, "or reach an offering owner directly by link -- a directory is optional.")?;
     }
 
     for outcome in outcomes {
@@ -95,14 +95,14 @@ pub(crate) fn print_find_reply<W: Write>(mut out: W, reply: &Value) -> Result<()
     let hits = reply.get("hits").and_then(|v| v.as_array()).unwrap_or(&empty_vec);
     writeln!(out, "{} result(s):", hits.len())?;
     for hit in hits {
-        let listing_id = hit.get("listing_id").and_then(|v| v.as_str()).unwrap_or("?");
+        let intent_id = hit.get("intent_id").and_then(|v| v.as_str()).unwrap_or("?");
         let title = hit.get("title").and_then(|v| v.as_str()).unwrap_or("");
         let issuer = hit.get("issuer").and_then(|v| v.as_str()).unwrap_or("?");
         let age = hit.get("age_secs").and_then(|v| v.as_u64()).unwrap_or(0);
         let revocation = hit.get("revocation_status").and_then(|v| v.as_str()).unwrap_or("unknown");
         writeln!(
             out,
-            "- {listing_id} \"{title}\" by {issuer}, age {age}s, revocation: {revocation}"
+            "- {intent_id} \"{title}\" by {issuer}, age {age}s, revocation: {revocation}"
         )?;
         let empty_sources = vec![];
         for source in hit.get("sources").and_then(|v| v.as_array()).unwrap_or(&empty_sources) {
@@ -213,7 +213,7 @@ mod tests {
             "outcomes": [],
             "hits": [
                 {
-                    "listing_id": "lst_1",
+                    "intent_id": "int_1",
                     "title": "Honey",
                     "issuer": "did:key:zIss",
                     "age_secs": 5,
@@ -239,7 +239,7 @@ mod tests {
         let mut out = Vec::new();
         print_find_reply(&mut out, &reply).unwrap();
         let s = String::from_utf8(out).unwrap();
-        assert!(s.contains("- lst_1 \"Honey\" by did:key:zIss, age 5s, revocation: none"));
+        assert!(s.contains("- int_1 \"Honey\" by did:key:zIss, age 5s, revocation: none"));
         assert!(s.contains("source did:key:s1: membership valid"));
     }
 
@@ -250,7 +250,7 @@ mod tests {
             "hits": [],
             "refused": [
                 {
-                    "listing_id": "lst_bad",
+                    "intent_id": "int_bad",
                     "reason": "signature did not verify",
                     "sources": ["did:key:s1"]
                 }
@@ -262,7 +262,7 @@ mod tests {
         assert!(
             s.contains("1 refused (never trusted, shown so you know a directory served them):")
         );
-        assert!(s.contains("lst_bad"));
+        assert!(s.contains("int_bad"));
     }
 
     #[test]

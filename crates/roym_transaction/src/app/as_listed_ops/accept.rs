@@ -8,7 +8,7 @@ use syneroym_roym_core::{
     as_listed::{self, AsListed, MAX_CONSENT_SECS},
     deal::DealTerms,
     envelope::Response,
-    listing, paging,
+    intent, paging,
 };
 
 use super::{
@@ -91,7 +91,7 @@ pub(crate) async fn auto_accept<H: AppHost>(
         return Ok(shown(host, &row, "superseded", now).await);
     }
 
-    let verdict = listing::verify_envelope(&row.envelope, now);
+    let verdict = intent::verify_envelope(&row.envelope, now);
     let (Some(payload), Some(issuer)) = (verdict.payload, quote.verdict.issuer.clone()) else {
         return Ok(shown(host, &row, "not-complete", now).await);
     };
@@ -101,7 +101,7 @@ pub(crate) async fn auto_accept<H: AppHost>(
         variant: None,
         valid_until_secs: row.valid_until_secs,
     };
-    let built = match as_listed::terms_from_listing(&payload, &issuer, &consent, issued_at) {
+    let built = match as_listed::terms_from_offering(&payload, &issuer, &consent, issued_at) {
         Ok(terms) => terms,
         Err(_) => return Ok(shown(host, &row, "not-complete", now).await),
     };

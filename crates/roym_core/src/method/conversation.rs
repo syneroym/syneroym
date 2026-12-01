@@ -58,7 +58,7 @@ pub struct ForwardInput {
 pub struct ForwardRecordInput {
     /// Where the record goes.
     pub conversation: String,
-    /// `listing`, `profile` or `quote`.
+    /// `offering`, `profile` or `quote`.
     pub record_type: String,
     /// The signed record, exactly as its issuer signed it.
     pub envelope: String,

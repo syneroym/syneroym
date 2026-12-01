@@ -14,8 +14,8 @@ use syneroym_roym_core::{
     },
     envelope::Response,
     extension,
-    listing::{self, ListingStatus},
-    membership::{self, CheckInput, ListingRef, MembershipEvidence, MembershipVerdict},
+    intent::{self, IntentStatus},
+    membership::{self, CheckInput, IntentRef, MembershipEvidence, MembershipVerdict},
     method::{NoParams, Reply, directory::SearchOutput},
     paging::{self, Pages},
 };
@@ -37,7 +37,7 @@ pub(crate) struct ReindexOutput {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(in crate::app) struct SearchIndexRow {
-    pub(in crate::app) listing_id: String,
+    pub(in crate::app) intent_id: String,
     record_id: String,
     pub(in crate::app) area_index: u32,
     pub(in crate::app) issuer: String,
@@ -75,7 +75,7 @@ pub(in crate::app) struct SearchIndexRow {
     listed_until_secs: u64,
 }
 
-pub(in crate::app) fn index_text(payload: &listing::ListingPayload) -> String {
+pub(in crate::app) fn index_text(payload: &intent::IntentPayload) -> String {
     let mut parts: Vec<&str> = Vec::new();
     if !payload.title.is_empty() {
         parts.push(&payload.title);
@@ -99,12 +99,12 @@ pub(in crate::app) fn index_text(payload: &listing::ListingPayload) -> String {
     parts.join(" ")
 }
 
-pub(in crate::app) fn search_index_key(listing_id: &str, area_index: u32) -> String {
-    format!("{listing_id}#{area_index}")
+pub(in crate::app) fn search_index_key(intent_id: &str, area_index: u32) -> String {
+    format!("{intent_id}#{area_index}")
 }
 
 pub(in crate::app) fn build_index_rows(
-    payload: &listing::ListingPayload,
+    payload: &intent::IntentPayload,
     record_id: &str,
     issuer: &str,
     issued_at_secs: u64,
@@ -113,9 +113,9 @@ pub(in crate::app) fn build_index_rows(
 ) -> Vec<SearchIndexRow> {
     let (listed_from_secs, listed_until_secs) = listed_window;
     let status = match payload.status {
-        ListingStatus::Active => "active",
-        ListingStatus::Withdrawn => "withdrawn",
-        ListingStatus::Draft => "draft",
+        IntentStatus::Active => "active",
+        IntentStatus::Withdrawn => "withdrawn",
+        IntentStatus::Draft => "draft",
     }
     .to_string();
     let categories = category_tokens(&payload.categories);
@@ -127,7 +127,7 @@ pub(in crate::app) fn build_index_rows(
         payload.location.as_ref().map(|l| l.service_area.clone()).unwrap_or_default();
     if areas.is_empty() {
         return vec![SearchIndexRow {
-            listing_id: payload.listing_id.clone(),
+            intent_id: payload.intent_id.clone(),
             record_id: record_id.to_string(),
             area_index: 0,
             issuer: issuer.to_string(),
@@ -158,7 +158,7 @@ pub(in crate::app) fn build_index_rows(
                 _ => None,
             };
             SearchIndexRow {
-                listing_id: payload.listing_id.clone(),
+                intent_id: payload.intent_id.clone(),
                 record_id: record_id.to_string(),
                 area_index: i as u32,
                 issuer: issuer.to_string(),
@@ -214,9 +214,9 @@ pub(crate) async fn search<H: AppHost>(host: &H, query: SearchQuery) -> Reply<Se
         Err(resp) => return Err(resp),
     };
 
-    // The ceiling counts *distinct listings*, not index rows: one listing
+    // The ceiling counts *distinct offerings*, not index rows: one offering
     // holds up to `MAX_AREAS` rows, so a row count would let a page of
-    // multi-area listings starve the limit.
+    // multi-area offerings starve the limit.
     let ceiling = (MAX_HITS_PER_QUERY as usize) * 4;
     let (candidates, truncated) = match collect_search_candidates(host, &filter, ceiling).await {
         Ok(v) => v,
@@ -224,17 +224,17 @@ pub(crate) async fn search<H: AppHost>(host: &H, query: SearchQuery) -> Reply<Se
         Err(CandidateError::Host(e)) => return Err(Response::internal_error(e)),
     };
 
-    let by_listing = refine_by_listing(candidates, query.area.as_ref());
-    let standing = match standing_by_issuer(host, by_listing.values()).await {
+    let by_offering = refine_by_offering(candidates, query.area.as_ref());
+    let standing = match standing_by_issuer(host, by_offering.values()).await {
         Ok(s) => s,
         Err(e) => return Err(Response::internal_error(e)),
     };
-    let mut hits: Vec<(SearchIndexRow, AreaMatch)> = by_listing
+    let mut hits: Vec<(SearchIndexRow, AreaMatch)> = by_offering
         .into_values()
         .filter(|(row, _)| listed(&standing, row, own_issuer.as_deref(), now))
         .collect();
     hits.sort_by(|a, b| {
-        b.0.issued_at_secs.cmp(&a.0.issued_at_secs).then(a.0.listing_id.cmp(&b.0.listing_id))
+        b.0.issued_at_secs.cmp(&a.0.issued_at_secs).then(a.0.intent_id.cmp(&b.0.intent_id))
     });
     let limit = query.limit.unwrap_or(MAX_HITS_PER_QUERY).min(MAX_HITS_PER_QUERY) as usize;
     hits.truncate(limit);
@@ -312,7 +312,7 @@ fn build_search_filter(query: &SearchQuery, now: u64) -> Result<Value, Response>
     }
     // A named-area query narrows the sieve by label, the way a geometric
     // one narrows it by bounding box -- so a directory with more matching
-    // listings than the candidate ceiling cannot truncate the wanted
+    // offerings than the candidate ceiling cannot truncate the wanted
     // label away in hash order.
     if let Some(Area::Named { label, .. }) = &query.area {
         and_clauses.push(json!({ "area_label": area::normalize_label(label) }));
@@ -326,7 +326,7 @@ enum CandidateError {
 }
 
 /// Pages through `search_index` rows matching `filter` until either the
-/// host runs out of pages or the number of distinct listings seen
+/// host runs out of pages or the number of distinct offerings seen
 /// reaches `ceiling`.
 async fn collect_search_candidates<H: AppHost>(
     host: &H,
@@ -334,7 +334,7 @@ async fn collect_search_candidates<H: AppHost>(
     ceiling: usize,
 ) -> Result<(Vec<SearchIndexRow>, bool), CandidateError> {
     let mut candidates: Vec<SearchIndexRow> = Vec::new();
-    let mut distinct_listings: BTreeSet<String> = BTreeSet::new();
+    let mut distinct_intents: BTreeSet<String> = BTreeSet::new();
     let mut truncated = false;
     let mut pages = Pages::new(host, SEARCH_INDEX, Some(filter.to_string()));
     loop {
@@ -350,11 +350,11 @@ async fn collect_search_candidates<H: AppHost>(
         };
         for r in records {
             if let Ok(row) = serde_json::from_slice::<SearchIndexRow>(&r.payload) {
-                distinct_listings.insert(row.listing_id.clone());
+                distinct_intents.insert(row.intent_id.clone());
                 candidates.push(row);
             }
         }
-        if distinct_listings.len() >= ceiling {
+        if distinct_intents.len() >= ceiling {
             truncated = true;
             break;
         }
@@ -362,17 +362,17 @@ async fn collect_search_candidates<H: AppHost>(
     Ok((candidates, truncated))
 }
 
-/// Refines candidates to exactly one row per listing and computes each
+/// Refines candidates to exactly one row per offering and computes each
 /// one's `AreaMatch`. A geometric query keeps only rows whose stored area
 /// actually intersects; a named-area query keeps only matching labels; no
 /// area at all keeps everything the filter already admitted. Among a
-/// listing's several rows the more specific `AreaMatch` wins (see
+/// offering's several rows the more specific `AreaMatch` wins (see
 /// `area_match_precedence`).
-fn refine_by_listing(
+fn refine_by_offering(
     candidates: Vec<SearchIndexRow>,
     query_area: Option<&Area>,
 ) -> BTreeMap<String, (SearchIndexRow, AreaMatch)> {
-    let mut by_listing: BTreeMap<String, (SearchIndexRow, AreaMatch)> = BTreeMap::new();
+    let mut by_offering: BTreeMap<String, (SearchIndexRow, AreaMatch)> = BTreeMap::new();
     for row in candidates {
         let area_match = match query_area {
             None => AreaMatch::NotQueried,
@@ -395,7 +395,7 @@ fn refine_by_listing(
                 None => continue,
             },
         };
-        // A listing with no location block at all, under a query with no
+        // An offering with no location block at all, under a query with no
         // area, is reported honestly as `NoAreaStated` rather than as
         // `NotQueried`.
         let effective = if query_area.is_none() && row.area.is_none() {
@@ -403,7 +403,7 @@ fn refine_by_listing(
         } else {
             area_match
         };
-        let entry = by_listing.entry(row.listing_id.clone());
+        let entry = by_offering.entry(row.intent_id.clone());
         match entry {
             Entry::Vacant(v) => {
                 v.insert((row, effective));
@@ -415,7 +415,7 @@ fn refine_by_listing(
             }
         }
     }
-    by_listing
+    by_offering
 }
 
 /// One `get` per distinct issuer among the candidates, never per row.
@@ -432,7 +432,7 @@ async fn standing_by_issuer<'a, H: AppHost>(
     Ok(out)
 }
 
-/// Membership only, listing-scoped suspension included, scope not
+/// Membership only, offering-scoped suspension included, scope not
 /// judged (the index row carries no payload to judge it against). This
 /// is the guest-side second guard: the host filter has already removed
 /// rows outside their listed window, so this re-checks the returned hits
@@ -451,8 +451,8 @@ fn listed(
             &CheckInput {
                 pinned_issuer: issuer,
                 member_did: &row.issuer,
-                listing: Some(ListingRef {
-                    listing_id: &row.listing_id,
+                offering: Some(IntentRef {
+                    intent_id: &row.intent_id,
                     categories: None,
                     areas: None
                 }),
@@ -465,7 +465,7 @@ fn listed(
 }
 
 /// Recomputes the listed window on every index row of `member_did`'s
-/// listings. Rows are rewritten with `put` (same key), never deleted, so
+/// offerings. Rows are rewritten with `put` (same key), never deleted, so
 /// a crash half-way leaves some rows with an old window and a later
 /// rebuild fixes them.
 pub(in crate::app) async fn rewrite_listed_windows<H: AppHost>(
@@ -481,7 +481,7 @@ pub(in crate::app) async fn rewrite_listed_windows<H: AppHost>(
         paging::query_all_with_ids(host, SEARCH_INDEX, Some(filter)).await?;
     for (key, mut row) in rows {
         let (from, until) =
-            membership::listed_window(evidence, &issuer, member_did, &row.listing_id, now);
+            membership::listed_window(evidence, &issuer, member_did, &row.intent_id, now);
         if row.listed_from_secs != from || row.listed_until_secs != until {
             row.listed_from_secs = from;
             row.listed_until_secs = until;
@@ -492,7 +492,7 @@ pub(in crate::app) async fn rewrite_listed_windows<H: AppHost>(
 }
 
 /// Attaches each hit's stored envelope, keyed by `record_id` -- a direct
-/// get, not the full-collection scan `load_publication_for_listing` does
+/// get, not the full-collection scan `load_publication_for_intent` does
 /// for the (rare, owner-only) withdrawal/republish path. A row this node
 /// cannot itself parse (e.g. an older schema left over from before a
 /// field was added) drops that one hit rather than failing the whole
@@ -511,7 +511,7 @@ async fn hits_with_envelopes<H: AppHost>(
         };
         let membership = standing.get(&row.issuer).cloned().unwrap_or_default();
         out.push(SearchHit {
-            listing_id: row.listing_id,
+            intent_id: row.intent_id,
             record_id: row.record_id,
             envelope,
             issued_at_secs: row.issued_at_secs,
@@ -538,7 +538,7 @@ pub(crate) async fn reindex<H: AppHost>(host: &H, _input: NoParams) -> Reply<Rei
 /// `directory.reindex` verb and `import()`: an imported bundle writes
 /// `publications` directly and nothing else would ever populate the
 /// projection from it, so `directory.search` would answer zero hits for
-/// listings that are demonstrably present until an owner happened to
+/// offerings that are demonstrably present until an owner happened to
 /// notice and reindex by hand.
 pub(in crate::app) async fn rebuild_search_index<H: AppHost>(host: &H) -> Result<u64, String> {
     ensure_search_index(host).await?;
@@ -548,13 +548,12 @@ pub(in crate::app) async fn rebuild_search_index<H: AppHost>(host: &H) -> Result
     let rows: Vec<PublicationRow> = paging::query_all(host, PUBLICATIONS, None).await?;
     let mut rebuilt = 0u64;
     for row in rows {
-        let verdict = listing::verify_envelope(&row.envelope, clock::now_secs());
+        let verdict = intent::verify_envelope(&row.envelope, clock::now_secs());
         let Some(payload) = verdict.payload else { continue };
         let now = clock::now_secs();
-        let listed_window =
-            standing::listed_window_for(host, &row.issuer, &payload.listing_id, now)
-                .await
-                .unwrap_or((0, 0));
+        let listed_window = standing::listed_window_for(host, &row.issuer, &payload.intent_id, now)
+            .await
+            .unwrap_or((0, 0));
         for index_row in build_index_rows(
             &payload,
             &row.record_id,
@@ -563,7 +562,7 @@ pub(in crate::app) async fn rebuild_search_index<H: AppHost>(host: &H) -> Result
             row.received_at_secs,
             listed_window,
         ) {
-            let key = search_index_key(&index_row.listing_id, index_row.area_index);
+            let key = search_index_key(&index_row.intent_id, index_row.area_index);
             if put_json(host, SEARCH_INDEX, &key, &index_row).await.is_ok() {
                 rebuilt += 1;
             }

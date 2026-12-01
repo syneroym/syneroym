@@ -13,12 +13,12 @@
 //! Three people, three installations:
 //!   * **Z** runs a SynOrg -- a directory whose owner issues signed membership
 //!     credentials, and hosts the registry.
-//!   * **Y** is a listing owner: a member of Z's SynOrg.
+//!   * **Y** is an offering owner: a member of Z's SynOrg.
 //!   * **X** is a searcher, who knows nothing but Z's directory address.
 //!
 //! The one test walks a searcher from a stranger's directory to a finished,
-//! signed booking with a listing owner on a third installation, then watches
-//! the SynOrg withdraw that listing owner: the verdict on the searcher's node
+//! signed booking with an offering owner on a third installation, then watches
+//! the SynOrg withdraw that offering owner: the verdict on the searcher's node
 //! is the searcher's own, computed there from signed evidence, and a withdrawal
 //! reaches a copy the searcher already holds only when they check again. It
 //! ends by carrying the searcher's data, trust records included, onto a
@@ -111,9 +111,9 @@ fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()
 }
 
-/// Steps 1-2: Z declares its SynOrg; Y has a profile, a `cycling` listing
-/// and one bookable slot. Returns `(listing_id, slot_id)`.
-async fn set_up_synorg_and_listing_owner(t: &Trio) -> (String, String) {
+/// Steps 1-2: Z declares its SynOrg; Y has a profile, a `cycling` offering
+/// and one bookable slot. Returns `(intent_id, slot_id)`.
+async fn set_up_synorg_and_offering_owner(t: &Trio) -> (String, String) {
     t.z.rpc_ok(
         "directory.set-settings",
         json!({
@@ -138,9 +138,9 @@ async fn set_up_synorg_and_listing_owner(t: &Trio) -> (String, String) {
         }),
     )
     .await;
-    let listing =
+    let offering =
         t.y.rpc_ok(
-            "listing.set",
+            "intent.set",
             json!({
                 "title": "Bike repair",
                 "summary": "Same-day, at your door.",
@@ -153,20 +153,20 @@ async fn set_up_synorg_and_listing_owner(t: &Trio) -> (String, String) {
             }),
         )
         .await;
-    let listing_id = listing["listing_id"].as_str().unwrap().to_string();
+    let intent_id = offering["intent_id"].as_str().unwrap().to_string();
     let slots = json!([{ "start_secs": SLOT_START_SECS, "end_secs": SLOT_START_SECS + 3600, "capacity": 1 }]);
     let avail =
-        t.y.rpc_ok("availability.set", json!({ "listing_id": listing_id, "slots": slots })).await;
-    (listing_id, avail["slot_ids"][0].as_str().unwrap().to_string())
+        t.y.rpc_ok("availability.set", json!({ "intent_id": intent_id, "slots": slots })).await;
+    (intent_id, avail["slot_ids"][0].as_str().unwrap().to_string())
 }
 
 /// Steps 3-5: a non-member's publish is refused with the reason; after Z
 /// issues Y a credential, the same publish is accepted. Returns the
 /// credential's record id and the expiry Z set.
-async fn admit_the_listing_owner(t: &Trio, listing_id: &str) -> (String, u64) {
+async fn admit_the_offering_owner(t: &Trio, intent_id: &str) -> (String, u64) {
     let z_dir = &t.z.dids["directory"];
     t.y.rpc_ok("directory.add-source", json!({ "did": z_dir, "label": "Cycling Guild" })).await;
-    let publish = json!({ "source": z_dir, "listing_id": listing_id });
+    let publish = json!({ "source": z_dir, "intent_id": intent_id });
 
     let refused = t.y.rpc_err("directory.publish-to-source", publish.clone()).await;
     assert_eq!(refused["data"]["admission"], "not-admitted", "a non-member is refused: {refused}");
@@ -184,7 +184,7 @@ async fn admit_the_listing_owner(t: &Trio, listing_id: &str) -> (String, u64) {
         )
         .await;
     let published = t.y.rpc_ok("directory.publish-to-source", publish).await;
-    assert_eq!(published["listing_id"], listing_id, "a member's publish is accepted: {published}");
+    assert_eq!(published["intent_id"], intent_id, "a member's publish is accepted: {published}");
     (issued["record_id"].as_str().unwrap().to_string(), expires_at_secs)
 }
 
@@ -225,9 +225,9 @@ async fn a_stranger_resolves_only_what_is_published(t: &Trio) {
         Some(1),
         "a stranger resolves Z's directory and reads Y's evidence: {standing}"
     );
-    let listing =
+    let offering =
         stranger_wire_invoke(&registry, &t.z.dids["directory"], "credential.list", json!({})).await;
-    assert_eq!(listing["error"]["code"], -32013, "credential.list is local-only: {listing}");
+    assert_eq!(offering["error"]["code"], -32013, "credential.list is local-only: {offering}");
 
     let profile_did = &t.y.dids["profile"];
     let lookup = RegistryClient::new(false, Some(registry.clone())).lookup(profile_did, true).await;
@@ -243,12 +243,12 @@ async fn a_stranger_resolves_only_what_is_published(t: &Trio) {
 
 /// Step 7: X searches; the one hit's membership verdict was computed on X's
 /// node from Z's signed evidence.
-async fn searcher_searches(t: &Trio, listing_id: &str, expires_at_secs: u64) -> Value {
+async fn searcher_searches(t: &Trio, intent_id: &str, expires_at_secs: u64) -> Value {
     let (_run, merged) = run_client_loop(&t.x, json!({ "categories": ["cycling"] })).await;
     let found = hits(&merged);
     assert_eq!(found.len(), 1, "one hit from Z: {merged}");
     let hit = found[0].clone();
-    assert_eq!(hit["listing_id"], listing_id);
+    assert_eq!(hit["intent_id"], intent_id);
     let membership = &hit["sources"][0]["membership"];
     assert_eq!(membership["state"], "valid", "{hit}");
     assert_eq!(membership["issuer"], t.z_owner_did, "{hit}");
@@ -260,7 +260,7 @@ async fn searcher_searches(t: &Trio, listing_id: &str, expires_at_secs: u64) -> 
 /// Step 8: X hires Y from the hit's own conversation address, through to
 /// both sides' signed fulfilment. Nothing about Y but what the hit carried.
 /// Returns the agreement's quote record id.
-async fn hire_the_listing_owner(t: &Trio, hit: &Value, listing_id: &str, slot_id: &str) -> String {
+async fn hire_the_offering_owner(t: &Trio, hit: &Value, intent_id: &str, slot_id: &str) -> String {
     let address = hit["conversation_address"].as_str().unwrap();
     t.x.rpc_ok(
         "profile.set",
@@ -274,7 +274,7 @@ async fn hire_the_listing_owner(t: &Trio, hit: &Value, listing_id: &str, slot_id
     let (x_conv, _request) = open_request_conv(&t.x, address, "Fix my bike", &["cycling"]).await;
     let y_conv = quote_author_conv_for(&t.y, &t.x.dids["conversation"]).await;
     let request = request_record_on_quote_author(&t.y, &y_conv).await;
-    let quote = send_quote(&t.y, &request, listing_id, slot_id, quote_terms(PAYEE, 6000)).await;
+    let quote = send_quote(&t.y, &request, intent_id, slot_id, quote_terms(PAYEE, 6000)).await;
     accept_quote(&t.x, &x_conv, &quote).await;
 
     t.y.rpc_ok("transaction.sync", json!({ "conversation": y_conv })).await;
@@ -305,7 +305,7 @@ async fn suspension_reaches_the_searcher_only_on_check(t: &Trio) {
     .await;
 
     let (_run, merged) = run_client_loop(&t.x, json!({ "categories": ["cycling"] })).await;
-    assert!(hits(&merged).is_empty(), "the suspended member's listing is gone: {merged}");
+    assert!(hits(&merged).is_empty(), "the suspended member's offering is gone: {merged}");
 
     let (state_stale, as_of_stale) = held_verdict(t).await;
     assert_eq!(state_stale, "valid", "the copy X already holds is not rewritten by a search");
@@ -389,12 +389,12 @@ async fn a_searcher_hires_a_member_found_through_a_synorg_on_a_third_installatio
     let x2_dir = tempfile::tempdir().unwrap();
 
     let t = boot_trio(&[dirs[0].path(), dirs[1].path(), dirs[2].path()]).await;
-    let (listing_id, slot_id) = set_up_synorg_and_listing_owner(&t).await;
-    let (credential_id, expires_at_secs) = admit_the_listing_owner(&t, &listing_id).await;
+    let (intent_id, slot_id) = set_up_synorg_and_offering_owner(&t).await;
+    let (credential_id, expires_at_secs) = admit_the_offering_owner(&t, &intent_id).await;
     searcher_adds_the_directory(&t).await;
     a_stranger_resolves_only_what_is_published(&t).await;
-    let hit = searcher_searches(&t, &listing_id, expires_at_secs).await;
-    let quote = hire_the_listing_owner(&t, &hit, &listing_id, &slot_id).await;
+    let hit = searcher_searches(&t, &intent_id, expires_at_secs).await;
+    let quote = hire_the_offering_owner(&t, &hit, &intent_id, &slot_id).await;
     suspension_reaches_the_searcher_only_on_check(&t).await;
     revocation_reaches_the_searcher_on_check(&t, &credential_id).await;
     searcher_leaves_with_their_data(&t, x2_dir.path(), &quote).await;

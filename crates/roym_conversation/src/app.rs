@@ -35,8 +35,9 @@ use syneroym_roym_core::{
 use crate::api;
 
 /// The backup and storage schema version. Raised to 5 for the settings
-/// section: a version-4 bundle has no place for the person's choice.
-pub const SCHEMA_VERSION: u32 = 5;
+/// section: a version-4 bundle has no place for the person's choice. Version 6
+/// stores record forwards of type `intent`.
+pub const SCHEMA_VERSION: u32 = 6;
 pub const ADMISSIONS: &str = "admissions";
 pub const FIRST_CONTACT_CHARGES: &str = "first_contact_charges";
 /// The person's default forward mode and the first-message flag.

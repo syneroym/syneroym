@@ -589,7 +589,7 @@ function renderRequestSection(
           text: desc,
         },
         categories,
-        listing_id: listingInput.value.trim() || undefined,
+        intent_id: listingInput.value.trim() || undefined,
         data_use_notice: dataUseNotice,
       });
       descInput.value = "";
@@ -927,7 +927,7 @@ async function agreeAsListedOffer(
     waiting?: Array<{ enquiry_record_id: string; reason: string }>;
   };
   try {
-    status = await call("deal.as-listed-status", { listing_id: listingId });
+    status = await call("deal.as-listed-status", { intent_id: listingId });
   } catch {
     // This node's owner did not issue the offering, so there is nothing to
     // answer here. The counterparty answers it through its own tap screen.
@@ -945,7 +945,7 @@ async function agreeAsListedOffer(
     confirmBtn.disabled = true;
     confirmErr.textContent = "";
     try {
-      await call("quote.from-listing", { enquiry_record_id: card.record_id });
+      await call("quote.from-offering", { enquiry_record_id: card.record_id });
       await refresh();
     } catch (err) {
       confirmBtn.disabled = false;
@@ -993,7 +993,7 @@ function renderEnquiryActions(
 
   const data = card.data as Record<string, unknown> | undefined;
   if (data?.as_listed) {
-    void agreeAsListedOffer(wrap, card, String(data.listing_id ?? ""), refresh);
+    void agreeAsListedOffer(wrap, card, String(data.intent_id ?? ""), refresh);
   }
 }
 

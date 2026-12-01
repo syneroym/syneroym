@@ -1,5 +1,5 @@
 {
-  "listing_id": "string",
+  "intent_id": "string",
   "slot_ids": [
     "string"
   ]

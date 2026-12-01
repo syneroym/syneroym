@@ -12,7 +12,7 @@ use syneroym_roym_core::{
     envelope::Response,
     method::{
         self, NoParams, Reply, SiblingError, call_sibling,
-        catalog::{ListingGetOutput, ListingKeyInput},
+        catalog::{IntentGetOutput, IntentKeyInput},
         directory::{DirectoryInfoOutput, PublishOutput},
     },
     paging, person, services,
@@ -60,7 +60,7 @@ pub(crate) struct SourcesOutput {
 #[serde(deny_unknown_fields)]
 pub(crate) struct PublishToSourceInput {
     pub source: String,
-    pub listing_id: String,
+    pub intent_id: String,
 }
 
 /// One `invoke` reply from a remote directory: its result read as `O`,
@@ -261,10 +261,10 @@ pub(crate) async fn sources<H: AppHost>(host: &H, _input: NoParams) -> Reply<Sou
     Ok(SourcesOutput { sources })
 }
 
-/// Push one of this installation's own listings to a directory. The
+/// Push one of this installation's own offerings to a directory. The
 /// `source` is not required to be a registered search source: publishing
 /// to a directory and searching one are two separate lists on purpose --
-/// a listing owner may publish to a guild directory they never search, and
+/// an offering owner may publish to a guild directory they never search, and
 /// search directories they never publish to. The target is dialled
 /// directly; the far end's `directory.publish` verifies the envelope and
 /// enforces its own rate limit, so an unknown target costs this node
@@ -276,25 +276,25 @@ pub(crate) async fn publish_to_source<H: AppHost>(
     input: PublishToSourceInput,
 ) -> Reply<PublishOutput> {
     let source = input.source;
-    let listing_id = input.listing_id;
+    let intent_id = input.intent_id;
 
-    let got = call_sibling::<_, ListingKeyInput, Option<ListingGetOutput>>(
+    let got = call_sibling::<_, IntentKeyInput, Option<IntentGetOutput>>(
         host,
         services::CATALOG,
-        "listing.get",
-        &ListingKeyInput { listing_id: listing_id.clone() },
+        "intent.get",
+        &IntentKeyInput { intent_id: intent_id.clone() },
     )
     .await;
-    let listing = match got {
+    let offering = match got {
         Ok(Some(l)) => l,
         Ok(None) | Err(SiblingError::Refused(_)) => {
-            return Err(Response::invalid_params("no such listing on this installation"));
+            return Err(Response::invalid_params("no such offering on this installation"));
         }
         Err(SiblingError::Transport(e) | SiblingError::BadReply(e)) => {
             return Err(Response::internal_error(e));
         }
     };
-    let envelope = listing.envelope;
+    let envelope = offering.envelope;
 
     let publish_req =
         json!({ "method": "directory.publish", "params": { "envelope": envelope } }).to_string();

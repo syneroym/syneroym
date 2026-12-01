@@ -137,7 +137,7 @@ pub(crate) async fn setup_active_agreement_native(
     (quote_rec_id, terms)
 }
 
-pub(crate) async fn setup_listing_with_slot(
+pub(crate) async fn setup_offering_with_slot(
     h: &Harness,
     slug: &str,
     start: u64,
@@ -145,23 +145,23 @@ pub(crate) async fn setup_listing_with_slot(
     cap: u32,
 ) -> (String, String) {
     enrol_signing(h, "catalog").await;
-    let (set, _) = both_rpc(h, "listing.set", full_listing_params(slug, "Fence Repair")).await;
-    let listing_id = set["result"]["listing_id"].as_str().unwrap().to_string();
+    let (set, _) = both_rpc(h, "intent.set", full_offering_params(slug, "Fence Repair")).await;
+    let intent_id = set["result"]["intent_id"].as_str().unwrap().to_string();
 
     let slots = json!([{ "start_secs": start, "end_secs": end, "capacity": cap }]);
     let (w, _) =
-        both_rpc(h, "availability.set", json!({ "listing_id": listing_id, "slots": slots })).await;
+        both_rpc(h, "availability.set", json!({ "intent_id": intent_id, "slots": slots })).await;
     let slot_id = w["result"]["slot_ids"][0].as_str().unwrap().to_string();
-    (listing_id, slot_id)
+    (intent_id, slot_id)
 }
 
 #[allow(dead_code)]
 pub(crate) async fn setup_author_slot_quote_accepted_by_peer(
     h: &Harness,
     conv: &str,
-    listing_name: &str,
+    offering_name: &str,
 ) -> String {
-    setup_slot_quote_accepted_by_peer(h, conv, listing_name, "quote-author").await
+    setup_slot_quote_accepted_by_peer(h, conv, offering_name, "quote-author").await
 }
 
 /// Like [`setup_author_slot_quote_accepted_by_peer`], with the slot given by
@@ -169,15 +169,15 @@ pub(crate) async fn setup_author_slot_quote_accepted_by_peer(
 pub(crate) async fn setup_slot_quote_accepted_by_peer(
     h: &Harness,
     conv: &str,
-    listing_name: &str,
+    offering_name: &str,
     slot_giver: &str,
 ) -> String {
     let start = wall_now() + 1_000_000;
     let end = start + 3600;
-    let (listing_id, slot_id) = setup_listing_with_slot(h, listing_name, start, end, 1).await;
+    let (intent_id, slot_id) = setup_offering_with_slot(h, offering_name, start, end, 1).await;
     let (peer_req_id, _) = setup_peer_request(h, conv).await;
     let mut q_slot_params = valid_quote_params(conv, &peer_req_id);
-    q_slot_params["terms"]["listing_id"] = json!(listing_id);
+    q_slot_params["terms"]["intent_id"] = json!(intent_id);
     let c0 = &mut q_slot_params["terms"]["commitments"][0];
     c0["giver"] = json!(slot_giver);
     c0["resource_kind"] = json!("service-in-slot");
@@ -186,7 +186,7 @@ pub(crate) async fn setup_slot_quote_accepted_by_peer(
     c0["details"] = json!({
         "extension": "scheduling",
         "schema": "scheduling/slot@1",
-        "data": { "slot_id": slot_id, "listing_id": listing_id },
+        "data": { "slot_id": slot_id, "intent_id": intent_id },
         "extra": []
     });
     c0["window"] = json!({ "earliest_secs": start, "latest_secs": end });

@@ -10,8 +10,8 @@ use thiserror::Error;
 
 use crate::{
     deal::LocalText,
+    intent,
     lang::TranslationError,
-    listing,
     record::{self, RECORD_DEAL_DECLINE},
     verdict::RecordVerdict,
 };
@@ -22,7 +22,7 @@ pub const MAX_DECLINE_REASON_LEN: usize = 512;
 /// The codes a decline may carry. A person's decline has none; the owner's
 /// node sets one when it declines an as-listed enquiry on its own.
 pub const DECLINE_CODES: &[&str] =
-    &["consent-expired", "offering-withdrawn", "no-such-slot", "slot-not-in-listing"];
+    &["consent-expired", "offering-withdrawn", "no-such-slot", "slot-not-in-offering"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum DeclineError {
@@ -104,7 +104,7 @@ pub fn verify_deal_decline(envelope: &str, now_secs: u64) -> RecordVerdict<DealD
         verified: true,
         expired: false,
         reason: None,
-        revocation_status: Some(listing::revocation_status_word(verified.revocation_status)),
+        revocation_status: Some(intent::revocation_status_word(verified.revocation_status)),
         record_id: Some(verified.record_id),
         issuer: Some(verified.issuer),
         signer_did: Some(verified.signer_did),

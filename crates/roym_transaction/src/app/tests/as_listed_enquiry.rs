@@ -1,18 +1,18 @@
-//! Service tests for an enquiry that agrees to a listing as listed.
+//! Service tests for an enquiry that agrees to an offering as listed.
 
 use serde_json::json;
 use syneroym_identity::Identity;
 use syneroym_roym_core::{
     backup::{ImportInput, SECTION_AS_LISTED},
     deal::LocalText,
-    listing::PaymentModel,
+    intent::PaymentModel,
     method::NoParams,
     testing::TestHost,
     transaction::{self, DEFAULT_DATA_USE_NOTICE},
 };
 
 use super::{
-    as_listed_fixture::{CONVERSATION, CONVERSATION_ADDRESS, ready_listing, sign_listing},
+    as_listed_fixture::{CONVERSATION, CONVERSATION_ADDRESS, ready_offering, sign_offering},
     fixture,
 };
 use crate::app::{
@@ -45,7 +45,7 @@ fn input(as_listed: Option<AsListedInput>, description: Option<LocalText>) -> En
     EnquirySetInput {
         conversation: CONVERSATION.to_string(),
         enquiry_id: None,
-        listing_id: None,
+        intent_id: None,
         categories: Vec::new(),
         description,
         as_listed,
@@ -71,15 +71,15 @@ async fn an_as_listed_enquiry_stores_its_offering_and_consent() {
     let owner = Identity::generate().expect("owner key");
     stub_conversation(&f.host, CONVERSATION, CONVERSATION_ADDRESS);
     let now = f.host.now();
-    let (envelope, payload) = sign_listing(&owner, ready_listing(PaymentModel::Fixed), now);
-    let listing_id = payload.listing_id;
+    let (envelope, payload) = sign_offering(&owner, ready_offering(PaymentModel::Fixed), now);
+    let intent_id = payload.intent_id;
 
     let out =
         enquiry_ops::set(&f.host, input(Some(tap(&envelope)), None)).await.expect("enquiry set");
 
     let row: AsListedRow =
         get_row(&f.host, AS_LISTED, &out.record_id).await.expect("read").expect("row");
-    assert_eq!(row.listing_id, listing_id);
+    assert_eq!(row.intent_id, intent_id);
     assert_eq!(row.conversation, CONVERSATION);
     assert_eq!(row.envelope, envelope);
     assert_eq!(row.viewed_lang, "en");
@@ -93,31 +93,31 @@ async fn an_as_listed_enquiry_stores_its_offering_and_consent() {
     let verdict = transaction::verify_enquiry(&String::from_utf8(bytes).expect("utf8"), now);
     let payload = verdict.payload.expect("payload");
     assert!(payload.description.is_none());
-    assert_eq!(payload.listing_id.as_deref(), Some(listing_id.as_str()));
+    assert_eq!(payload.intent_id.as_deref(), Some(intent_id.as_str()));
     let consent = payload.as_listed.expect("consent");
     assert_eq!(consent.record_id, row.record_id);
     assert_eq!(consent.valid_until_secs, now + 3_600);
 }
 
 #[tokio::test]
-async fn a_listing_of_this_nodes_owner_is_refused() {
+async fn an_offering_of_this_nodes_owner_is_refused() {
     let f = fixture();
     stub_conversation(&f.host, CONVERSATION, CONVERSATION_ADDRESS);
     let now = f.host.now();
-    let (envelope, _) = sign_listing(&f.master, ready_listing(PaymentModel::Fixed), now);
+    let (envelope, _) = sign_offering(&f.master, ready_offering(PaymentModel::Fixed), now);
 
     let err =
         enquiry_ops::set(&f.host, input(Some(tap(&envelope)), None)).await.expect_err("refused");
-    assert_eq!(error_data(err)["code"], "as-listed-own-listing");
+    assert_eq!(error_data(err)["code"], "as-listed-own-offering");
 }
 
 #[tokio::test]
-async fn a_listing_for_another_conversation_is_refused() {
+async fn an_offering_for_another_conversation_is_refused() {
     let f = fixture();
     stub_conversation(&f.host, CONVERSATION, "did:key:zSomebodyElse");
     let now = f.host.now();
     let owner = Identity::generate().expect("owner key");
-    let (envelope, _) = sign_listing(&owner, ready_listing(PaymentModel::Fixed), now);
+    let (envelope, _) = sign_offering(&owner, ready_offering(PaymentModel::Fixed), now);
 
     let err =
         enquiry_ops::set(&f.host, input(Some(tap(&envelope)), None)).await.expect_err("refused");
@@ -125,12 +125,12 @@ async fn a_listing_for_another_conversation_is_refused() {
 }
 
 #[tokio::test]
-async fn a_listing_that_cannot_be_agreed_as_listed_carries_its_reason() {
+async fn an_offering_that_cannot_be_agreed_as_listed_carries_its_reason() {
     let f = fixture();
     stub_conversation(&f.host, CONVERSATION, CONVERSATION_ADDRESS);
     let now = f.host.now();
     let owner = Identity::generate().expect("owner key");
-    let (envelope, _) = sign_listing(&owner, ready_listing(PaymentModel::PerHour), now);
+    let (envelope, _) = sign_offering(&owner, ready_offering(PaymentModel::PerHour), now);
 
     let err =
         enquiry_ops::set(&f.host, input(Some(tap(&envelope)), None)).await.expect_err("refused");
@@ -153,7 +153,7 @@ async fn a_consent_window_outside_the_bound_is_refused() {
         stub_conversation(&f.host, CONVERSATION, CONVERSATION_ADDRESS);
         let now = f.host.now();
         let owner = Identity::generate().expect("owner key");
-        let (envelope, _) = sign_listing(&owner, ready_listing(PaymentModel::Fixed), now);
+        let (envelope, _) = sign_offering(&owner, ready_offering(PaymentModel::Fixed), now);
         let mut spec = tap(&envelope);
         spec.valid_for_secs = valid_for_secs;
         let err = enquiry_ops::set(&f.host, input(Some(spec), None)).await.expect_err("refused");
@@ -167,7 +167,7 @@ async fn an_offering_that_does_not_verify_is_refused() {
     stub_conversation(&f.host, CONVERSATION, CONVERSATION_ADDRESS);
     let now = f.host.now();
     let owner = Identity::generate().expect("owner key");
-    let (envelope, _) = sign_listing(&owner, ready_listing(PaymentModel::Fixed), now);
+    let (envelope, _) = sign_offering(&owner, ready_offering(PaymentModel::Fixed), now);
     let mut value: serde_json::Value = serde_json::from_str(&envelope).expect("json");
     value["payload"]["title"] = json!("Tampered");
     let err = enquiry_ops::set(&f.host, input(Some(tap(&value.to_string())), None))
@@ -181,7 +181,7 @@ async fn a_missing_conversation_refuses_the_tap() {
     let f = fixture();
     let now = f.host.now();
     let owner = Identity::generate().expect("owner key");
-    let (envelope, _) = sign_listing(&owner, ready_listing(PaymentModel::Fixed), now);
+    let (envelope, _) = sign_offering(&owner, ready_offering(PaymentModel::Fixed), now);
     f.host.on_call("conversation", "conversation.list", |_params| {
         Ok(json!({ "conversations": [] }).to_string())
     });
@@ -196,7 +196,7 @@ async fn the_import_checks_as_listed_rows() {
     let owner = Identity::generate().expect("owner key");
     stub_conversation(&f.host, CONVERSATION, CONVERSATION_ADDRESS);
     let now = f.host.now();
-    let (envelope, _) = sign_listing(&owner, ready_listing(PaymentModel::Fixed), now);
+    let (envelope, _) = sign_offering(&owner, ready_offering(PaymentModel::Fixed), now);
     enquiry_ops::set(&f.host, input(Some(tap(&envelope)), None)).await.expect("enquiry set");
 
     let bundle = backup::export(&f.host, NoParams {}).await.expect("export");

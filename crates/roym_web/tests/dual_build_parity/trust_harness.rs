@@ -1,6 +1,6 @@
 //! Canned fake directories the searcher's fan-out talks to instead of a real
 //! second directory: hostile sources that serve forgeries, and a trust
-//! source that serves a validly signed listing with membership evidence of
+//! source that serves a validly signed offering with membership evidence of
 //! a chosen defect. A real directory cannot serve either -- its own
 //! `directory.publish` verifies every envelope at the door.
 
@@ -12,7 +12,7 @@ use syneroym_identity::{
     substrate::{self, derive_did_key},
 };
 use syneroym_roym_core::{
-    listing,
+    intent,
     membership::{
         self, MAX_REASON_LEN, MEMBERSHIP_CREDENTIAL_VERSION, MODERATION_DECISION_VERSION,
         MembershipCredentialPayload, MembershipScope, ModerationAction, ModerationDecisionPayload,
@@ -34,12 +34,12 @@ pub(crate) const HOSTILE_SOURCE_FORGERIES: usize = 15;
 /// object with an unusable signature, a wrong record type, and an
 /// issued-at far in the future.
 pub(crate) const FORGED_ENVELOPE_SHAPES: &[&str] = &[
-    "{\"not\":\"a signed listing envelope\"}",
+    "{\"not\":\"a signed offering envelope\"}",
     "\"just a string\"",
-    "{\"payload\":{\"record_type\":\"listing\"},\"delegation\":null}",
-    "{\"payload\":{\"record_type\":\"listing\"},\"signature\":\"!!not-base64!!\"}",
+    "{\"payload\":{\"record_type\":\"offering\"},\"delegation\":null}",
+    "{\"payload\":{\"record_type\":\"offering\"},\"signature\":\"!!not-base64!!\"}",
     "{\"payload\":{\"record_type\":\"profile\"},\"signature\":\"AAAA\"}",
-    "{\"payload\":{\"record_type\":\"listing\",\"issued_at_secs\":9999999999},\"signature\":\"\
+    "{\"payload\":{\"record_type\":\"offering\",\"issued_at_secs\":9999999999},\"signature\":\"\
      AAAA\"}",
 ];
 
@@ -66,7 +66,7 @@ pub(crate) fn hostile_source_response(target: &str) -> Option<Value> {
     let hits: Vec<Value> = (0..HOSTILE_SOURCE_FORGERIES)
         .map(|i| {
             json!({
-                "listing_id": format!("forged-{tag}-{i}"),
+                "intent_id": format!("forged-{tag}-{i}"),
                 "record_id": format!("forged-rec-{tag}-{i}"),
                 "envelope": FORGED_ENVELOPE_SHAPES[i % FORGED_ENVELOPE_SHAPES.len()],
                 "issued_at_secs": 4_000_000_000u64,
@@ -79,7 +79,7 @@ pub(crate) fn hostile_source_response(target: &str) -> Option<Value> {
 }
 
 /// The five canned trust sources. A trust source differs from a hostile
-/// one in that its listing is genuine: it verifies on the searcher's node,
+/// one in that its offering is genuine: it verifies on the searcher's node,
 /// so the hit reaches the membership check, which is where these sources
 /// differ. `hTrustValid` is the control: without it, every other target
 /// could be "refused" for a reason in the fixture instead of the evidence.
@@ -91,7 +91,7 @@ pub(crate) const TRUST_SOURCES: &[&str] = &[
     "did:key:hTrustWrongSynOrg",
 ];
 
-/// A time that is already past when the tests run, so a listing or a
+/// A time that is already past when the tests run, so an offering or a
 /// credential issued "then" is never from the future.
 const CANNED_ISSUED_AT_SECS: u64 = 1_700_000_000;
 /// A credential that outlives any test run and is not near the
@@ -101,12 +101,12 @@ const CANNED_EXPIRED_AT_SECS: u64 = CANNED_ISSUED_AT_SECS + 100;
 
 /// The person a trust source lists. Not `owner_did()` or `peer_did()`:
 /// nothing about this member is known to any real directory in the run.
-pub(crate) fn listing_owner_identity() -> Identity {
+pub(crate) fn offering_owner_identity() -> Identity {
     Identity::from_bytes(&[61; 32])
 }
 
-pub(crate) fn listing_owner_did() -> String {
-    derive_did_key(&listing_owner_identity().public_key())
+pub(crate) fn offering_owner_did() -> String {
+    derive_did_key(&offering_owner_identity().public_key())
 }
 
 /// The key each trust source's own `info` names as its issuer. One
@@ -170,13 +170,14 @@ fn sign_claiming(identity: &Identity, issuer: &str, draft: RecordDraft) -> Strin
     env.to_json().unwrap()
 }
 
-/// The one listing every trust source serves, signed by `listing_owner_did()`.
-/// Category `gardening`: what `hTrustOutOfScope`'s credential leaves out.
-fn canned_listing_envelope() -> String {
-    let issuer = listing_owner_did();
+/// The one offering every trust source serves, signed by
+/// `offering_owner_did()`. Category `gardening`: what `hTrustOutOfScope`'s
+/// credential leaves out.
+fn canned_offering_envelope() -> String {
+    let issuer = offering_owner_did();
     let slug = "trust-hedges";
     let payload = json!({
-        "listing_id": listing::derive_listing_id(&issuer, slug).unwrap(),
+        "intent_id": intent::derive_intent_id(&issuer, slug).unwrap(),
         "slug": slug,
         "title": "Hedge trimming",
         "summary": "Neat hedges, fortnightly.",
@@ -191,10 +192,10 @@ fn canned_listing_envelope() -> String {
         },
     });
     sign_directly(
-        &listing_owner_identity(),
+        &offering_owner_identity(),
         RecordDraft {
-            version: listing::LISTING_VERSION,
-            record_type: record::RECORD_LISTING.to_string(),
+            version: intent::INTENT_VERSION,
+            record_type: record::RECORD_INTENT.to_string(),
             subject: issuer,
             payload,
             expires_at_secs: None,
@@ -203,7 +204,7 @@ fn canned_listing_envelope() -> String {
     )
 }
 
-/// The membership credential a trust source serves for `listing_owner_did()`.
+/// The membership credential a trust source serves for `offering_owner_did()`.
 fn canned_credential_envelope(target: &str) -> String {
     let categories =
         if target == "did:key:hTrustOutOfScope" { vec!["plumbing"] } else { vec!["gardening"] };
@@ -212,7 +213,7 @@ fn canned_credential_envelope(target: &str) -> String {
     } else {
         CANNED_VALID_UNTIL_SECS
     };
-    let member = listing_owner_did();
+    let member = offering_owner_did();
     let payload = MembershipCredentialPayload {
         synorg_name: "Canned Guild".to_string(),
         member_did: member.clone(),
@@ -244,10 +245,10 @@ fn canned_evidence(target: &str) -> Value {
 }
 
 fn canned_hit(target: &str) -> Value {
-    let envelope = canned_listing_envelope();
+    let envelope = canned_offering_envelope();
     let parsed = Envelope::from_json(&envelope).unwrap();
     json!({
-        "listing_id": listing::derive_listing_id(&listing_owner_did(), "trust-hedges").unwrap(),
+        "intent_id": intent::derive_intent_id(&offering_owner_did(), "trust-hedges").unwrap(),
         "record_id": parsed.record_id().unwrap(),
         "envelope": envelope,
         "issued_at_secs": CANNED_ISSUED_AT_SECS,
@@ -281,7 +282,7 @@ fn published_ids(params: &Value) -> Option<(String, String)> {
     let frame = inner_frame(params)?;
     let env_str = frame.get("params")?.get("envelope")?.as_str()?;
     let env = Envelope::from_json(env_str).ok()?;
-    let lid = env.payload.get("listing_id")?.as_str()?.to_string();
+    let lid = env.payload.get("intent_id")?.as_str()?.to_string();
     let rid = env.record_id().ok()?;
     Some((lid, rid))
 }
@@ -303,14 +304,14 @@ fn newer_source_response(params: &Value) -> Option<Value> {
         }
         "directory.standing" => json!({
             "issuer_did": claimed_issuer_did("did:key:hTrustValid"),
-            "member_did": listing_owner_did(),
+            "member_did": offering_owner_did(),
             "evidence": canned_evidence("did:key:hTrustValid"),
             "answered_at_secs": CANNED_ISSUED_AT_SECS,
             "extra": 1,
         }),
         "directory.publish" => match published_ids(params) {
-            Some((listing_id, record_id)) => json!({
-                "listing_id": listing_id,
+            Some((intent_id, record_id)) => json!({
+                "intent_id": intent_id,
                 "record_id": record_id,
                 "receipt": "x",
             }),
@@ -330,7 +331,7 @@ fn newer_source_response(params: &Value) -> Option<Value> {
 /// Canned replies for `TRUST_SOURCES`, as the `Value::String` shape a real
 /// directory call produces (so both builds see identical bytes):
 /// `directory.info` names the claimed issuer, `directory.search` serves one
-/// genuine listing with this source's evidence, `directory.standing`
+/// genuine offering with this source's evidence, `directory.standing`
 /// serves the same evidence. Anything else answers method-not-found.
 pub(crate) fn trust_source_response(target: &str, params: &Value) -> Option<Value> {
     if !TRUST_SOURCES.contains(&target) {
@@ -344,7 +345,7 @@ pub(crate) fn trust_source_response(target: &str, params: &Value) -> Option<Valu
         "directory.search" => json!({ "hits": [canned_hit(target)] }),
         "directory.standing" => json!({
             "issuer_did": claimed_issuer_did(target),
-            "member_did": listing_owner_did(),
+            "member_did": offering_owner_did(),
             "evidence": canned_evidence(target),
             "answered_at_secs": CANNED_ISSUED_AT_SECS,
         }),
@@ -387,16 +388,16 @@ fn get_ceiling_response(idx: usize) -> String {
 fn fifty_hits_search_response() -> String {
     FIFTY_HITS_RESPONSE
         .get_or_init(|| {
-            let member_did = listing_owner_did();
+            let member_did = offering_owner_did();
             let ceiling_summary = "text \"quoted\" \\\n ".repeat(2000 / 18);
             let issuer_key = ceiling_issuer_identity(0);
             let issuer_did = ceiling_issuer_did(0);
 
             let hits: Vec<Value> = (0..50)
                 .map(|h| {
-                    let slug = format!("fifty-listing-{h}");
-                    let lid = listing::derive_listing_id(&member_did, &slug).unwrap();
-                    let (rec_id, env_json) = signed_canned_listing(
+                    let slug = format!("fifty-offering-{h}");
+                    let lid = intent::derive_intent_id(&member_did, &slug).unwrap();
+                    let (rec_id, env_json) = signed_canned_offering(
                         &slug,
                         &format!("Fifty Title {h}"),
                         &ceiling_summary,
@@ -408,7 +409,7 @@ fn fifty_hits_search_response() -> String {
                         build_ceiling_evidence(&issuer_key, &issuer_did, &member_did, &lid, 0, h);
 
                     json!({
-                        "listing_id": lid,
+                        "intent_id": lid,
                         "record_id": rec_id,
                         "envelope": env_json,
                         "issued_at_secs": CANNED_ISSUED_AT_SECS,
@@ -428,7 +429,7 @@ fn build_ceiling_evidence(
     issuer_key: &Identity,
     issuer_did: &str,
     member_did: &str,
-    listing_id: &str,
+    intent_id: &str,
     src_idx: usize,
     hit_idx: usize,
 ) -> Value {
@@ -494,7 +495,7 @@ fn build_ceiling_evidence(
         let payload = ModerationDecisionPayload {
             action: ModerationAction::Lift,
             member_did: member_did.to_string(),
-            scope: ModerationScope::Listing { listing_id: listing_id.to_string() },
+            scope: ModerationScope::Intent { intent_id: intent_id.to_string() },
             rule: String::new(),
             reason: "m".repeat(MAX_REASON_LEN),
             until_secs: None,
@@ -520,7 +521,7 @@ fn build_ceiling_evidence(
     })
 }
 
-fn signed_canned_listing(
+fn signed_canned_offering(
     slug: &str,
     title: &str,
     summary: &str,
@@ -528,11 +529,11 @@ fn signed_canned_listing(
     supersedes: Option<String>,
     max_payload: bool,
 ) -> (String, String) {
-    let member_key = listing_owner_identity();
-    let member_did = listing_owner_did();
-    let lid = listing::derive_listing_id(&member_did, slug).unwrap();
+    let member_key = offering_owner_identity();
+    let member_did = offering_owner_did();
+    let lid = intent::derive_intent_id(&member_did, slug).unwrap();
     let mut payload = json!({
-        "listing_id": lid,
+        "intent_id": lid,
         "slug": slug,
         "title": title,
         "summary": summary,
@@ -559,8 +560,8 @@ fn signed_canned_listing(
     }
     let (mut env, bytes) = Envelope::unsigned(
         RecordDraft {
-            version: listing::LISTING_VERSION,
-            record_type: record::RECORD_LISTING.to_string(),
+            version: intent::INTENT_VERSION,
+            record_type: record::RECORD_INTENT.to_string(),
             subject: member_did.clone(),
             payload,
             expires_at_secs: None,
@@ -578,7 +579,7 @@ fn signed_canned_listing(
 }
 
 fn build_all_ceiling_responses() -> [String; 8] {
-    let member_did = listing_owner_did();
+    let member_did = offering_owner_did();
     let ceiling_summary = "text \"quoted\" \\\n ".repeat(2000 / 18);
 
     core::array::from_fn(|idx| {
@@ -587,9 +588,9 @@ fn build_all_ceiling_responses() -> [String; 8] {
 
         let hits: Vec<Value> = (0..10)
             .map(|h| {
-                let slug = format!("ceiling-listing-{idx}-{h}");
-                let lid = listing::derive_listing_id(&member_did, &slug).unwrap();
-                let (rec_id, env_json) = signed_canned_listing(
+                let slug = format!("ceiling-offering-{idx}-{h}");
+                let lid = intent::derive_intent_id(&member_did, &slug).unwrap();
+                let (rec_id, env_json) = signed_canned_offering(
                     &slug,
                     &format!("Ceiling Title {idx}-{h}"),
                     &ceiling_summary,
@@ -602,7 +603,7 @@ fn build_all_ceiling_responses() -> [String; 8] {
                     build_ceiling_evidence(&issuer_key, &issuer_did, &member_did, &lid, idx, h);
 
                 json!({
-                    "listing_id": lid,
+                    "intent_id": lid,
                     "record_id": rec_id,
                     "envelope": env_json,
                     "issued_at_secs": CANNED_ISSUED_AT_SECS,
@@ -619,9 +620,9 @@ fn build_all_ceiling_responses() -> [String; 8] {
 
 fn two_versions_search_response() -> String {
     let slug = "two-versions-hedge";
-    let lid = listing::derive_listing_id(&listing_owner_did(), slug).unwrap();
+    let lid = intent::derive_intent_id(&offering_owner_did(), slug).unwrap();
 
-    let (rec1, env1_json) = signed_canned_listing(
+    let (rec1, env1_json) = signed_canned_offering(
         slug,
         "Hedge trimming v1",
         "Neat hedges, fortnightly.",
@@ -630,7 +631,7 @@ fn two_versions_search_response() -> String {
         false,
     );
 
-    let (rec2, env2_json) = signed_canned_listing(
+    let (rec2, env2_json) = signed_canned_offering(
         slug,
         "Hedge trimming v2",
         "Neat hedges, fortnightly.",
@@ -640,7 +641,7 @@ fn two_versions_search_response() -> String {
     );
 
     let hit1 = json!({
-        "listing_id": lid,
+        "intent_id": lid,
         "record_id": rec1,
         "envelope": env1_json,
         "issued_at_secs": CANNED_ISSUED_AT_SECS,
@@ -649,7 +650,7 @@ fn two_versions_search_response() -> String {
         "membership": { "credentials": [], "revocations": [], "decisions": [] },
     });
     let hit2 = json!({
-        "listing_id": lid,
+        "intent_id": lid,
         "record_id": rec2,
         "envelope": env2_json,
         "issued_at_secs": CANNED_ISSUED_AT_SECS + 10,
@@ -707,7 +708,7 @@ pub(crate) async fn canned_source_response(target: &str, params: &Value) -> Opti
             "directory.search" => return Some(Value::String(get_ceiling_response(idx))),
             "directory.standing" => json!({
                 "issuer_did": ceiling_issuer_did(idx),
-                "member_did": listing_owner_did(),
+                "member_did": offering_owner_did(),
                 "evidence": json!({ "credentials": [], "revocations": [], "decisions": [] }),
                 "answered_at_secs": CANNED_ISSUED_AT_SECS,
             }),

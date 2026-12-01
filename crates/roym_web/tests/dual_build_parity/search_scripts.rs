@@ -8,7 +8,7 @@ fn extract_hit_ids(res: &Value) -> Vec<String> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|h| h["listing_id"].as_str().unwrap().to_string())
+        .map(|h| h["intent_id"].as_str().unwrap().to_string())
         .collect()
 }
 
@@ -18,33 +18,33 @@ async fn scenario_231_directory_finds_titles_in_every_script_parity() {
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
 
-    // Listing 1: नल वाला (lang: hi)
-    let mut p1 = full_listing_params("hi-pipe", "नल वाला");
+    // Offering 1: नल वाला (lang: hi)
+    let mut p1 = full_offering_params("hi-pipe", "नल वाला");
     p1["lang"] = json!("hi");
     let (_id1, gw1, _gn1) = set_and_get(&h, p1).await;
-    let (pw1, pn1) = publish_signed_listing(&h, gw1["result"]["envelope"].as_str().unwrap()).await;
+    let (pw1, pn1) = publish_signed_offering(&h, gw1["result"]["envelope"].as_str().unwrap()).await;
     assert_eq!(pw1, pn1);
-    let id1 = pw1["result"]["listing_id"].as_str().unwrap().to_string();
+    let id1 = pw1["result"]["intent_id"].as_str().unwrap().to_string();
 
-    // Listing 2: nal wala (lang: hi-Latn)
-    let mut p2 = full_listing_params("latn-pipe", "nal wala");
+    // Offering 2: nal wala (lang: hi-Latn)
+    let mut p2 = full_offering_params("latn-pipe", "nal wala");
     p2["lang"] = json!("hi-Latn");
     let (_id2, gw2, _gn2) = set_and_get(&h, p2).await;
-    let (pw2, pn2) = publish_signed_listing(&h, gw2["result"]["envelope"].as_str().unwrap()).await;
+    let (pw2, pn2) = publish_signed_offering(&h, gw2["result"]["envelope"].as_str().unwrap()).await;
     assert_eq!(pw2, pn2);
-    let id2 = pw2["result"]["listing_id"].as_str().unwrap().to_string();
+    let id2 = pw2["result"]["intent_id"].as_str().unwrap().to_string();
 
-    // Listing 3: சென்னை பிளம்பர் (lang: ta)
-    let mut p3 = full_listing_params("ta-plumber", "சென்னை பிளம்பர்");
+    // Offering 3: சென்னை பிளம்பர் (lang: ta)
+    let mut p3 = full_offering_params("ta-plumber", "சென்னை பிளம்பர்");
     p3["lang"] = json!("ta");
     let (_id3, gw3, _gn3) = set_and_get(&h, p3).await;
-    let (pw3, pn3) = publish_signed_listing(&h, gw3["result"]["envelope"].as_str().unwrap()).await;
+    let (pw3, pn3) = publish_signed_offering(&h, gw3["result"]["envelope"].as_str().unwrap()).await;
     assert_eq!(pw3, pn3);
-    let id3 = pw3["result"]["listing_id"].as_str().unwrap().to_string();
+    let id3 = pw3["result"]["intent_id"].as_str().unwrap().to_string();
 
-    // Listing 4: Hindi listing with an English author translation titled "Lawn
+    // Offering 4: Hindi offering with an English author translation titled "Lawn
     // mowing"
-    let mut p4 = full_listing_params("hi-lawn", "घास काटना");
+    let mut p4 = full_offering_params("hi-lawn", "घास काटना");
     p4["lang"] = json!("hi");
     p4["translations"] = json!([{
         "lang": "en",
@@ -52,22 +52,22 @@ async fn scenario_231_directory_finds_titles_in_every_script_parity() {
         "summary": "Neat lawn cutting."
     }]);
     let (_id4, gw4, _gn4) = set_and_get(&h, p4).await;
-    let (pw4, pn4) = publish_signed_listing(&h, gw4["result"]["envelope"].as_str().unwrap()).await;
+    let (pw4, pn4) = publish_signed_offering(&h, gw4["result"]["envelope"].as_str().unwrap()).await;
     assert_eq!(pw4, pn4);
-    let id4 = pw4["result"]["listing_id"].as_str().unwrap().to_string();
+    let id4 = pw4["result"]["intent_id"].as_str().unwrap().to_string();
 
-    // Listing 5: एक नल (lang: hi)
-    let mut p5 = full_listing_params("hi-one-pipe", "एक नल");
+    // Offering 5: एक नल (lang: hi)
+    let mut p5 = full_offering_params("hi-one-pipe", "एक नल");
     p5["lang"] = json!("hi");
     let (_id5, gw5, _gn5) = set_and_get(&h, p5).await;
-    let (pw5, pn5) = publish_signed_listing(&h, gw5["result"]["envelope"].as_str().unwrap()).await;
+    let (pw5, pn5) = publish_signed_offering(&h, gw5["result"]["envelope"].as_str().unwrap()).await;
     assert_eq!(pw5, pn5);
-    let id5 = pw5["result"]["listing_id"].as_str().unwrap().to_string();
+    let id5 = pw5["result"]["intent_id"].as_str().unwrap().to_string();
 
     let mut expected_first_two = vec![id1.clone(), id2.clone()];
     expected_first_two.sort();
 
-    // Cross-script queries for listings 1 and 2
+    // Cross-script queries for offerings 1 and 2
     for query_text in ["nal wala", "नल वाला", "naal waala"] {
         let (sw, sn) = wire_invoke(
             &h,
@@ -80,11 +80,11 @@ async fn scenario_231_directory_finds_titles_in_every_script_parity() {
         actual.sort();
         assert_eq!(
             actual, expected_first_two,
-            "query '{query_text}' did not find listings 1 and 2"
+            "query '{query_text}' did not find offerings 1 and 2"
         );
     }
 
-    // Tamil queries for listing 3
+    // Tamil queries for offering 3
     for query_text in ["பிளம்பர்", "senai"] {
         let (sw, sn) = wire_invoke(
             &h,
@@ -96,7 +96,7 @@ async fn scenario_231_directory_finds_titles_in_every_script_parity() {
         assert_eq!(
             extract_hit_ids(&sw),
             vec![id3.clone()],
-            "query '{query_text}' did not find listing 3"
+            "query '{query_text}' did not find offering 3"
         );
     }
 

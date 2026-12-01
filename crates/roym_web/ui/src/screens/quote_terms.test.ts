@@ -92,7 +92,7 @@ describe("buildDealTerms", () => {
     expect(slotComms[0].details).toEqual({
       extension: SCHEDULING_EXTENSION,
       schema: SCHEDULING_SLOT_SCHEMA,
-      data: { listing_id: "listing-123", slot_id: "slot-123" },
+      data: { intent_id: "listing-123", slot_id: "slot-123" },
     });
     expect(slotComms[0].window).toEqual({ earliest_secs: 1800000000, latest_secs: 1800003600 });
   });

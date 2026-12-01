@@ -112,17 +112,17 @@ fn parse_member_suspend() {
         "no-shows",
         "--reason",
         "test",
-        "--listing",
-        "lst_1",
+        "--intent",
+        "int_1",
         "--until-secs",
         "123",
     ])
     .unwrap();
     match cmd {
-        MemberCommands::Suspend { member, rule, listing, until_secs, .. } => {
+        MemberCommands::Suspend { member, rule, intent, until_secs, .. } => {
             assert_eq!(member, "did:key:zY");
             assert_eq!(rule, "no-shows");
-            assert_eq!(listing.as_deref(), Some("lst_1"));
+            assert_eq!(intent.as_deref(), Some("int_1"));
             assert_eq!(until_secs, Some(123));
         }
         other => panic!("expected Suspend, got {other:?}"),

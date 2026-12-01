@@ -20,7 +20,7 @@ const FOUND = {
 };
 
 const HINDI_HIT = {
-  listing_id: "lst_hi",
+  intent_id: "int_hi",
   record_id: "rec_hi",
   issuer: "did:key:zListingOwner",
   title: "नल वाला",

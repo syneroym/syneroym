@@ -359,7 +359,7 @@ mod snapshot {
         let now = f.host.now();
         let author = Identity::generate().expect("generate author");
         let author_did = substrate::derive_did_key(&author.public_key());
-        let (c1, _) = slot_commitment("c1", "listing_123", 1_000_000, 1_003_600);
+        let (c1, _) = slot_commitment("c1", "intent_123", 1_000_000, 1_003_600);
         let (quote, rec_id, env) =
             build_and_sign_quote(&author, &f.master_did, vec![c1], now + 3600, now);
         let verdict = verify_quote(&env, now);
@@ -441,7 +441,7 @@ mod late_half {
         let author = Identity::generate().expect("author identity");
         let author_did = substrate::derive_did_key(&author.public_key());
         let now = 1_000_000;
-        let (c1, _) = slot_commitment("c1", "listing_123", now + 1_000, now + 4_600);
+        let (c1, _) = slot_commitment("c1", "intent_123", now + 1_000, now + 4_600);
         let (quote, rec_id, env) =
             build_and_sign_quote(&author, &f.master_did, vec![c1], now + 300, now);
         let verdict = verify_quote(&env, now);

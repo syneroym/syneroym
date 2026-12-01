@@ -1,4 +1,4 @@
-//! The listing owner's offer: one signed record type, a small required core
+//! The offering owner's offer: one signed record type, a small required core
 //! plus seven optional named blocks. An edit is a new envelope carrying
 //! `supersedes`; nothing is rewritten.
 //!
@@ -15,18 +15,18 @@ use crate::{
     area::{self, Area, AreaError},
     deal::{ExtensionRef, MAX_EXTENSION_ID_LEN},
     extension::SCHEDULING_EXTENSION,
+    intent::as_listed::MAX_OFFERING_QUOTE_VALID_SECS,
     lang::{LangTag, TranslationError, check_text, check_translation_langs},
-    listing::as_listed::MAX_LISTING_QUOTE_VALID_SECS,
     money,
     transaction::MIN_QUOTE_LIFETIME_SECS,
 };
 
 pub mod as_listed;
 pub use as_listed::{
-    Acceptance, DEFAULT_INSTANT_CAP, ListingDealTerms, MAX_INSTANT_CAP, PaymentTiming,
+    Acceptance, DEFAULT_INSTANT_CAP, MAX_INSTANT_CAP, OfferingDealTerms, PaymentTiming,
 };
 
-pub const LISTING_VERSION: u32 = 1;
+pub const INTENT_VERSION: u32 = 1;
 pub const MAX_TITLE_LEN: usize = 160;
 pub const MAX_SUMMARY_LEN: usize = 2048;
 pub const MAX_CATEGORIES: usize = 8;
@@ -34,7 +34,7 @@ pub const MAX_SLUG_LEN: usize = 64;
 pub const MAX_CATEGORY_LEN: usize = 64;
 pub use crate::area::MAX_AREAS;
 
-/// A stranger's listing is stored on a directory owner's disk, so every field
+/// A stranger's offering is stored on a directory owner's disk, so every field
 /// has a bound.
 pub const MAX_PAYEE_LEN: usize = 256;
 pub const MAX_PAYMENT_METHODS: usize = 16;
@@ -44,14 +44,14 @@ pub const MAX_SKU_LEN: usize = 64;
 pub const MAX_SERVICE_LIST_ITEMS: usize = 32;
 pub const MAX_SERVICE_LIST_ITEM_LEN: usize = 128;
 
-/// The id prefix, so a listing id can never be mistaken for a record id or
+/// The id prefix, so an offering id can never be mistaken for a record id or
 /// a report id.
-const LISTING_ID_PREFIX: &str = "lst_";
+const INTENT_ID_PREFIX: &str = "int_";
 pub const SLOT_ID_PREFIX: &str = "slot_";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum ListingStatus {
+pub enum IntentStatus {
     Draft,
     Active,
     Withdrawn,
@@ -171,12 +171,12 @@ pub struct ServiceRecordTerms {
     pub issues_fulfilment_receipt: bool,
     /// Seconds; `0` means no stated warranty.
     pub warranty_secs: u64,
-    /// Seconds the listing owner states it retains the record for.
+    /// Seconds the offering owner states it retains the record for.
     pub retention_secs: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ListingTranslation {
+pub struct IntentTranslation {
     pub lang: LangTag,
     pub title: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -184,27 +184,27 @@ pub struct ListingTranslation {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ListingPayload {
-    /// Stable across every version of this listing, content-derived from
+pub struct IntentPayload {
+    /// Stable across every version of this offering, content-derived from
     /// `(issuer, slug)`. A new version supersedes the previous envelope
     /// and keeps this value.
-    pub listing_id: String,
+    pub intent_id: String,
     pub slug: String,
     pub title: String,
     pub summary: String,
     pub lang: LangTag,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub translations: Vec<ListingTranslation>,
+    pub translations: Vec<IntentTranslation>,
     /// Category codes, lowercase `[a-z0-9-]`. Usually from the base taxonomy
     /// (`crate::taxonomy`); a group may use its own code, so `validate` checks
     /// only the shape.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub categories: Vec<String>,
-    /// Under the listing owner's own signature, so a stranger who verifies this
-    /// listing can start a conversation with no directory and no prior
-    /// contact entry.
+    /// Under the offering owner's own signature, so a stranger who verifies
+    /// this offering can start a conversation with no directory and no
+    /// prior contact entry.
     pub conversation_address: String,
-    pub status: ListingStatus,
+    pub status: IntentStatus,
 
     /// The Roym extension that books this offering. Absent for the plain
     /// enquiry flow.
@@ -229,7 +229,7 @@ pub struct ListingPayload {
     #[serde(default, skip_serializing_if = "as_listed::is_default")]
     pub acceptance: Acceptance,
     /// The owner says the offering never runs out, so `instant` is allowed
-    /// even when the listing books no slots.
+    /// even when the offering books no slots.
     #[serde(default, skip_serializing_if = "as_listed::is_false")]
     pub not_limited: bool,
     /// Open instant agreements this offering may hold at one time.
@@ -238,13 +238,13 @@ pub struct ListingPayload {
         skip_serializing_if = "as_listed::is_default_cap"
     )]
     pub instant_cap: u16,
-    /// The texts and validity a quote built from this listing carries.
+    /// The texts and validity a quote built from this offering carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deal_terms: Option<ListingDealTerms>,
+    pub deal_terms: Option<OfferingDealTerms>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum ListingError {
+pub enum IntentError {
     #[error("title is empty")]
     TitleEmpty,
     #[error("title is longer than {MAX_TITLE_LEN} bytes")]
@@ -259,17 +259,17 @@ pub enum ListingError {
     CategoryShape(String),
     #[error("conversation_address is empty")]
     ConversationAddressEmpty,
-    #[error("listing_id is empty")]
-    ListingIdEmpty,
+    #[error("intent_id is empty")]
+    OfferingIdEmpty,
     #[error("currency '{0}' is not a currency code this build knows")]
     CurrencyUnknown(String),
-    #[error("payment terms are required when the listing names an extension")]
+    #[error("payment terms are required when the offering names an extension")]
     PaymentRequired,
     #[error(
         "extension '{0}' is not an id of 1..=32 chars of [a-z0-9-] with a version of 1 or more"
     )]
     ExtensionShape(String),
-    #[error("booking terms are required when the listing names the scheduling extension")]
+    #[error("booking terms are required when the offering names the scheduling extension")]
     BookingRequired,
     #[error("amount_minor is required for a non-quote-only payment model")]
     AmountMinorRequired,
@@ -301,18 +301,18 @@ pub enum ListingError {
     InstantNotAllowed { reason: &'static str },
     #[error("instant_cap must be 1..={MAX_INSTANT_CAP}, got {0}")]
     InstantCapRange(u16),
-    #[error("deal terms texts must use the listing's language and translation languages")]
+    #[error("deal terms texts must use the offering's language and translation languages")]
     DealTermsLanguages,
     #[error(
-        "quote_valid_secs must be {MIN_QUOTE_LIFETIME_SECS}..={MAX_LISTING_QUOTE_VALID_SECS}, got \
-         {0}"
+        "quote_valid_secs must be {MIN_QUOTE_LIFETIME_SECS}..={MAX_OFFERING_QUOTE_VALID_SECS}, \
+         got {0}"
     )]
     QuoteValidRange(u64),
     #[error(transparent)]
     Translation(#[from] TranslationError),
 }
 
-impl ListingError {
+impl IntentError {
     /// The stable code a client reads in `error.data.code`. Only the
     /// refusals about the extension and the as-listed fields have one; the
     /// others are a message only.
@@ -347,62 +347,62 @@ pub(crate) fn valid_token(s: &str, max: usize) -> bool {
     !s.is_empty() && s.len() <= max && s.chars().all(is_slug_char)
 }
 
-impl ListingPayload {
-    pub fn validate(&self) -> Result<(), ListingError> {
-        if self.listing_id.is_empty() {
-            return Err(ListingError::ListingIdEmpty);
+impl IntentPayload {
+    pub fn validate(&self) -> Result<(), IntentError> {
+        if self.intent_id.is_empty() {
+            return Err(IntentError::OfferingIdEmpty);
         }
         if self.title.trim().is_empty() {
-            return Err(ListingError::TitleEmpty);
+            return Err(IntentError::TitleEmpty);
         }
         if self.title.len() > MAX_TITLE_LEN {
-            return Err(ListingError::TitleTooLong);
+            return Err(IntentError::TitleTooLong);
         }
         if self.summary.len() > MAX_SUMMARY_LEN {
-            return Err(ListingError::SummaryTooLong);
+            return Err(IntentError::SummaryTooLong);
         }
         if !valid_token(&self.slug, MAX_SLUG_LEN) {
-            return Err(ListingError::SlugShape(self.slug.clone()));
+            return Err(IntentError::SlugShape(self.slug.clone()));
         }
         if self.conversation_address.trim().is_empty() {
-            return Err(ListingError::ConversationAddressEmpty);
+            return Err(IntentError::ConversationAddressEmpty);
         }
         if self.categories.len() > MAX_CATEGORIES {
-            return Err(ListingError::TooManyCategories);
+            return Err(IntentError::TooManyCategories);
         }
         for c in &self.categories {
             if !valid_token(c, MAX_CATEGORY_LEN) {
-                return Err(ListingError::CategoryShape(c.clone()));
+                return Err(IntentError::CategoryShape(c.clone()));
             }
         }
 
         self.validate_extension()?;
         match &self.payment {
-            None if self.extension.is_some() => return Err(ListingError::PaymentRequired),
+            None if self.extension.is_some() => return Err(IntentError::PaymentRequired),
             None => {}
             Some(p) => {
                 if money::currency_minor_exponent(&p.currency).is_none() {
-                    return Err(ListingError::CurrencyUnknown(p.currency.clone()));
+                    return Err(IntentError::CurrencyUnknown(p.currency.clone()));
                 }
                 match p.model {
                     PaymentModel::QuoteOnly if p.amount_minor.is_some() => {
-                        return Err(ListingError::AmountMinorForbidden);
+                        return Err(IntentError::AmountMinorForbidden);
                     }
                     PaymentModel::QuoteOnly => {}
                     _ if p.amount_minor.is_none() => {
-                        return Err(ListingError::AmountMinorRequired);
+                        return Err(IntentError::AmountMinorRequired);
                     }
                     _ => {}
                 }
                 if p.payee.len() > MAX_PAYEE_LEN {
-                    return Err(ListingError::PayeeTooLong);
+                    return Err(IntentError::PayeeTooLong);
                 }
                 if p.methods.len() > MAX_PAYMENT_METHODS {
-                    return Err(ListingError::TooManyPaymentMethods);
+                    return Err(IntentError::TooManyPaymentMethods);
                 }
                 for m in &p.methods {
                     if !valid_token(m, MAX_PAYMENT_METHOD_LEN) {
-                        return Err(ListingError::PaymentMethodShape(m.clone()));
+                        return Err(IntentError::PaymentMethodShape(m.clone()));
                     }
                 }
             }
@@ -410,10 +410,10 @@ impl ListingPayload {
 
         if let Some(prod) = &self.product {
             if !valid_token(&prod.unit, MAX_UNIT_LEN) {
-                return Err(ListingError::UnitShape(prod.unit.clone()));
+                return Err(IntentError::UnitShape(prod.unit.clone()));
             }
             if prod.sku.as_ref().is_some_and(|s| s.len() > MAX_SKU_LEN) {
-                return Err(ListingError::SkuTooLong);
+                return Err(IntentError::SkuTooLong);
             }
         }
 
@@ -424,11 +424,11 @@ impl ListingPayload {
                 ("prerequisites", &svc.prerequisites),
             ] {
                 if list.len() > MAX_SERVICE_LIST_ITEMS {
-                    return Err(ListingError::ServiceListTooLong(name));
+                    return Err(IntentError::ServiceListTooLong(name));
                 }
                 for item in list.iter() {
                     if item.len() > MAX_SERVICE_LIST_ITEM_LEN {
-                        return Err(ListingError::ServiceListItemTooLong(name));
+                        return Err(IntentError::ServiceListItemTooLong(name));
                     }
                 }
             }
@@ -442,22 +442,23 @@ impl ListingPayload {
         Ok(())
     }
 
-    /// The shape of the extension a listing names. A stranger's directory runs
-    /// this too, so it needs no registry: the one rule on an id is a constant.
-    fn validate_extension(&self) -> Result<(), ListingError> {
+    /// The shape of the extension an offering names. A stranger's directory
+    /// runs this too, so it needs no registry: the one rule on an id is a
+    /// constant.
+    fn validate_extension(&self) -> Result<(), IntentError> {
         let Some(ext) = &self.extension else {
             return Ok(());
         };
         if !valid_token(&ext.id, MAX_EXTENSION_ID_LEN) || ext.version == 0 {
-            return Err(ListingError::ExtensionShape(ext.id.clone()));
+            return Err(IntentError::ExtensionShape(ext.id.clone()));
         }
         if ext.id == SCHEDULING_EXTENSION && self.booking.is_none() {
-            return Err(ListingError::BookingRequired);
+            return Err(IntentError::BookingRequired);
         }
         Ok(())
     }
 
-    fn validate_translations(&self) -> Result<(), ListingError> {
+    fn validate_translations(&self) -> Result<(), IntentError> {
         if !self.translations.is_empty() {
             check_translation_langs(&self.lang, self.translations.iter().map(|t| &t.lang))?;
             for t in &self.translations {
@@ -468,10 +469,10 @@ impl ListingPayload {
         Ok(())
     }
 
-    fn validate_location(&self) -> Result<(), ListingError> {
+    fn validate_location(&self) -> Result<(), IntentError> {
         if let Some(loc) = &self.location {
             if loc.service_area.len() > MAX_AREAS {
-                return Err(ListingError::TooManyAreas);
+                return Err(IntentError::TooManyAreas);
             }
             for a in &loc.service_area {
                 a.validate()?;
@@ -480,12 +481,12 @@ impl ListingPayload {
         Ok(())
     }
 
-    fn validate_relationship(&self) -> Result<(), ListingError> {
+    fn validate_relationship(&self) -> Result<(), IntentError> {
         if let Some(rel) = &self.relationship {
             match (&rel.open_to, &rel.member_of) {
-                (OpenTo::Members, None) => return Err(ListingError::MemberOfRequired),
+                (OpenTo::Members, None) => return Err(IntentError::MemberOfRequired),
                 (_, Some(did)) if !crate::person::is_did_key(did) => {
-                    return Err(ListingError::MemberOfNotDid(did.clone()));
+                    return Err(IntentError::MemberOfNotDid(did.clone()));
                 }
                 _ => {}
             }
@@ -494,25 +495,25 @@ impl ListingPayload {
     }
 }
 
-/// `content_digest("lst_", {"issuer": issuer, "slug": slug})`. A clock-free
+/// `content_digest("int_", {"issuer": issuer, "slug": slug})`. A clock-free
 /// identifier: the same content produces the same id on every call and on
-/// both builds, and a second `listing.create` for the same slug is the
+/// both builds, and a second `intent.set` for the same slug is the
 /// edit path, not a duplicate.
-pub fn derive_listing_id(issuer: &str, slug: &str) -> Result<String, EnvelopeError> {
-    content_digest(LISTING_ID_PREFIX, &json!({ "issuer": issuer, "slug": slug }))
+pub fn derive_intent_id(issuer: &str, slug: &str) -> Result<String, EnvelopeError> {
+    content_digest(INTENT_ID_PREFIX, &json!({ "issuer": issuer, "slug": slug }))
 }
 
 /// One definition for the slot id, shared by the catalog that stores the
 /// slot and the quote that names it, so a searcher can re-derive it from
 /// signed fields.
 pub fn derive_slot_id(
-    listing_id: &str,
+    intent_id: &str,
     start_secs: u64,
     end_secs: u64,
 ) -> Result<String, EnvelopeError> {
     content_digest(
         SLOT_ID_PREFIX,
-        &json!({ "listing_id": listing_id, "start_secs": start_secs, "end_secs": end_secs }),
+        &json!({ "intent_id": intent_id, "start_secs": start_secs, "end_secs": end_secs }),
     )
 }
 
@@ -549,12 +550,12 @@ pub fn slug_from_title(title: &str) -> Option<String> {
 /// `area` for it.
 pub use area::bounding_box;
 
-/// One verification body, shared by `catalog.listing.verify` and the
-/// directory client -- so a stranger's listing is never verified twice by
+/// One verification body, shared by `catalog.intent.verify` and the
+/// directory client -- so a stranger's offering is never verified twice by
 /// two copies of the same logic that could quietly disagree. Pure: no
 /// host, no storage.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ListingVerdict {
+pub struct IntentVerdict {
     pub verified: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
@@ -564,7 +565,7 @@ pub struct ListingVerdict {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revocation_status: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub listing_id: Option<String>,
+    pub intent_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub record_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -572,25 +573,25 @@ pub struct ListingVerdict {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conversation_address: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub status: Option<ListingStatus>,
+    pub status: Option<IntentStatus>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub issued_at_secs: Option<u64>,
     /// The envelope's own `supersedes` -- the prior version's `record_id`,
-    /// when this one is an edit. `None` for a listing's first version, or
+    /// when this one is an edit. `None` for an offering's first version, or
     /// when `verified` is `false`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub supersedes: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub payload: Option<ListingPayload>,
+    pub payload: Option<IntentPayload>,
 }
 
-impl ListingVerdict {
+impl IntentVerdict {
     fn refused(reason: impl Into<String>) -> Self {
         Self {
             verified: false,
             reason: Some(reason.into()),
             revocation_status: None,
-            listing_id: None,
+            intent_id: None,
             record_id: None,
             issuer: None,
             conversation_address: None,
@@ -614,42 +615,41 @@ pub fn revocation_status_word(status: crate::record::RevocationStatus) -> String
     .to_string()
 }
 
-/// Checks a signed `listing` envelope on the caller's own node: signature,
-/// record shape, `listing_id` derivability, and payload validity. Never
+/// Checks a signed `offering` envelope on the caller's own node: signature,
+/// record shape, `intent_id` derivability, and payload validity. Never
 /// consults a directory's own claim about any of this -- the searcher's
 /// own node is the only party whose verdict counts.
 #[must_use]
-pub fn verify_envelope(envelope: &str, now_secs: u64) -> ListingVerdict {
+pub fn verify_envelope(envelope: &str, now_secs: u64) -> IntentVerdict {
     let verified =
         match crate::record::verify_json(envelope, &crate::record::VerifyOptions::new(now_secs)) {
             Ok(v) => v,
-            Err(e) => return ListingVerdict::refused(e.to_string()),
+            Err(e) => return IntentVerdict::refused(e.to_string()),
         };
-    if verified.record_type != crate::record::RECORD_LISTING || verified.version != LISTING_VERSION
-    {
-        return ListingVerdict::refused("not a listing record this build understands");
+    if verified.record_type != crate::record::RECORD_INTENT || verified.version != INTENT_VERSION {
+        return IntentVerdict::refused("not an intent record this build understands");
     }
-    let payload: ListingPayload = match serde_json::from_value(verified.payload.clone()) {
+    let payload: IntentPayload = match serde_json::from_value(verified.payload.clone()) {
         Ok(p) => p,
-        Err(e) => return ListingVerdict::refused(format!("payload: {e}")),
+        Err(e) => return IntentVerdict::refused(format!("payload: {e}")),
     };
     if let Err(e) = payload.validate() {
-        return ListingVerdict::refused(e.to_string());
+        return IntentVerdict::refused(e.to_string());
     }
-    let expected_id = match derive_listing_id(&verified.issuer, &payload.slug) {
+    let expected_id = match derive_intent_id(&verified.issuer, &payload.slug) {
         Ok(id) => id,
-        Err(e) => return ListingVerdict::refused(e.to_string()),
+        Err(e) => return IntentVerdict::refused(e.to_string()),
     };
-    if payload.listing_id != expected_id {
-        return ListingVerdict::refused(
-            "listing_id is not derivable from the signature's own issuer",
+    if payload.intent_id != expected_id {
+        return IntentVerdict::refused(
+            "intent_id is not derivable from the signature's own issuer",
         );
     }
-    ListingVerdict {
+    IntentVerdict {
         verified: true,
         reason: None,
         revocation_status: Some(revocation_status_word(verified.revocation_status)),
-        listing_id: Some(payload.listing_id.clone()),
+        intent_id: Some(payload.intent_id.clone()),
         record_id: Some(verified.record_id.clone()),
         issuer: Some(verified.issuer.clone()),
         conversation_address: Some(payload.conversation_address.clone()),

@@ -7,7 +7,7 @@ use syneroym_roym_core::{
     directory::{Member, SearchQuery, SynOrgSettings},
     method::{
         MethodInfo, NoParams, PingOutput, PublicationLimitsInput, Reply, WireNoParams,
-        catalog::ListingKeyInput,
+        catalog::IntentKeyInput,
         directory::{
             DirectoryInfoOutput, PublishInput, PublishOutput, SearchOutput, StandingInput,
             StandingOutput,
@@ -52,7 +52,7 @@ syneroym_roym_core::service_methods! {
     "member.remove": synorg::member_remove [app::DidInput => app::RemovedOutput],
     "member.list": synorg::member_list [NoParams => synorg::MemberListOutput],
     "directory.publish": publication_ops::publish [PublishInput => PublishOutput],
-    "directory.unpublish": publication_ops::unpublish [ListingKeyInput => publication_ops::UnpublishOutput],
+    "directory.unpublish": publication_ops::unpublish [IntentKeyInput => publication_ops::UnpublishOutput],
     "directory.publications": publication_ops::publications [NoParams => publication_ops::PublicationsOutput],
     "directory.search": search_ops::search [SearchQuery => SearchOutput],
     "directory.limits": publication_ops::limits [NoParams => PublicationLimits],
@@ -77,7 +77,7 @@ syneroym_roym_core::service_methods! {
     "directory.check-standing": held::check_standing [held::CheckStandingInput => held::CheckStandingOutput],
     "directory.memberships": held::memberships [app::MemberFilterInput => held::MembershipsOutput],
     // Not `publication_ops::publish` -- this fetches one of this node's own
-    // catalog listings and calls `directory.publish` on a remote source;
+    // catalog offerings and calls `directory.publish` on a remote source;
     // `publication_ops::publish` is the inbound side that remote call lands on.
     "directory.publish-to-source": client_sources::publish_to_source [client_sources::PublishToSourceInput => PublishOutput],
     "directory.signing-status": signing_status [NoParams => SigningStatusOutput],

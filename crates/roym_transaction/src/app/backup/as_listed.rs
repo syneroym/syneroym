@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use serde_json::Value;
-use syneroym_roym_core::{envelope::Response, listing, transaction::Answers};
+use syneroym_roym_core::{envelope::Response, intent, transaction::Answers};
 
 use super::{
     super::{
@@ -43,7 +43,7 @@ pub(super) fn validate_as_listed(
                 row.enquiry_record_id
             )));
         }
-        let verdict = listing::verify_envelope(&row.envelope, now);
+        let verdict = intent::verify_envelope(&row.envelope, now);
         if !verdict.verified {
             return Err(Response::invalid_params(format!(
                 "as_listed '{id}': offering does not verify: {:?}",

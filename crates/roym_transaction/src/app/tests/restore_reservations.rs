@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use syneroym_roym_core::{
-    backup::ImportInput, listing::derive_slot_id, method::NoParams, progress::CancelReason,
+    backup::ImportInput, intent::derive_slot_id, method::NoParams, progress::CancelReason,
     transaction::DealRole,
 };
 
@@ -18,7 +18,7 @@ use crate::app::{
 
 /// The slot of `slot_deal`'s booking `c1`.
 fn slot_of(deal: &StepDeal) -> String {
-    derive_slot_id("listing_1", deal.agreed_at + 1000, deal.agreed_at + 4600).expect("slot id")
+    derive_slot_id("intent_1", deal.agreed_at + 1000, deal.agreed_at + 4600).expect("slot id")
 }
 
 async fn restore_into_new_node(

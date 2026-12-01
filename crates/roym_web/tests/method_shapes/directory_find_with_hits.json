@@ -9,7 +9,7 @@
       "conversation_address": "string",
       "issuer": "string",
       "lang": "string",
-      "listing_id": "string",
+      "intent_id": "string",
       "record_id": "string",
       "revocation_status": "unknown",
       "sources": [
@@ -62,7 +62,7 @@
   ],
   "refused": [
     {
-      "listing_id": "string",
+      "intent_id": "string",
       "reason": "string",
       "sources": [
         "string"

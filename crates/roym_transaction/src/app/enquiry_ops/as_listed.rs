@@ -8,8 +8,8 @@ use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     as_listed::{self, AsListed, MAX_CONSENT_SECS, NotComplete, SlotChoice},
     envelope::Response,
+    intent::{self, IntentPayload},
     lang::LangTag,
-    listing::{self, ListingPayload},
     method::{SiblingError, call_sibling},
     services,
     transaction::EnquiryPayload,
@@ -37,7 +37,7 @@ pub struct AsListedInput {
 
 /// One tap, checked against the offering it names.
 pub(crate) struct Resolved {
-    pub(crate) listing: ListingPayload,
+    pub(crate) offering: IntentPayload,
     /// The offering version as the hit gave it, kept whole for the automatic
     /// acceptance to verify again.
     pub(crate) envelope: String,
@@ -52,7 +52,7 @@ pub(crate) struct Resolved {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct AsListedRow {
     pub(crate) enquiry_record_id: String,
-    pub(crate) listing_id: String,
+    pub(crate) intent_id: String,
     pub(crate) conversation: String,
     pub(crate) envelope: String,
     pub(crate) record_id: String,
@@ -90,7 +90,7 @@ pub(crate) async fn resolve<H: AppHost>(
     owner: &str,
     now: u64,
 ) -> Result<Resolved, Response> {
-    let verdict = listing::verify_envelope(&input.envelope, now);
+    let verdict = intent::verify_envelope(&input.envelope, now);
     let Some(payload) = verdict.payload else {
         return Err(refusal("as-listed-not-complete", "the offering does not verify"));
     };
@@ -99,7 +99,7 @@ pub(crate) async fn resolve<H: AppHost>(
     };
     if issuer == owner {
         return Err(refusal(
-            "as-listed-own-listing",
+            "as-listed-own-offering",
             "this node's owner issued the offering, so the enquiry would be to itself",
         ));
     }
@@ -126,15 +126,15 @@ pub(crate) async fn resolve<H: AppHost>(
         variant: None,
         valid_until_secs: now.saturating_add(input.valid_for_secs),
     };
-    if let Err(e) = consent.validate(Some(&payload.listing_id)) {
+    if let Err(e) = consent.validate(Some(&payload.intent_id)) {
         return Err(refusal("as-listed-not-complete", &e.to_string()));
     }
-    if let Err(e) = as_listed::terms_from_listing(&payload, &issuer, &consent, now) {
+    if let Err(e) = as_listed::terms_from_offering(&payload, &issuer, &consent, now) {
         return Err(as_listed_refusal(e));
     }
 
     Ok(Resolved {
-        listing: payload,
+        offering: payload,
         envelope: input.envelope.clone(),
         consent,
         viewed_lang: input.viewed_lang.clone(),
@@ -143,7 +143,7 @@ pub(crate) async fn resolve<H: AppHost>(
 }
 
 /// Stores the tap's row, keyed by the enquiry's record id. The payload is
-/// read from the signed enquiry so the listing and the consent cannot drift
+/// read from the signed enquiry so the offering and the consent cannot drift
 /// from what was signed.
 pub(crate) async fn store<H: AppHost>(
     host: &H,
@@ -158,7 +158,7 @@ pub(crate) async fn store<H: AppHost>(
         .ok_or_else(|| Response::internal_error("an as-listed enquiry lost its consent"))?;
     let row = AsListedRow {
         enquiry_record_id: record_id.to_string(),
-        listing_id: resolved.listing.listing_id,
+        intent_id: resolved.offering.intent_id,
         conversation: payload.conversation.clone(),
         envelope: resolved.envelope,
         record_id: consent.record_id.clone(),
@@ -174,7 +174,7 @@ pub(crate) async fn store<H: AppHost>(
     put_row(host, AS_LISTED, record_id, &row).await.map_err(Response::internal_error)
 }
 
-/// The refusal `terms_from_listing` gave, as `enquiry.set` reports it.
+/// The refusal `terms_from_offering` gave, as `enquiry.set` reports it.
 fn as_listed_refusal(e: NotComplete) -> Response {
     Response::invalid_params(format!("as-listed-not-complete: {}", e.code()))
         .with_data(json!({ "code": "as-listed-not-complete", "reason": e.code() }))

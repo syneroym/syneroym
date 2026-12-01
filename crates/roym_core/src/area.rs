@@ -1,4 +1,4 @@
-//! Where a listing applies. Micro-degrees (1e-6 deg, about 11 cm) because
+//! Where an offering applies. Micro-degrees (1e-6 deg, about 11 cm) because
 //! a signed payload may hold no number that is not an integer: the
 //! canonical encoding is only reproducible for integers, so the host
 //! refuses a decimal before it signs.
@@ -14,7 +14,7 @@ pub const LON_E6_MAX: i64 = 180_000_000;
 /// so anything beyond this is a mistake, not a wider area.
 pub const MAX_RADIUS_M: u64 = 40_075_000;
 /// N-2: a stranger's bytes sit on a SynOrg owner's disk once a directory
-/// replicates a listing, and an unbounded label is an unbounded field like
+/// replicates an offering, and an unbounded label is an unbounded field like
 /// any other.
 pub const MAX_NAMED_LABEL_LEN: usize = 128;
 
@@ -23,7 +23,8 @@ pub const MAX_NAMED_LABEL_LEN: usize = 128;
 pub enum Area {
     /// What an index wants.
     Bbox { min_lat_e6: i64, min_lon_e6: i64, max_lat_e6: i64, max_lon_e6: i64 },
-    /// What a listing owner actually thinks in: "I travel this far from here".
+    /// What an offering owner actually thinks in: "I travel this far from
+    /// here".
     Circle { lat_e6: i64, lon_e6: i64, radius_m: u64 },
     /// What a person reads. Never queried geometrically.
     Named {
@@ -127,7 +128,7 @@ const M_PER_LAT_DEG: f64 = 110_000.0;
 /// positive a later exact check drops. The one case it can miss is a
 /// circle whose longitude span crosses the antimeridian (about +/-180
 /// deg): the span is clamped to `LON_E6_MIN`/`LON_E6_MAX` here rather than
-/// wrapped, so a listing just across the date line is not a candidate.
+/// wrapped, so an offering just across the date line is not a candidate.
 /// `approx_distance_m` shares the same non-wrapping model, so the sieve
 /// and the exact check at least agree. Real antimeridian support is
 /// tracked in the deferred backlog.

@@ -47,7 +47,7 @@ const VERDICTS: Record<string, MembershipVerdict> = {
   suspendedListing: {
     state: "suspended",
     decision_record_id: "rec_d",
-    scope: { kind: "listing", listing_id: "lst_x" },
+    scope: { kind: "intent", intent_id: "int_x" },
     rule: "r2",
     reason: "",
     since_secs: NOW - DAY,

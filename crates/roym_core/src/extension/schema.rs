@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::listing;
+use crate::intent;
 
 #[cfg(test)]
 mod tests;
@@ -25,7 +25,7 @@ pub enum FieldType {
     Text,
     /// Free text with line breaks.
     LongText,
-    /// An identifier with no language, such as a listing id.
+    /// An identifier with no language, such as an offering id.
     Code,
     Number,
     /// Integer minor units of the deal's currency, at least 0.
@@ -76,7 +76,7 @@ pub struct Field {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Check {
-    /// `slot_id` is derived from `listing_id` and the commitment's window.
+    /// `slot_id` is derived from `intent_id` and the commitment's window.
     SlotMatchesWindow,
 }
 
@@ -227,7 +227,7 @@ fn check_choices(field: &Field) -> Result<(), String> {
         (FieldType::Choice, Some(choices)) if !choices.is_empty() => {
             let mut seen = Vec::with_capacity(choices.len());
             for choice in choices {
-                if !listing::valid_token(choice, MAX_CHOICE_LEN) {
+                if !intent::valid_token(choice, MAX_CHOICE_LEN) {
                     return Err(format!("field '{name}': choice '{choice}' is not a code"));
                 }
                 if seen.contains(&choice) {

@@ -13,7 +13,7 @@ use crate::{
 pub const MAX_WIDGET_SCAN_MESSAGES: usize = 1_000;
 /// The Hub's page is 200 messages, so it never asks for more widgets.
 pub const MAX_LISTED_WIDGET_IDS: usize = 200;
-/// Output cap when listing widgets without ids (e.g. roymctl).
+/// Output cap when offering widgets without ids (e.g. roymctl).
 pub const MAX_UNFILTERED_WIDGETS: usize = 50;
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]

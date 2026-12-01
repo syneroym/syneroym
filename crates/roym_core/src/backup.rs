@@ -21,7 +21,7 @@ pub const SECTION_BLOCKS: &str = "blocks";
 pub const SECTION_REPORTS: &str = "reports";
 pub const SECTION_CONVERSATIONS: &str = "conversations";
 pub const SECTION_MESSAGES: &str = "messages";
-pub const SECTION_LISTINGS: &str = "listings";
+pub const SECTION_INTENTS: &str = "intents";
 pub const SECTION_AVAILABILITY: &str = "availability";
 pub const SECTION_RESERVATIONS: &str = "reservations";
 pub const SECTION_SYNORG: &str = "synorg";
@@ -449,7 +449,7 @@ mod tests {
         for section in [
             SECTION_CONVERSATIONS,
             SECTION_MESSAGES,
-            SECTION_LISTINGS,
+            SECTION_INTENTS,
             SECTION_AVAILABILITY,
             SECTION_SYNORG,
             SECTION_MEMBERS,
@@ -490,13 +490,13 @@ mod tests {
     #[test]
     fn new_bundle_digests_every_section_and_passes_integrity() {
         let sections = BTreeMap::from([
-            (SECTION_LISTINGS.to_string(), vec![json!({ "id": "l1", "payload": {} })]),
+            (SECTION_INTENTS.to_string(), vec![json!({ "id": "l1", "payload": {} })]),
             (SECTION_AVAILABILITY.to_string(), vec![]),
         ]);
         let b = Bundle::new("did:key:z6M123".to_string(), 3, sections).unwrap();
         assert_eq!(b.manifest.bundle_version, BUNDLE_VERSION);
-        assert_eq!(b.manifest.sections[SECTION_LISTINGS].schema_version, 3);
-        assert_eq!(b.manifest.sections[SECTION_LISTINGS].record_count, 1);
+        assert_eq!(b.manifest.sections[SECTION_INTENTS].schema_version, 3);
+        assert_eq!(b.manifest.sections[SECTION_INTENTS].record_count, 1);
         assert_eq!(b.manifest.sections[SECTION_AVAILABILITY].record_count, 0);
         assert!(b.manifest_signature.is_none());
         assert!(b.check_integrity().is_ok());
@@ -508,14 +508,14 @@ mod tests {
         host.push_query_page(page(vec![row("l1", br#"{"t":1}"#), row("bad", b"not json")], None));
         let sections = collect_sections(
             &host,
-            &[(SECTION_LISTINGS, "listings"), (SECTION_AVAILABILITY, "availability")],
+            &[(SECTION_INTENTS, "intents"), (SECTION_AVAILABILITY, "availability")],
         )
         .await
         .unwrap();
-        assert_eq!(sections[SECTION_LISTINGS], [json!({ "id": "l1", "payload": { "t": 1 } })]);
+        assert_eq!(sections[SECTION_INTENTS], [json!({ "id": "l1", "payload": { "t": 1 } })]);
         assert!(sections[SECTION_AVAILABILITY].is_empty());
         let collections: Vec<String> = host.queries().into_iter().map(|(c, _)| c).collect();
-        assert_eq!(collections, ["listings", "availability"]);
+        assert_eq!(collections, ["intents", "availability"]);
     }
 
     #[tokio::test]

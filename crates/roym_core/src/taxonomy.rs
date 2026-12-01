@@ -8,13 +8,13 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
 
-use crate::listing::{self, MAX_CATEGORY_LEN, MAX_PAYMENT_METHOD_LEN, MAX_UNIT_LEN};
+use crate::intent::{self, MAX_CATEGORY_LEN, MAX_PAYMENT_METHOD_LEN, MAX_UNIT_LEN};
 
 const MAX_ATTRIBUTE_LEN: usize = 64;
 const MAX_CHOICE_LEN: usize = 64;
 
 /// The base taxonomy that the Roym project keeps. A record may also
-/// carry a code that is not here; `ListingPayload::validate` checks only
+/// carry a code that is not here; `IntentPayload::validate` checks only
 /// the shape of a code.
 pub const BASE_JSON: &str = include_str!("../taxonomy/base.json");
 
@@ -101,7 +101,7 @@ fn validate_categories(categories: &[CategoryDef]) -> Result<(), TaxonomyError> 
     let mut child_counts = HashMap::new();
 
     for (idx, cat) in categories.iter().enumerate() {
-        if !listing::valid_token(&cat.code, MAX_CATEGORY_LEN) {
+        if !intent::valid_token(&cat.code, MAX_CATEGORY_LEN) {
             return Err(TaxonomyError::CodeShape { kind: "category", code: cat.code.clone() });
         }
         if indices.insert(cat.code.as_str(), (idx, cat.parent.as_deref())).is_some() {
@@ -149,7 +149,7 @@ fn validate_categories(categories: &[CategoryDef]) -> Result<(), TaxonomyError> 
 fn check_codes(kind: &'static str, codes: &[String], max: usize) -> Result<(), TaxonomyError> {
     let mut seen = HashSet::new();
     for code in codes {
-        if !listing::valid_token(code, max) {
+        if !intent::valid_token(code, max) {
             return Err(TaxonomyError::CodeShape { kind, code: code.clone() });
         }
         if !seen.insert(code.as_str()) {
@@ -177,7 +177,7 @@ fn validate_attributes(
     let unit_set: HashSet<&str> = units.iter().map(String::as_str).collect();
 
     for attr in attributes {
-        if !listing::valid_token(&attr.code, MAX_ATTRIBUTE_LEN) {
+        if !intent::valid_token(&attr.code, MAX_ATTRIBUTE_LEN) {
             return Err(TaxonomyError::CodeShape { kind: "attribute", code: attr.code.clone() });
         }
         if !seen_attrs.insert(attr.code.as_str()) {

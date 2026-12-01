@@ -101,24 +101,24 @@ fn search_query_ignores_an_unknown_key_and_refuses_an_unknown_open_to_word() {
 #[test]
 fn publish_output_writes_both_shapes_and_reads_them_back() {
     let p_published = PublishOutput {
-        listing_id: "listing-1".to_string(),
+        intent_id: "offering-1".to_string(),
         record_id: Some("record-1".to_string()),
         withdrawn: None,
     };
     let val_pub = serde_json::to_value(&p_published).unwrap();
-    assert_eq!(val_pub["listing_id"], "listing-1");
+    assert_eq!(val_pub["intent_id"], "offering-1");
     assert_eq!(val_pub["record_id"], "record-1");
     assert!(val_pub.get("withdrawn").is_none());
     let read_pub: PublishOutput = serde_json::from_value(val_pub).unwrap();
     assert_eq!(read_pub, p_published);
 
     let p_withdrawn = PublishOutput {
-        listing_id: "listing-2".to_string(),
+        intent_id: "offering-2".to_string(),
         record_id: None,
         withdrawn: Some(true),
     };
     let val_withdrawn = serde_json::to_value(&p_withdrawn).unwrap();
-    assert_eq!(val_withdrawn["listing_id"], "listing-2");
+    assert_eq!(val_withdrawn["intent_id"], "offering-2");
     assert!(val_withdrawn.get("record_id").is_none());
     assert_eq!(val_withdrawn["withdrawn"], true);
     let read_withdrawn: PublishOutput = serde_json::from_value(val_withdrawn).unwrap();

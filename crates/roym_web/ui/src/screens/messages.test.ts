@@ -787,7 +787,7 @@ describe("request form category picker reset", () => {
     const host = document.createElement("div");
     await renderMessages(host, undefined, {
       conversationId: "conv-bob",
-      preFill: { listingId: "lst_gardening_1", categories: ["gardening"] },
+      preFill: { listingId: "int_gardening_1", categories: ["gardening"] },
     });
 
     // The thread is rendered and request form is already open
@@ -798,7 +798,7 @@ describe("request form category picker reset", () => {
     // Listing input is pre-filled with the listing id from the verified envelope
     const listingInput = host.querySelector<HTMLInputElement>(".request-listing-input")!;
     expect(listingInput).not.toBeNull();
-    expect(listingInput.value).toBe("lst_gardening_1");
+    expect(listingInput.value).toBe("int_gardening_1");
 
     // Category picker has the listing category pre-selected
     const chip = host.querySelector<HTMLElement>('.request-cats-input .picker-chip[data-code="gardening"]');
@@ -816,7 +816,7 @@ describe("request form category picker reset", () => {
 
     await vi.waitFor(() => expect(sentEnquiry).toBeDefined());
     expect(sentEnquiry?.conversation).toBe("conv-bob");
-    expect(sentEnquiry?.listing_id).toBe("lst_gardening_1");
+    expect(sentEnquiry?.intent_id).toBe("int_gardening_1");
     expect(sentEnquiry?.categories).toEqual(["gardening"]);
     expect((sentEnquiry?.description as { text?: string })?.text).toBe("Need hedge trimming");
 

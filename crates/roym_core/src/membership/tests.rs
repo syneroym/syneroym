@@ -148,7 +148,7 @@ fn base_input<'a>(issuer: &'a str, member_did: &'a str, now: u64) -> CheckInput<
     CheckInput {
         pinned_issuer: Some(issuer),
         member_did,
-        listing: None,
+        offering: None,
         now_secs: now,
         evidence_as_of_secs: now,
     }
@@ -180,7 +180,7 @@ fn no_pinned_issuer_is_unknown() {
     let input = CheckInput {
         pinned_issuer: None,
         member_did: &member,
-        listing: None,
+        offering: None,
         now_secs: 0,
         evidence_as_of_secs: 0,
     };
@@ -416,7 +416,7 @@ fn a_suspension_whose_until_secs_has_already_passed_no_longer_applies() {
 }
 
 #[test]
-fn a_listing_scoped_suspension_hides_only_that_listing() {
+fn an_offering_scoped_suspension_hides_only_that_offering() {
     let (issuer_key, issuer_did) = generate();
     let member = did();
     let now = 1_000_000;
@@ -427,8 +427,8 @@ fn a_listing_scoped_suspension_hides_only_that_listing() {
         &issuer_did,
         &member,
         ModerationAction::Suspend,
-        ModerationScope::Listing { listing_id: "lst_a".to_string() },
-        "bad-listing",
+        ModerationScope::Intent { intent_id: "int_a".to_string() },
+        "bad-offering",
         None,
         now + 1,
         None,
@@ -439,14 +439,14 @@ fn a_listing_scoped_suspension_hides_only_that_listing() {
         ..Default::default()
     };
 
-    let listing_a = ListingRef { listing_id: "lst_a", categories: None, areas: None };
+    let offering_a = IntentRef { intent_id: "int_a", categories: None, areas: None };
     let input_a =
-        CheckInput { listing: Some(listing_a), ..base_input(&issuer_did, &member, now + 2) };
+        CheckInput { offering: Some(offering_a), ..base_input(&issuer_did, &member, now + 2) };
     assert!(matches!(evaluate(&evidence, &input_a), MembershipVerdict::Suspended { .. }));
 
-    let listing_b = ListingRef { listing_id: "lst_b", categories: None, areas: None };
+    let offering_b = IntentRef { intent_id: "int_b", categories: None, areas: None };
     let input_b =
-        CheckInput { listing: Some(listing_b), ..base_input(&issuer_did, &member, now + 2) };
+        CheckInput { offering: Some(offering_b), ..base_input(&issuer_did, &member, now + 2) };
     assert!(matches!(evaluate(&evidence, &input_b), MembershipVerdict::Valid { .. }));
 
     let input_none = base_input(&issuer_did, &member, now + 2);
@@ -493,13 +493,13 @@ fn category_and_area_outside_scope_and_scope_not_judged_when_none() {
     );
     let evidence = MembershipEvidence { credentials: vec![cred], ..Default::default() };
 
-    let out_of_category = ListingRef {
-        listing_id: "lst_a",
+    let out_of_category = IntentRef {
+        intent_id: "int_a",
         categories: Some(&["plumbing".to_string()]),
         areas: Some(std::slice::from_ref(&named)),
     };
     let input =
-        CheckInput { listing: Some(out_of_category), ..base_input(&issuer_did, &member, now) };
+        CheckInput { offering: Some(out_of_category), ..base_input(&issuer_did, &member, now) };
     match evaluate(&evidence, &input) {
         MembershipVerdict::OutOfScope { outside, .. } => {
             assert_eq!(outside, vec!["plumbing".to_string()])
@@ -508,12 +508,13 @@ fn category_and_area_outside_scope_and_scope_not_judged_when_none() {
     }
 
     let other_area = Area::Named { label: "Mumbai".to_string(), code: None };
-    let out_of_area = ListingRef {
-        listing_id: "lst_a",
+    let out_of_area = IntentRef {
+        intent_id: "int_a",
         categories: Some(&["cycling".to_string()]),
         areas: Some(&[other_area]),
     };
-    let input2 = CheckInput { listing: Some(out_of_area), ..base_input(&issuer_did, &member, now) };
+    let input2 =
+        CheckInput { offering: Some(out_of_area), ..base_input(&issuer_did, &member, now) };
     match evaluate(&evidence, &input2) {
         MembershipVerdict::OutOfScope { outside, .. } => {
             assert_eq!(outside, vec!["area".to_string()])
@@ -580,11 +581,11 @@ fn listed_window_every_case() {
     let (issuer_key, issuer_did) = generate();
     let member = did();
     let now = 1_000_000;
-    let listing_id = "lst_a";
+    let intent_id = "int_a";
 
     // No credential at all.
     assert_eq!(
-        listed_window(&MembershipEvidence::default(), &issuer_did, &member, listing_id, now),
+        listed_window(&MembershipEvidence::default(), &issuer_did, &member, intent_id, now),
         (0, 0)
     );
 
@@ -593,7 +594,7 @@ fn listed_window_every_case() {
     let cred =
         credential_env(&issuer_key, &issuer_did, &member, &["cycling"], expires_at, now, None);
     let ev_valid = MembershipEvidence { credentials: vec![cred.clone()], ..Default::default() };
-    assert_eq!(listed_window(&ev_valid, &issuer_did, &member, listing_id, now), (0, expires_at));
+    assert_eq!(listed_window(&ev_valid, &issuer_did, &member, intent_id, now), (0, expires_at));
 
     // Revoked: (0, 0).
     let cred_id = record_id_of(&cred);
@@ -603,7 +604,7 @@ fn listed_window_every_case() {
         revocations: vec![rev],
         ..Default::default()
     };
-    assert_eq!(listed_window(&ev_revoked, &issuer_did, &member, listing_id, now), (0, 0));
+    assert_eq!(listed_window(&ev_revoked, &issuer_did, &member, intent_id, now), (0, 0));
 
     // Suspended until lifted (no until_secs): (0, 0).
     let suspend_indef = decision_env(
@@ -622,7 +623,7 @@ fn listed_window_every_case() {
         decisions: vec![suspend_indef],
         ..Default::default()
     };
-    assert_eq!(listed_window(&ev_susp, &issuer_did, &member, listing_id, now), (0, 0));
+    assert_eq!(listed_window(&ev_susp, &issuer_did, &member, intent_id, now), (0, 0));
 
     // Suspended until u: (u, expires_at).
     let until = now + 100;
@@ -643,30 +644,30 @@ fn listed_window_every_case() {
         ..Default::default()
     };
     assert_eq!(
-        listed_window(&ev_susp_until, &issuer_did, &member, listing_id, now),
+        listed_window(&ev_susp_until, &issuer_did, &member, intent_id, now),
         (until, expires_at)
     );
 
-    // A listing-scoped suspension affects only its own listing.
-    let suspend_listing = decision_env(
+    // An offering-scoped suspension affects only its own offering.
+    let suspend_offering = decision_env(
         &issuer_key,
         &issuer_did,
         &member,
         ModerationAction::Suspend,
-        ModerationScope::Listing { listing_id: listing_id.to_string() },
+        ModerationScope::Intent { intent_id: intent_id.to_string() },
         "r",
         None,
         now + 1,
         None,
     );
-    let ev_susp_listing = MembershipEvidence {
+    let ev_susp_offering = MembershipEvidence {
         credentials: vec![cred.clone()],
-        decisions: vec![suspend_listing],
+        decisions: vec![suspend_offering],
         ..Default::default()
     };
-    assert_eq!(listed_window(&ev_susp_listing, &issuer_did, &member, listing_id, now), (0, 0));
+    assert_eq!(listed_window(&ev_susp_offering, &issuer_did, &member, intent_id, now), (0, 0));
     assert_eq!(
-        listed_window(&ev_susp_listing, &issuer_did, &member, "lst_other", now),
+        listed_window(&ev_susp_offering, &issuer_did, &member, "int_other", now),
         (0, expires_at)
     );
 
@@ -687,10 +688,10 @@ fn listed_window_every_case() {
         decisions: vec![suspend_past_expiry],
         ..Default::default()
     };
-    assert_eq!(listed_window(&ev_past, &issuer_did, &member, listing_id, now), (0, 0));
+    assert_eq!(listed_window(&ev_past, &issuer_did, &member, intent_id, now), (0, 0));
 }
 
-/// `evaluate(.., listing: Some(listing_id only))` agrees with
+/// `evaluate(.., offering: Some(intent_id only))` agrees with
 /// `listed_window`'s own computed window on the two cases whose window is
 /// not simply `(0, 0)`: `Valid` exactly when `from <= now < until`.
 #[test]
@@ -698,7 +699,7 @@ fn listed_window_agrees_with_evaluate_at_its_own_boundaries() {
     let (issuer_key, issuer_did) = generate();
     let member = did();
     let now = 1_000_000;
-    let listing_id = "lst_a";
+    let intent_id = "int_a";
     let expires_at = now + 1_000;
     let cred =
         credential_env(&issuer_key, &issuer_did, &member, &["cycling"], expires_at, now, None);
@@ -729,10 +730,10 @@ fn listed_window_agrees_with_evaluate_at_its_own_boundaries() {
     for (evidence, from, until) in
         [(&ev_valid, now, expires_at), (&ev_susp_until, until, expires_at)]
     {
-        let listing = ListingRef { listing_id, categories: None, areas: None };
+        let offering = IntentRef { intent_id, categories: None, areas: None };
         for probe in [from, until.saturating_sub(1), until] {
             let input =
-                CheckInput { listing: Some(listing), ..base_input(&issuer_did, &member, probe) };
+                CheckInput { offering: Some(offering), ..base_input(&issuer_did, &member, probe) };
             let is_valid = matches!(evaluate(evidence, &input), MembershipVerdict::Valid { .. });
             assert_eq!(
                 is_valid,

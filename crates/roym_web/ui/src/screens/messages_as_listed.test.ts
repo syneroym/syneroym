@@ -20,7 +20,7 @@ function enquiryCard(): CardRow {
     verified: true,
     expired: false,
     record_id: "rec_enq",
-    data: { listing_id: "lst_1", as_listed: { record_id: "rec_listing" } },
+    data: { intent_id: "int_1", as_listed: { record_id: "rec_listing" } },
     stored_at_secs: 1,
   } as unknown as CardRow;
 }

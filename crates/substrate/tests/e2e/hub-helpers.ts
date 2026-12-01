@@ -117,7 +117,7 @@ export async function ensureOwnSynOrg(
   // publication limit. This suite shares one node and saves many listings
   // across tests, so both limits must stay generous. The SynOrg screen
   // edits only the directory limit.
-  const saved = await rpcCall(page, 'listing.set-limits', { window_secs: 86400, max_per_window: 1000 });
+  const saved = await rpcCall(page, 'intent.set-limits', { window_secs: 86400, max_per_window: 1000 });
   expect(saved.result?.max_per_window).toBe(1000);
 
   // A publish needs a credential: always ensure one is issued for the category.
@@ -177,10 +177,10 @@ export async function publishListing(
     await block.locator('.as-listed-dispute').fill(asListed.dispute);
   }
   await page.locator('.save-listing').click();
-  await expect(page.locator('.listing-save-result')).toContainText('lst_', { timeout: 15_000 });
-  // The id is `lst_` and the z-base-32 digest of the issuer and the slug.
+  await expect(page.locator('.listing-save-result')).toContainText('int_', { timeout: 15_000 });
+  // The id is `int_` and the z-base-32 digest of the issuer and the slug.
   const saved = await page.locator('.listing-save-result').innerText();
-  const listingId = saved.match(/lst_[a-z0-9]+/)?.[0];
+  const listingId = saved.match(/int_[a-z0-9]+/)?.[0];
   expect(listingId, 'the save result shows the listing id').toBeTruthy();
 
   const row = page.locator('.listing-row', { hasText: title }).first();
@@ -358,8 +358,8 @@ export async function findListingHit(
     (res) => res.url().includes('/rpc') && res.request().postData()?.includes('directory.find') === true,
   );
   await page.getByRole('button', { name: hubMessage(lang, 'directory-search-button'), exact: true }).click();
-  const answer = (await (await found).json()) as { result?: { hits?: Array<{ listing_id: string }> } };
-  expect((answer.result?.hits ?? []).map((h) => h.listing_id)).toContain(listingId);
+  const answer = (await (await found).json()) as { result?: { hits?: Array<{ intent_id: string }> } };
+  expect((answer.result?.hits ?? []).map((h) => h.intent_id)).toContain(listingId);
 
   const hit = page.locator(`.search-hit[data-listing-id="${listingId}"]`);
   await expect(hit).toHaveCount(1, { timeout: 20_000 });

@@ -14,7 +14,7 @@ export interface ListingTranslation {
 /// directory could not vouch for is still present -- an absent field is
 /// what a UI turns into a positive default, so the node fills all of them.
 export interface MergedHit {
-  listing_id: string;
+  intent_id: string;
   record_id: string;
   issuer: string;
   title: string;
@@ -43,7 +43,7 @@ export interface MergedHit {
 }
 
 export interface RefusedHit {
-  listing_id: string;
+  intent_id: string;
   reason: string;
   sources: string[];
 }

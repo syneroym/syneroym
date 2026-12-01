@@ -1,7 +1,7 @@
 //! The member-standing decision cap: which suspensions survive into the
 //! bounded evidence a searcher or a search hit receives, across several
 //! rounds of tightening (an old unlifted suspension outliving newer
-//! decisions, a membership-wide suspension outranking listing-scoped
+//! decisions, a membership-wide suspension outranking offering-scoped
 //! ones, and a permanent suspension outranking a newer timed one). Kept
 //! apart from the other trust scenarios in `trust.rs`.
 
@@ -15,7 +15,7 @@ async fn scenario_194_an_unlifted_suspension_survives_past_the_decision_cap_pari
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    publish_listing_to_primary(&h, "hedge-trimming-194", "Hedge trimming").await;
+    publish_offering_to_primary(&h, "hedge-trimming-194", "Hedge trimming").await;
 
     let (sw, _) = both_rpc(
         &h,
@@ -35,7 +35,7 @@ async fn scenario_194_an_unlifted_suspension_survives_past_the_decision_cap_pari
             "member.suspend",
             json!({
                 "member_did": owner_did(), "rule": "temp", "reason": "t",
-                "scope": { "kind": "listing", "listing_id": format!("noise-{i}") },
+                "scope": { "kind": "intent", "intent_id": format!("noise-{i}") },
             }),
         )
         .await;
@@ -48,7 +48,7 @@ async fn scenario_194_an_unlifted_suspension_survives_past_the_decision_cap_pari
     assert_eq!(
         w["result"]["hits"].as_array().unwrap().len(),
         0,
-        "the never-lifted suspension must still hide the listing: {w}"
+        "the never-lifted suspension must still hide the offering: {w}"
     );
 
     let (stw, stn) = both_rpc(&h, "directory.standing", json!({ "member_did": owner_did() })).await;
@@ -130,12 +130,12 @@ async fn scenario_197_directory_standing_refuses_a_member_did_that_is_not_a_did_
 }
 
 #[tokio::test]
-async fn scenario_198_a_membership_wide_suspension_survives_many_concurrent_listing_suspensions_parity()
+async fn scenario_198_a_membership_wide_suspension_survives_many_concurrent_offering_suspensions_parity()
  {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    publish_listing_to_primary(&h, "hedge-trimming-198", "Hedge trimming").await;
+    publish_offering_to_primary(&h, "hedge-trimming-198", "Hedge trimming").await;
 
     let (sw, _) = both_rpc(
         &h,
@@ -145,7 +145,7 @@ async fn scenario_198_a_membership_wide_suspension_survives_many_concurrent_list
     .await;
     let membership_suspension_id = sw["result"]["record_id"].as_str().unwrap().to_string();
 
-    // MAX_EVIDENCE_DECISIONS listing-scoped suspensions, left active (never
+    // MAX_EVIDENCE_DECISIONS offering-scoped suspensions, left active (never
     // lifted) -- together with the membership-wide one above, that is one
     // more decision than the cap, and every single one is active.
     for i in 0..MAX_EVIDENCE_DECISIONS {
@@ -154,20 +154,20 @@ async fn scenario_198_a_membership_wide_suspension_survives_many_concurrent_list
             "member.suspend",
             json!({
                 "member_did": owner_did(), "rule": "temp", "reason": "t",
-                "scope": { "kind": "listing", "listing_id": format!("other-listing-{i}") },
+                "scope": { "kind": "intent", "intent_id": format!("other-offering-{i}") },
             }),
         )
         .await;
     }
 
-    // The membership-wide suspension alone must still hide every listing,
-    // however many listing-scoped suspensions also exist.
+    // The membership-wide suspension alone must still hide every offering,
+    // however many offering-scoped suspensions also exist.
     let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
     assert_eq!(stripped(&w), stripped(&n));
     assert_eq!(
         w["result"]["hits"].as_array().unwrap().len(),
         0,
-        "the membership-wide suspension must still hide every listing: {w}"
+        "the membership-wide suspension must still hide every offering: {w}"
     );
 
     let (stw, stn) = both_rpc(&h, "directory.standing", json!({ "member_did": owner_did() })).await;
@@ -192,7 +192,7 @@ async fn scenario_199_a_permanent_membership_suspension_survives_a_later_timed_o
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    publish_listing_to_primary(&h, "hedge-trimming-199", "Hedge trimming").await;
+    publish_offering_to_primary(&h, "hedge-trimming-199", "Hedge trimming").await;
 
     let (sw, _) = both_rpc(
         &h,
@@ -208,7 +208,7 @@ async fn scenario_199_a_permanent_membership_suspension_survives_a_later_timed_o
             "member.suspend",
             json!({
                 "member_did": owner_did(), "rule": "temp", "reason": "t",
-                "scope": { "kind": "listing", "listing_id": format!("other-listing-{i}") },
+                "scope": { "kind": "intent", "intent_id": format!("other-offering-{i}") },
             }),
         )
         .await;
@@ -243,11 +243,11 @@ async fn scenario_199_a_permanent_membership_suspension_survives_a_later_timed_o
 }
 
 #[tokio::test]
-async fn scenario_200_a_timed_membership_suspension_outranks_newer_listing_suspensions_parity() {
+async fn scenario_200_a_timed_membership_suspension_outranks_newer_offering_suspensions_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    publish_listing_to_primary(&h, "hedge-trimming-200", "Hedge trimming").await;
+    publish_offering_to_primary(&h, "hedge-trimming-200", "Hedge trimming").await;
 
     // A timed membership-wide suspension, issued first -- no permanent
     // suspension exists anywhere here, so the shortcut above never fires
@@ -263,7 +263,7 @@ async fn scenario_200_a_timed_membership_suspension_outranks_newer_listing_suspe
     .await;
     let membership_suspension_id = sw["result"]["record_id"].as_str().unwrap().to_string();
 
-    // MAX_EVIDENCE_DECISIONS listing-scoped suspensions, all issued after
+    // MAX_EVIDENCE_DECISIONS offering-scoped suspensions, all issued after
     // it and left active -- by age alone every one of these outranks the
     // membership suspension above and pushes it out of the cap.
     for i in 0..MAX_EVIDENCE_DECISIONS {
@@ -272,7 +272,7 @@ async fn scenario_200_a_timed_membership_suspension_outranks_newer_listing_suspe
             "member.suspend",
             json!({
                 "member_did": owner_did(), "rule": "temp", "reason": "t",
-                "scope": { "kind": "listing", "listing_id": format!("other-listing-200-{i}") },
+                "scope": { "kind": "intent", "intent_id": format!("other-offering-200-{i}") },
             }),
         )
         .await;
@@ -288,11 +288,11 @@ async fn scenario_200_a_timed_membership_suspension_outranks_newer_listing_suspe
     });
     assert!(
         membership_present,
-        "the timed membership suspension must outrank newer listing-scope ones: {stw}"
+        "the timed membership suspension must outrank newer offering-scope ones: {stw}"
     );
 
     // While it holds, the member must be hidden entirely, not just from
-    // the listings suspended individually.
+    // the offerings suspended individually.
     let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
     assert_eq!(stripped(&w), stripped(&n));
     assert_eq!(w["result"]["hits"].as_array().unwrap().len(), 0, "{w}");

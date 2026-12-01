@@ -21,7 +21,7 @@ pub enum MethodAuth {
 ///
 /// `session.whoami` is handled directly by `web` and is not routed to a
 /// sibling.
-const ROUTES: &[(&str, Service, MethodAuth)] = &[
+pub(crate) const ROUTES: &[(&str, Service, MethodAuth)] = &[
     ("conversation.", CONVERSATION, MethodAuth::Owner),
     ("group.", CONVERSATION, MethodAuth::Owner),
     ("widget.", CONVERSATION, MethodAuth::Owner),
@@ -29,7 +29,7 @@ const ROUTES: &[(&str, Service, MethodAuth)] = &[
     ("contacts.", PROFILE, MethodAuth::Owner),
     ("block.", PROFILE, MethodAuth::Owner),
     ("report.", PROFILE, MethodAuth::Owner),
-    ("listing.", CATALOG, MethodAuth::Owner),
+    ("intent.", CATALOG, MethodAuth::Owner),
     // The certificate verbs (`catalog.signing-status` /
     // `catalog.install-signing-certificate`) reach the catalog through
     // its own name; without this row `roym enrol-signing` cannot see it.

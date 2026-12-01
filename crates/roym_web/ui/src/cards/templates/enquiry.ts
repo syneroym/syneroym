@@ -29,7 +29,7 @@ export interface EnquiryData {
   request_id?: string;
   conversation?: string;
   sequence?: number;
-  listing_id?: string;
+  intent_id?: string;
   /// Present when the enquiry agrees to one offering version as listed.
   as_listed?: {
     record_id?: string;
@@ -124,12 +124,12 @@ export function renderEnquiry(data?: EnquiryData): HTMLElement {
     card.appendChild(catsP);
   }
 
-  if (data?.listing_id) {
+  if (data?.intent_id) {
     const listP = document.createElement("p");
     listP.className = "request-listing";
     listP.textContent = data.as_listed
-      ? t("request-agree-as-listed", { id: data.listing_id })
-      : t("request-listing", { id: data.listing_id });
+      ? t("request-agree-as-listed", { id: data.intent_id })
+      : t("request-listing", { id: data.intent_id });
     card.appendChild(listP);
   }
 

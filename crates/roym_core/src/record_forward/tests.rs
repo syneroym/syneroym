@@ -3,17 +3,17 @@ use serde_json::json;
 use super::*;
 
 fn envelope() -> String {
-    json!({ "envelope_version": 1, "record_type": "listing" }).to_string()
+    json!({ "envelope_version": 1, "record_type": "intent" }).to_string()
 }
 
 #[test]
 fn a_forwarded_record_body_round_trips_through_its_bytes() {
-    let body = RecordForwardBody::new(record::RECORD_LISTING, &envelope()).unwrap();
+    let body = RecordForwardBody::new(record::RECORD_INTENT, &envelope()).unwrap();
     let bytes = body.to_bytes().unwrap();
     let read = RecordForwardBody::parse(&bytes).unwrap();
     assert_eq!(read, body);
     assert_eq!(read.record_forward_version, 1);
-    assert_eq!(read.record_type, "listing");
+    assert_eq!(read.record_type, "intent");
 }
 
 #[test]
@@ -33,7 +33,7 @@ fn a_type_that_is_not_offered_is_refused() {
 fn another_body_version_is_refused() {
     let bytes = json!({
         "record_forward_version": 2,
-        "record_type": "listing",
+        "record_type": "intent",
         "envelope": envelope(),
     })
     .to_string();
@@ -51,7 +51,7 @@ fn a_body_over_the_size_limit_is_refused_before_it_parses() {
 #[test]
 fn an_envelope_over_the_size_limit_is_refused_on_the_send_path() {
     let too_long = "x".repeat(MAX_CARD_BODY_BYTES + 1);
-    let err = RecordForwardBody::new(record::RECORD_LISTING, &too_long).unwrap_err();
+    let err = RecordForwardBody::new(record::RECORD_INTENT, &too_long).unwrap_err();
     assert_eq!(err, RecordForwardError::TooLarge);
 }
 

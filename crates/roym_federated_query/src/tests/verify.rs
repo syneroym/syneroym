@@ -1,7 +1,7 @@
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     directory::{AreaMatch, SearchHit, SearchQuery},
-    listing::verify_envelope,
+    intent::verify_envelope,
     membership::{
         MEMBERSHIP_CREDENTIAL_VERSION, MembershipCredentialPayload, MembershipEvidence,
         MembershipScope, MembershipVerdict,
@@ -11,8 +11,8 @@ use syneroym_roym_core::{
 use syneroym_signed_record::RecordDraft;
 
 use super::helpers::{
-    FakeProxy, canned_search_hit, canned_search_response, sign_ready_listing, sign_record,
-    sign_test_listing, sign_test_listing_with_issuer, sign_test_listing_with_translation,
+    FakeProxy, canned_search_hit, canned_search_response, sign_ready_offering, sign_record,
+    sign_test_offering, sign_test_offering_with_issuer, sign_test_offering_with_translation,
 };
 use crate::{Source, find, verify::build_refused_row};
 
@@ -20,9 +20,9 @@ use crate::{Source, find, verify::build_refused_row};
 async fn at_most_ten_hits_are_read_before_checking() {
     let mut hits = Vec::new();
     for i in 0..25 {
-        let (listing_id, record_id, envelope) =
-            sign_test_listing(&format!("slug-{i}"), &format!("Title {i}"), 1000);
-        hits.push(canned_search_hit(&listing_id, &record_id, &envelope, Default::default(), 1000));
+        let (intent_id, record_id, envelope) =
+            sign_test_offering(&format!("slug-{i}"), &format!("Title {i}"), 1000);
+        hits.push(canned_search_hit(&intent_id, &record_id, &envelope, Default::default(), 1000));
     }
 
     let source = Source { did: "did:key:s1".to_string(), pinned_issuer: None };
@@ -38,12 +38,12 @@ async fn at_most_ten_hits_are_read_before_checking() {
 
 #[tokio::test]
 async fn a_tampered_envelope_is_refused_evidence_not_a_hit() {
-    let (listing_id, record_id, envelope) = sign_test_listing("slug-tamper", "Title", 1000);
+    let (intent_id, record_id, envelope) = sign_test_offering("slug-tamper", "Title", 1000);
     let mut val: serde_json::Value = serde_json::from_str(&envelope).unwrap();
     val["payload"]["title"] = serde_json::json!("Tampered Title");
     let tampered_env = val.to_string();
 
-    let hit = canned_search_hit(&listing_id, &record_id, &tampered_env, Default::default(), 1000);
+    let hit = canned_search_hit(&intent_id, &record_id, &tampered_env, Default::default(), 1000);
     let source = Source { did: "did:key:s1".to_string(), pinned_issuer: None };
     let resp = canned_search_response(vec![hit], false);
     let proxy = FakeProxy::new(Ok(vec![Ok(resp)]));
@@ -59,9 +59,9 @@ async fn a_tampered_envelope_is_refused_evidence_not_a_hit() {
 async fn a_source_is_capped_at_ten_verified_hits() {
     let mut hits = Vec::new();
     for i in 0..15 {
-        let (listing_id, record_id, envelope) =
-            sign_test_listing(&format!("v-slug-{i}"), &format!("Verified {i}"), 1000);
-        hits.push(canned_search_hit(&listing_id, &record_id, &envelope, Default::default(), 1000));
+        let (intent_id, record_id, envelope) =
+            sign_test_offering(&format!("v-slug-{i}"), &format!("Verified {i}"), 1000);
+        hits.push(canned_search_hit(&intent_id, &record_id, &envelope, Default::default(), 1000));
     }
 
     // 15 total hits in response: truncated to MAX_CHECKED_PER_SOURCE (10) before
@@ -79,12 +79,12 @@ async fn a_source_is_capped_at_ten_verified_hits() {
 async fn refused_hits_coming_first_are_recorded_up_to_the_cap() {
     let mut hits = Vec::new();
     for i in 0..5 {
-        let (listing_id, record_id, envelope) =
-            sign_test_listing(&format!("r-slug-{i}"), &format!("Refused {i}"), 1000);
+        let (intent_id, record_id, envelope) =
+            sign_test_offering(&format!("r-slug-{i}"), &format!("Refused {i}"), 1000);
         let mut val: serde_json::Value = serde_json::from_str(&envelope).unwrap();
         val["payload"]["title"] = serde_json::json!("Tampered");
         hits.push(canned_search_hit(
-            &listing_id,
+            &intent_id,
             &record_id,
             &val.to_string(),
             Default::default(),
@@ -92,9 +92,9 @@ async fn refused_hits_coming_first_are_recorded_up_to_the_cap() {
         ));
     }
     for i in 0..10 {
-        let (listing_id, record_id, envelope) =
-            sign_test_listing(&format!("v-slug-{i}"), &format!("Verified {i}"), 1000);
-        hits.push(canned_search_hit(&listing_id, &record_id, &envelope, Default::default(), 1000));
+        let (intent_id, record_id, envelope) =
+            sign_test_offering(&format!("v-slug-{i}"), &format!("Verified {i}"), 1000);
+        hits.push(canned_search_hit(&intent_id, &record_id, &envelope, Default::default(), 1000));
     }
 
     // 15 total hits: 5 refused + 10 verified. Truncated to 10 before checking
@@ -118,7 +118,7 @@ async fn membership_uses_the_pinned_issuer_of_that_source() {
     let member_key = Identity::generate().unwrap();
     let member_did = substrate::derive_did_key(&member_key.public_key());
 
-    let (listing_id, record_id, envelope) = sign_test_listing_with_issuer(
+    let (intent_id, record_id, envelope) = sign_test_offering_with_issuer(
         &member_key,
         &member_did,
         "guild-service",
@@ -146,7 +146,7 @@ async fn membership_uses_the_pinned_issuer_of_that_source() {
         decisions: Vec::new(),
     };
 
-    let hit = canned_search_hit(&listing_id, &record_id, &envelope, evidence, 1000);
+    let hit = canned_search_hit(&intent_id, &record_id, &envelope, evidence, 1000);
 
     // Case 1: Pinned issuer matches
     let source_matched =
@@ -178,8 +178,10 @@ async fn evidence_is_kept_for_every_counted_hit_in_order() {
     let key = Identity::generate().unwrap();
     let issuer = substrate::derive_did_key(&key.public_key());
 
-    let (l1, r1, env1) = sign_test_listing_with_issuer(&key, &issuer, "slug-1", "Listing 1", 1000);
-    let (l2, r2, env2) = sign_test_listing_with_issuer(&key, &issuer, "slug-2", "Listing 2", 1000);
+    let (l1, r1, env1) =
+        sign_test_offering_with_issuer(&key, &issuer, "slug-1", "Offering 1", 1000);
+    let (l2, r2, env2) =
+        sign_test_offering_with_issuer(&key, &issuer, "slug-2", "Offering 2", 1000);
 
     let ev1 = MembershipEvidence {
         credentials: vec!["cred_1".to_string()],
@@ -209,14 +211,14 @@ async fn evidence_is_kept_for_every_counted_hit_in_order() {
 async fn evidence_of_a_hit_over_the_cap_is_not_kept() {
     let mut hits = Vec::new();
     for i in 0..25 {
-        let (listing_id, record_id, envelope) =
-            sign_test_listing(&format!("slug-{i}"), &format!("Title {i}"), 1000);
+        let (intent_id, record_id, envelope) =
+            sign_test_offering(&format!("slug-{i}"), &format!("Title {i}"), 1000);
         let ev = MembershipEvidence {
             credentials: vec![format!("cred_{i}")],
             revocations: Vec::new(),
             decisions: Vec::new(),
         };
-        hits.push(canned_search_hit(&listing_id, &record_id, &envelope, ev, 1000));
+        hits.push(canned_search_hit(&intent_id, &record_id, &envelope, ev, 1000));
     }
 
     let source = Source { did: "did:key:s1".to_string(), pinned_issuer: None };
@@ -235,13 +237,13 @@ async fn page_envelopes_cover_every_source_of_every_hit_once() {
     let key = Identity::generate().unwrap();
     let issuer = substrate::derive_did_key(&key.public_key());
 
-    let (listing_id, record_id_a, env_a) =
-        sign_test_listing_with_issuer(&key, &issuer, "shared-slug", "Version A", 1000);
+    let (intent_id, record_id_a, env_a) =
+        sign_test_offering_with_issuer(&key, &issuer, "shared-slug", "Version A", 1000);
     let (_, record_id_b, env_b) =
-        sign_test_listing_with_issuer(&key, &issuer, "shared-slug", "Version B", 2000);
+        sign_test_offering_with_issuer(&key, &issuer, "shared-slug", "Version B", 2000);
 
     let hit_a = SearchHit {
-        listing_id: listing_id.clone(),
+        intent_id: intent_id.clone(),
         record_id: record_id_a.clone(),
         envelope: env_a.clone(),
         issued_at_secs: 1000,
@@ -250,7 +252,7 @@ async fn page_envelopes_cover_every_source_of_every_hit_once() {
         membership: Default::default(),
     };
     let hit_b = SearchHit {
-        listing_id,
+        intent_id,
         record_id: record_id_b.clone(),
         envelope: env_b.clone(),
         issued_at_secs: 2000,
@@ -281,9 +283,9 @@ async fn page_envelopes_cover_every_source_of_every_hit_once() {
 
 #[tokio::test]
 async fn verified_hit_preserves_lang_and_translations() {
-    let (listing_id, record_id, envelope) =
-        sign_test_listing_with_translation("slug-lang", "Title", "hi", "शीर्षक", 1000);
-    let hit = canned_search_hit(&listing_id, &record_id, &envelope, Default::default(), 1000);
+    let (intent_id, record_id, envelope) =
+        sign_test_offering_with_translation("slug-lang", "Title", "hi", "शीर्षक", 1000);
+    let hit = canned_search_hit(&intent_id, &record_id, &envelope, Default::default(), 1000);
     let source = Source { did: "did:key:s1".to_string(), pinned_issuer: None };
     let resp = canned_search_response(vec![hit], false);
     let proxy = FakeProxy::new(Ok(vec![Ok(resp)]));
@@ -300,7 +302,7 @@ async fn verified_hit_preserves_lang_and_translations() {
 fn refused_row_has_empty_lang_and_translations() {
     let source = Source { did: "did:key:s1".to_string(), pinned_issuer: None };
     let hit = SearchHit {
-        listing_id: "l1".to_string(),
+        intent_id: "l1".to_string(),
         record_id: "r1".to_string(),
         envelope: "invalid-envelope".to_string(),
         membership: Default::default(),
@@ -317,8 +319,8 @@ fn refused_row_has_empty_lang_and_translations() {
 
 #[tokio::test]
 async fn a_hit_says_whether_agree_as_listed_can_succeed() {
-    let (ready_id, ready_rec, ready_env) = sign_ready_listing("ready", "Ready offer", 1000);
-    let (plain_id, plain_rec, plain_env) = sign_test_listing("plain", "Plain offer", 1000);
+    let (ready_id, ready_rec, ready_env) = sign_ready_offering("ready", "Ready offer", 1000);
+    let (plain_id, plain_rec, plain_env) = sign_test_offering("plain", "Plain offer", 1000);
     let hits = vec![
         canned_search_hit(&ready_id, &ready_rec, &ready_env, Default::default(), 1000),
         canned_search_hit(&plain_id, &plain_rec, &plain_env, Default::default(), 1000),
@@ -328,8 +330,8 @@ async fn a_hit_says_whether_agree_as_listed_can_succeed() {
     let proxy = FakeProxy::new(Ok(vec![Ok(resp)]));
 
     let res = find(&proxy, &[source], &SearchQuery::default(), 1000).await.unwrap();
-    let ready = res.page.hits.iter().find(|h| h.listing_id == ready_id).expect("ready hit");
-    let plain = res.page.hits.iter().find(|h| h.listing_id == plain_id).expect("plain hit");
+    let ready = res.page.hits.iter().find(|h| h.intent_id == ready_id).expect("ready hit");
+    let plain = res.page.hits.iter().find(|h| h.intent_id == plain_id).expect("plain hit");
     assert!(ready.can_agree_as_listed);
     assert!(!plain.can_agree_as_listed);
 }

@@ -5,7 +5,7 @@ use super::*;
 use crate::{
     deal::{Details, ExtensionRef, ResourceKind},
     extension::{SCHEDULING_EXTENSION, SCHEDULING_SLOT_SCHEMA},
-    listing,
+    intent,
     method::{all_terms_hidden_paths, reveal_disclosed_terms},
     presentation::{Presentation, verify_presentation},
     record::RECORD_QUOTE,
@@ -107,7 +107,7 @@ fn null_disclosed_for_required_fields_is_refused() {
 #[test]
 fn scheduling_details_validation_with_and_without_window() {
     let mut terms = sample_two_commitment_terms();
-    let slot_id = listing::derive_slot_id("lis_slot_1", 5_000, 8_000).expect("slot");
+    let slot_id = intent::derive_slot_id("lis_slot_1", 5_000, 8_000).expect("slot");
     terms.commitments[0].resource_kind = ResourceKind::ServiceInSlot;
     terms.commitments[0].extension =
         Some(ExtensionRef { id: SCHEDULING_EXTENSION.to_string(), version: 1 });
@@ -115,7 +115,7 @@ fn scheduling_details_validation_with_and_without_window() {
         extension: SCHEDULING_EXTENSION.to_string(),
         schema: SCHEDULING_SLOT_SCHEMA.to_string(),
         data: json!({
-            "listing_id": "lis_slot_1",
+            "intent_id": "lis_slot_1",
             "slot_id": slot_id,
         }),
         extra: vec![],
@@ -149,7 +149,7 @@ fn scheduling_details_validation_with_and_without_window() {
         extension: SCHEDULING_EXTENSION.to_string(),
         schema: SCHEDULING_SLOT_SCHEMA.to_string(),
         data: json!({
-            "listing_id": "lis_slot_1",
+            "intent_id": "lis_slot_1",
             "slot_id": "slot_wrong_id",
         }),
         extra: vec![],
@@ -362,5 +362,5 @@ fn refusal_path_hidden_list_equals_all_hidden_list_with_no_disclosures() {
 
     assert_eq!(hidden_refused, hidden_empty);
     assert_eq!(hidden_refused, all_terms_hidden_paths(&fix.terms));
-    assert!(hidden_refused.contains(&"terms.listing_id".to_string()));
+    assert!(hidden_refused.contains(&"terms.intent_id".to_string()));
 }

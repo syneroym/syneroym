@@ -13,7 +13,7 @@ use crate::{
         sd::{PartialTerms, SignedCommitment, SignedTerms},
     },
     extension::{self, PartialCheck},
-    listing::{self, MAX_PAYMENT_METHOD_LEN},
+    intent::{self, MAX_PAYMENT_METHOD_LEN},
     transaction::{AgreementReceiptPayload, QuoteLocation, RecordVerdict, TimeWindow},
 };
 
@@ -78,13 +78,13 @@ fn validate_terms_level_texts(
     obj: &Map<String, Value>,
     all_texts: &mut Vec<LocalText>,
 ) -> Result<(), PresentationError> {
-    if let Some(val) = obj.get("listing_id")
+    if let Some(val) = obj.get("intent_id")
         && !val.is_null()
         && val.as_str().is_none()
     {
         return Err(PresentationError::FieldInvalid(
-            "listing_id".to_string(),
-            "listing_id must be a string".to_string(),
+            "intent_id".to_string(),
+            "intent_id must be a string".to_string(),
         ));
     }
     for &(field, limit) in TERMS_TEXT_FIELDS {
@@ -291,7 +291,7 @@ fn validate_currency_commitment_fields_partial(
             ));
         }
         for m in &methods {
-            if !listing::valid_token(m, MAX_PAYMENT_METHOD_LEN) {
+            if !intent::valid_token(m, MAX_PAYMENT_METHOD_LEN) {
                 return Err(PresentationError::FieldInvalid(
                     format!("terms.commitments[{cid}].payment_methods"),
                     "invalid payment method token".to_string(),

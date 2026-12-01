@@ -29,7 +29,7 @@ export function declineCodeSentence(code: string): string | undefined {
       return t("decline-code-offering-withdrawn");
     case "no-such-slot":
       return t("decline-code-no-such-slot");
-    case "slot-not-in-listing":
+    case "slot-not-in-offering":
       return t("decline-code-slot-not-in-listing");
     default:
       return undefined;

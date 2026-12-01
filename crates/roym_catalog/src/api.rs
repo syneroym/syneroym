@@ -3,11 +3,11 @@
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     backup::{Bundle, ImportInput},
-    listing::ListingVerdict,
+    intent::IntentVerdict,
     method::{
         EnvelopeHistoryOutput, MethodInfo, NoParams, PingOutput, PublicationLimitsInput, Reply,
         VerifyInput,
-        catalog::{ListingGetOutput, ListingKeyInput},
+        catalog::{IntentGetOutput, IntentKeyInput},
     },
     safety::PublicationLimits,
     services,
@@ -17,22 +17,22 @@ use syneroym_roym_core::{
     },
 };
 
-use crate::app::{backup, limits, listing_ops};
+use crate::app::{backup, intent_ops, limits};
 
 async fn ping<H: AppHost>(_host: &H, _: NoParams) -> Reply<PingOutput> {
     Ok(PingOutput { service: services::CATALOG.name.to_string() })
 }
 
 syneroym_roym_core::service_methods! {
-    "listing.ping": ping [NoParams => PingOutput],
-    "listing.set": listing_ops::set [listing_ops::SetListingInput => listing_ops::ListingWriteOutput],
-    "listing.withdraw": listing_ops::withdraw [ListingKeyInput => listing_ops::ListingWriteOutput],
-    "listing.get": listing_ops::get [ListingKeyInput => Option<ListingGetOutput>],
-    "listing.list": listing_ops::list [listing_ops::ListingListInput => listing_ops::ListingListOutput],
-    "listing.history": listing_ops::history [ListingKeyInput => EnvelopeHistoryOutput],
-    "listing.verify": listing_ops::verify [VerifyInput => ListingVerdict],
-    "listing.limits": limits::limits [NoParams => PublicationLimits],
-    "listing.set-limits": limits::set_limits [PublicationLimitsInput => PublicationLimits],
+    "intent.ping": ping [NoParams => PingOutput],
+    "intent.set": intent_ops::set [intent_ops::SetIntentInput => intent_ops::IntentWriteOutput],
+    "intent.withdraw": intent_ops::withdraw [IntentKeyInput => intent_ops::IntentWriteOutput],
+    "intent.get": intent_ops::get [IntentKeyInput => Option<IntentGetOutput>],
+    "intent.list": intent_ops::list [intent_ops::IntentListInput => intent_ops::IntentListOutput],
+    "intent.history": intent_ops::history [IntentKeyInput => EnvelopeHistoryOutput],
+    "intent.verify": intent_ops::verify [VerifyInput => IntentVerdict],
+    "intent.limits": limits::limits [NoParams => PublicationLimits],
+    "intent.set-limits": limits::set_limits [PublicationLimitsInput => PublicationLimits],
     "catalog.export": backup::export [NoParams => Bundle],
     "catalog.import": backup::import [ImportInput => backup::CatalogImportOutput],
     "catalog.signing-status": signing_status [NoParams => SigningStatusOutput],

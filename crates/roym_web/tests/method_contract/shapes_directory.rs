@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use super::{
-    fixtures::{ensure_dir2_synorg, ensure_synorg, full_listing_params, peer_did},
+    fixtures::{ensure_dir2_synorg, ensure_synorg, full_offering_params, peer_did},
     helpers::{Driver, Harness, HttpDriver, harness, owner_did},
     shapes::{assert_shape, enrol_native_signing, rpc, shape},
     trust_fixtures::{FIXTURE_CATEGORIES, fixture_credential_expires_at_secs, stranger_did},
@@ -89,9 +89,9 @@ async fn server_shapes() {
 
     let _ = enrol_native_signing(&h, "catalog").await;
     let set_res =
-        rpc(&h, "listing.set", full_listing_params("hedge-trimming-shape", "Hedge trimming")).await;
-    let listing_id = set_res["listing_id"].as_str().unwrap().to_string();
-    let get_res = rpc(&h, "listing.get", json!({ "listing_id": listing_id })).await;
+        rpc(&h, "intent.set", full_offering_params("hedge-trimming-shape", "Hedge trimming")).await;
+    let intent_id = set_res["intent_id"].as_str().unwrap().to_string();
+    let get_res = rpc(&h, "intent.get", json!({ "intent_id": intent_id })).await;
     let envelope = get_res["envelope"].as_str().unwrap().to_string();
 
     let pub_pub = rpc(&h, "directory.publish", json!({ "envelope": envelope })).await;
@@ -106,11 +106,11 @@ async fn server_shapes() {
     let reindex = rpc(&h, "directory.reindex", json!({})).await;
     assert_shape("directory_reindex", &reindex);
 
-    let unpub = rpc(&h, "directory.unpublish", json!({ "listing_id": listing_id })).await;
+    let unpub = rpc(&h, "directory.unpublish", json!({ "intent_id": intent_id })).await;
     assert_shape("directory_unpublish", &unpub);
 
-    rpc(&h, "listing.withdraw", json!({ "listing_id": listing_id })).await;
-    let get_withdrawn = rpc(&h, "listing.get", json!({ "listing_id": listing_id })).await;
+    rpc(&h, "intent.withdraw", json!({ "intent_id": intent_id })).await;
+    let get_withdrawn = rpc(&h, "intent.get", json!({ "intent_id": intent_id })).await;
     let withdrawn_env = get_withdrawn["envelope"].as_str().unwrap().to_string();
     let pub_withdrawn = rpc(&h, "directory.publish", json!({ "envelope": withdrawn_env })).await;
     assert_shape("directory_publish_withdrawn", &pub_withdrawn);
@@ -212,9 +212,9 @@ async fn client_shapes() {
     ensure_synorg(&h).await;
     let _ = enrol_native_signing(&h, "catalog").await;
     let set_res =
-        rpc(&h, "listing.set", full_listing_params("client-shape-listing", "Client shape")).await;
-    let listing_id = set_res["listing_id"].as_str().unwrap().to_string();
-    let get_res = rpc(&h, "listing.get", json!({ "listing_id": listing_id })).await;
+        rpc(&h, "intent.set", full_offering_params("client-shape-offering", "Client shape")).await;
+    let intent_id = set_res["intent_id"].as_str().unwrap().to_string();
+    let get_res = rpc(&h, "intent.get", json!({ "intent_id": intent_id })).await;
     let envelope = get_res["envelope"].as_str().unwrap().to_string();
     let _ = rpc(&h, "directory.publish", json!({ "envelope": envelope })).await;
 
@@ -278,7 +278,7 @@ async fn client_shapes() {
     let pub_src = rpc(
         &h,
         "directory.publish-to-source",
-        json!({ "source": "did:key:hForeignWire", "listing_id": listing_id }),
+        json!({ "source": "did:key:hForeignWire", "intent_id": intent_id }),
     )
     .await;
     assert_shape("directory_publish_to_source_accepted", &pub_src);

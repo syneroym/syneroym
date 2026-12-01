@@ -91,7 +91,7 @@ const REPORT_CATEGORIES = new Map<string, string>([
 ]);
 const REPORT_KINDS = new Map<string, string>([
   ["person", messageId("safety-kind-person")],
-  ["listing", messageId("safety-kind-listing")],
+  ["intent", messageId("safety-kind-listing")],
   ["message", messageId("safety-kind-message")],
 ]);
 const REPORT_STATUSES = new Map<string, string>([

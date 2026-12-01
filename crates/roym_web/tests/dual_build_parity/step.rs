@@ -8,7 +8,7 @@ async fn scenario_246_step_add_list_and_verify_parity() {
     enrol_signing(&h, "conversation").await;
     enrol_signing(&h, "transaction").await;
     let conv = open_conv(&h, &peer_did()).await;
-    let agreement = setup_author_slot_quote_accepted_by_peer(&h, &conv, "step-listing").await;
+    let agreement = setup_author_slot_quote_accepted_by_peer(&h, &conv, "step-offering").await;
 
     let input = json!({
         "agreement": agreement,

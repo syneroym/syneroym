@@ -35,7 +35,7 @@ pub(super) async fn three_part_deal() -> StepDeal {
     let fix = fixture();
     let counterparty = Identity::generate().expect("generate counterparty");
     let agreed_at = clock::now_secs();
-    let (slot, _) = slot_commitment("c1", "listing_1", agreed_at + 1000, agreed_at + 4600);
+    let (slot, _) = slot_commitment("c1", "intent_1", agreed_at + 1000, agreed_at + 4600);
     let service = make_service_commitment("c2");
     let payment = make_currency_commitment("c3", &fix.master_did);
     let (agreement, _) =

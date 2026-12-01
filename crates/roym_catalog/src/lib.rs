@@ -1,5 +1,5 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
-//! `syneroym-roym-catalog`: catalog and listing service skeleton.
+//! `syneroym-roym-catalog`: catalog and offering service skeleton.
 
 pub mod api;
 pub mod app;

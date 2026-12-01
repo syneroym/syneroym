@@ -6,8 +6,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     extension::{self, ExtensionCheck, Registry},
+    intent,
     lang::{LangTag, TranslationError, check_text, check_translation_langs},
-    listing, money,
+    money,
     transaction::{DealRole, QuoteLocation, TimeWindow},
 };
 
@@ -183,7 +184,7 @@ pub struct DealTerms {
     pub home_exchange: Option<String>,
     pub commitments: Vec<Commitment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub listing_id: Option<String>,
+    pub intent_id: Option<String>,
     pub scope: LocalText,
     pub cancellation_terms: LocalText,
     pub refund_terms: LocalText,
@@ -388,7 +389,7 @@ fn validate_commitment_values(c: &Commitment) -> Result<(), DealError> {
                 return Err(DealError::CurrencyOnlyField("too many payment methods"));
             }
             for m in methods {
-                if !listing::valid_token(m, MAX_PAYMENT_METHOD_LEN) {
+                if !intent::valid_token(m, MAX_PAYMENT_METHOD_LEN) {
                     return Err(DealError::CurrencyOnlyField("invalid payment method token"));
                 }
             }

@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{area::Area, listing, safety::PublicationLimits};
+use crate::{area::Area, intent, safety::PublicationLimits};
 
 /// New `credentials`/`revocations`/`moderation_decisions`/
 /// `held_memberships` bundle sections and `SourceRow::issuer_did` /
@@ -14,10 +14,11 @@ use crate::{area::Area, listing, safety::PublicationLimits};
 /// bundle exported before that change no longer deserializes, and
 /// `import`'s own version gate must say so rather than accept it and fail
 /// row by row. Version 5 renames the service-location and audience values
-/// inside signed listings, so a bundle with the old values is refused the
-/// same way. Version 6 is the same listing change as catalog version 4, and
-/// the index column `booking_mode` is now `extension`.
-pub const DIRECTORY_SCHEMA_VERSION: u32 = 6;
+/// inside signed offerings, so a bundle with the old values is refused the
+/// same way. Version 6 is the same offering change as catalog version 4, and
+/// the index column `booking_mode` is now `extension`. Version 7 stores
+/// `intent_id` in publication rows and moderation scopes.
+pub const DIRECTORY_SCHEMA_VERSION: u32 = 7;
 pub const MAX_SYNORG_NAME_LEN: usize = 128;
 pub const MAX_RULES_LEN: usize = 8192;
 pub const MAX_CONTACT_LEN: usize = 256;
@@ -37,7 +38,7 @@ pub const MAX_RETENTION_SECS: u64 = 5 * 365 * 24 * 3600;
 /// single source fill a page.
 pub const MAX_SEARCH_RESULTS: u32 = 50;
 /// What any one directory may contribute to a merged page, however many
-/// validly signed recent listings it holds.
+/// validly signed recent offerings it holds.
 pub const MAX_HITS_PER_SOURCE: u32 = 10;
 /// What one directory may return for one query, before merging.
 pub const MAX_HITS_PER_QUERY: u32 = 50;
@@ -130,7 +131,7 @@ impl SynOrgSettings {
             return Err(SynOrgSettingsError::TooManyCategories);
         }
         for c in &self.categories {
-            if !listing::valid_token(c, MAX_CATEGORY_LEN) {
+            if !intent::valid_token(c, MAX_CATEGORY_LEN) {
                 return Err(SynOrgSettingsError::CategoryShape(c.clone()));
             }
         }
@@ -168,8 +169,8 @@ pub struct SearchQuery {
     #[serde(default)]
     pub area: Option<Area>,
     #[serde(default)]
-    pub open_to: Option<listing::OpenTo>,
-    /// An extension id, such as `scheduling`. Listings with no extension
+    pub open_to: Option<intent::OpenTo>,
+    /// An extension id, such as `scheduling`. Offerings with no extension
     /// cannot be asked for.
     #[serde(default)]
     pub extension: Option<String>,
@@ -181,15 +182,15 @@ pub struct SearchQuery {
 /// verdict at all -- a directory's own answer is never a verified answer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SearchHit {
-    pub listing_id: String,
+    pub intent_id: String,
     pub record_id: String,
-    /// The bytes the listing owner signed. Never a projection.
+    /// The bytes the offering owner signed. Never a projection.
     pub envelope: String,
     pub issued_at_secs: u64,
     /// This directory's own clock, its claim, never used for age.
     pub received_at_secs: u64,
     pub area_match: AreaMatch,
-    /// The issuer's own signed statements about this listing's listing owner,
+    /// The issuer's own signed statements about this offering's offering owner,
     /// exactly as the directory stores them. Never a verdict.
     #[serde(default)]
     pub membership: crate::membership::MembershipEvidence,
@@ -220,7 +221,7 @@ pub enum SourceError {
 }
 
 /// Lowercased, `[a-z0-9-]` only, everything else dropped -- the same
-/// alphabet `ListingPayload`'s own categories are constrained to, applied
+/// alphabet `IntentPayload`'s own categories are constrained to, applied
 /// to a query-supplied category so a wildcard character cannot reach the
 /// `LIKE` pattern `category_tokens` builds from it.
 #[must_use]
@@ -229,7 +230,7 @@ pub fn normalize_category(input: &str) -> String {
 }
 
 /// The delimited token string `$regex: "|token|"` matches exactly.
-/// Categories are already constrained to `[a-z0-9-]` by `ListingPayload`,
+/// Categories are already constrained to `[a-z0-9-]` by `IntentPayload`,
 /// so nothing here needs escaping.
 #[must_use]
 pub fn category_tokens(categories: &[String]) -> String {

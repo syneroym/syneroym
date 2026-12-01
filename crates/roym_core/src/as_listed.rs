@@ -1,16 +1,16 @@
 //! "Agree as listed": the enquiry's consent to one offering version, and the
-//! one pure function that turns a listing into the terms of a quote.
+//! one pure function that turns an offering into the terms of a quote.
 //!
-//! Both nodes call [`terms_from_listing`] on their own verified payload, so
+//! Both nodes call [`terms_from_offering`] on their own verified payload, so
 //! the owner's quote and the counterparty's check cannot drift apart. A
-//! refusal names the first thing the listing lacks, so the code a person
+//! refusal names the first thing the offering lacks, so the code a person
 //! sees is stable.
 
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-pub use crate::listing::as_listed::{NotComplete, as_listed_ready};
+pub use crate::intent::as_listed::{NotComplete, as_listed_ready};
 use crate::{
     deal::{
         Commitment, CommitmentKind, DealTerms, Details, ExtensionRef, LocalText, ResourceKind,
@@ -18,7 +18,7 @@ use crate::{
     },
     disclosure::{MAX_DETAILS_DISCLOSURE_BYTES, MAX_RECORD_DISCLOSURE_BYTES},
     extension::{self, Manifest, SCHEDULING_EXTENSION, SCHEDULING_SLOT_SCHEMA},
-    listing::{self, ListingPayload, PaymentTerms, PaymentTiming, as_listed::ready},
+    intent::{self, IntentPayload, PaymentTerms, PaymentTiming, as_listed::ready},
     money,
     transaction::{DealRole, QuoteLocation, TimeWindow, TransactionError},
 };
@@ -57,19 +57,19 @@ pub struct SlotChoice {
 }
 
 impl AsListed {
-    /// The checks that need no clock. `listing_id` is the enquiry's, which
+    /// The checks that need no clock. `intent_id` is the enquiry's, which
     /// must be set for an as-listed enquiry.
-    pub fn validate(&self, listing_id: Option<&str>) -> Result<(), TransactionError> {
-        let Some(listing_id) = listing_id else {
-            return Err(TransactionError::AsListedNeedsListing);
+    pub fn validate(&self, intent_id: Option<&str>) -> Result<(), TransactionError> {
+        let Some(intent_id) = intent_id else {
+            return Err(TransactionError::AsListedNeedsOffering);
         };
         if self.variant.is_some() {
             return Err(TransactionError::VariantNotSupported);
         }
         if let Some(slot) = &self.slot {
             slot.window.validate()?;
-            let expected = listing::derive_slot_id(
-                listing_id,
+            let expected = intent::derive_slot_id(
+                intent_id,
                 slot.window.earliest_secs,
                 slot.window.latest_secs,
             )
@@ -101,24 +101,24 @@ fn has_reserve_hook(ext: &ExtensionRef) -> bool {
 }
 
 /// Builds the terms both nodes compare. `owner_did` is checked against the
-/// payload's own `listing_id`, never copied.
-pub fn terms_from_listing(
-    listing: &ListingPayload,
+/// payload's own `intent_id`, never copied.
+pub fn terms_from_offering(
+    offering: &IntentPayload,
     owner_did: &str,
     as_listed: &AsListed,
     now_secs: u64,
 ) -> Result<DealTerms, NotComplete> {
-    let (payment, deal_terms) = ready(listing)?;
-    let reservation = listing.extension.as_ref().is_some_and(has_reserve_hook);
+    let (payment, deal_terms) = ready(offering)?;
+    let reservation = offering.extension.as_ref().is_some_and(has_reserve_hook);
     let slot = match (as_listed.slot.as_ref(), reservation) {
         (None, true) => return Err(NotComplete::SlotRequired),
         (Some(_), false) => return Err(NotComplete::SlotNotOffered),
         (slot, _) => slot,
     };
-    let derived = listing::derive_listing_id(owner_did, &listing.slug)
-        .map_err(|_| NotComplete::Invalid("listing-id-mismatch"))?;
-    if derived != listing.listing_id {
-        return Err(NotComplete::Invalid("listing-id-mismatch"));
+    let derived = intent::derive_intent_id(owner_did, &offering.slug)
+        .map_err(|_| NotComplete::Invalid("intent-id-mismatch"))?;
+    if derived != offering.intent_id {
+        return Err(NotComplete::Invalid("intent-id-mismatch"));
     }
 
     let amount_minor = payment.amount_minor.ok_or(NotComplete::Invalid("amount-minor-missing"))?;
@@ -128,8 +128,8 @@ pub fn terms_from_listing(
 
     let timing = deal_terms.payment_timing;
     let commitments = vec![
-        owner_commitment(listing, slot, timing, amount_minor),
-        counterparty_commitment(listing, payment, timing, amount_minor, &amount_text),
+        owner_commitment(offering, slot, timing, amount_minor),
+        counterparty_commitment(offering, payment, timing, amount_minor, &amount_text),
     ];
 
     let terms = DealTerms {
@@ -137,11 +137,11 @@ pub fn terms_from_listing(
         quote_expires_at_secs: now_secs.saturating_add(deal_terms.quote_valid_secs),
         home_exchange: None,
         commitments,
-        listing_id: Some(listing.listing_id.clone()),
+        intent_id: Some(offering.intent_id.clone()),
         scope: LocalText {
-            lang: listing.lang.clone(),
-            text: listing.title.clone(),
-            translations: listing
+            lang: offering.lang.clone(),
+            text: offering.title.clone(),
+            translations: offering
                 .translations
                 .iter()
                 .map(|t| TextTranslation { lang: t.lang.clone(), text: t.title.clone() })
@@ -168,7 +168,7 @@ pub fn terms_from_listing(
 /// The owner's side: the offering itself, the slot when there is one, and the
 /// time the owner hands it over.
 fn owner_commitment(
-    listing: &ListingPayload,
+    offering: &IntentPayload,
     slot: Option<&SlotChoice>,
     timing: Option<PaymentTiming>,
     amount_minor: i64,
@@ -182,17 +182,17 @@ fn owner_commitment(
             ResourceKind::GoodsOrService
         },
         kind: CommitmentKind::Fulfilment,
-        extension: listing.extension.clone(),
+        extension: offering.extension.clone(),
         after: if timing == Some(PaymentTiming::BeforeWork) {
             vec![commitment_id(1)]
         } else {
             Vec::new()
         },
-        description: description_from_listing(listing),
+        description: description_from_offering(offering),
         declared_value_minor: amount_minor,
-        details: extension_details(listing, slot),
+        details: extension_details(offering, slot),
         window: slot.map(|s| s.window),
-        location: listing.location.as_ref().map(|l| QuoteLocation {
+        location: offering.location.as_ref().map(|l| QuoteLocation {
             where_: l.where_,
             area: None,
             address: None,
@@ -205,10 +205,10 @@ fn owner_commitment(
     }
 }
 
-/// The counterparty's side: the money, the payee and the methods the listing
+/// The counterparty's side: the money, the payee and the methods the offering
 /// states.
 fn counterparty_commitment(
-    listing: &ListingPayload,
+    offering: &IntentPayload,
     payment: &PaymentTerms,
     timing: Option<PaymentTiming>,
     amount_minor: i64,
@@ -226,9 +226,9 @@ fn counterparty_commitment(
             Vec::new()
         },
         description: LocalText {
-            lang: listing.lang.clone(),
+            lang: offering.lang.clone(),
             text: amount_text.to_string(),
-            translations: listing
+            translations: offering
                 .translations
                 .iter()
                 .map(|t| TextTranslation { lang: t.lang.clone(), text: amount_text.to_string() })
@@ -249,16 +249,16 @@ fn counterparty_commitment(
 /// The owner's `details` block. The scheduling extension carries the slot the
 /// person picked. Any other workflow extension carries its first schema with
 /// empty data: `DealTerms::validate` refuses a known extension with no block,
-/// and a listing that names one must build a quote that `quote.set` accepts.
-fn extension_details(listing: &ListingPayload, slot: Option<&SlotChoice>) -> Option<Details> {
-    let ext = listing.extension.as_ref()?;
+/// and an offering that names one must build a quote that `quote.set` accepts.
+fn extension_details(offering: &IntentPayload, slot: Option<&SlotChoice>) -> Option<Details> {
+    let ext = offering.extension.as_ref()?;
     if ext.id == SCHEDULING_EXTENSION {
         let slot = slot?;
         return Some(Details {
             extension: ext.id.clone(),
             schema: SCHEDULING_SLOT_SCHEMA.to_string(),
             data: serde_json::json!({
-                "listing_id": listing.listing_id,
+                "intent_id": offering.intent_id,
                 "slot_id": slot.slot_id,
             }),
             extra: Vec::new(),
@@ -275,11 +275,11 @@ fn extension_details(listing: &ListingPayload, slot: Option<&SlotChoice>) -> Opt
 
 /// The offering's own words as the quote's scope: the text and each
 /// translation, with the title standing in for an empty summary.
-fn description_from_listing(listing: &ListingPayload) -> LocalText {
+fn description_from_offering(offering: &IntentPayload) -> LocalText {
     LocalText {
-        lang: listing.lang.clone(),
-        text: non_empty_or(&listing.summary, &listing.title).to_string(),
-        translations: listing
+        lang: offering.lang.clone(),
+        text: non_empty_or(&offering.summary, &offering.title).to_string(),
+        translations: offering
             .translations
             .iter()
             .map(|t| TextTranslation {
@@ -295,7 +295,7 @@ fn non_empty_or<'a>(text: &'a str, fallback: &'a str) -> &'a str {
 }
 
 /// The set of a `LocalText`'s translation languages, for comparison with the
-/// listing's own set.
+/// offering's own set.
 #[must_use]
 pub fn translation_langs(text: &LocalText) -> HashSet<String> {
     text.translations.iter().map(|t| t.lang.to_string()).collect()

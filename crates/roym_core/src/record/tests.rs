@@ -18,4 +18,5 @@ fn test_known_record_types() {
     assert!(!is_known_record("profile", 2));
 }
 
+mod old_record_word;
 mod wire_words;

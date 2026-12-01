@@ -59,9 +59,10 @@ use crate::api;
 // disclosure. Version 7 moves seat holds to the scheduling service, so a
 // bundle that holds `hold:` or `seat:` rows is refused. Version 8 adds a
 // required `formed_as` to every stored progress snapshot and the local
-// `as_listed` rows of an agreement made by tapping a listing. Version 9
-// adds deal_defaults and derives the event log on import.
-pub const SCHEMA_VERSION: u32 = 9;
+// `as_listed` rows of an agreement made by tapping an offering. Version 9
+// adds deal_defaults and derives the event log on import. Version 10
+// stores `intent_id` in enquiries, quotes and as-listed rows.
+pub const SCHEMA_VERSION: u32 = 10;
 
 pub(crate) const ENQUIRIES: &str = "enquiries";
 pub(crate) const ENQUIRY_HISTORY: &str = "enquiry_history";

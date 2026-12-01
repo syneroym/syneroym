@@ -22,7 +22,7 @@ const SCHEMA: SchemaDef = {
 };
 
 const LABELS = new Map([
-  ["note", "ext-scheduling-slot-listing-id"],
+  ["note", "ext-scheduling-slot-intent-id"],
   ["kind:big", "ext-scheduling-slot-slot-id"],
 ]);
 
@@ -38,7 +38,7 @@ describe("fieldView of a known schema", () => {
   const data = {
     note: "Bring a hat",
     story: "line one\nline two",
-    ref: "lst_123",
+    ref: "int_123",
     count: 1234567,
     price: 250000,
     at: 1_800_000_000,
@@ -52,7 +52,7 @@ describe("fieldView of a known schema", () => {
     expect(lines(view())).toEqual([
       "Listing code: Bring a hat",
       "story line one\nline two",
-      "ref lst_123",
+      "ref int_123",
       `count ${formatNumber(1234567)}`,
       `price ${formatMinor(250000, "INR")}`,
       `at ${formatDateTime(1_800_000_000)}`,

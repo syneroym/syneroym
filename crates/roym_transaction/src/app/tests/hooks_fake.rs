@@ -4,7 +4,7 @@
 //! The deal core's own tests use it so that they run the real hook client
 //! (`ExtensionHooks`) without the real service. The seat rules are tested in
 //! the scheduling crate, and in the two-node and parity tests, not twice. A
-//! slot that a test does not set up is a slot of `listing_123` with one seat.
+//! slot that a test does not set up is a slot of `intent_123` with one seat.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use syneroym_app_host::types::proxy::ProxyError;
 use syneroym_roym_core::testing::TestHost;
 
-pub(crate) const FAKE_LISTING: &str = "listing_123";
+pub(crate) const FAKE_OFFERING: &str = "intent_123";
 pub(crate) const FAKE_START: u64 = 1_000_000;
 pub(crate) const FAKE_END: u64 = 1_003_600;
 /// Every slot of the fake has one seat.
@@ -210,13 +210,13 @@ impl State {
             return refusal("no-such-slot");
         }
         let data = params.get("details").and_then(|d| d.get("data")).unwrap_or(&Value::Null);
-        let listing = params
-            .get("listing_id")
+        let offering = params
+            .get("intent_id")
             .and_then(Value::as_str)
-            .or_else(|| data.get("listing_id").and_then(Value::as_str))
+            .or_else(|| data.get("intent_id").and_then(Value::as_str))
             .unwrap_or_default();
-        if listing != FAKE_LISTING {
-            return refusal("slot-not-in-listing");
+        if offering != FAKE_OFFERING {
+            return refusal("slot-not-in-offering");
         }
         if let Some(window) = params.get("window").filter(|w| !w.is_null())
             && (window["earliest_secs"] != FAKE_START || window["latest_secs"] != FAKE_END)

@@ -110,7 +110,7 @@ export function buildDealTerms(fields: QuoteFormFields, lang: string): Record<st
           c.details = {
             extension: SCHEDULING_EXTENSION,
             schema: SCHEDULING_SLOT_SCHEMA,
-            data: { listing_id: r.listingId ?? "", slot_id: r.slotId },
+            data: { intent_id: r.listingId ?? "", slot_id: r.slotId },
           };
         }
         return c;
@@ -163,7 +163,7 @@ export function buildDealTerms(fields: QuoteFormFields, lang: string): Record<st
       c1.details = {
         extension: SCHEDULING_EXTENSION,
         schema: SCHEDULING_SLOT_SCHEMA,
-        data: { listing_id: fields.listingId ?? "", slot_id: fields.slotId },
+        data: { intent_id: fields.listingId ?? "", slot_id: fields.slotId },
       };
     }
 

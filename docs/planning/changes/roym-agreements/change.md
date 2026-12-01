@@ -1540,6 +1540,10 @@ The owner answered that plan's questions Q1 to Q8 on 2026-11-23; the rows below 
 - **`revision_after_a_deal_end_is_refused_with_its_real_code` drives `cancelled`, `slot-taken` and `quote-expired` through the real code, and seeds only `closed`.** The criterion is what `quote.set` answers after an end, and that answer depends on the rows the end writes. A seeded row leaves out the writer's `refused:` row, which is exactly what makes `quote-expired` answer `quote-ended`. So the test agrees a deal, cancels it, or runs the writer's decision with and without a lost seat, then asks `quote.set`. Only `closed` stays seeded, because driving it runs two settlement paths that `settle.rs` already covers.
 - **C8 changes `auto_accept` for a tap with no held enquiry.** When the held enquiry envelope is missing or does not verify, the counterparty's node shows the quote as `not-complete` and never signs it. Before, it looked up a decline under the enquiry record id, a key no decline store uses, and could sign with no person at the screen. The fix also moves `held_enquiry` to `crates/roym_transaction/src/app/as_listed_ops.rs`, used by `status.rs` and `accept.rs`. The test is `a_tap_with_no_enquiry_envelope_is_shown` in `crates/roym_transaction/src/app/tests/as_listed_accept.rs`.
 
+**The intent rename (M08D D1a, 2026-11-30).**
+
+- **`as_listed` keeps its name.** The record's id field is `intent_id` (was `listing_id`), and `quote.from-listing` is now `quote.from-offering`. Nothing moves between records: `acceptance`, `not_limited`, `instant_cap` and `deal_terms` stay on the record in place. The act "agree as listed", its methods and the Hub's words keep the name.
+
 ## Close-out
 
 Before merge, update the living docs (requirements, architecture, integrated spec, developer guide, terminology) so they describe the result. Then set `status: done` and fill in `living-docs-touched` and `demo`. Record anything you postponed in [deferred-backlog.md](../../deferred-backlog.md).

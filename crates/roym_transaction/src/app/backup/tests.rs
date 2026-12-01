@@ -78,7 +78,7 @@ fn sample_deal_terms() -> DealTerms {
             },
         ],
         home_exchange: None,
-        listing_id: None,
+        intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "Scope"),
         cancellation_terms: LocalText::plain(
             LangTag::parse_canonical("en").expect("lang"),
@@ -570,7 +570,7 @@ fn make_test_quote_envelope(
             eep: None,
         }],
         home_exchange: None,
-        listing_id: None,
+        intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "Scope"),
         cancellation_terms: LocalText::plain(
             LangTag::parse_canonical("en").expect("lang"),

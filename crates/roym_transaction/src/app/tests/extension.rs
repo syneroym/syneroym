@@ -12,7 +12,7 @@ use syneroym_roym_core::{
         transition::CommitmentState,
     },
     fulfilment::FULFILMENT_RECEIPT_VERSION,
-    listing::derive_slot_id,
+    intent::derive_slot_id,
     progress::AgreementState,
     record::{RECORD_FULFILMENT_RECEIPT, RECORD_QUOTE},
     testing::sd::{PlainFulfilment, conceal_fulfilment},
@@ -304,7 +304,7 @@ async fn scheduling_and_one_shot_pass_the_same_states() {
         with_extension(make_service_commitment("c1"), "one-shot", one_shot_details(json!({})));
     let mut slot = make_service_commitment("c1");
     let (start, end) = (clock::now_secs() + 1000, clock::now_secs() + 4600);
-    let slot_id = derive_slot_id("listing_1", start, end).expect("slot id");
+    let slot_id = derive_slot_id("intent_1", start, end).expect("slot id");
     slot.resource_kind = ResourceKind::ServiceInSlot;
     slot.window = Some(TimeWindow { earliest_secs: start, latest_secs: end });
     let slot = with_extension(
@@ -313,7 +313,7 @@ async fn scheduling_and_one_shot_pass_the_same_states() {
         Details {
             extension: "scheduling".to_string(),
             schema: "scheduling/slot@1".to_string(),
-            data: json!({ "listing_id": "listing_1", "slot_id": slot_id }),
+            data: json!({ "intent_id": "intent_1", "slot_id": slot_id }),
             extra: vec![],
         },
     );

@@ -11,19 +11,19 @@ use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     deal::LocalText,
     directory::{AreaMatch, SearchHit},
-    lang::LangTag,
-    listing::{
-        Acceptance, DEFAULT_INSTANT_CAP, LISTING_VERSION, ListingDealTerms, ListingPayload,
-        ListingStatus, ListingTranslation, ListingVerdict, OpenTo, PaymentModel, PaymentTerms,
-        RelationshipTerms, derive_listing_id, verify_envelope,
+    intent::{
+        Acceptance, DEFAULT_INSTANT_CAP, INTENT_VERSION, IntentPayload, IntentStatus,
+        IntentTranslation, IntentVerdict, OfferingDealTerms, OpenTo, PaymentModel, PaymentTerms,
+        RelationshipTerms, derive_intent_id, verify_envelope,
     },
+    lang::LangTag,
     membership::{
         MAX_REASON_LEN, MAX_RULE_LEN, MEMBERSHIP_CREDENTIAL_VERSION, MODERATION_DECISION_VERSION,
         MembershipCredentialPayload, MembershipEvidence, MembershipScope, ModerationAction,
         ModerationDecisionPayload, ModerationScope, REVOCATION_VERSION, RevocationPayload,
     },
     record::{
-        RECORD_LISTING, RECORD_MEMBERSHIP_CREDENTIAL, RECORD_MODERATION_DECISION, RECORD_REVOCATION,
+        RECORD_INTENT, RECORD_MEMBERSHIP_CREDENTIAL, RECORD_MODERATION_DECISION, RECORD_REVOCATION,
     },
 };
 use syneroym_signed_record::{Envelope, RecordDraft};
@@ -77,21 +77,21 @@ impl AppProxy for FakeProxy {
     }
 }
 
-pub fn sign_test_listing(slug: &str, title: &str, now: u64) -> (String, String, String) {
+pub fn sign_test_offering(slug: &str, title: &str, now: u64) -> (String, String, String) {
     let key = Identity::generate().unwrap();
     let issuer = substrate::derive_did_key(&key.public_key());
-    sign_test_listing_with_issuer(&key, &issuer, slug, title, now)
+    sign_test_offering_with_issuer(&key, &issuer, slug, title, now)
 }
 
-/// A listing that `as_listed_ready` accepts: a fixed price, tax included,
+/// An offering that `as_listed_ready` accepts: a fixed price, tax included,
 /// and the deal terms a quote needs.
-pub fn sign_ready_listing(slug: &str, title: &str, now: u64) -> (String, String, String) {
+pub fn sign_ready_offering(slug: &str, title: &str, now: u64) -> (String, String, String) {
     let key = Identity::generate().unwrap();
     let issuer = substrate::derive_did_key(&key.public_key());
-    let listing_id = derive_listing_id(&issuer, slug).unwrap();
+    let intent_id = derive_intent_id(&issuer, slug).unwrap();
     let text = |body: &str| LocalText::plain(LangTag::parse_canonical("en").unwrap(), body);
-    let payload = ListingPayload {
-        listing_id: listing_id.clone(),
+    let payload = IntentPayload {
+        intent_id: intent_id.clone(),
         slug: slug.to_string(),
         title: title.to_string(),
         summary: format!("Summary {slug}"),
@@ -99,7 +99,7 @@ pub fn sign_ready_listing(slug: &str, title: &str, now: u64) -> (String, String,
         translations: Vec::new(),
         categories: vec!["services".to_string()],
         conversation_address: format!("{issuer}#conv"),
-        status: ListingStatus::Active,
+        status: IntentStatus::Active,
         extension: None,
         booking: None,
         payment: Some(PaymentTerms {
@@ -119,7 +119,7 @@ pub fn sign_ready_listing(slug: &str, title: &str, now: u64) -> (String, String,
         acceptance: Acceptance::Instant,
         not_limited: true,
         instant_cap: DEFAULT_INSTANT_CAP,
-        deal_terms: Some(ListingDealTerms {
+        deal_terms: Some(OfferingDealTerms {
             cancellation_terms: text("Free until 24 hours before"),
             refund_terms: text("Full refund"),
             dispute_path: text("Write to us first"),
@@ -128,9 +128,9 @@ pub fn sign_ready_listing(slug: &str, title: &str, now: u64) -> (String, String,
         }),
     };
     let draft = RecordDraft {
-        version: LISTING_VERSION,
-        record_type: RECORD_LISTING.to_string(),
-        subject: listing_id.clone(),
+        version: INTENT_VERSION,
+        record_type: RECORD_INTENT.to_string(),
+        subject: intent_id.clone(),
         payload: serde_json::to_value(&payload).unwrap(),
         expires_at_secs: None,
         supersedes: None,
@@ -139,12 +139,12 @@ pub fn sign_ready_listing(slug: &str, title: &str, now: u64) -> (String, String,
     let sig = z32::encode(&key.sign(&bytes).to_bytes());
     env.attach_signature(sig).unwrap();
     let envelope_json = env.to_json().unwrap();
-    let verdict: ListingVerdict = verify_envelope(&envelope_json, now);
+    let verdict: IntentVerdict = verify_envelope(&envelope_json, now);
     let record_id = verdict.record_id.unwrap();
-    (listing_id, record_id, envelope_json)
+    (intent_id, record_id, envelope_json)
 }
 
-pub fn sign_test_listing_with_translation(
+pub fn sign_test_offering_with_translation(
     slug: &str,
     title: &str,
     tr_lang: &str,
@@ -153,12 +153,12 @@ pub fn sign_test_listing_with_translation(
 ) -> (String, String, String) {
     let key = Identity::generate().unwrap();
     let issuer = substrate::derive_did_key(&key.public_key());
-    let translations = vec![ListingTranslation {
+    let translations = vec![IntentTranslation {
         lang: LangTag::parse_canonical(tr_lang).expect("valid tr tag"),
         title: tr_title.to_string(),
         summary: format!("Summary {tr_title}"),
     }];
-    sign_test_listing_with_issuer_and_translations(&key, &issuer, slug, title, translations, now)
+    sign_test_offering_with_issuer_and_translations(&key, &issuer, slug, title, translations, now)
 }
 
 pub fn max_escaping_summary() -> String {
@@ -166,16 +166,16 @@ pub fn max_escaping_summary() -> String {
     pattern.repeat(2000 / pattern.len())
 }
 
-pub fn sign_max_payload_listing_with_issuer(
+pub fn sign_max_payload_offering_with_issuer(
     key: &Identity,
     issuer: &str,
     slug: &str,
     title: &str,
     now: u64,
 ) -> (String, String, String) {
-    let listing_id = derive_listing_id(issuer, slug).unwrap();
-    let payload = ListingPayload {
-        listing_id: listing_id.clone(),
+    let intent_id = derive_intent_id(issuer, slug).unwrap();
+    let payload = IntentPayload {
+        intent_id: intent_id.clone(),
         slug: slug.to_string(),
         title: title.to_string(),
         summary: max_escaping_summary(),
@@ -183,7 +183,7 @@ pub fn sign_max_payload_listing_with_issuer(
         translations: Vec::new(),
         categories: vec!["services".to_string()],
         conversation_address: format!("{issuer}#conv"),
-        status: ListingStatus::Active,
+        status: IntentStatus::Active,
         extension: None,
         booking: None,
         payment: Some(PaymentTerms {
@@ -220,9 +220,9 @@ pub fn sign_max_payload_listing_with_issuer(
     );
 
     let draft = RecordDraft {
-        version: LISTING_VERSION,
-        record_type: RECORD_LISTING.to_string(),
-        subject: listing_id.clone(),
+        version: INTENT_VERSION,
+        record_type: RECORD_INTENT.to_string(),
+        subject: intent_id.clone(),
         payload: payload_val,
         expires_at_secs: None,
         supersedes: None,
@@ -231,32 +231,32 @@ pub fn sign_max_payload_listing_with_issuer(
     let sig = z32::encode(&key.sign(&bytes).to_bytes());
     env.attach_signature(sig).unwrap();
     let envelope_json = env.to_json().unwrap();
-    let verdict: ListingVerdict = verify_envelope(&envelope_json, now);
+    let verdict: IntentVerdict = verify_envelope(&envelope_json, now);
     let record_id = verdict.record_id.unwrap();
-    (listing_id, record_id, envelope_json)
+    (intent_id, record_id, envelope_json)
 }
 
-pub fn sign_test_listing_with_issuer(
+pub fn sign_test_offering_with_issuer(
     key: &Identity,
     issuer: &str,
     slug: &str,
     title: &str,
     now: u64,
 ) -> (String, String, String) {
-    sign_test_listing_with_issuer_and_translations(key, issuer, slug, title, Vec::new(), now)
+    sign_test_offering_with_issuer_and_translations(key, issuer, slug, title, Vec::new(), now)
 }
 
-fn sign_test_listing_with_issuer_and_translations(
+fn sign_test_offering_with_issuer_and_translations(
     key: &Identity,
     issuer: &str,
     slug: &str,
     title: &str,
-    translations: Vec<ListingTranslation>,
+    translations: Vec<IntentTranslation>,
     now: u64,
 ) -> (String, String, String) {
-    let listing_id = derive_listing_id(issuer, slug).unwrap();
-    let payload = ListingPayload {
-        listing_id: listing_id.clone(),
+    let intent_id = derive_intent_id(issuer, slug).unwrap();
+    let payload = IntentPayload {
+        intent_id: intent_id.clone(),
         slug: slug.to_string(),
         title: title.to_string(),
         summary: format!("Summary {slug}"),
@@ -264,7 +264,7 @@ fn sign_test_listing_with_issuer_and_translations(
         translations,
         categories: vec!["services".to_string()],
         conversation_address: format!("{issuer}#conv"),
-        status: ListingStatus::Active,
+        status: IntentStatus::Active,
         extension: None,
         booking: None,
         payment: Some(PaymentTerms {
@@ -287,9 +287,9 @@ fn sign_test_listing_with_issuer_and_translations(
         deal_terms: None,
     };
     let draft = RecordDraft {
-        version: LISTING_VERSION,
-        record_type: RECORD_LISTING.to_string(),
-        subject: listing_id.clone(),
+        version: INTENT_VERSION,
+        record_type: RECORD_INTENT.to_string(),
+        subject: intent_id.clone(),
         payload: serde_json::to_value(&payload).unwrap(),
         expires_at_secs: None,
         supersedes: None,
@@ -298,20 +298,20 @@ fn sign_test_listing_with_issuer_and_translations(
     let sig = z32::encode(&key.sign(&bytes).to_bytes());
     env.attach_signature(sig).unwrap();
     let envelope_json = env.to_json().unwrap();
-    let verdict: ListingVerdict = verify_envelope(&envelope_json, now);
+    let verdict: IntentVerdict = verify_envelope(&envelope_json, now);
     let record_id = verdict.record_id.unwrap();
-    (listing_id, record_id, envelope_json)
+    (intent_id, record_id, envelope_json)
 }
 
 pub fn canned_search_hit(
-    listing_id: &str,
+    intent_id: &str,
     record_id: &str,
     envelope: &str,
     evidence: MembershipEvidence,
     now: u64,
 ) -> SearchHit {
     SearchHit {
-        listing_id: listing_id.to_string(),
+        intent_id: intent_id.to_string(),
         record_id: record_id.to_string(),
         envelope: envelope.to_string(),
         issued_at_secs: now,
@@ -346,7 +346,7 @@ pub fn build_max_evidence(
     issuer_key: &Identity,
     issuer_did: &str,
     member_did: &str,
-    listing_id: &str,
+    intent_id: &str,
     now: u64,
 ) -> MembershipEvidence {
     let mut credentials = Vec::new();
@@ -393,7 +393,7 @@ pub fn build_max_evidence(
         let payload = ModerationDecisionPayload {
             action: ModerationAction::Lift,
             member_did: member_did.to_string(),
-            scope: ModerationScope::Listing { listing_id: listing_id.to_string() },
+            scope: ModerationScope::Intent { intent_id: intent_id.to_string() },
             rule: "r".repeat(MAX_RULE_LEN),
             reason: "m".repeat(MAX_REASON_LEN),
             until_secs: None,

@@ -84,9 +84,9 @@ pub(crate) async fn enrol_signing(h: &Harness, service: &str) {
     assert!(inat["result"].is_object(), "{install_m} native: {inat}");
 }
 
-/// A `listing.set` params object with every one of the seven optional
+/// A `intent.set` params object with every one of the seven optional
 /// blocks filled and no non-integer number anywhere.
-pub(crate) fn full_listing_params(slug: &str, title: &str) -> Value {
+pub(crate) fn full_offering_params(slug: &str, title: &str) -> Value {
     json!({
         "slug": slug, "lang": "en",
         "title": title,
@@ -126,15 +126,16 @@ pub(crate) fn full_listing_params(slug: &str, title: &str) -> Value {
 }
 
 /// The storage schema version each service reports in its status. Profile,
-/// catalog, conversation, transaction and directory carry real state; the
-/// others report 1.
+/// catalog, conversation, transaction, scheduling and directory carry real
+/// state; the others report 1.
 pub(crate) fn expected_schema_version(service: &str) -> u32 {
     match service {
-        "transaction" => 9,
-        "directory" => 6,
-        "conversation" => 5,
-        "catalog" => 5,
-        "profile" => 2,
+        "transaction" => 10,
+        "directory" => 7,
+        "conversation" => 6,
+        "catalog" => 6,
+        "profile" => 3,
+        "scheduling" => 2,
         _ => 1,
     }
 }
@@ -143,15 +144,15 @@ pub(crate) fn is_err(v: &Value, code: i64) -> bool {
     v["error"]["code"].as_i64() == Some(code)
 }
 
-/// `listing.set` on both stacks (asserting it succeeded), then `listing.get`
-/// -- returns the listing id and each build's get response, which is where
-/// the signed envelope lives (`listing.set` returns only ids and a count).
+/// `intent.set` on both stacks (asserting it succeeded), then `intent.get`
+/// -- returns the offering id and each build's get response, which is where
+/// the signed envelope lives (`intent.set` returns only ids and a count).
 pub(crate) async fn set_and_get(h: &Harness, params: Value) -> (String, Value, Value) {
-    let (sw, sn) = both_rpc(h, "listing.set", params).await;
-    assert!(sw["result"]["listing_id"].is_string(), "listing.set wasm: {sw}");
-    assert!(sn["result"]["listing_id"].is_string(), "listing.set native: {sn}");
-    let id = sw["result"]["listing_id"].as_str().unwrap().to_string();
-    let (gw, gn) = both_rpc(h, "listing.get", json!({ "listing_id": id })).await;
+    let (sw, sn) = both_rpc(h, "intent.set", params).await;
+    assert!(sw["result"]["intent_id"].is_string(), "intent.set wasm: {sw}");
+    assert!(sn["result"]["intent_id"].is_string(), "intent.set native: {sn}");
+    let id = sw["result"]["intent_id"].as_str().unwrap().to_string();
+    let (gw, gn) = both_rpc(h, "intent.get", json!({ "intent_id": id })).await;
     (id, gw, gn)
 }
 
@@ -403,7 +404,7 @@ pub(crate) const WIRE_REFUSED_VERBS: [(services::Service, &str); 7] = [
     (services::WEB, "session.whoami"),
     (services::CONVERSATION, "conversation.history"),
     (services::PROFILE, "profile.get"),
-    (services::CATALOG, "listing.get"),
+    (services::CATALOG, "intent.get"),
     (services::TRANSACTION, "enquiry.ping"),
     (services::SCHEDULING, "scheduling.ping"),
     (services::DIRECTORY, "directory.ping"),
@@ -472,7 +473,7 @@ pub(crate) async fn wire_invoke_with(
     (unwrap_payload(wasm), unwrap_payload(native.payload))
 }
 
-pub(crate) async fn publish_signed_listing(h: &Harness, envelope: &str) -> (Value, Value) {
+pub(crate) async fn publish_signed_offering(h: &Harness, envelope: &str) -> (Value, Value) {
     wire_invoke(h, services::DIRECTORY, &env("directory.publish", json!({ "envelope": envelope })))
         .await
 }
@@ -539,26 +540,26 @@ pub(crate) async fn ensure_dir2_synorg(h: &Harness) {
     }
 }
 
-/// Signs one listing on this node and publishes it into the **second**
+/// Signs one offering on this node and publishes it into the **second**
 /// directory (a local dispatch on that instance -- this is setup, not the
 /// path under test, and `directory.publish` over the wire needs a verified
 /// caller). Returns the signed envelope string.
-pub(crate) async fn publish_listing_to_dir2(h: &Harness, slug: &str, title: &str) -> String {
-    let (_id, gw, _gn) = set_and_get(h, full_listing_params(slug, title)).await;
+pub(crate) async fn publish_offering_to_dir2(h: &Harness, slug: &str, title: &str) -> String {
+    let (_id, gw, _gn) = set_and_get(h, full_offering_params(slug, title)).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
     let (pw, pn) = h.dir2_local("directory.publish", json!({ "envelope": e })).await;
-    assert!(pw["result"]["listing_id"].is_string(), "dir2 publish wasm: {pw}");
-    assert!(pn["result"]["listing_id"].is_string(), "dir2 publish native: {pn}");
+    assert!(pw["result"]["intent_id"].is_string(), "dir2 publish wasm: {pw}");
+    assert!(pn["result"]["intent_id"].is_string(), "dir2 publish native: {pn}");
     e
 }
 
 /// The same, into this node's own (primary) directory over the wire.
-pub(crate) async fn publish_listing_to_primary(h: &Harness, slug: &str, title: &str) -> String {
-    let (_id, gw, _gn) = set_and_get(h, full_listing_params(slug, title)).await;
+pub(crate) async fn publish_offering_to_primary(h: &Harness, slug: &str, title: &str) -> String {
+    let (_id, gw, _gn) = set_and_get(h, full_offering_params(slug, title)).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
-    let (pw, pn) = publish_signed_listing(h, &e).await;
-    assert!(pw["result"]["listing_id"].is_string(), "primary publish wasm: {pw}");
-    assert!(pn["result"]["listing_id"].is_string(), "primary publish native: {pn}");
+    let (pw, pn) = publish_signed_offering(h, &e).await;
+    assert!(pw["result"]["intent_id"].is_string(), "primary publish wasm: {pw}");
+    assert!(pn["result"]["intent_id"].is_string(), "primary publish native: {pn}");
     e
 }
 

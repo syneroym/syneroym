@@ -11,8 +11,8 @@ use syneroym_roym_core::{
     backup::ImportInput,
     card::{self, CARD_CONTENT_TYPE},
     deal::{Commitment, CommitmentKind, DealTerms, Details, ExtensionRef, LocalText, ResourceKind},
+    intent::derive_slot_id,
     lang::LangTag,
-    listing::derive_slot_id,
     method::NoParams,
     paging,
     progress::AgreementState,
@@ -34,8 +34,8 @@ use crate::app::{
     tests::{TestFixture, fixture, fixture_with_master},
 };
 
-fn sample_commitment(id: &str, listing_id: &str, start_secs: u64, end_secs: u64) -> Commitment {
-    let slot_id = derive_slot_id(listing_id, start_secs, end_secs).expect("slot id");
+fn sample_commitment(id: &str, intent_id: &str, start_secs: u64, end_secs: u64) -> Commitment {
+    let slot_id = derive_slot_id(intent_id, start_secs, end_secs).expect("slot id");
     Commitment {
         commitment_id: id.to_string(),
         giver: DealRole::QuoteAuthor,
@@ -51,7 +51,7 @@ fn sample_commitment(id: &str, listing_id: &str, start_secs: u64, end_secs: u64)
         details: Some(Details {
             extension: "scheduling".to_string(),
             schema: "scheduling/slot@1".to_string(),
-            data: json!({ "listing_id": listing_id, "slot_id": slot_id }),
+            data: json!({ "intent_id": intent_id, "slot_id": slot_id }),
             extra: vec![],
         }),
         window: Some(TimeWindow { earliest_secs: start_secs, latest_secs: end_secs }),
@@ -75,7 +75,7 @@ fn make_quote_envelope(
         currency: "EUR".to_string(),
         commitments: vec![sample_commitment("c1", "list_1", now + 1000, now + 4000)],
         home_exchange: None,
-        listing_id: None,
+        intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "Scope"),
         cancellation_terms: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "None"),
         refund_terms: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "None"),
@@ -147,7 +147,7 @@ fn make_enquiry_envelope(
         enquiry_id: enquiry_id.clone(),
         conversation: conv.to_string(),
         sequence: 1,
-        listing_id: None,
+        intent_id: None,
         categories: vec![],
         description: Some(LocalText::plain(
             LangTag::parse_canonical("en").expect("lang"),

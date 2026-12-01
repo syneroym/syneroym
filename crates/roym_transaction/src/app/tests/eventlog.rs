@@ -633,7 +633,7 @@ fn sample_terms(comms: Vec<Commitment>, now: u64) -> DealTerms {
         currency: "EUR".to_string(),
         commitments: comms,
         home_exchange: None,
-        listing_id: None,
+        intent_id: None,
         scope: LocalText::plain(tag.clone(), "Lesson"),
         cancellation_terms: LocalText::plain(tag.clone(), "none"),
         refund_terms: LocalText::plain(tag.clone(), "none"),

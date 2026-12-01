@@ -13,8 +13,8 @@ use syneroym_roym_core::{
         MAX_RECORD_DISCLOSURE_BYTES, Salt, decode_disclosure, encode_base64url, encode_disclosure,
     },
     extension::{SCHEDULING_EXTENSION, SCHEDULING_SLOT_SCHEMA},
+    intent,
     lang::LangTag,
-    listing,
     payment::PAYMENT_ACKNOWLEDGEMENT_VERSION,
     record::{
         Envelope, RECORD_AGREEMENT_RECEIPT, RECORD_PAYMENT_ACKNOWLEDGEMENT, RECORD_QUOTE,
@@ -312,19 +312,19 @@ async fn largest_quote_card_fits_in_the_card_body() {
     let cp = Identity::generate().expect("cp");
     let cp_did = substrate::derive_did_key(&cp.public_key());
 
-    let listing_id = "rec_0000000000000000000000000000000000000000000000000000";
+    let intent_id = "rec_0000000000000000000000000000000000000000000000000000";
     let mut commitments = Vec::with_capacity(16);
     for i in 0..16 {
         let cid = commitment_id(i);
         let after = if i > 0 { (0..i).map(commitment_id).collect() } else { vec![] };
         let earliest = now + 3600 * (i as u64 + 1);
         let latest = earliest + 3600;
-        let slot_id = listing::derive_slot_id(listing_id, earliest, latest).expect("slot id");
+        let slot_id = intent::derive_slot_id(intent_id, earliest, latest).expect("slot id");
         let details = Details {
             extension: SCHEDULING_EXTENSION.to_string(),
             schema: SCHEDULING_SLOT_SCHEMA.to_string(),
             data: json!({
-                "listing_id": listing_id,
+                "intent_id": intent_id,
                 "slot_id": slot_id,
             }),
             extra: (0..16)
@@ -359,7 +359,7 @@ async fn largest_quote_card_fits_in_the_card_body() {
         currency: "EUR".to_string(),
         commitments,
         home_exchange: None,
-        listing_id: Some(listing_id.to_string()),
+        intent_id: Some(intent_id.to_string()),
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "a".repeat(10)),
         cancellation_terms: LocalText::plain(
             LangTag::parse_canonical("en").expect("lang"),

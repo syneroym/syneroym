@@ -17,7 +17,7 @@ pub const RECORD_FORWARD_CONTENT_TYPE: &str = "application/vnd.roym.record-forwa
 pub const RECORD_FORWARD_VERSION: u32 = 1;
 /// The record types a person can forward in this release.
 pub const RECORD_FORWARD_TYPES: &[&str] =
-    &[record::RECORD_LISTING, record::RECORD_PROFILE, record::RECORD_QUOTE];
+    &[record::RECORD_INTENT, record::RECORD_PROFILE, record::RECORD_QUOTE];
 
 /// The body of a forwarded signed record. A later version may add fields,
 /// so a body from another node is read without refusing unknown ones.

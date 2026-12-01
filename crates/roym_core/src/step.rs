@@ -14,7 +14,7 @@ use crate::{
     deal::{ExtensionRef, MAX_EXTENSION_ID_LEN, SettlementRole},
     disclosure::check_sd_shape,
     extension::{MAX_STEP_TYPE_LEN, Registry, StepBy},
-    listing, person,
+    intent, person,
     record::RECORD_STEP,
     verdict::{self, PartyRecordPayload, RecordVerdict},
 };
@@ -129,7 +129,7 @@ impl StepPayload {
         if self.commitment_id.is_empty() {
             return Err(StepError::CommitmentIdEmpty);
         }
-        if !listing::valid_token(&self.extension.id, MAX_EXTENSION_ID_LEN)
+        if !intent::valid_token(&self.extension.id, MAX_EXTENSION_ID_LEN)
             || self.extension.version == 0
         {
             return Err(StepError::InvalidExtension(self.extension.id.clone()));

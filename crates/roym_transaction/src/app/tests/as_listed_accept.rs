@@ -6,7 +6,7 @@ use syneroym_roym_core::{
     as_listed::{self, AsListed},
     backup::{Bundle, ImportInput, SECTION_LEDGER},
     deal::DealTerms,
-    listing::{self, PaymentModel},
+    intent::{self, PaymentModel},
     method::NoParams,
     record::{Envelope, RECORD_QUOTE, RecordDraft},
     signing,
@@ -22,7 +22,7 @@ use syneroym_roym_core::{
 use z32;
 
 use super::{
-    as_listed_fixture::{CONVERSATION, lang, listing_payload, sign_listing},
+    as_listed_fixture::{CONVERSATION, lang, offering_payload, sign_offering},
     fixture,
 };
 use crate::app::{
@@ -58,7 +58,7 @@ async fn hold_enquiry(
         enquiry_id: enquiry_id.clone(),
         conversation: CONVERSATION.to_string(),
         sequence: 1,
-        listing_id: Some("lst_tap".to_string()),
+        intent_id: Some("int_tap".to_string()),
         categories: Vec::new(),
         description: None,
         as_listed: Some(AsListed {
@@ -143,9 +143,9 @@ pub(super) struct Tap {
 
 /// The offering a person tapped, with the terms it builds.
 pub(super) fn tap(owner: &Identity, now: u64) -> Tap {
-    let (envelope, payload) = sign_listing(owner, listing_payload(PaymentModel::Fixed), now);
-    let verdict = listing::verify_envelope(&envelope, now);
-    let record_id = verdict.record_id.expect("listing record");
+    let (envelope, payload) = sign_offering(owner, offering_payload(PaymentModel::Fixed), now);
+    let verdict = intent::verify_envelope(&envelope, now);
+    let record_id = verdict.record_id.expect("intent record");
     let consent = AsListed {
         record_id: record_id.clone(),
         slot: None,
@@ -153,7 +153,7 @@ pub(super) fn tap(owner: &Identity, now: u64) -> Tap {
         valid_until_secs: now + 3_600,
     };
     let issuer = substrate::derive_did_key(&owner.public_key());
-    let terms = as_listed::terms_from_listing(&payload, &issuer, &consent, now).expect("terms");
+    let terms = as_listed::terms_from_offering(&payload, &issuer, &consent, now).expect("terms");
     Tap { envelope, record_id, terms }
 }
 
@@ -166,7 +166,7 @@ async fn hold_tap(
 ) {
     let row = AsListedRow {
         enquiry_record_id: enquiry_record.to_string(),
-        listing_id: "lst_tap".to_string(),
+        intent_id: "int_tap".to_string(),
         conversation: CONVERSATION.to_string(),
         envelope: tap.envelope.clone(),
         record_id: tap.record_id.clone(),

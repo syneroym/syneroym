@@ -9,7 +9,7 @@ import { renderAgreementReceipt } from "./agreement_receipt.js";
 import { renderAgreementProgress, renderBookingProgress } from "./agreement_progress.js";
 import { renderFulfilmentReceipt } from "./fulfilment_receipt.js";
 import { renderCommitmentFailure } from "./commitment_failure.js";
-import { renderDealDecline } from "./deal_decline.js";
+import { declineCodeSentence, renderDealDecline } from "./deal_decline.js";
 import { renderPaymentAcknowledgement } from "./payment_acknowledgement.js";
 import { renderPaymentRequest } from "./payment_request.js";
 import { renderQuote } from "./quote.js";
@@ -27,7 +27,7 @@ describe("Card templates", () => {
       const data = {
         description: { lang: "en", text: "Need roof repair after storm" },
         categories: ["roofing", "repair"],
-        listing_id: "list-123",
+        intent_id: "list-123",
         window: {
           earliest_secs: 1700000000,
           latest_secs: 1700086400,
@@ -52,7 +52,7 @@ describe("Card templates", () => {
       const data = {
         description: xss,
         categories: [xss],
-        listing_id: xss,
+        intent_id: xss,
         data_use_notice: xss,
       };
       const el = renderEnquiry(data);
@@ -264,14 +264,14 @@ describe("Card templates", () => {
             {
               extension: "scheduling",
               schema: "scheduling/slot@1",
-              data: { listing_id: "lst_abc", slot_id: "slot_def" },
+              data: { intent_id: "int_abc", slot_id: "slot_def" },
             },
           ),
         );
         const lines = [...el.querySelectorAll(".quote-details-c1 .field-view-line")].map(
           (p) => p.textContent,
         );
-        expect(lines).toEqual(["Listing code: lst_abc", "Slot code: slot_def"]);
+        expect(lines).toEqual(["Listing code: int_abc", "Slot code: slot_def"]);
         expect(el.querySelector(".quote-details-heading")?.textContent).toBe("Extra terms");
         expect(el.querySelector(".field-view-not-checked")).toBeNull();
         // A code has no language; the heading is the Hub's own text.
@@ -886,7 +886,7 @@ describe("Card templates with a translation engine", () => {
 describe("agree as listed", () => {
   it("shows the offering on an enquiry that carries a consent and no description", () => {
     const card = renderEnquiry({
-      listing_id: "list-1",
+      intent_id: "list-1",
       as_listed: { record_id: "rec_listing", valid_until_secs: 1_000 },
     });
     expect(card.querySelector(".request-listing")?.textContent).toContain("Agree as listed: list-1");
@@ -901,5 +901,9 @@ describe("agree as listed", () => {
   it("draws nothing for a code this build does not know", () => {
     const card = renderDealDecline({ deal: "quo_1", code: "made-up" });
     expect(card.querySelector(".decline-code")).toBeNull();
+  });
+
+  it("gives the slot sentence for slot-not-in-offering", () => {
+    expect(declineCodeSentence("slot-not-in-offering")).toBe("That slot is not in the offering.");
   });
 });

@@ -80,7 +80,7 @@ fn a_slot_commitment_with_bad_fields_is_refused() {
     assert_eq!(code_of(extra_key), "details-invalid");
 
     let mut not_a_code = sample_slot_commitment("c1", DealRole::QuoteAuthor, 100);
-    not_a_code.details.as_mut().unwrap().data["listing_id"] = json!("has a space");
+    not_a_code.details.as_mut().unwrap().data["intent_id"] = json!("has a space");
     assert_eq!(code_of(not_a_code), "details-invalid");
 
     let mut no_window = sample_slot_commitment("c1", DealRole::QuoteAuthor, 100);

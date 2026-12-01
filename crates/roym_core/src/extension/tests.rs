@@ -278,8 +278,8 @@ fn an_unknown_check_field_type_or_key_does_not_load() {
 #[test]
 fn message_ids_are_derived_as_written() {
     assert_eq!(
-        ids::field_label_id("scheduling", SCHEDULING_SLOT_SCHEMA, "listing_id"),
-        "ext-scheduling-slot-listing-id"
+        ids::field_label_id("scheduling", SCHEDULING_SLOT_SCHEMA, "intent_id"),
+        "ext-scheduling-slot-intent-id"
     );
     assert_eq!(
         ids::step_name_id("scheduling", "scheduling/started"),
@@ -293,7 +293,7 @@ fn message_ids_are_derived_as_written() {
     assert_eq!(
         ids::manifest_message_ids(scheduling),
         [
-            "ext-scheduling-slot-listing-id",
+            "ext-scheduling-slot-intent-id",
             "ext-scheduling-slot-slot-id",
             "ext-scheduling-step-started"
         ]
@@ -539,7 +539,7 @@ fn a_widget_field_of_type_money_is_refused() {
 }
 
 #[test]
-fn a_listing_cannot_name_a_chat_extension() {
+fn an_offering_cannot_name_a_chat_extension() {
     let reference = ext("poll", 1);
     assert!(!super::is_known_workflow(&reference));
     assert!(registry().workflow(&reference).is_none());

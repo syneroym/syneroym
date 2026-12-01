@@ -67,10 +67,10 @@ pub enum DirectoryCommands {
         #[arg(long)]
         host: Option<String>,
     },
-    /// Publish one of this installation's own listings to a chosen
+    /// Publish one of this installation's own offerings to a chosen
     /// directory.
     Publish {
-        listing_id: String,
+        intent_id: String,
         #[arg(long)]
         to: String,
         #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
@@ -161,7 +161,7 @@ pub enum MemberCommands {
         #[arg(long)]
         host: Option<String>,
     },
-    /// Suspend a member -- membership-wide, or scoped to one listing.
+    /// Suspend a member -- membership-wide, or scoped to one offering.
     Suspend {
         #[arg(long)]
         member: String,
@@ -170,7 +170,7 @@ pub enum MemberCommands {
         #[arg(long)]
         reason: String,
         #[arg(long)]
-        listing: Option<String>,
+        intent: Option<String>,
         #[arg(long)]
         until_secs: Option<u64>,
         #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
@@ -264,13 +264,13 @@ pub(super) async fn handle_directory(
             )
             .await?;
         }
-        DirectoryCommands::Publish { listing_id, to, gateway_url, host } => {
+        DirectoryCommands::Publish { intent_id, to, gateway_url, host } => {
             call_and_print(
                 ctx,
                 gateway_url,
                 host.as_deref(),
                 "directory.publish-to-source",
-                json!({ "listing_id": listing_id, "source": to }),
+                json!({ "intent_id": intent_id, "source": to }),
             )
             .await?;
         }
@@ -403,17 +403,9 @@ async fn handle_member(
         MemberCommands::List { gateway_url, host } => {
             call_and_print(ctx, gateway_url, host.as_deref(), "member.list", json!({})).await?;
         }
-        MemberCommands::Suspend {
-            member,
-            rule,
-            reason,
-            listing,
-            until_secs,
-            gateway_url,
-            host,
-        } => {
-            let scope = match listing {
-                Some(l) => json!({ "kind": "listing", "listing_id": l }),
+        MemberCommands::Suspend { member, rule, reason, intent, until_secs, gateway_url, host } => {
+            let scope = match intent {
+                Some(l) => json!({ "kind": "intent", "intent_id": l }),
                 None => json!({ "kind": "membership" }),
             };
             let mut params = json!({

@@ -84,7 +84,7 @@ test.describe('Roym Hub: cross-installation trust', () => {
     await page.locator('.block-payment .block-enabled').check();
     await page.locator('.payment-amount-input').fill('40');
     await page.locator('.save-listing').click();
-    await expect(page.locator('.listing-save-result')).toContainText('Saved lst_', { timeout: 15_000 });
+    await expect(page.locator('.listing-save-result')).toContainText('Saved int_', { timeout: 15_000 });
   }
 
   /// Publishes the listing to this node's own directory; returns the status line.

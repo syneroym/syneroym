@@ -2,7 +2,7 @@ use serde_json::json;
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     clock,
-    listing::derive_slot_id,
+    intent::derive_slot_id,
     progress::{AgreementState, CancelReason},
     record::{Envelope, RECORD_QUOTE, RecordDraft},
     transaction::{ReceiptHalf, verify_quote},
@@ -23,7 +23,7 @@ use crate::app::{
         TestFixture,
         decide::{make_counterparty_receipt as decide_receipt, unformed_agreement_row},
         fixture,
-        hooks_fake::{FAKE_END, FAKE_LISTING, FAKE_START},
+        hooks_fake::{FAKE_END, FAKE_OFFERING, FAKE_START},
     },
 };
 
@@ -314,7 +314,7 @@ async fn deal_ended(
 ) -> (String, String) {
     let terms = match end {
         End::SlotTaken => {
-            slot_terms_input("Service that ended", FAKE_LISTING, FAKE_START, FAKE_END)
+            slot_terms_input("Service that ended", FAKE_OFFERING, FAKE_START, FAKE_END)
         }
         End::Cancelled | End::QuoteExpired | End::Closed => {
             sample_terms_input("Service that ended")
@@ -365,7 +365,7 @@ async fn deal_ended(
             .expect("cancel the open deal");
         }
         End::SlotTaken => {
-            let slot_id = derive_slot_id(FAKE_LISTING, FAKE_START, FAKE_END).expect("slot id");
+            let slot_id = derive_slot_id(FAKE_OFFERING, FAKE_START, FAKE_END).expect("slot id");
             fix.scheduling.take_seat(&slot_id, "rec_other_agreement");
             decide::run(&fix.host, &mut row, &held, now).await.expect("the writer decides");
         }

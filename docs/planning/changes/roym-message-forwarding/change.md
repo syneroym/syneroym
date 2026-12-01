@@ -241,6 +241,7 @@ From [ADR-0030](../../../decisions/0030-signed-message-origins.md) (2026-11-16).
 - **A forwarded listing has its own small view, not the directory hit card.** The card shows the title, summary, categories and status. The directory hit card was not moved into a shared module.
 - **A forwarded profile shows its name and about.** The Hub had no view for another person's profile. The new small view on the Contacts screen shows those two fields and the Forward action. Languages and translations are not shown (backlog).
 - **A received record-forward row does not offer Forward again.** The three source screens do. A person who receives a forwarded record can open its source screen only if they hold the record; re-forwarding the row itself is in the backlog.
+- **The forward types are `intent`, `profile` and `quote`.** A stored forward of the old type `listing` no longer parses after the rename, so the `conversation` schema version goes from 5 to 6.
 
 ## Close-out
 

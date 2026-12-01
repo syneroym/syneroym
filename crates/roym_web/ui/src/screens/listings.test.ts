@@ -23,7 +23,7 @@ describe("the listing list", () => {
 
   function row(status: string) {
     return {
-      listing_id: "l1",
+      intent_id: "l1",
       slug: "Zq-slug",
       title: "Zq-title",
       status,
@@ -35,7 +35,7 @@ describe("the listing list", () => {
 
   async function statusWords(...statuses: string[]): Promise<string[]> {
     stubRpc({
-      "listing.list": () => ({ listings: statuses.map(row) }),
+      "intent.list": () => ({ intents: statuses.map(row) }),
       "availability.list": () => ({ slots: [] }),
     });
     const host = document.createElement("div");
@@ -56,7 +56,7 @@ describe("the listing list", () => {
 
   it("keeps the code as the option value and shows a word in the option", async () => {
     await activateWith("hi", { hi: async () => HINDI });
-    stubRpc({ "listing.list": () => ({ listings: [] }) });
+    stubRpc({ "intent.list": () => ({ intents: [] }) });
     const host = document.createElement("div");
     await renderListings(host);
     const options = [...host.querySelectorAll<HTMLOptionElement>(".listing-editor select option")];
@@ -66,7 +66,7 @@ describe("the listing list", () => {
   });
 
   it("gives every option of the editor tables a Hindi word that differs from English", async () => {
-    stubRpc({ "listing.list": () => ({ listings: [] }) });
+    stubRpc({ "intent.list": () => ({ intents: [] }) });
     async function labels(): Promise<string[]> {
       const host = document.createElement("div");
       await renderListings(host);
@@ -87,7 +87,7 @@ describe("the listing list", () => {
   });
 
   it("keeps the same three booking choices, outside the booking block", async () => {
-    stubRpc({ "listing.list": () => ({ listings: [] }) });
+    stubRpc({ "intent.list": () => ({ intents: [] }) });
     const host = document.createElement("div");
     await renderListings(host);
     const mode = host.querySelector<HTMLSelectElement>(".listing-mode-select");
@@ -97,7 +97,7 @@ describe("the listing list", () => {
   });
 
   it("switches the booking block on and locks it while slots are picked", async () => {
-    stubRpc({ "listing.list": () => ({ listings: [] }) });
+    stubRpc({ "intent.list": () => ({ intents: [] }) });
     const host = document.createElement("div");
     await renderListings(host);
     const mode = host.querySelector<HTMLSelectElement>(".listing-mode-select")!;
@@ -117,7 +117,7 @@ describe("the listing list", () => {
   });
 
   it("unit list starts at piece and has one option per unit with its label", async () => {
-    stubRpc({ "listing.list": () => ({ listings: [] }) });
+    stubRpc({ "intent.list": () => ({ intents: [] }) });
     const host = document.createElement("div");
     await renderListings(host);
     const productBlock = host.querySelector(".block-product");
@@ -132,10 +132,10 @@ describe("the listing list", () => {
   it("sends the ticked payment methods in list order and chosen categories on save", async () => {
     let savedParams: Record<string, unknown> | undefined;
     stubRpc({
-      "listing.list": () => ({ listings: [] }),
-      "listing.set": (params) => {
+      "intent.list": () => ({ intents: [] }),
+      "intent.set": (params) => {
         savedParams = params;
-        return { listing_id: "l1", record_id: "r1", version_count: 1 };
+        return { intent_id: "l1", record_id: "r1", version_count: 1 };
       },
     });
     const host = document.createElement("div");
@@ -178,7 +178,7 @@ describe("the listing list", () => {
   });
 
   it("status select has class listing-status-select and translation rows add/remove/cap at 4", async () => {
-    stubRpc({ "listing.list": () => ({ listings: [] }) });
+    stubRpc({ "intent.list": () => ({ intents: [] }) });
     const host = document.createElement("div");
     await renderListings(host);
 
@@ -212,7 +212,7 @@ describe("the listing list", () => {
 
   it("shows the cap line while a tap waits for a place", async () => {
     stubRpc({
-      "listing.list": () => ({ listings: [row("active")] }),
+      "intent.list": () => ({ intents: [row("active")] }),
       "deal.as-listed-status": () => ({
         instant_cap: 2,
         open_instant: [],
@@ -230,7 +230,7 @@ describe("the listing list", () => {
   it("cancels each open instant agreement and counts only the ones that worked", async () => {
     const cancelled: string[] = [];
     stubRpc({
-      "listing.list": () => ({ listings: [row("active")] }),
+      "intent.list": () => ({ intents: [row("active")] }),
       "deal.as-listed-status": () => ({
         instant_cap: 5,
         open_instant: ["rec_a", "rec_b"],

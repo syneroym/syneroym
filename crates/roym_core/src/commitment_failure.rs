@@ -13,7 +13,7 @@ use syneroym_signed_record::VerifyOptions;
 use thiserror::Error;
 
 use crate::{
-    listing,
+    intent,
     record::{self, RECORD_COMMITMENT_FAILURE},
     verdict::RecordVerdict,
 };
@@ -107,7 +107,7 @@ pub fn verify_commitment_failure(
         verified: true,
         expired: false,
         reason: None,
-        revocation_status: Some(listing::revocation_status_word(verified.revocation_status)),
+        revocation_status: Some(intent::revocation_status_word(verified.revocation_status)),
         record_id: Some(verified.record_id),
         issuer: Some(verified.issuer),
         signer_did: Some(verified.signer_did),

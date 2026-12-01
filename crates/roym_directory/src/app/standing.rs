@@ -27,7 +27,7 @@ pub(crate) struct IssuedRecordRow {
     /// for every other record type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) until_secs: Option<u64>,
-    /// A suspend decision whose scope is `Membership`, not one `Listing`.
+    /// A suspend decision whose scope is `Membership`, not one `Offering`.
     /// False for every other record type. `applies(Membership, _)` is
     /// always true, so an active one of these makes every other
     /// suspension -- active or not -- redundant to `evaluate`.
@@ -98,10 +98,10 @@ fn select_evidence_decisions(all: &[IssuedRecordRow], now: u64) -> Vec<IssuedRec
     } else {
         // No permanent membership suspension exists, so nothing here is
         // provably redundant on its own: a *timed* membership suspension
-        // still covers every listing for as long as it lasts, and one
+        // still covers every offering for as long as it lasts, and one
         // that ends later matters more than one that ends sooner. Rank
         // both ahead of plain age, or a cap-forced drop could lose an
-        // active membership suspension while several newer listing-scope
+        // active membership suspension while several newer offering-scope
         // ones survive instead.
         let mut active: Vec<&Group<'_>> = groups.iter().filter(|g| g.active).collect();
         active.sort_by(|a, b| {
@@ -276,7 +276,7 @@ pub(crate) async fn standing_verb<H: AppHost>(
 pub(in crate::app) async fn own_verdict<H: AppHost>(
     host: &H,
     member_did: &str,
-    listing: Option<ListingRef<'_>>,
+    offering: Option<IntentRef<'_>>,
     now: u64,
 ) -> Result<MembershipVerdict, String> {
     let Some(issuer) = issuer_did(host).await else {
@@ -288,7 +288,7 @@ pub(in crate::app) async fn own_verdict<H: AppHost>(
         &CheckInput {
             pinned_issuer: Some(&issuer),
             member_did,
-            listing,
+            offering,
             now_secs: now,
             evidence_as_of_secs: now,
         },
@@ -300,14 +300,14 @@ pub(in crate::app) async fn own_verdict<H: AppHost>(
 pub(in crate::app) async fn listed_window_for<H: AppHost>(
     host: &H,
     member_did: &str,
-    listing_id: &str,
+    intent_id: &str,
     now: u64,
 ) -> Result<(u64, u64), String> {
     let Some(issuer) = issuer_did(host).await else {
         return Ok((0, 0));
     };
     let evidence = load(host, member_did).await?;
-    Ok(membership::listed_window(&evidence, &issuer, member_did, listing_id, now))
+    Ok(membership::listed_window(&evidence, &issuer, member_did, intent_id, now))
 }
 
 #[cfg(test)]

@@ -462,9 +462,9 @@ async fn test_roym_app_e2e_lifecycle() {
     assert_eq!(anon_json["result"]["auth"], "self-asserted");
     assert_ne!(anon_json["result"]["did"], alice_did);
 
-    // 7. A signed listing round-trips through `listing.verify`. Enrol the catalog's
+    // 7. A signed offering round-trips through `intent.verify`. Enrol the catalog's
     //    record-signing certificate the way `roym enrol-signing` does, sign one
-    //    listing, read its envelope back, and verify it locally -- the "verify,
+    //    offering, read its envelope back, and verify it locally -- the "verify,
     //    never the directory" rule as a verb.
     let rpc = async |method: &str, params: Value| -> Value {
         client
@@ -500,10 +500,10 @@ async fn test_roym_app_e2e_lifecycle() {
     .await;
     assert_eq!(install["result"]["master_did"], alice_did, "install: {install}");
 
-    // Any resolvable string; `listing.verify` only checks the payload.
+    // Any resolvable string; `intent.verify` only checks the payload.
     let conv_address = catalog_did.to_string();
     let set = rpc(
-        "listing.set",
+        "intent.set",
         json!({
             "title": "Hedge trimming",
             "summary": "Neat hedges, fortnightly.",
@@ -520,15 +520,15 @@ async fn test_roym_app_e2e_lifecycle() {
         }),
     )
     .await;
-    let listing_id = set["result"]["listing_id"].as_str().unwrap_or_default().to_string();
-    assert!(listing_id.starts_with("lst_"), "listing.set: {set}");
+    let intent_id = set["result"]["intent_id"].as_str().unwrap_or_default().to_string();
+    assert!(intent_id.starts_with("int_"), "intent.set: {set}");
 
-    let got = rpc("listing.get", json!({ "listing_id": listing_id })).await;
+    let got = rpc("intent.get", json!({ "intent_id": intent_id })).await;
     let envelope = got["result"]["envelope"].as_str().unwrap().to_string();
 
-    let verified = rpc("listing.verify", json!({ "envelope": envelope })).await;
-    assert_eq!(verified["result"]["verified"], true, "listing.verify: {verified}");
-    assert_eq!(verified["result"]["listing_id"], listing_id);
+    let verified = rpc("intent.verify", json!({ "envelope": envelope })).await;
+    assert_eq!(verified["result"]["verified"], true, "intent.verify: {verified}");
+    assert_eq!(verified["result"]["intent_id"], intent_id);
     assert_eq!(verified["result"]["issuer"], alice_did);
     assert_eq!(verified["result"]["conversation_address"], conv_address);
 

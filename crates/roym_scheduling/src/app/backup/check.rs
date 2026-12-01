@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 use syneroym_app_host::{AppDataLayer, AppHost};
-use syneroym_roym_core::{envelope::Response, listing, method::scheduling::SlotRow};
+use syneroym_roym_core::{envelope::Response, intent, method::scheduling::SlotRow};
 
 use crate::app::{
     RESERVATIONS,
@@ -22,14 +22,14 @@ fn record_parts(record: &Value) -> Result<(&str, &Value), Response> {
     Ok((id, payload))
 }
 
-/// Slot rows: each parses, and its id is the one its listing and window give.
+/// Slot rows: each parses, and its id is the one its offering and window give.
 pub(super) fn availability_rows(records: &[Value]) -> Result<Vec<(String, Value)>, Response> {
     let mut out = Vec::with_capacity(records.len());
     for record in records {
         let (id, payload) = record_parts(record)?;
         let slot: SlotRow = serde_json::from_value(payload.clone())
             .map_err(|e| bad(format!("availability record '{id}' does not parse: {e}")))?;
-        let derived = listing::derive_slot_id(&slot.listing_id, slot.start_secs, slot.end_secs)
+        let derived = intent::derive_slot_id(&slot.intent_id, slot.start_secs, slot.end_secs)
             .map_err(|e| Response::internal_error(e.to_string()))?;
         if slot.slot_id != id || slot.slot_id != derived {
             return Err(bad(format!("availability record '{id}' has the wrong slot id")));

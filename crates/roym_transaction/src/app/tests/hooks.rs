@@ -64,7 +64,7 @@ async fn an_extension_reason_that_is_not_a_code_is_an_error() {
     for bad in [long.as_str(), "Slot-Taken", "slot taken", ""] {
         let f = fixture();
         f.scheduling.refuse_reserves(bad);
-        let (comm, _) = slot_commitment("c1", "listing_123", 1_000_000, 1_003_600);
+        let (comm, _) = slot_commitment("c1", "intent_123", 1_000_000, 1_003_600);
         let (record_id, now) = stored_quote(&f, comm, 3600).await;
         let err = agreement_ops::accept_at(&f.host, accept_input(&record_id), now)
             .await
@@ -75,7 +75,7 @@ async fn an_extension_reason_that_is_not_a_code_is_an_error() {
 
     let f = fixture();
     f.scheduling.refuse_reserves("slot-gone-64");
-    let (comm, _) = slot_commitment("c1", "listing_123", 1_000_000, 1_003_600);
+    let (comm, _) = slot_commitment("c1", "intent_123", 1_000_000, 1_003_600);
     let (record_id, now) = stored_quote(&f, comm, 3600).await;
     let err = agreement_ops::accept_at(&f.host, accept_input(&record_id), now)
         .await
@@ -88,8 +88,8 @@ async fn an_extension_reason_that_is_not_a_code_is_an_error() {
 #[tokio::test]
 async fn a_refused_second_reserve_releases_the_first() {
     let f = fixture();
-    let (c1, slot1) = slot_commitment("c1", "listing_123", 1_000_000, 1_003_600);
-    let (c2, slot2) = slot_commitment("c2", "listing_123", 2_000_000, 2_003_600);
+    let (c1, slot1) = slot_commitment("c1", "intent_123", 1_000_000, 1_003_600);
+    let (c2, slot2) = slot_commitment("c2", "intent_123", 2_000_000, 2_003_600);
     f.scheduling.take_seat(&slot2, "agr_earlier_winner");
     let (record_id, now) = stored_quote(&f, c1, 3600).await;
     // The quote holds one commitment: take both from a two-commitment quote.
@@ -97,7 +97,7 @@ async fn a_refused_second_reserve_releases_the_first() {
     let (quote, record_id2, envelope) = build_and_sign_quote(
         &author,
         &f.master_did,
-        vec![slot_commitment("c1", "listing_123", 1_000_000, 1_003_600).0, c2],
+        vec![slot_commitment("c1", "intent_123", 1_000_000, 1_003_600).0, c2],
         now + 3600,
         now,
     );
@@ -145,7 +145,7 @@ async fn a_commitment_with_no_reserve_hook_calls_no_hook() {
 #[tokio::test]
 async fn the_hooks_go_to_the_service_the_manifest_names() {
     let f = fixture();
-    let (comm, _) = slot_commitment("c1", "listing_123", 1_000_000, 1_003_600);
+    let (comm, _) = slot_commitment("c1", "intent_123", 1_000_000, 1_003_600);
     let (record_id, now) = stored_quote(&f, comm, 3600).await;
     // The fake answers only as the service named `scheduling`: a call to any
     // other service would be an error, and the accept would fail.
@@ -155,7 +155,7 @@ async fn the_hooks_go_to_the_service_the_manifest_names() {
 }
 
 fn slot_terms_input(commitment_window: Option<TimeWindow>) -> quote_ops::DealTermsInput {
-    let (slot, _) = slot_commitment("c1", "listing_123", 1_000_000, 1_003_600);
+    let (slot, _) = slot_commitment("c1", "intent_123", 1_000_000, 1_003_600);
     let mut terms = sample_terms_input("Slot lesson");
     terms.commitments = vec![CommitmentInput {
         giver: DealRole::QuoteAuthor,
@@ -217,7 +217,7 @@ async fn quote_measure_refuses_the_same_codes_as_quote_set() {
     let wrong_window = TimeWindow { earliest_secs: 1_000_000, latest_secs: 1_009_000 };
     let cases: [(&str, Option<TimeWindow>, Option<&str>); 3] = [
         ("no-such-slot", None, Some("remove")),
-        ("slot-not-in-listing", None, Some("other-listing")),
+        ("slot-not-in-offering", None, Some("other-offering")),
         ("schedule-differs-from-slot", Some(wrong_window), None),
     ];
     for (code, window, change) in cases {
@@ -231,7 +231,7 @@ async fn quote_measure_refuses_the_same_codes_as_quote_set() {
                     .to_string();
                 author.scheduling.remove_slot(&slot);
             }
-            Some(_) => terms.listing_id = Some("other-listing".to_string()),
+            Some(_) => terms.intent_id = Some("other-offering".to_string()),
             None => {}
         }
         let set = quote_ops::set_at(
@@ -258,7 +258,7 @@ async fn quote_measure_refuses_the_same_codes_as_quote_set() {
 #[tokio::test]
 async fn the_expiry_release_runs_once_per_agreement() {
     let f = fixture();
-    let (comm, _) = slot_commitment("c1", "listing_123", 1_000_000, 1_003_600);
+    let (comm, _) = slot_commitment("c1", "intent_123", 1_000_000, 1_003_600);
     let (record_id, now) = stored_quote(&f, comm, 300).await;
     agreement_ops::accept_at(&f.host, accept_input(&record_id), now).await.expect("accept");
 
@@ -277,7 +277,7 @@ async fn the_expiry_release_runs_once_per_agreement() {
 #[tokio::test]
 async fn a_failed_expiry_release_is_tried_again() {
     let f = fixture();
-    let (comm, _) = slot_commitment("c1", "listing_123", 1_000_000, 1_003_600);
+    let (comm, _) = slot_commitment("c1", "intent_123", 1_000_000, 1_003_600);
     let (record_id, now) = stored_quote(&f, comm, 300).await;
     agreement_ops::accept_at(&f.host, accept_input(&record_id), now).await.expect("accept");
     f.scheduling.fail_call("reservation.release", 0);
@@ -300,7 +300,7 @@ async fn a_failed_expiry_release_is_tried_again() {
 async fn a_transport_error_on_reserve_is_an_error_and_not_a_refusal() {
     let f = fixture();
     f.scheduling.fail_call("reservation.reserve", 0);
-    let (comm, _) = slot_commitment("c1", "listing_123", 1_000_000, 1_003_600);
+    let (comm, _) = slot_commitment("c1", "intent_123", 1_000_000, 1_003_600);
     let (record_id, now) = stored_quote(&f, comm, 3600).await;
     let err = agreement_ops::accept_at(&f.host, accept_input(&record_id), now)
         .await
@@ -312,8 +312,8 @@ async fn a_transport_error_on_reserve_is_an_error_and_not_a_refusal() {
 #[tokio::test]
 async fn a_fault_on_the_second_reserve_releases_the_first() {
     let f = fixture();
-    let (c1, slot1) = slot_commitment("c1", "listing_123", 1_000_000, 1_003_600);
-    let (c2, _) = slot_commitment("c2", "listing_123", 2_000_000, 2_003_600);
+    let (c1, slot1) = slot_commitment("c1", "intent_123", 1_000_000, 1_003_600);
+    let (c2, _) = slot_commitment("c2", "intent_123", 2_000_000, 2_003_600);
     f.scheduling.fail_call("reservation.reserve", 1);
     let now = f.host.now();
     let author = Identity::generate().expect("generate author");

@@ -5,8 +5,8 @@ use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     card::{self, CARD_CONTENT_TYPE},
     deal::{Commitment, CommitmentKind, DealTerms, Details, ExtensionRef, LocalText, ResourceKind},
+    intent::derive_slot_id,
     lang::LangTag,
-    listing::derive_slot_id,
     progress::AgreementState,
     record::{Envelope, RECORD_AGREEMENT_RECEIPT, RECORD_QUOTE, RecordDraft},
     testing::sd::{PlainQuote, conceal_quote},
@@ -31,11 +31,11 @@ use crate::app::{
 
 fn slot_commitment(
     id: &str,
-    listing_id: &str,
+    intent_id: &str,
     start_secs: u64,
     end_secs: u64,
 ) -> (Commitment, String) {
-    let slot_id = derive_slot_id(listing_id, start_secs, end_secs).expect("slot id");
+    let slot_id = derive_slot_id(intent_id, start_secs, end_secs).expect("slot id");
     let commitment = Commitment {
         commitment_id: id.to_string(),
         giver: DealRole::QuoteAuthor,
@@ -52,7 +52,7 @@ fn slot_commitment(
             extension: "scheduling".to_string(),
             schema: "scheduling/slot@1".to_string(),
             data: serde_json::json!({
-                "listing_id": listing_id,
+                "intent_id": intent_id,
                 "slot_id": slot_id,
             }),
             extra: vec![],
@@ -81,7 +81,7 @@ fn build_quote(
         currency: "EUR".to_string(),
         commitments,
         home_exchange: None,
-        listing_id: None,
+        intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "Service"),
         cancellation_terms: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "24h"),
         refund_terms: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "Full"),
@@ -241,7 +241,7 @@ async fn file_card_and_move_cursor(f: &TestFixture, conv: &str, msg_id: &str, no
 async fn crash_after_the_fence_is_finished_on_the_next_sync() {
     let f = fixture();
     let now = f.host.now();
-    let (comm, _) = slot_commitment("c1", "listing_1", now + 1000, now + 4600);
+    let (comm, _) = slot_commitment("c1", "intent_1", now + 1000, now + 4600);
     let (quote, q_rec_id, q_env_json, row, now) =
         setup_test_deal_with_env(&f, vec![comm], now + 3600).await;
 
@@ -349,8 +349,8 @@ async fn crash_after_the_fence_is_finished_on_the_next_sync() {
 async fn crash_after_each_reserve_is_finished_on_the_next_sync() {
     let f = fixture();
     let now = f.host.now();
-    let (comm1, _) = slot_commitment("c1", "listing_1", now + 1000, now + 4600);
-    let (comm2, _) = slot_commitment("c2", "listing_2", now + 5000, now + 8600);
+    let (comm1, _) = slot_commitment("c1", "intent_1", now + 1000, now + 4600);
+    let (comm2, _) = slot_commitment("c2", "intent_2", now + 5000, now + 8600);
     let (quote, q_rec_id, mut row, now) = setup_test_deal(&f, vec![comm1, comm2], now + 3600).await;
     put_row(&f.host, AGREEMENTS, &q_rec_id, &row).await.unwrap();
     file_card_and_move_cursor(&f, "conv_1", "msg_accept_2", now).await;
@@ -380,7 +380,7 @@ async fn crash_after_each_reserve_is_finished_on_the_next_sync() {
 async fn crash_after_the_countersign_row_is_finished_on_the_next_sync() {
     let f = fixture();
     let now = f.host.now();
-    let (comm, _) = slot_commitment("c1", "listing_1", now + 1000, now + 4600);
+    let (comm, _) = slot_commitment("c1", "intent_1", now + 1000, now + 4600);
     let (quote, q_rec_id, mut row, now) = setup_test_deal(&f, vec![comm], now + 3600).await;
     put_row(&f.host, AGREEMENTS, &q_rec_id, &row).await.unwrap();
     file_card_and_move_cursor(&f, "conv_1", "msg_accept_3", now).await;
@@ -416,7 +416,7 @@ async fn crash_after_the_countersign_row_is_finished_on_the_next_sync() {
 async fn crash_after_the_snapshot_row_is_finished_on_the_next_sync() {
     let f = fixture();
     let now = f.host.now();
-    let (comm, _) = slot_commitment("c1", "listing_1", now + 1000, now + 4600);
+    let (comm, _) = slot_commitment("c1", "intent_1", now + 1000, now + 4600);
     let (quote, q_rec_id, mut row, now) = setup_test_deal(&f, vec![comm], now + 3600).await;
     put_row(&f.host, AGREEMENTS, &q_rec_id, &row).await.unwrap();
     file_card_and_move_cursor(&f, "conv_1", "msg_accept_4", now).await;
@@ -452,7 +452,7 @@ async fn crash_after_the_snapshot_row_is_finished_on_the_next_sync() {
 async fn crash_between_agreement_row_and_decision_row_is_finished_on_the_next_sync() {
     let f = fixture();
     let now = f.host.now();
-    let (comm, _) = slot_commitment("c1", "listing_1", now + 1000, now + 4600);
+    let (comm, _) = slot_commitment("c1", "intent_1", now + 1000, now + 4600);
     let (quote, q_rec_id, mut row, now) = setup_test_deal(&f, vec![comm], now + 3600).await;
     put_row(&f.host, AGREEMENTS, &q_rec_id, &row).await.unwrap();
     file_card_and_move_cursor(&f, "conv_1", "msg_accept_5", now).await;
@@ -494,7 +494,7 @@ async fn crash_between_agreement_row_and_decision_row_is_finished_on_the_next_sy
 async fn crash_after_fence_with_clock_moved_past_expiry_ends_not_formed() {
     let f = fixture();
     let now = f.host.now();
-    let (comm, _) = slot_commitment("c1", "listing_1", now + 100, now + 200);
+    let (comm, _) = slot_commitment("c1", "intent_1", now + 100, now + 200);
     let (quote, q_rec_id, mut row, now) = setup_test_deal(&f, vec![comm], now + 300).await;
     put_row(&f.host, AGREEMENTS, &q_rec_id, &row).await.unwrap();
     file_card_and_move_cursor(&f, "conv_1", "msg_accept_6", now).await;
@@ -529,7 +529,7 @@ async fn crash_after_fence_with_clock_moved_past_expiry_ends_not_formed() {
 async fn crash_after_countersign_stored_with_clock_past_expiry_checks_no_refused_row() {
     let f = fixture();
     let now = f.host.now();
-    let (comm, _) = slot_commitment("c1", "listing_1", now + 100, now + 200);
+    let (comm, _) = slot_commitment("c1", "intent_1", now + 100, now + 200);
     let (quote, q_rec_id, mut row, now) = setup_test_deal(&f, vec![comm], now + 300).await;
     put_row(&f.host, AGREEMENTS, &q_rec_id, &row).await.unwrap();
     file_card_and_move_cursor(&f, "conv_1", "msg_accept_7", now).await;
@@ -568,7 +568,7 @@ async fn crash_after_countersign_stored_with_clock_past_expiry_checks_no_refused
 async fn refused_confirm_stub_ends_not_formed() {
     let f = fixture();
     let now = f.host.now();
-    let (comm, _) = slot_commitment("c1", "listing_1", now + 1000, now + 4600);
+    let (comm, _) = slot_commitment("c1", "intent_1", now + 1000, now + 4600);
     let (quote, q_rec_id, mut row, now) = setup_test_deal(&f, vec![comm], now + 3600).await;
     put_row(&f.host, AGREEMENTS, &q_rec_id, &row).await.unwrap();
 
@@ -592,7 +592,7 @@ async fn refused_confirm_stub_ends_not_formed() {
 async fn refused_confirm_with_crash_after_not_formed_snapshot_stays_not_formed_on_rerun() {
     let f = fixture();
     let now = f.host.now();
-    let (comm, slot_id) = slot_commitment("c1", "listing_1", now + 1000, now + 4600);
+    let (comm, slot_id) = slot_commitment("c1", "intent_1", now + 1000, now + 4600);
     let (quote, q_rec_id, mut row, now) = setup_test_deal(&f, vec![comm], now + 3600).await;
     put_row(&f.host, AGREEMENTS, &q_rec_id, &row).await.unwrap();
     f.scheduling.refuse_confirms("slot-expired");
@@ -631,8 +631,8 @@ async fn refused_confirm_with_crash_after_not_formed_snapshot_stays_not_formed_o
 async fn a_refused_second_confirm_releases_the_confirmed_first() {
     let f = fixture();
     let now = f.host.now();
-    let (first, _) = slot_commitment("c1", "listing_1", now + 1000, now + 4600);
-    let (second, _) = slot_commitment("c2", "listing_1", now + 5000, now + 8600);
+    let (first, _) = slot_commitment("c1", "intent_1", now + 1000, now + 4600);
+    let (second, _) = slot_commitment("c2", "intent_1", now + 5000, now + 8600);
     let (quote, q_rec_id, mut row, now) =
         setup_test_deal(&f, vec![first, second], now + 3600).await;
     put_row(&f.host, AGREEMENTS, &q_rec_id, &row).await.unwrap();

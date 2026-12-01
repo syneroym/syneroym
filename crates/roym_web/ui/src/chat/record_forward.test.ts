@@ -74,19 +74,19 @@ describe("the record-forward body", () => {
   it("reads a body of this version and refuses anything else", () => {
     const good = JSON.stringify({
       record_forward_version: 1,
-      record_type: "listing",
+      record_type: "intent",
       envelope: ENVELOPE,
     });
-    expect(parseRecordForward(good)?.record_type).toBe("listing");
+    expect(parseRecordForward(good)?.record_type).toBe("intent");
 
     for (const bad of [
       undefined,
       "",
       "not json",
-      JSON.stringify({ record_forward_version: 2, record_type: "listing", envelope: ENVELOPE }),
+      JSON.stringify({ record_forward_version: 2, record_type: "intent", envelope: ENVELOPE }),
       JSON.stringify({ record_forward_version: 1, record_type: "card", envelope: ENVELOPE }),
-      JSON.stringify({ record_forward_version: 1, record_type: "listing", envelope: "" }),
-      JSON.stringify({ record_forward_version: 1, record_type: "listing" }),
+      JSON.stringify({ record_forward_version: 1, record_type: "intent", envelope: "" }),
+      JSON.stringify({ record_forward_version: 1, record_type: "intent" }),
     ]) {
       expect(parseRecordForward(bad)).toBeNull();
     }
@@ -127,7 +127,7 @@ describe("the record-forward body", () => {
 
   it("draws a received listing from its verdict", async () => {
     stubRpc((method) => {
-      if (method === "listing.verify") {
+      if (method === "intent.verify") {
         return {
           result: {
             verified: true,
@@ -144,7 +144,7 @@ describe("the record-forward body", () => {
     });
     const box = recordForwardBlock({
       record_forward_version: 1,
-      record_type: "listing",
+      record_type: "intent",
       envelope: ENVELOPE,
     });
     await vi.waitFor(() =>
@@ -331,14 +331,14 @@ describe("the record-forward action", () => {
 
   it("offers the picker at once for a listing", async () => {
     stubRpc((method) => {
-      if (method === "listing.verify") return { result: { verified: true, payload: {} } };
+      if (method === "intent.verify") return { result: { verified: true, payload: {} } };
       if (method === "conversation.list") return { result: { conversations: [] } };
       throw new Error(`unexpected ${method}`);
     });
     const host = document.createElement("div");
     host.appendChild(
       recordForwardAction({
-        type: "listing",
+        type: "intent",
         loadEnvelope: async () => ENVELOPE,
       }),
     );

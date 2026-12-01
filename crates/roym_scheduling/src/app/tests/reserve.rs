@@ -127,7 +127,7 @@ async fn a_missing_slot_is_slot_unavailable() {
 async fn a_reserve_without_a_slot_id_is_refused() {
     let host = host();
     let mut input = reserve_input("agr-a", "c1", "slot_x");
-    input.details.data = serde_json::json!({ "listing_id": "lst_demo" });
+    input.details.data = serde_json::json!({ "intent_id": "int_demo" });
     let refused = reservation::reserve_at(&host, input, NOW).await;
     assert!(refused.is_err());
 }

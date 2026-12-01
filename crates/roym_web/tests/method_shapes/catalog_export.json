@@ -2,7 +2,7 @@
   "manifest": {
     "bundle_version": "number",
     "sections": {
-      "listings": {
+      "intents": {
         "digest": "string",
         "record_count": "number",
         "schema_version": "number"
@@ -12,12 +12,12 @@
   },
   "manifest_signature": "string",
   "sections": {
-    "listings": [
+    "intents": [
       {
         "id": "string",
         "payload": {
           "envelope": "string",
-          "listing_id": "string",
+          "intent_id": "string",
           "record_id": "string",
           "slug": "string",
           "status": "active",
@@ -29,7 +29,7 @@
         "id": "string",
         "payload": {
           "envelope": "string",
-          "listing_id": "string",
+          "intent_id": "string",
           "record_id": "string",
           "slug": "string",
           "status": "withdrawn",

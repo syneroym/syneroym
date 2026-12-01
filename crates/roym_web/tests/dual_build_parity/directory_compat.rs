@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::{fixtures::*, helpers::*, trust_harness::listing_owner_did};
+use super::{fixtures::*, helpers::*, trust_harness::offering_owner_did};
 
 #[tokio::test]
 async fn scenario_229_a_newer_node_answer_with_unknown_keys_is_read_parity() {
@@ -31,7 +31,7 @@ async fn scenario_229_a_newer_node_answer_with_unknown_keys_is_read_parity() {
     let (cw, cn) = both_rpc(
         &h,
         "directory.check-standing",
-        json!({ "source": "did:key:hNewer", "member_did": listing_owner_did() }),
+        json!({ "source": "did:key:hNewer", "member_did": offering_owner_did() }),
     )
     .await;
     assert_eq!(stripped(&cw), stripped(&cn));
@@ -40,19 +40,19 @@ async fn scenario_229_a_newer_node_answer_with_unknown_keys_is_read_parity() {
 
     enrol_signing(&h, "catalog").await;
     let (lw, ln) =
-        both_rpc(&h, "listing.set", full_listing_params("newer-compat-listing", "Newer listing"))
+        both_rpc(&h, "intent.set", full_offering_params("newer-compat-offering", "Newer offering"))
             .await;
     assert_eq!(stripped(&lw), stripped(&ln));
-    let listing_id = lw["result"]["listing_id"].as_str().unwrap();
+    let intent_id = lw["result"]["intent_id"].as_str().unwrap();
 
     let (pub_w, pub_n) = both_rpc(
         &h,
         "directory.publish-to-source",
-        json!({ "source": "did:key:hNewer", "listing_id": listing_id }),
+        json!({ "source": "did:key:hNewer", "intent_id": intent_id }),
     )
     .await;
     assert_eq!(stripped(&pub_w), stripped(&pub_n));
-    assert_eq!(pub_w["result"]["listing_id"], listing_id);
+    assert_eq!(pub_w["result"]["intent_id"], intent_id);
     assert!(pub_w["result"]["record_id"].is_string());
     assert!(pub_w["result"].get("receipt").is_none(), "receipt key must be dropped: {pub_w}");
 }

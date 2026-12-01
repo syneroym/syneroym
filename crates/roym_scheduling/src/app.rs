@@ -24,8 +24,9 @@ pub(crate) mod reservation;
 mod tests;
 
 /// This service's own schema version. Bumped by whichever change alters what
-/// this service stores; read by `status` and by nothing else.
-pub const SCHEMA_VERSION: u32 = 1;
+/// this service stores; read by `status` and by nothing else. Version 2
+/// keys rows by `intent_id` and every slot id changes value.
+pub const SCHEMA_VERSION: u32 = 2;
 
 pub const AVAILABILITY: &str = "availability";
 pub const RESERVATIONS: &str = "reservations";
@@ -59,7 +60,7 @@ pub(crate) async fn ensure_availability<H: AppHost>(host: &H) -> Result<(), Stri
     ensure_coll(
         host,
         AVAILABILITY,
-        &[idx("listing_id", IndexType::String), idx("start_secs", IndexType::Numeric)],
+        &[idx("intent_id", IndexType::String), idx("start_secs", IndexType::Numeric)],
     )
     .await
 }

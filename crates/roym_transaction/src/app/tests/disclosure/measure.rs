@@ -28,7 +28,7 @@ async fn quote_measure_matches_quote_set() {
     let (enq_rec, enq_env) = build_and_sign_enquiry_conv(&cp, &conv_id, now);
     put_bytes(&fix.host, ENQUIRY_HISTORY, &enq_rec, enq_env.as_bytes()).await.unwrap();
 
-    let (slot_comm, _) = slot_commitment("c1", "listing_123", 1_000_000, 1_003_600);
+    let (slot_comm, _) = slot_commitment("c1", "intent_123", 1_000_000, 1_003_600);
     let mut terms_input = sample_terms_input("Slot lesson");
     terms_input.commitments = vec![CommitmentInput {
         giver: DealRole::QuoteAuthor,

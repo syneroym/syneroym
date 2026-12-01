@@ -66,7 +66,7 @@ describe("the words on deal cards", () => {
     for (const where of PLACES) {
       for (const role of ROLES) {
         const common = { counterparty_did: DID_A, quote_author_did: DID_B, terms: terms(where) };
-        const quote = textOf({ type: "quote", data: { ...common, quote_id: "quo_1", listing_id: "lst_1" } });
+        const quote = textOf({ type: "quote", data: { ...common, quote_id: "quo_1", intent_id: "int_1" } });
         expect(quote).not.toMatch(OLD_WORDS);
         for (const pair of ["complete", { state: "half", role }, role] as const) {
           const agreement = textOf({

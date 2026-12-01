@@ -75,9 +75,9 @@ async fn booked_slot() -> Booking {
         .await;
     }
 
-    let listing = node_y
+    let offering = node_y
         .rpc_ok(
-            "listing.set",
+            "intent.set",
             json!({
                 "title": "Garden clearance",
                 "summary": "Same-day one-off garden clearance",
@@ -96,13 +96,13 @@ async fn booked_slot() -> Booking {
             }),
         )
         .await;
-    let listing_id = listing["listing_id"].as_str().unwrap().to_string();
+    let intent_id = offering["intent_id"].as_str().unwrap().to_string();
     let slot_start = 1_800_000_000_u64;
     let avail = node_y
         .rpc_ok(
             "availability.set",
             json!({
-                "listing_id": listing_id,
+                "intent_id": intent_id,
                 "slots": [{ "start_secs": slot_start, "end_secs": slot_start + 3600, "capacity": 1 }],
             }),
         )
@@ -114,7 +114,7 @@ async fn booked_slot() -> Booking {
     let y_conv = quote_author_conv_for(&node_y, &x_address).await;
     let request = request_record_on_quote_author(&node_y, &y_conv).await;
     let agreement =
-        send_quote(&node_y, &request, &listing_id, &slot_id, quote_terms("Y Gardens", 6000)).await;
+        send_quote(&node_y, &request, &intent_id, &slot_id, quote_terms("Y Gardens", 6000)).await;
     accept_quote(&node_x, &x_conv, &agreement).await;
     node_y.rpc_ok("transaction.sync", json!({ "conversation": y_conv })).await;
     wait_and_verify_winner_scheduled(

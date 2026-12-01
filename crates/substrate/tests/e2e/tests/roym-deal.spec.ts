@@ -366,7 +366,7 @@ test.describe('Roym deal screens', () => {
     let quoteSetParams: any = null;
     await page.route('**/rpc', async (route) => {
       const body = route.request().postDataJSON();
-      if (body?.method === 'listing.get') {
+      if (body?.method === 'intent.get') {
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
@@ -380,7 +380,7 @@ test.describe('Roym deal screens', () => {
         });
         return;
       }
-      if (body?.method === 'listing.verify') {
+      if (body?.method === 'intent.verify') {
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
@@ -390,7 +390,7 @@ test.describe('Roym deal screens', () => {
             result: {
               verified: true,
               payload: {
-                listing_id: 'list_woodwork',
+                intent_id: 'list_woodwork',
                 payment: { amount_minor: 50000, currency: 'INR', payee: 'did:key:author' },
                 deal_terms: {
                   cancellation_terms: { lang: 'en', text: 'Listing cancellation' },
@@ -439,7 +439,7 @@ test.describe('Roym deal screens', () => {
         card_type: 'enquiry',
         record_id: 'rec_enquiry_1',
         data: {
-          listing_id: 'list_woodwork',
+          intent_id: 'list_woodwork',
         },
       };
 

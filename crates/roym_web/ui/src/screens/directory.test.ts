@@ -9,7 +9,7 @@ import { membershipLine, renderDirectory } from "./directory";
 const NOW = Math.floor(Date.now() / 1000);
 
 const HIT: MergedHit = {
-  listing_id: "lst_1",
+  intent_id: "int_1",
   record_id: "rec_1",
   issuer: "did:key:zListingOwner",
   title: "Jam",
@@ -250,7 +250,7 @@ describe("category search and hit display", () => {
         hits: [
           {
             ...HIT,
-            listing_id: "l_trans",
+            intent_id: "l_trans",
             lang: "hi",
             title: "झाड़ी कटाई",
             summary: "बगीचे की सफाई",
@@ -264,7 +264,7 @@ describe("category search and hit display", () => {
           },
           {
             ...HIT,
-            listing_id: "l_notrans",
+            intent_id: "l_notrans",
             lang: "en",
             title: "Plumbing",
             summary: "Pipe fixing",
@@ -272,7 +272,7 @@ describe("category search and hit display", () => {
           },
           {
             ...HIT,
-            listing_id: "l_untitled",
+            intent_id: "l_untitled",
             lang: "ta",
             title: "",
             summary: "No title service",
@@ -346,7 +346,7 @@ describe("category search and hit display", () => {
     expect(openedTab).toHaveBeenCalledWith("messages", {
       conversationId: "conv-1",
       preFill: {
-        listingId: "lst_1",
+        listingId: "int_1",
         categories: ["gardening"],
       },
     });

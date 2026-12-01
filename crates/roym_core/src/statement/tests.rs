@@ -72,7 +72,7 @@ fn test_terms() -> DealTerms {
                 500,
             ),
         ],
-        listing_id: None,
+        intent_id: None,
         scope: text("tutoring"),
         cancellation_terms: text("cancel"),
         refund_terms: text("refund"),

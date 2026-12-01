@@ -38,3 +38,6 @@ mod shapes_directory;
 mod shapes_scheduling;
 #[path = "method_contract/shapes_transaction.rs"]
 mod shapes_transaction;
+
+#[path = "method_contract/old_record_word.rs"]
+mod old_record_word;
