@@ -648,7 +648,7 @@ Every code a deal can end with or a method can refuse with, in one place.
 | `consent-expired` | an as-listed enquiry arrived, or was answered, after its `valid_until_secs` | `deal-decline` `code`, from the owner's node |
 | `offering-withdrawn` | the listing named by an as-listed enquiry is withdrawn | `deal-decline` `code`, from the owner's node |
 | `instant-not-allowed` | `acceptance: instant` on a listing that is not open to anyone, or is neither a slot offering nor `not_limited`; the error names which | `listing.set` error |
-| `as-listed-not-complete` | `terms_from_offering` refused the listing; the error carries its reason (`price-not-fixed`, `tax-not-included`, `at-receiver`, `slot-required`, `slot-not-offered`, `no-deal-terms`, `listing-not-active`, `quote-too-large`) | `enquiry.set` error |
+| `as-listed-not-complete` | `terms_from_offering` refused the listing; the error carries its reason (`price-not-fixed`, `tax-not-included`, `at-receiver`, `slot-required`, `slot-not-offered`, `no-deal-terms`, `offering-not-active`, `no-currency-accepted`, `not-an-offering`, `quote-too-large`) | `enquiry.set` error |
 
 #### Deal rules
 
@@ -1173,7 +1173,7 @@ Each has a recommendation. The owner decides. Questions 1 and 3 to 15 are decide
     Recommendation: agree as listed, with `instant` and `confirm-first` modes chosen per offering (AG-44, AG-45); closing in one action for each side, with closing optional (AG-46); a combined summary of changes across versions (AG-47); quote form defaults with `INR` as the last fallback currency (AG-48).
     Reason: a deal that is easy to record gets recorded, and reputation counts only recorded deals. Each item reuses the records above. None adds a writer or a wire-reachable method.
     Owner decision (2026-11-20): agreed. Agree as listed is built in M08C slice C3c. AG-46 to AG-48 are built in C6.
-    Refined in review (PR #372, findings P39 to P54): the node-side driver (AG-50), `terms_from_offering` with build-and-compare, `deal_terms` on the offering, the consent time and the version rules (AG-49), and the limits on instant (AG-45).
+    Refined in review (PR #372, findings P39 to P54): the node-side driver (AG-50), `terms_from_listing` with build-and-compare, `deal_terms` on the offering, the consent time and the version rules (AG-49), and the limits on instant (AG-45).
 
 14. **Should a record show that an agreement formed as listed?** (New, PR #372 review, P45.)
     Agree as listed and closing in one action make a fake deal cheap for a script. A reader could give such a deal less weight if it can see how the agreement formed.
@@ -1212,7 +1212,7 @@ This document does not write the two ADRs. They must decide:
 - [x] C1: commitment model with plain `DealTerms`, records, states and transition tables, the writer's decision, the version check, `deal-decline`, per-commitment settlement records. Today's slot path stays inside `transaction` behind the new shapes. Replace today's shapes in place. (Slice cut: open question 12; kept apart from C2.)
 - [x] C2: `_sd` and the hidden fields of every record, the disclosure encoder and verifier, `deal.present`; disclosures in the card wrapper and the backup bundle.
 - [x] C3 (with the extensions change): move slots to the scheduling extension; the reserve, confirm and release calls at the points above; `commitment-failure`.
-- [x] C3c: agree as listed: the driver, `terms_from_offering`, the enquiry's `as_listed`, the listing's `acceptance`, `not_limited`, `instant_cap` and `deal_terms`, `quote.from-offering`, the automatic acceptance, the Hub's "Agree as listed", the owner's confirm and the waiting line, and `formed_as` in the progress snapshot (AG-44, AG-45, AG-49 to AG-51).
+- [x] C3c: agree as listed: the driver, `terms_from_listing`, the enquiry's `as_listed`, the listing's `acceptance`, `not_limited`, `instant_cap` and `deal_terms`, `quote.from-listing`, the automatic acceptance, the Hub's "Agree as listed", the owner's confirm and the waiting line, and `formed_as` in the progress snapshot (AG-44, AG-45, AG-49 to AG-51).
 - [x] C6: mixed exchanges in the Hub (totals and difference), the event log, `eventlog.*`, `statement.export` with the EEP section, the Hub's statement screen. Closing in one action, the combined summary of changes, the quote form defaults, and "Suggest changes" (AG-46 to AG-48, AG-52).
 - [x] Demo story 50 for enquiry, quote and agreement, as the M08C `task.md` asks.
 
@@ -1485,7 +1485,7 @@ The owner answered that plan's questions Q1 to Q8 on 2026-11-23; the rows below 
 
 - **The driver is the wake (Q2, Q3).** A node-local wake declared in the manifest and run by the hosting substrate on events and interval, documented in ADR-0031.
 - **`as_listed.slot` with its window, not `slot_id` alone (D-C3c-5).** The counterparty must build `c1.window` from the slot's earliest/latest times, and the person must see the time before tapping.
-- **`terms_from_offering` takes the verified `ListingPayload` (D-C3c-6).** There is no `ListingEnvelope` type.
+- **`terms_from_listing` takes the verified `ListingPayload` (D-C3c-6).** There is no `ListingEnvelope` type.
 - **`NotComplete::Invalid` mapping error variant (D-C3c-6).** Returns `DealError` code if a mapping bug causes `DealTerms::validate` to fail.
 - **Decline with hook code for removed slot (Q8).** When the prepare hook refuses on the owner's node (`no-such-slot` or `slot-not-in-listing`), the owner's node declines the enquiry with that code (P16).
 - **Decline note visible with no salt (D-C3c-9).** `deal-decline` fields are visible, and `code` is an optional visible field.
@@ -1497,10 +1497,10 @@ The owner answered that plan's questions Q1 to Q8 on 2026-11-23; the rows below 
 - **WIT typed `wake-spec` and SDK mapper (C3c1).** Added `wake-spec` record and optional `wake` field to `service-config` in `control-plane.wit`, with mapping in `crates/sdk/src/mapper.rs` (`map_wake`), bridging `app_orchestration::WakeSpec` and `commit.rs` deploy facts.
 - **Substrate-side deploy validation of wake (C3c1).** Substrate validates `WakeSpec::validate` against the service's declared interfaces during deploy validation, ensuring invalid wake targets are rejected even for remote submissions.
 - **Linked Roym wake deploy facts service type (C3c1, R6).** Linked Roym service wake registration in the native build uses service type `nativehost`, matching substrate orchestrator expectations and ensuring `restart` rejects it cleanly with "native-host service has no restart path" rather than unrecognized service type errors.
-- **A known non-scheduling extension gets its `details` block (C3c2).** `DealTerms::validate` refuses any commitment that names a known extension with no `details`, so `terms_from_offering` fills the first schema of the extension's manifest with empty data (the `one-shot` case). The mapping table says only the scheduling extension gets a block; a listing that names another known extension otherwise builds a quote that `quote.set` refuses.
+- **A known non-scheduling extension gets its `details` block (C3c2).** `DealTerms::validate` refuses any commitment that names a known extension with no `details`, so `terms_from_listing` fills the first schema of the extension's manifest with empty data (the `one-shot` case). The mapping table says only the scheduling extension gets a block; a listing that names another known extension otherwise builds a quote that `quote.set` refuses.
 - **`NotComplete::ExtensionUnknown` (C3c2).** `as_listed_ready` refuses a listing whose extension this build does not know, so a directory never offers an action that cannot succeed. The plan's refusal list did not name this case.
 - **The presentation header carries `formed_as` (C3c2).** `DealHeader` gets an optional `formed_as`, so a presentation with only the latest snapshot can show how its deal formed. The plan named only the agreement views.
-- **Parity scenarios are numbered 256 to 259 (C3c2).** Scenario 252 is C3c1's own driver scenario, and earlier slices use 253 for their own cases. C3c2 builds 253 (the driver's answer), 254 (`quote.from-offering`), 256 (`enquiry.set`'s `as-listed-not-complete`), 257 (the listing fields), 258 (the listing refusals) and 259 (`deal.as-listed-status`). Scenario 255 (the automatic acceptance) does need a second node. The two-node `roym_as_listed_e2e.rs`, parity 255, the substrate native `listing.get` test and the Playwright cases beyond story 50 are not built. Story 50 shows the visible path: a directory hit is tapped as listed and both Hubs show the agreement. The rest is one row in [deferred-backlog.md](../../deferred-backlog.md), section 12.
+- **Parity scenarios are numbered 256 to 259 (C3c2).** Scenario 252 is C3c1's own driver scenario, and earlier slices use 253 for their own cases. C3c2 builds 253 (the driver's answer), 254 (`quote.from-listing`), 256 (`enquiry.set`'s `as-listed-not-complete`), 257 (the listing fields), 258 (the listing refusals) and 259 (`deal.as-listed-status`). Scenario 255 (the automatic acceptance) does need a second node. The two-node `roym_as_listed_e2e.rs`, parity 255, the substrate native `listing.get` test and the Playwright cases beyond story 50 are not built. Story 50 shows the visible path: a directory hit is tapped as listed and both Hubs show the agreement. The rest is one row in [deferred-backlog.md](../../deferred-backlog.md), section 12.
 - **The tap's thread lines and the listing form's translation rows are not built (C3c2).** `enquiry.get`, `enquiry.list` and `transaction.thread` do not carry the counterparty's local as-listed state, so the thread shows no later line. The form sends the three texts in the listing's own language only, so a translated listing is refused with `deal-terms-languages`. Both are in the deferred backlog.
 - **The `answer:` row keeps the quote sequence (C3c2).** The plan's row held the state, the quote id and `formed_as`. A retry after a crash must sign the same quote, and the id is derived from the sequence, so the row also stores it. The `answering` state is resumed with the stored id, sequence and `formed_as`, and no second term evaluation.
 - **Two Hub reasons are added (C3c2).** `answer-in-progress` says another answer holds the fence, instead of the wrong `confirm-first`. `accept-failed` is the stable code for a refusal with no code, so the row never stores an English message. The cap sentence now names the limit (`{ $cap }`).
@@ -1542,7 +1542,7 @@ The owner answered that plan's questions Q1 to Q8 on 2026-11-23; the rows below 
 
 **The intent rename (M08D D1a, 2026-11-30).**
 
-- **`as_listed` keeps its name.** The record's id field is `intent_id` (was `listing_id`), and `quote.from-offering` is now `quote.from-offering`. Nothing moves between records: `acceptance`, `not_limited`, `instant_cap` and `deal_terms` stay on the record in place. The act "agree as listed", its methods and the Hub's words keep the name.
+- **`as_listed` keeps its name.** The record's id field is `intent_id` (was `listing_id`), and `quote.from-listing` is now `quote.from-offering`. Nothing moves between records: `acceptance`, `not_limited`, `instant_cap` and `deal_terms` stay on the record in place. The act "agree as listed", its methods and the Hub's words keep the name.
 
 **Written while building D1b (2026-12-01).**
 

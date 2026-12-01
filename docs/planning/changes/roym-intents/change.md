@@ -574,12 +574,10 @@ Written while building D1a (2026-11-30).
 
 Written while building D1b (2026-12-01).
 
-- **IN-5: the expired-withdraw service test is not written.** The slice plan asks for `an_expired_want_can_be_withdrawn` in both builds. No test harness exposes a settable signing clock, so a service test cannot move the clock past `closes_at_secs`. The rule is proven by `intent/tests/want.rs` (`a_withdrawn_want_verifies_after_its_close_time`, `a_draft_want_has_no_time_check`, `a_huge_issue_time_does_not_overflow`): `validate_times` skips a `draft` or `withdrawn` version, and `write_version` runs the same rule. An expired `active` want is refused on save, which `contract_intents.rs` checks (`want-close-time`).
-- **Demo: story 50's goods category is `groceries`.** The plan wrote "grain" as an example, and the base taxonomy has no `grain`; the category picker accepts only taxonomy codes. The offering still accepts money, EEPs and goods, and the quote form fill is the part story 50 shows.
+- **IN-6: the two-node tests replace the two contract tests.** `directory_publish_refuses_a_want` and `publish_to_source_refuses_a_want_without_calling_out` in `contract_intents.rs` are replaced by `a_directory_refuses_a_signed_want` and `publish_to_source_refuses_a_want_with_no_network_call` in `roym_want_e2e.rs`, which check the same refusals across two nodes.
+- **The price block's Fluent keys follow the block.** `listing-block-payment` and `listing-label-fees` become `listing-block-price` and `listing-price-fees`, because the block itself changed from payment terms to a price.
+- **Demo: story 50's goods category is `groceries`.** The plan wrote "grain" as an example, and the base taxonomy has no `grain`; the category picker accepts only taxonomy codes. The offering still accepts money and goods, and the quote form fill is the part story 50 shows.
 - **IN-11 is unchanged by D1b.** D1b adds no variant; `AsListed::validate` still refuses one, as D0 records.
-
-
-- **IN-6: the directory import's want refusal has no test.** The import path is built and calls the same `refuse_want` as `directory.publish`, but the directory has no backup test harness, so a hand-made bundle is not built. The two-node test covers both wire publish paths. The deferred backlog records the missing test.
 
 ## Close-out
 
