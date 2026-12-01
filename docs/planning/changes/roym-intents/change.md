@@ -594,6 +594,11 @@ Written in fix round 1 of the D2 plan review (2026-12-01, [slice-d2-review.md](.
 - **"Read only": no schema write on the wire path.** `shop.image` never creates a collection. A missing `intent_images` collection answers `image-not-found`.
 - **"Cost of one call".** One `shop.image` call reads one `intent_images` row and at most 8 `intents` rows (usually 1). It answers at most 256 KiB (the shop doc's D2 row on the read part), but the blob store decrypts an encrypted blob from byte 0, so a call at offset `n` decrypts `n` + 256 KiB. The last part of a 2 MB image costs a 2 MB decrypt, and a full read of it is 8 calls and about 9 MB decrypted. The rate-limit backlog row gets these numbers.
 
+Written in fix round 2 of the D2 plan review (2026-12-01, [slice-d2-review.md](../../milestones/M08D-intents-and-shop/slice-d2-review.md)).
+
+- **IN-15: the import checks `status` as it checks `kind`.** `shop.image` decides from the `intents` row's `kind` and `status`, so the backup import now refuses a bundle row whose `status` differs from its signed payload's (`invalid_params`, no code, the same as the existing `kind` check). The row then always matches the signed record.
+- **"Read only": the owner rows are read with a plain `get`.** `shop.image` reads each candidate owner's `intents` row with no collection or index create call (the owner's own reader creates them first, so `shop.image` does not use it). It parses only `kind`, `status` and `image_hashes`, and a missing, damaged or pre-D2 row counts as an owner that does not serve.
+
 ## Close-out
 
 Before merge of D5, update the living docs so they describe the result, then set `status: done` and fill in `living-docs-touched`. Expected changes:

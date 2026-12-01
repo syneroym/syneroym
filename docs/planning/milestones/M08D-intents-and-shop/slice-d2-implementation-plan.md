@@ -4,22 +4,23 @@
 who answers the questions in section 2.1. You do not have the planning
 conversation. This plan is meant to stand alone.*
 
-**Status: plan written, 2026-12-01, by Claude Opus 5.5 (Claude Code), on
-`feat/m08d-d1b-intent-record` (the D1b branch, PR #408, not merged yet).
+**Status: plan written, 2026-12-01, by Claude Opus 5.5 (Claude Code).
 Plan review round 1 (Claude Sonnet 5.5, [slice-d2-review.md](slice-d2-review.md))
-found 15 items; fix round 1 (Claude Opus 5.5, 2026-12-01) changed this plan
-for all of them. The owner has not answered section 2.1 (Q1 to Q6).**
+found 15 items, and fix round 1 changed this plan for all of them. Confirm
+round 1 found 6 more (P16 to P21), and fix round 2 (Claude Opus 5.5,
+2026-12-01) changed this plan for all of them. The owner has not answered
+section 2.1 (Q1 to Q6).**
 
-**Base.** Every file path and line number below was checked on
-`feat/m08d-d1b-intent-record` at `41f89d85` (2026-12-01). This is `main`
-(`d634d16e`, D1a) plus D1b. D2 changes the intent record that D1b
-writes, so D1b's tree is the only correct base. Links are relative to this
-folder. Step S0 checks each line again on `main` after D1b merges.
+**Base.** `main` at `2e12d787` (D1b merged as PR #408). The plan was
+first written on the D1b branch at `41f89d85`; the plan review checked
+every link again on `feat/m08d-d2-images` (`main` plus this plan's doc
+commits), and fix round 2 checked the links it added on the same tree.
+All hold. Links are relative to this folder.
 
 **Dependencies.** [task.md](task.md), section 4: D2 comes after D1, and
-nothing runs beside it. D1b is done and green in CI (status.md), and waits
-for the owner's merge and Hindi review. The D2 code work starts after
-PR #408 merges. The [slice D1 review](slice-d1-review.md) has 0 open items.
+nothing runs beside it. D1a and D1b are merged on `main`, and the
+[slice D1 review](slice-d1-review.md) has 0 open items. The D2 code work
+can start when the owner has answered section 2.1.
 
 **Size and PRs.** task.md sizes D2 as M. Checked against the code, it is
 about 1,400 lines of production code (core 420, `catalog` 430,
@@ -27,8 +28,8 @@ about 1,400 lines of production code (core 420, `catalog` 430,
 and about the same again in tests. That is between M and L. This plan keeps
 **one PR**: no clean cut exists. The upload, the record field, the
 `owners` list and `shop.image` share one storage design, and a reviewer
-needs all of them to check it. Branch: `feat/m08d-d2-images`, cut from
-`main` after PR #408 merges.
+needs all of them to check it. Branch: `feat/m08d-d2-images`. It exists
+already (cut from `main` and pushed), and holds this plan's doc commits.
 
 ## 0. Read first, and the rules
 
@@ -462,6 +463,8 @@ Added in fix round 1 of the plan review (shop change):
   PNG's `IEND`; a JPEG `APP0` must be JFIF with no embedded thumbnail;
   a JPEG `APP2` must be an ICC profile. An ICC profile can hold text tags,
   and the node accepts this on purpose.
+- "Images", the metadata rule (fix round 2): a JPEG `APP14` is allowed
+  only as the 12-byte `Adobe` block.
 - SH-2: a thumbnail is always JPEG.
 - SH-3 and "Images": with Q6 (a), `shop.image` answers at most 256 KiB per
   call, not 512 KiB (inside the doc's "at most").
@@ -483,7 +486,11 @@ Added in fix round 1 of the plan review (intents change):
   "IN-15: a thumbnail is served with its image".
 - IN-15: the owner update adds entries before the version is stored and
   removes them after; the import runs the same update.
-- "Read only": `shop.image` creates no collection.
+- "Read only": `shop.image` creates no collection, and reads the owner
+  rows with a plain `get` (fix round 2).
+- IN-15 (fix round 2): the backup import refuses a row whose `status`
+  differs from its signed payload's, so the serving check reads a status
+  that always matches the record.
 - "Cost of one call": a read at an offset decrypts from byte 0, so the
   last part of a 2 MB image costs a 2 MB decrypt.
 
@@ -576,7 +583,9 @@ the plan report it. Step S10 measures the real components.
 - `catalog.import` (the backup restore) also updates the image owners of
   each record it writes. Before D2 it wrote only `intents` rows. A restore
   that makes an offering withdrawn, or drops an image, stops `shop.image`
-  from serving that image.
+  from serving that image. The import also refuses a bundle row whose
+  `status` differs from its signed payload's (today it checks only
+  `kind`).
 - `intent.image-part` and `intent.image-put` answer `storage-full` when the
   service's blob storage is full.
 - `intent.list` items carry `thumb_hash` (the first image's thumbnail).
@@ -622,7 +631,7 @@ so a new kind of metadata is refused before anyone knows about it.
 
 | Type | First bytes | Width and height from | Allowed | Refused (examples) |
 | --- | --- | --- | --- | --- |
-| `image/jpeg` | `FF D8 FF` | the first SOFn segment (`C0`–`C3`, `C5`–`C7`, `C9`–`CB`, `CD`–`CF`) | SOI, EOI, `APP0` only as `JFIF\0` with a zero-size thumbnail, `APP2` only as `ICC_PROFILE\0`, `APP14` (Adobe), DQT, DHT, DRI, SOFn, SOS and its scan data, RSTn | `APP1` (EXIF and XMP), `APP0` `JFXX` or with a thumbnail, `APP2` `MPF\0` (a second picture) or FlashPix, `APP3`–`APP13`, `APP15`, COM |
+| `image/jpeg` | `FF D8 FF` | the first SOFn segment (`C0`–`C3`, `C5`–`C7`, `C9`–`CB`, `CD`–`CF`) | SOI, EOI, `APP0` only as `JFIF\0` with a zero-size thumbnail, `APP2` only as `ICC_PROFILE\0`, `APP14` only as the 12-byte `Adobe` block, DQT, DHT, DRI, SOFn, SOS and its scan data, RSTn | `APP1` (EXIF and XMP), `APP0` `JFXX` or with a thumbnail, `APP2` `MPF\0` (a second picture) or FlashPix, `APP14` that is not the `Adobe` block or is longer, `APP3`–`APP13`, `APP15`, COM |
 | `image/png` | `89 50 4E 47 0D 0A 1A 0A` | `IHDR` (must be first) | `IHDR`, `PLTE`, `IDAT`, `IEND`, `tRNS`, `cHRM`, `gAMA`, `iCCP`, `sBIT`, `sRGB`, `bKGD`, `pHYs` | `eXIf`, `tEXt`, `zTXt`, `iTXt`, `tIME`, `acTL`, any other |
 | `image/webp` | `RIFF` + size + `WEBP` | `VP8 ` frame header, `VP8L` header, or `VP8X` canvas size | `VP8 `, `VP8L`, `VP8X`, `ALPH`, `ICCP` | `EXIF`, `XMP `, `ANIM`, `ANMF`, any other |
 
@@ -646,6 +655,10 @@ Rules for the walk:
   with `ICC_PROFILE\0`. Any other `APP2` (the Multi-Picture Format
   `MPF\0`, which points at a second picture such as a depth map, or
   FlashPix) is `image-metadata` (`"APP2"`).
+- **A JPEG `APP14` is allowed only as the Adobe block:** the segment's
+  length field is exactly 14 (the 2 length bytes and 12 data bytes), and
+  its data starts with `Adobe`. Any other `APP14` is `image-metadata`
+  (`"APP14"`): an `APP14` can hold up to 65,533 bytes of any data.
 - **An ICC profile is accepted on purpose,** in a JPEG `APP2`, a PNG
   `iCCP` and a WebP `ICCP`. A profile can hold text tags (for example the
   profile's name or a copyright line). Browsers write standard profiles,
@@ -888,8 +901,10 @@ image or delete one that is in use.** Two things make this hold.
 The `intents` row
 ([intent_ops.rs:42](../../../../crates/roym_catalog/src/app/intent_ops.rs#L42))
 already has `kind` and `status` as plain fields. D2 adds
-`image_hashes: Vec<String>`: every `hash` and `thumb_hash` of the current
-version's images, with no duplicates. `shop.image` serves a hash only when
+`image_hashes: Vec<String>` with `#[serde(default)]`: every `hash` and
+`thumb_hash` of the current version's images, with no duplicates. The
+default lets a row written before D2 (on a developer's node) parse as "no
+images", so it serves nothing, and it does not fail the call. `shop.image` serves a hash only when
 the `intents` row of an owner has `kind: offer`, `status: active`, and
 `image_hashes` holds the hash. The owner list only says which rows to
 read. So a stale owner entry, from a failed update or from a restore,
@@ -938,7 +953,17 @@ images::remove_owners(host, intent_id, removed)             // after: drop the e
   update failed.
 - **The backup import** ([backup.rs:42](../../../../crates/roym_catalog/src/app/backup.rs#L42))
   recomputes `thumb_hash` and `image_hashes` of each `intents` row from
-  the row's verified envelope, and never takes them from the bundle. It
+  the row's verified envelope, and never takes them from the bundle.
+  `verify_intent_record`
+  ([backup.rs:111](../../../../crates/roym_catalog/src/app/backup.rs#L111))
+  already refuses a row whose `kind` differs from the signed payload's
+  (`:141`). D2 adds the same check for `status`: a row whose `status`
+  differs from the payload's is refused, with the message "intent record
+  '<id>' holds a status that differs from its payload" (`invalid_params`,
+  no code, as for `kind`). So check 1 reads a `kind` and a `status` that
+  always match the signed record. A refusal is chosen over a silent fix,
+  as for `kind`: a bundle whose row and record disagree is damaged, and
+  the person should know. It
   reads each row that it will replace before its batch. After the batch,
   it runs the same `add_owners` and `remove_owners` for each imported
   record, with the replaced row's payload as `prior`. A hash with no
@@ -966,10 +991,26 @@ images::remove_owners(host, intent_id, removed)             // after: drop the e
 3. Take the row's owners, the entries with `shown: true` first, and read
    the `intents` row of at most `MAX_SERVE_CHECKS` (8) of them, in turn.
    Stop at the first row with `kind: offer`, `status: active`, and the hash
-   in `image_hashes` (D-D2-5, check 1). None → `image-not-found`. The
-   decision is a pure function `owner_serves(&IntentRow, hash) -> bool` in
-   `shop_ops.rs`, with its own unit tests. A thumbnail needs no special
-   case: its hash is in `image_hashes` too.
+   in `image_hashes` (D-D2-5, check 1). None → `image-not-found`. A
+   thumbnail needs no special case: its hash is in `image_hashes` too.
+   - **The read is a plain `AppDataLayer::get(INTENTS, intent_id)`, with
+     no `ensure_*` call.** The existing reader `load_intent_row`
+     ([intent_ops.rs:53](../../../../crates/roym_catalog/src/app/intent_ops.rs#L53))
+     starts with `ensure_intents`, which creates the collection and its
+     indexes ([app.rs:61](../../../../crates/roym_catalog/src/app.rs#L61)),
+     so `shop.image` must not use it. `collection-not-found` or a missing
+     row is skipped, as an owner that does not serve.
+   - **The row is parsed into a small view, not `IntentRow`.**
+     `IntentRow` stays private to `intent_ops.rs`
+     ([intent_ops.rs:42](../../../../crates/roym_catalog/src/app/intent_ops.rs#L42)).
+     `shop_ops.rs` declares
+     `#[derive(Deserialize)] struct ServeView { kind: IntentKind, status:
+     IntentStatus, #[serde(default)] image_hashes: Vec<String> }`, which
+     reads only these three fields of the row's JSON (serde ignores the
+     others). The decision is a pure function
+     `owner_serves(&ServeView, hash) -> bool`, with its own unit tests. A
+     row that does not parse is skipped, so a damaged row hides an image
+     and never fails the call with an internal error.
 4. `offset > bytes` → `invalid_params`, no code. `offset == bytes` answers
    an empty `data` with `done: true`.
 5. `open_download(hash, offset)` and read until `min(READ_PART_BYTES,
@@ -1035,10 +1076,22 @@ shop_call(host, ShopCallInput { shop_address, method, input }):
   `shop-address-required`, with the message "add your shop address to your
   profile (roymctl roym address prints it)". A want gets none (the kind
   table refuses one).
-- `roymctl roym address` prints a second line,
-  `catalog service id (shop address): <id>`, found with the existing
-  `find_roym_service(&svcs, "catalog")`
+- `roymctl roym address` prints two new lines, right after the
+  conversation id and its hint
+  ([address.rs:27](../../../../apps/roymctl/src/commands/roym/address.rs#L27)
+  and `:28`), and before the Hub host line (`:29`):
+
+  ```text
+  conversation service id: <id>
+    paste this into profile.set as `conversation_address`
+  catalog service id (shop address): <id>
+    paste this into profile.set as `shop_address`
+  Hub gateway host:        <host>
+  ```
+
+  The id is found with the existing `find_roym_service(&svcs, "catalog")`
   ([address.rs:38](../../../../apps/roymctl/src/commands/roym/address.rs#L38)).
+  A script reads each line by its fixed prefix, never by its position.
 
 ### D-D2-9. The Hub's image path
 
@@ -1156,10 +1209,13 @@ Each step builds, and its named tests pass, at its end. The whole Rust
 workspace builds from the end of S6; `npm test` passes from S8; Playwright
 from S9.
 
-### 6.0 Step S0 — Start after PR #408 merges
+### 6.0 Step S0 — Start on the existing branch
 
-- `git switch main && git pull && git switch -c feat/m08d-d2-images`.
-- Check the line numbers of this plan again on `main`.
+- `git switch feat/m08d-d2-images && git pull`. The branch exists, so do
+  not create it. If `main` has moved since `2e12d787`, merge `main` into
+  the branch first.
+- Check the line numbers of this plan again on that tree (the links were
+  checked on `2e12d787`; only commits after it can move them).
 - Record the "before" sizes (section 7.4) in one `target/` folder.
 
 ### 6.1 Step S1 — The header check (`roym_core`)
@@ -1206,21 +1262,25 @@ from S9.
   `shop.image` (D-D2-6).
 - `app/image_ops/owners.rs` (new): `add_owners`, `remove_owners` and
   `hashes(&IntentPayload)` (D-D2-5).
-- `app/shop_ops.rs` (new): `shop_image` and the pure `owner_serves`
-  (D-D2-6). `app/shop_ops/tests.rs` (new): its unit tests (section 7.1).
-  These are the first unit tests inside `catalog`'s crate; they need no
-  host.
+- `app/shop_ops.rs` (new): `shop_image`, `ServeView` and the pure
+  `owner_serves` (D-D2-6). The owner read is a plain `AppDataLayer::get`
+  with no `ensure_*` call. `app/shop_ops/tests.rs` (new): its unit tests
+  (section 7.1). These are the first unit tests inside `catalog`'s crate;
+  they need no host (the crate builds an `rlib` for the host too).
 - `app/intent_ops/checks.rs`: the `image-unknown` check (or a new
   `intent_ops/images.rs`, if `checks.rs` would pass 100 lines in one
   function).
 - `app/intent_ops.rs`: `write_version` calls `add_owners` before and
   `remove_owners` after `persist_offering_records`;
-  `IntentRow.thumb_hash` and `IntentRow.image_hashes`; `build_payload`
+  `IntentRow.thumb_hash` and `IntentRow.image_hashes` (both
+  `#[serde(default)]`); `build_payload`
   fills `images` and `shop_address` (with `shop-address-required`) and
   ports its literal; `addresses_from_profile`.
 - `app/intent_ops/input.rs`: `SetIntentInput.images`;
   `IntentListItem.thumb_hash`.
-- `app/backup.rs` (153 lines): the import recomputes `thumb_hash` and
+- `app/backup.rs` (153 lines): `verify_intent_record` refuses a row whose
+  `status` differs from its payload's, next to the `kind` check; the
+  import recomputes `thumb_hash` and
   `image_hashes` from each verified envelope, reads the rows it replaces
   before the batch, and runs `add_owners` and `remove_owners` after it
   (D-D2-5). The owner step goes in a helper in `image_ops/owners.rs`, so
@@ -1347,9 +1407,14 @@ file` (only the move of `buildVerifyBox`, D-D2-9), then
 
 **Commit:** `test(e2e): Bob adds an image to an offering`.
 
-- `demo/20-roym-setup.sh`: after `${upper}_ADDR`, read the second line of
-  `roymctl roym address` into `${upper}_SHOP_ADDR` (same `sed` pattern,
-  same failure message shape).
+- `demo/20-roym-setup.sh`: after `${upper}_ADDR`
+  ([20-roym-setup.sh:43](../../../../crates/substrate/tests/e2e/demo/20-roym-setup.sh#L43)
+  to `:48`), read the shop address from the same `$answer` by its prefix,
+  `sed -n 's/^catalog service id (shop address): //p'`. If it is empty,
+  print "roymctl roym address printed no catalog service id for $name" and
+  `return 1`, as for the conversation id. Then
+  `demo_set "${upper}_SHOP_ADDR" "$shop_addr"`. The caption becomes "Read
+  $name's conversation and shop addresses".
 - `hub-helpers.ts`: `saveProfile(page, name, conversationAddress,
   shopAddress?)` fills the new field when given. `publishListing` gains
   `shopAddress: string = E2E_SHOP_ADDRESS` (a constant,
@@ -1358,12 +1423,27 @@ file` (only the move of `buildVerifyBox`, D-D2-9), then
   today. So no Playwright test depends on a profile that an earlier test
   saved, and `npx playwright test -g "<one test>"` works on a clean node.
   Test 9 (`:375`) fills the editor's field itself in the same way.
-- `demo/20-roym-chat.spec.ts:39` and `:50`: pass `alice.shopAddr` and
-  `bob.shopAddr` (from `ALICE_SHOP_ADDR`, `BOB_SHOP_ADDR`), so the story's
-  profiles hold real values. Stories 40, 50 and 60 pass the real
-  `shopAddr` to `publishListing` where they publish (40 at `:92` and
-  `:165`, 50 at `:58`, `:251` and `:347`, 60 at `:67`). Story 70 must:
-  Alice's node reads Bob's photo from that address.
+- **Each story reads the new variables itself.** Each spec file builds
+  its own `alice` and `bob` objects from the demo environment, so each
+  object gets `shopAddr: need('ALICE_SHOP_ADDR')` (or
+  `need('BOB_SHOP_ADDR')`), next to `addr`:
+  - story 20: `20-roym-chat.spec.ts:27` and `:28`; then `saveProfile` at
+    `:39` and `:50` passes `alice.shopAddr` and `bob.shopAddr`, so the
+    story's profiles hold real values;
+  - story 40: the first test reads `requireEnv(env, 'ALICE_SHOP_ADDR',
+    SCRIPT)` next to its other values
+    ([40-roym-languages.spec.ts:22](../../../../crates/substrate/tests/e2e/demo/40-roym-languages.spec.ts#L22))
+    for `publishListing` at `:92`; the objects at `:138` and `:140` get
+    `shopAddr` for `:165`;
+  - story 50: the objects at `:23`, `:25`, `:223`, `:225`, `:317` and
+    `:319`, for `publishListing` at `:58`, `:251` and `:347`;
+  - story 60: the objects at `:40` and `:43`, for `publishListing` at
+    `:67`;
+  - story 30 publishes nothing and needs no change.
+  Each `publishListing` call in these stories passes the publisher's
+  `shopAddr`. Story 70 must, because Alice's node reads Bob's photo from
+  that address. A story that runs without story 20's new variable fails
+  at `need(...)` with the variable's name, not later.
 - `tests/roym-hub.spec.ts:333` (test 5): `saveProfile(...,
   'iroh://alice-e2e-shop')`, and it checks the stored profile. This is the
   only Playwright test of the profile field.
@@ -1412,9 +1492,9 @@ unit test.
 | --- | --- | --- | --- |
 | `image-type` | `intent.image-put` | the first bytes are not JPEG, PNG or WebP, or the walk cannot read the structure; a thumbnail that is not JPEG; `data.image` is `full` or `thumb` | `image/tests.rs` (each format: wrong start, chunk past the end, no end marker, no size); `contract_images.rs` `image_put_answers_each_refusal_code`, `a_png_thumbnail_is_refused` |
 | `image-too-large` | `intent.image-part`, `intent.image-put` | a part over 524,288 bytes (`data.image: "part"`); an image over 2,000,000 bytes or a side over 4,096; a thumbnail over 32,768 bytes or a side over 512 | `image/tests.rs` (`a_side_over_the_limit_is_too_large`); `contract_images.rs` (the same function, one row each) |
-| `image-metadata` | `intent.image-put` | a segment or chunk not on the allowed list, or bytes after the end (`data.segment: "trailing"`); `data.segment` names it | `image/tests.rs` (one row per refused name in D-D2-2's table, plus the five rules added for trailing bytes, `MPF`, a JFIF thumbnail and `JFXX`); `contract_images.rs`; story 70 uploads a photo with EXIF and succeeds, because the browser removed it, and checks the stored bytes |
+| `image-metadata` | `intent.image-put` | a segment or chunk not on the allowed list, or bytes after the end (`data.segment: "trailing"`); `data.segment` names it | `image/tests.rs` (one row per refused name in D-D2-2's table, plus the rules added for trailing bytes, `MPF`, a JFIF thumbnail, `JFXX` and `APP14`); `contract_images.rs`; story 70 uploads a photo with EXIF and succeeds, because the browser removed it, and checks the stored bytes |
 | `image-part-unknown` | `intent.image-put` | 0 or more than 4 parts, or a part or thumbnail part with no `image_parts` row, or whose blob is gone | `contract_images.rs`; Hub `upload.test.ts` (one retry) |
-| `storage-full` | `intent.image-part`, `intent.image-put` | the blob store answers `quota-exceeded` | `contract_images.rs` `a_full_blob_store_answers_storage_full`, with a provider that has a small `max_service_total_bytes` (the parity harness builds its provider with `u64::MAX`, so step S7 adds an option for the limit). If the harness cannot take one, a unit test of the pure mapping `blob_error_response` in `image_ops.rs` instead |
+| `storage-full` | `intent.image-part`, `intent.image-put` | the blob store answers `quota-exceeded` | `catalog`'s own `image_ops/tests.rs` (no host): `quota_exceeded_answers_storage_full` and `a_missing_blob_answers_image_part_unknown`, unit tests of the pure mapping `blob_error_response(BlobError) -> Response` in `image_ops.rs`. Chosen over a harness provider with a small limit: the parity harness builds its providers in `helpers.rs` ([helpers.rs:916](../../../../crates/roym_web/tests/dual_build_parity/helpers.rs#L916), `:1030`, both `u64::MAX`), which is on the oversized list and must not grow. Both builds call the same mapping, so one unit test covers both |
 | `image-unknown` | `intent.set` | a reference whose hash has no row, or whose type, size, width, height or thumbnail differ; `data.hash` | `contract_images.rs` (`intent_set_refuses_an_image_it_did_not_store`, `…_a_reference_that_differs_from_the_stored_image`) |
 | `images-too-many` | `intent.set`, `validate` | more than 8 images | `intent/tests/images.rs`; `contract_images.rs` |
 | `image-not-found` | `shop.image`, `intent.image-get` | no row, or no collection yet; for `shop.image` also no owner whose `intents` row is an active offering naming the hash | `contract_images.rs` (`shop_image_on_a_node_with_no_images_answers_not_found`: the collection does not exist yet); parity `shop.rs`; `roym_shop_e2e.rs` |
@@ -1445,7 +1525,8 @@ end. Each has one unit or contract row (section 7.1).
   `a_png_with_bytes_after_iend_is_refused`,
   `a_jpeg_with_an_mpf_segment_is_refused`,
   `a_jfif_with_an_embedded_thumbnail_is_refused`,
-  `a_jfxx_segment_is_refused`, `an_icc_profile_is_accepted` (JPEG `APP2`,
+  `a_jfxx_segment_is_refused`, `an_app14_that_is_not_adobe_is_refused`,
+  `a_long_app14_is_refused`, `an_icc_profile_is_accepted` (JPEG `APP2`,
   PNG `iCCP`, WebP `ICCP`).
 - **Limits at their edge** (each with its "just inside" and "just
   outside" case; `>` against `>=` is the usual bug here). Core
@@ -1479,7 +1560,11 @@ end. Each has one unit or contract row (section 7.1).
   `an_image_that_is_its_own_thumbnail_is_stored_once`,
   `a_thumbnail_uploaded_later_as_an_image_keeps_both_roles`,
   `a_second_thumbnail_for_a_stored_image_keeps_the_first`,
-  `a_missing_part_blob_answers_image_part_unknown`.
+  `a_missing_part_blob_answers_image_part_unknown`,
+  `a_png_thumbnail_is_refused` (the thumbnail-type rule, Q4).
+  `catalog`'s own `image_ops/tests.rs` (no host):
+  `quota_exceeded_answers_storage_full`,
+  `a_missing_blob_answers_image_part_unknown` (section 6.11).
 - **IN-15 (who is served).** `contract_images.rs` with
   `wire_invoke_as` (both builds): `an_active_offering_image_is_served`,
   `a_draft_image_is_not_served`, `a_withdrawn_offering_image_is_not_served`,
@@ -1493,12 +1578,20 @@ end. Each has one unit or contract row (section 7.1).
   served; import the bundle; `shop.image` → `image-not-found`),
   `a_restore_that_drops_an_image_stops_serving_it`,
   `shop_image_ignores_unknown_input_fields`,
-  `shop_image_never_reads_past_the_stored_size`.
+  `shop_image_never_reads_past_the_stored_size`,
+  `shop_image_on_a_node_with_no_images_answers_not_found` (the
+  `intent_images` collection does not exist yet).
+  `a_restore_whose_row_status_differs_from_its_record_is_refused` (a
+  bundle row that says `active` over a withdrawn envelope; the import
+  answers `invalid_params` and writes nothing).
   `catalog`'s own `shop_ops/tests.rs` (no host): `owner_serves` is false
   for a draft, a withdrawn offering, a want, and an active offering whose
   `image_hashes` does not hold the hash, and true only for an active
   offering that holds it. This is the check that makes a stale owner entry
   (a failed update) harmless: `a_stale_owner_entry_is_never_served`.
+  Also `a_row_written_before_images_parses_with_no_hashes` (a row JSON
+  with no `image_hashes` key gives a `ServeView` that serves nothing) and
+  `serve_view_ignores_the_other_row_fields`.
 - **IN-14.** `contract.rs`: the probe, verified and anonymous (step S6).
   `roym_shop_e2e.rs`: `a_stranger_reaches_only_shop_image` (every
   `catalog` method over real QUIC, with `stranger_wire_invoke`).
@@ -1524,8 +1617,9 @@ end. Each has one unit or contract row (section 7.1).
   that the request and the response body are under 1,048,576 bytes.
 - **IN-16.** Parity `shop.rs`: 304 `profile.set` with `shop_address`, then
   `intent.set` with none copies it; 305 `profile.set` with no
-  `shop_address` keeps the stored one. `contract_images.rs`: the two rows
-  of section 6.11.
+  `shop_address` keeps the stored one. `contract_images.rs`:
+  `an_offering_with_no_shop_address_is_refused` and
+  `the_profile_shop_address_is_copied` (section 6.11).
 - **Hub (vitest).** `images/read.test.ts`:
   `shows_an_image_whose_hash_matches`,
   `shows_nothing_when_one_byte_changed`, `joins_parts_until_done`,
@@ -1557,7 +1651,10 @@ end. Each has one unit or contract row (section 7.1).
   `no_call_when_photos_are_off`.
 - **`roymctl`.** The printing moves into a pure function
   `address_lines(conversation_id, catalog_id, hub_host) -> String`, with a
-  test that both ids are printed.
+  test that both ids are printed, each on a line that starts with its
+  fixed prefix (`conversation service id: ` and
+  `catalog service id (shop address): `), because the demo script reads
+  them by prefix.
 - **Shapes.** `method_shapes/intent_image_part.json`,
   `intent_image_put.json`, `intent_image_get.json`, `shop_image.json`,
   `directory_shop_call_image.json`, `profile_get_with_shop_address.json`;

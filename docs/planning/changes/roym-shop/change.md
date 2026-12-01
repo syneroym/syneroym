@@ -223,6 +223,10 @@ Written in fix round 1 of the D2 plan review (2026-12-01, [slice-d2-review.md](.
 - **New code `storage-full`.** `intent.image-part` and `intent.image-put` answer it when the blob store answers `quota-exceeded`. A part whose blob is gone answers `image-part-unknown`.
 - **SH-14, early: on a tap (D2 plan Q2 (c)).** This changes the row "SH-14, early (D2 plan Q2 (a))" above. A hit carries `shop_address` and `thumb_hash` as that row says, but the Hub reads the thumbnail only when the person taps "Show photo". The node that a hit names is chosen by whoever signed the offering, and a call tells that node that this node looked. If the owner chooses automatic loading instead, the Hub limits it (one call per distinct address per page, at most 4 at once, at most 10 per page, no retry, a cache by hash, and a setting that turns it off).
 
+Written in fix round 2 of the D2 plan review (2026-12-01, [slice-d2-review.md](../../milestones/M08D-intents-and-shop/slice-d2-review.md)).
+
+- **"Images", the metadata rule: `APP14`.** A JPEG `APP14` is allowed only as the Adobe block: its length field is exactly 14, and its data starts with `Adobe`. Any other `APP14` is refused (`image-metadata`, `data.segment: "APP14"`), because an `APP14` can hold up to 65,533 bytes of any data. A browser writes only the 12-byte Adobe block.
+
 ## Close-out
 
 Before merge of D5, update the living docs (integrated spec, requirements, architecture, terminology) so they describe the result. Then set `status: done` and fill in `living-docs-touched`. Record anything you postponed in [deferred-backlog.md](../../deferred-backlog.md).
