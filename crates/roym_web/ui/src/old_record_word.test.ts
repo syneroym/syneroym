@@ -16,6 +16,8 @@ const PATTERNS: Array<[string, RegExp]> = [
   ["the id field", /listing_id/],
   ["the id prefix", /lst_/],
   ["a method string", /"listing\./],
+  ["a method that takes the old word", /from-listing/],
+  ["the old list answer key", /\.listings\b(?![-\w])/],
   ["the record type value", /"listing"/],
   ["slot-not-in-listing", /"slot-not-in-listing"/],
   ["listing-not-active", /"listing-not-active"/],
