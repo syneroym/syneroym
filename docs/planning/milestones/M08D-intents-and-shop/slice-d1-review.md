@@ -263,11 +263,12 @@ Reviewed: D1a only (names only), PR #407, branch `feat/m08d-d1a-intent-names` at
   *Fix:* Build each sample from its type, then serialize it: `IntentPayload` (or parse `offering_sample()` with `serde_json::from_value::<IntentPayload>` and serialize it back, which also fails on an unknown key), `EnquiryPayload`, `directory::SearchHit`, `membership::ModerationScope::Intent { .. }` inside its decision type, and `RecordForwardBody::new(...)`. For the slot details, take the details from `terms_from_offering` on a slot offering (the golden test's `slot_offering()` has one) and check that output.
   *Status:* Fixed (aaa18416). The offering and enquiry samples are parsed into their types and serialized back; the search hit, the moderation decision and the record forward are built from their types; the slot details come from `terms_from_offering` on a slot offering. Proof: a temporary `#[serde(rename = "listing_id")]` on `SearchHit.intent_id` failed the full-sample test with `search hit.listing_id (key)`, and a temporary `listing_id` key in `extension_details` failed the slot test with `details-invalid`; both were undone.
 
-- [x] **R3 — minor.** *Where:* [developer-guide.md:1692](../../../../docs/developer-guide.md#L1692), [system-architecture.md:921](../../../../docs/system-architecture.md#L921), `:1364`, `:1405`.
+- [ ] **R3 — minor.** *Where:* [developer-guide.md:1692](../../../../docs/developer-guide.md#L1692), [system-architecture.md:921](../../../../docs/system-architecture.md#L921), `:1364`, `:1405`.
   *Problem:* Step A4 names these lines. Each still calls the record type `listing` in code font: "sign a `profile` or a `listing` record", "signs a `listing` record and publishes it", "Roym publishes the signed `listing` record". The record type on the wire is now `intent`. The other lines of step A4 were changed.
   *Failure case:* A developer writes a verifier from the architecture doc and checks `record_type == "listing"`. Every real record is refused.
   *Fix:* Write `intent` in these four places (for example "signs an `intent` record (an offering)"). Words for people that are not in code font can stay "listing".
   *Status:* Fixed (320d7a28). The four lines say `intent` in code font: `developer-guide.md:1692` and `system-architecture.md:921`, `:1364` and `:1405`. The plain-sense "listing" near them stays.
+  *Status (code confirm round 1):* Open. Two lines still name the record type `listing` in code font: [system-architecture.md:921](../../../../docs/system-architecture.md#L921) has a second sentence, "Today a listing owner publishes only the `listing` record to a directory", and [developer-guide.md:2778](../../../../docs/developer-guide.md#L2778) says "Every method that signs a `profile`, `listing`, `request` or quote". Fix: write `intent` in both. A search for `` `listing `` in the four living docs then finds nothing.
 
 - [x] **R4 — minor.** *Where:* [roym-extensions change.md:304](../../changes/roym-extensions/change.md#L304), [roym-message-forwarding change.md:249](../../changes/roym-message-forwarding/change.md#L249).
   *Problem:* Step A4 says these rows go into each doc's `## Deviations`. Both were added at the end of the file, under `## Close-out`. A reader of the Deviations section does not find them, and the Close-out section is the list of steps before merge, not a record.
@@ -306,3 +307,30 @@ Reviewed: D1a only (names only), PR #407, branch `feat/m08d-d1a-intent-names` at
   *Problem:* Four naming slips from the rename. (1) The test name `scenario_90_a_named_arean_offering_matches_only_by_label_parity` has the typo `arean` (from `area_listing` read as `a_listing`). (2) `MAX_LISTING_QUOTE_VALID_SECS` became `MAX_INTENT_QUOTE_VALID_SECS`; by D-D1-2 it is about an offering, so it is `MAX_OFFERING_QUOTE_VALID_SECS`. (3) The comment of `derive_intent_id` names a method `offering.create`, which does not exist (it was `listing.create`, already wrong on `main`); D-D1-5 says a comment that names a wire name must name the real one, `intent.set`. (4) The assert message "the bundle declares the offerings schema version" checks the section `intents`.
   *Fix:* `scenario_90_a_named_area_offering_matches_only_by_label_parity`; `MAX_OFFERING_QUOTE_VALID_SECS`; "a second `intent.set` for the same slug"; "the bundle declares the intents schema version".
   *Status:* Fixed (f01c1f49). The test name has `area`, the constant is `MAX_OFFERING_QUOTE_VALID_SECS` in its declaration and four call sites, the comment names `intent.set`, and the assert message says "intents".
+
+## Code confirm round 1 — Claude Opus 5.5, 2026-12-01
+
+Checked fix round 1 (DeepSeek V4.1 Flash, `d29d46eb` to `996205f4`) against the findings R1 to R10. I did not change code. CI passes on every job at `996205f4` (`gh pr checks 407`: Test 1/6 to 6/6, Playwright E2E, lints, CLA, CI Pipeline). I ran only the three guard tests: `roym_core` `old_record_word` (4 pass), `roym_web --test method_contract old_record_word` (4 pass) and the Hub file `old_record_word.test.ts` (1 pass, `TZ=UTC`).
+
+**Result:** R1, R2 and R4 to R10 are confirmed fixed. R3 is only partly fixed and is open again. 1 new minor finding, R11. **2 open** (0 blocker, 0 major, 2 minor).
+
+### What was checked
+
+- **R1.** All 18 platform files of the finding (with `control_plane/.../tests/proxy_queue.rs`) are equal to `origin/main`, and `app_host_native` has no change. `git diff origin/main...HEAD --name-only` lists no file outside `crates/roym_*`, `apps/roymctl`, `signing.wit`, `crates/substrate/tests` and `docs/`. `record_signing_e2e.rs` is not changed.
+- **R2.** The offering and enquiry samples now go through `IntentPayload` and `EnquiryPayload`. `SearchHit`, `ModerationDecisionPayload` (with `ModerationScope::Intent`) and `RecordForwardBody::new` are built from their types. The slot details come from `terms_from_offering` on a derived intent id and slot id. One gap is left; see R11.
+- **R3.** The four named lines are fixed. Two more lines of the same kind remain (see its status).
+- **R4.** The extensions row is at line 299, inside `## Deviations` (214 to 300). The forwarding row is at line 244, inside `## Deviations` (199 to 245).
+- **R5.** The four rows name `list`/`history`, `intent_history`, `intent::verify_envelope` and `intent.rs`. Only the resolved row N-2 (line 780) keeps `listing.rs`, which is its history.
+- **R6.** `intent.rs` says "not an intent record this build understands", the `catalog` import says "record is not an intent", and `intent_ops.rs` says "stored intent envelope is unreadable". `answer.rs:121` keeps "offering". The intents doc has the deviation at line 573.
+- **R7.** The Hub guard has `/from-listing/` and `/\.listings\b(?![-\w])/`.
+- **R8.** The scanner skips `'x'`, `'\x'`, `r"…"`, `r#"…"#` and `br#"…"#`, and `the_scanner_stays_in_step_across_char_literals_and_raw_strings` checks a literal after all three. A raw identifier (`r#type`) is not taken as a raw string, because a `"` must follow the `#`s.
+- **R9.** The "before" column is the merge base `e2660901` (which `git merge-base origin/main HEAD` gives). Every change is between −196 and 0 bytes.
+- **R10.** `git grep` finds no `arean`, no `MAX_INTENT_QUOTE_VALID_SECS` and no `offering.create`. `MAX_OFFERING_QUOTE_VALID_SECS` is in 4 files. The e2e assert message says "intents", and the `derive_intent_id` comment names `intent.set`.
+
+### Findings
+
+- [ ] **R11 — minor.** *Where:* [old_record_word.rs:50](../../../../crates/roym_core/src/record/tests/old_record_word.rs#L50) (`built_sample`).
+  *Problem:* My fix for R2 said that a parse into `IntentPayload` "also fails on an unknown key". That is wrong. `IntentPayload` and `EnquiryPayload` have no `deny_unknown_fields`, so a sample key that the type does not read is dropped with no error. If a later change renames an optional field on the wire, the sample's old key is dropped, the field is `None`, `skip_serializing_if` leaves it out, and the guard sees nothing. I checked this with a temporary `assert_eq!(built, sample)` in `built_sample` (undone): the offering round trip differs only in `instant_cap`, because the sample sets 20, the default, and the type skips a default value. The test stopped at the offering, so the enquiry round trip was not checked.
+  *Failure case:* A change writes `#[serde(rename = "listing_booking", default, skip_serializing_if = "Option::is_none")]` on `IntentPayload::booking`. The sample's `"booking"` key is dropped, `booking` is `None`, and `the_full_record_samples_avoid_the_old_word` stays green.
+  *Fix:* In the offering sample set `instant_cap` to a value that is not the default (for example 7). In `built_sample`, assert that the serialized value equals the sample, with a message like "the {name} sample lost a key in its type". Both samples then prove that every key they hold is a key the type writes.
+  *Status:* Open.
