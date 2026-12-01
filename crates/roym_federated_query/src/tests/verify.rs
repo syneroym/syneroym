@@ -335,3 +335,18 @@ async fn a_hit_says_whether_agree_as_listed_can_succeed() {
     assert!(ready.can_agree_as_listed);
     assert!(!plain.can_agree_as_listed);
 }
+
+#[tokio::test]
+async fn a_want_hit_is_refused() {
+    let (intent_id, record_id, envelope) = super::helpers::sign_test_want("want-hit", "Rice", 1000);
+    let hit = canned_search_hit(&intent_id, &record_id, &envelope, Default::default(), 1000);
+    let source = Source { did: "did:key:s1".to_string(), pinned_issuer: None };
+    let resp = canned_search_response(vec![hit], false);
+    let proxy = FakeProxy::new(Ok(vec![Ok(resp)]));
+
+    let res = find(&proxy, &[source], &SearchQuery::default(), 1000).await.unwrap();
+    assert_eq!(res.page.outcomes[0].verified, 0);
+    assert_eq!(res.page.outcomes[0].refused, 1);
+    assert!(res.page.hits.is_empty());
+    assert_eq!(res.page.refused[0].reason, "not-an-offering");
+}

@@ -723,10 +723,10 @@ When multiple counterparties accept quotes for the same limited availability slo
 
 ### Service Variation Dimensions
 
-The reference SynApp implements variation dimensions across workflows using seven strongly typed, optional named blocks in `IntentPayload`:
+The reference SynApp implements variation dimensions across workflows using an `IntentPayload` that states a `kind` (`offer` or `want`) and seven strongly typed, optional named blocks:
 
-- **Booking (`BookingTerms` and the listing's `extension`):** Event slots, consulting time slots, and open-ended job requests. A listing names the Roym extension that books it: `scheduling` for slots, `one-shot` for an order, and none for an enquiry. `BookingTerms` holds the lead time, the cancellation window and the per-booking maximum, and a listing that names `scheduling` must have it. Slot bookings enforce capacity limits (`MAX_SLOT_CAPACITY = 64`) and first-claim concurrency fences.
-- **Payment (`PaymentTerms`):** One-time quote-based payments with pre-delivery or post-delivery timing. This block is modeled by `PaymentModel` (`Fixed`, `PerHour`, `PerUnit`, `QuoteOnly`), currency, and minor-unit amounts.
+- **Booking (`BookingTerms` and the intent's `extension`):** Event slots, consulting time slots, and open-ended job requests. A listing names the Roym extension that books it: `scheduling` for slots, `one-shot` for an order, and none for an enquiry. `BookingTerms` holds the lead time, the cancellation window and the per-booking maximum, and a listing that names `scheduling` must have it. Slot bookings enforce capacity limits (`MAX_SLOT_CAPACITY = 64`) and first-claim concurrency fences.
+- **Price (`Price`):** The value of what an offering gives, in one currency as the unit of account. It is modeled by `PaymentModel` (`Fixed`, `PerHour`, `PerUnit`, `QuoteOnly`), currency, an optional minor-unit amount, whether tax is included, and optional fees. **In-return terms (`accepts`)** state what the offering takes back: currency (with methods and a payee), an EEP, or goods and services by category. A want states the mirror in `want` and `gives`: a description, required attributes, an approximate area, a time window, a close time, a `gives` list and an optional budget.
   > **Envisioned.** Not built yet. Multi-part payments, subscriptions, decentralized escrow, system coins, and mutual credit networks. Today quotes support single out-of-band payments only.
 - **Product type (`ProductDetail`):** Physical goods with unit, pack size, SKU, and condition (`New`, `Used`, `Refurbished`). The unit is a code of `[a-z0-9-]`; the Hub offers the base unit list.
   > **Envisioned.** Not built yet. Time-bound prepared food spoilage timers and digital content streaming or DRM pipelines.

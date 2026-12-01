@@ -55,6 +55,20 @@ The intents doc is the module doc for this sub-milestone. It is written in D0 an
 
 Every component is within its +40 KB limit.
 
+**D1b component sizes** (release `wasm32-wasip2`, one `target/` folder, measured 2026-12-01). The "before" column is the D1a "after" column above, which is this branch's merge base with `main` (`d634d16e`). `catalog`, `directory` and `transaction` call the new record code, so their limit is 15%; the others stay on +40 KB.
+
+| Component | Before (bytes) | D1b after (bytes) | Change (bytes) | Limit |
+| --- | --- | --- | --- | --- |
+| `conversation` | 1,068,391 | 1,069,028 | +637 | +40 KB |
+| `profile` | 783,710 | 783,638 | −72 | +40 KB |
+| `transaction` | 2,886,230 | 2,937,258 | +51,028 | 15% |
+| `catalog` | 960,538 | 1,084,691 | +124,153 | 15% |
+| `directory` | 1,504,348 | 1,560,798 | +56,450 | 15% |
+| `scheduling` | 716,632 | 716,776 | +144 | +40 KB |
+| `web` | 311,299 | 311,324 | +25 | +40 KB |
+
+Every component is within its limit.
+
 **Parity runs need a fresh WASM build.** The dual-build parity harness loads pre-built `wasm32-wasip2` components. Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 
 ## 2. Facts checked in the code for this plan

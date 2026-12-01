@@ -9,6 +9,7 @@ use syneroym_app_host::{
 };
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
+    area::Area,
     deal::LocalText,
     directory::{AreaMatch, SearchHit},
     intent::{
@@ -131,6 +132,71 @@ pub fn sign_ready_offering(slug: &str, title: &str, now: u64) -> (String, String
             payment_timing: None,
         }),
         want: None,
+    };
+    let draft = RecordDraft {
+        version: INTENT_VERSION,
+        record_type: RECORD_INTENT.to_string(),
+        subject: intent_id.clone(),
+        payload: serde_json::to_value(&payload).unwrap(),
+        expires_at_secs: None,
+        supersedes: None,
+    };
+    let (mut env, bytes) = Envelope::unsigned(draft, issuer, None, now).unwrap();
+    let sig = z32::encode(&key.sign(&bytes).to_bytes());
+    env.attach_signature(sig).unwrap();
+    let envelope_json = env.to_json().unwrap();
+    let verdict: IntentVerdict = verify_envelope(&envelope_json, now);
+    let record_id = verdict.record_id.unwrap();
+    (intent_id, record_id, envelope_json)
+}
+
+/// A signed want, for the tests that need a record a directory must refuse.
+pub fn sign_test_want(slug: &str, title: &str, now: u64) -> (String, String, String) {
+    use syneroym_roym_core::{
+        intent::{Budget, GiveEntry, WantTerms},
+        transaction::TimeWindow,
+    };
+
+    let key = Identity::generate().unwrap();
+    let issuer = substrate::derive_did_key(&key.public_key());
+    let intent_id = derive_intent_id(&issuer, IntentKind::Want, slug).unwrap();
+    let payload = IntentPayload {
+        intent_id: intent_id.clone(),
+        kind: IntentKind::Want,
+        slug: slug.to_string(),
+        title: title.to_string(),
+        summary: format!("Summary {slug}"),
+        lang: LangTag::parse_canonical("en").expect("valid tag"),
+        translations: Vec::new(),
+        categories: vec!["groceries".to_string()],
+        conversation_address: format!("{issuer}#conv"),
+        shop_address: None,
+        status: IntentStatus::Active,
+        extension: None,
+        booking: None,
+        price: None,
+        accepts: Vec::new(),
+        product: None,
+        service: None,
+        location: None,
+        relationship: None,
+        service_record: None,
+        acceptance: Acceptance::default(),
+        not_limited: false,
+        instant_cap: DEFAULT_INSTANT_CAP,
+        deal_terms: None,
+        want: Some(WantTerms {
+            description: LocalText::plain(
+                LangTag::parse_canonical("en").expect("lang"),
+                "Need a bag of rice".to_string(),
+            ),
+            required_attributes: Vec::new(),
+            area: Area::Named { label: "Market".to_string(), code: None },
+            window: TimeWindow { earliest_secs: now + 60, latest_secs: now + 1_200 },
+            closes_at_secs: now + 86_400,
+            gives: vec![GiveEntry::Currency { methods: vec!["cash".to_string()] }],
+            budget: Some(Budget { currency: "INR".to_string(), max_minor: 50_000 }),
+        }),
     };
     let draft = RecordDraft {
         version: INTENT_VERSION,

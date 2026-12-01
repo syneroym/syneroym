@@ -520,3 +520,11 @@ fn an_offering_with_empty_payee_refuses_no_currency_accepted() {
     }
 }
 mod golden;
+
+#[test]
+fn a_want_is_not_an_offering() {
+    let mut want = base();
+    want.kind = intent::IntentKind::Want;
+    assert_eq!(refusal(&want), "not-an-offering");
+    assert_eq!(as_listed_ready(&want).expect_err("refused").code(), "not-an-offering");
+}
