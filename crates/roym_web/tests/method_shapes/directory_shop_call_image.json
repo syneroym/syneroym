@@ -1,0 +1,8 @@
+{
+  "bytes": "number",
+  "data": "string",
+  "done": "boolean",
+  "hash": "string",
+  "media_type": "string",
+  "offset": "number"
+}

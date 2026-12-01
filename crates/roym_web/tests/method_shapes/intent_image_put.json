@@ -1,0 +1,8 @@
+{
+  "bytes": "number",
+  "hash": "string",
+  "height": "number",
+  "media_type": "string",
+  "thumb_hash": "string",
+  "width": "number"
+}
