@@ -412,6 +412,7 @@ async fn roym_directory_search_half_across_three_substrates() {
                 "summary": "Same-day, at your door. Now with loan bikes.",
                 "lang": "en",
                 "categories": ["cycling"],
+                "shop_address": node_y.dids["catalog"],
                 "price": { "currency": "EUR", "model": "per-hour", "amount_minor": 4500, "tax_included": true },
 "accepts": [{ "kind": "currency", "payee": "offering owner" }]
             }),
