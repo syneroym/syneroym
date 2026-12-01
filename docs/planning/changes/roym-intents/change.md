@@ -580,6 +580,13 @@ Written while building D1b (2026-12-01).
 - **Demo: story 50's goods category is `groceries`.** The plan wrote "grain" as an example, and the base taxonomy has no `grain`; the category picker accepts only taxonomy codes. The offering still accepts money and goods, and the quote form fill is the part story 50 shows.
 - **IN-11 is unchanged by D1b.** D1b adds no variant; `AsListed::validate` still refuses one, as D0 records.
 
+Written when the D2 plan was written (2026-12-01, [slice-d2-implementation-plan.md](../../milestones/M08D-intents-and-shop/slice-d2-implementation-plan.md)). A row that depends on an owner answer names the plan's question; the owner had not answered when it was written.
+
+- **IN-16: the listing editor has a shop address field (D2 plan Q3 (a)).** As for the conversation address, the person can type it in the profile screen or in the listing editor; `intent.set` takes the input first, then the profile. `roymctl roym address` prints the value (the `catalog` service id).
+- **IN-16: `conversation_address` gets a 256-byte limit.** The record refuses a longer value (a message, no code), the same limit as `shop_address` and the profile's conversation address. This closes the backlog row "`conversation_address` has no length limit".
+- **IN-15: a thumbnail is served with its image.** A thumbnail's `intent_images` row has the same owner entries as its image's row, written by the same update. `shop.image` for a hash with no owner whose `shown` is true answers `image-not-found`.
+- **IN-14: the probe also runs from an anonymous caller.** The existing probe (`every_method_answers_off_the_node_as_its_wire_rule_says`) used only a verified caller. From D2 it reads both admit tables and runs once with each caller, and a two-node test checks the same over real QUIC.
+
 ## Close-out
 
 Before merge of D5, update the living docs so they describe the result, then set `status: done` and fill in `living-docs-touched`. Expected changes:
