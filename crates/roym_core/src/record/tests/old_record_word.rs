@@ -289,7 +289,12 @@ fn the_full_record_samples_avoid_the_old_word() {
     assert_no_old_word(
         "record forward",
         &serde_json::to_value(
-            RecordForwardBody::new(RECORD_INTENT, "{}").expect("record forward body"),
+            RecordForwardBody::new(
+                RECORD_INTENT,
+                &json!({ "record_type": RECORD_INTENT, "payload": { "kind": "offer" } })
+                    .to_string(),
+            )
+            .expect("record forward body"),
         )
         .unwrap(),
     );

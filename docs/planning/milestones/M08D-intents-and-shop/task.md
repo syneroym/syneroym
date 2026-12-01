@@ -67,7 +67,7 @@ Every component is within its +40 KB limit.
 | `scheduling` | 716,632 | 716,776 | +144 | +40 KB |
 | `web` | 311,299 | 311,324 | +25 | +40 KB |
 
-Every component is within its limit.
+Every component is within its limit. The Hub main script is 86,624 bytes with `gzip -9`, and the Hindi catalog is 19,577 bytes. D1b grows the main script by well under the 5 KB limit and the Hindi catalog by well under 1 KB.
 
 **Parity runs need a fresh WASM build.** The dual-build parity harness loads pre-built `wasm32-wasip2` components. Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 
