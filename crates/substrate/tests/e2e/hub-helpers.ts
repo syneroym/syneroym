@@ -390,10 +390,6 @@ export async function askFromHit(
   await expect(page.locator('.request-desc-input')).toHaveValue('');
 }
 
-/**
- * Answer the request card that holds `requestText` with a quote that is carried out at the
- * giver's place, so the form asks for no address. The quote form closes when the send works.
- */
 /** Open the quote form from a request and check what the offering filled in. */
 export async function assertQuotePrefill(
   page: Page,
@@ -411,7 +407,12 @@ export async function assertQuotePrefill(
   await expect(form).toHaveCount(0);
 }
 
-export async function sendQuote(  page: Page,
+/**
+ * Answer the request card that holds `requestText` with a quote that is carried out at the
+ * giver's place, so the form asks for no address. The quote form closes when the send works.
+ */
+export async function sendQuote(
+  page: Page,
   requestText: string,
   quote: { scope: string; currency: string; amount: string; payee: string; give?: string },
 ) {
