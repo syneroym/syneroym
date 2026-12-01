@@ -1229,6 +1229,14 @@ In alice's Hub, **Listings** tab: create a listing (for example, "Garden work", 
 category and a service area). Save.
 **Expect:** the listing is saved and signed.
 
+**A photo.** In the same editor, press **Add image** and pick a photo. The form shows a
+small copy of it, with a field for a short description. Fill the **Shop address** field
+with the value `roymctl roym address` printed as "catalog service id (shop address)".
+Save.
+**Expect:** the listing's row shows the photo, and the saved record names it by its
+SHA-256. The browser drew the picture again before it uploaded it, so the bytes on the
+node carry no camera data such as a GPS position.
+
 ### R3 Messages between two installations
 
 Automated: `mise run demo`. The script is the source of truth. This text may lag.
