@@ -2,12 +2,13 @@
 //! shapes, still says the old word for the intent record. The Hub keeps the
 //! word for people, so the check reads wire names only.
 
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use syneroym_signed_record::decode_disclosure;
 
 use super::wire_words::find_old_words;
 use crate::{
-    as_listed::{NotComplete, SlotChoice},
+    as_listed::{AsListed, NotComplete, SlotChoice, terms_from_offering},
     backup::{
         SECTION_AGREEMENTS, SECTION_AVAILABILITY, SECTION_BLOCKS, SECTION_CARDS, SECTION_CONTACTS,
         SECTION_CONVERSATIONS, SECTION_ENQUIRIES, SECTION_ENQUIRY_HISTORY, SECTION_INTENTS,
@@ -19,18 +20,20 @@ use crate::{
         Answers, Commitment, CommitmentKind, DealTerms, Details, ExtensionRef, LocalText,
         ResourceKind, TextTranslation, commitment_id,
     },
-    intent::ServiceLocation,
+    directory::{AreaMatch, SearchHit},
+    intent::{self, IntentPayload, ServiceLocation},
     lang::LangTag,
-    record::RECORD_TYPES,
-    record_forward::RECORD_FORWARD_TYPES,
+    membership::{
+        MembershipEvidence, ModerationAction, ModerationDecisionPayload, ModerationScope,
+    },
+    record::{RECORD_INTENT, RECORD_TYPES},
+    record_forward::{RECORD_FORWARD_TYPES, RecordForwardBody},
     router::ROUTES,
     testing::sd::{self, PlainQuote},
-    transaction::{DEFAULT_DATA_USE_NOTICE, DealRole, QuoteLocation, TimeWindow},
+    transaction::{DEFAULT_DATA_USE_NOTICE, DealRole, EnquiryPayload, QuoteLocation, TimeWindow},
 };
 
 const OLD_WORD: [&str; 1] = ["listing"];
-
-const ISSUER: &str = "did:key:zIntentIssuer";
 
 fn assert_no_old_word(name: &str, value: &Value) {
     let mut found = Vec::new();
@@ -40,6 +43,17 @@ fn assert_no_old_word(name: &str, value: &Value) {
 
 fn assert_text_has_no_old_word(name: &str, text: &str) {
     assert_no_old_word(name, &Value::String(text.to_string()));
+}
+
+/// Reads a sample into its own type and serializes it back, so the check sees
+/// the keys the type writes, not the keys the sample holds.
+fn built_sample<T>(name: &str, sample: Value) -> Value
+where
+    T: DeserializeOwned + Serialize,
+{
+    let value: T = serde_json::from_value(sample)
+        .unwrap_or_else(|e| panic!("the {name} sample does not match its type: {e}"));
+    serde_json::to_value(value).expect("the sample serializes")
 }
 
 /// A text with one translation, as a signed record holds it.
@@ -212,61 +226,77 @@ fn every_fixed_record_name_avoids_the_old_word() {
     }
 }
 
+fn search_hit_sample() -> SearchHit {
+    SearchHit {
+        intent_id: "int_1".to_string(),
+        record_id: "rec_1".to_string(),
+        envelope: "envelope".to_string(),
+        issued_at_secs: 1_000,
+        received_at_secs: 1_100,
+        area_match: AreaMatch::NotQueried,
+        membership: MembershipEvidence::default(),
+    }
+}
+
+fn moderation_decision_sample() -> ModerationDecisionPayload {
+    ModerationDecisionPayload {
+        action: ModerationAction::Suspend,
+        member_did: "did:key:zMember".to_string(),
+        scope: ModerationScope::Intent { intent_id: "int_1".to_string() },
+        rule: "no-shows".to_string(),
+        reason: "late twice".to_string(),
+        until_secs: None,
+    }
+}
+
+/// The details block an offering that books a slot builds for its quote.
+fn slot_details_from_an_offering() -> Details {
+    const OWNER: &str = "did:key:zIntentOwner";
+    let mut offering: IntentPayload =
+        serde_json::from_value(offering_sample()).expect("the offering sample matches its type");
+    offering.intent_id = intent::derive_intent_id(OWNER, &offering.slug).expect("intent id");
+    // The sample's deal terms carry no translations, so the offering must not
+    // carry any either for the built terms to pass their own check.
+    offering.translations.clear();
+    let window = TimeWindow { earliest_secs: 1_000, latest_secs: 2_000 };
+    let slot_id =
+        intent::derive_slot_id(&offering.intent_id, window.earliest_secs, window.latest_secs)
+            .expect("slot id");
+    let consent = AsListed {
+        record_id: "rec_1".to_string(),
+        slot: Some(SlotChoice { slot_id, window }),
+        variant: None,
+        valid_until_secs: 5_000,
+    };
+    let terms = terms_from_offering(&offering, OWNER, &consent, 1_000).expect("terms");
+    terms.commitments[0].details.clone().expect("slot details")
+}
+
 #[test]
 fn the_full_record_samples_avoid_the_old_word() {
-    assert_no_old_word("offering", &offering_sample());
-    assert_no_old_word("enquiry", &enquiry_sample());
+    assert_no_old_word("offering", &built_sample::<IntentPayload>("offering", offering_sample()));
+    assert_no_old_word("enquiry", &built_sample::<EnquiryPayload>("enquiry", enquiry_sample()));
     assert_no_old_word("deal terms", &serde_json::to_value(terms_with_a_slot()).unwrap());
-    assert_no_old_word(
-        "search hit",
-        &json!({
-            "intent_id": "int_1",
-            "record_id": "rec_1",
-            "envelope": "envelope",
-            "issuer": ISSUER,
-            "title": "Hedge trimming",
-            "summary": "Neat hedges.",
-            "lang": "en",
-            "translations": [{ "lang": "hi", "title": "झाड़ी काटना", "summary": "साफ झाड़ियाँ" }],
-            "categories": ["gardening"],
-            "areas": [],
-            "conversation_address": "did:key:zOwnerConversation",
-            "status": "active",
-            "verdict": { "verified": true, "intent_id": "int_1" },
-            "can_agree_as_listed": true
-        }),
-    );
+    assert_no_old_word("search hit", &serde_json::to_value(search_hit_sample()).unwrap());
     assert_no_old_word(
         "moderation decision",
-        &json!({
-            "action": "suspend",
-            "member_did": "did:key:zMember",
-            "scope": { "kind": "intent", "intent_id": "int_1" },
-            "rule": "no-shows",
-            "reason": "late twice"
-        }),
+        &serde_json::to_value(moderation_decision_sample()).unwrap(),
     );
     assert_no_old_word(
         "record forward",
-        &json!({
-            "record_forward_version": 1,
-            "record_type": "intent",
-            "envelope": "envelope"
-        }),
+        &serde_json::to_value(
+            RecordForwardBody::new(RECORD_INTENT, "{}").expect("record forward body"),
+        )
+        .unwrap(),
     );
 }
 
 #[test]
 fn the_slot_details_carry_the_new_field_name() {
-    let details = SlotChoice {
-        slot_id: "slot_1".to_string(),
-        window: TimeWindow { earliest_secs: 1_000, latest_secs: 2_000 },
-    };
-    assert_no_old_word("slot choice", &serde_json::to_value(details).unwrap());
-    let terms = terms_with_a_slot();
-    let details = terms.commitments[0].details.as_ref().expect("slot details");
-    assert_eq!(details.data["intent_id"], "int_1");
-    assert_eq!(details.data["slot_id"], "slot_1");
+    let details = slot_details_from_an_offering();
+    assert_no_old_word("slot details", &serde_json::to_value(&details).unwrap());
+    assert!(details.data.get("intent_id").is_some(), "the details hold no intent id");
+    assert!(details.data.get("slot_id").is_some(), "the details hold no slot id");
 }
 
 #[test]
