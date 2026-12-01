@@ -92,6 +92,35 @@ fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// The index just after a raw string that starts at `start`, or `None` when
+/// no raw string starts there. `start` points at `r`, or at the `b` of `br`.
+fn raw_string_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut i = start;
+    if bytes.get(i) == Some(&b'b') {
+        i += 1;
+    }
+    if bytes.get(i) != Some(&b'r') {
+        return None;
+    }
+    i += 1;
+    let mut hashes = 0;
+    while bytes.get(i) == Some(&b'#') {
+        hashes += 1;
+        i += 1;
+    }
+    if bytes.get(i) != Some(&b'"') {
+        return None;
+    }
+    i += 1;
+    while i < bytes.len() {
+        if bytes[i] == b'"' && (0..hashes).all(|k| bytes.get(i + 1 + k) == Some(&b'#')) {
+            return Some(i + 1 + hashes);
+        }
+        i += 1;
+    }
+    Some(bytes.len())
+}
+
 fn rust_string_literals(source: &str) -> Vec<String> {
     let bytes = source.as_bytes();
     let mut out = Vec::new();
@@ -107,6 +136,23 @@ fn rust_string_literals(source: &str) -> Vec<String> {
                 i += 1;
             }
             i += 2;
+        } else if bytes[i] == b'r' || (bytes[i] == b'b' && bytes.get(i + 1) == Some(&b'r')) {
+            // A raw string holds no wire names, and its inner quotes would
+            // otherwise leave the scanner out of step.
+            i = raw_string_end(bytes, i).unwrap_or(i + 1);
+        } else if bytes[i] == b'\'' {
+            // Skip a char literal (`'x'` or `'\x'`), not a lifetime (`'a`).
+            if bytes.get(i + 1) == Some(&b'\\') {
+                i += 2;
+                while i < bytes.len() && bytes[i] != b'\'' {
+                    i += 1;
+                }
+                i += 1;
+            } else if bytes.get(i + 2) == Some(&b'\'') {
+                i += 3;
+            } else {
+                i += 1;
+            }
         } else if bytes[i] == b'"' {
             i += 1;
             let mut text = String::new();
@@ -124,6 +170,21 @@ fn rust_string_literals(source: &str) -> Vec<String> {
         }
     }
     out
+}
+
+#[test]
+fn the_scanner_stays_in_step_across_char_literals_and_raw_strings() {
+    let source = r##"
+        let quote = '"';
+        let raw = r#"a "quoted" word"#;
+        let byte_raw = br#"another "quoted" word"#;
+        let name = "listing-x";
+    "##;
+    let literals = rust_string_literals(source);
+    assert!(
+        literals.iter().any(|literal| literal == "listing-x"),
+        "the scanner lost the literal after the char and raw strings: {literals:?}"
+    );
 }
 
 fn check_rust_file(path: &Path) {
