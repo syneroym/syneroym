@@ -468,3 +468,11 @@ I ran only small targeted tests, after `mise run build:roym` (the directory comp
   *Failure case:* A developer reads the test name, thinks the expired case is covered there, and deletes the `closes_at_secs: 1` row from the refusal table as a repeat. Then nothing tests an expired active want at the service level.
   *Fix:* Rename the test to `a_want_closing_after_ninety_days_is_refused_on_save` (or swap the two cases so the code matches the plan). Then either put the plan row back and add one deviation line to the intents doc, or, if the rename is chosen, change the plan row's test name only.
   *Status:* Fixed (05ca9fa4). The test is now `a_want_closing_after_ninety_days_is_refused_on_save`, and the plan row names it with "(90 days + 1 s)"; the refusal table keeps its close-time-in-the-past case. No deviation is needed, because the reviewed plan row changes only the test name.
+
+## Code confirm round 2 (D1b) — Claude Opus 5.5, 2026-12-01
+
+Checked fix round 2 (DeepSeek V4.1 Flash, `05ca9fa4` and `69c7c709`) against R23. I did not change code. CI passes on every job at `69c7c709` with no re-run (`gh pr checks 408`: Test 1/6 to 6/6, Playwright E2E, lints, CLA, CI Pipeline). I ran only `roym_web --test method_contract a_want_closing_after_ninety_days_is_refused_on_save` (1 pass, both builds through `post_rpc`).
+
+**Result:** R23 is confirmed fixed. No new findings. **0 open** (0 blocker, 0 major, 0 minor).
+
+- **R23.** The test is `a_want_closing_after_ninety_days_is_refused_on_save`, and `git grep` finds the old name only in this review file. The plan row names `intent_set_answers_each_refusal_code` for the close time in the past and the renamed test for "90 days + 1 s", which is what the code does: the refusal table still has `closes_at_secs: 1` (`contract_intents.rs:122`). I accept the push-back on the deviation: after the rename, the plan row and the code agree on both cases, so a deviation line would record no difference.
