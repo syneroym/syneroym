@@ -440,7 +440,7 @@ I ran only small targeted tests, after `mise run build:roym` (the directory comp
 - `roym_core` `the_extension_check_comes_before_the_price_check` and `roym_federated_query` `an_offering_without_money_cannot_be_agreed_as_listed` pass (2 of 2).
 - `mise run demo` passes 11 of 11 on this machine, story 60 included (8.5 s).
 
-**Result:** R12 to R21 are confirmed fixed. 2 new minor findings, R22 and R23. R22 is fixed in this commit. **1 open** (0 blocker, 0 major, 1 minor).
+**Result:** R12 to R21 are confirmed fixed. 2 new minor findings, R22 and R23. R22 is fixed in this commit (b2a78f22). R23 is fixed in fix round 2 (05ca9fa4). **0 open** (0 blocker, 0 major, 0 minor).
 
 ### What was checked
 
@@ -461,10 +461,10 @@ I ran only small targeted tests, after `mise run build:roym` (the directory comp
   *Problem:* D1b's first status commit put a blank line between the D1 row and the D2 row. The rows D2 to D5 are then not part of the table, so they show as lines of text with pipes. (At `d634d16e` there is no blank line. I missed it in the D1b review round 1.)
   *Failure case:* A reader of the rendered `status.md` sees a table with only D0 and D1.
   *Fix:* Remove the blank line.
-  *Status:* Fixed in this commit, while I updated the D1 row. Only the blank line was removed.
+  *Status:* Fixed (b2a78f22). Only the blank line was removed, while the D1 row was updated.
 
-- [ ] **R23 — minor.** *Where:* [contract_intents.rs:337](../../../../crates/roym_web/tests/method_contract/contract_intents.rs#L337) (`an_expired_active_want_is_refused_on_save`); [slice-d1-implementation-plan.md:1554](slice-d1-implementation-plan.md#L1554).
+- [x] **R23 — minor.** *Where:* [contract_intents.rs:337](../../../../crates/roym_web/tests/method_contract/contract_intents.rs#L337) (`a_want_closing_after_ninety_days_is_refused_on_save`); [slice-d1-implementation-plan.md:1554](slice-d1-implementation-plan.md#L1554).
   *Problem:* The plan's test table named `intent_set_answers_each_refusal_code` for the "90 days + 1 s" case, and `an_expired_active_want_is_refused_on_save` for an active want whose close time has passed. The code does the reverse: the refusal table uses `closes_at_secs: 1`, and the test named "expired" saves a want that closes 90 days and 1 s later, which is not expired. The fix commit then changed the reviewed plan's row to match the code. AGENTS.md asks for a code-vs-plan difference to go into the change doc's `## Deviations`, not into a changed plan. Both cases are tested, so no behaviour is missing; only the names and the record are wrong.
   *Failure case:* A developer reads the test name, thinks the expired case is covered there, and deletes the `closes_at_secs: 1` row from the refusal table as a repeat. Then nothing tests an expired active want at the service level.
   *Fix:* Rename the test to `a_want_closing_after_ninety_days_is_refused_on_save` (or swap the two cases so the code matches the plan). Then either put the plan row back and add one deviation line to the intents doc, or, if the rename is chosen, change the plan row's test name only.
-  *Status:* Open.
+  *Status:* Fixed (05ca9fa4). The test is now `a_want_closing_after_ninety_days_is_refused_on_save`, and the plan row names it with "(90 days + 1 s)"; the refusal table keeps its close-time-in-the-past case. No deviation is needed, because the reviewed plan row changes only the test name.
