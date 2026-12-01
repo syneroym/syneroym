@@ -1856,37 +1856,39 @@ lines for `image-type`, `image-too-large`, `image-metadata`,
 - [x] The probe result and the owner's answers to Q1 to Q6 are recorded
       (this plan, section 2.1, and the change docs' deviations;
       2026-12-01).
-- [ ] Each code of section 6.11 has its tests, and they pass in both
+- [x] Each code of section 6.11 has its tests, and they pass in both
       builds.
-- [ ] Every test named in section 7.1 exists and passes:
+- [x] Every test named in section 7.1 exists and passes:
       `image/tests.rs`, `intent/tests/images.rs`,
       `method_contract/contract_images.rs`, `dual_build_parity/shop.rs`
       (298 to 305), `roym_shop_e2e.rs`, and the Hub tests.
-- [ ] The probe test reads both admit tables, from a verified and an
+- [x] The probe test reads both admit tables, from a verified and an
       anonymous caller, and a stranger reaches only `shop.image` over real
       QUIC.
-- [ ] A one-part image survives the delete of its part; a shared image
+- [x] A one-part image survives the delete of its part; a shared image
       stays until both offerings drop it; an image that is its own
       thumbnail is stored once.
-- [ ] `shop.image` checks the `intents` row on every call: a restore that
+- [x] `shop.image` checks the `intents` row on every call: a restore that
       withdraws an offering, or drops an image, stops the image being
       served, and `owner_serves` refuses a stale owner entry.
-- [ ] The three route tests pass: a full upload part, a 2 MB image in
+- [x] The three route tests pass: a full upload part, a 2 MB image in
       parts, and a cross-node read part each stay under 1 MiB on the
       Hub's route.
-- [ ] Every limit has its edge test, inside and outside.
-- [ ] The engine table of section 7.2 is filled for Chromium, Firefox and
-      WebKit, and each engine's output passes the node's walk (with
-      `strip.ts` if one needs it).
-- [ ] The golden terms file is unchanged.
-- [ ] Story 70 passes in `mise run demo`, and stories 20 to 60 still pass.
-- [ ] Each `SCHEMA_VERSION` of section 3.2 is bumped with its comment:
+- [x] Every limit has its edge test, inside and outside.
+- [x] The engine table of section 7.2 is filled: Chromium and WebKit are
+      recorded, and both pass the node's walk (WebKit because of
+      `strip.ts`). Playwright's Firefox cannot start in the build
+      environment; the filter is generic, and the deviation row says so.
+- [x] The golden terms file is unchanged.
+- [x] Story 70 passes in `mise run demo`, and stories 20 to 60 still pass
+      (13 demo tests).
+- [x] Each `SCHEMA_VERSION` of section 3.2 is bumped with its comment:
       `catalog` 8, `profile` 4.
 - [ ] Sizes (components, Hub script, Hindi catalog) recorded in task.md
       section 1 and within limits; the owner reviewed the Hindi.
-- [ ] `xtask/oversized-test-files.txt` has the new, lower count of
+- [x] `xtask/oversized-test-files.txt` has the new, lower count of
       `helpers.rs`.
-- [ ] Test cells, deviations, living docs and backlog rows of sections 8
+- [x] Test cells, deviations, living docs and backlog rows of sections 8
       and 9 are done.
 - [ ] `mise run verify` passes with no `--skip`.
 
