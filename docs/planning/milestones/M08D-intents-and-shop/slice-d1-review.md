@@ -263,12 +263,12 @@ Reviewed: D1a only (names only), PR #407, branch `feat/m08d-d1a-intent-names` at
   *Fix:* Build each sample from its type, then serialize it: `IntentPayload` (or parse `offering_sample()` with `serde_json::from_value::<IntentPayload>` and serialize it back, which also fails on an unknown key), `EnquiryPayload`, `directory::SearchHit`, `membership::ModerationScope::Intent { .. }` inside its decision type, and `RecordForwardBody::new(...)`. For the slot details, take the details from `terms_from_offering` on a slot offering (the golden test's `slot_offering()` has one) and check that output.
   *Status:* Fixed (aaa18416). The offering and enquiry samples are parsed into their types and serialized back; the search hit, the moderation decision and the record forward are built from their types; the slot details come from `terms_from_offering` on a slot offering. Proof: a temporary `#[serde(rename = "listing_id")]` on `SearchHit.intent_id` failed the full-sample test with `search hit.listing_id (key)`, and a temporary `listing_id` key in `extension_details` failed the slot test with `details-invalid`; both were undone.
 
-- [ ] **R3 — minor.** *Where:* [developer-guide.md:1692](../../../../docs/developer-guide.md#L1692), [system-architecture.md:921](../../../../docs/system-architecture.md#L921), `:1364`, `:1405`.
+- [x] **R3 — minor.** *Where:* [developer-guide.md:1692](../../../../docs/developer-guide.md#L1692), [system-architecture.md:921](../../../../docs/system-architecture.md#L921), `:1364`, `:1405`.
   *Problem:* Step A4 names these lines. Each still calls the record type `listing` in code font: "sign a `profile` or a `listing` record", "signs a `listing` record and publishes it", "Roym publishes the signed `listing` record". The record type on the wire is now `intent`. The other lines of step A4 were changed.
   *Failure case:* A developer writes a verifier from the architecture doc and checks `record_type == "listing"`. Every real record is refused.
   *Fix:* Write `intent` in these four places (for example "signs an `intent` record (an offering)"). Words for people that are not in code font can stay "listing".
   *Status:* Fixed (320d7a28). The four lines say `intent` in code font: `developer-guide.md:1692` and `system-architecture.md:921`, `:1364` and `:1405`. The plain-sense "listing" near them stays.
-  *Status (code confirm round 1):* Open. Two lines still name the record type `listing` in code font: [system-architecture.md:921](../../../../docs/system-architecture.md#L921) has a second sentence, "Today a listing owner publishes only the `listing` record to a directory", and [developer-guide.md:2778](../../../../docs/developer-guide.md#L2778) says "Every method that signs a `profile`, `listing`, `request` or quote". Fix: write `intent` in both. A search for `` `listing `` in the four living docs then finds nothing.
+  *Status (code confirm round 1):* Fixed (c4d7b240). `system-architecture.md:921` says "publishes only the `intent` record", and `developer-guide.md:2778` says "`profile`, `intent`, `request` or quote". A search for `` `listing `` in the four living docs finds nothing.
 
 - [x] **R4 — minor.** *Where:* [roym-extensions change.md:304](../../changes/roym-extensions/change.md#L304), [roym-message-forwarding change.md:249](../../changes/roym-message-forwarding/change.md#L249).
   *Problem:* Step A4 says these rows go into each doc's `## Deviations`. Both were added at the end of the file, under `## Close-out`. A reader of the Deviations section does not find them, and the Close-out section is the list of steps before merge, not a record.
@@ -329,11 +329,11 @@ Checked fix round 1 (DeepSeek V4.1 Flash, `d29d46eb` to `996205f4`) against the 
 
 ### Findings
 
-- [ ] **R11 — minor.** *Where:* [old_record_word.rs:50](../../../../crates/roym_core/src/record/tests/old_record_word.rs#L50) (`built_sample`).
+- [x] **R11 — minor.** *Where:* [old_record_word.rs:50](../../../../crates/roym_core/src/record/tests/old_record_word.rs#L50) (`built_sample`).
   *Problem:* My fix for R2 said that a parse into `IntentPayload` "also fails on an unknown key". That is wrong. `IntentPayload` and `EnquiryPayload` have no `deny_unknown_fields`, so a sample key that the type does not read is dropped with no error. If a later change renames an optional field on the wire, the sample's old key is dropped, the field is `None`, `skip_serializing_if` leaves it out, and the guard sees nothing. I checked this with a temporary `assert_eq!(built, sample)` in `built_sample` (undone): the offering round trip differs only in `instant_cap`, because the sample sets 20, the default, and the type skips a default value. The test stopped at the offering, so the enquiry round trip was not checked.
   *Failure case:* A change writes `#[serde(rename = "listing_booking", default, skip_serializing_if = "Option::is_none")]` on `IntentPayload::booking`. The sample's `"booking"` key is dropped, `booking` is `None`, and `the_full_record_samples_avoid_the_old_word` stays green.
   *Fix:* In the offering sample set `instant_cap` to a value that is not the default (for example 7). In `built_sample`, assert that the serialized value equals the sample, with a message like "the {name} sample lost a key in its type". Both samples then prove that every key they hold is a key the type writes.
-  *Status:* Open.
+  *Status:* Fixed (c4d7b240). Confirmed in the D1b review round 1: `built_sample` compares the round trip with the sample, and the offering sample sets `instant_cap: 7`.
 
 ## Code review round 1 (D1b) — Claude Opus 5.5, 2026-12-01
 
@@ -368,13 +368,13 @@ Reviewed: D1b, PR #408, branch `feat/m08d-d1b-intent-record` at `069ff57e` (merg
 
 ### Findings
 
-- [ ] **R12 — blocker.** *Where:* [50-roym-deal.spec.ts:82](../../../../crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts#L82) (the new step), [hub-helpers.ts:398](../../../../crates/substrate/tests/e2e/hub-helpers.ts#L398) (`assertQuotePrefill`).
+- [x] **R12 — blocker.** *Where:* [50-roym-deal.spec.ts:82](../../../../crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts#L82) (the new step), [hub-helpers.ts:398](../../../../crates/substrate/tests/e2e/hub-helpers.ts#L398) (`assertQuotePrefill`).
   *Problem:* The new step looks for Alice's request card on Bob's page, but nothing opens Bob's Messages tab and the conversation with Alice first. After `publishListing`, Bob's page is still on the Listings screen. `threadMessage(page, requestText).first().click()` waits for a card that is never drawn. The next step ("read enquiry and send a quote") is the one that opens the conversation.
   *Failure case:* CI run `46593168794`, job "Playwright E2E": `demo/50-roym-deal.spec.ts:20` fails in the step "Bob's screen: the quote form shows 100 INR and the payee from his offering" with "Test timeout of 180000ms exceeded". The two demo stories after it did not run. `mise run verify` fails at its last gate, and IN-12's proof "story 50" does not exist.
   *Fix:* In the step, call `await openMessages(bobPage); await openConversation(bobPage, alice.addr);` before `assertQuotePrefill` (or open them inside the helper). Then run `mise run demo` (and `mise run test:e2e`) and record the result in the status row.
-  *Status:* Open.
+  *Status:* Fixed (3aa35357). Proof: with the two lines removed, `mise run demo` fails at this step with the same 180 s timeout (8 passed, 1 failed); with them, `mise run demo` passes 11, and `mise run test:e2e` passes 83 + 4 multihop + 11 demo (exit 0).
 
-- [ ] **R13 — major.** *Where:* [roym-intents change.md:577](../../changes/roym-intents/change.md#L577) and `:582`; [deferred-backlog.md:667](../../deferred-backlog.md#L667); [contract_intents.rs](../../../../crates/roym_web/tests/method_contract/contract_intents.rs); `roym_federated_query/src/tests/verify.rs`.
+- [x] **R13 — major.** *Where:* [roym-intents change.md:577](../../changes/roym-intents/change.md#L577) and `:582`; [deferred-backlog.md:667](../../deferred-backlog.md#L667); [contract_intents.rs](../../../../crates/roym_web/tests/method_contract/contract_intents.rs); `roym_federated_query/src/tests/verify.rs`.
   *Problem:* Four tests that the plan names are missing, and the reasons given for two of them are not true.
   (1) `directory_import_refuses_a_bundle_with_a_want` (plan section 6.3; it came from plan review finding P14). The deviation and the backlog row say "the directory has no backup test harness". It has one: parity `directory.rs:722` (scenario 117) and `bundles.rs:305` call `directory.export` and `directory.import` on both builds, and `method_contract/shapes_directory.rs:121` does too.
   (2) `an_expired_want_can_be_withdrawn` and `an_expired_active_want_is_refused_on_save` (both builds; they came from the major plan finding P3). The deviation says no harness has a settable signing clock. A clock is not needed: save an `active` want with `closes_at_secs = now + 2`, wait 3 seconds, call `intent.withdraw`, then call `intent.history` and check that every version verifies. The refusal table's `want-close-time` row uses `closes_at_secs: 1`, which does not test "90 days + 1 s" as section 6.3 asks.
@@ -382,50 +382,50 @@ Reviewed: D1b, PR #408, branch `feat/m08d-d1b-intent-record` at `069ff57e` (merg
   (The contract tests `directory_publish_refuses_a_want` and `publish_to_source_refuses_a_want_without_calling_out` are replaced by the two tests of `roym_want_e2e.rs`. That is fine, but it should be one line in the intents doc's deviations.)
   *Failure case:* A later change moves the time check into `write_version` for every status, as P3 described. The core tests stay green (they call `validate_times` directly), and no service test sees that the owner can no longer withdraw an expired want. A later change drops the `refuse_want` call from the directory import, and a hand-made bundle puts a want into a public directory's search index with no test failing.
   *Fix:* Write the four tests in `contract_intents.rs` (or a parity file) and `roym_federated_query/src/tests/verify.rs`. For (1): export a bundle that holds one published offering, replace that publication's `envelope` with a want envelope from `intent.set` and `intent.get`, import it, and check `want-not-published` and that `directory.search` finds no new hit. For (2): use the short close time above, and add the "90 days + 1 s" row. Then remove the two wrong deviation rows and the backlog row.
-  *Status:* Open.
+  *Status:* Fixed (4e3ffbb8). `contract_intents.rs` has `an_expired_want_can_be_withdrawn` (real-time harness, both builds, also checks `intent.history`), `an_expired_active_want_is_refused_on_save` (90 days + 1 s) and `directory_import_refuses_a_bundle_with_a_want` (a re-signed bundle, then `directory.search` still finds only the offering); `verify.rs` has `an_offering_without_money_cannot_be_agreed_as_listed`. The two wrong deviation rows and the backlog row are gone; the replaced contract tests are recorded. Proof: the import test fails when the import's `refuse_want` call is removed; the withdraw test fails when `validate_times` runs for every status; the money test fails when `can_agree_as_listed` is forced true.
 
-- [ ] **R14 — minor.** *Where:* [intent.rs:404](../../../../crates/roym_core/src/intent.rs#L404) to `:411` (`validate`), `:458` (`validate_offering_fields`).
+- [x] **R14 — minor.** *Where:* [intent.rs:404](../../../../crates/roym_core/src/intent.rs#L404) to `:411` (`validate`), `:458` (`validate_offering_fields`).
   *Problem:* The check order changed. On `main`, `validate_extension` (`extension-shape`, `booking-required`) ran before the `payment-required` check. Now `validate_price` (`price-required`, `CurrencyUnknown`, the amount rules) runs before `validate_offering_fields`, which calls `validate_extension`. The plan keeps today's rules and order, and no deviation records this.
   *Failure case:* `intent.set` with `extension: { id: "scheduling", version: 1 }`, no `booking` and no `price`. `main` answers `booking-required`; D1b answers `price-required`. A client that fixes the first refusal it sees now gets a different first refusal.
   *Fix:* In the `Offer` arm, call `self.validate_extension()?` before `validate_price` (and take it out of `validate_offering_fields`), or record the new order in the intents doc's deviations. Add a unit row for the case above.
-  *Status:* Open.
+  *Status:* Fixed (7a1e838d). The `Offer` arm calls `validate_extension` before `validate_price`, and `validate_offering_fields` no longer does. `the_extension_check_comes_before_the_price_check` covers the case; it fails with `PriceRequired` when the old order is restored.
 
-- [ ] **R15 — minor.** *Where:* [developer-guide.md:1927](../../../developer-guide.md#L1927); [roym-agreements change.md:651](../../changes/roym-agreements/change.md#L651).
+- [x] **R15 — minor.** *Where:* [developer-guide.md:1927](../../../developer-guide.md#L1927); [roym-agreements change.md:651](../../changes/roym-agreements/change.md#L651).
   *Problem:* `not-an-offering` and `no-currency-accepted` are not values of `error.data.code`. They are `data.reason` under `as-listed-not-complete` (from `enquiry.set`) or `as-listed-waiting` (from `quote.from-offering`), as `as_listed_enquiry.rs` and `as_listed_owner.rs` assert. The developer guide lists `not-an-offering` in the table of codes, and `no-currency-accepted` is in no living doc. The agreements doc's `as-listed-not-complete` row lists the reasons but has neither new one, and it still says `listing-not-active` (the code is `offering-not-active` since D1a).
   *Failure case:* A client developer checks `error.data.code == "not-an-offering"` after `quote.from-offering` on a want. It never matches; the real answer is `code: as-listed-waiting, reason: not-an-offering`.
   *Fix:* In the developer guide, say that both are reasons of `as-listed-not-complete` and `as-listed-waiting`, and name `no-currency-accepted`. In the agreements row, add `no-currency-accepted` and `not-an-offering` and write `offering-not-active`.
-  *Status:* Open.
+  *Status:* Fixed (5b70d09f). The developer guide lists both as reasons (`data.reason`) of `as-listed-not-complete` and `as-listed-waiting`, and names `no-currency-accepted`. The agreements row says `offering-not-active`, `no-currency-accepted` and `not-an-offering`.
 
-- [ ] **R16 — minor.** *Where:* [roym-agreements change.md:1545](../../changes/roym-agreements/change.md#L1545), `:1176`, `:1215`, `:1488` and the C3c2 deviation rows.
+- [x] **R16 — minor.** *Where:* [roym-agreements change.md:1545](../../changes/roym-agreements/change.md#L1545), `:1176`, `:1215`, `:1488` and the C3c2 deviation rows.
   *Problem:* D1b renamed `terms_from_listing` and `quote.from-listing` in the history text of the agreements doc: the "Refined in review (PR #372)" line, the ticked C3c task, the D-C3c-6 and C3c2 deviations. Section 3.1 of the plan says the history text of change docs stays. The replace also broke the D1a deviation, which now reads "`quote.from-offering` is now `quote.from-offering`".
   *Failure case:* A reader of the D1a deviation cannot learn the old method name, and the C3c records now name functions that did not exist when they were written.
   *Fix:* Restore the old names in those history lines. Keep the new names only in the criteria rows (AG-44, AG-45, AG-48), the method table and the text that describes today's design.
-  *Status:* Open.
+  *Status:* Fixed (5b70d09f). The history lines name `terms_from_listing` and `quote.from-listing` again; the D1a deviation reads "`quote.from-listing` is now `quote.from-offering`". Criteria rows, the method table and the current-design text keep the new names.
 
-- [ ] **R17 — minor.** *Where:* [listings.ts:64](../../../../crates/roym_web/ui/src/screens/listings.ts#L64) to `:84`; [hub-helpers.ts:394](../../../../crates/substrate/tests/e2e/hub-helpers.ts#L394) to `:414`; [editor.ts:399](../../../../crates/roym_web/ui/src/listings/editor.ts#L399).
+- [x] **R17 — minor.** *Where:* [listings.ts:64](../../../../crates/roym_web/ui/src/screens/listings.ts#L64) to `:84`; [hub-helpers.ts:394](../../../../crates/substrate/tests/e2e/hub-helpers.ts#L394) to `:414`; [editor.ts:399](../../../../crates/roym_web/ui/src/listings/editor.ts#L399).
   *Problem:* Three edits joined or moved lines. (1) The doc comment of `block()` ("A collapsed `<details>` block …") now sits on top of `listingErrorText`, so that function has two doc comments and the first is wrong; `function block(...) {  const details = ...` is on one line. (2) The doc comment of `sendQuote` ("Answer the request card …") now sits on top of `assertQuotePrefill`, and `sendQuote(  page: Page,` is on one line. (3) `params.product = …;  if (form.service.enabled) …` is two statements on one line.
   *Failure case:* A reader of `listings.ts` reads that `listingErrorText` is a collapsed details block; `block()` and `sendQuote` have no comment.
   *Fix:* Move each comment back to its function and split the joined lines.
-  *Status:* Open.
+  *Status:* Fixed (a6e86461, a47b0ddb). Each comment is on its function, and the joined lines are split.
 
-- [ ] **R18 — minor.** *Where:* [deferred-backlog.md:665](../../deferred-backlog.md#L665), `:667`, `:711`.
+- [x] **R18 — minor.** *Where:* [deferred-backlog.md:665](../../deferred-backlog.md#L665), `:667`, `:711`.
   *Problem:* Three new rows (`conversation_address` has no length limit; the directory import test; `intent.set` reads the clock twice) are separated from their table by a blank line. A Markdown row with no header row is not a table, so each shows as a line of text with pipes.
   *Failure case:* A reader of the rendered backlog does not see these rows in the theme table.
   *Fix:* Remove the blank lines so each row joins the table above it (the directory import row goes away with R13).
-  *Status:* Open.
+  *Status:* Fixed (0a4fe11c). The `conversation_address` and `intent.set` rows join their tables; the directory import row is gone with R13.
 
-- [ ] **R19 — minor.** *Where:* [roym-intents change.md:578](../../changes/roym-intents/change.md#L578).
+- [x] **R19 — minor.** *Where:* [roym-intents change.md:578](../../changes/roym-intents/change.md#L578).
   *Problem:* The demo deviation says "The offering still accepts money, EEPs and goods". `publishListing` ticks only "Money" and "Goods or services" ([hub-helpers.ts:167](../../../../crates/substrate/tests/e2e/hub-helpers.ts#L167) to `:171`), so story 50's offering does not accept EEPs. (The plan's story text also names only money and goods.)
   *Fix:* Write "money and goods", or tick `.accepts-eep-toggle` in the helper.
-  *Status:* Open.
+  *Status:* Fixed (5b70d09f). The deviation says "money and goods".
 
-- [ ] **R20 — minor.** *Where:* [developer-guide.md:2714](../../../developer-guide.md#L2714); [intent.rs:196](../../../../crates/roym_core/src/intent.rs#L196); [want.rs:78](../../../../crates/roym_core/src/intent/want.rs#L78); [catalog backup.rs:140](../../../../crates/roym_catalog/src/app/backup.rs#L140); [task.md](task.md) section 1 (D1b sizes).
+- [x] **R20 — minor.** *Where:* [developer-guide.md:2714](../../../developer-guide.md#L2714); [intent.rs:196](../../../../crates/roym_core/src/intent.rs#L196); [want.rs:78](../../../../crates/roym_core/src/intent/want.rs#L78); [catalog backup.rs:140](../../../../crates/roym_catalog/src/app/backup.rs#L140); [task.md](task.md) section 1 (D1b sizes).
   *Problem:* Small text and code points. (1) The developer guide's "Agree as listed" paragraph now puts the `kind`, `price` and `want` sentences before "A listing with none of them signs the same bytes as before", so "them" reads as the kind and price, and the bytes claim is false in D1b (`kind` is signed and every id changed). (2) Two comments say "a later slice" fills `shop_address` or replaces `AttributeValue`; the comment convention asks for the reason, not the plan step ("until the profile fills it"; "a code and a text until the shop's typed value replaces it"). (3) The catalog import writes the kind words by hand (`match payload.kind { Offer => "offer", … }`); a second copy of the serde words can drift. Compare with `serde_json::to_value(payload.kind)` instead. (4) The D1b size note gives the Hub script and the Hindi catalog after D1b only, and says "well under" the limits with no "before" value; section 7.4 asks for the change.
   *Fix:* (1) Put the kind sentences in their own sentence group after the as-listed text, and limit the bytes claim to the as-listed fields. (2) Reword the two comments. (3) Use the serde value. (4) Measure the two files at `d634d16e` and give the change.
-  *Status:* Open.
+  *Status:* Fixed (7a1e838d, bff509cc, 0a4fe11c, 5b70d09f). The kind sentences are their own paragraph and the bytes claim names the as-listed fields; the comments give the reason; the import compares `serde_json::to_value(payload.kind)`; the note gives 85,822 -> 86,624 (+802) and 19,287 -> 19,577 (+290) bytes, measured at `d634d16e`.
 
-- [ ] **R21 — minor.** *Where:* [roym-intents change.md](../../changes/roym-intents/change.md) `## Deviations` (D1b block), [developer-guide.md:1926](../../../developer-guide.md#L1926).
+- [x] **R21 — minor.** *Where:* [roym-intents change.md](../../changes/roym-intents/change.md) `## Deviations` (D1b block), [developer-guide.md:1926](../../../developer-guide.md#L1926).
   *Problem:* Two D1b behaviours are not written where a reader looks. (1) The two contract tests of IN-6 (`directory_publish_refuses_a_want`, `publish_to_source_refuses_a_want_without_calling_out`) were replaced by the two-node tests; no deviation says so. (2) The Hub keeps "listing" words, but `listing-block-payment` and `listing-label-fees` were renamed to `listing-block-price` and `listing-price-fees`. That is right (the block changed), but intents Q2 says Fluent keys stay, so it needs one line.
   *Failure case:* A reviewer compares section 6.3 with the code, finds two tests missing and two keys renamed, and has to ask why.
   *Fix:* Add one deviation line for each.
-  *Status:* Open.
+  *Status:* Fixed (5b70d09f). The D1b deviations record the two-node test replacement and the two renamed Fluent keys.
