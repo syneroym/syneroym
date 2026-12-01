@@ -81,8 +81,8 @@ test.describe('Roym Hub: cross-installation trust', () => {
     await page.locator('.listing-title-input').fill(LISTING_TITLE);
     await pickCategory(page.locator('.listing-categories-input'), 'bicycle-repair');
     await page.locator('.listing-address-input').fill(DIRECTORY_DID!);
-    await page.locator('.block-payment .block-enabled').check();
-    await page.locator('.payment-amount-input').fill('40');
+    await page.locator('.block-price .block-enabled').check();
+    await page.locator('.price-amount-input').fill('40');
     await page.locator('.save-listing').click();
     await expect(page.locator('.listing-save-result')).toContainText('Saved int_', { timeout: 15_000 });
   }

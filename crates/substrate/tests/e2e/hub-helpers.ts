@@ -156,14 +156,19 @@ export async function publishListing(
   await page.locator('.listing-title-input').fill(title);
   await pickCategory(page.locator('.listing-categories-input'), category, lang);
   await page.locator('.listing-address-input').fill(conversationAddress);
-  await page.locator('.block-payment .block-enabled').check();
-  await page.locator('.payment-amount-input').fill('40');
+  await page.locator('.block-price .block-enabled').check();
+  await page.locator('.price-amount-input').fill('100');
   if (asListed) {
-    // A fixed price, tax included and a payee are what makes the offering
-    // complete enough to agree as listed.
-    await page.locator('.payment-model').selectOption('fixed');
-    await page.locator('.payment-tax-included').check();
-    await page.locator('.payment-payee-input').fill('Bob');
+    // A fixed price, tax included and a currency entry with a payee are what
+    // makes the offering complete enough to agree as listed. It also accepts
+    // UPI and groceries, so the quote form has a payee to fill.
+    await page.locator('.price-model').selectOption('fixed');
+    await page.locator('.price-tax-included').check();
+    await page.locator('.block-accepts .accepts-currency-toggle').check();
+    await page.locator('.accepts-method-upi').check();
+    await page.locator('.accepts-payee-input').fill('Bob');
+    await page.locator('.block-accepts .accepts-goods-toggle').check();
+    await pickCategory(page.locator('.accepts-categories'), 'groceries', lang);
     const block = page.locator('.block-as-listed');
     const instant = block.locator('.as-listed-acceptance option[value="instant"]');
     await expect(instant).toBeEnabled({ timeout: 15_000 });
@@ -389,8 +394,24 @@ export async function askFromHit(
  * Answer the request card that holds `requestText` with a quote that is carried out at the
  * giver's place, so the form asks for no address. The quote form closes when the send works.
  */
-export async function sendQuote(
+/** Open the quote form from a request and check what the offering filled in. */
+export async function assertQuotePrefill(
   page: Page,
+  requestText: string,
+  expected: { currency: string; amount: string; payee: string },
+) {
+  const card = threadMessage(page, requestText).first();
+  await card.locator('.quote-request-button').click();
+  const form = page.locator('.quote-form');
+  await expect(form).toBeVisible();
+  await expect(form.locator('.quote-currency-input')).toHaveValue(expected.currency);
+  await expect(form.locator('.quote-amount-input')).toHaveValue(expected.amount);
+  await expect(form.locator('.quote-payee-input')).toHaveValue(expected.payee);
+  await form.locator('.cancel-quote-button').click();
+  await expect(form).toHaveCount(0);
+}
+
+export async function sendQuote(  page: Page,
   requestText: string,
   quote: { scope: string; currency: string; amount: string; payee: string; give?: string },
 ) {

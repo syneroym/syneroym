@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readDemoEnv } from '../demo-nodes';
 import {
-  addCommitment, askFromHit, closeEverything, conversationWith, ensureOwnSynOrg, fetchAgreement, findListingHit,
+  addCommitment, askFromHit, assertQuotePrefill, closeEverything, conversationWith, ensureOwnSynOrg, fetchAgreement, findListingHit,
   loginWithDelegatedKey, openAgreementPanel, openConversation, openMessages, publishListing,
   sendQuote, sendRequest, sendRequestFromForm, settle, threadMessage,
 } from '../hub-helpers';
@@ -57,6 +57,16 @@ test('Roym deal story: Alice and Bob form an agreement and decline a quote with 
       await ensureOwnSynOrg(bobPage, bob.directoryDid, 'language-lessons', 'en');
       listingId = await publishListing(
         bobPage, listingTitle, 'language-lessons', bob.directoryDid, 'en', undefined, bob.addr,
+        {
+          acceptance: 'confirm-first',
+          notLimited: true,
+          cap: '20',
+          quoteHours: '1',
+          paymentTiming: 'none',
+          cancellation: 'Free until 24 hours before',
+          refund: 'Full refund',
+          dispute: 'Write to us first',
+        },
       );
     });
 
@@ -67,6 +77,14 @@ test('Roym deal story: Alice and Bob form an agreement and decline a quote with 
 
     await step(page, "Alice's screen: send Bob an enquiry from the pre-filled form", async () => {
       await sendRequestFromForm(page, enquiryText);
+    });
+
+    await step(bobPage, "Bob's screen: the quote form shows 100 INR and the payee from his offering", async () => {
+      await assertQuotePrefill(bobPage, enquiryText, {
+        currency: 'INR',
+        amount: '100.00',
+        payee: 'Bob',
+      });
     });
 
     await step(bobPage, "Bob's screen: read enquiry and send a quote giving one lesson for 100 INR", async () => {
