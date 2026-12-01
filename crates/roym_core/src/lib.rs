@@ -23,6 +23,7 @@ pub mod envelope;
 pub mod eventlog;
 pub mod extension;
 pub mod fulfilment;
+pub mod image;
 pub mod intent;
 pub mod lang;
 pub mod membership;
