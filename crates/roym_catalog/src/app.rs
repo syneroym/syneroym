@@ -1,9 +1,8 @@
 //! Catalog service application logic, target-independent.
 //!
-//! The offering owner's offer: a signed `offering` record with a stable
+//! The offering owner's intent: a signed `intent` record with a stable
 //! content-derived id, edited only by producing a new version that
-//! `supersedes` the last, plus unsigned availability state and the
-//! catalog-side publication limiter.
+//! `supersedes` the last, plus the catalog-side publication limiter.
 
 use serde_json::json;
 use syneroym_app_host::{
@@ -23,8 +22,10 @@ use crate::api;
 /// name its extension, and `booking.mode` is gone, so an older bundle is
 /// refused. Version 5 moves slots to the scheduling service. Version 6
 /// renames the record to `intent` and its collections, backup section and
-/// stored ids with it.
-pub const SCHEMA_VERSION: u32 = 6;
+/// stored ids with it. Version 7 gives the record a `kind`, a price and
+/// in-return terms, so a stored row carries the kind and an older bundle is
+/// refused.
+pub const SCHEMA_VERSION: u32 = 7;
 
 pub const INTENTS: &str = "intents";
 pub const INTENT_HISTORY: &str = "intent_history";
@@ -61,7 +62,11 @@ pub(crate) async fn ensure_intents<H: AppHost>(host: &H) -> Result<(), String> {
     ensure_coll(
         host,
         INTENTS,
-        &[idx("status", IndexType::String), idx("updated_at_secs", IndexType::Numeric)],
+        &[
+            idx("kind", IndexType::String),
+            idx("status", IndexType::String),
+            idx("updated_at_secs", IndexType::Numeric),
+        ],
     )
     .await
 }

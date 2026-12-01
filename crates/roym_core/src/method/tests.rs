@@ -31,7 +31,7 @@ use crate::{
     backup::ImportInput,
     conversation::MessageView,
     envelope::{Request, Response},
-    intent::IntentStatus,
+    intent::{IntentKind, IntentStatus},
     services::PROFILE,
     signing::{
         CertificateStatus, InstallCertificateInput, install_signing_certificate, signing_status,
@@ -729,11 +729,12 @@ fn slot_row_reads_the_five_keys_the_scheduling_service_writes() {
 }
 
 #[test]
-fn offering_get_output_keeps_the_five_keys() {
+fn offering_get_output_keeps_its_keys() {
     let out = IntentGetOutput {
         envelope: "env-text".to_string(),
         record_id: "rec-1".to_string(),
         intent_id: "list-1".to_string(),
+        kind: IntentKind::Offer,
         status: IntentStatus::Active,
         updated_at_secs: 500,
     };
@@ -741,6 +742,7 @@ fn offering_get_output_keeps_the_five_keys() {
     assert_eq!(val["envelope"], "env-text");
     assert_eq!(val["record_id"], "rec-1");
     assert_eq!(val["intent_id"], "list-1");
+    assert_eq!(val["kind"], "offer");
     assert_eq!(val["status"], "active");
     assert_eq!(val["updated_at_secs"], 500);
 
