@@ -21,6 +21,8 @@ fn code_for(error: &RecordForwardError) -> &'static str {
         RecordForwardError::TooLarge => "record-too-large",
         RecordForwardError::UnsupportedVersion(_) => "record-version-unsupported",
         RecordForwardError::UnsupportedRecordType(_) => "record-type-not-supported",
+        RecordForwardError::TypeMismatch => "record-type-not-supported",
+        RecordForwardError::WantNotPublished => "want-not-published",
         RecordForwardError::Malformed(_) => "record-not-readable",
     }
 }

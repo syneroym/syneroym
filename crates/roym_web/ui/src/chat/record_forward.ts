@@ -188,6 +188,10 @@ function renderVerified(
 ): void {
   switch (type) {
     case "intent":
+      if (isWant(verdict)) {
+        appendWantNotShown(box);
+        break;
+      }
       renderListing(box, verdict.payload);
       break;
     case "profile":
@@ -225,6 +229,16 @@ function appendNotChecked(host: HTMLElement, reason?: string): void {
   const note = text("p", t("record-forward-not-checked"), "record-forward-not-checked");
   if (reason) note.title = reason;
   host.appendChild(note);
+}
+
+function isWant(verdict: Verdict): boolean {
+  return verdict.payload?.["kind"] === "want";
+}
+
+function appendWantNotShown(host: HTMLElement): void {
+  host.appendChild(
+    text("p", t("record-forward-want-not-shown"), "record-forward-want-not-shown"),
+  );
 }
 
 async function pickAndForward(
@@ -270,6 +284,10 @@ export async function openRecordForward(
   }
   if (!verdict.verified) {
     appendNotChecked(status, verdict.reason);
+    return;
+  }
+  if (type === "intent" && isWant(verdict)) {
+    appendWantNotShown(status);
     return;
   }
   if (type === "quote") {

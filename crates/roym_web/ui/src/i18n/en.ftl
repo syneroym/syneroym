@@ -1050,6 +1050,7 @@ record-forward-quote-expiry = Expires: { $date }
 record-forward-quote-commitment = Commitment { $id }: { $kind } from { $giver }
 record-forward-quote-hidden = Amounts and details are hidden in a forward.
 record-forward-not-checked = This record could not be checked.
+record-forward-want-not-shown = A want stays on its owner's node, so it is not shown here.
 record-forward-unreadable = This forwarded record could not be read.
 record-forward-quote-warning = This forward shows both people of the deal.
 record-forward-continue = Continue

@@ -1020,6 +1020,7 @@ record-forward-quote-expiry = समाप्ति: { $date }
 record-forward-quote-commitment = प्रतिबद्धता { $id }: { $giver } से { $kind }
 record-forward-quote-hidden = फ़ॉरवर्ड में रकम और विवरण छिपे रहते हैं।
 record-forward-not-checked = इस रिकॉर्ड की जाँच नहीं हो सकी।
+record-forward-want-not-shown = एक ज़रूरत अपने मालिक के नोड पर ही रहती है, इसलिए यहाँ नहीं दिखाई जाती।
 record-forward-unreadable = यह फ़ॉरवर्ड किया गया रिकॉर्ड पढ़ा नहीं जा सका।
 record-forward-quote-warning = यह फ़ॉरवर्ड सौदे के दोनों लोगों को दिखाता है।
 record-forward-continue = आगे बढ़ें

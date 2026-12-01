@@ -3,7 +3,11 @@ use serde_json::json;
 use super::*;
 
 fn envelope() -> String {
-    json!({ "envelope_version": 1, "record_type": "intent" }).to_string()
+    envelope_for(record::RECORD_INTENT, json!({}))
+}
+
+fn envelope_for(record_type: &str, payload: serde_json::Value) -> String {
+    json!({ "envelope_version": 1, "record_type": record_type, "payload": payload }).to_string()
 }
 
 #[test]
@@ -19,7 +23,10 @@ fn a_forwarded_record_body_round_trips_through_its_bytes() {
 #[test]
 fn every_type_the_product_offers_is_accepted() {
     for record_type in RECORD_FORWARD_TYPES {
-        assert!(RecordForwardBody::new(record_type, &envelope()).is_ok(), "{record_type}");
+        assert!(
+            RecordForwardBody::new(record_type, &envelope_for(record_type, json!({}))).is_ok(),
+            "{record_type}"
+        );
     }
 }
 
@@ -86,4 +93,34 @@ fn a_body_from_a_later_version_keeps_its_unknown_fields_harmless() {
     .to_string();
     let read = RecordForwardBody::parse(bytes.as_bytes()).unwrap();
     assert_eq!(read.record_type, "profile");
+}
+
+#[test]
+fn an_offering_can_be_forwarded() {
+    let envelope = envelope_for(record::RECORD_INTENT, json!({ "kind": "offer" }));
+    let body = RecordForwardBody::new(record::RECORD_INTENT, &envelope).expect("an offering");
+    assert_eq!(body.record_type, record::RECORD_INTENT);
+}
+
+#[test]
+fn a_want_cannot_be_forwarded() {
+    let envelope = envelope_for(record::RECORD_INTENT, json!({ "kind": "want" }));
+    let err = RecordForwardBody::new(record::RECORD_INTENT, &envelope).unwrap_err();
+    assert_eq!(err, RecordForwardError::WantNotPublished);
+}
+
+#[test]
+fn a_want_under_another_label_is_refused() {
+    let envelope = envelope_for(record::RECORD_INTENT, json!({ "kind": "want" }));
+    for label in [record::RECORD_QUOTE, record::RECORD_PROFILE] {
+        let err = RecordForwardBody::new(label, &envelope).unwrap_err();
+        assert_eq!(err, RecordForwardError::TypeMismatch, "{label}");
+    }
+}
+
+#[test]
+fn a_label_that_differs_from_the_envelope_is_refused() {
+    let envelope = envelope_for(record::RECORD_PROFILE, json!({}));
+    let err = RecordForwardBody::new(record::RECORD_QUOTE, &envelope).unwrap_err();
+    assert_eq!(err, RecordForwardError::TypeMismatch);
 }

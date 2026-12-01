@@ -36,6 +36,10 @@ pub enum RecordForwardError {
     UnsupportedVersion(u32),
     #[error("a '{0}' record cannot be forwarded")]
     UnsupportedRecordType(String),
+    #[error("the envelope's own record type is not the forwarded type")]
+    TypeMismatch,
+    #[error("a want stays on its owner's node")]
+    WantNotPublished,
     #[error("record forward body: {0}")]
     Malformed(String),
 }
@@ -89,12 +93,26 @@ impl RecordForwardBody {
         if self.envelope.len() > MAX_CARD_BODY_BYTES {
             return Err(RecordForwardError::TooLarge);
         }
-        if require_object
-            && serde_json::from_str::<Value>(&self.envelope).map(|v| !v.is_object()).unwrap_or(true)
-        {
-            return Err(RecordForwardError::Malformed(
-                "the record envelope is not a JSON object".to_string(),
-            ));
+        if require_object {
+            let envelope = match serde_json::from_str::<Value>(&self.envelope) {
+                Ok(value) if value.is_object() => value,
+                _ => {
+                    return Err(RecordForwardError::Malformed(
+                        "the record envelope is not a JSON object".to_string(),
+                    ));
+                }
+            };
+            if envelope.get("record_type").and_then(Value::as_str)
+                != Some(self.record_type.as_str())
+            {
+                return Err(RecordForwardError::TypeMismatch);
+            }
+            if self.record_type == record::RECORD_INTENT
+                && envelope.get("payload").and_then(|p| p.get("kind")).and_then(Value::as_str)
+                    == Some("want")
+            {
+                return Err(RecordForwardError::WantNotPublished);
+            }
         }
         Ok(())
     }
