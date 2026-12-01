@@ -42,12 +42,22 @@ export async function rpcCall(page: Page, method: string, params: unknown) {
 // class names. The main suite and the demo story both call them, so a change
 // in the Hub needs one fix here.
 
+/// The shop address a listing editor fills when a story does not pass the
+/// person's real one, so no Playwright test needs a profile saved first.
+export const E2E_SHOP_ADDRESS = 'iroh://e2e-shop';
+
 /** Save the signed-in person's profile with a display name and conversation address. */
-export async function saveProfile(page: Page, displayName: string, conversationAddress: string) {
+export async function saveProfile(
+  page: Page,
+  displayName: string,
+  conversationAddress: string,
+  shopAddress?: string,
+) {
   await page.getByRole('button', { name: 'Profile', exact: true }).click();
   const textInputs = page.locator('.profile-screen input[type="text"]');
   await textInputs.nth(0).fill(displayName);
   await textInputs.nth(1).fill(conversationAddress);
+  if (shopAddress) await textInputs.nth(2).fill(shopAddress);
   await page.locator('.profile-screen button[type="submit"]').click();
   await expect(page.locator('.profile-screen form p')).toContainText('Saved record rec_', { timeout: 15_000 });
 }
@@ -149,6 +159,7 @@ export async function publishListing(
   textLang?: string,
   conversationAddress = directoryDid,
   asListed?: AsListedListing,
+  shopAddress: string = E2E_SHOP_ADDRESS,
 ): Promise<string> {
   await page.getByRole('button', { name: hubMessage(lang, 'tab-listings') }).click();
   // The text language of the listing. Without it the select keeps the Hub's own language.
@@ -156,6 +167,8 @@ export async function publishListing(
   await page.locator('.listing-title-input').fill(title);
   await pickCategory(page.locator('.listing-categories-input'), category, lang);
   await page.locator('.listing-address-input').fill(conversationAddress);
+  // Always filled, so no test depends on a profile an earlier test saved.
+  await page.locator('.listing-shop-address-input').fill(shopAddress);
   await page.locator('.block-price .block-enabled').check();
   await page.locator('.price-amount-input').fill('100');
   if (asListed) {

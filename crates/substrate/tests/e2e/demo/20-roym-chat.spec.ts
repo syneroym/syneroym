@@ -24,8 +24,20 @@ test('Roym chat story: deploy Roym on both nodes, in the terminal', async () => 
 test('Roym chat story: Alice and Bob talk, each on their own node', async ({ browser, page }, testInfo) => {
   const env = readDemoEnv();
   const need = (key: string) => requireEnv(env, key, SCRIPT);
-  const alice = { hub: need('ALICE_HUB_URL'), key: need('ALICE_KEY'), did: need('ALICE_DID'), addr: need('ALICE_ADDR') };
-  const bob = { hub: need('BOB_HUB_URL'), key: need('BOB_KEY'), did: need('BOB_DID'), addr: need('BOB_ADDR') };
+  const alice = {
+    hub: need('ALICE_HUB_URL'),
+    key: need('ALICE_KEY'),
+    did: need('ALICE_DID'),
+    addr: need('ALICE_ADDR'),
+    shopAddr: need('ALICE_SHOP_ADDR'),
+  };
+  const bob = {
+    hub: need('BOB_HUB_URL'),
+    key: need('BOB_KEY'),
+    did: need('BOB_DID'),
+    addr: need('BOB_ADDR'),
+    shopAddr: need('BOB_SHOP_ADDR'),
+  };
 
   const bobSession = await newSession(browser, testInfo);
   const bobPage = await bobSession.newPage();
@@ -36,7 +48,7 @@ test('Roym chat story: Alice and Bob talk, each on their own node', async ({ bro
       await page.goto(alice.hub);
       await page.waitForLoadState('networkidle');
       await loginWithDelegatedKey(page, alice.key);
-      await saveProfile(page, 'Alice', alice.addr);
+      await saveProfile(page, 'Alice', alice.addr, alice.shopAddr);
     });
 
     await step(page, "Alice's screen: add Bob as a contact", async () => {
@@ -47,7 +59,7 @@ test('Roym chat story: Alice and Bob talk, each on their own node', async ({ bro
       await bobPage.goto(bob.hub);
       await bobPage.waitForLoadState('networkidle');
       await loginWithDelegatedKey(bobPage, bob.key);
-      await saveProfile(bobPage, 'Bob', bob.addr);
+      await saveProfile(bobPage, 'Bob', bob.addr, bob.shopAddr);
     });
 
     await step(page, "Alice's screen: send Bob a message", async () => {

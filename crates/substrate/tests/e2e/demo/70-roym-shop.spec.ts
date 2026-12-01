@@ -1,0 +1,159 @@
+import * as path from 'path';
+import { expect, test } from '@playwright/test';
+import { readDemoEnv } from '../demo-nodes';
+import {
+  directoryAddedStatus,
+  ensureOwnSynOrg,
+  hubMessage,
+  issueOwnCredential,
+  loginWithDelegatedKey,
+  pickCategory,
+  rpcCall,
+} from '../hub-helpers';
+import { requireEnv, runScript, step } from './steps';
+
+// Story 70, the first part: Bob puts a photo on an offering, and Alice sees
+// it on her search result. The photo carries a GPS block; the browser
+// redraws it before the upload, so the bytes the node stores hold none.
+
+const SCRIPT = '20-roym-setup.sh';
+
+let listingId = '';
+let listingTitle = '';
+
+/** One whole image, joined from the parts the node answers. */
+async function readOwnImage(page: import('@playwright/test').Page, hash: string): Promise<Buffer> {
+  const parts: Buffer[] = [];
+  let offset = 0;
+  for (;;) {
+    const answer = await rpcCall(page, 'intent.image-get', { hash, offset });
+    const result = answer.result as { data: string; done: boolean };
+    const part = Buffer.from(result.data, 'base64url');
+    parts.push(part);
+    offset += part.length;
+    if (result.done) return Buffer.concat(parts);
+  }
+}
+
+test.describe.configure({ mode: 'serial' });
+
+test('Roym shop story: deploy Roym on both nodes, in the terminal', async () => {
+  runScript(SCRIPT);
+});
+
+test('Roym shop story: Bob adds a photo and Alice sees it', async ({ browser, page }, testInfo) => {
+  const env = readDemoEnv();
+  const need = (key: string) => requireEnv(env, key, SCRIPT);
+  const alice = {
+    hub: need('ALICE_HUB_URL'),
+    key: need('ALICE_KEY'),
+    directoryDid: need('ALICE_DIRECTORY_DID'),
+  };
+  const bob = {
+    hub: need('BOB_HUB_URL'),
+    key: need('BOB_KEY'),
+    addr: need('BOB_ADDR'),
+    shopAddr: need('BOB_SHOP_ADDR'),
+    directoryDid: need('BOB_DIRECTORY_DID'),
+  };
+  const runTag = Date.now().toString(36);
+  listingTitle = `Cotton kurta ${runTag}`;
+
+  const aliceSession = await browser.newContext();
+  const alicePage = await aliceSession.newPage();
+
+  try {
+    await step(page, "Bob's screen: write an offering with a photo", async () => {
+      await page.goto(bob.hub);
+      await page.waitForLoadState('networkidle');
+      await loginWithDelegatedKey(page, bob.key);
+      await page.getByRole('button', { name: hubMessage('en', 'tab-listings') }).click();
+      await page.locator('.listing-title-input').fill(listingTitle);
+      await pickCategory(page.locator('.listing-categories-input'), 'clothing', 'en');
+      await page.locator('.listing-address-input').fill(bob.addr);
+      await page.locator('.listing-shop-address-input').fill(bob.shopAddr);
+      await page.locator('.block-price .block-enabled').check();
+      await page.locator('.price-amount-input').fill('1200');
+      await page
+        .locator('.listing-image-file')
+        .setInputFiles(path.join(__dirname, '..', 'assets', 'kurta.jpg'));
+      await expect(page.locator('.listing-image-thumb')).toHaveAttribute(
+        'src',
+        /^data:image\/jpeg;base64,/,
+        { timeout: 30_000 },
+      );
+      await page.locator('.listing-image-alt').fill('A cotton kurta on a hanger');
+    });
+
+    await step(page, "Bob's screen: save it, and see the photo in the list", async () => {
+      await page.locator('.save-listing').click();
+      await expect(page.locator('.listing-save-result')).toContainText('int_', { timeout: 20_000 });
+      const saved = await page.locator('.listing-save-result').innerText();
+      listingId = saved.match(/int_[a-z0-9]+/)?.[0] ?? '';
+      expect(listingId, 'the save result shows the listing id').toBeTruthy();
+
+      const row = page.locator('.listing-row', { hasText: listingTitle }).first();
+      await expect(row.locator('img')).toHaveAttribute('src', /^data:image\/jpeg;base64,/, {
+        timeout: 20_000,
+      });
+
+      // The stored bytes hold no metadata: the browser drew the photo again
+      // before it uploaded it, and this fixture carries a GPS block.
+      const got = await rpcCall(page, 'intent.get', { intent_id: listingId });
+      const envelope = JSON.parse(
+        (got.result as { envelope: string }).envelope,
+      ) as { payload: { images: Array<{ hash: string }> } };
+      const bytes = await readOwnImage(page, envelope.payload.images[0].hash);
+      expect(bytes.includes(Buffer.from('Exif'))).toBe(false);
+      expect(bytes.includes(Buffer.from('http://ns.adobe.com/xap'))).toBe(false);
+
+      // A publish needs Bob's own SynOrg and a membership credential for the
+      // category; the Hub has a screen for the first and none for the second.
+      await ensureOwnSynOrg(page, bob.directoryDid, 'clothing', 'en');
+      await issueOwnCredential(page, 'clothing');
+      await page.getByRole('button', { name: hubMessage('en', 'tab-listings') }).click();
+      const rowAgain = page.locator('.listing-row', { hasText: listingTitle }).first();
+      await rowAgain.locator('.publish-directory-did').fill(bob.directoryDid);
+      await rowAgain.locator('.publish-listing').click();
+      await expect(rowAgain.locator('.publish-status')).toContainText(
+        hubMessage('en', 'listing-published'),
+        { timeout: 20_000 },
+      );
+    });
+
+    await step(alicePage, "Alice's screen: find it and see Bob's photo", async () => {
+      await alicePage.goto(alice.hub);
+      await alicePage.waitForLoadState('networkidle');
+      await loginWithDelegatedKey(alicePage, alice.key);
+      await alicePage
+        .getByRole('button', { name: hubMessage('en', 'tab-directory'), exact: true })
+        .click();
+      await alicePage.locator('.add-source-did').fill(bob.directoryDid);
+      await alicePage
+        .getByRole('button', { name: hubMessage('en', 'directory-add-button') })
+        .click();
+      await expect(alicePage.locator('.add-source-status')).toHaveText(
+        directoryAddedStatus('en'),
+        { timeout: 15_000 },
+      );
+      await pickCategory(alicePage.locator('.search-categories'), 'clothing', 'en');
+      await alicePage
+        .getByRole('button', { name: hubMessage('en', 'directory-search-button'), exact: true })
+        .click();
+
+      const hit = alicePage.locator(`.search-hit[data-listing-id="${listingId}"]`);
+      await expect(hit).toHaveCount(1, { timeout: 20_000 });
+      await expect(hit.locator('img')).toHaveCount(0);
+      const show = hit.locator('.hit-show-photo');
+      await expect(show).toBeVisible();
+      await show.click();
+      await expect(hit.locator('.hit-photo-img')).toHaveAttribute(
+        'src',
+        /^data:image\/jpeg;base64,/,
+        { timeout: 30_000 },
+      );
+    });
+  } finally {
+    await aliceSession.close();
+  }
+});

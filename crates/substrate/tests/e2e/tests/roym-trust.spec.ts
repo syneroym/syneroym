@@ -83,6 +83,7 @@ test.describe('Roym Hub: cross-installation trust', () => {
     await page.locator('.listing-address-input').fill(DIRECTORY_DID!);
     await page.locator('.block-price .block-enabled').check();
     await page.locator('.price-amount-input').fill('40');
+    await page.locator('.listing-shop-address-input').fill('iroh://e2e-shop');
     await page.locator('.save-listing').click();
     await expect(page.locator('.listing-save-result')).toContainText('Saved int_', { timeout: 15_000 });
   }

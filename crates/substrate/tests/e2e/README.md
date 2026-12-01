@@ -93,3 +93,10 @@ npm run test:debug
 ## Demo stories
 
 The same folder also holds the demo stories (`demo/`, with `playwright-demo.config.ts`). They boot their own two nodes and run in `npm test`. See the "Demo Stories" part of [docs/developer-guide.md](../../../../docs/developer-guide.md) for how to run and write them.
+
+The shop story's sample photo (`assets/kurta.jpg`) was drawn by the project with
+a small script: a 240 × 180 JPEG of coloured stripes, with an `Exif` block that
+holds a GPS position (28° 36′ 50″ N, 77° 12′ 32″ E) added to the APP1 segment.
+It is 5,461 bytes. The story uploads it and checks that the bytes the node
+stores hold no `Exif` and no XMP marker, so the browser's redraw step is the
+thing under test.
