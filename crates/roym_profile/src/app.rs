@@ -22,8 +22,9 @@ use crate::api;
 
 /// This service's own schema version. Bumped by whichever slice changes
 /// what this service stores; read by `status` and by nothing else. Version 3
-/// stores the report subject `intent`.
-pub const SCHEMA_VERSION: u32 = 3;
+/// stores the report subject `intent`. Version 4 gives the profile record a
+/// shop address.
+pub const SCHEMA_VERSION: u32 = 4;
 
 pub const PROFILES: &str = "profiles";
 pub const PROFILE_HISTORY: &str = "profile_history";

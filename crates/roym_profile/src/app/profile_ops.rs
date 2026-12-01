@@ -37,6 +37,7 @@ pub struct ProfileSetInput {
     pub display_name: String,
     pub about: Option<String>,
     pub conversation_address: Option<String>,
+    pub shop_address: Option<String>,
     pub lang: LangTag,
     #[serde(default)]
     pub languages: Vec<LangTag>,
@@ -65,10 +66,12 @@ pub(crate) async fn policy<H: AppHost>(_host: &H, _: NoParams) -> Reply<PolicyOu
     })
 }
 
-pub(crate) async fn current_owner_profile_address<H: AppHost>(
+/// The owner's stored profile, read once for the addresses a new version
+/// keeps when the caller sends none.
+async fn current_owner_profile<H: AppHost>(
     host: &H,
     owner: &str,
-) -> Result<Option<String>, String> {
+) -> Result<Option<ProfilePayload>, String> {
     ensure_coll(host, PROFILES, &[]).await?;
     let Some(row) = AppDataLayer::get(host, PROFILES.to_string(), owner.to_string())
         .await
@@ -78,8 +81,7 @@ pub(crate) async fn current_owner_profile_address<H: AppHost>(
     };
     let rec: ProfileRecord = serde_json::from_slice(&row.payload).map_err(|e| e.to_string())?;
     let env = Envelope::from_json(&rec.envelope).map_err(|e| e.to_string())?;
-    let payload: ProfilePayload = serde_json::from_value(env.payload).map_err(|e| e.to_string())?;
-    Ok(Some(payload.conversation_address))
+    serde_json::from_value(env.payload).map(Some).map_err(|e| e.to_string())
 }
 
 pub(crate) async fn current_owner_profile_record_id<H: AppHost>(
@@ -137,22 +139,28 @@ async fn parse_and_validate_payload<H: AppHost>(
     input: &ProfileSetInput,
     owner: &str,
 ) -> Result<ProfilePayload, Response> {
+    let stored = current_owner_profile(host, owner).await.ok().flatten();
     let address = match &input.conversation_address {
         Some(a) => a.clone(),
-        None => match current_owner_profile_address(host, owner).await {
-            Ok(Some(existing)) => existing,
-            _ => {
-                return Err(Response::invalid_params(
+        None => stored.as_ref().map_or_else(
+            || {
+                Err(Response::invalid_params(
                     "conversation_address is required for the first profile",
-                ));
-            }
-        },
+                ))
+            },
+            |existing| Ok(existing.conversation_address.clone()),
+        )?,
+    };
+    let shop_address = match input.shop_address.clone().filter(|value| !value.trim().is_empty()) {
+        Some(address) => Some(address),
+        None => stored.and_then(|existing| existing.shop_address),
     };
 
     let payload = ProfilePayload {
         display_name: input.display_name.clone(),
         about: input.about.clone(),
         conversation_address: address,
+        shop_address,
         lang: input.lang.clone(),
         languages: input.languages.clone(),
         translations: input.translations.clone(),
