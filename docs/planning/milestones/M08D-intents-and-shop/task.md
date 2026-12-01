@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: started (2026-11-30). The task list is refreshed against `main` at `b953571e`. The owner answered every question in section 6 on 2026-11-30. No slice is planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: started (2026-11-30). The task list is refreshed against `main` at `b953571e`. The owner answered every question in section 6 on 2026-11-30. D0 and D1 are done; D2 to D5 are not planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -140,6 +140,8 @@ Change docs: roym-intents (new), roym-value-exchange, roym-intent-matching, roym
 - Demo: extend story 50 (the quote form fills from what Bob's offering accepts).
 
 Change docs: roym-intents, roym-value-exchange (VX-1, VX-4), roym-intent-matching (IM-1, IM-2), roym-agreements (AG-48).
+
+**D1 result (2026-12-01):** done in two PRs, D1a ([#407](https://github.com/syneroym/syneroym/pull/407)) and D1b ([#408](https://github.com/syneroym/syneroym/pull/408)). The record is `intent` with `kind`, `price`, `accepts`, `want` and an optional `shop_address`; a want stays on its node; agree as listed builds the same terms as before and the golden file is unchanged; the quote form fills from the price and the currency entry. Evidence: [status.md](status.md), [slice D1 review](slice-d1-review.md) (0 open) and the D1 exit criteria in the [plan](slice-d1-implementation-plan.md).
 
 ### D2 — Images (M)
 

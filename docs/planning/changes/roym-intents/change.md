@@ -6,6 +6,7 @@ living-docs-touched:
   - docs/system-requirements-spec.md
   - docs/system-architecture.md
   - docs/developer-guide.md
+  - docs/demo/demo.md
   - docs/planning/traceability-matrix.md
   - docs/planning/deferred-backlog.md
 demo:
@@ -99,7 +100,7 @@ The names in these rows are the ones the owner chose for [Q1](#open-questions) (
 | **Wire reach of `catalog`** | | |
 | IN-14 | `catalog` has an admit table. Only the methods in it answer a call from another node. Every other `catalog` method answers `-32013` off the node. A test probes every `catalog` method off the node and checks the answer against the table. | |
 | IN-15 | A method in the admit table only reads. It answers only from the current version of an active offering, or the current storefront, of this node's owner. It never returns a want, a draft, a withdrawn or older version, the history, the limits, the settings or the signing state. An image read answers only for a hash that such a record names, checked by one row read (no scan). It answers one part of at most 512 KiB per call and never reads past the image's stored size. Each method has the size caps in [The admit table of `catalog`](#the-admit-table-of-catalog), and `shop.browse` ends a page before the next result would pass the cap. Each ignores unknown input fields (OF-18). | |
-| IN-16 | Every offering carries `shop_address`, the routing id of the owner's `catalog`, under the owner's signature. The `profile` record carries it next to `conversation_address`, and `intent.set` copies it from the input or the profile, as it does `conversation_address` today ([Q6](#open-questions)). From D2, `intent.set` refuses an offering with none (`shop-address-required`). The storefront half is the shop change's SH-8. | |
+| IN-16 | Every offering carries `shop_address`, the routing id of the owner's `catalog`, under the owner's signature. The `profile` record carries it next to `conversation_address`, and `intent.set` copies it from the input or the profile, as it does `conversation_address` today ([Q6](#open-questions)). From D2, `intent.set` refuses an offering with none (`shop-address-required`). The storefront half is the shop change's SH-8. | D1b: the optional field and its 256-byte limit, `intent/tests.rs` `a_long_shop_address_is_refused`. The profile field, the copy from it and `shop-address-required` are D2. |
 | **Storage** | | |
 | IN-17 | The stored shapes change in place. Each slice that changes a stored shape bumps the `SCHEMA_VERSION` of that service: `catalog` (5 today), `directory` (6), `transaction` (9), `scheduling` (1), `profile` (2) and `conversation` (5) are each touched by D1a, D1b or D2. A backup bundle of an older version is refused. No migration code is written. | D1a and D1b: the bumps of section 3.3 of the D1 plan; the older-bundle refusals run with the new numbers. |
 

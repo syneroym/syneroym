@@ -248,6 +248,15 @@ fn conversation_address_and_intent_id_required() {
 }
 
 #[test]
+fn a_long_shop_address_is_refused() {
+    let mut p = core();
+    p.shop_address = Some("a".repeat(MAX_SHOP_ADDRESS_LEN));
+    assert!(p.validate().is_ok(), "the limit itself is allowed");
+    p.shop_address = Some("a".repeat(MAX_SHOP_ADDRESS_LEN + 1));
+    assert_eq!(p.validate(), Err(IntentError::ShopAddressTooLong));
+}
+
+#[test]
 fn currency_unknown() {
     let mut p = core();
     p.price.as_mut().unwrap().currency = "eur".to_string();

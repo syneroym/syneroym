@@ -1,6 +1,8 @@
 ---
 status: draft
 living-docs-touched:
+demo:
+  - none: matching runs in M08F; M08D builds only the record fields that matching will read, and the intents change shows them in story 50.
 ---
 # Roym intent matching
 
@@ -150,7 +152,7 @@ The cost is bounded: an offering change is matched against the standing wants in
 ## Tasks
 
 - [ ] Write the slice plans (in M08F, together with wants and bids from the Value Exchange change).
-- [ ] In-return terms on offerings and wants (built in M08D with the intent record).
+- [x] In-return terms on offerings and wants (built in M08D with the intent record; IM-1 and IM-2 through IN-4 and IN-5).
 - [ ] Hard filters and FTS5 relevance at the exchange.
 - [ ] Standing wants, both match directions, forwarding to friends.
 - [ ] The `inbox` service with its `notify` method, mailbox path, exchange allow-list, rate limits, size cap, `match` events.

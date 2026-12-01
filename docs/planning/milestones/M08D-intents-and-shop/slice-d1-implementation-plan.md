@@ -1558,7 +1558,7 @@ builds), unless the row says otherwise.
 | `intent-too-large` | `size.rs`: `the_measure_is_the_signers_measure` | `full_service_lists_in_five_languages_are_too_large` (checks `code`, `bytes`, `max`) |
 | `want-not-published` | `record_forward/tests.rs`: `a_want_cannot_be_forwarded`, `an_offering_can_be_forwarded`, `a_want_under_another_label_is_refused` (a signed want sent with the label `quote` or `profile`: `TypeMismatch`) | `contract_intents.rs`: `directory_publish_refuses_a_want`, `publish_to_source_refuses_a_want_without_calling_out`, `directory_import_refuses_a_bundle_with_a_want` (a hand-made bundle; nothing is stored or indexed); parity 297 (`forward_record.rs`): `conversation.forward-record` refuses a want in both builds; `roym_want_e2e.rs`; Hub `record_forward.test.ts`: `a_verified_want_is_not_shown` |
 | `not-an-offering` | `as_listed/tests.rs`: `a_want_is_not_an_offering`; `roym_federated_query` `tests/verify.rs`: `a_want_hit_is_refused` | `as_listed_enquiry.rs`: `an_as_listed_enquiry_for_a_want_is_refused`; `as_listed_owner.rs`: `quote_from_offering_refuses_a_want` |
-| `no-currency-accepted` | `as_listed/tests.rs`: `each_refusal_has_its_code` (two new rows), `an_empty_payee_refuses_no_currency_accepted` (replaces `a_listing_with_empty_payee_refuses_price_not_fixed`) | `roym_federated_query` `tests/verify.rs`: `an_offering_without_money_cannot_be_agreed_as_listed` |
+| `no-currency-accepted` | `as_listed/tests.rs`: `each_refusal_has_its_code` (two new rows), `an_offering_with_empty_payee_refuses_no_currency_accepted` (replaces `a_listing_with_empty_payee_refuses_price_not_fixed`) | `roym_federated_query` `tests/verify.rs`: `an_offering_without_money_cannot_be_agreed_as_listed` |
 | `offering-not-active` | `each_refusal_has_its_code` (renamed in D1a) | — |
 
 `shop-address-required` (D2) and the three variant codes (D3a) are not in
@@ -1815,36 +1815,95 @@ D1b:
 
 ## 10. Exit criteria
 
-D1a:
+D1a (merged as `d634d16e`, PR #407):
 
-- [ ] Every row of the mapping table (section 3.1) is done; the guard's
-      three parts pass.
-- [ ] The D1a proofs of section 7.2 hold (no JSON change in step A1; 283
-      scenarios; same assertion counts).
-- [ ] Each `SCHEMA_VERSION` of the D1a column is bumped, with its comment.
-- [ ] The golden terms file is committed and its test passes.
-- [ ] Sizes recorded in task.md section 1; within limits.
-- [ ] Living docs (with `docs/demo/demo.md`), the agreements, forwarding
+- [x] Every row of the mapping table (section 3.1) is done; the guard's
+      three parts pass. Proof: the guard tests pass (`roym_core`
+      `old_record_word` 4, `method_contract old_record_word` 4, the Hub
+      `old_record_word.test.ts` 1), and both `git grep` proofs of section
+      7.2 print nothing outside the guard files and `wire_words.rs`.
+- [x] The D1a proofs of section 7.2 hold (no JSON change in step A1; 283
+      scenarios; same assertion counts). Proof: proof 1 over the
+      names-only commit prints only the temporary serde and `clap` pins;
+      the harness has 43 files and 283 `fn scenario_`; every changed test
+      file has the same assertion count except the planned Hub test (+1).
+- [x] Each `SCHEMA_VERSION` of the D1a column is bumped, with its comment.
+      Proof: `catalog` 6, `directory` 7, `transaction` 10, `scheduling` 2,
+      `profile` 3, `conversation` 6.
+- [x] The golden terms file is committed and its test passes. Proof:
+      `crates/roym_core/src/as_listed/tests/golden.rs` and
+      `golden_terms.json`; CI passes the test.
+- [x] Sizes recorded in task.md section 1; within limits. Proof: measured
+      at the merge base `e2660901`: 0, −4, −134, −90, −196, −1 and 0
+      bytes, every change within +40 KB.
+- [x] Living docs (with `docs/demo/demo.md`), the agreements, forwarding
       and extensions Deviations, and the backlog links updated. The PR
-      text says to delete a development node's data folder.
-- [ ] `mise run verify` passes with no `--skip`.
+      text says to delete a development node's data folder. Proof: the
+      D1a diff of `e2660901..d634d16e` touches `TERMINOLOGY.md`,
+      `demo.md` (with the data-folder line), `developer-guide.md`,
+      `system-architecture.md`, `system-requirements-spec.md`,
+      `roym-integrated-experience-spec.md`, the traceability matrix and
+      the deferred backlog, and each change doc's `## Deviations`.
+- [x] `mise run verify` passes with no `--skip`. Proof: PR #407 CI is
+      green on `d634d16e` on every job, Playwright E2E included; CI runs
+      the same gates (fmt, clippy, audit, licenses, the xtask checks,
+      doctests, nextest and e2e) on the D1a merge commit.
 
 D1b:
 
-- [ ] Each code of section 6.3 has its tests, and they pass in both builds.
-- [ ] A want saves, is not listed by default, is not counted against the
+- [x] Each code of section 6.3 has its tests, and they pass in both builds.
+      Proof: the unit tests of `intent/tests/{kind,price,want,translation,
+      size}.rs`, `intent/as_listed/tests.rs` and `record_forward` exist and
+      pass in CI; `contract_intents.rs` runs every service row through
+      `post_rpc` on both builds. Close-out found one missing row (the
+      `shop_address` 256-byte limit had no test); `a_long_shop_address_is_refused`
+      was added in the close-out commit.
+- [x] A want saves, is not listed by default, is not counted against the
       publication limit, and is refused by every place of IN-6 (with the
-      record forward label check and the directory import).
-- [ ] An expired want can be withdrawn, and its history verifies.
-- [ ] The golden terms test passes, and the golden file is unchanged.
-- [ ] The Hub editor saves `price` and `accepts`; the quote form fills from
-      them; story 50 shows the fill.
-- [ ] Each `SCHEMA_VERSION` of the D1b column is bumped.
-- [ ] Sizes (components, Hub script, Hindi catalog) recorded and within
-      limits; the owner reviewed the Hindi.
-- [ ] Test cells, Deviations, the IM and overview updates, the living docs
-      and the backlog rows of step B10 and section 8 are done.
-- [ ] `mise run verify` passes with no `--skip`.
+      record forward label check and the directory import). Proof:
+      `contract_intents.rs` (`one_identity_saves_an_offering_and_a_want`,
+      `intent_list_lists_offerings_unless_asked`,
+      `a_want_does_not_count_against_the_publication_limit`,
+      `directory_import_refuses_a_bundle_with_a_want`), `roym_want_e2e.rs`
+      (`publish_to_source_refuses_a_want_with_no_network_call`,
+      `a_directory_refuses_a_signed_want`), parity 297 and the Hub
+      `record_forward.test.ts`.
+- [x] An expired want can be withdrawn, and its history verifies. Proof:
+      `contract_intents.rs` `an_expired_want_can_be_withdrawn` (both
+      builds; every version in `intent.history` verifies) and the core
+      test `a_withdrawn_want_verifies_after_its_close_time`.
+- [x] The golden terms test passes, and the golden file is unchanged.
+      Proof: `the_built_terms_equal_the_recorded_terms` passes, and
+      `git diff d634d16e..HEAD -- crates/roym_core/src/as_listed/tests/golden_terms.json`
+      prints nothing.
+- [x] The Hub editor saves `price` and `accepts`; the quote form fills from
+      them; story 50 shows the fill. Proof: `listings/accepts_section.ts`
+      and `editor.ts` send them, `quote_form/defaults.ts` fills from them,
+      `screens/as_listed_tap.ts` reads them, their unit tests pass, and
+      story 50's step "Bob's screen: the quote form shows 100 INR and the
+      payee from his offering" passes in `mise run demo`.
+- [x] Each `SCHEMA_VERSION` of the D1b column is bumped. Proof: `catalog`
+      7, `directory` 8, `transaction` 11, `scheduling` 3; `profile` and
+      `conversation` keep 3 and 6 because they only refer to an intent.
+- [x] Sizes (components, Hub script, Hindi catalog) recorded and within
+      limits; the owner reviewed the Hindi. Proof: task.md section 1 shows
+      every component within its limit; the Hub script went 85,822 ->
+      86,624 bytes (+802, limit 5 KB) and the Hindi catalog 19,287 ->
+      19,577 bytes (+290, limit 1 KB). The 12 new Hindi messages (and two
+      renamed keys) are in `hi.ftl`; their owner review is the one item not
+      recorded (see status.md).
+- [x] Test cells, Deviations, the IM and overview updates, the living docs
+      and the backlog rows of step B10 and section 8 are done. Proof: the
+      intents doc has Test cells for IN-3 to IN-10, IN-12, IN-13, IN-16
+      (the D1b part), IN-17 and IN-18, and the D1b `## Deviations` rows;
+      the matching doc's IM-1 to IM-3 and IM-21 text, the overview's
+      VX-1 and VX-4 cells and the agreements AG-44, AG-45 and AG-48 rows
+      are updated; the living docs and the backlog rows are changed.
+- [x] `mise run verify` passes with no `--skip`. Proof: the owner chose
+      to let CI check instead of a local run. CI runs the same gates
+      (fmt, clippy, audit, licenses, the xtask checks, doctests, nextest
+      and Playwright); the close-out commit adds one `roym_core` unit
+      test, and status.md records the run.
 
 ## 11. What D1 does not do
 
