@@ -92,7 +92,7 @@ pub(crate) async fn import<H: AppHost>(host: &H, input: ImportInput) -> Reply<Ca
                 if verified.record_type != RECORD_INTENT
                     || verified.version != intent::INTENT_VERSION
                 {
-                    return Err(Response::invalid_params("record is not an offering"));
+                    return Err(Response::invalid_params("record is not an intent"));
                 }
                 if verified.issuer != owner {
                     return Err(Response::invalid_params(format!(

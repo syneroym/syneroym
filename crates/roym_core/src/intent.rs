@@ -15,7 +15,7 @@ use crate::{
     area::{self, Area, AreaError},
     deal::{ExtensionRef, MAX_EXTENSION_ID_LEN},
     extension::SCHEDULING_EXTENSION,
-    intent::as_listed::MAX_INTENT_QUOTE_VALID_SECS,
+    intent::as_listed::MAX_OFFERING_QUOTE_VALID_SECS,
     lang::{LangTag, TranslationError, check_text, check_translation_langs},
     money,
     transaction::MIN_QUOTE_LIFETIME_SECS,
@@ -304,8 +304,8 @@ pub enum IntentError {
     #[error("deal terms texts must use the offering's language and translation languages")]
     DealTermsLanguages,
     #[error(
-        "quote_valid_secs must be {MIN_QUOTE_LIFETIME_SECS}..={MAX_INTENT_QUOTE_VALID_SECS}, got \
-         {0}"
+        "quote_valid_secs must be {MIN_QUOTE_LIFETIME_SECS}..={MAX_OFFERING_QUOTE_VALID_SECS}, \
+         got {0}"
     )]
     QuoteValidRange(u64),
     #[error(transparent)]
@@ -497,7 +497,7 @@ impl IntentPayload {
 
 /// `content_digest("int_", {"issuer": issuer, "slug": slug})`. A clock-free
 /// identifier: the same content produces the same id on every call and on
-/// both builds, and a second `offering.create` for the same slug is the
+/// both builds, and a second `intent.set` for the same slug is the
 /// edit path, not a duplicate.
 pub fn derive_intent_id(issuer: &str, slug: &str) -> Result<String, EnvelopeError> {
     content_digest(INTENT_ID_PREFIX, &json!({ "issuer": issuer, "slug": slug }))
@@ -627,7 +627,7 @@ pub fn verify_envelope(envelope: &str, now_secs: u64) -> IntentVerdict {
             Err(e) => return IntentVerdict::refused(e.to_string()),
         };
     if verified.record_type != crate::record::RECORD_INTENT || verified.version != INTENT_VERSION {
-        return IntentVerdict::refused("not an offering record this build understands");
+        return IntentVerdict::refused("not an intent record this build understands");
     }
     let payload: IntentPayload = match serde_json::from_value(verified.payload.clone()) {
         Ok(p) => p,

@@ -446,7 +446,7 @@ fn the_largest_offering_builds_terms_that_pass_the_size_check() {
             cancellation_terms: translated(&long),
             refund_terms: translated(&long),
             dispute_path: translated(&long),
-            quote_valid_secs: intent::as_listed::MAX_INTENT_QUOTE_VALID_SECS,
+            quote_valid_secs: intent::as_listed::MAX_OFFERING_QUOTE_VALID_SECS,
             payment_timing: Some(PaymentTiming::BeforeWork),
         }),
         ..base()
@@ -485,7 +485,7 @@ fn expiry_is_now_plus_quote_valid_secs() {
     assert_eq!(built(&offering).quote_expires_at_secs, NOW + 60);
 
     offering.deal_terms.as_mut().expect("terms").quote_valid_secs =
-        intent::as_listed::MAX_INTENT_QUOTE_VALID_SECS;
+        intent::as_listed::MAX_OFFERING_QUOTE_VALID_SECS;
     assert!(offering.validate().is_ok());
     assert_eq!(built(&offering).quote_expires_at_secs, NOW + 7 * 86_400);
 }

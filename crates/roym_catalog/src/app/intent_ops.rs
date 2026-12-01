@@ -514,7 +514,7 @@ pub(crate) async fn withdraw<H: AppHost>(
         .and_then(|e| serde_json::from_value(e.payload).ok())
     {
         Some(p) => p,
-        None => return Err(Response::internal_error("stored offering envelope is unreadable")),
+        None => return Err(Response::internal_error("stored intent envelope is unreadable")),
     };
     payload.status = IntentStatus::Withdrawn;
     write_version(host, payload, false, now).await

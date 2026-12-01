@@ -570,6 +570,7 @@ Written while building D1a (2026-11-30).
 - **Names: the scheduling field label key follows the field.** The Hub derives `ext-scheduling-slot-<field>`, so the field `intent_id` gives `ext-scheduling-slot-intent-id`. The old key `ext-scheduling-slot-listing-id` cannot stay without a special case. The label text keeps the visible word ("Listing code:"), as Q2 asks.
 - **Names: the record forward card's class follows the record type.** The Hub writes `record-forward-<record_type>`, so its class and its one e2e selector change from `record-forward-listing` to `record-forward-intent`. This class is derived from a wire value; the hand-written Hub classes and Fluent keys stay.
 - **D1a also updates three file links in `docs/planning/traceability-matrix.md`.** The D1 plan said "no change", but the links pointed at `listing.rs` and `listing/as_listed.rs`, which moved. The words in those rows stay.
+- **Error message prose says `intent` or `offering` instead of `listing`.** Where the check is the record type, the message says "intent" (`intent.rs`, the `catalog` backup import). Where the code is about an offering only, it says "offering" (the `transaction` as-listed answer). The words in a message change; no rule does.
 
 ## Close-out
 

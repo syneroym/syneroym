@@ -28,7 +28,7 @@ pub const MAX_INSTANT_CAP: u16 = 500;
 /// The cap an offering gets when it names none.
 pub const DEFAULT_INSTANT_CAP: u16 = 20;
 /// The longest a quote built from an offering may stay valid.
-pub const MAX_INTENT_QUOTE_VALID_SECS: u64 = 7 * 86_400;
+pub const MAX_OFFERING_QUOTE_VALID_SECS: u64 = 7 * 86_400;
 
 /// Whether the owner answers a tap at once or confirms each one.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -183,7 +183,7 @@ impl IntentPayload {
                 return Err(IntentError::DealTermsLanguages);
             }
         }
-        if !(MIN_QUOTE_LIFETIME_SECS..=MAX_INTENT_QUOTE_VALID_SECS)
+        if !(MIN_QUOTE_LIFETIME_SECS..=MAX_OFFERING_QUOTE_VALID_SECS)
             .contains(&terms.quote_valid_secs)
         {
             return Err(IntentError::QuoteValidRange(terms.quote_valid_secs));

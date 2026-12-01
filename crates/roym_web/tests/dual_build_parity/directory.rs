@@ -328,7 +328,7 @@ async fn scenario_88_89_geometric_search_refines_exactly_parity() {
 }
 
 #[tokio::test]
-async fn scenario_90_a_named_arean_offering_matches_only_by_label_parity() {
+async fn scenario_90_a_named_area_offering_matches_only_by_label_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;

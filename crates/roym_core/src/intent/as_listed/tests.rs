@@ -172,13 +172,13 @@ fn deal_terms_texts_keep_the_intents_language_set() {
 #[test]
 fn quote_valid_secs_is_the_quote_floor_to_seven_days() {
     for secs in
-        [0, crate::transaction::MIN_QUOTE_LIFETIME_SECS - 1, MAX_INTENT_QUOTE_VALID_SECS + 1]
+        [0, crate::transaction::MIN_QUOTE_LIFETIME_SECS - 1, MAX_OFFERING_QUOTE_VALID_SECS + 1]
     {
         let mut offering = base();
         offering.deal_terms.as_mut().expect("terms").quote_valid_secs = secs;
         assert_eq!(error(&offering).code(), Some("quote-valid-range"));
     }
-    for secs in [crate::transaction::MIN_QUOTE_LIFETIME_SECS, MAX_INTENT_QUOTE_VALID_SECS] {
+    for secs in [crate::transaction::MIN_QUOTE_LIFETIME_SECS, MAX_OFFERING_QUOTE_VALID_SECS] {
         let mut offering = base();
         offering.deal_terms.as_mut().expect("terms").quote_valid_secs = secs;
         assert!(offering.validate().is_ok());

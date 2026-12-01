@@ -312,7 +312,7 @@ async fn roym_conversation_survives_restarts_blocks_and_round_trips() {
     let b_catalog_export = node_b.rpc_ok("catalog.export", json!({})).await;
     let intents_declared =
         b_catalog_export["manifest"]["sections"]["intents"]["schema_version"].as_u64().unwrap_or(0);
-    assert_eq!(intents_declared, 6, "the bundle declares the offerings schema version");
+    assert_eq!(intents_declared, 6, "the bundle declares the intents schema version");
     node_b.rpc_ok("catalog.import", json!({ "bundle": b_catalog_export })).await;
     let b_offering_back = node_b.rpc_ok("intent.get", json!({ "intent_id": b_intent_id })).await;
     assert_eq!(b_offering_back["intent_id"], b_intent_id, "same intent id after import");
