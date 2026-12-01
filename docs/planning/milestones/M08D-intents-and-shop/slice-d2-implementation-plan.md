@@ -6,7 +6,9 @@ conversation. This plan is meant to stand alone.*
 
 **Status: plan written, 2026-12-01, by Claude Opus 5.5 (Claude Code), on
 `feat/m08d-d1b-intent-record` (the D1b branch, PR #408, not merged yet).
-Not reviewed. The owner has not answered section 2.1.**
+Plan review round 1 (Claude Sonnet 5.5, [slice-d2-review.md](slice-d2-review.md))
+found 15 items; fix round 1 (Claude Opus 5.5, 2026-12-01) changed this plan
+for all of them. The owner has not answered section 2.1 (Q1 to Q6).**
 
 **Base.** Every file path and line number below was checked on
 `feat/m08d-d1b-intent-record` at `41f89d85` (2026-12-01). This is `main`
@@ -77,16 +79,22 @@ needs all of them to check it. Branch: `feat/m08d-d2-images`, cut from
   for a service (`syneroym:blob-store`). A blob's id is the SHA-256 of its
   plaintext, as 64 lowercase hex characters. Each service sees only its
   own blobs.
-- **Part:** at most 524,288 bytes (512 KiB) of an image. An image travels
-  in parts, because the Hub's route to its own node caps a request and an
-  answer at 1 MiB.
+- **Part:** a piece of an image. An image travels in parts, because the
+  Hub's route to its own node caps a request and an answer at 1 MiB. An
+  **upload part** (Hub to its own node) is at most 524,288 bytes (512 KiB).
+  A **read part** (an answer of `shop.image` or `intent.image-get`) is at
+  most 262,144 bytes (256 KiB), because it may cross a slow link inside a
+  2-second limit (Q6).
 - **Admit table:** a service's list of methods that another node may call
   (`WIRE_REACHABLE`), each with a rule (`Open` or `VerifiedOnly`). Every
   other method answers `-32013` off the node.
 - **`shop_address`:** the routing id of the owner's `catalog` service. A
   node uses it to call that `catalog` from another node.
-- **Shown:** an image whose `intent_images` row has an owner entry for a
-  current, active offering. Only a shown image is served to other nodes.
+- **Served:** `shop.image` answers for a hash only when the `intents` row
+  of one of the hash's owners says, at the time of the call, that the
+  offering is an active offering whose current version names the hash.
+  The `shown` flag on an owner entry is only a hint that says which owner
+  rows to read first. It is never trusted alone (D-D2-5).
 - **Re-encode:** decode an image and write it again. This drops every
   piece of metadata, such as a phone's GPS position.
 
@@ -119,11 +127,13 @@ D2, the person who offers something (Bob):
   see this listing and its images.
 - His list of listings shows the photo next to "Cotton kurta".
 
-D2, the person who looks (Alice), if the owner chooses Q2 (a):
+D2, the person who looks (Alice), if the owner chooses Q2 (c):
 
-- Alice searches Bob's directory. The result for "Cotton kurta" shows Bob's
-  photo, read from Bob's node. If the photo was changed on the way, she
-  sees no photo.
+- Alice searches Bob's directory. The result for "Cotton kurta" has a
+  "Show photo" button.
+- She taps it. Her node asks Bob's node for the photo, and the photo
+  appears. If the photo was changed on the way, she sees "Photo not
+  available" instead.
 
 How a developer can see it work:
 
@@ -134,7 +144,8 @@ How a developer can see it work:
   `directory.shop-call`, and the joined bytes hash to the signed hash. A
   stranger's wire call to any other `catalog` method answers `-32013`.
 - `mise run demo`: story 70 shows Bob adding the image and the photo on
-  his list (and, with Q2 (a), on Alice's search result).
+  his list (and, with Q2 (c), Alice tapping "Show photo" on her search
+  result).
 
 ## 2. Points for the owner
 
@@ -181,7 +192,11 @@ Options:
   reads the width and the height from the header, walks every segment or
   chunk, and refuses any that is not on a short list of allowed ones
   (D-D2-2). About 300 lines of hand-written Rust in `roym_core`, no new
-  dependency. **Recommended.**
+  dependency. **Recommended.** With this option, the node's walk and the
+  browser's output carry the whole "no metadata" promise. So the walk
+  refuses bytes after the end marker and the JPEG segments that can hold a
+  second picture (D-D2-2), and step S8 checks the output of each browser
+  engine (D-D2-9, `prepare.ts`).
 - (b) Decode on the node with `image` (JPEG only), and raise `catalog`'s
   limit for this slice. +263 KB, slower calls near the 5-second limit, and
   PNG and WebP uploads refused.
@@ -195,17 +210,39 @@ image on the owner's own listing". But SH-3 says "the Hub does not show the
 image" when a byte changed, and SH-17 is the buyer's call. With nothing on
 the buyer's side, both are proven only by Rust and unit tests until D5.
 
-- **(a) Yes.** The federated query library adds two fields to each merged
-  hit: `shop_address` and the first image's `thumb_hash`, both read from
-  the verified offering
-  ([merge.rs:22](../../../../crates/roym_federated_query/src/merge.rs#L22)).
-  The Hub's hit card reads the thumbnail through `directory.shop-call`,
-  checks its hash, and shows it, or shows nothing. About 15 lines in the
-  library and 40 in the Hub. D4 later adds the directory's stored copy as
-  a second source (SH-4). Story 70 shows the full path between two
-  nodes. **Recommended.**
+Options (a) and (c) share the same base. The federated query library adds
+two fields to each merged hit: `shop_address` and the first image's
+`thumb_hash`, both read from the verified offering
+([merge.rs:22](../../../../crates/roym_federated_query/src/merge.rs#L22)).
+The Hub reads the thumbnail through `directory.shop-call`, checks its hash,
+and shows it, or shows "Photo not available". About 15 lines in the
+library and 40 to 60 in the Hub. D4 later adds the directory's stored copy
+as a second source (SH-4).
+
+The cost to think about: `shop_address` is chosen by whoever signed the
+offering, and that can be a stranger. To read the photo, Alice's node
+opens a connection to the node that the stranger named. That node learns
+that Alice's node looked, when, and from which network address (like a
+tracking image in an email). It can also answer slowly, up to the
+2-second limit for each call.
+
+- (a) Yes, and the Hub loads each hit's photo by itself when the hit is
+  shown. Then the Hub must limit it: one call per distinct `shop_address`
+  per result page, at most 4 calls at once, at most 10 per result page, no
+  retry, a cache by hash for the session, and a Hub setting that turns
+  automatic photos off. Every search view contacts the nodes that the
+  hits name, with no click.
 - (b) No. The Hub's read-and-check helper is built and unit-tested, but
-  nothing calls it until D5. A deviation on SH-3 says so.
+  nothing calls it on a hit until D5. A deviation on SH-3 says so.
+  Cheapest, and the buyer's side of SH-3 and SH-17 is proven only by Rust
+  and unit tests in D2.
+- **(c) Yes, on a tap.** Each hit with a `thumb_hash` shows a "Show photo"
+  button. A tap reads that one thumbnail, then shows it or "Photo not
+  available". No node is contacted until the person asks. Story 70 shows
+  the full path between two nodes, and the privacy rule is simple to
+  write in the user doc. **Recommended.** D5's offering page can decide
+  again for its own screen, with D4's stored copy as a source that needs
+  no call to the owner's node.
 
 #### Q3. Where does a person type the shop address?
 
@@ -221,7 +258,8 @@ must paste it, as they paste the conversation address today.
   editor, next to the conversation address field.** `roymctl roym address`
   prints the value. The editor field mirrors today's
   `.listing-address-input`, so the e2e helper that fills one fills the
-  other. **Recommended.**
+  other, and no Playwright test needs a profile saved by an earlier test
+  (step S9). **Recommended.**
 - (b) In the profile screen only. Every Playwright test that saves a
   listing then needs a profile with a shop address first.
 
@@ -238,6 +276,12 @@ WebP from a canvas.
 - (b) A PNG stays PNG when the result fits. A second path in the Hub and
   in story tests.
 
+With either option, a **thumbnail** is always JPEG: `intent.image-put`
+refuses any other thumbnail type (`image-type`, `data.image: "thumb"`).
+The record signs only the full image's `media_type`, so a fixed thumbnail
+type means a reader never needs a type that nobody signed (D-D2-9,
+`read.ts`).
+
 #### Q5. Do images go into the `catalog` backup bundle?
 
 `catalog.export` writes only the `intents` section
@@ -249,6 +293,36 @@ After a restore, an offering names images that the new node does not hold.
   bundle format has no binary section today, and a bundle of 8 images of
   2 MB each per offering is a design of its own. **Recommended.**
 - (b) Add the images to the bundle in D2, as base64 in a new section.
+
+A restore has a second effect, on a node that already has offerings: the
+import replaces `intents` rows by id, so an offering can change its
+status or its images with no `intent.set`. D-D2-5 makes this safe with
+either option: `shop.image` checks the current `intents` row on every
+call, and the import updates the image owners after it writes.
+
+#### Q6. How large is a read part?
+
+`shop.image` crosses the network inside `directory.shop-call`'s 2-second
+limit. A part of 512 KiB is about 700 KB of base64, so the whole call
+needs about 2.8 Mbit/s, including the connection setup and the owner's
+read. On a weak mobile link every full-image part then answers
+`timed-out`. The thumbnail (at most 32,768 bytes) loads, but no full image
+does. This matters from D5, which shows full images. Also, the blob store
+decrypts an encrypted blob from byte 0 even when a read starts at an
+offset
+([download_session.rs:12](../../../../crates/data_blob/src/object_store_impl/download_session.rs#L12)),
+so a read of the last part of a 2 MB image costs a 2 MB decrypt.
+
+- **(a) A read part is at most 262,144 bytes (256 KiB)**
+  (`READ_PART_BYTES`), about 350 KB of base64, so about 1.4 Mbit/s is
+  enough. An upload part stays 524,288 bytes, because it goes only from
+  the Hub to its own node. A 2 MB image is read in 8 calls, and the whole
+  read decrypts about 9 MB in all (0 + 0.25 + … + 1.75 MB of skipped
+  bytes, plus 2 MB). The shop doc says "at most 512 KiB", so this is
+  inside its rule, and the Hub's loop already uses the length of each
+  answer. **Recommended.**
+- (b) 512 KiB for both. Half the calls and about half the decrypt work,
+  but full images fail on links slower than about 3 Mbit/s.
 
 ### 2.2 Points found while reading
 
@@ -336,6 +410,25 @@ After a restore, an offering names images that the new node does not hold.
     `shop_address` next to it, mostly through shared helpers
     (`full_offering_params` in parity's `fixtures.rs:93`, `offering_params`
     in `roym_directory_e2e.rs:70`). Step S6 lists them.
+14. **The backup import is a third writer of `intents`.** It replaces rows
+    by id with `batch_mutate`
+    ([backup.rs:42](../../../../crates/roym_catalog/src/app/backup.rs#L42)
+    to `:106`) and never calls `write_version`. So an image's owner data
+    cannot be the only thing that decides whether `shop.image` answers.
+    D-D2-5 checks the `intents` row itself on every call, and the import
+    updates the owners after it writes.
+15. **A read at an offset decrypts from byte 0.** `open_download(hash,
+    offset)` decrypts and hashes the plaintext from the start and drops
+    the first `offset` bytes
+    ([download_session.rs:12](../../../../crates/data_blob/src/object_store_impl/download_session.rs#L12)).
+    So the cost of a `shop.image` call grows with its offset (Q6).
+16. **A read of a missing collection fails with `collection-not-found`**
+    ([data-layer.wit:82](../../../../crates/wit_interfaces/wit/data-layer/data-layer.wit#L82)).
+    `shop.image` never creates a collection (D-D2-6), so it maps this
+    error to `image-not-found`. The blob store can also answer
+    `quota-exceeded`
+    ([blob-store.wit:6](../../../../crates/wit_interfaces/wit/blob-store/blob-store.wit#L6)),
+    which gets its own code, `storage-full`.
 
 ### 2.3 Deviations written now
 
@@ -359,9 +452,44 @@ person's shop"):
 - New refusal codes (section 6.11): `image-part-unknown`,
   `images-too-many`, `image-not-found`, `shop-method-not-allowed`,
   `shop-answer-too-large`, `shop-unreachable`.
-- With Q2 (a): a merged hit carries `shop_address` and the first image's
-  `thumb_hash` from D2 (part of SH-14, early).
+- With Q2 (a) or (c): a merged hit carries `shop_address` and the first
+  image's `thumb_hash` from D2 (part of SH-14, early).
 - With Q5 (a): images are not in the `catalog` backup bundle.
+
+Added in fix round 1 of the plan review (shop change):
+
+- "Images", the metadata rule: nothing may follow a JPEG's `EOI` or a
+  PNG's `IEND`; a JPEG `APP0` must be JFIF with no embedded thumbnail;
+  a JPEG `APP2` must be an ICC profile. An ICC profile can hold text tags,
+  and the node accepts this on purpose.
+- SH-2: a thumbnail is always JPEG.
+- SH-3 and "Images": with Q6 (a), `shop.image` answers at most 256 KiB per
+  call, not 512 KiB (inside the doc's "at most").
+- SH-3: the client trusts only the hash, and bounds its read loop by the
+  signed size.
+- SH-18: the Hub uploads images one after the other, with one retry on
+  `image-part-unknown`; a row can hold both roles.
+- New code `storage-full` (the blob store is full).
+- SH-14, early: with Q2 (c), the hit's photo loads on a tap. This changes
+  the Q2 (a) row above.
+
+Added in fix round 1 of the plan review (intents change):
+
+- IN-15: `shop.image` reads the `intents` row of each candidate owner on
+  every call, and answers only when that row is an active offering whose
+  current version names the hash. The `shown` flag is a hint only. This
+  replaces "one row read" with "one row, plus one `intents` row per
+  candidate owner, at most 8". It also replaces the earlier D2 row
+  "IN-15: a thumbnail is served with its image".
+- IN-15: the owner update adds entries before the version is stored and
+  removes them after; the import runs the same update.
+- "Read only": `shop.image` creates no collection.
+- "Cost of one call": a read at an offset decrypts from byte 0, so the
+  last part of a 2 MB image costs a 2 MB decrypt.
+
+The Q2 privacy cost (the Hub contacts a node that a stranger named) is
+owned by the shop doc's SH-14 row above, because SH-14 and SH-17 are the
+shop doc's.
 
 Intents change (owns IN-14 to IN-16):
 
@@ -372,6 +500,7 @@ Intents change (owns IN-14 to IN-16):
   limit", target D2).
 - IN-15: a thumbnail row's owners are the same as its image's. A
   `shop.image` for a hash with no shown owner answers `image-not-found`.
+  (Replaced in fix round 1: see the IN-15 row below.)
 
 ## 3. What D2 meets
 
@@ -381,11 +510,11 @@ Intents change (owns IN-14 to IN-16):
 | --- | --- | --- | --- |
 | SH-1 | shop | offerings | `IntentPayload.images` (at most 8 `ImageRef`); `intent.image-put` checks the type from the first bytes (`image-type`), the size and each side (`image-too-large`), and the metadata (`image-metadata`). Storefront images are D3b. |
 | SH-2 | shop | all | The Hub makes one thumbnail per image (Q1 (a)); the node checks it with the same rules and the 32,768-byte limit; `thumb_hash` is signed in the record. |
-| SH-3 | shop | all | `shop.image` answers one part of at most 524,288 bytes by hash and offset. The client hashes the joined bytes and shows nothing on a mismatch (Hub helper; Rust test in `roym_shop_e2e`). With Q2 (a) the Hub shows it on a hit. |
+| SH-3 | shop | all | `shop.image` answers one part of at most 262,144 bytes (Q6 (a)) by hash and offset. The client hashes the joined bytes and shows nothing on a mismatch (Hub helper; Rust test in `roym_shop_e2e`). With Q2 (c) the Hub shows it on a hit after a tap. |
 | SH-17 | shop | `shop.image` | `directory.shop-call` with the allowed-method table, a 2-second limit and a 768 KiB cap. |
 | SH-18 | shop | all | `intent.image-part`, `intent.image-put`, `intent.image-get`; `intent.set` refuses an unknown or differing reference (`image-unknown`). |
 | IN-14 | intents | all | `catalog::api::WIRE_REACHABLE` with `shop.image`; `invoke` uses `admit::admit`; the probe test reads the table, from a verified and an anonymous caller. |
-| IN-15 | intents | `shop.image` | One row read by hash; served only when an owner entry is `shown`; read with `open-download` up to the stored size; unknown input fields ignored. |
+| IN-15 | intents | `shop.image` | One row read by hash, then the `intents` row of each candidate owner (at most 8); served only when that row is an active offering whose current version names the hash; no collection created on the wire path; read with `open-download` up to the stored size; unknown input fields ignored. |
 | IN-16 | intents | the rest | `ProfilePayload.shop_address`; the profile screen field; `intent.set` copies it from the input or the profile and refuses an offering with none (`shop-address-required`). |
 | Intents task "the Hub's note next to `active`" | intents | all | One sentence next to the status in the editor. |
 
@@ -401,7 +530,7 @@ changes value.
 
 | Service | Today | D2 | Why |
 | --- | --- | --- | --- |
-| `catalog` | 7 ([app.rs:28](../../../../crates/roym_catalog/src/app.rs#L28)) | 8 | two new collections, `intent_images` and `image_parts`; the `intents` row gains `thumb_hash`; the record gains `images` |
+| `catalog` | 7 ([app.rs:28](../../../../crates/roym_catalog/src/app.rs#L28)) | 8 | two new collections, `intent_images` and `image_parts`; the `intents` row gains `thumb_hash` and `image_hashes`; the record gains `images` |
 | `profile` | 3 ([app.rs:26](../../../../crates/roym_profile/src/app.rs#L26)) | 4 | the stored profile record gains `shop_address` (IN-17 names `profile` for D2) |
 | `directory` | 8 | — | stored envelopes still parse: `images` is optional, and no column or index changes |
 | `transaction` | 11 | — | the offering versions in `as_listed` rows still parse; no row changes |
@@ -424,7 +553,14 @@ the plan report it. Step S10 measures the real components.
 - `catalog` answers one method off the node: `shop.image` (`Open`). Every
   other `catalog` method still answers `-32013`, with the same message.
 - The profile payload gains `shop_address` (optional, at most 256 bytes).
-- With Q2 (a): a merged hit carries `shop_address` and `thumb_hash`.
+- With Q2 (a) or (c): a merged hit carries `shop_address` and
+  `thumb_hash`.
+- **New outbound calls from the buyer's node.** With Q2 (c), a tap on
+  "Show photo" makes Alice's node call the node named in a hit's
+  `shop_address`, which a stranger chose. That node learns that Alice's
+  node looked, and when. With Q2 (a), this happens with no tap, for every
+  hit shown, under the limits of Q2 (a). With Q2 (b), no such call is made
+  in D2.
 
 **Local method changes.**
 
@@ -434,9 +570,15 @@ the plan report it. Step S10 measures the real components.
 - `intent.set` takes `images`; refuses `image-unknown` and
   `images-too-many`; refuses an offering with no `shop_address` in the
   input or the profile (`shop-address-required`). A want needs none.
-- `intent.set` and `intent.withdraw` update the `owners` of each image row
-  after they store the version, and delete an image that no record names
-  any more.
+- `intent.set` and `intent.withdraw` add owner entries for new image
+  hashes before they store the version, and remove entries for dropped
+  hashes after it, then delete an image that no record names any more.
+- `catalog.import` (the backup restore) also updates the image owners of
+  each record it writes. Before D2 it wrote only `intents` rows. A restore
+  that makes an offering withdrawn, or drops an image, stops `shop.image`
+  from serving that image.
+- `intent.image-part` and `intent.image-put` answer `storage-full` when the
+  service's blob storage is full.
 - `intent.list` items carry `thumb_hash` (the first image's thumbnail).
 - `profile.set` takes `shop_address`; when absent, it keeps the stored
   value (as for `conversation_address`).
@@ -445,8 +587,9 @@ the plan report it. Step S10 measures the real components.
 **Visible behaviour changes (Hub).** The profile screen has a shop
 address field. The listing editor has an images section, a shop address
 field, and the note next to "Active". The list of listings shows each
-listing's first image. With Q2 (a), a search result shows the first image.
-An offering saved with no shop address anywhere is refused with a
+listing's first image. With Q2 (c), a search result has a "Show photo"
+button that loads its first image (with Q2 (a), the image loads by
+itself). An offering saved with no shop address anywhere is refused with a
 message that says where to add it.
 
 **Stays the same.** Every other method and code; the deal flow, agree as
@@ -479,7 +622,7 @@ so a new kind of metadata is refused before anyone knows about it.
 
 | Type | First bytes | Width and height from | Allowed | Refused (examples) |
 | --- | --- | --- | --- | --- |
-| `image/jpeg` | `FF D8 FF` | the first SOFn segment (`C0`–`C3`, `C5`–`C7`, `C9`–`CB`, `CD`–`CF`) | SOI, EOI, `APP0` (JFIF), `APP2` (ICC profile), `APP14` (Adobe), DQT, DHT, DRI, SOFn, SOS and its scan data, RSTn | `APP1` (EXIF and XMP), `APP3`–`APP13`, `APP15`, COM |
+| `image/jpeg` | `FF D8 FF` | the first SOFn segment (`C0`–`C3`, `C5`–`C7`, `C9`–`CB`, `CD`–`CF`) | SOI, EOI, `APP0` only as `JFIF\0` with a zero-size thumbnail, `APP2` only as `ICC_PROFILE\0`, `APP14` (Adobe), DQT, DHT, DRI, SOFn, SOS and its scan data, RSTn | `APP1` (EXIF and XMP), `APP0` `JFXX` or with a thumbnail, `APP2` `MPF\0` (a second picture) or FlashPix, `APP3`–`APP13`, `APP15`, COM |
 | `image/png` | `89 50 4E 47 0D 0A 1A 0A` | `IHDR` (must be first) | `IHDR`, `PLTE`, `IDAT`, `IEND`, `tRNS`, `cHRM`, `gAMA`, `iCCP`, `sBIT`, `sRGB`, `bKGD`, `pHYs` | `eXIf`, `tEXt`, `zTXt`, `iTXt`, `tIME`, `acTL`, any other |
 | `image/webp` | `RIFF` + size + `WEBP` | `VP8 ` frame header, `VP8L` header, or `VP8X` canvas size | `VP8 `, `VP8L`, `VP8X`, `ALPH`, `ICCP` | `EXIF`, `XMP `, `ANIM`, `ANMF`, any other |
 
@@ -489,6 +632,25 @@ Rules for the walk:
   segment or chunk that runs past the end, a missing end marker (`EOI`,
   `IEND`), a RIFF size that does not match, or no width and height, is
   `image-type` ("not a readable JPEG, PNG or WebP").
+- **Nothing may follow the end.** `EOI` must be the last two bytes of a
+  JPEG, and `IEND` the last chunk of a PNG. Any byte after it is
+  `image-metadata` with `data.segment: "trailing"`. A phone can append a
+  second picture (with its own EXIF) after the first one's `EOI`. WebP is
+  covered by the RIFF size rule.
+- **A JPEG `APP0` is allowed only as JFIF with no thumbnail:** the segment
+  starts with `JFIF\0`, and its two thumbnail size bytes (`Xthumbnail`,
+  `Ythumbnail`) are 0. A `JFXX` extension, or a JFIF thumbnail, is
+  `image-metadata` (`"APP0"`): a thumbnail inside it can be a JPEG with
+  its own EXIF.
+- **A JPEG `APP2` is allowed only as an ICC profile:** the segment starts
+  with `ICC_PROFILE\0`. Any other `APP2` (the Multi-Picture Format
+  `MPF\0`, which points at a second picture such as a depth map, or
+  FlashPix) is `image-metadata` (`"APP2"`).
+- **An ICC profile is accepted on purpose,** in a JPEG `APP2`, a PNG
+  `iCCP` and a WebP `ICCP`. A profile can hold text tags (for example the
+  profile's name or a copyright line). Browsers write standard profiles,
+  and a colour profile is needed to show the colours right, so the node
+  does not parse the profile.
 - A JPEG's scan data is skipped byte by byte to the next marker that is
   not `FF 00` and not `RSTn`; then the walk goes on, so a segment after a
   scan (in a progressive JPEG) is checked too.
@@ -499,6 +661,10 @@ Rules for the walk:
   metadata, and a viewer's decoder checks the CRC.
 - The function is pure, allocates nothing beyond its result, and runs in
   one pass. About 300 lines in `roym_core/src/image/scan.rs`.
+- **The list is not widened for one browser.** Step S8 records which
+  segments each browser engine writes (D-D2-9, `prepare.ts`). If an engine
+  writes a segment that the list refuses, the Hub removes that segment
+  before the upload, and the node's list stays as it is.
 
 Rejected: the shop doc's list of three EXIF places. A phone's XMP block
 (`APP1` with an XMP header, PNG `iTXt`, WebP `XMP `) also holds the GPS
@@ -514,8 +680,10 @@ pub const MAX_IMAGE_BYTES: u64 = 2_000_000;
 pub const MAX_THUMB_BYTES: u64 = 32_768;
 pub const MAX_IMAGE_SIDE: u32 = 4_096;
 pub const MAX_THUMB_SIDE: u32 = 512;
-pub const IMAGE_PART_BYTES: usize = 524_288;   // 512 KiB
+pub const IMAGE_PART_BYTES: usize = 524_288;   // 512 KiB, one upload part
 pub const MAX_IMAGE_PARTS: usize = 4;          // 4 x 512 KiB >= 2,000,000
+pub const READ_PART_BYTES: usize = 262_144;    // 256 KiB, one read part (Q6 (a))
+pub const MAX_SERVE_CHECKS: usize = 8;         // owner rows `shop.image` reads at most
 pub const MAX_ALT_LEN: usize = 512;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -536,7 +704,8 @@ pub struct ImageRef {
     pub thumb_hash: String,  // 64 lowercase hex
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub alt: String,         // 0..=MAX_ALT_LEN bytes
-    pub lang: LangTag,       // the language of `alt`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang: Option<LangTag>, // the language of `alt`; required when `alt` is not empty
 }
 
 pub struct Scanned { pub media_type: MediaType, pub width: u32, pub height: u32 }
@@ -569,9 +738,11 @@ more than 8 → `ImagesTooMany` (`images-too-many`); then, with a message and
 no code (the record rule of
 [intent.rs:348](../../../../crates/roym_core/src/intent.rs#L348)): a hash or
 thumbnail hash that is not 64 lowercase hex, width or height 0 or over
-4,096, `bytes` 0 or over 2,000,000, `alt` over 512 bytes, a duplicate
-`hash` in the list (`ImageRefShape(String)` with the reason). The language
-tag is checked as every tag is.
+4,096, `bytes` 0 or over 2,000,000, `alt` over 512 bytes, `alt` not empty
+with no `lang`, a duplicate `hash` in the list (`ImageRefShape(String)`
+with the reason). A `lang` that is present is checked as every tag is. An
+image with no alt text needs no `lang`, so a client never has to invent
+one. The Hub sends the offering's `lang` with any alt text it sends.
 
 `validate_common` ([intent.rs:422](../../../../crates/roym_core/src/intent.rs#L422))
 adds `conversation_address.len() > person::MAX_ADDRESS_LEN`
@@ -606,7 +777,7 @@ pub struct ImagePutOutput {                                     // an ImageRef w
 pub struct ImageReadInput { pub hash: String, #[serde(default)] pub offset: u64 }
 pub struct ImageReadOutput {
     pub hash: String, pub media_type: MediaType, pub bytes: u64,
-    pub offset: u64, pub data: String, pub done: bool,          // data: base64url
+    pub offset: u64, pub data: String, pub done: bool,          // data: base64url, <= READ_PART_BYTES decoded
 }
 pub struct ShopCallInput { pub shop_address: String, pub method: String, pub input: Value }
 
@@ -622,17 +793,35 @@ unknown fields (OF-18).
 
 ### D-D2-4. Storage in `catalog`
 
-Two new collections, created on first use with `ensure_coll`
-([app.rs:45](../../../../crates/roym_catalog/src/app.rs#L45)):
+Two new collections. Only the two upload methods create them, with
+`ensure_coll`
+([app.rs:45](../../../../crates/roym_catalog/src/app.rs#L45)). A read
+method (`shop.image`, `intent.image-get`) never creates a collection: it
+maps `collection-not-found` to `image-not-found` (section 2.2, point 16).
+So a stranger's call never runs a schema write.
 
 ```text
 image_parts/<part_hash>   { hash, bytes, created_at_secs }
 intent_images/<hash>      { hash, media_type, bytes, width, height,
-                            thumb_of: Option<hash>,          // set on a thumbnail row
-                            thumb_hash: Option<hash>,        // set on an image row
-                            owners: [ { intent_id, shown } ],
+                            thumb_of: Option<hash>,          // role 1: the thumbnail of that image
+                            thumb_hash: Option<hash>,        // role 2: an image with that thumbnail
+                            owners: [ { intent_id, shown } ], // `shown` is a hint only (D-D2-5)
                             created_at_secs }
 ```
+
+**One row can have both roles.** An image that is already small can give
+the same bytes as its thumbnail, so `hash == thumb_hash`. Bytes stored as
+a thumbnail can later be uploaded as a full image. So a row has two
+optional roles, and every write **merges** a role into an existing row; it
+never replaces a role that is set. The owner update removes duplicate
+hashes from its list before it writes, so a row shared by both roles is
+written and deleted once.
+
+**Blob store errors.** `quota-exceeded` from `put_blob` answers
+`storage-full` (`invalid_params` with `data.code`). `not-found` from
+`get_blob` for a part whose `image_parts` row exists answers
+`image-part-unknown` (the part blob is gone, so the client uploads it
+again).
 
 `intent.image-part { data }`:
 
@@ -652,13 +841,19 @@ intent_images/<hash>      { hash, media_type, bytes, width, height,
    in memory). Read the thumbnail part.
 3. `image::scan` each, with its side limit. Errors map to `image-type`,
    `image-too-large` or `image-metadata`, with `data.image` set to `full` or
-   `thumb`.
+   `thumb`. A thumbnail that is not JPEG is `image-type` with
+   `data.image: "thumb"` (Q4).
 4. `put_blob` the image → `hash`; `put_blob` the thumbnail → `thumb_hash`.
    `put-blob` is enough: an image is at most 2,000,000 bytes, and the WIT
    comment asks for `open-upload` only "beyond a few MB"
    ([blob-store.wit:23](../../../../crates/wit_interfaces/wit/blob-store/blob-store.wit#L23)).
-5. Write or keep the two `intent_images` rows. If the row for `hash`
-   already exists, its `owners` stay (the same image uploaded twice).
+5. Write or merge the `intent_images` row for `hash` (role `thumb_hash`)
+   and for `thumb_hash` (role `thumb_of`). When they are the same hash,
+   this is one row with both roles. An existing row keeps its `owners`
+   (the same image uploaded twice). If the image row already has a
+   different `thumb_hash`, the stored one wins: the answer carries it, and
+   the new thumbnail's row and blob are not written (or are deleted, if
+   nothing else names them).
 6. Delete each used `image_parts` row. Delete a part's blob **only when**
    its hash is not `hash`, not `thumb_hash`, and has no `intent_images`
    row (point 2 of section 2.2).
@@ -666,7 +861,12 @@ intent_images/<hash>      { hash, media_type, bytes, width, height,
 
 `intent.image-get { hash, offset }` reads any `intent_images` row, with or
 without owners (the editor shows a draft's image). It answers exactly as
-`shop.image` does (D-D2-6). No row → `image-not-found`.
+`shop.image` does (D-D2-6), with no owner check. No row, or no collection
+→ `image-not-found`.
+
+`image-unknown` in `intent.set` (D-D2-5) compares a reference's
+`thumb_hash` with the image row's `thumb_hash` role, so a row that also has
+the `thumb_of` role still matches.
 
 Two more limits a person can reach only by calling the methods by hand:
 an `image_parts` row that is never joined stays, as the backlog row "An
@@ -681,58 +881,114 @@ or a new `intent_ops/images.rs` if it passes 100 lines): for each
 `bytes`, `width`, `height` and `thumb_hash` equal the reference's →
 else `image-unknown` with `data.hash`. One row read per image (at most 8).
 
-After `persist_offering_records` stores the version (inside
-`write_version`, [intent_ops.rs:292](../../../../crates/roym_catalog/src/app/intent_ops.rs#L292)),
-one call `images::update_owners(host, &prior_payload, &payload)`:
+**The rule: a failure may hide an image or keep a blob, never publish an
+image or delete one that is in use.** Two things make this hold.
+
+**1. `shop.image` checks the source of truth on every call** (D-D2-6).
+The `intents` row
+([intent_ops.rs:42](../../../../crates/roym_catalog/src/app/intent_ops.rs#L42))
+already has `kind` and `status` as plain fields. D2 adds
+`image_hashes: Vec<String>`: every `hash` and `thumb_hash` of the current
+version's images, with no duplicates. `shop.image` serves a hash only when
+the `intents` row of an owner has `kind: offer`, `status: active`, and
+`image_hashes` holds the hash. The owner list only says which rows to
+read. So a stale owner entry, from a failed update or from a restore,
+can make `shop.image` answer `image-not-found` for an image it should
+serve, but never the other way. Saving the offering again repairs it.
+
+**2. The owner update adds before the version is stored, and removes
+after.** In `write_version`
+([intent_ops.rs:292](../../../../crates/roym_catalog/src/app/intent_ops.rs#L292)),
+with `prior` the stored payload (from the `IntentRow.envelope` that
+`write_version` already loads) and `next` the new one:
 
 ```text
-shown = payload.kind == Offer && payload.status == Active
-for each hash h in payload.images (and its thumb_hash):
-    set or replace the entry { intent_id, shown } in intent_images/h
-for each hash h in prior_payload.images (and its thumb_hash) not in payload.images:
-    remove the entry for intent_id from intent_images/h
-    if owners is empty and no image_parts row has h:
-        delete the row, then delete_blob(h)
+shown = next.kind == Offer && next.status == Active     // the hint
+added   = hashes(next)  - hashes(prior)                 // hashes(): images and thumbnails, de-duplicated
+kept    = hashes(next)  & hashes(prior)
+removed = hashes(prior) - hashes(next)
+
+images::add_owners(host, intent_id, added + kept, shown)   // before: set { intent_id, shown }
+persist_offering_records(...)                               // the version and the `intents` row
+images::remove_owners(host, intent_id, removed)             // after: drop the entry;
+                                                            // a row with no owner and no
+                                                            // image_parts row is deleted, then its blob
 ```
 
+- A failure **before** the version is stored leaves an extra owner entry.
+  It serves nothing (check 1) and deletes nothing. The call answers the
+  error, and the offering is unchanged.
+- A failure **after** the version is stored leaves an entry for a hash
+  that the version no longer names. Check 1 stops `shop.image` from
+  serving it, and the blob is kept, not deleted. The call answers an
+  internal error that says the offering was saved and its old images
+  were not removed.
+- A later save does not find such a stale entry, because it compares
+  only the stored version with the new one. The entry and its blob stay
+  until the sweep that the backlog row "An abandoned image upload stays in
+  `catalog`'s blob store" describes. The sweep can drop any entry whose
+  `intents` row does not name the hash (check 1's test). This costs
+  storage, never privacy.
 - `intent.withdraw` goes through `write_version` too
-  ([intent_ops.rs:448](../../../../crates/roym_catalog/src/app/intent_ops.rs#L448)),
-  so a withdrawn offering's images stay stored (its history still names
-  them, and the editor can show them) but are no longer shown.
-- `prior_payload` comes from the stored `IntentRow.envelope`, which
-  `write_version` already loads
-  ([intent_ops.rs:42](../../../../crates/roym_catalog/src/app/intent_ops.rs#L42)).
-- If the owner update fails after the version is stored, the call answers
-  an internal error that says the offering was saved and its images were
-  not updated. Saving the offering again repairs the rows, because every
-  step above sets a value, it does not add one.
+  ([intent_ops.rs:448](../../../../crates/roym_catalog/src/app/intent_ops.rs#L448)).
+  Its `removed` set is empty (the version still names the images), and
+  its `shown` hint becomes false. A withdrawn offering's images stay
+  stored (its history still names them, and the editor can show them),
+  but check 1 stops `shop.image` from serving them, even if the hint
+  update failed.
+- **The backup import** ([backup.rs:42](../../../../crates/roym_catalog/src/app/backup.rs#L42))
+  recomputes `thumb_hash` and `image_hashes` of each `intents` row from
+  the row's verified envelope, and never takes them from the bundle. It
+  reads each row that it will replace before its batch. After the batch,
+  it runs the same `add_owners` and `remove_owners` for each imported
+  record, with the replaced row's payload as `prior`. A hash with no
+  `intent_images` row is skipped: the image is not on this node (Q5). The
+  import is safe even if this step fails, because of check 1.
+- The owner list has no length cap. A withdrawn offering keeps its entry,
+  so a cap would stop a person who reuses one photo in many offerings
+  over time. Instead `shop.image` reads at most `MAX_SERVE_CHECKS` (8)
+  `intents` rows per call, the entries with `shown: true` first.
 - The read, change and write of `owners` is not fenced. The backlog row
   "Three read-modify-write sequences … are unfenced" already names this
   sequence.
-- The `intents` row gains `thumb_hash: Option<String>` (the first image's
-  thumbnail) for `intent.list`. The backup import fills it from the payload.
+- The `intents` row also gains `thumb_hash: Option<String>` (the first
+  image's thumbnail) for `intent.list`.
 
 ### D-D2-6. `shop.image` reads in parts
 
 `shop.image { hash, offset }`, rule `Open`:
 
 1. `hash` is not 64 lowercase hex → `invalid_params`, no code.
-2. Read the one row `intent_images/<hash>`. No row, or no owner with
-   `shown: true` → `image-not-found` (`invalid_params` with
-   `data.code`, the convention of
+2. Read the one row `intent_images/<hash>`. No row, or no collection →
+   `image-not-found` (`invalid_params` with `data.code`, the convention of
    [forward.rs:31](../../../../crates/roym_conversation/src/app/forward.rs#L31)).
-   A thumbnail row is shown when its image row is: its owners are the same
-   entries, written by the same update.
-3. `offset > bytes` → `invalid_params`, no code. `offset == bytes` answers
+   No `ensure_coll` call on this path.
+3. Take the row's owners, the entries with `shown: true` first, and read
+   the `intents` row of at most `MAX_SERVE_CHECKS` (8) of them, in turn.
+   Stop at the first row with `kind: offer`, `status: active`, and the hash
+   in `image_hashes` (D-D2-5, check 1). None → `image-not-found`. The
+   decision is a pure function `owner_serves(&IntentRow, hash) -> bool` in
+   `shop_ops.rs`, with its own unit tests. A thumbnail needs no special
+   case: its hash is in `image_hashes` too.
+4. `offset > bytes` → `invalid_params`, no code. `offset == bytes` answers
    an empty `data` with `done: true`.
-4. `open_download(hash, offset)` and read until `min(IMAGE_PART_BYTES,
+5. `open_download(hash, offset)` and read until `min(READ_PART_BYTES,
    bytes - offset)` bytes are read (`read` may return fewer than asked).
    A blob that ends early → `internal_error`.
-5. Answer `{ hash, media_type, bytes, offset, data, done }`, with `done`
+6. Answer `{ hash, media_type, bytes, offset, data, done }`, with `done`
    true when `offset + read == bytes`.
 
-The answer is at most about 700 KB of JSON (524,288 bytes as base64url is
-699,051 characters), under the 768 KiB cap.
+The answer is at most about 350 KB of JSON (262,144 bytes as base64url is
+349,526 characters), under the 768 KiB cap. With Q6 (b), it is about
+700 KB (524,288 bytes are 699,051 characters), still under the cap.
+
+**Cost of one call** (this corrects the intents doc's "Cost of one call",
+as a deviation): one `intent_images` row read, at most 8 `intents` row
+reads (usually 1), and a decrypt of `offset + 262,144` bytes, because the
+blob store decrypts from byte 0
+([download_session.rs:12](../../../../crates/data_blob/src/object_store_impl/download_session.rs#L12)).
+The last part of a 2,000,000-byte image costs a 2 MB decrypt. A full read
+of that image in 8 calls decrypts about 9 MB in all.
 
 ### D-D2-7. `directory.shop-call`
 
@@ -795,14 +1051,45 @@ New files under `crates/roym_web/ui/src/images/`:
   the thumbnail the same way with the longer side at most 320 pixels and a
   limit of 32,768 bytes. A file that the browser cannot decode, or that
   stays too large, gives a message and is not uploaded.
+  **Check each engine once (step S8).** Run `prepare.ts` on the story's
+  photo in Chromium, Firefox and WebKit (a one-off Playwright run with
+  the `firefox` and `webkit` projects added for that run; today
+  [playwright.config.ts:29](../../../../crates/substrate/tests/e2e/playwright.config.ts#L29)
+  has only `chromium`). Record the segments of each output in this plan
+  (section 7.2). If an engine writes a segment that D-D2-2 refuses, add a
+  small JPEG segment filter (`images/strip.ts`, pure, unit-tested) that
+  drops that segment before the upload. The node's list does not change.
 - `upload.ts` — split into parts of 524,288 bytes (`splitParts`, pure),
   call `intent.image-part` for each in turn, then `intent.image-put`.
-- `read.ts` — `readImage(fetchPart, hash)`: call `fetchPart(offset)` until
-  `done`, stop with `null` if the total passes 2,000,000 bytes or an answer
-  names another hash, hash the bytes with `crypto.subtle.digest`, and
-  return a `data:` URL only when the hex digest equals `hash`; else `null`.
-  Two fetchers: `localPart(hash)` (`intent.image-get`) and
-  `shopPart(shopAddress, hash)` (`directory.shop-call`).
+  **Images are uploaded one after the other, never in parallel**, so two
+  uploads of the same photo never share a part at the same time. On
+  `image-part-unknown` from `intent.image-put` (for example a retry after
+  the first call was stopped, when the node had already joined and
+  deleted the parts), `upload.ts` uploads all parts again **once** and
+  calls `intent.image-put` again. The image row from the first try still
+  exists, so the second `put` keeps its owners and answers the same
+  reference.
+- `read.ts` — `readImage(fetchPart, hash, expectedBytes)`. It reads from
+  another person's node, so it trusts no field of an answer except the
+  bytes, which it hashes. `expectedBytes` is the signed `bytes` for a full
+  image, and 32,768 (`MAX_THUMB_BYTES`) for a thumbnail. It calls
+  `fetchPart(offset)` and stops with `null` when:
+  - the number of calls passes `ceil(expectedBytes / 262,144) + 1`
+    (a thumbnail needs one call);
+  - a part is empty and `done` is false;
+  - an answer's `offset` is not the offset asked for, or its `hash` is not
+    the hash asked for;
+  - a part decodes to more than 262,144 bytes (`READ_PART_BYTES`);
+  - an answer's `bytes` is over `expectedBytes`, or, for a full image, not
+    equal to it;
+  - the total passes `expectedBytes`, or `done` is true while the total is
+    not the answer's `bytes`.
+  Then it hashes the joined bytes with `crypto.subtle.digest` and returns a
+  `data:` URL only when the hex digest equals `hash`; else `null`. **The
+  type in the `data:` URL is never taken from the answer.** A full image
+  uses the signed `media_type` of its `ImageRef`; a thumbnail is always
+  `image/jpeg` (Q4). Two fetchers: `localPart(hash)` (`intent.image-get`)
+  and `shopPart(shopAddress, hash)` (`directory.shop-call`).
 - `codec.ts` — base64url to bytes and back, hex of a digest (pure).
 
 Changes to existing files:
@@ -814,18 +1101,33 @@ Changes to existing files:
 - `listings/images_section.ts` (new): the editor block: "Add image" (a
   file input, `accept="image/jpeg,image/png,image/webp"`), one row per
   image with its thumbnail, an alt text field and "Remove"; at most 8.
-- `screens/listings.ts`: the editor gets the images block, the shop
-  address field and the note next to the status; `listingRow`
+- `listings/shop_fields.ts` (new): the shop address field (label, input
+  `.listing-shop-address-input`, its value in the form) and the note next
+  to the status. `screens/listings.ts` only mounts it.
+- `screens/listings.ts` (793 lines): **the first commit of step S8**, on
+  its own, moves `buildVerifyBox`
+  ([listings.ts:745](../../../../crates/roym_web/ui/src/screens/listings.ts#L745))
+  to `listings/verify_box.ts`, with no other change. Then the editor mounts
+  the images block and `shop_fields.ts`; `listingRow`
   ([listings.ts:141](../../../../crates/roym_web/ui/src/screens/listings.ts#L141))
   shows `thumb_hash` through `readImage(localPart)`. A missing image shows
   the text "Image missing".
 - `screens/profile.ts`: a shop address field after the conversation
   address ([profile.ts:25](../../../../crates/roym_web/ui/src/screens/profile.ts#L25)),
   sent in `profile.set` (`:68`).
-- With Q2 (a): `directory/search.ts`'s `MergedHit` gains `shop_address?`
+- With Q2 (c): `directory/search.ts`'s `MergedHit` gains `shop_address?`
   and `thumb_hash?`; `renderHitCard`
   ([directory.ts:363](../../../../crates/roym_web/ui/src/screens/directory.ts#L363))
-  shows the image through `readImage(shopPart(...))`, or nothing.
+  shows a "Show photo" button when both are set. A tap disables the
+  button, reads the thumbnail through `readImage(shopPart(...))`, and shows
+  the image or "Photo not available". No call is made before the tap. The
+  result is cached by hash for the session (`images/cache.ts`, a `Map`),
+  so a second tap on the same photo makes no call.
+- With Q2 (a) instead: the same card loads the photo by itself, through a
+  small queue in `images/hit_loader.ts` (pure, unit-tested) that keeps the
+  limits of Q2 (a): one call per distinct `shop_address` per result page,
+  at most 4 at once, at most 10 per page, no retry, the same cache, and no
+  call when the Hub setting "Load photos in search results" is off.
 
 The Hub never shows bytes it has not hashed, also for its own images, so
 one code path serves both.
@@ -902,24 +1204,34 @@ from S9.
 - `app/image_ops.rs` (new): `image_part`, `image_put`, `image_get`
   (D-D2-4), and the shared part reader `read_part` used by `image_get` and
   `shop.image` (D-D2-6).
-- `app/image_ops/owners.rs` (new): `update_owners` (D-D2-5).
-- `app/shop_ops.rs` (new): `shop_image` (D-D2-6).
+- `app/image_ops/owners.rs` (new): `add_owners`, `remove_owners` and
+  `hashes(&IntentPayload)` (D-D2-5).
+- `app/shop_ops.rs` (new): `shop_image` and the pure `owner_serves`
+  (D-D2-6). `app/shop_ops/tests.rs` (new): its unit tests (section 7.1).
+  These are the first unit tests inside `catalog`'s crate; they need no
+  host.
 - `app/intent_ops/checks.rs`: the `image-unknown` check (or a new
   `intent_ops/images.rs`, if `checks.rs` would pass 100 lines in one
   function).
-- `app/intent_ops.rs`: `write_version` calls `update_owners` after
-  `persist_offering_records`; `IntentRow.thumb_hash`; `build_payload`
+- `app/intent_ops.rs`: `write_version` calls `add_owners` before and
+  `remove_owners` after `persist_offering_records`;
+  `IntentRow.thumb_hash` and `IntentRow.image_hashes`; `build_payload`
   fills `images` and `shop_address` (with `shop-address-required`) and
   ports its literal; `addresses_from_profile`.
 - `app/intent_ops/input.rs`: `SetIntentInput.images`;
   `IntentListItem.thumb_hash`.
-- `app/backup.rs`: the import fills `thumb_hash`.
+- `app/backup.rs` (153 lines): the import recomputes `thumb_hash` and
+  `image_hashes` from each verified envelope, reads the rows it replaces
+  before the batch, and runs `add_owners` and `remove_owners` after it
+  (D-D2-5). The owner step goes in a helper in `image_ops/owners.rs`, so
+  `import` stays under 100 lines.
 - `app.rs`: `SCHEMA_VERSION` 8 with its comment; the two collection names;
   `invoke` with `admit::admit`.
 - `api.rs`: `WIRE_REACHABLE`; the rows `intent.image-part`,
   `intent.image-put`, `intent.image-get`, `shop.image`.
-- At its end: `cargo build -p syneroym-roym-catalog`. Its tests run from
-  S6 (`catalog` has no tests in its own crate).
+- At its end: `cargo build -p syneroym-roym-catalog` and `cargo nextest
+  run -p syneroym-roym-catalog shop_ops`. Its other tests run from S6, in
+  `method_contract` and parity.
 
 ### 6.4 Step S4 — `profile`
 
@@ -937,7 +1249,7 @@ from S9.
 - `app/shop_call.rs` (new) and its row `directory.shop-call` in `api.rs`
   (D-D2-7). `remote_reply` becomes `pub(in crate::app)`.
 - Port `search_ops/tests.rs` (`images: Vec::new()`).
-- The query library: port `tests/helpers.rs` (5 literals). With Q2 (a):
+- The query library: port `tests/helpers.rs` (5 literals). With Q2 (a) or (c):
   `MergedHit.shop_address: Option<String>` and `thumb_hash:
   Option<String>`, filled in `verify.rs` (next to `can_agree_as_listed`,
   [verify.rs:140](../../../../crates/roym_federated_query/src/verify.rs#L140))
@@ -995,17 +1307,37 @@ from S9.
 - `method_contract/contract_images.rs` (new), `dual_build_parity/shop.rs`
   (new), `crates/substrate/tests/roym_shop_e2e.rs` (new), and the shape
   files of section 7.1. Each test of section 7.1 is written; none is left
-  for later.
+  for later. If `contract_images.rs` would pass 800 lines, the limit-edge
+  tests go in `contract_image_limits.rs`.
+- **Through the Hub's real route.** `method_contract` and parity call
+  `invoke` directly, and the 1 MiB caps live in the router
+  ([http.rs:119](../../../../crates/router/src/route_handler/http.rs#L119),
+  `:125`). So `roym_shop_e2e.rs` sends the large calls through the node's
+  gateway `POST /rpc` with a session, as the Hub does. The shared harness
+  has `RoymNode::rpc` for this
+  ([roym.rs:522](../../../../crates/substrate/tests/common/roym.rs#L522)).
+  Add a sibling `rpc_sized(method, params) -> (usize, usize, Value)` that
+  also returns the request and response body lengths (`roym.rs` is 728
+  lines, and this adds about 20). Each of the three route tests of
+  section 7.1 asserts that both lengths are under 1,048,576. If one
+  fails, lower `IMAGE_PART_BYTES` (or `READ_PART_BYTES`) before any later
+  code depends on it.
 - At its end: `cargo nextest run -p syneroym-roym-web --test
   method_contract images`, `--test dual_build_parity shop`, `cargo nextest
   run -p syneroym-substrate --test roym_shop_e2e`.
 
 ### 6.8 Step S8 — The Hub and `roymctl`
 
-**Commit:** `feat(roym-web): add images to a listing`.
+**Commits:** first `refactor(roym-web): move the verify box to its own
+file` (only the move of `buildVerifyBox`, D-D2-9), then
+`feat(roym-web): add images to a listing`.
 
 - The files and changes of D-D2-9, and their tests (section 7.1).
-- About 16 new messages in `en.ftl` and `hi.ftl` (section 7.5). No
+- The engine check of `prepare.ts` (D-D2-9): run it in Chromium, Firefox
+  and WebKit, and write the segments of each output in section 7.2 of
+  this plan. Add `images/strip.ts` only if an engine needs it. Step S8 is
+  not done until this is recorded.
+- About 19 new messages in `en.ftl` and `hi.ftl` (section 7.5). No
   existing key changes.
 - `roymctl roym address` (D-D2-8); its test (section 7.1).
 - At its end: `cd crates/roym_web/ui && npm test`, `cargo nextest run -p
@@ -1019,15 +1351,22 @@ from S9.
   `roymctl roym address` into `${upper}_SHOP_ADDR` (same `sed` pattern,
   same failure message shape).
 - `hub-helpers.ts`: `saveProfile(page, name, conversationAddress,
-  shopAddress?)` fills the new field when given; `publishListing` gains
-  `shopAddress?: string`, filled into `.listing-shop-address-input` only
-  when given.
+  shopAddress?)` fills the new field when given. `publishListing` gains
+  `shopAddress: string = E2E_SHOP_ADDRESS` (a constant,
+  `'iroh://e2e-shop'`) and **always** fills
+  `.listing-shop-address-input`, as it fills the conversation address
+  today. So no Playwright test depends on a profile that an earlier test
+  saved, and `npx playwright test -g "<one test>"` works on a clean node.
+  Test 9 (`:375`) fills the editor's field itself in the same way.
 - `demo/20-roym-chat.spec.ts:39` and `:50`: pass `alice.shopAddr` and
-  `bob.shopAddr` (from `ALICE_SHOP_ADDR`, `BOB_SHOP_ADDR`). Stories 40, 50
-  and 60 then save offerings with the profile's value; they do not change.
-- `tests/roym-hub.spec.ts:333`: `saveProfile(..., 'iroh://alice-e2e-shop')`,
-  so test 9 (`:375`) and the `publishListing` calls (`:569`, `:1557`,
-  `:1558`) keep working through the profile.
+  `bob.shopAddr` (from `ALICE_SHOP_ADDR`, `BOB_SHOP_ADDR`), so the story's
+  profiles hold real values. Stories 40, 50 and 60 pass the real
+  `shopAddr` to `publishListing` where they publish (40 at `:92` and
+  `:165`, 50 at `:58`, `:251` and `:347`, 60 at `:67`). Story 70 must:
+  Alice's node reads Bob's photo from that address.
+- `tests/roym-hub.spec.ts:333` (test 5): `saveProfile(...,
+  'iroh://alice-e2e-shop')`, and it checks the stored profile. This is the
+  only Playwright test of the profile field.
 - `demo/70-roym-shop.spec.ts` (new), and an image file
   `crates/substrate/tests/e2e/assets/kurta.jpg` (a picture made by the
   project, at most 60 KB, with an EXIF block that holds a GPS tag, added
@@ -1039,10 +1378,17 @@ from S9.
      form.
   2. "Bob's screen: save it, and see the photo in the list" — save; the
      row "Cotton kurta" shows an `img` whose `src` starts with
-     `data:image/jpeg`; publish it to Bob's directory.
-  3. (Q2 (a)) "Alice's screen: find it and see Bob's photo" — open
-     Directory, search Bob's directory for "kurta"; the hit shows an
-     `img`.
+     `data:image/jpeg`. Then the story reads the stored image back with
+     `intent.image-get` through `rpcCall`
+     ([hub-helpers.ts:23](../../../../crates/substrate/tests/e2e/hub-helpers.ts#L23)),
+     joins the parts, and checks
+     that the bytes hold neither `Exif` nor `http://ns.adobe.com/xap`.
+     The fixture file has a GPS block, so this check fails if the canvas
+     step is removed. Publish it to Bob's directory.
+  3. (Q2 (c)) "Alice's screen: find it and see Bob's photo" — open
+     Directory, search Bob's directory for "kurta"; the hit shows "Show
+     photo" and no `img`; tap it; the hit shows an `img` whose `src`
+     starts with `data:image/jpeg`.
   Each step opens the screen it needs first (the D1 review's R12 lesson).
 - At its end: `mise run demo` passes; `mise run test:e2e` passes
   (redirected).
@@ -1064,13 +1410,14 @@ unit test.
 
 | Code | Where | When | Tests |
 | --- | --- | --- | --- |
-| `image-type` | `intent.image-put` | the first bytes are not JPEG, PNG or WebP, or the walk cannot read the structure; `data.image` is `full` or `thumb` | `image/tests.rs` (each format: wrong start, chunk past the end, no end marker, no size); `contract_images.rs` `image_put_answers_each_refusal_code` |
+| `image-type` | `intent.image-put` | the first bytes are not JPEG, PNG or WebP, or the walk cannot read the structure; a thumbnail that is not JPEG; `data.image` is `full` or `thumb` | `image/tests.rs` (each format: wrong start, chunk past the end, no end marker, no size); `contract_images.rs` `image_put_answers_each_refusal_code`, `a_png_thumbnail_is_refused` |
 | `image-too-large` | `intent.image-part`, `intent.image-put` | a part over 524,288 bytes (`data.image: "part"`); an image over 2,000,000 bytes or a side over 4,096; a thumbnail over 32,768 bytes or a side over 512 | `image/tests.rs` (`a_side_over_the_limit_is_too_large`); `contract_images.rs` (the same function, one row each) |
-| `image-metadata` | `intent.image-put` | a segment or chunk not on the allowed list; `data.segment` names it | `image/tests.rs` (one row per refused name in D-D2-2's table); `contract_images.rs`; story 70 uploads a photo with EXIF and succeeds, because the browser removed it |
-| `image-part-unknown` | `intent.image-put` | 0 or more than 4 parts, or a part or thumbnail part with no `image_parts` row | `contract_images.rs` |
+| `image-metadata` | `intent.image-put` | a segment or chunk not on the allowed list, or bytes after the end (`data.segment: "trailing"`); `data.segment` names it | `image/tests.rs` (one row per refused name in D-D2-2's table, plus the five rules added for trailing bytes, `MPF`, a JFIF thumbnail and `JFXX`); `contract_images.rs`; story 70 uploads a photo with EXIF and succeeds, because the browser removed it, and checks the stored bytes |
+| `image-part-unknown` | `intent.image-put` | 0 or more than 4 parts, or a part or thumbnail part with no `image_parts` row, or whose blob is gone | `contract_images.rs`; Hub `upload.test.ts` (one retry) |
+| `storage-full` | `intent.image-part`, `intent.image-put` | the blob store answers `quota-exceeded` | `contract_images.rs` `a_full_blob_store_answers_storage_full`, with a provider that has a small `max_service_total_bytes` (the parity harness builds its provider with `u64::MAX`, so step S7 adds an option for the limit). If the harness cannot take one, a unit test of the pure mapping `blob_error_response` in `image_ops.rs` instead |
 | `image-unknown` | `intent.set` | a reference whose hash has no row, or whose type, size, width, height or thumbnail differ; `data.hash` | `contract_images.rs` (`intent_set_refuses_an_image_it_did_not_store`, `…_a_reference_that_differs_from_the_stored_image`) |
 | `images-too-many` | `intent.set`, `validate` | more than 8 images | `intent/tests/images.rs`; `contract_images.rs` |
-| `image-not-found` | `shop.image`, `intent.image-get` | no row; for `shop.image` also no shown owner | `contract_images.rs`; parity `shop.rs`; `roym_shop_e2e.rs` |
+| `image-not-found` | `shop.image`, `intent.image-get` | no row, or no collection yet; for `shop.image` also no owner whose `intents` row is an active offering naming the hash | `contract_images.rs` (`shop_image_on_a_node_with_no_images_answers_not_found`: the collection does not exist yet); parity `shop.rs`; `roym_shop_e2e.rs` |
 | `shop-address-required` | `intent.set` | an offering with no `shop_address` in the input or the profile | `contract_images.rs` (`an_offering_with_no_shop_address_is_refused`, `the_profile_shop_address_is_copied`) |
 | `shop-method-not-allowed` | `directory.shop-call` | a method not in `SHOP_CALL_METHODS`; no call is made | parity `shop.rs` (the proxy's invocation count does not move) |
 | `shop-answer-too-large` | `directory.shop-call` | an answer over the method's cap | parity `shop.rs` (a canned target `did:key:hOversizedShop` in `canned_source_response`, [trust_harness.rs:673](../../../../crates/roym_web/tests/dual_build_parity/trust_harness.rs#L673)) |
@@ -1094,11 +1441,29 @@ end. Each has one unit or contract row (section 7.1).
   `tIME`), `a_webp_with_exif_or_xmp_is_refused`,
   `an_animated_webp_is_refused`, `a_chunk_past_the_end_is_not_an_image`,
   `a_side_over_the_limit_is_too_large`, `the_thumbnail_side_limit_is_512`,
-  `svg_and_gif_are_not_images`.
+  `svg_and_gif_are_not_images`, `a_jpeg_with_bytes_after_eoi_is_refused`,
+  `a_png_with_bytes_after_iend_is_refused`,
+  `a_jpeg_with_an_mpf_segment_is_refused`,
+  `a_jfif_with_an_embedded_thumbnail_is_refused`,
+  `a_jfxx_segment_is_refused`, `an_icc_profile_is_accepted` (JPEG `APP2`,
+  PNG `iCCP`, WebP `ICCP`).
+- **Limits at their edge** (each with its "just inside" and "just
+  outside" case; `>` against `>=` is the usual bug here). Core
+  `image/tests.rs`: side 4,096 and 4,097; thumbnail side 512 and 513.
+  `intent/tests/images.rs`: 8 and 9 images; alt 512 and 513 bytes;
+  `conversation_address` 256 and 257 bytes (`intent/tests.rs`);
+  `shop_address` 256 and 257 bytes in the profile (`person.rs`; the record's
+  257 case exists since D1b). `contract_images.rs` (both builds): upload
+  part 524,288 and 524,289 bytes; image 2,000,000 and 2,000,001 bytes;
+  thumbnail 32,768 and 32,769 bytes; a `shop.image` read at
+  `offset == bytes` (empty, `done`) and at `offset == bytes + 1`
+  (`invalid_params`); a read part of exactly 262,144 bytes and a last part
+  of 1 byte.
 - **SH-1 (the record).** `intent/tests/images.rs`:
   `nine_images_are_too_many`, `a_want_cannot_hold_images`
   (`field-not-for-kind`, field `images`), `an_image_ref_with_a_short_hash_is_refused`,
   `a_duplicate_image_is_refused`, `a_long_alt_text_is_refused`,
+  `alt_text_needs_a_language`, `an_image_with_no_alt_needs_no_language`,
   `an_offering_with_no_images_signs_the_same_bytes` (the JSON has no
   `images` key). `person.rs`: `a_long_shop_address_is_refused`,
   `an_empty_shop_address_is_refused`. `intent/tests.rs`:
@@ -1110,15 +1475,30 @@ end. Each has one unit or contract row (section 7.1).
   `the_same_image_uploaded_twice_keeps_its_owners`,
   `intent_set_refuses_an_image_it_did_not_store`,
   `intent_set_refuses_a_reference_that_differs_from_the_stored_image`,
-  `a_draft_image_is_read_by_the_owner`.
-- **IN-15 (owners and shown).** `contract_images.rs` with
+  `a_draft_image_is_read_by_the_owner`,
+  `an_image_that_is_its_own_thumbnail_is_stored_once`,
+  `a_thumbnail_uploaded_later_as_an_image_keeps_both_roles`,
+  `a_second_thumbnail_for_a_stored_image_keeps_the_first`,
+  `a_missing_part_blob_answers_image_part_unknown`.
+- **IN-15 (who is served).** `contract_images.rs` with
   `wire_invoke_as` (both builds): `an_active_offering_image_is_served`,
   `a_draft_image_is_not_served`, `a_withdrawn_offering_image_is_not_served`,
   `a_thumbnail_is_served_with_its_image`,
   `an_image_removed_from_the_last_offering_is_deleted` (then
   `image-get` → `image-not-found`), `an_image_two_offerings_share_stays_until_both_drop_it`,
+  `a_removed_image_is_not_served_while_another_offering_keeps_it` (served
+  for the other offering only while that one is active),
+  `a_restore_over_an_active_offering_stops_serving_its_image` (save the
+  offering withdrawn and export; make it active again, so its image is
+  served; import the bundle; `shop.image` → `image-not-found`),
+  `a_restore_that_drops_an_image_stops_serving_it`,
   `shop_image_ignores_unknown_input_fields`,
   `shop_image_never_reads_past_the_stored_size`.
+  `catalog`'s own `shop_ops/tests.rs` (no host): `owner_serves` is false
+  for a draft, a withdrawn offering, a want, and an active offering whose
+  `image_hashes` does not hold the hash, and true only for an active
+  offering that holds it. This is the check that makes a stale owner entry
+  (a failed update) harmless: `a_stale_owner_entry_is_never_served`.
 - **IN-14.** `contract.rs`: the probe, verified and anonymous (step S6).
   `roym_shop_e2e.rs`: `a_stranger_reaches_only_shop_image` (every
   `catalog` method over real QUIC, with `stranger_wire_invoke`).
@@ -1134,6 +1514,14 @@ end. Each has one unit or contract row (section 7.1).
   (the test changes one byte of the joined answer and the check fails;
   this is the client rule, and the Hub test below is the same rule in the
   browser).
+- **SH-18, the Hub's route** (`roym_shop_e2e.rs`, through `rpc_sized`,
+  step S7): `a_full_part_goes_through_the_hub_route` (one
+  524,288-byte `intent.image-part`),
+  `a_two_megabyte_image_round_trips_in_four_parts` (the largest image, 4
+  upload parts, joined, then read back with `intent.image-get` in 8 read
+  parts), and `a_full_read_part_of_another_node_fits_the_hub_route` (node
+  B reads node A's image through `directory.shop-call`). Each asserts
+  that the request and the response body are under 1,048,576 bytes.
 - **IN-16.** Parity `shop.rs`: 304 `profile.set` with `shop_address`, then
   `intent.set` with none copies it; 305 `profile.set` with no
   `shop_address` keeps the stored one. `contract_images.rs`: the two rows
@@ -1141,17 +1529,32 @@ end. Each has one unit or contract row (section 7.1).
 - **Hub (vitest).** `images/read.test.ts`:
   `shows_an_image_whose_hash_matches`,
   `shows_nothing_when_one_byte_changed`, `joins_parts_until_done`,
-  `stops_past_two_million_bytes`, `stops_when_an_answer_names_another_hash`.
+  `stops_past_the_expected_bytes`, `stops_when_an_answer_names_another_hash`,
+  `stops_on_an_empty_part_that_is_not_done`, `stops_after_the_call_limit`,
+  `stops_when_an_answer_offset_is_wrong`,
+  `stops_when_a_part_is_over_256_kib`,
+  `stops_when_the_answer_claims_more_bytes_than_the_record`,
+  `a_thumbnail_needs_one_call`, `read_ignores_the_answers_media_type`
+  (the answer says `text/html`; the URL starts with `data:image/jpeg`).
   `images/upload.test.ts`: `splits_into_parts_of_512_kib`,
-  `sends_each_part_then_put`. `images/codec.test.ts`: base64url round
+  `sends_each_part_then_put`, `uploads_images_one_after_the_other`,
+  `retries_once_when_a_part_is_unknown` (and gives up after the second
+  `image-part-unknown`). `images/codec.test.ts`: base64url round
   trip, hex. `listings/images_section.test.ts`: `allows_at_most_eight`,
   `remove_drops_the_reference`, `alt_text_goes_into_the_reference`.
   `listings/editor.test.ts`: `sends_images_and_shop_address`.
   `screens/profile.test.ts`: `sends_the_shop_address`.
   `screens/listings.test.ts`: `a_row_shows_its_first_image`,
-  `a_missing_image_shows_image_missing`, `the_active_note_is_shown`. With
-  Q2 (a), `screens/directory.test.ts`: `a_hit_shows_the_image_when_the_hash_matches`,
-  `a_hit_shows_no_image_when_the_hash_differs`.
+  `a_missing_image_shows_image_missing`, `the_active_note_is_shown`.
+  `listings/shop_fields.test.ts`: `the_shop_address_goes_into_the_form`.
+  With Q2 (c), `screens/directory.test.ts`:
+  `a_hit_makes_no_call_before_the_tap`,
+  `a_tap_shows_the_image_when_the_hash_matches`,
+  `a_tap_shows_photo_not_available_when_the_hash_differs`,
+  `a_second_tap_on_the_same_photo_makes_no_call`. With Q2 (a) instead,
+  `images/hit_loader.test.ts`: `one_call_per_shop_address`,
+  `at_most_four_at_once`, `at_most_ten_per_page`, `no_retry`,
+  `no_call_when_photos_are_off`.
 - **`roymctl`.** The printing moves into a pure function
   `address_lines(conversation_id, catalog_id, hub_host) -> String`, with a
   test that both ids are printed.
@@ -1175,7 +1578,18 @@ end. Each has one unit or contract row (section 7.1).
   `git grep -n 'WIRE_REACHABLE' -- crates/roym_catalog/src` shows one
   entry.
 - **Story 70 shows the image.** `mise run demo` passes, and its step 2
-  checks a `data:image/jpeg` source.
+  checks a `data:image/jpeg` source and that the stored bytes hold no
+  `Exif` and no XMP marker.
+- **The Hub's route holds a full part.** The three route tests of
+  section 7.1 (SH-18) pass, so a request and an answer stay under 1 MiB.
+- **Each browser engine's JPEG passes the node's walk.** Step S8 fills
+  this table:
+
+  | Engine | Segments in `prepare.ts` output | Passes D-D2-2 | Filter needed |
+  | --- | --- | --- | --- |
+  | Chromium | (S8) | (S8) | (S8) |
+  | Firefox | (S8) | (S8) | (S8) |
+  | WebKit | (S8) | (S8) | (S8) |
 
 ### 7.3 Size risks (files)
 
@@ -1186,7 +1600,7 @@ end. Each has one unit or contract row (section 7.1).
   If `intent.rs` would pass 780, move `IntentError::code` and its sibling
   methods to `intent/error.rs`.
 - `client_sources.rs` (330): one visibility change only.
-- `merge.rs`, `verify.rs`: a few lines each (Q2 (a)).
+- `merge.rs`, `verify.rs`: a few lines each (Q2 (a) or (c)).
 - `dual_build_parity/helpers.rs` (1,248, oversized list): it must not
   grow. Step S6 moves about 35 lines out before adding 3, and lowers its
   line in `xtask/oversized-test-files.txt` to the new count (ratchet).
@@ -1194,9 +1608,17 @@ end. Each has one unit or contract row (section 7.1).
   profile rows go in `shop.rs`.
 - `contract.rs` (694): the probe change is about +10 lines; new tests go
   in `contract_images.rs`.
-- Hub: `screens/listings.ts` (793) gains at most 15 lines; the block and
-  its logic are in `listings/images_section.ts` and `images/`. If it would
-  pass 800, move `buildVerifyBox` to its own file first.
+- Hub: `screens/listings.ts` (793) would gain about 27 lines if the new
+  parts lived there (the shop address field about 12, the note 3, the
+  first image in `listingRow` with "Image missing" 8, the mount 4), so 820.
+  So the first commit of step S8 moves `buildVerifyBox` (`:745` to the
+  end, about 45 lines) to `listings/verify_box.ts`, and the shop address
+  field and the note live in `listings/shop_fields.ts`. `listings.ts`
+  then gains about 12 lines net of the move, and ends near 760.
+- `roym.rs` in the substrate test harness (728): `rpc_sized` adds about
+  20 lines.
+- `backup.rs` (153): the owner step is a call to a helper in
+  `image_ops/owners.rs`.
 
 ### 7.4 Component size
 
@@ -1222,7 +1644,9 @@ most 1 KB.
 ### 7.5 Hindi text
 
 New messages, each in `en.ftl` and `hi.ftl`. The owner reviews the Hindi
-before the merge. About 16: `listing-images-heading`,
+before the merge. About 19: `directory-hit-show-photo` and
+`directory-hit-photo-unavailable` (Q2 (c)), the error line for
+`storage-full`, `listing-images-heading`,
 `listing-image-add`, `listing-image-remove`, `listing-image-alt`,
 `listing-image-too-many`, `listing-image-unreadable`,
 `listing-image-missing`, `listing-image-uploading`,
@@ -1259,17 +1683,29 @@ lines for `image-type`, `image-too-large`, `image-metadata`,
 - **New** (Q5 (a)): "Images are not in the `catalog` backup bundle" (§4,
   target TBD): after a restore, an offering names images the node does not
   hold, and the Hub shows "image missing".
-- **New:** "`shop.image` and `intent.image-get` cannot show an image whose
-  owner update failed" (§12, target TBD): if `update_owners` fails after a
-  version is stored, the person must save again (D-D2-5).
+- **New:** "A failed image owner update can hide an image until the
+  offering is saved again" (§12, target TBD): if `add_owners` fails, the
+  save fails and nothing changes; if the hint update fails, `shop.image`
+  may answer `image-not-found` for an active offering's image until the
+  next save (D-D2-5). It never serves an image it should not.
 - **Extend** "Three read-modify-write sequences … are unfenced" (§12): it
   already names the `owners` list; add the shared-hash delete of a part
   (D-D2-4).
 - **Extend** "An abandoned image upload stays in `catalog`'s blob store"
   (§4): link this plan's D-D2-4 rule for deletes, so the later sweep keeps
-  it.
-- The row "The `shop.*` methods on `catalog` have no per-caller rate limit"
-  stays as written.
+  it, and add the stale owner entry that a failed `remove_owners` leaves
+  (D-D2-5). The sweep drops an entry whose `intents` row does not name
+  the hash.
+- **Extend** "The `shop.*` methods on `catalog` have no per-caller rate
+  limit" (§12): with Q6 (a), one `shop.image` call reads at most 256 KiB,
+  but it decrypts `offset + 256 KiB` (the blob store decrypts from byte
+  0), and it reads up to 8 `intents` rows. A full read of a 2 MB image is
+  8 calls and about 9 MB decrypted, and repeated calls for the last part
+  cost a 2 MB decrypt each. Replace the row's "up to 512 KiB … a full
+  image is 4 calls" with these numbers.
+- **New, only with Q2 (a):** "Automatic photos in search results contact
+  nodes that strangers name" (§4, target D5): the Hub limits the calls
+  (Q2 (a)), but every view still tells those nodes that this node looked.
 - No new `TODO` marker is added.
 
 ## 9. Living docs and the change docs at close-out
@@ -1291,7 +1727,11 @@ lines for `image-type`, `image-too-large`, `image-metadata`,
   prints the shop address.
 - `docs/TERMINOLOGY.md`: shop address, image reference, thumbnail.
 - `docs/roym-integrated-experience-spec.md`: an offering's images; "active
-  means anyone who has the shop address can see it".
+  means anyone who has the shop address can see it"; and the privacy rule
+  of Q2: with (c), "a search result loads a photo from the seller's node
+  only when you tap Show photo; that node then learns that your node
+  looked"; with (a), the automatic loading, its limits and the setting
+  that turns it off.
 - `docs/demo/demo.md`: `roymctl roym address` prints two ids (`:1239`);
   story 70.
 - `docs/planning/traceability-matrix.md`: no row names images today;
@@ -1300,8 +1740,8 @@ lines for `image-type`, `image-too-large`, `image-metadata`,
 
 ## 10. Exit criteria
 
-- [ ] The probe result and the owner's Q1 answer are recorded (this plan,
-      section 2.1, and the shop doc's deviation).
+- [ ] The probe result and the owner's answers to Q1 to Q6 are recorded
+      (this plan, section 2.1, and the change docs' deviations).
 - [ ] Each code of section 6.11 has its tests, and they pass in both
       builds.
 - [ ] Every test named in section 7.1 exists and passes:
@@ -1312,7 +1752,18 @@ lines for `image-type`, `image-too-large`, `image-metadata`,
       anonymous caller, and a stranger reaches only `shop.image` over real
       QUIC.
 - [ ] A one-part image survives the delete of its part; a shared image
-      stays until both offerings drop it.
+      stays until both offerings drop it; an image that is its own
+      thumbnail is stored once.
+- [ ] `shop.image` checks the `intents` row on every call: a restore that
+      withdraws an offering, or drops an image, stops the image being
+      served, and `owner_serves` refuses a stale owner entry.
+- [ ] The three route tests pass: a full upload part, a 2 MB image in
+      parts, and a cross-node read part each stay under 1 MiB on the
+      Hub's route.
+- [ ] Every limit has its edge test, inside and outside.
+- [ ] The engine table of section 7.2 is filled for Chromium, Firefox and
+      WebKit, and each engine's output passes the node's walk (with
+      `strip.ts` if one needs it).
 - [ ] The golden terms file is unchanged.
 - [ ] Story 70 passes in `mise run demo`, and stories 20 to 60 still pass.
 - [ ] Each `SCHEMA_VERSION` of section 3.2 is bumped with its comment:
