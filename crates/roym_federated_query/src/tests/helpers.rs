@@ -86,6 +86,31 @@ pub fn sign_test_offering(slug: &str, title: &str, now: u64) -> (String, String,
     sign_test_offering_with_issuer(&key, &issuer, slug, title, now)
 }
 
+/// Sign one payload as an intent record and return its ids and envelope.
+fn sign_payload(
+    key: &Identity,
+    issuer: &str,
+    intent_id: String,
+    payload: IntentPayload,
+    now: u64,
+) -> (String, String, String) {
+    let draft = RecordDraft {
+        version: INTENT_VERSION,
+        record_type: RECORD_INTENT.to_string(),
+        subject: intent_id.clone(),
+        payload: serde_json::to_value(&payload).unwrap(),
+        expires_at_secs: None,
+        supersedes: None,
+    };
+    let (mut env, bytes) = Envelope::unsigned(draft, issuer.to_string(), None, now).unwrap();
+    let sig = z32::encode(&key.sign(&bytes).to_bytes());
+    env.attach_signature(sig).unwrap();
+    let envelope_json = env.to_json().unwrap();
+    let verdict: IntentVerdict = verify_envelope(&envelope_json, now);
+    let record_id = verdict.record_id.unwrap();
+    (intent_id, record_id, envelope_json)
+}
+
 /// An offering that `as_listed_ready` accepts: a fixed price, tax included,
 /// and the deal terms a quote needs.
 pub fn sign_ready_offering(slug: &str, title: &str, now: u64) -> (String, String, String) {
@@ -135,21 +160,49 @@ pub fn sign_ready_offering(slug: &str, title: &str, now: u64) -> (String, String
         }),
         want: None,
     };
-    let draft = RecordDraft {
-        version: INTENT_VERSION,
-        record_type: RECORD_INTENT.to_string(),
-        subject: intent_id.clone(),
-        payload: serde_json::to_value(&payload).unwrap(),
-        expires_at_secs: None,
-        supersedes: None,
+    sign_payload(&key, &issuer, intent_id, payload, now)
+}
+
+/// An active offering with a fixed price but no `currency` accept entry, so
+/// nobody can agree it as listed.
+pub fn sign_offering_without_money(slug: &str, title: &str, now: u64) -> (String, String, String) {
+    let key = Identity::generate().unwrap();
+    let issuer = substrate::derive_did_key(&key.public_key());
+    let intent_id = derive_intent_id(&issuer, IntentKind::Offer, slug).unwrap();
+    let payload = IntentPayload {
+        intent_id: intent_id.clone(),
+        kind: IntentKind::Offer,
+        slug: slug.to_string(),
+        title: title.to_string(),
+        summary: format!("Summary {slug}"),
+        lang: LangTag::parse_canonical("en").expect("valid tag"),
+        translations: Vec::new(),
+        categories: vec!["services".to_string()],
+        conversation_address: format!("{issuer}#conv"),
+        shop_address: None,
+        status: IntentStatus::Active,
+        extension: None,
+        booking: None,
+        price: Some(Price {
+            currency: "EUR".to_string(),
+            model: PaymentModel::Fixed,
+            amount_minor: Some(3_500),
+            tax_included: true,
+            fees_minor: None,
+        }),
+        accepts: Vec::new(),
+        product: None,
+        service: None,
+        location: None,
+        relationship: None,
+        service_record: None,
+        acceptance: Acceptance::default(),
+        not_limited: false,
+        instant_cap: DEFAULT_INSTANT_CAP,
+        deal_terms: None,
+        want: None,
     };
-    let (mut env, bytes) = Envelope::unsigned(draft, issuer, None, now).unwrap();
-    let sig = z32::encode(&key.sign(&bytes).to_bytes());
-    env.attach_signature(sig).unwrap();
-    let envelope_json = env.to_json().unwrap();
-    let verdict: IntentVerdict = verify_envelope(&envelope_json, now);
-    let record_id = verdict.record_id.unwrap();
-    (intent_id, record_id, envelope_json)
+    sign_payload(&key, &issuer, intent_id, payload, now)
 }
 
 /// A signed want, for the tests that need a record a directory must refuse.
@@ -195,21 +248,7 @@ pub fn sign_test_want(slug: &str, title: &str, now: u64) -> (String, String, Str
             budget: Some(Budget { currency: "INR".to_string(), max_minor: 50_000 }),
         }),
     };
-    let draft = RecordDraft {
-        version: INTENT_VERSION,
-        record_type: RECORD_INTENT.to_string(),
-        subject: intent_id.clone(),
-        payload: serde_json::to_value(&payload).unwrap(),
-        expires_at_secs: None,
-        supersedes: None,
-    };
-    let (mut env, bytes) = Envelope::unsigned(draft, issuer, None, now).unwrap();
-    let sig = z32::encode(&key.sign(&bytes).to_bytes());
-    env.attach_signature(sig).unwrap();
-    let envelope_json = env.to_json().unwrap();
-    let verdict: IntentVerdict = verify_envelope(&envelope_json, now);
-    let record_id = verdict.record_id.unwrap();
-    (intent_id, record_id, envelope_json)
+    sign_payload(&key, &issuer, intent_id, payload, now)
 }
 
 pub fn sign_test_offering_with_translation(
@@ -367,21 +406,7 @@ fn sign_test_offering_with_issuer_and_translations(
         deal_terms: None,
         want: None,
     };
-    let draft = RecordDraft {
-        version: INTENT_VERSION,
-        record_type: RECORD_INTENT.to_string(),
-        subject: intent_id.clone(),
-        payload: serde_json::to_value(&payload).unwrap(),
-        expires_at_secs: None,
-        supersedes: None,
-    };
-    let (mut env, bytes) = Envelope::unsigned(draft, issuer.to_string(), None, now).unwrap();
-    let sig = z32::encode(&key.sign(&bytes).to_bytes());
-    env.attach_signature(sig).unwrap();
-    let envelope_json = env.to_json().unwrap();
-    let verdict: IntentVerdict = verify_envelope(&envelope_json, now);
-    let record_id = verdict.record_id.unwrap();
-    (intent_id, record_id, envelope_json)
+    sign_payload(key, issuer, intent_id, payload, now)
 }
 
 pub fn canned_search_hit(

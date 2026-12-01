@@ -37,7 +37,7 @@ use syneroym_identity::{
 use syneroym_mqtt_broker::{MqttBroker, MqttBrokerConfig};
 use syneroym_roym_catalog::native::NativeCatalog;
 use syneroym_roym_conversation::native::NativeConversation;
-use syneroym_roym_core::{backup::Bundle, services};
+use syneroym_roym_core::services;
 use syneroym_roym_directory::native::NativeDirectory;
 use syneroym_roym_profile::native::NativeProfile;
 use syneroym_roym_scheduling::native::NativeScheduling;
@@ -49,7 +49,6 @@ use syneroym_rpc::{
     ServiceProxy, SessionContext, WebSocketSenders,
 };
 use syneroym_sandbox_wasm::{AppSandboxEngine, GuestHttpOutcome};
-use syneroym_signed_record::Envelope;
 use syneroym_wit_interfaces::control_plane::exports::syneroym::control_plane::orchestrator::{
     ArtifactSource, DeployManifest, ServiceConfig, ServiceType, WasmManifest,
 };
@@ -210,40 +209,6 @@ pub(crate) fn stripped(v: &Value) -> Value {
     let mut c = v.clone();
     strip_volatile(&mut c);
     c
-}
-
-/// Verifies each build's exported bundle integrity and manifest signature
-/// independently, then strips `manifest_signature` so that differences in
-/// volatile row timestamps (which change section digests) do not cause false
-/// parity comparison failures.
-pub(crate) fn verify_and_strip_manifest_signature(val: &mut Value) {
-    let bundle_val = if let Some(res) = val.get_mut("result")
-        && res.is_object()
-        && res.get("manifest").is_some()
-    {
-        res
-    } else {
-        val
-    };
-
-    let bundle: Bundle = match serde_json::from_value(bundle_val.clone()) {
-        Ok(b) => b,
-        Err(_) => return,
-    };
-
-    bundle.check_integrity().expect("exported bundle must pass integrity check");
-
-    if let Some(sig) = &bundle.manifest_signature {
-        let env: Envelope =
-            serde_json::from_str(sig).expect("manifest_signature must be valid envelope JSON");
-        bundle
-            .verify_manifest_signature(env.issued_at_secs)
-            .expect("manifest_signature must verify against bundle manifest");
-    }
-
-    if let Value::Object(map) = bundle_val {
-        map.remove("manifest_signature");
-    }
 }
 
 pub(crate) fn caller() -> CallerContext {
@@ -822,6 +787,13 @@ pub(crate) async fn harness() -> Harness {
     harness_with_unbound(None).await
 }
 
+/// A harness whose signing clock follows real time, so a short-lived record
+/// can expire inside a test.
+#[allow(dead_code)]
+pub(crate) async fn harness_with_system_clock() -> Harness {
+    harness_with_unbound_offset(None, None).await
+}
+
 fn populate_inventory(
     inventory: &StaticInventory,
     app_instance: &AppInstanceId,
@@ -879,8 +851,15 @@ async fn configure_service_registry(
     reg.set_owner(did_for_service("directory2"), trust_fixtures::dir2_owner_did()).await.unwrap();
 }
 
-#[expect(clippy::too_many_lines, reason = "complex dual-build harness builder")]
 pub(crate) async fn harness_with_unbound(skip: Option<&'static str>) -> Harness {
+    harness_with_unbound_offset(skip, Some(240)).await
+}
+
+#[expect(clippy::too_many_lines, reason = "complex dual-build harness builder")]
+async fn harness_with_unbound_offset(
+    skip: Option<&'static str>,
+    signing_offset_secs: Option<u64>,
+) -> Harness {
     let wasm_paths = [
         ("web", test_constants::roym_web_wasm_path()),
         ("profile", test_constants::roym_profile_wasm_path()),
@@ -1031,7 +1010,10 @@ pub(crate) async fn harness_with_unbound(skip: Option<&'static str>) -> Harness 
     // issued_at is in the future". Below this line only the cheap native
     // half of the harness is left, so the budget covers the scenario body.
     let wall_now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
-    let fixed_clock = RecordClock::Fixed(wall_now + 240);
+    let fixed_clock = match signing_offset_secs {
+        Some(offset) => RecordClock::Fixed(wall_now + offset),
+        None => RecordClock::System,
+    };
     let salts = RecordSalts::Seeded(42);
 
     let wasm_record_signer =

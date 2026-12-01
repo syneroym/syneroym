@@ -11,8 +11,9 @@ use syneroym_roym_core::{
 use syneroym_signed_record::RecordDraft;
 
 use super::helpers::{
-    FakeProxy, canned_search_hit, canned_search_response, sign_ready_offering, sign_record,
-    sign_test_offering, sign_test_offering_with_issuer, sign_test_offering_with_translation,
+    FakeProxy, canned_search_hit, canned_search_response, sign_offering_without_money,
+    sign_ready_offering, sign_record, sign_test_offering, sign_test_offering_with_issuer,
+    sign_test_offering_with_translation,
 };
 use crate::{Source, find, verify::build_refused_row};
 
@@ -349,4 +350,19 @@ async fn a_want_hit_is_refused() {
     assert_eq!(res.page.outcomes[0].refused, 1);
     assert!(res.page.hits.is_empty());
     assert_eq!(res.page.refused[0].reason, "not-an-offering");
+}
+
+#[tokio::test]
+async fn an_offering_without_money_cannot_be_agreed_as_listed() {
+    let (intent_id, record_id, envelope) =
+        sign_offering_without_money("no-money", "Free hedge trim", 1000);
+    let hit = canned_search_hit(&intent_id, &record_id, &envelope, Default::default(), 1000);
+    let source = Source { did: "did:key:s1".to_string(), pinned_issuer: None };
+    let resp = canned_search_response(vec![hit], false);
+    let proxy = FakeProxy::new(Ok(vec![Ok(resp)]));
+
+    let res = find(&proxy, &[source], &SearchQuery::default(), 1000).await.unwrap();
+    assert_eq!(res.page.outcomes[0].verified, 1);
+    assert_eq!(res.page.hits.len(), 1);
+    assert!(!res.page.hits[0].can_agree_as_listed);
 }

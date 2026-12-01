@@ -1,14 +1,18 @@
 //! Service tests for saving offerings and wants through `intent.set`, in
 //! both builds.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
+use syneroym_roym_core::{backup::Bundle, intent::verify_envelope};
 
 use super::{
     contract::post_rpc,
-    fixtures::{enrol_signing, full_offering_params, want_params},
-    helpers::harness,
+    fixtures::{
+        enrol_signing, ensure_synorg, full_offering_params, one_rpc, publish_signed_offering,
+        resign_bundle, set_and_get, want_params,
+    },
+    helpers::{harness, harness_with_system_clock},
 };
 
 fn now_secs() -> u64 {
@@ -291,4 +295,92 @@ async fn full_service_lists_in_five_languages_are_too_large() {
     assert_eq!(code(&w), "intent-too-large");
     assert!(w["error"]["data"]["bytes"].as_u64().unwrap() > 65_536);
     assert_eq!(w["error"]["data"]["max"], 65_536);
+}
+
+#[tokio::test]
+async fn an_expired_want_can_be_withdrawn() {
+    // Real time, not the shared harness's pinned clock, so the want's close
+    // time can pass between the save and the withdraw.
+    let h = harness_with_system_clock().await;
+    enrol_signing(&h, "catalog").await;
+    let now = now_secs();
+    let builds = [(true, "expiring-want-wasm"), (false, "expiring-want-native")];
+    let mut ids = Vec::new();
+    for (wasm, slug) in builds {
+        let mut want = want_params(slug, "Rice", now);
+        want["want"]["closes_at_secs"] = json!(now + 2);
+        want["want"]["window"] = json!({ "earliest_secs": now, "latest_secs": now + 1 });
+        let saved = one_rpc(&h, wasm, "intent.set", want).await;
+        assert!(saved.get("result").is_some(), "a saved want: {saved}");
+        ids.push(saved["result"]["intent_id"].as_str().unwrap().to_string());
+    }
+
+    // Move past each want's close time before withdrawing.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+
+    for ((wasm, _), id) in builds.into_iter().zip(ids) {
+        let withdrawn = one_rpc(&h, wasm, "intent.withdraw", json!({ "intent_id": id })).await;
+        assert!(withdrawn.get("result").is_some(), "an expired want can be withdrawn: {withdrawn}");
+
+        let history = one_rpc(&h, wasm, "intent.history", json!({ "intent_id": id })).await;
+        let versions = history["result"]["history"].as_array().expect("history rows");
+        assert_eq!(versions.len(), 2, "the active and the withdrawn version");
+        let now = now_secs();
+        for version in versions {
+            let verdict = verify_envelope(version.as_str().unwrap(), now);
+            assert!(verdict.verified, "every version verifies: {:?}", verdict.reason);
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_expired_active_want_is_refused_on_save() {
+    let h = harness().await;
+    enrol_signing(&h, "catalog").await;
+    let now = now_secs();
+    let mut want = want_params("late-want", "Rice", now);
+    want["want"]["closes_at_secs"] = json!(now + 90 * 86_400 + 1);
+    let (w, _) = post_rpc(&h, "intent.set", Some(want)).await;
+    assert_eq!(code(&w), "want-close-time");
+}
+
+#[tokio::test]
+async fn directory_import_refuses_a_bundle_with_a_want() {
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    enrol_signing(&h, "catalog").await;
+    let now = now_secs();
+
+    let (_offering_id, got, _) =
+        set_and_get(&h, full_offering_params("bundle-offering", "Hedge trimming")).await;
+    let offering_env = got["result"]["envelope"].as_str().unwrap().to_string();
+    let (published, _) = publish_signed_offering(&h, &offering_env).await;
+    assert!(published.get("result").is_some(), "the offering is published: {published}");
+
+    let (set, _) = post_rpc(&h, "intent.set", Some(want_params("bundle-want", "Rice", now))).await;
+    let want_id = set["result"]["intent_id"].as_str().expect("a saved want").to_string();
+    let (got, _) = post_rpc(&h, "intent.get", Some(json!({ "intent_id": want_id }))).await;
+    let want_env = got["result"]["envelope"].as_str().unwrap().to_string();
+
+    let (exported, _) = post_rpc(&h, "directory.export", Some(json!({}))).await;
+    let mut bundle: Bundle = serde_json::from_value(exported["result"].clone()).expect("a bundle");
+    let schema = bundle.manifest.sections["publications"].schema_version;
+    let digest = {
+        let rows = bundle.sections.get_mut("publications").expect("publications");
+        let row = rows
+            .iter_mut()
+            .find(|row| row["payload"]["envelope"] == json!(offering_env))
+            .expect("the published offering's row");
+        row["payload"]["envelope"] = json!(want_env);
+        Bundle::digest(schema, rows).expect("a digest")
+    };
+    bundle.manifest.sections.insert("publications".to_string(), digest);
+    resign_bundle(&mut bundle, &h.owner, now);
+
+    let (refused, _) = post_rpc(&h, "directory.import", Some(json!({ "bundle": bundle }))).await;
+    assert_eq!(code(&refused), "want-not-published", "{refused}");
+
+    let (found, _) = post_rpc(&h, "directory.search", Some(json!({}))).await;
+    let hits = found["result"]["hits"].as_array().expect("hits");
+    assert_eq!(hits.len(), 1, "the refused import stores and indexes nothing: {found}");
 }
