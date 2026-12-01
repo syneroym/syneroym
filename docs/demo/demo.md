@@ -1236,7 +1236,7 @@ Automated: `mise run demo`. The script is the source of truth. This text may lag
 Each person must know the other's conversation address.
 
 ```bash
-roymctl --dir "$S1_DIR" roym address       # prints alice's conversation service id
+roymctl --dir "$S1_DIR" roym address       # prints alice's conversation id and shop address
 roymctl --dir "$S2_DIR" roym address       # prints bob's
 ```
 

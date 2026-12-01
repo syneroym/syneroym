@@ -156,3 +156,17 @@ neighbourhood.
   product and ecosystem requirements.
 - [system-architecture.md](system-architecture.md) — architecture, technology
   stack, and component design.
+
+## Shop terms
+
+- **Shop address (`shop_address`):** the routing id of a person's own
+  `catalog` service. The profile carries it, and every offering copies it
+  under the owner's signature, so another node can read the shop with no
+  directory. The person pastes it from `roymctl roym address`.
+- **Image reference (`ImageRef`):** the signed description of one picture on
+  an offering: the SHA-256 of the stored bytes, the media type, the width,
+  the height, the size, the thumbnail's hash, and optional alt text with its
+  language tag.
+- **Thumbnail:** a small JPEG copy of an offering's picture, at most 32,768
+  bytes. Its hash is signed in the image reference, and the Hub always shows
+  it as `image/jpeg`.

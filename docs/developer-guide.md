@@ -1709,7 +1709,8 @@ on a shell (deferred-backlog §3).
 
 So others can message this installation, a person pastes their own Roym
 Conversation service id into `profile.set` as `conversation_address`.
-`roym address` prints it, plus the Hub's gateway host, by reading
+`roym address` prints it, then the `catalog` service id (the `shop_address` a
+profile and every offering carry), plus the Hub's gateway host, by reading
 `svc list` — no deploy log needed:
 
 ```bash
@@ -1932,6 +1933,18 @@ An agreement holds at most 64 step rows, of both parties together. A receiving n
 | `widget-too-large` | A widget definition is larger than 8 KiB. |
 | `widget-shape` | A widget definition violates shape rules (e.g. missing prompt, invalid field types, duplicate choice codes). |
 | `not-a-widget` | `widget.answer` was called on a message that is not a widget. |
+| `image-type` | `intent.image-put` finds bytes that are not a readable JPEG, PNG or WebP, or a thumbnail that is not a JPEG. `data.image` is `full` or `thumb`. |
+| `image-too-large` | An upload part is over 512 KiB, an image over 2,000,000 bytes or a side over 4,096, or a thumbnail over 32,768 bytes or a side over 512. `data.image` is `part`, `full` or `thumb`. |
+| `image-metadata` | A picture carries a segment or chunk that is not on the node's allowed list, or bytes after its end marker (`data.segment` is `trailing`). `data.segment` names the segment. |
+| `image-part-unknown` | `intent.image-put` names 0 or more than 4 parts, or a part whose row is gone: the client uploads it again. |
+| `image-unknown` | `intent.set` names an image reference the node did not store, or one that differs from the stored image. `data.hash` names it. |
+| `images-too-many` | An offering names more than 8 images. |
+| `image-not-found` | `shop.image` or `intent.image-get` has no image for the hash, or `shop.image` finds no current active offering that names it. |
+| `storage-full` | The owner's blob store is full (`quota-exceeded`). |
+| `shop-address-required` | `intent.set` saved an offering with no `shop_address` in its input or its profile. |
+| `shop-method-not-allowed` | `directory.shop-call` named a `shop.*` method this build does not allow. No call is made. `data.method` names it. |
+| `shop-answer-too-large` | A shop's answer is over the method's cap: 768 KiB for `shop.image`. |
+| `shop-unreachable` | The shop's node did not answer, or answered an error at the connection level. `data.reason` is `timed-out`, `not-found`, `refused`, `not-started` or `unreadable`. |
 | `widget-not-found` | The widget id named in `widget.answer` was not found in the conversation. |
 | `widget-deleted` | The widget named in `widget.answer` was deleted. |
 | `answer-too-large` | A widget answer body is larger than 8 KiB. |

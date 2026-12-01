@@ -61,9 +61,9 @@ Directory search filters only by category, area, free text, `open_to` and `exten
 | ID | Criterion | Test |
 | --- | --- | --- |
 | **Images** | | |
-| SH-1 | An owner adds up to 8 images to an offering and to the storefront. Each image is stored in the owner's blob store. The signed record holds its SHA-256 hash, media type, width, height, bytes, and alt text with a language tag. Only `image/jpeg`, `image/png` and `image/webp` are accepted (`image-type`). An image over 2 MB, or whose header declares more than the pixel limit, is refused before it is decoded (`image-too-large`). The stored image carries no metadata: the node re-encodes it, or, in the fallback, refuses one that carries metadata (`image-metadata`). | |
-| SH-2 | The owner's node makes one thumbnail per image, at most 32 KB. The thumbnail's hash is in the signed record too. | |
-| SH-3 | A client gets a full image from the owner's node by hash, in parts of at most 512 KiB (`shop.image` with an offset), through the buyer's node (SH-17). A changed image byte fails the hash check over the whole image, and the image is not shown. | Through IN-14, IN-15, IN-16 |
+| SH-1 | An owner adds up to 8 images to an offering and to the storefront. Each image is stored in the owner's blob store. The signed record holds its SHA-256 hash, media type, width, height, bytes, and alt text with a language tag. Only `image/jpeg`, `image/png` and `image/webp` are accepted (`image-type`). An image over 2 MB, or whose header declares more than the pixel limit, is refused before it is decoded (`image-too-large`). The stored image carries no metadata: the node re-encodes it, or, in the fallback, refuses one that carries metadata (`image-metadata`). | D2: `cargo nextest run -p syneroym-roym-core image::` (26 tests: each format, each refused segment or chunk, the trailing-byte rule, the ICC exception, both side limits); `contract_images.rs` `image_put_answers_each_refusal_code`; story 70 uploads a photo with a GPS block and checks the stored bytes. |
+| SH-2 | The owner's node makes one thumbnail per image, at most 32 KB. The thumbnail's hash is in the signed record too. | D2: `contract_images.rs` `a_thumbnail_is_served_with_its_image`, `a_second_thumbnail_for_a_stored_image_keeps_the_first`, `an_image_that_is_its_own_thumbnail_is_stored_once`, `a_png_thumbnail_is_refused`; `contract_image_limits.rs` `a_thumbnail_of_exactly_the_limit_is_accepted_and_one_more_byte_is_not`. |
+| SH-3 | A client gets a full image from the owner's node by hash, in parts of at most 512 KiB (`shop.image` with an offset), through the buyer's node (SH-17). A changed image byte fails the hash check over the whole image, and the image is not shown. | Through IN-14, IN-15, IN-16. D2: `roym_shop_e2e.rs` `node_b_reads_node_a_image_through_its_own_node` (joins the parts and checks the SHA-256) and `a_changed_byte_fails_the_hash_check`; the Hub's `images/read.test.ts` (12 rows); story 70. |
 | SH-4 | A directory stores one thumbnail per offering published to it (the first image), so search results show an image when the owner's node is offline. The thumbnail travels in the publish input. The directory checks it against `thumb_hash` and the 32 KB limit, and never calls the publisher to fetch it. | |
 | **Attributes and variants** | | |
 | SH-5 | The taxonomy defines attributes per category: a code, a type (choice, number with unit, yes or no, text), allowed value codes for a choice, and labels per language. A child category has its parent's attributes too. | |
@@ -82,8 +82,8 @@ Directory search filters only by category, area, free text, `open_to` and `exten
 | **Actions on an offering** | | |
 | SH-16 | An offering page and a search result each offer two actions. "Agree as listed" appears when the offering has complete terms (agreements AG-44). For an offering with variants it names the chosen variant in `as_listed.variant`. "Ask" opens the conversation with the owner, with an enquiry form that already names the offering (and the variant) and its category. Neither action asks the person to copy an address or an id. | Depends on AG-44 and IN-11 |
 | **Reaching another shop** | | |
-| SH-17 | The buyer's node has one local, owner-only method that calls a `shop.*` method on another node's `catalog`: `directory.shop-call`. It takes a `shop_address`, a method name and its input. It accepts only the three `shop.*` method names, makes one outbound call with a time limit, refuses an answer over that method's cap, and returns the answer unchanged. The client verifies the answer (signature, owner, hash). | |
-| SH-18 | The owner's Hub uploads an image in parts of at most 512 KiB (`intent.image-part`), joins them into one image (`intent.image-put`), and reads any of the owner's own images in parts, drafts too (`intent.image-get`). Every request and every answer on the Hub's path stays under its 1 MiB limit. `intent.set` refuses an image reference whose hash `intent.image-put` did not store, or whose size or type differs from the stored one (`image-unknown`). | |
+| SH-17 | The buyer's node has one local, owner-only method that calls a `shop.*` method on another node's `catalog`: `directory.shop-call`. It takes a `shop_address`, a method name and its input. It accepts only the three `shop.*` method names, makes one outbound call with a time limit, refuses an answer over that method's cap, and returns the answer unchanged. The client verifies the answer (signature, owner, hash). | D2, for `shop.image`: parity `shop.rs` scenarios 298 to 303 (the read, an anonymous caller, a refused method name, an oversized answer, an unreachable shop, a remote refusal); `roym_shop_e2e.rs` `a_full_read_part_of_another_node_fits_the_hub_route`. `shop.resolve` and `shop.browse` are D3b and D4. |
+| SH-18 | The owner's Hub uploads an image in parts of at most 512 KiB (`intent.image-part`), joins them into one image (`intent.image-put`), and reads any of the owner's own images in parts, drafts too (`intent.image-get`). Every request and every answer on the Hub's path stays under its 1 MiB limit. `intent.set` refuses an image reference whose hash `intent.image-put` did not store, or whose size or type differs from the stored one (`image-unknown`). | D2: `contract_images.rs` (12 rows) and `contract_image_limits.rs` (5 rows, each limit inside and outside); `roym_shop_e2e.rs` `the_hub_route_holds_a_full_upload_part`, `a_two_megabyte_image_round_trips_in_four_parts` (each asserts both body lengths are under 1,048,576); Hub `images/upload.test.ts` (5) and `images/codec.test.ts` (5). |
 
 ## Design
 
@@ -192,7 +192,7 @@ The owner decides. Questions 2 and 4 are settled.
 
 Mapped to the slices of [M08D task.md](../../milestones/M08D-intents-and-shop/task.md), section 3. The intents change's tasks cover the gate on `catalog` in the same slices.
 
-- [ ] **D2: images.** Size probe for the image library first. Image upload in parts on offerings (`intent.image-part`, `intent.image-put`) with the type, size, pixel and metadata rules; thumbnails; `intent.image-get` for the editor; `shop.image` in parts; `directory.shop-call` with `shop.image`. SH-1 (offerings), SH-2, SH-3, SH-17 (for `shop.image`), SH-18.
+- [x] **D2: images.** Size probe for the image library first. Image upload in parts on offerings (`intent.image-part`, `intent.image-put`) with the type, size, pixel and metadata rules; thumbnails; `intent.image-get` for the editor; `shop.image` in parts; `directory.shop-call` with `shop.image`. SH-1 (offerings), SH-2, SH-3, SH-17 (for `shop.image`), SH-18.
 - [ ] **D3a: attribute values and variants.** Attribute values and the parent rule; variants with `label` and `amount_minor`; `variant-price`. SH-5 (the rest), SH-6, SH-7.
 - [ ] **D3b: storefront, collections and links.** The record link grammar and parser; the `storefront` record with images and `shop_address`; links with the `shop_address` hint; `shop.resolve`, and `directory.shop-call` accepts it. SH-1 (storefront), SH-8, SH-9, SH-10, SH-17 (for `shop.resolve`).
 - [ ] **D4: browse.** The browse query type and one evaluator; `shop.browse` on the owner's node with its scan limit; the same query at the directory with price and attribute columns and facets; the directory stores the thumbnail from the publish input; `directory.shop-call` accepts `shop.browse`; `roymctl roym browse`. SH-4, SH-11 to SH-14, SH-15 (`roymctl`), SH-17 (for `shop.browse`).
@@ -231,6 +231,48 @@ The owner's answers to the D2 plan's questions (recorded 2026-12-01): Q1 (a), Q2
 
 - **The rows above that name these answers hold:** the fallback (Q1 (a)), images not in the backup bundle (Q5 (a)), a read part of at most 256 KiB (Q6 (a)), every image and thumbnail JPEG (Q4 (a)), and "SH-14, early: on a tap (D2 plan Q2 (c))".
 - **The row "SH-14, early (D2 plan Q2 (a))" does not hold.** The Hub does not load a hit's photo by itself; it loads it only on a tap. The limits written for automatic loading are not built.
+
+Written while building D2 (2026-12-02, DeepSeek V4.1 Flash). These rows
+add to the D2 rows above; none of them edits an earlier row.
+
+- **"Images", the metadata rule: a refused segment is named as text.** The
+  node's walk reports the refused segment or chunk as a `String`
+  (`ImageError::Metadata`), so an unknown PNG chunk or a JPEG marker the list
+  does not know still appears in `error.data.segment`. The D2 plan sketched a
+  `&'static str`, which cannot name a chunk nobody listed.
+- **SH-17: the answer is a transparent wrapper.** `directory.shop-call`'s
+  output type is `ShopAnswer(pub Value)`, `#[serde(transparent)]`, so the
+  method table names a type a contract check can read; the JSON on the wire is
+  the remote answer unchanged. A bare `serde_json::Value` output is refused by
+  the method-table check.
+- **SH-17: `shop-unreachable` is `internal_error` (-32603)**, with
+  `data.code` and `data.reason`. The plan named the code, not the JSON-RPC
+  number. `data.reason` is the same word a directory source uses
+  (`timed-out`, `not-found`, `refused`, …).
+- **SH-1, SH-2: the Hub runs a segment filter (`images/strip.ts`).** WebKit's
+  own canvas encoder writes a JPEG `APP1` Exif block and an `APP13`
+  Photoshop block, and the node refuses both. The Hub drops every `APPn` that
+  is not one of the three the node allows, and every `COM`, on every output.
+  The node's list did not change. Playwright's Firefox cannot start in the
+  build environment (macOS denies its `plugin-container` sandbox extension),
+  so its output was not recorded; the filter is not specific to one engine,
+  and both recorded engine outputs are fixtures that a `roym_core` test runs
+  through the node's own walk
+  (`each_browser_engines_output_passes_the_walk`).
+- **SH-18: where the new test rows live.** The picture and upload helpers are
+  in `dual_build_parity/image_fixtures.rs`, because both test binaries share
+  them; the limit-edge rows are in `contract_image_limits.rs`. A test cannot
+  delete a blob directly, so the plan's `a_missing_part_blob_…` row is
+  `a_part_hash_with_no_row_answers_image_part_unknown`, and the mapping of a
+  missing blob is the `catalog` unit test `a_missing_blob_answers_image_part_unknown`.
+- **IN-14's probe needed one rule for a shared input type.** `shop.image`
+  and the local `intent.image-get` read one `ImageReadInput`, so the
+  method-table check now allows a local method whose input type is a wire
+  method's own type. One shape cannot both refuse unknown fields and ignore
+  them.
+- **SH-18: the editor's shop address field** is `listings/shop_fields.ts`,
+  and `images_section.ts` owns the images block, so `screens/listings.ts`
+  stays under its file limit without moving unrelated code.
 
 ## Close-out
 

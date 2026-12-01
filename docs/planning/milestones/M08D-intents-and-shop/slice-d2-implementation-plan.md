@@ -1699,9 +1699,15 @@ end. Each has one unit or contract row (section 7.1).
 
   | Engine | Segments in `prepare.ts` output | Passes D-D2-2 | Filter needed |
   | --- | --- | --- | --- |
-  | Chromium | (S8) | (S8) | (S8) |
-  | Firefox | (S8) | (S8) | (S8) |
-  | WebKit | (S8) | (S8) | (S8) |
+  | Chromium 1223 | `APP0` JFIF with a zero thumbnail, `APP2` `ICC_PROFILE`, `DQT` ×2, `SOF0`, `DHT` ×4, `SOS` | yes | no |
+  | Firefox | not run: Playwright's Firefox cannot start in the build environment (macOS denies its `plugin-container` sandbox extension) | not checked | the filter is generic; see the note below |
+  | WebKit 2287 | after the filter: `APP0` JFIF with a zero thumbnail, `SOF0`, `DHT` ×4, `DQT` ×2, `DRI`, `SOS`. Before it: also `APP1` `Exif` and `APP13` `Photoshop 3.0` | yes | yes: both are dropped by `images/strip.ts` |
+
+  `prepare.ts` runs `strip.ts` on every output, so the filter is not limited to
+  the two engines that were run: it drops every `APPn` that is not one of the
+  three the node allows, and every `COM`. The two recorded outputs are kept as
+  fixtures and a `roym_core` test runs the node's own walk over them
+  (`each_browser_engines_output_passes_the_walk`).
 
 ### 7.3 Size risks (files)
 
