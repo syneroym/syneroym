@@ -66,7 +66,7 @@ pub(crate) struct PublishToSourceInput {
 
 /// One `invoke` reply from a remote directory: its result read as `O`,
 /// or its error returned unchanged.
-fn remote_reply<O: DeserializeOwned>(raw: &str) -> Reply<O> {
+pub(in crate::app) fn remote_reply<O: DeserializeOwned>(raw: &str) -> Reply<O> {
     match method::read_reply::<O>(raw) {
         Ok(v) => Ok(v),
         Err(SiblingError::Refused(e)) => Err(Response { result: None, error: Some(e) }),

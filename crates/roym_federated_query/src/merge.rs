@@ -39,6 +39,14 @@ pub struct MergedHit {
     /// slot. A directory computes it; a searcher only shows the action then.
     #[serde(default)]
     pub can_agree_as_listed: bool,
+    /// The shop address the signed offering carries, so a client can read the
+    /// offering's picture from its owner's node. A stranger chooses this
+    /// value, so the client contacts that node only when the person asks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shop_address: Option<String>,
+    /// The first image's thumbnail hash, verified with the offering.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumb_hash: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +77,8 @@ pub struct Row {
     pub lang: String,
     pub translations: Vec<IntentTranslation>,
     pub can_agree_as_listed: bool,
+    pub shop_address: Option<String>,
+    pub thumb_hash: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -256,6 +266,8 @@ fn build_hits(
                 lang: winner.lang.clone(),
                 translations: winner.translations.clone(),
                 can_agree_as_listed: winner.can_agree_as_listed,
+                shop_address: winner.shop_address.clone(),
+                thumb_hash: winner.thumb_hash.clone(),
             })
         })
         .collect()

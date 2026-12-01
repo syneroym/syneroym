@@ -17,6 +17,7 @@ pub mod held;
 pub mod moderation_ops;
 pub mod publication_ops;
 pub mod search_ops;
+pub mod shop_call;
 pub mod standing;
 pub mod synorg;
 

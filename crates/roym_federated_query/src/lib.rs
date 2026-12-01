@@ -11,7 +11,7 @@ mod tests;
 
 use std::collections::BTreeSet;
 
-pub use gather::{MAX_SEARCH_REPLY_BYTES, Source};
+pub use gather::{MAX_SEARCH_REPLY_BYTES, Source, map_proxy_error};
 pub use merge::{HitSource, MergedHit, MergedRows, RefusedHit, Row, merge_rows};
 use serde::{Deserialize, Serialize};
 use syneroym_app_host::AppProxy;
