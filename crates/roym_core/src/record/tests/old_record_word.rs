@@ -51,9 +51,11 @@ fn built_sample<T>(name: &str, sample: Value) -> Value
 where
     T: DeserializeOwned + Serialize,
 {
-    let value: T = serde_json::from_value(sample)
+    let value: T = serde_json::from_value(sample.clone())
         .unwrap_or_else(|e| panic!("the {name} sample does not match its type: {e}"));
-    serde_json::to_value(value).expect("the sample serializes")
+    let built = serde_json::to_value(value).expect("the sample serializes");
+    assert_eq!(built, sample, "the {name} sample lost a key in its type");
+    built
 }
 
 /// A text with one translation, as a signed record holds it.
@@ -107,7 +109,7 @@ fn offering_sample() -> Value {
         "service_record": { "issues_fulfilment_receipt": true, "warranty_secs": 10, "retention_secs": 20 },
         "acceptance": "instant",
         "not_limited": true,
-        "instant_cap": 20,
+        "instant_cap": 7,
         "deal_terms": {
             "cancellation_terms": { "lang": "en", "text": "Free until 24 hours before" },
             "refund_terms": { "lang": "en", "text": "Full refund" },
