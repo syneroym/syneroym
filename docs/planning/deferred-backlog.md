@@ -664,6 +664,8 @@ C6 built the search half of R1 row 5 on the existing filter DSL over a derived p
 
 | **`conversation_address` has no length limit** | Only "not empty" is checked. `shop_address` now has a 256-byte limit; the conversation address should get the same bound. D2 touches both addresses. | M08D D2 | `crates/roym_core/src/intent.rs` |
 
+| **The directory backup import's want refusal has no test** | The import calls `refuse_want` after it verifies each publication, but no test builds a hand-made bundle with a want because the directory has no backup test harness. The two wire publish paths are covered by `roym_want_e2e.rs`. | TBD | `crates/roym_directory/src/app/backup.rs` |
+
 ## 12. Roym Transaction (cards, agreement, and what M06C C7 left open)
 
 Slice C7 implements R1 row 4: signed request, quote, and agreement receipts, the card envelope protocol, and the transaction service data layer. The rows below record what that design and boundaries left open.

@@ -579,6 +579,8 @@ Written while building D1b (2026-12-01).
 - **IN-11 is unchanged by D1b.** D1b adds no variant; `AsListed::validate` still refuses one, as D0 records.
 
 
+- **IN-6: the directory import's want refusal has no test.** The import path is built and calls the same `refuse_want` as `directory.publish`, but the directory has no backup test harness, so a hand-made bundle is not built. The two-node test covers both wire publish paths. The deferred backlog records the missing test.
+
 ## Close-out
 
 Before merge of D5, update the living docs so they describe the result, then set `status: done` and fill in `living-docs-touched`. Expected changes:
