@@ -653,3 +653,20 @@ fn defaults_set_reads_its_flags() {
     assert_eq!(lang, "en");
     assert_eq!(quote_valid_hours, 24);
 }
+
+#[test]
+fn address_lines_name_both_ids_by_their_fixed_prefix() {
+    let out = super::address::address_lines("did:key:zConv", "did:key:zShop", "hub.example.org");
+    let conversation = out
+        .lines()
+        .find_map(|l| l.strip_prefix("conversation service id: "))
+        .expect("the conversation id has its own prefix");
+    assert_eq!(conversation, "did:key:zConv");
+    let catalog = out
+        .lines()
+        .find_map(|l| l.strip_prefix("catalog service id (shop address): "))
+        .expect("the catalog id has its own prefix");
+    assert_eq!(catalog, "did:key:zShop");
+    assert!(out.lines().any(|l| l.starts_with("Hub gateway host:")));
+    assert!(out.contains("profile.set as `shop_address`"));
+}

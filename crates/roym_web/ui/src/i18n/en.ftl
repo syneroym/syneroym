@@ -1069,3 +1069,25 @@ contacts-show-profile = Show profile
 contacts-profile-heading = Profile
 contacts-no-profile = This contact has no profile to show.
 messages-delete-signed-note = The signed origin stays with everyone who has this message, and copies that others already forwarded stay too.
+
+## Images and the shop address
+
+directory-hit-show-photo = Show photo
+directory-hit-photo-unavailable = Photo not available
+listing-images-heading = Images
+listing-image-add = Add image
+listing-image-remove = Remove
+listing-image-alt = Short description of the picture
+listing-image-too-many = At most 8 images.
+listing-image-unreadable = This picture cannot be read. Try another one.
+listing-image-missing = Image missing
+listing-image-uploading = Uploading the picture...
+listing-label-shop-address = Shop address
+listing-active-visible-note = An active listing, and its images, can be seen by anyone who has your shop address.
+profile-shop-address = Shop Address:
+listing-shop-address-required = Add your shop address to your profile (roymctl roym address prints it).
+listing-error-storage-full = This node's image storage is full.
+listing-error-image-type = That picture is not a JPEG, PNG or WebP.
+listing-error-image-too-large = That picture is too large. The limit is 2 MB.
+listing-error-image-metadata = That picture still carries location or other metadata. Choose it again so it is drawn again.
+listing-error-image-unknown = That image is not stored on this node. Add it again.

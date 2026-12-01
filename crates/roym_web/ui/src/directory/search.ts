@@ -40,6 +40,11 @@ export interface MergedHit {
   /// Whether "Agree as listed" can succeed for this offering without a
   /// slot. An older node omits it, so a missing value reads as false.
   can_agree_as_listed?: boolean;
+  /// The shop address the signed offering carries. A stranger chooses it,
+  /// so the Hub contacts that node only when the person asks.
+  shop_address?: string;
+  /// The first image's thumbnail hash, verified with the offering.
+  thumb_hash?: string;
 }
 
 export interface RefusedHit {

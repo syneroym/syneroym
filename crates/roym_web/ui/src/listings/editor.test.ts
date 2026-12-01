@@ -513,3 +513,54 @@ describe("every editor error, in Hindi", () => {
     expect(english()).toBe("lead time is required");
   });
 });
+
+describe("images and the shop address", () => {
+  afterEach(async () => {
+    await activate("en");
+  });
+
+  it("sends images and shop address", () => {
+    const form = emptyForm();
+    form.title = "Cotton kurta";
+    form.shop_address = " did:key:zShop ";
+    form.images = [
+      {
+        hash: "a".repeat(64),
+        media_type: "image/jpeg",
+        width: 1200,
+        height: 900,
+        bytes: 120_000,
+        thumb_hash: "b".repeat(64),
+        alt: " A cotton kurta ",
+        lang: "en",
+      },
+    ];
+    const params = buildSetListingParams(form);
+    expect(params.shop_address).toBe("did:key:zShop");
+    const images = params.images as Array<Record<string, unknown>>;
+    expect(images).toHaveLength(1);
+    expect(images[0].hash).toBe("a".repeat(64));
+    expect(images[0].alt).toBe("A cotton kurta");
+    expect(images[0].lang).toBe("en");
+  });
+
+  it("leaves the language out when there is no alt text", () => {
+    const form = emptyForm();
+    form.title = "Cotton kurta";
+    form.images = [
+      {
+        hash: "a".repeat(64),
+        media_type: "image/jpeg",
+        width: 1,
+        height: 1,
+        bytes: 50,
+        thumb_hash: "b".repeat(64),
+        alt: "   ",
+        lang: "en",
+      },
+    ];
+    const images = buildSetListingParams(form).images as Array<Record<string, unknown>>;
+    expect(images[0].lang).toBeUndefined();
+    expect(images[0].alt).toBe("");
+  });
+});

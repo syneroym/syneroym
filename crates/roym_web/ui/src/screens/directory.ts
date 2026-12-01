@@ -18,6 +18,8 @@ import { langAttr, languageName } from "../i18n/text_lang";
 import { recordText, textFields, type TextVersion } from "../records/record_text";
 import { recordForwardAction } from "../chat/record_forward";
 import { call } from "../rpc";
+import { cachedImage, rememberImage } from "../images/cache";
+import { MAX_THUMB_BYTES, readImage, shopPart } from "../images/read";
 import { categoryPicker } from "../taxonomy/category_picker";
 import { categoryLabel } from "../taxonomy/taxonomy";
 import { renderAsListedTap } from "./as_listed_tap";
@@ -445,6 +447,12 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
     );
   }
 
+  // A hit's photo is another person's picture on a node that its signer
+  // chose, so no call is made until the reader asks for it.
+  if (hit.verified && hit.shop_address && hit.thumb_hash) {
+    card.appendChild(photoAction(hit.shop_address, hit.thumb_hash, hit.title));
+  }
+
   if (hit.verified) {
     const engage = text("button", t("directory-engage-button"), "button hit-engage") as HTMLButtonElement;
     const engageOut = text("div", "", "hit-engage-out");
@@ -495,6 +503,51 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
   }
 
   return card;
+}
+
+/// The "Show photo" button and the picture it loads: the first image of a
+/// hit, read from the node its signed `shop_address` names and shown only
+/// when the joined bytes match the signed thumbnail hash.
+function photoAction(shopAddress: string, thumbHash: string, title: string): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "hit-photo";
+  const button = text("button", t("directory-hit-show-photo"), "button hit-show-photo") as HTMLButtonElement;
+  const out = document.createElement("div");
+  out.className = "hit-photo-out";
+  button.onclick = async () => {
+    const cached = cachedImage(thumbHash);
+    if (cached) {
+      showPhoto(out, cached, title);
+      return;
+    }
+    button.disabled = true;
+    try {
+      const url = await readImage(shopPart(shopAddress, thumbHash), {
+        hash: thumbHash,
+        expectedBytes: MAX_THUMB_BYTES,
+        mediaType: "image/jpeg",
+        exactBytes: false,
+      });
+      if (!url) {
+        out.replaceChildren(text("p", t("directory-hit-photo-unavailable"), "hit-photo-unavailable"));
+        return;
+      }
+      rememberImage(thumbHash, url);
+      showPhoto(out, url, title);
+    } finally {
+      button.disabled = false;
+    }
+  };
+  wrap.append(button, out);
+  return wrap;
+}
+
+function showPhoto(host: HTMLElement, url: string, title: string) {
+  const img = document.createElement("img");
+  img.className = "hit-photo-img";
+  img.src = url;
+  img.alt = title;
+  host.replaceChildren(img);
 }
 
 function renderRefused(host: HTMLElement, refused: RefusedHit[], truncated: boolean) {

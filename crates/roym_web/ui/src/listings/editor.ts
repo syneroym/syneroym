@@ -92,6 +92,18 @@ export interface ServiceRecordFields {
   retention_secs: string;
 }
 
+/// One image the offering signs: the node's reference and its alt text.
+export interface ListingFormImage {
+  hash: string;
+  media_type: string;
+  width: number;
+  height: number;
+  bytes: number;
+  thumb_hash: string;
+  alt: string;
+  lang?: string;
+}
+
 export interface ListingForm {
   slug: string;
   title: string;
@@ -100,6 +112,11 @@ export interface ListingForm {
   translations?: Array<{ lang: string; title: string; summary: string }>;
   categories: string[];
   conversation_address: string;
+  /// The routing id of the owner's own `catalog`. Pasted from
+  /// `roymctl roym address`, or copied from the profile.
+  shop_address?: string;
+  /// At most 8, first one first.
+  images?: ListingFormImage[];
   status: ListingStatus;
   /// How the listing is booked. It names the extension that the listing
   /// carries: slots are the scheduling extension, an order is one-shot, and
@@ -382,6 +399,20 @@ export function buildSetListingParams(form: ListingForm): Record<string, unknown
   if (slug) params.slug = slug;
   const address = form.conversation_address.trim();
   if (address) params.conversation_address = address;
+  const shop = (form.shop_address ?? "").trim();
+  if (shop) params.shop_address = shop;
+  if (form.images && form.images.length > 0) {
+    params.images = form.images.map((image) => ({
+      hash: image.hash,
+      media_type: image.media_type,
+      width: image.width,
+      height: image.height,
+      bytes: image.bytes,
+      thumb_hash: image.thumb_hash,
+      alt: image.alt.trim(),
+      ...(image.alt.trim() && image.lang ? { lang: image.lang } : {}),
+    }));
+  }
 
   const extension = extensionForMode(form.mode);
   if (extension) params.extension = extension;

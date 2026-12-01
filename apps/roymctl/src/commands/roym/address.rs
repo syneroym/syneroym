@@ -1,5 +1,5 @@
-//! Prints this installation's Roym Conversation service id and Hub gateway
-//! host, for pasting into `profile.set`.
+//! Prints this installation's Roym Conversation and Catalog service ids and
+//! Hub gateway host, for pasting into `profile.set`.
 
 use std::{path::Path, time::Duration};
 
@@ -21,13 +21,23 @@ pub(super) async fn handle_address(
 
     let svcs = client.list_svcs().await?;
     let conversation_id = find_roym_service(&svcs, "conversation")?;
+    let catalog_id = find_roym_service(&svcs, "catalog")?;
     let web_id = find_roym_service(&svcs, "web")?;
     let hub_host = generate_service_host(None, &web_id, None, domain)?;
 
-    println!("conversation service id: {conversation_id}");
-    println!("  paste this into profile.set as `conversation_address`");
-    println!("Hub gateway host:        {hub_host}");
+    print!("{}", address_lines(&conversation_id, &catalog_id, &hub_host));
     Ok(())
+}
+
+/// The three lines `roymctl roym address` prints. Each value has a fixed
+/// prefix, so a script reads a line by its prefix and never by its position.
+#[must_use]
+pub(crate) fn address_lines(conversation_id: &str, catalog_id: &str, hub_host: &str) -> String {
+    format!(
+        "conversation service id: {conversation_id}\n  paste this into profile.set as \
+         `conversation_address`\ncatalog service id (shop address): {catalog_id}\n  paste this \
+         into profile.set as `shop_address`\nHub gateway host:        {hub_host}\n"
+    )
 }
 
 /// The physical service id of a Roym logical service, found by the app
