@@ -17,7 +17,7 @@ use syneroym_roym_core::{
     intent::MAX_SHOP_ADDRESS_LEN,
     method::{
         Reply,
-        shop::{SHOP_CALL_METHODS, ShopCallInput},
+        shop::{SHOP_CALL_METHODS, ShopAnswer, ShopCallInput},
     },
     services,
 };
@@ -26,7 +26,7 @@ use syneroym_roym_federated_query::map_proxy_error;
 use super::client_sources::remote_reply;
 
 /// One bounded call to a `shop.*` method on another node's `catalog`.
-pub(crate) async fn shop_call<H: AppHost>(host: &H, input: ShopCallInput) -> Reply<Value> {
+pub(crate) async fn shop_call<H: AppHost>(host: &H, input: ShopCallInput) -> Reply<ShopAnswer> {
     let ShopCallInput { shop_address, method, input: params } = input;
     let Some(&(_, cap)) = SHOP_CALL_METHODS.iter().find(|(name, _)| *name == method) else {
         return Err(Response::invalid_params("this shop method may not be called").with_data(
@@ -39,13 +39,13 @@ pub(crate) async fn shop_call<H: AppHost>(host: &H, input: ShopCallInput) -> Rep
     if shop_address.trim().is_empty() || shop_address.len() > MAX_SHOP_ADDRESS_LEN {
         return Err(Response::invalid_params("shop_address is empty or too long"));
     }
-    let request = json!([{ "method": method, "params": params }]).to_string();
+    let frame = json!({ "method": method, "params": params }).to_string();
     let raw = match host
         .call(
             CallTarget::Service(shop_address),
             services::CATALOG.interface.to_string(),
             "invoke".to_string(),
-            request,
+            json!([frame]).to_string(),
             Some(CallOptions {
                 protocol: None,
                 idempotent: true,
@@ -65,7 +65,7 @@ pub(crate) async fn shop_call<H: AppHost>(host: &H, input: ShopCallInput) -> Rep
                 json!({ "code": "shop-answer-too-large", "bytes": raw.len(), "cap": cap }),
             ));
     }
-    remote_reply::<Value>(&raw)
+    remote_reply::<ShopAnswer>(&raw)
 }
 
 /// The call did not reach a shop. `reason` is the word a directory source

@@ -1,6 +1,5 @@
 //! Method dispatch table for the directory service.
 
-use serde_json::Value;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     admit::WireRule,
@@ -13,7 +12,7 @@ use syneroym_roym_core::{
             DirectoryInfoOutput, PublishInput, PublishOutput, SearchOutput, StandingInput,
             StandingOutput,
         },
-        shop::ShopCallInput,
+        shop::{ShopAnswer, ShopCallInput},
     },
     safety::PublicationLimits,
     services,
@@ -57,7 +56,7 @@ syneroym_roym_core::service_methods! {
     "directory.unpublish": publication_ops::unpublish [IntentKeyInput => publication_ops::UnpublishOutput],
     "directory.publications": publication_ops::publications [NoParams => publication_ops::PublicationsOutput],
     "directory.search": search_ops::search [SearchQuery => SearchOutput],
-    "directory.shop-call": shop_call::shop_call [ShopCallInput => Value],
+    "directory.shop-call": shop_call::shop_call [ShopCallInput => ShopAnswer],
     "directory.limits": publication_ops::limits [NoParams => PublicationLimits],
     "directory.set-limits": publication_ops::set_limits [PublicationLimitsInput => PublicationLimits],
     "directory.reindex": search_ops::reindex [NoParams => search_ops::ReindexOutput],

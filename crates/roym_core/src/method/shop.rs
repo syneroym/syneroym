@@ -1,13 +1,12 @@
 //! Wire types for the shop reads another node may make, and the table of
 //! method names a buyer's node may ask for.
 //!
-//! Types in this module must never use `deny_unknown_fields`, allowing newer
-//! and older nodes to interoperate across schema additions. `ImageReadInput`
-//! is read by both a local method and a wire method, so it ignores unknown
-//! fields.
+//! The wire types never use `deny_unknown_fields`, allowing newer and older
+//! nodes to interoperate across schema additions. `ImageReadInput` is read by
+//! both a local method and a wire method, so it ignores unknown fields too.
 //!
-//! `ImagePartInput`, `ImagePutInput` and `ShopCallInput` are local inputs.
-//! They are declared here so both builds name one shape.
+//! `ImagePartInput`, `ImagePutInput` and `ShopCallInput` are local inputs, so
+//! they refuse a field they do not know.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -16,6 +15,7 @@ use crate::image::MediaType;
 
 /// One upload part, as unpadded base64url.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ImagePartInput {
     pub data: String,
 }
@@ -29,6 +29,7 @@ pub struct ImagePartOutput {
 
 /// The parts that make one image, and the one part that is its thumbnail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ImagePutInput {
     pub parts: Vec<String>,
     pub thumb_part: String,
@@ -68,11 +69,18 @@ pub struct ImageReadOutput {
 
 /// One call from the buyer's node to another person's `catalog`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ShopCallInput {
     pub shop_address: String,
     pub method: String,
     pub input: Value,
 }
+
+/// Another node's answer, passed on unchanged. A wrapper rather than a bare
+/// `Value`, so the method table names a type a contract check can see.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ShopAnswer(pub Value);
 
 /// The `shop.*` methods a buyer's node may call, each with the cap on its
 /// answer in bytes. A method absent here is refused before any call is made.

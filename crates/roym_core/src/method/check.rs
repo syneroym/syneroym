@@ -110,9 +110,17 @@ pub fn assert_service_table_with_unrouted(
 
 fn check_probe_unknown_fields(rows: &[MethodInfo], wire: &[&str], problems: &mut Vec<String>) {
     let probe_value = json!({ "__probe__": 1 });
+    // A local method may share a wire method's input type -- one shape read by
+    // both a sibling and another node. The wire rule wins, because the type
+    // cannot both refuse and ignore a field nobody named.
+    let wire_inputs: Vec<&str> =
+        rows.iter().filter(|row| wire.contains(&row.name.as_str())).map(|row| row.input).collect();
     for row in rows {
         let probe_res = (row.probe)(&probe_value);
         let is_wire = wire.contains(&row.name.as_str());
+        if !is_wire && wire_inputs.contains(&row.input) {
+            continue;
+        }
         let rejects_unknown = match &probe_res {
             Err(e) => e.message.contains("unknown field"),
             Ok(_) => false,

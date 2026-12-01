@@ -162,6 +162,7 @@ async fn profile_shapes() {
             "display_name": "Parity Alice",
             "about": "Testing profile",
             "conversation_address": "syneroym://addr/alice",
+            "shop_address": "did:key:zAliceShop",
             "lang": "en",
         }),
     )
@@ -170,6 +171,9 @@ async fn profile_shapes() {
 
     let get_set = rpc(&h, "profile.get", json!({})).await;
     assert_shape("profile_get_set", &get_set);
+    let stored: Value =
+        serde_json::from_str(get_set["envelope"].as_str().unwrap()).expect("a stored envelope");
+    assert_shape("profile_get_with_shop_address", &stored["payload"]);
 
     let export_res = rpc(&h, "profile.export", json!({})).await;
     assert_shape("profile_export", &export_res);

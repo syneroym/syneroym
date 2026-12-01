@@ -1,7 +1,8 @@
 use serde_json::{Value, json};
+use syneroym_roym_core::disclosure::encode_base64url;
 
 use super::{
-    fixtures::{ensure_dir2_synorg, ensure_synorg, full_offering_params, peer_did},
+    fixtures::{ensure_dir2_synorg, ensure_synorg, full_offering_params, jpeg, peer_did},
     helpers::{Driver, Harness, HttpDriver, harness, owner_did},
     shapes::{assert_shape, enrol_native_signing, rpc, shape},
     trust_fixtures::{FIXTURE_CATEGORIES, fixture_credential_expires_at_secs, stranger_did},
@@ -220,6 +221,40 @@ async fn client_shapes() {
 
     let find_empty = rpc(&h, "directory.find", json!({})).await;
     assert_shape("directory_find_empty", &find_empty);
+
+    // One image read through the shop call, as a buyer's node reads it.
+    let part = rpc(&h, "intent.image-part", json!({ "data": encode_base64url(&jpeg(3, 2)) })).await;
+    let thumb =
+        rpc(&h, "intent.image-part", json!({ "data": encode_base64url(&jpeg(2, 2)) })).await;
+    let put = rpc(
+        &h,
+        "intent.image-put",
+        json!({ "parts": [part["part_hash"]], "thumb_part": thumb["part_hash"] }),
+    )
+    .await;
+    let mut image_params = full_offering_params("client-shape-image", "Client shape image");
+    image_params["images"] = json!([{
+        "hash": put["hash"],
+        "media_type": put["media_type"],
+        "width": put["width"],
+        "height": put["height"],
+        "bytes": put["bytes"],
+        "thumb_hash": put["thumb_hash"],
+        "alt": "A cotton kurta",
+        "lang": "en",
+    }]);
+    rpc(&h, "intent.set", image_params).await;
+    let call = rpc(
+        &h,
+        "directory.shop-call",
+        json!({
+            "shop_address": "did:key:hForeignShop",
+            "method": "shop.image",
+            "input": { "hash": put["hash"], "offset": 0 },
+        }),
+    )
+    .await;
+    assert_shape("directory_shop_call_image", &call);
 
     let add_clean = rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeign" })).await;
     assert_shape("directory_add_source_without_note", &add_clean);
