@@ -6,6 +6,7 @@
 /// carry the "no metadata" promise.
 
 import { dataUrl } from "./codec";
+import { stripRefusedSegments } from "./strip";
 
 /// The most bytes one picture may be.
 export const MAX_IMAGE_BYTES = 2_000_000;
@@ -88,8 +89,14 @@ export async function prepareImage(file: Blob): Promise<PreparedImage> {
     throw new ImagePrepareError(UNREADABLE);
   }
   try {
-    const image = await encodeUnder(await draw(bitmap, MAX_IMAGE_SIDE), MAX_IMAGE_BYTES);
-    const thumbnail = await encodeUnder(await draw(bitmap, MAX_THUMB_SIDE), MAX_THUMB_BYTES);
+    // A browser engine writes segments of its own: the node's allowed list
+    // does not change for one engine, so the refusals are dropped here.
+    const image = stripRefusedSegments(
+      await encodeUnder(await draw(bitmap, MAX_IMAGE_SIDE), MAX_IMAGE_BYTES),
+    );
+    const thumbnail = stripRefusedSegments(
+      await encodeUnder(await draw(bitmap, MAX_THUMB_SIDE), MAX_THUMB_BYTES),
+    );
     return { image, thumbnail, preview: dataUrl("image/jpeg", thumbnail) };
   } finally {
     bitmap.close();

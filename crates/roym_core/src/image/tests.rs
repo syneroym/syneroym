@@ -337,3 +337,19 @@ fn each_media_type_spells_its_wire_name() {
     assert_eq!(MediaType::Png.as_str(), "image/png");
     assert_eq!(MediaType::Webp.as_str(), "image/webp");
 }
+
+#[test]
+fn each_browser_engines_output_passes_the_walk() {
+    // The Hub redraws every picked file before it uploads it. These are the
+    // bytes two engines wrote for the demo story's photo, after the Hub's own
+    // segment filter, so the node's allowed list and the browser's output are
+    // proven to meet.
+    for (name, bytes) in [
+        ("chromium", include_bytes!("tests/engine-chromium.jpg").as_slice()),
+        ("webkit", include_bytes!("tests/engine-webkit.jpg").as_slice()),
+    ] {
+        let scanned = scan(bytes).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        assert_eq!(scanned.media_type, MediaType::Jpeg, "{name}");
+        assert!(scanned.width > 0 && scanned.height > 0, "{name}");
+    }
+}

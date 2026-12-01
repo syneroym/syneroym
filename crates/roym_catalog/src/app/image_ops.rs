@@ -19,8 +19,8 @@ use syneroym_roym_core::{
     disclosure::{decode_base64url, encode_base64url},
     envelope::Response,
     image::{
-        self, ImageError, ImageRef, MAX_IMAGE_BYTES, MAX_IMAGE_PARTS, MAX_THUMB_BYTES, MediaType,
-        READ_PART_BYTES, Scanned,
+        self, IMAGE_PART_BYTES, ImageError, ImageRef, MAX_IMAGE_BYTES, MAX_IMAGE_PARTS,
+        MAX_THUMB_BYTES, MediaType, READ_PART_BYTES, Scanned,
     },
     method::{
         Reply,
@@ -165,7 +165,7 @@ pub(crate) async fn image_part<H: AppHost>(
         Ok(b) => b,
         Err(_) => return Err(Response::invalid_params("a part is not unpadded base64url")),
     };
-    if bytes.is_empty() || bytes.len() > image::IMAGE_PART_BYTES {
+    if bytes.is_empty() || bytes.len() > IMAGE_PART_BYTES {
         return Err(image_too_large("part"));
     }
     if let Err(e) = ensure_images(host).await {

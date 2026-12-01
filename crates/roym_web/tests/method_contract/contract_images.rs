@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 pub(crate) use syneroym_roym_core::image::{IMAGE_PART_BYTES, READ_PART_BYTES};
 use syneroym_roym_core::{
     backup::{Bundle, SectionDigest},
-    disclosure::encode_base64url,
+    disclosure::{decode_base64url, encode_base64url},
     services,
 };
 
@@ -112,7 +112,7 @@ async fn shop_bytes(h: &Harness, hash: &str) -> Result<Vec<u8>, Value> {
             return Err(error.clone());
         }
         let data: String = serde_json::from_value(w["result"]["data"].clone()).unwrap();
-        let bytes = syneroym_roym_core::disclosure::decode_base64url(&data).unwrap();
+        let bytes = decode_base64url(&data).unwrap();
         offset += bytes.len() as u64;
         out.extend(bytes);
         if w["result"]["done"].as_bool() == Some(true) {
@@ -140,7 +140,7 @@ async fn an_image_round_trips_in_parts() {
             both_rpc(&h, "intent.image-get", json!({ "hash": hash, "offset": offset })).await;
         assert_eq!(w, n);
         let data: String = serde_json::from_value(w["result"]["data"].clone()).unwrap();
-        let bytes = syneroym_roym_core::disclosure::decode_base64url(&data).unwrap();
+        let bytes = decode_base64url(&data).unwrap();
         assert!(bytes.len() <= READ_PART_BYTES);
         offset += bytes.len() as u64;
         joined.extend(bytes);
@@ -249,7 +249,7 @@ async fn a_draft_image_is_read_by_the_owner() {
     let hash = reference["hash"].as_str().unwrap();
     let (w, _) = both_rpc(&h, "intent.image-get", json!({ "hash": hash, "offset": 0 })).await;
     let data: String = serde_json::from_value(w["result"]["data"].clone()).unwrap();
-    assert_eq!(syneroym_roym_core::disclosure::decode_base64url(&data).unwrap(), image);
+    assert_eq!(decode_base64url(&data).unwrap(), image);
 }
 
 #[tokio::test]
@@ -523,7 +523,7 @@ async fn shop_image_never_reads_past_the_stored_size() {
     let (w, n) = shop(&h, json!({ "hash": hash, "offset": 0 })).await;
     assert_eq!(w["result"]["bytes"], json!(image.len()));
     let data: String = serde_json::from_value(w["result"]["data"].clone()).unwrap();
-    let bytes = syneroym_roym_core::disclosure::decode_base64url(&data).unwrap();
+    let bytes = decode_base64url(&data).unwrap();
     assert_eq!(bytes.len(), READ_PART_BYTES);
     assert_eq!(w["result"]["done"], false);
     assert_eq!(w, n);

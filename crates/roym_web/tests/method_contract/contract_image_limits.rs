@@ -2,14 +2,14 @@
 //! thumbnail, a read part, and a read at the end of an image.
 
 use serde_json::{Value, json};
-use syneroym_roym_core::disclosure::encode_base64url;
+use syneroym_roym_core::disclosure::{decode_base64url, encode_base64url};
 
 use super::{
     contract_images::{
         IMAGE_PART_BYTES, READ_PART_BYTES, code, jpeg, jpeg_of_size, part, put, save_offering,
         save_offering_with,
     },
-    fixtures::both_rpc,
+    fixtures::{both_rpc, enrol_signing},
     helpers::{Harness, harness},
 };
 
@@ -69,7 +69,7 @@ async fn a_thumbnail_of_exactly_the_limit_is_accepted_and_one_more_byte_is_not()
 #[tokio::test]
 async fn a_read_at_the_end_is_empty_and_one_byte_past_it_is_refused() {
     let h = harness().await;
-    super::fixtures::enrol_signing(&h, "catalog").await;
+    enrol_signing(&h, "catalog").await;
     let image = jpeg(2, 2);
     let (intent_id, hash, thumb_hash) = save_offering_with(&h, &image).await;
     let _ = intent_id;
@@ -96,7 +96,7 @@ async fn a_read_at_the_end_is_empty_and_one_byte_past_it_is_refused() {
 #[tokio::test]
 async fn a_full_read_part_and_a_one_byte_last_part_are_read_in_two_calls() {
     let h = harness().await;
-    super::fixtures::enrol_signing(&h, "catalog").await;
+    enrol_signing(&h, "catalog").await;
     let image = jpeg_of_size(2, 2, READ_PART_BYTES + 1);
     let (_, hash, _) = save_offering_with(&h, &image).await;
 
@@ -129,7 +129,7 @@ async fn _read_all(h: &Harness, hash: &str) -> Vec<u8> {
         let (w, _) =
             both_rpc(h, "intent.image-get", json!({ "hash": hash, "offset": offset })).await;
         let data = serde_json::from_value::<String>(w["result"]["data"].clone()).unwrap();
-        let bytes = syneroym_roym_core::disclosure::decode_base64url(&data).unwrap();
+        let bytes = decode_base64url(&data).unwrap();
         offset += bytes.len() as u64;
         out.extend(bytes);
         if w["result"]["done"].as_bool() == Some(true) {

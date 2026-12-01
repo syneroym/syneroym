@@ -19,7 +19,7 @@ use rustls::crypto::ring;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use syneroym_identity::Identity;
-use syneroym_roym_core::disclosure::encode_base64url;
+use syneroym_roym_core::disclosure::{decode_base64url, encode_base64url};
 
 mod common;
 
@@ -124,10 +124,8 @@ async fn read_from(node: &Node, shop_address: &str, hash: &str) -> Vec<u8> {
                 }),
             )
             .await;
-        let data = syneroym_roym_core::disclosure::decode_base64url(
-            answer["data"].as_str().expect("a part carries data"),
-        )
-        .expect("a part is base64url");
+        let data = decode_base64url(answer["data"].as_str().expect("a part carries data"))
+            .expect("a part is base64url");
         offset += data.len() as u64;
         out.extend(data);
         if answer["done"].as_bool() == Some(true) {
@@ -211,10 +209,7 @@ async fn a_two_megabyte_image_round_trips_in_four_parts() {
         let (answer, sent, answered) =
             node.rpc_sized("intent.image-get", json!({ "hash": hash, "offset": offset })).await;
         assert!(sent < HUB_ROUTE_LIMIT && answered < HUB_ROUTE_LIMIT, "{sent} / {answered}");
-        let data = syneroym_roym_core::disclosure::decode_base64url(
-            answer["result"]["data"].as_str().unwrap(),
-        )
-        .unwrap();
+        let data = decode_base64url(answer["result"]["data"].as_str().unwrap()).unwrap();
         offset += data.len() as u64;
         joined.extend(data);
         if answer["result"]["done"].as_bool() == Some(true) {

@@ -15,6 +15,8 @@ pub(crate) mod fixtures;
 #[allow(dead_code)]
 #[path = "dual_build_parity/helpers.rs"]
 mod helpers;
+#[path = "dual_build_parity/image_fixtures.rs"]
+pub(crate) mod image_fixtures;
 #[allow(dead_code)]
 #[path = "dual_build_parity/trust_fixtures.rs"]
 mod trust_fixtures;

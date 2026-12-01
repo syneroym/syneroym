@@ -10,6 +10,8 @@ pub(crate) mod deal_fixtures;
 pub(crate) mod fixtures;
 #[path = "dual_build_parity/helpers.rs"]
 pub(crate) mod helpers;
+#[path = "dual_build_parity/image_fixtures.rs"]
+pub(crate) mod image_fixtures;
 #[path = "dual_build_parity/trust_fixtures.rs"]
 pub(crate) mod trust_fixtures;
 #[path = "dual_build_parity/trust_harness.rs"]
