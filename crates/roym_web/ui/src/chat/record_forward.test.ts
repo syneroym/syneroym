@@ -155,6 +155,25 @@ describe("the record-forward body", () => {
     expect(box.querySelector(".record-forward-status-line")?.textContent).toBe("open");
   });
 
+  it("does not show a verified want", async () => {
+    stubRpc((method) => {
+      if (method === "intent.verify") {
+        return { result: { verified: true, payload: { kind: "want", title: "Need rice" } } };
+      }
+      throw new Error(`unexpected ${method}`);
+    });
+    const box = recordForwardBlock({
+      record_forward_version: 1,
+      record_type: "intent",
+      envelope: ENVELOPE,
+    });
+    await vi.waitFor(() =>
+      expect(box.querySelector(".record-forward-want-not-shown")).not.toBeNull(),
+    );
+    expect(box.querySelector(".record-forward-title")).toBeNull();
+    expect(box.textContent).toContain("stays on its owner's node");
+  });
+
   it("draws a received profile from its verdict", async () => {
     stubRpc((method) => {
       if (method === "profile.verify-envelope") {

@@ -129,7 +129,7 @@ describe("the listing list", () => {
     expect(options.map((o) => o.textContent)).toEqual(UNITS.map((u) => unitLabel(u)));
   });
 
-  it("sends the ticked payment methods in list order and chosen categories on save", async () => {
+  it("sends the price and the accepted money in list order on save", async () => {
     let savedParams: Record<string, unknown> | undefined;
     stubRpc({
       "intent.list": () => ({ intents: [] }),
@@ -142,7 +142,7 @@ describe("the listing list", () => {
     await renderListings(host);
 
     // Verify all payment methods are present as checkboxes
-    const methodBoxes = [...host.querySelectorAll<HTMLInputElement>(".payment-methods input[type='checkbox']")];
+    const methodBoxes = [...host.querySelectorAll<HTMLInputElement>(".accepts-methods input[type='checkbox']")];
     expect(methodBoxes.map((b) => b.value)).toEqual([...PAYMENT_METHODS]);
 
     const title = host.querySelector<HTMLInputElement>(".listing-title-input")!;
@@ -155,16 +155,19 @@ describe("the listing list", () => {
     const opt = host.querySelector<HTMLButtonElement>('.picker-option[data-code="plumbing"]')!;
     opt.click();
 
-    // Enable payment block
-    const payBlock = host.querySelector(".block-payment")!;
-    const payEnabled = payBlock.querySelector<HTMLInputElement>(".block-enabled")!;
-    payEnabled.checked = true;
-    const amountInput = payBlock.querySelector<HTMLInputElement>(".payment-amount-input")!;
+    // Enable the price block and the money entry.
+    const priceBlock = host.querySelector(".block-price")!;
+    const priceEnabled = priceBlock.querySelector<HTMLInputElement>(".block-enabled")!;
+    priceEnabled.checked = true;
+    const amountInput = priceBlock.querySelector<HTMLInputElement>(".price-amount-input")!;
     amountInput.value = "10.00";
+    const acceptsBlock = host.querySelector(".block-accepts")!;
+    acceptsBlock.querySelector<HTMLInputElement>(".accepts-currency-toggle")!.checked = true;
+    acceptsBlock.querySelector<HTMLInputElement>(".accepts-payee-input")!.value = "A. Gardener";
 
     // Tick upi and cash out of order
-    const upiBox = payBlock.querySelector<HTMLInputElement>(".payment-method-upi")!;
-    const cashBox = payBlock.querySelector<HTMLInputElement>(".payment-method-cash")!;
+    const upiBox = acceptsBlock.querySelector<HTMLInputElement>(".accepts-method-upi")!;
+    const cashBox = acceptsBlock.querySelector<HTMLInputElement>(".accepts-method-cash")!;
     upiBox.checked = true;
     cashBox.checked = true;
 
@@ -173,8 +176,11 @@ describe("the listing list", () => {
     await vi.waitFor(() => expect(savedParams).toBeDefined());
 
     expect(savedParams!.categories).toEqual(["plumbing"]);
-    const payment = savedParams!.payment as Record<string, unknown>;
-    expect(payment.methods).toEqual(["cash", "upi"]);
+    const price = savedParams!.price as Record<string, unknown>;
+    expect(price.amount_minor).toBe(1000);
+    expect(savedParams!.accepts).toEqual([
+      { kind: "currency", methods: ["cash", "upi"], payee: "A. Gardener" },
+    ]);
   });
 
   it("status select has class listing-status-select and translation rows add/remove/cap at 4", async () => {

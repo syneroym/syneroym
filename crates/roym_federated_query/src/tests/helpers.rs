@@ -9,12 +9,14 @@ use syneroym_app_host::{
 };
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
+    area::Area,
     deal::LocalText,
     directory::{AreaMatch, SearchHit},
     intent::{
-        Acceptance, DEFAULT_INSTANT_CAP, INTENT_VERSION, IntentPayload, IntentStatus,
-        IntentTranslation, IntentVerdict, OfferingDealTerms, OpenTo, PaymentModel, PaymentTerms,
-        RelationshipTerms, derive_intent_id, verify_envelope,
+        AcceptEntry, Acceptance, Budget, DEFAULT_INSTANT_CAP, GiveEntry, INTENT_VERSION,
+        IntentKind, IntentPayload, IntentStatus, IntentTranslation, IntentVerdict,
+        OfferingDealTerms, OpenTo, PaymentModel, Price, RelationshipTerms, WantTerms,
+        derive_intent_id, verify_envelope,
     },
     lang::LangTag,
     membership::{
@@ -25,6 +27,7 @@ use syneroym_roym_core::{
     record::{
         RECORD_INTENT, RECORD_MEMBERSHIP_CREDENTIAL, RECORD_MODERATION_DECISION, RECORD_REVOCATION,
     },
+    transaction::TimeWindow,
 };
 use syneroym_signed_record::{Envelope, RecordDraft};
 
@@ -83,15 +86,41 @@ pub fn sign_test_offering(slug: &str, title: &str, now: u64) -> (String, String,
     sign_test_offering_with_issuer(&key, &issuer, slug, title, now)
 }
 
+/// Sign one payload as an intent record and return its ids and envelope.
+fn sign_payload(
+    key: &Identity,
+    issuer: &str,
+    intent_id: String,
+    payload: IntentPayload,
+    now: u64,
+) -> (String, String, String) {
+    let draft = RecordDraft {
+        version: INTENT_VERSION,
+        record_type: RECORD_INTENT.to_string(),
+        subject: intent_id.clone(),
+        payload: serde_json::to_value(&payload).unwrap(),
+        expires_at_secs: None,
+        supersedes: None,
+    };
+    let (mut env, bytes) = Envelope::unsigned(draft, issuer.to_string(), None, now).unwrap();
+    let sig = z32::encode(&key.sign(&bytes).to_bytes());
+    env.attach_signature(sig).unwrap();
+    let envelope_json = env.to_json().unwrap();
+    let verdict: IntentVerdict = verify_envelope(&envelope_json, now);
+    let record_id = verdict.record_id.unwrap();
+    (intent_id, record_id, envelope_json)
+}
+
 /// An offering that `as_listed_ready` accepts: a fixed price, tax included,
 /// and the deal terms a quote needs.
 pub fn sign_ready_offering(slug: &str, title: &str, now: u64) -> (String, String, String) {
     let key = Identity::generate().unwrap();
     let issuer = substrate::derive_did_key(&key.public_key());
-    let intent_id = derive_intent_id(&issuer, slug).unwrap();
+    let intent_id = derive_intent_id(&issuer, IntentKind::Offer, slug).unwrap();
     let text = |body: &str| LocalText::plain(LangTag::parse_canonical("en").unwrap(), body);
     let payload = IntentPayload {
         intent_id: intent_id.clone(),
+        kind: IntentKind::Offer,
         slug: slug.to_string(),
         title: title.to_string(),
         summary: format!("Summary {slug}"),
@@ -99,18 +128,21 @@ pub fn sign_ready_offering(slug: &str, title: &str, now: u64) -> (String, String
         translations: Vec::new(),
         categories: vec!["services".to_string()],
         conversation_address: format!("{issuer}#conv"),
+        shop_address: None,
         status: IntentStatus::Active,
         extension: None,
         booking: None,
-        payment: Some(PaymentTerms {
+        price: Some(Price {
             currency: "EUR".to_string(),
             model: PaymentModel::Fixed,
             amount_minor: Some(3_500),
             tax_included: true,
             fees_minor: None,
+        }),
+        accepts: vec![AcceptEntry::Currency {
             methods: vec!["cash".to_string()],
             payee: "A. Provider".to_string(),
-        }),
+        }],
         product: None,
         service: None,
         location: None,
@@ -126,22 +158,97 @@ pub fn sign_ready_offering(slug: &str, title: &str, now: u64) -> (String, String
             quote_valid_secs: 3_600,
             payment_timing: None,
         }),
+        want: None,
     };
-    let draft = RecordDraft {
-        version: INTENT_VERSION,
-        record_type: RECORD_INTENT.to_string(),
-        subject: intent_id.clone(),
-        payload: serde_json::to_value(&payload).unwrap(),
-        expires_at_secs: None,
-        supersedes: None,
+    sign_payload(&key, &issuer, intent_id, payload, now)
+}
+
+/// An active offering with a fixed price but no `currency` accept entry, so
+/// nobody can agree it as listed.
+pub fn sign_offering_without_money(slug: &str, title: &str, now: u64) -> (String, String, String) {
+    let key = Identity::generate().unwrap();
+    let issuer = substrate::derive_did_key(&key.public_key());
+    let intent_id = derive_intent_id(&issuer, IntentKind::Offer, slug).unwrap();
+    let payload = IntentPayload {
+        intent_id: intent_id.clone(),
+        kind: IntentKind::Offer,
+        slug: slug.to_string(),
+        title: title.to_string(),
+        summary: format!("Summary {slug}"),
+        lang: LangTag::parse_canonical("en").expect("valid tag"),
+        translations: Vec::new(),
+        categories: vec!["services".to_string()],
+        conversation_address: format!("{issuer}#conv"),
+        shop_address: None,
+        status: IntentStatus::Active,
+        extension: None,
+        booking: None,
+        price: Some(Price {
+            currency: "EUR".to_string(),
+            model: PaymentModel::Fixed,
+            amount_minor: Some(3_500),
+            tax_included: true,
+            fees_minor: None,
+        }),
+        accepts: Vec::new(),
+        product: None,
+        service: None,
+        location: None,
+        relationship: None,
+        service_record: None,
+        acceptance: Acceptance::default(),
+        not_limited: false,
+        instant_cap: DEFAULT_INSTANT_CAP,
+        deal_terms: None,
+        want: None,
     };
-    let (mut env, bytes) = Envelope::unsigned(draft, issuer, None, now).unwrap();
-    let sig = z32::encode(&key.sign(&bytes).to_bytes());
-    env.attach_signature(sig).unwrap();
-    let envelope_json = env.to_json().unwrap();
-    let verdict: IntentVerdict = verify_envelope(&envelope_json, now);
-    let record_id = verdict.record_id.unwrap();
-    (intent_id, record_id, envelope_json)
+    sign_payload(&key, &issuer, intent_id, payload, now)
+}
+
+/// A signed want, for the tests that need a record a directory must refuse.
+pub fn sign_test_want(slug: &str, title: &str, now: u64) -> (String, String, String) {
+    let key = Identity::generate().unwrap();
+    let issuer = substrate::derive_did_key(&key.public_key());
+    let intent_id = derive_intent_id(&issuer, IntentKind::Want, slug).unwrap();
+    let payload = IntentPayload {
+        intent_id: intent_id.clone(),
+        kind: IntentKind::Want,
+        slug: slug.to_string(),
+        title: title.to_string(),
+        summary: format!("Summary {slug}"),
+        lang: LangTag::parse_canonical("en").expect("valid tag"),
+        translations: Vec::new(),
+        categories: vec!["groceries".to_string()],
+        conversation_address: format!("{issuer}#conv"),
+        shop_address: None,
+        status: IntentStatus::Active,
+        extension: None,
+        booking: None,
+        price: None,
+        accepts: Vec::new(),
+        product: None,
+        service: None,
+        location: None,
+        relationship: None,
+        service_record: None,
+        acceptance: Acceptance::default(),
+        not_limited: false,
+        instant_cap: DEFAULT_INSTANT_CAP,
+        deal_terms: None,
+        want: Some(WantTerms {
+            description: LocalText::plain(
+                LangTag::parse_canonical("en").expect("lang"),
+                "Need a bag of rice".to_string(),
+            ),
+            required_attributes: Vec::new(),
+            area: Area::Named { label: "Market".to_string(), code: None },
+            window: TimeWindow { earliest_secs: now + 60, latest_secs: now + 1_200 },
+            closes_at_secs: now + 86_400,
+            gives: vec![GiveEntry::Currency { methods: vec!["cash".to_string()] }],
+            budget: Some(Budget { currency: "INR".to_string(), max_minor: 50_000 }),
+        }),
+    };
+    sign_payload(&key, &issuer, intent_id, payload, now)
 }
 
 pub fn sign_test_offering_with_translation(
@@ -157,6 +264,9 @@ pub fn sign_test_offering_with_translation(
         lang: LangTag::parse_canonical(tr_lang).expect("valid tr tag"),
         title: tr_title.to_string(),
         summary: format!("Summary {tr_title}"),
+        includes: None,
+        excludes: None,
+        prerequisites: None,
     }];
     sign_test_offering_with_issuer_and_translations(&key, &issuer, slug, title, translations, now)
 }
@@ -173,9 +283,10 @@ pub fn sign_max_payload_offering_with_issuer(
     title: &str,
     now: u64,
 ) -> (String, String, String) {
-    let intent_id = derive_intent_id(issuer, slug).unwrap();
+    let intent_id = derive_intent_id(issuer, IntentKind::Offer, slug).unwrap();
     let payload = IntentPayload {
         intent_id: intent_id.clone(),
+        kind: IntentKind::Offer,
         slug: slug.to_string(),
         title: title.to_string(),
         summary: max_escaping_summary(),
@@ -183,18 +294,21 @@ pub fn sign_max_payload_offering_with_issuer(
         translations: Vec::new(),
         categories: vec!["services".to_string()],
         conversation_address: format!("{issuer}#conv"),
+        shop_address: None,
         status: IntentStatus::Active,
         extension: None,
         booking: None,
-        payment: Some(PaymentTerms {
+        price: Some(Price {
             currency: "EUR".to_string(),
             model: PaymentModel::PerHour,
             amount_minor: Some(3500),
             tax_included: true,
             fees_minor: None,
+        }),
+        accepts: vec![AcceptEntry::Currency {
             methods: vec!["cash".to_string()],
             payee: "A. Provider".to_string(),
-        }),
+        }],
         product: None,
         service: None,
         location: None,
@@ -204,6 +318,7 @@ pub fn sign_max_payload_offering_with_issuer(
         not_limited: false,
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
+        want: None,
     };
     let mut payload_val = serde_json::to_value(&payload).unwrap();
     payload_val["description"] = serde_json::Value::String(String::new());
@@ -254,9 +369,10 @@ fn sign_test_offering_with_issuer_and_translations(
     translations: Vec<IntentTranslation>,
     now: u64,
 ) -> (String, String, String) {
-    let intent_id = derive_intent_id(issuer, slug).unwrap();
+    let intent_id = derive_intent_id(issuer, IntentKind::Offer, slug).unwrap();
     let payload = IntentPayload {
         intent_id: intent_id.clone(),
+        kind: IntentKind::Offer,
         slug: slug.to_string(),
         title: title.to_string(),
         summary: format!("Summary {slug}"),
@@ -264,18 +380,21 @@ fn sign_test_offering_with_issuer_and_translations(
         translations,
         categories: vec!["services".to_string()],
         conversation_address: format!("{issuer}#conv"),
+        shop_address: None,
         status: IntentStatus::Active,
         extension: None,
         booking: None,
-        payment: Some(PaymentTerms {
+        price: Some(Price {
             currency: "EUR".to_string(),
             model: PaymentModel::PerHour,
             amount_minor: Some(3500),
             tax_included: true,
             fees_minor: None,
+        }),
+        accepts: vec![AcceptEntry::Currency {
             methods: vec!["cash".to_string()],
             payee: "A. Provider".to_string(),
-        }),
+        }],
         product: None,
         service: None,
         location: None,
@@ -285,22 +404,9 @@ fn sign_test_offering_with_issuer_and_translations(
         not_limited: false,
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
+        want: None,
     };
-    let draft = RecordDraft {
-        version: INTENT_VERSION,
-        record_type: RECORD_INTENT.to_string(),
-        subject: intent_id.clone(),
-        payload: serde_json::to_value(&payload).unwrap(),
-        expires_at_secs: None,
-        supersedes: None,
-    };
-    let (mut env, bytes) = Envelope::unsigned(draft, issuer.to_string(), None, now).unwrap();
-    let sig = z32::encode(&key.sign(&bytes).to_bytes());
-    env.attach_signature(sig).unwrap();
-    let envelope_json = env.to_json().unwrap();
-    let verdict: IntentVerdict = verify_envelope(&envelope_json, now);
-    let record_id = verdict.record_id.unwrap();
-    (intent_id, record_id, envelope_json)
+    sign_payload(key, issuer, intent_id, payload, now)
 }
 
 pub fn canned_search_hit(

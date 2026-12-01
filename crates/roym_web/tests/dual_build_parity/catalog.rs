@@ -32,7 +32,9 @@ async fn scenario_38_offering_set_all_blocks_byte_identical_envelope_parity() {
     strip_volatile(&mut n);
     assert_eq!(w, n);
 
-    let expected = intent::derive_intent_id(&owner_did(), "hedge-trimming").unwrap();
+    let expected =
+        intent::derive_intent_id(&owner_did(), intent::IntentKind::Offer, "hedge-trimming")
+            .unwrap();
     assert_eq!(intent_id, expected);
 }
 
@@ -73,12 +75,12 @@ async fn scenario_40_offering_set_float_amount_refused_parity() {
     enrol_signing(&h, "catalog").await;
 
     let mut params = full_offering_params("hedge-trimming", "Hedge trimming");
-    params["payment"]["amount_minor"] = json!(3500.5);
+    params["price"]["amount_minor"] = json!(3500.5);
     let (w, n) = both_rpc(&h, "intent.set", params).await;
     assert_eq!(w, n);
     assert!(is_err(&w, -32602));
     assert_eq!(
-        w["error"]["data"]["field"], "payment.amount_minor",
+        w["error"]["data"]["field"], "price.amount_minor",
         "error data should name the rejected field: {w}"
     );
 }
@@ -293,7 +295,7 @@ async fn scenario_49_catalog_export_integrity_parity() {
         let bundle: Bundle = serde_json::from_value(side["result"].clone()).unwrap();
         bundle.check_integrity().expect("exported bundle integrity");
         let sections = &bundle.manifest.sections;
-        assert_eq!(sections["intents"].schema_version, 6);
+        assert_eq!(sections["intents"].schema_version, 7);
         assert!(!sections.contains_key("availability"), "slots are in the scheduling bundle");
     }
 

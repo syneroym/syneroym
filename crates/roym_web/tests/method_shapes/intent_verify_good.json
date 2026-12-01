@@ -1,9 +1,18 @@
 {
   "conversation_address": "string",
+  "intent_id": "string",
   "issued_at_secs": "number",
   "issuer": "string",
-  "intent_id": "string",
   "payload": {
+    "accepts": [
+      {
+        "kind": "currency",
+        "methods": [
+          "string"
+        ],
+        "payee": "string"
+      }
+    ],
     "booking": {
       "cancellation_window_secs": "number",
       "lead_time_secs": "number",
@@ -17,8 +26,9 @@
       "id": "string",
       "version": "number"
     },
-    "lang": "string",
     "intent_id": "string",
+    "kind": "offer",
+    "lang": "string",
     "location": {
       "address_disclosure": "string",
       "service_area": [
@@ -31,14 +41,10 @@
       ],
       "where": "at-receiver"
     },
-    "payment": {
+    "price": {
       "amount_minor": "number",
       "currency": "string",
-      "methods": [
-        "string"
-      ],
       "model": "string",
-      "payee": "string",
       "tax_included": "boolean"
     },
     "product": {

@@ -1,9 +1,6 @@
 use serde_json::{Value, json};
 use syneroym_roym_core::{
-    backup::{BUNDLE_MANIFEST_VERSION, Bundle},
-    chat::ROYM_MESSAGE_CONTENT_TYPE,
-    conversation::group::GROUP_RESTORED_NOTICE,
-    record::{Envelope, RECORD_BUNDLE_MANIFEST, RecordDraft},
+    backup::Bundle, chat::ROYM_MESSAGE_CONTENT_TYPE, conversation::group::GROUP_RESTORED_NOTICE,
 };
 use syneroym_rpc::ConversationHost;
 
@@ -544,21 +541,4 @@ async fn scenario_288_forwarding_a_forward_keeps_the_count_parity() {
         .map(|m| m["forward"]["forward_count"].as_i64().unwrap())
         .collect();
     assert_eq!(counts, vec![1, 1]);
-}
-
-fn resign_bundle(bundle: &mut Bundle, owner: &syneroym_identity::Identity, now_secs: u64) {
-    let payload = serde_json::to_value(&bundle.manifest).unwrap();
-    let draft = RecordDraft {
-        version: BUNDLE_MANIFEST_VERSION,
-        record_type: RECORD_BUNDLE_MANIFEST.to_string(),
-        subject: bundle.manifest.subject_did.clone(),
-        payload,
-        expires_at_secs: None,
-        supersedes: None,
-    };
-    let owner_did = syneroym_identity::substrate::derive_did_key(&owner.public_key());
-    let (mut env, bytes) = Envelope::unsigned(draft, owner_did, None, now_secs).unwrap();
-    let sig = z32::encode(&owner.sign(&bytes).to_bytes());
-    env.attach_signature(sig).unwrap();
-    bundle.manifest_signature = Some(env.to_json().unwrap());
 }

@@ -389,8 +389,8 @@ test.describe('Roym Hub', () => {
 
     await page.getByRole('button', { name: 'Listings' }).click();
     await page.locator('.listing-title-input').fill('Hedge trimming');
-    await page.locator('.block-payment .block-enabled').check();
-    await page.locator('.payment-amount-input').fill('35.50');
+    await page.locator('.block-price .block-enabled').check();
+    await page.locator('.price-amount-input').fill('35.50');
     // booking + service blocks on (their defaults are already valid)
     await page.locator('.block-booking .block-enabled').check();
     await page.locator('.block-service .block-enabled').check();
@@ -411,7 +411,7 @@ test.describe('Roym Hub', () => {
         return true;
       };
       expect(everyNumberIsInteger(params)).toBe(true);
-      expect((params as { payment: { amount_minor: number } }).payment.amount_minor).toBe(3550);
+      expect((params as { price: { amount_minor: number } }).price.amount_minor).toBe(3550);
     }
 
     // Reload: the listing is still there with its title and status.
@@ -517,8 +517,8 @@ test.describe('Roym Hub', () => {
     await page.getByRole('button', { name: 'Listings' }).click();
     const evil = '<img src=x onerror=window.listingEvil=true>';
     await page.locator('.listing-title-input').fill(`${evil} cleaning`);
-    await page.locator('.block-payment .block-enabled').check();
-    await page.locator('.payment-amount-input').fill('10');
+    await page.locator('.block-price .block-enabled').check();
+    await page.locator('.price-amount-input').fill('10');
     await page.locator('.save-listing').click();
     await expect(page.locator('.listing-save-result')).toContainText('Saved int_', { timeout: 15_000 });
 
@@ -748,8 +748,8 @@ test.describe('Roym Hub', () => {
     await page.getByRole('button', { name: 'Listings' }).click();
     await page.locator('.listing-title-input').fill('Over-the-limit listing');
     await page.locator('.listing-address-input').fill(DIRECTORY_DID!);
-    await page.locator('.block-payment .block-enabled').check();
-    await page.locator('.payment-amount-input').fill('30');
+    await page.locator('.block-price .block-enabled').check();
+    await page.locator('.price-amount-input').fill('30');
     await page.locator('.save-listing').click();
     await expect(page.locator('.listing-save-result')).toContainText('Saved int_', { timeout: 15_000 });
     const row = page.locator('.listing-row', { hasText: 'Over-the-limit listing' });
@@ -802,8 +802,8 @@ test.describe('Roym Hub', () => {
     // An active listing publishes.
     await page.locator('.listing-title-input').fill('Journey step S7 listing');
     await page.locator('.listing-address-input').fill(DIRECTORY_DID!);
-    await page.locator('.block-payment .block-enabled').check();
-    await page.locator('.payment-amount-input').fill('25');
+    await page.locator('.block-price .block-enabled').check();
+    await page.locator('.price-amount-input').fill('25');
     await page.locator('.save-listing').click();
     await expect(page.locator('.listing-save-result')).toContainText('Saved int_', { timeout: 15_000 });
     const active = page.locator('.listing-row', { hasText: 'Journey step S7 listing' });
@@ -815,8 +815,8 @@ test.describe('Roym Hub', () => {
     await page.locator('.listing-title-input').fill('Draft that cannot publish');
     await page.locator('.listing-address-input').fill(DIRECTORY_DID!);
     await page.locator('.listing-status-select').selectOption('draft');
-    await page.locator('.block-payment .block-enabled').check();
-    await page.locator('.payment-amount-input').fill('25');
+    await page.locator('.block-price .block-enabled').check();
+    await page.locator('.price-amount-input').fill('25');
     await page.locator('.save-listing').click();
     await expect(page.locator('.listing-save-result')).toContainText('Saved int_', { timeout: 15_000 });
     const draft = page.locator('.listing-row', { hasText: 'Draft that cannot publish' });
@@ -1468,8 +1468,8 @@ test.describe('Roym Hub', () => {
     await page.locator('.listing-slug-input').fill('hedge-trimming');
     await pickCategory(page.locator('.listing-categories-input'), 'bicycle-repair');
     await page.locator('.listing-address-input').fill(DIRECTORY_DID!);
-    await page.locator('.block-payment .block-enabled').check();
-    await page.locator('.payment-amount-input').fill('40');
+    await page.locator('.block-price .block-enabled').check();
+    await page.locator('.price-amount-input').fill('40');
     await addListingTranslation(page, 'en', 'Hedge trimming');
     await page.locator('.save-listing').click();
     const saveResult = page.locator('.listing-save-result');

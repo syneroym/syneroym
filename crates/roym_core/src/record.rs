@@ -2,9 +2,9 @@
 //! product reads it through.
 
 pub use syneroym_signed_record::{
-    DelegationCertificate, EmptyRevocations, Envelope, RecordDraft, RevocationCheck, RevocationSet,
-    RevocationSource, RevocationStatus, SCOPE_RECORD_SIGNING, VerifiedRecord, VerifyError,
-    VerifyOptions, content_digest, verify, verify_json,
+    DelegationCertificate, EmptyRevocations, Envelope, MAX_PAYLOAD_BYTES, RecordDraft,
+    RevocationCheck, RevocationSet, RevocationSource, RevocationStatus, SCOPE_RECORD_SIGNING,
+    VerifiedRecord, VerifyError, VerifyOptions, content_digest, verify, verify_json,
 };
 
 /// Every record type this product produces, and the version each is

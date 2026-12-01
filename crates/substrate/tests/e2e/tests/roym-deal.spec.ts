@@ -391,7 +391,9 @@ test.describe('Roym deal screens', () => {
               verified: true,
               payload: {
                 intent_id: 'list_woodwork',
-                payment: { amount_minor: 50000, currency: 'INR', payee: 'did:key:author' },
+                kind: 'offer',
+                price: { amount_minor: 50000, currency: 'INR' },
+                accepts: [{ kind: 'currency', payee: 'did:key:author' }],
                 deal_terms: {
                   cancellation_terms: { lang: 'en', text: 'Listing cancellation' },
                   refund_terms: { lang: 'en', text: 'Listing refund' },

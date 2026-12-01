@@ -87,7 +87,16 @@ fn verify_single_source(
     let mut refused_count = 0u32;
 
     for hit in hits {
-        let verdict = intent::verify_envelope(&hit.envelope, now_secs);
+        let mut verdict = intent::verify_envelope(&hit.envelope, now_secs);
+        // A hit is an offering by contract. A hostile or broken directory can
+        // still return a want, so refuse it here instead of drawing it as an
+        // offering with no price.
+        if verdict.verified
+            && verdict.payload.as_ref().is_some_and(|p| p.kind == intent::IntentKind::Want)
+        {
+            verdict.verified = false;
+            verdict.reason = Some("not-an-offering".to_string());
+        }
         if verdict.verified {
             if verified_count >= MAX_STORED_PER_SOURCE {
                 continue;

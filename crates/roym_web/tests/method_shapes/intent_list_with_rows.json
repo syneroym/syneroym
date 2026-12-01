@@ -2,6 +2,7 @@
   "intents": [
     {
       "intent_id": "string",
+      "kind": "offer",
       "record_id": "string",
       "slug": "string",
       "status": "active",
@@ -11,6 +12,7 @@
     },
     {
       "intent_id": "string",
+      "kind": "offer",
       "record_id": "string",
       "slug": "string",
       "status": "withdrawn",

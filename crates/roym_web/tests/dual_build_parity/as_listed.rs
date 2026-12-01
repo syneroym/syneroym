@@ -133,18 +133,21 @@ fn peer_offering(key: &Identity, peer_did: &str, model: &str, now: u64) -> (Stri
     use syneroym_roym_core::{
         deal::LocalText,
         intent::{
-            self, AddressDisclosure, IntentPayload, IntentStatus, LocationTerms, OfferingDealTerms,
-            OpenTo, PaymentModel, PaymentTerms, RelationshipTerms, ServiceLocation,
+            self, AcceptEntry, AddressDisclosure, IntentKind, IntentPayload, IntentStatus,
+            LocationTerms, OfferingDealTerms, OpenTo, PaymentModel, Price, RelationshipTerms,
+            ServiceLocation,
         },
         lang::LangTag,
         record::{Envelope, RECORD_INTENT, RecordDraft},
     };
 
     let issuer = derive_did_key(&key.public_key());
-    let intent_id = intent::derive_intent_id(&issuer, "peer-hedges").expect("intent id");
+    let intent_id =
+        intent::derive_intent_id(&issuer, IntentKind::Offer, "peer-hedges").expect("intent id");
     let text = |body: &str| LocalText::plain(LangTag::parse_canonical("en").expect("lang"), body);
     let payload = IntentPayload {
         intent_id: intent_id.clone(),
+        kind: IntentKind::Offer,
         slug: "peer-hedges".to_string(),
         title: "Peer hedges".to_string(),
         summary: "Neat hedges.".to_string(),
@@ -152,10 +155,11 @@ fn peer_offering(key: &Identity, peer_did: &str, model: &str, now: u64) -> (Stri
         translations: Vec::new(),
         categories: vec!["gardening".to_string()],
         conversation_address: peer_did.to_string(),
+        shop_address: None,
         status: IntentStatus::Active,
         extension: None,
         booking: None,
-        payment: Some(PaymentTerms {
+        price: Some(Price {
             currency: "EUR".to_string(),
             model: match model {
                 "fixed" => PaymentModel::Fixed,
@@ -164,9 +168,11 @@ fn peer_offering(key: &Identity, peer_did: &str, model: &str, now: u64) -> (Stri
             amount_minor: Some(3_500),
             tax_included: true,
             fees_minor: None,
+        }),
+        accepts: vec![AcceptEntry::Currency {
             methods: vec!["cash".to_string()],
             payee: "A. Gardener".to_string(),
-        }),
+        }],
         product: None,
         service: None,
         location: Some(LocationTerms {
@@ -186,6 +192,7 @@ fn peer_offering(key: &Identity, peer_did: &str, model: &str, now: u64) -> (Stri
             payment_timing: None,
         }),
         service_record: None,
+        want: None,
     };
     let draft = RecordDraft {
         version: intent::INTENT_VERSION,
@@ -256,7 +263,7 @@ async fn scenario_259_deal_as_listed_status_parity() {
 
 /// An offering both nodes can agree as listed: no reserve hook, a fixed price,
 /// and the deal texts the tap shows.
-fn as_listed_offering_params(slug: &str, acceptance: &str, peer_did: &str) -> Value {
+pub(super) fn as_listed_offering_params(slug: &str, acceptance: &str, peer_did: &str) -> Value {
     json!({
         "slug": slug,
         "lang": "en",
@@ -264,14 +271,8 @@ fn as_listed_offering_params(slug: &str, acceptance: &str, peer_did: &str) -> Va
         "summary": "Neat hedges.",
         "categories": ["gardening"],
         "conversation_address": peer_did,
-        "payment": {
-            "currency": "EUR",
-            "model": "fixed",
-            "amount_minor": 3500,
-            "tax_included": true,
-            "methods": ["cash"],
-            "payee": "A. Gardener"
-        },
+        "price": { "currency": "EUR", "model": "fixed", "amount_minor": 3500, "tax_included": true },
+    "accepts": [{ "kind": "currency", "methods": ["cash"], "payee": "A. Gardener" }],
         "location": { "where": "at-giver", "address_disclosure": "on-agreement" },
         "relationship": { "open_to": "anyone" },
         "acceptance": acceptance,
@@ -329,7 +330,7 @@ fn thread_has_quote(thread: &Value) -> bool {
 
 /// Creates the offering on both stacks, delivers one as-listed enquiry to each,
 /// and returns the two enquiry record ids.
-async fn hold_as_listed_tap(
+pub(super) async fn hold_as_listed_tap(
     h: &Harness,
     peer: &Identity,
     conv: &str,

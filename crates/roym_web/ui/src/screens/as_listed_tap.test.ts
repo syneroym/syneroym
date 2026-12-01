@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MergedHit } from "../directory/search";
 import { activate } from "../i18n/i18n";
+import { RpcError } from "../rpc";
 import { stubRpc } from "../testing/stub-rpc";
 import { fakeEngine } from "../testing/translation";
 import { setTargetsForTest } from "../translation/translation";
@@ -27,14 +28,15 @@ const HIT = {
 
 const PAYLOAD = {
   intent_id: "int_1",
+  kind: "offer",
   lang: "en",
   acceptance: "confirm-first",
-  payment: {
+  price: {
     currency: "EUR",
     model: "fixed",
     amount_minor: 3500,
-    payee: "A. Gardener",
   },
+  accepts: [{ kind: "currency", methods: ["cash"], payee: "A. Gardener" }],
   deal_terms: {
     cancellation_terms: { lang: "en", text: "Free until 24 hours before" },
     refund_terms: { lang: "en", text: "Full refund" },
@@ -160,5 +162,62 @@ describe("agree as listed tap", () => {
     renderAsListedTap(host, HIT, "run", async () => {});
     await vi.waitFor(() => expect(host.textContent).toContain("Ask first"));
     expect(host.querySelector("button.as-listed-send")).toBeNull();
+  });
+
+  it("says not complete when the offering takes no currency", async () => {
+    stubRpc({
+      "directory.run-envelope": () => ({ envelope: "{}" }),
+      "intent.verify": () => ({
+        verified: true,
+        payload: { ...PAYLOAD, accepts: [] },
+      }),
+    });
+    const host = document.createElement("div");
+    renderAsListedTap(host, HIT, "run", async () => {});
+    await vi.waitFor(() =>
+      expect(host.textContent).toContain("cannot be agreed as listed"),
+    );
+    expect(host.querySelector("button.as-listed-send")).toBeNull();
+  });
+
+  it("says not complete when the currency entry has no payee", async () => {
+    stubRpc({
+      "directory.run-envelope": () => ({ envelope: "{}" }),
+      "intent.verify": () => ({
+        verified: true,
+        payload: {
+          ...PAYLOAD,
+          accepts: [{ kind: "currency", methods: ["cash"], payee: "  " }],
+        },
+      }),
+    });
+    const host = document.createElement("div");
+    renderAsListedTap(host, HIT, "run", async () => {});
+    await vi.waitFor(() =>
+      expect(host.textContent).toContain("cannot be agreed as listed"),
+    );
+    expect(host.querySelector("button.as-listed-send")).toBeNull();
+  });
+
+  it("shows not complete when the node refuses no-currency-accepted", async () => {
+    stubRpc({
+      "directory.run-envelope": () => ({ envelope: "{}" }),
+      "intent.verify": () => ({ verified: true, payload: PAYLOAD }),
+      "conversation.open": () => ({ conversation_id: "conv_1" }),
+      "enquiry.set": () =>
+        new RpcError(-32602, "as-listed-not-complete: no-currency-accepted", "Other", {
+          code: "as-listed-not-complete",
+          reason: "no-currency-accepted",
+        }),
+    });
+    const host = document.createElement("div");
+    renderAsListedTap(host, HIT, "run", async () => {});
+    await vi.waitFor(() => expect(host.querySelector("button.as-listed-send")).not.toBeNull());
+    host.querySelector<HTMLButtonElement>("button.as-listed-send")!.click();
+    await vi.waitFor(() =>
+      expect(host.querySelector(".as-listed-send-error")?.textContent).toBe(
+        "This offering cannot be agreed as listed. Ask the owner for an offer.",
+      ),
+    );
   });
 });

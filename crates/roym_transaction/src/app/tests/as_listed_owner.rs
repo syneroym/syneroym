@@ -18,7 +18,7 @@ use syneroym_roym_core::{
 use z32;
 
 use super::{
-    as_listed_fixture::{CONVERSATION, consent, offering, sign_offering},
+    as_listed_fixture::{CONVERSATION, consent, offering, sign_offering, want_offering},
     fixture,
 };
 use crate::app::{
@@ -39,6 +39,7 @@ fn stub_catalog(host: &TestHost, envelope: &str, record_id: &str, intent_id: &st
         "envelope": envelope,
         "record_id": record_id,
         "intent_id": intent_id,
+        "kind": "offer",
         "status": status,
         "updated_at_secs": 0,
     })
@@ -657,8 +658,8 @@ async fn a_changed_offering_answers_from_the_current_version() {
     .expect("tapped terms");
 
     let mut changed = tapped.clone();
-    let payment = changed.payment.as_mut().expect("payment terms");
-    payment.amount_minor = Some(9_900);
+    let price = changed.price.as_mut().expect("price terms");
+    price.amount_minor = Some(9_900);
     let (envelope, changed) = sign_offering(&f.master, changed, now + 10);
     let record_id = intent::verify_envelope(&envelope, now + 10).record_id.expect("intent record");
     stub_catalog(&f.host, &envelope, &record_id, &changed.intent_id, "active");
@@ -739,4 +740,30 @@ async fn the_answer_quotes_a_slot_without_reserving_it() {
         0,
         "the answer reserves nothing; the writer decides later"
     );
+}
+
+#[tokio::test]
+async fn quote_from_offering_refuses_a_want() {
+    let f = fixture();
+    let now = f.host.now();
+    let peer = Identity::generate().expect("peer");
+    let (envelope, payload) = sign_offering(&f.master, want_offering(now), now);
+    let verdict = intent::verify_envelope(&envelope, now);
+    assert!(verdict.verified, "{:?}", verdict.reason);
+    let record_id = verdict.record_id.expect("want record id");
+    stub_catalog(&f.host, &envelope, &record_id, &payload.intent_id, "active");
+    let (env, enquiry_payload) =
+        enquiry(&peer, &payload.intent_id, consent(&record_id, now + 3_600), 1, now);
+    let enquiry_record = hold(&f, &env, &enquiry_payload, now, &f.master_did).await;
+
+    let err = answer_from_offering_at(
+        &f.host,
+        FromOfferingInput { enquiry_record_id: enquiry_record },
+        now,
+    )
+    .await
+    .expect_err("a want is not an offering");
+    let data = err.error.expect("error").data.expect("data");
+    assert_eq!(data["code"], "as-listed-waiting");
+    assert_eq!(data["reason"], "not-an-offering");
 }

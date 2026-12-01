@@ -39,7 +39,6 @@ async fn scenario_245_search_by_extension_parity() {
     let mut plain = full_offering_params("hedge-plain-245", "Plain hedges");
     plain.as_object_mut().unwrap().remove("extension");
     plain.as_object_mut().unwrap().remove("booking");
-    plain.as_object_mut().unwrap().remove("payment");
     publish(&h, plain).await;
 
     assert_eq!(hit_ids(&h, json!({})).await.len(), 3);

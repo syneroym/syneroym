@@ -1,6 +1,5 @@
 use std::cmp::Reverse;
 
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use syneroym_app_host::{
     AppDataLayer, AppHost, AppSigning,
@@ -14,8 +13,7 @@ use syneroym_roym_core::{
     deal::{DealError, ExtensionRef},
     envelope::Response,
     extension,
-    intent::{self, IntentPayload, IntentStatus, IntentTranslation, IntentVerdict},
-    lang::LangTag,
+    intent::{self, IntentError, IntentKind, IntentPayload, IntentStatus, IntentVerdict},
     method::{
         EnvelopeHistoryOutput, Reply, SiblingError, VerifyInput, call_sibling,
         catalog::{IntentGetOutput, IntentKeyInput},
@@ -32,12 +30,20 @@ use syneroym_roym_core::{
 
 use super::{INTENT_HISTORY, INTENTS, PUBLICATIONS, ensure_coll, ensure_intents, idx, limits};
 
-/// The pointer row `offerings/<intent_id>`.
+mod checks;
+mod input;
+
+pub use input::{
+    IntentListInput, IntentListItem, IntentListOutput, IntentWriteOutput, SetIntentInput,
+};
+
+/// The pointer row `intents/<intent_id>`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct IntentRow {
     envelope: String,
     record_id: String,
     intent_id: String,
+    kind: IntentKind,
     slug: String,
     status: IntentStatus,
     updated_at_secs: u64,
@@ -77,83 +83,6 @@ async fn address_from_profile<H: AppHost>(host: &H) -> Result<Option<String>, St
     let env = Envelope::from_json(&record.envelope).map_err(|e| e.to_string())?;
     let payload: ProfilePayload = serde_json::from_value(env.payload).map_err(|e| e.to_string())?;
     Ok(Some(payload.conversation_address))
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SetIntentInput {
-    pub slug: Option<String>,
-    pub title: String,
-    #[serde(default)]
-    pub summary: String,
-    pub lang: LangTag,
-    #[serde(default)]
-    pub translations: Vec<IntentTranslation>,
-    #[serde(default)]
-    pub categories: Vec<String>,
-    pub conversation_address: Option<String>,
-    pub status: Option<IntentStatus>,
-    #[serde(default)]
-    pub extension: Option<ExtensionRef>,
-    #[serde(default)]
-    pub booking: Option<intent::BookingTerms>,
-    #[serde(default)]
-    pub payment: Option<intent::PaymentTerms>,
-    #[serde(default)]
-    pub product: Option<intent::ProductDetail>,
-    #[serde(default)]
-    pub service: Option<intent::ServiceDetail>,
-    #[serde(default)]
-    pub location: Option<intent::LocationTerms>,
-    #[serde(default)]
-    pub relationship: Option<intent::RelationshipTerms>,
-    #[serde(default)]
-    pub service_record: Option<intent::ServiceRecordTerms>,
-    #[serde(default)]
-    pub acceptance: intent::Acceptance,
-    #[serde(default)]
-    pub not_limited: bool,
-    #[serde(default = "default_instant_cap")]
-    pub instant_cap: u16,
-    #[serde(default)]
-    pub deal_terms: Option<intent::OfferingDealTerms>,
-}
-
-fn default_instant_cap() -> u16 {
-    intent::DEFAULT_INSTANT_CAP
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct IntentWriteOutput {
-    pub intent_id: String,
-    pub record_id: String,
-    pub version_count: u64,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct IntentListInput {
-    pub status: Option<IntentStatus>,
-    #[serde(default)]
-    pub offset: Option<u64>,
-    #[serde(default)]
-    pub limit: Option<u64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct IntentListItem {
-    pub intent_id: String,
-    pub slug: String,
-    pub title: String,
-    pub status: IntentStatus,
-    pub record_id: String,
-    pub updated_at_secs: u64,
-    pub version_count: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct IntentListOutput {
-    pub intents: Vec<IntentListItem>,
 }
 
 async fn resolve_principal_and_owner<H: AppHost>(
@@ -237,7 +166,7 @@ async fn sign_offering_draft<H: AppHost>(
     supersedes: Option<String>,
     principal: Principal,
     owner: &str,
-) -> Result<(String, String), Response> {
+) -> Result<(String, String, u64), Response> {
     let payload_json = match serde_json::to_string(payload) {
         Ok(s) => s,
         Err(e) => return Err(Response::internal_error(e.to_string())),
@@ -271,7 +200,7 @@ async fn sign_offering_draft<H: AppHost>(
         Ok(id) => id,
         Err(e) => return Err(Response::internal_error(e.to_string())),
     };
-    Ok((envelope_json, record_id))
+    Ok((envelope_json, record_id, envelope.issued_at_secs))
 }
 
 async fn persist_offering_records<H: AppHost>(
@@ -294,6 +223,7 @@ async fn persist_offering_records<H: AppHost>(
         envelope: envelope_json.clone(),
         record_id: record_id.to_string(),
         intent_id: payload.intent_id.clone(),
+        kind: payload.kind,
         slug: payload.slug.clone(),
         status: payload.status,
         updated_at_secs: now,
@@ -370,16 +300,7 @@ async fn write_version<H: AppHost>(
         Err(resp) => return Err(resp),
     };
 
-    if let Err(e) = payload.validate() {
-        let response = Response::invalid_params(e.to_string());
-        return Err(match (e.code(), e.reason()) {
-            (Some(code), Some(reason)) => {
-                response.with_data(json!({ "code": code, "reason": reason }))
-            }
-            (Some(code), None) => response.with_data(json!({ "code": code })),
-            (None, _) => response,
-        });
-    }
+    checks::before_signing(&payload, now)?;
 
     let prior = match load_intent_row(host, &payload.intent_id).await {
         Ok(r) => r,
@@ -392,8 +313,9 @@ async fn write_version<H: AppHost>(
         check_and_prune_publication_limits(host, now).await?;
     }
 
-    let (envelope_json, record_id) =
+    let (envelope_json, record_id, issued_at_secs) =
         sign_offering_draft(host, &payload, supersedes, principal, &owner).await?;
+    checks::after_signing(&payload, issued_at_secs)?;
 
     persist_offering_records(
         host,
@@ -426,7 +348,7 @@ async fn build_payload<H: AppHost>(
             }
         },
     };
-    let intent_id = match intent::derive_intent_id(owner, &slug) {
+    let intent_id = match intent::derive_intent_id(owner, p.kind, &slug) {
         Ok(id) => id,
         Err(e) => return Err(Response::internal_error(e.to_string())),
     };
@@ -449,6 +371,7 @@ async fn build_payload<H: AppHost>(
     let prior_status = load_intent_row(host, &intent_id).await.ok().flatten().map(|r| r.status);
     Ok(IntentPayload {
         intent_id,
+        kind: p.kind,
         slug,
         title: p.title,
         summary: p.summary,
@@ -456,23 +379,27 @@ async fn build_payload<H: AppHost>(
         translations: p.translations,
         categories: p.categories,
         conversation_address: address,
+        shop_address: p.shop_address,
         status: forced_status.or(p.status).or(prior_status).unwrap_or(IntentStatus::Active),
         extension: p.extension,
         booking: p.booking,
-        payment: p.payment,
+        price: p.price,
+        accepts: p.accepts,
         product: p.product,
         service: p.service,
         location: p.location,
         relationship: p.relationship,
         service_record: p.service_record,
-        acceptance: p.acceptance,
-        not_limited: p.not_limited,
-        instant_cap: p.instant_cap,
+        acceptance: p.acceptance.unwrap_or_default(),
+        not_limited: p.not_limited.unwrap_or(false),
+        instant_cap: p.instant_cap.unwrap_or(intent::DEFAULT_INSTANT_CAP),
         deal_terms: p.deal_terms,
+        want: p.want,
     })
 }
 
 pub(crate) async fn set<H: AppHost>(host: &H, input: SetIntentInput) -> Reply<IntentWriteOutput> {
+    refuse_as_listed_on_a_want(&input)?;
     let now = clock::now_secs();
     let owner = match signing::owner_did(host).await {
         Ok(o) => o,
@@ -483,7 +410,26 @@ pub(crate) async fn set<H: AppHost>(host: &H, input: SetIntentInput) -> Reply<In
     };
     let payload = build_payload(host, input, &owner, None).await?;
     require_known_extension(payload.extension.as_ref())?;
-    write_version(host, payload, true, now).await
+    let count_publication = payload.kind == IntentKind::Offer;
+    write_version(host, payload, count_publication, now).await
+}
+
+/// A want never holds the as-listed inputs, and a `Some` must be refused before
+/// the defaults are filled, because then a default and an absent value look the
+/// same.
+fn refuse_as_listed_on_a_want(input: &SetIntentInput) -> Result<(), Response> {
+    if input.kind != IntentKind::Want {
+        return Ok(());
+    }
+    let fields = [
+        ("acceptance", input.acceptance.is_some()),
+        ("not_limited", input.not_limited.is_some()),
+        ("instant_cap", input.instant_cap.is_some()),
+    ];
+    match fields.into_iter().find(|(_, present)| *present) {
+        Some((field, _)) => Err(checks::refusal(IntentError::FieldNotForKind(field))),
+        None => Ok(()),
+    }
 }
 
 /// An offering may name only an extension this node's registry knows, so the
@@ -529,6 +475,7 @@ pub(crate) async fn get<H: AppHost>(
             envelope: r.envelope,
             record_id: r.record_id,
             intent_id: r.intent_id,
+            kind: r.kind,
             status: r.status,
             updated_at_secs: r.updated_at_secs,
         })),
@@ -543,9 +490,16 @@ pub(crate) async fn list<H: AppHost>(host: &H, input: IntentListInput) -> Reply<
     }
     let offset = usize::try_from(input.offset.unwrap_or(0)).unwrap_or(usize::MAX);
     let limit = usize::try_from(input.limit.unwrap_or(100)).unwrap_or(usize::MAX);
-    // The host sieves by status when the caller asked for one,
-    // rather than every row crossing the boundary to be dropped here.
-    let filter = input.status.map(|s| json!({ "status": s }).to_string());
+    // The host sieves by kind and by status when the caller asked for one,
+    // rather than every row crossing the boundary to be dropped here. A caller
+    // that names no kind sees offerings only.
+    let kind = input.kind.unwrap_or(IntentKind::Offer);
+    let mut filter = serde_json::Map::new();
+    filter.insert("kind".to_string(), json!(kind));
+    if let Some(status) = input.status {
+        filter.insert("status".to_string(), json!(status));
+    }
+    let filter = Some(Value::Object(filter).to_string());
 
     let mut rows: Vec<IntentRow> = match paging::query_all(host, INTENTS, filter).await {
         Ok(r) => r,
@@ -565,6 +519,7 @@ pub(crate) async fn list<H: AppHost>(host: &H, input: IntentListInput) -> Reply<
                 .unwrap_or_default();
             IntentListItem {
                 intent_id: r.intent_id,
+                kind: r.kind,
                 slug: r.slug,
                 title,
                 status: r.status,

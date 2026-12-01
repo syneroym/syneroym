@@ -173,3 +173,23 @@ async fn scenario_292_a_record_forward_body_is_not_indexed_parity() {
     let (w, n) = both_rpc(&h, "conversation.search", json!({ "query": "profile" })).await;
     assert_eq!(w, n);
 }
+
+#[tokio::test]
+async fn scenario_297_a_want_cannot_be_forwarded_parity() {
+    let h = harness().await;
+    enrol_signing(&h, "catalog").await;
+    let conv = open_conv(&h, "did:key:zPeer297").await;
+    let now = wall_now();
+
+    let (set, _) = both_rpc(&h, "intent.set", want_params("forward-297", "Rice", now)).await;
+    let intent_id = set["result"]["intent_id"].as_str().expect("intent id").to_string();
+    let (got, _) = both_rpc(&h, "intent.get", json!({ "intent_id": intent_id })).await;
+    let envelope = got["result"]["envelope"].as_str().expect("envelope").to_string();
+
+    for (label, code) in [("intent", "want-not-published"), ("quote", "record-type-not-supported")]
+    {
+        let (w, n) = forward_record(&h, &conv, label, &envelope).await;
+        assert_eq!(w, n, "{label}: both builds refuse the same way");
+        assert_eq!(w["error"]["data"]["code"], code, "{label}: {w}");
+    }
+}

@@ -123,10 +123,8 @@ async fn offer_one_slot(node: &Node) -> (String, String, u64) {
                     "cancellation_window_secs": 0,
                     "max_per_booking": 1
                 },
-                "payment": {
-                    "currency": "EUR", "model": "fixed", "amount_minor": 6000,
-                    "tax_included": true, "payee": "Y Gardens"
-                }
+                "price": { "currency": "EUR", "model": "fixed", "amount_minor": 6000, "tax_included": true },
+"accepts": [{ "kind": "currency", "payee": "Y Gardens" }]
             }),
         )
         .await;

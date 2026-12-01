@@ -1,6 +1,7 @@
 {
   "envelope": "string",
   "intent_id": "string",
+  "kind": "offer",
   "record_id": "string",
   "status": "active",
   "updated_at_secs": "number"

@@ -18,7 +18,7 @@ use crate::{
     },
     disclosure::{MAX_DETAILS_DISCLOSURE_BYTES, MAX_RECORD_DISCLOSURE_BYTES},
     extension::{self, Manifest, SCHEDULING_EXTENSION, SCHEDULING_SLOT_SCHEMA},
-    intent::{self, IntentPayload, PaymentTerms, PaymentTiming, as_listed::ready},
+    intent::{self, IntentPayload, PaymentTiming, Price, as_listed::ready},
     money,
     transaction::{DealRole, QuoteLocation, TimeWindow, TransactionError},
 };
@@ -108,32 +108,40 @@ pub fn terms_from_offering(
     as_listed: &AsListed,
     now_secs: u64,
 ) -> Result<DealTerms, NotComplete> {
-    let (payment, deal_terms) = ready(offering)?;
+    let (price, payee, methods, deal_terms) = ready(offering)?;
     let reservation = offering.extension.as_ref().is_some_and(has_reserve_hook);
     let slot = match (as_listed.slot.as_ref(), reservation) {
         (None, true) => return Err(NotComplete::SlotRequired),
         (Some(_), false) => return Err(NotComplete::SlotNotOffered),
         (slot, _) => slot,
     };
-    let derived = intent::derive_intent_id(owner_did, &offering.slug)
+    let derived = intent::derive_intent_id(owner_did, offering.kind, &offering.slug)
         .map_err(|_| NotComplete::Invalid("intent-id-mismatch"))?;
     if derived != offering.intent_id {
         return Err(NotComplete::Invalid("intent-id-mismatch"));
     }
 
-    let amount_minor = payment.amount_minor.ok_or(NotComplete::Invalid("amount-minor-missing"))?;
-    let plain = money::plain_amount(amount_minor, &payment.currency)
+    let amount_minor = price.amount_minor.ok_or(NotComplete::Invalid("amount-minor-missing"))?;
+    let plain = money::plain_amount(amount_minor, &price.currency)
         .ok_or(NotComplete::Invalid("currency-unknown"))?;
-    let amount_text = format!("{} {plain}", payment.currency);
+    let amount_text = format!("{} {plain}", price.currency);
 
     let timing = deal_terms.payment_timing;
     let commitments = vec![
         owner_commitment(offering, slot, timing, amount_minor),
-        counterparty_commitment(offering, payment, timing, amount_minor, &amount_text),
+        counterparty_commitment(
+            offering,
+            price,
+            payee,
+            methods,
+            timing,
+            amount_minor,
+            &amount_text,
+        ),
     ];
 
     let terms = DealTerms {
-        currency: payment.currency.clone(),
+        currency: price.currency.clone(),
         quote_expires_at_secs: now_secs.saturating_add(deal_terms.quote_valid_secs),
         home_exchange: None,
         commitments,
@@ -209,7 +217,9 @@ fn owner_commitment(
 /// states.
 fn counterparty_commitment(
     offering: &IntentPayload,
-    payment: &PaymentTerms,
+    price: &Price,
+    payee: &str,
+    methods: &[String],
     timing: Option<PaymentTiming>,
     amount_minor: i64,
     amount_text: &str,
@@ -238,10 +248,10 @@ fn counterparty_commitment(
         details: None,
         window: None,
         location: None,
-        payee: Some(payment.payee.clone()),
-        payment_methods: (!payment.methods.is_empty()).then(|| payment.methods.clone()),
+        payee: Some(payee.to_string()),
+        payment_methods: (!methods.is_empty()).then(|| methods.to_vec()),
         tax_minor: None,
-        fees_minor: payment.fees_minor,
+        fees_minor: price.fees_minor,
         eep: None,
     }
 }

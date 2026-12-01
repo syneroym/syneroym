@@ -28,15 +28,23 @@ export interface BookingFields {
   max_per_booking: string;
 }
 
-export interface PaymentFields {
+export interface PriceFields {
   currency: string;
   model: PaymentModel;
   /// Entered as a decimal string like "35.50"; mapped to minor units.
   amount: string;
   tax_included: boolean;
   fees: string;
+}
+
+/// What makes up one `accepts` entry: money, an EEP, or goods and services.
+export interface AcceptFields {
+  currency: boolean;
   methods: string[];
   payee: string;
+  eep: boolean;
+  goods: boolean;
+  categories: string[];
 }
 
 export interface ProductFields {
@@ -98,7 +106,8 @@ export interface ListingForm {
   /// an enquiry names none.
   mode: BookingMode;
   booking: BlockToggle<BookingFields>;
-  payment: BlockToggle<PaymentFields>;
+  price: BlockToggle<PriceFields>;
+  accepts: AcceptFields;
   product: BlockToggle<ProductFields>;
   service: BlockToggle<ServiceFields>;
   location: BlockToggle<LocationFields>;
@@ -207,14 +216,12 @@ function parseMoney(input: string, exponent: number): number | undefined {
   }
 }
 
-function paymentBlock(f: PaymentFields): Block {
+function priceBlock(f: PriceFields): Block {
   const currency = f.currency.trim().toUpperCase();
   const block: Block = {
     currency,
     model: f.model,
     tax_included: f.tax_included,
-    methods: f.methods,
-    payee: f.payee.trim(),
   };
   const exponent = currencyMinorExponent(currency);
   if (exponent === undefined) {
@@ -232,6 +239,24 @@ function paymentBlock(f: PaymentFields): Block {
   const fees = parseMoney(f.fees, exponent);
   if (fees !== undefined) block.fees_minor = fees;
   return block;
+}
+
+/// The `accepts` entries the node stores: money, EEPs, and goods or services.
+function acceptsBlock(f: AcceptFields): Block[] {
+  const entries: Block[] = [];
+  if (f.currency) {
+    const entry: Block = { kind: "currency", payee: f.payee.trim() };
+    if (f.methods.length > 0) entry.methods = f.methods;
+    entries.push(entry);
+  }
+  if (f.eep) entries.push({ kind: "eep" });
+  if (f.goods) {
+    if (f.categories.length === 0) {
+      throw new ListingInputError(t("listing-accepts-goods-categories"));
+    }
+    entries.push({ kind: "goods-or-service", categories: f.categories });
+  }
+  return entries;
 }
 
 function productBlock(f: ProductFields): Block {
@@ -364,7 +389,13 @@ export function buildSetListingParams(form: ListingForm): Record<string, unknown
   if (form.booking.enabled || form.mode === "slots") {
     params.booking = bookingBlock(form.booking.value);
   }
-  if (form.payment.enabled) params.payment = paymentBlock(form.payment.value);
+  if (form.price.enabled) params.price = priceBlock(form.price.value);
+  const accepts = acceptsBlock(form.accepts);
+  const takesMoney = accepts.some((entry) => entry.kind === "currency");
+  if (takesMoney && !form.price.enabled) {
+    throw new ListingInputError(t("listing-accepts-money-needs-price"));
+  }
+  if (accepts.length > 0) params.accepts = accepts;
   if (form.product.enabled) params.product = productBlock(form.product.value);
   if (form.service.enabled) params.service = serviceBlock(form.service.value);
   if (form.location.enabled) params.location = locationBlock(form.location.value);

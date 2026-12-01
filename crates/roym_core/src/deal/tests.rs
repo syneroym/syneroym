@@ -367,7 +367,10 @@ fn a_quote_with_and_without_money_validate_the_same_way() {
 #[test]
 fn answers_enquiry_and_want_variants_serialize_consistently() {
     let enquiry_answers = Answers::Enquiry { record_id: "rec_enquiry_123".to_string() };
-    let want_answers = Answers::Want { intent_id: "int_want_456".to_string(), version: 1 };
+    let want_answers = Answers::Want {
+        intent_id: "int_want_456".to_string(),
+        record_id: "rec_want_789".to_string(),
+    };
 
     let enq_json = serde_json::to_value(&enquiry_answers).expect("serialize enquiry");
     assert_eq!(enq_json["kind"], "enquiry");
@@ -376,7 +379,7 @@ fn answers_enquiry_and_want_variants_serialize_consistently() {
     let want_json = serde_json::to_value(&want_answers).expect("serialize want");
     assert_eq!(want_json["kind"], "want");
     assert_eq!(want_json["intent_id"], "int_want_456");
-    assert_eq!(want_json["version"], 1);
+    assert_eq!(want_json["record_id"], "rec_want_789");
 }
 
 #[test]
@@ -402,7 +405,10 @@ fn quote_for_an_enquiry_and_for_a_want_give_equal_receipts() {
         quote_id: "quo_2".to_string(),
         conversation: "conv_1".to_string(),
         sequence: 1,
-        answers: Answers::Want { intent_id: "int_want_456".to_string(), version: 1 },
+        answers: Answers::Want {
+            intent_id: "int_want_456".to_string(),
+            record_id: "rec_want_789".to_string(),
+        },
         counterparty_did: cp_did.to_string(),
         terms: signed_terms.clone(),
     };

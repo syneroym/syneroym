@@ -173,10 +173,8 @@ async fn boot_restore_cluster(
                 "summary": "One-off deep clean",
                 "lang": "en",
                 "categories": ["cleaning"],
-                "payment": {
-                    "currency": "EUR", "model": "fixed", "amount_minor": 8000,
-                    "tax_included": true, "payee": "Y Cleaning"
-                }
+                "price": { "currency": "EUR", "model": "fixed", "amount_minor": 8000, "tax_included": true },
+"accepts": [{ "kind": "currency", "payee": "Y Cleaning" }]
             }),
         )
         .await;

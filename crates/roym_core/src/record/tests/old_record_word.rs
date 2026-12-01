@@ -51,9 +51,11 @@ fn built_sample<T>(name: &str, sample: Value) -> Value
 where
     T: DeserializeOwned + Serialize,
 {
-    let value: T = serde_json::from_value(sample)
+    let value: T = serde_json::from_value(sample.clone())
         .unwrap_or_else(|e| panic!("the {name} sample does not match its type: {e}"));
-    serde_json::to_value(value).expect("the sample serializes")
+    let built = serde_json::to_value(value).expect("the sample serializes");
+    assert_eq!(built, sample, "the {name} sample lost a key in its type");
+    built
 }
 
 /// A text with one translation, as a signed record holds it.
@@ -72,6 +74,7 @@ fn translated(text: &str) -> LocalText {
 fn offering_sample() -> Value {
     json!({
         "intent_id": "int_1",
+        "kind": "offer",
         "slug": "hedge-trimming",
         "title": "Hedge trimming",
         "summary": "Neat hedges.",
@@ -79,18 +82,18 @@ fn offering_sample() -> Value {
         "translations": [{ "lang": "hi", "title": "झाड़ी काटना", "summary": "साफ झाड़ियाँ" }],
         "categories": ["gardening"],
         "conversation_address": "did:key:zOwnerConversation",
+        "shop_address": "did:key:zOwnerCatalog",
         "status": "active",
         "extension": { "id": "scheduling", "version": 1 },
         "booking": { "lead_time_secs": 3600, "cancellation_window_secs": 86400, "max_per_booking": 2 },
-        "payment": {
+        "price": {
             "currency": "EUR",
             "model": "fixed",
             "amount_minor": 3500,
             "tax_included": true,
-            "fees_minor": 100,
-            "methods": ["cash"],
-            "payee": "A. Gardener"
+            "fees_minor": 100
         },
+        "accepts": [{ "kind": "currency", "methods": ["cash"], "payee": "A. Gardener" }],
         "product": { "unit": "hour", "pack_size": 1, "condition": "new", "sku": "HT-1" },
         "service": {
             "duration_secs": 3600,
@@ -107,7 +110,7 @@ fn offering_sample() -> Value {
         "service_record": { "issues_fulfilment_receipt": true, "warranty_secs": 10, "retention_secs": 20 },
         "acceptance": "instant",
         "not_limited": true,
-        "instant_cap": 20,
+        "instant_cap": 7,
         "deal_terms": {
             "cancellation_terms": { "lang": "en", "text": "Free until 24 hours before" },
             "refund_terms": { "lang": "en", "text": "Full refund" },
@@ -254,7 +257,8 @@ fn slot_details_from_an_offering() -> Details {
     const OWNER: &str = "did:key:zIntentOwner";
     let mut offering: IntentPayload =
         serde_json::from_value(offering_sample()).expect("the offering sample matches its type");
-    offering.intent_id = intent::derive_intent_id(OWNER, &offering.slug).expect("intent id");
+    offering.intent_id =
+        intent::derive_intent_id(OWNER, offering.kind, &offering.slug).expect("intent id");
     // The sample's deal terms carry no translations, so the offering must not
     // carry any either for the built terms to pass their own check.
     offering.translations.clear();
@@ -285,7 +289,12 @@ fn the_full_record_samples_avoid_the_old_word() {
     assert_no_old_word(
         "record forward",
         &serde_json::to_value(
-            RecordForwardBody::new(RECORD_INTENT, "{}").expect("record forward body"),
+            RecordForwardBody::new(
+                RECORD_INTENT,
+                &json!({ "record_type": RECORD_INTENT, "payload": { "kind": "offer" } })
+                    .to_string(),
+            )
+            .expect("record forward body"),
         )
         .unwrap(),
     );

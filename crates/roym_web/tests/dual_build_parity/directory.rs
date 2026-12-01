@@ -714,7 +714,7 @@ async fn scenario_117_directory_export_import_round_trip_reindexes_and_carries_t
     assert_eq!(stripped(&xw), stripped(&xn));
     for section in DIRECTORY_BUNDLE_SECTIONS {
         assert_eq!(
-            xw["result"]["manifest"]["sections"][section]["schema_version"], 7,
+            xw["result"]["manifest"]["sections"][section]["schema_version"], 8,
             "section '{section}' must carry the bumped schema version: {xw}"
         );
     }
@@ -868,15 +868,15 @@ async fn scenario_119_merged_page_is_round_robin_order_not_intent_id_order_parit
 
     // Three offerings in one directory, two in the other. `merge` visits
     // sources in DID order (`hForeignWire` < `hForeignWire2`), so
-    // round-robin produces exactly [W, W2, W, W2, W]. Iterating the
-    // `seen` set instead (a `BTreeSet`) would emit the page sorted by
-    // `intent_id` -- a content hash -- which cannot equal that sequence
-    // except by a 1-in-120 coincidence, and is never *un*sorted.
+    // round-robin produces exactly [W, W2, W, W2, W]. The two Dir2 slugs
+    // are chosen so their ids sort below all three primary ids, so a page
+    // sorted by `intent_id` cannot equal that sequence. That makes the
+    // check below certain, not a one-in-120 chance.
     for i in 0..3 {
         publish_offering_to_primary(&h, &format!("rr-p-{i}"), &format!("Primary {i}")).await;
     }
-    for i in 0..2 {
-        publish_offering_to_dir2(&h, &format!("rr-d-{i}"), &format!("Dir2 {i}")).await;
+    for (i, slug) in [(0, "aa-3"), (1, "zz-13")] {
+        publish_offering_to_dir2(&h, slug, &format!("Dir2 {i}")).await;
     }
 
     let (_rw, _rn, mw, mn) = fan_out(&h, &["did:key:hForeignWire", "did:key:hForeignWire2"]).await;

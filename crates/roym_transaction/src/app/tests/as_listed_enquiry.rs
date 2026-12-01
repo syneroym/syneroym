@@ -12,7 +12,9 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    as_listed_fixture::{CONVERSATION, CONVERSATION_ADDRESS, ready_offering, sign_offering},
+    as_listed_fixture::{
+        CONVERSATION, CONVERSATION_ADDRESS, ready_offering, sign_offering, want_offering,
+    },
     fixture,
 };
 use crate::app::{
@@ -210,4 +212,20 @@ async fn the_import_checks_as_listed_rows() {
     assert!(message.contains("as_listed"), "the refusal must name the section: {message}");
 
     backup::import(&f.host, ImportInput { bundle }).await.expect("import");
+}
+
+#[tokio::test]
+async fn an_as_listed_enquiry_for_a_want_is_refused() {
+    let f = fixture();
+    let owner = Identity::generate().expect("owner key");
+    stub_conversation(&f.host, CONVERSATION, CONVERSATION_ADDRESS);
+    let now = f.host.now();
+    let (envelope, _payload) = sign_offering(&owner, want_offering(now), now);
+
+    let err = enquiry_ops::set(&f.host, input(Some(tap(&envelope)), None))
+        .await
+        .expect_err("a want is not an offering");
+    let data = error_data(err);
+    assert_eq!(data["code"], "as-listed-not-complete");
+    assert_eq!(data["reason"], "not-an-offering");
 }

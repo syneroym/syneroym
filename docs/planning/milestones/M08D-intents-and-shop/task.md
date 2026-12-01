@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: started (2026-11-30). The task list is refreshed against `main` at `b953571e`. The owner answered every question in section 6 on 2026-11-30. No slice is planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: started (2026-11-30). The task list is refreshed against `main` at `b953571e`. The owner answered every question in section 6 on 2026-11-30. D0 and D1 are done; D2 to D5 are not planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -54,6 +54,20 @@ The intents doc is the module doc for this sub-milestone. It is written in D0 an
 | `web` | 311,299 | 311,299 | 0 |
 
 Every component is within its +40 KB limit.
+
+**D1b component sizes** (release `wasm32-wasip2`, one `target/` folder, measured 2026-12-01). The "before" column is the D1a "after" column above, which is this branch's merge base with `main` (`d634d16e`). `catalog`, `directory` and `transaction` call the new record code, so their limit is 15%; the others stay on +40 KB.
+
+| Component | Before (bytes) | D1b after (bytes) | Change (bytes) | Limit |
+| --- | --- | --- | --- | --- |
+| `conversation` | 1,068,391 | 1,069,028 | +637 | +40 KB |
+| `profile` | 783,710 | 783,638 | −72 | +40 KB |
+| `transaction` | 2,886,230 | 2,937,258 | +51,028 | 15% |
+| `catalog` | 960,538 | 1,084,691 | +124,153 | 15% |
+| `directory` | 1,504,348 | 1,560,798 | +56,450 | 15% |
+| `scheduling` | 716,632 | 716,776 | +144 | +40 KB |
+| `web` | 311,299 | 311,324 | +25 | +40 KB |
+
+Every component is within its limit. The Hub main script (`gzip -9`) went 85,822 -> 86,624 bytes (+802, limit +5 KB), and the Hindi catalog went 19,287 -> 19,577 bytes (+290, limit +1 KB). The "before" values are built at `d634d16e` in the same folder.
 
 **Parity runs need a fresh WASM build.** The dual-build parity harness loads pre-built `wasm32-wasip2` components. Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 
@@ -126,6 +140,8 @@ Change docs: roym-intents (new), roym-value-exchange, roym-intent-matching, roym
 - Demo: extend story 50 (the quote form fills from what Bob's offering accepts).
 
 Change docs: roym-intents, roym-value-exchange (VX-1, VX-4), roym-intent-matching (IM-1, IM-2), roym-agreements (AG-48).
+
+**D1 result (2026-12-01):** done in two PRs, D1a ([#407](https://github.com/syneroym/syneroym/pull/407)) and D1b ([#408](https://github.com/syneroym/syneroym/pull/408)). The record is `intent` with `kind`, `price`, `accepts`, `want` and an optional `shop_address`; a want stays on its node; agree as listed builds the same terms as before and the golden file is unchanged; the quote form fills from the price and the currency entry. Evidence: [status.md](status.md), [slice D1 review](slice-d1-review.md) (0 open) and the D1 exit criteria in the [plan](slice-d1-implementation-plan.md).
 
 ### D2 — Images (M)
 

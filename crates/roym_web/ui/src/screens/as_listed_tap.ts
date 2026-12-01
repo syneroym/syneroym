@@ -11,7 +11,7 @@ import { manifestFor, type ExtensionRef } from "../extensions/registry";
 import { currentLanguage, t } from "../i18n/i18n";
 import { sameLanguage } from "../i18n/text_lang";
 import { formatMinor } from "../money";
-import { call } from "../rpc";
+import { call, RpcError, refusalCode } from "../rpc";
 import { targetFor, translateTexts } from "../translation/translation";
 
 interface LocalText {
@@ -25,12 +25,16 @@ interface ListingPayload {
   translations?: Array<{ lang: string; title?: string; summary?: string }>;
   extension?: ExtensionRef | null;
   acceptance?: "instant" | "confirm-first";
-  payment?: {
+  price?: {
     currency: string;
     model: string;
     amount_minor?: number;
-    payee: string;
   } | null;
+  accepts?: Array<{
+    kind?: string;
+    methods?: string[];
+    payee?: string;
+  }>;
   deal_terms?: {
     cancellation_terms: LocalText;
     refund_terms: LocalText;
@@ -111,9 +115,19 @@ export function renderAsListedTap(
       panel.textContent = t("as-listed-slot-offering");
       return;
     }
-    const payment = payload.payment;
+    const price = payload.price;
     const terms = payload.deal_terms;
-    if (!payment || payment.model !== "fixed" || payment.amount_minor === undefined || !terms) {
+    const currencyEntry = Array.isArray(payload.accepts)
+      ? payload.accepts.find((entry) => entry.kind === "currency")
+      : undefined;
+    const payee = currencyEntry?.payee?.trim() ?? "";
+    if (
+      !price ||
+      price.model !== "fixed" ||
+      price.amount_minor === undefined ||
+      !terms ||
+      !payee
+    ) {
       panel.textContent = t("as-listed-tap-not-complete");
       return;
     }
@@ -177,10 +191,10 @@ export function renderAsListedTap(
       panel.appendChild(mtBox);
     }
     panel.appendChild(
-      text("p", t("as-listed-price", { amount: formatMinor(payment.amount_minor, payment.currency) }), "as-listed-price"),
+      text("p", t("as-listed-price", { amount: formatMinor(price.amount_minor, price.currency) }), "as-listed-price"),
     );
     panel.appendChild(
-      text("p", t("as-listed-will-be-paid-to", { payee: payment.payee }), "as-listed-payee"),
+      text("p", t("as-listed-will-be-paid-to", { payee }), "as-listed-payee"),
     );
     panel.appendChild(text("p", t("as-listed-cancellation", { text: shown.cancellation }), "as-listed-cancellation"));
     panel.appendChild(text("p", t("as-listed-refund", { text: shown.refund }), "as-listed-refund"));
@@ -218,7 +232,15 @@ export function renderAsListedTap(
         await openThread(conv.conversation_id);
       } catch (e) {
         sendBtn.disabled = false;
-        err.textContent = t("as-listed-send-failed", { detail: String(e) });
+        const reason =
+          e instanceof RpcError && typeof e.data === "object" && e.data !== null
+            ? String((e.data as { reason?: unknown }).reason ?? "")
+            : "";
+        const code = e instanceof RpcError ? refusalCode(e) : undefined;
+        err.textContent =
+          reason === "no-currency-accepted" || code === "no-currency-accepted"
+            ? t("as-listed-tap-not-complete")
+            : t("as-listed-send-failed", { detail: String(e) });
       }
     };
     panel.append(sendBtn, err);

@@ -3,15 +3,17 @@
 
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
+    area::Area,
     as_listed::AsListed,
     deal::LocalText,
     intent::{
-        self, Acceptance, AddressDisclosure, DEFAULT_INSTANT_CAP, IntentPayload, IntentStatus,
-        LocationTerms, OfferingDealTerms, OpenTo, PaymentModel, PaymentTerms, RelationshipTerms,
-        ServiceLocation,
+        self, AcceptEntry, Acceptance, AddressDisclosure, DEFAULT_INSTANT_CAP, GiveEntry,
+        IntentKind, IntentPayload, IntentStatus, LocationTerms, OfferingDealTerms, OpenTo,
+        PaymentModel, Price, RelationshipTerms, ServiceLocation, WantTerms,
     },
     lang::LangTag,
     record::{Envelope, RECORD_INTENT, RecordDraft},
+    transaction::TimeWindow,
 };
 use z32;
 
@@ -40,6 +42,7 @@ pub(crate) fn deal_terms() -> OfferingDealTerms {
 fn base_offering() -> IntentPayload {
     IntentPayload {
         intent_id: String::new(),
+        kind: IntentKind::Offer,
         slug: SLUG.to_string(),
         title: "Hedge trimming".to_string(),
         summary: "Neat hedges.".to_string(),
@@ -47,18 +50,21 @@ fn base_offering() -> IntentPayload {
         translations: Vec::new(),
         categories: vec!["gardening".to_string()],
         conversation_address: CONVERSATION_ADDRESS.to_string(),
+        shop_address: None,
         status: IntentStatus::Active,
         extension: None,
         booking: None,
-        payment: Some(PaymentTerms {
+        price: Some(Price {
             currency: "EUR".to_string(),
             model: PaymentModel::Fixed,
             amount_minor: Some(3_500),
             tax_included: true,
             fees_minor: None,
+        }),
+        accepts: vec![AcceptEntry::Currency {
             methods: vec!["cash".to_string()],
             payee: "A. Gardener".to_string(),
-        }),
+        }],
         product: None,
         service: None,
         location: Some(LocationTerms {
@@ -72,6 +78,7 @@ fn base_offering() -> IntentPayload {
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: Some(deal_terms()),
         service_record: None,
+        want: None,
     }
 }
 
@@ -84,9 +91,9 @@ pub(crate) fn offering(acceptance: Acceptance, cap: u16) -> IntentPayload {
 pub(crate) fn offering_payload(model: PaymentModel) -> IntentPayload {
     let mut payload = base_offering();
     payload.acceptance = Acceptance::Instant;
-    if let Some(payment) = &mut payload.payment {
-        payment.model = model;
-        payment.fees_minor = Some(100);
+    if let Some(price) = &mut payload.price {
+        price.model = model;
+        price.fees_minor = Some(100);
     }
     payload.deal_terms = Some(OfferingDealTerms {
         payment_timing: Some(intent::PaymentTiming::AfterWork),
@@ -104,6 +111,36 @@ pub(crate) fn ready_offering(model: PaymentModel) -> IntentPayload {
     payload
 }
 
+/// A signed want, which no one agrees as listed.
+pub(crate) fn want_offering(now: u64) -> IntentPayload {
+    let mut payload = base_offering();
+    payload.kind = IntentKind::Want;
+    payload.categories = vec!["grain".to_string()];
+    payload.price = None;
+    payload.accepts.clear();
+    payload.extension = None;
+    payload.booking = None;
+    payload.product = None;
+    payload.service = None;
+    payload.location = None;
+    payload.relationship = None;
+    payload.service_record = None;
+    payload.acceptance = Acceptance::default();
+    payload.not_limited = false;
+    payload.instant_cap = DEFAULT_INSTANT_CAP;
+    payload.deal_terms = None;
+    payload.want = Some(WantTerms {
+        description: text("Need a bag of rice"),
+        required_attributes: Vec::new(),
+        area: Area::Named { label: "Near the market".to_string(), code: None },
+        window: TimeWindow { earliest_secs: now, latest_secs: now + 1_000 },
+        closes_at_secs: now + 3_600,
+        gives: vec![GiveEntry::Currency { methods: vec!["cash".to_string()] }],
+        budget: None,
+    });
+    payload
+}
+
 /// Signs the offering under `key`, which must be its own issuer so the id
 /// derives from it.
 pub(crate) fn sign_offering(
@@ -112,7 +149,8 @@ pub(crate) fn sign_offering(
     now: u64,
 ) -> (String, IntentPayload) {
     let issuer = substrate::derive_did_key(&key.public_key());
-    payload.intent_id = intent::derive_intent_id(&issuer, &payload.slug).expect("intent id");
+    payload.intent_id =
+        intent::derive_intent_id(&issuer, payload.kind, &payload.slug).expect("intent id");
     let draft = RecordDraft {
         version: intent::INTENT_VERSION,
         record_type: RECORD_INTENT.to_string(),

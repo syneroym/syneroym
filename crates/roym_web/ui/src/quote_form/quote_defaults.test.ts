@@ -48,11 +48,13 @@ describe("quote defaults fill order", () => {
     };
 
     const listing = {
-      payment: {
+      price: {
         currency: "USD",
         amount_minor: 4500,
-        payee: "did:key:zListingPayee",
       },
+      accepts: [
+        { kind: "currency", methods: ["cash"], payee: "did:key:zListingPayee" },
+      ],
       deal_terms: {
         payment_timing: "before-work" as const,
         cancellation_terms: "Listing cancellation",
@@ -77,5 +79,39 @@ describe("quote defaults fill order", () => {
     expect(values.refund).toBe("Listing refund");
     expect(values.dispute).toBe("Listing dispute");
     expect(values.quoteValidSecs).toBe(43200);
+  });
+
+  it("fills the currency and the amount from the price", () => {
+    const values = fillQuoteForm(
+      { price: { currency: "GBP", amount_minor: 7250 } },
+      null,
+      builtIn,
+    );
+    expect(values.currency).toBe("GBP");
+    expect(values.amountMinor).toBe(7250);
+  });
+
+  it("fills the payee from the currency entry", () => {
+    const values = fillQuoteForm(
+      {
+        price: { currency: "EUR", amount_minor: 100 },
+        accepts: [{ kind: "eep" }, { kind: "currency", payee: "Bob the tailor" }],
+      },
+      null,
+      builtIn,
+    );
+    expect(values.payee).toBe("Bob the tailor");
+  });
+
+  it("falls back to the author without a currency entry", () => {
+    const values = fillQuoteForm(
+      {
+        price: { currency: "EUR", amount_minor: 100 },
+        accepts: [{ kind: "eep" }],
+      },
+      null,
+      builtIn,
+    );
+    expect(values.payee).toBe("did:key:zAuthorBuiltIn");
   });
 });

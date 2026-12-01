@@ -196,7 +196,7 @@ pub struct DealTerms {
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Answers {
     Enquiry { record_id: String },
-    Want { intent_id: String, version: u32 },
+    Want { intent_id: String, record_id: String },
 }
 
 /// Errors returned when validating deal terms.

@@ -75,31 +75,7 @@ pub(crate) async fn import<H: AppHost>(host: &H, input: ImportInput) -> Reply<Ca
                 None => return Err(Response::invalid_params("record missing payload")),
             };
             if name == SECTION_INTENTS {
-                let env_str = match payload_val.get("envelope").and_then(Value::as_str) {
-                    Some(s) => s,
-                    None => {
-                        return Err(Response::invalid_params("intent record missing envelope"));
-                    }
-                };
-                let verified = match verify_json(env_str, &VerifyOptions::new(now)) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        return Err(Response::invalid_params(format!(
-                            "intent record '{id}' failed verification: {e}"
-                        )));
-                    }
-                };
-                if verified.record_type != RECORD_INTENT
-                    || verified.version != intent::INTENT_VERSION
-                {
-                    return Err(Response::invalid_params("record is not an intent"));
-                }
-                if verified.issuer != owner {
-                    return Err(Response::invalid_params(format!(
-                        "intent record '{id}' was signed by '{}', not this node's owner",
-                        verified.issuer
-                    )));
-                }
+                verify_intent_record(&payload_val, &id, now, &owner)?;
             }
             let payload_bytes = match serde_json::to_vec(&payload_val) {
                 Ok(b) => b,
@@ -127,4 +103,51 @@ pub(crate) async fn import<H: AppHost>(host: &H, input: ImportInput) -> Reply<Ca
         }
     }
     Ok(CatalogImportOutput { imported: counts })
+}
+
+/// A bundle's intent row: the envelope verifies, it is an intent of this
+/// build, it was signed by this node's owner, and its row's kind matches the
+/// signed payload.
+fn verify_intent_record(
+    payload_val: &Value,
+    id: &str,
+    now: u64,
+    owner: &str,
+) -> Result<(), Response> {
+    let env_str = match payload_val.get("envelope").and_then(Value::as_str) {
+        Some(s) => s,
+        None => return Err(Response::invalid_params("intent record missing envelope")),
+    };
+    let verified = match verify_json(env_str, &VerifyOptions::new(now)) {
+        Ok(v) => v,
+        Err(e) => {
+            return Err(Response::invalid_params(format!(
+                "intent record '{id}' failed verification: {e}"
+            )));
+        }
+    };
+    if verified.record_type != RECORD_INTENT || verified.version != intent::INTENT_VERSION {
+        return Err(Response::invalid_params("record is not an intent"));
+    }
+    let payload: intent::IntentPayload = match serde_json::from_value(verified.payload.clone()) {
+        Ok(p) => p,
+        Err(e) => {
+            return Err(Response::invalid_params(format!(
+                "intent record '{id}' has a payload this build cannot read: {e}"
+            )));
+        }
+    };
+    let expected_kind = serde_json::to_value(payload.kind).unwrap_or_default();
+    if payload_val.get("kind") != Some(&expected_kind) {
+        return Err(Response::invalid_params(format!(
+            "intent record '{id}' holds a kind that differs from its payload"
+        )));
+    }
+    if verified.issuer != owner {
+        return Err(Response::invalid_params(format!(
+            "intent record '{id}' was signed by '{}', not this node's owner",
+            verified.issuer
+        )));
+    }
+    Ok(())
 }

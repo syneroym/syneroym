@@ -32,7 +32,7 @@ function emptyForm(): ListingForm {
         max_per_booking: "1",
       },
     },
-    payment: {
+    price: {
       enabled: false,
       value: {
         currency: "eur",
@@ -40,9 +40,15 @@ function emptyForm(): ListingForm {
         amount: "",
         tax_included: false,
         fees: "",
-        methods: [],
-        payee: "",
       },
+    },
+    accepts: {
+      currency: false,
+      methods: [],
+      payee: "",
+      eep: false,
+      goods: false,
+      categories: [],
     },
     product: {
       enabled: false,
@@ -249,15 +255,21 @@ describe("buildSetListingParams", () => {
     });
   });
 
-  it("emits an integer amount_minor for a decimal price and never a decimal anywhere", () => {
+  it("sends the price and the accepted kinds, and never a decimal anywhere", () => {
     const f = emptyForm();
     f.title = "Hedge trimming";
     f.categories = ["gardening", "outdoor"];
-    f.payment.enabled = true;
-    f.payment.value.amount = "35.50";
-    f.payment.value.fees = "2.5";
-    f.payment.value.methods = ["cash", "card"];
-    f.payment.value.payee = "A. Gardener";
+    f.price.enabled = true;
+    f.price.value.amount = "35.50";
+    f.price.value.fees = "2.5";
+    f.accepts = {
+      currency: true,
+      methods: ["cash", "card"],
+      payee: "A. Gardener",
+      eep: true,
+      goods: true,
+      categories: ["grain"],
+    };
     f.product.enabled = true;
     f.product.value.unit = "piece";
     f.booking.enabled = true;
@@ -267,12 +279,16 @@ describe("buildSetListingParams", () => {
     f.service.value.duration_secs = "1800";
 
     const params = buildSetListingParams(f);
-    const payment = params.payment as Record<string, unknown>;
+    const price = params.price as Record<string, unknown>;
     const product = params.product as Record<string, unknown>;
-    expect(payment.amount_minor).toBe(3550);
-    expect(payment.fees_minor).toBe(250);
-    expect(payment.currency).toBe("EUR");
-    expect(payment.methods).toEqual(["cash", "card"]);
+    expect(price.amount_minor).toBe(3550);
+    expect(price.fees_minor).toBe(250);
+    expect(price.currency).toBe("EUR");
+    expect(params.accepts).toEqual([
+      { kind: "currency", methods: ["cash", "card"], payee: "A. Gardener" },
+      { kind: "eep" },
+      { kind: "goods-or-service", categories: ["grain"] },
+    ]);
     expect(product.unit).toBe("piece");
     expect(params.categories).toEqual(["gardening", "outdoor"]);
 
@@ -281,21 +297,38 @@ describe("buildSetListingParams", () => {
     expect(JSON.stringify(params)).not.toMatch(/\d\.\d/);
   });
 
-  it("refuses a non-quote-only payment with no amount", () => {
+  it("refuses a non-quote-only price with no amount", () => {
     const f = emptyForm();
     f.title = "x";
-    f.payment.enabled = true;
-    f.payment.value.model = "fixed";
+    f.price.enabled = true;
+    f.price.value.model = "fixed";
     expect(() => buildSetListingParams(f)).toThrow(ListingInputError);
   });
 
-  it("refuses a payment with a malformed amount and throws ListingInputError", () => {
+  it("refuses money accepted without a price", () => {
     const f = emptyForm();
     f.title = "x";
-    f.payment.enabled = true;
-    f.payment.value.currency = "USD";
-    f.payment.value.model = "fixed";
-    f.payment.value.amount = "12.345";
+    f.accepts.currency = true;
+    f.accepts.payee = "A. Gardener";
+    expect(() => buildSetListingParams(f)).toThrow(
+      "A price is needed when you accept money.",
+    );
+  });
+
+  it("refuses goods with no categories", () => {
+    const f = emptyForm();
+    f.title = "x";
+    f.accepts.goods = true;
+    expect(() => buildSetListingParams(f)).toThrow(ListingInputError);
+  });
+
+  it("refuses a price with a malformed amount and throws ListingInputError", () => {
+    const f = emptyForm();
+    f.title = "x";
+    f.price.enabled = true;
+    f.price.value.currency = "USD";
+    f.price.value.model = "fixed";
+    f.price.value.amount = "12.345";
     expect(() => buildSetListingParams(f)).toThrow(ListingInputError);
     expect(() => buildSetListingParams(f)).toThrow(
       '"12.345" is not an amount like 12 or 12.50 for this currency',
@@ -380,7 +413,7 @@ describe("every editor error, in Hindi", () => {
     await activate("en");
   });
 
-  type Block = "booking" | "payment" | "product" | "service" | "location" | "relationship" | "service_record";
+  type Block = "booking" | "price" | "product" | "service" | "location" | "relationship" | "service_record";
 
   /// A form with one block on and one field changed.
   function withBlock(block: Block, change: Record<string, string>): () => unknown {
@@ -413,9 +446,9 @@ describe("every editor error, in Hindi", () => {
     ["required: duration", withBlock("service", { duration_secs: "" })],
     ["required: warranty", withBlock("service_record", { warranty_secs: "" })],
     ["required: retention", withBlock("service_record", { retention_secs: "" })],
-    ["unknown currency", withBlock("payment", { currency: "zzz", amount: "1" })],
-    ["amount required", withBlock("payment", { amount: "" })],
-    ["quote-only with an amount", withBlock("payment", { model: "quote-only", amount: "5" })],
+    ["unknown currency", withBlock("price", { currency: "zzz", amount: "1" })],
+    ["amount required", withBlock("price", { amount: "" })],
+    ["quote-only with an amount", withBlock("price", { model: "quote-only", amount: "5" })],
     ["members need a group", withBlock("relationship", { open_to: "members", member_of: "" })],
     ["title required", () => buildSetListingParams(emptyForm())],
     [

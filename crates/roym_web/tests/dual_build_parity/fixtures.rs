@@ -6,7 +6,11 @@ use syneroym_identity::{
     delegation::{DelegationCertificate, SCOPE_RECORD_SIGNING},
     substrate::{derive_did_key, resolve_did_key},
 };
-use syneroym_roym_core::{services, transaction};
+use syneroym_roym_core::{
+    backup::{BUNDLE_MANIFEST_VERSION, Bundle},
+    record::RECORD_BUNDLE_MANIFEST,
+    services, transaction,
+};
 use syneroym_rpc::{
     AuthLevel, CallerContext, ConversationDeliveryState, ConversationMessage, JsonRpcRequest,
     NativeInvocation, SessionContext,
@@ -99,14 +103,8 @@ pub(crate) fn full_offering_params(slug: &str, title: &str) -> Value {
             "cancellation_window_secs": 86400,
             "max_per_booking": 2
         },
-        "payment": {
-            "currency": "EUR",
-            "model": "per-hour",
-            "amount_minor": 3500,
-            "tax_included": true,
-            "methods": ["cash"],
-            "payee": "A. Gardener"
-        },
+        "price": { "currency": "EUR", "model": "per-hour", "amount_minor": 3500, "tax_included": true },
+    "accepts": [{ "kind": "currency", "methods": ["cash"], "payee": "A. Gardener" }],
         "product": { "unit": "hour", "pack_size": 1, "condition": "new", "sku": "HT-1" },
         "service": { "duration_secs": 3600, "includes": ["clippings removed"] },
         "location": {
@@ -125,23 +123,97 @@ pub(crate) fn full_offering_params(slug: &str, title: &str) -> Value {
     })
 }
 
+/// A valid want, for the service and parity tests that save one.
+pub(crate) fn want_params(slug: &str, title: &str, now_secs: u64) -> Value {
+    json!({
+        "kind": "want",
+        "slug": slug,
+        "lang": "en",
+        "title": title,
+        "summary": "Need a bag of rice.",
+        "categories": ["groceries"],
+        "conversation_address": "did:key:zListingOwnerConv",
+        "want": {
+            "description": { "lang": "en", "text": "Need a bag of rice" },
+            "area": { "kind": "named", "label": "Near the market" },
+            "window": { "earliest_secs": now_secs + 60, "latest_secs": now_secs + 1_200 },
+            "closes_at_secs": now_secs + 86_400,
+            "gives": [{ "kind": "currency", "methods": ["cash"] }],
+            "budget": { "currency": "INR", "max_minor": 50_000 }
+        }
+    })
+}
+
 /// The storage schema version each service reports in its status. Profile,
 /// catalog, conversation, transaction, scheduling and directory carry real
 /// state; the others report 1.
 pub(crate) fn expected_schema_version(service: &str) -> u32 {
     match service {
-        "transaction" => 10,
-        "directory" => 7,
+        "transaction" => 11,
+        "directory" => 8,
         "conversation" => 6,
-        "catalog" => 6,
+        "catalog" => 7,
         "profile" => 3,
-        "scheduling" => 2,
+        "scheduling" => 3,
         _ => 1,
     }
 }
 
 pub(crate) fn is_err(v: &Value, code: i64) -> bool {
     v["error"]["code"].as_i64() == Some(code)
+}
+
+/// Re-sign a bundle's manifest after a test changed its sections, so a
+/// hand-made bundle passes the import's signature check.
+pub(crate) fn resign_bundle(bundle: &mut Bundle, owner: &Identity, now_secs: u64) {
+    let payload = serde_json::to_value(&bundle.manifest).unwrap();
+    let draft = RecordDraft {
+        version: BUNDLE_MANIFEST_VERSION,
+        record_type: RECORD_BUNDLE_MANIFEST.to_string(),
+        subject: bundle.manifest.subject_did.clone(),
+        payload,
+        expires_at_secs: None,
+        supersedes: None,
+    };
+    let owner_did = derive_did_key(&owner.public_key());
+    let (mut env, bytes) = Envelope::unsigned(draft, owner_did, None, now_secs).unwrap();
+    let sig = z32::encode(&owner.sign(&bytes).to_bytes());
+    env.attach_signature(sig).unwrap();
+    bundle.manifest_signature = Some(env.to_json().unwrap());
+}
+
+/// Verifies each build's exported bundle integrity and manifest signature
+/// independently, then strips `manifest_signature` so that differences in
+/// volatile row timestamps (which change section digests) do not cause false
+/// parity comparison failures.
+pub(crate) fn verify_and_strip_manifest_signature(val: &mut Value) {
+    let bundle_val = if let Some(res) = val.get_mut("result")
+        && res.is_object()
+        && res.get("manifest").is_some()
+    {
+        res
+    } else {
+        val
+    };
+
+    let bundle: Bundle = match serde_json::from_value(bundle_val.clone()) {
+        Ok(b) => b,
+        Err(_) => return,
+    };
+
+    bundle.check_integrity().expect("exported bundle must pass integrity check");
+
+    if let Some(sig) = &bundle.manifest_signature {
+        let env: Envelope =
+            serde_json::from_str(sig).expect("manifest_signature must be valid envelope JSON");
+        bundle
+            .verify_manifest_signature(env.issued_at_secs)
+            .expect("manifest_signature must verify against bundle manifest");
+    }
+
+    if let Value::Object(map) = bundle_val {
+        map.remove("manifest_signature");
+    }
 }
 
 /// `intent.set` on both stacks (asserting it succeeded), then `intent.get`

@@ -1,6 +1,8 @@
 ---
 status: draft
 living-docs-touched:
+demo:
+  - none: matching runs in M08F; M08D builds only the record fields that matching will read, and the intents change shows them in story 50.
 ---
 # Roym intent matching
 
@@ -52,11 +54,11 @@ Today's directory search keeps an ASCII-folded `text` field and filters with SQL
 | ID | Criterion | Test |
 | --- | --- | --- |
 | **Intent fields** | | |
-| IM-1 | An offering carries in-return terms (`accepts`): currency with payment method codes, EEPs (yes or no), and goods or services by category code. A want carries `gives` with the same shape, and an optional budget in one currency. | |
-| IM-2 | A want carries a category, optional required attribute values, an approximate area, a time window and a close time. | |
+| IM-1 | An offering carries in-return terms (`accepts`): currency with payment method codes and a payee, EEPs (yes or no), and goods or services by category code. A want carries `gives` with the same shape but no payee, and an optional budget in one currency. | Through IN-4 (D1b). |
+| IM-2 | A want carries 1 to 8 categories, optional required attribute values, an approximate area, a time window and a close time. | Through IN-5 (D1b). |
 | **Hard filters** | | |
-| IM-3 | A want W and an offering O match only when all of these hold: O's category is W's category or under it; O, or one of its variants, has every attribute value W requires; O's service area overlaps W's area, or O is remote; O is active and not withdrawn or expired before W's time window starts; O's price is within W's budget when both are stated in the same currency, or O is quote-only; and W's `gives` and O's `accepts` share at least one resource kind. | |
-| IM-21 | The time filter checks only what the exchange holds: the offering's status and validity dates against the want's window. Whether a slot is free in that window is checked by the offerer's node when it writes a bid or a quote (the scheduling extension). The exchange never claims a slot is free. | |
+| IM-3 | A want W and an offering O match only when all of these hold: one of O's categories is one of W's 1 to 8 categories or under it; O, or one of its variants, has every attribute value W requires; O's service area overlaps W's area, or O is remote; O is active and not withdrawn or expired before W's time window starts; O's price is within W's budget when both are stated in the same currency, or O is quote-only; and W's `gives` and O's `accepts` share at least one resource kind. | |
+| IM-21 | The time filter checks only what the exchange holds: the offering's status against the want's window. The intent record has no validity or expiry field; only `deal_terms` has a validity, and it belongs to a quote built from the offering. M08F adds a field or drops the rule. Whether a slot is free in that window is checked by the offerer's node when it writes a bid or a quote (the scheduling extension). The exchange never claims a slot is free. | |
 | IM-4 | For goods and services in return, the kinds are shared when a category in W's `gives` is the same as, or under, a category in O's `accepts`. | |
 | IM-5 | A pair that fails a hard filter is never returned, whatever its text score. | |
 | **Ranking** | | |
@@ -150,7 +152,7 @@ The cost is bounded: an offering change is matched against the standing wants in
 ## Tasks
 
 - [ ] Write the slice plans (in M08F, together with wants and bids from the Value Exchange change).
-- [ ] In-return terms on offerings and wants (built in M08D with the intent record).
+- [x] In-return terms on offerings and wants (built in M08D with the intent record; IM-1 and IM-2 through IN-4 and IN-5).
 - [ ] Hard filters and FTS5 relevance at the exchange.
 - [ ] Standing wants, both match directions, forwarding to friends.
 - [ ] The `inbox` service with its `notify` method, mailbox path, exchange allow-list, rate limits, size cap, `match` events.
