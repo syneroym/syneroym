@@ -38,6 +38,10 @@ pub struct ProfilePayload {
     /// Conversation service. Signed as part of the profile, so a stranger
     /// who verifies the profile has an address they can attribute.
     pub conversation_address: String,
+    /// The routing service id of this person's `catalog`. Their offerings
+    /// copy it, so another node can read their shop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shop_address: Option<String>,
     pub lang: LangTag,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub languages: Vec<LangTag>,
@@ -53,6 +57,8 @@ pub enum PersonError {
     About,
     #[error("conversation address is empty or over {MAX_ADDRESS_LEN} bytes")]
     Address,
+    #[error("shop address is empty or over {MAX_ADDRESS_LEN} bytes")]
+    ShopAddress,
     #[error("'{0}' is not a did:key")]
     NotADid(String),
     #[error("more than {MAX_LANGUAGES} languages")]
@@ -79,6 +85,11 @@ impl ProfilePayload {
             || self.conversation_address.len() > MAX_ADDRESS_LEN
         {
             return Err(PersonError::Address);
+        }
+        if let Some(ref shop) = self.shop_address
+            && (shop.trim().is_empty() || shop.len() > MAX_ADDRESS_LEN)
+        {
+            return Err(PersonError::ShopAddress);
         }
 
         syneroym_text_lang::check_tag_list(&self.languages, MAX_LANGUAGES).map_err(
@@ -187,6 +198,7 @@ mod tests {
             display_name: "Alice".to_string(),
             about: Some("Hello".to_string()),
             conversation_address: "svc-123".to_string(),
+            shop_address: None,
             lang: sample_tag("en"),
             languages: vec![sample_tag("en"), sample_tag("hi")],
             translations: vec![],
@@ -207,11 +219,32 @@ mod tests {
     }
 
     #[test]
+    fn a_shop_address_is_bounded() {
+        let mut p = ProfilePayload {
+            display_name: "Alice".to_string(),
+            about: None,
+            conversation_address: "svc-123".to_string(),
+            shop_address: None,
+            lang: sample_tag("en"),
+            languages: vec![],
+            translations: vec![],
+        };
+        assert!(p.validate().is_ok(), "no shop address is allowed");
+        p.shop_address = Some("a".repeat(MAX_ADDRESS_LEN));
+        assert!(p.validate().is_ok(), "the limit itself is allowed");
+        p.shop_address = Some("a".repeat(MAX_ADDRESS_LEN + 1));
+        assert_eq!(p.validate(), Err(PersonError::ShopAddress));
+        p.shop_address = Some("   ".to_string());
+        assert_eq!(p.validate(), Err(PersonError::ShopAddress));
+    }
+
+    #[test]
     fn profile_languages_validation() {
         let mut p = ProfilePayload {
             display_name: "Alice".to_string(),
             about: Some("Hello".to_string()),
             conversation_address: "svc-123".to_string(),
+            shop_address: None,
             lang: sample_tag("en"),
             languages: vec![],
             translations: vec![],
@@ -234,6 +267,7 @@ mod tests {
             display_name: "Alice".to_string(),
             about: None,
             conversation_address: "svc-123".to_string(),
+            shop_address: None,
             lang: sample_tag("en"),
             languages: vec![],
             translations: vec![ProfileTranslation {
@@ -322,6 +356,7 @@ mod tests {
                 display_name: "Alice".to_string(),
                 about: Some("Hello".to_string()),
                 conversation_address: "svc-123".to_string(),
+                shop_address: None,
                 lang: sample_tag("en"),
                 languages: vec![],
                 translations: vec![],

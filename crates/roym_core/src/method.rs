@@ -29,6 +29,7 @@ pub mod conversation;
 pub mod directory;
 pub mod profile;
 pub mod scheduling;
+pub mod shop;
 #[cfg(test)]
 mod tests;
 pub mod widget;

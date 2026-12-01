@@ -349,6 +349,7 @@ fn offering(place: ServiceLocation, open_to: OpenTo) -> IntentPayload {
         not_limited: false,
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
+        images: Vec::new(),
         want: None,
     }
 }

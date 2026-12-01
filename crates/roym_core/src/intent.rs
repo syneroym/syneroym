@@ -15,12 +15,14 @@ use crate::{
     area::{self, Area, AreaError},
     deal::{ExtensionRef, MAX_EXTENSION_ID_LEN},
     extension::SCHEDULING_EXTENSION,
+    image::{ImageRef, MAX_IMAGES},
     intent::as_listed::MAX_OFFERING_QUOTE_VALID_SECS,
     lang::{LangTag, TranslationError},
     transaction::MIN_QUOTE_LIFETIME_SECS,
 };
 
 pub mod as_listed;
+pub mod images;
 pub mod kind;
 pub mod price;
 pub mod size;
@@ -49,6 +51,8 @@ pub use crate::area::MAX_AREAS;
 pub const MAX_PAYEE_LEN: usize = 256;
 /// The routing id of the owner's `catalog`, signed with the offering.
 pub const MAX_SHOP_ADDRESS_LEN: usize = 256;
+/// The routing id of the owner's `conversation`, signed with the offering.
+pub const MAX_CONVERSATION_ADDRESS_LEN: usize = crate::person::MAX_ADDRESS_LEN;
 pub const MAX_PAYMENT_METHODS: usize = 16;
 pub const MAX_PAYMENT_METHOD_LEN: usize = 32;
 pub const MAX_UNIT_LEN: usize = 32;
@@ -236,6 +240,10 @@ pub struct IntentPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deal_terms: Option<OfferingDealTerms>,
 
+    /// The offering's images, first one first. Offerings only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<ImageRef>,
+
     /// What a want needs, where and when, and what its author gives back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub want: Option<WantTerms>,
@@ -253,10 +261,16 @@ pub enum IntentError {
     SlugShape(String),
     #[error("more than {MAX_CATEGORIES} categories")]
     TooManyCategories,
+    #[error("more than {MAX_IMAGES} images")]
+    ImagesTooMany,
+    #[error("image: {0}")]
+    ImageRefShape(String),
     #[error("category '{0}' is not 1..={MAX_CATEGORY_LEN} chars of [a-z0-9-]")]
     CategoryShape(String),
     #[error("conversation_address is empty")]
     ConversationAddressEmpty,
+    #[error("conversation_address is longer than {MAX_CONVERSATION_ADDRESS_LEN} bytes")]
+    ConversationAddressTooLong,
     #[error("intent_id is empty")]
     OfferingIdEmpty,
     #[error("currency '{0}' is not a currency code this build knows")]
@@ -358,6 +372,7 @@ impl IntentError {
             Self::DealTermsLanguages => Some("deal-terms-languages"),
             Self::QuoteValidRange(_) => Some("quote-valid-range"),
             Self::WantRequired => Some("want-required"),
+            Self::ImagesTooMany => Some("images-too-many"),
             Self::FieldNotForKind(_) => Some("field-not-for-kind"),
             Self::AcceptsTooMany => Some("accepts-too-many"),
             Self::AcceptsDuplicateKind => Some("accepts-duplicate-kind"),
@@ -410,6 +425,9 @@ impl IntentPayload {
                 self.validate_price()?;
                 self.validate_accepts()?;
                 self.validate_offering_fields()?;
+                // After the offering's own fields, so every refusal that
+                // existed before this field keeps its place.
+                images::validate(&self.images)?;
             }
             IntentKind::Want => self.validate_want()?,
         }
@@ -437,6 +455,9 @@ impl IntentPayload {
         }
         if self.conversation_address.trim().is_empty() {
             return Err(IntentError::ConversationAddressEmpty);
+        }
+        if self.conversation_address.len() > MAX_CONVERSATION_ADDRESS_LEN {
+            return Err(IntentError::ConversationAddressTooLong);
         }
         if let Some(address) = &self.shop_address
             && address.len() > MAX_SHOP_ADDRESS_LEN

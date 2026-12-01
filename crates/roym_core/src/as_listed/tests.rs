@@ -100,6 +100,7 @@ fn base() -> IntentPayload {
         not_limited: true,
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: Some(deal_terms()),
+        images: Vec::new(),
         service_record: None,
         want: None,
     }
@@ -469,6 +470,7 @@ fn the_largest_offering_builds_terms_that_pass_the_size_check() {
             quote_valid_secs: intent::as_listed::MAX_OFFERING_QUOTE_VALID_SECS,
             payment_timing: Some(PaymentTiming::BeforeWork),
         }),
+        images: Vec::new(),
         ..base()
     };
     assert!(offering.validate().is_ok(), "the fixture itself must be a valid offering");
