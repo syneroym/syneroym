@@ -35,7 +35,6 @@ fn is_closed_word_key(k: &str) -> bool {
             | "conflict"
             | "card_type"
             | "revocation_status"
-            | "payment"
             | "fulfilment"
             | "where"
             | "event"

@@ -99,14 +99,8 @@ pub(crate) fn full_offering_params(slug: &str, title: &str) -> Value {
             "cancellation_window_secs": 86400,
             "max_per_booking": 2
         },
-        "payment": {
-            "currency": "EUR",
-            "model": "per-hour",
-            "amount_minor": 3500,
-            "tax_included": true,
-            "methods": ["cash"],
-            "payee": "A. Gardener"
-        },
+        "price": { "currency": "EUR", "model": "per-hour", "amount_minor": 3500, "tax_included": true },
+    "accepts": [{ "kind": "currency", "methods": ["cash"], "payee": "A. Gardener" }],
         "product": { "unit": "hour", "pack_size": 1, "condition": "new", "sku": "HT-1" },
         "service": { "duration_secs": 3600, "includes": ["clippings removed"] },
         "location": {
@@ -130,12 +124,12 @@ pub(crate) fn full_offering_params(slug: &str, title: &str) -> Value {
 /// state; the others report 1.
 pub(crate) fn expected_schema_version(service: &str) -> u32 {
     match service {
-        "transaction" => 10,
-        "directory" => 7,
+        "transaction" => 11,
+        "directory" => 8,
         "conversation" => 6,
-        "catalog" => 6,
+        "catalog" => 7,
         "profile" => 3,
-        "scheduling" => 2,
+        "scheduling" => 3,
         _ => 1,
     }
 }

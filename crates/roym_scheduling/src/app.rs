@@ -25,8 +25,10 @@ mod tests;
 
 /// This service's own schema version. Bumped by whichever change alters what
 /// this service stores; read by `status` and by nothing else. Version 2
-/// keys rows by `intent_id` and every slot id changes value.
-pub const SCHEMA_VERSION: u32 = 2;
+/// keys rows by `intent_id` and every slot id changes value. Version 3
+/// follows the intent record, whose kind joins the id digest, so every intent
+/// id and slot id changes value again.
+pub const SCHEMA_VERSION: u32 = 3;
 
 pub const AVAILABILITY: &str = "availability";
 pub const RESERVATIONS: &str = "reservations";

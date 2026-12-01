@@ -73,10 +73,8 @@ fn offering_params(title: &str, summary: &str) -> Value {
         "summary": summary,
         "lang": "en",
         "categories": ["cycling"],
-        "payment": {
-            "currency": "EUR", "model": "per-hour", "amount_minor": 4000,
-            "tax_included": true, "payee": "offering owner"
-        }
+        "price": { "currency": "EUR", "model": "per-hour", "amount_minor": 4000, "tax_included": true },
+    "accepts": [{ "kind": "currency", "payee": "offering owner" }]
     })
 }
 
@@ -394,10 +392,8 @@ async fn roym_directory_search_half_across_three_substrates() {
                 "summary": "Same-day, at your door. Now with loan bikes.",
                 "lang": "en",
                 "categories": ["cycling"],
-                "payment": {
-                    "currency": "EUR", "model": "per-hour", "amount_minor": 4500,
-                    "tax_included": true, "payee": "offering owner"
-                }
+                "price": { "currency": "EUR", "model": "per-hour", "amount_minor": 4500, "tax_included": true },
+"accepts": [{ "kind": "currency", "payee": "offering owner" }]
             }),
         )
         .await;

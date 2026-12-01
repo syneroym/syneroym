@@ -146,10 +146,8 @@ async fn set_up_synorg_and_offering_owner(t: &Trio) -> (String, String) {
                 "summary": "Same-day, at your door.",
                 "lang": "en",
                 "categories": ["cycling"],
-                "payment": {
-                    "currency": "EUR", "model": "fixed", "amount_minor": 6000,
-                    "tax_included": true, "payee": PAYEE
-                }
+                "price": { "currency": "EUR", "model": "fixed", "amount_minor": 6000, "tax_included": true },
+"accepts": [{ "kind": "currency", "payee": PAYEE }]
             }),
         )
         .await;

@@ -177,7 +177,8 @@ fn canned_offering_envelope() -> String {
     let issuer = offering_owner_did();
     let slug = "trust-hedges";
     let payload = json!({
-        "intent_id": intent::derive_intent_id(&issuer, slug).unwrap(),
+        "intent_id": intent::derive_intent_id(&issuer, intent::IntentKind::Offer, slug).unwrap(),
+        "kind": "offer",
         "slug": slug,
         "title": "Hedge trimming",
         "summary": "Neat hedges, fortnightly.",
@@ -248,7 +249,7 @@ fn canned_hit(target: &str) -> Value {
     let envelope = canned_offering_envelope();
     let parsed = Envelope::from_json(&envelope).unwrap();
     json!({
-        "intent_id": intent::derive_intent_id(&offering_owner_did(), "trust-hedges").unwrap(),
+        "intent_id": intent::derive_intent_id(&offering_owner_did(), intent::IntentKind::Offer, "trust-hedges").unwrap(),
         "record_id": parsed.record_id().unwrap(),
         "envelope": envelope,
         "issued_at_secs": CANNED_ISSUED_AT_SECS,
@@ -396,7 +397,9 @@ fn fifty_hits_search_response() -> String {
             let hits: Vec<Value> = (0..50)
                 .map(|h| {
                     let slug = format!("fifty-offering-{h}");
-                    let lid = intent::derive_intent_id(&member_did, &slug).unwrap();
+                    let lid =
+                        intent::derive_intent_id(&member_did, intent::IntentKind::Offer, &slug)
+                            .unwrap();
                     let (rec_id, env_json) = signed_canned_offering(
                         &slug,
                         &format!("Fifty Title {h}"),
@@ -531,9 +534,10 @@ fn signed_canned_offering(
 ) -> (String, String) {
     let member_key = offering_owner_identity();
     let member_did = offering_owner_did();
-    let lid = intent::derive_intent_id(&member_did, slug).unwrap();
+    let lid = intent::derive_intent_id(&member_did, intent::IntentKind::Offer, slug).unwrap();
     let mut payload = json!({
         "intent_id": lid,
+        "kind": "offer",
         "slug": slug,
         "title": title,
         "summary": summary,
@@ -589,7 +593,8 @@ fn build_all_ceiling_responses() -> [String; 8] {
         let hits: Vec<Value> = (0..10)
             .map(|h| {
                 let slug = format!("ceiling-offering-{idx}-{h}");
-                let lid = intent::derive_intent_id(&member_did, &slug).unwrap();
+                let lid = intent::derive_intent_id(&member_did, intent::IntentKind::Offer, &slug)
+                    .unwrap();
                 let (rec_id, env_json) = signed_canned_offering(
                     &slug,
                     &format!("Ceiling Title {idx}-{h}"),
@@ -620,7 +625,8 @@ fn build_all_ceiling_responses() -> [String; 8] {
 
 fn two_versions_search_response() -> String {
     let slug = "two-versions-hedge";
-    let lid = intent::derive_intent_id(&offering_owner_did(), slug).unwrap();
+    let lid =
+        intent::derive_intent_id(&offering_owner_did(), intent::IntentKind::Offer, slug).unwrap();
 
     let (rec1, env1_json) = signed_canned_offering(
         slug,

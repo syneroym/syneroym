@@ -80,7 +80,7 @@ async fn scenario_145_currency_unknown_refused_and_jpy_accepted_parity() {
 
     // 1. intent.set with "XYZ" is refused
     let mut offering_params = full_offering_params("unknown-cur-offering", "Unknown cur");
-    offering_params["payment"]["currency"] = json!("XYZ");
+    offering_params["price"]["currency"] = json!("XYZ");
     let (lw, ln) = both_rpc(&h, "intent.set", offering_params).await;
     assert_eq!(lw, ln);
     assert_eq!(lw["error"]["code"], -32602);
