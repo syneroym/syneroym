@@ -98,7 +98,7 @@ async fn the_new_verbs_are_refused_without_the_gate_their_neighbours_use() {
 
 /// Replay re-enqueues a call the worker then sends, so it is a
 /// lifecycle write and must not be reachable with the read grant the
-/// offering verbs use. `status_capable_caller` holds both, so this
+/// listing verbs use. `status_capable_caller` holds both, so this
 /// drives a caller holding *only* the read one.
 #[tokio::test]
 async fn proxy_replay_is_not_reachable_with_only_the_read_grant() {
@@ -126,7 +126,7 @@ async fn proxy_replay_is_not_reachable_with_only_the_read_grant() {
         on_behalf_did: None,
     };
 
-    // The offerings are reads and stay reachable.
+    // The listings are reads and stay reachable.
     assert!(service.proxy_outbox("svc-a".to_string(), &read_only).await.is_ok());
     assert!(service.proxy_dead_letters("svc-a".to_string(), &read_only).await.is_ok());
 
@@ -176,7 +176,7 @@ async fn sagas_is_refused_without_a_status_grant() {
 }
 
 /// `saga-compensate` causes calls to leave the node, so it takes the
-/// write gate, not the offering's read gate -- the same rule
+/// write gate, not the listing's read gate -- the same rule
 /// `proxy-replay` follows.
 #[tokio::test]
 async fn saga_compensate_is_not_reachable_with_only_the_read_grant() {

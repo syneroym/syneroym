@@ -22,7 +22,7 @@ async fn assert_sign_as_service_and_verify<D: Driver>(name: &str, driver: &D) ->
         "op": "sign-as-service",
         "draft": {
             "version": 1,
-            "record_type": "intent",
+            "record_type": "listing",
             "subject": "sub1",
             "payload": r#"{"price":100}"#,
             "expires_at_secs": 2_000_000_000,
@@ -60,7 +60,7 @@ async fn assert_sign_with_invalid_float_payload_fails<D: Driver>(name: &str, dri
         "op": "sign-as-service",
         "draft": {
             "version": 1,
-            "record_type": "intent",
+            "record_type": "listing",
             "subject": "sub1",
             "payload": r#"{"price":100.5}"#,
         }
@@ -102,7 +102,7 @@ async fn delegated_signing_scenarios_and_verify_failures_on_both_builds() {
 
     let draft = json!({
         "version": 1,
-        "record_type": "intent",
+        "record_type": "listing",
         "subject": "sub_del",
         "payload": r#"{"item":"book"}"#,
         "expires_at_secs": 2_000_000_000,

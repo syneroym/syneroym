@@ -119,7 +119,7 @@ impl SupervisorService {
     /// Every schedule a plan declares, keyed by logical ref. A schedule is
     /// identical across a logical service's members, so the first member
     /// carrying one decides it for the whole group; `BTreeMap` keeps both
-    /// the pass and the `schedules` offering in a deterministic order.
+    /// the pass and the `schedules` listing in a deterministic order.
     /// Shared by the two so a schedule the pass acts on and a schedule the
     /// operator is shown can never be different sets.
     pub(in crate::service) fn declared_schedules(

@@ -24,7 +24,7 @@ struct FakeDirectory {
 }
 
 impl FakeDirectory {
-    fn offering(dids: &[&str]) -> Self {
+    fn listing(dids: &[&str]) -> Self {
         Self { entries: dids.iter().map(|d| entry(d)).collect(), ..Self::default() }
     }
 
@@ -78,7 +78,7 @@ fn host_of(plan: &DeploymentPlan, index: usize) -> Option<String> {
 
 #[tokio::test]
 async fn a_plan_without_auto_reads_nothing() {
-    let dir = FakeDirectory::offering(&[DID_A]);
+    let dir = FakeDirectory::listing(&[DID_A]);
     let mut plan = plan(vec![service("web", None), with_host(service("db", None), DID_B)]);
     let before = plan.clone();
 
@@ -91,7 +91,7 @@ async fn a_plan_without_auto_reads_nothing() {
 
 #[tokio::test]
 async fn auto_takes_the_first_ranked_open_mailbox_for_every_member() {
-    let dir = FakeDirectory::offering(&[DID_A, DID_B, DID_C]);
+    let dir = FakeDirectory::listing(&[DID_A, DID_B, DID_C]);
     let mut second = auto_service("web");
     second.service_id = ServiceId::new("did:key:hweb-2");
     second.member_index = 1;
@@ -108,7 +108,7 @@ async fn auto_takes_the_first_ranked_open_mailbox_for_every_member() {
 
 #[tokio::test]
 async fn a_stored_mailbox_is_kept_without_any_read() {
-    let dir = FakeDirectory::offering(&[DID_A]);
+    let dir = FakeDirectory::listing(&[DID_A]);
     let previous = plan(vec![with_host(service("web", None), DID_B)]);
     let mut plan = plan(vec![auto_service("web")]);
 
@@ -121,7 +121,7 @@ async fn a_stored_mailbox_is_kept_without_any_read() {
 
 #[tokio::test]
 async fn a_stored_mailbox_is_kept_after_it_left_the_list() {
-    let dir = FakeDirectory::offering(&[DID_A, DID_C]);
+    let dir = FakeDirectory::listing(&[DID_A, DID_C]);
     let previous = plan(vec![with_host(service("web", None), DID_B)]);
     let mut plan = plan(vec![auto_service("web")]);
 
@@ -132,7 +132,7 @@ async fn a_stored_mailbox_is_kept_after_it_left_the_list() {
 
 #[tokio::test]
 async fn a_mailbox_in_a_members_current_record_is_kept_when_members_are_masters() {
-    let mut dir = FakeDirectory::offering(&[DID_A]);
+    let mut dir = FakeDirectory::listing(&[DID_A]);
     dir.records.insert("did:key:hweb".to_string(), ServiceId::new(DID_B));
     let mut plan = plan(vec![auto_service("web")]);
 
@@ -145,7 +145,7 @@ async fn a_mailbox_in_a_members_current_record_is_kept_when_members_are_masters(
 
 #[tokio::test]
 async fn current_records_are_not_read_for_made_up_ids() {
-    let mut dir = FakeDirectory::offering(&[DID_A]);
+    let mut dir = FakeDirectory::listing(&[DID_A]);
     dir.records.insert("did:key:hweb".to_string(), ServiceId::new(DID_B));
     let mut plan = plan(vec![auto_service("web")]);
 
@@ -158,7 +158,7 @@ async fn current_records_are_not_read_for_made_up_ids() {
 
 #[tokio::test]
 async fn a_named_mailbox_is_never_changed() {
-    let dir = FakeDirectory::offering(&[DID_A]);
+    let dir = FakeDirectory::listing(&[DID_A]);
     let previous = plan(vec![with_host(service("web", None), DID_C)]);
     let mut plan = plan(vec![with_host(service("web", None), DID_B)]);
 
@@ -169,7 +169,7 @@ async fn a_named_mailbox_is_never_changed() {
 
 #[tokio::test]
 async fn the_list_is_read_once_for_many_services() {
-    let dir = FakeDirectory::offering(&[DID_A, DID_B, DID_C]);
+    let dir = FakeDirectory::listing(&[DID_A, DID_B, DID_C]);
     let mut plan = plan(vec![auto_service("web"), auto_service("api"), auto_service("jobs")]);
 
     let pins = pin_auto_mailboxes(&mut plan, sources(&dir, None, false)).await.unwrap();
@@ -192,7 +192,7 @@ async fn an_empty_list_is_an_error_that_names_the_service() {
 
 #[tokio::test]
 async fn a_list_with_only_bad_entries_is_an_error() {
-    let dir = FakeDirectory::offering(&["did:web:example.com", "", "did:key:not-z32"]);
+    let dir = FakeDirectory::listing(&["did:web:example.com", "", "did:key:not-z32"]);
     let mut plan = plan(vec![auto_service("web")]);
 
     let err = pin_auto_mailboxes(&mut plan, sources(&dir, None, false)).await.unwrap_err();

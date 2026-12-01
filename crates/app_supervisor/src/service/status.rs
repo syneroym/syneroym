@@ -372,7 +372,7 @@ impl SupervisorService {
 
     /// Every item belonging to this instance still in the outbox -- pending
     /// or claimed, not yet dead-lettered: `roymctl supervisor outbox`'s
-    /// own offering, and what an end-to-end test needs to assert the item
+    /// own listing, and what an end-to-end test needs to assert the item
     /// is actually queued rather than only inferring it from alerts or
     /// `is_converged`.
     pub(super) async fn handle_outbox(
@@ -401,7 +401,7 @@ impl SupervisorService {
     }
 
     /// Every dead letter belonging to this instance, oldest first --
-    /// `roymctl supervisor dead-letters`'s own offering.
+    /// `roymctl supervisor dead-letters`'s own listing.
     pub(super) async fn handle_dead_letters(
         &self,
         caller: &CallerContext,
@@ -479,7 +479,7 @@ impl SupervisorService {
     }
 
     /// Every schedule this instance declares, in logical-ref order:
-    /// `roymctl supervisor schedules`'s own offering.
+    /// `roymctl supervisor schedules`'s own listing.
     /// Left-joins the stored plan's declarations against `schedule_states`
     /// -- a declared schedule with no state row yet (never evaluated)
     /// appears with `evaluated-at: 0`.

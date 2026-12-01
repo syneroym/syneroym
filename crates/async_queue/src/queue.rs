@@ -557,7 +557,7 @@ impl Queue {
     }
 
     /// Every dead letter, oldest first -- `roymctl supervisor
-    /// dead-letters`'s own offering.
+    /// dead-letters`'s own listing.
     pub fn dead_letters(&self) -> Result<Vec<DeadLetter>> {
         let conn = self.conn.lock().expect("queue connection lock poisoned");
         let mut stmt = conn.prepare(

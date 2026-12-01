@@ -17,7 +17,7 @@ impl ControlPlaneService {
 
     /// `proxy-replay` re-enqueues a call the worker then *sends*, so it is
     /// a lifecycle write and takes the write gate -- the same one
-    /// `restart` uses, for the same reason. Offering the queues is a read
+    /// `restart` uses, for the same reason. Listing the queues is a read
     /// and keeps the read gate; a holder of read-only status must not be
     /// able to make a service emit calls.
     pub(super) fn authorize_proxy_queue_write(

@@ -223,7 +223,7 @@ mod tests {
     fn sample_draft() -> RecordDraft {
         RecordDraft {
             version: 1,
-            record_type: "intent".to_string(),
+            record_type: "listing".to_string(),
             subject: "sub_1".to_string(),
             payload: json!({"key": "val"}),
             expires_at_secs: None,

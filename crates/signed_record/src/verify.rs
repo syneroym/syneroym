@@ -277,7 +277,7 @@ mod tests {
     fn sample_draft() -> RecordDraft {
         RecordDraft {
             version: 1,
-            record_type: "intent".to_string(),
+            record_type: "listing".to_string(),
             subject: "sub_123".to_string(),
             payload: json!({"item": "book", "price": 42}),
             expires_at_secs: None,
@@ -309,7 +309,7 @@ mod tests {
         let res = verify(&env, &opts).unwrap();
         assert_eq!(res.issuer, issuer);
         assert_eq!(res.signer_did, issuer);
-        assert_eq!(res.record_type, "intent");
+        assert_eq!(res.record_type, "listing");
         assert_eq!(res.version, 1);
         assert_eq!(res.revocation_status, RevocationStatus::Unknown);
     }
