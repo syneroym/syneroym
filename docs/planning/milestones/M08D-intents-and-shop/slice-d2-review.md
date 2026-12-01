@@ -265,3 +265,20 @@ Checked fix round 2 (Claude Opus 5.5, not committed when I started) against the 
 ### Owner questions — reviewer view
 
 No change from confirm round 1: Q2 (c), a tap; Q6 (a), 256 KiB read parts; Q1, Q3, Q4 and Q5 (a). The plan is ready for the owner's answers to Q1 to Q6.
+
+## Owner answers — recorded 2026-12-01
+
+The owner answered the six questions of the plan's section 2.1, each with the recommended option. Recorded by Claude Opus 5.5 in the plan (each question, the status line and the exit criterion), and in a short block in the `## Deviations` section of each change doc.
+
+| Question | Answer |
+| --- | --- |
+| Q1. Where are images re-encoded? | (a) In the browser. The node checks the type, the size, the width and height and the metadata, and never decodes. |
+| Q2. Does Alice's search result show Bob's image in D2? | (c) Yes, on a tap of "Show photo". No call to the seller's node before the tap. |
+| Q3. Where does a person type the shop address? | (a) In the profile screen, and as an optional field in the listing editor. |
+| Q4. Does the Hub keep PNG images as PNG? | (a) No. Every uploaded image and every thumbnail is JPEG. |
+| Q5. Do images go into the `catalog` backup bundle? | (a) Not in D2. A backlog row records it. |
+| Q6. How large is a read part? | (a) 256 KiB. An upload part stays 512 KiB. |
+
+The plan now describes only the chosen options. The text for automatic photo loading (Q2 (a): `images/hit_loader.ts`, its tests, its backlog row) and for a 512 KiB read part (Q6 (b)) is removed from the steps, the tests and the backlog. The options stay in section 2.1 as the record of the choice. The shop doc's earlier row "SH-14, early (D2 plan Q2 (a))" is marked as not holding, by a new row; it is not edited.
+
+Next: implementation, from step S0 of the plan.

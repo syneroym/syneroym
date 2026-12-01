@@ -599,6 +599,8 @@ Written in fix round 2 of the D2 plan review (2026-12-01, [slice-d2-review.md](.
 - **IN-15: the import checks `status` as it checks `kind`.** `shop.image` decides from the `intents` row's `kind` and `status`, so the backup import now refuses a bundle row whose `status` differs from its signed payload's (`invalid_params`, no code, the same as the existing `kind` check). The row then always matches the signed record.
 - **"Read only": the owner rows are read with a plain `get`.** `shop.image` reads each candidate owner's `intents` row with no collection or index create call (the owner's own reader creates them first, so `shop.image` does not use it). It parses only `kind`, `status` and `image_hashes`, and a missing, damaged or pre-D2 row counts as an owner that does not serve.
 
+The owner's answers to the D2 plan's questions (recorded 2026-12-01): Q1 (a), Q2 (c), Q3 (a), Q4 (a), Q5 (a), Q6 (a), each the plan's recommendation. The row "IN-16: the listing editor has a shop address field (D2 plan Q3 (a))" above holds, and "Cost of one call" uses the 256 KiB read part of Q6 (a).
+
 ## Close-out
 
 Before merge of D5, update the living docs so they describe the result, then set `status: done` and fill in `living-docs-touched`. Expected changes:

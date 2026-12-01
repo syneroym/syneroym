@@ -227,6 +227,11 @@ Written in fix round 2 of the D2 plan review (2026-12-01, [slice-d2-review.md](.
 
 - **"Images", the metadata rule: `APP14`.** A JPEG `APP14` is allowed only as the Adobe block: its length field is exactly 14, and its data starts with `Adobe`. Any other `APP14` is refused (`image-metadata`, `data.segment: "APP14"`), because an `APP14` can hold up to 65,533 bytes of any data. A browser writes only the 12-byte Adobe block.
 
+The owner's answers to the D2 plan's questions (recorded 2026-12-01): Q1 (a), Q2 (c), Q3 (a), Q4 (a), Q5 (a), Q6 (a), each the plan's recommendation.
+
+- **The rows above that name these answers hold:** the fallback (Q1 (a)), images not in the backup bundle (Q5 (a)), a read part of at most 256 KiB (Q6 (a)), every image and thumbnail JPEG (Q4 (a)), and "SH-14, early: on a tap (D2 plan Q2 (c))".
+- **The row "SH-14, early (D2 plan Q2 (a))" does not hold.** The Hub does not load a hit's photo by itself; it loads it only on a tap. The limits written for automatic loading are not built.
+
 ## Close-out
 
 Before merge of D5, update the living docs (integrated spec, requirements, architecture, terminology) so they describe the result. Then set `status: done` and fill in `living-docs-touched`. Record anything you postponed in [deferred-backlog.md](../../deferred-backlog.md).

@@ -8,8 +8,10 @@ conversation. This plan is meant to stand alone.*
 Plan review round 1 (Claude Sonnet 5.5, [slice-d2-review.md](slice-d2-review.md))
 found 15 items, and fix round 1 changed this plan for all of them. Confirm
 round 1 found 6 more (P16 to P21), and fix round 2 (Claude Opus 5.5,
-2026-12-01) changed this plan for all of them. The owner has not answered
-section 2.1 (Q1 to Q6).**
+2026-12-01) changed this plan for all of them. The owner answered
+section 2.1 on 2026-12-01: Q1 (a), Q2 (c), Q3 (a), Q4 (a), Q5 (a),
+Q6 (a), each the plan's recommendation. Every step below follows these
+answers.**
 
 **Base.** `main` at `2e12d787` (D1b merged as PR #408). The plan was
 first written on the D1b branch at `41f89d85`; the plan review checked
@@ -128,7 +130,7 @@ D2, the person who offers something (Bob):
   see this listing and its images.
 - His list of listings shows the photo next to "Cotton kurta".
 
-D2, the person who looks (Alice), if the owner chooses Q2 (c):
+D2, the person who looks (Alice):
 
 - Alice searches Bob's directory. The result for "Cotton kurta" has a
   "Show photo" button.
@@ -145,7 +147,7 @@ How a developer can see it work:
   `directory.shop-call`, and the joined bytes hash to the signed hash. A
   stranger's wire call to any other `catalog` method answers `-32013`.
 - `mise run demo`: story 70 shows Bob adding the image and the photo on
-  his list (and, with Q2 (c), Alice tapping "Show photo" on her search
+  his list, and Alice tapping "Show photo" on her search
   result).
 
 ## 2. Points for the owner
@@ -156,7 +158,17 @@ Each question has options and a recommendation. A decision that a change
 doc or task.md already records is not asked again (section 5 lists the ones
 this plan follows).
 
+**The owner answered all six on 2026-12-01, each with the recommended
+option:** Q1 (a) the browser re-encodes, Q2 (c) the photo on a search
+result loads on a tap, Q3 (a) the shop address in the profile and the
+listing editor, Q4 (a) every image JPEG, Q5 (a) no images in the backup
+bundle, Q6 (a) a read part of 256 KiB. The options that were not chosen
+stay below as the record of the choice. The rest of the plan describes
+only the chosen ones.
+
 #### Q1. Where are images re-encoded? (the size probe)
+
+**Owner answer (2026-12-01): (a).**
 
 task.md asks for a size probe first. I built it on 2026-12-01: a small
 `wasm32-wasip2` program with the workspace's release profile
@@ -206,6 +218,8 @@ Options:
 
 #### Q2. Does Alice's search result show Bob's image in D2?
 
+**Owner answer (2026-12-01): (c), on a tap.**
+
 task.md lists for the Hub only "image upload in the listing editor, and the
 image on the owner's own listing". But SH-3 says "the Hub does not show the
 image" when a byte changed, and SH-17 is the buyer's call. With nothing on
@@ -247,6 +261,8 @@ tracking image in an email). It can also answer slowly, up to the
 
 #### Q3. Where does a person type the shop address?
 
+**Owner answer (2026-12-01): (a).**
+
 From D2, `intent.set` refuses an offering with no `shop_address`
 (`shop-address-required`, IN-16). It copies the value from its input or
 from the profile, as it does the conversation address. No service can
@@ -265,6 +281,8 @@ must paste it, as they paste the conversation address today.
   listing then needs a profile with a shop address first.
 
 #### Q4. Does the Hub keep PNG images as PNG?
+
+**Owner answer (2026-12-01): (a).**
 
 The browser can encode JPEG on every engine. Some browsers cannot encode
 WebP from a canvas.
@@ -285,6 +303,8 @@ type means a reader never needs a type that nobody signed (D-D2-9,
 
 #### Q5. Do images go into the `catalog` backup bundle?
 
+**Owner answer (2026-12-01): (a).**
+
 `catalog.export` writes only the `intents` section
 ([backup.rs:35](../../../../crates/roym_catalog/src/app/backup.rs#L35)).
 After a restore, an offering names images that the new node does not hold.
@@ -302,6 +322,8 @@ either option: `shop.image` checks the current `intents` row on every
 call, and the import updates the image owners after it writes.
 
 #### Q6. How large is a read part?
+
+**Owner answer (2026-12-01): (a), 256 KiB.**
 
 `shop.image` crosses the network inside `directory.shop-call`'s 2-second
 limit. A part of 512 KiB is about 700 KB of base64, so the whole call
@@ -453,7 +475,7 @@ person's shop"):
 - New refusal codes (section 6.11): `image-part-unknown`,
   `images-too-many`, `image-not-found`, `shop-method-not-allowed`,
   `shop-answer-too-large`, `shop-unreachable`.
-- With Q2 (a) or (c): a merged hit carries `shop_address` and the first
+- With Q2 (c): a merged hit carries `shop_address` and the first
   image's `thumb_hash` from D2 (part of SH-14, early).
 - With Q5 (a): images are not in the `catalog` backup bundle.
 
@@ -473,8 +495,8 @@ Added in fix round 1 of the plan review (shop change):
 - SH-18: the Hub uploads images one after the other, with one retry on
   `image-part-unknown`; a row can hold both roles.
 - New code `storage-full` (the blob store is full).
-- SH-14, early: with Q2 (c), the hit's photo loads on a tap. This changes
-  the Q2 (a) row above.
+- SH-14, early: with Q2 (c), the hit's photo loads on a tap. In the shop
+  doc, this row changes the earlier row that was written for Q2 (a).
 
 Added in fix round 1 of the plan review (intents change):
 
@@ -497,6 +519,12 @@ Added in fix round 1 of the plan review (intents change):
 The Q2 privacy cost (the Hub contacts a node that a stranger named) is
 owned by the shop doc's SH-14 row above, because SH-14 and SH-17 are the
 shop doc's.
+
+Recorded with the owner's answers (2026-12-01): a short block in each
+change doc's `## Deviations` says that the owner chose Q1 (a), Q2 (c),
+Q3 (a), Q4 (a), Q5 (a) and Q6 (a). So every row above that names one of
+these answers now holds, and the shop doc's earlier SH-14 row for Q2 (a)
+does not.
 
 Intents change (owns IN-14 to IN-16):
 
@@ -560,14 +588,11 @@ the plan report it. Step S10 measures the real components.
 - `catalog` answers one method off the node: `shop.image` (`Open`). Every
   other `catalog` method still answers `-32013`, with the same message.
 - The profile payload gains `shop_address` (optional, at most 256 bytes).
-- With Q2 (a) or (c): a merged hit carries `shop_address` and
-  `thumb_hash`.
-- **New outbound calls from the buyer's node.** With Q2 (c), a tap on
-  "Show photo" makes Alice's node call the node named in a hit's
-  `shop_address`, which a stranger chose. That node learns that Alice's
-  node looked, and when. With Q2 (a), this happens with no tap, for every
-  hit shown, under the limits of Q2 (a). With Q2 (b), no such call is made
-  in D2.
+- A merged hit carries `shop_address` and `thumb_hash` (Q2 (c)).
+- **New outbound calls from the buyer's node.** A tap on "Show photo"
+  makes Alice's node call the node named in a hit's `shop_address`, which
+  a stranger chose. That node learns that Alice's node looked, and when.
+  No call is made before the tap (Q2 (c)).
 
 **Local method changes.**
 
@@ -596,9 +621,8 @@ the plan report it. Step S10 measures the real components.
 **Visible behaviour changes (Hub).** The profile screen has a shop
 address field. The listing editor has an images section, a shop address
 field, and the note next to "Active". The list of listings shows each
-listing's first image. With Q2 (c), a search result has a "Show photo"
-button that loads its first image (with Q2 (a), the image loads by
-itself). An offering saved with no shop address anywhere is refused with a
+listing's first image. A search result has a "Show photo" button that
+loads its first image (Q2 (c)). An offering saved with no shop address anywhere is refused with a
 message that says where to add it.
 
 **Stays the same.** Every other method and code; the deal flow, agree as
@@ -1020,8 +1044,7 @@ images::remove_owners(host, intent_id, removed)             // after: drop the e
    true when `offset + read == bytes`.
 
 The answer is at most about 350 KB of JSON (262,144 bytes as base64url is
-349,526 characters), under the 768 KiB cap. With Q6 (b), it is about
-700 KB (524,288 bytes are 699,051 characters), still under the cap.
+349,526 characters), under the 768 KiB cap (Q6 (a)).
 
 **Cost of one call** (this corrects the intents doc's "Cost of one call",
 as a deviation): one `intent_images` row read, at most 8 `intents` row
@@ -1168,7 +1191,7 @@ Changes to existing files:
 - `screens/profile.ts`: a shop address field after the conversation
   address ([profile.ts:25](../../../../crates/roym_web/ui/src/screens/profile.ts#L25)),
   sent in `profile.set` (`:68`).
-- With Q2 (c): `directory/search.ts`'s `MergedHit` gains `shop_address?`
+- Q2 (c): `directory/search.ts`'s `MergedHit` gains `shop_address?`
   and `thumb_hash?`; `renderHitCard`
   ([directory.ts:363](../../../../crates/roym_web/ui/src/screens/directory.ts#L363))
   shows a "Show photo" button when both are set. A tap disables the
@@ -1176,11 +1199,6 @@ Changes to existing files:
   the image or "Photo not available". No call is made before the tap. The
   result is cached by hash for the session (`images/cache.ts`, a `Map`),
   so a second tap on the same photo makes no call.
-- With Q2 (a) instead: the same card loads the photo by itself, through a
-  small queue in `images/hit_loader.ts` (pure, unit-tested) that keeps the
-  limits of Q2 (a): one call per distinct `shop_address` per result page,
-  at most 4 at once, at most 10 per page, no retry, the same cache, and no
-  call when the Hub setting "Load photos in search results" is off.
 
 The Hub never shows bytes it has not hashed, also for its own images, so
 one code path serves both.
@@ -1309,7 +1327,7 @@ from S9.
 - `app/shop_call.rs` (new) and its row `directory.shop-call` in `api.rs`
   (D-D2-7). `remote_reply` becomes `pub(in crate::app)`.
 - Port `search_ops/tests.rs` (`images: Vec::new()`).
-- The query library: port `tests/helpers.rs` (5 literals). With Q2 (a) or (c):
+- The query library: port `tests/helpers.rs` (5 literals). For Q2 (c):
   `MergedHit.shop_address: Option<String>` and `thumb_hash:
   Option<String>`, filled in `verify.rs` (next to `can_agree_as_listed`,
   [verify.rs:140](../../../../crates/roym_federated_query/src/verify.rs#L140))
@@ -1641,14 +1659,11 @@ end. Each has one unit or contract row (section 7.1).
   `screens/listings.test.ts`: `a_row_shows_its_first_image`,
   `a_missing_image_shows_image_missing`, `the_active_note_is_shown`.
   `listings/shop_fields.test.ts`: `the_shop_address_goes_into_the_form`.
-  With Q2 (c), `screens/directory.test.ts`:
+  `screens/directory.test.ts` (Q2 (c)):
   `a_hit_makes_no_call_before_the_tap`,
   `a_tap_shows_the_image_when_the_hash_matches`,
   `a_tap_shows_photo_not_available_when_the_hash_differs`,
-  `a_second_tap_on_the_same_photo_makes_no_call`. With Q2 (a) instead,
-  `images/hit_loader.test.ts`: `one_call_per_shop_address`,
-  `at_most_four_at_once`, `at_most_ten_per_page`, `no_retry`,
-  `no_call_when_photos_are_off`.
+  `a_second_tap_on_the_same_photo_makes_no_call`.
 - **`roymctl`.** The printing moves into a pure function
   `address_lines(conversation_id, catalog_id, hub_host) -> String`, with a
   test that both ids are printed, each on a line that starts with its
@@ -1697,7 +1712,7 @@ end. Each has one unit or contract row (section 7.1).
   If `intent.rs` would pass 780, move `IntentError::code` and its sibling
   methods to `intent/error.rs`.
 - `client_sources.rs` (330): one visibility change only.
-- `merge.rs`, `verify.rs`: a few lines each (Q2 (a) or (c)).
+- `merge.rs`, `verify.rs`: a few lines each (Q2 (c)).
 - `dual_build_parity/helpers.rs` (1,248, oversized list): it must not
   grow. Step S6 moves about 35 lines out before adding 3, and lowers its
   line in `xtask/oversized-test-files.txt` to the new count (ratchet).
@@ -1800,9 +1815,6 @@ lines for `image-type`, `image-too-large`, `image-metadata`,
   8 calls and about 9 MB decrypted, and repeated calls for the last part
   cost a 2 MB decrypt each. Replace the row's "up to 512 KiB … a full
   image is 4 calls" with these numbers.
-- **New, only with Q2 (a):** "Automatic photos in search results contact
-  nodes that strangers name" (§4, target D5): the Hub limits the calls
-  (Q2 (a)), but every view still tells those nodes that this node looked.
 - No new `TODO` marker is added.
 
 ## 9. Living docs and the change docs at close-out
@@ -1825,10 +1837,8 @@ lines for `image-type`, `image-too-large`, `image-metadata`,
 - `docs/TERMINOLOGY.md`: shop address, image reference, thumbnail.
 - `docs/roym-integrated-experience-spec.md`: an offering's images; "active
   means anyone who has the shop address can see it"; and the privacy rule
-  of Q2: with (c), "a search result loads a photo from the seller's node
-  only when you tap Show photo; that node then learns that your node
-  looked"; with (a), the automatic loading, its limits and the setting
-  that turns it off.
+  of Q2 (c): "a search result loads a photo from the seller's node only
+  when you tap Show photo; that node then learns that your node looked".
 - `docs/demo/demo.md`: `roymctl roym address` prints two ids (`:1239`);
   story 70.
 - `docs/planning/traceability-matrix.md`: no row names images today;
@@ -1837,8 +1847,9 @@ lines for `image-type`, `image-too-large`, `image-metadata`,
 
 ## 10. Exit criteria
 
-- [ ] The probe result and the owner's answers to Q1 to Q6 are recorded
-      (this plan, section 2.1, and the change docs' deviations).
+- [x] The probe result and the owner's answers to Q1 to Q6 are recorded
+      (this plan, section 2.1, and the change docs' deviations;
+      2026-12-01).
 - [ ] Each code of section 6.11 has its tests, and they pass in both
       builds.
 - [ ] Every test named in section 7.1 exists and passes:
