@@ -14,12 +14,17 @@ export interface FormValues {
 }
 
 export interface ListingLike {
-  payment?: {
+  price?: {
     currency?: string;
     amount_minor?: number;
-    payee?: string;
     [key: string]: unknown;
   };
+  accepts?: Array<{
+    kind?: string;
+    payee?: string;
+    methods?: string[];
+    [key: string]: unknown;
+  }>;
   deal_terms?: {
     payment_timing?: "before-work" | "after-work";
     cancellation_terms?: { text?: string } | string;
@@ -71,11 +76,11 @@ export function fillQuoteForm(
   saved?: SavedDefaultsLike | null,
   builtIn?: BuiltInDefaultsLike | null,
 ): FormValues {
-  const payment = listing?.payment;
+  const price = listing?.price;
   const dealTerms = listing?.deal_terms;
 
-  const currency = payment?.currency?.trim() || "INR";
-  const amountMinor = payment?.amount_minor;
+  const currency = price?.currency?.trim() || "INR";
+  const amountMinor = price?.amount_minor;
 
   const timing = dealTerms?.payment_timing || "after-work";
 
@@ -83,8 +88,11 @@ export function fillQuoteForm(
     listing?.location?.where || "at-receiver";
   const address = listing?.location?.address?.trim() || "";
 
+  const currencyEntry = Array.isArray(listing?.accepts)
+    ? listing.accepts.find((entry) => entry.kind === "currency")
+    : undefined;
   const payee =
-    payment?.payee?.trim() ||
+    currencyEntry?.payee?.trim() ||
     builtIn?.authorDid?.trim() ||
     "";
 

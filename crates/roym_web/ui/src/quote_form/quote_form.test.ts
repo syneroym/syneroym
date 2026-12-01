@@ -258,7 +258,9 @@ describe("quote form", () => {
         verified: true,
         payload: {
           intent_id: "list_1",
-          payment: { amount_minor: 75000, currency: "INR", payee: "did:key:bob_custom" },
+          kind: "offer",
+          price: { amount_minor: 75000, currency: "INR" },
+          accepts: [{ kind: "currency", payee: "did:key:bob_custom" }],
           deal_terms: {
             cancellation_terms: { lang: "en", text: "Listing cancellation" },
             refund_terms: { lang: "en", text: "Listing refund" },

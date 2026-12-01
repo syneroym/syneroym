@@ -13,13 +13,14 @@ import {
 } from "../listings/labels";
 import { publishRefusalWords } from "../directory/membership";
 import { asListedSection } from "../listings/as_listed_section";
+import { acceptsSection } from "../listings/accepts_section";
 import { checkbox, codeOptions, errText, field, input, refiller, select, text } from "../dom";
 import { formatDateTime } from "../i18n/format";
 import { codeWord, currentLanguage, messageId, t } from "../i18n/i18n";
 import { RECORD_LANGUAGES, textLangSelect } from "../i18n/text_lang";
-import { call } from "../rpc";
+import { call, RpcError, refusalCode } from "../rpc";
 import { categoryPicker } from "../taxonomy/category_picker";
-import { methodLabel, PAYMENT_METHODS, unitLabel, UNITS } from "../taxonomy/taxonomy";
+import { unitLabel, UNITS } from "../taxonomy/taxonomy";
 
 interface ListingListRow {
   intent_id: string;
@@ -62,8 +63,25 @@ const DISCLOSURE_LABELS = new Map<string, string>([
 
 /// A collapsed `<details>` block with an "included" checkbox in the summary.
 /// `kind` keeps the CSS class; `label` is the text shown.
-function block(kind: string, label: string): { details: HTMLDetailsElement; enabled: HTMLInputElement; body: HTMLElement } {
-  const details = document.createElement("details");
+/// A refusal the listing form can explain in its own words. Every other
+/// failure keeps the generic message and the service's detail.
+function listingErrorText(err: unknown): string {
+  if (err instanceof RpcError) {
+    const code = refusalCode(err);
+    if (code === "price-required") return t("listing-error-price-required");
+    if (code === "accepts-duplicate-kind") return t("listing-error-accepts-duplicate-kind");
+    if (code === "intent-too-large") {
+      const data = (err.data ?? {}) as { bytes?: unknown; max?: unknown };
+      return t("listing-error-intent-too-large", {
+        bytes: String(data.bytes ?? ""),
+        max: String(data.max ?? ""),
+      });
+    }
+  }
+  return errText(err);
+}
+
+function block(kind: string, label: string): { details: HTMLDetailsElement; enabled: HTMLInputElement; body: HTMLElement } {  const details = document.createElement("details");
   details.className = `listing-block block-${kind}`;
   const summary = document.createElement("summary");
   const enabled = document.createElement("input");
@@ -433,37 +451,28 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
     booking.enabled.disabled = slots;
   };
 
-  // --- payment ---
-  const payment = block("payment", t("listing-block-payment"));
-  const payCurrency = input(t("listing-placeholder-currency"), "INR");
-  payCurrency.className = "payment-currency-input";
-  const payModel = select(codeOptions(PRICING_MODEL_LABELS, ["per-hour", "fixed", "per-unit", "quote-only"]), "per-hour");
-  payModel.className = "payment-model";
-  const payAmount = input(t("listing-placeholder-amount"));
-  payAmount.className = "payment-amount-input";
-  const payFees = input(t("listing-placeholder-fees"));
-  const payTax = checkbox(t("listing-label-tax-included"), false);
-  payTax.box.className = "payment-tax-included";
-  const payMethodsWrap = document.createElement("div");
-  payMethodsWrap.className = "payment-methods";
-  const payMethodBoxes = PAYMENT_METHODS.map((m) => {
-    const cb = checkbox(methodLabel(m), false);
-    cb.box.value = m;
-    cb.box.classList.add(`payment-method-${m}`);
-    payMethodsWrap.appendChild(cb.wrap);
-    return cb.box;
-  });
-  const payPayee = input(t("listing-placeholder-payee"));
-  payPayee.className = "payment-payee-input";
-  payment.body.append(
-    field(t("listing-label-currency"), payCurrency),
-    field(t("listing-label-model"), payModel),
-    field(t("listing-label-amount"), payAmount),
-    field(t("listing-label-fees"), payFees),
-    payTax.wrap,
-    field(t("listing-label-methods"), payMethodsWrap),
-    field(t("listing-label-payee"), payPayee),
+  // --- price ---
+  const price = block("price", t("listing-block-price"));
+  const priceCurrency = input(t("listing-placeholder-currency"), "INR");
+  priceCurrency.className = "price-currency-input";
+  const priceModel = select(codeOptions(PRICING_MODEL_LABELS, ["per-hour", "fixed", "per-unit", "quote-only"]), "per-hour");
+  priceModel.className = "price-model";
+  const priceAmount = input(t("listing-placeholder-amount"));
+  priceAmount.className = "price-amount-input";
+  const priceFees = input(t("listing-placeholder-fees"));
+  priceFees.className = "price-fees-input";
+  const priceTax = checkbox(t("listing-label-tax-included"), false);
+  priceTax.box.className = "price-tax-included";
+  price.body.append(
+    field(t("listing-label-currency"), priceCurrency),
+    field(t("listing-label-model"), priceModel),
+    field(t("listing-label-amount"), priceAmount),
+    field(t("listing-price-fees"), priceFees),
+    priceTax.wrap,
   );
+
+  // --- accepts ---
+  const accepts = acceptsSection();
 
   // --- product ---
   const product = block("product", t("listing-block-product"));
@@ -533,7 +542,8 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
 
   root.append(
     booking.details,
-    payment.details,
+    price.details,
+    accepts.element,
     product.details,
     service.details,
     location.details,
@@ -579,18 +589,17 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
           max_per_booking: bookingMax.value,
         },
       },
-      payment: {
-        enabled: payment.enabled.checked,
+      price: {
+        enabled: price.enabled.checked,
         value: {
-          currency: payCurrency.value,
-          model: payModel.value as "fixed" | "per-hour" | "per-unit" | "quote-only",
-          amount: payAmount.value,
-          tax_included: payTax.box.checked,
-          fees: payFees.value,
-          methods: payMethodBoxes.filter((b) => b.checked).map((b) => b.value),
-          payee: payPayee.value,
+          currency: priceCurrency.value,
+          model: priceModel.value as "fixed" | "per-hour" | "per-unit" | "quote-only",
+          amount: priceAmount.value,
+          tax_included: priceTax.box.checked,
+          fees: priceFees.value,
         },
       },
+      accepts: accepts.read(),
       product: {
         enabled: product.enabled.checked,
         value: {
@@ -655,7 +664,7 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
       });
       await onSaved();
     } catch (err) {
-      result.textContent = t("common-save-failed", { detail: errText(err) });
+      result.textContent = t("common-save-failed", { detail: listingErrorText(err) });
     }
     saveBtn.disabled = false;
   };
