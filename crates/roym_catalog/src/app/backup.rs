@@ -137,11 +137,8 @@ fn verify_intent_record(
             )));
         }
     };
-    let expected_kind = match payload.kind {
-        intent::IntentKind::Offer => "offer",
-        intent::IntentKind::Want => "want",
-    };
-    if payload_val.get("kind").and_then(Value::as_str) != Some(expected_kind) {
+    let expected_kind = serde_json::to_value(payload.kind).unwrap_or_default();
+    if payload_val.get("kind") != Some(&expected_kind) {
         return Err(Response::invalid_params(format!(
             "intent record '{id}' holds a kind that differs from its payload"
         )));
