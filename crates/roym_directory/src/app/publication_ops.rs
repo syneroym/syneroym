@@ -245,7 +245,19 @@ async fn resolve_published_by<H: AppHost>(caller: Caller, host: &H) -> Result<St
     }
 }
 
+/// A want stays on its owner's node until the exchange takes it. Every path
+/// that writes the store calls this, so no hand-made call or bundle puts one
+/// here or in the search index.
+pub(crate) fn refuse_want(payload: &intent::IntentPayload) -> Result<(), Response> {
+    if payload.kind == intent::IntentKind::Want {
+        return Err(Response::invalid_params("a want stays on its owner's node")
+            .with_data(json!({ "code": "want-not-published" })));
+    }
+    Ok(())
+}
+
 fn validate_publishable(payload: &intent::IntentPayload) -> Result<(), Response> {
+    refuse_want(payload)?;
     match payload.status {
         IntentStatus::Draft => {
             return Err(Response::invalid_params("a draft offering may not be published"));

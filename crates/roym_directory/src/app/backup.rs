@@ -24,7 +24,8 @@ use syneroym_roym_core::{
 
 use super::{
     CREDENTIALS, DECISIONS, HELD_MEMBERSHIPS, MEMBERS, PUBLICATION_LOG, PUBLICATIONS, REVOCATIONS,
-    SCHEMA_VERSION, SETTINGS, SOURCES, ensure_coll, owner_did_or_node, search_ops, standing,
+    SCHEMA_VERSION, SETTINGS, SOURCES, ensure_coll, owner_did_or_node, publication_ops, search_ops,
+    standing,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -111,6 +112,9 @@ pub(crate) async fn import<H: AppHost>(
                         "publication record '{id}' failed verification: {}",
                         verdict.reason.unwrap_or_default()
                     )));
+                }
+                if let Some(payload) = &verdict.payload {
+                    publication_ops::refuse_want(payload)?;
                 }
             }
             let payload_bytes = match serde_json::to_vec(&payload_val) {

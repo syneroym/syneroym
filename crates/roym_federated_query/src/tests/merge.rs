@@ -174,6 +174,9 @@ fn winning_row_language_and_translations_propagate_to_hit() {
         lang: LangTag::parse_canonical("en").unwrap(),
         title: "English Title".to_string(),
         summary: "English Summary".to_string(),
+        includes: None,
+        excludes: None,
+        prerequisites: None,
     }];
 
     let res = merge_rows(vec![row], Vec::new(), 200);

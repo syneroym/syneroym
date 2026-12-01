@@ -12,9 +12,9 @@ use syneroym_roym_core::{
     deal::LocalText,
     directory::{AreaMatch, SearchHit},
     intent::{
-        Acceptance, DEFAULT_INSTANT_CAP, INTENT_VERSION, IntentPayload, IntentStatus,
-        IntentTranslation, IntentVerdict, OfferingDealTerms, OpenTo, PaymentModel, PaymentTerms,
-        RelationshipTerms, derive_intent_id, verify_envelope,
+        AcceptEntry, Acceptance, DEFAULT_INSTANT_CAP, INTENT_VERSION, IntentKind, IntentPayload,
+        IntentStatus, IntentTranslation, IntentVerdict, OfferingDealTerms, OpenTo, PaymentModel,
+        Price, RelationshipTerms, derive_intent_id, verify_envelope,
     },
     lang::LangTag,
     membership::{
@@ -88,10 +88,11 @@ pub fn sign_test_offering(slug: &str, title: &str, now: u64) -> (String, String,
 pub fn sign_ready_offering(slug: &str, title: &str, now: u64) -> (String, String, String) {
     let key = Identity::generate().unwrap();
     let issuer = substrate::derive_did_key(&key.public_key());
-    let intent_id = derive_intent_id(&issuer, slug).unwrap();
+    let intent_id = derive_intent_id(&issuer, IntentKind::Offer, slug).unwrap();
     let text = |body: &str| LocalText::plain(LangTag::parse_canonical("en").unwrap(), body);
     let payload = IntentPayload {
         intent_id: intent_id.clone(),
+        kind: IntentKind::Offer,
         slug: slug.to_string(),
         title: title.to_string(),
         summary: format!("Summary {slug}"),
@@ -99,18 +100,21 @@ pub fn sign_ready_offering(slug: &str, title: &str, now: u64) -> (String, String
         translations: Vec::new(),
         categories: vec!["services".to_string()],
         conversation_address: format!("{issuer}#conv"),
+        shop_address: None,
         status: IntentStatus::Active,
         extension: None,
         booking: None,
-        payment: Some(PaymentTerms {
+        price: Some(Price {
             currency: "EUR".to_string(),
             model: PaymentModel::Fixed,
             amount_minor: Some(3_500),
             tax_included: true,
             fees_minor: None,
+        }),
+        accepts: vec![AcceptEntry::Currency {
             methods: vec!["cash".to_string()],
             payee: "A. Provider".to_string(),
-        }),
+        }],
         product: None,
         service: None,
         location: None,
@@ -126,6 +130,7 @@ pub fn sign_ready_offering(slug: &str, title: &str, now: u64) -> (String, String
             quote_valid_secs: 3_600,
             payment_timing: None,
         }),
+        want: None,
     };
     let draft = RecordDraft {
         version: INTENT_VERSION,
@@ -157,6 +162,9 @@ pub fn sign_test_offering_with_translation(
         lang: LangTag::parse_canonical(tr_lang).expect("valid tr tag"),
         title: tr_title.to_string(),
         summary: format!("Summary {tr_title}"),
+        includes: None,
+        excludes: None,
+        prerequisites: None,
     }];
     sign_test_offering_with_issuer_and_translations(&key, &issuer, slug, title, translations, now)
 }
@@ -173,9 +181,10 @@ pub fn sign_max_payload_offering_with_issuer(
     title: &str,
     now: u64,
 ) -> (String, String, String) {
-    let intent_id = derive_intent_id(issuer, slug).unwrap();
+    let intent_id = derive_intent_id(issuer, IntentKind::Offer, slug).unwrap();
     let payload = IntentPayload {
         intent_id: intent_id.clone(),
+        kind: IntentKind::Offer,
         slug: slug.to_string(),
         title: title.to_string(),
         summary: max_escaping_summary(),
@@ -183,18 +192,21 @@ pub fn sign_max_payload_offering_with_issuer(
         translations: Vec::new(),
         categories: vec!["services".to_string()],
         conversation_address: format!("{issuer}#conv"),
+        shop_address: None,
         status: IntentStatus::Active,
         extension: None,
         booking: None,
-        payment: Some(PaymentTerms {
+        price: Some(Price {
             currency: "EUR".to_string(),
             model: PaymentModel::PerHour,
             amount_minor: Some(3500),
             tax_included: true,
             fees_minor: None,
+        }),
+        accepts: vec![AcceptEntry::Currency {
             methods: vec!["cash".to_string()],
             payee: "A. Provider".to_string(),
-        }),
+        }],
         product: None,
         service: None,
         location: None,
@@ -204,6 +216,7 @@ pub fn sign_max_payload_offering_with_issuer(
         not_limited: false,
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
+        want: None,
     };
     let mut payload_val = serde_json::to_value(&payload).unwrap();
     payload_val["description"] = serde_json::Value::String(String::new());
@@ -254,9 +267,10 @@ fn sign_test_offering_with_issuer_and_translations(
     translations: Vec<IntentTranslation>,
     now: u64,
 ) -> (String, String, String) {
-    let intent_id = derive_intent_id(issuer, slug).unwrap();
+    let intent_id = derive_intent_id(issuer, IntentKind::Offer, slug).unwrap();
     let payload = IntentPayload {
         intent_id: intent_id.clone(),
+        kind: IntentKind::Offer,
         slug: slug.to_string(),
         title: title.to_string(),
         summary: format!("Summary {slug}"),
@@ -264,18 +278,21 @@ fn sign_test_offering_with_issuer_and_translations(
         translations,
         categories: vec!["services".to_string()],
         conversation_address: format!("{issuer}#conv"),
+        shop_address: None,
         status: IntentStatus::Active,
         extension: None,
         booking: None,
-        payment: Some(PaymentTerms {
+        price: Some(Price {
             currency: "EUR".to_string(),
             model: PaymentModel::PerHour,
             amount_minor: Some(3500),
             tax_included: true,
             fees_minor: None,
+        }),
+        accepts: vec![AcceptEntry::Currency {
             methods: vec!["cash".to_string()],
             payee: "A. Provider".to_string(),
-        }),
+        }],
         product: None,
         service: None,
         location: None,
@@ -285,6 +302,7 @@ fn sign_test_offering_with_issuer_and_translations(
         not_limited: false,
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
+        want: None,
     };
     let draft = RecordDraft {
         version: INTENT_VERSION,

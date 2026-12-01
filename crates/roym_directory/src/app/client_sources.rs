@@ -10,6 +10,7 @@ use syneroym_roym_core::{
     clock,
     directory::{DEFAULT_SOURCE_TIMEOUT_MS, MAX_SOURCES, SourceError},
     envelope::Response,
+    intent::IntentKind,
     method::{
         self, NoParams, Reply, SiblingError, call_sibling,
         catalog::{IntentGetOutput, IntentKeyInput},
@@ -295,6 +296,10 @@ pub(crate) async fn publish_to_source<H: AppHost>(
         }
     };
     let envelope = offering.envelope;
+    if offering.kind == IntentKind::Want {
+        return Err(Response::invalid_params("a want stays on its owner's node")
+            .with_data(json!({ "code": "want-not-published" })));
+    }
 
     let publish_req =
         json!({ "method": "directory.publish", "params": { "envelope": envelope } }).to_string();

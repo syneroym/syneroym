@@ -2,8 +2,8 @@ use syneroym_roym_core::{
     deal::ExtensionRef,
     directory::SearchQuery,
     intent::{
-        Acceptance, DEFAULT_INSTANT_CAP, IntentPayload, IntentStatus, IntentTranslation,
-        PaymentModel, PaymentTerms, derive_intent_id,
+        AcceptEntry, Acceptance, DEFAULT_INSTANT_CAP, IntentKind, IntentPayload, IntentStatus,
+        IntentTranslation, PaymentModel, Price, derive_intent_id,
     },
     lang::LangTag,
 };
@@ -12,7 +12,8 @@ use super::{build_index_rows, build_search_filter, index_text};
 
 fn sample_payload() -> IntentPayload {
     IntentPayload {
-        intent_id: derive_intent_id("did:key:zIssuer", "pipe-fix").unwrap(),
+        intent_id: derive_intent_id("did:key:zIssuer", IntentKind::Offer, "pipe-fix").unwrap(),
+        kind: IntentKind::Offer,
         slug: "pipe-fix".to_string(),
         title: "नल वाला".to_string(),
         summary: "काम अच्छा".to_string(),
@@ -21,21 +22,27 @@ fn sample_payload() -> IntentPayload {
             lang: LangTag::parse("en").unwrap(),
             title: "Tap fixer".to_string(),
             summary: "Good work".to_string(),
+            includes: None,
+            excludes: None,
+            prerequisites: None,
         }],
         categories: vec!["plumbing".to_string(), "repair".to_string()],
         conversation_address: "did:key:zListingOwnerConv".to_string(),
+        shop_address: None,
         status: IntentStatus::Active,
         extension: None,
         booking: None,
-        payment: Some(PaymentTerms {
+        price: Some(Price {
             currency: "INR".to_string(),
             model: PaymentModel::PerHour,
             amount_minor: Some(50000),
             tax_included: true,
             fees_minor: None,
+        }),
+        accepts: vec![AcceptEntry::Currency {
             methods: vec!["cash".to_string()],
             payee: "A. Plumber".to_string(),
-        }),
+        }],
         product: None,
         service: None,
         location: None,
@@ -45,6 +52,7 @@ fn sample_payload() -> IntentPayload {
         not_limited: false,
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
+        want: None,
     }
 }
 

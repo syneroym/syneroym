@@ -17,8 +17,10 @@ use crate::{area::Area, intent, safety::PublicationLimits};
 /// inside signed offerings, so a bundle with the old values is refused the
 /// same way. Version 6 is the same offering change as catalog version 4, and
 /// the index column `booking_mode` is now `extension`. Version 7 stores
-/// `intent_id` in publication rows and moderation scopes.
-pub const DIRECTORY_SCHEMA_VERSION: u32 = 7;
+/// `intent_id` in publication rows and moderation scopes. Version 8 stores
+/// envelopes with the intent record's kind and in-return terms, and refuses a
+/// want on import.
+pub const DIRECTORY_SCHEMA_VERSION: u32 = 8;
 pub const MAX_SYNORG_NAME_LEN: usize = 128;
 pub const MAX_RULES_LEN: usize = 8192;
 pub const MAX_CONTACT_LEN: usize = 256;
