@@ -26,6 +26,10 @@ mod trust_harness;
 mod contract;
 #[path = "method_contract/contract_directory.rs"]
 mod contract_directory;
+#[path = "method_contract/contract_image_limits.rs"]
+mod contract_image_limits;
+#[path = "method_contract/contract_images.rs"]
+mod contract_images;
 #[path = "method_contract/contract_intents.rs"]
 mod contract_intents;
 #[path = "method_contract/contract_refusals.rs"]

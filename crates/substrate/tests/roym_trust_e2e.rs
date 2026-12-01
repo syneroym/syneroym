@@ -43,9 +43,9 @@ mod common;
 use common::{
     roym::{RoymNode as Node, fast_conversation_role, roym_artifacts_present},
     roym_flow::{
-        accept_quote, complete_winner_lifecycle, hits, open_request_conv, quote_author_conv_for,
-        quote_terms, request_record_on_quote_author, run_client_loop, send_quote,
-        stranger_wire_invoke, wait_and_verify_winner_scheduled,
+        DIRECTORY_INTERFACE, accept_quote, complete_winner_lifecycle, hits, open_request_conv,
+        quote_author_conv_for, quote_terms, request_record_on_quote_author, run_client_loop,
+        send_quote, stranger_wire_invoke, wait_and_verify_winner_scheduled,
     },
 };
 
@@ -146,6 +146,7 @@ async fn set_up_synorg_and_offering_owner(t: &Trio) -> (String, String) {
                 "summary": "Same-day, at your door.",
                 "lang": "en",
                 "categories": ["cycling"],
+                "shop_address": t.y.dids["catalog"],
                 "price": { "currency": "EUR", "model": "fixed", "amount_minor": 6000, "tax_included": true },
 "accepts": [{ "kind": "currency", "payee": PAYEE }]
             }),
@@ -214,6 +215,7 @@ async fn a_stranger_resolves_only_what_is_published(t: &Trio) {
     let standing = stranger_wire_invoke(
         &registry,
         &t.z.dids["directory"],
+        DIRECTORY_INTERFACE,
         "directory.standing",
         json!({ "member_did": t.y_owner_did }),
     )
@@ -223,8 +225,14 @@ async fn a_stranger_resolves_only_what_is_published(t: &Trio) {
         Some(1),
         "a stranger resolves Z's directory and reads Y's evidence: {standing}"
     );
-    let offering =
-        stranger_wire_invoke(&registry, &t.z.dids["directory"], "credential.list", json!({})).await;
+    let offering = stranger_wire_invoke(
+        &registry,
+        &t.z.dids["directory"],
+        DIRECTORY_INTERFACE,
+        "credential.list",
+        json!({}),
+    )
+    .await;
     assert_eq!(offering["error"]["code"], -32013, "credential.list is local-only: {offering}");
 
     let profile_did = &t.y.dids["profile"];

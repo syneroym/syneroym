@@ -63,16 +63,18 @@ mod common;
 use common::{
     roym::{RoymNode as Node, roym_artifacts_present},
     roym_flow::{
-        deliver_one_message, hits, offering_envelope, run_client_loop, stranger_wire_invoke,
+        DIRECTORY_INTERFACE, deliver_one_message, hits, offering_envelope, run_client_loop,
+        stranger_wire_invoke,
     },
 };
 
-fn offering_params(title: &str, summary: &str) -> Value {
+fn offering_params(title: &str, summary: &str, shop_address: &str) -> Value {
     json!({
         "title": title,
         "summary": summary,
         "lang": "en",
         "categories": ["cycling"],
+        "shop_address": shop_address,
         "price": { "currency": "EUR", "model": "per-hour", "amount_minor": 4000, "tax_included": true },
     "accepts": [{ "kind": "currency", "payee": "offering owner" }]
     })
@@ -160,7 +162,10 @@ async fn roym_directory_search_half_across_three_substrates() {
         )
         .await;
     let y_offering = node_y
-        .rpc_ok("intent.set", offering_params("Bike repair", "Same-day, at your door."))
+        .rpc_ok(
+            "intent.set",
+            offering_params("Bike repair", "Same-day, at your door.", &node_y.dids["catalog"]),
+        )
         .await;
     let y_intent_id = y_offering["intent_id"].as_str().unwrap().to_string();
     let y_envelope = offering_envelope(&node_y, &y_intent_id).await;
@@ -264,6 +269,7 @@ async fn roym_directory_search_half_across_three_substrates() {
     let stranger_search = stranger_wire_invoke(
         &shared_registry,
         &z_dir_did,
+        DIRECTORY_INTERFACE,
         "directory.search",
         json!({ "categories": ["cycling"] }),
     )
@@ -272,8 +278,14 @@ async fn roym_directory_search_half_across_three_substrates() {
         stranger_search["result"]["hits"].as_array().is_some(),
         "a stranger may read a directory: {stranger_search}"
     );
-    let stranger_members =
-        stranger_wire_invoke(&shared_registry, &z_dir_did, "member.list", json!({})).await;
+    let stranger_members = stranger_wire_invoke(
+        &shared_registry,
+        &z_dir_did,
+        DIRECTORY_INTERFACE,
+        "member.list",
+        json!({}),
+    )
+    .await;
     assert_eq!(
         stranger_members["error"]["code"], -32013,
         "member.list is never reachable off the node: {stranger_members}"
@@ -288,6 +300,7 @@ async fn roym_directory_search_half_across_three_substrates() {
     let stranger_publish = stranger_wire_invoke(
         &shared_registry,
         &z_dir_did,
+        DIRECTORY_INTERFACE,
         "directory.publish",
         json!({ "envelope": y_envelope }),
     )
@@ -305,7 +318,14 @@ async fn roym_directory_search_half_across_three_substrates() {
         .rpc_ok("directory.set-limits", json!({ "window_secs": 24 * 3600, "max_per_window": 1 }))
         .await;
     let y_offering_2 = node_y
-        .rpc_ok("intent.set", offering_params("Wheel truing", "Bring the wheel, wait ten minutes."))
+        .rpc_ok(
+            "intent.set",
+            offering_params(
+                "Wheel truing",
+                "Bring the wheel, wait ten minutes.",
+                &node_y.dids["catalog"],
+            ),
+        )
         .await;
     let y_offering_2_id = y_offering_2["intent_id"].as_str().unwrap().to_string();
     let refused = node_y
@@ -481,8 +501,12 @@ async fn roym_directory_search_half_across_three_substrates() {
             }),
         )
         .await;
-    let w_offering =
-        node_w.rpc_ok("intent.set", offering_params("Frame welding", "Steel and titanium.")).await;
+    let w_offering = node_w
+        .rpc_ok(
+            "intent.set",
+            offering_params("Frame welding", "Steel and titanium.", &node_w.dids["catalog"]),
+        )
+        .await;
     let w_intent_id = w_offering["intent_id"].as_str().unwrap().to_string();
     node_w.rpc_ok("directory.add-source", json!({ "did": z_dir_did })).await;
     let w_refused = node_w

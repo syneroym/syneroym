@@ -246,6 +246,7 @@ async fn roym_conversation_survives_restarts_blocks_and_round_trips() {
                 "summary": "Same-day, at your door.",
                 "lang": "en",
                 "categories": ["cycling"],
+                "shop_address": node_b.dids["catalog"],
                 "price": { "currency": "EUR", "model": "per-hour", "amount_minor": 4000, "tax_included": true },
 "accepts": [{ "kind": "currency", "payee": "B" }]
             }),

@@ -110,6 +110,7 @@ async fn an_offer_is_agreed_across_two_installations() {
                 "summary": "Same-day service at your door",
                 "lang": "en",
                 "categories": ["cycling"],
+                "shop_address": node_y.dids["catalog"],
                 "price": { "currency": "EUR", "model": "fixed", "amount_minor": 4500, "tax_included": true },
 "accepts": [{ "kind": "currency", "payee": "Y Repairs" }]
             }),

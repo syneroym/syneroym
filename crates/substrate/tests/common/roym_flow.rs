@@ -14,9 +14,10 @@ use syneroym_sdk::SyneroymClient;
 use super::roym::{RoymNode as Node, fast_conversation_role, wait_delivered, wait_until};
 
 pub const DIRECTORY_INTERFACE: &str = "syneroym-roym:directory/api@0.1.0";
+pub const CATALOG_INTERFACE: &str = "syneroym-roym:catalog/api@0.1.0";
 
-/// One JSON-RPC `invoke` frame delivered to `target_did`'s directory
-/// interface over a real QUIC stream, from a freshly generated identity
+/// One JSON-RPC `invoke` frame delivered to `target_did`'s `interface`
+/// over a real QUIC stream, from a freshly generated identity
 /// with no delegation. The connection key is still verified by the
 /// handshake, so the router reads `CallerOrigin::Verified(<generated
 /// did>)` -- a stranger, not an anonymous caller. A truly key-less
@@ -26,6 +27,7 @@ pub const DIRECTORY_INTERFACE: &str = "syneroym-roym:directory/api@0.1.0";
 pub async fn stranger_wire_invoke(
     registry_url: &str,
     target_did: &str,
+    interface: &str,
     method: &str,
     params: Value,
 ) -> Value {
@@ -36,9 +38,9 @@ pub async fn stranger_wire_invoke(
         Identity::generate().unwrap(),
     )
     .with_registry_dht(false);
-    client.connect().await.expect("anonymous caller failed to connect to the directory");
+    client.connect().await.expect("anonymous caller failed to connect");
     let resp = client
-        .request(DIRECTORY_INTERFACE, "invoke", json!([frame]))
+        .request(interface, "invoke", json!([frame]))
         .await
         .expect("anonymous invoke returned a wire error");
     let _ = client.shutdown().await;

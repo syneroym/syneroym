@@ -153,6 +153,7 @@ async fn two_nodes_reach_agreement_through_driver_without_manual_sync() {
                 "summary": "Full garden cleanup service",
                 "lang": "en",
                 "categories": ["gardening"],
+                "shop_address": node_x.dids["catalog"],
                 "price": { "currency": "EUR", "model": "fixed", "amount_minor": 4500, "tax_included": true },
 "accepts": [{ "kind": "currency", "payee": "X Services" }]
             }),
@@ -212,6 +213,7 @@ async fn stopped_quote_author_restarts_and_countersigns() {
                 "summary": "Regular lawn mowing service",
                 "lang": "en",
                 "categories": ["gardening"],
+                "shop_address": node_x.dids["catalog"],
                 "price": { "currency": "EUR", "model": "fixed", "amount_minor": 3000, "tax_included": true },
 "accepts": [{ "kind": "currency", "payee": "X Services" }]
             }),

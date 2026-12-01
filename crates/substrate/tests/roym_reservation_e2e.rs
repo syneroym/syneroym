@@ -117,6 +117,7 @@ async fn offer_one_slot(node: &Node) -> (String, String, u64) {
                 "summary": "One lesson in the garden",
                 "lang": "en",
                 "categories": ["gardening"],
+                "shop_address": node.dids["catalog"],
                 "extension": { "id": "scheduling", "version": 1 },
                 "booking": {
                     "lead_time_secs": 0,

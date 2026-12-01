@@ -83,6 +83,7 @@ async fn booked_slot() -> Booking {
                 "summary": "Same-day one-off garden clearance",
                 "lang": "en",
                 "categories": ["gardening"],
+                "shop_address": node_y.dids["catalog"],
                 "extension": { "id": "scheduling", "version": 1 },
                 "booking": {
                     "lead_time_secs": 0,

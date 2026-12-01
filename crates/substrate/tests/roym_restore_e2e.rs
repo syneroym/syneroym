@@ -173,6 +173,7 @@ async fn boot_restore_cluster(
                 "summary": "One-off deep clean",
                 "lang": "en",
                 "categories": ["cleaning"],
+                "shop_address": node_y.dids["catalog"],
                 "price": { "currency": "EUR", "model": "fixed", "amount_minor": 8000, "tax_included": true },
 "accepts": [{ "kind": "currency", "payee": "Y Cleaning" }]
             }),

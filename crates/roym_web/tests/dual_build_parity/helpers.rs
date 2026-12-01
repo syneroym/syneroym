@@ -46,7 +46,7 @@ use syneroym_roym_web::native::NativeWeb;
 use syneroym_rpc::{
     AuthLevel, CallerContext, ConversationDeliveryState, ConversationHost, ConversationMessage,
     ConversationNotifier, JsonRpcRequest, NativeHttpService, NativeInvocation, NativeService,
-    ServiceProxy, SessionContext, WebSocketSenders,
+    ServiceProxy, WebSocketSenders,
 };
 use syneroym_sandbox_wasm::{AppSandboxEngine, GuestHttpOutcome};
 use syneroym_wit_interfaces::control_plane::exports::syneroym::control_plane::orchestrator::{
@@ -223,43 +223,6 @@ pub(crate) fn custom_caller(did: &str) -> CallerContext {
 /// its record-signing certificate must chain to the caller's own subject.
 pub(crate) fn dir2_owner_caller() -> CallerContext {
     custom_caller(&trust_fixtures::dir2_owner_did())
-}
-
-/// The identity a fan-out `find` / `publish-to-source` call
-/// presents to a *foreign* directory over the wire -- deliberately not
-/// this node's own owner, so a directory's publication limiter (keyed on
-/// the verified connection identity) sees a distinct party.
-pub(crate) fn foreign_searcher_caller() -> CallerContext {
-    custom_caller("did:key:zForeignSearcher")
-}
-
-/// A wire caller with no verified identity -- `AuthLevel::System` maps to
-/// `CallerOrigin::Anonymous` (only `Delegated` / `Ucan` map to `Verified`).
-pub(crate) fn anon_wire_caller() -> CallerContext {
-    CallerContext {
-        caller_did: String::new(),
-        app_instance: None,
-        session: SessionContext::default(),
-        auth: AuthLevel::System,
-        proof: None,
-        on_behalf_did: None,
-    }
-}
-
-/// Maps a fan-out source DID onto the directory instance it stands for and
-/// whether the call arrives anonymously. `hForeignWire` / `hForeignAnon`
-/// reach this node's own directory over a genuine wire round trip;
-/// `hForeignWire2` reaches the second, independently-stored directory.
-/// `hForeign` is intentionally absent: it keeps its existing local
-/// routing so the earlier client-half scenarios that use it are
-/// unchanged.
-pub(crate) fn foreign_wire_route(target: &str) -> Option<(String, bool)> {
-    match target {
-        "did:key:hForeignWire" => Some((did_for_service("directory"), false)),
-        "did:key:hForeignAnon" => Some((did_for_service("directory"), true)),
-        "did:key:hForeignWire2" => Some((did_for_service("directory2"), false)),
-        _ => None,
-    }
 }
 
 pub(crate) trait Driver {
@@ -501,51 +464,6 @@ impl Harness {
         custom_caller(&self.owner_did)
     }
 
-    /// Drives one service's `invoke` as a call that arrived over the
-    /// network, on both builds: wasm through `execute_wasm_json_from_wire`,
-    /// native through the `host_for_wire` instance. Returns each build's
-    /// parsed roym `Response`.
-    pub(crate) async fn wire_invoke(
-        &self,
-        svc: services::Service,
-        envelope: &Value,
-    ) -> (Value, Value) {
-        let env_str = envelope.to_string();
-        let req = JsonRpcRequest {
-            jsonrpc: "2.0".to_string(),
-            method: "invoke".to_string(),
-            params: json!([env_str]),
-            id: None,
-            idempotency_key: None,
-        };
-        let wasm = self
-            .wasm
-            .engine
-            .execute_wasm_json_from_wire(
-                &did_for_service(svc.name),
-                svc.interface,
-                &req,
-                Some(caller()),
-            )
-            .await
-            .expect("wasm wire invoke");
-        let native = self
-            .wire_native
-            .iter()
-            .find(|(n, _)| *n == svc.name)
-            .expect("wire instance")
-            .1
-            .dispatch(NativeInvocation {
-                interface: svc.interface.to_string(),
-                method: "invoke".to_string(),
-                params: json!([env_str]),
-                caller: caller(),
-            })
-            .await
-            .expect("native wire invoke");
-        (unwrap_payload(wasm), unwrap_payload(native.payload))
-    }
-
     /// The same as `wire_invoke` but for the ungated `api.status` export.
     pub(crate) async fn wire_status(&self, svc: services::Service) -> (Value, Value) {
         let req = JsonRpcRequest {
@@ -746,6 +664,9 @@ impl Drop for Harness {
 #[path = "test_proxies.rs"]
 pub(crate) mod test_proxies;
 pub(crate) use test_proxies::*;
+
+#[path = "wire.rs"]
+mod wire;
 
 pub(crate) fn wasm_deploy_manifest(bytes: Vec<u8>, iface: &str) -> DeployManifest {
     DeployManifest::unpublished(
@@ -1133,6 +1054,13 @@ async fn harness_with_unbound_offset(
         Arc::new(NativeDirectory::new(did_for_service("directory"), move |caller| {
             f_dir_wire.host_for_wire(caller)
         }));
+    // A foreign shop call from another node reaches this build's `catalog`
+    // over a genuine wire round trip, as the directory targets do.
+    let f_catalog_wire = f_catalog.clone();
+    let native_catalog_wire: Arc<dyn NativeService> =
+        Arc::new(NativeCatalog::new(did_for_service("catalog"), move |caller| {
+            f_catalog_wire.host_for_wire(caller)
+        }));
 
     // The native inbox sink: `NativeHostFactory::new` already registered the
     // factory as this service's `ConversationNotifier`, so this is the one
@@ -1180,6 +1108,7 @@ async fn harness_with_unbound_offset(
         directory: native_directory.clone(),
         directory_wire: native_directory_wire.clone(),
         directory2_wire: native_directory2_wire.clone(),
+        catalog_wire: native_catalog_wire.clone(),
         invocations: AtomicUsize::new(0),
     });
 

@@ -25,7 +25,7 @@ mod common;
 
 use common::{
     roym::{RoymNode as Node, fast_conversation_role, roym_artifacts_present},
-    roym_flow::stranger_wire_invoke,
+    roym_flow::{DIRECTORY_INTERFACE, stranger_wire_invoke},
 };
 
 struct Pair {
@@ -174,6 +174,7 @@ async fn a_directory_refuses_a_signed_want() {
     let refused = stranger_wire_invoke(
         &pair.registry_url,
         &z_directory_did,
+        DIRECTORY_INTERFACE,
         "directory.publish",
         json!({ "envelope": envelope }),
     )
