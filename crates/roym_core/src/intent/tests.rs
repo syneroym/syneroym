@@ -4,7 +4,7 @@ use syneroym_identity::{Identity, substrate};
 use syneroym_signed_record::{Envelope, RecordDraft};
 
 use super::*;
-use crate::record;
+use crate::{deal::LocalText, record, transaction::TimeWindow};
 
 /// Signs with the issuer this payload's `intent_id` was actually
 /// derived from -- the only shape `verify_envelope` accepts as
@@ -594,18 +594,18 @@ fn offering_translation_rules() {
 }
 
 /// A valid want, for a child test module to bend one rule at a time.
-fn want_terms() -> crate::intent::WantTerms {
-    crate::intent::WantTerms {
-        description: crate::deal::LocalText::plain(
+fn want_terms() -> WantTerms {
+    WantTerms {
+        description: LocalText::plain(
             LangTag::parse("en").unwrap(),
             "Need a bag of rice".to_string(),
         ),
         required_attributes: Vec::new(),
         area: Area::Named { label: "Near the market".to_string(), code: None },
-        window: crate::transaction::TimeWindow { earliest_secs: 1_000, latest_secs: 2_000 },
+        window: TimeWindow { earliest_secs: 1_000, latest_secs: 2_000 },
         closes_at_secs: 10_000,
-        gives: vec![crate::intent::GiveEntry::Currency { methods: vec!["cash".to_string()] }],
-        budget: Some(crate::intent::Budget { currency: "INR".to_string(), max_minor: 50_000 }),
+        gives: vec![GiveEntry::Currency { methods: vec!["cash".to_string()] }],
+        budget: Some(Budget { currency: "INR".to_string(), max_minor: 50_000 }),
     }
 }
 

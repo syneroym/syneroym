@@ -3,6 +3,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
+use syneroym_identity::{Identity, substrate::derive_did_key};
 
 use super::{fixtures::*, helpers::*};
 
@@ -102,8 +103,8 @@ async fn scenario_296_quote_from_offering_holds_only_the_currency_commitment() {
     enrol_signing(&h, "conversation").await;
     enrol_signing(&h, "transaction").await;
 
-    let peer = syneroym_identity::Identity::from_bytes(&[45; 32]);
-    let peer_did = syneroym_identity::substrate::derive_did_key(&peer.public_key());
+    let peer = Identity::from_bytes(&[45; 32]);
+    let peer_did = derive_did_key(&peer.public_key());
     let conv = open_conv(&h, &peer_did).await;
     let now = wall_now();
 

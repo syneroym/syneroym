@@ -13,9 +13,10 @@ use syneroym_roym_core::{
     deal::LocalText,
     directory::{AreaMatch, SearchHit},
     intent::{
-        AcceptEntry, Acceptance, DEFAULT_INSTANT_CAP, INTENT_VERSION, IntentKind, IntentPayload,
-        IntentStatus, IntentTranslation, IntentVerdict, OfferingDealTerms, OpenTo, PaymentModel,
-        Price, RelationshipTerms, derive_intent_id, verify_envelope,
+        AcceptEntry, Acceptance, Budget, DEFAULT_INSTANT_CAP, GiveEntry, INTENT_VERSION,
+        IntentKind, IntentPayload, IntentStatus, IntentTranslation, IntentVerdict,
+        OfferingDealTerms, OpenTo, PaymentModel, Price, RelationshipTerms, WantTerms,
+        derive_intent_id, verify_envelope,
     },
     lang::LangTag,
     membership::{
@@ -26,6 +27,7 @@ use syneroym_roym_core::{
     record::{
         RECORD_INTENT, RECORD_MEMBERSHIP_CREDENTIAL, RECORD_MODERATION_DECISION, RECORD_REVOCATION,
     },
+    transaction::TimeWindow,
 };
 use syneroym_signed_record::{Envelope, RecordDraft};
 
@@ -152,11 +154,6 @@ pub fn sign_ready_offering(slug: &str, title: &str, now: u64) -> (String, String
 
 /// A signed want, for the tests that need a record a directory must refuse.
 pub fn sign_test_want(slug: &str, title: &str, now: u64) -> (String, String, String) {
-    use syneroym_roym_core::{
-        intent::{Budget, GiveEntry, WantTerms},
-        transaction::TimeWindow,
-    };
-
     let key = Identity::generate().unwrap();
     let issuer = substrate::derive_did_key(&key.public_key());
     let intent_id = derive_intent_id(&issuer, IntentKind::Want, slug).unwrap();
