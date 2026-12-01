@@ -429,3 +429,42 @@ Reviewed: D1b, PR #408, branch `feat/m08d-d1b-intent-record` at `069ff57e` (merg
   *Failure case:* A reviewer compares section 6.3 with the code, finds two tests missing and two keys renamed, and has to ask why.
   *Fix:* Add one deviation line for each.
   *Status:* Fixed (5b70d09f). The D1b deviations record the two-node test replacement and the two renamed Fluent keys.
+
+## Code confirm round 1 (D1b) — Claude Opus 5.5, 2026-12-01
+
+Checked fix round 1 of D1b (DeepSeek V4.1 Flash, `3aa35357` to `697e589d`) against the findings R12 to R21. I did not change code. CI passes on every job at `697e589d` (`gh pr checks 408`: Test 1/6 to 6/6, Playwright E2E, lints, CLA, CI Pipeline). The first Playwright run of that sha failed in demo story 60 ("Bob's screen: the same card arrives", 60 s wait for the step card); story 50 passed in it. D1b does not touch story 60 or the step path, story 60 passed on this machine, and `main` has failed in story 60 once before (run `46148074720`), so I re-ran only the failed job (run `46604732180`, attempt 2), and it passed (83 + 4 multihop + 11 demo).
+
+I ran only small targeted tests, after `mise run build:roym` (the directory component was rebuilt at this sha, and no test printed "skipping"):
+
+- `roym_web --test method_contract`: `an_expired_want_can_be_withdrawn`, `an_expired_active_want_is_refused_on_save` and `directory_import_refuses_a_bundle_with_a_want` pass (3 of 3, both builds through `post_rpc` or `one_rpc`).
+- `roym_core` `the_extension_check_comes_before_the_price_check` and `roym_federated_query` `an_offering_without_money_cannot_be_agreed_as_listed` pass (2 of 2).
+- `mise run demo` passes 11 of 11 on this machine, story 60 included (8.5 s).
+
+**Result:** R12 to R21 are confirmed fixed. 2 new minor findings, R22 and R23. R22 is fixed in this commit. **1 open** (0 blocker, 0 major, 1 minor).
+
+### What was checked
+
+- **R12.** The step calls `openMessages(bobPage)` and `openConversation(bobPage, alice.addr)` before `assertQuotePrefill`. Story 50 passes in CI (`50-roym-deal.spec.ts:20`, `:220` and `:314`) and on this machine.
+- **R13.** The four tests exist and pass. `an_expired_want_can_be_withdrawn` uses the new `harness_with_system_clock` (signing clock `RecordClock::System`), saves a want that closes 2 s later in each build, waits 3 s, withdraws it, and checks that both versions in `intent.history` verify. `directory_import_refuses_a_bundle_with_a_want` swaps the published offering's envelope for a want, recomputes the section digest, re-signs the manifest, and checks `want-not-published` and that `directory.search` still finds one hit. The "90 days + 1 s" case is real: the time check before signing reads the wall clock (`clock::now_secs()`), not the harness's clock that runs 240 s ahead. `an_offering_without_money_cannot_be_agreed_as_listed` checks a verified hit with `can_agree_as_listed: false`. The two wrong deviation rows and the backlog row are gone. `resign_bundle` and `verify_and_strip_manifest_signature` moved to `fixtures.rs` so that both test binaries can use them; `helpers.rs` shrank, and its line in `xtask/oversized-test-files.txt` went down from 1,266 to 1,248.
+- **R14.** The `Offer` arm calls `validate_extension` before `validate_price`, and `validate_offering_fields` no longer calls it. The new unit test gives `BookingRequired` for a scheduling offering with no booking and no price.
+- **R15.** The developer guide's row says that `not-an-offering` and `no-currency-accepted` are `data.reason` values under `as-listed-not-complete` or `as-listed-waiting`. The agreements row lists `offering-not-active`, `no-currency-accepted` and `not-an-offering`.
+- **R16.** The history lines (the PR #372 note, the C3c task, D-C3c-6, the C3c2 deviations) name `terms_from_listing` and `quote.from-listing` again. The D1a deviation reads "`quote.from-listing` is now `quote.from-offering`".
+- **R17.** `block()`, `listingErrorText`, `assertQuotePrefill` and `sendQuote` each have their own comment, and the joined lines in `listings.ts`, `hub-helpers.ts` and `editor.ts` are split.
+- **R18.** The `conversation_address` row and the `intent.set` clock row join their tables, with no blank line before them.
+- **R19.** The demo deviation says "money and goods".
+- **R20.** (1) The kind sentences are a paragraph of their own, and the bytes claim names only the as-listed fields. (2) The `shop_address` and `AttributeValue` comments give the reason, not a slice. (3) The catalog import compares `serde_json::to_value(payload.kind)`; a serialization error gives `null`, which does not match, so the import refuses (safe). (4) `task.md` gives 85,822 to 86,624 bytes (+802) and 19,287 to 19,577 bytes (+290), measured at `d634d16e`.
+- **R21.** The D1b deviations have the two-node test line and the renamed Fluent keys line.
+
+### Findings
+
+- [x] **R22 — minor.** *Where:* [status.md:13](status.md#L13).
+  *Problem:* D1b's first status commit put a blank line between the D1 row and the D2 row. The rows D2 to D5 are then not part of the table, so they show as lines of text with pipes. (At `d634d16e` there is no blank line. I missed it in the D1b review round 1.)
+  *Failure case:* A reader of the rendered `status.md` sees a table with only D0 and D1.
+  *Fix:* Remove the blank line.
+  *Status:* Fixed in this commit, while I updated the D1 row. Only the blank line was removed.
+
+- [ ] **R23 — minor.** *Where:* [contract_intents.rs:337](../../../../crates/roym_web/tests/method_contract/contract_intents.rs#L337) (`an_expired_active_want_is_refused_on_save`); [slice-d1-implementation-plan.md:1554](slice-d1-implementation-plan.md#L1554).
+  *Problem:* The plan's test table named `intent_set_answers_each_refusal_code` for the "90 days + 1 s" case, and `an_expired_active_want_is_refused_on_save` for an active want whose close time has passed. The code does the reverse: the refusal table uses `closes_at_secs: 1`, and the test named "expired" saves a want that closes 90 days and 1 s later, which is not expired. The fix commit then changed the reviewed plan's row to match the code. AGENTS.md asks for a code-vs-plan difference to go into the change doc's `## Deviations`, not into a changed plan. Both cases are tested, so no behaviour is missing; only the names and the record are wrong.
+  *Failure case:* A developer reads the test name, thinks the expired case is covered there, and deletes the `closes_at_secs: 1` row from the refusal table as a repeat. Then nothing tests an expired active want at the service level.
+  *Fix:* Rename the test to `a_want_closing_after_ninety_days_is_refused_on_save` (or swap the two cases so the code matches the plan). Then either put the plan row back and add one deviation line to the intents doc, or, if the rename is chosen, change the plan row's test name only.
+  *Status:* Open.
