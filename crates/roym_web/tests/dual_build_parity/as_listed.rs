@@ -263,7 +263,7 @@ async fn scenario_259_deal_as_listed_status_parity() {
 
 /// An offering both nodes can agree as listed: no reserve hook, a fixed price,
 /// and the deal texts the tap shows.
-fn as_listed_offering_params(slug: &str, acceptance: &str, peer_did: &str) -> Value {
+pub(super) fn as_listed_offering_params(slug: &str, acceptance: &str, peer_did: &str) -> Value {
     json!({
         "slug": slug,
         "lang": "en",
@@ -330,7 +330,7 @@ fn thread_has_quote(thread: &Value) -> bool {
 
 /// Creates the offering on both stacks, delivers one as-listed enquiry to each,
 /// and returns the two enquiry record ids.
-async fn hold_as_listed_tap(
+pub(super) async fn hold_as_listed_tap(
     h: &Harness,
     peer: &Identity,
     conv: &str,

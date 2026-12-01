@@ -1,0 +1,8 @@
+{
+  "envelope": "string",
+  "intent_id": "string",
+  "kind": "want",
+  "record_id": "string",
+  "status": "active",
+  "updated_at_secs": "number"
+}

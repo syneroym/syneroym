@@ -38,6 +38,19 @@
           "updated_at_secs": "number",
           "version_count": "number"
         }
+      },
+      {
+        "id": "string",
+        "payload": {
+          "envelope": "string",
+          "intent_id": "string",
+          "kind": "want",
+          "record_id": "string",
+          "slug": "string",
+          "status": "active",
+          "updated_at_secs": "number",
+          "version_count": "number"
+        }
       }
     ]
   }

@@ -1,7 +1,9 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use serde_json::json;
 
 use super::{
-    fixtures::full_offering_params,
+    fixtures::{full_offering_params, want_params},
     helpers::{Harness, harness},
     shapes::{assert_shape, enrol_native_signing, rpc},
 };
@@ -66,11 +68,25 @@ async fn offering_shapes(h: &Harness) {
     assert_shape("intent_list_with_rows", &list_rows);
 }
 
+async fn want_shapes(h: &Harness) {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_secs();
+    let set = rpc(h, "intent.set", want_params("want-shape", "Rice", now)).await;
+    assert_shape("intent_set_want", &set);
+    let intent_id = set["intent_id"].as_str().unwrap().to_string();
+
+    let get = rpc(h, "intent.get", json!({ "intent_id": intent_id })).await;
+    assert_shape("intent_get_want", &get);
+
+    let list = rpc(h, "intent.list", json!({ "kind": "want" })).await;
+    assert_shape("intent_list_wants", &list);
+}
+
 #[tokio::test]
 async fn catalog_shapes() {
     let h = harness().await;
     catalog_admin_shapes(&h).await;
     offering_shapes(&h).await;
+    want_shapes(&h).await;
 
     let exp = rpc(&h, "catalog.export", json!({})).await;
     assert_shape("catalog_export", &exp);

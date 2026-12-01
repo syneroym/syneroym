@@ -205,7 +205,7 @@ describe("agree as listed tap", () => {
       "intent.verify": () => ({ verified: true, payload: PAYLOAD }),
       "conversation.open": () => ({ conversation_id: "conv_1" }),
       "enquiry.set": () =>
-        new RpcError(-32602, "as-listed-not-complete: no-currency-accepted", "service", {
+        new RpcError(-32602, "as-listed-not-complete: no-currency-accepted", "Other", {
           code: "as-listed-not-complete",
           reason: "no-currency-accepted",
         }),

@@ -119,6 +119,27 @@ pub(crate) fn full_offering_params(slug: &str, title: &str) -> Value {
     })
 }
 
+/// A valid want, for the service and parity tests that save one.
+pub(crate) fn want_params(slug: &str, title: &str, now_secs: u64) -> Value {
+    json!({
+        "kind": "want",
+        "slug": slug,
+        "lang": "en",
+        "title": title,
+        "summary": "Need a bag of rice.",
+        "categories": ["groceries"],
+        "conversation_address": "did:key:zListingOwnerConv",
+        "want": {
+            "description": { "lang": "en", "text": "Need a bag of rice" },
+            "area": { "kind": "named", "label": "Near the market" },
+            "window": { "earliest_secs": now_secs + 60, "latest_secs": now_secs + 1_200 },
+            "closes_at_secs": now_secs + 86_400,
+            "gives": [{ "kind": "currency", "methods": ["cash"] }],
+            "budget": { "currency": "INR", "max_minor": 50_000 }
+        }
+    })
+}
+
 /// The storage schema version each service reports in its status. Profile,
 /// catalog, conversation, transaction, scheduling and directory carry real
 /// state; the others report 1.
