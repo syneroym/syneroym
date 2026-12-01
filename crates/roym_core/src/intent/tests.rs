@@ -13,7 +13,7 @@ fn sign_offering_with_own_issuer(payload: &IntentPayload, now: u64) -> String {
     let issuer_key = Identity::generate().unwrap();
     let issuer = substrate::derive_did_key(&issuer_key.public_key());
     let mut p = payload.clone();
-    p.intent_id = derive_intent_id(&issuer, &p.slug).unwrap();
+    p.intent_id = derive_intent_id(&issuer, p.kind, &p.slug).unwrap();
     let draft = RecordDraft {
         version: INTENT_VERSION,
         record_type: record::RECORD_INTENT.to_string(),
@@ -79,7 +79,9 @@ fn verify_envelope_refuses_a_intent_id_not_derivable_from_the_issuer() {
 
 fn core() -> IntentPayload {
     IntentPayload {
-        intent_id: derive_intent_id("did:key:zIssuer", "hedge-trimming").unwrap(),
+        intent_id: derive_intent_id("did:key:zIssuer", IntentKind::Offer, "hedge-trimming")
+            .unwrap(),
+        kind: IntentKind::Offer,
         slug: "hedge-trimming".to_string(),
         title: "Hedge trimming".to_string(),
         summary: "Neat hedges, fortnightly.".to_string(),
@@ -87,18 +89,21 @@ fn core() -> IntentPayload {
         translations: vec![],
         categories: vec!["gardening".to_string(), "outdoor".to_string()],
         conversation_address: "did:key:zListingOwnerConv".to_string(),
+        shop_address: None,
         status: IntentStatus::Active,
         extension: None,
         booking: None,
-        payment: Some(PaymentTerms {
+        price: Some(Price {
             currency: "EUR".to_string(),
             model: PaymentModel::PerHour,
             amount_minor: Some(3500),
             tax_included: true,
             fees_minor: None,
+        }),
+        accepts: vec![AcceptEntry::Currency {
             methods: vec!["cash".to_string()],
             payee: "A. Gardener".to_string(),
-        }),
+        }],
         product: None,
         service: None,
         location: None,
@@ -108,6 +113,14 @@ fn core() -> IntentPayload {
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
         service_record: None,
+        want: None,
+    }
+}
+
+fn set_currency_methods(p: &mut IntentPayload, methods: Vec<String>) {
+    match &mut p.accepts[0] {
+        AcceptEntry::Currency { methods: slot, .. } => *slot = methods,
+        _ => panic!("the fixture accepts currency"),
     }
 }
 
@@ -165,7 +178,7 @@ fn a_full_payload_validates_and_signs() {
 #[test]
 fn a_float_in_the_payload_is_refused_by_draft_validate() {
     let mut v = serde_json::to_value(core()).unwrap();
-    v["payment"]["amount_minor"] = serde_json::json!(35.5);
+    v["price"]["amount_minor"] = serde_json::json!(35.5);
     let draft = syneroym_signed_record::RecordDraft {
         version: INTENT_VERSION,
         record_type: crate::record::RECORD_INTENT.to_string(),
@@ -179,10 +192,10 @@ fn a_float_in_the_payload_is_refused_by_draft_validate() {
 
 #[test]
 fn derive_intent_id_is_stable_and_issuer_separated() {
-    let a = derive_intent_id("did:key:zA", "x").unwrap();
-    assert_eq!(a, derive_intent_id("did:key:zA", "x").unwrap());
-    assert_ne!(a, derive_intent_id("did:key:zB", "x").unwrap());
-    assert_ne!(a, derive_intent_id("did:key:zA", "y").unwrap());
+    let a = derive_intent_id("did:key:zA", IntentKind::Offer, "x").unwrap();
+    assert_eq!(a, derive_intent_id("did:key:zA", IntentKind::Offer, "x").unwrap());
+    assert_ne!(a, derive_intent_id("did:key:zB", IntentKind::Offer, "x").unwrap());
+    assert_ne!(a, derive_intent_id("did:key:zA", IntentKind::Offer, "y").unwrap());
     assert!(a.starts_with("int_"));
 }
 
@@ -237,29 +250,30 @@ fn conversation_address_and_intent_id_required() {
 #[test]
 fn currency_unknown() {
     let mut p = core();
-    p.payment.as_mut().unwrap().currency = "eur".to_string();
+    p.price.as_mut().unwrap().currency = "eur".to_string();
     assert!(matches!(p.validate(), Err(IntentError::CurrencyUnknown(_))));
-    p.payment.as_mut().unwrap().currency = "EURO".to_string();
+    p.price.as_mut().unwrap().currency = "EURO".to_string();
     assert!(matches!(p.validate(), Err(IntentError::CurrencyUnknown(_))));
-    p.payment.as_mut().unwrap().currency = "XYZ".to_string();
+    p.price.as_mut().unwrap().currency = "XYZ".to_string();
     assert!(matches!(p.validate(), Err(IntentError::CurrencyUnknown(_))));
 }
 
 #[test]
-fn payment_required_when_the_offering_names_an_extension() {
+fn price_required_when_the_offering_names_an_extension() {
     let mut p = core();
-    p.payment = None;
-    assert!(p.validate().is_ok(), "no extension: the plain enquiry flow needs no payment block");
+    p.price = None;
+    p.accepts.clear();
+    assert!(p.validate().is_ok(), "no extension: the plain enquiry flow needs no price block");
     p.booking =
         Some(BookingTerms { lead_time_secs: 0, cancellation_window_secs: 0, max_per_booking: 1 });
-    assert!(p.validate().is_ok(), "booking terms with no extension need no payment block");
+    assert!(p.validate().is_ok(), "booking terms with no extension need no price block");
     p.extension = Some(ExtensionRef { id: "one-shot".to_string(), version: 1 });
-    assert_eq!(p.validate(), Err(IntentError::PaymentRequired));
+    assert_eq!(p.validate(), Err(IntentError::PriceRequired));
 }
 
 #[test]
 fn the_extension_refusals_have_codes() {
-    assert_eq!(IntentError::PaymentRequired.code(), Some("payment-required"));
+    assert_eq!(IntentError::PriceRequired.code(), Some("price-required"));
     assert_eq!(IntentError::ExtensionShape("x".to_string()).code(), Some("extension-shape"));
     assert_eq!(IntentError::BookingRequired.code(), Some("booking-required"));
     assert_eq!(IntentError::TitleEmpty.code(), None);
@@ -300,7 +314,8 @@ fn scheduling_needs_booking_terms_and_the_other_choices_do_not() {
 #[test]
 fn old_offering_with_booking_mode_has_no_extension() {
     let old = serde_json::json!({
-        "intent_id": derive_intent_id("did:key:zIssuer", "hedge-trimming").unwrap(),
+        "intent_id": derive_intent_id("did:key:zIssuer", IntentKind::Offer, "hedge-trimming").unwrap(),
+        "kind": "offer",
         "slug": "hedge-trimming",
         "title": "Hedge trimming",
         "summary": "Neat hedges.",
@@ -313,10 +328,11 @@ fn old_offering_with_booking_mode_has_no_extension() {
             "cancellation_window_secs": 86400,
             "max_per_booking": 2
         },
-        "payment": {
+        "price": {
             "currency": "EUR", "model": "per-hour", "amount_minor": 3500,
-            "tax_included": true, "payee": "A. Gardener"
-        }
+            "tax_included": true
+        },
+        "accepts": [{ "kind": "currency", "payee": "A. Gardener" }]
     });
     let p: IntentPayload = serde_json::from_value(old).unwrap();
     assert_eq!(p.extension, None, "the old key is ignored");
@@ -327,13 +343,13 @@ fn old_offering_with_booking_mode_has_no_extension() {
 #[test]
 fn amount_minor_rules_by_model() {
     let mut p = core();
-    p.payment.as_mut().unwrap().model = PaymentModel::Fixed;
-    p.payment.as_mut().unwrap().amount_minor = None;
+    p.price.as_mut().unwrap().model = PaymentModel::Fixed;
+    p.price.as_mut().unwrap().amount_minor = None;
     assert_eq!(p.validate(), Err(IntentError::AmountMinorRequired));
-    p.payment.as_mut().unwrap().model = PaymentModel::QuoteOnly;
-    p.payment.as_mut().unwrap().amount_minor = Some(1);
+    p.price.as_mut().unwrap().model = PaymentModel::QuoteOnly;
+    p.price.as_mut().unwrap().amount_minor = Some(1);
     assert_eq!(p.validate(), Err(IntentError::AmountMinorForbidden));
-    p.payment.as_mut().unwrap().amount_minor = None;
+    p.price.as_mut().unwrap().amount_minor = None;
     assert!(p.validate().is_ok());
 }
 
@@ -413,11 +429,11 @@ fn payment_method_code_rules() {
     let mut p = core();
     let too_long_method = "m".repeat(MAX_PAYMENT_METHOD_LEN + 1);
     for bad in ["", "Cash", "c a", too_long_method.as_str()] {
-        p.payment.as_mut().unwrap().methods = vec![bad.to_string()];
+        set_currency_methods(&mut p, vec![bad.to_string()]);
         assert_eq!(p.validate(), Err(IntentError::PaymentMethodShape(bad.to_string())));
     }
     for good in ["cash", "x9"] {
-        p.payment.as_mut().unwrap().methods = vec![good.to_string()];
+        set_currency_methods(&mut p, vec![good.to_string()]);
         assert!(p.validate().is_ok());
     }
 }
@@ -455,7 +471,9 @@ fn the_wire_values_of_locations_and_audiences_are_pinned() {
 fn sign_raw_payload(payload: serde_json::Value, slug: &str, now: u64) -> String {
     let issuer_key = Identity::generate().unwrap();
     let issuer = substrate::derive_did_key(&issuer_key.public_key());
-    let intent_id = derive_intent_id(&issuer, slug).unwrap();
+    let kind = serde_json::from_value(payload.get("kind").cloned().unwrap_or_default())
+        .unwrap_or(IntentKind::Offer);
+    let intent_id = derive_intent_id(&issuer, kind, slug).unwrap();
     let mut p = payload;
     p["intent_id"] = serde_json::json!(intent_id);
     let draft = RecordDraft {
@@ -517,17 +535,18 @@ fn payload_deserialization_requires_canonical_lang() {
 fn offering_translation_rules() {
     let mut p = core();
     p.lang = LangTag::parse("hi").unwrap();
+    let tr = |code: &str, title: &str| IntentTranslation {
+        lang: LangTag::parse(code).unwrap(),
+        title: title.to_string(),
+        summary: String::new(),
+        includes: None,
+        excludes: None,
+        prerequisites: None,
+    };
 
     // 5 translations exceeds MAX_TRANSLATIONS (4)
     let tags = ["ta", "bn", "gu", "kn", "ml"];
-    p.translations = tags
-        .into_iter()
-        .map(|t| IntentTranslation {
-            lang: LangTag::parse(t).unwrap(),
-            title: format!("Title {t}"),
-            summary: String::new(),
-        })
-        .collect();
+    p.translations = tags.into_iter().map(|t| tr(t, &format!("Title {t}"))).collect();
     assert_eq!(p.validate(), Err(IntentError::Translation(TranslationError::TooMany)));
 
     // 4 translations pass
@@ -535,40 +554,21 @@ fn offering_translation_rules() {
     assert!(p.validate().is_ok());
 
     // One with record's own tag
-    p.translations = vec![IntentTranslation {
-        lang: LangTag::parse("hi").unwrap(),
-        title: "Same as record".to_string(),
-        summary: String::new(),
-    }];
+    p.translations = vec![tr("hi", "Same as record")];
     assert_eq!(
         p.validate(),
         Err(IntentError::Translation(TranslationError::SameAsRecord("hi".to_string())))
     );
 
     // Two translations with the same tag
-    p.translations = vec![
-        IntentTranslation {
-            lang: LangTag::parse("en").unwrap(),
-            title: "English 1".to_string(),
-            summary: String::new(),
-        },
-        IntentTranslation {
-            lang: LangTag::parse("en").unwrap(),
-            title: "English 2".to_string(),
-            summary: String::new(),
-        },
-    ];
+    p.translations = vec![tr("en", "English 1"), tr("en", "English 2")];
     assert_eq!(
         p.validate(),
         Err(IntentError::Translation(TranslationError::Duplicate("en".to_string())))
     );
 
     // Empty title
-    p.translations = vec![IntentTranslation {
-        lang: LangTag::parse("en").unwrap(),
-        title: "   ".to_string(),
-        summary: String::new(),
-    }];
+    p.translations = vec![tr("en", "   ")];
     assert_eq!(
         p.validate(),
         Err(IntentError::Translation(TranslationError::Empty {
@@ -578,11 +578,7 @@ fn offering_translation_rules() {
     );
 
     // 161-byte title (exceeds MAX_TITLE_LEN = 160)
-    p.translations = vec![IntentTranslation {
-        lang: LangTag::parse("en").unwrap(),
-        title: "a".repeat(161),
-        summary: String::new(),
-    }];
+    p.translations = vec![tr("en", &"a".repeat(161))];
     assert_eq!(
         p.validate(),
         Err(IntentError::Translation(TranslationError::TooLong {
@@ -593,10 +589,58 @@ fn offering_translation_rules() {
     );
 
     // Empty summary passes
-    p.translations = vec![IntentTranslation {
-        lang: LangTag::parse("en").unwrap(),
-        title: "Valid Title".to_string(),
-        summary: String::new(),
-    }];
+    p.translations = vec![tr("en", "Valid Title")];
     assert!(p.validate().is_ok());
 }
+
+/// A valid want, for a child test module to bend one rule at a time.
+fn want_terms() -> crate::intent::WantTerms {
+    crate::intent::WantTerms {
+        description: crate::deal::LocalText::plain(
+            LangTag::parse("en").unwrap(),
+            "Need a bag of rice".to_string(),
+        ),
+        required_attributes: Vec::new(),
+        area: Area::Named { label: "Near the market".to_string(), code: None },
+        window: crate::transaction::TimeWindow { earliest_secs: 1_000, latest_secs: 2_000 },
+        closes_at_secs: 10_000,
+        gives: vec![crate::intent::GiveEntry::Currency { methods: vec!["cash".to_string()] }],
+        budget: Some(crate::intent::Budget { currency: "INR".to_string(), max_minor: 50_000 }),
+    }
+}
+
+fn want_payload() -> IntentPayload {
+    IntentPayload {
+        intent_id: derive_intent_id("did:key:zIssuer", IntentKind::Want, "rice").unwrap(),
+        kind: IntentKind::Want,
+        slug: "rice".to_string(),
+        title: "Rice".to_string(),
+        summary: String::new(),
+        lang: LangTag::parse("en").unwrap(),
+        translations: Vec::new(),
+        categories: vec!["grain".to_string()],
+        conversation_address: "did:key:zWanterConv".to_string(),
+        shop_address: None,
+        status: IntentStatus::Active,
+        extension: None,
+        booking: None,
+        price: None,
+        accepts: Vec::new(),
+        product: None,
+        service: None,
+        location: None,
+        relationship: None,
+        acceptance: Acceptance::default(),
+        not_limited: false,
+        instant_cap: DEFAULT_INSTANT_CAP,
+        deal_terms: None,
+        service_record: None,
+        want: Some(want_terms()),
+    }
+}
+
+mod kind;
+mod price;
+mod size;
+mod translation;
+mod want;

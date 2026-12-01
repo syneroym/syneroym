@@ -14,8 +14,8 @@ use crate::{
     deal::{LocalText, MAX_TERMS_TEXT_LEN},
     extension,
     intent::{
-        IntentError, IntentPayload, IntentStatus, OpenTo, PaymentModel, PaymentTerms,
-        ServiceLocation,
+        AcceptEntry, IntentError, IntentKind, IntentPayload, IntentStatus, OpenTo, PaymentModel,
+        Price, ServiceLocation,
     },
     transaction::MIN_QUOTE_LIFETIME_SECS,
 };
@@ -89,6 +89,11 @@ pub enum NotComplete {
     /// say what the owner's commitment would carry.
     ExtensionUnknown,
     OfferingNotActive,
+    /// The offering takes no currency, or its currency entry names no payee,
+    /// so a quote built from it cannot say who is paid.
+    NoCurrencyAccepted,
+    /// The record is a want, which a person never agrees as listed.
+    NotAnOffering,
     QuoteTooLarge,
     /// The build mapped a field wrongly. It carries the `DealError` code, so a
     /// person sees a normal refusal instead of a quote that `quote.set` would
@@ -108,6 +113,8 @@ impl NotComplete {
             Self::NoDealTerms => "no-deal-terms",
             Self::ExtensionUnknown => "extension-unknown",
             Self::OfferingNotActive => "offering-not-active",
+            Self::NoCurrencyAccepted => "no-currency-accepted",
+            Self::NotAnOffering => "not-an-offering",
             Self::QuoteTooLarge => "quote-too-large",
             Self::Invalid(code) => code,
         }
@@ -123,14 +130,18 @@ pub fn as_listed_ready(offering: &IntentPayload) -> Result<(), NotComplete> {
 /// The refusals that do not depend on the tap's slot.
 pub(crate) fn ready(
     offering: &IntentPayload,
-) -> Result<(&PaymentTerms, &OfferingDealTerms), NotComplete> {
+) -> Result<(&Price, &str, &[String], &OfferingDealTerms), NotComplete> {
+    if offering.kind != IntentKind::Offer {
+        return Err(NotComplete::NotAnOffering);
+    }
     if offering.status != IntentStatus::Active {
         return Err(NotComplete::OfferingNotActive);
     }
-    let payment = fixed_payment(offering)?;
-    if !payment.tax_included {
+    let price = fixed_price(offering)?;
+    if !price.tax_included {
         return Err(NotComplete::TaxNotIncluded);
     }
+    let (payee, methods) = currency_accepted(offering)?;
     if offering.location.as_ref().is_some_and(|l| l.where_ == ServiceLocation::AtReceiver) {
         return Err(NotComplete::AtReceiver);
     }
@@ -140,18 +151,28 @@ pub(crate) fn ready(
     {
         return Err(NotComplete::ExtensionUnknown);
     }
-    Ok((payment, deal_terms))
+    Ok((price, payee, methods, deal_terms))
 }
 
-fn fixed_payment(offering: &IntentPayload) -> Result<&PaymentTerms, NotComplete> {
-    let payment = offering.payment.as_ref().ok_or(NotComplete::PriceNotFixed)?;
-    if payment.model != PaymentModel::Fixed
-        || payment.amount_minor.is_none()
-        || payment.payee.trim().is_empty()
-    {
+fn fixed_price(offering: &IntentPayload) -> Result<&Price, NotComplete> {
+    let price = offering.price.as_ref().ok_or(NotComplete::PriceNotFixed)?;
+    if price.model != PaymentModel::Fixed || price.amount_minor.is_none() {
         return Err(NotComplete::PriceNotFixed);
     }
-    Ok(payment)
+    Ok(price)
+}
+
+/// The `currency` entry, whose payee and methods the built terms use. An empty
+/// payee is valid in the record but cannot be agreed as listed.
+fn currency_accepted(offering: &IntentPayload) -> Result<(&str, &[String]), NotComplete> {
+    let entry = offering.accepts.iter().find_map(|entry| match entry {
+        AcceptEntry::Currency { methods, payee } => Some((payee.as_str(), methods.as_slice())),
+        AcceptEntry::Eep | AcceptEntry::GoodsOrService { .. } => None,
+    });
+    match entry {
+        Some((payee, methods)) if !payee.trim().is_empty() => Ok((payee, methods)),
+        _ => Err(NotComplete::NoCurrencyAccepted),
+    }
 }
 
 impl IntentPayload {
@@ -159,6 +180,9 @@ impl IntentPayload {
     /// [`IntentPayload::validate`], so `intent.set` and every verifier
     /// apply them.
     pub(crate) fn validate_as_listed(&self) -> Result<(), IntentError> {
+        if self.kind == IntentKind::Want {
+            return Ok(());
+        }
         if self.acceptance == Acceptance::Instant {
             if self.relationship.as_ref().map(|r| r.open_to) != Some(OpenTo::Anyone) {
                 return Err(IntentError::InstantNotAllowed { reason: "not-open-to-anyone" });

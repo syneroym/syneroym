@@ -74,6 +74,7 @@ fn translated(text: &str) -> LocalText {
 fn offering_sample() -> Value {
     json!({
         "intent_id": "int_1",
+        "kind": "offer",
         "slug": "hedge-trimming",
         "title": "Hedge trimming",
         "summary": "Neat hedges.",
@@ -81,18 +82,18 @@ fn offering_sample() -> Value {
         "translations": [{ "lang": "hi", "title": "झाड़ी काटना", "summary": "साफ झाड़ियाँ" }],
         "categories": ["gardening"],
         "conversation_address": "did:key:zOwnerConversation",
+        "shop_address": "did:key:zOwnerCatalog",
         "status": "active",
         "extension": { "id": "scheduling", "version": 1 },
         "booking": { "lead_time_secs": 3600, "cancellation_window_secs": 86400, "max_per_booking": 2 },
-        "payment": {
+        "price": {
             "currency": "EUR",
             "model": "fixed",
             "amount_minor": 3500,
             "tax_included": true,
-            "fees_minor": 100,
-            "methods": ["cash"],
-            "payee": "A. Gardener"
+            "fees_minor": 100
         },
+        "accepts": [{ "kind": "currency", "methods": ["cash"], "payee": "A. Gardener" }],
         "product": { "unit": "hour", "pack_size": 1, "condition": "new", "sku": "HT-1" },
         "service": {
             "duration_secs": 3600,
@@ -256,7 +257,8 @@ fn slot_details_from_an_offering() -> Details {
     const OWNER: &str = "did:key:zIntentOwner";
     let mut offering: IntentPayload =
         serde_json::from_value(offering_sample()).expect("the offering sample matches its type");
-    offering.intent_id = intent::derive_intent_id(OWNER, &offering.slug).expect("intent id");
+    offering.intent_id =
+        intent::derive_intent_id(OWNER, offering.kind, &offering.slug).expect("intent id");
     // The sample's deal terms carry no translations, so the offering must not
     // carry any either for the built terms to pass their own check.
     offering.translations.clear();

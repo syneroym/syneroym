@@ -18,8 +18,8 @@ use crate::{
         SettlementRole, TextTranslation, transition::CommitmentState,
     },
     intent::{
-        Acceptance, AddressDisclosure, BookingTerms, DEFAULT_INSTANT_CAP, IntentPayload,
-        IntentStatus, IntentTranslation, LocationTerms, OpenTo, PaymentModel, PaymentTerms,
+        AcceptEntry, Acceptance, AddressDisclosure, BookingTerms, DEFAULT_INSTANT_CAP, IntentKind,
+        IntentPayload, IntentStatus, IntentTranslation, LocationTerms, OpenTo, PaymentModel, Price,
         ProductCondition, ProductDetail, RelationshipTerms, ServiceDetail, ServiceLocation,
         ServiceRecordTerms,
     },
@@ -285,6 +285,7 @@ fn agreement_progress(
 fn offering(place: ServiceLocation, open_to: OpenTo) -> IntentPayload {
     IntentPayload {
         intent_id: "int_1".to_string(),
+        kind: IntentKind::Offer,
         slug: "hedge-trimming".to_string(),
         title: "Hedge trimming".to_string(),
         summary: "Neat hedges.".to_string(),
@@ -293,9 +294,13 @@ fn offering(place: ServiceLocation, open_to: OpenTo) -> IntentPayload {
             lang: LangTag::parse("hi").unwrap(),
             title: "झाड़ी कटाई".to_string(),
             summary: "साफ झाड़ियाँ।".to_string(),
+            includes: None,
+            excludes: None,
+            prerequisites: None,
         }],
         categories: vec!["gardening".to_string()],
         conversation_address: "did:key:zListingOwnerConv".to_string(),
+        shop_address: None,
         status: IntentStatus::Active,
         extension: Some(ExtensionRef { id: "scheduling".to_string(), version: 1 }),
         booking: Some(BookingTerms {
@@ -303,15 +308,17 @@ fn offering(place: ServiceLocation, open_to: OpenTo) -> IntentPayload {
             cancellation_window_secs: 86_400,
             max_per_booking: 2,
         }),
-        payment: Some(PaymentTerms {
+        price: Some(Price {
             currency: "EUR".to_string(),
             model: PaymentModel::PerHour,
             amount_minor: Some(3_500),
             tax_included: true,
             fees_minor: Some(100),
+        }),
+        accepts: vec![AcceptEntry::Currency {
             methods: vec!["cash".to_string()],
             payee: "A. Gardener".to_string(),
-        }),
+        }],
         product: Some(ProductDetail {
             unit: "hour".to_string(),
             pack_size: 1,
@@ -342,6 +349,7 @@ fn offering(place: ServiceLocation, open_to: OpenTo) -> IntentPayload {
         not_limited: false,
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
+        want: None,
     }
 }
 

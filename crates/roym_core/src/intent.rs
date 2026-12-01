@@ -16,15 +16,25 @@ use crate::{
     deal::{ExtensionRef, MAX_EXTENSION_ID_LEN},
     extension::SCHEDULING_EXTENSION,
     intent::as_listed::MAX_OFFERING_QUOTE_VALID_SECS,
-    lang::{LangTag, TranslationError, check_text, check_translation_langs},
-    money,
+    lang::{LangTag, TranslationError},
     transaction::MIN_QUOTE_LIFETIME_SECS,
 };
 
 pub mod as_listed;
+pub mod kind;
+pub mod price;
+pub mod size;
+pub mod translation;
+pub mod want;
+
 pub use as_listed::{
     Acceptance, DEFAULT_INSTANT_CAP, MAX_INSTANT_CAP, OfferingDealTerms, PaymentTiming,
 };
+pub use kind::IntentKind;
+pub use price::{AcceptEntry, Price};
+pub use size::signed_payload_bytes;
+pub use translation::IntentTranslation;
+pub use want::{AttributeValue, Budget, GiveEntry, WantTerms};
 
 pub const INTENT_VERSION: u32 = 1;
 pub const MAX_TITLE_LEN: usize = 160;
@@ -37,6 +47,8 @@ pub use crate::area::MAX_AREAS;
 /// A stranger's offering is stored on a directory owner's disk, so every field
 /// has a bound.
 pub const MAX_PAYEE_LEN: usize = 256;
+/// The routing id of the owner's `catalog`, signed with the offering.
+pub const MAX_SHOP_ADDRESS_LEN: usize = 256;
 pub const MAX_PAYMENT_METHODS: usize = 16;
 pub const MAX_PAYMENT_METHOD_LEN: usize = 32;
 pub const MAX_UNIT_LEN: usize = 32;
@@ -71,25 +83,6 @@ pub enum PaymentModel {
     PerHour,
     PerUnit,
     QuoteOnly,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PaymentTerms {
-    /// ISO-4217, three uppercase letters.
-    pub currency: String,
-    pub model: PaymentModel,
-    /// Absent for `quote-only`. Minor units, never a decimal.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub amount_minor: Option<i64>,
-    pub tax_included: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub fees_minor: Option<i64>,
-    /// Payment method codes, lowercase `[a-z0-9-]`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub methods: Vec<String>,
-    /// A free string here; it becomes binding only inside an
-    /// `agreement-receipt`. The UI must never present it as agreed terms.
-    pub payee: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,19 +169,14 @@ pub struct ServiceRecordTerms {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct IntentTranslation {
-    pub lang: LangTag,
-    pub title: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub summary: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IntentPayload {
-    /// Stable across every version of this offering, content-derived from
-    /// `(issuer, slug)`. A new version supersedes the previous envelope
+    /// Stable across every version of this intent, content-derived from
+    /// `(issuer, kind, slug)`. A new version supersedes the previous envelope
     /// and keeps this value.
     pub intent_id: String,
+    /// `offer` (an offering) or `want`. Part of the id digest, so no version
+    /// can change it.
+    pub kind: IntentKind,
     pub slug: String,
     pub title: String,
     pub summary: String,
@@ -204,6 +192,10 @@ pub struct IntentPayload {
     /// this offering can start a conversation with no directory and no
     /// prior contact entry.
     pub conversation_address: String,
+    /// The routing id of the owner's `catalog`. Offerings only. Optional until
+    /// a later slice fills it from the profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shop_address: Option<String>,
     pub status: IntentStatus,
 
     /// The Roym extension that books this offering. Absent for the plain
@@ -213,7 +205,9 @@ pub struct IntentPayload {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub booking: Option<BookingTerms>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub payment: Option<PaymentTerms>,
+    pub price: Option<Price>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accepts: Vec<AcceptEntry>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub product: Option<ProductDetail>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -241,6 +235,10 @@ pub struct IntentPayload {
     /// The texts and validity a quote built from this offering carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deal_terms: Option<OfferingDealTerms>,
+
+    /// What a want needs, where and when, and what its author gives back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub want: Option<WantTerms>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -263,8 +261,8 @@ pub enum IntentError {
     OfferingIdEmpty,
     #[error("currency '{0}' is not a currency code this build knows")]
     CurrencyUnknown(String),
-    #[error("payment terms are required when the offering names an extension")]
-    PaymentRequired,
+    #[error("a price is required when an offering takes currency or names an extension")]
+    PriceRequired,
     #[error(
         "extension '{0}' is not an id of 1..=32 chars of [a-z0-9-] with a version of 1 or more"
     )]
@@ -283,6 +281,8 @@ pub enum IntentError {
     MemberOfRequired,
     #[error("member_of '{0}' is not a did:key")]
     MemberOfNotDid(String),
+    #[error("shop_address is longer than {MAX_SHOP_ADDRESS_LEN} bytes")]
+    ShopAddressTooLong,
     #[error("payee is longer than {MAX_PAYEE_LEN} bytes")]
     PayeeTooLong,
     #[error("more than {MAX_PAYMENT_METHODS} payment methods")]
@@ -308,23 +308,76 @@ pub enum IntentError {
          got {0}"
     )]
     QuoteValidRange(u64),
+    #[error("a want is required for an intent of kind want")]
+    WantRequired,
+    #[error("field '{0}' is not allowed for this kind of intent")]
+    FieldNotForKind(&'static str),
+    #[error("more than 3 entries in the accepted or given resources")]
+    AcceptsTooMany,
+    #[error("two entries name the same resource kind")]
+    AcceptsDuplicateKind,
+    #[error("a goods-or-service entry needs 1 to 8 category codes")]
+    AcceptsCategories,
+    #[error("a want needs a description")]
+    WantDescription,
+    #[error("a want needs 1 to 8 categories")]
+    WantCategories,
+    #[error("a want needs 1 to 3 given resource kinds, one of each")]
+    WantGives,
+    #[error("a want's area must be approximate and never a box")]
+    WantArea,
+    #[error("a want's close time is in the past or more than 90 days ahead")]
+    WantCloseTime,
+    #[error("a want's window is backwards or more than 90 days after its close time")]
+    WantWindow,
+    #[error("a want's budget needs a known currency and an amount above zero")]
+    WantBudget,
+    #[error("a translated service list must have the original's number of items")]
+    ServiceListTranslation,
+    #[error("more than 16 required attributes")]
+    TooManyAttributes,
+    #[error("attribute code '{0}' is not 1 to 64 characters of [a-z0-9-]")]
+    AttributeCodeShape(String),
+    #[error("an attribute value must be 1 to 128 bytes")]
+    AttributeValueLength,
     #[error(transparent)]
     Translation(#[from] TranslationError),
 }
 
 impl IntentError {
     /// The stable code a client reads in `error.data.code`. Only the
-    /// refusals about the extension and the as-listed fields have one; the
-    /// others are a message only.
+    /// refusals about the kind, the in-return terms and the extension have
+    /// one; the others are a message only.
     pub fn code(&self) -> Option<&'static str> {
         match self {
-            Self::PaymentRequired => Some("payment-required"),
+            Self::PriceRequired => Some("price-required"),
             Self::ExtensionShape(_) => Some("extension-shape"),
             Self::BookingRequired => Some("booking-required"),
             Self::InstantNotAllowed { .. } => Some("instant-not-allowed"),
             Self::InstantCapRange(_) => Some("instant-cap-range"),
             Self::DealTermsLanguages => Some("deal-terms-languages"),
             Self::QuoteValidRange(_) => Some("quote-valid-range"),
+            Self::WantRequired => Some("want-required"),
+            Self::FieldNotForKind(_) => Some("field-not-for-kind"),
+            Self::AcceptsTooMany => Some("accepts-too-many"),
+            Self::AcceptsDuplicateKind => Some("accepts-duplicate-kind"),
+            Self::AcceptsCategories => Some("accepts-categories"),
+            Self::WantDescription => Some("want-description"),
+            Self::WantCategories => Some("want-categories"),
+            Self::WantGives => Some("want-gives"),
+            Self::WantArea => Some("want-area"),
+            Self::WantCloseTime => Some("want-close-time"),
+            Self::WantWindow => Some("want-window"),
+            Self::WantBudget => Some("want-budget"),
+            Self::ServiceListTranslation => Some("service-list-translation"),
+            _ => None,
+        }
+    }
+
+    /// The field a `field-not-for-kind` refusal names in `error.data.field`.
+    pub fn field(&self) -> Option<&'static str> {
+        match self {
+            Self::FieldNotForKind(field) => Some(field),
             _ => None,
         }
     }
@@ -349,6 +402,23 @@ pub(crate) fn valid_token(s: &str, max: usize) -> bool {
 
 impl IntentPayload {
     pub fn validate(&self) -> Result<(), IntentError> {
+        self.validate_common()?;
+        self.validate_kind()?;
+        match self.kind {
+            IntentKind::Offer => {
+                self.validate_price()?;
+                self.validate_accepts()?;
+                self.validate_offering_fields()?;
+            }
+            IntentKind::Want => self.validate_want()?,
+        }
+        self.validate_translations()?;
+        self.validate_as_listed()?;
+        Ok(())
+    }
+
+    /// The fields both kinds hold, as today.
+    fn validate_common(&self) -> Result<(), IntentError> {
         if self.intent_id.is_empty() {
             return Err(IntentError::OfferingIdEmpty);
         }
@@ -367,46 +437,26 @@ impl IntentPayload {
         if self.conversation_address.trim().is_empty() {
             return Err(IntentError::ConversationAddressEmpty);
         }
-        if self.categories.len() > MAX_CATEGORIES {
+        if let Some(address) = &self.shop_address
+            && address.len() > MAX_SHOP_ADDRESS_LEN
+        {
+            return Err(IntentError::ShopAddressTooLong);
+        }
+        // A want states its own category count rule, so it keeps its code.
+        if self.kind != IntentKind::Want && self.categories.len() > MAX_CATEGORIES {
             return Err(IntentError::TooManyCategories);
         }
-        for c in &self.categories {
-            if !valid_token(c, MAX_CATEGORY_LEN) {
-                return Err(IntentError::CategoryShape(c.clone()));
+        for category in &self.categories {
+            if !valid_token(category, MAX_CATEGORY_LEN) {
+                return Err(IntentError::CategoryShape(category.clone()));
             }
         }
+        Ok(())
+    }
 
+    /// The blocks an offering holds and a want does not.
+    fn validate_offering_fields(&self) -> Result<(), IntentError> {
         self.validate_extension()?;
-        match &self.payment {
-            None if self.extension.is_some() => return Err(IntentError::PaymentRequired),
-            None => {}
-            Some(p) => {
-                if money::currency_minor_exponent(&p.currency).is_none() {
-                    return Err(IntentError::CurrencyUnknown(p.currency.clone()));
-                }
-                match p.model {
-                    PaymentModel::QuoteOnly if p.amount_minor.is_some() => {
-                        return Err(IntentError::AmountMinorForbidden);
-                    }
-                    PaymentModel::QuoteOnly => {}
-                    _ if p.amount_minor.is_none() => {
-                        return Err(IntentError::AmountMinorRequired);
-                    }
-                    _ => {}
-                }
-                if p.payee.len() > MAX_PAYEE_LEN {
-                    return Err(IntentError::PayeeTooLong);
-                }
-                if p.methods.len() > MAX_PAYMENT_METHODS {
-                    return Err(IntentError::TooManyPaymentMethods);
-                }
-                for m in &p.methods {
-                    if !valid_token(m, MAX_PAYMENT_METHOD_LEN) {
-                        return Err(IntentError::PaymentMethodShape(m.clone()));
-                    }
-                }
-            }
-        }
 
         if let Some(prod) = &self.product {
             if !valid_token(&prod.unit, MAX_UNIT_LEN) {
@@ -436,9 +486,6 @@ impl IntentPayload {
 
         self.validate_location()?;
         self.validate_relationship()?;
-        self.validate_translations()?;
-        self.validate_as_listed()?;
-
         Ok(())
     }
 
@@ -454,17 +501,6 @@ impl IntentPayload {
         }
         if ext.id == SCHEDULING_EXTENSION && self.booking.is_none() {
             return Err(IntentError::BookingRequired);
-        }
-        Ok(())
-    }
-
-    fn validate_translations(&self) -> Result<(), IntentError> {
-        if !self.translations.is_empty() {
-            check_translation_langs(&self.lang, self.translations.iter().map(|t| &t.lang))?;
-            for t in &self.translations {
-                check_text(&t.lang, "title", &t.title, MAX_TITLE_LEN, true)?;
-                check_text(&t.lang, "summary", &t.summary, MAX_SUMMARY_LEN, false)?;
-            }
         }
         Ok(())
     }
@@ -495,12 +531,17 @@ impl IntentPayload {
     }
 }
 
-/// `content_digest("int_", {"issuer": issuer, "slug": slug})`. A clock-free
-/// identifier: the same content produces the same id on every call and on
-/// both builds, and a second `intent.set` for the same slug is the
-/// edit path, not a duplicate.
-pub fn derive_intent_id(issuer: &str, slug: &str) -> Result<String, EnvelopeError> {
-    content_digest(INTENT_ID_PREFIX, &json!({ "issuer": issuer, "slug": slug }))
+/// `content_digest("int_", {"issuer": issuer, "kind": kind, "slug": slug})`.
+/// A clock-free identifier: the same content produces the same id on every
+/// call and on both builds, and a second `intent.set` for the same slug of the
+/// same kind is the edit path, not a duplicate. The kind is part of the digest,
+/// so an offering and a want with one slug have two ids.
+pub fn derive_intent_id(
+    issuer: &str,
+    kind: IntentKind,
+    slug: &str,
+) -> Result<String, EnvelopeError> {
+    content_digest(INTENT_ID_PREFIX, &json!({ "issuer": issuer, "kind": kind, "slug": slug }))
 }
 
 /// One definition for the slot id, shared by the catalog that stores the
@@ -636,7 +677,10 @@ pub fn verify_envelope(envelope: &str, now_secs: u64) -> IntentVerdict {
     if let Err(e) = payload.validate() {
         return IntentVerdict::refused(e.to_string());
     }
-    let expected_id = match derive_intent_id(&verified.issuer, &payload.slug) {
+    if let Err(e) = payload.validate_times(verified.issued_at_secs) {
+        return IntentVerdict::refused(e.to_string());
+    }
+    let expected_id = match derive_intent_id(&verified.issuer, payload.kind, &payload.slug) {
         Ok(id) => id,
         Err(e) => return IntentVerdict::refused(e.to_string()),
     };

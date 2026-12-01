@@ -6,9 +6,9 @@ use super::*;
 use crate::{
     deal::{ExtensionRef, LocalText},
     intent::{
-        self, Acceptance, AddressDisclosure, DEFAULT_INSTANT_CAP, IntentError, IntentPayload,
-        IntentStatus, LocationTerms, OfferingDealTerms, OpenTo, PaymentModel, PaymentTerms,
-        PaymentTiming, RelationshipTerms, ServiceLocation,
+        self, AcceptEntry, Acceptance, AddressDisclosure, DEFAULT_INSTANT_CAP, IntentError,
+        IntentKind, IntentPayload, IntentStatus, LocationTerms, OfferingDealTerms, OpenTo,
+        PaymentModel, PaymentTiming, Price, RelationshipTerms, ServiceLocation,
     },
     lang::LangTag,
 };
@@ -33,8 +33,9 @@ fn deal_terms() -> OfferingDealTerms {
 
 fn base() -> IntentPayload {
     IntentPayload {
-        intent_id: intent::derive_intent_id("did:key:zIssuer", "hedge-trimming")
+        intent_id: intent::derive_intent_id("did:key:zIssuer", IntentKind::Offer, "hedge-trimming")
             .expect("intent id"),
+        kind: IntentKind::Offer,
         slug: "hedge-trimming".to_string(),
         title: "Hedge trimming".to_string(),
         summary: "Neat hedges.".to_string(),
@@ -42,18 +43,21 @@ fn base() -> IntentPayload {
         translations: Vec::new(),
         categories: vec!["gardening".to_string()],
         conversation_address: "did:key:zListingOwnerConv".to_string(),
+        shop_address: None,
         status: IntentStatus::Active,
         extension: None,
         booking: None,
-        payment: Some(PaymentTerms {
+        price: Some(Price {
             currency: "EUR".to_string(),
             model: PaymentModel::Fixed,
             amount_minor: Some(3_500),
             tax_included: true,
             fees_minor: None,
+        }),
+        accepts: vec![AcceptEntry::Currency {
             methods: Vec::new(),
             payee: "A. Gardener".to_string(),
-        }),
+        }],
         product: None,
         service: None,
         location: Some(LocationTerms {
@@ -67,6 +71,7 @@ fn base() -> IntentPayload {
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: Some(deal_terms()),
         service_record: None,
+        want: None,
     }
 }
 
@@ -143,6 +148,9 @@ fn deal_terms_texts_keep_the_intents_language_set() {
         lang: lang("hi"),
         title: "झाड़ी काटना".to_string(),
         summary: String::new(),
+        includes: None,
+        excludes: None,
+        prerequisites: None,
     }];
 
     // A text with no translation while the offering has one.
@@ -189,6 +197,7 @@ fn quote_valid_secs_is_the_quote_floor_to_seven_days() {
 fn an_offering_without_the_new_fields_signs_the_same_bytes() {
     let before = json!({
         "intent_id": "int_old",
+        "kind": "offer",
         "slug": "hedge-trimming",
         "title": "Hedge trimming",
         "summary": "Neat hedges.",
@@ -196,13 +205,13 @@ fn an_offering_without_the_new_fields_signs_the_same_bytes() {
         "categories": ["gardening"],
         "conversation_address": "did:key:zListingOwnerConv",
         "status": "active",
-        "payment": {
+        "price": {
             "currency": "EUR",
             "model": "fixed",
             "amount_minor": 3500,
-            "tax_included": true,
-            "payee": "A. Gardener",
+            "tax_included": true
         },
+        "accepts": [{ "kind": "currency", "payee": "A. Gardener" }],
         "relationship": { "open_to": "anyone" }
     });
     let payload: IntentPayload = serde_json::from_value(before.clone()).expect("payload");

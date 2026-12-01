@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::intent::{BookingTerms, ServiceDetail};
+use crate::intent::{AcceptEntry, BookingTerms, ServiceDetail};
 
 const GOLDEN: &str = include_str!("golden_terms.json");
 
@@ -43,16 +43,22 @@ fn fees_methods_and_two_translations() -> IntentPayload {
         lang: lang("fr"),
         title: "Taille de haie".to_string(),
         summary: "Haies nettes".to_string(),
+        includes: None,
+        excludes: None,
+        prerequisites: None,
     });
     let mut terms = deal_terms();
     for text in [&mut terms.cancellation_terms, &mut terms.refund_terms, &mut terms.dispute_path] {
         text.translations.push(TextTranslation { lang: lang("fr"), text: text.text.clone() });
     }
     offering.deal_terms = Some(terms);
-    let mut payment = fixed_payment("EUR", 3_500);
-    payment.fees_minor = Some(250);
-    payment.methods = vec!["cash".to_string(), "upi".to_string()];
-    offering.payment = Some(payment);
+    let mut price = fixed_price("EUR", 3_500);
+    price.fees_minor = Some(250);
+    offering.price = Some(price);
+    offering.accepts = vec![AcceptEntry::Currency {
+        methods: vec!["cash".to_string(), "upi".to_string()],
+        payee: "A. Gardener".to_string(),
+    }];
     offering
 }
 

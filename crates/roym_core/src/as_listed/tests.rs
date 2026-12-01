@@ -6,9 +6,9 @@ use crate::{
     disclosure::{MAX_DETAILS_DISCLOSURE_BYTES, MAX_RECORD_DISCLOSURE_BYTES},
     extension::{self, SCHEDULING_EXTENSION, SCHEDULING_SLOT_SCHEMA},
     intent::{
-        self, Acceptance, AddressDisclosure, DEFAULT_INSTANT_CAP, IntentPayload, IntentStatus,
-        IntentTranslation, LocationTerms, OfferingDealTerms, OpenTo, PaymentModel, PaymentTerms,
-        PaymentTiming, RelationshipTerms, ServiceLocation,
+        self, AcceptEntry, Acceptance, AddressDisclosure, DEFAULT_INSTANT_CAP, IntentKind,
+        IntentPayload, IntentStatus, IntentTranslation, LocationTerms, OfferingDealTerms, OpenTo,
+        PaymentModel, PaymentTiming, Price, RelationshipTerms, ServiceLocation,
     },
     lang::LangTag,
     money,
@@ -22,15 +22,24 @@ fn lang(code: &str) -> LangTag {
     LangTag::parse(code).expect("valid tag")
 }
 
-fn fixed_payment(currency: &str, amount_minor: i64) -> PaymentTerms {
-    PaymentTerms {
+fn fixed_price(currency: &str, amount_minor: i64) -> Price {
+    Price {
         currency: currency.to_string(),
         model: PaymentModel::Fixed,
         amount_minor: Some(amount_minor),
         tax_included: true,
         fees_minor: Some(100),
-        methods: vec!["cash".to_string()],
-        payee: "A. Gardener".to_string(),
+    }
+}
+
+fn currency_entry() -> AcceptEntry {
+    AcceptEntry::Currency { methods: vec!["cash".to_string()], payee: "A. Gardener".to_string() }
+}
+
+fn currency_payee(offering: &mut IntentPayload) -> &mut String {
+    match &mut offering.accepts[0] {
+        AcceptEntry::Currency { payee, .. } => payee,
+        _ => panic!("the fixture accepts currency"),
     }
 }
 
@@ -56,7 +65,9 @@ fn deal_terms() -> OfferingDealTerms {
 
 fn base() -> IntentPayload {
     IntentPayload {
-        intent_id: intent::derive_intent_id(OWNER, "hedge-trimming").expect("intent id"),
+        intent_id: intent::derive_intent_id(OWNER, IntentKind::Offer, "hedge-trimming")
+            .expect("intent id"),
+        kind: IntentKind::Offer,
         slug: "hedge-trimming".to_string(),
         title: "Hedge trimming".to_string(),
         summary: "Neat hedges, fortnightly.".to_string(),
@@ -65,13 +76,18 @@ fn base() -> IntentPayload {
             lang: lang("hi"),
             title: "झाड़ी काटना".to_string(),
             summary: "साफ झाड़ियाँ".to_string(),
+            includes: None,
+            excludes: None,
+            prerequisites: None,
         }],
         categories: vec!["gardening".to_string()],
         conversation_address: "did:key:zListingOwnerConv".to_string(),
+        shop_address: None,
         status: IntentStatus::Active,
         extension: None,
         booking: None,
-        payment: Some(fixed_payment("EUR", 3_500)),
+        price: Some(fixed_price("EUR", 3_500)),
+        accepts: vec![currency_entry()],
         product: None,
         service: None,
         location: Some(LocationTerms {
@@ -85,6 +101,7 @@ fn base() -> IntentPayload {
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: Some(deal_terms()),
         service_record: None,
+        want: None,
     }
 }
 
@@ -226,19 +243,19 @@ fn each_refusal_has_its_code() {
     assert_eq!(refusal(&draft), "offering-not-active");
 
     let mut per_hour = base();
-    per_hour.payment.as_mut().expect("payment").model = PaymentModel::PerHour;
+    per_hour.price.as_mut().expect("price").model = PaymentModel::PerHour;
     assert_eq!(refusal(&per_hour), "price-not-fixed");
 
-    let mut no_payment = base();
-    no_payment.payment = None;
-    assert_eq!(refusal(&no_payment), "price-not-fixed");
+    let mut no_price = base();
+    no_price.price = None;
+    assert_eq!(refusal(&no_price), "price-not-fixed");
 
     let mut no_amount = base();
-    no_amount.payment.as_mut().expect("payment").amount_minor = None;
+    no_amount.price.as_mut().expect("price").amount_minor = None;
     assert_eq!(refusal(&no_amount), "price-not-fixed");
 
     let mut tax_extra = base();
-    tax_extra.payment.as_mut().expect("payment").tax_included = false;
+    tax_extra.price.as_mut().expect("price").tax_included = false;
     assert_eq!(refusal(&tax_extra), "tax-not-included");
 
     let mut at_receiver = base();
@@ -287,17 +304,17 @@ fn each_refusal_has_its_code() {
 fn a_refusal_that_breaks_two_rules_reports_the_first_one() {
     let mut offering = base();
     offering.status = IntentStatus::Draft;
-    offering.payment.as_mut().expect("payment").model = PaymentModel::PerHour;
-    offering.payment.as_mut().expect("payment").tax_included = false;
+    offering.price.as_mut().expect("price").model = PaymentModel::PerHour;
+    offering.price.as_mut().expect("price").tax_included = false;
     assert_eq!(refusal(&offering), "offering-not-active");
 
     let mut offering = base();
-    offering.payment.as_mut().expect("payment").model = PaymentModel::PerHour;
-    offering.payment.as_mut().expect("payment").tax_included = false;
+    offering.price.as_mut().expect("price").model = PaymentModel::PerHour;
+    offering.price.as_mut().expect("price").tax_included = false;
     assert_eq!(refusal(&offering), "price-not-fixed");
 
     let mut offering = base();
-    offering.payment.as_mut().expect("payment").tax_included = false;
+    offering.price.as_mut().expect("price").tax_included = false;
     offering.location.as_mut().expect("location").where_ = ServiceLocation::AtReceiver;
     offering.deal_terms = None;
     assert_eq!(refusal(&offering), "tax-not-included");
@@ -325,14 +342,14 @@ fn generated_intents() -> Vec<IntentPayload> {
     }
     for model in [PaymentModel::PerHour, PaymentModel::PerUnit, PaymentModel::QuoteOnly] {
         let mut offering = base();
-        offering.payment.as_mut().expect("payment").model = model;
+        offering.price.as_mut().expect("price").model = model;
         out.push(offering);
     }
-    let mut no_payment = base();
-    no_payment.payment = None;
-    out.push(no_payment);
+    let mut no_price = base();
+    no_price.price = None;
+    out.push(no_price);
     let mut tax_extra = base();
-    tax_extra.payment.as_mut().expect("payment").tax_included = false;
+    tax_extra.price.as_mut().expect("price").tax_included = false;
     out.push(tax_extra);
     let mut at_receiver = base();
     at_receiver.location.as_mut().expect("location").where_ = ServiceLocation::AtReceiver;
@@ -341,7 +358,7 @@ fn generated_intents() -> Vec<IntentPayload> {
     no_terms.deal_terms = None;
     out.push(no_terms);
     let mut empty_payee = base();
-    empty_payee.payment.as_mut().expect("payment").payee = "   ".to_string();
+    *currency_payee(&mut empty_payee) = "   ".to_string();
     out.push(empty_payee);
 
     let mut slot_offering = base();
@@ -427,6 +444,9 @@ fn the_largest_offering_builds_terms_that_pass_the_size_check() {
             lang: lang(code),
             title: title.clone(),
             summary: summary.clone(),
+            includes: None,
+            excludes: None,
+            prerequisites: None,
         })
         .collect();
     let translated = |body: &str| LocalText {
@@ -472,7 +492,7 @@ fn the_amount_text_uses_a_dot_and_the_currency_exponent() {
         [("INR", 123_456, "INR 1234.56"), ("JPY", 1_234, "JPY 1234"), ("BHD", 1_234, "BHD 1.234")]
     {
         let mut offering = base();
-        offering.payment = Some(fixed_payment(currency, amount));
+        offering.price = Some(fixed_price(currency, amount));
         let terms = built(&offering);
         assert_eq!(terms.commitments[1].description.text, text);
     }
@@ -491,12 +511,12 @@ fn expiry_is_now_plus_quote_valid_secs() {
 }
 
 #[test]
-fn an_offering_with_empty_payee_refuses_price_not_fixed() {
+fn an_offering_with_empty_payee_refuses_no_currency_accepted() {
     for payee in ["", " ", "\t\n"] {
         let mut offering = base();
-        offering.payment.as_mut().expect("payment").payee = payee.to_string();
-        assert_eq!(refusal(&offering), "price-not-fixed");
-        assert_eq!(as_listed_ready(&offering).expect_err("refused").code(), "price-not-fixed");
+        *currency_payee(&mut offering) = payee.to_string();
+        assert_eq!(refusal(&offering), "no-currency-accepted");
+        assert_eq!(as_listed_ready(&offering).expect_err("refused").code(), "no-currency-accepted");
     }
 }
 mod golden;
