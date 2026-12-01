@@ -296,11 +296,8 @@ The manifest reserves `kind = "insight"`, with a `reads` list (for example `even
 - **Raw answer messages are hidden in threads.** In 1:1 messages (`messages.ts`) and group threads (`groups.ts`), messages of type `application/vnd.roym.widget-answer+json` have their message elements hidden (`display: none`) because answers are already summarized inside the parent widget card.
 - **Playwright group poll tests visible node refusal without mocks.** In `crates/substrate/tests/e2e/tests/roym-groups.spec.ts`, the poll test verifies that sending in a 1-member group receives the node's visible refusal (`"a group with no other member has nowhere to deliver"`), while multi-member group poll voting is tested in `roym_widget_e2e.rs` (`a_poll_in_a_group_shows_the_same_counts_on_every_member`) and dual-build parity scenario 263. Story 20 (`20-roym-chat.spec.ts`) shows the 1:1 poll.
 - **Widget cards preserve message row metadata and delete action.** A widget card is rendered inside the standard message row, retaining sender address, timestamp, state word, and delete button (`conversation.delete-message`). Own failed widgets offer a retry button (`conversation.retry`).
+- **The scheduling `details` field is `intent_id`, not `listing_id`.** The schema id stays `scheduling/slot@1` and the manifest version stays. Every slot id is a digest of the intent id and the window, so every stored slot id changes value; the `scheduling` schema version goes from 1 to 2.
 
 ## Close-out
 
 Before merge, update the living docs (requirements, architecture, integrated spec, developer guide, terminology) so they describe the result. Then set `status: done` and fill in `living-docs-touched`. Record anything you postponed in [deferred-backlog.md](../../deferred-backlog.md).
-
-**The intent rename (M08D D1a, 2026-11-30).**
-
-- **The scheduling `details` field is `intent_id`, not `listing_id`.** The schema id stays `scheduling/slot@1` and the manifest version stays. Every slot id is a digest of the intent id and the window, so every stored slot id changes value; the `scheduling` schema version goes from 1 to 2.

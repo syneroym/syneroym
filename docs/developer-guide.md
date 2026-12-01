@@ -1689,7 +1689,7 @@ if it sees both.
 
 ##### Enrolling record signing and finding your address
 
-Before a person can sign a `profile` or a `listing` record, each Roym
+Before a person can sign a `profile` or an `intent` record, each Roym
 service that signs must hold a `record-signing` delegation certificate.
 One command enrols every service that signs — `profile`, `catalog`,
 `conversation`, `transaction`, `scheduling`, and `directory` — minting one certificate per service against that
