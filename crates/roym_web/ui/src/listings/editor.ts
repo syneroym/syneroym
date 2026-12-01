@@ -396,7 +396,8 @@ export function buildSetListingParams(form: ListingForm): Record<string, unknown
     throw new ListingInputError(t("listing-accepts-money-needs-price"));
   }
   if (accepts.length > 0) params.accepts = accepts;
-  if (form.product.enabled) params.product = productBlock(form.product.value);  if (form.service.enabled) params.service = serviceBlock(form.service.value);
+  if (form.product.enabled) params.product = productBlock(form.product.value);
+  if (form.service.enabled) params.service = serviceBlock(form.service.value);
   if (form.location.enabled) params.location = locationBlock(form.location.value);
   if (form.relationship.enabled) params.relationship = relationshipBlock(form.relationship.value);
   if (form.service_record.enabled) {

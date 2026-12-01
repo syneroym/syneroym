@@ -61,8 +61,6 @@ const DISCLOSURE_LABELS = new Map<string, string>([
   ["public", messageId("listing-disclosure-public")],
 ]);
 
-/// A collapsed `<details>` block with an "included" checkbox in the summary.
-/// `kind` keeps the CSS class; `label` is the text shown.
 /// A refusal the listing form can explain in its own words. Every other
 /// failure keeps the generic message and the service's detail.
 function listingErrorText(err: unknown): string {
@@ -81,7 +79,10 @@ function listingErrorText(err: unknown): string {
   return errText(err);
 }
 
-function block(kind: string, label: string): { details: HTMLDetailsElement; enabled: HTMLInputElement; body: HTMLElement } {  const details = document.createElement("details");
+/// A collapsed `<details>` block with an "included" checkbox in the summary.
+/// `kind` keeps the CSS class; `label` is the text shown.
+function block(kind: string, label: string): { details: HTMLDetailsElement; enabled: HTMLInputElement; body: HTMLElement } {
+  const details = document.createElement("details");
   details.className = `listing-block block-${kind}`;
   const summary = document.createElement("summary");
   const enabled = document.createElement("input");
