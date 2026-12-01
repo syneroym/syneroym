@@ -75,9 +75,8 @@ pub struct Budget {
     pub max_minor: i64,
 }
 
-/// One attribute value as the want states it. A later slice replaces this
-/// with the shop's typed value; until then it holds a code and a text,
-/// checked by shape only.
+/// One attribute value as the want states it. It holds a code and a text
+/// until the shop's typed value replaces it, checked by shape only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AttributeValue {
     pub code: String,

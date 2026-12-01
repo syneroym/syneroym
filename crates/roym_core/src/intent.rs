@@ -193,7 +193,7 @@ pub struct IntentPayload {
     /// prior contact entry.
     pub conversation_address: String,
     /// The routing id of the owner's `catalog`. Offerings only. Optional until
-    /// a later slice fills it from the profile.
+    /// the profile fills it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shop_address: Option<String>,
     pub status: IntentStatus,
@@ -406,6 +406,7 @@ impl IntentPayload {
         self.validate_kind()?;
         match self.kind {
             IntentKind::Offer => {
+                self.validate_extension()?;
                 self.validate_price()?;
                 self.validate_accepts()?;
                 self.validate_offering_fields()?;
@@ -456,8 +457,6 @@ impl IntentPayload {
 
     /// The blocks an offering holds and a want does not.
     fn validate_offering_fields(&self) -> Result<(), IntentError> {
-        self.validate_extension()?;
-
         if let Some(prod) = &self.product {
             if !valid_token(&prod.unit, MAX_UNIT_LEN) {
                 return Err(IntentError::UnitShape(prod.unit.clone()));

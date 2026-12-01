@@ -312,6 +312,15 @@ fn scheduling_needs_booking_terms_and_the_other_choices_do_not() {
 }
 
 #[test]
+fn the_extension_check_comes_before_the_price_check() {
+    let mut p = core();
+    p.price = None;
+    p.accepts.clear();
+    p.extension = Some(ExtensionRef { id: "scheduling".to_string(), version: 1 });
+    assert_eq!(p.validate(), Err(IntentError::BookingRequired));
+}
+
+#[test]
 fn old_offering_with_booking_mode_has_no_extension() {
     let old = serde_json::json!({
         "intent_id": derive_intent_id("did:key:zIssuer", IntentKind::Offer, "hedge-trimming").unwrap(),
