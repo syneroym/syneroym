@@ -334,7 +334,7 @@ async fn an_expired_want_can_be_withdrawn() {
 }
 
 #[tokio::test]
-async fn an_expired_active_want_is_refused_on_save() {
+async fn a_want_closing_after_ninety_days_is_refused_on_save() {
     let h = harness().await;
     enrol_signing(&h, "catalog").await;
     let now = now_secs();
