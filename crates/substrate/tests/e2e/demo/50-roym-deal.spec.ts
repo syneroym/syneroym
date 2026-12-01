@@ -80,6 +80,8 @@ test('Roym deal story: Alice and Bob form an agreement and decline a quote with 
     });
 
     await step(bobPage, "Bob's screen: the quote form shows 100 INR and the payee from his offering", async () => {
+      await openMessages(bobPage);
+      await openConversation(bobPage, alice.addr);
       await assertQuotePrefill(bobPage, enquiryText, {
         currency: 'INR',
         amount: '100.00',
