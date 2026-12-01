@@ -61,8 +61,9 @@ use crate::api;
 // required `formed_as` to every stored progress snapshot and the local
 // `as_listed` rows of an agreement made by tapping an offering. Version 9
 // adds deal_defaults and derives the event log on import. Version 10
-// stores `intent_id` in enquiries, quotes and as-listed rows.
-pub const SCHEMA_VERSION: u32 = 10;
+// stores `intent_id` in enquiries, quotes and as-listed rows. Version 11
+// stores offering versions with the intent record's kind and in-return terms.
+pub const SCHEMA_VERSION: u32 = 11;
 
 pub(crate) const ENQUIRIES: &str = "enquiries";
 pub(crate) const ENQUIRY_HISTORY: &str = "enquiry_history";
