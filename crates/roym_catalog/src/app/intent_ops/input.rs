@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use syneroym_roym_core::{
     deal::ExtensionRef,
+    image::ImageRef,
     intent::{
         AcceptEntry, Acceptance, BookingTerms, IntentKind, IntentStatus, IntentTranslation,
         LocationTerms, OfferingDealTerms, Price, ProductDetail, RelationshipTerms, ServiceDetail,
@@ -58,6 +59,8 @@ pub struct SetIntentInput {
     #[serde(default)]
     pub deal_terms: Option<OfferingDealTerms>,
     #[serde(default)]
+    pub images: Vec<ImageRef>,
+    #[serde(default)]
     pub want: Option<WantTerms>,
 }
 
@@ -90,6 +93,10 @@ pub struct IntentListItem {
     pub record_id: String,
     pub updated_at_secs: u64,
     pub version_count: u64,
+    /// The first image's thumbnail, so a list row can show the offering's
+    /// picture without reading the envelope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumb_hash: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

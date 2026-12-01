@@ -24,11 +24,16 @@ use crate::api;
 /// renames the record to `intent` and its collections, backup section and
 /// stored ids with it. Version 7 gives the record a `kind`, a price and
 /// in-return terms, so a stored row carries the kind and an older bundle is
-/// refused.
-pub const SCHEMA_VERSION: u32 = 7;
+/// refused. Version 8 adds the image collections and the image hashes an
+/// `intents` row carries, so an older bundle is refused.
+pub const SCHEMA_VERSION: u32 = 8;
 
 pub const INTENTS: &str = "intents";
 pub const INTENT_HISTORY: &str = "intent_history";
+/// One row per stored image or thumbnail hash.
+pub const INTENT_IMAGES: &str = "intent_images";
+/// One row per uploaded part, until a join consumes it.
+pub const IMAGE_PARTS: &str = "image_parts";
 pub const PUBLICATIONS: &str = "publications";
 pub const SETTINGS: &str = "settings";
 pub const PUBLICATION_LIMITS_KEY: &str = "publication_limits";
@@ -71,8 +76,15 @@ pub(crate) async fn ensure_intents<H: AppHost>(host: &H) -> Result<(), String> {
     .await
 }
 
+/// Creates the two image collections. Only the upload methods call this, so a
+/// read never runs a schema write.
+pub(crate) async fn ensure_images<H: AppHost>(host: &H) -> Result<(), String> {
+    ensure_coll(host, IMAGE_PARTS, &[]).await?;
+    ensure_coll(host, INTENT_IMAGES, &[]).await
+}
+
 pub async fn invoke<H: AppHost>(host: &H, req: Request) -> Response {
-    if let Some(resp) = admit::require_internal(host).await {
+    if let Err(resp) = admit::admit(host, api::WIRE_REACHABLE, &req.method).await {
         return resp;
     }
     if let Some(resp) = api::dispatch(host, &req).await {
@@ -82,5 +94,7 @@ pub async fn invoke<H: AppHost>(host: &H, req: Request) -> Response {
 }
 
 pub(crate) mod backup;
+pub(crate) mod image_ops;
 pub(crate) mod intent_ops;
 pub(crate) mod limits;
+pub(crate) mod shop_ops;

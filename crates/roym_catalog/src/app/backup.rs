@@ -10,13 +10,20 @@ use syneroym_roym_core::{
     backup::{self, Bundle, ImportInput, SECTION_INTENTS},
     clock,
     envelope::Response,
-    intent,
+    intent::{self, IntentPayload},
     method::{NoParams, Reply},
-    record::{RECORD_INTENT, VerifyOptions, verify_json},
+    record::{Envelope, RECORD_INTENT, VerifyOptions, verify_json},
     signing,
 };
 
-use super::{INTENTS, SCHEMA_VERSION, ensure_coll, ensure_intents};
+use super::{INTENTS, SCHEMA_VERSION, ensure_coll, ensure_intents, image_ops};
+
+/// One intent row the import will write, with the row it replaces.
+struct ImportedRecord {
+    id: String,
+    next: IntentPayload,
+    prior: Option<IntentPayload>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CatalogImportOutput {
@@ -59,6 +66,7 @@ pub(crate) async fn import<H: AppHost>(host: &H, input: ImportInput) -> Reply<Ca
     }
 
     let mut prepared: Vec<(&'static str, Vec<Mutation>)> = Vec::new();
+    let mut imported: Vec<ImportedRecord> = Vec::new();
     for (name, records) in &bundle.sections {
         let collection = match name.as_str() {
             SECTION_INTENTS => INTENTS,
@@ -70,12 +78,15 @@ pub(crate) async fn import<H: AppHost>(host: &H, input: ImportInput) -> Reply<Ca
                 Some(i) => i.to_string(),
                 None => return Err(Response::invalid_params("record missing id")),
             };
-            let payload_val = match rec.get("payload") {
+            let mut payload_val = match rec.get("payload") {
                 Some(p) => p.clone(),
                 None => return Err(Response::invalid_params("record missing payload")),
             };
             if name == SECTION_INTENTS {
-                verify_intent_record(&payload_val, &id, now, &owner)?;
+                let next = verify_intent_record(&payload_val, &id, now, &owner)?;
+                let prior = stored_payload(host, &id).await;
+                stamp_image_fields(&mut payload_val, &next);
+                imported.push(ImportedRecord { id: id.clone(), next, prior });
             }
             let payload_bytes = match serde_json::to_vec(&payload_val) {
                 Ok(b) => b,
@@ -102,7 +113,49 @@ pub(crate) async fn import<H: AppHost>(host: &H, input: ImportInput) -> Reply<Ca
             }
         }
     }
+    // The same owner update `intent.set` runs, so a restore that withdraws an
+    // offering or drops an image stops `shop.image` from serving it. A hash
+    // with no image row is skipped: the image is not on this node.
+    for record in imported {
+        if let Err(e) = image_ops::owners::update_after_import(
+            host,
+            &record.id,
+            record.prior.as_ref(),
+            &record.next,
+        )
+        .await
+        {
+            return Err(Response::internal_error(format!(
+                "the bundle was imported and its image owners were not updated: {e}"
+            )));
+        }
+    }
     Ok(CatalogImportOutput { imported: counts })
+}
+
+/// The signed payload of the row this import replaces, when one is stored.
+async fn stored_payload<H: AppHost>(host: &H, id: &str) -> Option<IntentPayload> {
+    let row = AppDataLayer::get(host, INTENTS.to_string(), id.to_string()).await.ok().flatten()?;
+    let value: Value = serde_json::from_slice(&row.payload).ok()?;
+    let envelope = value.get("envelope")?.as_str()?;
+    let envelope = Envelope::from_json(envelope).ok()?;
+    serde_json::from_value(envelope.payload).ok()
+}
+
+/// Rewrites the two derived fields from the verified record. The bundle's own
+/// copies are never trusted, and an image the node does not hold is simply
+/// not served.
+fn stamp_image_fields(row: &mut Value, payload: &IntentPayload) {
+    let Value::Object(map) = row else { return };
+    map.insert("image_hashes".to_string(), Value::from(image_ops::owners::hashes(payload)));
+    match payload.images.first() {
+        Some(image) => {
+            map.insert("thumb_hash".to_string(), Value::from(image.thumb_hash.clone()));
+        }
+        None => {
+            map.remove("thumb_hash");
+        }
+    }
 }
 
 /// A bundle's intent row: the envelope verifies, it is an intent of this
@@ -113,7 +166,7 @@ fn verify_intent_record(
     id: &str,
     now: u64,
     owner: &str,
-) -> Result<(), Response> {
+) -> Result<IntentPayload, Response> {
     let env_str = match payload_val.get("envelope").and_then(Value::as_str) {
         Some(s) => s,
         None => return Err(Response::invalid_params("intent record missing envelope")),
@@ -143,11 +196,19 @@ fn verify_intent_record(
             "intent record '{id}' holds a kind that differs from its payload"
         )));
     }
+    // The serving check reads the row's status, so it must match the signed
+    // record for the same reason the kind must.
+    let expected_status = serde_json::to_value(payload.status).unwrap_or_default();
+    if payload_val.get("status") != Some(&expected_status) {
+        return Err(Response::invalid_params(format!(
+            "intent record '{id}' holds a status that differs from its payload"
+        )));
+    }
     if verified.issuer != owner {
         return Err(Response::invalid_params(format!(
             "intent record '{id}' was signed by '{}', not this node's owner",
             verified.issuer
         )));
     }
-    Ok(())
+    Ok(payload)
 }
