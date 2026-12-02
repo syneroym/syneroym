@@ -18,7 +18,8 @@ use crate::{
     },
     disclosure::{MAX_DETAILS_DISCLOSURE_BYTES, MAX_RECORD_DISCLOSURE_BYTES},
     extension::{self, Manifest, SCHEDULING_EXTENSION, SCHEDULING_SLOT_SCHEMA},
-    intent::{self, IntentPayload, PaymentTiming, Price, as_listed::ready},
+    intent::{self, IntentPayload, PaymentTiming, Price, Variant, as_listed::ready},
+    lang::LangTag,
     money,
     transaction::{DealRole, QuoteLocation, TimeWindow, TransactionError},
 };
@@ -39,8 +40,8 @@ pub struct AsListed {
     pub record_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<SlotChoice>,
-    /// Reserved. Always absent in this build; [`AsListed::validate`] refuses
-    /// it.
+    /// The variant the person chose, by `variant_id`. Required when the
+    /// offering has variants.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variant: Option<String>,
     /// The consent holds until then.
@@ -63,8 +64,10 @@ impl AsListed {
         let Some(intent_id) = intent_id else {
             return Err(TransactionError::AsListedNeedsOffering);
         };
-        if self.variant.is_some() {
-            return Err(TransactionError::VariantNotSupported);
+        if let Some(variant) = &self.variant
+            && !intent::valid_token(variant, intent::variants::MAX_VARIANT_ID_LEN)
+        {
+            return Err(TransactionError::VariantUnknown);
         }
         if let Some(slot) = &self.slot {
             slot.window.validate()?;
@@ -121,7 +124,11 @@ pub fn terms_from_offering(
         return Err(NotComplete::Invalid("intent-id-mismatch"));
     }
 
-    let amount_minor = price.amount_minor.ok_or(NotComplete::Invalid("amount-minor-missing"))?;
+    let variant = chosen_variant(offering, as_listed.variant.as_deref())?;
+    let amount_minor = match variant {
+        Some(v) => v.amount_minor,
+        None => price.amount_minor.ok_or(NotComplete::Invalid("amount-minor-missing"))?,
+    };
     let plain = money::plain_amount(amount_minor, &price.currency)
         .ok_or(NotComplete::Invalid("currency-unknown"))?;
     let amount_text = format!("{} {plain}", price.currency);
@@ -146,15 +153,7 @@ pub fn terms_from_offering(
         home_exchange: None,
         commitments,
         intent_id: Some(offering.intent_id.clone()),
-        scope: LocalText {
-            lang: offering.lang.clone(),
-            text: offering.title.clone(),
-            translations: offering
-                .translations
-                .iter()
-                .map(|t| TextTranslation { lang: t.lang.clone(), text: t.title.clone() })
-                .collect(),
-        },
+        scope: scope_of(offering, variant),
         cancellation_terms: deal_terms.cancellation_terms.clone(),
         refund_terms: deal_terms.refund_terms.clone(),
         dispute_path: deal_terms.dispute_path.clone(),
@@ -171,6 +170,63 @@ pub fn terms_from_offering(
         }
         _ => Err(NotComplete::QuoteTooLarge),
     }
+}
+
+/// The join between an offering's title and a variant's label in the scope.
+const VARIANT_JOIN: &str = " — ";
+
+/// The variant a tap names. An offering with variants needs one of its own;
+/// an offering without variants takes none.
+fn chosen_variant<'a>(
+    offering: &'a IntentPayload,
+    named: Option<&str>,
+) -> Result<Option<&'a Variant>, NotComplete> {
+    match (offering.variants.is_empty(), named) {
+        (true, None) => Ok(None),
+        (true, Some(_)) => Err(NotComplete::VariantNotOffered),
+        (false, None) => Err(NotComplete::VariantRequired),
+        (false, Some(id)) => offering
+            .variants
+            .iter()
+            .find(|v| v.variant_id == id)
+            .map(Some)
+            .ok_or(NotComplete::VariantUnknown),
+    }
+}
+
+/// The offering title, joined with the variant's label in each language. The
+/// join text is part of the contract: both nodes build the same value.
+fn scope_of(offering: &IntentPayload, variant: Option<&Variant>) -> LocalText {
+    let join = |title: &str, label: Option<&str>| match label {
+        Some(label) => format!("{title}{VARIANT_JOIN}{label}"),
+        None => title.to_string(),
+    };
+    LocalText {
+        lang: offering.lang.clone(),
+        text: join(&offering.title, variant.map(|v| v.label.text.as_str())),
+        translations: offering
+            .translations
+            .iter()
+            .map(|t| TextTranslation {
+                lang: t.lang.clone(),
+                text: join(&t.title, variant.map(|v| label_in(&v.label, &t.lang))),
+            })
+            .collect(),
+    }
+}
+
+/// The label's text in one language. The variant check makes the translation
+/// present on a verified offering; the original text is the fallback, so a
+/// malformed payload never panics here.
+fn label_in<'a>(label: &'a LocalText, lang: &LangTag) -> &'a str {
+    if &label.lang == lang {
+        return &label.text;
+    }
+    label
+        .translations
+        .iter()
+        .find(|t| &t.lang == lang)
+        .map_or(label.text.as_str(), |t| t.text.as_str())
 }
 
 /// The owner's side: the offering itself, the slot when there is one, and the

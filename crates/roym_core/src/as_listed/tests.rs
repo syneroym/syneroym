@@ -524,6 +524,7 @@ fn an_offering_with_empty_payee_refuses_no_currency_accepted() {
     }
 }
 mod golden;
+mod variant;
 
 #[test]
 fn a_want_is_not_an_offering() {

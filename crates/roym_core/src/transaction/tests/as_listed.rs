@@ -43,11 +43,19 @@ fn as_listed_needs_an_offering() {
 }
 
 #[test]
-fn variant_is_reserved_and_refused() {
+fn a_malformed_variant_id_is_refused() {
     let mut as_listed = consent(2_000);
-    as_listed.variant = Some("variant-a".to_string());
+    as_listed.variant = Some("Variant A".to_string());
     let p = payload("did:key:zAsker", Some(as_listed));
-    assert_eq!(p.validate().expect_err("refused").code(), Some("variant-not-supported"));
+    assert_eq!(p.validate().expect_err("refused").code(), Some("variant-unknown"));
+}
+
+#[test]
+fn a_well_formed_variant_id_is_accepted() {
+    let mut as_listed = consent(2_000);
+    as_listed.variant = Some("size-l".to_string());
+    let p = payload("did:key:zAsker", Some(as_listed));
+    assert!(p.validate().is_ok());
 }
 
 #[test]
