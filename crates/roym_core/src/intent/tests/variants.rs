@@ -2,7 +2,7 @@
 
 use super::core;
 use crate::{
-    deal::LocalText,
+    deal::{LocalText, TextTranslation},
     intent::{
         AttributeScalar, AttributeValue, ExtensionRef, IntentError, IntentPayload, IntentStatus,
         IntentTranslation, PaymentModel, Variant,
@@ -114,14 +114,14 @@ fn a_variant_label_has_the_offerings_languages() {
 
     let mut with_hi = translated.clone();
     with_hi.variants[0].label.translations =
-        vec![crate::deal::TextTranslation { lang: lang("hi"), text: "आकार".to_string() }];
+        vec![TextTranslation { lang: lang("hi"), text: "आकार".to_string() }];
     assert!(with_hi.validate().is_ok());
 
     let mut extra = with_hi.clone();
     extra.variants[0]
         .label
         .translations
-        .push(crate::deal::TextTranslation { lang: lang("ta"), text: "அளவு".to_string() });
+        .push(TextTranslation { lang: lang("ta"), text: "அளவு".to_string() });
     let err = extra.validate().expect_err("an extra translation");
     assert_eq!(err.code(), Some("variant-label-languages"));
 

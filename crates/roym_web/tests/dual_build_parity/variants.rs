@@ -2,7 +2,7 @@
 //! a tap that names one variant.
 
 use serde_json::{Value, json};
-use syneroym_identity::substrate::derive_did_key;
+use syneroym_identity::{Identity, substrate::derive_did_key};
 use syneroym_roym_core::transaction;
 use syneroym_signed_record::Envelope;
 
@@ -124,7 +124,7 @@ async fn scenario_308_quote_from_offering_takes_the_variant_amount_parity() {
     enrol_signing(&h, "conversation").await;
     enrol_signing(&h, "transaction").await;
 
-    let peer = syneroym_identity::Identity::from_bytes(&[48; 32]);
+    let peer = Identity::from_bytes(&[48; 32]);
     let peer_did = derive_did_key(&peer.public_key());
     let conv = open_conv(&h, &peer_did).await;
     let now = wall_now();

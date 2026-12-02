@@ -3,7 +3,10 @@
 use super::*;
 use crate::{
     deal::TextTranslation,
-    intent::{Variant, attributes::MAX_VARIANT_ATTRIBUTES, variants::MAX_VARIANT_LABEL_LEN},
+    intent::{
+        AttributeScalar, AttributeValue, Variant, attributes::MAX_VARIANT_ATTRIBUTES,
+        variants::MAX_VARIANT_LABEL_LEN,
+    },
 };
 
 fn label(text: &str, hi: &str) -> LocalText {
@@ -125,9 +128,9 @@ fn the_largest_variant_terms_pass_the_size_check() {
         variant_id: "big".to_string(),
         label: text(&label_text),
         attributes: (0..MAX_VARIANT_ATTRIBUTES)
-            .map(|i| crate::intent::AttributeValue {
+            .map(|i| AttributeValue {
                 code: format!("a{i}"),
-                value: crate::intent::AttributeScalar::Text("v".to_string()),
+                value: AttributeScalar::Text("v".to_string()),
             })
             .collect(),
         amount_minor: 1_000,
