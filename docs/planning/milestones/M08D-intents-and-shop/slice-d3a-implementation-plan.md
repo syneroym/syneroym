@@ -4,31 +4,31 @@
 who answers the questions in section 2.1. You do not have the planning
 conversation. This plan is meant to stand alone.*
 
-**Status: plan written, 2026-12-02, by Claude Opus 5.5 (Claude Code). Not
-reviewed yet. The owner answered section 2.1 on 2026-12-02: Q1 to Q6 are
+**Status: plan written, 2026-12-02, by Claude Opus 5.5 (Claude Code). Plan
+review round 1 (Claude Sonnet 5.5) is folded: 7 items fixed, 0 open
+(2026-12-02). The owner answered section 2.1 on 2026-12-02: Q1 to Q6 are
 all (a), the plan's recommendation (Q3 accepts the limits as written). The
 change docs' deviation rows record the same answers.**
 
-**Base.** Every link was checked on `feat/m08d-d2-images` at `aebdaa76`.
-That tree is `main` at `469f9fe2` plus slice D2 (PR #409) and its close-out.
-[status.md](status.md) marks D2 "Merged". The sandbox could not reach
-GitHub, so this plan did not confirm the merge commit on `main`. Step S0
-checks the links again on `main` after the merge. Links are relative to this
-folder.
+**Base.** Every link was checked on `main` at `bc252b03` after plan review
+round 1 (2026-12-02). That tree holds slice D2 (PR #409, merged as
+`bc252b03`) and #410. [status.md](status.md) marks D2 "Merged". Step S0
+checks the links again on `main` when the branch is cut. Links are relative
+to this folder.
 
 **Dependencies.** [task.md](task.md), section 4: D3a comes after D2, and
 nothing runs beside it. D1 and D2 are "Merged" in [status.md](status.md).
 Their reviews ([slice-d1-review.md](slice-d1-review.md),
-[slice-d2-review.md](slice-d2-review.md)) have 0 open items. The code work
-starts when the owner has answered section 2.1 and a different tool has
-reviewed this plan.
+[slice-d2-review.md](slice-d2-review.md)) have 0 open items. The owner
+answered section 2.1 and a different tool reviewed this plan (round 1, now
+0 open), so the code work can start.
 
 **Size and PRs.** task.md sizes D3a as M. Checked against the code, it is
 about 1,000 lines of production code (core 380, `catalog` 30, `transaction`
 40, `roymctl` 15, Hub 520) and about 1,300 lines of tests. That is M. This
 plan keeps **one PR**. The record fields, the as-listed change and the editor
 share one wire shape, and a reviewer needs all three to check it. Branch:
-`feat/m08d-d3a-attributes-variants`, cut from `main` after PR #409 merges.
+`feat/m08d-d3a-attributes-variants`, cut from `main` at `bc252b03`.
 
 ## 0. Read first, and the rules
 
@@ -173,6 +173,8 @@ code that a newer taxonomy adds"
   (D4's filter, D5's page) must treat a value whose type does not match as
   an unknown value. D4 and D5 take this rule from the shop doc's deviation.
 
+**Owner answer: (a), 2026-12-02.**
+
 #### Q2. May an offering carry a known attribute that its categories do not define?
 
 `fabric` is defined for `clothing`. A seller may put `fabric = silk` on an
@@ -192,6 +194,8 @@ group's own code that the base taxonomy does not have (for example
   the person. D4's facets count a value under its code, so a stray value
   costs nothing.
 
+**Owner answer: (a), 2026-12-02.**
+
 #### Q3. The first limits
 
 | Limit | Value | Why |
@@ -209,6 +213,8 @@ group's own code that the base taxonomy does not have (for example
 - **Recommendation: accept these values.** The signed size check
   (`intent-too-large`, IN-18) still bounds the whole record: 32 variants
   with labels in five languages are about 27 KB.
+
+**Owner answer: (a), 2026-12-02 (the limits are accepted as written).**
 
 #### Q4. In which languages is a variant's label?
 
@@ -234,6 +240,8 @@ set of languages (AG-39, `check_record_text`,
   deal texts already follow, so the Hub has one limit to lift in D5, not
   two.
 
+**Owner answer: (a), 2026-12-02.**
+
 #### Q5. What does the "Agree as listed" panel do on an offering with variants?
 
 The panel ([as_listed_tap.ts:78](../../../../crates/roym_web/ui/src/screens/as_listed_tap.ts#L78))
@@ -253,6 +261,8 @@ sends a tap with no variant. The node would refuse it with
   step. D3a proves the path in Rust and through `roymctl` (Q6). The cost:
   between D3a and D5 a Hub user cannot agree as listed to an offering with
   variants.
+
+**Owner answer: (a), 2026-12-02.**
 
 #### Q6. Does D3a build the deferred two-node as-listed test and parity 255?
 
@@ -274,6 +284,8 @@ task.md asks this plan to decide.
   test uses a hand-made envelope, so only a two-node test proves that both
   builds agree on the same signed bytes. Parity 255 and the others add
   nothing for the variant.
+
+**Owner answer: (a), 2026-12-02.**
 
 ### 2.2 Points found while reading
 
@@ -335,20 +347,21 @@ task.md asks this plan to decide.
    to `:36`). `roymctl roym transaction enquiry --as-listed <file>` builds
    it ([roymctl transaction.rs:228](../../../../apps/roymctl/src/commands/roym/transaction.rs#L228)
    to `:251`). D3a adds `variant` to the input and `--variant` to `roymctl`.
-9. **The new fields break 15 Rust literals of `IntentPayload` in 9 files**
+9. **The new fields break 14 Rust literals of `IntentPayload` in 9 files**
    (the D1 review's P2 lesson): `catalog`'s `build_payload`
    ([intent_ops.rs:438](../../../../crates/roym_catalog/src/app/intent_ops.rs#L438));
-   in `roym_core`, `as_listed/tests.rs` (`:67`, `:462`),
-   `intent/as_listed/tests.rs` (`:35`), `intent/tests.rs` (`:81`, `:641`),
-   `record/tests/wire_words.rs` (`:286`); `directory`'s
-   `search_ops/tests.rs` (`:14`); the query library's `tests/helpers.rs`
-   (`:122`, `:174`, `:216`, `:291`, `:411`); `transaction`'s
-   `tests/as_listed_fixture.rs` (`:43`); parity's `as_listed.rs` (`:148`).
-   Step S2 changes all of them in one commit, so the workspace builds at its
-   end. `AsListed` already has its `variant` field, so no `AsListed`
-   literal breaks.
-10. **The want's value type change breaks 3 test literals**
-    (`intent/tests/want.rs:149`, `:160`, `:171`). Step S1 owns them.
+   in `roym_core`, `as_listed/tests.rs` (`:67`; `:462` spreads `base()`, so
+   it needs no change), `intent/as_listed/tests.rs` (`:35`),
+   `intent/tests.rs` (`:81`, `:641`), `record/tests/wire_words.rs` (`:286`);
+   `directory`'s `search_ops/tests.rs` (`:14`); the query library's
+   `tests/helpers.rs` (`:122`, `:174`, `:216`, `:291`, `:411`);
+   `transaction`'s `tests/as_listed_fixture.rs` (`:43`); parity's
+   `as_listed.rs` (`:148`). Step S2 changes all 14 in one commit, so the
+   workspace builds at its end. `AsListed` already has its `variant` field,
+   so no `AsListed` literal breaks.
+10. **The want's value type change breaks 4 test literals**
+    (`intent/tests/want.rs:149`, `:160`, `:171`, and `:172`, which names the
+    renamed `AttributeValueLength`). Step S1 owns them.
 11. **The Hub's deal texts have no translations either.** `asListedBlock`
     writes each deal text in the main language only
     ([editor.ts:331](../../../../crates/roym_web/ui/src/listings/editor.ts#L331)
@@ -361,8 +374,8 @@ task.md asks this plan to decide.
     D3a adds an optional `onChange`.
 13. **The Hub already has the attribute and choice labels.** `taxonomy.ts`
     has `attributeLabel` and `choiceLabel`
-    ([taxonomy.ts:113](../../../../crates/roym_web/ui/src/taxonomy/taxonomy.ts#L113)
-    to `:119`), and both label files hold them (`en.ftl:153` to `:181`). D3a
+    ([taxonomy.ts:114](../../../../crates/roym_web/ui/src/taxonomy/taxonomy.ts#L114)
+    to `:120`), and both label files hold them (`en.ftl:153` to `:181`). D3a
     adds no taxonomy label. It adds `attributesFor(categories)` with the
     parent rule.
 14. **A removed variant makes the owner's node wait.** The owner's node
@@ -445,6 +458,10 @@ that it writes changes its shape.
   shape of every value and variant (D-D3a-2, D-D3a-3).
 - A want's `required_attributes` values may now be a string, an integer or
   a boolean. Today's string values stay valid.
+- A want's `required_attributes` may no longer hold two values with one code
+  (`attribute-duplicate`). Wants are local in M08D, so no stored want is
+  affected. A want that must ask for two values of one attribute is a design
+  question for M08F (section 8).
 - An enquiry's `as_listed.variant` is accepted when it is 1 to 32
   characters of `[a-z0-9-]`. A malformed one is refused with
   `variant-unknown`. The code `variant-not-supported` is gone.
@@ -463,26 +480,34 @@ that it writes changes its shape.
 - `intent.set` takes `attributes` and `variants`, refuses the new codes,
   and checks the type of each known attribute value before it signs
   (`attribute-value`, with `data.attribute`). It runs the type check on a
-  want's `required_attributes` too.
+  want's `required_attributes` too. `intent.withdraw` never runs the type
+  check: taking an offering down does not depend on the taxonomy.
 - `enquiry.set`'s `as_listed` input takes `variant`. The tap's row stores
   it. The owner's answer, the owner's status read and the automatic
   acceptance use it.
 - `roymctl roym transaction enquiry --as-listed <file> --variant <id>`.
 
 **Visible behaviour changes (Hub).** The listing editor shows the
-attributes of the chosen categories, and a "Kinds and sizes" table. With
-variants, the price field shows the lowest amount, and the Hub sends that
-amount. The Hub refuses variants on a listing with translations, with a
-message (Q4 (a)). The "Agree as listed" panel says "Ask" on an offering with
-variants (Q5 (a)). The owner's enquiry card names the variant id.
+attributes of the chosen categories, and a "Kinds and sizes" table with a
+"Code" field per row. With variants, the amount input is read-only and shows
+the lowest amount (with the note "From the lowest kind"), the Hub sends that
+amount, and it refuses a `quote-only` model with a message. The Hub refuses
+variants on a listing with translations, with a message (Q4 (a)). The
+"Agree as listed" panel says "Ask" on an offering with variants (Q5 (a)).
+The owner's enquiry card names the variant id.
 
 **Stays the same.** Every other method and code; an offering without
 variants and its built terms (the golden file); `can_agree_as_listed` on a
 directory hit (`as_listed_ready` does not look at variants, so an offering
 with variants still shows the action, and the panel then says "Ask");
-directory search, publication and the publication limit; images;
+directory search itself, publication and the publication limit; images;
 `not_limited` and `instant_cap`; every existing Fluent key; the
 directory's stored rows.
+
+**Grows with no cap.** The code of `directory.search` does not change, but
+its answer grows when offerings carry variants. It has no byte cap until
+D4's cap (SH-13), and a page of 50 large envelopes can pass the Hub route's
+1 MiB answer limit. D3a records this in section 8 and does not add the cap.
 
 ## 5. Decisions this plan makes
 
@@ -562,6 +587,11 @@ want's `required_attributes`, when the code is a known attribute:
 The error is `IntentError::AttributeValue { code: String }`, with code
 `attribute-value` and `data.attribute` naming the attribute. An unknown
 code passes. The check does not look at the categories (Q2 (a)).
+
+The check runs from `catalog`'s `intent.set` only, through
+`checks::check_attribute_types`. It is not part of `checks::before_signing`,
+because `write_version` calls that function too, and `intent.withdraw` must
+never refuse to take an offering down because this build's taxonomy changed.
 
 **The taxonomy at run time.** `taxonomy::base() -> Option<&'static Taxonomy>`
 parses `BASE_JSON` once (`std::sync::OnceLock`) and answers `None` if it
@@ -657,7 +687,10 @@ to `:43`) gains two want rows, after `images`:
 
 **The want's own values.** `want.rs`'s `validate_attributes` becomes a
 call to `attributes::check_shape(&want.required_attributes, MAX_ATTRIBUTES)`.
-`MAX_REQUIRED_ATTRIBUTES` stays as a name for the same 16.
+`MAX_REQUIRED_ATTRIBUTES` stays as a name for the same 16. This adds one
+refusal that today's want check does not make: two values with one code
+(`attribute-duplicate`). A want that needs two values of one attribute ("size
+`m` or `l`") is a design question for M08F (section 8).
 
 ### D-D3a-3. The variant attributes and the offering attributes
 
@@ -798,24 +831,34 @@ In [as_listed.rs](../../../../crates/roym_core/src/as_listed.rs):
   that are still shown.
 - **`listings/variants_section.ts`** (new): a fieldset "Kinds and sizes"
   with "Add a kind" and, per row, a label input (`listing-variant-label`),
-  an amount input (`listing-variant-amount`), a SKU input
+  a code input (`listing-variant-id`) prefilled with `variantIdFromLabel`
+  when the row is created and kept when the owner edits the label in this
+  form, an amount input (`listing-variant-amount`), a SKU input
   (`listing-variant-sku`), the attribute controls of the chosen categories,
-  and "Remove". At most 32 rows. `read()` answers the rows.
-- **`listings/variants.ts`** (new, pure): `variantIdFromLabel(label, index, taken)`
+  and "Remove". At most 32 rows. `read()` answers the rows, with each row's
+  code.
+- **`listings/variants.ts`** (new, pure): `variantIdFromLabel(label, taken)`
   (lower case, runs of other characters to `-`, trimmed, at most 32; when
-  nothing is left or the id is taken, `v<index + 1>`), and
+  nothing is left or the id is taken, `v<n>` where `n` is the lowest
+  positive integer not used by another row in this form), and
   `variantParams(rows, lang, exponent, offeringCodes)`, which builds the
-  `variants` array, refuses an empty label or amount and a code that the
-  offering already sets (`ListingInputError` with a message), and answers
-  the lowest amount.
+  `variants` array with each row's `variant_id`, refuses an empty label or
+  amount, an id that is not 1 to 32 characters of `[a-z0-9-]`
+  (`listing-error-variant-id`), and a code that the offering already sets
+  (`ListingInputError` with a message), and answers the lowest amount.
 - **`editor.ts`**: `ListingForm` gains `attributes` and `variants`.
   `buildSetListingParams` sends `attributes` when any is set, and
   `variants` when any row exists. With variants it refuses translations
   (`listing-error-variants-translations`, Q4 (a)), turns the price on, and
-  sets `price.amount_minor` to the lowest variant amount.
+  uses the lowest variant amount as `price.amount_minor`. While a row
+  exists it refuses a `quote-only` price model
+  (`listing-error-variants-price-model`) before calling the node, uses the
+  price block's currency for every variant amount, and refuses an empty or
+  unknown currency with the existing message.
 - **`screens/listings.ts`**: mounts the two sections after the categories
-  and before the price, and passes `onChange` to the picker. The price
-  block shows the note "From the lowest kind" while a variant row exists.
+  and before the price, and passes `onChange` to the picker. While a variant
+  row exists, the price block's amount input is read-only and shows the
+  lowest amount, with the note "From the lowest kind".
 - **`screens/as_listed_tap.ts`**: `ListingPayload` gains
   `variants?: unknown[]`. After the slot check, a payload with variants
   shows `as-listed-variant-offering` and sends nothing (Q5 (a)).
@@ -839,10 +882,10 @@ workspace builds at the end of every step from S2 on (S1 changes only
 
 ### 6.0 Step S0 — Start the branch
 
-- After PR #409 merges: `git switch main && git pull && git switch -c
+- `git switch main && git pull && git switch -c
   feat/m08d-d3a-attributes-variants`.
 - Check the links of this plan again on that tree (they were checked on
-  `aebdaa76`).
+  `main` at `bc252b03`).
 - Record the "before" sizes (section 7.4) in one `target/` folder.
 
 ### 6.1 Step S1 — The value type and the type check (`roym_core`)
@@ -856,7 +899,7 @@ workspace builds at the end of every step from S2 on (S1 changes only
 2. `feat(roym-core): type attribute values`: `intent/attributes.rs`
    (D-D3a-1) with `AttributeValue`, `AttributeScalar`, the constants,
    `check_shape` and `check_types`; `want.rs` uses them (point 10 of
-   section 2.2 fixes the three test literals); `IntentError` gains
+   section 2.2 fixes the four test literals); `IntentError` gains
    `AttributeDuplicate(String)`, `AttributeValue { code: String }`,
    renames `AttributeValueLength` to `AttributeValueShape(String)`, and
    gains `data_attribute()`; `taxonomy.rs` renames `AttributeValue` to
@@ -871,12 +914,15 @@ workspace builds at the end of every step from S2 on (S1 changes only
 - `intent/variants.rs` (D-D3a-2), the two fields on `IntentPayload`, the
   two kind-table rows, the `validate` tail, the new `IntentError` variants
   with codes, and `data_variant()`.
-- Add `attributes: Vec::new(), variants: Vec::new()` to the 15 literals of
+- Add `attributes: Vec::new(), variants: Vec::new()` to the 14 literals of
   point 9 of section 2.2, in every crate, in this commit.
+- Add `mod attributes;` and `mod variants;` to `intent/tests.rs`.
 - `catalog`'s `build_payload` takes the two fields from the input (S4 adds
   them to `SetIntentInput`; in this commit it fills empty vectors).
 - Tests: `intent/tests/variants.rs` and the two want rows in
   `intent/tests/kind.rs` (section 7.1).
+- Closing check: `cargo nextest list -p syneroym-roym-core | grep -c variants`
+  is not 0, so a missing `mod` line would show.
 - At its end: `cargo clippy -q --workspace --all-targets --all-features`
   and `cargo nextest run -p syneroym-roym-core`.
 
@@ -901,10 +947,13 @@ workspace builds at the end of every step from S2 on (S1 changes only
   and `#[serde(default)] pub variants: Vec<Variant>`
   ([input.rs:19](../../../../crates/roym_catalog/src/app/intent_ops/input.rs#L19)
   to `:65`); `build_payload` copies them.
-- `checks::before_signing` ([checks.rs:12](../../../../crates/roym_catalog/src/app/intent_ops/checks.rs#L12)
-  to `:20`) calls `attributes::check_types(payload, taxonomy)` right after
-  `validate()`, before the time rules and the size. With `base()` = `None`
-  it answers `Response::internal_error("the base taxonomy does not parse")`.
+- `checks::check_attribute_types(payload)` calls
+  `attributes::check_types(payload, taxonomy)`; `intent_ops::set` calls it
+  right after its own `checks::before_signing` and before
+  `image_ops::check_stored`. `checks::before_signing`, and so
+  `write_version` and `intent.withdraw`, never calls it, so taking an
+  offering down does not depend on the taxonomy. With `base()` = `None` it
+  answers `Response::internal_error("the base taxonomy does not parse")`.
 - `checks::refusal` adds `data.attribute` and `data.variant`.
 - `SCHEMA_VERSION` 8 to 9, with its comment.
 - Tests: `method_contract/contract_variants.rs` (new) and the shape
@@ -934,8 +983,10 @@ workspace builds at the end of every step from S2 on (S1 changes only
 - `mise run build:roym` first.
 - `dual_build_parity/variants.rs` (new, `mod variants;` in
   `dual_build_parity.rs`): scenarios 306, 307 and 308 (section 7.1). The
-  variant offering's params go in `fixtures_variants.rs` (new), so
-  `fixtures.rs` (742 lines) does not grow.
+  variant offering's params go in `fixtures_variants.rs` (new, with its
+  `#[path = "dual_build_parity/fixtures_variants.rs"] pub(crate) mod
+  fixtures_variants;` line in `dual_build_parity.rs`), so `fixtures.rs`
+  (742 lines) does not grow.
 - `crates/substrate/tests/roym_as_listed_e2e.rs` (new, Q6 (a)).
 - At its end: `cargo nextest run -p syneroym-roym-web --test dual_build_parity variants`
   and `cargo nextest run -p syneroym-substrate --test roym_as_listed_e2e`.
@@ -991,7 +1042,7 @@ workspace builds at the end of every step from S2 on (S1 changes only
 
 | Code | Where | Test (section 7.1) |
 | --- | --- | --- |
-| `attribute-duplicate` | `validate` | `an_attribute_code_appears_once`, `a_variant_may_not_repeat_an_offering_attribute`; contract row |
+| `attribute-duplicate` | `validate` | `an_attribute_code_appears_once`, `a_want_may_not_repeat_a_code`, `a_variant_may_not_repeat_an_offering_attribute`; contract row |
 | `attribute-value` | `intent.set` (save) | each row of `check_types_rows`; contract `a_wrong_type_is_refused_on_save_with_its_attribute`; `a_hand_signed_wrong_type_still_verifies` |
 | `variants-too-many` | `validate` | `thirty_two_variants_are_accepted_and_thirty_three_are_not` |
 | `variant-id` | `validate` | `a_variant_id_has_a_shape`, `a_variant_id_appears_once` |
@@ -1011,6 +1062,8 @@ workspace builds at the end of every step from S2 on (S1 changes only
 - `each_scalar_type_round_trips` (`"cotton"`, `4`, `true` through JSON
   and back, and a want's old string value).
 - `an_attribute_code_appears_once` (`attribute-duplicate`).
+- `a_want_may_not_repeat_a_code` (the shared check also applies to a want's
+  `required_attributes`).
 - `sixteen_attributes_are_accepted_and_seventeen_are_not`.
 - `an_attribute_code_has_a_shape`, `a_text_value_is_one_to_128_bytes`
   (0, 1, 128, 129 bytes).
@@ -1070,6 +1123,9 @@ workspace builds at the end of every step from S2 on (S1 changes only
 - `a_want_with_a_wrong_required_value_type_is_refused_on_save`.
 - `a_hand_signed_wrong_type_still_verifies` (Q1 (a): an envelope signed in
   the test with `fabric = 42` passes `intent.verify`).
+- `withdraw_works_for_a_value_the_taxonomy_does_not_know` (P1: a stored
+  version with `fabric = "khadi"` is withdrawn successfully, so the type
+  check cannot block taking an offering down).
 - `thirty_two_variants_save` and `seventeen_attributes_do_not`.
 - `shapes_catalog.rs`: the shape `intent_get_variants`.
 
@@ -1118,12 +1174,17 @@ workspace builds at the end of every step from S2 on (S1 changes only
 - `listings/attributes_section.test.ts` (new): the controls follow the
   categories, and a value of a code still shown is kept.
 - `listings/variants.test.ts` (new): `variantIdFromLabel` rows (Latin,
-  Devanagari gives `v1`, a taken id, 40 characters); `variantParams` rows
-  (the lowest amount, an empty label, a duplicate code with the offering).
-- `listings/variants_section.test.ts` (new): add, remove, at most 32 rows.
+  Devanagari gives `v1`, a taken id, 40 characters, and a new row takes the
+  lowest free `v<n>`); `variantParams` rows (the lowest amount, an empty
+  label, a bad id, a duplicate code with the offering).
+- `listings/variants_section.test.ts` (new): add, remove, at most 32 rows;
+  the code field is prefilled and kept when the label changes;
+  `variants_keep_their_ids_when_a_row_is_added_first`.
 - `listings/editor_variants.test.ts` (new): `buildSetListingParams` sends
   `attributes` and `variants`, sets `price.amount_minor` to the lowest
-  amount, and refuses variants with a translation.
+  amount, uses the price block's currency for the variant amounts, refuses
+  variants with a translation, and refuses a `quote-only` price while a
+  variant row exists.
 - `screens/as_listed_tap.test.ts`: `an offering with variants shows ask`.
 - `cards/templates/enquiry.test.ts`: `names the variant of an as-listed request`.
 - `i18n/catalog.test.ts` covers the new ids in both files.
@@ -1140,8 +1201,10 @@ workspace builds at the end of every step from S2 on (S1 changes only
   `git diff main -- crates/roym_core/src/as_listed/tests/golden_terms.json`
   prints nothing.
 - **The type check is save-only.** `a_hand_signed_wrong_type_still_verifies`
-  passes, and `git grep -n 'check_types' -- crates` shows calls only in
-  `catalog`'s `checks.rs` and in tests.
+  and `withdraw_works_for_a_value_the_taxonomy_does_not_know` pass.
+  `git grep -n 'check_types' -- crates` shows the definition, the
+  `checks::check_attribute_types` wrapper, its one call in `intent_ops::set`,
+  and tests; never in `before_signing`.
 - **The old code is gone.** `git grep -n 'variant-not-supported' -- crates docs`
   prints nothing outside `docs/planning/milestones/`.
 - **Each new test fails on the old code** (the D2 review's practice): run
@@ -1168,10 +1231,14 @@ workspace builds at the end of every step from S2 on (S1 changes only
   `as_listed/tests/variant.rs`.
 - Parity `fixtures.rs` (742): no change; `fixtures_variants.rs` is new.
   `helpers.rs` (1,177, oversized list): no change.
+- `apps/roymctl/src/commands/roym/transaction.rs` (864 lines, 756 outside
+  the test module): about +15 lines in S6.
 - Hub `screens/listings.ts` (794): S8 moves out 65 lines, S9 adds about
   14. It ends near 745.
-- Hub `listings/editor.ts` (463): about +35 lines; the variant builder is
-  in `listings/variants.ts`.
+- Hub `listings/editor.ts` (463): about +35 lines.
+- Hub `listings/attribute_controls.ts`, `listings/attributes_section.ts`,
+  `listings/variants.ts` and `listings/variants_section.ts`: new, about 90,
+  60, 90 and 120 lines.
 - Hub `screens/as_listed_tap.ts`: +6 lines.
 
 ### 7.4 Component size
@@ -1197,16 +1264,18 @@ passes. The Hindi catalog may grow by at most 1 KB.
 ### 7.5 Hindi text
 
 New messages, each in `en.ftl` and `hi.ftl`. The owner reviews the Hindi
-before the merge. About 18: `listing-attributes-heading`,
+before the merge. About 21: `listing-attributes-heading`,
 `listing-attribute-unset`, `listing-attribute-yes`, `listing-attribute-no`,
 `listing-variants-heading`, `listing-variant-add`, `listing-variant-remove`,
-`listing-variant-label`, `listing-variant-amount`, `listing-variant-sku`,
-`listing-price-from-lowest`, `listing-error-variant-label-required`,
+`listing-variant-label`, `listing-variant-id`, `listing-variant-amount`,
+`listing-variant-sku`, `listing-price-from-lowest`,
+`listing-error-variant-id`, `listing-error-variant-label-required`,
 `listing-error-variant-amount`, `listing-error-variants-translations`,
-`listing-error-attribute-twice`, `as-listed-variant-offering`,
-`request-agree-as-listed-variant`, and the error line for the codes
-`attribute-value` and `variant-price`. The exact ids are fixed when the
-code is written; `i18n/catalog.test.ts` checks both files.
+`listing-error-variants-price-model`, `listing-error-attribute-twice`,
+`as-listed-variant-offering`, `request-agree-as-listed-variant`, and the
+error line for the codes `attribute-value` and `variant-price`. The exact
+ids are fixed when the code is written; `i18n/catalog.test.ts` checks both
+files.
 
 ### 7.6 How D3a avoids the kinds of findings in earlier reviews
 
@@ -1216,7 +1285,7 @@ code is written; `i18n/catalog.test.ts` checks both files.
   same commit as the fields.
 - **Check order changed with no deviation** (D1 R14, D2 R2): the new
   checks run at the end of `validate`, and the type check runs after
-  `validate()` in `before_signing`; `the_existing_refusals_come_first`
+  `checks::before_signing` in `intent_ops::set`; `the_existing_refusals_come_first`
   proves it.
 - **A code that is really a reason** (D1 R15): section 4 and the intents
   deviation say which names are reasons.
@@ -1257,6 +1326,18 @@ code is written; `i18n/catalog.test.ts` checks both files.
   the wrong type" (§11, target M08D D4 and D5): a hand-signed record
   verifies; D4's filter and facets and D5's page must treat such a value
   as an unknown value. Close it when both slices name their test.
+- **New** (P2): "The Hub's listing form does not load a saved offering"
+  (§10, target M08D D5): every save rebuilds the variant ids from the Code
+  fields, so an edit form that loads the saved variants is needed to keep an
+  id across saves. Source: `crates/roym_web/ui/src/screens/listings.ts`.
+- **New** (P5): "A want cannot ask for two values of one attribute" (§10,
+  target M08F): the shared shape check refuses two values with one code
+  (`attribute-duplicate`). Decide whether a want may ask for "size `m` or
+  `l`". Source: `crates/roym_core/src/intent/want.rs`.
+- **New** (P6): "`directory.search` has no answer byte cap" (§11, target
+  M08D D4): 50 hits of large envelopes can pass the Hub route's 1 MiB answer
+  limit and fail the search with no hint. Add the cap with SH-13's 768 KiB
+  rule. Source: `crates/roym_directory/src/app/search_ops.rs`.
 - No new `TODO` marker is added.
 
 ## 9. Living docs and the change docs at close-out
@@ -1277,7 +1358,7 @@ code is written; `i18n/catalog.test.ts` checks both files.
   shape, so a node still accepts a code or a choice that a newer taxonomy
   adds.
 - `docs/system-requirements-spec.md`, "Service Variation Dimensions"
-  (`:722`): two bullets, attribute values and variants.
+  (`:724`): two bullets, attribute values and variants.
 - `docs/developer-guide.md`: the codes table (near `:1932`) gains the new
   codes and the three reasons; "Add a code to the base taxonomy" (`:1780`)
   says that a new choice is checked at save from the next build; the
@@ -1332,4 +1413,7 @@ code is written; `i18n/catalog.test.ts` checks both files.
 - Agree as listed for more offering kinds (task.md section 6, question 2).
 - Parity 255, the native wiring test, or more Playwright as-listed cases
   (Q6 (a)).
+- An edit form that loads a saved offering and keeps its variant ids (D5,
+  P2).
+- A byte cap on a directory search answer (D4, SH-13, P6).
 - The storefront, collections and record links (D3b).
