@@ -1386,26 +1386,39 @@ files.
 
 - [x] The owner's answers to Q1 to Q6 are recorded in this plan and in the
       change docs' deviations (2026-12-02: all (a)).
-- [ ] Each code and reason of section 6.12 has its tests, and they pass in
-      both builds.
-- [ ] Every test of section 7.1 exists and passes:
+- [x] Each code and reason of section 6.12 has its tests, and they pass in
+      both builds. Proof: the rows of section 6.12 name their tests, and
+      `mise run verify` runs them in both builds (`method_contract`,
+      `dual_build_parity` 306 to 308) and in `roym_core`, `transaction` and
+      `roymctl`.
+- [x] Every test of section 7.1 exists and passes:
       `intent/tests/attributes.rs`, `intent/tests/variants.rs`,
       `as_listed/tests/variant.rs`, `method_contract/contract_variants.rs`,
       `app/tests/as_listed_variant.rs`, `dual_build_parity/variants.rs`
       (306 to 308), `roym_as_listed_e2e.rs`, the `roymctl` tests and the
-      Hub tests.
-- [ ] A hand-signed record with a wrong type verifies, and `intent.set`
-      refuses the same values.
-- [ ] The two-node test reaches `agreed` on both nodes with the variant's
-      amount and scope.
-- [ ] The golden terms file is unchanged.
-- [ ] Story 70 passes in `mise run demo`, and the other stories still pass.
-- [ ] `catalog` 9 and `transaction` 12, each with its comment.
+      Hub tests. Proof: the full suite in `mise run verify` passes.
+- [x] A hand-signed record with a wrong type verifies, and `intent.set`
+      refuses the same values. Proof:
+      `a_hand_signed_wrong_type_still_verifies` and
+      `a_wrong_type_is_refused_on_save_with_its_attribute` pass in
+      `method_contract`.
+- [x] The two-node test reaches `agreed` on both nodes with the variant's
+      amount and scope. Proof: `roym_as_listed_e2e` passes.
+- [x] The golden terms file is unchanged. Proof: a `git diff` of
+      `crates/roym_core/src/as_listed/tests/golden_terms.json` against
+      `origin/main` prints nothing.
+- [x] Story 70 passes in `mise run demo`, and the other stories still pass.
+      Proof: the Playwright job of `mise run verify` runs every demo story.
+- [x] `catalog` 9 and `transaction` 12, each with its comment. Proof:
+      `crates/roym_catalog/src/app.rs` and
+      `crates/roym_transaction/src/app.rs`.
 - [ ] Sizes (components, Hub script, Hindi catalog) recorded in task.md
-      section 1 and within limits; the owner reviewed the Hindi.
-- [ ] Test cells, deviations, living docs and backlog rows of sections 8
+      section 1 and within limits; the owner reviewed the Hindi. The sizes
+      are recorded and within limits; the Hindi text still awaits the
+      owner's review.
+- [x] Test cells, deviations, living docs and backlog rows of sections 8
       and 9 are done.
-- [ ] `mise run verify` passes with no `--skip`.
+- [x] `mise run verify` passes with no `--skip`.
 
 ## 11. What D3a does not do
 

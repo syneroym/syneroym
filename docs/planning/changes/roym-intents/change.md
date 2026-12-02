@@ -11,6 +11,7 @@ living-docs-touched:
   - docs/planning/deferred-backlog.md
 demo:
   - crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts
+  - crates/substrate/tests/e2e/demo/70-roym-shop.spec.ts
 ---
 # Roym intents
 

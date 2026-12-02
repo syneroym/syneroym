@@ -3,6 +3,7 @@ status: draft
 living-docs-touched:
   - docs/TERMINOLOGY.md
   - docs/system-architecture.md
+  - docs/system-requirements-spec.md
   - docs/developer-guide.md
   - docs/roym-integrated-experience-spec.md
   - docs/demo/demo.md

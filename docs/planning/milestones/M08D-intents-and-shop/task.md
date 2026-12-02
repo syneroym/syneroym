@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: started (2026-11-30). The task list is refreshed against `main` at `b953571e`. The owner answered every question in section 6 on 2026-11-30. D0, D1 and D2 are done; D3a to D5 are not planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: started (2026-11-30). The task list is refreshed against `main` at `b953571e`. The owner answered every question in section 6 on 2026-11-30. D0 to D3a are done; D3b to D5 are not planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -205,6 +205,8 @@ Change docs: roym-shop, roym-intents.
 - Demo: extend story 70 (Bob sets the fabric and two sizes).
 
 Change docs: roym-shop, roym-intents, roym-agreements.
+
+**D3a result (2026-12-02):** done in [PR #411](https://github.com/syneroym/syneroym/pull/411). An offering carries up to 16 typed attribute values and up to 32 variants; every node checks their shape, and `intent.set` checks a known attribute's type before it signs; an as-listed tap names one variant and both nodes build the variant's amount and the joined scope; the Hub's editor has the attribute fields and the "Kinds and sizes" table, and its tap panel says "Ask" on a variant offering until D5. Evidence: [status.md](status.md), [slice D3a review](slice-d3a-review.md) (0 open) and the D3a exit criteria in the [plan](slice-d3a-implementation-plan.md).
 
 ### D3b — Storefront, collections and links (M)
 

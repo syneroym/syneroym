@@ -14,6 +14,7 @@ living-docs-touched:
 demo:
   - crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts
   - none: background driver has no new user-visible screens or commands; covered by two-node e2e tests (C3c1)
+  - none: the variant tap has no Hub screen until D5; roym_as_listed_e2e covers it across two nodes
 ---
 # Roym agreements
 
