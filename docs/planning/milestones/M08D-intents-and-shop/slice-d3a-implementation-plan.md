@@ -5,7 +5,7 @@ who answers the questions in section 2.1. You do not have the planning
 conversation. This plan is meant to stand alone.*
 
 **Status: plan written, 2026-12-02, by Claude Opus 5.5 (Claude Code). Plan
-review round 1 (Claude Sonnet 5.5) is folded: 7 items fixed, 0 open
+review round 1 (Claude Sonnet 5.5) is folded: 8 items fixed, 0 open
 (2026-12-02). The owner answered section 2.1 on 2026-12-02: Q1 to Q6 are
 all (a), the plan's recommendation (Q3 accepts the limits as written). The
 change docs' deviation rows record the same answers.**
@@ -856,9 +856,11 @@ In [as_listed.rs](../../../../crates/roym_core/src/as_listed.rs):
   price block's currency for every variant amount, and refuses an empty or
   unknown currency with the existing message.
 - **`screens/listings.ts`**: mounts the two sections after the categories
-  and before the price, and passes `onChange` to the picker. While a variant
-  row exists, the price block's amount input is read-only and shows the
-  lowest amount, with the note "From the lowest kind".
+  and before the price, and passes `onChange` to the picker. The first
+  variant row turns the price block on: its enabled box is checked, so the
+  owner does not check it. While a variant row exists, the price block's
+  amount input is read-only and shows the lowest amount, with the note
+  "From the lowest kind".
 - **`screens/as_listed_tap.ts`**: `ListingPayload` gains
   `variants?: unknown[]`. After the slot check, a payload with variants
   shows `as-listed-variant-offering` and sends nothing (Q5 (a)).
@@ -1017,6 +1019,11 @@ workspace builds at the end of every step from S2 on (S1 changes only
 - In story 70's first Bob step, after the category: pick "Cotton" in
   `.listing-attribute-fabric`; click "Add a kind" twice; fill the two rows
   ("Size M", `1200`, size `m`; "Size L", `1300`, size `l`).
+- Delete the two old price lines in that step: the `.block-price
+  .block-enabled` check and the `.price-amount-input` fill of `1200`. The
+  first kind turns the price block on and makes the amount read-only, so the
+  fill would fail with "element is not editable". The save step below proves
+  the amount is 120000.
 - In the save step, after the image checks: read `intent.get` and assert
   `attributes` is `[{ code: "fabric", value: "cotton" }]`, the two
   `variant_id`s are `size-m` and `size-l`, their amounts are 120000 and
@@ -1185,6 +1192,8 @@ workspace builds at the end of every step from S2 on (S1 changes only
   amount, uses the price block's currency for the variant amounts, refuses
   variants with a translation, and refuses a `quote-only` price while a
   variant row exists.
+- `screens/listings.test.ts`: `the first kind turns the price block on and
+  makes the amount read-only`.
 - `screens/as_listed_tap.test.ts`: `an offering with variants shows ask`.
 - `cards/templates/enquiry.test.ts`: `names the variant of an as-listed request`.
 - `i18n/catalog.test.ts` covers the new ids in both files.
