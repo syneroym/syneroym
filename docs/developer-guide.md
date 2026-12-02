@@ -1785,6 +1785,8 @@ To add a category, unit, payment method, or attribute to the base taxonomy:
 2. Add the corresponding label to both `crates/roym_web/ui/src/i18n/taxonomy/en.ftl` and `hi.ftl`.
 3. Run `cargo nextest run -p syneroym-roym-core taxonomy` and `mise run test:roym-ui` to verify.
 
+A choice or an attribute that a newer build adds is checked at save on that build (`attribute-value`). An older build checks only the shape, so it still accepts and verifies the record, and shows a value whose type it does not know as raw code and text.
+
 ##### Hub text and languages
 
 *Reader: a developer who changes the Hub UI (`crates/roym_web/ui`).*
@@ -1943,6 +1945,9 @@ An agreement holds at most 64 step rows, of both parties together. A receiving n
 | `image-part-unknown` | `intent.image-put` names 0 or more than 4 parts, or a part whose row is gone: the client uploads it again. |
 | `image-unknown` | `intent.set` names an image reference the node did not store, or one that differs from the stored image. `data.hash` names it. |
 | `images-too-many` | An offering names more than 8 images. |
+| `attribute-duplicate`, `attribute-value` | An offering or a variant names one attribute code twice, or a value of a known attribute does not have the type the taxonomy gives it (`attribute-value`, `data.attribute`). The type check runs in `intent.set` only. |
+| `variants-too-many`, `variant-id`, `variant-label`, `variant-label-languages`, `variant-price` | An offering has more than 32 variants, a variant id is not 1 to 32 characters of `[a-z0-9-]` or appears twice, a label is empty or too long, a label does not use the offering's languages, or a variant amount is out of range or not the lowest. `data.variant` names the variant. |
+| `variant-required`, `variant-unknown`, `variant-not-offered` | Reasons (`data.reason`), not codes: an as-listed path needs a variant the offering has, names one it does not hold, or names one on an offering that offers none. The code is `as-listed-not-complete` or `as-listed-waiting`. A malformed `as_listed.variant` is refused by `enquiry.set` with the code `variant-unknown`. |
 | `image-not-found` | `shop.image` or `intent.image-get` has no image for the hash, or `shop.image` finds no current active offering that names it. |
 | `storage-full` | The owner's blob store is full (`quota-exceeded`). |
 | `shop-address-required` | `intent.set` saved an offering with no `shop_address` in its input or its profile. |
@@ -2732,7 +2737,7 @@ roym transaction.thread "{\"conversation\":\"$CONV\"}" | jq .result.cards
 
 An intent also states its `kind` (`offer`, the default, or `want`). An offering takes `price` and `accepts`; a want takes `want`. The as-listed fields are refused on a want.
 
-`enquiry.set` takes an optional `as_listed` block: the offering `envelope` the person tapped, an optional `slot`, `valid_for_secs` (60 seconds to seven days), `viewed_lang`, and `viewed_via_mt`. With it, `description` is optional: the enquiry carries the consent, not a written request. The node verifies the offering, builds the same terms the owner's node will build, and refuses with `as-listed-not-complete` and a reason code when the offering cannot be agreed as listed. It also refuses a listing of this node's own owner (`as-listed-own-offering`) and one whose conversation address is not this conversation's peer (`as-listed-wrong-conversation`). The tap's local row is kept in the `as_listed` collection.
+`enquiry.set` takes an optional `as_listed` block: the offering `envelope` the person tapped, an optional `slot`, an optional `variant` (a `variant_id` the offering holds), `valid_for_secs` (60 seconds to seven days), `viewed_lang`, and `viewed_via_mt`. With it, `description` is optional: the enquiry carries the consent, not a written request. The node verifies the offering, builds the same terms the owner's node will build, and refuses with `as-listed-not-complete` and a reason code when the offering cannot be agreed as listed (`variant-required`, `variant-unknown` or `variant-not-offered` when the variant is the reason). It also refuses a listing of this node's own owner (`as-listed-own-offering`) and one whose conversation address is not this conversation's peer (`as-listed-wrong-conversation`). The tap's local row is kept in the `as_listed` collection.
 
 On the owner's node, `quote.from-offering` takes `{enquiry_record_id}` and answers one tap with a quote; it is local-only. `deal.as-listed-status` takes `{intent_id}` and returns `{acceptance, instant_cap, open_instant, in_flight_instant, signing_ready, waiting}`, where each waiting entry is `{enquiry_record_id, conversation, reason}`. Both are local-only and the Hub calls them. The answer and the automatic acceptance each keep one fence in the `ledger`: `answer:<enquiry_record_id>` and `autoaccept:<enquiry_record_id>`. The backup has `as_listed` and `deal_defaults` sections, and the bundle schema version is 9; an import checks that an `answer:` row names a held enquiry (and, when answered, the held quote that answers it) and that an `autoaccept:` row names a held enquiry and the held quote that answers it.
 

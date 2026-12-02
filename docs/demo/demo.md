@@ -1237,6 +1237,15 @@ Save.
 SHA-256. The browser drew the picture again before it uploaded it, so the bytes on the
 node carry no camera data such as a GPS position.
 
+**Details and kinds.** Pick a category such as **Clothing**: the form shows that
+category's attributes, for example **Fabric** and **Size**. Pick a fabric. In **Kinds
+and sizes**, press **Add a kind** twice: name one "Size M" at 1200 with size `m`, and
+one "Size L" at 1300 with size `l`. The price field turns on by itself, is read-only,
+and shows the lowest kind's amount. Save.
+**Expect:** the saved record carries the fabric value and two kinds (`size-m` and
+`size-l`); its price amount is the lowest kind's amount, so a reader that does not know
+kinds shows "from 1200".
+
 ### R3 Messages between two installations
 
 Automated: `mise run demo`. The script is the source of truth. This text may lag.

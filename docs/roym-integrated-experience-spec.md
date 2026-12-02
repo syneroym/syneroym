@@ -315,6 +315,8 @@ P3.  Listing owner creates a catalog of services or products
        — the listing is signed, which proves who published it
        — signing does not prove the listing is honest; trust evidence
          comes separately, from membership credentials and receipts
+       — an offering states its attribute values (for example fabric and
+         size) and up to 32 kinds, each with its own label, amount and values
 P4.  Listing owner sets availability (appointment slots or supply schedule)
 P5.  Listing owner is live and can be reached by direct link or referral
        — being listed in a SynOrg directory is optional and comes next
