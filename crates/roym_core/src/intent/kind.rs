@@ -24,6 +24,8 @@ pub(crate) fn field_not_for_kind(payload: &IntentPayload) -> Option<&'static str
             let fields = [
                 ("shop_address", payload.shop_address.is_some()),
                 ("images", !payload.images.is_empty()),
+                ("attributes", !payload.attributes.is_empty()),
+                ("variants", !payload.variants.is_empty()),
                 ("price", payload.price.is_some()),
                 ("accepts", !payload.accepts.is_empty()),
                 ("extension", payload.extension.is_some()),

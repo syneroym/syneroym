@@ -2,12 +2,14 @@
 
 use crate::{
     area::AreaError,
+    deal::MAX_DECLARED_VALUE_MINOR,
     intent::{
         MAX_AREAS, MAX_CATEGORIES, MAX_CATEGORY_LEN, MAX_CONVERSATION_ADDRESS_LEN, MAX_IMAGES,
         MAX_PAYEE_LEN, MAX_PAYMENT_METHOD_LEN, MAX_PAYMENT_METHODS, MAX_SERVICE_LIST_ITEM_LEN,
         MAX_SERVICE_LIST_ITEMS, MAX_SHOP_ADDRESS_LEN, MAX_SKU_LEN, MAX_SLUG_LEN, MAX_SUMMARY_LEN,
         MAX_TITLE_LEN, MAX_UNIT_LEN,
         as_listed::{MAX_INSTANT_CAP, MAX_OFFERING_QUOTE_VALID_SECS},
+        variants::{MAX_VARIANT_ID_LEN, MAX_VARIANTS},
     },
     lang::TranslationError,
     transaction::MIN_QUOTE_LIFETIME_SECS,
@@ -122,6 +124,21 @@ pub enum IntentError {
     AttributeValueShape(String),
     #[error("the value of attribute '{code}' does not have the type the taxonomy gives it")]
     AttributeValue { code: String },
+    #[error("more than {MAX_VARIANTS} variants")]
+    VariantsTooMany,
+    #[error(
+        "variant id '{0}' is not 1 to {MAX_VARIANT_ID_LEN} characters of [a-z0-9-], or appears \
+         twice"
+    )]
+    VariantIdShape(String),
+    #[error("variant '{0}' has a label that is empty, too long or badly translated")]
+    VariantLabelShape(String),
+    #[error("variant '{0}' has a label whose languages are not the offering's")]
+    VariantLabelLanguages(String),
+    #[error("variant '{0}' needs an amount of 0 to {MAX_DECLARED_VALUE_MINOR}")]
+    VariantAmount(String),
+    #[error("an offering with variants needs a fixed price whose amount is the lowest variant")]
+    VariantPrice,
     #[error(transparent)]
     Translation(#[from] TranslationError),
 }
@@ -155,6 +172,11 @@ impl IntentError {
             Self::ServiceListTranslation => Some("service-list-translation"),
             Self::AttributeDuplicate(_) => Some("attribute-duplicate"),
             Self::AttributeValue { .. } => Some("attribute-value"),
+            Self::VariantsTooMany => Some("variants-too-many"),
+            Self::VariantIdShape(_) => Some("variant-id"),
+            Self::VariantLabelShape(_) => Some("variant-label"),
+            Self::VariantLabelLanguages(_) => Some("variant-label-languages"),
+            Self::VariantAmount(_) | Self::VariantPrice => Some("variant-price"),
             _ => None,
         }
     }
@@ -180,6 +202,17 @@ impl IntentError {
     pub fn data_attribute(&self) -> Option<&str> {
         match self {
             Self::AttributeDuplicate(code) | Self::AttributeValue { code } => Some(code),
+            _ => None,
+        }
+    }
+
+    /// The variant a refusal names in `error.data.variant`.
+    pub fn data_variant(&self) -> Option<&str> {
+        match self {
+            Self::VariantIdShape(id)
+            | Self::VariantLabelShape(id)
+            | Self::VariantLabelLanguages(id)
+            | Self::VariantAmount(id) => Some(id),
             _ => None,
         }
     }

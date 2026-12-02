@@ -78,6 +78,8 @@ fn base_offering() -> IntentPayload {
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: Some(deal_terms()),
         images: Vec::new(),
+        attributes: Vec::new(),
+        variants: Vec::new(),
         service_record: None,
         want: None,
     }

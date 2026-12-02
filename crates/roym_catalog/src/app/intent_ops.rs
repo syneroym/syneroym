@@ -461,6 +461,8 @@ async fn build_payload<H: AppHost>(
         instant_cap: p.instant_cap.unwrap_or(intent::DEFAULT_INSTANT_CAP),
         deal_terms: p.deal_terms,
         images: p.images,
+        attributes: Vec::new(),
+        variants: Vec::new(),
         want: p.want,
     })
 }

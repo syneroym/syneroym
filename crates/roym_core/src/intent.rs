@@ -27,6 +27,7 @@ pub mod kind;
 pub mod price;
 pub mod size;
 pub mod translation;
+pub mod variants;
 pub mod want;
 
 pub use as_listed::{
@@ -38,6 +39,7 @@ pub use kind::IntentKind;
 pub use price::{AcceptEntry, Price};
 pub use size::signed_payload_bytes;
 pub use translation::IntentTranslation;
+pub use variants::Variant;
 pub use want::{Budget, GiveEntry, WantTerms};
 
 pub const INTENT_VERSION: u32 = 1;
@@ -246,6 +248,14 @@ pub struct IntentPayload {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<ImageRef>,
 
+    /// Values of the offering's attributes. Offerings only; a want states
+    /// its required values in `want`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attributes: Vec<AttributeValue>,
+    /// The buyable versions of the offering. Offerings only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<Variant>,
+
     /// What a want needs, where and when, and what its author gives back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub want: Option<WantTerms>,
@@ -277,6 +287,10 @@ impl IntentPayload {
         }
         self.validate_translations()?;
         self.validate_as_listed()?;
+        if self.kind == IntentKind::Offer {
+            attributes::check_shape(&self.attributes, attributes::MAX_ATTRIBUTES)?;
+            variants::validate(self)?;
+        }
         Ok(())
     }
 

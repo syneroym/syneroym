@@ -113,6 +113,8 @@ fn core() -> IntentPayload {
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
         images: Vec::new(),
+        attributes: Vec::new(),
+        variants: Vec::new(),
         service_record: None,
         want: None,
     }
@@ -663,6 +665,8 @@ fn want_payload() -> IntentPayload {
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
         images: Vec::new(),
+        attributes: Vec::new(),
+        variants: Vec::new(),
         service_record: None,
         want: Some(want_terms()),
     }
@@ -674,4 +678,5 @@ mod kind;
 mod price;
 mod size;
 mod translation;
+mod variants;
 mod want;

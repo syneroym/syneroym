@@ -72,6 +72,10 @@ fn in_shape(value: &AttributeScalar) -> bool {
 /// on the owner's node only, before it signs, so a newer taxonomy never makes
 /// an older node refuse a record.
 pub fn check_types(payload: &IntentPayload, taxonomy: &Taxonomy) -> Result<(), IntentError> {
+    check_values(&payload.attributes, taxonomy)?;
+    for variant in &payload.variants {
+        check_values(&variant.attributes, taxonomy)?;
+    }
     if let Some(want) = &payload.want {
         check_values(&want.required_attributes, taxonomy)?;
     }

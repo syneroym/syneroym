@@ -9,9 +9,10 @@ use crate::{
     area::Area,
     deal::{ExtensionRef, LocalText},
     intent::{
-        Acceptance, AddressDisclosure, BookingTerms, IntentError, IntentKind, LocationTerms,
-        OfferingDealTerms, OpenTo, Price, ProductCondition, ProductDetail, RelationshipTerms,
-        ServiceDetail, ServiceLocation, ServiceRecordTerms,
+        Acceptance, AddressDisclosure, AttributeScalar, AttributeValue, BookingTerms, IntentError,
+        IntentKind, LocationTerms, OfferingDealTerms, OpenTo, Price, ProductCondition,
+        ProductDetail, RelationshipTerms, ServiceDetail, ServiceLocation, ServiceRecordTerms,
+        Variant,
     },
     record,
     transaction::TimeWindow,
@@ -164,6 +165,26 @@ fn as_listed_fields_on_a_want_are_refused() {
     ] {
         assert_eq!(refused_field(&payload), name);
     }
+}
+
+#[test]
+fn a_want_may_not_hold_offering_attributes_or_variants() {
+    let mut attributes = want_payload();
+    attributes.attributes = vec![AttributeValue {
+        code: "fabric".to_string(),
+        value: AttributeScalar::Text("cotton".to_string()),
+    }];
+    assert_eq!(refused_field(&attributes), "attributes");
+
+    let mut variants = want_payload();
+    variants.variants = vec![Variant {
+        variant_id: "m".to_string(),
+        label: LocalText::plain(LangTag::parse("en").unwrap(), "Size M".to_string()),
+        attributes: Vec::new(),
+        amount_minor: 1_200,
+        sku: None,
+    }];
+    assert_eq!(refused_field(&variants), "variants");
 }
 
 #[test]

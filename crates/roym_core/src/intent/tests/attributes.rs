@@ -3,9 +3,14 @@
 
 use super::*;
 use crate::{
-    intent::attributes::{
-        self, MAX_ATTRIBUTE_NUMBER, MAX_ATTRIBUTE_VALUE_LEN, MAX_ATTRIBUTES, check_shape,
+    deal::LocalText,
+    intent::{
+        Variant,
+        attributes::{
+            self, MAX_ATTRIBUTE_NUMBER, MAX_ATTRIBUTE_VALUE_LEN, MAX_ATTRIBUTES, check_shape,
+        },
     },
+    lang::LangTag,
     taxonomy::Taxonomy,
 };
 
@@ -134,4 +139,67 @@ fn check_types_reads_a_wants_required_values() {
             assert_eq!(err.data_attribute(), Some(code));
         }
     }
+}
+
+#[test]
+fn check_types_rows() {
+    let taxonomy = Taxonomy::base().expect("base taxonomy");
+    let rows = [
+        ("fabric", AttributeScalar::Text("cotton".to_string()), true),
+        ("fabric", AttributeScalar::Text("khadi".to_string()), false),
+        ("fabric", AttributeScalar::Number(4), false),
+        ("seats", AttributeScalar::Text("4".to_string()), false),
+        ("seats", AttributeScalar::Number(4), true),
+        ("home-visit", AttributeScalar::Text("yes".to_string()), false),
+        ("home-visit", AttributeScalar::YesNo(true), true),
+        ("brand", AttributeScalar::YesNo(true), false),
+    ];
+    for (code, scalar, accepted) in rows {
+        let mut offering = core();
+        offering.attributes = vec![value(code, scalar)];
+        let result = attributes::check_types(&offering, taxonomy);
+        if accepted {
+            assert!(result.is_ok(), "{code} should pass");
+        } else {
+            let err = result.expect_err("refused");
+            assert_eq!(err.code(), Some("attribute-value"), "{code}");
+            assert_eq!(err.data_attribute(), Some(code));
+        }
+    }
+}
+
+#[test]
+fn a_known_attribute_outside_the_categories_is_checked_by_type() {
+    let taxonomy = Taxonomy::base().expect("base taxonomy");
+    let mut offering = core();
+    offering.categories = vec!["plumbing".to_string()];
+    offering.attributes = vec![text("fabric", "silk")];
+    assert!(attributes::check_types(&offering, taxonomy).is_ok());
+
+    offering.attributes = vec![value("fabric", AttributeScalar::Number(4))];
+    let err = attributes::check_types(&offering, taxonomy).expect_err("refused");
+    assert_eq!(err.code(), Some("attribute-value"));
+    assert_eq!(err.data_attribute(), Some("fabric"));
+}
+
+#[test]
+fn check_types_reads_variants_and_wants() {
+    let taxonomy = Taxonomy::base().expect("base taxonomy");
+    let mut offering = core();
+    offering.variants = vec![Variant {
+        variant_id: "m".to_string(),
+        label: LocalText::plain(LangTag::parse("en").unwrap(), "Size M".to_string()),
+        attributes: vec![value("seats", AttributeScalar::Text("4".to_string()))],
+        amount_minor: 1_200,
+        sku: None,
+    }];
+    let err = attributes::check_types(&offering, taxonomy).expect_err("a variant value");
+    assert_eq!(err.code(), Some("attribute-value"));
+    assert_eq!(err.data_attribute(), Some("seats"));
+
+    let mut want = want_payload();
+    want.want.as_mut().expect("want").required_attributes =
+        vec![value("fabric", AttributeScalar::Number(4))];
+    let err = attributes::check_types(&want, taxonomy).expect_err("a want value");
+    assert_eq!(err.data_attribute(), Some("fabric"));
 }
