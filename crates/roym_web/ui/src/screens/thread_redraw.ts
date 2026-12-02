@@ -22,6 +22,7 @@ export function waitingRedraw(
   host: HTMLElement,
   fill: (into: DocumentFragment) => Promise<void>,
   openWork: string,
+  isAlive: () => boolean = () => true,
 ): ThreadRedraw {
   let waiting = false;
   // Set by `now` and cleared by the next swap. A `later` run that starts
@@ -30,7 +31,11 @@ export function waitingRedraw(
   let owed = false;
   const hasOpenWork = () => host.querySelector(openWork) !== null;
   const draw = refiller(host, fill, () => {
-    if (owed || !hasOpenWork()) {
+    if (!isAlive()) {
+      return false;
+    }
+    const open = hasOpenWork();
+    if (owed || !open) {
       owed = false;
       return true;
     }
@@ -38,23 +43,33 @@ export function waitingRedraw(
     return false;
   });
   const later = async () => {
+    if (!isAlive()) {
+      return;
+    }
     if (hasOpenWork()) {
       waiting = true;
       return;
     }
     await draw();
   };
-  // When the thread is drawn anew, the old host leaves the page and no
-  // mutation reaches this observer again, so it needs no disconnect.
-  new MutationObserver(() => {
+  // Stop watching once the thread is replaced or the tab leaves.
+  const observer = new MutationObserver(() => {
+    if (!isAlive()) {
+      observer.disconnect();
+      return;
+    }
     if (waiting && !hasOpenWork()) {
       waiting = false;
       void later();
     }
-  }).observe(host, { childList: true, subtree: true });
+  });
+  observer.observe(host, { childList: true, subtree: true });
   return {
     later,
     now: async () => {
+      if (!isAlive()) {
+        return;
+      }
       waiting = false;
       owed = true;
       await draw();

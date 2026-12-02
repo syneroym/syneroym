@@ -196,4 +196,33 @@ describe("waitingRedraw", () => {
     expect(host.querySelector(".quote-form")).toBe(form);
     expect(host.querySelector(".drawn")!.textContent).toBe("1");
   });
+
+  it("stops redrawing and drops observer wakeups once isAlive becomes false", async () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    let alive = true;
+    let calls = 0;
+    const redraw = waitingRedraw(
+      host,
+      async (into) => {
+        calls++;
+        into.appendChild(document.createElement("p")).textContent = String(calls);
+      },
+      OPEN,
+      () => alive,
+    );
+
+    const form = openElement(host, "quote-form");
+    await redraw.later();
+    expect(calls).toBe(0);
+
+    alive = false;
+    form.remove();
+    await settle();
+    await redraw.later();
+    await redraw.now();
+
+    expect(calls).toBe(0);
+    expect(host.querySelector("p")).toBeNull();
+  });
 });

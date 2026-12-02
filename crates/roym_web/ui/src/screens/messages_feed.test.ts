@@ -400,3 +400,115 @@ describe("what the person sends draws the thread at once", () => {
     expect(screen.querySelector(".quote-form")).toBeNull();
   });
 });
+
+describe("concurrent thread and list reloads", () => {
+  it("drops a superseded thread render even when its settings call finishes last", async () => {
+    startFeed();
+    const conv2 = "conv-2";
+    const conv1Messages: unknown[] = [textMessage("m1", "First thread message")];
+    const conv2Messages: unknown[] = [
+      { ...textMessage("m2", "Second thread message"), conversation: conv2 },
+    ];
+    const conversations = [
+      { id: CONV, peer_address: "peer-1", message_count: 1 },
+      { id: conv2, peer_address: "peer-2", message_count: 1 },
+    ];
+    const settingsReleases: Array<() => void> = [];
+    stubNode(conv1Messages, [], {
+      "conversation.list": () => ({ conversations }),
+      "conversation.history": (params) => ({
+        messages: params.conversation === conv2 ? conv2Messages : conv1Messages,
+      }),
+      "conversation.settings": () =>
+        new Promise((resolve) => {
+          settingsReleases.push(() => resolve({ default_mode: "not-forwardable", asked: true }));
+        }),
+    });
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const firstRender = renderMessages(container, ME);
+    // Let list and first renderThread reach loadForwardSettings, then click peer-2 before it resolves.
+    await vi.advanceTimersByTimeAsync(0);
+    const rows = container.querySelectorAll<HTMLElement>(".conversation-item");
+    expect(rows).toHaveLength(2);
+    rows[1].click();
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Resolve the cached settings promise, then let both continuations finish.
+    settingsReleases.forEach((release) => release());
+    await firstRender;
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Only one compose row and request form exist, and peer-2 stays active for feed updates.
+    expect(container.querySelectorAll(".compose-row")).toHaveLength(1);
+    expect(container.querySelectorAll(".conversation-thread h3")).toHaveLength(1);
+    expect(container.querySelector(".conversation-thread h3")!.textContent).toBe("peer-2");
+    expect(container.textContent).toContain("Second thread message");
+    expect(container.textContent).not.toContain("First thread message");
+
+    conv2Messages.push({ ...textMessage("m2b", "Live reply on second"), conversation: conv2 });
+    FakeFeedSource.instance!.emit(
+      "change",
+      JSON.stringify({ kind: "conversation.message", subject: conv2 }),
+      "c-conv2",
+    );
+    await vi.advanceTimersByTimeAsync(FEED_BURST_MS);
+    expect(container.textContent).toContain("Live reply on second");
+  });
+
+  it("still draws the opened conversation when a feed list refill overtakes the Open click", async () => {
+    startFeed();
+    const conv2 = "conv-2";
+    const conv1Messages: unknown[] = [textMessage("m1", "First thread message")];
+    const conv2Messages: unknown[] = [
+      { ...textMessage("m2", "Opened target thread"), conversation: conv2 },
+    ];
+    const conversations = [
+      { id: CONV, peer_address: "peer-1", message_count: 1 },
+      { id: conv2, peer_address: "peer-2", message_count: 1 },
+    ];
+    let listCalls = 0;
+    let releaseSecondList: (() => void) | null = null;
+    stubNode(conv1Messages, [], {
+      "conversation.open": () => ({ conversation_id: conv2 }),
+      "conversation.list": async () => {
+        listCalls++;
+        if (listCalls === 2) {
+          await new Promise<void>((resolve) => {
+            releaseSecondList = resolve;
+          });
+        }
+        return { conversations };
+      },
+      "conversation.history": (params) => ({
+        messages: params.conversation === conv2 ? conv2Messages : conv1Messages,
+      }),
+    });
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    await renderMessages(container, ME);
+    expect(container.querySelector(".conversation-thread h3")!.textContent).toBe("peer-1");
+
+    const openInput = container.querySelector<HTMLInputElement>(".open-conversation-input")!;
+    const openBtn = container.querySelector<HTMLButtonElement>(".open-conversation button")!;
+    openInput.value = "peer-2";
+    openBtn.click();
+    await vi.advanceTimersByTimeAsync(0);
+
+    // While the click's list call waits, a conversation feed event triggers a newer list refill.
+    FakeFeedSource.instance!.emit(
+      "change",
+      JSON.stringify({ kind: "conversation.message", subject: CONV }),
+      "c-overtake",
+    );
+    await vi.advanceTimersByTimeAsync(FEED_BURST_MS);
+    releaseSecondList!();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(openBtn.disabled).toBe(false);
+    expect(container.querySelector(".conversation-thread h3")!.textContent).toBe("peer-2");
+    expect(container.textContent).toContain("Opened target thread");
+  });
+});

@@ -222,6 +222,8 @@ export async function renderMessages(
 
   let activeConvId: string | null = null;
   let activeFillHistory: (() => Promise<void>) | null = null;
+  let reloadSeq = 0;
+  let latestListRun: Promise<ConversationRow[] | undefined> | null = null;
 
   const onThreadActive = (convId: string, fill: () => Promise<void>) => {
     activeConvId = convId;
@@ -253,24 +255,39 @@ export async function renderMessages(
         text("div", t("messages-count", { count: r.message_count }), "count-label"),
       );
       row.onclick = () => {
+        activeConvId = r.id;
+        ++reloadSeq;
         listItems.querySelectorAll(".conversation-item").forEach((el) => el.classList.remove("selected"));
         row.classList.add("selected");
-        renderThread(threadPane, r, myDid, onThreadActive, undefined, renewSigning);
+        void renderThread(threadPane, r, myDid, onThreadActive, undefined, renewSigning);
       };
       into.appendChild(row);
     }
     return rows;
   });
 
+  const runFillList = (select?: string) => {
+    const run = fillList(select);
+    latestListRun = run;
+    return run;
+  };
+
   async function reloadList(select?: string, preFill?: RequestPreFill) {
+    const mine = ++reloadSeq;
     if (select) activeConvId = select;
-    const rows = await fillList(select ?? activeConvId ?? undefined);
-    if (rows === undefined) {
+    let run = runFillList(select ?? activeConvId ?? undefined);
+    let rows = await run;
+    while (rows === undefined && latestListRun !== run && mine === reloadSeq) {
+      run = latestListRun!;
+      rows = await run;
+    }
+    if (mine !== reloadSeq || rows === undefined) {
       return;
     }
     if (rows.length === 0) {
       activeConvId = null;
       activeFillHistory = null;
+      paneThreadSeq.set(threadPane, (paneThreadSeq.get(threadPane) ?? 0) + 1);
       threadPane.replaceChildren();
       return;
     }
@@ -301,7 +318,7 @@ export async function renderMessages(
       if (!activeConvId) {
         await reloadList();
       } else {
-        await fillList(activeConvId);
+        await runFillList(activeConvId);
       }
       return;
     }
@@ -316,7 +333,7 @@ export async function renderMessages(
         if (!activeConvId) {
           await reloadList();
         } else {
-          await fillList(activeConvId);
+          await runFillList(activeConvId);
         }
       }
     }
@@ -324,6 +341,8 @@ export async function renderMessages(
 
   await reloadList(initialConvId, initialPreFill);
 }
+
+const paneThreadSeq = new WeakMap<HTMLElement, number>();
 
 async function renderThread(
   pane: HTMLElement,
@@ -333,6 +352,10 @@ async function renderThread(
   preFill?: RequestPreFill,
   renewSigning?: () => void,
 ) {
+  const seq = (paneThreadSeq.get(pane) ?? 0) + 1;
+  paneThreadSeq.set(pane, seq);
+  const isCurrent = () => paneThreadSeq.get(pane) === seq;
+
   pane.replaceChildren();
   pane.appendChild(text("h3", conv.peer_person_did || conv.peer_address));
 
@@ -353,6 +376,9 @@ async function renderThread(
   const sendBtn = text("button", t("messages-send-button"), "button") as HTMLButtonElement;
   const composeErr = text("div", "", "compose-error");
   const forwardSettings = await loadForwardSettings();
+  if (!isCurrent()) {
+    return;
+  }
   const mode = modeControl(forwardSettings.default_mode, false);
 
   const langList = languageList(
@@ -418,6 +444,9 @@ async function renderThread(
   pane.append(composeRow, pollComp.form);
 
   const fillThread = async (into: DocumentFragment) => {
+    if (!isCurrent()) {
+      return;
+    }
     const cardMap = new Map<string, CardRow>();
     let allCards: CardRow[] = [];
     try {
@@ -519,7 +548,7 @@ async function renderThread(
     }
   };
 
-  const redraw = waitingRedraw(messagesHost, fillThread, OPEN_WORK);
+  const redraw = waitingRedraw(messagesHost, fillThread, OPEN_WORK, isCurrent);
   renderRequestSection(pane, conv, redraw.now, preFill);
   onActive?.(conv.id, redraw.later);
   await redraw.now();
