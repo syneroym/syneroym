@@ -63,7 +63,7 @@ Directory search filters only by category, area, free text, `open_to` and `exten
 | **Images** | | |
 | SH-1 | An owner adds up to 8 images to an offering and to the storefront. Each image is stored in the owner's blob store. The signed record holds its SHA-256 hash, media type, width, height, bytes, and alt text with a language tag. Only `image/jpeg`, `image/png` and `image/webp` are accepted (`image-type`). An image over 2 MB, or whose header declares more than the pixel limit, is refused before it is decoded (`image-too-large`). The stored image carries no metadata: the node re-encodes it, or, in the fallback, refuses one that carries metadata (`image-metadata`). | D2: `cargo nextest run -p syneroym-roym-core image::` (26 tests: each format, each refused segment or chunk, the trailing-byte rule, the ICC exception, both side limits); `contract_images.rs` `image_put_answers_each_refusal_code`; story 70 uploads a photo with a GPS block and checks the stored bytes. |
 | SH-2 | The owner's node makes one thumbnail per image, at most 32 KB. The thumbnail's hash is in the signed record too. | D2: `contract_images.rs` `a_thumbnail_is_served_with_its_image`, `a_second_thumbnail_for_a_stored_image_keeps_the_first`, `an_image_that_is_its_own_thumbnail_is_stored_once`, `a_png_thumbnail_is_refused`; `contract_image_limits.rs` `a_thumbnail_of_exactly_the_limit_is_accepted_and_one_more_byte_is_not`. |
-| SH-3 | A client gets a full image from the owner's node by hash, in parts of at most 512 KiB (`shop.image` with an offset), through the buyer's node (SH-17). A changed image byte fails the hash check over the whole image, and the image is not shown. | Through IN-14, IN-15, IN-16. D2: `roym_shop_e2e.rs` `node_b_reads_node_a_image_through_its_own_node` (joins the parts and checks the SHA-256) and `a_changed_byte_fails_the_hash_check`; the Hub's `images/read.test.ts` (12 rows); story 70. |
+| SH-3 | A client gets a full image from the owner's node by hash, in parts of at most 512 KiB (`shop.image` with an offset), through the buyer's node (SH-17). A changed image byte fails the hash check over the whole image, and the image is not shown. | Through IN-14, IN-15, IN-16. D2: `roym_shop_e2e.rs` `node_b_reads_node_a_image_through_its_own_node` (joins the parts and checks the SHA-256); the Hub's `images/read.test.ts` (12 rows, including `shows nothing when one byte changed`) and `screens/directory.test.ts` `a tap shows photo not available when the hash differs`; story 70. |
 | SH-4 | A directory stores one thumbnail per offering published to it (the first image), so search results show an image when the owner's node is offline. The thumbnail travels in the publish input. The directory checks it against `thumb_hash` and the 32 KB limit, and never calls the publisher to fetch it. | |
 | **Attributes and variants** | | |
 | SH-5 | The taxonomy defines attributes per category: a code, a type (choice, number with unit, yes or no, text), allowed value codes for a choice, and labels per language. A child category has its parent's attributes too. | |
@@ -270,6 +270,12 @@ add to the D2 rows above; none of them edits an earlier row.
   method-table check now allows a local method whose input type is a wire
   method's own type. One shape cannot both refuse unknown fields and ignore
   them.
+- **SH-3: the client hash rule is proven by the Hub tests.** `roym_shop_e2e.rs`
+  no longer has `a_changed_byte_fails_the_hash_check`: it changed a byte in the
+  test's own copy, so it proved a property of SHA-256, not of product code.
+  The Hub's `images/read.test.ts` `shows nothing when one byte changed` and
+  `screens/directory.test.ts` `a tap shows photo not available when the hash
+  differs` prove the rule in the code that shows a picture.
 - **SH-18: the editor's shop address field** is `listings/shop_fields.ts`,
   and `images_section.ts` owns the images block, so `screens/listings.ts`
   stays under its file limit without moving unrelated code.

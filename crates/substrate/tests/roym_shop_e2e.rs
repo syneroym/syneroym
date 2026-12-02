@@ -157,26 +157,6 @@ async fn node_b_reads_node_a_image_through_its_own_node() {
 }
 
 #[tokio::test]
-async fn a_changed_byte_fails_the_hash_check() {
-    let _guard = common::serial_guard().await;
-    if !roym_artifacts_present() {
-        eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
-        return;
-    }
-    let (node_a, node_b) = boot_pair().await;
-    let reference = offered_image(&node_a, "a-cotton-scarf", &jpeg(300_000)).await;
-    let hash = reference["hash"].as_str().unwrap().to_string();
-    let joined = read_from(&node_b, &node_a.dids["catalog"], &hash).await;
-    assert_eq!(sha256_hex(&joined), hash);
-
-    // One changed byte fails the same check the Hub runs, so the picture is
-    // never shown.
-    let mut changed = joined;
-    changed[100] ^= 0xFF;
-    assert_ne!(sha256_hex(&changed), hash);
-}
-
-#[tokio::test]
 async fn the_hub_route_holds_a_full_upload_part() {
     let _guard = common::serial_guard().await;
     if !roym_artifacts_present() {
