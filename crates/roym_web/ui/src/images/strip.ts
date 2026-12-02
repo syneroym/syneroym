@@ -42,7 +42,9 @@ function isAppOrComment(marker: number): boolean {
 /// walk cannot read is returned unchanged, so the node refuses it as before.
 export function stripRefusedSegments(bytes: Uint8Array): Uint8Array {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== SOI) return bytes;
-  const out: number[] = [0xff, SOI];
+  // The kept ranges, never the bytes themselves: a scan is often hundreds of
+  // kilobytes, and spreading it into a call would pass one argument per byte.
+  const kept: Array<[number, number]> = [[0, 2]];
   let pos = 2;
   while (pos < bytes.length) {
     if (bytes[pos] !== 0xff) return bytes;
@@ -52,19 +54,31 @@ export function stripRefusedSegments(bytes: Uint8Array): Uint8Array {
     const marker = bytes[pos];
     pos += 1;
     if (marker === SOS) {
-      out.push(...bytes.subarray(markerAt));
-      return Uint8Array.from(out);
+      kept.push([markerAt, bytes.length]);
+      return join(bytes, kept);
     }
-    if (marker === EOI) return Uint8Array.from(out);
+    if (marker === EOI) return join(bytes, kept);
     if (pos + 2 > bytes.length) return bytes;
     const len = (bytes[pos] << 8) | bytes[pos + 1];
     if (len < 2 || pos + len > bytes.length) return bytes;
     const end = pos + len;
     const dataAt = pos + 2;
     if (!isAppOrComment(marker) || keepSegment(bytes, marker, dataAt, end)) {
-      out.push(...bytes.subarray(markerAt, end));
+      kept.push([markerAt, end]);
     }
     pos = end;
   }
-  return Uint8Array.from(out);
+  return join(bytes, kept);
+}
+
+/// One array of the kept ranges, copied in order.
+function join(bytes: Uint8Array, kept: Array<[number, number]>): Uint8Array {
+  const total = kept.reduce((sum, [start, end]) => sum + end - start, 0);
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const [start, end] of kept) {
+    out.set(bytes.subarray(start, end), at);
+    at += end - start;
+  }
+  return out;
 }

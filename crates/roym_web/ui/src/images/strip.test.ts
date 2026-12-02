@@ -64,6 +64,30 @@ describe("stripRefusedSegments", () => {
     expect(Array.from(out.subarray(out.length - 8))).toEqual(scan);
   });
 
+  it("copies a 1,500,000-byte scan, which is a normal photo", () => {
+    // A call may pass only a limited number of arguments, so a large scan
+    // cannot travel through a spread.
+    const scan = new Uint8Array(1_500_000);
+    for (let i = 0; i < scan.length; i += 1) scan[i] = i & 0xff;
+    const app1 = segment(0xe1, [...ascii("Exif\0\0"), 1, 2]);
+    const head = Uint8Array.from([
+      0xff, 0xd8, ...app1, ...JFIF, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0,
+    ]);
+    const input = new Uint8Array(head.length + scan.length + 2);
+    input.set(head, 0);
+    input.set(scan, head.length);
+    input.set([0xff, 0xd9], head.length + scan.length);
+
+    const out = stripRefusedSegments(input);
+    const expected = new Uint8Array(input.length - app1.length);
+    expected.set(input.subarray(0, 2), 0);
+    expected.set(input.subarray(2 + app1.length), 2);
+    expect(out.length).toBe(expected.length);
+    let same = true;
+    for (let i = 0; same && i < out.length; i += 1) same = out[i] === expected[i];
+    expect(same).toBe(true);
+  });
+
   it("returns a structure it cannot read unchanged", () => {
     const broken = Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0, 0x40, 1, 2]);
     expect(Array.from(stripRefusedSegments(broken))).toEqual(Array.from(broken));
