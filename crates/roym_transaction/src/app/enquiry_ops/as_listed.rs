@@ -29,6 +29,9 @@ pub struct AsListedInput {
     pub envelope: String,
     #[serde(default)]
     pub slot: Option<SlotChoice>,
+    /// The variant the person chose, by `variant_id`.
+    #[serde(default)]
+    pub variant: Option<String>,
     /// How long the person's consent holds, in seconds.
     pub valid_for_secs: u64,
     pub viewed_lang: String,
@@ -58,6 +61,8 @@ pub(crate) struct AsListedRow {
     pub(crate) record_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) slot: Option<SlotChoice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) variant: Option<String>,
     pub(crate) valid_until_secs: u64,
     pub(crate) viewed_lang: String,
     pub(crate) viewed_via_mt: bool,
@@ -123,7 +128,7 @@ pub(crate) async fn resolve<H: AppHost>(
     let consent = AsListed {
         record_id,
         slot: input.slot.clone(),
-        variant: None,
+        variant: input.variant.clone(),
         valid_until_secs: now.saturating_add(input.valid_for_secs),
     };
     if let Err(e) = consent.validate(Some(&payload.intent_id)) {
@@ -163,6 +168,7 @@ pub(crate) async fn store<H: AppHost>(
         envelope: resolved.envelope,
         record_id: consent.record_id.clone(),
         slot: consent.slot.clone(),
+        variant: consent.variant.clone(),
         valid_until_secs: consent.valid_until_secs,
         viewed_lang: resolved.viewed_lang,
         viewed_via_mt: resolved.viewed_via_mt,

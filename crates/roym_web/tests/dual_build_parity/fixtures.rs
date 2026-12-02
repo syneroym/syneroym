@@ -150,7 +150,7 @@ pub(crate) fn want_params(slug: &str, title: &str, now_secs: u64) -> Value {
 /// state; the others report 1.
 pub(crate) fn expected_schema_version(service: &str) -> u32 {
     match service {
-        "transaction" => 11,
+        "transaction" => 12,
         "directory" => 8,
         "conversation" => 6,
         "catalog" => 9,

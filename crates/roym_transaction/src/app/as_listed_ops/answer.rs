@@ -343,7 +343,7 @@ async fn start<H: AppHost>(
     let consent = AsListed {
         record_id: current.record_id.clone(),
         slot: consent.slot.clone(),
-        variant: None,
+        variant: consent.variant.clone(),
         valid_until_secs: consent.valid_until_secs,
     };
     let current = Box::new(current);

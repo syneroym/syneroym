@@ -7,6 +7,7 @@ pub mod as_listed_enquiry;
 pub mod as_listed_fixture;
 pub mod as_listed_owner;
 pub mod as_listed_terms;
+pub mod as_listed_variant;
 pub mod cancel;
 pub mod close;
 pub mod commitment_failure;

@@ -63,7 +63,8 @@ use crate::api;
 // adds deal_defaults and derives the event log on import. Version 10
 // stores `intent_id` in enquiries, quotes and as-listed rows. Version 11
 // stores offering versions with the intent record's kind and in-return terms.
-pub const SCHEMA_VERSION: u32 = 11;
+// Version 12 stores the chosen variant of an as-listed tap.
+pub const SCHEMA_VERSION: u32 = 12;
 
 pub(crate) const ENQUIRIES: &str = "enquiries";
 pub(crate) const ENQUIRY_HISTORY: &str = "enquiry_history";
