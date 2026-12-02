@@ -107,3 +107,29 @@ The owner has answered all six (all (a)) on 2026-12-02. I do not answer for the 
   *Failure case:* A developer cuts from the wrong base or looks at the wrong line; nothing breaks.
   *Fix:* Change the Base paragraph to say that the links were checked again on `main` at `bc252b03` (after this review). Change S0 to "`git switch main && git pull && git switch -c …`" without "after PR #409 merges". Correct the two links. Add the `roymctl` file to section 7.3.
   *Status:* Fixed (c341c2f). Base, S0, the two links and the `roymctl` size row are corrected.
+
+## Plan review round 2 (confirm) — Claude Sonnet 5.5, 2026-12-02
+
+Checked at `93ee9156` (fix commit `c341c2ff`, close commit `93ee9156`), on `feat/m08d-d3a-attributes-variants`. I read the plan diff of `c341c2ff`, the two change-doc rows it edited, and each status line.
+
+**Summary:** P1 to P7 confirmed fixed. 1 new minor finding (P8). **1 open** (0 blocker, 0 major, 1 minor).
+
+### Confirmed
+
+- **P1.** D-D3a-1 and step S4 now call `checks::check_attribute_types` from `intent_ops::set` only. `before_signing`, `write_version` and `intent.withdraw` never call it. Section 4 says so, the shop deviation row says so, and `withdraw_works_for_a_value_the_taxonomy_does_not_know` is in section 7.1. The proof in section 7.2 is now "never in `before_signing`". The four remaining `before_signing` words in the plan are the negations and the `set` order.
+- **P2.** Option (a): each row has an editable "Code" field (`listing-variant-id`), prefilled and kept when the label changes in the form. A new row takes the lowest free `v<n>`, not its position. `variantIdFromLabel(label, taken)` lost its `index` argument, so no positional id is left in the plan. The shop deviation row now says the form does not load a saved offering. The backlog row for the D5 edit form is in section 8. The tests are in section 7.1.
+- **P3.** D-D3a-6 has the three rules (read-only amount with the note, `quote-only` refused before the call, the price block's currency used), with the new messages in section 7.5 and test rows in `editor_variants.test.ts`. P8 below is a side effect of this fix.
+- **P4.** The counts are 14 in 9 files (with `as_listed/tests.rs:462` marked "no change") and 4 want sites. The `mod attributes;` and `mod variants;` lines and the `nextest list` check are in S2. The parity module line uses the `#[path = …] pub(crate) mod` form, which matches `dual_build_parity.rs`.
+- **P5.** Section 4, the intents deviation row, D-D3a-2, the test `a_want_may_not_repeat_a_code` and an M08F backlog row all name the duplicate refusal.
+- **P6.** Section 4 has the "Grows with no cap" paragraph, and section 8 has the D4 row. The plan does not add the cap and says so.
+- **P7.** The Base paragraph, S0, the two links (`:724`, `taxonomy.ts:114` to `:120`) and the `roymctl` size row are corrected.
+- **The owner's answers** are recorded under each question and match the three change docs' rows.
+- **status.md** keeps one table with no blank line inside it.
+
+### Findings
+
+- [ ] **P8 — minor.** *Where:* [step S10](slice-d3a-implementation-plan.md#L1013) (story 70); [70-roym-shop.spec.ts:75](../../../../crates/substrate/tests/e2e/demo/70-roym-shop.spec.ts#L75) to `:76`; the P3 fix in D-D3a-6 (the amount input is read-only while a variant row exists).
+  *Problem:* Story 70's first Bob step already runs `.block-price .block-enabled` `.check()` and `.price-amount-input` `.fill('1200')` right after the category. Step S10 adds the variant rows "after the category", so they come before those two lines. After the P3 fix the amount input is read-only while a row exists, and a Playwright `fill` on a read-only input fails ("element is not editable"). The plan also says the Hub "turns the price on" when a row exists, so the `.check()` may be redundant. S10 does not say what happens to the two old lines.
+  *Failure case:* A developer follows S10 as written. `mise run demo` fails at Bob's first step with a Playwright timeout on `.price-amount-input`, and the fix is a guess: remove the line, or move it before the rows (which would then set a value that the Hub overwrites).
+  *Fix:* Add to S10: "Remove the `.price-amount-input` `fill('1200')` line. Keep the currency and model as they are. Whether to keep `.block-price .block-enabled` `.check()`: keep it only if the Hub does not turn the price on by itself (the plan says it does, so remove it too). The save step then asserts `price.amount_minor` is 120000, which comes from the lowest row." Also add a Hub test row that adding the first row turns the price block on, so this line of the demo has a unit test behind it.
+  *Status:* Open.
