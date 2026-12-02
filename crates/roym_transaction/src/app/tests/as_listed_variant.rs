@@ -209,6 +209,19 @@ async fn enquiry_set_refuses_each_variant_reason() {
         .expect_err("refused");
     assert_eq!(error_data(err)["reason"], "variant-unknown");
 
+    // A malformed variant id is the same answer as an unknown one.
+    let f = fixture();
+    stub_conversation(&f.host, CONVERSATION, CONVERSATION_ADDRESS);
+    let now = f.host.now();
+    let owner = Identity::generate().expect("owner");
+    let (envelope, _) = sign_offering(&owner, variant_offering(), now);
+    let err = enquiry_ops::set(&f.host, input(Some(tap(&envelope, Some("Bad Id")))))
+        .await
+        .expect_err("refused");
+    let data = error_data(err);
+    assert_eq!(data["code"], "as-listed-not-complete");
+    assert_eq!(data["reason"], "variant-unknown");
+
     // A variant on an offering that offers none.
     let f = fixture();
     stub_conversation(&f.host, CONVERSATION, CONVERSATION_ADDRESS);

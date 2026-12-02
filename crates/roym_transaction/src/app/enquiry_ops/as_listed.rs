@@ -12,7 +12,7 @@ use syneroym_roym_core::{
     lang::LangTag,
     method::{SiblingError, call_sibling},
     services,
-    transaction::EnquiryPayload,
+    transaction::{EnquiryPayload, TransactionError},
 };
 
 use super::super::{AS_LISTED, put_row};
@@ -132,6 +132,9 @@ pub(crate) async fn resolve<H: AppHost>(
         valid_until_secs: now.saturating_add(input.valid_for_secs),
     };
     if let Err(e) = consent.validate(Some(&payload.intent_id)) {
+        if e == TransactionError::VariantUnknown {
+            return Err(as_listed_refusal(NotComplete::VariantUnknown));
+        }
         return Err(refusal("as-listed-not-complete", &e.to_string()));
     }
     if let Err(e) = as_listed::terms_from_offering(&payload, &issuer, &consent, now) {

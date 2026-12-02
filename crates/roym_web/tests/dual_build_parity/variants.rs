@@ -93,6 +93,7 @@ async fn scenario_307_attribute_and_variant_refusals_agree_parity() {
     let reasons = [
         ("variant-required", peer_offering_envelope("peer-required", true), None),
         ("variant-unknown", peer_offering_envelope("peer-unknown", true), Some("xl")),
+        ("variant-unknown", peer_offering_envelope("peer-malformed", true), Some("Bad Id")),
         ("variant-not-offered", peer_offering_envelope("peer-not-offered", false), Some("m")),
     ];
     for (expected, envelope, variant) in reasons {
