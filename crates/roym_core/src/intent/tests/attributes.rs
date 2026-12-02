@@ -11,7 +11,7 @@ use crate::{
         },
     },
     lang::LangTag,
-    taxonomy::Taxonomy,
+    taxonomy::{self},
 };
 
 fn value(code: &str, value: AttributeScalar) -> AttributeValue {
@@ -107,7 +107,7 @@ fn a_number_value_fits_a_double() {
 
 #[test]
 fn an_unknown_attribute_takes_any_type() {
-    let taxonomy = Taxonomy::base().expect("base taxonomy");
+    let taxonomy = taxonomy::base().expect("base taxonomy");
     let mut want = want_payload();
     want.want.as_mut().expect("want").required_attributes =
         vec![text("handloom", "silk"), value("handloom", AttributeScalar::Number(3))];
@@ -116,7 +116,7 @@ fn an_unknown_attribute_takes_any_type() {
 
 #[test]
 fn check_types_reads_a_wants_required_values() {
-    let taxonomy = Taxonomy::base().expect("base taxonomy");
+    let taxonomy = taxonomy::base().expect("base taxonomy");
     let rows = [
         ("fabric", AttributeScalar::Text("cotton".to_string()), true),
         ("fabric", AttributeScalar::Text("khadi".to_string()), false),
@@ -143,7 +143,7 @@ fn check_types_reads_a_wants_required_values() {
 
 #[test]
 fn check_types_rows() {
-    let taxonomy = Taxonomy::base().expect("base taxonomy");
+    let taxonomy = taxonomy::base().expect("base taxonomy");
     let rows = [
         ("fabric", AttributeScalar::Text("cotton".to_string()), true),
         ("fabric", AttributeScalar::Text("khadi".to_string()), false),
@@ -170,7 +170,7 @@ fn check_types_rows() {
 
 #[test]
 fn a_known_attribute_outside_the_categories_is_checked_by_type() {
-    let taxonomy = Taxonomy::base().expect("base taxonomy");
+    let taxonomy = taxonomy::base().expect("base taxonomy");
     let mut offering = core();
     offering.categories = vec!["plumbing".to_string()];
     offering.attributes = vec![text("fabric", "silk")];
@@ -184,7 +184,7 @@ fn a_known_attribute_outside_the_categories_is_checked_by_type() {
 
 #[test]
 fn check_types_reads_variants_and_wants() {
-    let taxonomy = Taxonomy::base().expect("base taxonomy");
+    let taxonomy = taxonomy::base().expect("base taxonomy");
     let mut offering = core();
     offering.variants = vec![Variant {
         variant_id: "m".to_string(),

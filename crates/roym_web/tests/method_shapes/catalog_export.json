@@ -39,6 +39,20 @@
           "kind": "offer",
           "record_id": "string",
           "slug": "string",
+          "status": "active",
+          "updated_at_secs": "number",
+          "version_count": "number"
+        }
+      },
+      {
+        "id": "string",
+        "payload": {
+          "envelope": "string",
+          "image_hashes": [],
+          "intent_id": "string",
+          "kind": "offer",
+          "record_id": "string",
+          "slug": "string",
           "status": "withdrawn",
           "updated_at_secs": "number",
           "version_count": "number"

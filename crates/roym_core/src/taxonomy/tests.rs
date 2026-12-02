@@ -15,8 +15,8 @@ fn base_taxonomy_parses_and_validates() {
 
 #[test]
 fn the_base_taxonomy_loads_once_at_run_time() {
-    let taxonomy = Taxonomy::base().expect("the base taxonomy parses");
-    assert_eq!(taxonomy, Taxonomy::base().expect("the same instance"));
+    let taxonomy = base().expect("the base taxonomy parses");
+    assert_eq!(taxonomy, base().expect("the same instance"));
     assert!(taxonomy.attribute("fabric").is_some());
     assert!(taxonomy.attribute("handloom").is_none());
 }

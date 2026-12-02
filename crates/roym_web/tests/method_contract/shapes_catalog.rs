@@ -138,6 +138,40 @@ async fn want_shapes(h: &Harness) {
     assert_shape("intent_list_wants", &list);
 }
 
+/// An offering with attribute values and two variants, read back.
+async fn variant_shapes(h: &Harness) {
+    let params = json!({
+        "slug": "variant-shape",
+        "lang": "en",
+        "title": "Cotton kurta",
+        "summary": "Handloom cotton.",
+        "categories": ["clothing"],
+        "conversation_address": "did:key:zListingOwnerConv",
+        "shop_address": "did:key:zRoymcatalog",
+        "price": { "currency": "EUR", "model": "fixed", "amount_minor": 1200, "tax_included": true },
+        "accepts": [{ "kind": "currency", "methods": ["cash"], "payee": "A. Gardener" }],
+        "attributes": [{ "code": "fabric", "value": "cotton" }],
+        "variants": [
+            {
+                "variant_id": "size-m",
+                "label": { "lang": "en", "text": "Size M" },
+                "attributes": [{ "code": "size", "value": "m" }],
+                "amount_minor": 1200
+            },
+            {
+                "variant_id": "size-l",
+                "label": { "lang": "en", "text": "Size L" },
+                "attributes": [{ "code": "size", "value": "l" }],
+                "amount_minor": 1300
+            }
+        ]
+    });
+    let set = rpc(h, "intent.set", params).await;
+    let intent_id = set["intent_id"].as_str().unwrap().to_string();
+    let get = rpc(h, "intent.get", json!({ "intent_id": intent_id })).await;
+    assert_shape("intent_get_variants", &get);
+}
+
 #[tokio::test]
 async fn catalog_shapes() {
     let h = harness().await;
@@ -145,6 +179,7 @@ async fn catalog_shapes() {
     offering_shapes(&h).await;
     image_shapes(&h).await;
     want_shapes(&h).await;
+    variant_shapes(&h).await;
 
     let exp = rpc(&h, "catalog.export", json!({})).await;
     assert_shape("catalog_export", &exp);

@@ -21,6 +21,14 @@ const MAX_CHOICE_LEN: usize = 64;
 /// the shape of a code.
 pub const BASE_JSON: &str = include_str!("../taxonomy/base.json");
 
+/// The base taxonomy, parsed once. `None` is a build bug: the base file is
+/// checked by its own test, so a caller treats it as an internal error and
+/// never skips a check.
+pub fn base() -> Option<&'static Taxonomy> {
+    static BASE: OnceLock<Option<Taxonomy>> = OnceLock::new();
+    BASE.get_or_init(|| Taxonomy::parse(BASE_JSON).ok()).as_ref()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Taxonomy {
@@ -83,14 +91,6 @@ pub enum TaxonomyError {
 }
 
 impl Taxonomy {
-    /// The base taxonomy, parsed once. `None` is a build bug: the base file is
-    /// checked by its own test, so a caller treats it as an internal error and
-    /// never skips a check.
-    pub fn base() -> Option<&'static Self> {
-        static BASE: OnceLock<Option<Taxonomy>> = OnceLock::new();
-        BASE.get_or_init(|| Taxonomy::parse(BASE_JSON).ok()).as_ref()
-    }
-
     /// The definition of one attribute code, or `None` when the taxonomy does
     /// not know it.
     pub fn attribute(&self, code: &str) -> Option<&AttributeDef> {

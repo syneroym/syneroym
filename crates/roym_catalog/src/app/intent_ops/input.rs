@@ -5,9 +5,9 @@ use syneroym_roym_core::{
     deal::ExtensionRef,
     image::ImageRef,
     intent::{
-        AcceptEntry, Acceptance, BookingTerms, IntentKind, IntentStatus, IntentTranslation,
-        LocationTerms, OfferingDealTerms, Price, ProductDetail, RelationshipTerms, ServiceDetail,
-        ServiceRecordTerms, WantTerms,
+        AcceptEntry, Acceptance, AttributeValue, BookingTerms, IntentKind, IntentStatus,
+        IntentTranslation, LocationTerms, OfferingDealTerms, Price, ProductDetail,
+        RelationshipTerms, ServiceDetail, ServiceRecordTerms, Variant, WantTerms,
     },
     lang::LangTag,
 };
@@ -60,6 +60,10 @@ pub struct SetIntentInput {
     pub deal_terms: Option<OfferingDealTerms>,
     #[serde(default)]
     pub images: Vec<ImageRef>,
+    #[serde(default)]
+    pub attributes: Vec<AttributeValue>,
+    #[serde(default)]
+    pub variants: Vec<Variant>,
     #[serde(default)]
     pub want: Option<WantTerms>,
 }

@@ -153,7 +153,7 @@ pub(crate) fn expected_schema_version(service: &str) -> u32 {
         "transaction" => 11,
         "directory" => 8,
         "conversation" => 6,
-        "catalog" => 8,
+        "catalog" => 9,
         "profile" => 4,
         "scheduling" => 3,
         _ => 1,
