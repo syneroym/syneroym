@@ -85,6 +85,9 @@ pub enum TransactionCommands {
         /// A file holding the offering envelope the person agreed to.
         #[arg(long)]
         as_listed: Option<PathBuf>,
+        /// The variant the person chose, by `variant_id`, with `--as-listed`.
+        #[arg(long)]
+        variant: Option<String>,
         /// The slot the person picked, with `--slot-window`.
         #[arg(long)]
         slot: Option<String>,
@@ -198,6 +201,7 @@ struct EnquiryParamsArgs<'a> {
     as_listed: Option<&'a Path>,
     slot: Option<&'a str>,
     slot_window: Option<&'a str>,
+    variant: Option<&'a str>,
     valid_hours: u64,
     near: Option<&'a str>,
     window: Option<&'a str>,
@@ -216,6 +220,9 @@ fn build_enquiry_params(args: EnquiryParamsArgs<'_>) -> Result<Value> {
         "categories": args.categories,
         "data_use_notice": data_use_notice,
     });
+    if args.variant.is_some() && args.as_listed.is_none() {
+        anyhow::bail!("--variant needs --as-listed");
+    }
     match (args.description, args.as_listed) {
         (Some(text), _) => {
             params["description"] = json!({ "lang": parsed_lang.as_str(), "text": text });
@@ -248,6 +255,9 @@ fn build_enquiry_params(args: EnquiryParamsArgs<'_>) -> Result<Value> {
             (None, Some(_)) => anyhow::bail!("--slot-window needs --slot"),
             (None, None) => {}
         }
+        if let Some(variant) = args.variant {
+            entry["variant"] = json!(variant);
+        }
         params["as_listed"] = entry;
     }
     if let Some(l) = args.intent {
@@ -273,6 +283,7 @@ async fn handle_enquiry(
     as_listed: Option<&Path>,
     slot: Option<&str>,
     slot_window: Option<&str>,
+    variant: Option<&str>,
     valid_hours: u64,
     near: Option<&str>,
     window: Option<&str>,
@@ -293,6 +304,7 @@ async fn handle_enquiry(
         as_listed,
         slot,
         slot_window,
+        variant,
         valid_hours,
         near,
         window,
@@ -623,6 +635,7 @@ pub(super) async fn handle_transaction(
             categories,
             intent,
             as_listed,
+            variant,
             slot,
             slot_window,
             valid_hours,
@@ -642,6 +655,7 @@ pub(super) async fn handle_transaction(
                 as_listed.as_deref(),
                 slot.as_deref(),
                 slot_window.as_deref(),
+                variant.as_deref(),
                 *valid_hours,
                 near.as_deref(),
                 window.as_deref(),
@@ -767,6 +781,7 @@ mod tests {
             categories: &[],
             intent: None,
             as_listed: None,
+            variant: None,
             slot: None,
             slot_window: None,
             valid_hours: 1,
@@ -786,6 +801,7 @@ mod tests {
             categories: &[],
             intent: None,
             as_listed: None,
+            variant: None,
             slot: None,
             slot_window: None,
             valid_hours: 1,
@@ -860,5 +876,51 @@ mod tests {
         if let Err(e) = err {
             assert!(e.to_string().contains("is not a well-formed BCP 47 tag"));
         }
+    }
+
+    #[test]
+    fn as_listed_entry_names_the_variant() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("offering.json");
+        fs::write(&path, "{}").expect("write the envelope file");
+
+        let params = build_enquiry_params(EnquiryParamsArgs {
+            conversation: "conv1",
+            description: None,
+            lang: "en",
+            categories: &[],
+            intent: None,
+            as_listed: Some(&path),
+            slot: None,
+            slot_window: None,
+            variant: Some("size-l"),
+            valid_hours: 1,
+            near: None,
+            window: None,
+            notice: None,
+        })
+        .expect("params");
+        assert_eq!(params["as_listed"]["variant"], "size-l");
+    }
+
+    #[test]
+    fn a_variant_without_as_listed_is_refused() {
+        let err = build_enquiry_params(EnquiryParamsArgs {
+            conversation: "conv1",
+            description: Some("desc"),
+            lang: "en",
+            categories: &[],
+            intent: None,
+            as_listed: None,
+            slot: None,
+            slot_window: None,
+            variant: Some("size-l"),
+            valid_hours: 1,
+            near: None,
+            window: None,
+            notice: None,
+        })
+        .expect_err("refused");
+        assert!(err.to_string().contains("--variant needs --as-listed"));
     }
 }
