@@ -142,3 +142,98 @@ Checked at `8affd1fc` (fix commit `04327871`), on `feat/m08d-d3a-attributes-vari
 
 - **P8.** Step S10 deletes the two old price lines (`.block-price .block-enabled` check and `.price-amount-input` fill of `1200`) and gives the reason. D-D3a-6 says the first variant row checks the price block's enabled box, so the owner does not. Section 7.1 names the Hub test `the first kind turns the price block on and makes the amount read-only` in `screens/listings.test.ts`. The story's other defaults (fixed model, default currency) were never set by the story, so nothing else changes, and the save step still asserts `price.amount_minor` is 120000.
 - **No side effect.** The change touches only S10, D-D3a-6 and section 7.1. It adds no new refusal, code or file, and no earlier fix is undone (I re-read the `before_signing` and Code-field text: unchanged).
+
+## Code review round 1 — Claude Sonnet 5.5, 2026-12-02
+
+Reviewed at `697bda67` (the head of `feat/m08d-d3a-attributes-variants`, PR #411, draft). The diff is `origin/main...HEAD`: 21 commits, of which 6 are plan-review documents and 15 are the code, tests and docs of D3a. Checkout: the main checkout, not a worktree; `git pull` said "Already up to date". The code was written by DeepSeek V4.1 Flash. This is round 1, so there are no earlier code review items to re-check. The plan review items P1 to P8 are all fixed and confirmed (rounds 2 and 3 above); I checked that the code follows each of those fixes (see "Found correct").
+
+**CI.** `gh pr checks 411` shows only the CLA check at the time I started. The `CI` run for this head ([46862475178](https://github.com/syneroym/syneroym/actions/runs/46862475178)) was still running when I wrote this: "Lints, licenses & checks" had passed; "Test 1/6" to "Test 6/6" and "Playwright E2E" were still in progress. So CI does not yet prove that the full suite passes. The owner should read the final result of that run before the merge. I did not run the full suite or `mise run verify`.
+
+**Targeted runs on this machine** (all passed):
+
+- `cargo nextest run -p syneroym-roym-core -p syneroym-roym-transaction -p syneroym-roym-catalog`: 1,060 passed (740 `roym_core`, 308 `transaction`, 12 `catalog`). The 49 `as_listed` rows of `transaction` are in this run.
+- `cargo nextest run -p roymctl transaction`: 6 passed, and the two new rows (`as_listed_entry_names_the_variant`, `a_variant_without_as_listed_is_refused`) are among them.
+- Hub: `TZ=UTC npx vitest run`: 901 passed in 88 files.
+- `cargo xtask check-file-lengths`: passes.
+- I did **not** run `method_contract`, the parity scenarios or `roym_as_listed_e2e`. They need the WASM components, and the artifacts in `target/wasm32-wasip2/release/` are dated 14:19 to 14:47, while the last `catalog` commit is 14:27. I did not trust them. CI runs these tests.
+
+### Found correct
+
+- **The code does what the plan's decisions say.** I read each of D-D3a-1 to D-D3a-7 against the code: the value type and `check_shape` (`intent/attributes.rs`), the type check and `taxonomy::base()` (`OnceLock`), the variant record and its eight rules in the plan's order (`intent/variants.rs`), the two want rows of the kind table, the tail of `validate` (after `validate_as_listed`, offerings only), `chosen_variant` and `scope_of` in `as_listed.rs`, the four `variant: None` sites, `AsListedRow.variant`, `AsListedInput.variant`, `SetIntentInput`, and `roymctl --variant`.
+- **No lost checks, no reordering.** `IntentError` moved to `intent/error.rs`: I diffed it against `intent.rs:250-410` on main. Only the planned lines differ (the renamed and new variants, the new codes, the two accessors, the imports). In `terms_from_offering` the variant check sits after the id check and before the amount, and the old `amount-minor-missing` error is still the error when there is no variant. In `AsListed::validate` the variant check stays in the old place (before the slot).
+- **The type check is save-only.** `git grep check_types` shows the definition, the `catalog` wrapper `check_attribute_types` and one call, in `intent_ops::set` after `before_signing`. `intent.withdraw` never reaches it. The contract test `withdraw_works_for_a_value_the_taxonomy_does_not_know` uses `khadi`, which is not a choice of `fabric` in `base.json`, so it is not vacuous.
+- **The golden terms file is unchanged** (`git diff` of `golden_terms.json` is empty). An offering without variants builds the same terms.
+- **No old code left.** `variant-not-supported` appears only in one deviation row of the intents doc, which says it is gone. The four `variant: None` sites in `transaction` now carry the variant; the only `variant: None` left in `src` is in two `roymctl` tests.
+- **Schema bumps:** `catalog` 9 and `transaction` 12, each with its comment; the parity fixture numbers match.
+- **Access control.** No new method, no new admit entry. `intent.set` and `enquiry.set` stay local. The shape check runs on every node (`validate`, `AsListed::validate` through `EnquiryPayload::validate`), so a stranger's malformed variant id or attribute value is refused by a directory and by `transaction`.
+- **Both builds.** Every new rule is in `roym_core`. `OnceLock` is fine on `wasm32-wasip2`. Parity 306 to 308 call both builds; the contract tests use `both_rpc`.
+- **Tests.** Every Rust test that plan section 7.1 names exists (I checked each name with `git grep`), except that `thirty_two_variants_save` and `seventeen_attributes_do_not` are merged into one (R4). `status.md` counts match what the tests print (740, 49, 7, 3, 6, 901). `intent/tests.rs` has the `mod attributes;` and `mod variants;` lines. The tests prove what they claim: for example `the_automatic_acceptance_builds_with_the_stored_variant` would end in "not accepted" if `accept.rs` still sent `variant: None`.
+- **AGENTS.md rules.** No planning ids, size-rule notes or "slice" words in added code, `.ftl` or `.json` (I grepped all added lines). Production files are within 800 lines (`listings.ts` 782, `roymctl` `transaction.rs` 770 before its test module, `intent.rs` 586). The moved `availabilityEditor` is the old body, with its imports and an `export`. Each `t("…")` id used by the new Hub code has an English and a Hindi entry. The living docs name the new codes, the save-time rule and the new fields. The three change docs hold the decisions in the right place (shop: Q1 to Q4 and limits; intents: reasons, the malformed id, the wait, the two bumps; agreements: the mapping and the "Ask" panel), and the deviation row for the Code field is added, not edited in place.
+
+### Counts
+
+0 blocker, 0 major, 9 minor. **9 open.**
+
+### Findings
+
+- [ ] **R1 — minor.** *Where:* [developer-guide.md:1950](../../../developer-guide.md#L1950) and [:1788](../../../developer-guide.md#L1788); [enquiry_ops/as_listed.rs:134](../../../../crates/roym_transaction/src/app/enquiry_ops/as_listed.rs#L134) to `:136`; the intents deviation row at [change.md:622](../../changes/roym-intents/change.md#L622).
+  *Problem:* The developer guide says "A malformed `as_listed.variant` is refused by `enquiry.set` with the code `variant-unknown`." This is false. `resolve` calls `consent.validate(…)` and turns a failure into `refusal("as-listed-not-complete", &e.to_string())`. The answer has `data.code = "as-listed-not-complete"`, no `data.reason`, and the text of the error as the message. The code `variant-unknown` is seen only where an enquiry is verified (`EnquiryPayload::validate` on the receiving node). The three other variant refusals of `enquiry.set` do give `data.reason`. Also, line 1788 says an older build "shows a value whose type it does not know as raw code and text". No reader shows attribute values before D5, so that sentence describes code that does not exist.
+  *Failure case:* A client developer sends `variant: "Size L"` to `enquiry.set` and waits for `data.code == "variant-unknown"` as the guide says. It never comes; the client sees `as-listed-not-complete` with a message it cannot match.
+  *Fix:* Prefer the code change, because a client then reads one place for all variant refusals: in `resolve`, map a failed `consent.validate` that is `TransactionError::VariantUnknown` to `as_listed_refusal`-style data (`code` `as-listed-not-complete`, `reason` `variant-unknown`). Add a test row for a malformed id to `enquiry_set_refuses_each_variant_reason`, and a row for it in parity 307. Then the guide sentence is true as `data.reason`; reword it to say so. If you prefer no code change, reword the guide to say that `enquiry.set` answers `as-listed-not-complete` with a message, and that `variant-unknown` is the code of the record check. In both cases, remove "shows a value … as raw code and text" from line 1788, or say it starts with the offering page (D5).
+  *Status:* Open.
+
+- [ ] **R2 — minor.** *Where:* [deferred-backlog.md:598](../../deferred-backlog.md#L598) to `:600` (section 10) and `:669` to `:670` (section 11).
+  *Problem:* The new rows are after a blank line, so they are outside the tables. In section 11 the table ends at `:667`; the blank line `:668` ends it; the two new rows follow as loose text. In section 10 the rows `:595` and `:596` are already cut off from their header on `main` (a double blank line at `:593`), and the three new rows sit after one more blank line (`:597`). A Markdown reader shows the rows as plain text, and a tool that reads a table by its header misses them. The plan (section 7.6) said this exact mistake (D1 R18, R22) is checked before each commit.
+  *Failure case:* The next slice searches the §11 table for "byte cap" and does not find the D4 row.
+  *Fix:* Move the two §11 rows to directly under `:667` with no blank line. In §10, put the three rows directly under the last row of the table that has a header (and remove the blank line at `:593` to `:594`, which also puts the two rows after it back into the table). Check with a table renderer or `awk` that no blank line is left between a table's rows.
+  *Status:* Open.
+
+- [ ] **R3 — minor.** *Where:* [task.md:92](task.md#L92) to `:104` (the D3a component sizes).
+  *Problem:* The "before" column is copied from D2's "after" column, but the "after" column was built in another environment. The two earlier slices built the "before" again at the merge base in the same folder (line 70: "The 'before' values are built at `d634d16e` in the same folder"), and plan section 7.4 and step S0 say the same. The numbers show the mix-up: `conversation`, `profile`, `scheduling` and `web` each "shrink" by 6 to 30 KB, and `transaction` by 74 KB, although D3a adds code. The sentence "the other components shrink a little with the build" does not explain this. The release artifacts on this machine give D2's own numbers for the four unchanged components (`conversation` 1,069,028, `profile` 785,824, `scheduling` 716,776, `web` 311,324, the same as D2's column), and they are larger than D2 for the changed ones (`catalog` 1,306,859, `directory` 1,601,016, `transaction` 2,965,259; these files are older than the last `catalog` commit, so use them only as a hint). So the real `catalog` growth may be about +73 KB (5.9%), not +36 KB, and `transaction` and `directory` grew by about 14 to 17 KB, as the plan expected, instead of shrinking.
+  *Failure case:* A later slice uses the 2.9% as its "before" and thinks it has more room than it has. The "within limit" statement is true, but it is not proven by these numbers.
+  *Fix:* Build `main` and the head with the same toolchain in one `target/` folder (as S0 says), record both columns, and delete the "shrink with the build" sentence. If the new numbers are very different, say so in the status evidence.
+  *Status:* Open.
+
+- [ ] **R4 — minor.** *Where:* [editor_variants.test.ts](../../../../crates/roym_web/ui/src/listings/editor_variants.test.ts) (4 tests); [variants_section.test.ts:33](../../../../crates/roym_web/ui/src/listings/variants_section.test.ts#L33); [contract_variants.rs:193](../../../../crates/roym_web/tests/method_contract/contract_variants.rs#L193) and `:211`; [intent_get_variants.json](../../../../crates/roym_web/tests/method_shapes/intent_get_variants.json).
+  *Problem:* Four tests that the plan names are missing or weaker than named.
+  1. The plan (P3, rule 3, and section 7.1) asks for a Hub test that the variant amounts use the price block's currency, and one that an empty or unknown currency is refused with the existing message. `editor_variants.test.ts` has only EUR. A hard-coded currency or exponent would still pass it (`editor.ts:429` is the code).
+  2. `variants_keep_their_ids_when_a_row_is_added_first` (P2) is now "keeps the ids of the rows when another row is added", which adds a row after the first. It does not test a new row that takes a free `v<n>` when another row holds `v1`, or the taken-id case through the section.
+  3. `thirty_two_variants_save` and `seventeen_attributes_do_not` are one test, and the 17-value case only asserts `-32602`, which any invalid-params error gives. Assert the message (`more than 16 attribute values`).
+  4. `intent_get_variants.json` is byte-identical to `intent_get_found.json` (same md5), because `envelope` is a string. The row proves nothing about the new fields. The values are proved by `intent_set_saves_attributes_and_variants` and parity 306, so the shape file only adds a file.
+  *Failure case:* A change that sends the wrong exponent for JPY or KWD passes all Hub tests; a 17-value error that comes from another cause passes the 17 test.
+  *Fix:* Add the two currency tests (`JPY`, exponent 0, and an unknown currency). Add a section test with two rows where the second label equals the first. Assert the message in the 17 case (and split the test to match the plan, or add a deviation line). Either delete `intent_get_variants.json` and its call in `shapes_catalog.rs`, or make the shape show a parsed envelope so it covers the new fields.
+  *Status:* Open.
+
+- [ ] **R5 — minor.** *Where:* the PR text of #411 ("How it was tested"); plan section 7.2 ("Each new test fails on the old code … note the failure in the PR text").
+  *Problem:* The PR text lists the passing runs, but not that each new test fails on the old code. The plan makes this a duty of the implementer (the D2 review practice). I could not see the proof anywhere (PR text, `status.md`, review file). The test names say what they should catch, and I read the key ones (see "Found correct"), but I did not run old code.
+  *Failure case:* A test that passes on both old and new code goes unseen. R4 point 3 and point 4 are two such cases.
+  *Fix:* In the fix round, run each new Rust and Hub test against the code of the step before it, and write the result in one line each in the PR text (as D2's fix round 1 did in `status.md`). At minimum do the ones that guard a rule that is easy to break: the withdraw test, the automatic acceptance test, `the_existing_refusals_come_first`, and the 306 to 308 parity rows.
+  *Status:* Open.
+
+- [ ] **R6 — minor.** *Where:* [attribute_controls.ts:93](../../../../crates/roym_web/ui/src/listings/attribute_controls.ts#L93) (`Number.parseInt(raw, 10)`).
+  *Problem:* The number control changes what the owner typed without a message. `parseInt("4.5")` is `4`, and `parseInt("1e3")` is `1`. The signed record then holds a value the owner did not write. A value above 2^53 − 1 becomes a double; the node cannot read it as an integer and answers with a raw parse error. (An `<input type="number">` with `step="1"` lets a person type `4.5`; the browser only marks it invalid and still gives the text.)
+  *Failure case:* Bob types `4.5` for "seats" of a taxi listing and saves. The record says 4.
+  *Fix:* Read the text with `Number(raw)`. If it is not a safe integer, refuse with a `ListingInputError` and a new message (`listing-error-attribute-number`, in both `.ftl` files; add it to `catalog.test.ts`), instead of rounding. Add test rows for `4.5`, `1e3` and `9007199254740993`.
+  *Status:* Open.
+
+- [ ] **R7 — minor.** *Where:* [listings.ts:520](../../../../crates/roym_web/ui/src/screens/listings.ts#L520) (`syncVariantPrice`); [editor.ts:429](../../../../crates/roym_web/ui/src/listings/editor.ts#L429).
+  *Problem:* The read-only amount (the lowest kind) is redrawn only when a kind row changes. No handler runs it when the currency changes. `buildSetListingParams` reads the currency again at save time, so the signed amount is right, but the field shows the old text.
+  *Failure case:* Bob writes "Size M" 1200 with the default currency (two decimals, the field shows `1200.00`), then picks a currency with no decimals. The field still shows `1200.00`, and the node signs 1200. The owner reads one price and saves another form of it.
+  *Fix:* Call `syncVariantPrice()` from the currency control's `change` event, and add a test in `screens/listings.test.ts` (change the currency, check the amount text).
+  *Status:* Open.
+
+- [ ] **R8 — minor.** *Where:* [as_listed.rs:68](../../../../crates/roym_core/src/as_listed.rs#L68); [variants.ts:6](../../../../crates/roym_web/ui/src/listings/variants.ts#L6) and [editor.ts:141](../../../../crates/roym_web/ui/src/listings/editor.ts#L141); [taxonomy.ts:118](../../../../crates/roym_web/ui/src/taxonomy/taxonomy.ts#L118); [error.rs:117](../../../../crates/roym_core/src/intent/error.rs#L117).
+  *Problem:* Four small things.
+  1. `intent::variants::MAX_VARIANT_ID_LEN` is an inline path with two `::`. The import clean-up rule asks to import the name.
+  2. `variants.ts` imports `ListingInputError` from `editor.ts`, and `editor.ts` imports `variantParams` from `variants.ts`. This is a cycle. It works today because each side uses the other only inside functions, but a later top-level use breaks at load time.
+  3. `attributeType` in `taxonomy.ts` is exported only for a test (`attribute_controls.test.ts`).
+  4. `TooManyAttributes` says "more than 16 attribute values" also for a variant, whose limit is 8.
+  *Failure case:* 4 shows a wrong limit in the message for a variant with 9 values. The others are code-health only.
+  *Fix:* Import the constant in `as_listed.rs`. Move `ListingInputError` to its own small file (or pass the error type in) to cut the cycle. Move `attributeType` into the test helper, or use it in production code. Carry the limit in the error (`TooManyAttributes { max }`) and print it.
+  *Status:* Open.
+
+- [ ] **R9 — minor.** *Where:* [roym-intents change.md:88](../../changes/roym-intents/change.md#L88) (IN-5) and `:105` (IN-17).
+  *Problem:* The plan (section 3.1) lists IN-5 ("`required_attributes` by type in D3a") and IN-17 (D3a's two bumps) as met by D3a. Their Test cells name no D3a test. Only IN-11 got a D3a entry in this doc.
+  *Failure case:* The traceability check for IN-5 and IN-17 finds no evidence for the D3a part.
+  *Fix:* Add to IN-5: `intent/tests/attributes.rs` (`a_want_may_not_repeat_a_code`, `check_types_reads_variants_and_wants`) and `contract_variants.rs` (`a_want_with_a_wrong_required_value_type_is_refused_on_save`). Add to IN-17: the `catalog` 9 and `transaction` 12 bumps and the parity fixture numbers (`dual_build_parity/fixtures.rs`), with the older-bundle refusals that already run against them.
+  *Status:* Open.
