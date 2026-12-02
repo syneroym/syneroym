@@ -366,3 +366,41 @@ Read AGENTS.md, `session-strategy.md` ("The review file"), this file, the plan a
 Tests: `roym_core` + `roym_catalog` 720; `method_contract` 88; parity 324 passed, 1 skipped; `roym_shop_e2e` 5; Hub 869; `cargo clippy --workspace --all-targets --all-features` clean; nightly fmt; `check-file-lengths`, `check-duplication` (6.66%) and `check-change-docs` pass. Demo story 70 passes with its new size check; the rest of the demo suite flaked on this machine at cross-node card delivery, in a different story on each run (the changed crates are `roym_core`, `roym_catalog` and the Hub; `conversation` and `transaction` are untouched). Each new or changed test was run against the old code first and failed as its item says.
 
 The change docs gained rows in `## Deviations`: the shop doc for the story photo, the two test names, the Hub file layout and the SH-3 evidence. No intents-doc row was needed, because the two `intent.set` fixes restore the behaviour the plan describes.
+
+## Code confirm round 1 — Claude Opus 5.5, 2026-12-02
+
+Checked fix round 1 (DeepSeek V4.1 Flash, the 11 commits `1454b3b3..426905da`) against the findings R1 to R7. I did not change code. CI at `426905da` (`gh pr checks 409`, run `46809376867`, attempt 1): Test 1/6 to 6/6, lints and CLA pass. Playwright E2E failed in one place: 83 + 4 multihop pass, and the demo suite has 12 passed and 1 failed. Story 70 passed both steps, with its new check that the stored JPEG is over 200,000 bytes. The failure is demo story 60, "the giver marks work started": Bob's step card did not arrive within 60 s (`60-roym-step.spec.ts:161`). D2 does not touch the conversation or step path. Story 60 has failed on `main` before, and [PR #410](https://github.com/syneroym/syneroym/pull/410), not merged yet, fixes the conversation delivery and thread-redraw races behind it. I started a re-run of the failed job (attempt 2). The owner asked me to commit before it ended, so its result is not recorded here.
+
+I ran only small targeted tests, after `mise run build:roym` (no test printed "skipping"):
+
+- Hub `images/strip.test.ts`: 7 of 7 pass, the new 1,500,000-byte row included. The whole Hub suite: 869 of 869 with `TZ=UTC` (83 files).
+- `roym_core` `image::`: 29 of 29 pass (27 before, plus the two new PNG rows).
+- `roym_web --test method_contract`: `a_want_with_an_image_is_refused_by_name_before_the_image_check` and `a_want_with_a_blank_shop_address_is_refused_by_name` pass (2 of 2; `both_rpc` checks that the WASM and native answers are equal). The binary has 88 rows, as status.md says.
+
+**Result:** R1 to R7 are confirmed fixed. 2 new minor findings, R8 and R9. **2 open** (0 blocker, 0 major, 2 minor).
+
+### What was checked
+
+- **R1.** `stripRefusedSegments` keeps `[start, end)` ranges and `join` copies them into one `Uint8Array` with `set`. No spread and no `number[]` is left in `strip.ts`. Fill bytes before a marker are kept as before, because a range starts at `markerAt`. A structure the walk cannot read still comes back unchanged. The new row builds a 1,500,000-byte scan without a canvas and compares every byte with the input minus the refused `APP1`. In round 1 the old code threw above about 120,000 bytes, so this row fails on the old code. Story 70 now uploads a 1,600 × 1,200 grainy PNG made by `demo/photo.ts` and asserts the stored JPEG is over 200,000 bytes, so the demo goes through the large-copy path in a real browser. The story input is now a PNG with an `eXIf` block, not a JPEG with an `APP1` block. That is fine: the canvas redraw drops both in the same way, and `strip.test.ts` still covers a refused `APP1`.
+- **R2.** `set` calls `checks::before_signing(&payload, now)` before `image_ops::check_stored`. `before_signing` is pure (`validate`, `validate_times`, the signed-size check), and `write_version` runs it again with the same `now`, so the stored record does not change. The check is in `set` only, so `intent.withdraw` still needs no stored image. One side effect: the record's own refusals now also come before `resolve_principal_and_owner`. So an invalid record on a node with no signing key answers the field refusal, not `signing-not-enrolled`. A valid record still answers `signing-not-enrolled` (parity scenario 37 is unchanged). I accept this order: both answers are correct refusals, and a field refusal is the one the user can act on first.
+- **R3.** `build_payload` calls `addresses_from_profile` only when `conversation_address` is absent, or for an offering whose `shop_address` is absent or blank. This is the pre-D2 rule plus the offering case. `shop_address_for` returns a want's input unchanged, so `""` reaches the kind table and is refused by name. The blank filter now runs only for an offering.
+- **R4.** `scan_png` computes `end` with two `checked_add` calls, and refuses a first chunk that is not `IHDR`. A second `IHDR` is still refused (`size.is_some()`). On the 64-bit native build the wrap row passed before the fix too, as the fix note says. The `checked_add` is what keeps the 32-bit WASM build from trapping; I read it and did not run a wasm32 unit test.
+- **R5.** `system-architecture.md` has no slice name. AGENTS.md names both admit tables and `catalog`'s one method. The new developer-guide part "The image methods" names constants that exist with the stated values: `IMAGE_PART_BYTES` 524,288, `MAX_IMAGE_PARTS` 4, `MAX_IMAGE_BYTES` 2,000,000, `READ_PART_BYTES` 262,144, `DEFAULT_SOURCE_TIMEOUT_MS` 2,000 (used by `shop_call.rs:52`), and `SHOP_CALL_METHODS` with 768 × 1024. Step 1 of "Add a Roym method" states the shared-input rule.
+- **R6.** The shop doc's row now says `buildVerifyBox` moved to `listings/verify_box.ts`, and a new row records the two test names.
+- **R7.** `a_changed_byte_fails_the_hash_check` is gone. `roym_shop_e2e.rs` has 5 rows. The SH-3 cell names the two Hub tests, and both exist and pass.
+- **Status counts.** Hub 869, `method_contract` 88, `roym_shop_e2e` 5 and parity 325 match the test files and the runs above.
+- **The router commit.** `b620ad78` (a test-only change in `crates/router/tests/proxy_call_all.rs`) is now on this branch. It makes the flaky test from round 1 wait up to 5 s for its dead-letter row. The wait still fails when the row never comes, so a real loss is still caught. It is not D2 work and the fix round does not list it. See R9 for its one import.
+
+### Findings
+
+- [ ] **R8 — minor.** *Where:* [photo.ts:7](../../../../crates/substrate/tests/e2e/demo/photo.ts#L7) ("the node's copy of a large scan is exercised"); [e2e README.md:101](../../../../crates/substrate/tests/e2e/README.md#L101); [roym-shop change.md:295](../../changes/roym-shop/change.md#L295).
+  *Problem:* All three say the large photo tests "the node's copy of a large scan". The copy that broke (R1) is the Hub's `stripRefusedSegments` in the browser. The node's header walk reads the scan, but it never had this problem.
+  *Failure case:* A developer changes `strip.ts`, reads that the story covers the node, and does not see that story 70 is the only browser test of a large copy. Or a developer looks for the R1 fix in the node code.
+  *Fix:* In the three places, say "the Hub's copy of a large scan before the upload (`images/strip.ts`)" in place of "the node's copy of a large scan".
+  *Status:* Open.
+
+- [ ] **R9 — minor.** *Where:* [proxy_call_all.rs:209](../../../../crates/router/tests/proxy_call_all.rs#L209) (`tokio::time::sleep(...)`), from `b620ad78`.
+  *Problem:* AGENTS.md's import rule asks for a function to be called through its parent module, with no inline path of several `::` parts. The new line calls `tokio::time::sleep` inline. The sibling file `call_dedup_dispatch.rs:368` and `proxy_harness/mod.rs:48` already use `time::sleep`.
+  *Failure case:* None at run time. The next reader copies the inline form, and the import cleanup the rules ask for is skipped.
+  *Fix:* Add `use tokio::time;` and write `time::sleep(Duration::from_millis(25)).await;`.
+  *Status:* Open.
