@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use syneroym_core::test_constants;
 use syneroym_router::RouteHandler;
+use tokio::time;
 
 mod proxy_harness;
 use proxy_harness::*;
@@ -206,7 +207,7 @@ async fn keyed_call_in_batch_timing_out_within_grace_records_dead_letter() {
         if !dead.is_empty() || Instant::now() >= deadline {
             break dead;
         }
-        tokio::time::sleep(Duration::from_millis(25)).await;
+        time::sleep(Duration::from_millis(25)).await;
     };
     assert_eq!(dead.len(), 1, "expected 1 dead letter, got: {dead:?}");
     assert_eq!(dead[0].idempotency_key, "dead-letter-test-batch-key");
