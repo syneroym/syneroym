@@ -266,6 +266,23 @@ fn a_chunk_past_the_end_is_not_an_image() {
 }
 
 #[test]
+fn a_png_chunk_length_that_wraps_is_not_an_image() {
+    // A length close to `u32::MAX` must not wrap the 32-bit `usize` of the
+    // WASM build; both builds answer the same refusal.
+    let mut png = png_with(&[ihdr(2, 2)]);
+    png.extend_from_slice(&[0xFF, 0xFF, 0xFF, 0xF8, b'I', b'D', b'A', b'T']);
+    assert_eq!(scan(&png), Err(ImageError::NotAnImage));
+}
+
+#[test]
+fn a_png_that_starts_with_another_chunk_is_not_an_image() {
+    // `IHDR` must be first: the sides are read from it before any other
+    // chunk is used.
+    let bytes = png_with(&[png_chunk(b"PLTE", &[0, 0, 0]), ihdr(2, 2), png_chunk(b"IEND", &[])]);
+    assert_eq!(scan(&bytes), Err(ImageError::NotAnImage));
+}
+
+#[test]
 fn a_png_with_no_iend_is_not_an_image() {
     let bytes = png_with(&[ihdr(2, 2), png_chunk(b"IDAT", &[0x78, 0x9C])]);
     assert_eq!(scan(&bytes), Err(ImageError::NotAnImage));

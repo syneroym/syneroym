@@ -216,12 +216,23 @@ const PNG_ALLOWED: &[&[u8; 4]] = &[
 
 fn scan_png(bytes: &[u8], max_side: u32) -> Result<Scanned, ImageError> {
     let mut pos = PNG_SIGNATURE.len();
+    let mut seen_ihdr = false;
     let mut size: Option<(u32, u32)> = None;
     loop {
         let len = usize::try_from(u32_be_at(bytes, pos)?).map_err(|_| ImageError::NotAnImage)?;
         let name = bytes.get(pos + 4..pos + 8).ok_or(ImageError::NotAnImage)?;
         let name: [u8; 4] = name.try_into().map_err(|_| ImageError::NotAnImage)?;
-        let end = pos + 12 + len;
+        // `IHDR` is the first chunk, and it is the only one that gives the
+        // sides, so a file that starts elsewhere is not a PNG.
+        if !seen_ihdr && &name != b"IHDR" {
+            return Err(ImageError::NotAnImage);
+        }
+        // A chunk length of up to `u32::MAX` must not wrap `usize` (32 bits
+        // on the WASM build).
+        let end = pos
+            .checked_add(12)
+            .and_then(|after_header| after_header.checked_add(len))
+            .ok_or(ImageError::NotAnImage)?;
         if end > bytes.len() {
             return Err(ImageError::NotAnImage);
         }
@@ -231,6 +242,7 @@ fn scan_png(bytes: &[u8], max_side: u32) -> Result<Scanned, ImageError> {
                 if size.is_some() || len != 13 {
                     return Err(ImageError::NotAnImage);
                 }
+                seen_ihdr = true;
                 size = Some((u32_be_at(data, 0)?, u32_be_at(data, 4)?));
             }
             b"IEND" => {
