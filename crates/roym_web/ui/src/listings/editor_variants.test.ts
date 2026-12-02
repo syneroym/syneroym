@@ -100,6 +100,28 @@ describe("the listing params with kinds", () => {
     expect(() => buildSetListingParams(form)).toThrow(ListingInputError);
   });
 
+  it("uses the price block's currency for the kind amounts", () => {
+    const form = baseForm();
+    form.price.value.currency = "JPY";
+    form.variants![0].amount = "1200";
+    form.variants![1].amount = "1300";
+    const params = buildSetListingParams(form);
+    const variants = params.variants as Array<Record<string, unknown>>;
+    expect(variants[0]["amount_minor"]).toBe(1200);
+    expect(variants[1]["amount_minor"]).toBe(1300);
+    expect((params.price as Record<string, unknown>)["amount_minor"]).toBe(1200);
+  });
+
+  it("refuses an empty or unknown currency while a kind exists", () => {
+    const empty = baseForm();
+    empty.price.value.currency = "";
+    expect(() => buildSetListingParams(empty)).toThrow(ListingInputError);
+
+    const unknown = baseForm();
+    unknown.price.value.currency = "ZZZ";
+    expect(() => buildSetListingParams(unknown)).toThrow(ListingInputError);
+  });
+
   it("refuses a kind attribute the listing already sets", () => {
     const form = baseForm();
     form.variants = [

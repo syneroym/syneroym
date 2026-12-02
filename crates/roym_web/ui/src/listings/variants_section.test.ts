@@ -40,6 +40,35 @@ describe("the kinds and sizes section", () => {
     expect(codes).toEqual(["v1", "v2"]);
   });
 
+  it("gives a new row the lowest free v<n> when another row already holds one", () => {
+    const section = variantsSection();
+    add(section);
+    const first = section.element.querySelector<HTMLInputElement>(".listing-variant-id")!;
+    first.value = "v2";
+    add(section);
+    const codes = [...section.element.querySelectorAll<HTMLInputElement>(".listing-variant-id")].map(
+      (input) => input.value,
+    );
+    expect(codes).toEqual(["v2", "v1"]);
+  });
+
+  it("gives the second row a v<n> id when its label equals the first's", () => {
+    const section = variantsSection();
+    add(section);
+    add(section);
+    const rows = [...section.element.querySelectorAll(".listing-variant-row")];
+    const firstLabel = rows[0].querySelector<HTMLInputElement>(".listing-variant-label")!;
+    const secondLabel = rows[1].querySelector<HTMLInputElement>(".listing-variant-label")!;
+    firstLabel.value = "Size M";
+    firstLabel.dispatchEvent(new Event("input"));
+    secondLabel.value = "Size M";
+    secondLabel.dispatchEvent(new Event("input"));
+    const codes = [...section.element.querySelectorAll<HTMLInputElement>(".listing-variant-id")].map(
+      (input) => input.value,
+    );
+    expect(codes).toEqual(["size-m", "v1"]);
+  });
+
   it("removes a row", () => {
     const section = variantsSection();
     add(section);
