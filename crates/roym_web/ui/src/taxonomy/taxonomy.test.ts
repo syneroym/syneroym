@@ -3,6 +3,7 @@ import base from "../../../../roym_core/taxonomy/base.json";
 import { activate, activateWith } from "../i18n/i18n";
 import {
   attributeLabel,
+  attributesFor,
   CATEGORY_GROUPS,
   categoryGroupOf,
   categoryLabel,
@@ -126,5 +127,27 @@ describe("taxonomy labels and helpers", () => {
     expect(counted).toBe(totalCategories);
     expect(UNITS.length).toBe(base.units.length);
     expect(PAYMENT_METHODS.length).toBe(base.payment_methods.length);
+  });
+});
+
+describe("attributesFor", () => {
+  it("offers a category's own attributes", () => {
+    expect(attributesFor(["clothing"]).map((a) => a.code)).toEqual(["fabric", "size"]);
+  });
+
+  it("offers a group's attribute on its child", () => {
+    expect(attributesFor(["groceries"]).map((a) => a.code)).toEqual(["diet"]);
+  });
+
+  it("offers a group's attribute on the group itself", () => {
+    expect(attributesFor(["food"]).map((a) => a.code)).toEqual(["diet"]);
+  });
+
+  it("gives each attribute once for two categories", () => {
+    expect(attributesFor(["clothing", "footwear"]).map((a) => a.code)).toEqual(["fabric", "size"]);
+  });
+
+  it("gives none for an unknown code", () => {
+    expect(attributesFor(["handloom"])).toEqual([]);
   });
 });

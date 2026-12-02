@@ -267,3 +267,18 @@ describe("categoryPicker component", () => {
     expect(/[ऀ-ॿ]/.test(firstGroupHeading.textContent ?? "")).toBe(true);
   });
 });
+
+describe("categoryPicker onChange", () => {
+  it("runs after an add and a remove", async () => {
+    await activate("en");
+    const seen: string[][] = [];
+    const picker = categoryPicker({
+      className: "test-picker",
+      max: 8,
+      onChange: (codes) => seen.push([...codes]),
+    });
+    picker.root.querySelector<HTMLButtonElement>('.picker-option[data-code="plumbing"]')!.click();
+    picker.root.querySelector<HTMLButtonElement>(".picker-chip-remove")!.click();
+    expect(seen).toEqual([["plumbing"], []]);
+  });
+});

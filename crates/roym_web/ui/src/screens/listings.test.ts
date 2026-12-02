@@ -350,3 +350,30 @@ describe("listings and their images", () => {
     expect(host.querySelector(".listing-active-note")?.textContent).toContain("shop address");
   });
 });
+
+describe("the listing editor with kinds", () => {
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await activate("en");
+  });
+
+  it("turns the price on and makes the amount read-only when the first kind exists", async () => {
+    stubRpc({ "intent.list": () => ({ intents: [] }) });
+    const host = document.createElement("div");
+    await renderListings(host);
+
+    host.querySelector<HTMLButtonElement>(".listing-variant-add-btn")!.click();
+    const enabled = host.querySelector<HTMLInputElement>(".block-price .block-enabled")!;
+    const amount = host.querySelector<HTMLInputElement>(".price-amount-input")!;
+    expect(enabled.checked).toBe(true);
+    expect(amount.readOnly).toBe(true);
+    expect(host.querySelector(".listing-price-from-lowest")?.textContent).toContain(
+      "From the lowest kind",
+    );
+
+    const rowAmount = host.querySelector<HTMLInputElement>(".listing-variant-amount")!;
+    rowAmount.value = "12.00";
+    rowAmount.dispatchEvent(new Event("input"));
+    expect(amount.value).toBe("12.00");
+  });
+});

@@ -42,6 +42,7 @@ interface ListingPayload {
     quote_valid_secs: number;
     payment_timing?: "before-work" | "after-work" | null;
   } | null;
+  variants?: unknown[];
 }
 
 interface VerifyAnswer {
@@ -113,6 +114,10 @@ export function renderAsListedTap(
     const extension = payload.extension ?? undefined;
     if (extension && manifestFor(extension)?.hooks?.includes("reserve")) {
       panel.textContent = t("as-listed-slot-offering");
+      return;
+    }
+    if (Array.isArray(payload.variants) && payload.variants.length > 0) {
+      panel.textContent = t("as-listed-variant-offering");
       return;
     }
     const price = payload.price;

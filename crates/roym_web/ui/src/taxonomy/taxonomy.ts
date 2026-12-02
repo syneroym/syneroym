@@ -11,23 +11,23 @@ interface RawCategory {
   parent?: string;
 }
 
-interface RawAttributeChoice {
+export interface RawAttributeChoice {
   type: "choice";
   choices: string[];
 }
 
-interface RawAttributeNumber {
+export interface RawAttributeNumber {
   type: "number";
   unit?: string;
 }
 
-interface RawAttributeOther {
+export interface RawAttributeOther {
   type: "yes-no" | "text";
 }
 
-type RawAttributeValue = RawAttributeChoice | RawAttributeNumber | RawAttributeOther;
+export type RawAttributeValue = RawAttributeChoice | RawAttributeNumber | RawAttributeOther;
 
-interface RawAttribute {
+export interface RawAttribute {
   code: string;
   categories: string[];
   value: RawAttributeValue;
@@ -97,6 +97,26 @@ export function isTaxonomyCategory(code: string): boolean {
 
 export function categoryGroupOf(code: string): string | undefined {
   return parentOfChild.get(code);
+}
+
+/// Every attribute a set of categories offers, in taxonomy order and once
+/// each. A child category also offers the attributes of its group.
+export function attributesFor(categories: readonly string[]): RawAttribute[] {
+  const wanted = new Set<string>();
+  for (const code of categories) {
+    wanted.add(code);
+    const parent = parentOfChild.get(code);
+    if (parent) wanted.add(parent);
+  }
+  return taxonomyData.attributes.filter((attribute) =>
+    attribute.categories.some((code) => wanted.has(code)),
+  );
+}
+
+/// The definition of one attribute code, or `undefined` when the taxonomy
+/// does not know it.
+export function attributeType(code: string): RawAttribute | undefined {
+  return taxonomyData.attributes.find((attribute) => attribute.code === code);
 }
 
 export function categoryLabel(code: string): string {

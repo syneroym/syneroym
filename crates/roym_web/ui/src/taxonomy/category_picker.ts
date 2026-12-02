@@ -11,6 +11,8 @@ export interface CategoryPickerOptions {
   className: string;
   max: number;
   selected?: readonly string[];
+  /// Called after each add and remove, with the current codes.
+  onChange?: (codes: string[]) => void;
 }
 
 export interface CategoryPicker {
@@ -117,6 +119,7 @@ export function categoryPicker(opts: CategoryPickerOptions): CategoryPicker {
     closeOptions();
     renderChips();
     renderOptions();
+    opts.onChange?.(Array.from(new Set(selectedCodes)));
   }
 
   function removeCode(code: string) {
@@ -125,6 +128,7 @@ export function categoryPicker(opts: CategoryPickerOptions): CategoryPicker {
       selectedCodes.splice(idx, 1);
       renderChips();
       renderOptions();
+      opts.onChange?.(Array.from(new Set(selectedCodes)));
     }
   }
 

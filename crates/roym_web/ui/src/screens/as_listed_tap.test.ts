@@ -221,3 +221,27 @@ describe("agree as listed tap", () => {
     );
   });
 });
+
+describe("agree as listed on an offering with variants", () => {
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    await activate("en");
+  });
+
+  it("says Ask and sends nothing", async () => {
+    stubRpc({
+      "directory.run-envelope": () => ({ envelope: "{}" }),
+      "intent.verify": () => ({
+        verified: true,
+        payload: { ...PAYLOAD, variants: [{ variant_id: "size-l" }] },
+      }),
+    });
+    const host = document.createElement("div");
+    renderAsListedTap(host, HIT, "run", async () => {});
+    await vi.waitFor(() =>
+      expect(host.textContent).toContain("comes in more than one kind"),
+    );
+    expect(host.querySelector("button.as-listed-send")).toBeNull();
+  });
+});

@@ -13,6 +13,8 @@ import {
 } from "../listings/labels";
 import { publishRefusalWords } from "../directory/membership";
 import { asListedSection } from "../listings/as_listed_section";
+import { attributesSection } from "../listings/attributes_section";
+import { variantsSection } from "../listings/variants_section";
 import { acceptsSection } from "../listings/accepts_section";
 import { imagesSection } from "../listings/images_section";
 import { activeNote, shopAddressField } from "../listings/shop_fields";
@@ -21,6 +23,7 @@ import { cachedImage, rememberImage } from "../images/cache";
 import { localPart, MAX_THUMB_BYTES, readImage } from "../images/read";
 import { checkbox, codeOptions, errText, field, input, refiller, select, text } from "../dom";
 import { codeWord, currentLanguage, messageId, t } from "../i18n/i18n";
+import { currencyMinorExponent, minorToDecimal, toMinorUnits } from "../money";
 import { RECORD_LANGUAGES, textLangSelect } from "../i18n/text_lang";
 import { call, RpcError, refusalCode } from "../rpc";
 import { categoryPicker } from "../taxonomy/category_picker";
@@ -87,6 +90,8 @@ function listingErrorText(err: unknown): string {
     if (code === "image-too-large") return t("listing-error-image-too-large");
     if (code === "image-metadata") return t("listing-error-image-metadata");
     if (code === "image-unknown") return t("listing-error-image-unknown");
+    if (code === "attribute-value") return t("listing-error-attribute-value");
+    if (code === "variant-price") return t("listing-error-variant-price");
   }
   return errText(err);
 }
@@ -426,9 +431,15 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
 
   translationsWrap.append(translationsList, addTranslationBtn);
 
+  const attributes = attributesSection();
+  const variants = variantsSection(() => syncVariantPrice());
   const categories = categoryPicker({
     className: "listing-categories-input",
     max: 8,
+    onChange: (codes) => {
+      attributes.setCategories(codes);
+      variants.setCategories(codes);
+    },
   });
   const address = input(t("listing-placeholder-address"));
   address.className = "listing-address-input";
@@ -446,6 +457,8 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
     field(t("listing-label-summary"), summary),
     translationsWrap,
     field(t("listing-label-categories"), categories.root),
+    attributes.element,
+    variants.element,
     field(t("listing-label-address"), address),
     shop.element,
     field(t("listing-label-status"), status),
@@ -487,13 +500,52 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
   priceFees.className = "price-fees-input";
   const priceTax = checkbox(t("listing-label-tax-included"), false);
   priceTax.box.className = "price-tax-included";
+  const priceFromLowest = text(
+    "p",
+    t("listing-price-from-lowest"),
+    "listing-price-from-lowest",
+  );
+  priceFromLowest.hidden = true;
   price.body.append(
     field(t("listing-label-currency"), priceCurrency),
     field(t("listing-label-model"), priceModel),
     field(t("listing-label-amount"), priceAmount),
+    priceFromLowest,
     field(t("listing-price-fees"), priceFees),
     priceTax.wrap,
   );
+
+  /// While a kind exists, the price is the lowest kind's amount: the owner
+  /// does not type it, and the amount input shows what the node will sign.
+  function syncVariantPrice() {
+    const rows = variants.read();
+    if (rows.length === 0) {
+      priceAmount.readOnly = false;
+      priceFromLowest.hidden = true;
+      return;
+    }
+    price.enabled.checked = true;
+    price.details.open = true;
+    priceAmount.readOnly = true;
+    priceFromLowest.hidden = false;
+    const currency = priceCurrency.value.trim().toUpperCase();
+    const exponent = currencyMinorExponent(currency);
+    if (exponent === undefined) return;
+    let lowest: number | undefined;
+    for (const row of rows) {
+      const raw = row.amount.trim();
+      if (!raw) continue;
+      try {
+        const minor = toMinorUnits(raw, exponent);
+        if (minor !== undefined) {
+          lowest = lowest === undefined ? minor : Math.min(lowest, minor);
+        }
+      } catch {
+        // A half-typed amount shows no price until it is valid.
+      }
+    }
+    if (lowest !== undefined) priceAmount.value = minorToDecimal(lowest, exponent);
+  }
 
   // --- accepts ---
   const accepts = acceptsSection();
@@ -659,6 +711,8 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
           member_of: relMember.value,
         },
       },
+      attributes: attributes.read(),
+      variants: variants.read(),
       service_record: {
         enabled: serviceRecord.enabled.checked,
         value: {
