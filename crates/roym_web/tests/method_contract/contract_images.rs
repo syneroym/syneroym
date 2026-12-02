@@ -13,7 +13,7 @@ pub(crate) use super::fixtures::{jpeg, jpeg_of_size, named, part, put, segment, 
 use super::{
     fixtures::{
         both_rpc, enrol_signing, env, full_offering_params, is_err, resign_bundle, set_and_get,
-        wall_now,
+        wall_now, want_params,
     },
     helpers::{Harness, anon_wire_caller, harness},
 };
@@ -238,6 +238,19 @@ async fn intent_set_refuses_a_reference_that_differs_from_the_stored_image() {
         both_rpc(&h, "intent.set", offering_params("changed-reference", vec![named(&reference)]))
             .await;
     assert_eq!(code(&w), "image-unknown");
+    assert_eq!(w, n);
+}
+
+#[tokio::test]
+async fn a_want_with_a_blank_shop_address_is_refused_by_name() {
+    let h = harness().await;
+    enrol_signing(&h, "catalog").await;
+    let mut want = want_params("want-blank-shop", "Rice", wall_now());
+    want["shop_address"] = json!("");
+
+    let (w, n) = both_rpc(&h, "intent.set", want).await;
+    assert_eq!(code(&w), "field-not-for-kind");
+    assert_eq!(w["error"]["data"]["field"], "shop_address");
     assert_eq!(w, n);
 }
 

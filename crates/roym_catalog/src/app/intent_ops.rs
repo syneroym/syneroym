@@ -403,9 +403,19 @@ async fn build_payload<H: AppHost>(
         Ok(id) => id,
         Err(e) => return Err(Response::internal_error(e.to_string())),
     };
-    let profile = match addresses_from_profile(host).await {
-        Ok(p) => p,
-        Err(e) => return Err(Response::internal_error(e)),
+    // The profile is one sibling call, so it runs only when the input lacks a
+    // value that the profile can supply. A `set` that names both addresses
+    // then needs no working `profile`.
+    let needs_profile = p.conversation_address.is_none()
+        || (p.kind == IntentKind::Offer
+            && p.shop_address.as_deref().is_none_or(|value| value.trim().is_empty()));
+    let profile = if needs_profile {
+        match addresses_from_profile(host).await {
+            Ok(p) => p,
+            Err(e) => return Err(Response::internal_error(e)),
+        }
+    } else {
+        None
     };
     let (profile_conversation, profile_shop) = match profile {
         Some(addresses) => (Some(addresses.conversation), addresses.shop),
@@ -462,13 +472,12 @@ fn shop_address_for(
     input: Option<String>,
     profile: Option<String>,
 ) -> Result<Option<String>, Response> {
-    let input = input.filter(|value| !value.trim().is_empty());
     if kind == IntentKind::Want {
         // A want holds none. A value the caller sent is kept so the kind
         // table refuses it by name, as it does for every other field.
         return Ok(input);
     }
-    match input.or(profile) {
+    match input.filter(|value| !value.trim().is_empty()).or(profile) {
         Some(address) => Ok(Some(address)),
         None => Err(Response::invalid_params(
             "add your shop address to your profile (roymctl roym address prints it)",
