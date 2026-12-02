@@ -15,12 +15,12 @@ use syneroym_rpc::{
     Admission, ConversationDeliveryState, ConversationError, ConversationHost, ConversationMessage,
     ConversationNotifier, DropAnswer, NotifyOutcome,
 };
-use tokio::time;
+use tokio::{task, time};
 
 use super::{test_service, test_service_with, test_store};
 use crate::{
-    ConversationConfig, ConversationService, crypto,
-    crypto::{PrekeyBundle, Session, SessionCrypto, X3dhDoubleRatchetCrypto},
+    ConversationConfig, ConversationService,
+    crypto::{self, Envelope, PrekeyBundle, Session, SessionCrypto, X3dhDoubleRatchetCrypto},
     dag::{
         DELETION_REQUEST_CONTENT_TYPE, REFUSAL_NOTICE_CONTENT_TYPE, deletion_request_body,
         refusal_notice_body,
@@ -314,4 +314,166 @@ async fn direct_message_with_languages_is_stored_and_non_canonical_is_refused() 
 
     let store = service.store_for(SVC).await.unwrap();
     assert!(store.get_message("m:bad-lang").unwrap().is_none());
+}
+
+fn signed_outbound_message(
+    store: &ConversationStore,
+    id: &str,
+    conv: &str,
+    author: &str,
+    body: &[u8],
+) -> StoredMessage {
+    let ident = store.local_identity_or_generate(crypto::generate_identity_bytes).unwrap();
+    let secret: [u8; 32] = ident.sig_secret.as_slice().try_into().unwrap();
+    let key = SigningKey::from_bytes(&secret);
+    let ts = store::now_ms();
+    let sig = envelope::sign(&key, id, conv, author, ts, "text/plain", &[], body);
+    StoredMessage {
+        id: id.to_string(),
+        conversation_id: conv.to_string(),
+        author: author.to_string(),
+        sender_timestamp_ms: ts,
+        received_at_ms: ts,
+        content_type: "text/plain".to_string(),
+        languages: Vec::new(),
+        body: body.to_vec(),
+        signature: sig,
+        outgoing: true,
+        verified: true,
+        state: ConversationDeliveryState::Pending,
+        last_error: None,
+        system: false,
+        entry_id: None,
+        admission: "accepted".to_string(),
+        admission_reason: None,
+        admission_changed_at: None,
+        notify_attempts: 0,
+        next_notify_at: None,
+        report_refusal: false,
+        refused: None,
+        deleted_at: None,
+        restored: false,
+        visible_seq: 1,
+    }
+}
+
+async fn seal_test_envelope(
+    svc: &ConversationService,
+    store: &ConversationStore,
+    from: &str,
+    to: &str,
+    conv_id: &str,
+    msg_id: &str,
+    body: &[u8],
+) -> Envelope {
+    let msg = signed_outbound_message(store, msg_id, conv_id, from, body);
+    let value = svc.sealed_envelope(from, store, to, &msg).await.unwrap();
+    serde_json::from_value(value).unwrap()
+}
+
+struct TestPair {
+    svc_a: Arc<ConversationService>,
+    store_a: Arc<ConversationStore>,
+    svc_b: Arc<ConversationService>,
+    store_b: Arc<ConversationStore>,
+    _dir_a: tempfile::TempDir,
+    _dir_b: tempfile::TempDir,
+}
+
+async fn setup_pair() -> TestPair {
+    let dir_a = tempfile::tempdir().unwrap();
+    let dir_b = tempfile::tempdir().unwrap();
+    let svc_a = test_service(dir_a.path()).await;
+    let svc_b = test_service(dir_b.path()).await;
+    let store_a = svc_a.store_for("svc:a").await.unwrap();
+    let store_b = svc_b.store_for("svc:b").await.unwrap();
+
+    // Establish session A -> B.
+    let bundle_b_bytes = svc_b.prekey_bundle("svc:b", "svc:a").await.unwrap();
+    let bundle_b: PrekeyBundle = serde_json::from_slice(&bundle_b_bytes).unwrap();
+    let s_ab = svc_a.crypto.begin_session(&store_a, "svc:a", "svc:b", &bundle_b).await.unwrap();
+    svc_a.crypto.commit(&store_a, &s_ab).await.unwrap();
+
+    TestPair { svc_a, store_a, svc_b, store_b, _dir_a: dir_a, _dir_b: dir_b }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn concurrent_send_and_receive_never_desynchronizes_ratchet() {
+    let pair = setup_pair().await;
+    let (svc_a, store_a, svc_b, store_b) = (pair.svc_a, pair.store_a, pair.svc_b, pair.store_b);
+    let conv_ab = derive_conversation_id("svc:a", "svc:b");
+    let conv_ba = derive_conversation_id("svc:b", "svc:a");
+
+    let e_a1 = seal_test_envelope(&svc_a, &store_a, "svc:a", "svc:b", &conv_ab, "a1", b"a1").await;
+    svc_b.peer_deliver_impl("svc:b", "svc:a", e_a1).await.unwrap();
+
+    // B replies with r2 (so A steps to a new receiving ratchet) and prepares p.
+    let e_r2 = seal_test_envelope(&svc_b, &store_b, "svc:b", "svc:a", &conv_ba, "r2", b"r2").await;
+    svc_a.peer_deliver_impl("svc:a", "svc:b", e_r2).await.unwrap();
+    let e_p = seal_test_envelope(&svc_b, &store_b, "svc:b", "svc:a", &conv_ba, "p", b"p").await;
+
+    // Pause A between decrypting p and committing it, then start an outbound seal
+    // on A.
+    let (entered, release) = svc_a.arm_after_decrypt_pause("svc:a");
+    let svc_a_recv = Arc::clone(&svc_a);
+    let recv_task =
+        tokio::spawn(async move { svc_a_recv.peer_deliver_impl("svc:a", "svc:b", e_p).await });
+    entered.await.unwrap();
+
+    let svc_a_send = Arc::clone(&svc_a);
+    let store_a_send = Arc::clone(&store_a);
+    let m_mf = signed_outbound_message(&store_a, "mf", &conv_ab, "svc:a", b"mf");
+    let send_task = tokio::spawn(async move {
+        svc_a_send.sealed_envelope("svc:a", &store_a_send, "svc:b", &m_mf).await
+    });
+    task::yield_now().await;
+    time::sleep(Duration::from_millis(20)).await;
+    assert!(!send_task.is_finished(), "per-peer session lock must block outbound sealing");
+
+    let _ = release.send(());
+    let (mf_res, p_res) = tokio::join!(send_task, recv_task);
+    let e_mf: Envelope = serde_json::from_value(mf_res.unwrap().unwrap()).unwrap();
+    p_res.unwrap().unwrap();
+
+    svc_b.peer_deliver_impl("svc:b", "svc:a", e_mf).await.unwrap();
+
+    // Later A -> B and B -> A messages must both decrypt cleanly.
+    let e_adv =
+        seal_test_envelope(&svc_a, &store_a, "svc:a", "svc:b", &conv_ab, "adv", b"adv").await;
+    svc_b.peer_deliver_impl("svc:b", "svc:a", e_adv).await.unwrap();
+
+    let e_garden =
+        seal_test_envelope(&svc_b, &store_b, "svc:b", "svc:a", &conv_ba, "garden", b"garden").await;
+    svc_a.peer_deliver_impl("svc:a", "svc:b", e_garden).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn concurrent_inbound_deliveries_preserve_ratchet_state() {
+    let pair = setup_pair().await;
+    let (svc_a, store_a, svc_b) = (pair.svc_a, pair.store_a, pair.svc_b);
+    let conv_ab = derive_conversation_id("svc:a", "svc:b");
+
+    let e1 = seal_test_envelope(&svc_a, &store_a, "svc:a", "svc:b", &conv_ab, "m1", b"m1").await;
+    let e2 = seal_test_envelope(&svc_a, &store_a, "svc:a", "svc:b", &conv_ab, "m2", b"m2").await;
+    let e3 = seal_test_envelope(&svc_a, &store_a, "svc:a", "svc:b", &conv_ab, "m3", b"m3").await;
+
+    // Pause B after decrypting m2 (out of order, so m1 needs its skipped key) and
+    // start m1.
+    let (entered, release) = svc_b.arm_after_decrypt_pause("svc:b");
+    let svc_b2 = Arc::clone(&svc_b);
+    let d2 = tokio::spawn(async move { svc_b2.peer_deliver_impl("svc:b", "svc:a", e2).await });
+    entered.await.unwrap();
+
+    let svc_b1 = Arc::clone(&svc_b);
+    let d1 = tokio::spawn(async move { svc_b1.peer_deliver_impl("svc:b", "svc:a", e1).await });
+    task::yield_now().await;
+    time::sleep(Duration::from_millis(20)).await;
+    assert!(!d1.is_finished(), "per-peer session lock must serialize inbound deliveries");
+
+    let _ = release.send(());
+    let (r1, r2) = tokio::join!(d1, d2);
+    r1.unwrap().unwrap();
+    r2.unwrap().unwrap();
+
+    svc_b.peer_deliver_impl("svc:b", "svc:a", e3).await.unwrap();
 }
