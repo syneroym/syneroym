@@ -376,4 +376,22 @@ describe("the listing editor with kinds", () => {
     rowAmount.dispatchEvent(new Event("input"));
     expect(amount.value).toBe("12.00");
   });
+
+  it("redraws the amount when the currency changes", async () => {
+    stubRpc({ "intent.list": () => ({ intents: [] }) });
+    const host = document.createElement("div");
+    await renderListings(host);
+
+    host.querySelector<HTMLButtonElement>(".listing-variant-add-btn")!.click();
+    const rowAmount = host.querySelector<HTMLInputElement>(".listing-variant-amount")!;
+    rowAmount.value = "1200";
+    rowAmount.dispatchEvent(new Event("input"));
+    const amount = host.querySelector<HTMLInputElement>(".price-amount-input")!;
+    expect(amount.value).toBe("1200.00");
+
+    const currency = host.querySelector<HTMLInputElement>(".price-currency-input")!;
+    currency.value = "JPY";
+    currency.dispatchEvent(new Event("change"));
+    expect(amount.value).toBe("1200");
+  });
 });

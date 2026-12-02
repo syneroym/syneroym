@@ -546,6 +546,7 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
     }
     if (lowest !== undefined) priceAmount.value = minorToDecimal(lowest, exponent);
   }
+  priceCurrency.addEventListener("change", syncVariantPrice);
 
   // --- accepts ---
   const accepts = acceptsSection();
