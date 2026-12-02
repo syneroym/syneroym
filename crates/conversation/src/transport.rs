@@ -3,30 +3,31 @@
 
 use std::{fmt, time::Duration};
 
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use ed25519_dalek::{SigningKey, VerifyingKey};
-use rusqlite::Transaction;
 use syneroym_rpc::{
     Admission, CallOrigin, CallerContext, ConversationError, Delivery, DepositTicket,
     NotifyOutcome, ProxyError, ProxyProtocol, ProxyRequest,
 };
 use tokio::time;
+use tracing::warn;
 
+use self::ingest::{
+    PersistedIngest, apply_incoming_group_key, ingest_system_content, parse_and_validate_group_key,
+};
 #[cfg(feature = "test-support")]
 use crate::test_support;
 use crate::{
     ConversationService,
     crypto::{self, Envelope, PrekeyBundle, Session},
-    dag::{
-        DELETION_REQUEST_CONTENT_TYPE, GROUP_KEY_CONTENT_TYPE, GroupKeyPayload,
-        REFUSAL_NOTICE_CONTENT_TYPE,
-    },
+    dag::{DELETION_REQUEST_CONTENT_TYPE, REFUSAL_NOTICE_CONTENT_TYPE},
     envelope::{self, DeliveryPayload},
     ids::derive_conversation_id,
     store::{ConversationStore, StoreError, StoredMessage, now_ms},
 };
 
 mod group_sync;
+mod ingest;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
@@ -152,22 +153,13 @@ impl ConversationService {
         proxy.deliver_or_deposit(request, max_wait_secs).await.map_err(classify)
     }
 
-    /// The session to encrypt on: the stored one, or a new one built from
-    /// the peer's prekey bundle.
-    async fn session_to_peer(
+    /// Fetches and parses the peer's prekey bundle over the network (without
+    /// holding any session lock).
+    async fn fetch_peer_bundle(
         &self,
         svc: &str,
-        store: &ConversationStore,
         peer_address: &str,
-    ) -> Result<Session, Disposition> {
-        let existing = self
-            .crypto
-            .session_for(store, svc, peer_address)
-            .await
-            .map_err(|_| Disposition::Retry)?;
-        if let Some(session) = existing {
-            return Ok(session);
-        }
+    ) -> Result<PrekeyBundle, Disposition> {
         let bundle_json = match self
             .call_peer(svc, peer_address, "prekey-bundle", serde_json::json!({}), None, None)
             .await
@@ -176,13 +168,8 @@ impl ConversationService {
             Err(Disposition::Delivered) => return Err(Disposition::Retry),
             Err(other) => return Err(other),
         };
-        let bundle: PrekeyBundle = serde_json::from_value(bundle_json).map_err(|_| {
+        serde_json::from_value(bundle_json).map_err(|_| {
             Disposition::Terminal("peer returned an undecodable prekey bundle".to_string())
-        })?;
-        self.crypto.begin_session(store, svc, peer_address, &bundle).await.map_err(|_| {
-            Disposition::Terminal(
-                "could not establish a session from the peer's bundle".to_string(),
-            )
         })
     }
 
@@ -207,7 +194,48 @@ impl ConversationService {
         {
             return Ok(env_json);
         }
-        let mut session = self.session_to_peer(svc, store, peer_address).await?;
+
+        let lock = self.peer_session_lock(svc, peer_address);
+        let mut guard = lock.lock().await;
+        let existing = self
+            .crypto
+            .session_for(store, svc, peer_address)
+            .await
+            .map_err(|_| Disposition::Retry)?;
+        let mut session = match existing {
+            Some(s) => s,
+            None => {
+                // Release the lock across the network call so inbound messages
+                // from this peer do not stall behind it, then re-check on
+                // re-entry in case an inbound PreKey established the session.
+                drop(guard);
+                let bundle = self.fetch_peer_bundle(svc, peer_address).await?;
+                guard = lock.lock().await;
+                match self
+                    .crypto
+                    .session_for(store, svc, peer_address)
+                    .await
+                    .map_err(|_| Disposition::Retry)?
+                {
+                    Some(s) => s,
+                    None => self
+                        .crypto
+                        .begin_session(store, svc, peer_address, &bundle)
+                        .await
+                        .map_err(|_| {
+                            Disposition::Terminal(
+                                "could not establish a session from the peer's bundle".to_string(),
+                            )
+                        })?,
+                }
+            }
+        };
+        if let Some(bytes) = store.outbound_envelope(&msg.id).map_err(|_| Disposition::Retry)?
+            && let Ok(env_json) = serde_json::from_slice(&bytes)
+        {
+            return Ok(env_json);
+        }
+
         let payload = DeliveryPayload {
             message_id: msg.id.clone(),
             conversation_id: msg.conversation_id.clone(),
@@ -227,6 +255,7 @@ impl ConversationService {
         self.crypto.commit(store, &session).await.map_err(|_| Disposition::Retry)?;
         let bytes = serde_json::to_vec(&env_json).map_err(|_| Disposition::Retry)?;
         store.put_outbound_envelope(&msg.id, &bytes).map_err(|_| Disposition::Retry)?;
+        drop(guard);
         Ok(env_json)
     }
 
@@ -240,6 +269,8 @@ impl ConversationService {
         store: &ConversationStore,
         peer_address: &str,
     ) {
+        let lock = self.peer_session_lock(svc, peer_address);
+        let _guard = lock.lock().await;
         if let Ok(Some(session)) = self.crypto.session_for(store, svc, peer_address).await
             && !session.peer_has_replied()
         {
@@ -331,15 +362,24 @@ impl ConversationService {
             return Err(ConversationError::QuotaExceeded);
         }
 
-        let mut session = self
-            .crypto
-            .session_for_envelope(store, env)
-            .await
-            .map_err(|_| ConversationError::PermissionDenied)?;
-        let payload = self
-            .crypto
-            .decrypt(&mut session, env)
-            .map_err(|_| ConversationError::PermissionDenied)?;
+        let mut session = self.crypto.session_for_envelope(store, env).await.map_err(|e| {
+            warn!(
+                service = svc,
+                sender = %env.sender_address,
+                error = %e,
+                "inbound envelope refused during session lookup"
+            );
+            ConversationError::PermissionDenied
+        })?;
+        let payload = self.crypto.decrypt(&mut session, env).map_err(|e| {
+            warn!(
+                service = svc,
+                sender = %env.sender_address,
+                error = %e,
+                "inbound envelope refused during decryption"
+            );
+            ConversationError::PermissionDenied
+        })?;
 
         let author = payload.author.clone();
 
@@ -401,14 +441,24 @@ impl ConversationService {
             self.store_for(svc).await.map_err(|e| ConversationError::Internal(e.to_string()))?;
         let now = now_ms();
 
+        // Hold the per-peer session lock only across verify + persist so the
+        // ratchet read-modify-write cannot race with outbound sealing, then
+        // drop it before calling out to group replay or app admission.
+        let lock = self.peer_session_lock(svc, &env.sender_address);
+        let guard = lock.lock().await;
         let (session, payload, author) =
             self.verify_incoming_envelope(svc, &store, &env, now).await?;
-        self.ingest_verified(svc, &store, payload, &author, Some(&session), now).await
+        let persisted =
+            self.persist_verified(svc, &store, payload, &author, Some(&session), now).await?;
+        drop(guard);
+
+        self.finish_ingest(svc, &store, persisted, now).await
     }
 
     /// Everything after the signature check: size bounds, storage, the
     /// question to the app and the receipt. `session` is `None` only for the
     /// test hook, which has no encrypted channel to advance.
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) async fn ingest_verified(
         &self,
         svc: &str,
@@ -418,6 +468,19 @@ impl ConversationService {
         session: Option<&Session>,
         now: i64,
     ) -> Result<DeliveryAck, ConversationError> {
+        let persisted = self.persist_verified(svc, store, payload, author, session, now).await?;
+        self.finish_ingest(svc, store, persisted, now).await
+    }
+
+    async fn persist_verified(
+        &self,
+        svc: &str,
+        store: &ConversationStore,
+        payload: DeliveryPayload,
+        author: &str,
+        session: Option<&Session>,
+        now: i64,
+    ) -> Result<PersistedIngest, ConversationError> {
         // Apply per-conversation bounds on the receive path. The same
         // limits `send` enforces for outgoing messages must hold for
         // incoming ones — an unchecked peer can otherwise write unbounded
@@ -447,8 +510,8 @@ impl ConversationService {
             .queue()
             .transaction(|tx, _txq| {
                 if let Some(key_payload) = &group_key {
-                    let session = session
-                        .ok_or_else(|| anyhow::anyhow!("a group key needs an encrypted session"))?;
+                    let session =
+                        session.ok_or_else(|| anyhow!("a group key needs an encrypted session"))?;
                     group_id_to_apply = Some(apply_incoming_group_key(
                         tx,
                         author,
@@ -490,28 +553,47 @@ impl ConversationService {
                 }
             })?;
 
-        if let Some(target_id) = deleted_target {
-            self.announce(svc, "conversation.message", &payload.conversation_id, Some(&target_id));
+        Ok(PersistedIngest {
+            message_id: payload.message_id,
+            conversation_id: payload.conversation_id,
+            group_id_to_apply,
+            is_group_key,
+            is_system,
+            inserted,
+            deleted_target,
+            refused_target,
+        })
+    }
+
+    async fn finish_ingest(
+        &self,
+        svc: &str,
+        store: &ConversationStore,
+        p: PersistedIngest,
+        now: i64,
+    ) -> Result<DeliveryAck, ConversationError> {
+        if let Some(target_id) = p.deleted_target {
+            self.announce(svc, "conversation.message", &p.conversation_id, Some(&target_id));
         }
-        if let Some(target_id) = refused_target {
-            self.announce(svc, "conversation.delivery", &payload.conversation_id, Some(&target_id));
+        if let Some(target_id) = p.refused_target {
+            self.announce(svc, "conversation.delivery", &p.conversation_id, Some(&target_id));
         }
 
-        if is_group_key {
-            if let Some(gid) = group_id_to_apply {
+        if p.is_group_key {
+            if let Some(gid) = p.group_id_to_apply {
                 self.apply_pending_entries(store, svc, &gid).await;
             }
-            return Ok(DeliveryAck { message_id: payload.message_id, refused: None });
+            return Ok(DeliveryAck { message_id: p.message_id, refused: None });
         }
 
-        if is_system {
-            return Ok(DeliveryAck { message_id: payload.message_id, refused: None });
+        if p.is_system {
+            return Ok(DeliveryAck { message_id: p.message_id, refused: None });
         }
 
         let refused_out =
-            self.resolve_delivery_admission(store, svc, &payload.message_id, inserted, now).await;
+            self.resolve_delivery_admission(store, svc, &p.message_id, p.inserted, now).await;
 
-        Ok(DeliveryAck { message_id: payload.message_id, refused: refused_out })
+        Ok(DeliveryAck { message_id: p.message_id, refused: refused_out })
     }
 
     async fn resolve_delivery_admission(
@@ -567,116 +649,6 @@ impl ConversationService {
     }
 }
 
-/// Parses and validates a `deliver` payload's group-key envelope, if its
-/// content type marks it as one — `None` covers the (usual) plain-message
-/// case.
-fn parse_and_validate_group_key(
-    svc: &str,
-    author: &str,
-    payload: &DeliveryPayload,
-) -> Result<Option<GroupKeyPayload>, ConversationError> {
-    if payload.content_type != GROUP_KEY_CONTENT_TYPE {
-        return Ok(None);
-    }
-    let key_payload: GroupKeyPayload = serde_json::from_slice(&payload.body).map_err(|e| {
-        ConversationError::InvalidArgument(format!("invalid group key payload: {e}"))
-    })?;
-    // Sender must be the owner of the group declared in the payload
-    if author != key_payload.owner {
-        return Err(ConversationError::PermissionDenied);
-    }
-    // Recipient (this service) must be in the member roster distributed by the
-    // owner
-    if !key_payload.members.contains(&svc.to_string()) {
-        return Err(ConversationError::PermissionDenied);
-    }
-    // Epoch must be >= 1
-    if key_payload.epoch == 0 {
-        return Err(ConversationError::InvalidArgument("invalid epoch".to_string()));
-    }
-    Ok(Some(key_payload))
-}
-
-/// Applies one validated incoming group-key message inside the caller's
-/// transaction: records the epoch key, seeds `group_members` rows so this
-/// service can send/verify before the corresponding membership DAG entries
-/// have synced, and bumps the conversation's epoch floor. Returns the
-/// group id, for the caller to replay any DAG entries that were waiting on
-/// this epoch.
-fn apply_incoming_group_key(
-    tx: &Transaction<'_>,
-    author: &str,
-    svc: &str,
-    peer_sig_key: &[u8; 32],
-    my_vk: [u8; 32],
-    key_payload: &GroupKeyPayload,
-    now: i64,
-) -> anyhow::Result<String> {
-    let shell = ConversationStore::get_or_create_group_shell(
-        tx,
-        &key_payload.group_id,
-        &key_payload.owner,
-        key_payload.epoch,
-        now,
-    )?;
-    // If group already existed, owner must match
-    if shell.owner_address.as_deref() != Some(&key_payload.owner) {
-        return Err(anyhow::anyhow!("group owner mismatch"));
-    }
-    // Epoch must not jump backwards or unreasonably ahead of shell's current epoch
-    if key_payload.epoch > shell.current_epoch + 100 {
-        return Err(anyhow::anyhow!("epoch jump too large"));
-    }
-    tx.execute(
-        "INSERT INTO group_epochs (conversation_id, epoch, key, created_at) VALUES (?1, ?2, ?3, \
-         ?4) ON CONFLICT(conversation_id, epoch) DO NOTHING",
-        rusqlite::params![
-            key_payload.group_id,
-            key_payload.epoch as i64,
-            key_payload.key.as_slice(),
-            now,
-        ],
-    )?;
-    // Seed `group_members` so this service can send/verify before the
-    // corresponding membership DAG entries have synced — but with each
-    // row's *real* `joined_epoch`, not a hardcoded 1. The owner is the
-    // one exception: it is always the group's epoch-1 founder by
-    // construction (`create_group_impl`), regardless of which key
-    // message a receiver happens to learn it from. Getting another
-    // member's `joined_epoch` wrong here is exactly what made a
-    // genesis entry's `member_list_hash` disagree at every receiver
-    // that had already seen a later epoch's key message — the seeded
-    // row falsely counted as a member since epoch 1.
-    for m in &key_payload.members {
-        if m != svc && m != author {
-            tx.execute(
-                "INSERT INTO group_members (conversation_id, member_address, sig_key, \
-                 joined_epoch, removed_epoch) VALUES (?1, ?2, zeroblob(32), ?3, NULL) ON \
-                 CONFLICT(conversation_id, member_address) DO NOTHING",
-                rusqlite::params![key_payload.group_id, m, key_payload.epoch as i64],
-            )?;
-        }
-    }
-    tx.execute(
-        "INSERT INTO group_members (conversation_id, member_address, sig_key, joined_epoch, \
-         removed_epoch) VALUES (?1, ?2, ?3, 1, NULL) ON CONFLICT(conversation_id, member_address) \
-         DO UPDATE SET sig_key = excluded.sig_key",
-        rusqlite::params![key_payload.group_id, author, peer_sig_key.as_slice()],
-    )?;
-    tx.execute(
-        "INSERT INTO group_members (conversation_id, member_address, sig_key, joined_epoch, \
-         removed_epoch) VALUES (?1, ?2, ?3, ?4, NULL) ON CONFLICT(conversation_id, \
-         member_address) DO UPDATE SET sig_key = excluded.sig_key",
-        rusqlite::params![key_payload.group_id, svc, my_vk.as_slice(), key_payload.epoch as i64],
-    )?;
-    tx.execute(
-        "UPDATE conversations SET current_epoch = MAX(current_epoch, ?1), last_activity = ?2 \
-         WHERE id = ?3",
-        rusqlite::params![key_payload.epoch as i64, now, key_payload.group_id],
-    )?;
-    Ok(key_payload.group_id.clone())
-}
-
 /// Mirrors `syneroym_router::proxy_outbox::disposition_of`: not
 /// re-derived independently, adapted to this crate's own `Disposition`.
 pub(super) fn classify(error: ProxyError) -> Disposition {
@@ -717,41 +689,4 @@ pub(super) fn classify(error: ProxyError) -> Disposition {
         | ProxyError::Callee { .. } => Disposition::Terminal("callee refused".to_string()),
         ProxyError::Internal(_) => Disposition::Retry,
     }
-}
-
-fn ingest_system_content(
-    tx: &Transaction<'_>,
-    payload: &DeliveryPayload,
-    author: &str,
-    is_system: bool,
-    now: i64,
-) -> Result<(Option<String>, Option<String>)> {
-    if is_system {
-        tx.execute(
-            "UPDATE messages SET system = 1, admission = 'accepted' WHERE id = ?1",
-            rusqlite::params![payload.message_id],
-        )?;
-    }
-    let deleted_target = if payload.content_type == DELETION_REQUEST_CONTENT_TYPE {
-        ConversationStore::handle_inbound_deletion_request(
-            tx,
-            &payload.conversation_id,
-            author,
-            &payload.body,
-            now,
-        )?
-    } else {
-        None
-    };
-    let refused_target = if payload.content_type == REFUSAL_NOTICE_CONTENT_TYPE {
-        ConversationStore::handle_inbound_refusal_notice(
-            tx,
-            &payload.conversation_id,
-            author,
-            &payload.body,
-        )?
-    } else {
-        None
-    };
-    Ok((deleted_target, refused_target))
 }

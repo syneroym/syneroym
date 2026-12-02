@@ -56,6 +56,8 @@ pub struct ConversationConfig {
 #[cfg(any(test, feature = "test-support"))]
 pub type AnnounceProbe = Box<dyn Fn(&str, &str) + Send + Sync>;
 
+type PeerSessionLockMap = HashMap<(String, String), Weak<TokioMutex<()>>>;
+
 pub struct ConversationService {
     storage_provider: Arc<dyn StorageProvider>,
     key_store: Arc<KeyStore>,
@@ -74,6 +76,7 @@ pub struct ConversationService {
     max_clock_skew_secs: u64,
     stores: Mutex<HashMap<String, Arc<ConversationStore>>>,
     open_lock: TokioMutex<()>,
+    session_locks: Mutex<PeerSessionLockMap>,
     default_notifier: RwLock<Weak<dyn ConversationNotifier>>,
     service_notifiers: Mutex<HashMap<String, Weak<dyn ConversationNotifier>>>,
     #[cfg(any(test, feature = "test-support"))]
@@ -114,6 +117,7 @@ impl ConversationService {
             conversation_config: config.store,
             stores: Mutex::new(HashMap::new()),
             open_lock: TokioMutex::new(()),
+            session_locks: Mutex::new(HashMap::new()),
             default_notifier: RwLock::new(empty_notifier()),
             service_notifiers: Mutex::new(HashMap::new()),
             #[cfg(any(test, feature = "test-support"))]
@@ -129,6 +133,22 @@ impl ConversationService {
 
     pub fn set_event_bus(&self, bus: Arc<EventBus>) {
         let _ = self.event_bus.set(bus);
+    }
+
+    /// Serialises read-modify-write cycles on one `(service, peer)` Olm
+    /// session row across outbound sealing, session cleanup, and inbound
+    /// delivery so concurrent tasks cannot overwrite each other's ratchet
+    /// state.
+    pub(crate) fn peer_session_lock(&self, svc: &str, peer_address: &str) -> Arc<TokioMutex<()>> {
+        let mut map = self.session_locks.lock().expect("session_locks lock poisoned");
+        let key = (svc.to_string(), peer_address.to_string());
+        if let Some(existing) = map.get(&key).and_then(Weak::upgrade) {
+            return existing;
+        }
+        map.retain(|_, w| w.strong_count() > 0);
+        let lock = Arc::new(TokioMutex::new(()));
+        map.insert(key, Arc::downgrade(&lock));
+        lock
     }
 
     #[cfg(test)]
