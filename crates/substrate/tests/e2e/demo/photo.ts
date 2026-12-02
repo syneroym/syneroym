@@ -4,7 +4,8 @@ import * as zlib from 'node:zlib';
 // binary: a smooth colour field with fine grain gives a JPEG of a few hundred
 // kilobytes, the size of a phone photo. The picture is bigger than a small
 // PNG on purpose, so the browser's own JPEG is a real photo size and the
-// node's copy of a large scan is exercised. It also carries an `eXIf` chunk,
+// Hub's copy of a large scan before the upload (`images/strip.ts`) is
+// exercised. It also carries an `eXIf` chunk,
 // so the story can check that the stored bytes hold no such marker.
 
 const WIDTH = 1600;

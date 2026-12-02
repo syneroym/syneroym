@@ -292,8 +292,9 @@ add to the D2 rows above; none of them edits an earlier row.
 - **SH-18: story 70's photo is drawn at test time.** `demo/photo.ts` builds a
   1,600 × 1,200 PNG with fine grain and an `eXIf` GPS block, in place of the
   5,461-byte `assets/kurta.jpg`. The browser's JPEG of it is several hundred
-  kilobytes, so the story covers a real photo size and the node's copy of a
-  large scan. The story asserts the stored image is over 200,000 bytes.
+  kilobytes, so the story covers a real photo size and the Hub's copy of a
+  large scan before the upload (`images/strip.ts`). The story asserts the
+  stored image is over 200,000 bytes.
 
 ## Close-out
 

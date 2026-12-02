@@ -98,7 +98,8 @@ The shop story's sample photo is drawn by the project at test time
 (`demo/photo.ts`): a 1,600 × 1,200 PNG of a smooth colour field with fine grain,
 and an `eXIf` chunk that holds a GPS position. The browser's own JPEG of it is
 several hundred kilobytes, the size of a phone photo, so the story exercises
-the node's copy of a large scan and not only a small picture. The story
+the Hub's copy of a large scan before the upload (`images/strip.ts`) and not
+only a small picture. The story
 uploads it and checks that the bytes the node stores are over 200,000 bytes,
 hold no `Exif` and hold no XMP marker, so the browser's redraw step is the
 thing under test.
