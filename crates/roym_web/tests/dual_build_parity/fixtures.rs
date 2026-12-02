@@ -97,6 +97,7 @@ pub(crate) fn full_offering_params(slug: &str, title: &str) -> Value {
         "summary": "Neat hedges, fortnightly.",
         "categories": ["gardening", "outdoor"],
         "conversation_address": "did:key:zListingOwnerConv",
+        "shop_address": did_for_service("catalog"),
         "extension": { "id": "scheduling", "version": 1 },
         "booking": {
             "lead_time_secs": 3600,
@@ -152,8 +153,8 @@ pub(crate) fn expected_schema_version(service: &str) -> u32 {
         "transaction" => 11,
         "directory" => 8,
         "conversation" => 6,
-        "catalog" => 7,
-        "profile" => 3,
+        "catalog" => 8,
+        "profile" => 4,
         "scheduling" => 3,
         _ => 1,
     }
@@ -737,3 +738,5 @@ pub(crate) fn peer_signed_request_with_identity(
     let record_id = env.record_id().unwrap();
     (peer_did, record_id, env_json)
 }
+
+pub(crate) use super::image_fixtures::*;

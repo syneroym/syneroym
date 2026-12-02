@@ -330,7 +330,7 @@ test.describe('Roym Hub', () => {
     await page.waitForLoadState('networkidle');
     await loginWithDelegatedKey(page);
 
-    await saveProfile(page, 'Alice In E2E', 'iroh://alice-e2e-test-address');
+    await saveProfile(page, 'Alice In E2E', 'iroh://alice-e2e-test-address', 'iroh://alice-e2e-shop');
   });
 
   test('6. contacts tab: adding a contact displays it in contacts list', async ({ page }) => {
@@ -395,6 +395,7 @@ test.describe('Roym Hub', () => {
     await page.locator('.block-booking .block-enabled').check();
     await page.locator('.block-service .block-enabled').check();
 
+    await page.locator('.listing-shop-address-input').fill('iroh://e2e-shop');
     await page.locator('.save-listing').click();
     await expect(page.locator('.listing-save-result')).toContainText('Saved int_', { timeout: 15_000 });
 
@@ -519,6 +520,7 @@ test.describe('Roym Hub', () => {
     await page.locator('.listing-title-input').fill(`${evil} cleaning`);
     await page.locator('.block-price .block-enabled').check();
     await page.locator('.price-amount-input').fill('10');
+    await page.locator('.listing-shop-address-input').fill('iroh://e2e-shop');
     await page.locator('.save-listing').click();
     await expect(page.locator('.listing-save-result')).toContainText('Saved int_', { timeout: 15_000 });
 
@@ -750,6 +752,7 @@ test.describe('Roym Hub', () => {
     await page.locator('.listing-address-input').fill(DIRECTORY_DID!);
     await page.locator('.block-price .block-enabled').check();
     await page.locator('.price-amount-input').fill('30');
+    await page.locator('.listing-shop-address-input').fill('iroh://e2e-shop');
     await page.locator('.save-listing').click();
     await expect(page.locator('.listing-save-result')).toContainText('Saved int_', { timeout: 15_000 });
     const row = page.locator('.listing-row', { hasText: 'Over-the-limit listing' });
@@ -804,6 +807,7 @@ test.describe('Roym Hub', () => {
     await page.locator('.listing-address-input').fill(DIRECTORY_DID!);
     await page.locator('.block-price .block-enabled').check();
     await page.locator('.price-amount-input').fill('25');
+    await page.locator('.listing-shop-address-input').fill('iroh://e2e-shop');
     await page.locator('.save-listing').click();
     await expect(page.locator('.listing-save-result')).toContainText('Saved int_', { timeout: 15_000 });
     const active = page.locator('.listing-row', { hasText: 'Journey step S7 listing' });
@@ -1471,6 +1475,7 @@ test.describe('Roym Hub', () => {
     await page.locator('.block-price .block-enabled').check();
     await page.locator('.price-amount-input').fill('40');
     await addListingTranslation(page, 'en', 'Hedge trimming');
+    await page.locator('.listing-shop-address-input').fill('iroh://e2e-shop');
     await page.locator('.save-listing').click();
     const saveResult = page.locator('.listing-save-result');
     await expect(saveResult).toContainText('Saved int_', { timeout: 15_000 });

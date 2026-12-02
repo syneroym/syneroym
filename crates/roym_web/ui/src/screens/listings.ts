@@ -14,6 +14,11 @@ import {
 import { publishRefusalWords } from "../directory/membership";
 import { asListedSection } from "../listings/as_listed_section";
 import { acceptsSection } from "../listings/accepts_section";
+import { imagesSection } from "../listings/images_section";
+import { activeNote, shopAddressField } from "../listings/shop_fields";
+import { buildVerifyBox } from "../listings/verify_box";
+import { cachedImage, rememberImage } from "../images/cache";
+import { localPart, MAX_THUMB_BYTES, readImage } from "../images/read";
 import { checkbox, codeOptions, errText, field, input, refiller, select, text } from "../dom";
 import { formatDateTime } from "../i18n/format";
 import { codeWord, currentLanguage, messageId, t } from "../i18n/i18n";
@@ -30,6 +35,8 @@ interface ListingListRow {
   record_id: string;
   updated_at_secs: number;
   version_count: number;
+  /// The first image's thumbnail, so the row can show the offering's picture.
+  thumb_hash?: string;
 }
 
 /// Message id for each code shown as a word. A `Map`, so a code from
@@ -75,6 +82,12 @@ function listingErrorText(err: unknown): string {
         max: String(data.max ?? ""),
       });
     }
+    if (code === "shop-address-required") return t("listing-shop-address-required");
+    if (code === "storage-full") return t("listing-error-storage-full");
+    if (code === "image-type") return t("listing-error-image-type");
+    if (code === "image-too-large") return t("listing-error-image-too-large");
+    if (code === "image-metadata") return t("listing-error-image-metadata");
+    if (code === "image-unknown") return t("listing-error-image-unknown");
   }
   return errText(err);
 }
@@ -143,6 +156,12 @@ function listingRow(row: ListingListRow, reload: () => Promise<void>): HTMLEleme
   wrap.className = "listing-row";
   wrap.dataset.status = row.status;
 
+  if (row.thumb_hash) {
+    const picture = document.createElement("span");
+    picture.className = "listing-first-image";
+    wrap.appendChild(picture);
+    void fillListingImage(picture, row.thumb_hash);
+  }
   wrap.appendChild(text("span", row.title || row.slug, "listing-title"));
   wrap.appendChild(text("span", row.slug, "listing-slug"));
   wrap.appendChild(
@@ -414,6 +433,8 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
   });
   const address = input(t("listing-placeholder-address"));
   address.className = "listing-address-input";
+  const shop = shopAddressField();
+  const images = imagesSection(() => langSelect.value);
   const status = select(codeOptions(STATUS_LABELS, ["active", "draft", "withdrawn"]), "active");
   status.classList.add("listing-status-select");
   const bookingMode = select(codeOptions(BOOKING_MODE_LABELS, ["enquiry", "slots", "order"]), "enquiry");
@@ -427,8 +448,11 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
     translationsWrap,
     field(t("listing-label-categories"), categories.root),
     field(t("listing-label-address"), address),
+    shop.element,
     field(t("listing-label-status"), status),
+    activeNote(),
     field(t("listing-label-mode"), bookingMode),
+    images.element,
   );
 
   // --- booking ---
@@ -580,6 +604,8 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
       })),
       categories: categories.codes(),
       conversation_address: address.value,
+      shop_address: shop.input.value,
+      images: images.references(),
       status: status.value as ListingForm["status"],
       mode: bookingMode.value as ListingForm["mode"],
       booking: {
@@ -742,52 +768,27 @@ export function verifyParams(pasted: string): { envelope: string } {
   return { envelope: pasted.trim() };
 }
 
-function buildVerifyBox(): HTMLElement {
-  const wrap = document.createElement("div");
-  wrap.className = "listing-verify";
-  wrap.appendChild(text("h3", t("listing-verify-heading")));
-
-  const area = document.createElement("textarea");
-  area.placeholder = t("listing-verify-placeholder");
-  area.className = "verify-input";
-  const btn = text("button", t("listing-verify-button"), "button verify-listing") as HTMLButtonElement;
-  const out = document.createElement("div");
-  out.className = "verify-result";
-
-  btn.onclick = async () => {
-    out.replaceChildren();
-    try {
-      JSON.parse(area.value);
-    } catch {
-      out.appendChild(text("p", t("listing-verify-bad-json")));
-      return;
-    }
-    try {
-      const res = await call<{
-        verified: boolean;
-        reason?: string;
-        issuer?: string;
-        conversation_address?: string;
-        status?: string;
-      }>("intent.verify", verifyParams(area.value));
-      if (res.verified) {
-        out.appendChild(text("p", t("listing-verified"), "verify-ok"));
-        out.appendChild(text("div", t("listing-verify-issuer", { issuer: res.issuer ?? "" })));
-        out.appendChild(
-          text("div", t("listing-verify-address", { address: res.conversation_address ?? "" })),
-        );
-        out.appendChild(
-          text("div", t("listing-verify-status", { status: codeWord(STATUS_LABELS, res.status ?? "") })),
-        );
-      } else {
-        out.appendChild(text("p", t("listing-not-verified"), "verify-bad"));
-        out.appendChild(text("div", res.reason ?? ""));
-      }
-    } catch (err) {
-      out.appendChild(text("p", t("listing-check-failed", { detail: errText(err) })));
-    }
-  };
-
-  wrap.append(area, btn, out);
-  return wrap;
+/// The first image of one listing row, read through this node and checked
+/// against its signed hash. A missing picture says so instead of showing
+/// nothing.
+async function fillListingImage(host: HTMLElement, hash: string) {
+  const cached = cachedImage(hash);
+  const url =
+    cached ??
+    (await readImage(localPart(hash), {
+      hash,
+      expectedBytes: MAX_THUMB_BYTES,
+      mediaType: "image/jpeg",
+      exactBytes: false,
+    }));
+  if (!url) {
+    host.appendChild(text("span", t("listing-image-missing"), "listing-image-missing"));
+    return;
+  }
+  if (!cached) rememberImage(hash, url);
+  const img = document.createElement("img");
+  img.className = "listing-first-image-img";
+  img.src = url;
+  img.alt = "";
+  host.appendChild(img);
 }

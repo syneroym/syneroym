@@ -26,8 +26,19 @@ export async function renderProfile(container: HTMLElement) {
   addrLabel.append(" ", t("profile-conversation-address"), " ");
   const addrInput = document.createElement("input");
   addrInput.type = "text";
+  addrInput.className = "profile-conversation-address-input";
   addrLabel.appendChild(addrInput);
   form.appendChild(addrLabel);
+
+  // The routing id of this person's own `catalog`, pasted from
+  // `roymctl roym address` as the conversation address is.
+  const shopLabel = document.createElement("label");
+  shopLabel.append(" ", t("profile-shop-address"), " ");
+  const shopInput = document.createElement("input");
+  shopInput.type = "text";
+  shopInput.className = "profile-shop-address-input";
+  shopLabel.appendChild(shopInput);
+  form.appendChild(shopLabel);
 
   let langSelect = textLangSelect("profile-text-lang", currentLanguage());
   form.appendChild(field(t("profile-text-language"), langSelect));
@@ -68,6 +79,7 @@ export async function renderProfile(container: HTMLElement) {
       const res = await call<{ record_id: string; envelope: string }>("profile.set", {
         display_name: nameInput.value,
         conversation_address: addrInput.value || undefined,
+        shop_address: shopInput.value || undefined,
         lang: langSelect.value,
         languages: langList.value(),
         about: storedAbout,
@@ -127,6 +139,7 @@ export async function renderProfile(container: HTMLElement) {
       if (env.payload) {
         nameInput.value = env.payload.display_name || "";
         addrInput.value = env.payload.conversation_address || "";
+        shopInput.value = env.payload.shop_address || "";
         storedAbout = env.payload.about;
         storedTranslations = env.payload.translations || [];
         if (env.payload.lang) {

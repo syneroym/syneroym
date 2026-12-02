@@ -16,13 +16,52 @@ use syneroym_roym_scheduling::native::NativeScheduling;
 use syneroym_roym_transaction::native::NativeTransaction;
 use syneroym_roym_web::native::NativeWeb;
 use syneroym_rpc::{
-    JsonRpcRequest, NativeInvocation, NativeService, ProxyError, ProxyRequest, ServiceProxy,
+    AuthLevel, CallerContext, JsonRpcRequest, NativeInvocation, NativeService, ProxyError,
+    ProxyRequest, ServiceProxy, SessionContext,
 };
 use syneroym_sandbox_wasm::AppSandboxEngine;
 
-use super::{
-    anon_wire_caller, did_for_service, foreign_searcher_caller, foreign_wire_route, trust_harness,
-};
+use super::{custom_caller, did_for_service, trust_harness};
+
+/// The identity a fan-out `find` / `publish-to-source` call presents to a
+/// *foreign* node over the wire -- deliberately not this node's own owner,
+/// so a publication limiter (keyed on the verified connection identity) sees
+/// a distinct party.
+pub(crate) fn foreign_searcher_caller() -> CallerContext {
+    custom_caller("did:key:zForeignSearcher")
+}
+
+/// A wire caller with no verified identity -- `AuthLevel::System` maps to
+/// `CallerOrigin::Anonymous` (only `Delegated` / `Ucan` map to `Verified`).
+pub(crate) fn anon_wire_caller() -> CallerContext {
+    CallerContext {
+        caller_did: String::new(),
+        app_instance: None,
+        session: SessionContext::default(),
+        auth: AuthLevel::System,
+        proof: None,
+        on_behalf_did: None,
+    }
+}
+
+/// Maps a fan-out source DID onto the instance it stands for and whether the
+/// call arrives anonymously. `hForeignWire` / `hForeignAnon` reach this
+/// node's own directory over a genuine wire round trip; `hForeignWire2`
+/// reaches the second, independently-stored directory; `hForeignShop` and
+/// `hForeignShopAnon` reach this node's own `catalog`, as a buyer's node
+/// reaches a shop. `hForeign` is intentionally absent: it keeps its existing
+/// local routing so the earlier client-half scenarios that use it are
+/// unchanged.
+pub(crate) fn foreign_wire_route(target: &str) -> Option<(String, bool)> {
+    match target {
+        "did:key:hForeignWire" => Some((did_for_service("directory"), false)),
+        "did:key:hForeignAnon" => Some((did_for_service("directory"), true)),
+        "did:key:hForeignWire2" => Some((did_for_service("directory2"), false)),
+        "did:key:hForeignShop" => Some((did_for_service("catalog"), false)),
+        "did:key:hForeignShopAnon" => Some((did_for_service("catalog"), true)),
+        _ => None,
+    }
+}
 
 #[derive(Debug)]
 pub(crate) struct TestWasmServiceProxy {
@@ -113,6 +152,7 @@ pub(crate) struct TestNativeServiceProxy {
     /// so a fan-out call is a real wire round trip on the native stack too.
     pub(crate) directory_wire: Arc<dyn NativeService>,
     pub(crate) directory2_wire: Arc<dyn NativeService>,
+    pub(crate) catalog_wire: Arc<dyn NativeService>,
     pub(crate) invocations: AtomicUsize,
 }
 
@@ -126,8 +166,10 @@ impl ServiceProxy for TestNativeServiceProxy {
             return Ok(canned);
         }
 
-        if let Some((_service_id, anon)) = foreign_wire_route(target) {
-            let svc = if target == "did:key:hForeignWire2" {
+        if let Some((service_id, anon)) = foreign_wire_route(target) {
+            let svc = if service_id == did_for_service("catalog") {
+                &self.catalog_wire
+            } else if target == "did:key:hForeignWire2" {
                 &self.directory2_wire
             } else {
                 &self.directory_wire
@@ -144,6 +186,15 @@ impl ServiceProxy for TestNativeServiceProxy {
                 .await
                 .map(|r| r.payload)
                 .map_err(|e| ProxyError::Internal(e.to_string()));
+        }
+
+        // The two synthetic failures the wasm proxy also answers, so both
+        // builds can prove the words `shop-unreachable` carries.
+        if target.contains("unbound") {
+            return Err(ProxyError::ServiceNotFound("unbound".to_string()));
+        }
+        if target.contains("timeout") {
+            return Err(ProxyError::Timeout(Duration::from_secs(30)));
         }
 
         let svc: Arc<dyn NativeService> = if target == "did:key:hForeign" {

@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use syneroym_core::test_constants;
 use syneroym_router::RouteHandler;
+use tokio::time;
 
 mod proxy_harness;
 use proxy_harness::*;
@@ -196,7 +197,18 @@ async fn keyed_call_in_batch_timing_out_within_grace_records_dead_letter() {
         results[0]
     );
 
-    let dead = outbox.dead_letters("proxy-caller").await.expect("read dead letters");
+    // The row is written by a blocking task inside the call's own
+    // cancellation grace. A loaded machine can land it a moment after the
+    // batch answers, so wait briefly: the row must exist, and a real loss
+    // still fails here.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let dead = loop {
+        let dead = outbox.dead_letters("proxy-caller").await.expect("read dead letters");
+        if !dead.is_empty() || Instant::now() >= deadline {
+            break dead;
+        }
+        time::sleep(Duration::from_millis(25)).await;
+    };
     assert_eq!(dead.len(), 1, "expected 1 dead letter, got: {dead:?}");
     assert_eq!(dead[0].idempotency_key, "dead-letter-test-batch-key");
 }

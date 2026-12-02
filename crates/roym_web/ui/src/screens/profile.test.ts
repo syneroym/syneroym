@@ -237,3 +237,39 @@ describe("the forwarding setting", () => {
     );
   });
 });
+
+describe("the profile shop address", () => {
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await activate("en");
+  });
+
+  it("sends the shop address", async () => {
+    let savedParams: Record<string, unknown> | undefined;
+    const payload = {
+      display_name: "Alice",
+      conversation_address: "did:key:alice#conv",
+      shop_address: "did:key:aliceShop",
+      lang: "en",
+      languages: ["en"],
+    };
+    stubRpc({
+      "profile.get": () => ({ envelope: JSON.stringify({ payload }) }),
+      "profile.set": (params) => {
+        savedParams = params as Record<string, unknown>;
+        return { record_id: "rec_1", envelope: "{}" };
+      },
+    });
+
+    const host = document.createElement("div");
+    await renderProfile(host);
+
+    const shop = host.querySelector<HTMLInputElement>(".profile-shop-address-input")!;
+    expect(shop.value).toBe("did:key:aliceShop");
+    shop.value = "did:key:zNewShop";
+
+    host.querySelector("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(savedParams).toBeDefined());
+    expect(savedParams!.shop_address).toBe("did:key:zNewShop");
+  });
+});

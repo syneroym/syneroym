@@ -107,6 +107,7 @@ async fn boot_three_nodes(
                 "summary": "Same-day one-off garden clearance",
                 "lang": "en",
                 "categories": ["gardening"],
+                "shop_address": node_y.dids["catalog"],
                 "price": { "currency": "EUR", "model": "fixed", "amount_minor": 6000, "tax_included": true },
 "accepts": [{ "kind": "currency", "payee": "Y Gardens" }]
             }),

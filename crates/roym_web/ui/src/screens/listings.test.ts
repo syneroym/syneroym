@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import HINDI from "../i18n/hi.ftl?raw";
 import { activate, activateWith } from "../i18n/i18n";
 import { RpcError } from "../rpc";
+import { clearImageCache } from "../images/cache";
+import { bytesToBase64url } from "../images/codec";
 import { stubRpc } from "../testing/stub-rpc";
 import { PAYMENT_METHODS, unitLabel, UNITS } from "../taxonomy/taxonomy";
 import { renderListings, verifyParams } from "./listings.js";
@@ -266,5 +268,85 @@ describe("the listing list", () => {
       expect(result?.textContent).toContain("Cancelled 1");
     });
     expect(cancelled).toEqual(["rec_a", "rec_b"]);
+  });
+});
+
+describe("listings and their images", () => {
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    clearImageCache();
+    await activate("en");
+  });
+
+  async function hashOf(bytes: Uint8Array): Promise<string> {
+    const digest = await crypto.subtle.digest("SHA-256", bytes as unknown as BufferSource);
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  async function rowWithImage() {
+    const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    const hash = await hashOf(bytes);
+    return {
+      row: {
+        intent_id: "l1",
+        slug: "cotton-kurta",
+        title: "Cotton kurta",
+        status: "active",
+        record_id: "r1",
+        updated_at_secs: 1,
+        version_count: 1,
+        thumb_hash: hash,
+      },
+      answer: {
+        hash,
+        media_type: "image/jpeg",
+        bytes: bytes.length,
+        offset: 0,
+        data: bytesToBase64url(bytes),
+        done: true,
+      },
+    };
+  }
+
+  it("a row shows its first image", async () => {
+    const { row, answer } = await rowWithImage();
+    stubRpc({
+      "intent.list": () => ({ intents: [row] }),
+      "availability.list": () => ({ slots: [] }),
+      "intent.image-get": () => answer,
+    });
+    const host = document.createElement("div");
+    await renderListings(host);
+    await vi.waitFor(() =>
+      expect(host.querySelector(".listing-row img")?.getAttribute("src")).toMatch(
+        /^data:image\/jpeg;base64,/,
+      ),
+    );
+  });
+
+  it("a missing image shows image missing", async () => {
+    const { row } = await rowWithImage();
+    stubRpc({
+      "intent.list": () => ({ intents: [row] }),
+      "availability.list": () => ({ slots: [] }),
+      "intent.image-get": () => {
+        throw new RpcError(-32602, "no such image", "Other", { code: "image-not-found" });
+      },
+    });
+    const host = document.createElement("div");
+    await renderListings(host);
+    await vi.waitFor(() =>
+      expect(host.querySelector(".listing-image-missing")).not.toBeNull(),
+    );
+  });
+
+  it("the active note is shown", async () => {
+    stubRpc({
+      "intent.list": () => ({ intents: [] }),
+      "availability.list": () => ({ slots: [] }),
+    });
+    const host = document.createElement("div");
+    await renderListings(host);
+    expect(host.querySelector(".listing-active-note")?.textContent).toContain("shop address");
   });
 });

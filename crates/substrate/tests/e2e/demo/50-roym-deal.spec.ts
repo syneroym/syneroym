@@ -20,10 +20,13 @@ function runReceiptCard(page: Page, runTag: string): Locator {
 test('Roym deal story: Alice and Bob form an agreement and decline a quote with a note', async ({ browser, page }, testInfo) => {
   const env = readDemoEnv();
   const need = (key: string) => requireEnv(env, key, SCRIPT);
-  const alice = { hub: need('ALICE_HUB_URL'), key: need('ALICE_KEY'), did: need('ALICE_DID'), addr: need('ALICE_ADDR') };
+  const alice = {
+    hub: need('ALICE_HUB_URL'), key: need('ALICE_KEY'), did: need('ALICE_DID'), addr: need('ALICE_ADDR'),
+    shopAddr: need('ALICE_SHOP_ADDR'),
+  };
   const bob = {
     hub: need('BOB_HUB_URL'), key: need('BOB_KEY'), did: need('BOB_DID'), addr: need('BOB_ADDR'),
-    directoryDid: need('BOB_DIRECTORY_DID'),
+    directoryDid: need('BOB_DIRECTORY_DID'), shopAddr: need('BOB_SHOP_ADDR'),
   };
 
   const runTag = Date.now().toString(36);
@@ -67,6 +70,7 @@ test('Roym deal story: Alice and Bob form an agreement and decline a quote with 
           refund: 'Full refund',
           dispute: 'Write to us first',
         },
+        bob.shopAddr,
       );
     });
 
@@ -220,10 +224,13 @@ test('Roym deal story: Alice and Bob form an agreement and decline a quote with 
 test('Roym deal story: Alice agrees as listed and both Hubs see the agreement', async ({ browser, page }, testInfo) => {
   const env = readDemoEnv();
   const need = (key: string) => requireEnv(env, key, SCRIPT);
-  const alice = { hub: need('ALICE_HUB_URL'), key: need('ALICE_KEY'), did: need('ALICE_DID'), addr: need('ALICE_ADDR') };
+  const alice = {
+    hub: need('ALICE_HUB_URL'), key: need('ALICE_KEY'), did: need('ALICE_DID'), addr: need('ALICE_ADDR'),
+    shopAddr: need('ALICE_SHOP_ADDR'),
+  };
   const bob = {
     hub: need('BOB_HUB_URL'), key: need('BOB_KEY'), did: need('BOB_DID'), addr: need('BOB_ADDR'),
-    directoryDid: need('BOB_DIRECTORY_DID'),
+    directoryDid: need('BOB_DIRECTORY_DID'), shopAddr: need('BOB_SHOP_ADDR'),
   };
 
   const runTag = Date.now().toString(36);
@@ -260,6 +267,7 @@ test('Roym deal story: Alice agrees as listed and both Hubs see the agreement', 
           refund: 'Full refund',
           dispute: 'Write to us first',
         },
+        bob.shopAddr,
       );
     });
 
@@ -314,10 +322,13 @@ test('Roym deal story: Alice agrees as listed and both Hubs see the agreement', 
 test('Roym deal story: Bob offers a lesson for wheat and money, Alice agrees, both settle, and Alice downloads her statement', async ({ browser, page }, testInfo) => {
   const env = readDemoEnv();
   const need = (key: string) => requireEnv(env, key, SCRIPT);
-  const alice = { hub: need('ALICE_HUB_URL'), key: need('ALICE_KEY'), did: need('ALICE_DID'), addr: need('ALICE_ADDR') };
+  const alice = {
+    hub: need('ALICE_HUB_URL'), key: need('ALICE_KEY'), did: need('ALICE_DID'), addr: need('ALICE_ADDR'),
+    shopAddr: need('ALICE_SHOP_ADDR'),
+  };
   const bob = {
     hub: need('BOB_HUB_URL'), key: need('BOB_KEY'), did: need('BOB_DID'), addr: need('BOB_ADDR'),
-    directoryDid: need('BOB_DIRECTORY_DID'),
+    directoryDid: need('BOB_DIRECTORY_DID'), shopAddr: need('BOB_SHOP_ADDR'),
   };
 
   const runTag = Date.now().toString(36);
@@ -346,6 +357,7 @@ test('Roym deal story: Bob offers a lesson for wheat and money, Alice agrees, bo
       await ensureOwnSynOrg(bobPage, bob.directoryDid, 'language-lessons', 'en');
       listingId = await publishListing(
         bobPage, listingTitle, 'language-lessons', bob.directoryDid, 'en', undefined, bob.addr,
+        undefined, bob.shopAddr,
       );
     });
 

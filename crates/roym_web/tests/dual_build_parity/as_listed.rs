@@ -191,6 +191,7 @@ fn peer_offering(key: &Identity, peer_did: &str, model: &str, now: u64) -> (Stri
             quote_valid_secs: 3_600,
             payment_timing: None,
         }),
+        images: Vec::new(),
         service_record: None,
         want: None,
     };
@@ -271,6 +272,7 @@ pub(super) fn as_listed_offering_params(slug: &str, acceptance: &str, peer_did: 
         "summary": "Neat hedges.",
         "categories": ["gardening"],
         "conversation_address": peer_did,
+        "shop_address": did_for_service("catalog"),
         "price": { "currency": "EUR", "model": "fixed", "amount_minor": 3500, "tax_included": true },
     "accepts": [{ "kind": "currency", "methods": ["cash"], "payee": "A. Gardener" }],
         "location": { "where": "at-giver", "address_disclosure": "on-agreement" },

@@ -38,9 +38,12 @@ test('Roym step story: the giver marks work started and both Hubs show the card'
   const need = (key: string) => requireEnv(env, key, SCRIPT);
   const alice = {
     hub: need('ALICE_HUB_URL'), key: need('ALICE_KEY'), addr: need('ALICE_ADDR'),
-    directoryDid: need('ALICE_DIRECTORY_DID'),
+    directoryDid: need('ALICE_DIRECTORY_DID'), shopAddr: need('ALICE_SHOP_ADDR'),
   };
-  const bob = { hub: need('BOB_HUB_URL'), key: need('BOB_KEY'), did: need('BOB_DID'), addr: need('BOB_ADDR') };
+  const bob = {
+    hub: need('BOB_HUB_URL'), key: need('BOB_KEY'), did: need('BOB_DID'), addr: need('BOB_ADDR'),
+    shopAddr: need('BOB_SHOP_ADDR'),
+  };
 
   const runTag = Date.now().toString(36);
   const listingTitle = `Garden clearance (${runTag})`;
@@ -66,6 +69,7 @@ test('Roym step story: the giver marks work started and both Hubs show the card'
       await ensureOwnSynOrg(page, alice.directoryDid, 'language-lessons', 'en');
       const listingId = await publishListing(
         page, listingTitle, 'language-lessons', alice.directoryDid, 'en', undefined, alice.addr,
+        undefined, alice.shopAddr,
       );
       const slot = await tomorrowSlot(page);
       const row = page.locator('.listing-row', { hasText: listingTitle }).first();

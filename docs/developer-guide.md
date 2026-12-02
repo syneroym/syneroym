@@ -1709,7 +1709,8 @@ on a shell (deferred-backlog §3).
 
 So others can message this installation, a person pastes their own Roym
 Conversation service id into `profile.set` as `conversation_address`.
-`roym address` prints it, plus the Hub's gateway host, by reading
+`roym address` prints it, then the `catalog` service id (the `shop_address` a
+profile and every offering carry), plus the Hub's gateway host, by reading
 `svc list` — no deploy log needed:
 
 ```bash
@@ -1820,7 +1821,7 @@ The Hub picks its language from the saved choice (`localStorage` key `roym-hub-l
 
 Every Roym service has a method table in its `api.rs`. `web` lists its own `session.whoami`, `translation.targets` and `translation.translate`, and forwards every other method, with its `params` unchanged, to the service that owns it. Methods use typed input and output structs in Rust:
 
-1. **Write input and output structs.** Derive `serde::Deserialize` with `#[serde(deny_unknown_fields)]` on the input struct on a local-only method; leave it off on a wire-reachable method, and list that method in the check's wire list (a nested input struct needs `deny_unknown_fields` too; the check sees only the outer type). A wire-reachable method's input and output types go in `roym_core::method::directory` (or the module of their service there), because the other node reads them. A wire method with no params uses `WireNoParams`, not `NoParams`. An output that another node reads never has `deny_unknown_fields`. A record type inside an input (for example an intent's `price` block) has no `deny_unknown_fields`, because it also parses signed records from other nodes; an unknown key inside it is ignored and not signed. Derive `serde::Serialize` on the output struct. If a local method takes no parameters, use `NoParams`.
+1. **Write input and output structs.** Derive `serde::Deserialize` with `#[serde(deny_unknown_fields)]` on the input struct on a local-only method; leave it off on a wire-reachable method, and list that method in the check's wire list (a nested input struct needs `deny_unknown_fields` too; the check sees only the outer type). A local method that shares a wire method's input type follows that type's rule: the check allows the one type, and the local method does not add `deny_unknown_fields`. A wire-reachable method's input and output types go in `roym_core::method::directory` (or the module of their service there), because the other node reads them. A wire method with no params uses `WireNoParams`, not `NoParams`. An output that another node reads never has `deny_unknown_fields`. A record type inside an input (for example an intent's `price` block) has no `deny_unknown_fields`, because it also parses signed records from other nodes; an unknown key inside it is ignored and not signed. Derive `serde::Serialize` on the output struct. If a local method takes no parameters, use `NoParams`.
 2. **Add a row to the method table.** In the service's `api.rs`, add an entry to the `service_methods!` macro:
    ```rust
    "service.method-name": handler_fn [InputStruct => OutputStruct],
@@ -1828,6 +1829,10 @@ Every Roym service has a method table in its `api.rs`. `web` lists its own `sess
    The wire list is the service's `WIRE_REACHABLE` constant, which `admit::admit` also reads.
 3. **Write the handler.** The handler takes `(&H, InputStruct)` and returns `Reply<OutputStruct>` (`Result<OutputStruct, Response>`). Return `Err(Response::invalid_params("..."))` on bad input.
 4. **Test the method contract.** Run `cargo nextest run -p syneroym-roym-web --test method_contract`. The contract test verifies that every method in the service table is typed, dispatched, and checked.
+
+##### The image methods
+
+An offering owner uploads pictures with `intent.image-part` and `intent.image-put`, and reads its own pictures, drafts included, with `intent.image-get`. One upload part is at most 512 KiB (`IMAGE_PART_BYTES`), one image is at most 2,000,000 bytes, and an image is joined from at most 4 parts. A read answers at most 256 KiB (`READ_PART_BYTES`), so the client asks again until `done` and checks the hash of the joined bytes. Another node reads a picture through its own `directory.shop-call`, which names only `shop.image`, has a 2-second limit (`DEFAULT_SOURCE_TIMEOUT_MS`) and accepts an answer of at most 768 KiB (`SHOP_CALL_METHODS`). `shop.image` is the one `catalog` method that a stranger may call, and it serves a hash only while an active offering names it: a draft, a withdrawn offering, or a restored record that drops the image answers `image-not-found`. The owner's Hub re-encodes every picture in the browser before the upload, so the node's header walk and the browser's output together keep metadata out.
 
 ##### Bad input and parameter validation
 
@@ -1932,6 +1937,18 @@ An agreement holds at most 64 step rows, of both parties together. A receiving n
 | `widget-too-large` | A widget definition is larger than 8 KiB. |
 | `widget-shape` | A widget definition violates shape rules (e.g. missing prompt, invalid field types, duplicate choice codes). |
 | `not-a-widget` | `widget.answer` was called on a message that is not a widget. |
+| `image-type` | `intent.image-put` finds bytes that are not a readable JPEG, PNG or WebP, or a thumbnail that is not a JPEG. `data.image` is `full` or `thumb`. |
+| `image-too-large` | An upload part is over 512 KiB, an image over 2,000,000 bytes or a side over 4,096, or a thumbnail over 32,768 bytes or a side over 512. `data.image` is `part`, `full` or `thumb`. |
+| `image-metadata` | A picture carries a segment or chunk that is not on the node's allowed list, or bytes after its end marker (`data.segment` is `trailing`). `data.segment` names the segment. |
+| `image-part-unknown` | `intent.image-put` names 0 or more than 4 parts, or a part whose row is gone: the client uploads it again. |
+| `image-unknown` | `intent.set` names an image reference the node did not store, or one that differs from the stored image. `data.hash` names it. |
+| `images-too-many` | An offering names more than 8 images. |
+| `image-not-found` | `shop.image` or `intent.image-get` has no image for the hash, or `shop.image` finds no current active offering that names it. |
+| `storage-full` | The owner's blob store is full (`quota-exceeded`). |
+| `shop-address-required` | `intent.set` saved an offering with no `shop_address` in its input or its profile. |
+| `shop-method-not-allowed` | `directory.shop-call` named a `shop.*` method this build does not allow. No call is made. `data.method` names it. |
+| `shop-answer-too-large` | A shop's answer is over the method's cap: 768 KiB for `shop.image`. |
+| `shop-unreachable` | The shop's node did not answer, or answered an error at the connection level. `data.reason` is `timed-out`, `not-found`, `refused`, `not-started` or `unreadable`. |
 | `widget-not-found` | The widget id named in `widget.answer` was not found in the conversation. |
 | `widget-deleted` | The widget named in `widget.answer` was deleted. |
 | `answer-too-large` | A widget answer body is larger than 8 KiB. |

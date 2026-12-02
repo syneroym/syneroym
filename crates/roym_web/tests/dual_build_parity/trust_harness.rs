@@ -678,6 +678,14 @@ pub(crate) async fn canned_source_response(target: &str, params: &Value) -> Opti
         }
         return Some(Value::String(json!({ "result": { "name": "Slow Guild" } }).to_string()));
     }
+    if target == "did:key:hOversizedShop" {
+        // A shop answer just over the 768 KiB cap `shop.image` allows.
+        let padding = "x".repeat(800 * 1024);
+        return Some(Value::String(
+            json!({ "result": { "hash": "a".repeat(64), "data": padding, "done": true } })
+                .to_string(),
+        ));
+    }
     if target == "did:key:hOversized" {
         if inner_method(params).as_deref() == Some("directory.search") {
             let padding = "x".repeat(2 * 1024 * 1024 + 1024);

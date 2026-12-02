@@ -36,6 +36,7 @@ fn offering() -> Value {
         "summary": "Neat hedges.",
         "categories": ["gardening"],
         "conversation_address": "did:key:zListingOwnerConv",
+        "shop_address": "did:key:zRoymcatalog",
         "price": { "currency": "EUR", "model": "fixed", "amount_minor": 3_500, "tax_included": true },
         "accepts": [{ "kind": "currency", "methods": ["cash"], "payee": "A. Gardener" }]
     })

@@ -112,6 +112,7 @@ fn core() -> IntentPayload {
         not_limited: false,
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
+        images: Vec::new(),
         service_record: None,
         want: None,
     }
@@ -245,6 +246,15 @@ fn conversation_address_and_intent_id_required() {
     let mut p = core();
     p.intent_id = String::new();
     assert_eq!(p.validate(), Err(IntentError::OfferingIdEmpty));
+}
+
+#[test]
+fn a_long_conversation_address_is_refused() {
+    let mut p = core();
+    p.conversation_address = "a".repeat(MAX_CONVERSATION_ADDRESS_LEN);
+    assert!(p.validate().is_ok(), "the limit itself is allowed");
+    p.conversation_address = "a".repeat(MAX_CONVERSATION_ADDRESS_LEN + 1);
+    assert_eq!(p.validate(), Err(IntentError::ConversationAddressTooLong));
 }
 
 #[test]
@@ -652,11 +662,13 @@ fn want_payload() -> IntentPayload {
         not_limited: false,
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
+        images: Vec::new(),
         service_record: None,
         want: Some(want_terms()),
     }
 }
 
+mod images;
 mod kind;
 mod price;
 mod size;

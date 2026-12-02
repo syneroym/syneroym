@@ -20,6 +20,7 @@ test('Roym languages story: Alice reads her Hub in Hindi, and it stays Hindi', a
   const hub = requireEnv(env, 'ALICE_HUB_URL', SCRIPT);
   const key = requireEnv(env, 'ALICE_KEY', SCRIPT);
   const bobAddr = requireEnv(env, 'BOB_ADDR', SCRIPT);
+  const aliceShopAddr = requireEnv(env, 'ALICE_SHOP_ADDR', SCRIPT);
   const aliceDirectoryDid = requireEnv(env, 'ALICE_DIRECTORY_DID', SCRIPT);
   const profileTab = page.locator('.tab-button').first();
 
@@ -89,7 +90,9 @@ test('Roym languages story: Alice reads her Hub in Hindi, and it stays Hindi', a
     const runTag = Date.now().toString(36);
     const title = `नल वाला ${runTag}`;
     await ensureOwnSynOrg(page, aliceDirectoryDid, 'gardening', 'hi');
-    await publishListing(page, title, 'gardening', aliceDirectoryDid, 'hi');
+    await publishListing(
+      page, title, 'gardening', aliceDirectoryDid, 'hi', undefined, undefined, undefined, aliceShopAddr,
+    );
 
     await page.getByRole('button', { name: hubMessage('hi', 'tab-directory') }).click();
     await page.locator('.add-source-did').fill(aliceDirectoryDid);
@@ -135,10 +138,13 @@ async function conversationWith(page: Page, address: string): Promise<string> {
 test('Roym languages story: Alice, in Hindi, finds an English listing and accepts a quote from its owner', async ({ browser, page }, testInfo) => {
   const env = readDemoEnv();
   const need = (key: string) => requireEnv(env, key, SCRIPT);
-  const alice = { hub: need('ALICE_HUB_URL'), key: need('ALICE_KEY'), did: need('ALICE_DID'), addr: need('ALICE_ADDR') };
+  const alice = {
+    hub: need('ALICE_HUB_URL'), key: need('ALICE_KEY'), did: need('ALICE_DID'), addr: need('ALICE_ADDR'),
+    shopAddr: need('ALICE_SHOP_ADDR'),
+  };
   const bob = {
     hub: need('BOB_HUB_URL'), key: need('BOB_KEY'), did: need('BOB_DID'), addr: need('BOB_ADDR'),
-    directoryDid: need('BOB_DIRECTORY_DID'),
+    directoryDid: need('BOB_DIRECTORY_DID'), shopAddr: need('BOB_SHOP_ADDR'),
   };
   // A new tag in each text keeps an earlier run on the same nodes from matching.
   const runTag = Date.now().toString(36);
@@ -163,7 +169,8 @@ test('Roym languages story: Alice, in Hindi, finds an English listing and accept
       await ensureOwnSynOrg(bobPage, bob.directoryDid, 'gardening', 'en');
       // The listing's conversation address is Bob's own, so a person who finds it can write to him.
       listingId = await publishListing(
-        bobPage, listingTitle, 'gardening', bob.directoryDid, 'en', undefined, bob.addr,
+        bobPage, listingTitle, 'gardening', bob.directoryDid, 'en', undefined, bob.addr, undefined,
+        bob.shopAddr,
       );
     });
 

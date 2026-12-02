@@ -70,6 +70,7 @@ fn base() -> IntentPayload {
         not_limited: false,
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: Some(deal_terms()),
+        images: Vec::new(),
         service_record: None,
         want: None,
     }

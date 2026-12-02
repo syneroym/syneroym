@@ -1039,3 +1039,25 @@ contacts-show-profile = प्रोफ़ाइल दिखाएँ
 contacts-profile-heading = प्रोफ़ाइल
 contacts-no-profile = इस संपर्क की कोई प्रोफ़ाइल नहीं है।
 messages-delete-signed-note = हस्ताक्षरित मूल इस संदेश वाले हर व्यक्ति के पास रहता है, और जो प्रतियाँ दूसरों ने पहले फ़ॉरवर्ड की हैं वे भी रहती हैं।
+
+## तस्वीरें और दुकान का पता
+
+directory-hit-show-photo = फ़ोटो दिखाएँ
+directory-hit-photo-unavailable = फ़ोटो उपलब्ध नहीं है
+listing-images-heading = तस्वीरें
+listing-image-add = तस्वीर जोड़ें
+listing-image-remove = हटाएँ
+listing-image-alt = तस्वीर का छोटा विवरण
+listing-image-too-many = अधिकतम 8 तस्वीरें।
+listing-image-unreadable = यह तस्वीर पढ़ी नहीं जा सकती। दूसरी चुनें।
+listing-image-missing = तस्वीर नहीं मिली
+listing-image-uploading = तस्वीर भेजी जा रही है...
+listing-label-shop-address = दुकान का पता
+listing-active-visible-note = सक्रिय लिस्टिंग और उसकी तस्वीरें वह हर व्यक्ति देख सकता है जिसके पास आपका दुकान का पता है।
+profile-shop-address = दुकान का पता:
+listing-shop-address-required = अपनी प्रोफ़ाइल में दुकान का पता जोड़ें (roymctl roym address उसे छापता है)।
+listing-error-storage-full = इस नोड का तस्वीर संग्रह भरा है।
+listing-error-image-type = यह तस्वीर JPEG, PNG या WebP नहीं है।
+listing-error-image-too-large = यह तस्वीर बहुत बड़ी है। सीमा 2 MB है।
+listing-error-image-metadata = इस तस्वीर में अब भी स्थान या अन्य मेटाडेटा है। इसे फिर चुनें ताकि यह दोबारा बनाई जाए।
+listing-error-image-unknown = यह तस्वीर इस नोड पर संग्रहीत नहीं है। इसे फिर जोड़ें।

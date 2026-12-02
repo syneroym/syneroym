@@ -67,6 +67,7 @@
       "retention_secs": "number",
       "warranty_secs": "number"
     },
+    "shop_address": "string",
     "slug": "string",
     "status": "active",
     "summary": "string",

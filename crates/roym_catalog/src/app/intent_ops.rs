@@ -28,7 +28,9 @@ use syneroym_roym_core::{
     signing::{self, CertificateError},
 };
 
-use super::{INTENT_HISTORY, INTENTS, PUBLICATIONS, ensure_coll, ensure_intents, idx, limits};
+use super::{
+    INTENT_HISTORY, INTENTS, PUBLICATIONS, ensure_coll, ensure_intents, idx, image_ops, limits,
+};
 
 mod checks;
 mod input;
@@ -48,6 +50,14 @@ struct IntentRow {
     status: IntentStatus,
     updated_at_secs: u64,
     version_count: u64,
+    /// The first image's thumbnail, for `intent.list`. A row written before
+    /// images existed carries none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    thumb_hash: Option<String>,
+    /// Every image and thumbnail hash of the current version. The serving
+    /// check reads this; a row written before images existed holds none.
+    #[serde(default)]
+    image_hashes: Vec<String>,
 }
 
 async fn load_intent_row<H: AppHost>(
@@ -64,9 +74,14 @@ async fn load_intent_row<H: AppHost>(
     }
 }
 
-/// The person's own conversation address, read from their `profile`
-/// record through the declared `catalog -> profile` dependency.
-async fn address_from_profile<H: AppHost>(host: &H) -> Result<Option<String>, String> {
+/// The person's own addresses, read from their `profile` record through the
+/// declared `catalog -> profile` dependency.
+struct ProfileAddresses {
+    conversation: String,
+    shop: Option<String>,
+}
+
+async fn addresses_from_profile<H: AppHost>(host: &H) -> Result<Option<ProfileAddresses>, String> {
     let profile_res = call_sibling::<_, ProfileGetInput, Option<ProfileRecord>>(
         host,
         services::PROFILE,
@@ -82,7 +97,10 @@ async fn address_from_profile<H: AppHost>(host: &H) -> Result<Option<String>, St
     let Some(record) = maybe_record else { return Ok(None) };
     let env = Envelope::from_json(&record.envelope).map_err(|e| e.to_string())?;
     let payload: ProfilePayload = serde_json::from_value(env.payload).map_err(|e| e.to_string())?;
-    Ok(Some(payload.conversation_address))
+    Ok(Some(ProfileAddresses {
+        conversation: payload.conversation_address,
+        shop: payload.shop_address,
+    }))
 }
 
 async fn resolve_principal_and_owner<H: AppHost>(
@@ -228,6 +246,8 @@ async fn persist_offering_records<H: AppHost>(
         status: payload.status,
         updated_at_secs: now,
         version_count: next_count,
+        thumb_hash: payload.images.first().map(|image| image.thumb_hash.clone()),
+        image_hashes: image_ops::owners::hashes(payload),
     };
     let row_bytes = match serde_json::to_vec(&row) {
         Ok(b) => b,
@@ -313,6 +333,22 @@ async fn write_version<H: AppHost>(
         check_and_prune_publication_limits(host, now).await?;
     }
 
+    // Entries are added before the version is stored and removed after it,
+    // so a failure in the middle can hide an image or keep a blob, never
+    // publish one or delete one that a record still names.
+    let prior_hashes = prior
+        .as_ref()
+        .and_then(payload_of_row)
+        .map(|p| image_ops::owners::hashes(&p))
+        .unwrap_or_default();
+    let next_hashes = image_ops::owners::hashes(&payload);
+    let shown = payload.kind == IntentKind::Offer && payload.status == IntentStatus::Active;
+    if let Err(e) =
+        image_ops::owners::add_owners(host, &payload.intent_id, &next_hashes, shown).await
+    {
+        return Err(Response::internal_error(e));
+    }
+
     let (envelope_json, record_id, issued_at_secs) =
         sign_offering_draft(host, &payload, supersedes, principal, &owner).await?;
     checks::after_signing(&payload, issued_at_secs)?;
@@ -328,7 +364,22 @@ async fn write_version<H: AppHost>(
     )
     .await?;
 
+    let removed: Vec<String> =
+        prior_hashes.into_iter().filter(|hash| !next_hashes.contains(hash)).collect();
+    if let Err(e) = image_ops::owners::remove_owners(host, &payload.intent_id, &removed).await {
+        return Err(Response::internal_error(format!(
+            "the offering was saved and its old images were not removed: {e}"
+        )));
+    }
+
     Ok(IntentWriteOutput { intent_id: payload.intent_id, record_id, version_count: next_count })
+}
+
+/// The signed payload a stored row points at.
+fn payload_of_row(row: &IntentRow) -> Option<IntentPayload> {
+    serde_json::from_str::<Envelope>(&row.envelope)
+        .ok()
+        .and_then(|envelope| serde_json::from_value(envelope.payload).ok())
 }
 
 async fn build_payload<H: AppHost>(
@@ -352,18 +403,33 @@ async fn build_payload<H: AppHost>(
         Ok(id) => id,
         Err(e) => return Err(Response::internal_error(e.to_string())),
     };
-    let address = match p.conversation_address {
-        Some(a) => a,
-        None => match address_from_profile(host).await {
-            Ok(Some(a)) => a,
-            Ok(None) => {
-                return Err(Response::invalid_params(
-                    "conversation_address is required and no profile record carries one",
-                ));
-            }
+    // The profile is one sibling call, so it runs only when the input lacks a
+    // value that the profile can supply. A `set` that names both addresses
+    // then needs no working `profile`.
+    let needs_profile = p.conversation_address.is_none()
+        || (p.kind == IntentKind::Offer
+            && p.shop_address.as_deref().is_none_or(|value| value.trim().is_empty()));
+    let profile = if needs_profile {
+        match addresses_from_profile(host).await {
+            Ok(p) => p,
             Err(e) => return Err(Response::internal_error(e)),
-        },
+        }
+    } else {
+        None
     };
+    let (profile_conversation, profile_shop) = match profile {
+        Some(addresses) => (Some(addresses.conversation), addresses.shop),
+        None => (None, None),
+    };
+    let address = match p.conversation_address.or(profile_conversation) {
+        Some(a) => a,
+        None => {
+            return Err(Response::invalid_params(
+                "conversation_address is required and no profile record carries one",
+            ));
+        }
+    };
+    let shop_address = shop_address_for(p.kind, p.shop_address, profile_shop)?;
     // A `set` that names no status keeps the prior version's status rather
     // than defaulting to `Active` -- editing the title of a withdrawn
     // offering must not silently republish it. `Active` is the default only
@@ -379,7 +445,7 @@ async fn build_payload<H: AppHost>(
         translations: p.translations,
         categories: p.categories,
         conversation_address: address,
-        shop_address: p.shop_address,
+        shop_address,
         status: forced_status.or(p.status).or(prior_status).unwrap_or(IntentStatus::Active),
         extension: p.extension,
         booking: p.booking,
@@ -394,8 +460,30 @@ async fn build_payload<H: AppHost>(
         not_limited: p.not_limited.unwrap_or(false),
         instant_cap: p.instant_cap.unwrap_or(intent::DEFAULT_INSTANT_CAP),
         deal_terms: p.deal_terms,
+        images: p.images,
         want: p.want,
     })
+}
+
+/// An offering copies the shop address from its input or its owner's
+/// profile. A want never holds one.
+fn shop_address_for(
+    kind: IntentKind,
+    input: Option<String>,
+    profile: Option<String>,
+) -> Result<Option<String>, Response> {
+    if kind == IntentKind::Want {
+        // A want holds none. A value the caller sent is kept so the kind
+        // table refuses it by name, as it does for every other field.
+        return Ok(input);
+    }
+    match input.filter(|value| !value.trim().is_empty()).or(profile) {
+        Some(address) => Ok(Some(address)),
+        None => Err(Response::invalid_params(
+            "add your shop address to your profile (roymctl roym address prints it)",
+        )
+        .with_data(json!({ "code": "shop-address-required" }))),
+    }
 }
 
 pub(crate) async fn set<H: AppHost>(host: &H, input: SetIntentInput) -> Reply<IntentWriteOutput> {
@@ -410,6 +498,11 @@ pub(crate) async fn set<H: AppHost>(host: &H, input: SetIntentInput) -> Reply<In
     };
     let payload = build_payload(host, input, &owner, None).await?;
     require_known_extension(payload.extension.as_ref())?;
+    // The record's own refusals run first, so a want that names an image is
+    // refused by name and a bad count or price keeps its code. The check is
+    // pure; `write_version` runs it again with the same values.
+    checks::before_signing(&payload, now)?;
+    image_ops::check_stored(host, &payload.images).await?;
     let count_publication = payload.kind == IntentKind::Offer;
     write_version(host, payload, count_publication, now).await
 }
@@ -526,6 +619,7 @@ pub(crate) async fn list<H: AppHost>(host: &H, input: IntentListInput) -> Reply<
                 record_id: r.record_id,
                 updated_at_secs: r.updated_at_secs,
                 version_count: r.version_count,
+                thumb_hash: r.thumb_hash,
             }
         })
         .collect();

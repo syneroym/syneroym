@@ -148,7 +148,7 @@ Use a fresh session, in the tool that did **not** implement this slice, after ev
 >
 > Do not modify code. Report actionable findings with file and line links, precise enough that a different tool can act on them directly without asking you to clarify, and write these findings as checklist items, with ids and status `Open`, in `slice-<id>-review.md` next to the slice plan. Add a new section for this round. Its title has your tool name and the date. Do not paste the findings only into chat.
 
-*Use a subsequent implementation session (same tool as the original implementer, or a new assignment per §1) to address any accepted findings.* You could use the following prompt template.
+*Use a new implementation session (same tool as the original implementer, or a new assignment per §1) to address any accepted findings. Do not resume the old session; see "Fix rounds start fresh" in §6.* You could use the following prompt template.
 > Read the open items in `slice-<id>-review.md` for slice xx of Mnn-xxx. Implement what you agree, and push back on or ask for justification of the others. Before writing code, show me your implementation plan and wait for my approval. Once approved, do not stop until the fixes are implemented and all tests pass. Update the status of each item in the review file as you work: `Fixed (<sha>)`, `Rejected: <reason>` or `Deferred: <backlog link>`.
 
 ### D. Milestone Closeout Session (Read-Only)
@@ -182,6 +182,13 @@ Because it stays open across the whole program, periodically ask it to re-derive
 
 - **Read first:** Every session must begin by reading files from the repository.
 - **No history reliance:** Never rely on another session's conversation history. Context lives in the files.
+- **Fix rounds start fresh:** Run each plan fix and code fix round in a new session of the author's tool. Do not resume the implementation session after `/compact`. Reasons:
+  - Each review item gives the place, the problem, a failure case and a fix. The fixer needs only the plan, the review file and the diff.
+  - A compact summary keeps what the old session believed, but drops much of the evidence for it. A fresh session reads the real code.
+  - A fresh session judges each finding on its merits. It does not defend choices it just made.
+  - The saving is small. `/compact` reads the whole long session once more. After a pause the prompt cache has expired, and the old session must still read the new review commits.
+
+  If the fixer needs something that only the old session knew, the files are missing it. So the implementer writes such things into the change doc's Deviations section or the commit messages: test-harness quirks, dead ends, choices it was not sure of. One exception: you may resume an implementation session that is recent and not yet compacted, when the findings touch a problem it solved and did not write down.
 - **Cross-tool review:** The reviewer for a slice must be a different tool than its implementer, and the reviewer of a plan must be a different tool than the plan author (§1). Record all four tools in `status.md`.
 - **Write for the other tool:** Plans and review findings must be explicit enough for a different tool to execute or act on without the author's reasoning — step-by-step, exact signatures/schemas, pseudo-code for non-trivial logic — not shorthand only the author would follow.
 - **Task vs Status:** `task.md` defines intended work; `status.md` records factual state.

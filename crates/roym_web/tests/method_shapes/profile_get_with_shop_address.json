@@ -1,0 +1,7 @@
+{
+  "about": "string",
+  "conversation_address": "string",
+  "display_name": "string",
+  "lang": "string",
+  "shop_address": "string"
+}

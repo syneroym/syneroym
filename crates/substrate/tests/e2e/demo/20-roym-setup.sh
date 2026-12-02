@@ -35,7 +35,7 @@ roym_node() {
   demo_set "${upper}_DID" "$(did_of "$dir" owner)"
   demo_set "${upper}_DIRECTORY_DID" "$(did_of "$dir" "member-roym#directory-0")"
 
-  caption "Read $name's conversation address"
+  caption "Read $name's conversation and shop addresses"
   local answer
   answer=$("${ctl[@]}" roym address)
   printf '%s\n' "$answer"
@@ -46,6 +46,14 @@ roym_node() {
     return 1
   fi
   demo_set "${upper}_ADDR" "$addr"
+
+  local shop_addr
+  shop_addr=$(printf '%s\n' "$answer" | sed -n 's/^catalog service id (shop address): //p')
+  if [ -z "$shop_addr" ]; then
+    echo "roymctl roym address printed no catalog service id for $name" >&2
+    return 1
+  fi
+  demo_set "${upper}_SHOP_ADDR" "$shop_addr"
 }
 
 roym_node Alice "$S1_DIR" "$S1_DID" "$S1_GW"

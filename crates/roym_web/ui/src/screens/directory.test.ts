@@ -4,6 +4,8 @@ import { activate, activateWith } from "../i18n/i18n";
 import { stubRpc } from "../testing/stub-rpc";
 import type { MergedHit } from "../directory/search";
 import { setTabOpener } from "../navigation";
+import { bytesToBase64url } from "../images/codec";
+import { clearImageCache } from "../images/cache";
 import { membershipLine, renderDirectory } from "./directory";
 
 const NOW = Math.floor(Date.now() / 1000);
@@ -465,3 +467,100 @@ describe("category search and hit display", () => {
     expect(host.querySelector("button.hit-engage")).toBeNull();
   });
 });
+
+describe("a hit's photo", () => {
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    clearImageCache();
+    await activate("en");
+  });
+
+  const THUMB = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+
+  async function hitWithPhoto() {
+    const digest = await crypto.subtle.digest("SHA-256", THUMB as unknown as BufferSource);
+    const hash = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+    return {
+      ...HIT,
+      shop_address: "did:key:zShop",
+      thumb_hash: hash,
+    } satisfies MergedHit;
+  }
+
+  function answer(hash: string, bytes = THUMB) {
+    return {
+      hash,
+      media_type: "image/jpeg",
+      bytes: bytes.length,
+      offset: 0,
+      data: bytesToBase64url(bytes),
+      done: true,
+    };
+  }
+
+  function findReply(hit: MergedHit) {
+    return {
+      run_id: "run_1",
+      outcomes: [],
+      hits: [hit],
+      hits_truncated: false,
+      refused: [],
+      refused_truncated: false,
+    };
+  }
+
+  async function search(handlers: Record<string, (params: Record<string, unknown>) => unknown>) {
+    const hit = await hitWithPhoto();
+    const calls = stubRpc({ "directory.find": () => findReply(hit), ...handlers });
+    const host = document.createElement("div");
+    await renderDirectory(host);
+    host.querySelector<HTMLButtonElement>("button.run-search")!.click();
+    await vi.waitFor(() => expect(host.querySelectorAll(".search-hit")).toHaveLength(1));
+    return { host, calls, hit };
+  }
+
+  it("a hit makes no call before the tap", async () => {
+    const { host, calls } = await search({});
+    expect(calls.some((c) => c.method === "directory.shop-call")).toBe(false);
+    expect(host.querySelector(".search-hit img")).toBeNull();
+    expect(host.querySelector("button.hit-show-photo")).not.toBeNull();
+  });
+
+  it("a tap shows the image when the hash matches", async () => {
+    const { host, hit } = await search({
+      "directory.shop-call": () => answer(hit_hash(hit)),
+    });
+    host.querySelector<HTMLButtonElement>("button.hit-show-photo")!.click();
+    await vi.waitFor(() =>
+      expect(host.querySelector(".hit-photo-img")?.getAttribute("src")).toMatch(
+        /^data:image\/jpeg;base64,/,
+      ),
+    );
+  });
+
+  it("a tap shows photo not available when the hash differs", async () => {
+    const { host, hit } = await search({
+      "directory.shop-call": () => answer(hit_hash(hit), new Uint8Array([1, 2, 3])),
+    });
+    host.querySelector<HTMLButtonElement>("button.hit-show-photo")!.click();
+    await vi.waitFor(() =>
+      expect(host.querySelector(".hit-photo-unavailable")).not.toBeNull(),
+    );
+  });
+
+  it("a second tap on the same photo makes no call", async () => {
+    const { host, calls, hit } = await search({
+      "directory.shop-call": () => answer(hit_hash(hit)),
+    });
+    const button = host.querySelector<HTMLButtonElement>("button.hit-show-photo")!;
+    button.click();
+    await vi.waitFor(() => expect(host.querySelector(".hit-photo-img")).not.toBeNull());
+    button.click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(calls.filter((c) => c.method === "directory.shop-call")).toHaveLength(1);
+  });
+});
+
+function hit_hash(hit: MergedHit): string {
+  return hit.thumb_hash ?? "";
+}

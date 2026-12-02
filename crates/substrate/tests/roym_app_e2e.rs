@@ -510,6 +510,7 @@ async fn test_roym_app_e2e_lifecycle() {
             "lang": "en",
             "categories": ["gardening"],
             "conversation_address": conv_address,
+            "shop_address": catalog_did,
             "price": { "currency": "EUR", "model": "per-hour", "amount_minor": 3500, "tax_included": true },
 "accepts": [{ "kind": "currency", "payee": "A. Gardener" }]
         }),

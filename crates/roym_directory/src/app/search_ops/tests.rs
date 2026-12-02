@@ -52,6 +52,7 @@ fn sample_payload() -> IntentPayload {
         not_limited: false,
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
+        images: Vec::new(),
         want: None,
     }
 }

@@ -12,6 +12,7 @@ use syneroym_roym_core::{
     area::Area,
     deal::LocalText,
     directory::{AreaMatch, SearchHit},
+    image::{ImageRef, MediaType},
     intent::{
         AcceptEntry, Acceptance, Budget, DEFAULT_INSTANT_CAP, GiveEntry, INTENT_VERSION,
         IntentKind, IntentPayload, IntentStatus, IntentTranslation, IntentVerdict,
@@ -158,6 +159,7 @@ pub fn sign_ready_offering(slug: &str, title: &str, now: u64) -> (String, String
             quote_valid_secs: 3_600,
             payment_timing: None,
         }),
+        images: Vec::new(),
         want: None,
     };
     sign_payload(&key, &issuer, intent_id, payload, now)
@@ -200,6 +202,7 @@ pub fn sign_offering_without_money(slug: &str, title: &str, now: u64) -> (String
         not_limited: false,
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
+        images: Vec::new(),
         want: None,
     };
     sign_payload(&key, &issuer, intent_id, payload, now)
@@ -235,6 +238,7 @@ pub fn sign_test_want(slug: &str, title: &str, now: u64) -> (String, String, Str
         not_limited: false,
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
+        images: Vec::new(),
         want: Some(WantTerms {
             description: LocalText::plain(
                 LangTag::parse_canonical("en").expect("lang"),
@@ -318,6 +322,7 @@ pub fn sign_max_payload_offering_with_issuer(
         not_limited: false,
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
+        images: Vec::new(),
         want: None,
     };
     let mut payload_val = serde_json::to_value(&payload).unwrap();
@@ -361,6 +366,28 @@ pub fn sign_test_offering_with_issuer(
     sign_test_offering_with_issuer_and_translations(key, issuer, slug, title, Vec::new(), now)
 }
 
+/// An active offering with one image and a shop address, so a merged hit's
+/// shop fields can be checked.
+pub fn sign_offering_with_image(slug: &str, title: &str, now: u64) -> (String, String, String) {
+    let key = Identity::generate().unwrap();
+    let issuer = substrate::derive_did_key(&key.public_key());
+    let intent_id = derive_intent_id(&issuer, IntentKind::Offer, slug).unwrap();
+    let mut payload = offering_payload(&issuer, slug, title, Vec::new());
+    payload.intent_id = intent_id.clone();
+    payload.shop_address = Some("did:key:sShop".to_string());
+    payload.images = vec![ImageRef {
+        hash: "a".repeat(64),
+        media_type: MediaType::Jpeg,
+        width: 1200,
+        height: 900,
+        bytes: 120_000,
+        thumb_hash: "b".repeat(64),
+        alt: String::new(),
+        lang: None,
+    }];
+    sign_payload(&key, &issuer, intent_id, payload, now)
+}
+
 fn sign_test_offering_with_issuer_and_translations(
     key: &Identity,
     issuer: &str,
@@ -369,9 +396,20 @@ fn sign_test_offering_with_issuer_and_translations(
     translations: Vec<IntentTranslation>,
     now: u64,
 ) -> (String, String, String) {
-    let intent_id = derive_intent_id(issuer, IntentKind::Offer, slug).unwrap();
-    let payload = IntentPayload {
-        intent_id: intent_id.clone(),
+    let payload = offering_payload(issuer, slug, title, translations);
+    let intent_id = payload.intent_id.clone();
+    sign_payload(key, issuer, intent_id, payload, now)
+}
+
+/// The offering every helper above starts from.
+fn offering_payload(
+    issuer: &str,
+    slug: &str,
+    title: &str,
+    translations: Vec<IntentTranslation>,
+) -> IntentPayload {
+    IntentPayload {
+        intent_id: derive_intent_id(issuer, IntentKind::Offer, slug).unwrap(),
         kind: IntentKind::Offer,
         slug: slug.to_string(),
         title: title.to_string(),
@@ -404,9 +442,9 @@ fn sign_test_offering_with_issuer_and_translations(
         not_limited: false,
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
+        images: Vec::new(),
         want: None,
-    };
-    sign_payload(key, issuer, intent_id, payload, now)
+    }
 }
 
 pub fn canned_search_hit(

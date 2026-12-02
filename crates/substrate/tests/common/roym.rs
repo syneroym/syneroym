@@ -533,6 +533,28 @@ impl RoymNode {
         resp.json().await.unwrap()
     }
 
+    /// The same call, with the request and response body lengths. The Hub's
+    /// route caps each at 1 MiB, so a test that sends a large part checks
+    /// both numbers on the real path.
+    pub async fn rpc_sized(&self, method: &str, params: Value) -> (Value, usize, usize) {
+        let http = Client::builder().pool_max_idle_per_host(0).build().unwrap();
+        let token = self.session_token.as_deref().expect("login first");
+        let body =
+            json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }).to_string();
+        let sent = body.len();
+        let resp = http
+            .post(format!("{}/rpc", self.gateway_url))
+            .header("Host", self.web_host_header())
+            .header("Cookie", format!("{SESSION_COOKIE_NAME}={token}"))
+            .body(body)
+            .send()
+            .await
+            .unwrap();
+        let bytes = resp.bytes().await.unwrap();
+        let answered = bytes.len();
+        (serde_json::from_slice(&bytes).unwrap(), sent, answered)
+    }
+
     pub async fn rpc_ok(&self, method: &str, params: Value) -> Value {
         let v = self.rpc(method, params).await;
         assert!(v.get("error").is_none(), "{} {method} errored: {v}", self.label);

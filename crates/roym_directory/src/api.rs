@@ -12,6 +12,7 @@ use syneroym_roym_core::{
             DirectoryInfoOutput, PublishInput, PublishOutput, SearchOutput, StandingInput,
             StandingOutput,
         },
+        shop::{ShopAnswer, ShopCallInput},
     },
     safety::PublicationLimits,
     services,
@@ -23,7 +24,7 @@ use syneroym_roym_core::{
 
 use crate::app::{
     self, backup, client_find, client_runs, client_sources, credential_ops, held, moderation_ops,
-    publication_ops, search_ops, standing, synorg,
+    publication_ops, search_ops, shop_call, standing, synorg,
 };
 
 /// The four methods a foreign node may reach. `directory.search`,
@@ -55,6 +56,7 @@ syneroym_roym_core::service_methods! {
     "directory.unpublish": publication_ops::unpublish [IntentKeyInput => publication_ops::UnpublishOutput],
     "directory.publications": publication_ops::publications [NoParams => publication_ops::PublicationsOutput],
     "directory.search": search_ops::search [SearchQuery => SearchOutput],
+    "directory.shop-call": shop_call::shop_call [ShopCallInput => ShopAnswer],
     "directory.limits": publication_ops::limits [NoParams => PublicationLimits],
     "directory.set-limits": publication_ops::set_limits [PublicationLimitsInput => PublicationLimits],
     "directory.reindex": search_ops::reindex [NoParams => search_ops::ReindexOutput],

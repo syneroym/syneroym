@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: started (2026-11-30). The task list is refreshed against `main` at `b953571e`. The owner answered every question in section 6 on 2026-11-30. D0 and D1 are done; D2 to D5 are not planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: started (2026-11-30). The task list is refreshed against `main` at `b953571e`. The owner answered every question in section 6 on 2026-11-30. D0, D1 and D2 are done; D3a to D5 are not planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -68,6 +68,26 @@ Every component is within its +40 KB limit.
 | `web` | 311,299 | 311,324 | +25 | +40 KB |
 
 Every component is within its limit. The Hub main script (`gzip -9`) went 85,822 -> 86,624 bytes (+802, limit +5 KB), and the Hindi catalog went 19,287 -> 19,577 bytes (+290, limit +1 KB). The "before" values are built at `d634d16e` in the same folder.
+
+**D2 component sizes** (release `wasm32-wasip2`, the same `target/` folder,
+measured 2026-12-02). The "before" column is the D1b "after" column above.
+
+| Component | Before (bytes) | D2 after (bytes) | Change (bytes) | Limit |
+| --- | --- | --- | --- | --- |
+| `catalog` | 1,084,691 | 1,233,614 | +148,923 | 15% (about +162,700) |
+| `directory` | 1,560,798 | 1,587,480 | +26,682 | 15% |
+| `transaction` | 2,937,258 | 2,948,273 | +11,015 | 15% |
+| `conversation` | 1,069,028 | 1,069,028 | 0 | +40 KB |
+| `profile` | 783,638 | 785,824 | +2,186 | +40 KB |
+| `scheduling` | 716,776 | 716,776 | 0 | +40 KB |
+| `web` | 311,324 | 311,324 | 0 | +40 KB |
+
+Every component is within its limit. `catalog` carries the header walk and the
+four image methods, so it grew the most: 13.7% of its own size, 13,800 bytes
+under the 15% limit. The Hub main script (`gzip -9`) went 86,624 -> 90,149
+bytes (+3,525, limit +5 KB), and the Hindi catalog went 19,577 -> 20,018 bytes
+(+441, limit +1 KB). The Hub's own bundle is unchanged in kind; the growth is
+the images block, the shop address field and the shop read.
 
 **Parity runs need a fresh WASM build.** The dual-build parity harness loads pre-built `wasm32-wasip2` components. Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 
@@ -157,6 +177,8 @@ Change docs: roym-intents, roym-value-exchange (VX-1, VX-4), roym-intent-matchin
 - Demo: starts story 70 (Bob adds an image to an offering).
 
 Change docs: roym-shop, roym-intents.
+
+**D2 result (2026-12-02):** done in [PR #409](https://github.com/syneroym/syneroym/pull/409). The Hub draws each picture again as a JPEG and makes its thumbnail; `catalog` checks the header, stores the image in the owner's blob store, and serves `shop.image` in parts to other nodes while a current active offering names it; `directory.shop-call` makes the buyer's read; the profile and every offering carry `shop_address`; story 70 shows Bob adding a photo and Alice tapping "Show photo". Evidence: [status.md](status.md), [slice D2 review](slice-d2-review.md) (0 open) and the D2 exit criteria in the [plan](slice-d2-implementation-plan.md).
 
 ### D3a — Attribute values and variants (M)
 

@@ -246,6 +246,7 @@ async fn roym_conversation_survives_restarts_blocks_and_round_trips() {
                 "summary": "Same-day, at your door.",
                 "lang": "en",
                 "categories": ["cycling"],
+                "shop_address": node_b.dids["catalog"],
                 "price": { "currency": "EUR", "model": "per-hour", "amount_minor": 4000, "tax_included": true },
 "accepts": [{ "kind": "currency", "payee": "B" }]
             }),
@@ -310,7 +311,7 @@ async fn roym_conversation_survives_restarts_blocks_and_round_trips() {
     let b_catalog_export = node_b.rpc_ok("catalog.export", json!({})).await;
     let intents_declared =
         b_catalog_export["manifest"]["sections"]["intents"]["schema_version"].as_u64().unwrap_or(0);
-    assert_eq!(intents_declared, 7, "the bundle declares the intents schema version");
+    assert_eq!(intents_declared, 8, "the bundle declares the intents schema version");
     node_b.rpc_ok("catalog.import", json!({ "bundle": b_catalog_export })).await;
     let b_offering_back = node_b.rpc_ok("intent.get", json!({ "intent_id": b_intent_id })).await;
     assert_eq!(b_offering_back["intent_id"], b_intent_id, "same intent id after import");

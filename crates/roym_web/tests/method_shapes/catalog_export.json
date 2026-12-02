@@ -17,11 +17,15 @@
         "id": "string",
         "payload": {
           "envelope": "string",
+          "image_hashes": [
+            "string"
+          ],
           "intent_id": "string",
           "kind": "offer",
           "record_id": "string",
           "slug": "string",
           "status": "active",
+          "thumb_hash": "string",
           "updated_at_secs": "number",
           "version_count": "number"
         }
@@ -30,6 +34,7 @@
         "id": "string",
         "payload": {
           "envelope": "string",
+          "image_hashes": [],
           "intent_id": "string",
           "kind": "offer",
           "record_id": "string",
@@ -43,6 +48,7 @@
         "id": "string",
         "payload": {
           "envelope": "string",
+          "image_hashes": [],
           "intent_id": "string",
           "kind": "want",
           "record_id": "string",

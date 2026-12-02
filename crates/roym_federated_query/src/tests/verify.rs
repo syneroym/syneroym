@@ -366,3 +366,18 @@ async fn an_offering_without_money_cannot_be_agreed_as_listed() {
     assert_eq!(res.page.hits.len(), 1);
     assert!(!res.page.hits[0].can_agree_as_listed);
 }
+
+#[tokio::test]
+async fn a_merged_hit_carries_the_shop_address_and_first_thumbnail() {
+    let (intent_id, record_id, envelope) =
+        super::helpers::sign_offering_with_image("cotton-kurta", "Cotton kurta", 1000);
+    let hit = canned_search_hit(&intent_id, &record_id, &envelope, Default::default(), 1000);
+    let source = Source { did: "did:key:s1".to_string(), pinned_issuer: None };
+    let resp = canned_search_response(vec![hit], false);
+    let proxy = FakeProxy::new(Ok(vec![Ok(resp)]));
+
+    let res = find(&proxy, &[source], &SearchQuery::default(), 1000).await.unwrap();
+    let hit = &res.page.hits[0];
+    assert_eq!(hit.shop_address.as_deref(), Some("did:key:sShop"));
+    assert_eq!(hit.thumb_hash.as_deref(), Some("b".repeat(64).as_str()));
+}

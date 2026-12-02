@@ -1,10 +1,11 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
+use syneroym_roym_core::{disclosure::encode_base64url, services};
 
 use super::{
-    fixtures::{full_offering_params, want_params},
-    helpers::{Harness, harness},
+    fixtures::{env, full_offering_params, jpeg, want_params},
+    helpers::{Harness, anon_wire_caller, harness},
     shapes::{assert_shape, enrol_native_signing, rpc},
 };
 
@@ -23,6 +24,61 @@ async fn catalog_admin_shapes(h: &Harness) {
     assert_shape("catalog_signing_status_unconfigured", &unconf);
     assert_shape("catalog_install_signing_certificate", &inst);
     assert_shape("catalog_signing_status", &conf);
+}
+
+/// One uploaded image, as the reference an offering names.
+async fn saved_image(h: &Harness, alt: &str) -> serde_json::Value {
+    let part = rpc(h, "intent.image-part", json!({ "data": encode_base64url(&jpeg(3, 2)) })).await;
+    let thumb = rpc(h, "intent.image-part", json!({ "data": encode_base64url(&jpeg(2, 2)) })).await;
+    let put = rpc(
+        h,
+        "intent.image-put",
+        json!({ "parts": [part["part_hash"]], "thumb_part": thumb["part_hash"] }),
+    )
+    .await;
+    json!({
+        "hash": put["hash"],
+        "media_type": put["media_type"],
+        "width": put["width"],
+        "height": put["height"],
+        "bytes": put["bytes"],
+        "thumb_hash": put["thumb_hash"],
+        "alt": alt,
+        "lang": "en",
+    })
+}
+
+/// One image's three owner methods and the one shop read.
+async fn image_shapes(h: &Harness) {
+    let image = jpeg(3, 2);
+    let part = rpc(h, "intent.image-part", json!({ "data": encode_base64url(&image) })).await;
+    assert_shape("intent_image_part", &part);
+
+    let thumb = rpc(h, "intent.image-part", json!({ "data": encode_base64url(&jpeg(2, 2)) })).await;
+    let put = rpc(
+        h,
+        "intent.image-put",
+        json!({ "parts": [part["part_hash"]], "thumb_part": thumb["part_hash"] }),
+    )
+    .await;
+    assert_shape("intent_image_put", &put);
+
+    let get = rpc(h, "intent.image-get", json!({ "hash": put["hash"], "offset": 0 })).await;
+    assert_shape("intent_image_get", &get);
+
+    let (served, _) = h
+        .wire_invoke_as(
+            services::CATALOG,
+            &env("shop.image", json!({ "hash": put["hash"], "offset": 0 })),
+            anon_wire_caller(),
+        )
+        .await;
+    assert_shape("shop_image", &served["result"]);
+
+    let mut params = full_offering_params("image-shape", "Image shape");
+    params["images"] = json!([saved_image(h, "A cotton kurta").await]);
+    let set = rpc(h, "intent.set", params).await;
+    assert!(set["intent_id"].is_string(), "{set}");
 }
 
 async fn offering_shapes(h: &Harness) {
@@ -58,7 +114,8 @@ async fn offering_shapes(h: &Harness) {
     let ver_tampered = rpc(h, "intent.verify", json!({ "envelope": tampered })).await;
     assert_shape("intent_verify_tampered", &ver_tampered);
 
-    let p_active = full_offering_params("snow-clearing", "Snow Clearing");
+    let mut p_active = full_offering_params("snow-clearing", "Snow Clearing");
+    p_active["images"] = json!([saved_image(h, "snow-clearing-image").await]);
     rpc(h, "intent.set", p_active).await;
 
     let withdraw = rpc(h, "intent.withdraw", json!({ "intent_id": intent_id })).await;
@@ -86,6 +143,7 @@ async fn catalog_shapes() {
     let h = harness().await;
     catalog_admin_shapes(&h).await;
     offering_shapes(&h).await;
+    image_shapes(&h).await;
     want_shapes(&h).await;
 
     let exp = rpc(&h, "catalog.export", json!({})).await;

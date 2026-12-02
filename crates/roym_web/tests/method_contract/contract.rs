@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use syneroym_roym_catalog::api as catalog_api;
 use syneroym_roym_conversation::api as conversation_api;
 use syneroym_roym_core::{
+    admit::WireRule,
     method::check::{assert_service_table, assert_service_table_with_unrouted},
     router, services,
 };
@@ -18,7 +19,7 @@ use syneroym_roym_web::api as web_api;
 
 use super::{
     fixtures::{enrol_signing, env, open_conv, peer_did},
-    helpers::{Harness, HttpDriver, harness},
+    helpers::{Harness, HttpDriver, anon_wire_caller, caller, harness},
     trust_fixtures,
 };
 
@@ -49,11 +50,15 @@ fn every_conversation_method_has_typed_input_and_output() {
 #[test]
 fn every_catalog_method_has_typed_input_and_output() {
     let table = catalog_api::method_table();
-    assert_eq!(table.len(), 13);
-    assert_service_table(
+    assert_eq!(table.len(), 17);
+    // `shop.image` is read by another node, never by the Hub, so it has no
+    // route row. Every other method is the owner's own.
+    let wire: Vec<&str> = catalog_api::WIRE_REACHABLE.iter().map(|(n, _)| *n).collect();
+    assert_service_table_with_unrouted(
         services::CATALOG,
         &table,
-        &[],
+        &wire,
+        &wire,
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../roym_catalog/src"),
     );
 }
@@ -92,7 +97,7 @@ fn every_transaction_method_has_typed_input_and_output() {
 #[test]
 fn every_directory_method_has_typed_input_and_output() {
     let table = directory_api::method_table();
-    assert_eq!(table.len(), 35);
+    assert_eq!(table.len(), 36);
     let wire: Vec<&str> = directory_api::WIRE_REACHABLE.iter().map(|(n, _)| *n).collect();
     let mut sorted_wire = wire.clone();
     sorted_wire.sort();
@@ -192,10 +197,10 @@ async fn every_listed_method_is_dispatched() {
 async fn every_method_answers_off_the_node_as_its_wire_rule_says() {
     let h = harness().await;
 
+    // A service with no admit table refuses every method off the node.
     let tables = [
         (services::PROFILE, profile_api::method_table()),
         (services::CONVERSATION, conversation_api::method_table()),
-        (services::CATALOG, catalog_api::method_table()),
         (services::TRANSACTION, transaction_api::method_table()),
     ];
     for (service, table) in tables {
@@ -215,36 +220,48 @@ async fn every_method_answers_off_the_node_as_its_wire_rule_says() {
         }
     }
 
-    let wire_names: Vec<&str> = directory_api::WIRE_REACHABLE.iter().map(|(n, _)| *n).collect();
-    for row in directory_api::method_table() {
-        let (wasm_res, native_res) =
-            h.wire_invoke(services::DIRECTORY, &env(&row.name, json!({ "zz": 1 }))).await;
-        if wire_names.contains(&row.name.as_str()) {
-            for (label, res) in [("wasm", &wasm_res), ("native", &native_res)] {
-                assert_ne!(
-                    res["error"]["code"], -32013,
-                    "wire method {} {label} must not refuse off-node with -32013: {res}",
-                    row.name
+    // A service with an admit table answers each table method for a verified
+    // and for an anonymous caller, and refuses every other method.
+    let admitted = [
+        (services::DIRECTORY, directory_api::method_table(), directory_api::WIRE_REACHABLE),
+        (services::CATALOG, catalog_api::method_table(), catalog_api::WIRE_REACHABLE),
+    ];
+    for (service, table, wire) in admitted {
+        for row in &table {
+            let rule = wire.iter().find(|(name, _)| *name == row.name).map(|(_, rule)| *rule);
+            for (label, caller) in [("verified", caller()), ("anonymous", anon_wire_caller())] {
+                let (wasm_res, native_res) = h
+                    .wire_invoke_as(service, &env(&row.name, json!({ "zz": 1 })), caller.clone())
+                    .await;
+                let refused = matches!(
+                    (rule, label),
+                    (None, _) | (Some(WireRule::VerifiedOnly), "anonymous")
                 );
-                if let Some(err) = res.get("error") {
-                    assert_ne!(
-                        err["data"]["field"], "zz",
-                        "wire method {} {label} error data.field must not be zz: {res}",
-                        row.name
-                    );
+                for (build, res) in [("wasm", &wasm_res), ("native", &native_res)] {
+                    if refused {
+                        assert_eq!(
+                            res["error"]["code"], -32013,
+                            "{} method {} {build} must refuse a {label} caller with -32013, got \
+                             {res}",
+                            service.name, row.name
+                        );
+                    } else {
+                        assert_ne!(
+                            res["error"]["code"], -32013,
+                            "{} method {} {build} must not refuse a {label} caller with -32013: \
+                             {res}",
+                            service.name, row.name
+                        );
+                        if let Some(err) = res.get("error") {
+                            assert_ne!(
+                                err["data"]["field"], "zz",
+                                "{} method {} {build} error data.field must not be zz: {res}",
+                                service.name, row.name
+                            );
+                        }
+                    }
                 }
             }
-        } else {
-            assert_eq!(
-                wasm_res["error"]["code"], -32013,
-                "directory method {} wasm must refuse off-node with -32013, got {wasm_res}",
-                row.name
-            );
-            assert_eq!(
-                native_res["error"]["code"], -32013,
-                "directory method {} native must refuse off-node with -32013, got {native_res}",
-                row.name
-            );
         }
     }
 }

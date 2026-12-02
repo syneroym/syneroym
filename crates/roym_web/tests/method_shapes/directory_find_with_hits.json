@@ -7,11 +7,12 @@
         "string"
       ],
       "conversation_address": "string",
+      "intent_id": "string",
       "issuer": "string",
       "lang": "string",
-      "intent_id": "string",
       "record_id": "string",
       "revocation_status": "unknown",
+      "shop_address": "string",
       "sources": [
         {
           "directory": "string",
