@@ -448,6 +448,8 @@ impl ConversationService {
         let guard = lock.lock().await;
         let (session, payload, author) =
             self.verify_incoming_envelope(svc, &store, &env, now).await?;
+        #[cfg(test)]
+        self.pause_after_decrypt_if_armed(svc).await;
         let persisted =
             self.persist_verified(svc, &store, payload, &author, Some(&session), now).await?;
         drop(guard);
@@ -541,7 +543,7 @@ impl ConversationService {
                 if let Some(session) = session {
                     self.crypto
                         .commit_in(tx, session)
-                        .map_err(|e| anyhow::anyhow!("session commit failed: {e}"))?;
+                        .map_err(|e| anyhow!("session commit failed: {e}"))?;
                 }
                 Ok(())
             })

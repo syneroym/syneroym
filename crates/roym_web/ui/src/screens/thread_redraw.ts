@@ -52,7 +52,7 @@ export function waitingRedraw(
     }
     await draw();
   };
-  // Stop watching once the thread is replaced or the tab leaves.
+  // Stop watching once the thread is replaced.
   const observer = new MutationObserver(() => {
     if (!isAlive()) {
       observer.disconnect();
