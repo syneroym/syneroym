@@ -41,7 +41,7 @@ pub const MAX_ATTRIBUTE_NUMBER: i64 = 9_007_199_254_740_991;
 /// Checks each value's shape, and that no code appears twice.
 pub(crate) fn check_shape(values: &[AttributeValue], max: usize) -> Result<(), IntentError> {
     if values.len() > max {
-        return Err(IntentError::TooManyAttributes);
+        return Err(IntentError::TooManyAttributes { max });
     }
     let mut seen = HashSet::with_capacity(values.len());
     for value in values {

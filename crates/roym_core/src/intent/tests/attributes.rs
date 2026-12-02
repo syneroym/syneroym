@@ -65,7 +65,10 @@ fn sixteen_attributes_are_accepted_and_seventeen_are_not() {
     assert!(check_shape(&sixteen, MAX_ATTRIBUTES).is_ok());
 
     let seventeen: Vec<_> = (0..=MAX_ATTRIBUTES).map(|i| text(&format!("a{i}"), "v")).collect();
-    assert_eq!(check_shape(&seventeen, MAX_ATTRIBUTES), Err(IntentError::TooManyAttributes));
+    assert_eq!(
+        check_shape(&seventeen, MAX_ATTRIBUTES),
+        Err(IntentError::TooManyAttributes { max: MAX_ATTRIBUTES })
+    );
 }
 
 #[test]

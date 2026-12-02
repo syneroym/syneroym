@@ -152,8 +152,8 @@ fn seventeen_attributes_are_too_many() {
             value: AttributeScalar::Text("v".to_string()),
         })
         .collect();
-    assert_eq!(error(&want), IntentError::TooManyAttributes);
-    assert_eq!(IntentError::TooManyAttributes.code(), None);
+    assert_eq!(error(&want), IntentError::TooManyAttributes { max: MAX_REQUIRED_ATTRIBUTES });
+    assert_eq!(IntentError::TooManyAttributes { max: MAX_REQUIRED_ATTRIBUTES }.code(), None);
 }
 
 #[test]

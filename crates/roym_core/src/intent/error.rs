@@ -114,8 +114,8 @@ pub enum IntentError {
     WantBudget,
     #[error("a translated service list must have the original's number of items")]
     ServiceListTranslation,
-    #[error("more than 16 attribute values")]
-    TooManyAttributes,
+    #[error("more than {max} attribute values")]
+    TooManyAttributes { max: usize },
     #[error("attribute code '{0}' is not 1 to 64 characters of [a-z0-9-]")]
     AttributeCodeShape(String),
     #[error("attribute code '{0}' appears twice")]

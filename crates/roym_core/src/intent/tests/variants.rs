@@ -147,7 +147,10 @@ fn eight_variant_attributes_are_accepted_and_nine_are_not() {
 
     let mut nine = with_variants(vec![variant("m", 1_200)]);
     nine.variants[0].attributes = make(MAX_VARIANT_ATTRIBUTES + 1);
-    assert_eq!(nine.validate(), Err(IntentError::TooManyAttributes));
+    assert_eq!(
+        nine.validate(),
+        Err(IntentError::TooManyAttributes { max: MAX_VARIANT_ATTRIBUTES })
+    );
 }
 
 #[test]

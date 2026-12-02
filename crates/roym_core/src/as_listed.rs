@@ -18,7 +18,10 @@ use crate::{
     },
     disclosure::{MAX_DETAILS_DISCLOSURE_BYTES, MAX_RECORD_DISCLOSURE_BYTES},
     extension::{self, Manifest, SCHEDULING_EXTENSION, SCHEDULING_SLOT_SCHEMA},
-    intent::{self, IntentPayload, PaymentTiming, Price, Variant, as_listed::ready},
+    intent::{
+        self, IntentPayload, PaymentTiming, Price, Variant, as_listed::ready,
+        variants::MAX_VARIANT_ID_LEN,
+    },
     lang::LangTag,
     money,
     transaction::{DealRole, QuoteLocation, TimeWindow, TransactionError},
@@ -65,7 +68,7 @@ impl AsListed {
             return Err(TransactionError::AsListedNeedsOffering);
         };
         if let Some(variant) = &self.variant
-            && !intent::valid_token(variant, intent::variants::MAX_VARIANT_ID_LEN)
+            && !intent::valid_token(variant, MAX_VARIANT_ID_LEN)
         {
             return Err(TransactionError::VariantUnknown);
         }
