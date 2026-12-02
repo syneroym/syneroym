@@ -190,7 +190,7 @@ async fn a_want_with_a_wrong_required_value_type_is_refused_on_save() {
 }
 
 #[tokio::test]
-async fn thirty_two_variants_save_and_seventeen_attributes_do_not() {
+async fn thirty_two_variants_save() {
     let h = harness().await;
     enrol_signing(&h, "catalog").await;
 
@@ -201,6 +201,12 @@ async fn thirty_two_variants_save_and_seventeen_attributes_do_not() {
     let (w, n) = set_both(&h, many).await;
     assert!(w["result"]["intent_id"].is_string(), "{w}");
     assert_eq!(w, n);
+}
+
+#[tokio::test]
+async fn seventeen_attributes_do_not() {
+    let h = harness().await;
+    enrol_signing(&h, "catalog").await;
 
     let mut seventeen = offering_params();
     let attributes: Vec<Value> =
@@ -209,6 +215,10 @@ async fn thirty_two_variants_save_and_seventeen_attributes_do_not() {
     seventeen["variants"] = json!([]);
     let (w, _) = set_both(&h, seventeen).await;
     assert_eq!(w["error"]["code"], -32602);
+    assert!(
+        w["error"]["message"].as_str().unwrap().contains("more than 16 attribute values"),
+        "{w}"
+    );
 }
 
 /// Signs one intent payload with the node owner's key, so a test can store a

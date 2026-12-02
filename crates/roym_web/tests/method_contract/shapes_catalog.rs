@@ -2,6 +2,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 use syneroym_roym_core::{disclosure::encode_base64url, services};
+use syneroym_signed_record::Envelope;
 
 use super::{
     fixtures::{env, full_offering_params, jpeg, want_params},
@@ -169,7 +170,8 @@ async fn variant_shapes(h: &Harness) {
     let set = rpc(h, "intent.set", params).await;
     let intent_id = set["intent_id"].as_str().unwrap().to_string();
     let get = rpc(h, "intent.get", json!({ "intent_id": intent_id })).await;
-    assert_shape("intent_get_variants", &get);
+    let envelope = Envelope::from_json(get["envelope"].as_str().unwrap()).unwrap();
+    assert_shape("intent_get_variants", &envelope.payload);
 }
 
 #[tokio::test]
