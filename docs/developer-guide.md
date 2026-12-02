@@ -1785,7 +1785,7 @@ To add a category, unit, payment method, or attribute to the base taxonomy:
 2. Add the corresponding label to both `crates/roym_web/ui/src/i18n/taxonomy/en.ftl` and `hi.ftl`.
 3. Run `cargo nextest run -p syneroym-roym-core taxonomy` and `mise run test:roym-ui` to verify.
 
-A choice or an attribute that a newer build adds is checked at save on that build (`attribute-value`). An older build checks only the shape, so it still accepts and verifies the record, and shows a value whose type it does not know as raw code and text.
+A choice or an attribute that a newer build adds is checked at save on that build (`attribute-value`). An older build checks only the shape, so it still accepts and verifies the record. No reader shows attribute values yet; the offering page will show a value whose type it does not know as raw code and text.
 
 ##### Hub text and languages
 
@@ -1947,7 +1947,7 @@ An agreement holds at most 64 step rows, of both parties together. A receiving n
 | `images-too-many` | An offering names more than 8 images. |
 | `attribute-duplicate`, `attribute-value` | An offering or a variant names one attribute code twice, or a value of a known attribute does not have the type the taxonomy gives it (`attribute-value`, `data.attribute`). The type check runs in `intent.set` only. |
 | `variants-too-many`, `variant-id`, `variant-label`, `variant-label-languages`, `variant-price` | An offering has more than 32 variants, a variant id is not 1 to 32 characters of `[a-z0-9-]` or appears twice, a label is empty or too long, a label does not use the offering's languages, or a variant amount is out of range or not the lowest. `data.variant` names the variant. |
-| `variant-required`, `variant-unknown`, `variant-not-offered` | Reasons (`data.reason`), not codes: an as-listed path needs a variant the offering has, names one it does not hold, or names one on an offering that offers none. The code is `as-listed-not-complete` or `as-listed-waiting`. A malformed `as_listed.variant` is refused by `enquiry.set` with the code `variant-unknown`. |
+| `variant-required`, `variant-unknown`, `variant-not-offered` | Reasons (`data.reason`), not codes: an as-listed path needs a variant the offering has, names one it does not hold, or names one on an offering that offers none. The code is `as-listed-not-complete` or `as-listed-waiting`. A malformed `as_listed.variant` is refused by `enquiry.set` with `data.reason` `variant-unknown` under `as-listed-not-complete`. |
 | `image-not-found` | `shop.image` or `intent.image-get` has no image for the hash, or `shop.image` finds no current active offering that names it. |
 | `storage-full` | The owner's blob store is full (`quota-exceeded`). |
 | `shop-address-required` | `intent.set` saved an offering with no `shop_address` in its input or its profile. |

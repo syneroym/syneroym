@@ -89,19 +89,19 @@ bytes (+3,525, limit +5 KB), and the Hindi catalog went 19,577 -> 20,018 bytes
 (+441, limit +1 KB). The Hub's own bundle is unchanged in kind; the growth is
 the images block, the shop address field and the shop read.
 
-**D3a component sizes** (release `wasm32-wasip2`, the same `target/` folder, measured 2026-12-02). The "before" column is the D2 "D2 after" column above.
+**D3a component sizes** (release `wasm32-wasip2`, the same `target/` folder, measured 2026-12-02). The "before" column is built at `main` (`bc252b03`) in the same folder.
 
 | Component | Before (bytes) | D3a after (bytes) | Change (bytes) | Limit |
 | --- | --- | --- | --- | --- |
-| `catalog` | 1,233,614 | 1,269,868 | +36,254 | 15% (about +185,000) |
-| `directory` | 1,587,480 | 1,557,265 | −30,215 | 15% |
-| `transaction` | 2,948,273 | 2,874,495 | −73,778 | 15% |
-| `conversation` | 1,069,028 | 1,039,562 | −29,466 | +40 KB |
-| `profile` | 785,824 | 767,030 | −18,794 | +40 KB |
-| `scheduling` | 716,776 | 696,753 | −20,023 | +40 KB |
-| `web` | 311,324 | 304,965 | −6,359 | +40 KB |
+| `catalog` | 1,233,907 | 1,306,909 | +73,002 | 15% (about +185,000) |
+| `directory` | 1,587,480 | 1,601,066 | +13,586 | 15% |
+| `transaction` | 2,948,273 | 2,965,417 | +17,144 | 15% |
+| `conversation` | 1,069,028 | 1,069,028 | 0 | +40 KB |
+| `profile` | 785,824 | 785,824 | 0 | +40 KB |
+| `scheduling` | 716,776 | 716,776 | 0 | +40 KB |
+| `web` | 311,324 | 311,324 | 0 | +40 KB |
 
-Every component is within its limit. `catalog` grows the most (2.9% of its own size), because it parses the base taxonomy and runs the save-time type check; the other components shrink a little with the build. The Hub main script (`gzip -9`) went 90,149 -> 92,640 bytes (+2,491, limit +5 KB), and the Hindi catalog went 20,018 -> 20,506 bytes (+488, limit +1 KB). The Hindi text awaits the owner's review.
+Every component is within its limit. `catalog` grows the most (5.9% of its own size), because it parses the base taxonomy and runs the save-time type check; `directory` and `transaction` grow by about 14 and 17 KB. The other components are unchanged. The Hub main script (`gzip -9`) went 90,149 -> 92,640 bytes (+2,491, limit +5 KB), and the Hindi catalog went 20,018 -> 20,506 bytes (+488, limit +1 KB). The Hindi text awaits the owner's review.
 
 **Parity runs need a fresh WASM build.** The dual-build parity harness loads pre-built `wasm32-wasip2` components. Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 
