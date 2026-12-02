@@ -20,6 +20,7 @@ export function attributesSection(): AttributesSection {
   element.appendChild(host);
 
   let current: AttributeControls = attributeControls([], "listing-attribute");
+  let lastValues: AttributeValue[] = [];
   host.appendChild(current.root);
 
   function redraw(attributes: readonly RawAttribute[], values: readonly AttributeValue[]) {
@@ -31,10 +32,17 @@ export function attributesSection(): AttributesSection {
   return {
     element,
     setCategories(codes: readonly string[]): void {
-      redraw(attributesFor(codes), current.read());
+      try {
+        lastValues = current.read();
+      } catch {
+        // A number the owner is still typing stays out of the redraw.
+      }
+      redraw(attributesFor(codes), lastValues);
     },
     read(): AttributeValue[] {
-      return current.read();
+      const values = current.read();
+      lastValues = values;
+      return values;
     },
   };
 }

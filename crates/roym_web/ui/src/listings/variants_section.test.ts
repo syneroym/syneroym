@@ -83,6 +83,22 @@ describe("the kinds and sizes section", () => {
     expect(section.count()).toBe(MAX_VARIANT_ROWS);
   });
 
+  it("keeps a row's last good values when a number cannot be read", () => {
+    const section = variantsSection();
+    add(section);
+    section.setCategories(["taxi"]);
+    const seats =
+      section.element.querySelector<HTMLInputElement>(".listing-variant-attribute-seats")!;
+    seats.value = "4";
+    section.setCategories(["taxi", "vehicle-rental"]);
+
+    const typed =
+      section.element.querySelector<HTMLInputElement>(".listing-variant-attribute-seats")!;
+    typed.value = "4.5";
+    expect(() => section.setCategories(["taxi", "vehicle-rental"])).not.toThrow();
+    expect(section.read()[0].attributes).toEqual([{ code: "seats", value: 4 }]);
+  });
+
   it("reads each row with its code", () => {
     const section = variantsSection();
     add(section);

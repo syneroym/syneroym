@@ -14,6 +14,8 @@ import {
 import { publishRefusalWords } from "../directory/membership";
 import { asListedSection } from "../listings/as_listed_section";
 import { attributesSection } from "../listings/attributes_section";
+import { type AttributeValue } from "../listings/attribute_controls";
+import { type VariantFormRow } from "../listings/variants";
 import { variantsSection } from "../listings/variants_section";
 import { acceptsSection } from "../listings/accepts_section";
 import { imagesSection } from "../listings/images_section";
@@ -518,7 +520,13 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
   /// While a kind exists, the price is the lowest kind's amount: the owner
   /// does not type it, and the amount input shows what the node will sign.
   function syncVariantPrice() {
-    const rows = variants.read();
+    let rows: VariantFormRow[];
+    try {
+      rows = variants.read();
+    } catch {
+      // A number the owner is still typing keeps the price as it was.
+      return;
+    }
     if (rows.length === 0) {
       priceAmount.readOnly = false;
       priceFromLowest.hidden = true;
@@ -644,6 +652,15 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
       relationship.details.open = true;
       relOpen.value = "anyone";
     }
+    let attributeValues: AttributeValue[];
+    let variantRows: VariantFormRow[];
+    try {
+      attributeValues = attributes.read();
+      variantRows = variants.read();
+    } catch (err) {
+      result.textContent = errText(err);
+      return;
+    }
     const form: ListingForm = {
       slug: slug.value,
       title: title.value,
@@ -712,8 +729,8 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
           member_of: relMember.value,
         },
       },
-      attributes: attributes.read(),
-      variants: variants.read(),
+      attributes: attributeValues,
+      variants: variantRows,
       service_record: {
         enabled: serviceRecord.enabled.checked,
         value: {

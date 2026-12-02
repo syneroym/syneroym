@@ -3,7 +3,11 @@
 import { field, input, text } from "../dom";
 import { t } from "../i18n/i18n";
 import { attributesFor, type RawAttribute } from "../taxonomy/taxonomy";
-import { attributeControls, type AttributeControls } from "./attribute_controls";
+import {
+  attributeControls,
+  type AttributeControls,
+  type AttributeValue,
+} from "./attribute_controls";
 import { variantIdFromLabel, type VariantFormRow } from "./variants";
 
 export const MAX_VARIANT_ROWS = 32;
@@ -16,6 +20,8 @@ interface Row {
   sku: HTMLInputElement;
   attributesHost: HTMLElement;
   attributes: AttributeControls;
+  /// The last values that read without an error, so a redraw does not lose them.
+  lastValues: AttributeValue[];
 }
 
 export interface VariantsSection {
@@ -44,8 +50,12 @@ export function variantsSection(onChange?: () => void): VariantsSection {
   let attributes: readonly RawAttribute[] = [];
 
   function refreshAttributes(row: Row) {
-    const values = row.attributes.read();
-    const next = attributeControls(attributes, "listing-variant-attribute", values);
+    try {
+      row.lastValues = row.attributes.read();
+    } catch {
+      // A number the owner is still typing stays out of the redraw.
+    }
+    const next = attributeControls(attributes, "listing-variant-attribute", row.lastValues);
     row.attributesHost.replaceChildren(next.root);
     row.attributes = next;
   }
@@ -76,6 +86,7 @@ export function variantsSection(onChange?: () => void): VariantsSection {
       sku,
       attributesHost,
       attributes: attributeControls(attributes, "listing-variant-attribute"),
+      lastValues: [],
     };
     attributesHost.appendChild(row.attributes.root);
 

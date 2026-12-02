@@ -377,6 +377,31 @@ describe("the listing editor with kinds", () => {
     expect(amount.value).toBe("12.00");
   });
 
+  it("shows the number message and does not save a malformed number", async () => {
+    let saves = 0;
+    stubRpc({
+      "intent.list": () => ({ intents: [] }),
+      "intent.set": () => {
+        saves += 1;
+        return { intent_id: "l1", record_id: "r1", version_count: 1 };
+      },
+    });
+    const host = document.createElement("div");
+    await renderListings(host);
+
+    const filter = host.querySelector<HTMLInputElement>(".listing-categories-input .picker-filter")!;
+    filter.value = "Taxi";
+    filter.dispatchEvent(new Event("input"));
+    host.querySelector<HTMLButtonElement>('.picker-option[data-code="taxi"]')!.click();
+
+    host.querySelector<HTMLInputElement>(".listing-attribute-seats")!.value = "4.5";
+    host.querySelector<HTMLButtonElement>(".save-listing")!.click();
+
+    const result = host.querySelector(".listing-save-result")!;
+    await vi.waitFor(() => expect(result.textContent).toContain("whole number"));
+    expect(saves).toBe(0);
+  });
+
   it("redraws the amount when the currency changes", async () => {
     stubRpc({ "intent.list": () => ({ intents: [] }) });
     const host = document.createElement("div");
