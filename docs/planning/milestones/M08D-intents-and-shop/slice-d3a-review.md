@@ -112,7 +112,7 @@ The owner has answered all six (all (a)) on 2026-12-02. I do not answer for the 
 
 Checked at `93ee9156` (fix commit `c341c2ff`, close commit `93ee9156`), on `feat/m08d-d3a-attributes-variants`. I read the plan diff of `c341c2ff`, the two change-doc rows it edited, and each status line.
 
-**Summary:** P1 to P7 confirmed fixed. 1 new minor finding (P8). **1 open** (0 blocker, 0 major, 1 minor).
+**Summary:** P1 to P7 confirmed fixed. 1 new minor finding (P8), fixed at `04327871`. **0 open** (0 blocker, 0 major, 0 minor).
 
 ### Confirmed
 
@@ -128,8 +128,8 @@ Checked at `93ee9156` (fix commit `c341c2ff`, close commit `93ee9156`), on `feat
 
 ### Findings
 
-- [ ] **P8 — minor.** *Where:* [step S10](slice-d3a-implementation-plan.md#L1013) (story 70); [70-roym-shop.spec.ts:75](../../../../crates/substrate/tests/e2e/demo/70-roym-shop.spec.ts#L75) to `:76`; the P3 fix in D-D3a-6 (the amount input is read-only while a variant row exists).
+- [x] **P8 — minor.** *Where:* [step S10](slice-d3a-implementation-plan.md#L1013) (story 70); [70-roym-shop.spec.ts:75](../../../../crates/substrate/tests/e2e/demo/70-roym-shop.spec.ts#L75) to `:76`; the P3 fix in D-D3a-6 (the amount input is read-only while a variant row exists).
   *Problem:* Story 70's first Bob step already runs `.block-price .block-enabled` `.check()` and `.price-amount-input` `.fill('1200')` right after the category. Step S10 adds the variant rows "after the category", so they come before those two lines. After the P3 fix the amount input is read-only while a row exists, and a Playwright `fill` on a read-only input fails ("element is not editable"). The plan also says the Hub "turns the price on" when a row exists, so the `.check()` may be redundant. S10 does not say what happens to the two old lines.
   *Failure case:* A developer follows S10 as written. `mise run demo` fails at Bob's first step with a Playwright timeout on `.price-amount-input`, and the fix is a guess: remove the line, or move it before the rows (which would then set a value that the Hub overwrites).
   *Fix:* Add to S10: "Remove the `.price-amount-input` `fill('1200')` line. Keep the currency and model as they are. Whether to keep `.block-price .block-enabled` `.check()`: keep it only if the Hub does not turn the price on by itself (the plan says it does, so remove it too). The save step then asserts `price.amount_minor` is 120000, which comes from the lowest row." Also add a Hub test row that adding the first row turns the price block on, so this line of the demo has a unit test behind it.
-  *Status:* Open.
+  *Status:* Fixed (04327871). S10 removes both old price lines and says why: the first kind turns the price block on and makes the amount read-only, so the fill would fail. D-D3a-6 now says the first row checks the enabled box, and section 7.1 adds `screens/listings.test.ts`: `the first kind turns the price block on and makes the amount read-only`.
