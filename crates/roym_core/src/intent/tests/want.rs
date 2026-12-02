@@ -5,7 +5,8 @@ use crate::{
     area::{Area, AreaError},
     deal::{LocalText, TextTranslation},
     intent::{
-        AttributeValue, Budget, GiveEntry, IntentError, IntentStatus, want::MAX_REQUIRED_ATTRIBUTES,
+        AttributeScalar, AttributeValue, Budget, GiveEntry, IntentError, IntentStatus,
+        want::MAX_REQUIRED_ATTRIBUTES,
     },
     lang::LangTag,
     transaction::TimeWindow,
@@ -146,7 +147,10 @@ fn a_budget_needs_a_known_currency_and_a_positive_amount() {
 fn seventeen_attributes_are_too_many() {
     let mut want = want_payload();
     want.want.as_mut().expect("want").required_attributes = (0..MAX_REQUIRED_ATTRIBUTES + 1)
-        .map(|i| AttributeValue { code: format!("a{i}"), value: "v".to_string() })
+        .map(|i| AttributeValue {
+            code: format!("a{i}"),
+            value: AttributeScalar::Text("v".to_string()),
+        })
         .collect();
     assert_eq!(error(&want), IntentError::TooManyAttributes);
     assert_eq!(IntentError::TooManyAttributes.code(), None);
@@ -156,8 +160,10 @@ fn seventeen_attributes_are_too_many() {
 fn an_attribute_code_needs_the_token_shape() {
     for code in ["", "Bad Code", "a_b"] {
         let mut want = want_payload();
-        want.want.as_mut().expect("want").required_attributes =
-            vec![AttributeValue { code: code.to_string(), value: "v".to_string() }];
+        want.want.as_mut().expect("want").required_attributes = vec![AttributeValue {
+            code: code.to_string(),
+            value: AttributeScalar::Text("v".to_string()),
+        }];
         assert!(matches!(error(&want), IntentError::AttributeCodeShape(_)), "code {code:?}");
         assert_eq!(error(&want).code(), None);
     }
@@ -167,9 +173,11 @@ fn an_attribute_code_needs_the_token_shape() {
 fn an_attribute_value_needs_one_to_128_bytes() {
     for value in [String::new(), "v".repeat(129)] {
         let mut want = want_payload();
-        want.want.as_mut().expect("want").required_attributes =
-            vec![AttributeValue { code: "fabric".to_string(), value }];
-        assert_eq!(error(&want), IntentError::AttributeValueLength);
+        want.want.as_mut().expect("want").required_attributes = vec![AttributeValue {
+            code: "fabric".to_string(),
+            value: AttributeScalar::Text(value),
+        }];
+        assert!(matches!(error(&want), IntentError::AttributeValueShape(_)));
         assert_eq!(error(&want).code(), None);
     }
 }

@@ -112,12 +112,16 @@ pub enum IntentError {
     WantBudget,
     #[error("a translated service list must have the original's number of items")]
     ServiceListTranslation,
-    #[error("more than 16 required attributes")]
+    #[error("more than 16 attribute values")]
     TooManyAttributes,
     #[error("attribute code '{0}' is not 1 to 64 characters of [a-z0-9-]")]
     AttributeCodeShape(String),
-    #[error("an attribute value must be 1 to 128 bytes")]
-    AttributeValueLength,
+    #[error("attribute code '{0}' appears twice")]
+    AttributeDuplicate(String),
+    #[error("attribute '{0}' has an empty or too long text, or a number outside its range")]
+    AttributeValueShape(String),
+    #[error("the value of attribute '{code}' does not have the type the taxonomy gives it")]
+    AttributeValue { code: String },
     #[error(transparent)]
     Translation(#[from] TranslationError),
 }
@@ -149,6 +153,8 @@ impl IntentError {
             Self::WantWindow => Some("want-window"),
             Self::WantBudget => Some("want-budget"),
             Self::ServiceListTranslation => Some("service-list-translation"),
+            Self::AttributeDuplicate(_) => Some("attribute-duplicate"),
+            Self::AttributeValue { .. } => Some("attribute-value"),
             _ => None,
         }
     }
@@ -166,6 +172,14 @@ impl IntentError {
     pub fn reason(&self) -> Option<&'static str> {
         match self {
             Self::InstantNotAllowed { reason } => Some(reason),
+            _ => None,
+        }
+    }
+
+    /// The attribute a value refusal names in `error.data.attribute`.
+    pub fn data_attribute(&self) -> Option<&str> {
+        match self {
+            Self::AttributeDuplicate(code) | Self::AttributeValue { code } => Some(code),
             _ => None,
         }
     }

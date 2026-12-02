@@ -668,6 +668,7 @@ fn want_payload() -> IntentPayload {
     }
 }
 
+mod attributes;
 mod images;
 mod kind;
 mod price;

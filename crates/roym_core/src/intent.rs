@@ -20,6 +20,7 @@ use crate::{
 };
 
 pub mod as_listed;
+pub mod attributes;
 mod error;
 pub mod images;
 pub mod kind;
@@ -31,12 +32,13 @@ pub mod want;
 pub use as_listed::{
     Acceptance, DEFAULT_INSTANT_CAP, MAX_INSTANT_CAP, OfferingDealTerms, PaymentTiming,
 };
+pub use attributes::{AttributeScalar, AttributeValue};
 pub use error::IntentError;
 pub use kind::IntentKind;
 pub use price::{AcceptEntry, Price};
 pub use size::signed_payload_bytes;
 pub use translation::IntentTranslation;
-pub use want::{AttributeValue, Budget, GiveEntry, WantTerms};
+pub use want::{Budget, GiveEntry, WantTerms};
 
 pub const INTENT_VERSION: u32 = 1;
 pub const MAX_TITLE_LEN: usize = 160;

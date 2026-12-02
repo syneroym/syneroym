@@ -9,8 +9,8 @@ use crate::{
     deal::LocalText,
     intent::{
         IntentError, IntentKind, IntentPayload, IntentStatus, MAX_CATEGORIES,
+        attributes::{self, AttributeValue, MAX_ATTRIBUTES},
         price::{MAX_ACCEPT_ENTRIES, check_categories, check_methods},
-        valid_token,
     },
     money,
     transaction::TimeWindow,
@@ -19,9 +19,7 @@ use crate::{
 /// A want's description may be longer than an offering's summary.
 pub const MAX_WANT_DESCRIPTION_LEN: usize = 4096;
 /// A want states at most this many required attribute values.
-pub const MAX_REQUIRED_ATTRIBUTES: usize = 16;
-pub const MAX_ATTRIBUTE_CODE_LEN: usize = 64;
-pub const MAX_ATTRIBUTE_VALUE_LEN: usize = 128;
+pub const MAX_REQUIRED_ATTRIBUTES: usize = MAX_ATTRIBUTES;
 /// A want's close time is at most this far after signing, and its window ends
 /// at most this far after the close time.
 pub const WANT_CLOSE_MAX_SECS: u64 = 90 * 86_400;
@@ -73,14 +71,6 @@ pub struct Budget {
     pub currency: String,
     /// Minor units, above zero.
     pub max_minor: i64,
-}
-
-/// One attribute value as the want states it. It holds a code and a text
-/// until the shop's typed value replaces it, checked by shape only.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AttributeValue {
-    pub code: String,
-    pub value: String,
 }
 
 impl IntentPayload {
@@ -178,16 +168,5 @@ fn validate_budget(budget: Option<&Budget>) -> Result<(), IntentError> {
 }
 
 fn validate_attributes(attributes: &[AttributeValue]) -> Result<(), IntentError> {
-    if attributes.len() > MAX_REQUIRED_ATTRIBUTES {
-        return Err(IntentError::TooManyAttributes);
-    }
-    for attribute in attributes {
-        if !valid_token(&attribute.code, MAX_ATTRIBUTE_CODE_LEN) {
-            return Err(IntentError::AttributeCodeShape(attribute.code.clone()));
-        }
-        if attribute.value.is_empty() || attribute.value.len() > MAX_ATTRIBUTE_VALUE_LEN {
-            return Err(IntentError::AttributeValueLength);
-        }
-    }
-    Ok(())
+    attributes::check_shape(attributes, MAX_REQUIRED_ATTRIBUTES)
 }
