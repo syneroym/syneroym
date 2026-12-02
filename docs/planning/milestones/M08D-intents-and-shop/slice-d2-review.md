@@ -393,14 +393,27 @@ I ran only small targeted tests, after `mise run build:roym` (no test printed "s
 
 ### Findings
 
-- [ ] **R8 — minor.** *Where:* [photo.ts:7](../../../../crates/substrate/tests/e2e/demo/photo.ts#L7) ("the node's copy of a large scan is exercised"); [e2e README.md:101](../../../../crates/substrate/tests/e2e/README.md#L101); [roym-shop change.md:295](../../changes/roym-shop/change.md#L295).
+- [x] **R8 — minor.** *Where:* [photo.ts:7](../../../../crates/substrate/tests/e2e/demo/photo.ts#L7) ("the node's copy of a large scan is exercised"); [e2e README.md:101](../../../../crates/substrate/tests/e2e/README.md#L101); [roym-shop change.md:295](../../changes/roym-shop/change.md#L295).
   *Problem:* All three say the large photo tests "the node's copy of a large scan". The copy that broke (R1) is the Hub's `stripRefusedSegments` in the browser. The node's header walk reads the scan, but it never had this problem.
   *Failure case:* A developer changes `strip.ts`, reads that the story covers the node, and does not see that story 70 is the only browser test of a large copy. Or a developer looks for the R1 fix in the node code.
   *Fix:* In the three places, say "the Hub's copy of a large scan before the upload (`images/strip.ts`)" in place of "the node's copy of a large scan".
-  *Status:* Open.
+  *Status:* Fixed (`da387256`). `demo/photo.ts`, `crates/substrate/tests/e2e/README.md` and the shop doc's SH-18 row now name the Hub's copy before the upload and the file that holds it. Wording only; no code or test changed.
 
-- [ ] **R9 — minor.** *Where:* [proxy_call_all.rs:209](../../../../crates/router/tests/proxy_call_all.rs#L209) (`tokio::time::sleep(...)`), from `b620ad78`.
+- [x] **R9 — minor.** *Where:* [proxy_call_all.rs:209](../../../../crates/router/tests/proxy_call_all.rs#L209) (`tokio::time::sleep(...)`), from `b620ad78`.
   *Problem:* AGENTS.md's import rule asks for a function to be called through its parent module, with no inline path of several `::` parts. The new line calls `tokio::time::sleep` inline. The sibling file `call_dedup_dispatch.rs:368` and `proxy_harness/mod.rs:48` already use `time::sleep`.
   *Failure case:* None at run time. The next reader copies the inline form, and the import cleanup the rules ask for is skipped.
   *Fix:* Add `use tokio::time;` and write `time::sleep(Duration::from_millis(25)).await;`.
-  *Status:* Open.
+  *Status:* Fixed (`c9e5f42a`). `proxy_call_all.rs` imports `tokio::time` and calls `time::sleep(Duration::from_millis(25)).await`, as the sibling test files do. The changed row `keyed_call_in_batch_timing_out_within_grace_records_dead_letter` passes; clippy is clean. No behaviour change.
+
+## Code fix round 2 — DeepSeek V4.1 Flash, 2026-12-02
+
+Checked R8 and R9 against the code on `feat/m08d-d2-images` at `2aaf2f04`. Both were agreed and fixed; none was rejected or deferred.
+
+| Item | Commit |
+| --- | --- |
+| R8 | `da387256` |
+| R9 | `c9e5f42a` |
+
+Tests: `keyed_call_in_batch_timing_out_within_grace_records_dead_letter` passes (1 row, 5 filtered out); `cargo clippy -p syneroym-router --all-targets --all-features` clean; nightly fmt and `check-change-docs` pass. R8 is wording only, so no check can fail on it. R9 changes no behaviour, so it needs no failing case either.
+
+No test name or story changed, so the shop doc gained no deviation row; only the SH-18 story row's wording changed.
