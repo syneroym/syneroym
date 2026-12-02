@@ -243,3 +243,40 @@ Reviewed at `697bda67` (the head of `feat/m08d-d3a-attributes-variants`, PR #411
   *Failure case:* CI is red, so the PR cannot merge. The PR text and `status.md` list only targeted runs (the scenarios 306 to 308, `contract_variants`, and so on), so nobody ran the whole `dual_build_parity` binary, and the exit criterion "the other stories still pass" and plan step S11 ("`mise run verify` with no `--skip`") were not met.
   *Fix:* Change the five `11` to `12` in `transaction_cards.rs`, and the `8` to `9` in `catalog.rs:298`. Better, read the number from the `SCHEMA_VERSION` constant (or from one shared helper in `fixtures.rs`, which already has the map), so the next bump cannot break these lines. Then run the whole parity binary (`mise run build:roym` first, then `cargo nextest run -p syneroym-roym-web --test dual_build_parity` and `--test method_contract`) and the full CI, and write the result in `status.md`. Because "Test 2/6" to "Test 6/6" were cancelled, read their result too before closing this item.
 *Status:* Fixed (2a3af523). Proof: `cargo nextest run -p syneroym-roym-web --test dual_build_parity --test method_contract` passes 423 tests (1 skipped) after `mise run build:roym`; the old literals failed CI.
+
+## Code review round 2 (confirm) — Claude Sonnet 5.5, 2026-12-02
+
+Checked at `28800c13` (the head of `feat/m08d-d3a-attributes-variants`; fix commits `9082b38` to `56bb6a68`, close commit `28800c13`). The main checkout, not a worktree. I read the diff of each fix commit against my round 1 text, and read the changed files again where a fix touched code.
+
+**CI.** The `CI` run for this head ([46925032284](https://github.com/syneroym/syneroym/actions/runs/46925032284)) was still running when I wrote this: "Lints, licenses & checks" and the CLA check passed; "Playwright E2E" and "Test 1/6" to "Test 6/6" were pending. The earlier run at `697bda67` failed, so green CI is **not yet proof** for this head. Read the six test jobs before merging. I did not run the full suite, `mise run verify`, `method_contract`, `dual_build_parity` or `roym_as_listed_e2e` (they need fresh WASM components).
+
+**Targeted runs on this machine** (all passed): `cargo nextest run -p syneroym-roym-core -p syneroym-roym-transaction -p syneroym-roym-catalog`: 1,060 passed. Hub `TZ=UTC npx vitest run`: 907 passed in 88 files (`status.md` says 906; the count grew by one after that line was written).
+
+**Summary:** R1 to R10 confirmed fixed. 2 new findings (R11, R12), both minor. **2 open** (0 blocker, 0 major, 2 minor).
+
+### Confirmed
+
+- **R1.** `as_listed.rs` maps a failed `consent.validate` that is `VariantUnknown` to `as_listed_refusal(NotComplete::VariantUnknown)`. The guide now says `data.reason` `variant-unknown` under `as-listed-not-complete`. The "raw code and text" sentence now says no reader shows values yet. Parity 307 has the `Bad Id` row, and IN-11 in the intents doc says the same.
+- **R2.** Sections 10 and 11 have their rows inside their tables; the blank lines between the rows are gone. (A table scan still finds rows after a blank line in later sections; 42 such places are the same on `main`.)
+- **R3.** `task.md` now has "before" built at `main` (`bc252b03`) in the same folder: `catalog` +73,002 (5.9%), `directory` +13,586, `transaction` +17,144, four unchanged. The "shrink" sentence is gone. This matches the hint I gave in round 1.
+- **R4.** The JPY row and the empty and unknown currency row are in `editor_variants.test.ts`; the lowest-free-id rows are in `variants.test.ts` and `variants_section.test.ts`; `thirty_two_variants_save` and `seventeen_attributes_do_not` are two tests and the second asserts "more than 16 attribute values"; `intent_get_variants.json` now differs from `intent_get_found.json` and `shapes_catalog.rs` asserts the parsed payload, so it covers `attributes` and `variants`.
+- **R5.** The PR text of #411 has a section "Fix round 1 — proof each new test fails on the old code" with the withdraw, automatic acceptance, `the_existing_refusals_come_first`, parity 306 to 308 and Hub proofs, each with the failure text.
+- **R6.** `Number(raw)` plus `Number.isSafeInteger`, with `listing-error-attribute-number` in both `.ftl` files. The throw itself is right. But its callers do not catch it: see R11.
+- **R7.** `priceCurrency.addEventListener("change", syncVariantPrice)` and a test in `screens/listings.test.ts`.
+- **R8.** The constant is imported; `IntentError::TooManyAttributes { max }` prints the limit; `ListingInputError` is in `listings/input_error.ts` and `editor.ts` re-exports it, so the cycle is gone; `attributeType` is removed.
+- **R9.** IN-5 and IN-17 name their D3a tests and the `catalog` 9 and `transaction` 12 bumps.
+- **R10.** `fixtures.rs` has `catalog_schema_version()` and `transaction_schema_version()` read from the `SCHEMA_VERSION` constants; `transaction_cards.rs` and `catalog.rs` use them. No literal `11` or `8` is left in the two tests. Scenario 307 gained the malformed-id row. I did not run the parity binary; CI will.
+
+### Findings
+
+- [ ] **R11 — minor** (found in the R6 fix). *Where:* [attribute_controls.ts:93](../../../../crates/roym_web/ui/src/listings/attribute_controls.ts#L93) (`readOne` now throws `ListingInputError`); the callers [attributes_section.ts:34](../../../../crates/roym_web/ui/src/listings/attributes_section.ts#L34) and `:37`, [variants_section.ts:47](../../../../crates/roym_web/ui/src/listings/variants_section.ts#L47) and `:144`, [listings.ts:521](../../../../crates/roym_web/ui/src/screens/listings.ts#L521) (`syncVariantPrice`) and `:715` to `:716` (the save handler).
+  *Problem:* Before the fix, `read()` never threw. Now it throws for text like `4.5` or `1e3`, but no caller catches it. The save handler reads `attributes.read()` and `variants.read()` while it builds `form`, and only `buildSetListingParams(form)` is inside the `try`. So the new message is never shown. Changing the category with such text in a number field also throws in `setCategories` before `redraw`, and each keystroke in a variant amount runs `syncVariantPrice`, which reads the variant attributes again. The existing test covers only the `read()` throw, not any section or the save click.
+  *Failure case:* Bob types `4.5` in "seats" and presses Save. The handler throws inside an `async` click function; nothing is saved, the result line stays empty, and the console shows an uncaught error. He does not know why. Bob types `4.5`, then adds a second category: the attribute controls are not redrawn.
+  *Fix:* Do not let a read in a section throw into other code. Either read the numbers once, in `buildSetListingParams` (keep the raw text in the form and parse it there, where the `try` already shows the message), or move the two `read()` calls of the save handler and the section redraws into a `try` that writes `errText(err)` to the result line, and keep the old values in `setCategories` when the read fails. Add tests: a section test (type `4.5`, change the category, the controls stay), a screen test (save with `4.5`, the result line shows the message and `intent.set` is not called).
+  *Status:* Open
+
+- [ ] **R12 — minor.** *Where:* [slice-d3a-review.md](slice-d3a-review.md) round 1, the `*Status:*` lines of R1 to R10.
+  *Problem:* The fix round removed the two spaces before `*Status:*` on every finding. In a list item that line is now a new paragraph outside the item, so the finding is cut in two when it is rendered. The plan rounds above keep the two spaces.
+  *Failure case:* A reader of the rendered file sees each status as loose text, not as part of its finding.
+  *Fix:* Restore the two-space indent on those ten lines.
+  *Status:* Open
