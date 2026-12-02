@@ -302,6 +302,20 @@ add to the D2 rows above; none of them edits an earlier row.
   large scan before the upload (`images/strip.ts`). The story asserts the
   stored image is over 200,000 bytes.
 
+Written when the D3a plan was written (2026-12-02, [slice-d3a-implementation-plan.md](../../milestones/M08D-intents-and-shop/slice-d3a-implementation-plan.md)). A row that depends on an owner answer names the plan's question; the owner had not answered when it was written.
+
+- **SH-6: the type check runs at save only (D3a plan Q1 (a)).** `intent.set` checks each value of a known attribute against its type in this build's base taxonomy, on the owner's node, before it signs (`attribute-value`, `data.attribute`). Every verifier (a directory, a searcher, `transaction`) checks the shape only, so a choice or attribute that a newer taxonomy adds never makes an older node refuse the record. A hand-signed record with a wrong type verifies; D4's filter and facets and D5's page treat such a value as an unknown value.
+- **SH-6: the value's JSON type.** A value is a JSON string (a choice code or a text), a JSON integer (a number, within ±(2^53 − 1), because the Hub reads a number as a double) or a JSON boolean (a yes-or-no). An unknown attribute may hold any of the three. A want's `required_attributes` use the same value.
+- **SH-6: a known attribute outside the offering's categories is allowed (D3a plan Q2 (a)).** It is checked by its type, whatever the categories are. The Hub offers only the attributes of the chosen categories.
+- **SH-6: showing a value to another person moves to D5.** D3a stores and checks values; the offering page that shows them, and the raw code and text of an unknown attribute, come with D5.
+- **SH-5: the parent rule is in the Hub in D3a.** The listing editor's `attributesFor` offers a group's attributes on its children. The Rust rule comes with D4's facets, because no Rust check in D3a looks at the categories.
+- **SH-7: the first limits (D3a plan Q3).** At most 16 attribute values on an offering, 32 variants, 8 attribute values on a variant; a `variant_id` of 1 to 32 characters of `[a-z0-9-]`; a label of 1 to 128 bytes in each language; a `sku` of at most 64 bytes; an `amount_minor` of 0 to 10^15. A code is either on the offering or on its variants, never both (`attribute-duplicate`).
+- **SH-7: a variant's label has exactly the offering's languages (D3a plan Q4 (a)).** Its `lang` is the offering's `lang`, and its translations have the offering's translation languages; otherwise `variant-label-languages`. The Hub writes the label in the main language only, so it refuses variants on a listing with translations until D5 adds the translation rows.
+- **SH-7: the refusal codes.** `attribute-duplicate`, `attribute-value` (save only), `variants-too-many`, `variant-id`, `variant-label`, `variant-label-languages` and `variant-price`, each with `data.variant` or `data.attribute` where it names one. A want with `attributes` or `variants` is refused with `field-not-for-kind`.
+- **SH-7: the Hub makes the variant id from the label.** Lower case, runs of other characters to `-`, at most 32 characters; `v<n>` when nothing is left or the id is taken. The id stays the same when the owner edits the label later.
+
+The owner's answers to the D3a plan's questions (recorded 2026-12-02): Q1 (a), Q2 (a), Q3 (a), Q4 (a), Q5 (a), Q6 (a), each the plan's recommendation. The rows above that name a question hold as written.
+
 ## Close-out
 
 Before merge of D5, update the living docs (integrated spec, requirements, architecture, terminology) so they describe the result. Then set `status: done` and fill in `living-docs-touched`. Record anything you postponed in [deferred-backlog.md](../../deferred-backlog.md).

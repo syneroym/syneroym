@@ -616,6 +616,18 @@ to the D2 rows above; none of them edits an earlier row.
   block and before the Hub host. The printing is a pure function with a test
   that reads each line by its prefix, because the demo setup script does.
 
+Written when the D3a plan was written (2026-12-02, [slice-d3a-implementation-plan.md](../../milestones/M08D-intents-and-shop/slice-d3a-implementation-plan.md)). A row that depends on an owner answer names the plan's question; the owner had not answered when it was written.
+
+- **IN-11: three of the variant names are reasons, not codes.** `variant-required`, `variant-unknown` and `variant-not-offered` from `terms_from_offering` travel as `data.reason` under `as-listed-not-complete` (the tap) or `as-listed-waiting` (the owner's answer), as `not-an-offering` does. The refusal-code row for variants holds them as reasons.
+- **IN-11: a malformed variant id is the code `variant-unknown`.** `AsListed::validate`, on every node, refuses an `as_listed.variant` that is not 1 to 32 characters of `[a-z0-9-]` with `variant-unknown`, because such an id can never name a variant. The reserved code `variant-not-supported` is gone.
+- **IN-11: a variant that the current version dropped makes the owner's node wait.** The owner answers from the current version. When it no longer holds the named variant, the answer waits with the reason `variant-unknown`, as for every other incomplete reason, and the owner answers with a normal quote.
+- **IN-11: the scope joins the title and the label with `" — "`** (U+2014 with one space on each side) in each language of the offering; both declared values are the variant's `amount_minor`. The owner's description stays the offering's summary.
+- **The intent record gains `attributes` and `variants`.** Both are offering fields, left out of the JSON when empty, so an offering without them signs the same bytes as before. The kind table gains two want rows: `attributes` and `variants` are `field-not-for-kind` on a want. The new checks run at the end of `validate`, after `validate_as_listed`, so every earlier refusal keeps its place.
+- **The want's `required_attributes` are typed.** They use the shop's value (a string, an integer or a boolean) and the save-time type check of the shop doc's SH-6 row. Today's string values stay valid.
+- **IN-17: D3a bumps `catalog` to 9 and `transaction` to 12.** `catalog` stores the new record fields; `transaction`'s as-listed row gains the chosen `variant`, which the automatic acceptance reads. `directory` is not bumped: it stores a stranger's envelope unchanged.
+
+The owner's answers to the D3a plan's questions (recorded 2026-12-02): Q1 (a), Q2 (a), Q3 (a), Q4 (a), Q5 (a), Q6 (a), each the plan's recommendation. The rows above that name a question hold as written.
+
 ## Close-out
 
 Before merge of D5, update the living docs so they describe the result, then set `status: done` and fill in `living-docs-touched`. Expected changes:

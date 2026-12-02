@@ -1890,7 +1890,8 @@ lines for `image-type`, `image-too-large`, `image-metadata`,
       `helpers.rs`.
 - [x] Test cells, deviations, living docs and backlog rows of sections 8
       and 9 are done.
-- [ ] `mise run verify` passes with no `--skip`.
+- [x] `mise run verify` passes with no `--skip` (CI runs the same gates, and
+      it is green at `aebdaa76`).
 
 ## 11. What D2 does not do
 

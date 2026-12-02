@@ -1548,6 +1548,14 @@ The owner answered that plan's questions Q1 to Q8 on 2026-11-23; the rows below 
 
 - **`Answers::Want` holds `record_id`.** It is `{ intent_id, record_id }` instead of `{ intent_id, version }`, because an intent has no version counter; its versions are envelopes with their own record ids, as `AsListed.record_id` already uses. Nothing reads it until M08F, and a quote that names it is still refused with `answers-kind-not-supported`.
 
+**Written when the M08D D3a plan was written (2026-12-02, [slice-d3a-implementation-plan.md](../../milestones/M08D-intents-and-shop/slice-d3a-implementation-plan.md)).** A row that depends on an owner answer names the plan's question; the owner had not answered when it was written.
+
+- **AG-44: `AsListed.variant` names the chosen variant.** It is no longer refused. With a variant, the mapping takes both declared values and the counterparty's description from the variant's `amount_minor`, and the scope is the offering title joined with the variant's label in each language (the intents doc's IN-11 rows). An offering without variants builds the same terms as before, and the golden terms file does not change. `transaction` stores the chosen variant in its as-listed row, and the owner's answer, the owner's status read and the automatic acceptance build with it.
+- **AG-44: the Hub's "Agree as listed" panel says "Ask" on an offering with variants until D5 (D3a plan Q5 (a)).** It sends no tap, as for a slot offering. A variant tap is possible through `enquiry.set` and `roymctl roym transaction enquiry --as-listed <file> --variant <id>`. D5 adds the choice of a variant in the Hub.
+- **AG-45: no change for variants.** `not_limited` and `instant_cap` stay one value for the whole offering.
+
+The owner's answers to the D3a plan's questions (recorded 2026-12-02): Q1 (a), Q2 (a), Q3 (a), Q4 (a), Q5 (a), Q6 (a), each the plan's recommendation. The rows above that name a question hold as written.
+
 ## Close-out
 
 Before merge, update the living docs (requirements, architecture, integrated spec, developer guide, terminology) so they describe the result. Then set `status: done` and fill in `living-docs-touched` and `demo`. Record anything you postponed in [deferred-backlog.md](../../deferred-backlog.md).
