@@ -147,7 +147,7 @@ Checked at `8affd1fc` (fix commit `04327871`), on `feat/m08d-d3a-attributes-vari
 
 Reviewed at `697bda67` (the head of `feat/m08d-d3a-attributes-variants`, PR #411, draft). The diff is `origin/main...HEAD`: 21 commits, of which 6 are plan-review documents and 15 are the code, tests and docs of D3a. Checkout: the main checkout, not a worktree; `git pull` said "Already up to date". The code was written by DeepSeek V4.1 Flash. This is round 1, so there are no earlier code review items to re-check. The plan review items P1 to P8 are all fixed and confirmed (rounds 2 and 3 above); I checked that the code follows each of those fixes (see "Found correct").
 
-**CI.** `gh pr checks 411` shows only the CLA check at the time I started. The `CI` run for this head ([46862475178](https://github.com/syneroym/syneroym/actions/runs/46862475178)) was still running when I wrote this: "Lints, licenses & checks" had passed; "Test 1/6" to "Test 6/6" and "Playwright E2E" were still in progress. So CI does not yet prove that the full suite passes. The owner should read the final result of that run before the merge. I did not run the full suite or `mise run verify`.
+**CI.** `gh pr checks 411` showed only the CLA check when I started. The `CI` run for this head ([46862475178](https://github.com/syneroym/syneroym/actions/runs/46862475178)) ended after I wrote the first version of this section, with **failure**: "Lints, licenses & checks" and "Playwright E2E" passed; "Test 1/6" failed; "Test 2/6" to "Test 6/6" were cancelled after that first failure, so they have not run. The failure is a real defect of D3a, not a flaky test (R10). Because five test jobs did not run, more failures may still be hidden. I did not run the full suite or `mise run verify`.
 
 **Targeted runs on this machine** (all passed):
 
@@ -172,7 +172,7 @@ Reviewed at `697bda67` (the head of `feat/m08d-d3a-attributes-variants`, PR #411
 
 ### Counts
 
-0 blocker, 0 major, 9 minor. **9 open.**
+0 blocker, 1 major, 9 minor. **10 open.**
 
 ### Findings
 
@@ -236,4 +236,10 @@ Reviewed at `697bda67` (the head of `feat/m08d-d3a-attributes-variants`, PR #411
   *Problem:* The plan (section 3.1) lists IN-5 ("`required_attributes` by type in D3a") and IN-17 (D3a's two bumps) as met by D3a. Their Test cells name no D3a test. Only IN-11 got a D3a entry in this doc.
   *Failure case:* The traceability check for IN-5 and IN-17 finds no evidence for the D3a part.
   *Fix:* Add to IN-5: `intent/tests/attributes.rs` (`a_want_may_not_repeat_a_code`, `check_types_reads_variants_and_wants`) and `contract_variants.rs` (`a_want_with_a_wrong_required_value_type_is_refused_on_save`). Add to IN-17: the `catalog` 9 and `transaction` 12 bumps and the parity fixture numbers (`dual_build_parity/fixtures.rs`), with the older-bundle refusals that already run against them.
+  *Status:* Open.
+
+- [ ] **R10 — major.** *Where:* [dual_build_parity/transaction_cards.rs:348](../../../../crates/roym_web/tests/dual_build_parity/transaction_cards.rs#L348) to `:352`; [dual_build_parity/catalog.rs:298](../../../../crates/roym_web/tests/dual_build_parity/catalog.rs#L298).
+  *Problem:* Two parity tests still assert the old schema versions. `scenario_142_transaction_export_import_roundtrip_parity` asserts `schema_version == 11` for the five `transaction` sections (`enquiries`, `quotes`, `agreements`, `cards`, `disclosures`); D3a made it 12. The `catalog` parity test asserts `sections["intents"].schema_version == 8`; D3a made it 9. D3a updated only the version map in `fixtures.rs`. CI shows the first one failing on both tries: `assertion left == right failed` at `transaction_cards.rs:348` (job "Test 1/6", [run 46862475178](https://github.com/syneroym/syneroym/actions/runs/46862475178)). The `catalog.rs:298` test runs in a job that was cancelled, but it fails for the same reason. A search for `schema_version, 11` and `, 8` over `crates` and `apps` finds no other stale site (`directory.rs:717` is the `directory` version, which D3a did not change).
+  *Failure case:* CI is red, so the PR cannot merge. The PR text and `status.md` list only targeted runs (the scenarios 306 to 308, `contract_variants`, and so on), so nobody ran the whole `dual_build_parity` binary, and the exit criterion "the other stories still pass" and plan step S11 ("`mise run verify` with no `--skip`") were not met.
+  *Fix:* Change the five `11` to `12` in `transaction_cards.rs`, and the `8` to `9` in `catalog.rs:298`. Better, read the number from the `SCHEMA_VERSION` constant (or from one shared helper in `fixtures.rs`, which already has the map), so the next bump cannot break these lines. Then run the whole parity binary (`mise run build:roym` first, then `cargo nextest run -p syneroym-roym-web --test dual_build_parity` and `--test method_contract`) and the full CI, and write the result in `status.md`. Because "Test 2/6" to "Test 6/6" were cancelled, read their result too before closing this item.
   *Status:* Open.
