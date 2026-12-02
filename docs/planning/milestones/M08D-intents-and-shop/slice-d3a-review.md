@@ -309,3 +309,18 @@ Checked at `6a82ce4d` (fix commits `574fde45` and `5c6175bb`, close commit `6a82
   *Failure case:* Bob picks "taxi" and "clothing". He types "cotton" in "fabric" (no read happens when he types), then `4.5` in "seats", then adds a third category. `read()` throws, `lastValues` is still `[]`, and the redraw clears "cotton" and "4.5" without a message. The new tests only check a case where the earlier value (`seats` 4) was read by the previous category change.
   *Fix:* Keep the raw text on a failed read instead of the last good snapshot: read each control on its own (collect the good values, and for a bad one keep its raw text in the redrawn control), or have `attributeControls` take the raw `control.value` map for a redraw and parse only in `read()`. Add a section test with a good value typed after the last read and a bad number, then a category change, and expect both texts to remain.
   *Status:* Fixed (fd1772a6). Proof: with an empty raw map on the redraw, both section tests fail (`expected '' to be 'cotton'`); restored, they pass.
+
+## Code review round 4 (confirm) — Claude Sonnet 5.5, 2026-12-02
+
+Checked at `d9ef9939` (fix commits `5ae1136c` and `fd1772a6`, close commit `d9ef9939`). The main checkout, not a worktree. I read the diff of both fix commits.
+
+**CI.** No CI run had started for this head when I wrote this. The last finished run, [46927722058](https://github.com/syneroym/syneroym/actions/runs/46927722058) at `832f192c`, failed only in "Test 4/6" on the stale assertion of R14; the other five test jobs, Playwright and lints passed. CI is the proof for the full suite. I did not run the full suite or `mise run verify`.
+
+**Targeted runs on this machine** (all passed): Hub `TZ=UTC npx vitest run`: 910 passed in 88 files; `npx tsc --noEmit`: clean; `cargo nextest run -p syneroym-substrate --test roym_conversation_e2e --test roym_restore_e2e --test roym_shop_e2e`: 9 passed (this includes the test that failed in CI); `cargo xtask check-dep-versions` passes. `cargo shear` lists unused dependencies only in `client_gateway` and `coordinator_webrtc`, which D3a did not touch.
+
+**Summary:** R13 and R14 confirmed fixed. No new findings. **0 open** (0 blocker, 0 major, 0 minor). R1 to R14 are all fixed and confirmed.
+
+### Confirmed
+
+- **R14.** `roym_conversation_e2e.rs` compares `intents_declared` with `u64::from(CATALOG_SCHEMA_VERSION)`, imported from `syneroym_roym_catalog::app::SCHEMA_VERSION`, so the next bump cannot break it. `syneroym-roym-catalog` is added to `[dev-dependencies]` of `crates/substrate/Cargo.toml` with `.workspace = true` (no version literal). The test passed on this machine, and so did the two other e2e files that use catalog export and import (`roym_restore_e2e`, `roym_shop_e2e`). My search of `crates/*/tests` and `apps` for other literal schema versions finds no other site.
+- **R13.** `AttributeControls` has `raw()`, which returns every control's text by code. The attribute section and each variant row redraw with `attributeControls(attributes, prefix, [], raw)`, and `oneControl` shows the raw text before any parsed value. So a bad number and the good values typed since the last read both stay. A code that is no longer shown is dropped (the existing test for it still passes), and the `lastValues` snapshots and their `try` blocks are gone. The two section tests now type "cotton" and `4.5` with no read in between, then change the category, and assert both texts. The screen test and the throw in `readOne` (R11) are unchanged and still pass.
