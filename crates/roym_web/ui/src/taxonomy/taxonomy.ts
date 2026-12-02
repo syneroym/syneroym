@@ -113,12 +113,6 @@ export function attributesFor(categories: readonly string[]): RawAttribute[] {
   );
 }
 
-/// The definition of one attribute code, or `undefined` when the taxonomy
-/// does not know it.
-export function attributeType(code: string): RawAttribute | undefined {
-  return taxonomyData.attributes.find((attribute) => attribute.code === code);
-}
-
 export function categoryLabel(code: string): string {
   return codeWord(CATEGORY_IDS, code);
 }

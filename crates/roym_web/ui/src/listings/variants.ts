@@ -3,7 +3,7 @@
 
 import { toMinorUnits } from "../money";
 import { t } from "../i18n/i18n";
-import { ListingInputError } from "./editor";
+import { ListingInputError } from "./input_error";
 import type { AttributeValue } from "./attribute_controls";
 
 export interface VariantFormRow {

@@ -149,15 +149,10 @@ import {
   toMinorUnits,
 } from "../money.js";
 import { type ExtensionRef, ONE_SHOT_REF, SCHEDULING_REF } from "../extensions/registry";
-import { HubError } from "../hub-error";
 import { currentLanguage, t } from "../i18n/i18n";
+import { ListingInputError } from "./input_error";
 
-export class ListingInputError extends HubError {
-  constructor(message: string) {
-    super(message);
-    this.name = "ListingInputError";
-  }
-}
+export { ListingInputError } from "./input_error";
 
 export {
   EXPONENT_0,
