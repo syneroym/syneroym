@@ -94,9 +94,11 @@ npm run test:debug
 
 The same folder also holds the demo stories (`demo/`, with `playwright-demo.config.ts`). They boot their own two nodes and run in `npm test`. See the "Demo Stories" part of [docs/developer-guide.md](../../../../docs/developer-guide.md) for how to run and write them.
 
-The shop story's sample photo (`assets/kurta.jpg`) was drawn by the project with
-a small script: a 240 × 180 JPEG of coloured stripes, with an `Exif` block that
-holds a GPS position (28° 36′ 50″ N, 77° 12′ 32″ E) added to the APP1 segment.
-It is 5,461 bytes. The story uploads it and checks that the bytes the node
-stores hold no `Exif` and no XMP marker, so the browser's redraw step is the
+The shop story's sample photo is drawn by the project at test time
+(`demo/photo.ts`): a 1,600 × 1,200 PNG of a smooth colour field with fine grain,
+and an `eXIf` chunk that holds a GPS position. The browser's own JPEG of it is
+several hundred kilobytes, the size of a phone photo, so the story exercises
+the node's copy of a large scan and not only a small picture. The story
+uploads it and checks that the bytes the node stores are over 200,000 bytes,
+hold no `Exif` and hold no XMP marker, so the browser's redraw step is the
 thing under test.

@@ -1,4 +1,3 @@
-import * as path from 'path';
 import { expect, test } from '@playwright/test';
 import { readDemoEnv } from '../demo-nodes';
 import {
@@ -11,6 +10,7 @@ import {
   rpcCall,
 } from '../hub-helpers';
 import { requireEnv, runScript, step } from './steps';
+import { noisyPhotoPng } from './photo';
 
 // Story 70, the first part: Bob puts a photo on an offering, and Alice sees
 // it on her search result. The photo carries a GPS block; the browser
@@ -76,7 +76,7 @@ test('Roym shop story: Bob adds a photo and Alice sees it', async ({ browser, pa
       await page.locator('.price-amount-input').fill('1200');
       await page
         .locator('.listing-image-file')
-        .setInputFiles(path.join(__dirname, '..', 'assets', 'kurta.jpg'));
+        .setInputFiles({ name: 'noisy-photo.png', mimeType: 'image/png', buffer: noisyPhotoPng() });
       await expect(page.locator('.listing-image-thumb')).toHaveAttribute(
         'src',
         /^data:image\/jpeg;base64,/,
@@ -104,6 +104,8 @@ test('Roym shop story: Bob adds a photo and Alice sees it', async ({ browser, pa
         (got.result as { envelope: string }).envelope,
       ) as { payload: { images: Array<{ hash: string }> } };
       const bytes = await readOwnImage(page, envelope.payload.images[0].hash);
+      // A real photo size: the browser's JPEG is over 200,000 bytes.
+      expect(bytes.length).toBeGreaterThan(200_000);
       expect(bytes.includes(Buffer.from('Exif'))).toBe(false);
       expect(bytes.includes(Buffer.from('http://ns.adobe.com/xap'))).toBe(false);
 
