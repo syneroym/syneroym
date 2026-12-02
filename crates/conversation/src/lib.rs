@@ -40,6 +40,8 @@ use syneroym_rpc::{
     Admission, ConversationDeliveryState, ConversationError, ConversationMessage,
     ConversationNotifier, NotifyOutcome, ServiceProxy,
 };
+#[cfg(test)]
+use tokio::sync::oneshot;
 use tokio::{sync::Mutex as TokioMutex, task, time};
 use transport::Disposition;
 
@@ -55,6 +57,14 @@ pub struct ConversationConfig {
 
 #[cfg(any(test, feature = "test-support"))]
 pub type AnnounceProbe = Box<dyn Fn(&str, &str) + Send + Sync>;
+
+type PeerSessionLockMap = HashMap<(String, String), Weak<TokioMutex<()>>>;
+
+#[cfg(test)]
+pub(crate) struct DecryptPause {
+    entered: oneshot::Sender<()>,
+    release: oneshot::Receiver<()>,
+}
 
 pub struct ConversationService {
     storage_provider: Arc<dyn StorageProvider>,
@@ -74,10 +84,13 @@ pub struct ConversationService {
     max_clock_skew_secs: u64,
     stores: Mutex<HashMap<String, Arc<ConversationStore>>>,
     open_lock: TokioMutex<()>,
+    session_locks: Mutex<PeerSessionLockMap>,
     default_notifier: RwLock<Weak<dyn ConversationNotifier>>,
     service_notifiers: Mutex<HashMap<String, Weak<dyn ConversationNotifier>>>,
     #[cfg(any(test, feature = "test-support"))]
     announce_probe: RwLock<Option<AnnounceProbe>>,
+    #[cfg(test)]
+    after_decrypt_pause: Mutex<HashMap<String, DecryptPause>>,
 }
 
 impl fmt::Debug for ConversationService {
@@ -114,10 +127,13 @@ impl ConversationService {
             conversation_config: config.store,
             stores: Mutex::new(HashMap::new()),
             open_lock: TokioMutex::new(()),
+            session_locks: Mutex::new(HashMap::new()),
             default_notifier: RwLock::new(empty_notifier()),
             service_notifiers: Mutex::new(HashMap::new()),
             #[cfg(any(test, feature = "test-support"))]
             announce_probe: RwLock::new(None),
+            #[cfg(test)]
+            after_decrypt_pause: Mutex::new(HashMap::new()),
         }))
     }
 
@@ -129,6 +145,47 @@ impl ConversationService {
 
     pub fn set_event_bus(&self, bus: Arc<EventBus>) {
         let _ = self.event_bus.set(bus);
+    }
+
+    /// Serialises read-modify-write cycles on one `(service, peer)` Olm
+    /// session row across outbound sealing, session cleanup, and inbound
+    /// delivery so concurrent tasks cannot overwrite each other's ratchet
+    /// state.
+    pub(crate) fn peer_session_lock(&self, svc: &str, peer_address: &str) -> Arc<TokioMutex<()>> {
+        let mut map = self.session_locks.lock().expect("session_locks lock poisoned");
+        let key = (svc.to_string(), peer_address.to_string());
+        if let Some(existing) = map.get(&key).and_then(Weak::upgrade) {
+            return existing;
+        }
+        map.retain(|_, w| w.strong_count() > 0);
+        let lock = Arc::new(TokioMutex::new(()));
+        map.insert(key, Arc::downgrade(&lock));
+        lock
+    }
+
+    #[cfg(test)]
+    pub(crate) fn arm_after_decrypt_pause(
+        &self,
+        svc: &str,
+    ) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        let (entered_tx, entered_rx) = oneshot::channel();
+        let (release_tx, release_rx) = oneshot::channel();
+        let hook = DecryptPause { entered: entered_tx, release: release_rx };
+        self.after_decrypt_pause
+            .lock()
+            .expect("after_decrypt_pause lock poisoned")
+            .insert(svc.to_string(), hook);
+        (entered_rx, release_tx)
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn pause_after_decrypt_if_armed(&self, svc: &str) {
+        let hook =
+            self.after_decrypt_pause.lock().expect("after_decrypt_pause lock poisoned").remove(svc);
+        if let Some(hook) = hook {
+            let _ = hook.entered.send(());
+            let _ = hook.release.await;
+        }
     }
 
     #[cfg(test)]
