@@ -280,3 +280,32 @@ Checked at `28800c13` (the head of `feat/m08d-d3a-attributes-variants`; fix comm
   *Failure case:* A reader of the rendered file sees each status as loose text, not as part of its finding.
   *Fix:* Restore the two-space indent on those ten lines.
   *Status:* Fixed (5c6175bb). The ten round 1 status lines have their two-space indent again.
+
+## Code review round 3 (confirm) — Claude Sonnet 5.5, 2026-12-02
+
+Checked at `6a82ce4d` (fix commits `574fde45` and `5c6175bb`, close commit `6a82ce4d`). The main checkout, not a worktree. I read the diff of both fix commits and the CI log of the run at `832f192c`.
+
+**CI.** The `CI` run [46927722058](https://github.com/syneroym/syneroym/actions/runs/46927722058) at `832f192c` (same code as `28800c13`; the commit changed only docs) **failed** in "Test 4/6": `roym_conversation_survives_restarts_blocks_and_round_trips` panics at [roym_conversation_e2e.rs:314](../../../../crates/substrate/tests/roym_conversation_e2e.rs#L314) with `left: 9, right: 8` ("the bundle declares the intents schema version"). It failed on all three tries. The other five test jobs, Playwright and lints passed, so this is the only failing test of that run. The run for `6a82ce4d` was still pending when I wrote this, and it will fail the same way. See R14.
+
+**Targeted runs on this machine** (all passed): Hub `TZ=UTC npx vitest run`: 910 passed in 88 files; `npx tsc --noEmit`: clean. The Rust code did not change in this fix round, so I did not run the Rust tests again (round 2: 1,060 passed). I did not run `roym_conversation_e2e` (it needs the WASM components).
+
+**Summary:** R11 and R12 confirmed fixed. 2 new findings: R14 (major) and R13 (minor). **2 open** (0 blocker, 1 major, 1 minor).
+
+### Confirmed
+
+- **R11.** `buildEditor`'s save handler reads `attributes.read()` and `variants.read()` inside a `try` that writes `errText(err)` to the result line and returns, so the number message shows and `intent.set` is not called. `syncVariantPrice` returns when the read throws. `setCategories` and the variant row redraw keep the last good values. The three new tests (screen, attribute section, variant section) cover each path, and the screen test asserts both the message ("whole number") and zero saves. The throw in `readOne` is unchanged.
+- **R12.** All 20 `*Status:*` lines of the file have the two-space indent again, and R11 and R12 follow the same form.
+
+### Findings
+
+- [ ] **R14 — major.** *Where:* [roym_conversation_e2e.rs:314](../../../../crates/substrate/tests/roym_conversation_e2e.rs#L314) (`assert_eq!(intents_declared, 8, …)`).
+  *Problem:* This test still asserts the old `catalog` schema version for the `intents` section. D3a made it 9. It is the same defect as R10, in a file my round 1 search did not find (it searched for `schema_version, 11` and `, 8`; this site reads the number with `as_u64().unwrap_or(0)` into `intents_declared`). I searched all `crates/*/tests` and `apps` again for a literal next to a schema version and for `SCHEMA_VERSION`; this is the only stale site left. The substrate tests do not read the constants.
+  *Failure case:* CI is red on "Test 4/6" at `832f192c` and will be at `6a82ce4d`, so the PR cannot merge. The fix round 1 text says "the whole `dual_build_parity` and `method_contract`" were run, but no run covered `crates/substrate/tests`, so this was not seen locally.
+  *Fix:* Change `8` to `9` at line 314, or better, compare with the version the node reports (read `SCHEMA_VERSION` of `syneroym_roym_catalog::app`, as `fixtures.rs` does, if the substrate test crate can depend on it; otherwise compare it with the version in a second `catalog.export` or keep the literal with a comment on where the number lives). Then run `cargo nextest run -p syneroym-substrate --test roym_conversation_e2e` (after `mise run build:roym`), and read the whole CI run of the fix commit before closing. Because the last two runs each hid a different failure, also run the other `crates/substrate/tests/roym_*_e2e.rs` files that touch `catalog` or `transaction` export and import.
+  *Status:* Open
+
+- [ ] **R13 — minor.** *Where:* [attributes_section.ts:35](../../../../crates/roym_web/ui/src/listings/attributes_section.ts#L35) to `:40` (`setCategories`); [variants_section.ts:53](../../../../crates/roym_web/ui/src/listings/variants_section.ts#L53) to `:59` (`refreshAttributes`).
+  *Problem:* When a number cannot be read, the redraw falls back to `lastValues`, which is the snapshot of the last good read (the last category change or the last `read()` call). The other controls are read one by one in `attributeControls.read()`, and the first bad one throws, so no value typed after that snapshot survives: not the bad number, and not the good values typed in the other controls.
+  *Failure case:* Bob picks "taxi" and "clothing". He types "cotton" in "fabric" (no read happens when he types), then `4.5` in "seats", then adds a third category. `read()` throws, `lastValues` is still `[]`, and the redraw clears "cotton" and "4.5" without a message. The new tests only check a case where the earlier value (`seats` 4) was read by the previous category change.
+  *Fix:* Keep the raw text on a failed read instead of the last good snapshot: read each control on its own (collect the good values, and for a bad one keep its raw text in the redrawn control), or have `attributeControls` take the raw `control.value` map for a redraw and parse only in `read()`. Add a section test with a good value typed after the last read and a bad number, then a category change, and expect both texts to remain.
+  *Status:* Open
