@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: started (2026-11-30). The task list is refreshed against `main` at `b953571e`. The owner answered every question in section 6 on 2026-11-30. D0 and D1 are done; D2 to D5 are not planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: started (2026-11-30). The task list is refreshed against `main` at `b953571e`. The owner answered every question in section 6 on 2026-11-30. D0, D1 and D2 are done; D3a to D5 are not planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -177,6 +177,8 @@ Change docs: roym-intents, roym-value-exchange (VX-1, VX-4), roym-intent-matchin
 - Demo: starts story 70 (Bob adds an image to an offering).
 
 Change docs: roym-shop, roym-intents.
+
+**D2 result (2026-12-02):** done in [PR #409](https://github.com/syneroym/syneroym/pull/409). The Hub draws each picture again as a JPEG and makes its thumbnail; `catalog` checks the header, stores the image in the owner's blob store, and serves `shop.image` in parts to other nodes while a current active offering names it; `directory.shop-call` makes the buyer's read; the profile and every offering carry `shop_address`; story 70 shows Bob adding a photo and Alice tapping "Show photo". Evidence: [status.md](status.md), [slice D2 review](slice-d2-review.md) (0 open) and the D2 exit criteria in the [plan](slice-d2-implementation-plan.md).
 
 ### D3a — Attribute values and variants (M)
 
