@@ -83,20 +83,28 @@ describe("the kinds and sizes section", () => {
     expect(section.count()).toBe(MAX_VARIANT_ROWS);
   });
 
-  it("keeps a row's last good values when a number cannot be read", () => {
+  it("keeps every control's text in a row when a number cannot be read", () => {
     const section = variantsSection();
     add(section);
-    section.setCategories(["taxi"]);
-    const seats =
-      section.element.querySelector<HTMLInputElement>(".listing-variant-attribute-seats")!;
-    seats.value = "4";
-    section.setCategories(["taxi", "vehicle-rental"]);
+    section.setCategories(["taxi", "clothing"]);
+    section.element.querySelector<HTMLSelectElement>(
+      ".listing-variant-attribute-fabric",
+    )!.value = "cotton";
+    section.element.querySelector<HTMLInputElement>(
+      ".listing-variant-attribute-seats",
+    )!.value = "4.5";
 
-    const typed =
-      section.element.querySelector<HTMLInputElement>(".listing-variant-attribute-seats")!;
-    typed.value = "4.5";
-    expect(() => section.setCategories(["taxi", "vehicle-rental"])).not.toThrow();
-    expect(section.read()[0].attributes).toEqual([{ code: "seats", value: 4 }]);
+    expect(() => section.setCategories(["taxi", "clothing", "footwear"])).not.toThrow();
+    expect(
+      section.element.querySelector<HTMLSelectElement>(
+        ".listing-variant-attribute-fabric",
+      )!.value,
+    ).toBe("cotton");
+    expect(
+      section.element.querySelector<HTMLInputElement>(
+        ".listing-variant-attribute-seats",
+      )!.value,
+    ).toBe("4.5");
   });
 
   it("reads each row with its code", () => {

@@ -26,18 +26,19 @@ describe("the listing's attribute section", () => {
     expect(section.read()).toContainEqual({ code: "fabric", value: "cotton" });
   });
 
-  it("keeps the last good values when a number cannot be read", () => {
+  it("keeps every control's text when a number cannot be read", () => {
     const section = attributesSection();
-    section.setCategories(["taxi"]);
-    const seats = section.element.querySelector<HTMLInputElement>(".listing-attribute-seats")!;
-    seats.value = "4";
-    section.setCategories(["taxi", "vehicle-rental"]);
+    section.setCategories(["taxi", "clothing"]);
+    section.element.querySelector<HTMLSelectElement>(".listing-attribute-fabric")!.value = "cotton";
+    section.element.querySelector<HTMLInputElement>(".listing-attribute-seats")!.value = "4.5";
 
-    const typed = section.element.querySelector<HTMLInputElement>(".listing-attribute-seats")!;
-    typed.value = "4.5";
-    expect(() => section.setCategories(["taxi", "vehicle-rental"])).not.toThrow();
-    expect(section.element.querySelector(".listing-attribute-seats")).not.toBeNull();
-    expect(section.read()).toEqual([{ code: "seats", value: 4 }]);
+    expect(() => section.setCategories(["taxi", "clothing", "footwear"])).not.toThrow();
+    expect(section.element.querySelector<HTMLSelectElement>(".listing-attribute-fabric")!.value).toBe(
+      "cotton",
+    );
+    expect(section.element.querySelector<HTMLInputElement>(".listing-attribute-seats")!.value).toBe(
+      "4.5",
+    );
   });
 
   it("drops a value of a code that is no longer shown", () => {
