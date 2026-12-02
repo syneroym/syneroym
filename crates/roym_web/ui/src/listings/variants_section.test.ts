@@ -15,14 +15,19 @@ describe("the kinds and sizes section", () => {
     await activate("en");
   });
 
-  it("adds a row with a prefilled code and keeps it when the label changes", () => {
+  it("derives the code from the first label and keeps it when the label changes", () => {
     const section = variantsSection();
     add(section);
     const row = section.element.querySelector(".listing-variant-row")!;
     const code = row.querySelector<HTMLInputElement>(".listing-variant-id")!;
     expect(code.value).toBe("v1");
-    row.querySelector<HTMLInputElement>(".listing-variant-label")!.value = "Medium";
-    expect(code.value).toBe("v1");
+    const label = row.querySelector<HTMLInputElement>(".listing-variant-label")!;
+    label.value = "Medium";
+    label.dispatchEvent(new Event("input"));
+    expect(code.value).toBe("medium");
+    label.value = "Large";
+    label.dispatchEvent(new Event("input"));
+    expect(code.value).toBe("medium");
   });
 
   it("keeps the ids of the rows when another row is added", () => {

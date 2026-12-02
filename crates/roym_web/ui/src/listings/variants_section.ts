@@ -64,7 +64,6 @@ export function variantsSection(onChange?: () => void): VariantsSection {
     code.className = "listing-variant-id";
     const amount = input("");
     amount.className = "listing-variant-amount";
-    amount.addEventListener("input", () => onChange?.());
     const sku = input("");
     sku.className = "listing-variant-sku";
     const attributesHost = document.createElement("div");
@@ -79,6 +78,23 @@ export function variantsSection(onChange?: () => void): VariantsSection {
       attributes: attributeControls(attributes, "listing-variant-attribute"),
     };
     attributesHost.appendChild(row.attributes.root);
+
+    // The code follows the first label the owner writes, then stays as it is.
+    // A label with no Latin letters, or an id another row holds, gets `v<n>`.
+    let codeLocked = false;
+    label.addEventListener("input", () => {
+      if (codeLocked || label.value.trim() === "") return;
+      const taken = rows
+        .filter((other) => other !== row)
+        .map((other) => other.code.value.trim());
+      code.value = variantIdFromLabel(label.value, taken);
+      codeLocked = true;
+      onChange?.();
+    });
+    code.addEventListener("input", () => {
+      codeLocked = true;
+    });
+    amount.addEventListener("input", () => onChange?.());
 
     const remove = text(
       "button",
