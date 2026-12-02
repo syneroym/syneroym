@@ -276,9 +276,20 @@ add to the D2 rows above; none of them edits an earlier row.
   The Hub's `images/read.test.ts` `shows nothing when one byte changed` and
   `screens/directory.test.ts` `a tap shows photo not available when the hash
   differs` prove the rule in the code that shows a picture.
-- **SH-18: the editor's shop address field** is `listings/shop_fields.ts`,
-  and `images_section.ts` owns the images block, so `screens/listings.ts`
-  stays under its file limit without moving unrelated code.
+- **SH-18: two test names differ from the plan's.** The plan's
+  `a_full_part_goes_through_the_hub_route` is
+  `the_hub_route_holds_a_full_upload_part` in `roym_shop_e2e.rs`. The plan's
+  `person.rs` rows `a_long_shop_address_is_refused` and
+  `an_empty_shop_address_is_refused` are one test,
+  `a_shop_address_is_bounded`; the name `a_long_shop_address_is_refused` is the
+  record's own test in `intent/tests.rs`, as the plan says.
+- **SH-18: where the Hub's new parts live.** `listings/shop_fields.ts` holds
+  the editor's shop address field and its note, `listings/images_section.ts`
+  holds the images block, and `listings/verify_box.ts` holds `buildVerifyBox`,
+  which moved out of `screens/listings.ts` as the plan asked, so that file
+  stays under its limit. `screens/listings.ts` keeps only the edits that call
+  these parts.
+
 
 ## Close-out
 
