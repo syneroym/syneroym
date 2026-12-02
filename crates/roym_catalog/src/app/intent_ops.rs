@@ -498,6 +498,10 @@ pub(crate) async fn set<H: AppHost>(host: &H, input: SetIntentInput) -> Reply<In
     };
     let payload = build_payload(host, input, &owner, None).await?;
     require_known_extension(payload.extension.as_ref())?;
+    // The record's own refusals run first, so a want that names an image is
+    // refused by name and a bad count or price keeps its code. The check is
+    // pure; `write_version` runs it again with the same values.
+    checks::before_signing(&payload, now)?;
     image_ops::check_stored(host, &payload.images).await?;
     let count_publication = payload.kind == IntentKind::Offer;
     write_version(host, payload, count_publication, now).await

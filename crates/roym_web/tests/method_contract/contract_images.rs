@@ -242,6 +242,29 @@ async fn intent_set_refuses_a_reference_that_differs_from_the_stored_image() {
 }
 
 #[tokio::test]
+async fn a_want_with_an_image_is_refused_by_name_before_the_image_check() {
+    let h = harness().await;
+    enrol_signing(&h, "catalog").await;
+    // The image is not stored on this node, so a check that runs before the
+    // record's own refusals would answer `image-unknown` first.
+    let missing = json!({
+        "hash": "a".repeat(64),
+        "media_type": "image/jpeg",
+        "width": 2,
+        "height": 2,
+        "bytes": 60,
+        "thumb_hash": "b".repeat(64),
+    });
+    let mut want = want_params("want-with-image", "Rice", wall_now());
+    want["images"] = json!([named(&missing)]);
+
+    let (w, n) = both_rpc(&h, "intent.set", want).await;
+    assert_eq!(code(&w), "field-not-for-kind");
+    assert_eq!(w["error"]["data"]["field"], "images");
+    assert_eq!(w, n);
+}
+
+#[tokio::test]
 async fn a_want_with_a_blank_shop_address_is_refused_by_name() {
     let h = harness().await;
     enrol_signing(&h, "catalog").await;
