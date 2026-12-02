@@ -133,3 +133,12 @@ Checked at `93ee9156` (fix commit `c341c2ff`, close commit `93ee9156`), on `feat
   *Failure case:* A developer follows S10 as written. `mise run demo` fails at Bob's first step with a Playwright timeout on `.price-amount-input`, and the fix is a guess: remove the line, or move it before the rows (which would then set a value that the Hub overwrites).
   *Fix:* Add to S10: "Remove the `.price-amount-input` `fill('1200')` line. Keep the currency and model as they are. Whether to keep `.block-price .block-enabled` `.check()`: keep it only if the Hub does not turn the price on by itself (the plan says it does, so remove it too). The save step then asserts `price.amount_minor` is 120000, which comes from the lowest row." Also add a Hub test row that adding the first row turns the price block on, so this line of the demo has a unit test behind it.
   *Status:* Fixed (04327871). S10 removes both old price lines and says why: the first kind turns the price block on and makes the amount read-only, so the fill would fail. D-D3a-6 now says the first row checks the enabled box, and section 7.1 adds `screens/listings.test.ts`: `the first kind turns the price block on and makes the amount read-only`.
+
+## Plan review round 3 (confirm) — Claude Sonnet 5.5, 2026-12-02
+
+Checked at `8affd1fc` (fix commit `04327871`), on `feat/m08d-d3a-attributes-variants`. I read the plan diff of `04327871` and the status lines.
+
+**Summary:** P8 confirmed fixed. No new findings. **0 open** (0 blocker, 0 major, 0 minor). P1 to P8 are all fixed and confirmed.
+
+- **P8.** Step S10 deletes the two old price lines (`.block-price .block-enabled` check and `.price-amount-input` fill of `1200`) and gives the reason. D-D3a-6 says the first variant row checks the price block's enabled box, so the owner does not. Section 7.1 names the Hub test `the first kind turns the price block on and makes the amount read-only` in `screens/listings.test.ts`. The story's other defaults (fixed model, default currency) were never set by the story, so nothing else changes, and the save step still asserts `price.amount_minor` is 120000.
+- **No side effect.** The change touches only S10, D-D3a-6 and section 7.1. It adds no new refusal, code or file, and no earlier fix is undone (I re-read the `before_signing` and Code-field text: unchanged).
