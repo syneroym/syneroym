@@ -417,3 +417,17 @@ Checked R8 and R9 against the code on `feat/m08d-d2-images` at `2aaf2f04`. Both 
 Tests: `keyed_call_in_batch_timing_out_within_grace_records_dead_letter` passes (1 row, 5 filtered out); `cargo clippy -p syneroym-router --all-targets --all-features` clean; nightly fmt and `check-change-docs` pass. R8 is wording only, so no check can fail on it. R9 changes no behaviour, so it needs no failing case either.
 
 No test name or story changed, so the shop doc gained no deviation row; only the SH-18 story row's wording changed.
+
+## Code confirm round 2 — Claude Opus 5.5, 2026-12-02
+
+Checked fix round 2 (DeepSeek V4.1 Flash, `da387256` and `c9e5f42a`) against R8 and R9. I did not change code.
+
+CI at `292c1ca5` (`gh pr checks 409`): Playwright E2E passes on the first attempt, with the whole demo suite, so story 60 and story 70 (with its over-200,000-byte check) both pass. Lints and CLA pass. When I wrote this, Test 1/6 to 6/6 were still running. They passed at `426905da`, and the only code change since then is the import in one router test, which I ran (below).
+
+### What was checked
+
+- **R8.** `demo/photo.ts`, the e2e `README.md` and the shop doc's SH-18 row now say "the Hub's copy of a large scan before the upload (`images/strip.ts`)". No "node's copy" is left in `crates/substrate/tests/e2e` or the shop doc.
+- **R9.** `proxy_call_all.rs` has `use tokio::time;` and calls `time::sleep(Duration::from_millis(25)).await`. `time` does not clash with the `std::time::{Duration, Instant}` import, because that import brings in only the two types. `cargo nextest run -p syneroym-router --test proxy_call_all keyed_call_in_batch_timing_out_within_grace_records_dead_letter`: 1 of 1 passes.
+- The fix commits change nothing else.
+
+**Result:** R8 and R9 are confirmed fixed. No new findings. **0 open** (0 blocker, 0 major, 0 minor).
