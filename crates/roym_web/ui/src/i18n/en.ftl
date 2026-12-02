@@ -499,6 +499,7 @@ listing-error-variants-translations = A listing with kinds cannot have translati
 listing-error-variants-price-model = A listing with kinds needs a fixed price, not offer-only.
 listing-error-attribute-twice = A kind cannot set an attribute that the listing already sets.
 listing-error-attribute-value = A value does not have the type its attribute allows.
+listing-error-attribute-number = This number must be a whole number that JavaScript can hold exactly.
 listing-error-variant-price = The price must be the lowest kind's amount.
 as-listed-variant-offering = This listing comes in more than one kind. Ask the owner, or choose a kind on the listing's page when it comes.
 request-agree-as-listed-variant = Agree as listed: { $id }, kind { $variant }

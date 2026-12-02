@@ -488,6 +488,7 @@ listing-error-variants-translations = किस्मों वाली लि�
 listing-error-variants-price-model = किस्मों वाली लिस्टिंग में तय कीमत चाहिए, केवल प्रस्ताव नहीं।
 listing-error-attribute-twice = कोई किस्म वह विशेषता नहीं दे सकती जो लिस्टिंग पहले से देती है।
 listing-error-attribute-value = किसी मान का प्रकार उसकी विशेषता के अनुसार नहीं है।
+listing-error-attribute-number = यह संख्या पूर्ण होनी चाहिए और JavaScript इसे ठीक से रख सके।
 listing-error-variant-price = कीमत सबसे कम किस्म की राशि होनी चाहिए।
 as-listed-variant-offering = यह लिस्टिंग एक से अधिक किस्मों में आती है। मालिक से पूछें, या लिस्टिंग के पेज आने पर वहाँ किस्म चुनें।
 request-agree-as-listed-variant = सूची के अनुसार सहमति: { $id }, किस्म { $variant }

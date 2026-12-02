@@ -9,6 +9,7 @@ import {
   type RawAttributeValue,
   unitLabel,
 } from "../taxonomy/taxonomy";
+import { ListingInputError } from "./input_error";
 
 export type AttributeScalar = string | number | boolean;
 
@@ -90,8 +91,11 @@ function readOne(
     case "yes-no":
       return { code: attribute.code, value: raw === "yes" };
     case "number": {
-      const value = Number.parseInt(raw, 10);
-      return Number.isFinite(value) ? { code: attribute.code, value } : undefined;
+      const value = Number(raw);
+      if (!Number.isSafeInteger(value)) {
+        throw new ListingInputError(t("listing-error-attribute-number"));
+      }
+      return { code: attribute.code, value };
     }
     case "choice":
     case "text":
