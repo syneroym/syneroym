@@ -1,0 +1,6 @@
+{
+  "envelope": "string",
+  "record_id": "string",
+  "updated_at_secs": "number",
+  "version_count": "number"
+}

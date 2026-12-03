@@ -4,8 +4,8 @@ use serde_json::{Value, json};
 use syneroym_core::config::AppSandboxRole;
 use syneroym_roym_core::{
     directory::{
-        DISPATCH_HEADROOM_MS, FIND_SOURCE_TIMEOUT_MS, MAX_HITS_PER_SOURCE, MAX_REFUSED_RESULTS,
-        MAX_SOURCES,
+        DIRECTORY_SCHEMA_VERSION, DISPATCH_HEADROOM_MS, FIND_SOURCE_TIMEOUT_MS,
+        MAX_HITS_PER_SOURCE, MAX_REFUSED_RESULTS, MAX_SOURCES,
     },
     services,
 };
@@ -698,7 +698,6 @@ async fn scenario_115_a_replayed_older_envelope_is_refused_while_a_same_second_e
     assert_eq!(rw, rn);
     assert_eq!(rw["error"]["code"], -32602, "a replayed older envelope must be refused: {rw}");
 }
-
 #[tokio::test]
 async fn scenario_117_directory_export_import_round_trip_reindexes_and_carries_the_bumped_schema_version_parity()
  {
@@ -714,7 +713,8 @@ async fn scenario_117_directory_export_import_round_trip_reindexes_and_carries_t
     assert_eq!(stripped(&xw), stripped(&xn));
     for section in DIRECTORY_BUNDLE_SECTIONS {
         assert_eq!(
-            xw["result"]["manifest"]["sections"][section]["schema_version"], 8,
+            xw["result"]["manifest"]["sections"][section]["schema_version"],
+            DIRECTORY_SCHEMA_VERSION,
             "section '{section}' must carry the bumped schema version: {xw}"
         );
     }

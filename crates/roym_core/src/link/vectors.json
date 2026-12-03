@@ -1,0 +1,76 @@
+{
+  "valid": [
+    {
+      "text": "roym:did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/intent/int_ybndrm4p3xa7c9t2w6v0s1q8f5jk",
+      "owner_did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+      "record_type": "intent",
+      "id": "int_ybndrm4p3xa7c9t2w6v0s1q8f5jk"
+    },
+    {
+      "text": "roym:did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/storefront/main",
+      "owner_did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+      "record_type": "storefront",
+      "id": "main"
+    },
+    {
+      "text": "roym:did:key:Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "owner_did": "did:key:Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3",
+      "record_type": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  ],
+  "invalid": [
+    {
+      "text": "",
+      "error": "scheme"
+    },
+    {
+      "text": "roym:",
+      "error": "parts"
+    },
+    {
+      "text": "ROYM:did:key:abc/intent/main",
+      "error": "scheme"
+    },
+    {
+      "text": " roym:did:key:abc/intent/main",
+      "error": "scheme"
+    },
+    {
+      "text": "roym:did:key:abc/intent/main ",
+      "error": "record-id"
+    },
+    {
+      "text": "roym:did:key:abc/intent/one/two",
+      "error": "did"
+    },
+    {
+      "text": "roym:did:key:abc/intent/",
+      "error": "record-id"
+    },
+    {
+      "text": "roym:did:key:ab:cd/intent/main",
+      "error": "did"
+    },
+    {
+      "text": "roym:did:key:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/intent/main",
+      "error": "did"
+    },
+    {
+      "text": "roym:did:key:abc/Intent/main",
+      "error": "record-type"
+    },
+    {
+      "text": "roym:did:key:abc/intent/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": "record-id"
+    },
+    {
+      "text": "roym:éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+      "error": "too-long"
+    },
+    {
+      "text": "roym:did:key:abc/intent/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": "too-long"
+    }
+  ]
+}

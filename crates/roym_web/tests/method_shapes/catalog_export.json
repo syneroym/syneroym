@@ -6,6 +6,11 @@
         "digest": "string",
         "record_count": "number",
         "schema_version": "number"
+      },
+      "storefronts": {
+        "digest": "string",
+        "record_count": "number",
+        "schema_version": "number"
       }
     },
     "subject_did": "string"
@@ -68,6 +73,18 @@
           "record_id": "string",
           "slug": "string",
           "status": "active",
+          "updated_at_secs": "number",
+          "version_count": "number"
+        }
+      }
+    ],
+    "storefronts": [
+      {
+        "id": "string",
+        "payload": {
+          "envelope": "string",
+          "image_hashes": [],
+          "record_id": "string",
           "updated_at_secs": "number",
           "version_count": "number"
         }

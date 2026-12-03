@@ -15,6 +15,7 @@ use syneroym_roym_core::{
         self, NoParams, Reply, SiblingError, call_sibling,
         catalog::{IntentGetOutput, IntentKeyInput},
         directory::{DirectoryInfoOutput, PublishOutput},
+        storefront::StorefrontGetOutput,
     },
     paging, person, services,
 };
@@ -301,8 +302,28 @@ pub(crate) async fn publish_to_source<H: AppHost>(
             .with_data(json!({ "code": "want-not-published" })));
     }
 
-    let publish_req =
-        json!({ "method": "directory.publish", "params": { "envelope": envelope } }).to_string();
+    // The shop name travels with each publish. A refusal (a catalog older
+    // than this build) or no storefront sends none, so the publish still
+    // succeeds and the directory keeps the name it held.
+    let storefront = match call_sibling::<_, NoParams, Option<StorefrontGetOutput>>(
+        host,
+        services::CATALOG,
+        "storefront.get",
+        &NoParams::default(),
+    )
+    .await
+    {
+        Ok(Some(storefront)) => Some(storefront.envelope),
+        Ok(None) | Err(SiblingError::Refused(_)) => None,
+        Err(SiblingError::Transport(e) | SiblingError::BadReply(e)) => {
+            return Err(Response::internal_error(e));
+        }
+    };
+    let mut params = json!({ "envelope": envelope });
+    if let Some(storefront) = storefront {
+        params["storefront"] = json!(storefront);
+    }
+    let publish_req = json!({ "method": "directory.publish", "params": params }).to_string();
     let raw = match host
         .call(
             CallTarget::Service(source.clone()),

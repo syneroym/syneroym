@@ -352,6 +352,7 @@ fn offering(place: ServiceLocation, open_to: OpenTo) -> IntentPayload {
         images: Vec::new(),
         attributes: Vec::new(),
         variants: Vec::new(),
+        links: Vec::new(),
         want: None,
     }
 }

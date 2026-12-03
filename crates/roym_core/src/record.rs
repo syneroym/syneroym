@@ -18,6 +18,7 @@ pub use syneroym_signed_record::{
 pub const RECORD_TYPES: &[(&str, u32)] = &[
     ("profile", 1),
     ("intent", 1),
+    ("storefront", 1),
     ("membership-credential", 1),
     ("revocation", 1),
     ("enquiry", 1),
@@ -36,6 +37,7 @@ pub const RECORD_TYPES: &[(&str, u32)] = &[
 
 pub const RECORD_PROFILE: &str = "profile";
 pub const RECORD_INTENT: &str = "intent";
+pub const RECORD_STOREFRONT: &str = "storefront";
 pub const RECORD_MEMBERSHIP_CREDENTIAL: &str = "membership-credential";
 pub const RECORD_REVOCATION: &str = "revocation";
 pub const RECORD_MODERATION_DECISION: &str = "moderation-decision";

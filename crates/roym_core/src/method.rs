@@ -30,6 +30,7 @@ pub mod directory;
 pub mod profile;
 pub mod scheduling;
 pub mod shop;
+pub mod storefront;
 #[cfg(test)]
 mod tests;
 pub mod widget;

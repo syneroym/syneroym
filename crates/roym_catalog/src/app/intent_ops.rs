@@ -2,11 +2,8 @@ use std::cmp::Reverse;
 
 use serde_json::{Value, json};
 use syneroym_app_host::{
-    AppDataLayer, AppHost, AppSigning,
-    types::{
-        data_layer::{IndexType, RecordWriteValue},
-        signing::{Principal, RecordDraft},
-    },
+    AppDataLayer, AppHost,
+    types::data_layer::{DataLayerError, IndexType, RecordWriteValue},
 };
 use syneroym_roym_core::{
     clock,
@@ -15,21 +12,19 @@ use syneroym_roym_core::{
     extension,
     intent::{self, IntentError, IntentKind, IntentPayload, IntentStatus, IntentVerdict},
     method::{
-        EnvelopeHistoryOutput, Reply, SiblingError, VerifyInput, call_sibling,
+        EnvelopeHistoryOutput, Reply, VerifyInput,
         catalog::{IntentGetOutput, IntentKeyInput},
-        profile::{ProfileGetInput, ProfileRecord},
         verify_with,
     },
     paging,
-    person::ProfilePayload,
     record::{Envelope, RECORD_INTENT},
     safety::{self, Admission},
-    services,
     signing::{self, CertificateError},
 };
 
 use super::{
     INTENT_HISTORY, INTENTS, PUBLICATIONS, ensure_coll, ensure_intents, idx, image_ops, limits,
+    profile_addresses, signed_write,
 };
 
 mod checks;
@@ -74,62 +69,27 @@ async fn load_intent_row<H: AppHost>(
     }
 }
 
-/// The person's own addresses, read from their `profile` record through the
-/// declared `catalog -> profile` dependency.
-struct ProfileAddresses {
-    conversation: String,
-    shop: Option<String>,
+/// What an `intents` row says about one offering, when a reader needs to serve
+/// it or decide whether a link may name it.
+#[derive(Debug, serde::Deserialize)]
+pub(crate) struct IntentState {
+    pub(crate) envelope: String,
+    pub(crate) kind: IntentKind,
+    pub(crate) status: IntentStatus,
 }
 
-async fn addresses_from_profile<H: AppHost>(host: &H) -> Result<Option<ProfileAddresses>, String> {
-    let profile_res = call_sibling::<_, ProfileGetInput, Option<ProfileRecord>>(
-        host,
-        services::PROFILE,
-        "profile.get",
-        &ProfileGetInput::default(),
-    )
-    .await;
-    let maybe_record = match profile_res {
-        Ok(rec) => rec,
-        Err(SiblingError::Refused(_)) => return Ok(None),
-        Err(SiblingError::Transport(e) | SiblingError::BadReply(e)) => return Err(e),
-    };
-    let Some(record) = maybe_record else { return Ok(None) };
-    let env = Envelope::from_json(&record.envelope).map_err(|e| e.to_string())?;
-    let payload: ProfilePayload = serde_json::from_value(env.payload).map_err(|e| e.to_string())?;
-    Ok(Some(ProfileAddresses {
-        conversation: payload.conversation_address,
-        shop: payload.shop_address,
-    }))
-}
-
-async fn resolve_principal_and_owner<H: AppHost>(
+/// The current state of one offering row. A plain `get` with no `ensure_*`
+/// call: a missing collection and a missing row both answer `None`, and a
+/// stranger's read never runs a schema write.
+pub(crate) async fn intent_state<H: AppHost>(
     host: &H,
-    now: u64,
-) -> Result<(Principal, String), Response> {
-    let owner = match signing::owner_did(host).await {
-        Ok(o) => o,
-        Err(CertificateError::NoOwner) => {
-            return Err(Response::invalid_params("this installation has no recorded owner"));
-        }
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    let (principal, _master) = match signing::person_principal(host, now).await {
-        Ok(res) => res,
-        Err(CertificateError::NotEnrolled) => {
-            return Err(Response::invalid_params("signing-not-enrolled"));
-        }
-        Err(CertificateError::Expired(t)) => {
-            return Err(Response::invalid_params(format!("signing-certificate-expired at {t}")));
-        }
-        Err(CertificateError::Stale { installed_for, current }) => {
-            return Err(Response::invalid_params(format!(
-                "signing-certificate-stale: {installed_for} vs {current}"
-            )));
-        }
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    Ok((principal, owner))
+    intent_id: &str,
+) -> Result<Option<IntentState>, Response> {
+    match AppDataLayer::get(host, INTENTS.to_string(), intent_id.to_string()).await {
+        Ok(Some(row)) => Ok(serde_json::from_slice(&row.payload).ok()),
+        Ok(None) | Err(DataLayerError::CollectionNotFound) => Ok(None),
+        Err(e) => Err(Response::internal_error(e.to_string())),
+    }
 }
 
 async fn check_and_prune_publication_limits<H: AppHost>(
@@ -178,49 +138,6 @@ async fn check_and_prune_publication_limits<H: AppHost>(
     Ok(())
 }
 
-async fn sign_offering_draft<H: AppHost>(
-    host: &H,
-    payload: &IntentPayload,
-    supersedes: Option<String>,
-    principal: Principal,
-    owner: &str,
-) -> Result<(String, String, u64), Response> {
-    let payload_json = match serde_json::to_string(payload) {
-        Ok(s) => s,
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    let draft = RecordDraft {
-        version: intent::INTENT_VERSION,
-        record_type: RECORD_INTENT.to_string(),
-        subject: payload.intent_id.clone(),
-        payload: payload_json,
-        expires_at_secs: None,
-        supersedes,
-    };
-    let envelope_json = match AppSigning::sign_record(host, draft, principal).await {
-        Ok(j) => j,
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    let envelope = match Envelope::from_json(&envelope_json) {
-        Ok(e) => e,
-        Err(e) => {
-            return Err(Response::internal_error(format!(
-                "the host returned an envelope this build cannot parse: {e}"
-            )));
-        }
-    };
-    if envelope.issuer != owner {
-        return Err(Response::internal_error(
-            "the host signed under an issuer this service did not ask for",
-        ));
-    }
-    let record_id = match envelope.record_id() {
-        Ok(id) => id,
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    Ok((envelope_json, record_id, envelope.issued_at_secs))
-}
-
 async fn persist_offering_records<H: AppHost>(
     host: &H,
     payload: &IntentPayload,
@@ -254,9 +171,9 @@ async fn persist_offering_records<H: AppHost>(
         Err(e) => return Err(Response::internal_error(e.to_string())),
     };
 
-    // The pointer first: a crash between the two writes leaves the pointer
-    // on the previous valid version, and an unreferenced history row is
-    // harmless -- `profile.set`'s own rule.
+    // The pointer first: a crash between the two writes leaves the pointer on
+    // the new version with no history row, so `intent.history` then lists every
+    // version except the current one.
     if let Err(e) = AppDataLayer::put(
         host,
         INTENTS.to_string(),
@@ -315,7 +232,7 @@ async fn write_version<H: AppHost>(
     count_publication: bool,
     now: u64,
 ) -> Reply<IntentWriteOutput> {
-    let (principal, owner) = match resolve_principal_and_owner(host, now).await {
+    let (principal, owner) = match signed_write::resolve_principal_and_owner(host, now).await {
         Ok(v) => v,
         Err(resp) => return Err(resp),
     };
@@ -349,15 +266,28 @@ async fn write_version<H: AppHost>(
         return Err(Response::internal_error(e));
     }
 
-    let (envelope_json, record_id, issued_at_secs) =
-        sign_offering_draft(host, &payload, supersedes, principal, &owner).await?;
-    checks::after_signing(&payload, issued_at_secs)?;
+    let payload_json =
+        serde_json::to_string(&payload).map_err(|e| Response::internal_error(e.to_string()))?;
+    let signed = signed_write::sign_draft(
+        host,
+        signed_write::NewRecord {
+            record_type: RECORD_INTENT,
+            version: intent::INTENT_VERSION,
+            subject: payload.intent_id.clone(),
+            payload_json,
+            supersedes,
+        },
+        principal,
+        &owner,
+    )
+    .await?;
+    checks::after_signing(&payload, signed.issued_at_secs)?;
 
     persist_offering_records(
         host,
         &payload,
-        &record_id,
-        envelope_json,
+        &signed.record_id,
+        signed.envelope_json,
         next_count,
         count_publication,
         now,
@@ -372,7 +302,11 @@ async fn write_version<H: AppHost>(
         )));
     }
 
-    Ok(IntentWriteOutput { intent_id: payload.intent_id, record_id, version_count: next_count })
+    Ok(IntentWriteOutput {
+        intent_id: payload.intent_id,
+        record_id: signed.record_id,
+        version_count: next_count,
+    })
 }
 
 /// The signed payload a stored row points at.
@@ -410,7 +344,7 @@ async fn build_payload<H: AppHost>(
         || (p.kind == IntentKind::Offer
             && p.shop_address.as_deref().is_none_or(|value| value.trim().is_empty()));
     let profile = if needs_profile {
-        match addresses_from_profile(host).await {
+        match profile_addresses::addresses_from_profile(host).await {
             Ok(p) => p,
             Err(e) => return Err(Response::internal_error(e)),
         }
@@ -463,6 +397,7 @@ async fn build_payload<H: AppHost>(
         images: p.images,
         attributes: p.attributes,
         variants: p.variants,
+        links: p.links,
         want: p.want,
     })
 }
@@ -505,6 +440,7 @@ pub(crate) async fn set<H: AppHost>(host: &H, input: SetIntentInput) -> Reply<In
     // pure; `write_version` runs it again with the same values.
     checks::before_signing(&payload, now)?;
     checks::check_attribute_types(&payload)?;
+    checks::check_links(host, &payload, &owner).await?;
     image_ops::check_stored(host, &payload.images).await?;
     let count_publication = payload.kind == IntentKind::Offer;
     write_version(host, payload, count_publication, now).await

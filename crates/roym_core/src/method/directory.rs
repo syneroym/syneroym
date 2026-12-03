@@ -13,6 +13,11 @@ use crate::{area::Area, directory::SearchHit, membership::MembershipEvidence};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PublishInput {
     pub envelope: String,
+    /// The owner's current storefront, so a directory can index the shop name
+    /// next to the offering. Optional: an older client sends none, and the
+    /// directory keeps the name it held.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storefront: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

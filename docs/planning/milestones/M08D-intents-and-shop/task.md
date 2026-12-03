@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: started (2026-11-30). The task list is refreshed against `main` at `b953571e`. The owner answered every question in section 6 on 2026-11-30. D0 to D3a are done; D3b to D5 are not planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: started (2026-11-30). The task list is refreshed against `main` at `b953571e`. The owner answered every question in section 6 on 2026-11-30. D0 to D3a are done; the D3b plan is written (2026-12-03); D4 and D5 are not planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -102,6 +102,20 @@ the images block, the shop address field and the shop read.
 | `web` | 311,324 | 311,324 | 0 | +40 KB |
 
 Every component is within its limit. `catalog` grows the most (5.9% of its own size), because it parses the base taxonomy and runs the save-time type check; `directory` and `transaction` grow by about 14 and 17 KB. The other components are unchanged. The Hub main script (`gzip -9`) went 90,149 -> 92,640 bytes (+2,491, limit +5 KB), and the Hindi catalog went 20,018 -> 20,506 bytes (+488, limit +1 KB). The owner reviewed the Hindi text on 2026-12-03.
+
+**D3b component sizes** (release `wasm32-wasip2`, the same `target/` folder, measured 2026-12-03). The "before" column is built at the branch's merge base, `main` at `842b9e0f`, in this folder.
+
+| Component | Before (bytes) | D3b after (bytes) | Change (bytes) | Limit |
+| --- | --- | --- | --- | --- |
+| `catalog` | 1,269,916 | 1,380,003 | +110,087 | 15% (about +190,500) |
+| `directory` | 1,557,295 | 1,596,842 | +39,547 | 15% (about +233,600) |
+| `transaction` | 2,874,649 | 2,884,898 | +10,249 | 15% |
+| `conversation` | 1,039,564 | 1,039,564 | 0 | +40 KB |
+| `profile` | 767,032 | 767,032 | 0 | +40 KB |
+| `scheduling` | 696,755 | 696,755 | 0 | +40 KB |
+| `web` | 304,965 | 304,997 | +32 | +40 KB |
+
+Every component is within its limit. `catalog` grows the most (8.7% of its own size), because it stores the storefront, parses the record link, checks links on save and runs `shop.resolve`; `directory` grows by 2.5%, because it verifies a storefront and indexes the shop name. The Hub main script and the Hindi catalog do not change in this half: D3b2 adds the screens and their texts.
 
 **Parity runs need a fresh WASM build.** The dual-build parity harness loads pre-built `wasm32-wasip2` components. Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 

@@ -115,6 +115,7 @@ fn core() -> IntentPayload {
         images: Vec::new(),
         attributes: Vec::new(),
         variants: Vec::new(),
+        links: Vec::new(),
         service_record: None,
         want: None,
     }
@@ -667,6 +668,7 @@ fn want_payload() -> IntentPayload {
         images: Vec::new(),
         attributes: Vec::new(),
         variants: Vec::new(),
+        links: Vec::new(),
         service_record: None,
         want: Some(want_terms()),
     }
@@ -675,6 +677,7 @@ fn want_payload() -> IntentPayload {
 mod attributes;
 mod images;
 mod kind;
+mod links;
 mod price;
 mod size;
 mod translation;

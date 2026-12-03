@@ -74,3 +74,16 @@ fn serve_view_ignores_the_other_row_fields() {
     let view: ServeView = serde_json::from_value(row).expect("unknown fields are ignored");
     assert!(owner_serves(&view, HASH));
 }
+
+#[test]
+fn a_storefront_row_serves_only_a_hash_it_names() {
+    let row = storefront_ops::StorefrontRow {
+        envelope: "{}".to_string(),
+        record_id: "rec_1".to_string(),
+        updated_at_secs: 10,
+        version_count: 1,
+        image_hashes: vec![HASH.to_string()],
+    };
+    assert!(storefront_serves(&row, HASH));
+    assert!(!storefront_serves(&row, "bb"));
+}

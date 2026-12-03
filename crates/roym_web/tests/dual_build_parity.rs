@@ -77,6 +77,8 @@ mod shop;
 mod statement;
 #[path = "dual_build_parity/step.rs"]
 mod step;
+#[path = "dual_build_parity/storefront.rs"]
+mod storefront;
 #[path = "dual_build_parity/transaction.rs"]
 mod transaction;
 #[path = "dual_build_parity/transaction_cards.rs"]

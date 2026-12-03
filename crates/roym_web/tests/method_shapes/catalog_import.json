@@ -1,5 +1,6 @@
 {
   "imported": {
-    "intents": "number"
+    "intents": "number",
+    "storefronts": "number"
   }
 }

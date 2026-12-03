@@ -17,6 +17,7 @@ use syneroym_roym_core::{
     },
     paging,
     safety::{self, Admission, PublicationLimits},
+    storefront,
 };
 
 use super::{
@@ -66,6 +67,14 @@ pub(crate) struct PublicationRow {
     /// incoming envelope is actually newer.
     pub(crate) issued_at_secs: u64,
     pub(crate) received_at_secs: u64,
+    /// The verified shop name the offering's owner last sent. The directory
+    /// stores only the name, never the storefront.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) shop_name: Option<String>,
+    /// The storefront's own signed clock, so an older storefront never
+    /// replaces a newer name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) storefront_issued_at_secs: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -193,26 +202,37 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
 
     require_member(host, &issuer, &payload, now).await?;
 
-    let limits = settings.publication_limits;
-    check_rate_limit(host, &published_by, &limits, now).await?;
+    let shop = resolve_shop_name(input.storefront.as_deref(), &issuer, now, existing_row.as_ref())?;
 
-    if let Err(e) = record_publication_and_prune(
-        host,
-        &published_by,
-        &record_id,
-        &limits,
-        settings.retention_secs,
-        now,
-    )
-    .await
-    {
-        return Err(Response::internal_error(e));
+    // A republish of the same signed version spends no publication budget only
+    // when it brings a newer storefront. Any verified caller can replay the
+    // current envelope, so a free rewrite for every replay would also keep the
+    // offering alive past retention with no limit.
+    let same_version = existing_row.as_ref().is_some_and(|row| row.record_id == record_id);
+    let free_refresh = same_version && brings_a_newer_shop_name(&shop, existing_row.as_ref());
+    if !free_refresh {
+        let limits = settings.publication_limits;
+        check_rate_limit(host, &published_by, &limits, now).await?;
+
+        if let Err(e) = record_publication_and_prune(
+            host,
+            &published_by,
+            &record_id,
+            &limits,
+            settings.retention_secs,
+            now,
+        )
+        .await
+        {
+            return Err(Response::internal_error(e));
+        }
     }
 
     if let Err(e) = store_publication_and_index(
         host,
         PublishedRecord { envelope, record_id: record_id.clone(), issuer, issued_at_secs },
         &payload,
+        &shop,
         &published_by,
         now,
     )
@@ -222,6 +242,62 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
     }
 
     Ok(PublishOutput { intent_id: payload.intent_id, record_id: Some(record_id), withdrawn: None })
+}
+
+/// The name a directory indexes next to an offering. A publish with no
+/// storefront keeps the stored name: a storefront cannot be removed, so "no
+/// storefront" only means this publisher did not send one. A storefront older
+/// than the stored one is ignored, so a replay cannot bring an old name back.
+struct ShopName {
+    name: Option<String>,
+    issued_at_secs: Option<u64>,
+}
+
+fn resolve_shop_name(
+    storefront_text: Option<&str>,
+    issuer: &str,
+    now: u64,
+    existing: Option<&PublicationRow>,
+) -> Result<ShopName, Response> {
+    let stored = ShopName {
+        name: existing.and_then(|row| row.shop_name.clone()),
+        issued_at_secs: existing.and_then(|row| row.storefront_issued_at_secs),
+    };
+    let Some(text) = storefront_text else { return Ok(stored) };
+    let verdict = storefront::verify_envelope(text, now);
+    // The storefront is an optional extra for the search text, so one this
+    // build cannot read never decides whether the offering is published.
+    if !verdict.verified {
+        return Ok(stored);
+    }
+    if verdict.issuer.as_deref() != Some(issuer) {
+        return Err(storefront_mismatch());
+    }
+    let Some(payload) = verdict.payload else {
+        return Ok(stored);
+    };
+    if let Some(stored_at) = stored.issued_at_secs
+        && verdict.issued_at_secs.unwrap_or(0) < stored_at
+    {
+        return Ok(stored);
+    }
+    Ok(ShopName { name: Some(payload.name), issued_at_secs: verdict.issued_at_secs })
+}
+
+/// Whether this publish carries a storefront newer than the stored name. A
+/// stored `None` is older than any storefront.
+fn brings_a_newer_shop_name(shop: &ShopName, existing: Option<&PublicationRow>) -> bool {
+    let stored = existing.and_then(|row| row.storefront_issued_at_secs);
+    match (shop.issued_at_secs, stored) {
+        (Some(sent), Some(stored)) => sent > stored,
+        (Some(_), None) => true,
+        (None, _) => false,
+    }
+}
+
+fn storefront_mismatch() -> Response {
+    Response::invalid_params("the storefront belongs to another person")
+        .with_data(json!({ "code": "storefront-mismatch" }))
 }
 
 /// A local dispatch (this node's own owner, through the Hub or
@@ -414,6 +490,7 @@ async fn store_publication_and_index<H: AppHost>(
     host: &H,
     record: PublishedRecord,
     payload: &intent::IntentPayload,
+    shop: &ShopName,
     published_by: &str,
     now: u64,
 ) -> Result<(), String> {
@@ -426,6 +503,8 @@ async fn store_publication_and_index<H: AppHost>(
         published_by: published_by.to_string(),
         issued_at_secs,
         received_at_secs: now,
+        shop_name: shop.name.clone(),
+        storefront_issued_at_secs: shop.issued_at_secs,
     };
     put_json(host, PUBLICATIONS, &record_id, &pub_row).await?;
     AppDataLayer::delete_many(
@@ -448,6 +527,7 @@ async fn store_publication_and_index<H: AppHost>(
         &issuer,
         issued_at_secs,
         now,
+        shop.name.as_deref(),
         listed_window,
     ) {
         let key = search_ops::search_index_key(&row.intent_id, row.area_index);

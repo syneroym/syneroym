@@ -6,8 +6,11 @@ use serde_json::json;
 use syneroym_roym_core::disclosure::decode_base64url;
 
 use super::{
-    fixtures::{both_rpc, enrol_signing, jpeg, named, offering_with_images, set_and_get, uploaded},
-    helpers::harness,
+    fixtures::{
+        both_rpc, enrol_signing, full_offering_params, jpeg, named, offering_with_images,
+        set_and_get, uploaded,
+    },
+    helpers::{harness, owner_did},
 };
 
 fn shop_call(shop_address: &str, method: &str, input: serde_json::Value) -> serde_json::Value {
@@ -178,4 +181,23 @@ async fn scenario_305_a_profile_set_with_no_shop_address_keeps_the_stored_one_pa
         serde_json::from_str(second["result"]["envelope"].as_str().unwrap()).unwrap();
     assert_eq!(envelope["payload"]["shop_address"], "did:key:zAliceShop");
     assert_eq!(envelope["payload"]["conversation_address"], "did:key:zAliceConv");
+}
+
+#[tokio::test]
+async fn scenario_315_a_hidden_record_answers_not_found_through_the_shop_call_parity() {
+    let h = harness().await;
+    enrol_signing(&h, "catalog").await;
+    let mut draft = full_offering_params("hidden-shop-record", "Draft offering");
+    draft["status"] = json!("draft");
+    let (id, _, _) = set_and_get(&h, draft).await;
+    let link = format!("roym:{}/intent/{id}", owner_did());
+
+    let (w, n) = both_rpc(
+        &h,
+        "directory.shop-call",
+        shop_call("did:key:hForeignShop", "shop.resolve", json!({ "link": link })),
+    )
+    .await;
+    assert_eq!(w, n);
+    assert_eq!(w["error"]["data"]["code"], "record-not-found");
 }

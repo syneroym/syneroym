@@ -207,27 +207,13 @@ async fn credential_shapes() {
     assert_shape("member_decisions", &decs);
 }
 
-#[tokio::test]
-async fn client_shapes() {
-    let h = harness().await;
-    ensure_synorg(&h).await;
-    let _ = enrol_native_signing(&h, "catalog").await;
-    let set_res =
-        rpc(&h, "intent.set", full_offering_params("client-shape-offering", "Client shape")).await;
-    let intent_id = set_res["intent_id"].as_str().unwrap().to_string();
-    let get_res = rpc(&h, "intent.get", json!({ "intent_id": intent_id })).await;
-    let envelope = get_res["envelope"].as_str().unwrap().to_string();
-    let _ = rpc(&h, "directory.publish", json!({ "envelope": envelope })).await;
-
-    let find_empty = rpc(&h, "directory.find", json!({})).await;
-    assert_shape("directory_find_empty", &find_empty);
-
+/// The two shop reads through a buyer's node: one image and one record link.
+async fn shop_call_shapes(h: &Harness, intent_id: &str) {
     // One image read through the shop call, as a buyer's node reads it.
-    let part = rpc(&h, "intent.image-part", json!({ "data": encode_base64url(&jpeg(3, 2)) })).await;
-    let thumb =
-        rpc(&h, "intent.image-part", json!({ "data": encode_base64url(&jpeg(2, 2)) })).await;
+    let part = rpc(h, "intent.image-part", json!({ "data": encode_base64url(&jpeg(3, 2)) })).await;
+    let thumb = rpc(h, "intent.image-part", json!({ "data": encode_base64url(&jpeg(2, 2)) })).await;
     let put = rpc(
-        &h,
+        h,
         "intent.image-put",
         json!({ "parts": [part["part_hash"]], "thumb_part": thumb["part_hash"] }),
     )
@@ -243,9 +229,9 @@ async fn client_shapes() {
         "alt": "A cotton kurta",
         "lang": "en",
     }]);
-    rpc(&h, "intent.set", image_params).await;
+    rpc(h, "intent.set", image_params).await;
     let call = rpc(
-        &h,
+        h,
         "directory.shop-call",
         json!({
             "shop_address": "did:key:hForeignShop",
@@ -255,6 +241,36 @@ async fn client_shapes() {
     )
     .await;
     assert_shape("directory_shop_call_image", &call);
+
+    let resolve = rpc(
+        h,
+        "directory.shop-call",
+        json!({
+            "shop_address": "did:key:hForeignShop",
+            "method": "shop.resolve",
+            "input": { "link": format!("roym:{}/intent/{intent_id}", owner_did()) },
+        }),
+    )
+    .await;
+    assert_shape("directory_shop_call_resolve", &resolve);
+}
+
+#[tokio::test]
+async fn client_shapes() {
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    let _ = enrol_native_signing(&h, "catalog").await;
+    let set_res =
+        rpc(&h, "intent.set", full_offering_params("client-shape-offering", "Client shape")).await;
+    let intent_id = set_res["intent_id"].as_str().unwrap().to_string();
+    let get_res = rpc(&h, "intent.get", json!({ "intent_id": intent_id })).await;
+    let envelope = get_res["envelope"].as_str().unwrap().to_string();
+    let _ = rpc(&h, "directory.publish", json!({ "envelope": envelope })).await;
+
+    let find_empty = rpc(&h, "directory.find", json!({})).await;
+    assert_shape("directory_find_empty", &find_empty);
+
+    shop_call_shapes(&h, &intent_id).await;
 
     let add_clean = rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeign" })).await;
     assert_shape("directory_add_source_without_note", &add_clean);

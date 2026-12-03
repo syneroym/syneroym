@@ -26,6 +26,7 @@ pub mod fulfilment;
 pub mod image;
 pub mod intent;
 pub mod lang;
+pub mod link;
 pub mod membership;
 pub mod method;
 pub mod money;
@@ -42,6 +43,7 @@ pub mod services;
 pub mod signing;
 pub mod statement;
 pub mod step;
+pub mod storefront;
 pub mod taxonomy;
 #[cfg(any(test, feature = "test-host"))]
 pub mod testing;

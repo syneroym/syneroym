@@ -50,7 +50,8 @@ struct PartRow {
 /// `shown` is a hint for which owner rows to read first, never a decision.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Owner {
-    pub(crate) intent_id: String,
+    /// An `intent_id`, or the word `storefront`.
+    pub(crate) owner_id: String,
     pub(crate) shown: bool,
 }
 

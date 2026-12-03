@@ -75,8 +75,14 @@ pub(in crate::app) struct SearchIndexRow {
     listed_until_secs: u64,
 }
 
-pub(in crate::app) fn index_text(payload: &intent::IntentPayload) -> String {
+pub(in crate::app) fn index_text(
+    payload: &intent::IntentPayload,
+    shop_name: Option<&str>,
+) -> String {
     let mut parts: Vec<&str> = Vec::new();
+    if let Some(name) = shop_name.filter(|name| !name.is_empty()) {
+        parts.push(name);
+    }
     if !payload.title.is_empty() {
         parts.push(&payload.title);
     }
@@ -109,6 +115,7 @@ pub(in crate::app) fn build_index_rows(
     issuer: &str,
     issued_at_secs: u64,
     received_at_secs: u64,
+    shop_name: Option<&str>,
     listed_window: (u64, u64),
 ) -> Vec<SearchIndexRow> {
     let (listed_from_secs, listed_until_secs) = listed_window;
@@ -119,7 +126,7 @@ pub(in crate::app) fn build_index_rows(
     }
     .to_string();
     let categories = category_tokens(&payload.categories);
-    let text = index_text(payload);
+    let text = index_text(payload, shop_name);
     let open_to = payload.relationship.as_ref().map(|r| serde_str(&r.open_to));
     let extension = payload.extension.as_ref().map(|e| e.id.clone());
 
@@ -560,6 +567,7 @@ pub(in crate::app) async fn rebuild_search_index<H: AppHost>(host: &H) -> Result
             &row.issuer,
             row.issued_at_secs,
             row.received_at_secs,
+            row.shop_name.as_deref(),
             listed_window,
         ) {
             let key = search_index_key(&index_row.intent_id, index_row.area_index);

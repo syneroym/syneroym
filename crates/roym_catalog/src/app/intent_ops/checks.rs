@@ -1,13 +1,20 @@
 //! The checks an `intent.set` and `intent.withdraw` run before they store a
 //! version: validation, the want's time rules, and the signed size.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
+use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     envelope::Response,
-    intent::{IntentError, IntentPayload, attributes, signed_payload_bytes},
+    intent::{
+        IntentError, IntentKind, IntentPayload, IntentStatus, attributes, links::LINK_RELATIONS,
+        signed_payload_bytes,
+    },
+    link::{LINK_TYPE_INTENT, RecordLink},
     record::MAX_PAYLOAD_BYTES,
     taxonomy,
 };
+
+use super::intent_state;
 
 /// The refusals before anything is signed.
 pub(crate) fn before_signing(payload: &IntentPayload, now: u64) -> Result<(), Response> {
@@ -28,6 +35,101 @@ pub(crate) fn check_attribute_types(payload: &IntentPayload) -> Result<(), Respo
     let taxonomy = taxonomy::base()
         .ok_or_else(|| Response::internal_error("the base taxonomy does not parse"))?;
     attributes::check_types(payload, taxonomy).map_err(refusal)
+}
+
+/// The link checks run on the owner's node only, before it signs. They need
+/// the owner's DID and the owner's offerings, so no verifier runs them. Like
+/// [`check_attribute_types`], this is not part of [`before_signing`]:
+/// `intent.withdraw` must never refuse to take an offering down because one
+/// of its linked offerings was removed.
+pub(crate) async fn check_links<H: AppHost>(
+    host: &H,
+    payload: &IntentPayload,
+    owner: &str,
+) -> Result<(), Response> {
+    for link in &payload.links {
+        if !LINK_RELATIONS.contains(&link.relation.as_str()) {
+            return Err(link_refusal(
+                "link-relation",
+                format!("'{}' is not a relation this build knows", link.relation),
+                "relation",
+                &link.relation,
+            ));
+        }
+        let parsed = match RecordLink::parse(&link.link) {
+            Ok(parsed) => parsed,
+            Err(_) => {
+                return Err(link_refusal(
+                    "link-target",
+                    "a link names a record of this build".to_string(),
+                    "link",
+                    &link.link,
+                ));
+            }
+        };
+        if parsed.record_type != LINK_TYPE_INTENT
+            || (parsed.owner_did == owner && parsed.id == payload.intent_id)
+        {
+            return Err(link_refusal(
+                "link-target",
+                "a link names another offering, not this one or another kind of record".to_string(),
+                "link",
+                &link.link,
+            ));
+        }
+        if parsed.owner_did != owner {
+            if link.shop_address.as_ref().is_none_or(|hint| hint.trim().is_empty()) {
+                return Err(link_refusal(
+                    "link-hint-required",
+                    "a link to another person's offering carries that person's shop address"
+                        .to_string(),
+                    "link",
+                    &link.link,
+                ));
+            }
+            continue;
+        }
+        check_own_target(host, payload, &parsed.id, &link.link).await?;
+    }
+    Ok(())
+}
+
+/// The target row of a link to the owner's own offering, and whether the
+/// version being saved may name it. An active offering links only to an active
+/// offering; a draft may link to a draft too. A withdrawal may leave any id.
+async fn check_own_target<H: AppHost>(
+    host: &H,
+    payload: &IntentPayload,
+    intent_id: &str,
+    link_text: &str,
+) -> Result<(), Response> {
+    let allowed = match intent_state(host, intent_id).await? {
+        Some(state) if state.kind == IntentKind::Offer => match payload.status {
+            IntentStatus::Active => state.status == IntentStatus::Active,
+            IntentStatus::Draft => {
+                matches!(state.status, IntentStatus::Draft | IntentStatus::Active)
+            }
+            IntentStatus::Withdrawn => true,
+        },
+        _ => false,
+    };
+    if !allowed {
+        return Err(link_refusal(
+            "link-unknown",
+            "a link names one of the owner's offerings this version may show".to_string(),
+            "link",
+            link_text,
+        ));
+    }
+    Ok(())
+}
+
+fn link_refusal(code: &str, message: String, key: &str, value: &str) -> Response {
+    let mut data = Map::new();
+    data.insert("code".to_string(), json!(code));
+    data.insert("field".to_string(), json!("links"));
+    data.insert(key.to_string(), json!(value));
+    Response::invalid_params(message).with_data(Value::Object(data))
 }
 
 /// The time rules run again with the signed envelope's issue time, so a clock
@@ -54,6 +156,9 @@ pub(crate) fn refusal(error: IntentError) -> Response {
     }
     if let Some(variant) = error.data_variant() {
         data.insert("variant".to_string(), json!(variant));
+    }
+    if let Some(link) = error.data_link() {
+        data.insert("link".to_string(), json!(link));
     }
     if data.is_empty() { response } else { response.with_data(Value::Object(data)) }
 }

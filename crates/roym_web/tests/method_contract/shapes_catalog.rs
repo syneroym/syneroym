@@ -6,7 +6,7 @@ use syneroym_signed_record::Envelope;
 
 use super::{
     fixtures::{env, full_offering_params, jpeg, want_params},
-    helpers::{Harness, anon_wire_caller, harness},
+    helpers::{Harness, anon_wire_caller, harness, owner_did},
     shapes::{assert_shape, enrol_native_signing, rpc},
 };
 
@@ -174,6 +174,54 @@ async fn variant_shapes(h: &Harness) {
     assert_shape("intent_get_variants", &envelope.payload);
 }
 
+/// The storefront's three methods and the one wire read of a record link.
+async fn storefront_shapes(h: &Harness) {
+    let missing = rpc(h, "storefront.get", json!({})).await;
+    assert_shape("storefront_get_missing", &missing);
+
+    let set = rpc(
+        h,
+        "storefront.set",
+        json!({
+            "name": "Bob's kurtas",
+            "lang": "en",
+            "about": { "lang": "en", "text": "Handloom cotton" },
+            "shop_address": "did:key:zRoymcatalog",
+        }),
+    )
+    .await;
+    assert_shape("storefront_set_new", &set);
+
+    let get = rpc(h, "storefront.get", json!({})).await;
+    assert_shape("storefront_get_found", &get);
+    let envelope = get["envelope"].as_str().unwrap().to_string();
+
+    let verify = rpc(h, "storefront.verify", json!({ "envelope": envelope })).await;
+    assert_shape("storefront_verify_good", &verify);
+
+    let offering =
+        rpc(h, "intent.set", full_offering_params("resolve-shape", "Resolve shape")).await;
+    let link = format!("roym:{}/intent/{}", owner_did(), offering["intent_id"].as_str().unwrap());
+    let (served, _) = h
+        .wire_invoke_as(
+            services::CATALOG,
+            &env("shop.resolve", json!({ "link": link })),
+            anon_wire_caller(),
+        )
+        .await;
+    assert_shape("shop_resolve_offering", &served["result"]);
+
+    let storefront_link = format!("roym:{}/storefront/main", owner_did());
+    let (served, _) = h
+        .wire_invoke_as(
+            services::CATALOG,
+            &env("shop.resolve", json!({ "link": storefront_link })),
+            anon_wire_caller(),
+        )
+        .await;
+    assert_shape("shop_resolve_storefront", &served["result"]);
+}
+
 #[tokio::test]
 async fn catalog_shapes() {
     let h = harness().await;
@@ -182,6 +230,7 @@ async fn catalog_shapes() {
     image_shapes(&h).await;
     want_shapes(&h).await;
     variant_shapes(&h).await;
+    storefront_shapes(&h).await;
 
     let exp = rpc(&h, "catalog.export", json!({})).await;
     assert_shape("catalog_export", &exp);

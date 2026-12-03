@@ -7,22 +7,34 @@ use syneroym_app_host::{
     types::data_layer::{Mutation, RecordWriteValue},
 };
 use syneroym_roym_core::{
-    backup::{self, Bundle, ImportInput, SECTION_INTENTS},
+    backup::{self, Bundle, ImportInput, SECTION_INTENTS, SECTION_STOREFRONTS},
     clock,
     envelope::Response,
     intent::{self, IntentPayload},
+    link::STOREFRONT_ID,
     method::{NoParams, Reply},
     record::{Envelope, RECORD_INTENT, VerifyOptions, verify_json},
     signing,
+    storefront::{self, StorefrontPayload},
 };
 
-use super::{INTENTS, SCHEMA_VERSION, ensure_coll, ensure_intents, image_ops};
+use super::{
+    INTENTS, SCHEMA_VERSION, STOREFRONTS, ensure_coll, ensure_intents, ensure_storefronts,
+    image_ops,
+};
 
 /// One intent row the import will write, with the row it replaces.
 struct ImportedRecord {
     id: String,
     next: IntentPayload,
     prior: Option<IntentPayload>,
+}
+
+/// The storefront's own restore step: the record it carries and the one it
+/// replaces.
+struct ImportedStorefront {
+    next: StorefrontPayload,
+    prior: Option<StorefrontPayload>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -39,7 +51,15 @@ pub(crate) async fn export<H: AppHost>(host: &H, _: NoParams) -> Reply<Bundle> {
     if let Err(e) = ensure_intents(host).await {
         return Err(Response::internal_error(e));
     }
-    let sections = match backup::collect_sections(host, &[(SECTION_INTENTS, INTENTS)]).await {
+    if let Err(e) = ensure_storefronts(host).await {
+        return Err(Response::internal_error(e));
+    }
+    let sections = match backup::collect_sections(
+        host,
+        &[(SECTION_INTENTS, INTENTS), (SECTION_STOREFRONTS, STOREFRONTS)],
+    )
+    .await
+    {
         Ok(s) => s,
         Err(e) => return Err(Response::internal_error(e)),
     };
@@ -65,37 +85,8 @@ pub(crate) async fn import<H: AppHost>(host: &H, input: ImportInput) -> Reply<Ca
         }
     }
 
-    let mut prepared: Vec<(&'static str, Vec<Mutation>)> = Vec::new();
-    let mut imported: Vec<ImportedRecord> = Vec::new();
-    for (name, records) in &bundle.sections {
-        let collection = match name.as_str() {
-            SECTION_INTENTS => INTENTS,
-            other => return Err(Response::invalid_params(format!("unknown section '{other}'"))),
-        };
-        let mut muts = Vec::new();
-        for rec in records {
-            let id = match rec.get("id").and_then(Value::as_str) {
-                Some(i) => i.to_string(),
-                None => return Err(Response::invalid_params("record missing id")),
-            };
-            let mut payload_val = match rec.get("payload") {
-                Some(p) => p.clone(),
-                None => return Err(Response::invalid_params("record missing payload")),
-            };
-            if name == SECTION_INTENTS {
-                let next = verify_intent_record(&payload_val, &id, now, &owner)?;
-                let prior = stored_payload(host, &id).await;
-                stamp_image_fields(&mut payload_val, &next);
-                imported.push(ImportedRecord { id: id.clone(), next, prior });
-            }
-            let payload_bytes = match serde_json::to_vec(&payload_val) {
-                Ok(b) => b,
-                Err(e) => return Err(Response::internal_error(e.to_string())),
-            };
-            muts.push(Mutation::Put(RecordWriteValue { id, payload: payload_bytes }));
-        }
-        prepared.push((collection, muts));
-    }
+    let PreparedBundle { prepared, imported, imported_storefronts } =
+        prepare_sections(host, &bundle, now, &owner).await?;
 
     let mut counts = BTreeMap::new();
     for (collection, muts) in prepared {
@@ -127,6 +118,19 @@ pub(crate) async fn import<H: AppHost>(host: &H, input: ImportInput) -> Reply<Ca
         {
             return Err(Response::internal_error(format!(
                 "the bundle was imported and its image owners were not updated: {e}"
+            )));
+        }
+    }
+    for storefront in imported_storefronts {
+        if let Err(e) = image_ops::owners::update_after_storefront_import(
+            host,
+            storefront.prior.as_ref(),
+            &storefront.next,
+        )
+        .await
+        {
+            return Err(Response::internal_error(format!(
+                "the bundle was imported and its storefront image owners were not updated: {e}"
             )));
         }
     }
@@ -211,4 +215,118 @@ fn verify_intent_record(
         )));
     }
     Ok(payload)
+}
+
+/// The signed payload of the storefront this import replaces, when one is
+/// stored.
+async fn stored_storefront_payload<H: AppHost>(host: &H) -> Option<StorefrontPayload> {
+    let row = AppDataLayer::get(host, STOREFRONTS.to_string(), STOREFRONT_ID.to_string())
+        .await
+        .ok()
+        .flatten()?;
+    let value: Value = serde_json::from_slice(&row.payload).ok()?;
+    let envelope = Envelope::from_json(value.get("envelope")?.as_str()?).ok()?;
+    serde_json::from_value(envelope.payload).ok()
+}
+
+/// Rewrites the one derived field from the verified record. A storefront has
+/// no kind or status, so the bundle's copy of `image_hashes` is never trusted.
+fn stamp_storefront_fields(row: &mut Value, payload: &StorefrontPayload) {
+    let Value::Object(map) = row else { return };
+    map.insert(
+        "image_hashes".to_string(),
+        Value::from(image_ops::owners::storefront_hashes(payload)),
+    );
+}
+
+/// A bundle's storefront row: the envelope verifies, it is a storefront of
+/// this build, and it was signed by this node's owner.
+fn verify_storefront_record(
+    payload_val: &Value,
+    now: u64,
+    owner: &str,
+) -> Result<StorefrontPayload, Response> {
+    let env_str = match payload_val.get("envelope").and_then(Value::as_str) {
+        Some(s) => s,
+        None => return Err(Response::invalid_params("storefront record missing envelope")),
+    };
+    let verdict = storefront::verify_envelope(env_str, now);
+    if !verdict.verified {
+        return Err(Response::invalid_params(format!(
+            "the storefront record failed verification: {}",
+            verdict.reason.unwrap_or_default()
+        )));
+    }
+    if verdict.issuer.as_deref() != Some(owner) {
+        return Err(Response::invalid_params(
+            "the storefront record was not signed by this node's owner",
+        ));
+    }
+    match verdict.payload {
+        Some(payload) => Ok(payload),
+        None => Err(Response::invalid_params("the storefront record carried no payload")),
+    }
+}
+
+/// One bundle's sections, checked and ready to write.
+struct PreparedBundle {
+    prepared: Vec<(&'static str, Vec<Mutation>)>,
+    imported: Vec<ImportedRecord>,
+    imported_storefronts: Vec<ImportedStorefront>,
+}
+
+/// Checks every section of a bundle and builds the mutations that write it.
+/// Nothing is written until the whole bundle has passed.
+async fn prepare_sections<H: AppHost>(
+    host: &H,
+    bundle: &Bundle,
+    now: u64,
+    owner: &str,
+) -> Result<PreparedBundle, Response> {
+    let mut prepared: Vec<(&'static str, Vec<Mutation>)> = Vec::new();
+    let mut imported: Vec<ImportedRecord> = Vec::new();
+    let mut imported_storefronts: Vec<ImportedStorefront> = Vec::new();
+    for (name, records) in &bundle.sections {
+        let collection = match name.as_str() {
+            SECTION_INTENTS => INTENTS,
+            SECTION_STOREFRONTS => STOREFRONTS,
+            other => return Err(Response::invalid_params(format!("unknown section '{other}'"))),
+        };
+        if name == SECTION_STOREFRONTS && records.len() > 1 {
+            return Err(Response::invalid_params("a bundle carries at most one storefront"));
+        }
+        let mut muts = Vec::new();
+        for rec in records {
+            let id = match rec.get("id").and_then(Value::as_str) {
+                Some(i) => i.to_string(),
+                None => return Err(Response::invalid_params("record missing id")),
+            };
+            let mut payload_val = match rec.get("payload") {
+                Some(p) => p.clone(),
+                None => return Err(Response::invalid_params("record missing payload")),
+            };
+            if name == SECTION_INTENTS {
+                let next = verify_intent_record(&payload_val, &id, now, owner)?;
+                let prior = stored_payload(host, &id).await;
+                stamp_image_fields(&mut payload_val, &next);
+                imported.push(ImportedRecord { id: id.clone(), next, prior });
+            } else {
+                if id != STOREFRONT_ID {
+                    return Err(Response::invalid_params("a storefront's record id is 'main'"));
+                }
+                let next = verify_storefront_record(&payload_val, now, owner)?;
+                let prior = stored_storefront_payload(host).await;
+                stamp_storefront_fields(&mut payload_val, &next);
+                imported_storefronts.push(ImportedStorefront { next, prior });
+            }
+            let payload_bytes = match serde_json::to_vec(&payload_val) {
+                Ok(b) => b,
+                Err(e) => return Err(Response::internal_error(e.to_string())),
+            };
+            muts.push(Mutation::Put(RecordWriteValue { id, payload: payload_bytes }));
+        }
+        prepared.push((collection, muts));
+    }
+
+    Ok(PreparedBundle { prepared, imported, imported_storefronts })
 }

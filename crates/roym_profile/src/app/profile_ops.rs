@@ -246,9 +246,8 @@ async fn persist_profile_records<H: AppHost>(
     };
 
     // Write the pointer first. If the process crashes between these two writes,
-    // the pointer still points to the previous valid record — the supersedes chain
-    // stays intact. An orphaned history record (written second, never pointed to)
-    // is harmless.
+    // the pointer holds the new version with no history row, and no read needs
+    // that row today.
     if let Err(e) = AppDataLayer::put(
         host,
         PROFILES.to_string(),
