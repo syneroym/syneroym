@@ -1246,6 +1246,14 @@ and shows the lowest kind's amount. Save.
 `size-l`); its price amount is the lowest kind's amount, so a reader that does not know
 kinds shows "from 1200".
 
+**A shop name and sections.** At the top of **Listings**, the **Your shop** panel takes a
+name (for example "बॉब के कुर्ते"), an about text and optional photos. Press **Add
+section**, name it "Summer", and tick the kurta in it. Tick the kurta as featured too,
+then **Save shop**. **Expect:** the panel says the shop is saved, and the name is visible
+to anyone who has the shop address. After publishing the kurta to a directory, a search
+for `bob ke kurte` finds the kurta, because the directory indexes the shop name next to
+the offering.
+
 ### R3 Messages between two installations
 
 Automated: `mise run demo`. The script is the source of truth. This text may lag.

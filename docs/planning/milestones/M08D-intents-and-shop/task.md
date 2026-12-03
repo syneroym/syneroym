@@ -117,6 +117,15 @@ Every component is within its limit. `catalog` grows the most (5.9% of its own s
 
 Every component is within its limit. `catalog` grows the most (8.7% of its own size), because it stores the storefront, parses the record link, checks links on save and runs `shop.resolve`; `directory` grows by 2.5%, because it verifies a storefront and indexes the shop name. The Hub main script and the Hindi catalog do not change in this half: D3b2 adds the screens and their texts.
 
+**D3b2 Hub sizes** (the same `target/` folder, measured 2026-12-04). The "before" column is D3a's after column; D3b1 did not change the Hub.
+
+| Bundle | Before (bytes) | D3b2 after (bytes) | Change (bytes) | Limit |
+| --- | --- | --- | --- | --- |
+| Hub main script (`gzip -9`) | 92,640 | 94,838 | +2,198 | +5 KB |
+| Hindi catalog (`gzip -9`) | 20,506 | 20,886 | +380 | +1 KB |
+
+Both are within their limit. The growth is the shop panel, the related-listings part and the link parser and resolver.
+
 **Parity runs need a fresh WASM build.** The dual-build parity harness loads pre-built `wasm32-wasip2` components. Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 
 ## 2. Facts checked in the code for this plan
