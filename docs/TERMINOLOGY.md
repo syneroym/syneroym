@@ -172,3 +172,13 @@ neighbourhood.
 - **Thumbnail:** a small JPEG copy of an offering's picture, at most 32,768
   bytes. Its hash is signed in the image reference, and the Hub always shows
   it as `image/jpeg`.
+- **Storefront:** one signed record that describes a person's shop as a
+  whole: a name in any script, an about text, images, collections and
+  featured offerings. A person has at most one current storefront, and it
+  has no status: it is served until the person saves another.
+- **Collection:** a named section of one shop, such as "Summer" or "Kids":
+  a name and an ordered list of the owner's own offering ids.
+- **Record link:** a text that names one signed record:
+  `roym:<owner-did>/<record-type>/<record-id>`. It names no host and no
+  address, so it stays valid when the owner moves to another node. The record
+  id is the stable id: an `intent_id`, or `main` for a storefront.
