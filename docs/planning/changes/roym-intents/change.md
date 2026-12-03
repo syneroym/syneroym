@@ -638,9 +638,11 @@ Written when the D3b plan was written (2026-12-03, [slice-d3b-implementation-pla
 - **Names: a `storefront.` route row and three local methods.** `storefront.set`, `storefront.get` and `storefront.verify` are the owner's own, through `("storefront.", CATALOG, MethodAuth::Owner)`. `shop.resolve` has no route row.
 - **IN-17: D3b bumps `catalog` to 10 and `directory` to 9.** `catalog` stores the storefront, a new bundle section, the `links` field and the renamed owner field. `directory`'s publication row gains `shop_name` (D3b plan Q1); with Q1 (b), `directory` is not bumped.
 
-- **IN-17: the parity fixture reads the directory version.** `expected_schema_version` in the parity fixtures now reads `DIRECTORY_SCHEMA_VERSION` instead of the literal `8`, as scenario 117 does. The next bump then cannot break `scenario_8_status_on_all_six_services`.
+The owner's answers to the D3b plan's questions (recorded 2026-12-03): Q1 (a) and option (a') of Q1, Q2 (a), Q3 (a), Q4 (a), Q5 (a), Q6 (a), each the plan's recommendation. The `directory` bump of the IN-17 row holds (Q1 (a)).
 
-The owner's answers to the D3b plan's questions (recorded 2026-12-03): Q1 (a), Q2 (a), Q3 (a), Q4 (a), Q5 (a), Q6 (a), each the plan's recommendation. The `directory` bump of the IN-17 row holds (Q1 (a)).
+Written during D3b1 (2026-12-03), while the code and its tests were built.
+
+- **IN-17: the parity fixture reads the directory version.** `expected_schema_version` in the parity fixtures now reads `DIRECTORY_SCHEMA_VERSION` instead of the literal `8`, as scenario 117 does. The next bump then cannot break `scenario_8_status_on_all_six_services`.
 
 ## Close-out
 
