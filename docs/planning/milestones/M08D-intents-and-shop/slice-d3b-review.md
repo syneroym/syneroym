@@ -150,29 +150,31 @@ Plan reviewed: [slice-d3b-implementation-plan.md](slice-d3b-implementation-plan.
 
 The owner accepted Q1 (a) before (a') existed and has not answered (a'). I do not answer for the owner. My view: **accept (a'), with the rule of P13.** A same-version refresh adds no row and no bytes, so it needs no budget unit. The plan builds it as the recommended branch and keeps a clean way to drop it (S5 skips the branch and its two tests), which is the right shape for an unanswered question.
 
+**Owner answer (2026-12-03): (a'), with the rule of P13.** Q1 in the plan records it, S5 builds the same-version branch, and P13 keeps the stored name when a publish sends no storefront.
+
 ### Findings
 
-- [ ] **P11 — minor.** *Where:* [step S2](slice-d3b-implementation-plan.md#L972) ("`method/mod.rs` gains `pub mod storefront;`"); [AGENTS.md](../../../../AGENTS.md) (module layout); [method.rs](../../../../crates/roym_core/src/method.rs).
+- [x] **P11 — minor.** *Where:* [step S2](slice-d3b-implementation-plan.md#L972) ("`method/mod.rs` gains `pub mod storefront;`"); [AGENTS.md](../../../../AGENTS.md) (module layout); [method.rs](../../../../crates/roym_core/src/method.rs).
   *Problem:* `roym_core` has `method.rs` beside `method/`; there is no `method/mod.rs`, and `mod.rs` is never used under `src/`. A coder who follows S2 literally creates the forbidden file.
   *Failure case:* `cargo xtask check-module-layout` fails on the new `method/mod.rs`, and the module is declared twice.
   *Fix:* Write "`method.rs` gains `pub mod storefront;`".
-  *Status:* Open.
+  *Status:* Fixed (5dbece04).
 
-- [ ] **P12 — minor.** *Where:* [section 7.5](slice-d3b-implementation-plan.md#L1326); [D-D3b-7](slice-d3b-implementation-plan.md#L927) and section 7.1 ("showing the first 500").
+- [x] **P12 — minor.** *Where:* [section 7.5](slice-d3b-implementation-plan.md#L1326); [D-D3b-7](slice-d3b-implementation-plan.md#L927) and section 7.1 ("showing the first 500").
   *Problem:* P8's fix adds a user-visible note, "showing the first 500", but the list of new messages in 7.5 does not name a key for it, and its count ("about 26") is unchanged. The note needs an English and a Hindi text, and the owner reads every new Hindi message before the merge.
   *Failure case:* The note is written as a literal string in the TypeScript, or its Hindi text reaches the owner's review late.
   *Fix:* Add a key (for example `shop-list-truncated`, with the number as a Fluent variable) to the 7.5 list and make the count 27.
-  *Status:* Open.
+  *Status:* Fixed (5dbece04).
 
-- [ ] **P13 — minor.** *Where:* [D-D3b-6, "A publish with no storefront clears the name"](slice-d3b-implementation-plan.md#L876) and ["A republish of the same signed version"](slice-d3b-implementation-plan.md#L889); [publication_ops.rs:139](../../../../crates/roym_directory/src/app/publication_ops.rs#L139) (`publish` is open to any verified caller).
+- [x] **P13 — minor.** *Where:* [D-D3b-6, "A publish with no storefront clears the name"](slice-d3b-implementation-plan.md#L876) and ["A republish of the same signed version"](slice-d3b-implementation-plan.md#L889); [publication_ops.rs:139](../../../../crates/roym_directory/src/app/publication_ops.rs#L139) (`publish` is open to any verified caller).
   *Problem:* Two rules combine into a way to erase a shop name for free. The plan says a publish with no storefront clears the name "for an owner who removed the storefront". But a storefront cannot be removed (it has no status, and the plan says so in section 11), so "no storefront" never means "removed"; it only means "this publisher did not send one". With (a'), a republish of the same version also skips the budget. So any verified caller who holds Bob's current offering can publish it with no storefront, as often as they like, and clear Bob's name from the index. Bob can repair it with his own free republish, but nothing stops the next wipe.
   The same rule has a second gap: (a') says what is skipped but not that `require_member` still runs. It sits before the rate limit in `publish`, so it probably does, but the plan should say so.
   *Failure case:* A member of Bob's directory republishes Bob's offering with no storefront every minute. A search for Bob's shop name finds nothing.
   *Fix:* Change the rule to: a publish with no storefront **keeps** the stored `shop_name` and `storefront_issued_at_secs` (the name moves forward only, through a newer storefront). Change the test to `a_publish_with_no_storefront_keeps_the_shop_name`. Update the shop doc's "A publish with no storefront clears the stored name" sentence. State in (a') that `require_member` and the staleness check still run before the skip.
-  *Status:* Open.
+  *Status:* Fixed (5dbece04).
 
-- [ ] **P14 — minor.** *Where:* [D-D3b-3, "Shape"](slice-d3b-implementation-plan.md#L714) ("`link-shape` with `data.link`"); [step S4](slice-d3b-implementation-plan.md#L1011) ("`checks::refusal` keeps its five keys"); [checks.rs:38](../../../../crates/roym_catalog/src/app/intent_ops/checks.rs#L38) (`refusal`).
+- [x] **P14 — minor.** *Where:* [D-D3b-3, "Shape"](slice-d3b-implementation-plan.md#L714) ("`link-shape` with `data.link`"); [step S4](slice-d3b-implementation-plan.md#L1011) ("`checks::refusal` keeps its five keys"); [checks.rs:38](../../../../crates/roym_catalog/src/app/intent_ops/checks.rs#L38) (`refusal`).
   *Problem:* The shape refusals (`link-shape`, `links-too-many`) come from `validate`, and `intent.set` answers them through `checks::refusal`. The plan promises `data.link` for `link-shape` and also says `refusal` keeps its five keys (`code`, `field`, `reason`, `attribute`, `variant`). Both cannot hold. P1's fix gave the four save-time codes their own helper, but `link-shape` is not one of them.
   *Failure case:* `intent.set` with a bad link answers `link-shape` with no `data.link`, and the Hub cannot say which link is wrong. A test that expects `data.link` fails.
   *Fix:* Choose one. Either add `IntentError::data_link()` and a sixth key `link` in `refusal` (and say so in S4 and in the `checks.rs` size note), or drop `data.link` from `link-shape` and name the link in the message and in `reason`. The first matches D3a's `data.attribute` and `data.variant`.
-  *Status:* Open.
+  *Status:* Fixed (5dbece04).
