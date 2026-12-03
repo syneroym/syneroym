@@ -26,6 +26,7 @@ pub mod fulfilment;
 pub mod image;
 pub mod intent;
 pub mod lang;
+pub mod link;
 pub mod membership;
 pub mod method;
 pub mod money;
