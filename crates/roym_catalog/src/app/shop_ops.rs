@@ -23,7 +23,7 @@ use syneroym_roym_core::{
 use super::{
     INTENTS, STOREFRONT_OWNER,
     image_ops::{self, get_image_row, read_part},
-    storefront_ops,
+    intent_ops, storefront_ops,
 };
 
 #[cfg(test)]
@@ -46,15 +46,6 @@ pub(crate) fn owner_serves(view: &ServeView, hash: &str) -> bool {
     view.kind == IntentKind::Offer
         && view.status == IntentStatus::Active
         && view.image_hashes.iter().any(|held| held == hash)
-}
-
-/// The three fields of an `intents` row that decide whether `shop.resolve`
-/// serves it. The row holds more; serde ignores what is not named here.
-#[derive(Debug, Deserialize)]
-struct ResolveView {
-    envelope: String,
-    kind: IntentKind,
-    status: IntentStatus,
 }
 
 /// One read of a linked record: the current version of an active offering, or
@@ -88,19 +79,12 @@ pub(crate) async fn resolve<H: AppHost>(host: &H, input: ResolveInput) -> Reply<
 }
 
 async fn resolve_intent<H: AppHost>(host: &H, intent_id: &str) -> Reply<ResolveOutput> {
-    let row = match AppDataLayer::get(host, INTENTS.to_string(), intent_id.to_string()).await {
-        Ok(Some(row)) => row,
-        Ok(None) | Err(DataLayerError::CollectionNotFound) => return Err(record_not_found()),
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    let view: ResolveView = match serde_json::from_slice(&row.payload) {
-        Ok(view) => view,
-        Err(_) => return Err(record_not_found()),
-    };
-    if view.kind != IntentKind::Offer || view.status != IntentStatus::Active {
-        return Err(record_not_found());
+    match intent_ops::intent_state(host, intent_id).await? {
+        Some(state) if state.kind == IntentKind::Offer && state.status == IntentStatus::Active => {
+            Ok(ResolveOutput { envelope: state.envelope })
+        }
+        _ => Err(record_not_found()),
     }
-    Ok(ResolveOutput { envelope: view.envelope })
 }
 
 /// One answer for a missing collection, a missing row, a draft, a want, a

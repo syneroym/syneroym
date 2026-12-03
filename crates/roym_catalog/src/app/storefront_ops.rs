@@ -15,6 +15,7 @@ use syneroym_roym_core::{
     clock,
     envelope::Response,
     intent::{IntentKind, IntentStatus},
+    link::STOREFRONT_ID,
     method::{
         NoParams, Reply, VerifyInput,
         storefront::{
@@ -27,9 +28,8 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    INTENTS, STOREFRONT_HISTORY, STOREFRONT_OWNER, STOREFRONTS, ensure_storefronts, image_ops,
-    profile_addresses::addresses_from_profile,
-    signed_write::{self, NewRecord, resolve_principal_and_owner},
+    STOREFRONT_HISTORY, STOREFRONT_OWNER, STOREFRONTS, ensure_storefronts, image_ops, intent_ops,
+    profile_addresses, signed_write,
 };
 
 #[cfg(test)]
@@ -42,15 +42,7 @@ pub(crate) struct StorefrontRow {
     pub(crate) record_id: String,
     pub(crate) updated_at_secs: u64,
     pub(crate) version_count: u64,
-    #[serde(default)]
     pub(crate) image_hashes: Vec<String>,
-}
-
-/// What an `intents` row says about an offering a storefront names.
-#[derive(Debug, Deserialize)]
-struct IntentState {
-    kind: IntentKind,
-    status: IntentStatus,
 }
 
 /// The current storefront, or `None` when this node has none. A plain `get`
@@ -68,14 +60,12 @@ pub(crate) async fn load_row<H: AppHost>(host: &H) -> Result<Option<StorefrontRo
     }
 }
 
-const STOREFRONT_ID: &str = "main";
-
 pub(crate) async fn set<H: AppHost>(
     host: &H,
     input: StorefrontSetInput,
 ) -> Reply<StorefrontWriteOutput> {
     let now = clock::now_secs();
-    let (principal, owner) = resolve_principal_and_owner(host, now).await?;
+    let (principal, owner) = signed_write::resolve_principal_and_owner(host, now).await?;
     let payload = build_payload(host, input).await?;
     check_shape(&payload)?;
     image_ops::check_stored(host, &payload.images).await?;
@@ -96,7 +86,7 @@ pub(crate) async fn set<H: AppHost>(
         serde_json::to_string(&payload).map_err(|e| Response::internal_error(e.to_string()))?;
     let signed = signed_write::sign_draft(
         host,
-        NewRecord {
+        signed_write::NewRecord {
             record_type: RECORD_STOREFRONT,
             version: STOREFRONT_VERSION,
             subject: owner.clone(),
@@ -145,7 +135,7 @@ async fn build_payload<H: AppHost>(
 ) -> Result<StorefrontPayload, Response> {
     let shop_address = match input.shop_address.filter(|value| !value.trim().is_empty()) {
         Some(address) => address,
-        None => match addresses_from_profile(host).await {
+        None => match profile_addresses::addresses_from_profile(host).await {
             Ok(Some(addresses)) => addresses.shop.ok_or_else(shop_address_required)?,
             Ok(None) => return Err(shop_address_required()),
             Err(e) => return Err(Response::internal_error(e)),
@@ -195,16 +185,11 @@ async fn check_active_ids<H: AppHost>(
 ) -> Result<(), Response> {
     let collection_ids = payload.collections.iter().flat_map(|collection| &collection.intent_ids);
     for id in collection_ids.chain(&payload.featured) {
-        let row = match AppDataLayer::get(host, INTENTS.to_string(), id.clone()).await {
-            Ok(Some(row)) => row,
-            Ok(None) | Err(DataLayerError::CollectionNotFound) => return Err(unknown_id(id)),
-            Err(e) => return Err(Response::internal_error(e.to_string())),
+        let active = match intent_ops::intent_state(host, id).await? {
+            Some(state) => state.kind == IntentKind::Offer && state.status == IntentStatus::Active,
+            None => false,
         };
-        let state: IntentState = match serde_json::from_slice(&row.payload) {
-            Ok(state) => state,
-            Err(_) => return Err(unknown_id(id)),
-        };
-        if state.kind != IntentKind::Offer || state.status != IntentStatus::Active {
+        if !active {
             return Err(unknown_id(id));
         }
     }
@@ -232,7 +217,8 @@ fn refusal(error: StorefrontError) -> Response {
 }
 
 /// The pointer row first, then the history row: a crash between the two
-/// leaves the pointer on the previous valid version.
+/// leaves the pointer on the new version with no history row; no read needs
+/// that row today.
 async fn persist<H: AppHost>(
     host: &H,
     envelope: String,

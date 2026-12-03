@@ -3,7 +3,7 @@ use std::cmp::Reverse;
 use serde_json::{Value, json};
 use syneroym_app_host::{
     AppDataLayer, AppHost,
-    types::data_layer::{IndexType, RecordWriteValue},
+    types::data_layer::{DataLayerError, IndexType, RecordWriteValue},
 };
 use syneroym_roym_core::{
     clock,
@@ -24,8 +24,7 @@ use syneroym_roym_core::{
 
 use super::{
     INTENT_HISTORY, INTENTS, PUBLICATIONS, ensure_coll, ensure_intents, idx, image_ops, limits,
-    profile_addresses::addresses_from_profile,
-    signed_write::{self, resolve_principal_and_owner},
+    profile_addresses, signed_write,
 };
 
 mod checks;
@@ -67,6 +66,29 @@ async fn load_intent_row<H: AppHost>(
     match row {
         Some(r) => serde_json::from_slice(&r.payload).map(Some).map_err(|e| e.to_string()),
         None => Ok(None),
+    }
+}
+
+/// What an `intents` row says about one offering, when a reader needs to serve
+/// it or decide whether a link may name it.
+#[derive(Debug, serde::Deserialize)]
+pub(crate) struct IntentState {
+    pub(crate) envelope: String,
+    pub(crate) kind: IntentKind,
+    pub(crate) status: IntentStatus,
+}
+
+/// The current state of one offering row. A plain `get` with no `ensure_*`
+/// call: a missing collection and a missing row both answer `None`, and a
+/// stranger's read never runs a schema write.
+pub(crate) async fn intent_state<H: AppHost>(
+    host: &H,
+    intent_id: &str,
+) -> Result<Option<IntentState>, Response> {
+    match AppDataLayer::get(host, INTENTS.to_string(), intent_id.to_string()).await {
+        Ok(Some(row)) => Ok(serde_json::from_slice(&row.payload).ok()),
+        Ok(None) | Err(DataLayerError::CollectionNotFound) => Ok(None),
+        Err(e) => Err(Response::internal_error(e.to_string())),
     }
 }
 
@@ -149,9 +171,8 @@ async fn persist_offering_records<H: AppHost>(
         Err(e) => return Err(Response::internal_error(e.to_string())),
     };
 
-    // The pointer first: a crash between the two writes leaves the pointer
-    // on the previous valid version, and an unreferenced history row is
-    // harmless -- `profile.set`'s own rule.
+    // The pointer first: a crash between the two writes leaves the pointer on
+    // the new version with no history row, and no read needs that row today.
     if let Err(e) = AppDataLayer::put(
         host,
         INTENTS.to_string(),
@@ -210,7 +231,7 @@ async fn write_version<H: AppHost>(
     count_publication: bool,
     now: u64,
 ) -> Reply<IntentWriteOutput> {
-    let (principal, owner) = match resolve_principal_and_owner(host, now).await {
+    let (principal, owner) = match signed_write::resolve_principal_and_owner(host, now).await {
         Ok(v) => v,
         Err(resp) => return Err(resp),
     };
@@ -322,7 +343,7 @@ async fn build_payload<H: AppHost>(
         || (p.kind == IntentKind::Offer
             && p.shop_address.as_deref().is_none_or(|value| value.trim().is_empty()));
     let profile = if needs_profile {
-        match addresses_from_profile(host).await {
+        match profile_addresses::addresses_from_profile(host).await {
             Ok(p) => p,
             Err(e) => return Err(Response::internal_error(e)),
         }

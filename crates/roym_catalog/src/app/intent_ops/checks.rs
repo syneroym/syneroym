@@ -2,7 +2,7 @@
 //! version: validation, the want's time rules, and the signed size.
 
 use serde_json::{Map, Value, json};
-use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::DataLayerError};
+use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     envelope::Response,
     intent::{
@@ -14,7 +14,7 @@ use syneroym_roym_core::{
     taxonomy,
 };
 
-use crate::app::INTENTS;
+use super::intent_state;
 
 /// The refusals before anything is signed.
 pub(crate) fn before_signing(payload: &IntentPayload, now: u64) -> Result<(), Response> {
@@ -103,21 +103,11 @@ async fn check_own_target<H: AppHost>(
     intent_id: &str,
     link_text: &str,
 ) -> Result<(), Response> {
-    #[derive(serde::Deserialize)]
-    struct Target {
-        kind: IntentKind,
-        status: IntentStatus,
-    }
-    let target = match AppDataLayer::get(host, INTENTS.to_string(), intent_id.to_string()).await {
-        Ok(Some(row)) => serde_json::from_slice::<Target>(&row.payload).ok(),
-        Ok(None) | Err(DataLayerError::CollectionNotFound) => None,
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    let allowed = match target {
-        Some(Target { kind: IntentKind::Offer, status }) => match payload.status {
-            IntentStatus::Active => status == IntentStatus::Active,
+    let allowed = match intent_state(host, intent_id).await? {
+        Some(state) if state.kind == IntentKind::Offer => match payload.status {
+            IntentStatus::Active => state.status == IntentStatus::Active,
             IntentStatus::Draft => {
-                matches!(status, IntentStatus::Draft | IntentStatus::Active)
+                matches!(state.status, IntentStatus::Draft | IntentStatus::Active)
             }
             IntentStatus::Withdrawn => true,
         },
