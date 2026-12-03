@@ -172,7 +172,8 @@ async fn persist_offering_records<H: AppHost>(
     };
 
     // The pointer first: a crash between the two writes leaves the pointer on
-    // the new version with no history row, and no read needs that row today.
+    // the new version with no history row, so `intent.history` then lists every
+    // version except the current one.
     if let Err(e) = AppDataLayer::put(
         host,
         INTENTS.to_string(),
