@@ -208,12 +208,10 @@ No slice of task.md publishes a storefront to a directory.
   `record_id` equals the stored row's `record_id` refreshes the row's
   `shop_name` and search text without `check_rate_limit` or
   `record_publication_and_prune`: the offering bytes are unchanged, so the
-  directory does not grow. The owner accepted (a) before this option was
-  written and has not answered (a'). The plan builds (a') as the
-  recommended refinement (D-D3b-6), because it changes no stored offering
-  and only stops one needless budget spend. If the owner declines it
-  before step S5 starts, S5 skips the same-version branch and its two
-  tests; the cost text above stays.
+  directory does not grow. **Owner answer: (a'), 2026-12-03.** The plan
+  builds it (D-D3b-6), because it changes no stored offering and only
+  stops one needless budget spend. The cost text above applies to a new
+  version.
 
 #### Q2. How does a Hub user link to another person's offering?
 
@@ -317,6 +315,9 @@ offering does (IN-18).
   - **The cost is small.** One more `mise run verify` run (about 20
     minutes) and one more review cycle. Story 70's new step needs both
     halves, so it goes in D3b2, as planned.
+- Q1's option (a'): accepted, 2026-12-03. A republish of the same signed
+  version refreshes the shop name without spending the publish budget
+  (D-D3b-6).
 
 ### 2.2 Points found while reading
 
@@ -476,8 +477,8 @@ With Q1 (b), the directory does not bump.
   envelope. A directory checks it and adds the shop name to the offering's
   index text. An older directory ignores the field (the input type never
   refuses unknown fields, [method/directory.rs:1](../../../../crates/roym_core/src/method/directory.rs#L1)).
-  A newer directory that gets no storefront indexes the offering without a
-  shop name and clears the name it held before (D-D3b-6).
+  A newer directory that gets no storefront keeps the shop name it held
+  before (D-D3b-6).
 
 **Local method changes.**
 
@@ -760,7 +761,7 @@ In `roym_core::method::shop`, beside `ImageReadInput`. `catalog`'s
 `shop_ops::resolve`:
 
 1. Parse the link. A text that does not parse answers `invalid_params`
-   with `link-shape`.
+   with `link-shape` and `data.link` (the text).
 2. Read the owner's DID (`signing::owner_did`). A node with no recorded
    owner (`CertificateError::NoOwner`) answers `record-not-found`, the
    same as any other DID, so a stranger cannot tell a fresh node from a
@@ -863,7 +864,7 @@ struct StorefrontRow {
   calls `storefront.get` on `catalog` after `intent.get`. `Ok(None)` or a
   refusal sends no storefront; a transport error is an error. A refusal
   (a `catalog` older than this build) is treated as no storefront, so the
-  publish still succeeds.
+  publish still succeeds and the stored name is kept.
 - `directory.publish` ([publication_ops.rs:139](../../../../crates/roym_directory/src/app/publication_ops.rs#L139)):
   after the offering's checks, when `storefront` is present, it runs
   `storefront::verify_envelope`. A storefront that does not verify, or whose
@@ -873,12 +874,15 @@ struct StorefrontRow {
   goes into `PublicationRow.storefront_issued_at_secs: Option<u64>`
   ([publication_ops.rs:58](../../../../crates/roym_directory/src/app/publication_ops.rs#L58)).
   The directory keeps neither the storefront nor its envelope.
-- **A publish with no storefront clears the name.** When the input carries
-  no storefront, the row is written with `shop_name: None` and
-  `storefront_issued_at_secs: None`, and the search rows are rebuilt without
-  a name. This covers an owner who removed the storefront and a catalog
-  that answered a refusal: both send no storefront. Test:
-  `a_publish_with_no_storefront_clears_the_shop_name`.
+- **A publish with no storefront keeps the stored name.** When the input
+  carries no storefront, the row keeps its stored `shop_name` and
+  `storefront_issued_at_secs` (both stay `None` when it had none), and the
+  search rows are rebuilt with that name. A storefront cannot be removed
+  (section 11), so "no storefront" only means that this publisher did not
+  send one. A name moves forward only through a newer storefront. This
+  stops a member who republishes Bob's offering with no storefront from
+  erasing Bob's name. Test:
+  `a_publish_with_no_storefront_keeps_the_shop_name`.
 - **An older storefront does not replace a newer name.** When the row has a
   stored `storefront_issued_at_secs` and the incoming storefront's
   `issued_at_secs` is older, the directory ignores the incoming name and
@@ -888,12 +892,13 @@ struct StorefrontRow {
   `an_older_storefront_does_not_replace_a_newer_name`.
 - **A republish of the same signed version (option (a')).** When the
   offering's `record_id` equals the stored row's `record_id`, the offering
-  bytes are unchanged. The directory verifies the storefront, updates
-  `shop_name`, `storefront_issued_at_secs` and the search rows through
-  `store_publication_and_index`, and returns without `check_rate_limit` or
-  `record_publication_and_prune`; the row does not grow. A different `record_id` still spends one budget unit, even when
-  it carries the same storefront. If the owner declines (a'), skip this
-  branch and the two tests below. Tests:
+  bytes are unchanged. The offering's verification, `validate_publishable`,
+  `check_not_stale` and `require_member` still run; the directory then
+  verifies the storefront, updates `shop_name`, `storefront_issued_at_secs`
+  and the search rows through `store_publication_and_index`, and returns
+  before `check_rate_limit` and `record_publication_and_prune`; the row
+  does not grow. A different `record_id` still spends one budget unit, even
+  when it carries the same storefront. Tests:
   `a_republish_of_the_same_version_with_a_new_shop_name_is_not_rate_limited`,
   `a_new_version_still_spends_the_budget`.
 - `index_text` ([search_ops.rs:78](../../../../crates/roym_directory/src/app/search_ops.rs#L78))
@@ -924,10 +929,10 @@ struct StorefrontRow {
   It loads `storefront.get` once and `intent.list` once with
   `{ status: "active", limit: 500 }`, so the panel offers only active
   listings and covers a shop of up to 500. When the list comes back with
-  500 rows, the panel shows a short note ("showing the first 500"), so a
-  person with more listings knows why the oldest are missing. It saves with
-  `storefront.set`. Under the name: the note that the shop is visible to
-  anyone with the shop address (`activeNote` of
+  500 rows, the panel shows a short note (`shop-list-truncated`, with the
+  count), so a person with more listings knows why the oldest are missing.
+  It saves with `storefront.set`. Under the name: the note that the shop
+  is visible to anyone with the shop address (`activeNote` of
   [shop_fields.ts:29](../../../../crates/roym_web/ui/src/listings/shop_fields.ts#L29)).
   The texts are written in the main language only; translation rows for the
   storefront come with D5's hook point (ML-26).
@@ -967,9 +972,10 @@ number in this plan first.
   (D-D3b-2), `RECORD_STOREFRONT` and `("storefront", 1)` in `record.rs`.
 - `intent/links.rs`, `intent/tests/links.rs` (D-D3b-3); `links` on
   `IntentPayload`; the kind table row; `IntentError` gains `LinksTooMany`
-  and `LinkShape(String)` with their codes in `error.rs`.
+  and `LinkShape(String)` with their codes in `error.rs`, and
+  `data_link()` returns the text of a `LinkShape`.
 - `method/storefront.rs`: the three method input and output types of
-  D-D3b-5. `method/mod.rs` gains `pub mod storefront;`.
+  D-D3b-5. `method.rs` gains `pub mod storefront;`.
 - Every struct literal of `IntentPayload` gains `links: vec![]`. Count them
   first with `rg -n 'IntentPayload \{' crates apps --type rust` (44 lines
   match on `main`, type uses included) and change all of them in this commit, so the workspace builds (D1 review P1).
@@ -1009,9 +1015,11 @@ number in this plan first.
 - `app/intent_ops/checks.rs`: `check_links` after `check_attribute_types`
   in `set` (D-D3b-3). It builds its four refusals as `Response`s with
   `field: "links"` and `data.link`, `data.relation` and `data.intent_id`
-  (section 6.12) through one small helper; `checks::refusal` keeps its five
-  keys. The own-target rule reads the target's `status` and compares it
-  with the version being saved.
+  (section 6.12) through one small helper. `checks::refusal` gains a sixth
+  `link` key from `data_link()`, so a `link-shape` refusal that comes from
+  `validate` also carries `data.link`; its other five keys stay. The
+  own-target rule reads the target's `status` and compares it with the
+  version being saved.
 - `api.rs`: the three `storefront.*` rows and `shop.resolve`; the admit
   table gains `("shop.resolve", WireRule::Open)`, and its comment names
   both reads.
@@ -1026,8 +1034,8 @@ number in this plan first.
 - `search_ops.rs`: `index_text(payload, shop_name)`, its two callers.
 - `roym_core/src/directory.rs`: `DIRECTORY_SCHEMA_VERSION` 9 with one
   sentence in its comment.
-- With Q1 (b), skip this step and its tests. If the owner declines (a'),
-  skip only the same-version branch and its two tests.
+- With Q1 (b), skip this step and its tests. Option (a') is accepted
+  (2026-12-03), so build the same-version branch and its two tests.
 
 ### 6.6 Step S6 — Tests over both builds
 
@@ -1125,7 +1133,7 @@ before it uses it (D1 review R12).
 
 | Code | Where | Shape or save | Tests |
 | --- | --- | --- | --- |
-| `link-shape` | `validate`, `shop.resolve` input | shape | `intent/tests/links.rs` `each_link_shape_is_refused`; `contract_links.rs` `a_malformed_link_is_refused_by_name`, `shop_resolve_refuses_a_text_that_is_not_a_link` |
+| `link-shape` | `validate`, `shop.resolve` input | shape | `intent/tests/links.rs` `each_link_shape_is_refused` (with `data.link`); `contract_links.rs` `a_malformed_link_is_refused_by_name` (with `data.link`), `shop_resolve_refuses_a_text_that_is_not_a_link` (with `data.link`) |
 | `links-too-many` | `validate` | shape | `intent/tests/links.rs` `sixteen_links_pass_and_seventeen_do_not` |
 | `field-not-for-kind` (`links`) | `validate` | shape | `intent/tests/links.rs` `a_want_with_links_is_refused` |
 | `link-relation` | `intent.set` | save | `contract_links.rs` `an_unknown_relation_is_refused_on_save`, `a_hand_signed_unknown_relation_still_verifies` |
@@ -1238,7 +1246,7 @@ row `withdraw_does_not_run_the_link_checks` in `contract_links.rs` (point
   for `ram kirana` finds the offering, and `storefront.get` answers the
   decomposed name's exact bytes).
 - `contract_storefront.rs`: `publish_with_no_storefront_indexes_as_before`,
-  `a_publish_with_no_storefront_clears_the_shop_name`,
+  `a_publish_with_no_storefront_keeps_the_shop_name`,
   `an_older_storefront_does_not_replace_a_newer_name`,
   `a_republish_of_the_same_version_with_a_new_shop_name_is_not_rate_limited`,
   `a_new_version_still_spends_the_budget`, `reindex_keeps_the_shop_name`.
@@ -1248,7 +1256,7 @@ storefront into the fields; it sends the name, language, about, images,
 collections in order and featured; more than 8 featured is refused before
 the call; "Add section" and "Remove" work; the visible-to-anyone note is
 drawn; `the panel offers only active listings`; a 500-row list shows the
-"showing the first 500" note; each new error code shows its message.
+`shop-list-truncated` note; each new error code shows its message.
 `i18n/hindi-screens.test.ts` gains the panel in Hindi.
 
 **Story 70:** step S10.
@@ -1274,13 +1282,15 @@ drawn; `the panel offers only active listings`; a 500-row list shows the
 ### 7.3 Size risks (files)
 
 - `roym_core` `intent.rs` (586): +4 lines (the field). `intent/kind.rs`
-  (60): +1. `intent/error.rs` (219): about +12. `record.rs` (63): +2.
+  (60): +1. `intent/error.rs` (219): about +18 (the codes and
+  `data_link()`). `record.rs` (63): +2.
   `method/shop.rs`: about +20. New: `link.rs` (about 130),
   `intent/links.rs` (about 80), `storefront.rs` (about 230),
   `storefront/error.rs` (about 50), `method/storefront.rs` (about 60).
 - `catalog` `intent_ops.rs` (653): S3 moves out about 90 lines; S4 adds
   about 3. It ends near 565. `intent_ops/input.rs`: +2.
-  `intent_ops/checks.rs` (66): about +45.
+  `intent_ops/checks.rs` (66): about +48 (four link refusals and the sixth
+  key).
   `shop_ops.rs` (91): about +70. `image_ops/owners.rs` (101): about +15.
   `backup.rs` (214): about +45. New: `signed_write.rs` (about 90),
   `profile_addresses.rs` (about 35), `storefront_ops.rs` (about 300).
@@ -1326,10 +1336,11 @@ catalog may grow by at most 1 KB.
 ### 7.5 Hindi text
 
 New messages, each in `en.ftl` and `hi.ftl`. The owner reviews the Hindi
-before the merge of D3b2. About 26: `shop-heading`, `shop-name`,
+before the merge of D3b2. About 27: `shop-heading`, `shop-name`,
 `shop-about`, `shop-language`, `shop-images`, `shop-sections`,
 `shop-section-add`, `shop-section-remove`, `shop-section-name`,
 `shop-featured`, `shop-save`, `shop-saved`, `shop-visible-note`,
+`shop-list-truncated` (with the count as a Fluent variable),
 `listing-links-heading`, `listing-link-add`, `listing-link-remove`,
 `listing-link-relation-related`, `listing-link-relation-accessory`,
 `listing-link-relation-alternative`, `listing-link-relation-part-of`,
@@ -1389,8 +1400,8 @@ is written; `i18n/catalog.test.ts` checks both files.
 - **New** "A changed shop name reaches a directory only with the next
   publish of each offering" (§11, target TBD, Q1 (a)): the name rides the
   publish input, and each new version spends one unit of the daily publish
-  budget. Option (a') of D-D3b-6 removes the spend for a republish of the
-  same signed version. Source:
+  budget. The accepted option (a') of D-D3b-6 removes the spend for a
+  republish of the same signed version. Source:
   `crates/roym_directory/src/app/publication_ops.rs`.
 - **New** "A collection or featured list can name a withdrawn offering"
   (§10, target M08D D5): the record keeps the id; D5's page must skip an id
