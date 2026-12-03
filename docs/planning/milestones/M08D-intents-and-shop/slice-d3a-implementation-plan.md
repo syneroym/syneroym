@@ -1412,10 +1412,10 @@ files.
 - [x] `catalog` 9 and `transaction` 12, each with its comment. Proof:
       `crates/roym_catalog/src/app.rs` and
       `crates/roym_transaction/src/app.rs`.
-- [ ] Sizes (components, Hub script, Hindi catalog) recorded in task.md
-      section 1 and within limits; the owner reviewed the Hindi. The sizes
-      are recorded and within limits; the Hindi text still awaits the
-      owner's review.
+- [x] Sizes (components, Hub script, Hindi catalog) recorded in task.md
+      section 1 and within limits; the owner reviewed the Hindi. Proof: the
+      sizes are in task.md section 1; the owner reviewed the Hindi text on
+      2026-12-03.
 - [x] Test cells, deviations, living docs and backlog rows of sections 8
       and 9 are done.
 - [x] `mise run verify` passes with no `--skip`.

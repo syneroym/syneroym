@@ -101,7 +101,7 @@ the images block, the shop address field and the shop read.
 | `scheduling` | 716,776 | 716,776 | 0 | +40 KB |
 | `web` | 311,324 | 311,324 | 0 | +40 KB |
 
-Every component is within its limit. `catalog` grows the most (5.9% of its own size), because it parses the base taxonomy and runs the save-time type check; `directory` and `transaction` grow by about 14 and 17 KB. The other components are unchanged. The Hub main script (`gzip -9`) went 90,149 -> 92,640 bytes (+2,491, limit +5 KB), and the Hindi catalog went 20,018 -> 20,506 bytes (+488, limit +1 KB). The Hindi text awaits the owner's review.
+Every component is within its limit. `catalog` grows the most (5.9% of its own size), because it parses the base taxonomy and runs the save-time type check; `directory` and `transaction` grow by about 14 and 17 KB. The other components are unchanged. The Hub main script (`gzip -9`) went 90,149 -> 92,640 bytes (+2,491, limit +5 KB), and the Hindi catalog went 20,018 -> 20,506 bytes (+488, limit +1 KB). The owner reviewed the Hindi text on 2026-12-03.
 
 **Parity runs need a fresh WASM build.** The dual-build parity harness loads pre-built `wasm32-wasip2` components. Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 
