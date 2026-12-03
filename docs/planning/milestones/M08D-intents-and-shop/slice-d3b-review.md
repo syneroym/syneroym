@@ -264,10 +264,10 @@ Reviewed at `0c425930` (the head of `feat/m08d-d3b-storefront`, PR #412, draft).
   *Fix:* Store a name that NFC changes, for example one with the precomposed `\u{0958}` (NFC turns it into `\u{0915}\u{093C}`) or with `e\u{0301}`, and check the exact bytes from `storefront.get` and from the directory's stored `shop_name`.
   *Status:* Fixed (9c518b25). Proof: with the storefront name normalized in `build_payload`, scenario 316 failed on `storefront.set` parity and passed again after the undo.
 
-- [x] **R8 — minor.** *Where:* [storefront_ops.rs:234](../../../../crates/roym_catalog/src/app/storefront_ops.rs#L234) (comment on `persist`); the same comment, older, at [intent_ops.rs:152](../../../../crates/roym_catalog/src/app/intent_ops.rs#L152) and `roym_profile` `profile_ops.rs:248`.
+- [ ] **R8 — minor.** *Where:* [storefront_ops.rs:234](../../../../crates/roym_catalog/src/app/storefront_ops.rs#L234) (comment on `persist`); the same comment, older, at [intent_ops.rs:152](../../../../crates/roym_catalog/src/app/intent_ops.rs#L152) and `roym_profile` `profile_ops.rs:248`.
   *Problem:* The comment says "The pointer row first, then the history row: a crash between the two leaves the pointer on the previous valid version." The code writes the pointer first, so a crash between the two leaves the pointer on the **new** version, and its history row is missing. The comment states the effect of the other order. The new file copies a wrong "why".
   *Fix:* Keep the plan's order and correct the comment in `storefront_ops.rs`: "a crash between the two leaves the pointer on the new version with no history row; no read needs that row today". Add a backlog row (or extend the unfenced-sequence row) for the same wrong comment in `intent_ops.rs` and `profile_ops.rs`, or correct them in the same commit.
-  *Status:* Fixed (fa3c3925). The comment is corrected in all three copies (`storefront_ops.rs`, `intent_ops.rs`, `profile_ops.rs`).
+  *Status:* Open. Round 2: the fix (fa3c3925) is right for `storefront_ops.rs` and `profile_ops.rs`, where no method reads the history collection. It is wrong for `intent_ops.rs`: the new comment at [intent_ops.rs:175](../../../../crates/roym_catalog/src/app/intent_ops.rs#L175) says "no read needs that row today", but `intent.history` ([intent_ops.rs:567](../../../../crates/roym_catalog/src/app/intent_ops.rs#L567)) reads `intent_history` through `paging::envelope_history`. After a crash between the two writes, `intent.history` lists every version except the current one until the next save. Fix: say that in the `intent_ops.rs` comment.
 
 - [x] **R9 — minor.** *Where:* [storefront_ops.rs:51](../../../../crates/roym_catalog/src/app/storefront_ops.rs#L51) (`IntentState`), [checks.rs:107](../../../../crates/roym_catalog/src/app/intent_ops/checks.rs#L107) (`Target`), [shop_ops.rs:54](../../../../crates/roym_catalog/src/app/shop_ops.rs#L54) (`ResolveView`); [storefront_ops.rs:71](../../../../crates/roym_catalog/src/app/storefront_ops.rs#L71) (`const STOREFRONT_ID`).
   *Problem:* Three new private structs read the `kind` and `status` of an `intents` row, each with its own `get`, `CollectionNotFound` arm, parse and match. This is the "same shape with other names" that AGENTS.md asks a coder to look for; `cargo dupes` does not see it. `storefront_ops.rs` also defines its own `STOREFRONT_ID = "main"`, while `shop_ops.rs` and `backup.rs` use `roym_core::link::STOREFRONT_ID`.
@@ -296,3 +296,35 @@ Reviewed at `0c425930` (the head of `feat/m08d-d3b-storefront`, PR #412, draft).
   *Status:* Fixed (fa3c3925). The types and parent modules are imported at the top, the `ShopAddress` message uses `MAX_SHOP_ADDRESS_LEN`, and the compatibility default and its test are gone.
 
 **12 fixed** (0 blocker, 3 major, 9 minor).
+
+## Code review round 2 (confirm) — Claude Opus 5.5, 2026-12-03
+
+Reviewed at `92721658` (the head of `feat/m08d-d3b-storefront`, PR #412, draft). The fix commits are `0dd0ea9f`, `fa3c3925`, `fbe12696`, `9c518b25` and `93ac7fd5`; the close commit is `92721658`. I read the whole diff `bd8aa49d..92721658`, checked each R item against its fix, and looked at the fix commits for new problems. Checkout: the main checkout, not a worktree; `git pull` said "Already up to date".
+
+**CI.** At `92721658`, "Lints, licenses & checks" and the CLA check pass. "Test 1/6" to "Test 6/6" and "Playwright E2E" were still pending when I wrote this, so CI is not yet proof that the full suite passes at this head. My one local run: `cargo nextest list -p syneroym-roym-web --test method_contract --test dual_build_parity` lists 145 `method_contract` rows and 337 parity rows.
+
+**Summary:** R1 to R7 and R9 to R12 are confirmed fixed. R8 goes back to Open (partial fix). 1 new minor item (R13). **2 open** (0 blocker, 0 major, 2 minor).
+
+### Fixed items, checked
+
+- **R1 confirmed.** `free_refresh` is `same_version && brings_a_newer_shop_name(..)`, and the shop name passed in is the one `resolve_shop_name` decided. So an older or equal storefront, or no storefront, takes the old path (budget, log row, prune). A free refresh needs a storefront clock strictly newer than the stored one, so it happens at most once for each storefront version. `a_same_version_republish_without_a_newer_storefront_spends_the_budget` checks both builds. The existing free-refresh test now uses the system clock, because it needs a strictly newer clock. The shop doc and the developer guide name the retention effect.
+- **R2 confirmed.** A storefront that does not verify returns the stored name and clock; `storefront-mismatch` is only for a verified storefront of another issuer. `a_storefront_this_build_cannot_read_does_not_block_the_publish` signs an owner storefront of version 2 and checks that the publish succeeds and the name is kept. The developer guide row, the shop doc's Q1 row and a new D3b1 deviation row say the same.
+- **R3 confirmed.** Scenarios 317 and 318 run `directory.publish-to-source` through the loopback source in both builds. 317 checks the source row's `shop_name` and finds the offering by the Latin form. 318 checks that no storefront sends no name. The ML-23 Test cell names both. The `Transport`/`BadReply` arm is still not run by a test; that is acceptable, as it is a plain error return.
+- **R4 confirmed for the test.** The test now imports an owner-signed offering with the relation `sponsored` and withdraws it. `check_links` refuses that relation before it reads the status, so the test fails if the check runs on the withdraw path. The PR text part is in R13.
+- **R5 confirmed.** `the_resolve_cap_is_256_kib` is in `method/tests.rs`.
+- **R6 confirmed.** The hidden-case test now asks for `intent/int_any` and `storefront/main` on an enrolled owner with no collections, in both builds.
+- **R7 confirmed.** Scenario 316's name holds the precomposed `\u{0958}`, which NFC changes. The test checks the exact bytes from `storefront.get` and from the directory's `shop_name`, and searches for `ram qirana`.
+- **R9 confirmed.** `intent_ops::intent_state` serves `check_own_target`, `resolve_intent` and `check_active_ids`. Each caller keeps its own answer for a missing or unparsable row (`link-unknown`, `record-not-found`, `storefront-intent-unknown`), so no behaviour changed. The local `STOREFRONT_ID` is gone.
+- **R10 confirmed.** The three rows written while coding sit in "Written during D3b1 (2026-12-03)" blocks. The shape-file sentence is corrected, and a row records the two new `directory.publications` fields. The three owner-answer lines name option (a'). The developer guide and the architecture now describe the shop name a directory keeps.
+- **R11 confirmed.** `link::is_record_id` is public, and `check_ids` uses it with the `int_` prefix, so every storefront id is a valid link id. The signed-size test now reaches 64 KiB with full-length names, translations, image alt texts and 80-character ids. `an_id_over_the_link_limit_is_refused` checks an 81-character id. One effect: an id may now also hold `-` and `_` after `int_`, the same as the link grammar. That is fine.
+- **R12 confirmed.** The function imports use the parent module, the message uses the constant, and the compatibility default and its test are gone. A correction of my own item 1: `#[derive(serde::Deserialize)]` has only one `::`, so it does not break the import rule (18 source files use it). The same derive on the new `IntentState` is fine.
+
+### Findings
+
+- [ ] **R13 — minor.** *Where:* [status.md](status.md), the D3b row ("Fix round 1 … 144 `method_contract`"); the PR #412 text ("How it was tested" and "Deviations").
+  *Problem:* The fix round says 144 `method_contract` rows. `cargo nextest list` lists 145: 142 before, plus `an_id_over_the_link_limit_is_refused`, `a_same_version_republish_without_a_newer_storefront_spends_the_budget` and `a_storefront_this_build_cannot_read_does_not_block_the_publish`. The PR text is not updated for the fix round: it still says "No other shape file changes", 142 `method_contract` and 335 parity rows, "new scenarios 309 to 316", and it has none of the failing runs that plan section 7.2 asks for. The R4 status notes that `gh` was missing in the fixer's checkout.
+  *Failure case:* A reader of status.md or the PR text gets counts and a shape-file statement that the code does not match, and finds no proof list for the new tests.
+  *Fix:* Correct the count to 145 in status.md. Update the PR text: the counts (145, 337 passed and 1 skipped, scenarios 309 to 318), the corrected shape-file deviation, the two new deviation rows (unreadable storefront, `directory.publications` fields), and the list of failing runs from the R1 to R11 statuses.
+  *Status:* Open.
+
+**2 open** (R8, R13; 0 blocker, 0 major, 2 minor).
