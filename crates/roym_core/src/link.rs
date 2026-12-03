@@ -127,9 +127,16 @@ fn check_record_type(part: &str) -> Result<(), LinkError> {
     Ok(())
 }
 
-fn check_record_id(part: &str) -> Result<(), LinkError> {
+/// Whether `id` is a record id of the link grammar: 1 to
+/// [`MAX_RECORD_ID_LEN`] bytes of `a-z`, `0-9`, `-` and `_`.
+#[must_use]
+pub fn is_record_id(id: &str) -> bool {
     let shape = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_';
-    if part.is_empty() || part.len() > MAX_RECORD_ID_LEN || !part.bytes().all(shape) {
+    !id.is_empty() && id.len() <= MAX_RECORD_ID_LEN && id.bytes().all(shape)
+}
+
+fn check_record_id(part: &str) -> Result<(), LinkError> {
+    if !is_record_id(part) {
         return Err(LinkError::RecordId(part.to_string()));
     }
     Ok(())

@@ -4,12 +4,14 @@
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
+use syneroym_signed_record as signed_record;
 
 use crate::{
     deal::LocalText,
     image::ImageRef,
     intent::{self, MAX_SHOP_ADDRESS_LEN},
     lang::LangTag,
+    link,
     record::{self, RECORD_STOREFRONT, VerifyOptions},
     verdict::RecordVerdict,
 };
@@ -121,8 +123,7 @@ impl StorefrontPayload {
 fn check_ids(ids: &[String]) -> Result<(), String> {
     let mut seen = HashSet::with_capacity(ids.len());
     for id in ids {
-        let key = id.strip_prefix(INTENT_ID_PREFIX).unwrap_or_default();
-        if key.is_empty() || !key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()) {
+        if !id.starts_with(INTENT_ID_PREFIX) || !link::is_record_id(id) {
             return Err(format!("'{id}' is not an offering id"));
         }
         if !seen.insert(id) {
@@ -136,7 +137,7 @@ fn check_ids(ids: &[String]) -> Result<(), String> {
 #[must_use]
 pub fn signed_payload_bytes(payload: &StorefrontPayload) -> usize {
     let value = serde_json::json!(payload);
-    serde_json::to_vec(&syneroym_signed_record::canonicalize_json_value(&value))
+    serde_json::to_vec(&signed_record::canonicalize_json_value(&value))
         .map_or(0, |bytes| bytes.len())
 }
 

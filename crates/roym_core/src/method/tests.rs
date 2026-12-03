@@ -757,3 +757,8 @@ fn verify_input_refuses_an_object_envelope() {
     let err = res.unwrap_err();
     assert_eq!(err.field.as_deref(), Some("envelope"));
 }
+
+#[test]
+fn the_resolve_cap_is_256_kib() {
+    assert!(super::shop::SHOP_CALL_METHODS.contains(&("shop.resolve", 256 * 1024)));
+}

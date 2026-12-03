@@ -1,7 +1,7 @@
 //! The refusals a storefront record's shape can give.
 
 use crate::{
-    intent::IntentError,
+    intent::{IntentError, MAX_SHOP_ADDRESS_LEN},
     storefront::{
         MAX_COLLECTION_INTENTS, MAX_COLLECTION_NAME_LEN, MAX_COLLECTIONS, MAX_FEATURED,
         MAX_SHOP_NAME_LEN, MAX_STOREFRONT_ABOUT_LEN,
@@ -12,7 +12,7 @@ use crate::{
 pub enum StorefrontError {
     #[error("the shop name is empty or longer than {MAX_SHOP_NAME_LEN} bytes")]
     Name,
-    #[error("shop_address is empty or longer than 256 bytes")]
+    #[error("shop_address is empty or longer than {MAX_SHOP_ADDRESS_LEN} bytes")]
     ShopAddress,
     #[error("the about text is not valid: {0}")]
     About(String),
