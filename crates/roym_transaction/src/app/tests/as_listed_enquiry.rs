@@ -61,6 +61,7 @@ fn tap(envelope: &str) -> AsListedInput {
     AsListedInput {
         envelope: envelope.to_string(),
         slot: None,
+        variant: None,
         valid_for_secs: 3_600,
         viewed_lang: "en".to_string(),
         viewed_via_mt: false,

@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: started (2026-11-30). The task list is refreshed against `main` at `b953571e`. The owner answered every question in section 6 on 2026-11-30. D0, D1 and D2 are done; D3a to D5 are not planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: started (2026-11-30). The task list is refreshed against `main` at `b953571e`. The owner answered every question in section 6 on 2026-11-30. D0 to D3a are done; D3b to D5 are not planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -88,6 +88,20 @@ under the 15% limit. The Hub main script (`gzip -9`) went 86,624 -> 90,149
 bytes (+3,525, limit +5 KB), and the Hindi catalog went 19,577 -> 20,018 bytes
 (+441, limit +1 KB). The Hub's own bundle is unchanged in kind; the growth is
 the images block, the shop address field and the shop read.
+
+**D3a component sizes** (release `wasm32-wasip2`, the same `target/` folder, measured 2026-12-02). The "before" column is built at `main` (`bc252b03`) in the same folder.
+
+| Component | Before (bytes) | D3a after (bytes) | Change (bytes) | Limit |
+| --- | --- | --- | --- | --- |
+| `catalog` | 1,233,907 | 1,306,909 | +73,002 | 15% (about +185,000) |
+| `directory` | 1,587,480 | 1,601,066 | +13,586 | 15% |
+| `transaction` | 2,948,273 | 2,965,417 | +17,144 | 15% |
+| `conversation` | 1,069,028 | 1,069,028 | 0 | +40 KB |
+| `profile` | 785,824 | 785,824 | 0 | +40 KB |
+| `scheduling` | 716,776 | 716,776 | 0 | +40 KB |
+| `web` | 311,324 | 311,324 | 0 | +40 KB |
+
+Every component is within its limit. `catalog` grows the most (5.9% of its own size), because it parses the base taxonomy and runs the save-time type check; `directory` and `transaction` grow by about 14 and 17 KB. The other components are unchanged. The Hub main script (`gzip -9`) went 90,149 -> 92,640 bytes (+2,491, limit +5 KB), and the Hindi catalog went 20,018 -> 20,506 bytes (+488, limit +1 KB). The owner reviewed the Hindi text on 2026-12-03.
 
 **Parity runs need a fresh WASM build.** The dual-build parity harness loads pre-built `wasm32-wasip2` components. Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 
@@ -191,6 +205,8 @@ Change docs: roym-shop, roym-intents.
 - Demo: extend story 70 (Bob sets the fabric and two sizes).
 
 Change docs: roym-shop, roym-intents, roym-agreements.
+
+**D3a result (2026-12-02):** done in [PR #411](https://github.com/syneroym/syneroym/pull/411). An offering carries up to 16 typed attribute values and up to 32 variants; every node checks their shape, and `intent.set` checks a known attribute's type before it signs; an as-listed tap names one variant and both nodes build the variant's amount and the joined scope; the Hub's editor has the attribute fields and the "Kinds and sizes" table, and its tap panel says "Ask" on a variant offering until D5. Evidence: [status.md](status.md), [slice D3a review](slice-d3a-review.md) (0 open) and the D3a exit criteria in the [plan](slice-d3a-implementation-plan.md).
 
 ### D3b — Storefront, collections and links (M)
 

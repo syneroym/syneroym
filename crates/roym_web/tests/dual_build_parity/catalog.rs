@@ -295,7 +295,7 @@ async fn scenario_49_catalog_export_integrity_parity() {
         let bundle: Bundle = serde_json::from_value(side["result"].clone()).unwrap();
         bundle.check_integrity().expect("exported bundle integrity");
         let sections = &bundle.manifest.sections;
-        assert_eq!(sections["intents"].schema_version, 8);
+        assert_eq!(sections["intents"].schema_version, catalog_schema_version());
         assert!(!sections.contains_key("availability"), "slots are in the scheduling bundle");
     }
 

@@ -350,3 +350,73 @@ describe("listings and their images", () => {
     expect(host.querySelector(".listing-active-note")?.textContent).toContain("shop address");
   });
 });
+
+describe("the listing editor with kinds", () => {
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await activate("en");
+  });
+
+  it("turns the price on and makes the amount read-only when the first kind exists", async () => {
+    stubRpc({ "intent.list": () => ({ intents: [] }) });
+    const host = document.createElement("div");
+    await renderListings(host);
+
+    host.querySelector<HTMLButtonElement>(".listing-variant-add-btn")!.click();
+    const enabled = host.querySelector<HTMLInputElement>(".block-price .block-enabled")!;
+    const amount = host.querySelector<HTMLInputElement>(".price-amount-input")!;
+    expect(enabled.checked).toBe(true);
+    expect(amount.readOnly).toBe(true);
+    expect(host.querySelector(".listing-price-from-lowest")?.textContent).toContain(
+      "From the lowest kind",
+    );
+
+    const rowAmount = host.querySelector<HTMLInputElement>(".listing-variant-amount")!;
+    rowAmount.value = "12.00";
+    rowAmount.dispatchEvent(new Event("input"));
+    expect(amount.value).toBe("12.00");
+  });
+
+  it("shows the number message and does not save a malformed number", async () => {
+    let saves = 0;
+    stubRpc({
+      "intent.list": () => ({ intents: [] }),
+      "intent.set": () => {
+        saves += 1;
+        return { intent_id: "l1", record_id: "r1", version_count: 1 };
+      },
+    });
+    const host = document.createElement("div");
+    await renderListings(host);
+
+    const filter = host.querySelector<HTMLInputElement>(".listing-categories-input .picker-filter")!;
+    filter.value = "Taxi";
+    filter.dispatchEvent(new Event("input"));
+    host.querySelector<HTMLButtonElement>('.picker-option[data-code="taxi"]')!.click();
+
+    host.querySelector<HTMLInputElement>(".listing-attribute-seats")!.value = "4.5";
+    host.querySelector<HTMLButtonElement>(".save-listing")!.click();
+
+    const result = host.querySelector(".listing-save-result")!;
+    await vi.waitFor(() => expect(result.textContent).toContain("whole number"));
+    expect(saves).toBe(0);
+  });
+
+  it("redraws the amount when the currency changes", async () => {
+    stubRpc({ "intent.list": () => ({ intents: [] }) });
+    const host = document.createElement("div");
+    await renderListings(host);
+
+    host.querySelector<HTMLButtonElement>(".listing-variant-add-btn")!.click();
+    const rowAmount = host.querySelector<HTMLInputElement>(".listing-variant-amount")!;
+    rowAmount.value = "1200";
+    rowAmount.dispatchEvent(new Event("input"));
+    const amount = host.querySelector<HTMLInputElement>(".price-amount-input")!;
+    expect(amount.value).toBe("1200.00");
+
+    const currency = host.querySelector<HTMLInputElement>(".price-currency-input")!;
+    currency.value = "JPY";
+    currency.dispatchEvent(new Event("change"));
+    expect(amount.value).toBe("1200");
+  });
+});

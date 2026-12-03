@@ -345,11 +345,12 @@ async fn scenario_142_transaction_export_import_roundtrip_parity() {
         let bundle: Bundle = serde_json::from_value(side["result"].clone()).unwrap();
         bundle.check_integrity().expect("exported bundle must pass integrity");
         let sections = &bundle.manifest.sections;
-        assert_eq!(sections["enquiries"].schema_version, 11);
-        assert_eq!(sections["quotes"].schema_version, 11);
-        assert_eq!(sections["agreements"].schema_version, 11);
-        assert_eq!(sections["cards"].schema_version, 11);
-        assert_eq!(sections["disclosures"].schema_version, 11);
+        let version = transaction_schema_version();
+        assert_eq!(sections["enquiries"].schema_version, version);
+        assert_eq!(sections["quotes"].schema_version, version);
+        assert_eq!(sections["agreements"].schema_version, version);
+        assert_eq!(sections["cards"].schema_version, version);
+        assert_eq!(sections["disclosures"].schema_version, version);
     }
 
     let bundle_val = exp_w["result"].clone();

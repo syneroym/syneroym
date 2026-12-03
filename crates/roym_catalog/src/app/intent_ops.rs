@@ -461,6 +461,8 @@ async fn build_payload<H: AppHost>(
         instant_cap: p.instant_cap.unwrap_or(intent::DEFAULT_INSTANT_CAP),
         deal_terms: p.deal_terms,
         images: p.images,
+        attributes: p.attributes,
+        variants: p.variants,
         want: p.want,
     })
 }
@@ -502,6 +504,7 @@ pub(crate) async fn set<H: AppHost>(host: &H, input: SetIntentInput) -> Reply<In
     // refused by name and a bad count or price keeps its code. The check is
     // pure; `write_version` runs it again with the same values.
     checks::before_signing(&payload, now)?;
+    checks::check_attribute_types(&payload)?;
     image_ops::check_stored(host, &payload.images).await?;
     let count_publication = payload.kind == IntentKind::Offer;
     write_version(host, payload, count_publication, now).await

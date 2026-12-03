@@ -134,6 +134,7 @@ roymctl.workspace = true
 syneroym-ucan.workspace = true
 syneroym-signed-record.workspace = true
 syneroym-roym-core = { workspace = true, features = ["test-host"] }
+syneroym-roym-catalog.workspace = true
 hex.workspace = true
 sha2.workspace = true
 tracing-subscriber.workspace = true

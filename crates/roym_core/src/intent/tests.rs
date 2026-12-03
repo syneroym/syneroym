@@ -4,7 +4,7 @@ use syneroym_identity::{Identity, substrate};
 use syneroym_signed_record::{Envelope, RecordDraft};
 
 use super::*;
-use crate::{deal::LocalText, record, transaction::TimeWindow};
+use crate::{deal::LocalText, lang::TranslationError, record, transaction::TimeWindow};
 
 /// Signs with the issuer this payload's `intent_id` was actually
 /// derived from -- the only shape `verify_envelope` accepts as
@@ -113,6 +113,8 @@ fn core() -> IntentPayload {
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
         images: Vec::new(),
+        attributes: Vec::new(),
+        variants: Vec::new(),
         service_record: None,
         want: None,
     }
@@ -663,14 +665,18 @@ fn want_payload() -> IntentPayload {
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
         images: Vec::new(),
+        attributes: Vec::new(),
+        variants: Vec::new(),
         service_record: None,
         want: Some(want_terms()),
     }
 }
 
+mod attributes;
 mod images;
 mod kind;
 mod price;
 mod size;
 mod translation;
+mod variants;
 mod want;

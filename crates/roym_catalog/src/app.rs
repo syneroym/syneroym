@@ -25,8 +25,10 @@ use crate::api;
 /// stored ids with it. Version 7 gives the record a `kind`, a price and
 /// in-return terms, so a stored row carries the kind and an older bundle is
 /// refused. Version 8 adds the image collections and the image hashes an
-/// `intents` row carries, so an older bundle is refused.
-pub const SCHEMA_VERSION: u32 = 8;
+/// `intents` row carries, so an older bundle is refused. Version 9 stores the
+/// offering's attribute values and variants, so an older bundle that drops
+/// them is refused.
+pub const SCHEMA_VERSION: u32 = 9;
 
 pub const INTENTS: &str = "intents";
 pub const INTENT_HISTORY: &str = "intent_history";

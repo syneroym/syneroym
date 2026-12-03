@@ -114,6 +114,8 @@ const NO_WORDS = [
   "login-error-http",
   // Two KiB values joined by a slash.
   "quote-size-line",
+  // A dash for an unset value.
+  "listing-attribute-unset",
 ];
 
 describe("the Hindi file", () => {

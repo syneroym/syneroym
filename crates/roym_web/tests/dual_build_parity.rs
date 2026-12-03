@@ -8,6 +8,8 @@
 pub(crate) mod deal_fixtures;
 #[path = "dual_build_parity/fixtures.rs"]
 pub(crate) mod fixtures;
+#[path = "dual_build_parity/fixtures_variants.rs"]
+pub(crate) mod fixtures_variants;
 #[path = "dual_build_parity/helpers.rs"]
 pub(crate) mod helpers;
 #[path = "dual_build_parity/image_fixtures.rs"]
@@ -89,6 +91,8 @@ mod trust;
 mod trust_evidence_cap;
 #[path = "dual_build_parity/trust_sources.rs"]
 mod trust_sources;
+#[path = "dual_build_parity/variants.rs"]
+mod variants;
 #[path = "dual_build_parity/widget.rs"]
 mod widget;
 #[path = "dual_build_parity/wire_origin.rs"]

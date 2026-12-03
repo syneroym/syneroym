@@ -160,6 +160,8 @@ pub fn sign_ready_offering(slug: &str, title: &str, now: u64) -> (String, String
             payment_timing: None,
         }),
         images: Vec::new(),
+        attributes: Vec::new(),
+        variants: Vec::new(),
         want: None,
     };
     sign_payload(&key, &issuer, intent_id, payload, now)
@@ -203,6 +205,8 @@ pub fn sign_offering_without_money(slug: &str, title: &str, now: u64) -> (String
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
         images: Vec::new(),
+        attributes: Vec::new(),
+        variants: Vec::new(),
         want: None,
     };
     sign_payload(&key, &issuer, intent_id, payload, now)
@@ -239,6 +243,8 @@ pub fn sign_test_want(slug: &str, title: &str, now: u64) -> (String, String, Str
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
         images: Vec::new(),
+        attributes: Vec::new(),
+        variants: Vec::new(),
         want: Some(WantTerms {
             description: LocalText::plain(
                 LangTag::parse_canonical("en").expect("lang"),
@@ -323,6 +329,8 @@ pub fn sign_max_payload_offering_with_issuer(
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
         images: Vec::new(),
+        attributes: Vec::new(),
+        variants: Vec::new(),
         want: None,
     };
     let mut payload_val = serde_json::to_value(&payload).unwrap();
@@ -443,6 +451,8 @@ fn offering_payload(
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: None,
         images: Vec::new(),
+        attributes: Vec::new(),
+        variants: Vec::new(),
         want: None,
     }
 }

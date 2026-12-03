@@ -1,10 +1,10 @@
 import {
   buildSetListingParams,
-  slotFromLocalDatetimes,
   type ListingForm,
   type OpenTo,
   type ServiceLocationKind,
 } from "../listings/editor";
+import { availabilityEditor } from "../listings/availability_editor";
 import {
   OPEN_TO_KINDS,
   openToLabel,
@@ -13,6 +13,10 @@ import {
 } from "../listings/labels";
 import { publishRefusalWords } from "../directory/membership";
 import { asListedSection } from "../listings/as_listed_section";
+import { attributesSection } from "../listings/attributes_section";
+import { type AttributeValue } from "../listings/attribute_controls";
+import { type VariantFormRow } from "../listings/variants";
+import { variantsSection } from "../listings/variants_section";
 import { acceptsSection } from "../listings/accepts_section";
 import { imagesSection } from "../listings/images_section";
 import { activeNote, shopAddressField } from "../listings/shop_fields";
@@ -20,8 +24,8 @@ import { buildVerifyBox } from "../listings/verify_box";
 import { cachedImage, rememberImage } from "../images/cache";
 import { localPart, MAX_THUMB_BYTES, readImage } from "../images/read";
 import { checkbox, codeOptions, errText, field, input, refiller, select, text } from "../dom";
-import { formatDateTime } from "../i18n/format";
 import { codeWord, currentLanguage, messageId, t } from "../i18n/i18n";
+import { currencyMinorExponent, minorToDecimal, toMinorUnits } from "../money";
 import { RECORD_LANGUAGES, textLangSelect } from "../i18n/text_lang";
 import { call, RpcError, refusalCode } from "../rpc";
 import { categoryPicker } from "../taxonomy/category_picker";
@@ -88,6 +92,8 @@ function listingErrorText(err: unknown): string {
     if (code === "image-too-large") return t("listing-error-image-too-large");
     if (code === "image-metadata") return t("listing-error-image-metadata");
     if (code === "image-unknown") return t("listing-error-image-unknown");
+    if (code === "attribute-value") return t("listing-error-attribute-value");
+    if (code === "variant-price") return t("listing-error-variant-price");
   }
   return errText(err);
 }
@@ -427,9 +433,15 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
 
   translationsWrap.append(translationsList, addTranslationBtn);
 
+  const attributes = attributesSection();
+  const variants = variantsSection(() => syncVariantPrice());
   const categories = categoryPicker({
     className: "listing-categories-input",
     max: 8,
+    onChange: (codes) => {
+      attributes.setCategories(codes);
+      variants.setCategories(codes);
+    },
   });
   const address = input(t("listing-placeholder-address"));
   address.className = "listing-address-input";
@@ -447,6 +459,8 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
     field(t("listing-label-summary"), summary),
     translationsWrap,
     field(t("listing-label-categories"), categories.root),
+    attributes.element,
+    variants.element,
     field(t("listing-label-address"), address),
     shop.element,
     field(t("listing-label-status"), status),
@@ -488,13 +502,59 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
   priceFees.className = "price-fees-input";
   const priceTax = checkbox(t("listing-label-tax-included"), false);
   priceTax.box.className = "price-tax-included";
+  const priceFromLowest = text(
+    "p",
+    t("listing-price-from-lowest"),
+    "listing-price-from-lowest",
+  );
+  priceFromLowest.hidden = true;
   price.body.append(
     field(t("listing-label-currency"), priceCurrency),
     field(t("listing-label-model"), priceModel),
     field(t("listing-label-amount"), priceAmount),
+    priceFromLowest,
     field(t("listing-price-fees"), priceFees),
     priceTax.wrap,
   );
+
+  /// While a kind exists, the price is the lowest kind's amount: the owner
+  /// does not type it, and the amount input shows what the node will sign.
+  function syncVariantPrice() {
+    let rows: VariantFormRow[];
+    try {
+      rows = variants.read();
+    } catch {
+      // A number the owner is still typing keeps the price as it was.
+      return;
+    }
+    if (rows.length === 0) {
+      priceAmount.readOnly = false;
+      priceFromLowest.hidden = true;
+      return;
+    }
+    price.enabled.checked = true;
+    price.details.open = true;
+    priceAmount.readOnly = true;
+    priceFromLowest.hidden = false;
+    const currency = priceCurrency.value.trim().toUpperCase();
+    const exponent = currencyMinorExponent(currency);
+    if (exponent === undefined) return;
+    let lowest: number | undefined;
+    for (const row of rows) {
+      const raw = row.amount.trim();
+      if (!raw) continue;
+      try {
+        const minor = toMinorUnits(raw, exponent);
+        if (minor !== undefined) {
+          lowest = lowest === undefined ? minor : Math.min(lowest, minor);
+        }
+      } catch {
+        // A half-typed amount shows no price until it is valid.
+      }
+    }
+    if (lowest !== undefined) priceAmount.value = minorToDecimal(lowest, exponent);
+  }
+  priceCurrency.addEventListener("change", syncVariantPrice);
 
   // --- accepts ---
   const accepts = acceptsSection();
@@ -592,6 +652,15 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
       relationship.details.open = true;
       relOpen.value = "anyone";
     }
+    let attributeValues: AttributeValue[];
+    let variantRows: VariantFormRow[];
+    try {
+      attributeValues = attributes.read();
+      variantRows = variants.read();
+    } catch (err) {
+      result.textContent = errText(err);
+      return;
+    }
     const form: ListingForm = {
       slug: slug.value,
       title: title.value,
@@ -660,6 +729,8 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
           member_of: relMember.value,
         },
       },
+      attributes: attributeValues,
+      variants: variantRows,
       service_record: {
         enabled: serviceRecord.enabled.checked,
         value: {
@@ -697,71 +768,6 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
   };
 
   return { root };
-}
-
-function availabilityEditor(listingId: string): HTMLElement {
-  const wrap = document.createElement("div");
-  wrap.className = "availability-editor";
-  wrap.appendChild(text("h4", t("listing-availability-heading")));
-
-  const slotsHost = document.createElement("div");
-  slotsHost.className = "slot-list";
-  wrap.appendChild(slotsHost);
-
-  const start = document.createElement("input");
-  start.type = "datetime-local";
-  const end = document.createElement("input");
-  end.type = "datetime-local";
-  const capacity = input(t("listing-placeholder-capacity"), "1");
-  const addBtn = text("button", t("listing-add-slot"), "button add-slot") as HTMLButtonElement;
-  const err = text("p", "", "slot-error");
-
-  const reloadSlots = refiller(slotsHost, async (into) => {
-    try {
-      const res = await call<{
-        slots: Array<{ slot_id: string; start_secs: number; end_secs: number; capacity: number }>;
-      }>("availability.list", { intent_id: listingId });
-      for (const s of res.slots) {
-        const line = document.createElement("div");
-        line.className = "slot-line";
-        const startStr = formatDateTime(s.start_secs);
-        const endStr = formatDateTime(s.end_secs);
-        line.appendChild(
-          text("span", t("listing-slot-line", { start: startStr, end: endStr, capacity: s.capacity })),
-        );
-        const rm = text("button", t("common-remove"), "button remove-slot") as HTMLButtonElement;
-        rm.onclick = async () => {
-          await call("availability.remove", { slot_id: s.slot_id });
-          await reloadSlots();
-        };
-        line.appendChild(rm);
-        into.appendChild(line);
-      }
-    } catch (e) {
-      into.appendChild(text("p", t("listing-slots-load-failed", { detail: errText(e) })));
-    }
-  });
-
-  addBtn.onclick = async () => {
-    err.textContent = "";
-    try {
-      const slot = slotFromLocalDatetimes(start.value, end.value, capacity.value);
-      await call("availability.set", { intent_id: listingId, slots: [slot] });
-      await reloadSlots();
-    } catch (e) {
-      err.textContent = errText(e);
-    }
-  };
-
-  wrap.append(
-    field(t("listing-label-start"), start),
-    field(t("listing-label-end"), end),
-    field(t("listing-label-capacity"), capacity),
-    addBtn,
-    err,
-  );
-  void reloadSlots();
-  return wrap;
 }
 
 export function verifyParams(pasted: string): { envelope: string } {

@@ -22,7 +22,7 @@ use syneroym_roym_core::{
 use z32;
 
 use super::{
-    as_listed_fixture::{CONVERSATION, lang, offering_payload, sign_offering},
+    as_listed_fixture::{CONVERSATION, lang, offering_payload, sign_offering, variant_offering},
     fixture,
 };
 use crate::app::{
@@ -51,6 +51,19 @@ async fn hold_enquiry(
     now: u64,
     owner_did: &str,
 ) -> String {
+    hold_enquiry_with(host, peer, tap, None, valid_until_secs, now, owner_did).await
+}
+
+/// The same, naming a variant the person chose.
+pub(super) async fn hold_enquiry_with(
+    host: &TestHost,
+    peer: &Identity,
+    tap: &Tap,
+    variant: Option<&str>,
+    valid_until_secs: u64,
+    now: u64,
+    owner_did: &str,
+) -> String {
     let peer_did = substrate::derive_did_key(&peer.public_key());
     let enquiry_id =
         transaction::derive_enquiry_id(CONVERSATION, &peer_did, 1).expect("enquiry id");
@@ -64,7 +77,7 @@ async fn hold_enquiry(
         as_listed: Some(AsListed {
             record_id: tap.record_id.clone(),
             slot: None,
-            variant: None,
+            variant: variant.map(str::to_string),
             valid_until_secs,
         }),
         area: None,
@@ -92,7 +105,7 @@ async fn hold_enquiry(
 
 /// Stores a quote from the owner that answers the tap, and returns its record
 /// id.
-async fn store_quote(
+pub(super) async fn store_quote(
     host: &TestHost,
     counterparty_did: &str,
     owner: &Identity,
@@ -157,9 +170,37 @@ pub(super) fn tap(owner: &Identity, now: u64) -> Tap {
     Tap { envelope, record_id, terms }
 }
 
+/// The same, for the size L variant of a variant offering.
+pub(super) fn variant_tap(owner: &Identity, now: u64) -> Tap {
+    let (envelope, payload) = sign_offering(owner, variant_offering(), now);
+    let verdict = intent::verify_envelope(&envelope, now);
+    let record_id = verdict.record_id.expect("intent record");
+    let consent = AsListed {
+        record_id: record_id.clone(),
+        slot: None,
+        variant: Some("l".to_string()),
+        valid_until_secs: now + 3_600,
+    };
+    let issuer = substrate::derive_did_key(&owner.public_key());
+    let terms = as_listed::terms_from_offering(&payload, &issuer, &consent, now).expect("terms");
+    Tap { envelope, record_id, terms }
+}
+
 async fn hold_tap(
     host: &TestHost,
     tap: &Tap,
+    enquiry_record: &str,
+    valid_until_secs: u64,
+    now: u64,
+) {
+    hold_tap_with(host, tap, None, enquiry_record, valid_until_secs, now).await
+}
+
+/// The same, storing the variant the tap named.
+pub(super) async fn hold_tap_with(
+    host: &TestHost,
+    tap: &Tap,
+    variant: Option<&str>,
     enquiry_record: &str,
     valid_until_secs: u64,
     now: u64,
@@ -171,6 +212,7 @@ async fn hold_tap(
         envelope: tap.envelope.clone(),
         record_id: tap.record_id.clone(),
         slot: None,
+        variant: variant.map(str::to_string),
         valid_until_secs,
         viewed_lang: "en".to_string(),
         viewed_via_mt: false,

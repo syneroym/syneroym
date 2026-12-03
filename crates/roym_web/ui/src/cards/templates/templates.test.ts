@@ -907,3 +907,13 @@ describe("agree as listed", () => {
     expect(declineCodeSentence("slot-not-in-offering")).toBe("That slot is not in the offering.");
   });
 });
+
+describe("renderEnquiry with a variant", () => {
+  it("names the kind of an as-listed request", () => {
+    const el = renderEnquiry({
+      intent_id: "int_1",
+      as_listed: { record_id: "rec_1", variant: "size-l" },
+    });
+    expect(el.textContent).toContain("Agree as listed: int_1, kind size-l");
+  });
+});

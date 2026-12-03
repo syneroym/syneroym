@@ -101,6 +101,8 @@ fn base() -> IntentPayload {
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: Some(deal_terms()),
         images: Vec::new(),
+        attributes: Vec::new(),
+        variants: Vec::new(),
         service_record: None,
         want: None,
     }
@@ -522,6 +524,7 @@ fn an_offering_with_empty_payee_refuses_no_currency_accepted() {
     }
 }
 mod golden;
+mod variant;
 
 #[test]
 fn a_want_is_not_an_offering() {

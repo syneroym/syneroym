@@ -130,27 +130,29 @@ export interface ListingForm {
   location: BlockToggle<LocationFields>;
   relationship: BlockToggle<RelationshipFields>;
   service_record: BlockToggle<ServiceRecordFields>;
+  /// Values of the offering's own attributes.
+  attributes?: AttributeValue[];
+  /// The buyable versions of the offering.
+  variants?: VariantFormRow[];
   as_listed: AsListedFields;
 }
 
+import { type AttributeValue } from "./attribute_controls";
+import { variantParams, type VariantFormRow } from "./variants";
 import {
   EXPONENT_0,
   EXPONENT_3,
   MoneyInputError,
   currencyMinorExponent,
   formatMinor,
+  minorToDecimal,
   toMinorUnits,
 } from "../money.js";
 import { type ExtensionRef, ONE_SHOT_REF, SCHEDULING_REF } from "../extensions/registry";
-import { HubError } from "../hub-error";
 import { currentLanguage, t } from "../i18n/i18n";
+import { ListingInputError } from "./input_error";
 
-export class ListingInputError extends HubError {
-  constructor(message: string) {
-    super(message);
-    this.name = "ListingInputError";
-  }
-}
+export { ListingInputError } from "./input_error";
 
 export {
   EXPONENT_0,
@@ -401,6 +403,38 @@ export function buildSetListingParams(form: ListingForm): Record<string, unknown
   if (address) params.conversation_address = address;
   const shop = (form.shop_address ?? "").trim();
   if (shop) params.shop_address = shop;
+  const attributes = form.attributes ?? [];
+  const variantRows = form.variants ?? [];
+  if (attributes.length > 0) params.attributes = attributes;
+
+  // A listing with variants names one price for all of them: the lowest, so a
+  // reader that does not know variants shows a "from" price.
+  const hasVariants = variantRows.length > 0;
+  let lowestMinor: number | undefined;
+  let variantCurrency = "";
+  let variantExponent: number | undefined;
+  if (hasVariants) {
+    if (form.translations && form.translations.length > 0) {
+      throw new ListingInputError(t("listing-error-variants-translations"));
+    }
+    if (form.price.value.model === "quote-only") {
+      throw new ListingInputError(t("listing-error-variants-price-model"));
+    }
+    variantCurrency = form.price.value.currency.trim().toUpperCase();
+    variantExponent = currencyMinorExponent(variantCurrency);
+    if (variantExponent === undefined) {
+      throw new ListingInputError(t("listing-error-currency", { currency: variantCurrency }));
+    }
+    const built = variantParams(
+      variantRows,
+      lang,
+      variantExponent,
+      attributes.map((attribute) => attribute.code),
+    );
+    lowestMinor = built.lowestMinor;
+    params.variants = built.variants;
+  }
+
   if (form.images && form.images.length > 0) {
     params.images = form.images.map((image) => ({
       hash: image.hash,
@@ -420,10 +454,17 @@ export function buildSetListingParams(form: ListingForm): Record<string, unknown
   if (form.booking.enabled || form.mode === "slots") {
     params.booking = bookingBlock(form.booking.value);
   }
-  if (form.price.enabled) params.price = priceBlock(form.price.value);
+  if (form.price.enabled && !hasVariants) params.price = priceBlock(form.price.value);
+  if (hasVariants) {
+    const amount =
+      lowestMinor === undefined || variantExponent === undefined
+        ? ""
+        : minorToDecimal(lowestMinor, variantExponent);
+    params.price = priceBlock({ ...form.price.value, currency: variantCurrency, amount });
+  }
   const accepts = acceptsBlock(form.accepts);
   const takesMoney = accepts.some((entry) => entry.kind === "currency");
-  if (takesMoney && !form.price.enabled) {
+  if (takesMoney && !form.price.enabled && !hasVariants) {
     throw new ListingInputError(t("listing-accepts-money-needs-price"));
   }
   if (accepts.length > 0) params.accepts = accepts;

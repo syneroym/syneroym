@@ -4,7 +4,10 @@
 //! and valid format of the project's base categories, units, payment methods,
 //! and attributes.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::OnceLock,
+};
 
 use serde::Deserialize;
 
@@ -17,6 +20,14 @@ const MAX_CHOICE_LEN: usize = 64;
 /// carry a code that is not here; `IntentPayload::validate` checks only
 /// the shape of a code.
 pub const BASE_JSON: &str = include_str!("../taxonomy/base.json");
+
+/// The base taxonomy, parsed once. `None` is a build bug: the base file is
+/// checked by its own test, so a caller treats it as an internal error and
+/// never skips a check.
+pub fn base() -> Option<&'static Taxonomy> {
+    static BASE: OnceLock<Option<Taxonomy>> = OnceLock::new();
+    BASE.get_or_init(|| Taxonomy::parse(BASE_JSON).ok()).as_ref()
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -40,12 +51,12 @@ pub struct CategoryDef {
 pub struct AttributeDef {
     pub code: String,
     pub categories: Vec<String>,
-    pub value: AttributeValue,
+    pub value: AttributeType,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum AttributeValue {
+pub enum AttributeType {
     Choice {
         choices: Vec<String>,
     },
@@ -80,6 +91,12 @@ pub enum TaxonomyError {
 }
 
 impl Taxonomy {
+    /// The definition of one attribute code, or `None` when the taxonomy does
+    /// not know it.
+    pub fn attribute(&self, code: &str) -> Option<&AttributeDef> {
+        self.attributes.iter().find(|attribute| attribute.code == code)
+    }
+
     pub fn parse(json: &str) -> Result<Self, TaxonomyError> {
         let taxonomy: Self =
             serde_json::from_str(json).map_err(|err| TaxonomyError::Parse(err.to_string()))?;
@@ -201,17 +218,17 @@ fn validate_attributes(
 
 fn validate_attribute_value(
     attr_code: &str,
-    value: &AttributeValue,
+    value: &AttributeType,
     unit_set: &HashSet<&str>,
 ) -> Result<(), TaxonomyError> {
     match value {
-        AttributeValue::Choice { choices } => {
+        AttributeType::Choice { choices } => {
             if choices.is_empty() {
                 return Err(TaxonomyError::Empty(attr_code.to_string()));
             }
             check_codes("choice", choices, MAX_CHOICE_LEN)?;
         }
-        AttributeValue::Number { unit } => {
+        AttributeType::Number { unit } => {
             if let Some(u) = unit
                 && !unit_set.contains(u.as_str())
             {
@@ -221,7 +238,7 @@ fn validate_attribute_value(
                 });
             }
         }
-        AttributeValue::YesNo | AttributeValue::Text => {}
+        AttributeType::YesNo | AttributeType::Text => {}
     }
     Ok(())
 }

@@ -84,6 +84,12 @@ pub enum NotComplete {
     AtReceiver,
     SlotRequired,
     SlotNotOffered,
+    /// The offering has variants, so a tap must name one.
+    VariantRequired,
+    /// The tap names a variant the offering version does not hold.
+    VariantUnknown,
+    /// The tap names a variant, but the offering offers none.
+    VariantNotOffered,
     NoDealTerms,
     /// The offering names an extension this build does not know, so it cannot
     /// say what the owner's commitment would carry.
@@ -110,6 +116,9 @@ impl NotComplete {
             Self::AtReceiver => "at-receiver",
             Self::SlotRequired => "slot-required",
             Self::SlotNotOffered => "slot-not-offered",
+            Self::VariantRequired => "variant-required",
+            Self::VariantUnknown => "variant-unknown",
+            Self::VariantNotOffered => "variant-not-offered",
             Self::NoDealTerms => "no-deal-terms",
             Self::ExtensionUnknown => "extension-unknown",
             Self::OfferingNotActive => "offering-not-active",

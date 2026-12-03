@@ -9,7 +9,7 @@ use syneroym_roym_core::{
     intent::{
         self, AcceptEntry, Acceptance, AddressDisclosure, DEFAULT_INSTANT_CAP, GiveEntry,
         IntentKind, IntentPayload, IntentStatus, LocationTerms, OfferingDealTerms, OpenTo,
-        PaymentModel, Price, RelationshipTerms, ServiceLocation, WantTerms,
+        PaymentModel, Price, RelationshipTerms, ServiceLocation, Variant, WantTerms,
     },
     lang::LangTag,
     record::{Envelope, RECORD_INTENT, RecordDraft},
@@ -78,6 +78,8 @@ fn base_offering() -> IntentPayload {
         instant_cap: DEFAULT_INSTANT_CAP,
         deal_terms: Some(deal_terms()),
         images: Vec::new(),
+        attributes: Vec::new(),
+        variants: Vec::new(),
         service_record: None,
         want: None,
     }
@@ -100,6 +102,31 @@ pub(crate) fn offering_payload(model: PaymentModel) -> IntentPayload {
         payment_timing: Some(intent::PaymentTiming::AfterWork),
         ..deal_terms()
     });
+    payload
+}
+
+/// An offered shape with two variants: size M at EUR 12.00 and size L at
+/// EUR 13.00, with the price at the lowest.
+pub(crate) fn variant_offering() -> IntentPayload {
+    let mut payload = offering_payload(PaymentModel::Fixed);
+    payload.price.as_mut().expect("a price").amount_minor = Some(1_200);
+    let label = |body: &str| LocalText::plain(lang("en"), body);
+    payload.variants = vec![
+        Variant {
+            variant_id: "m".to_string(),
+            label: label("Size M"),
+            attributes: Vec::new(),
+            amount_minor: 1_200,
+            sku: None,
+        },
+        Variant {
+            variant_id: "l".to_string(),
+            label: label("Size L"),
+            attributes: Vec::new(),
+            amount_minor: 1_300,
+            sku: None,
+        },
+    ];
     payload
 }
 

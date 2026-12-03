@@ -109,8 +109,8 @@ pub enum TransactionError {
     #[error("an as-listed enquiry needs a intent_id")]
     AsListedNeedsOffering,
 
-    #[error("as_listed.variant is reserved and must be absent")]
-    VariantNotSupported,
+    #[error("as_listed.variant is not 1 to 32 characters of [a-z0-9-]")]
+    VariantUnknown,
 
     #[error("as_listed.slot.slot_id does not match the id derived from intent_id and the window")]
     SlotDiffers,
@@ -161,7 +161,7 @@ impl TransactionError {
         match self {
             Self::DescriptionRequired => Some("description-required"),
             Self::AsListedNeedsOffering => Some("as-listed-needs-offering"),
-            Self::VariantNotSupported => Some("variant-not-supported"),
+            Self::VariantUnknown => Some("variant-unknown"),
             Self::SlotDiffers => Some("slot-differs"),
             _ => None,
         }

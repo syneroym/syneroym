@@ -15,6 +15,8 @@ import { noisyPhotoPng } from './photo';
 // Story 70, the first part: Bob puts a photo on an offering, and Alice sees
 // it on her search result. The photo carries a GPS block; the browser
 // redraws it before the upload, so the bytes the node stores hold none.
+// Bob also sets the fabric and two sizes, so the record carries its attribute
+// values and its kinds.
 
 const SCRIPT = '20-roym-setup.sh';
 
@@ -70,10 +72,18 @@ test('Roym shop story: Bob adds a photo and Alice sees it', async ({ browser, pa
       await page.getByRole('button', { name: hubMessage('en', 'tab-listings') }).click();
       await page.locator('.listing-title-input').fill(listingTitle);
       await pickCategory(page.locator('.listing-categories-input'), 'clothing', 'en');
+      await page.locator('.listing-attribute-fabric').selectOption('cotton');
+      await page.locator('.listing-variant-add-btn').click();
+      await page.locator('.listing-variant-add-btn').click();
+      const kinds = page.locator('.listing-variant-row');
+      await kinds.nth(0).locator('.listing-variant-label').fill('Size M');
+      await kinds.nth(0).locator('.listing-variant-amount').fill('1200');
+      await kinds.nth(0).locator('.listing-variant-attribute-size').selectOption('m');
+      await kinds.nth(1).locator('.listing-variant-label').fill('Size L');
+      await kinds.nth(1).locator('.listing-variant-amount').fill('1300');
+      await kinds.nth(1).locator('.listing-variant-attribute-size').selectOption('l');
       await page.locator('.listing-address-input').fill(bob.addr);
       await page.locator('.listing-shop-address-input').fill(bob.shopAddr);
-      await page.locator('.block-price .block-enabled').check();
-      await page.locator('.price-amount-input').fill('1200');
       await page
         .locator('.listing-image-file')
         .setInputFiles({ name: 'noisy-photo.png', mimeType: 'image/png', buffer: noisyPhotoPng() });
@@ -102,7 +112,18 @@ test('Roym shop story: Bob adds a photo and Alice sees it', async ({ browser, pa
       const got = await rpcCall(page, 'intent.get', { intent_id: listingId });
       const envelope = JSON.parse(
         (got.result as { envelope: string }).envelope,
-      ) as { payload: { images: Array<{ hash: string }> } };
+      ) as {
+        payload: {
+          images: Array<{ hash: string }>;
+          attributes: Array<{ code: string; value: unknown }>;
+          variants: Array<{ variant_id: string; amount_minor: number }>;
+          price: { amount_minor: number };
+        };
+      };
+      expect(envelope.payload.attributes).toEqual([{ code: 'fabric', value: 'cotton' }]);
+      expect(envelope.payload.variants.map((v) => v.variant_id)).toEqual(['size-m', 'size-l']);
+      expect(envelope.payload.variants.map((v) => v.amount_minor)).toEqual([120000, 130000]);
+      expect(envelope.payload.price.amount_minor).toBe(120000);
       const bytes = await readOwnImage(page, envelope.payload.images[0].hash);
       // A real photo size: the browser's JPEG is over 200,000 bytes.
       expect(bytes.length).toBeGreaterThan(200_000);

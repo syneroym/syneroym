@@ -36,6 +36,8 @@ mod contract_images;
 mod contract_intents;
 #[path = "method_contract/contract_refusals.rs"]
 mod contract_refusals;
+#[path = "method_contract/contract_variants.rs"]
+mod contract_variants;
 #[path = "method_contract/shapes.rs"]
 mod shapes;
 #[path = "method_contract/shapes_catalog.rs"]

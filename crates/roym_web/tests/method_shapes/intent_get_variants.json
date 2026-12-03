@@ -1,0 +1,51 @@
+{
+  "accepts": [
+    {
+      "kind": "currency",
+      "methods": [
+        "string"
+      ],
+      "payee": "string"
+    }
+  ],
+  "attributes": [
+    {
+      "code": "string",
+      "value": "string"
+    }
+  ],
+  "categories": [
+    "string"
+  ],
+  "conversation_address": "string",
+  "intent_id": "string",
+  "kind": "offer",
+  "lang": "string",
+  "price": {
+    "amount_minor": "number",
+    "currency": "string",
+    "model": "string",
+    "tax_included": "boolean"
+  },
+  "shop_address": "string",
+  "slug": "string",
+  "status": "active",
+  "summary": "string",
+  "title": "string",
+  "variants": [
+    {
+      "amount_minor": "number",
+      "attributes": [
+        {
+          "code": "string",
+          "value": "string"
+        }
+      ],
+      "label": {
+        "lang": "string",
+        "text": "string"
+      },
+      "variant_id": "string"
+    }
+  ]
+}

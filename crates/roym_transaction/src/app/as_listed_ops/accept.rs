@@ -98,7 +98,7 @@ pub(crate) async fn auto_accept<H: AppHost>(
     let consent = AsListed {
         record_id: row.record_id.clone(),
         slot: row.slot.clone(),
-        variant: None,
+        variant: row.variant.clone(),
         valid_until_secs: row.valid_until_secs,
     };
     let built = match as_listed::terms_from_offering(&payload, &issuer, &consent, issued_at) {

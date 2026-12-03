@@ -4,8 +4,9 @@
 use serde_json::{Value, json};
 use syneroym_roym_core::{
     envelope::Response,
-    intent::{IntentError, IntentPayload, signed_payload_bytes},
+    intent::{IntentError, IntentPayload, attributes, signed_payload_bytes},
     record::MAX_PAYLOAD_BYTES,
+    taxonomy,
 };
 
 /// The refusals before anything is signed.
@@ -17,6 +18,16 @@ pub(crate) fn before_signing(payload: &IntentPayload, now: u64) -> Result<(), Re
         return Err(too_large(bytes));
     }
     Ok(())
+}
+
+/// The attribute type check runs on the owner's node only, before it signs.
+/// It is not part of [`before_signing`]: `intent.withdraw` goes through that
+/// function and must never refuse to take an offering down because this
+/// build's taxonomy changed.
+pub(crate) fn check_attribute_types(payload: &IntentPayload) -> Result<(), Response> {
+    let taxonomy = taxonomy::base()
+        .ok_or_else(|| Response::internal_error("the base taxonomy does not parse"))?;
+    attributes::check_types(payload, taxonomy).map_err(refusal)
 }
 
 /// The time rules run again with the signed envelope's issue time, so a clock
@@ -37,6 +48,12 @@ pub(crate) fn refusal(error: IntentError) -> Response {
     }
     if let Some(reason) = error.reason() {
         data.insert("reason".to_string(), json!(reason));
+    }
+    if let Some(attribute) = error.data_attribute() {
+        data.insert("attribute".to_string(), json!(attribute));
+    }
+    if let Some(variant) = error.data_variant() {
+        data.insert("variant".to_string(), json!(variant));
     }
     if data.is_empty() { response } else { response.with_data(Value::Object(data)) }
 }

@@ -34,6 +34,7 @@ export interface EnquiryData {
   as_listed?: {
     record_id?: string;
     slot?: { slot_id?: string; window?: { earliest_secs: number; latest_secs: number } };
+    variant?: string;
     valid_until_secs?: number;
   };
   categories?: string[];
@@ -128,7 +129,12 @@ export function renderEnquiry(data?: EnquiryData): HTMLElement {
     const listP = document.createElement("p");
     listP.className = "request-listing";
     listP.textContent = data.as_listed
-      ? t("request-agree-as-listed", { id: data.intent_id })
+      ? data.as_listed.variant
+        ? t("request-agree-as-listed-variant", {
+            id: data.intent_id,
+            variant: data.as_listed.variant,
+          })
+        : t("request-agree-as-listed", { id: data.intent_id })
       : t("request-listing", { id: data.intent_id });
     card.appendChild(listP);
   }
