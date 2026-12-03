@@ -68,7 +68,7 @@ async fn served_by_an_owner<H: AppHost>(host: &H, owners: &[image_ops::Owner], h
     let mut candidates: Vec<&image_ops::Owner> = owners.iter().collect();
     candidates.sort_by_key(|owner| !owner.shown);
     for owner in candidates.into_iter().take(MAX_SERVE_CHECKS) {
-        if owner_row_serves(host, &owner.intent_id, hash).await {
+        if owner_row_serves(host, &owner.owner_id, hash).await {
             return true;
         }
     }

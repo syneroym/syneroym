@@ -2,11 +2,8 @@ use std::cmp::Reverse;
 
 use serde_json::{Value, json};
 use syneroym_app_host::{
-    AppDataLayer, AppHost, AppSigning,
-    types::{
-        data_layer::{IndexType, RecordWriteValue},
-        signing::{Principal, RecordDraft},
-    },
+    AppDataLayer, AppHost,
+    types::data_layer::{IndexType, RecordWriteValue},
 };
 use syneroym_roym_core::{
     clock,
@@ -15,21 +12,20 @@ use syneroym_roym_core::{
     extension,
     intent::{self, IntentError, IntentKind, IntentPayload, IntentStatus, IntentVerdict},
     method::{
-        EnvelopeHistoryOutput, Reply, SiblingError, VerifyInput, call_sibling,
+        EnvelopeHistoryOutput, Reply, VerifyInput,
         catalog::{IntentGetOutput, IntentKeyInput},
-        profile::{ProfileGetInput, ProfileRecord},
         verify_with,
     },
     paging,
-    person::ProfilePayload,
     record::{Envelope, RECORD_INTENT},
     safety::{self, Admission},
-    services,
     signing::{self, CertificateError},
 };
 
 use super::{
     INTENT_HISTORY, INTENTS, PUBLICATIONS, ensure_coll, ensure_intents, idx, image_ops, limits,
+    profile_addresses::addresses_from_profile,
+    signed_write::{self, resolve_principal_and_owner},
 };
 
 mod checks;
@@ -72,64 +68,6 @@ async fn load_intent_row<H: AppHost>(
         Some(r) => serde_json::from_slice(&r.payload).map(Some).map_err(|e| e.to_string()),
         None => Ok(None),
     }
-}
-
-/// The person's own addresses, read from their `profile` record through the
-/// declared `catalog -> profile` dependency.
-struct ProfileAddresses {
-    conversation: String,
-    shop: Option<String>,
-}
-
-async fn addresses_from_profile<H: AppHost>(host: &H) -> Result<Option<ProfileAddresses>, String> {
-    let profile_res = call_sibling::<_, ProfileGetInput, Option<ProfileRecord>>(
-        host,
-        services::PROFILE,
-        "profile.get",
-        &ProfileGetInput::default(),
-    )
-    .await;
-    let maybe_record = match profile_res {
-        Ok(rec) => rec,
-        Err(SiblingError::Refused(_)) => return Ok(None),
-        Err(SiblingError::Transport(e) | SiblingError::BadReply(e)) => return Err(e),
-    };
-    let Some(record) = maybe_record else { return Ok(None) };
-    let env = Envelope::from_json(&record.envelope).map_err(|e| e.to_string())?;
-    let payload: ProfilePayload = serde_json::from_value(env.payload).map_err(|e| e.to_string())?;
-    Ok(Some(ProfileAddresses {
-        conversation: payload.conversation_address,
-        shop: payload.shop_address,
-    }))
-}
-
-async fn resolve_principal_and_owner<H: AppHost>(
-    host: &H,
-    now: u64,
-) -> Result<(Principal, String), Response> {
-    let owner = match signing::owner_did(host).await {
-        Ok(o) => o,
-        Err(CertificateError::NoOwner) => {
-            return Err(Response::invalid_params("this installation has no recorded owner"));
-        }
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    let (principal, _master) = match signing::person_principal(host, now).await {
-        Ok(res) => res,
-        Err(CertificateError::NotEnrolled) => {
-            return Err(Response::invalid_params("signing-not-enrolled"));
-        }
-        Err(CertificateError::Expired(t)) => {
-            return Err(Response::invalid_params(format!("signing-certificate-expired at {t}")));
-        }
-        Err(CertificateError::Stale { installed_for, current }) => {
-            return Err(Response::invalid_params(format!(
-                "signing-certificate-stale: {installed_for} vs {current}"
-            )));
-        }
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    Ok((principal, owner))
 }
 
 async fn check_and_prune_publication_limits<H: AppHost>(
@@ -176,49 +114,6 @@ async fn check_and_prune_publication_limits<H: AppHost>(
         return Err(Response::internal_error(e.to_string()));
     }
     Ok(())
-}
-
-async fn sign_offering_draft<H: AppHost>(
-    host: &H,
-    payload: &IntentPayload,
-    supersedes: Option<String>,
-    principal: Principal,
-    owner: &str,
-) -> Result<(String, String, u64), Response> {
-    let payload_json = match serde_json::to_string(payload) {
-        Ok(s) => s,
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    let draft = RecordDraft {
-        version: intent::INTENT_VERSION,
-        record_type: RECORD_INTENT.to_string(),
-        subject: payload.intent_id.clone(),
-        payload: payload_json,
-        expires_at_secs: None,
-        supersedes,
-    };
-    let envelope_json = match AppSigning::sign_record(host, draft, principal).await {
-        Ok(j) => j,
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    let envelope = match Envelope::from_json(&envelope_json) {
-        Ok(e) => e,
-        Err(e) => {
-            return Err(Response::internal_error(format!(
-                "the host returned an envelope this build cannot parse: {e}"
-            )));
-        }
-    };
-    if envelope.issuer != owner {
-        return Err(Response::internal_error(
-            "the host signed under an issuer this service did not ask for",
-        ));
-    }
-    let record_id = match envelope.record_id() {
-        Ok(id) => id,
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    Ok((envelope_json, record_id, envelope.issued_at_secs))
 }
 
 async fn persist_offering_records<H: AppHost>(
@@ -349,15 +244,28 @@ async fn write_version<H: AppHost>(
         return Err(Response::internal_error(e));
     }
 
-    let (envelope_json, record_id, issued_at_secs) =
-        sign_offering_draft(host, &payload, supersedes, principal, &owner).await?;
-    checks::after_signing(&payload, issued_at_secs)?;
+    let payload_json =
+        serde_json::to_string(&payload).map_err(|e| Response::internal_error(e.to_string()))?;
+    let signed = signed_write::sign_draft(
+        host,
+        signed_write::NewRecord {
+            record_type: RECORD_INTENT,
+            version: intent::INTENT_VERSION,
+            subject: payload.intent_id.clone(),
+            payload_json,
+            supersedes,
+        },
+        principal,
+        &owner,
+    )
+    .await?;
+    checks::after_signing(&payload, signed.issued_at_secs)?;
 
     persist_offering_records(
         host,
         &payload,
-        &record_id,
-        envelope_json,
+        &signed.record_id,
+        signed.envelope_json,
         next_count,
         count_publication,
         now,
@@ -372,7 +280,11 @@ async fn write_version<H: AppHost>(
         )));
     }
 
-    Ok(IntentWriteOutput { intent_id: payload.intent_id, record_id, version_count: next_count })
+    Ok(IntentWriteOutput {
+        intent_id: payload.intent_id,
+        record_id: signed.record_id,
+        version_count: next_count,
+    })
 }
 
 /// The signed payload a stored row points at.

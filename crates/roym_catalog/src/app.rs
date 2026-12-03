@@ -99,4 +99,6 @@ pub(crate) mod backup;
 pub(crate) mod image_ops;
 pub(crate) mod intent_ops;
 pub(crate) mod limits;
+pub(crate) mod profile_addresses;
 pub(crate) mod shop_ops;
+pub(crate) mod signed_write;

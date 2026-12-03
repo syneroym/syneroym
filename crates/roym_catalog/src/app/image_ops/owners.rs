@@ -36,9 +36,9 @@ pub(crate) async fn add_owners<H: AppHost>(
 ) -> Result<(), String> {
     for hash in hashes {
         let Some(mut row) = read_row(host, hash).await? else { continue };
-        match row.owners.iter_mut().find(|o| o.intent_id == intent_id) {
+        match row.owners.iter_mut().find(|o| o.owner_id == intent_id) {
             Some(owner) => owner.shown = shown,
-            None => row.owners.push(Owner { intent_id: intent_id.to_string(), shown }),
+            None => row.owners.push(Owner { owner_id: intent_id.to_string(), shown }),
         }
         put_row(host, INTENT_IMAGES, hash, &row).await?;
     }
@@ -54,7 +54,7 @@ pub(crate) async fn remove_owners<H: AppHost>(
 ) -> Result<(), String> {
     for hash in hashes {
         let Some(mut row) = read_row(host, hash).await? else { continue };
-        row.owners.retain(|o| o.intent_id != intent_id);
+        row.owners.retain(|o| o.owner_id != intent_id);
         if !row.owners.is_empty() || part_row_exists(host, hash).await? {
             put_row(host, INTENT_IMAGES, hash, &row).await?;
             continue;
