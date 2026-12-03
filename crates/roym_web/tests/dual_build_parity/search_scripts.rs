@@ -328,7 +328,9 @@ async fn scenario_316_directory_finds_an_offering_by_its_shop_name_in_another_sc
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    let name = "राम किराना";
+    // The precomposed qa (U+0958) changes under NFC, so a normalizing store
+    // would not return these exact bytes.
+    let name = "राम \u{0958}\u{093F}\u{0930}\u{093E}\u{0928}\u{093E}";
 
     let (sf_w, sf_n) = both_rpc(
         &h,
@@ -358,7 +360,7 @@ async fn scenario_316_directory_finds_an_offering_by_its_shop_name_in_another_sc
     assert_eq!(pw, pn, "publish with a storefront parity");
     let intent_id = pw["result"]["intent_id"].as_str().unwrap().to_string();
 
-    let (sw, sn) = both_rpc(&h, "directory.search", json!({ "text": "ram kirana" })).await;
+    let (sw, sn) = both_rpc(&h, "directory.search", json!({ "text": "ram qirana" })).await;
     assert_eq!(sw, sn);
     assert!(
         extract_hit_ids(&sw).contains(&intent_id),
@@ -368,4 +370,77 @@ async fn scenario_316_directory_finds_an_offering_by_its_shop_name_in_another_sc
     let (get, _) = both_rpc(&h, "storefront.get", json!({})).await;
     let value: Value = serde_json::from_str(get["result"]["envelope"].as_str().unwrap()).unwrap();
     assert_eq!(value["payload"]["name"], name, "the name is stored as written");
+
+    let (pubw, pubn) = both_rpc(&h, "directory.publications", json!({})).await;
+    assert_eq!(pubw, pubn);
+    assert_eq!(
+        pubw["result"]["publications"][0]["shop_name"], name,
+        "the directory keeps the name's exact bytes"
+    );
+}
+
+#[tokio::test]
+async fn scenario_317_publish_to_source_sends_the_shop_name_parity() {
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    enrol_signing(&h, "catalog").await;
+    let name = "राम किराना";
+
+    let (sfw, sfn) = both_rpc(
+        &h,
+        "storefront.set",
+        json!({
+            "name": name,
+            "lang": "hi",
+            "shop_address": did_for_service("catalog"),
+        }),
+    )
+    .await;
+    assert_eq!(sfw, sfn, "storefront.set parity");
+
+    let (id, _, _) = set_and_get(&h, full_offering_params("source-shop-name", "किराना")).await;
+    let (pw, pn) = both_rpc(
+        &h,
+        "directory.publish-to-source",
+        json!({ "source": "did:key:hForeignWire", "intent_id": id }),
+    )
+    .await;
+    assert_eq!(stripped(&pw), stripped(&pn), "publish-to-source parity");
+    assert!(pw["result"]["record_id"].is_string(), "the publish reached the source: {pw}");
+
+    let (pubw, pubn) = both_rpc(&h, "directory.publications", json!({})).await;
+    assert_eq!(pubw, pubn);
+    assert_eq!(
+        pubw["result"]["publications"][0]["shop_name"], name,
+        "the source keeps the name that travelled with the publish"
+    );
+
+    let (sw, sn) = both_rpc(&h, "directory.search", json!({ "text": "ram kirana" })).await;
+    assert_eq!(sw, sn);
+    assert!(extract_hit_ids(&sw).contains(&id), "the name finds the offering at the source: {sw}");
+}
+
+#[tokio::test]
+async fn scenario_318_publish_to_source_with_no_storefront_sends_none_parity() {
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    enrol_signing(&h, "catalog").await;
+
+    let (id, _, _) =
+        set_and_get(&h, full_offering_params("source-without-storefront", "No storefront")).await;
+    let (pw, pn) = both_rpc(
+        &h,
+        "directory.publish-to-source",
+        json!({ "source": "did:key:hForeignWire", "intent_id": id }),
+    )
+    .await;
+    assert_eq!(stripped(&pw), stripped(&pn));
+    assert!(pw["result"]["record_id"].is_string(), "the publish succeeds: {pw}");
+
+    let (pubw, pubn) = both_rpc(&h, "directory.publications", json!({})).await;
+    assert_eq!(pubw, pubn);
+    assert!(
+        pubw["result"]["publications"][0].get("shop_name").is_none(),
+        "no storefront sends no name: {pubw}"
+    );
 }

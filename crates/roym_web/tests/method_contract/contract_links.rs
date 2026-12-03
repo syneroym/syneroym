@@ -4,13 +4,17 @@
 use serde_json::{Value, json};
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
+    backup::Bundle,
     intent::{self, IntentKind, IntentPayload},
+    record::RECORD_INTENT,
     services,
 };
 use syneroym_signed_record::{Envelope, RecordDraft};
 
 use super::{
-    fixtures::{both_rpc, enrol_signing, env, full_offering_params, set_and_get},
+    fixtures::{
+        both_rpc, enrol_signing, env, full_offering_params, resign_bundle, set_and_get, wall_now,
+    },
     helpers::{Harness, anon_wire_caller, harness},
 };
 
@@ -186,23 +190,85 @@ async fn shop_resolve_refuses_a_text_that_is_not_a_link() {
     assert_eq!(w, n);
 }
 
+/// An offering whose link `check_links` refuses for every status: the relation
+/// `sponsored` is not one this build knows.
+fn hand_signed_link_payload(h: &Harness, slug: &str) -> Value {
+    let intent_id =
+        intent::derive_intent_id(&h.owner_did, IntentKind::Offer, slug).expect("an intent id");
+    json!({
+        "intent_id": intent_id,
+        "kind": "offer",
+        "slug": slug,
+        "title": "Cotton kurta",
+        "summary": "Handloom cotton.",
+        "lang": "en",
+        "conversation_address": "did:key:zListingOwnerConv",
+        "shop_address": "did:key:zRoymcatalog",
+        "status": "active",
+        "links": [link("sponsored", &other_link(), Some("did:key:zOtherShop"))],
+    })
+}
+
+fn sign_owner_intent(h: &Harness, payload: Value, now: u64) -> String {
+    let subject = payload["intent_id"].as_str().expect("an intent id").to_string();
+    let draft = RecordDraft {
+        version: intent::INTENT_VERSION,
+        record_type: RECORD_INTENT.to_string(),
+        subject,
+        payload,
+        expires_at_secs: None,
+        supersedes: None,
+    };
+    let (mut envelope, bytes) =
+        Envelope::unsigned(draft, h.owner_did.clone(), None, now).expect("unsigned");
+    let signature = z32::encode(&h.owner.sign(&bytes).to_bytes());
+    envelope.attach_signature(signature).expect("signature");
+    envelope.to_json().expect("json")
+}
+
 #[tokio::test]
 async fn withdraw_does_not_run_the_link_checks() {
     let h = harness().await;
     enrol_signing(&h, "catalog").await;
-    let target = save_simple(&h, "withdrawn-target", None).await;
-    let mut params = full_offering_params("withdraw-linker", "Withdraw linker");
-    params["links"] = json!([link("related", &own_link(&h, &target), None)]);
-    let (id, gw, _) = set_and_get(&h, params).await;
-    assert!(gw["result"]["record_id"].is_string());
+    let now = wall_now();
+    let payload = hand_signed_link_payload(&h, "withdraw-linker");
+    let intent_id = payload["intent_id"].as_str().unwrap().to_string();
+    let envelope = sign_owner_intent(&h, payload, now);
+    let record_id =
+        Envelope::from_json(&envelope).expect("envelope").record_id().expect("record id");
 
-    // The target is withdrawn first: a link check on withdraw would now
-    // refuse to take the linking offering down.
-    let (w, n) = both_rpc(&h, "intent.withdraw", json!({ "intent_id": target })).await;
-    assert!(w["result"]["record_id"].is_string(), "target withdraw: {w}");
-    assert_eq!(w, n);
-    let (w, n) = both_rpc(&h, "intent.withdraw", json!({ "intent_id": id })).await;
-    assert!(w["result"]["record_id"].is_string(), "linker withdraw: {w}");
+    // Import, so an offering the owner's node would refuse to save still
+    // exists and can be withdrawn.
+    let (exported, _) = both_rpc(&h, "catalog.export", json!({})).await;
+    let mut bundle: Bundle = serde_json::from_value(exported["result"].clone()).expect("a bundle");
+    let schema = bundle.manifest.sections["intents"].schema_version;
+    let rows = vec![json!({
+        "id": intent_id,
+        "payload": {
+            "envelope": envelope,
+            "record_id": record_id,
+            "intent_id": intent_id,
+            "kind": "offer",
+            "slug": "withdraw-linker",
+            "status": "active",
+            "updated_at_secs": now,
+            "version_count": 1,
+            "image_hashes": []
+        }
+    })];
+    let digest = Bundle::digest(schema, &rows).expect("a digest");
+    bundle.sections.insert("intents".to_string(), rows);
+    bundle.manifest.sections.insert("intents".to_string(), digest);
+    resign_bundle(&mut bundle, &h.owner, now);
+
+    let (imported, imported_native) =
+        both_rpc(&h, "catalog.import", json!({ "bundle": bundle })).await;
+    assert!(imported["result"].is_object(), "import: {imported}");
+    assert_eq!(imported, imported_native);
+
+    // A link check on withdraw would answer `link-relation` here.
+    let (w, n) = both_rpc(&h, "intent.withdraw", json!({ "intent_id": intent_id })).await;
+    assert!(w["result"].is_object(), "withdraw refused: {w}");
     assert_eq!(w, n);
 }
 

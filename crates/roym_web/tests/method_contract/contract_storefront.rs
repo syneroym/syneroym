@@ -116,6 +116,23 @@ fn other_persons_storefront(name: &str) -> String {
     envelope.to_json().expect("json")
 }
 
+/// The owner's storefront signed at a record version this build does not know.
+fn owner_storefront_of_version(h: &Harness, version: u32, name: &str) -> String {
+    let draft = RecordDraft {
+        version,
+        record_type: "storefront".to_string(),
+        subject: h.owner_did.clone(),
+        payload: json!({ "name": name, "lang": "en", "shop_address": "did:key:zRoymcatalog" }),
+        expires_at_secs: None,
+        supersedes: None,
+    };
+    let (mut envelope, bytes) =
+        Envelope::unsigned(draft, h.owner_did.clone(), None, wall_now()).expect("env");
+    let signature = z32::encode(&h.owner.sign(&bytes).to_bytes());
+    envelope.attach_signature(signature).expect("a signature");
+    envelope.to_json().expect("json")
+}
+
 #[tokio::test]
 async fn a_storefront_set_and_get_round_trip() {
     let h = harness().await;
@@ -242,19 +259,60 @@ async fn an_unstored_storefront_image_is_refused() {
     assert_eq!(w, n);
 }
 
+fn translated(text: &str) -> Value {
+    let translations: Vec<Value> =
+        ["hi", "fr", "de", "es"].iter().map(|lang| json!({ "lang": lang, "text": text })).collect();
+    json!({ "lang": "en", "text": text, "translations": translations })
+}
+
+fn long_id(collection: usize, index: usize) -> String {
+    format!("int_{collection:02x}{index:02x}{}", "e".repeat(72))
+}
+
 #[tokio::test]
 async fn a_storefront_over_the_signed_limit_is_refused() {
     let h = harness().await;
     enrol_signing(&h, "catalog").await;
     let mut params = storefront_params("Shop");
-    params["collections"] = json!([{
-        "name": { "lang": "en", "text": "Long" },
-        "intent_ids": (0..32)
-            .map(|i| format!("int_{i}{}", "a".repeat(2_200)))
-            .collect::<Vec<_>>(),
-    }]);
+    params["name"] = json!("n".repeat(128));
+    params["about"] = translated(&"a".repeat(2_048));
+    params["images"] = json!(
+        (0..8)
+            .map(|i| json!({
+                "hash": format!("{i:064x}"),
+                "media_type": "image/jpeg",
+                "width": 1,
+                "height": 1,
+                "bytes": 1,
+                "thumb_hash": format!("{:064x}", i + 1000),
+                "alt": "c".repeat(512),
+                "lang": "en",
+            }))
+            .collect::<Vec<_>>()
+    );
+    params["collections"] =
+        json!((0..16)
+        .map(|collection| json!({
+            "name": translated(&"b".repeat(64)),
+            "intent_ids": (0..32).map(|index| long_id(collection, index)).collect::<Vec<_>>(),
+        }))
+        .collect::<Vec<_>>());
+    params["featured"] =
+        json!((0..8).map(|i| format!("int_ff{i:02x}{}", "f".repeat(72))).collect::<Vec<_>>());
+
     let (w, n) = both_rpc(&h, "storefront.set", params).await;
     assert_eq!(code(&w), "storefront-too-large");
+    assert_eq!(w, n);
+}
+
+#[tokio::test]
+async fn an_id_over_the_link_limit_is_refused() {
+    let h = harness().await;
+    enrol_signing(&h, "catalog").await;
+    let mut params = storefront_params("Shop");
+    params["featured"] = json!([format!("int_{}", "a".repeat(77))]);
+    let (w, n) = both_rpc(&h, "storefront.set", params).await;
+    assert_eq!(code(&w), "featured-shape");
     assert_eq!(w, n);
 }
 
@@ -540,6 +598,17 @@ async fn shop_resolve_answers_not_found_for_each_hidden_case() {
         resolve_call(&fresh, json!({ "link": "roym:did:key:zNobody/intent/int_any" })).await;
     assert_eq!(code(&w), "record-not-found");
     assert_eq!(w, n);
+
+    // An enrolled owner with no offerings and no storefront: the missing
+    // collection must not surface as `internal_error`.
+    let bare = harness().await;
+    enrol_signing(&bare, "catalog").await;
+    let owner = bare.owner_did.clone();
+    for link in [format!("roym:{owner}/intent/int_any"), format!("roym:{owner}/storefront/main")] {
+        let (w, n) = resolve_call(&bare, json!({ "link": link })).await;
+        assert_eq!(code(&w), "record-not-found", "for {link}: {w}");
+        assert_eq!(w, n);
+    }
 }
 
 // ----------------------------------------------------- directory shop name
@@ -616,7 +685,7 @@ async fn an_older_storefront_does_not_replace_a_newer_name() {
 
 #[tokio::test]
 async fn a_republish_of_the_same_version_with_a_new_shop_name_is_not_rate_limited() {
-    let h = harness().await;
+    let h = harness_with_system_clock().await;
     enrol_signing(&h, "catalog").await;
     ensure_synorg(&h).await;
     both_rpc(&h, "directory.set-limits", json!({ "window_secs": 86_400, "max_per_window": 1 }))
@@ -635,6 +704,47 @@ async fn a_republish_of_the_same_version_with_a_new_shop_name_is_not_rate_limite
     let (w, _) = publish(&h, &envelope, Some(&second)).await;
     assert!(!is_err(&w, -32602), "a same-version republish spends no budget: {w}");
     assert_eq!(publication_name(&h).await.as_deref(), Some("Second name"));
+}
+
+#[tokio::test]
+async fn a_same_version_republish_without_a_newer_storefront_spends_the_budget() {
+    let h = harness().await;
+    enrol_signing(&h, "catalog").await;
+    ensure_synorg(&h).await;
+    both_rpc(&h, "directory.set-limits", json!({ "window_secs": 86_400, "max_per_window": 1 }))
+        .await;
+
+    save_storefront(&h, storefront_params("Name")).await;
+    let storefront = storefront_envelope(&h).await.unwrap();
+    let (_, gw, _) =
+        set_and_get(&h, full_offering_params("plain-republish", "Plain republish")).await;
+    let envelope = gw["result"]["envelope"].as_str().unwrap().to_string();
+    let (w, _) = publish(&h, &envelope, Some(&storefront)).await;
+    assert!(!is_err(&w, -32602), "{w}");
+
+    let (w, n) = publish(&h, &envelope, None).await;
+    assert_eq!(w["error"]["data"]["admission"], "rate-limited", "{w}");
+    assert_eq!(n["error"]["data"]["admission"], "rate-limited", "{n}");
+}
+
+#[tokio::test]
+async fn a_storefront_this_build_cannot_read_does_not_block_the_publish() {
+    let h = harness().await;
+    enrol_signing(&h, "catalog").await;
+    ensure_synorg(&h).await;
+    save_storefront(&h, storefront_params("Kept name")).await;
+    let stored = storefront_envelope(&h).await.unwrap();
+    let (_, gw, _) =
+        set_and_get(&h, full_offering_params("unreadable-storefront", "Offering")).await;
+    let envelope = gw["result"]["envelope"].as_str().unwrap().to_string();
+    publish(&h, &envelope, Some(&stored)).await;
+    assert_eq!(publication_name(&h).await.as_deref(), Some("Kept name"));
+
+    let newer = owner_storefront_of_version(&h, 2, "Version two");
+    let (w, n) = publish(&h, &envelope, Some(&newer)).await;
+    assert!(!is_err(&w, -32602), "a version this build cannot read must not block: {w}");
+    assert_eq!(w, n);
+    assert_eq!(publication_name(&h).await.as_deref(), Some("Kept name"));
 }
 
 #[tokio::test]
