@@ -1,0 +1,243 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { activate } from "../i18n/i18n";
+import { RpcError } from "../rpc";
+import { stubRpc, type RecordedCall } from "../testing/stub-rpc";
+import { listingErrorText } from "./editor_parts";
+import { storefrontEditor } from "./storefront_editor";
+
+interface Row {
+  intent_id: string;
+  slug: string;
+  title: string;
+  status: string;
+}
+
+function rows(count: number): Row[] {
+  return Array.from({ length: count }, (_, at) => ({
+    intent_id: `int_${at}`,
+    slug: `listing-${at}`,
+    title: `Listing ${at}`,
+    status: "active",
+  }));
+}
+
+function handle() {
+  return (opts: {
+    list?: Row[];
+    saved?: { payload: Record<string, unknown> } | null;
+    onSet?: (params: Record<string, unknown>) => unknown;
+  } = {}) =>
+    ({
+      "storefront.get": () =>
+        opts.saved ? { envelope: JSON.stringify(opts.saved) } : null,
+      "intent.list": () => ({ intents: opts.list ?? [] }),
+      "storefront.set": (params: Record<string, unknown>) =>
+        opts.onSet ? opts.onSet(params) : { record_id: "rec_1", version_count: 1 },
+    }) satisfies Parameters<typeof stubRpc>[0];
+}
+
+function editor() {
+  const panel = storefrontEditor(async () => undefined);
+  return panel;
+}
+
+function setParams(calls: RecordedCall[]): Record<string, unknown> | undefined {
+  return calls.find((c) => c.method === "storefront.set")?.params;
+}
+
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  await activate("en");
+});
+
+describe("the shop panel", () => {
+  it("draws the note that says who may see the shop", async () => {
+    stubRpc(handle()({ list: [] }));
+    const panel = editor();
+    await panel.load();
+    expect(panel.element.querySelector(".listing-active-note")?.textContent).toContain(
+      "shop address",
+    );
+  });
+
+  it("offers only active listings, and asks for a shop-sized page", async () => {
+    const calls = stubRpc(handle()({ list: rows(2) }));
+    const panel = editor();
+    await panel.load();
+    const ask = calls.find((c) => c.method === "intent.list");
+    expect(ask?.params).toEqual({ status: "active", limit: 500 });
+    expect(panel.element.querySelectorAll(".storefront-featured-listing")).toHaveLength(2);
+  });
+
+  it("notes that a full page was cut at 500", async () => {
+    stubRpc(handle()({ list: rows(500) }));
+    const panel = editor();
+    await panel.load();
+    expect(panel.element.querySelector(".storefront-list-note")?.textContent).toContain("500");
+  });
+
+  it("loads a saved storefront into the fields", async () => {
+    const payload = {
+      name: "बॉब के कुर्ते",
+      lang: "hi",
+      about: { lang: "hi", text: "A stall of cotton kurtas." },
+      images: [
+        {
+          hash: "a".repeat(64),
+          media_type: "image/jpeg",
+          width: 2,
+          height: 2,
+          bytes: 50,
+          thumb_hash: "b".repeat(64),
+          alt: "The stall",
+          lang: "hi",
+        },
+      ],
+      collections: [{ name: { lang: "hi", text: "Summer" }, intent_ids: ["int_1"] }],
+      featured: ["int_1"],
+    };
+    stubRpc(handle()({ list: rows(2), saved: { payload } }));
+    const panel = editor();
+    await panel.load();
+    expect(panel.element.querySelector<HTMLInputElement>(".storefront-name")?.value).toBe(
+      "बॉब के कुर्ते",
+    );
+    expect(panel.element.querySelector<HTMLSelectElement>(".storefront-lang")?.value).toBe("hi");
+    expect(panel.element.querySelector<HTMLTextAreaElement>(".storefront-about")?.value).toBe(
+      "A stall of cotton kurtas.",
+    );
+    expect(panel.element.querySelectorAll(".listing-image-row")).toHaveLength(1);
+    const section = panel.element.querySelector(".storefront-section")!;
+    expect(section.querySelector<HTMLInputElement>(".storefront-section-name")?.value).toBe(
+      "Summer",
+    );
+    expect(
+      [...section.querySelectorAll<HTMLInputElement>(".storefront-section-listing")]
+        .filter((box) => box.checked)
+        .map((box) => box.value),
+    ).toEqual(["int_1"]);
+    expect(
+      [...panel.element.querySelectorAll<HTMLInputElement>(".storefront-featured-listing")]
+        .filter((box) => box.checked)
+        .map((box) => box.value),
+    ).toEqual(["int_1"]);
+  });
+
+  it("saves the name, language, about, sections in order and featured", async () => {
+    const calls = stubRpc(handle()({ list: rows(3) }));
+    const panel = editor();
+    await panel.load();
+
+    panel.element.querySelector<HTMLInputElement>(".storefront-name")!.value = "Bob's kurtas";
+    panel.element.querySelector<HTMLSelectElement>(".storefront-lang")!.value = "hi";
+    panel.element.querySelector<HTMLTextAreaElement>(".storefront-about")!.value = "Cotton only.";
+
+    panel.element.querySelector<HTMLButtonElement>(".storefront-section-add")!.click();
+    const section = panel.element.querySelector<HTMLElement>(".storefront-section")!;
+    section.querySelector<HTMLInputElement>(".storefront-section-name")!.value = "Summer";
+    const boxes = section.querySelectorAll<HTMLInputElement>(".storefront-section-listing");
+    boxes[2].checked = true;
+    boxes[0].checked = true;
+
+    const featured = panel.element.querySelectorAll<HTMLInputElement>(
+      ".storefront-featured-listing",
+    );
+    featured[1].checked = true;
+
+    panel.element.querySelector<HTMLButtonElement>(".storefront-save")!.click();
+    await vi.waitFor(() => expect(setParams(calls)).toBeDefined());
+
+    expect(setParams(calls)).toEqual({
+      name: "Bob's kurtas",
+      lang: "hi",
+      about: { lang: "hi", text: "Cotton only." },
+      images: [],
+      collections: [
+        {
+          name: { lang: "hi", text: "Summer" },
+          intent_ids: ["int_0", "int_2"],
+        },
+      ],
+      featured: ["int_1"],
+    });
+  });
+
+  it("saves the images it loaded", async () => {
+    const image = {
+      hash: "a".repeat(64),
+      media_type: "image/jpeg",
+      width: 2,
+      height: 2,
+      bytes: 50,
+      thumb_hash: "b".repeat(64),
+      alt: "",
+    };
+    const calls = stubRpc(handle()({ list: [], saved: { payload: { name: "Shop", lang: "en", images: [image] } } }));
+    const panel = editor();
+    await panel.load();
+    panel.element.querySelector<HTMLButtonElement>(".storefront-save")!.click();
+    await vi.waitFor(() => expect(setParams(calls)).toBeDefined());
+    expect(setParams(calls)?.images).toEqual([image]);
+  });
+
+  it("Add section and Remove add and drop a section", async () => {
+    stubRpc(handle()({ list: rows(1) }));
+    const panel = editor();
+    await panel.load();
+    const add = panel.element.querySelector<HTMLButtonElement>(".storefront-section-add")!;
+    add.click();
+    add.click();
+    expect(panel.element.querySelectorAll(".storefront-section")).toHaveLength(2);
+    panel.element.querySelector<HTMLButtonElement>(".storefront-section-remove")!.click();
+    expect(panel.element.querySelectorAll(".storefront-section")).toHaveLength(1);
+  });
+
+  it("refuses more than 8 featured before it calls the node", async () => {
+    const calls = stubRpc(handle()({ list: rows(9) }));
+    const panel = editor();
+    await panel.load();
+    for (const box of panel.element.querySelectorAll<HTMLInputElement>(
+      ".storefront-featured-listing",
+    )) {
+      box.checked = true;
+    }
+    panel.element.querySelector<HTMLButtonElement>(".storefront-save")!.click();
+    await vi.waitFor(() =>
+      expect(panel.element.querySelector(".storefront-save-result")?.textContent).not.toBe(""),
+    );
+    expect(panel.element.querySelector(".storefront-save-result")?.textContent).toContain(
+      "At most 8 featured listings",
+    );
+    expect(calls.some((c) => c.method === "storefront.set")).toBe(false);
+  });
+
+  it("shows a message for each refusal code", async () => {
+    const cases: Array<[string, string]> = [
+      ["storefront-name", "name of 1 to 128 bytes"],
+      ["storefront-intent-unknown", "not one of your active offerings"],
+      ["shop-address-required", "shop address"],
+    ];
+    for (const [code, words] of cases) {
+      stubRpc(
+        handle()({
+          list: [],
+          onSet: () => new RpcError(-32602, "refused", "Other", { code }),
+        }),
+      );
+      const panel = editor();
+      await panel.load();
+      panel.element.querySelector<HTMLInputElement>(".storefront-name")!.value = "Shop";
+      panel.element.querySelector<HTMLButtonElement>(".storefront-save")!.click();
+      await vi.waitFor(() =>
+        expect(panel.element.querySelector(".storefront-save-result")?.textContent).not.toBe(""),
+      );
+      expect(panel.element.querySelector(".storefront-save-result")?.textContent).toContain(words);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("names a link refusal in its own words", () => {
+    const err = new RpcError(-32602, "refused", "Other", { code: "link-unknown" });
+    expect(listingErrorText(err)).toContain("not one of your active offerings");
+  });
+});

@@ -402,13 +402,21 @@ describe("the listing screen, in Hindi", () => {
       version_count: 2,
     });
     stubRpc({
+      "storefront.get": () => ({
+        envelope: JSON.stringify({
+          record_id: "Zq-rec",
+          issuer: "did:key:zZqMe",
+          payload: { name: "Zq-shop", lang: "hi", about: { lang: "hi", text: "Zq-about" } },
+        }),
+      }),
       "intent.list": () => ({ intents: [row("active"), row("draft")] }),
       "availability.list": () => ({
         slots: [{ slot_id: "s1", start_secs: NOW, end_secs: NOW + 3600, capacity: 2 }],
       }),
     });
     const host = document.createElement("div");
-    await renderListings(host);
+    await renderListings(host, "did:key:zZqMe");
+    expect(host.querySelector(".storefront-editor")).not.toBeNull();
     const filter = host.querySelector<HTMLInputElement>(".listing-categories-input .picker-filter")!;
     filter.focus();
     filter.value = "bicycle";

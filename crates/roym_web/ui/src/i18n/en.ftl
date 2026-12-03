@@ -1114,3 +1114,30 @@ listing-error-image-type = That picture is not a JPEG, PNG or WebP.
 listing-error-image-too-large = That picture is too large. The limit is 2 MB.
 listing-error-image-metadata = That picture still carries location or other metadata. Choose it again so it is drawn again.
 listing-error-image-unknown = That image is not stored on this node. Add it again.
+
+## The shop
+
+shop-heading = Your shop
+shop-name = Shop name
+shop-about = About
+shop-language = Language
+shop-sections = Sections
+shop-section-add = Add section
+shop-section-remove = Remove
+shop-section-name = Section name
+shop-featured = Featured listings
+shop-save = Save shop
+shop-saved = Shop saved.
+shop-list-truncated = Showing the first { $count } listings.
+shop-error-featured-too-many = At most 8 featured listings.
+shop-error-name = A shop needs a name of 1 to 128 bytes.
+shop-error-intent-unknown = A section or a featured row names a listing that is not one of your active offerings.
+listing-links-heading = Related listings
+listing-link-add = Add a related listing
+listing-link-remove = Remove
+listing-link-relation-related = Related
+listing-link-relation-accessory = Accessory
+listing-link-relation-alternative = Alternative
+listing-link-relation-part-of = Part of
+listing-link-target = Related listing
+listing-error-link-unknown = A related listing is not one of your active offerings.

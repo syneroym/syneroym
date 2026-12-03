@@ -19,6 +19,8 @@ import { type VariantFormRow } from "../listings/variants";
 import { variantsSection } from "../listings/variants_section";
 import { acceptsSection } from "../listings/accepts_section";
 import { imagesSection } from "../listings/images_section";
+import { linksSection, type ListingOption } from "../listings/links_section";
+import { storefrontEditor } from "../listings/storefront_editor";
 import { activeNote, shopAddressField } from "../listings/shop_fields";
 import { buildVerifyBox } from "../listings/verify_box";
 import { cachedImage, rememberImage } from "../images/cache";
@@ -73,17 +75,20 @@ const DISCLOSURE_LABELS = new Map<string, string>([
   ["public", messageId("listing-disclosure-public")],
 ]);
 
-export async function renderListings(container: HTMLElement) {
+export async function renderListings(container: HTMLElement, did = "") {
   container.replaceChildren();
   const box = document.createElement("div");
   box.className = "listings-screen";
   box.appendChild(text("h2", t("listing-screen-title")));
 
+  const shop = storefrontEditor(() => reload());
+  box.appendChild(shop.element);
+
   const listHost = document.createElement("div");
   listHost.className = "listing-list";
   box.appendChild(listHost);
 
-  const editor = buildEditor(() => reload());
+  const editor = buildEditor(() => reload(), did, shop.activeListings);
   box.appendChild(editor.root);
 
   box.appendChild(buildVerifyBox());
@@ -106,7 +111,7 @@ export async function renderListings(container: HTMLElement) {
     }
   });
 
-  await reload();
+  await Promise.all([reload(), shop.load()]);
   container.appendChild(box);
 }
 
@@ -291,7 +296,11 @@ function publishToDirectory(listingId: string): HTMLElement {
   return wrap;
 }
 
-function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
+function buildEditor(
+  onSaved: () => Promise<void>,
+  ownerDid: string,
+  listings: () => ListingOption[],
+): { root: HTMLElement } {
   const root = document.createElement("div");
   root.className = "listing-editor";
   root.appendChild(text("h3", t("listing-editor-heading")));
@@ -388,6 +397,7 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
 
   const attributes = attributesSection();
   const variants = variantsSection(() => syncVariantPrice());
+  const links = linksSection(ownerDid, listings);
   const categories = categoryPicker({
     className: "listing-categories-input",
     max: 8,
@@ -414,6 +424,7 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
     field(t("listing-label-categories"), categories.root),
     attributes.element,
     variants.element,
+    links.element,
     field(t("listing-label-address"), address),
     shop.element,
     field(t("listing-label-status"), status),
@@ -684,6 +695,7 @@ function buildEditor(onSaved: () => Promise<void>): { root: HTMLElement } {
       },
       attributes: attributeValues,
       variants: variantRows,
+      links: links.read(),
       service_record: {
         enabled: serviceRecord.enabled.checked,
         value: {

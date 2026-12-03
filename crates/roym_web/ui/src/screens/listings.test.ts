@@ -37,6 +37,7 @@ describe("the listing list", () => {
 
   async function statusWords(...statuses: string[]): Promise<string[]> {
     stubRpc({
+      "storefront.get": () => null,
       "intent.list": () => ({ intents: statuses.map(row) }),
       "availability.list": () => ({ slots: [] }),
     });
@@ -58,7 +59,7 @@ describe("the listing list", () => {
 
   it("keeps the code as the option value and shows a word in the option", async () => {
     await activateWith("hi", { hi: async () => HINDI });
-    stubRpc({ "intent.list": () => ({ intents: [] }) });
+    stubRpc({ "storefront.get": () => null, "intent.list": () => ({ intents: [] }) });
     const host = document.createElement("div");
     await renderListings(host);
     const options = [...host.querySelectorAll<HTMLOptionElement>(".listing-editor select option")];
@@ -68,7 +69,7 @@ describe("the listing list", () => {
   });
 
   it("gives every option of the editor tables a Hindi word that differs from English", async () => {
-    stubRpc({ "intent.list": () => ({ intents: [] }) });
+    stubRpc({ "storefront.get": () => null, "intent.list": () => ({ intents: [] }) });
     async function labels(): Promise<string[]> {
       const host = document.createElement("div");
       await renderListings(host);
@@ -89,7 +90,7 @@ describe("the listing list", () => {
   });
 
   it("keeps the same three booking choices, outside the booking block", async () => {
-    stubRpc({ "intent.list": () => ({ intents: [] }) });
+    stubRpc({ "storefront.get": () => null, "intent.list": () => ({ intents: [] }) });
     const host = document.createElement("div");
     await renderListings(host);
     const mode = host.querySelector<HTMLSelectElement>(".listing-mode-select");
@@ -99,7 +100,7 @@ describe("the listing list", () => {
   });
 
   it("switches the booking block on and locks it while slots are picked", async () => {
-    stubRpc({ "intent.list": () => ({ intents: [] }) });
+    stubRpc({ "storefront.get": () => null, "intent.list": () => ({ intents: [] }) });
     const host = document.createElement("div");
     await renderListings(host);
     const mode = host.querySelector<HTMLSelectElement>(".listing-mode-select")!;
@@ -119,7 +120,7 @@ describe("the listing list", () => {
   });
 
   it("unit list starts at piece and has one option per unit with its label", async () => {
-    stubRpc({ "intent.list": () => ({ intents: [] }) });
+    stubRpc({ "storefront.get": () => null, "intent.list": () => ({ intents: [] }) });
     const host = document.createElement("div");
     await renderListings(host);
     const productBlock = host.querySelector(".block-product");
@@ -134,6 +135,7 @@ describe("the listing list", () => {
   it("sends the price and the accepted money in list order on save", async () => {
     let savedParams: Record<string, unknown> | undefined;
     stubRpc({
+      "storefront.get": () => null,
       "intent.list": () => ({ intents: [] }),
       "intent.set": (params) => {
         savedParams = params;
@@ -186,7 +188,7 @@ describe("the listing list", () => {
   });
 
   it("status select has class listing-status-select and translation rows add/remove/cap at 4", async () => {
-    stubRpc({ "intent.list": () => ({ intents: [] }) });
+    stubRpc({ "storefront.get": () => null, "intent.list": () => ({ intents: [] }) });
     const host = document.createElement("div");
     await renderListings(host);
 
@@ -220,6 +222,7 @@ describe("the listing list", () => {
 
   it("shows the cap line while a tap waits for a place", async () => {
     stubRpc({
+      "storefront.get": () => null,
       "intent.list": () => ({ intents: [row("active")] }),
       "deal.as-listed-status": () => ({
         instant_cap: 2,
@@ -238,6 +241,7 @@ describe("the listing list", () => {
   it("cancels each open instant agreement and counts only the ones that worked", async () => {
     const cancelled: string[] = [];
     stubRpc({
+      "storefront.get": () => null,
       "intent.list": () => ({ intents: [row("active")] }),
       "deal.as-listed-status": () => ({
         instant_cap: 5,
@@ -311,6 +315,7 @@ describe("listings and their images", () => {
   it("a row shows its first image", async () => {
     const { row, answer } = await rowWithImage();
     stubRpc({
+      "storefront.get": () => null,
       "intent.list": () => ({ intents: [row] }),
       "availability.list": () => ({ slots: [] }),
       "intent.image-get": () => answer,
@@ -327,6 +332,7 @@ describe("listings and their images", () => {
   it("a missing image shows image missing", async () => {
     const { row } = await rowWithImage();
     stubRpc({
+      "storefront.get": () => null,
       "intent.list": () => ({ intents: [row] }),
       "availability.list": () => ({ slots: [] }),
       "intent.image-get": () => {
@@ -342,12 +348,57 @@ describe("listings and their images", () => {
 
   it("the active note is shown", async () => {
     stubRpc({
+      "storefront.get": () => null,
       "intent.list": () => ({ intents: [] }),
       "availability.list": () => ({ slots: [] }),
     });
     const host = document.createElement("div");
     await renderListings(host);
     expect(host.querySelector(".listing-active-note")?.textContent).toContain("shop address");
+  });
+});
+
+describe("the listing editor with related listings", () => {
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await activate("en");
+  });
+
+  it("sends a link to one of the owner's own offerings", async () => {
+    let savedParams: Record<string, unknown> | undefined;
+    const first = {
+      intent_id: "l1",
+      slug: "Zq-slug",
+      title: "Zq-title",
+      status: "active",
+      record_id: "r1",
+      updated_at_secs: 1,
+      version_count: 2,
+    };
+    const second = { ...first, intent_id: "l2", slug: "Zq-slug2", title: "Zq-other" };
+    stubRpc({
+      "storefront.get": () => null,
+      "intent.list": () => ({ intents: [first, second] }),
+      "availability.list": () => ({ slots: [] }),
+      "intent.set": (params) => {
+        savedParams = params;
+        return { intent_id: "l1", record_id: "r1", version_count: 1 };
+      },
+    });
+    const host = document.createElement("div");
+    await renderListings(host, "did:key:zMe");
+    host.querySelector<HTMLInputElement>(".listing-title-input")!.value = "Zq-title";
+
+    host.querySelector<HTMLButtonElement>(".listing-link-add-btn")!.click();
+    const target = host.querySelector<HTMLSelectElement>(".listing-link-target")!;
+    target.value = "l2";
+    target.dispatchEvent(new Event("change"));
+
+    host.querySelector<HTMLButtonElement>(".save-listing")!.click();
+    await vi.waitFor(() => expect(savedParams).toBeDefined());
+    expect(savedParams?.links).toEqual([
+      { relation: "related", link: "roym:did:key:zMe/intent/l2" },
+    ]);
   });
 });
 
@@ -358,7 +409,7 @@ describe("the listing editor with kinds", () => {
   });
 
   it("turns the price on and makes the amount read-only when the first kind exists", async () => {
-    stubRpc({ "intent.list": () => ({ intents: [] }) });
+    stubRpc({ "storefront.get": () => null, "intent.list": () => ({ intents: [] }) });
     const host = document.createElement("div");
     await renderListings(host);
 
@@ -380,6 +431,7 @@ describe("the listing editor with kinds", () => {
   it("shows the number message and does not save a malformed number", async () => {
     let saves = 0;
     stubRpc({
+      "storefront.get": () => null,
       "intent.list": () => ({ intents: [] }),
       "intent.set": () => {
         saves += 1;
@@ -403,7 +455,7 @@ describe("the listing editor with kinds", () => {
   });
 
   it("redraws the amount when the currency changes", async () => {
-    stubRpc({ "intent.list": () => ({ intents: [] }) });
+    stubRpc({ "storefront.get": () => null, "intent.list": () => ({ intents: [] }) });
     const host = document.createElement("div");
     await renderListings(host);
 
