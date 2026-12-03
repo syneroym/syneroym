@@ -16,7 +16,8 @@ import { noisyPhotoPng } from './photo';
 // it on her search result. The photo carries a GPS block; the browser
 // redraws it before the upload, so the bytes the node stores hold none.
 // Bob also sets the fabric and two sizes, so the record carries its attribute
-// values and its kinds.
+// values and its kinds. The last part: Bob names his shop and adds a section,
+// and Alice finds the offering by the shop name in Latin letters.
 
 const SCRIPT = '20-roym-setup.sh';
 
@@ -85,14 +86,14 @@ test('Roym shop story: Bob adds a photo and Alice sees it', async ({ browser, pa
       await page.locator('.listing-address-input').fill(bob.addr);
       await page.locator('.listing-shop-address-input').fill(bob.shopAddr);
       await page
-        .locator('.listing-image-file')
+        .locator('.listing-editor .listing-image-file')
         .setInputFiles({ name: 'noisy-photo.png', mimeType: 'image/png', buffer: noisyPhotoPng() });
-      await expect(page.locator('.listing-image-thumb')).toHaveAttribute(
+      await expect(page.locator('.listing-editor .listing-image-thumb')).toHaveAttribute(
         'src',
         /^data:image\/jpeg;base64,/,
         { timeout: 30_000 },
       );
-      await page.locator('.listing-image-alt').fill('A cotton kurta on a hanger');
+      await page.locator('.listing-editor .listing-image-alt').fill('A cotton kurta on a hanger');
     });
 
     await step(page, "Bob's screen: save it, and see the photo in the list", async () => {
@@ -175,6 +176,114 @@ test('Roym shop story: Bob adds a photo and Alice sees it', async ({ browser, pa
         /^data:image\/jpeg;base64,/,
         { timeout: 30_000 },
       );
+    });
+  } finally {
+    await aliceSession.close();
+  }
+});
+
+test('Roym shop story: Bob names his shop and Alice finds it by the name', async ({ browser, page }) => {
+  test.skip(!listingId, 'the listing test above did not run');
+  const env = readDemoEnv();
+  const need = (key: string) => requireEnv(env, key, SCRIPT);
+  const alice = {
+    hub: need('ALICE_HUB_URL'),
+    key: need('ALICE_KEY'),
+  };
+  const bob = {
+    hub: need('BOB_HUB_URL'),
+    key: need('BOB_KEY'),
+    shopAddr: need('BOB_SHOP_ADDR'),
+    directoryDid: need('BOB_DIRECTORY_DID'),
+  };
+  const shopName = 'बॉब के कुर्ते';
+
+  await step(page, "Bob's screen: name his shop and add a section", async () => {
+    await page.goto(bob.hub);
+    await page.waitForLoadState('networkidle');
+    await loginWithDelegatedKey(page, bob.key);
+    await page.getByRole('button', { name: hubMessage('en', 'tab-listings') }).click();
+    await expect(
+      page.locator(`.storefront-featured-listing[value="${listingId}"]`),
+    ).toBeVisible({ timeout: 20_000 });
+
+    await page.locator('.storefront-name').fill(shopName);
+    await page.locator('.storefront-about').fill('Cotton kurtas from a small stall.');
+    await page.locator('.storefront-section-add').click();
+    const section = page.locator('.storefront-section').last();
+    await section.locator('.storefront-section-name').fill('Summer');
+    await section.locator(`.storefront-section-listing[value="${listingId}"]`).check();
+    await page.locator(`.storefront-featured-listing[value="${listingId}"]`).check();
+    await page.locator('.storefront-save').click();
+    await expect(page.locator('.storefront-save-result')).toContainText(
+      hubMessage('en', 'shop-saved'),
+      { timeout: 20_000 },
+    );
+  });
+
+  let bobDid = '';
+  await step(page, "Bob's page: the storefront names his shop", async () => {
+    const got = await rpcCall(page, 'storefront.get', {});
+    const envelope = (got.result as { envelope: string }).envelope;
+    const stored = JSON.parse(envelope) as {
+      issuer: string;
+      payload: { name: string };
+    };
+    expect(stored.payload.name).toBe(shopName);
+    bobDid = stored.issuer;
+    expect(bobDid).toContain('did:key:');
+  });
+
+  await step(page, "Bob's screen: publish the offering again with its shop name", async () => {
+    await page.getByRole('button', { name: hubMessage('en', 'tab-listings') }).click();
+    const row = page.locator('.listing-row', { hasText: listingTitle }).first();
+    await row.locator('.publish-directory-did').fill(bob.directoryDid);
+    await row.locator('.publish-listing').click();
+    await expect(row.locator('.publish-status')).toContainText(
+      hubMessage('en', 'listing-published'),
+      { timeout: 20_000 },
+    );
+  });
+
+  const aliceSession = await browser.newContext();
+  const alicePage = await aliceSession.newPage();
+  try {
+    await step(alicePage, "Alice's page: read Bob's storefront through her node", async () => {
+      await alicePage.goto(alice.hub);
+      await alicePage.waitForLoadState('networkidle');
+      await loginWithDelegatedKey(alicePage, alice.key);
+
+      const link = `roym:${bobDid}/storefront/main`;
+      const call = await rpcCall(alicePage, 'directory.shop-call', {
+        shop_address: bob.shopAddr,
+        method: 'shop.resolve',
+        input: { link },
+      });
+      const answer = call.result as { envelope?: string };
+      expect(answer.envelope, 'the shop answered the storefront').toBeTruthy();
+      const verdict = await rpcCall(alicePage, 'storefront.verify', {
+        envelope: answer.envelope,
+      });
+      const checked = verdict.result as {
+        verified: boolean;
+        issuer?: string;
+        payload?: { name?: string };
+      };
+      expect(checked.verified).toBe(true);
+      expect(checked.issuer).toBe(bobDid);
+      expect(checked.payload?.name).toBe(shopName);
+    });
+
+    await step(alicePage, "Alice's screen: find the kurta by the shop name", async () => {
+      await alicePage
+        .getByRole('button', { name: hubMessage('en', 'tab-directory'), exact: true })
+        .click();
+      await alicePage.locator('.search-text-input').fill('bob ke kurte');
+      await alicePage
+        .getByRole('button', { name: hubMessage('en', 'directory-search-button'), exact: true })
+        .click();
+      const hit = alicePage.locator(`.search-hit[data-listing-id="${listingId}"]`);
+      await expect(hit).toHaveCount(1, { timeout: 20_000 });
     });
   } finally {
     await aliceSession.close();
