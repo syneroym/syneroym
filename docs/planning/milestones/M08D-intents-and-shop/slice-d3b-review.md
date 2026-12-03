@@ -178,3 +178,23 @@ The owner accepted Q1 (a) before (a') existed and has not answered (a'). I do no
   *Failure case:* `intent.set` with a bad link answers `link-shape` with no `data.link`, and the Hub cannot say which link is wrong. A test that expects `data.link` fails.
   *Fix:* Choose one. Either add `IntentError::data_link()` and a sixth key `link` in `refusal` (and say so in S4 and in the `checks.rs` size note), or drop `data.link` from `link-shape` and name the link in the message and in `reason`. The first matches D3a's `data.attribute` and `data.variant`.
   *Status:* Fixed (5dbece04).
+
+## Plan review round 3 (confirm) — Claude Sonnet 5.5, 2026-12-03
+
+Plan reviewed: [slice-d3b-implementation-plan.md](slice-d3b-implementation-plan.md) at `dfb859c0` (fix commit `5dbece04`, close commit `dfb859c0`). Same checkout, branch up to date. I read the diff of the plan, the shop doc and the multilingual doc since `97e683ae`, and searched the plan for left-over text of the old rules (`clears`, `declines`, `mod.rs`, "showing the first 500", "has not answered"): none is left except the rule text in section 0 that forbids `mod.rs`.
+
+**Summary:** P11 to P14 are confirmed fixed. No new findings. **0 open** (0 blocker, 0 major, 0 minor).
+
+### Fixed items, checked
+
+- **P11 confirmed.** S2 now says "`method.rs` gains `pub mod storefront;`". `crates/roym_core/src/method.rs` exists and there is no `method/mod.rs`.
+- **P12 confirmed.** D-D3b-7 and section 7.1 name `shop-list-truncated`. Section 7.5 lists it with the count as a Fluent variable, and the count is now "about 27" (26 plus one).
+- **P13 confirmed.** A publish with no storefront keeps the stored `shop_name` and `storefront_issued_at_secs`; the test is `a_publish_with_no_storefront_keeps_the_shop_name` (section 7.1). The rule "a name moves forward only through a newer storefront" holds together with the older-storefront rule. Option (a') now says that the offering's verification, `validate_publishable`, `check_not_stale` and `require_member` still run, and the budget is skipped after them. That matches the order in `publish`. The "no storefront" text is changed in section 4, D-D3b-6, the shop doc and the ML-23 row, with no old wording left.
+- **P14 confirmed.** S2 adds `data_link()` on `IntentError::LinkShape`; S4 gives `checks::refusal` a sixth `link` key from it, and the file-size notes (+18 and +48 lines) match. D-D3b-4 and section 6.12 now say `link-shape` carries `data.link` in `validate`, `intent.set` and `shop.resolve`, each with a test.
+- **Owner answer on option (a').** The plan (Q1, "Owner answers", S5) and the review file record "owner answer (a'), 2026-12-03, with the rule of P13". I rely on that record; I cannot see the owner's answer myself. The shop and ML-23 rows cite it too. One non-blocking note: the "owner's answers" lines at the end of the deviation blocks in the shop and multilingual docs still say "Q1 (a) … each the plan's recommendation". The rows above them state the (a') answer, so nothing is false; the fix session can add "and Q1's option (a')" to those two lines when it next touches them.
+
+### Findings
+
+No new findings.
+
+**0 open.**
