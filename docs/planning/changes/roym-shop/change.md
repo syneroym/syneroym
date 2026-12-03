@@ -331,6 +331,8 @@ Written when the D3b plan was written (2026-12-03, [slice-d3b-implementation-pla
 - **SH-17: `shop.resolve`.** Input `{ link }`, answer `{ envelope }`, the current version only. `directory.shop-call` accepts it with a cap of 262,144 bytes. A text that is not a link answers `link-shape`; every case that is not an active offering or the current storefront of this node's owner answers `record-not-found`.
 - **The shop name travels with each publish (D3b plan Q1).** `directory.publish-to-source` sends the owner's current storefront next to the offering, and the directory adds the verified name to the offering's search text. The storefront is not stored at a directory. A storefront of another person is refused (`storefront-mismatch`). A changed name reaches a directory with the next publish of each offering (backlog row).
 
+The owner's answers to the D3b plan's questions (recorded 2026-12-03): Q1 (a), Q2 (a), Q3 (a), Q4 (a), Q5 (a), Q6 (a), each the plan's recommendation. The rows above that name a question hold as written.
+
 ## Close-out
 
 Before merge of D5, update the living docs (integrated spec, requirements, architecture, terminology) so they describe the result. Then set `status: done` and fill in `living-docs-touched`. Record anything you postponed in [deferred-backlog.md](../../deferred-backlog.md).

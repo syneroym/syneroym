@@ -5,9 +5,10 @@ who answers the questions in section 2.1. You do not have the planning
 conversation. This plan is meant to stand alone.*
 
 **Status: plan written, 2026-12-03, by Claude Opus 5.5 (Claude Code). The
-owner has not answered section 2.1 yet. The plan is written for the
-recommended answer of each question. The change docs' deviation rows written
-with this plan name the question they depend on.**
+owner answered section 2.1 on 2026-12-03: Q1 to Q5 are (a), the plan's
+recommendation (Q5 accepts the limits as written). Q6 is (a), two PRs,
+because the split is convenient for the coding agent and the reviewers
+(see "Owner answers" under Q6). The change docs record the same answers.**
 
 **Base.** Every link was checked on `main` at `842b9e0f` (2026-12-03). That
 tree holds slice D3a (PR #411, merged as `842b9e0f`). [status.md](status.md)
@@ -16,14 +17,14 @@ for the code. Links are relative to this folder.
 
 **Dependencies.** [task.md](task.md), section 4: D3b comes after D3a, and
 nothing runs beside it. D1, D2 and D3a are "Merged" in
-[status.md](status.md). Their reviews have 0 open items. The code work starts
-after the owner answers section 2.1 and a different tool reviews this plan.
+[status.md](status.md). Their reviews have 0 open items. The owner answered
+section 2.1 on 2026-12-03. The code work starts after a different tool
+reviews this plan.
 
 **Size and PRs.** task.md sizes D3b as M. Checked against the code, it is
 about 1,700 lines of production code (`roym_core` 470, `catalog` 430,
 `directory` 60, Hub 740) and about 1,600 lines of tests. That is more than
-D3a (about 1,000 and 1,300). Q6 asks whether to ship it as two PRs. The
-plan is written for Q6 (a): **D3b1** (the node: link, storefront, links,
+D3a (about 1,000 and 1,300). The owner chose two PRs (Q6 (a)): **D3b1** (the node: link, storefront, links,
 `shop.resolve`, the shop name in the directory index, steps S1 to S7) and
 **D3b2** (the Hub, story 70, the living docs, steps S8 to S11). Branch for
 this plan: `feat/m08d-d3b-storefront`, cut from `main` at `842b9e0f`. No PR
@@ -280,6 +281,27 @@ offering does (IN-18).
   than D3a. The node half stands alone: every wire change has its Rust
   tests, and nothing in the Hub calls the new methods until D3b2. M08A's A1
   and D1's split showed that smaller PRs get better reviews.
+
+### Owner answers (recorded 2026-12-03)
+
+- Q1 to Q5: (a), each the plan's recommendation. Q5 accepts the limits as
+  written.
+- Q6: (a), two PRs. The owner asked for two PRs only if they are really
+  convenient for the coding agent and the reviewers (context size and
+  drift). They are, for these reasons:
+  - **No shared code files.** D3b1 changes Rust crates and Rust tests.
+    D3b2 changes the Hub's TypeScript, the `.ftl` files and story 70. The
+    only files both touch are docs, and both only add rows there.
+  - **Less drift, not more.** D3b2 starts from a merged `main` whose wire
+    shapes are fixed and tested. The Hub coder reads finished Rust code,
+    not code that is still changing in the same branch.
+  - **Smaller context.** Each half is about 1,500 to 2,200 lines of code
+    and tests, against about 3,300 for one PR. D3a, at about 2,300 lines,
+    needed four code review rounds. A reviewer of D3b1 checks the wire and
+    the bounds; a reviewer of D3b2 checks the screens and the story.
+  - **The cost is small.** One more `mise run verify` run (about 20
+    minutes) and one more review cycle. Story 70's new step needs both
+    halves, so it goes in D3b2, as planned.
 
 ### 2.2 Points found while reading
 
@@ -1247,8 +1269,8 @@ is written; `i18n/catalog.test.ts` checks both files.
 
 ## 10. Exit criteria
 
-- [ ] The owner's answers to Q1 to Q6 are recorded in this plan and in the
-      change docs' deviations.
+- [x] The owner's answers to Q1 to Q6 are recorded in this plan and in the
+      change docs' deviations (2026-12-03: all (a)).
 - [ ] Each code of section 6.12 has its tests, and they pass in both
       builds.
 - [ ] Every test of section 7.1 exists and passes: `link/tests.rs`,

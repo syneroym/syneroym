@@ -652,6 +652,8 @@ Written when the D3b plan of M08D was written (2026-12-03, [slice-d3b-implementa
 
 - **ML-23: a shop name is found through the offerings it publishes (D3b plan Q1).** The shop name lives in the signed `storefront` record and is stored as written. When an offering is published to a directory, the owner's storefront travels with it, and the directory adds the verified name to the offering's search text, whose search keys the data layer already makes. So a search for `ram kirana` finds the offerings of the shop `राम किराना`. The directory keeps no storefront and has no "shop" hit.
 
+The owner answered the D3b plan's question Q1 on 2026-12-03: (a), the plan's recommendation. The ML-23 row above holds as written.
+
 ## Close-out
 
 Before merge, update the living docs (requirements, architecture, user guide) so they describe the result. Then set `status: done` and fill in `living-docs-touched`. Record anything you postponed in [deferred-backlog.md](../../deferred-backlog.md).

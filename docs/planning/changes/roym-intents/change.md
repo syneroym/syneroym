@@ -638,6 +638,8 @@ Written when the D3b plan was written (2026-12-03, [slice-d3b-implementation-pla
 - **Names: a `storefront.` route row and three local methods.** `storefront.set`, `storefront.get` and `storefront.verify` are the owner's own, through `("storefront.", CATALOG, MethodAuth::Owner)`. `shop.resolve` has no route row.
 - **IN-17: D3b bumps `catalog` to 10 and `directory` to 9.** `catalog` stores the storefront, a new bundle section, the `links` field and the renamed owner field. `directory`'s publication row gains `shop_name` (D3b plan Q1); with Q1 (b), `directory` is not bumped.
 
+The owner's answers to the D3b plan's questions (recorded 2026-12-03): Q1 (a), Q2 (a), Q3 (a), Q4 (a), Q5 (a), Q6 (a), each the plan's recommendation. The `directory` bump of the IN-17 row holds (Q1 (a)).
+
 ## Close-out
 
 Before merge of D5, update the living docs so they describe the result, then set `status: done` and fill in `living-docs-touched`. Expected changes:
