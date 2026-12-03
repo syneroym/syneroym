@@ -630,6 +630,14 @@ Written when the D3a plan was written (2026-12-02, [slice-d3a-implementation-pla
 
 The owner's answers to the D3a plan's questions (recorded 2026-12-02): Q1 (a), Q2 (a), Q3 (a), Q4 (a), Q5 (a), Q6 (a), each the plan's recommendation. The rows above that name a question hold as written.
 
+Written when the D3b plan was written (2026-12-03, [slice-d3b-implementation-plan.md](../../milestones/M08D-intents-and-shop/slice-d3b-implementation-plan.md)). A row that depends on an owner answer names the plan's question; the owner had not answered when it was written.
+
+- **IN-15: `shop.resolve` answers one not-found for every hidden case.** A draft, a withdrawn offering, a want, another person's DID, another record type, another storefront id and a node with no collection all answer the same `record-not-found`, so a caller cannot learn that a draft exists. The method reads with a plain `get` and no `ensure_*` call, as `shop.image` does, so a stranger's call never runs a schema write.
+- **The intent record gains `links`.** An offering field, left out of the JSON when empty, so an offering without links signs the same bytes as before. The kind table gains a want row: `links` is `field-not-for-kind` on a want. The shape check runs at the end of `validate`, so every earlier refusal keeps its place.
+- **The image owner entry is renamed `owner_id`.** It holds an `intent_id` or the word `storefront`, as "The admit table of `catalog`" says. The serving check reads the storefront row for the owner `storefront`.
+- **Names: a `storefront.` route row and three local methods.** `storefront.set`, `storefront.get` and `storefront.verify` are the owner's own, through `("storefront.", CATALOG, MethodAuth::Owner)`. `shop.resolve` has no route row.
+- **IN-17: D3b bumps `catalog` to 10 and `directory` to 9.** `catalog` stores the storefront, a new bundle section, the `links` field and the renamed owner field. `directory`'s publication row gains `shop_name` (D3b plan Q1); with Q1 (b), `directory` is not bumped.
+
 ## Close-out
 
 Before merge of D5, update the living docs so they describe the result, then set `status: done` and fill in `living-docs-touched`. Expected changes:

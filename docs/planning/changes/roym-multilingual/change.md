@@ -648,6 +648,10 @@ Checked: `@fluent/bundle` 0.19.1 (Apache-2.0, no runtime dependencies) adds 4,20
 
 - **Deal records use a `LocalText` per field (M08C).** Each free-text field of an enquiry, quote and settlement record is a `LocalText` with its own translations. All `LocalText` fields of one record have the same set of translation languages (`translation-set-mismatch` otherwise). This replaces the one `translations` list for these records; `QuoteTranslation` and `RequestPayload` no longer exist. Listings and profiles keep their `translations` list.
 
+Written when the D3b plan of M08D was written (2026-12-03, [slice-d3b-implementation-plan.md](../../milestones/M08D-intents-and-shop/slice-d3b-implementation-plan.md)). The row depends on the plan's question Q1; the owner had not answered when it was written.
+
+- **ML-23: a shop name is found through the offerings it publishes (D3b plan Q1).** The shop name lives in the signed `storefront` record and is stored as written. When an offering is published to a directory, the owner's storefront travels with it, and the directory adds the verified name to the offering's search text, whose search keys the data layer already makes. So a search for `ram kirana` finds the offerings of the shop `राम किराना`. The directory keeps no storefront and has no "shop" hit.
+
 ## Close-out
 
 Before merge, update the living docs (requirements, architecture, user guide) so they describe the result. Then set `status: done` and fill in `living-docs-touched`. Record anything you postponed in [deferred-backlog.md](../../deferred-backlog.md).
