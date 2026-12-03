@@ -22,6 +22,7 @@ pub const SECTION_REPORTS: &str = "reports";
 pub const SECTION_CONVERSATIONS: &str = "conversations";
 pub const SECTION_MESSAGES: &str = "messages";
 pub const SECTION_INTENTS: &str = "intents";
+pub const SECTION_STOREFRONTS: &str = "storefronts";
 pub const SECTION_AVAILABILITY: &str = "availability";
 pub const SECTION_RESERVATIONS: &str = "reservations";
 pub const SECTION_SYNORG: &str = "synorg";

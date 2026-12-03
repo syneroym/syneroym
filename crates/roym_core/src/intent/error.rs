@@ -9,6 +9,7 @@ use crate::{
         MAX_SERVICE_LIST_ITEMS, MAX_SHOP_ADDRESS_LEN, MAX_SKU_LEN, MAX_SLUG_LEN, MAX_SUMMARY_LEN,
         MAX_TITLE_LEN, MAX_UNIT_LEN,
         as_listed::{MAX_INSTANT_CAP, MAX_OFFERING_QUOTE_VALID_SECS},
+        links::MAX_LINKS,
         variants::{MAX_VARIANT_ID_LEN, MAX_VARIANTS},
     },
     lang::TranslationError,
@@ -139,6 +140,10 @@ pub enum IntentError {
     VariantAmount(String),
     #[error("an offering with variants needs a fixed price whose amount is the lowest variant")]
     VariantPrice,
+    #[error("more than {MAX_LINKS} links")]
+    LinksTooMany,
+    #[error("link '{0}' is not a valid link this kind of record may carry")]
+    LinkShape(String),
     #[error(transparent)]
     Translation(#[from] TranslationError),
 }
@@ -177,6 +182,8 @@ impl IntentError {
             Self::VariantLabelShape(_) => Some("variant-label"),
             Self::VariantLabelLanguages(_) => Some("variant-label-languages"),
             Self::VariantAmount(_) | Self::VariantPrice => Some("variant-price"),
+            Self::LinksTooMany => Some("links-too-many"),
+            Self::LinkShape(_) => Some("link-shape"),
             _ => None,
         }
     }
@@ -213,6 +220,14 @@ impl IntentError {
             | Self::VariantLabelShape(id)
             | Self::VariantLabelLanguages(id)
             | Self::VariantAmount(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// The link a `link-shape` refusal names in `error.data.link`.
+    pub fn data_link(&self) -> Option<&str> {
+        match self {
+            Self::LinkShape(link) => Some(link),
             _ => None,
         }
     }

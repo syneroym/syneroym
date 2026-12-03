@@ -24,6 +24,7 @@ pub mod attributes;
 mod error;
 pub mod images;
 pub mod kind;
+pub mod links;
 pub mod price;
 pub mod size;
 pub mod translation;
@@ -256,6 +257,11 @@ pub struct IntentPayload {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variants: Vec<Variant>,
 
+    /// Links to other records. Offerings only; left out when empty, so an
+    /// offering without links signs the same bytes as before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<links::IntentLink>,
+
     /// What a want needs, where and when, and what its author gives back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub want: Option<WantTerms>,
@@ -291,6 +297,7 @@ impl IntentPayload {
             attributes::check_shape(&self.attributes, attributes::MAX_ATTRIBUTES)?;
             variants::validate(self)?;
         }
+        links::validate(&self.links)?;
         Ok(())
     }
 

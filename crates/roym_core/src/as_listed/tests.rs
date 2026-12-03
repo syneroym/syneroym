@@ -103,6 +103,7 @@ fn base() -> IntentPayload {
         images: Vec::new(),
         attributes: Vec::new(),
         variants: Vec::new(),
+        links: Vec::new(),
         service_record: None,
         want: None,
     }

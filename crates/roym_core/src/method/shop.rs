@@ -82,6 +82,19 @@ pub struct ShopCallInput {
 #[serde(transparent)]
 pub struct ShopAnswer(pub Value);
 
+/// One read of a linked record from its owner's node.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResolveInput {
+    pub link: String,
+}
+
+/// The current version of the linked record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResolveOutput {
+    pub envelope: String,
+}
+
 /// The `shop.*` methods a buyer's node may call, each with the cap on its
 /// answer in bytes. A method absent here is refused before any call is made.
-pub const SHOP_CALL_METHODS: &[(&str, usize)] = &[("shop.image", 768 * 1024)];
+pub const SHOP_CALL_METHODS: &[(&str, usize)] =
+    &[("shop.image", 768 * 1024), ("shop.resolve", 256 * 1024)];

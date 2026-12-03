@@ -43,6 +43,7 @@ pub mod services;
 pub mod signing;
 pub mod statement;
 pub mod step;
+pub mod storefront;
 pub mod taxonomy;
 #[cfg(any(test, feature = "test-host"))]
 pub mod testing;

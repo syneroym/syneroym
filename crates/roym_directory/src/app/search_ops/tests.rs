@@ -55,6 +55,7 @@ fn sample_payload() -> IntentPayload {
         images: Vec::new(),
         attributes: Vec::new(),
         variants: Vec::new(),
+        links: Vec::new(),
         want: None,
     }
 }

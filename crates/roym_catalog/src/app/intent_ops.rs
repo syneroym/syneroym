@@ -463,6 +463,7 @@ async fn build_payload<H: AppHost>(
         images: p.images,
         attributes: p.attributes,
         variants: p.variants,
+        links: Vec::new(),
         want: p.want,
     })
 }

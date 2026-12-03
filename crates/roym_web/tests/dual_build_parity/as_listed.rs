@@ -194,6 +194,7 @@ fn peer_offering(key: &Identity, peer_did: &str, model: &str, now: u64) -> (Stri
         images: Vec::new(),
         attributes: Vec::new(),
         variants: Vec::new(),
+        links: Vec::new(),
         service_record: None,
         want: None,
     };
