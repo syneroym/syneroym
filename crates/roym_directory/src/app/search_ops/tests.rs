@@ -63,7 +63,7 @@ fn sample_payload() -> IntentPayload {
 #[test]
 fn index_text_joins_title_summary_categories_translations() {
     let payload = sample_payload();
-    let text = index_text(&payload);
+    let text = index_text(&payload, None);
     assert_eq!(text, "नल वाला काम अच्छा plumbing repair Tap fixer Good work");
 }
 
@@ -121,9 +121,10 @@ fn an_extension_filter_and_its_index_column_are_written() {
 
     let mut scheduled = sample_payload();
     scheduled.extension = Some(ExtensionRef { id: "scheduling".to_string(), version: 1 });
-    let rows = build_index_rows(&scheduled, "rec_1", "did:key:zIssuer", 10, 10, (0, 0));
+    let rows = build_index_rows(&scheduled, "rec_1", "did:key:zIssuer", 10, 10, None, (0, 0));
     assert_eq!(serde_json::to_value(&rows[0]).unwrap()["extension"], "scheduling");
 
-    let plain = build_index_rows(&sample_payload(), "rec_2", "did:key:zIssuer", 10, 10, (0, 0));
+    let plain =
+        build_index_rows(&sample_payload(), "rec_2", "did:key:zIssuer", 10, 10, None, (0, 0));
     assert!(serde_json::to_value(&plain[0]).unwrap().get("extension").is_none());
 }
