@@ -8,6 +8,7 @@ use syneroym_identity::{
 };
 use syneroym_roym_core::{
     backup::{BUNDLE_MANIFEST_VERSION, Bundle},
+    directory::DIRECTORY_SCHEMA_VERSION,
     record::RECORD_BUNDLE_MANIFEST,
     services, transaction,
 };
@@ -159,7 +160,7 @@ pub(crate) fn transaction_schema_version() -> u32 {
 pub(crate) fn expected_schema_version(service: &str) -> u32 {
     match service {
         "transaction" => transaction_schema_version(),
-        "directory" => 8,
+        "directory" => DIRECTORY_SCHEMA_VERSION,
         "conversation" => 6,
         "catalog" => catalog_schema_version(),
         "profile" => 4,

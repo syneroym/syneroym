@@ -240,7 +240,7 @@ async fn a_full_read_part_of_another_node_fits_the_hub_route() {
 }
 
 #[tokio::test]
-async fn a_stranger_reaches_only_shop_image() {
+async fn a_stranger_reaches_only_the_shop_reads() {
     let _guard = common::serial_guard().await;
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
@@ -262,6 +262,9 @@ async fn a_stranger_reaches_only_shop_image() {
         "intent.limits",
         "catalog.export",
         "catalog.signing-status",
+        "storefront.set",
+        "storefront.get",
+        "storefront.verify",
     ];
     for method in others {
         let refused =
@@ -282,4 +285,116 @@ async fn a_stranger_reaches_only_shop_image() {
     .await;
     assert_ne!(served["error"]["code"], -32013, "shop.image admits a stranger: {served}");
     assert!(served["result"]["data"].is_string(), "{served}");
+
+    let intent_id = save_offering(&node_a, "a-shop-resolve").await;
+    let link = format!("roym:{}/intent/{intent_id}", node_a.owner_did());
+    let served = stranger_wire_invoke(
+        &registry,
+        &catalog,
+        CATALOG_INTERFACE,
+        "shop.resolve",
+        json!({ "link": link }),
+    )
+    .await;
+    assert_ne!(served["error"]["code"], -32013, "shop.resolve admits a stranger: {served}");
+    assert!(served["result"]["envelope"].is_string(), "{served}");
+}
+
+/// Saves one plain active offering and answers its id.
+async fn save_offering(node: &Node, slug: &str) -> String {
+    node.enrol_signing().await;
+    let set = node
+        .rpc_ok(
+            "intent.set",
+            json!({
+                "slug": slug,
+                "lang": "en",
+                "title": "Cotton kurta",
+                "summary": "Handloom cotton.",
+                "categories": ["clothing"],
+                "conversation_address": node.dids["conversation"],
+                "shop_address": node.dids["catalog"],
+                "price": { "currency": "INR", "model": "fixed", "amount_minor": 120_000, "tax_included": true },
+                "accepts": [{ "kind": "currency", "methods": ["cash"], "payee": "Bob" }],
+            }),
+        )
+        .await;
+    set["intent_id"].as_str().expect("an intent id").to_string()
+}
+
+#[tokio::test]
+async fn a_link_to_another_persons_offering_resolves_and_verifies() {
+    let _guard = common::serial_guard().await;
+    if !roym_artifacts_present() {
+        eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
+        return;
+    }
+    let (node_a, node_b) = boot_pair().await;
+    let target_id = save_offering(&node_b, "b-cotton-scarf").await;
+    let link = format!("roym:{}/intent/{target_id}", node_b.owner_did());
+
+    node_a.enrol_signing().await;
+    let linking = node_a
+        .rpc_ok(
+            "intent.set",
+            json!({
+                "slug": "a-cotton-kurta-link",
+                "lang": "en",
+                "title": "Cotton kurta",
+                "summary": "Handloom cotton.",
+                "categories": ["clothing"],
+                "conversation_address": node_a.dids["conversation"],
+                "shop_address": node_a.dids["catalog"],
+                "price": { "currency": "INR", "model": "fixed", "amount_minor": 120_000, "tax_included": true },
+                "accepts": [{ "kind": "currency", "methods": ["cash"], "payee": "Bob" }],
+                "links": [{
+                    "relation": "accessory",
+                    "link": link,
+                    "shop_address": node_b.dids["catalog"],
+                }],
+            }),
+        )
+        .await;
+    assert!(linking["record_id"].is_string(), "{linking}");
+
+    let answer = node_a
+        .rpc_ok(
+            "directory.shop-call",
+            json!({
+                "shop_address": node_b.dids["catalog"],
+                "method": "shop.resolve",
+                "input": { "link": link },
+            }),
+        )
+        .await;
+    let envelope = answer["envelope"].as_str().expect("an envelope");
+    let verdict = node_a.rpc_ok("intent.verify", json!({ "envelope": envelope })).await;
+    assert_eq!(verdict["verified"], true, "{verdict}");
+    assert_eq!(verdict["issuer"], node_b.owner_did());
+    assert_eq!(verdict["intent_id"], target_id);
+    assert_eq!(verdict["status"], "active");
+}
+
+#[tokio::test]
+async fn a_wrong_hint_finds_no_record() {
+    let _guard = common::serial_guard().await;
+    if !roym_artifacts_present() {
+        eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
+        return;
+    }
+    let (node_a, node_b) = boot_pair().await;
+    let target_id = save_offering(&node_b, "b-wrong-hint").await;
+    let link = format!("roym:{}/intent/{target_id}", node_b.owner_did());
+
+    let refused = node_a
+        .rpc_err(
+            "directory.shop-call",
+            json!({
+                "shop_address": node_a.dids["catalog"],
+                "method": "shop.resolve",
+                "input": { "link": link },
+            }),
+        )
+        .await;
+    assert_eq!(refused["data"]["code"], "record-not-found", "{refused}");
 }

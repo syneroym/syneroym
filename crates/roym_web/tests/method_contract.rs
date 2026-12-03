@@ -34,8 +34,12 @@ mod contract_image_limits;
 mod contract_images;
 #[path = "method_contract/contract_intents.rs"]
 mod contract_intents;
+#[path = "method_contract/contract_links.rs"]
+mod contract_links;
 #[path = "method_contract/contract_refusals.rs"]
 mod contract_refusals;
+#[path = "method_contract/contract_storefront.rs"]
+mod contract_storefront;
 #[path = "method_contract/contract_variants.rs"]
 mod contract_variants;
 #[path = "method_contract/shapes.rs"]
