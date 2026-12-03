@@ -204,11 +204,13 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
 
     let shop = resolve_shop_name(input.storefront.as_deref(), &issuer, now, existing_row.as_ref())?;
 
-    // A republish of the same signed version changes no offering bytes, so it
-    // spends no publication budget. The offering's own checks above still
-    // ran, and the row does not grow: only the name and the index refresh.
+    // A republish of the same signed version spends no publication budget only
+    // when it brings a newer storefront. Any verified caller can replay the
+    // current envelope, so a free rewrite for every replay would also keep the
+    // offering alive past retention with no limit.
     let same_version = existing_row.as_ref().is_some_and(|row| row.record_id == record_id);
-    if !same_version {
+    let free_refresh = same_version && brings_a_newer_shop_name(&shop, existing_row.as_ref());
+    if !free_refresh {
         let limits = settings.publication_limits;
         check_rate_limit(host, &published_by, &limits, now).await?;
 
@@ -263,12 +265,17 @@ fn resolve_shop_name(
     };
     let Some(text) = storefront_text else { return Ok(stored) };
     let verdict = storefront::verify_envelope(text, now);
-    let Some(payload) = verdict.payload.filter(|_| verdict.verified) else {
-        return Err(storefront_mismatch());
-    };
+    // The storefront is an optional extra for the search text, so one this
+    // build cannot read never decides whether the offering is published.
+    if !verdict.verified {
+        return Ok(stored);
+    }
     if verdict.issuer.as_deref() != Some(issuer) {
         return Err(storefront_mismatch());
     }
+    let Some(payload) = verdict.payload else {
+        return Ok(stored);
+    };
     if let Some(stored_at) = stored.issued_at_secs
         && verdict.issued_at_secs.unwrap_or(0) < stored_at
     {
@@ -277,8 +284,19 @@ fn resolve_shop_name(
     Ok(ShopName { name: Some(payload.name), issued_at_secs: verdict.issued_at_secs })
 }
 
+/// Whether this publish carries a storefront newer than the stored name. A
+/// stored `None` is older than any storefront.
+fn brings_a_newer_shop_name(shop: &ShopName, existing: Option<&PublicationRow>) -> bool {
+    let stored = existing.and_then(|row| row.storefront_issued_at_secs);
+    match (shop.issued_at_secs, stored) {
+        (Some(sent), Some(stored)) => sent > stored,
+        (Some(_), None) => true,
+        (None, _) => false,
+    }
+}
+
 fn storefront_mismatch() -> Response {
-    Response::invalid_params("the storefront does not verify or belongs to another person")
+    Response::invalid_params("the storefront belongs to another person")
         .with_data(json!({ "code": "storefront-mismatch" }))
 }
 
