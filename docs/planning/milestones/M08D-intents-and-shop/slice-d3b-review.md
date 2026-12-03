@@ -328,3 +328,22 @@ Reviewed at `92721658` (the head of `feat/m08d-d3b-storefront`, PR #412, draft).
   *Status:* Fixed (9a304c90; PR #412 body updated). status.md now says 145 `method_contract` rows and 337 parity rows (1 skipped). The PR body says 145 `method_contract` rows, 337 parity rows, scenarios 309 to 318, corrects the shape-file sentence, adds the two deviation rows and lists every failing proof run.
 
 **0 open** (0 blocker, 0 major, 0 minor).
+
+## Code review round 3 (confirm) — Claude Opus 5.5, 2026-12-03
+
+Reviewed at `f1ecc616` (the head of `feat/m08d-d3b-storefront`, PR #412, draft). The fix commit is `9a304c90`; the close commit is `f1ecc616`. I read the whole diff `6b20c8a5..f1ecc616` and the PR #412 text, checked R8 and R13 against their fixes, and looked at both commits for new problems. Checkout: the main checkout, not a worktree; `git pull` said "Already up to date".
+
+**CI.** At `f1ecc616`, the CLA check passes. "Lints, licenses & checks", "Test 1/6" to "Test 6/6" and "Playwright E2E" were still pending when I wrote this, so CI is not yet proof that the full suite passes at this head. The only code change since round 2 is one comment, so the round 2 code is what the test jobs check. My one local run: `cargo nextest list -p syneroym-roym-web` lists 145 `method_contract` rows, 337 parity rows (one of them `#[ignore]`, in `directory_find.rs`) and 6 other rows, 488 in all.
+
+**Summary:** R8 and R13 are confirmed fixed. No new findings. **0 open** (0 blocker, 0 major, 0 minor).
+
+### Fixed items, checked
+
+- **R8 confirmed.** The comment at [intent_ops.rs:174](../../../../crates/roym_catalog/src/app/intent_ops.rs#L174) now says that a crash between the two writes leaves the pointer on the new version with no history row, "so `intent.history` then lists every version except the current one". That matches the code: `intent.history` reads `intent_history` through `paging::envelope_history`. The comments in `storefront_ops.rs` and `profile_ops.rs` stay as round 2 confirmed them.
+- **R13 confirmed.** The status.md row says 145 `method_contract` rows and 337 parity rows (1 skipped). The PR text says 145 `method_contract` rows, "337 rows (336 passed, 1 skipped)", scenarios 309 to 318, and the corrected shape-file sentence (only `directory_publications_with_row.json` changes, and only its key order). It adds the unreadable-storefront row and the `directory.publications` fields row, and lists a failing run for R1 to R7 and R11. The total "488 `roym-web` rows" matches the list above. The shop doc's shape-file row now says the same as the PR text. One small note, not a finding: the R13 status names `9a304c90`, but the status.md and shop doc edits are in `f1ecc616`.
+
+### Findings
+
+None.
+
+**0 open** (0 blocker, 0 major, 0 minor).
