@@ -126,3 +126,53 @@ The owner answered all six on 2026-12-03 (all (a)). I do not answer for the owne
   *Fix:* In S6 add: shape cases `storefront_set_new`, `storefront_get_found`, `storefront_get_missing`, `storefront_verify_good`, `shop_resolve_offering`, `shop_resolve_storefront`, `directory_shop_call_resolve`, written with `UPDATE_METHOD_SHAPES=1` and read through; and the check "no existing shape file changes" (`git diff --exit-code crates/roym_web/tests/method_shapes` apart from the new files). Add the file names to the exit criteria in section 10. Also fix the small drift in step S8: the `block` helper starts at `listings.ts:99` (its doc comment), not `:101`.
   *Status:* Fixed (dd83627).
   *Note:* The shape cases are in S6 and section 10. The `block` line drift is not applied: on this tree the helper's doc comment starts at `listings.ts:101`, so S8 keeps `:101`.
+
+## Plan review round 2 (confirm) — Claude Sonnet 5.5, 2026-12-03
+
+Plan reviewed: [slice-d3b-implementation-plan.md](slice-d3b-implementation-plan.md) at `c8c3cd0e` (fix commit `dd836273`, close commit `c8c3cd0e`). Same checkout, branch up to date. I read the whole diff of the plan and of the three change docs since `d9152727`, and checked each fix against the code.
+
+**Summary:** P1 to P10 are confirmed fixed. 4 new minor items (P11 to P14). **4 open** (0 blocker, 0 major, 4 minor).
+
+### Fixed items, checked
+
+- **P1 confirmed.** D-D3b-5 now has a table of the three methods. `StorefrontSetInput` has `deny_unknown_fields`; `storefront.get` answers `Option<StorefrontGetOutput>`; `storefront.verify` takes `VerifyInput` and answers `RecordVerdict<StorefrontPayload>`, which holds no bare `Value`, so the method-table check in `check.rs` passes. D-D3b-2 adds `StorefrontError` and the mapping of `TranslationError` and the image refusal. S4 adds `SetIntentInput.links`, the copy in `build_payload`, and `check_links` with its own `Response`s. The unknown-field tests are in section 7.1. One part of the old item is not closed: `link-shape` still promises `data.link` (P14).
+- **P2 confirmed.** Storefront ids need `kind: offer` and `status: active`; an active offering links only to an active own offering, and a draft may link to a draft. The IN-15 row, the shop doc's SH-8 and SH-9 rows and D-D3b-4 say the same, and 6.12 has the three new tests. The cases hold: a draft becomes public only when it is saved as active, and that save runs the check.
+- **P3 confirmed, with one open question about the new option (a').** Q1's cost text, the backlog row and the ML-23 and shop deviations now name the budget cost. (a') is written as the recommended refinement and says how S5 changes if the owner declines it. See my view below and P13.
+- **P4 confirmed.** Step 3 uses `BOB_DIRECTORY_DID`, step 5 opens a new Alice context and logs in, and the new test is serial and skips itself without `listingId`.
+- **P5 confirmed.** At most one row with id `main`, `subject == issuer == owner`, the storefront twin of `update_after_import`, `ensure_storefronts` on export, and two new tests.
+- **P6 confirmed.** The field is `id`, the error order is written, the Hub counts bytes with `TextEncoder`, and the vector rows are listed.
+- **P7 confirmed as written, but one rule has a side effect (P13).** No-storefront and older-storefront rules and tests exist.
+- **P8 confirmed.** `{ status: "active", limit: 500 }`, the note at 500 rows, and a test row. The note's message is missing from the Hindi list (P12).
+- **P9 confirmed.** `NoOwner` answers `record-not-found` with a test row, and the `open_to` sentence is in D-D3b-4, the IN-15 and SH-17 rows and the developer guide item.
+- **P10 confirmed, and I was wrong about the drift.** The `block` doc comment starts at `listings.ts:101` (I miscounted lines in round 1), so S8's `:101` is right. The seven shape cases are in S6, 7.2 and the exit criteria.
+
+### New open question: option (a')
+
+The owner accepted Q1 (a) before (a') existed and has not answered (a'). I do not answer for the owner. My view: **accept (a'), with the rule of P13.** A same-version refresh adds no row and no bytes, so it needs no budget unit. The plan builds it as the recommended branch and keeps a clean way to drop it (S5 skips the branch and its two tests), which is the right shape for an unanswered question.
+
+### Findings
+
+- [ ] **P11 — minor.** *Where:* [step S2](slice-d3b-implementation-plan.md#L972) ("`method/mod.rs` gains `pub mod storefront;`"); [AGENTS.md](../../../../AGENTS.md) (module layout); [method.rs](../../../../crates/roym_core/src/method.rs).
+  *Problem:* `roym_core` has `method.rs` beside `method/`; there is no `method/mod.rs`, and `mod.rs` is never used under `src/`. A coder who follows S2 literally creates the forbidden file.
+  *Failure case:* `cargo xtask check-module-layout` fails on the new `method/mod.rs`, and the module is declared twice.
+  *Fix:* Write "`method.rs` gains `pub mod storefront;`".
+  *Status:* Open.
+
+- [ ] **P12 — minor.** *Where:* [section 7.5](slice-d3b-implementation-plan.md#L1326); [D-D3b-7](slice-d3b-implementation-plan.md#L927) and section 7.1 ("showing the first 500").
+  *Problem:* P8's fix adds a user-visible note, "showing the first 500", but the list of new messages in 7.5 does not name a key for it, and its count ("about 26") is unchanged. The note needs an English and a Hindi text, and the owner reads every new Hindi message before the merge.
+  *Failure case:* The note is written as a literal string in the TypeScript, or its Hindi text reaches the owner's review late.
+  *Fix:* Add a key (for example `shop-list-truncated`, with the number as a Fluent variable) to the 7.5 list and make the count 27.
+  *Status:* Open.
+
+- [ ] **P13 — minor.** *Where:* [D-D3b-6, "A publish with no storefront clears the name"](slice-d3b-implementation-plan.md#L876) and ["A republish of the same signed version"](slice-d3b-implementation-plan.md#L889); [publication_ops.rs:139](../../../../crates/roym_directory/src/app/publication_ops.rs#L139) (`publish` is open to any verified caller).
+  *Problem:* Two rules combine into a way to erase a shop name for free. The plan says a publish with no storefront clears the name "for an owner who removed the storefront". But a storefront cannot be removed (it has no status, and the plan says so in section 11), so "no storefront" never means "removed"; it only means "this publisher did not send one". With (a'), a republish of the same version also skips the budget. So any verified caller who holds Bob's current offering can publish it with no storefront, as often as they like, and clear Bob's name from the index. Bob can repair it with his own free republish, but nothing stops the next wipe.
+  The same rule has a second gap: (a') says what is skipped but not that `require_member` still runs. It sits before the rate limit in `publish`, so it probably does, but the plan should say so.
+  *Failure case:* A member of Bob's directory republishes Bob's offering with no storefront every minute. A search for Bob's shop name finds nothing.
+  *Fix:* Change the rule to: a publish with no storefront **keeps** the stored `shop_name` and `storefront_issued_at_secs` (the name moves forward only, through a newer storefront). Change the test to `a_publish_with_no_storefront_keeps_the_shop_name`. Update the shop doc's "A publish with no storefront clears the stored name" sentence. State in (a') that `require_member` and the staleness check still run before the skip.
+  *Status:* Open.
+
+- [ ] **P14 — minor.** *Where:* [D-D3b-3, "Shape"](slice-d3b-implementation-plan.md#L714) ("`link-shape` with `data.link`"); [step S4](slice-d3b-implementation-plan.md#L1011) ("`checks::refusal` keeps its five keys"); [checks.rs:38](../../../../crates/roym_catalog/src/app/intent_ops/checks.rs#L38) (`refusal`).
+  *Problem:* The shape refusals (`link-shape`, `links-too-many`) come from `validate`, and `intent.set` answers them through `checks::refusal`. The plan promises `data.link` for `link-shape` and also says `refusal` keeps its five keys (`code`, `field`, `reason`, `attribute`, `variant`). Both cannot hold. P1's fix gave the four save-time codes their own helper, but `link-shape` is not one of them.
+  *Failure case:* `intent.set` with a bad link answers `link-shape` with no `data.link`, and the Hub cannot say which link is wrong. A test that expects `data.link` fails.
+  *Fix:* Choose one. Either add `IntentError::data_link()` and a sixth key `link` in `refusal` (and say so in S4 and in the `checks.rs` size note), or drop `data.link` from `link-shape` and name the link in the message and in `reason`. The first matches D3a's `data.attribute` and `data.variant`.
+  *Status:* Open.
