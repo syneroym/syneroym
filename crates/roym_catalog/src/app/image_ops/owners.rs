@@ -9,16 +9,28 @@
 use std::collections::HashSet;
 
 use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::DataLayerError};
-use syneroym_roym_core::intent::{IntentKind, IntentPayload, IntentStatus};
+use syneroym_roym_core::{
+    image::ImageRef,
+    intent::{IntentKind, IntentPayload, IntentStatus},
+    storefront::StorefrontPayload,
+};
 
 use super::{Owner, get_image_row, put_row};
-use crate::app::{IMAGE_PARTS, INTENT_IMAGES};
+use crate::app::{IMAGE_PARTS, INTENT_IMAGES, STOREFRONT_OWNER};
 
-/// Every hash one version names: each image and each thumbnail, once.
+/// Every hash one offering version names: each image and each thumbnail, once.
 pub(crate) fn hashes(payload: &IntentPayload) -> Vec<String> {
+    hashes_of(&payload.images)
+}
+
+/// The same for a storefront's images.
+pub(crate) fn storefront_hashes(payload: &StorefrontPayload) -> Vec<String> {
+    hashes_of(&payload.images)
+}
+
+fn hashes_of(images: &[ImageRef]) -> Vec<String> {
     let mut seen = HashSet::new();
-    payload
-        .images
+    images
         .iter()
         .flat_map(|image| [&image.hash, &image.thumb_hash])
         .filter(|hash| seen.insert((*hash).clone()))
@@ -82,6 +94,21 @@ pub(crate) async fn update_after_import<H: AppHost>(
     let removed: Vec<String> =
         prior_hashes.into_iter().filter(|hash| !next_hashes.contains(hash)).collect();
     remove_owners(host, intent_id, &removed).await
+}
+
+/// The storefront's own restore step. A storefront has no kind or status, so
+/// its entry is always shown.
+pub(crate) async fn update_after_storefront_import<H: AppHost>(
+    host: &H,
+    prior: Option<&StorefrontPayload>,
+    next: &StorefrontPayload,
+) -> Result<(), String> {
+    let next_hashes = storefront_hashes(next);
+    add_owners(host, STOREFRONT_OWNER, &next_hashes, true).await?;
+    let prior_hashes = prior.map(storefront_hashes).unwrap_or_default();
+    let removed: Vec<String> =
+        prior_hashes.into_iter().filter(|hash| !next_hashes.contains(hash)).collect();
+    remove_owners(host, STOREFRONT_OWNER, &removed).await
 }
 
 async fn read_row<H: AppHost>(host: &H, hash: &str) -> Result<Option<super::ImageRow>, String> {

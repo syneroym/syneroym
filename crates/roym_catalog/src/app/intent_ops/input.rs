@@ -8,6 +8,7 @@ use syneroym_roym_core::{
         AcceptEntry, Acceptance, AttributeValue, BookingTerms, IntentKind, IntentStatus,
         IntentTranslation, LocationTerms, OfferingDealTerms, Price, ProductDetail,
         RelationshipTerms, ServiceDetail, ServiceRecordTerms, Variant, WantTerms,
+        links::IntentLink,
     },
     lang::LangTag,
 };
@@ -64,6 +65,8 @@ pub struct SetIntentInput {
     pub attributes: Vec<AttributeValue>,
     #[serde(default)]
     pub variants: Vec<Variant>,
+    #[serde(default)]
+    pub links: Vec<IntentLink>,
     #[serde(default)]
     pub want: Option<WantTerms>,
 }

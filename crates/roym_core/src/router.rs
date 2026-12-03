@@ -30,6 +30,7 @@ pub(crate) const ROUTES: &[(&str, Service, MethodAuth)] = &[
     ("block.", PROFILE, MethodAuth::Owner),
     ("report.", PROFILE, MethodAuth::Owner),
     ("intent.", CATALOG, MethodAuth::Owner),
+    ("storefront.", CATALOG, MethodAuth::Owner),
     // The certificate verbs (`catalog.signing-status` /
     // `catalog.install-signing-certificate`) reach the catalog through
     // its own name; without this row `roym enrol-signing` cannot see it.

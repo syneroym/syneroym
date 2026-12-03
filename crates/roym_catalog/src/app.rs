@@ -27,11 +27,19 @@ use crate::api;
 /// refused. Version 8 adds the image collections and the image hashes an
 /// `intents` row carries, so an older bundle is refused. Version 9 stores the
 /// offering's attribute values and variants, so an older bundle that drops
-/// them is refused.
-pub const SCHEMA_VERSION: u32 = 9;
+/// them is refused. Version 10 stores the storefront and its history, the
+/// offering's links and the renamed image owner field, so an older bundle is
+/// refused.
+pub const SCHEMA_VERSION: u32 = 10;
 
 pub const INTENTS: &str = "intents";
 pub const INTENT_HISTORY: &str = "intent_history";
+/// The one current storefront, keyed by its fixed id `main`.
+pub const STOREFRONTS: &str = "storefronts";
+/// One row per signed storefront version, keyed by `record_id`.
+pub const STOREFRONT_HISTORY: &str = "storefront_history";
+/// The image owner id of the current storefront.
+pub(crate) const STOREFRONT_OWNER: &str = "storefront";
 /// One row per stored image or thumbnail hash.
 pub const INTENT_IMAGES: &str = "intent_images";
 /// One row per uploaded part, until a join consumes it.
@@ -85,6 +93,12 @@ pub(crate) async fn ensure_images<H: AppHost>(host: &H) -> Result<(), String> {
     ensure_coll(host, INTENT_IMAGES, &[]).await
 }
 
+/// Creates the two storefront collections.
+pub(crate) async fn ensure_storefronts<H: AppHost>(host: &H) -> Result<(), String> {
+    ensure_coll(host, STOREFRONTS, &[]).await?;
+    ensure_coll(host, STOREFRONT_HISTORY, &[]).await
+}
+
 pub async fn invoke<H: AppHost>(host: &H, req: Request) -> Response {
     if let Err(resp) = admit::admit(host, api::WIRE_REACHABLE, &req.method).await {
         return resp;
@@ -102,3 +116,4 @@ pub(crate) mod limits;
 pub(crate) mod profile_addresses;
 pub(crate) mod shop_ops;
 pub(crate) mod signed_write;
+pub(crate) mod storefront_ops;

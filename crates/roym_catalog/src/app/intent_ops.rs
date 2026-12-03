@@ -375,7 +375,7 @@ async fn build_payload<H: AppHost>(
         images: p.images,
         attributes: p.attributes,
         variants: p.variants,
-        links: Vec::new(),
+        links: p.links,
         want: p.want,
     })
 }
@@ -418,6 +418,7 @@ pub(crate) async fn set<H: AppHost>(host: &H, input: SetIntentInput) -> Reply<In
     // pure; `write_version` runs it again with the same values.
     checks::before_signing(&payload, now)?;
     checks::check_attribute_types(&payload)?;
+    checks::check_links(host, &payload, &owner).await?;
     image_ops::check_stored(host, &payload.images).await?;
     let count_publication = payload.kind == IntentKind::Offer;
     write_version(host, payload, count_publication, now).await

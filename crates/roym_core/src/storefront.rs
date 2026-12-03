@@ -132,6 +132,14 @@ fn check_ids(ids: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// The length of the canonical JSON the signer hashes and bounds.
+#[must_use]
+pub fn signed_payload_bytes(payload: &StorefrontPayload) -> usize {
+    let value = serde_json::json!(payload);
+    serde_json::to_vec(&syneroym_signed_record::canonicalize_json_value(&value))
+        .map_or(0, |bytes| bytes.len())
+}
+
 /// Checks a signed `storefront` envelope: its signature, its record type and
 /// version, that its subject is its issuer, and its payload.
 #[must_use]
