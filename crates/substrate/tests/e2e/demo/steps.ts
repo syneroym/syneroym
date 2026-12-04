@@ -63,6 +63,30 @@ export async function caption(page: Page, text: string): Promise<void> {
   if (present) await page.waitForTimeout(PACE_MS);
 }
 
+/**
+ * Run `roymctl` against one demo node as its owner, and answer its output.
+ * `args` names the whole command, including any gateway flag the command
+ * needs. The owner session was made by the setup story.
+ */
+export function roymctlAs(
+  env: Record<string, string>,
+  node: 'S1' | 'S2',
+  args: string[],
+): string {
+  const dir = env[`${node}_DIR`];
+  const did = env[`${node}_DID`];
+  return execFileSync(
+    path.join(env.BIN, 'roymctl'),
+    ['--dir', dir, '--api-url', env.REGISTRY, '--substrate', did, '--as', 'owner', ...args],
+    { encoding: 'utf8' },
+  );
+}
+
+/** The host name of a Hub URL, without its scheme or port. */
+export function hubHost(hubUrl: string): string {
+  return new URL(hubUrl).hostname;
+}
+
 /** One named story step: a caption, then the work, shown as a step in the report. */
 export async function step(page: Page, title: string, body: () => Promise<void>): Promise<void> {
   await test.step(title, async () => {

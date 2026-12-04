@@ -11,6 +11,7 @@ use crate::DEFAULT_GATEWAY_URL;
 pub mod address;
 pub mod agreement;
 pub mod backup;
+pub mod browse;
 pub mod directory;
 pub mod find;
 pub mod group;
@@ -75,6 +76,8 @@ pub enum RoymCommands {
         #[arg(long, default_value = "localhost")]
         domain: String,
     },
+    /// Browse one shop with a filter, and print the verified results.
+    Browse(browse::BrowseArgs),
     /// The SynOrg / Directory service: publishing an offering, adding
     /// sources, and searching -- the same JSON-RPC API the Hub drives,
     /// through the gateway, with no browser involved.
@@ -158,6 +161,7 @@ pub async fn handle(
             signing::handle_signing_status(gateway_url, host.as_deref(), dir, run_as, ucan_path)
                 .await
         }
+        RoymCommands::Browse(args) => browse::browse(args.clone(), dir, run_as, ucan_path).await,
         RoymCommands::Directory { command } => {
             directory::handle_directory(command, dir, run_as, ucan_path).await
         }

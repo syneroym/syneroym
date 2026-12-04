@@ -97,6 +97,40 @@ impl Taxonomy {
         self.attributes.iter().find(|attribute| attribute.code == code)
     }
 
+    /// Whether `code` is a category group: a category with no parent.
+    pub fn is_group(&self, code: &str) -> bool {
+        self.categories.iter().any(|cat| cat.code == code && cat.parent.is_none())
+    }
+
+    /// The child categories of one group, in the file's order.
+    pub fn children<'a>(&'a self, group: &'a str) -> impl Iterator<Item = &'a str> + 'a {
+        self.categories
+            .iter()
+            .filter(move |cat| cat.parent.as_deref() == Some(group))
+            .map(|cat| cat.code.as_str())
+    }
+
+    /// The group that one category belongs to, or `None` for a group or an
+    /// unknown code.
+    pub fn group_of(&self, code: &str) -> Option<&str> {
+        self.categories.iter().find(|cat| cat.code == code).and_then(|cat| cat.parent.as_deref())
+    }
+
+    /// The attributes a category may use: its own, and its group's. The
+    /// taxonomy stores two levels only, so one lookup is enough.
+    pub fn attributes_for(&self, category: &str) -> Vec<&AttributeDef> {
+        let group = self.group_of(category);
+        self.attributes
+            .iter()
+            .filter(|attribute| {
+                attribute
+                    .categories
+                    .iter()
+                    .any(|code| code == category || group == Some(code.as_str()))
+            })
+            .collect()
+    }
+
     pub fn parse(json: &str) -> Result<Self, TaxonomyError> {
         let taxonomy: Self =
             serde_json::from_str(json).map_err(|err| TaxonomyError::Parse(err.to_string()))?;

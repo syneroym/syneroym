@@ -1,0 +1,91 @@
+//! The few fields a browse read can filter on in SQL. Both places store
+//! them next to each offering, and one function builds them from the signed
+//! payload.
+
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    directory::category_tokens,
+    intent::{
+        IntentPayload,
+        attributes::{AttributeScalar, AttributeValue, MAX_ATTRIBUTE_VALUE_LEN},
+        valid_token,
+    },
+};
+
+/// Stored next to each offering at both places; the data layer filters on
+/// them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrowseColumns {
+    /// `|kurta|scarf|`.
+    #[serde(default)]
+    pub categories: String,
+    /// `|fabric=cotton|size=l|size=m|`.
+    #[serde(default)]
+    pub attr_tokens: String,
+    #[serde(default)]
+    pub price_currency: Option<String>,
+    /// The lowest amount over the offering and its variants.
+    #[serde(default)]
+    pub price_min_minor: Option<i64>,
+    /// The highest amount over the offering and its variants.
+    #[serde(default)]
+    pub price_max_minor: Option<i64>,
+}
+
+impl BrowseColumns {
+    pub fn from_payload(payload: &IntentPayload) -> Self {
+        let mut tokens = BTreeSet::new();
+        for value in &payload.attributes {
+            push_token(&mut tokens, value);
+        }
+        for variant in &payload.variants {
+            for value in &variant.attributes {
+                push_token(&mut tokens, value);
+            }
+        }
+        let attr_tokens = if tokens.is_empty() {
+            String::new()
+        } else {
+            let joined = tokens.into_iter().collect::<Vec<_>>().join("|");
+            format!("|{joined}|")
+        };
+
+        let mut amounts = Vec::new();
+        if let Some(amount) = payload.price.as_ref().and_then(|price| price.amount_minor) {
+            amounts.push(amount);
+        }
+        amounts.extend(payload.variants.iter().map(|variant| variant.amount_minor));
+
+        Self {
+            categories: category_tokens(&payload.categories),
+            attr_tokens,
+            price_currency: payload.price.as_ref().map(|price| price.currency.clone()),
+            price_min_minor: amounts.iter().min().copied(),
+            price_max_minor: amounts.iter().max().copied(),
+        }
+    }
+}
+
+fn push_token(tokens: &mut BTreeSet<String>, value: &AttributeValue) {
+    if let Some(token) = scalar_token(&value.value) {
+        tokens.insert(format!("{}={token}", value.code));
+    }
+}
+
+/// The text form of a value that fits the token alphabet. A free-text value
+/// has none, so it is tested in the guest only.
+pub(crate) fn scalar_token(value: &AttributeScalar) -> Option<String> {
+    match value {
+        AttributeScalar::YesNo(yes) => {
+            Some(if *yes { "true".to_string() } else { "false".to_string() })
+        }
+        AttributeScalar::Number(number) => Some(number.to_string()),
+        AttributeScalar::Text(text) if valid_token(text, MAX_ATTRIBUTE_VALUE_LEN) => {
+            Some(text.clone())
+        }
+        AttributeScalar::Text(_) => None,
+    }
+}

@@ -50,9 +50,10 @@ fn every_conversation_method_has_typed_input_and_output() {
 #[test]
 fn every_catalog_method_has_typed_input_and_output() {
     let table = catalog_api::method_table();
-    assert_eq!(table.len(), 21);
-    // `shop.image` and `shop.resolve` are read by another node, never by the
-    // Hub, so they have no route row. Every other method is the owner's own.
+    assert_eq!(table.len(), 22);
+    // `shop.image`, `shop.resolve` and `shop.browse` are read by another
+    // node, never by the Hub, so they have no route row. Every other method
+    // is the owner's own.
     let wire: Vec<&str> = catalog_api::WIRE_REACHABLE.iter().map(|(n, _)| *n).collect();
     assert_service_table_with_unrouted(
         services::CATALOG,

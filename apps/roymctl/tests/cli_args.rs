@@ -769,3 +769,28 @@ fn test_cert_expires_hours_needs_master() -> Result<(), Box<dyn Error>> {
 
     Ok(())
 }
+
+/// `roym browse --help` parses and lists every filter the command takes.
+#[test]
+fn roym_browse_help_lists_the_filters() -> Result<(), Box<dyn Error>> {
+    let mut cmd = Command::cargo_bin("roymctl")?;
+    cmd.args(["roym", "browse", "--help"])
+        .assert()
+        .success()
+        .stdout(contains("--shop"))
+        .stdout(contains("--category"))
+        .stdout(contains("--attr"))
+        .stdout(contains("--attr-in"))
+        .stdout(contains("--attr-range"))
+        .stdout(contains("--currency"))
+        .stdout(contains("--min"))
+        .stdout(contains("--max"))
+        .stdout(contains("--near"))
+        .stdout(contains("--text"))
+        .stdout(contains("--sort"))
+        .stdout(contains("--size"))
+        .stdout(contains("--cursor"))
+        .stdout(contains("--thumbnails"))
+        .stdout(contains("--json"));
+    Ok(())
+}

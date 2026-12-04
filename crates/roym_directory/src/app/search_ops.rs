@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use syneroym_app_host::{AppDataLayer, AppHost, AppSigning, types::data_layer::DataLayerError};
 use syneroym_roym_core::{
     area::{self, Area},
-    clock,
+    browse, clock,
     directory::{
         AreaMatch, MAX_CATEGORIES, MAX_HITS_PER_QUERY, MAX_QUERY_TEXT_LEN, SearchHit, SearchQuery,
         category_tokens, normalize_category,
@@ -262,7 +262,7 @@ pub(crate) async fn search<H: AppHost>(host: &H, query: SearchQuery) -> Reply<Se
 /// bound-parameter list.
 fn validate_search_query(query: &SearchQuery) -> Result<(), Response> {
     if let Some(q_area) = &query.area
-        && let Err(e) = q_area.validate()
+        && let Err(e) = browse::validate_area(q_area)
     {
         return Err(Response::invalid_params(e.to_string()));
     }
@@ -381,34 +381,15 @@ fn refine_by_offering(
 ) -> BTreeMap<String, (SearchIndexRow, AreaMatch)> {
     let mut by_offering: BTreeMap<String, (SearchIndexRow, AreaMatch)> = BTreeMap::new();
     for row in candidates {
-        let area_match = match query_area {
-            None => AreaMatch::NotQueried,
-            Some(Area::Named { label, .. }) => match &row.area {
-                Some(row_area @ Area::Named { .. })
-                    if area::labels_match(
-                        &Area::Named { label: label.clone(), code: None },
-                        row_area,
-                    ) =>
-                {
-                    AreaMatch::Named { label: label.clone() }
-                }
-                _ => continue,
-            },
-            Some(q_area) => match &row.area {
-                Some(row_area) => match area::areas_intersect(q_area, row_area) {
-                    Some(true) => AreaMatch::Geometric { area_index: row.area_index },
-                    _ => continue,
-                },
-                None => continue,
-            },
-        };
-        // An offering with no location block at all, under a query with no
-        // area, is reported honestly as `NoAreaStated` rather than as
-        // `NotQueried`.
-        let effective = if query_area.is_none() && row.area.is_none() {
-            AreaMatch::NoAreaStated
-        } else {
-            area_match
+        // One index row holds one area; the shared rule reports the row's own
+        // area index, which is what the hit carries.
+        let one_area = row.area.as_slice();
+        let effective = match browse::area_match(query_area, one_area) {
+            Some(AreaMatch::Geometric { .. }) => {
+                AreaMatch::Geometric { area_index: row.area_index }
+            }
+            Some(other) => other,
+            None => continue,
         };
         let entry = by_offering.entry(row.intent_id.clone());
         match entry {

@@ -27,12 +27,26 @@ pub struct Pages<'a, H> {
     collection: &'a str,
     filter: Option<String>,
     cursor: Option<String>,
+    page_size: u32,
     done: bool,
 }
 
 impl<'a, H: AppHost> Pages<'a, H> {
     pub fn new(host: &'a H, collection: &'a str, filter: Option<String>) -> Self {
-        Self { host, collection, filter, cursor: None, done: false }
+        Self { host, collection, filter, cursor: None, page_size: PAGE_SIZE, done: false }
+    }
+
+    /// The same walk with a smaller or larger page. A caller that stops at a
+    /// different limit uses this so its last page does not read past it.
+    pub fn with_page_size(mut self, page_size: u32) -> Self {
+        self.page_size = page_size;
+        self
+    }
+
+    /// Whether the host answered its last page. A caller that stopped at its
+    /// own limit uses this to tell "there is more" from "that was all".
+    pub fn is_done(&self) -> bool {
+        self.done
     }
 
     /// The next page, with the host's own error.
@@ -47,7 +61,7 @@ impl<'a, H: AppHost> Pages<'a, H> {
             self.collection.to_string(),
             QueryOptions {
                 filter: self.filter.clone(),
-                limit: Some(PAGE_SIZE),
+                limit: Some(self.page_size),
                 cursor: self.cursor.clone(),
             },
         )

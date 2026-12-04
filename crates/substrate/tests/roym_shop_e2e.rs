@@ -15,16 +15,14 @@
 //! Skips when the Roym wasm artifacts or the UI bundle are absent
 //! (`mise run build:roym` / `mise run build:roym-ui`).
 
-use rustls::crypto::ring;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use syneroym_identity::Identity;
 use syneroym_roym_core::disclosure::{decode_base64url, encode_base64url};
 
 mod common;
 
 use common::{
-    roym::{RoymNode as Node, fast_conversation_role, roym_artifacts_present},
+    roym::{RoymNode as Node, boot_node, boot_pair, roym_artifacts_present},
     roym_flow::{CATALOG_INTERFACE, stranger_wire_invoke},
 };
 
@@ -40,29 +38,6 @@ fn jpeg(size: usize) -> Vec<u8> {
     out.extend(std::iter::repeat_n(0x55, size - 42));
     out.extend([0xFF, 0xD9]);
     out
-}
-
-async fn boot_node(label: &'static str, registry: Option<String>) -> Node {
-    let dir = tempfile::tempdir().unwrap().keep();
-    let owner = Identity::generate().unwrap();
-    let mut node = Node::boot(
-        label,
-        dir,
-        registry,
-        Identity::from_bytes(&owner.to_bytes()),
-        fast_conversation_role(3600),
-    )
-    .await;
-    node.full_bring_up().await;
-    node
-}
-
-async fn boot_pair() -> (Node, Node) {
-    let _ = ring::default_provider().install_default();
-    let node_a = boot_node("node-a", None).await;
-    let registry = node_a.registry_url.clone();
-    let node_b = boot_node("node-b", Some(registry)).await;
-    (node_a, node_b)
 }
 
 /// Uploads one image with a fixed thumbnail and answers the put result.
@@ -298,6 +273,17 @@ async fn a_stranger_reaches_only_the_shop_reads() {
     .await;
     assert_ne!(served["error"]["code"], -32013, "shop.resolve admits a stranger: {served}");
     assert!(served["result"]["envelope"].is_string(), "{served}");
+
+    let served = stranger_wire_invoke(
+        &registry,
+        &catalog,
+        CATALOG_INTERFACE,
+        "shop.browse",
+        json!({ "category": "clothing" }),
+    )
+    .await;
+    assert_ne!(served["error"]["code"], -32013, "shop.browse admits a stranger: {served}");
+    assert!(served["result"]["results"].is_array(), "{served}");
 }
 
 /// Saves one plain active offering and answers its id.

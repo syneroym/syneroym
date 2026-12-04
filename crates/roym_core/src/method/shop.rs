@@ -96,5 +96,9 @@ pub struct ResolveOutput {
 
 /// The `shop.*` methods a buyer's node may call, each with the cap on its
 /// answer in bytes. A method absent here is refused before any call is made.
-pub const SHOP_CALL_METHODS: &[(&str, usize)] =
-    &[("shop.image", 768 * 1024), ("shop.resolve", 256 * 1024)];
+pub const SHOP_CALL_METHODS: &[(&str, usize)] = &[
+    ("shop.image", 768 * 1024),
+    ("shop.resolve", 256 * 1024),
+    // The page is 768 KiB; the frame sits between it and this cap.
+    ("shop.browse", 800 * 1024),
+];

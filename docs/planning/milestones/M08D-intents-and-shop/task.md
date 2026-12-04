@@ -126,6 +126,20 @@ Every component is within its limit. `catalog` grows the most (8.7% of its own s
 
 Both are within their limit. The growth is the shop panel, the related-listings part and the link parser and resolver. The D3b2 code review fixes add 520 and 61 bytes to the main script and the Hindi catalog.
 
+**D4a component sizes** (release `wasm32-wasip2`, one `target/` folder, measured 2026-12-04). The "before" column is built at the branch's merge base, `main` at `c74b680c`, in this folder. D4 adds no new record type, so the limit is +40 KB (plan section 7.4).
+
+| Component | Before (bytes) | D4a after (bytes) | Change (bytes) | Limit |
+| --- | --- | --- | --- | --- |
+| `conversation` | 1,069,053 | 1,069,149 | +96 | +40 KB |
+| `profile` | 785,849 | 785,889 | +40 | +40 KB |
+| `transaction` | 2,975,911 | 2,976,047 | +136 | +40 KB |
+| `catalog` | 1,416,734 | 1,618,744 | +202,010 | +40 KB |
+| `directory` | 1,642,092 | 1,642,045 | −47 | +40 KB |
+| `scheduling` | 716,801 | 716,550 | −251 | +40 KB |
+| `web` | 311,372 | 311,372 | 0 | +40 KB |
+
+`catalog` is 161,050 bytes over its +40 KB limit. The growth is the shared `roym_core::browse` module (query, evaluator, facets, paging and the client check), `shop.browse` with its admission row, and the `intent_browse` row type that the scans read; no second copy of a serde type was found. The owner accepts the excess or the code shrinks before D4a merges (PR #414).
+
 **Parity runs need a fresh WASM build.** The dual-build parity harness loads pre-built `wasm32-wasip2` components. Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 
 ## 2. Facts checked in the code for this plan

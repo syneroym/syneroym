@@ -8156,6 +8156,7 @@ dependencies = [
  "syneroym-roym-core",
  "syneroym-rpc",
  "syneroym-wit-interfaces",
+ "tokio",
  "wit-bindgen",
 ]
 
@@ -8278,6 +8279,7 @@ dependencies = [
  "async-trait",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "syneroym-app-host",
  "syneroym-app-host-native",
  "syneroym-app-orchestration",

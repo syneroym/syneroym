@@ -23,8 +23,8 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    INTENT_HISTORY, INTENTS, PUBLICATIONS, ensure_coll, ensure_intents, idx, image_ops, limits,
-    profile_addresses, signed_write,
+    INTENT_BROWSE, INTENT_HISTORY, INTENTS, PUBLICATIONS, browse_ops::BrowseRow, ensure_coll,
+    ensure_intents, idx, image_ops, limits, profile_addresses, signed_write,
 };
 
 mod checks;
@@ -74,6 +74,7 @@ async fn load_intent_row<H: AppHost>(
 #[derive(Debug, serde::Deserialize)]
 pub(crate) struct IntentState {
     pub(crate) envelope: String,
+    pub(crate) record_id: String,
     pub(crate) kind: IntentKind,
     pub(crate) status: IntentStatus,
 }
@@ -141,16 +142,20 @@ async fn check_and_prune_publication_limits<H: AppHost>(
 async fn persist_offering_records<H: AppHost>(
     host: &H,
     payload: &IntentPayload,
-    record_id: &str,
-    envelope_json: String,
+    signed: &signed_write::Signed,
     next_count: u64,
     count_publication: bool,
     now: u64,
 ) -> Result<(), Response> {
+    let record_id = &signed.record_id;
+    let envelope_json = &signed.envelope_json;
     if let Err(e) = ensure_intents(host).await {
         return Err(Response::internal_error(e));
     }
     if let Err(e) = ensure_coll(host, INTENT_HISTORY, &[]).await {
+        return Err(Response::internal_error(e));
+    }
+    if let Err(e) = ensure_coll(host, INTENT_BROWSE, &[]).await {
         return Err(Response::internal_error(e));
     }
 
@@ -170,8 +175,28 @@ async fn persist_offering_records<H: AppHost>(
         Ok(b) => b,
         Err(e) => return Err(Response::internal_error(e.to_string())),
     };
+    let browse_row = BrowseRow::from_payload(payload, record_id, signed.issued_at_secs);
+    let browse_bytes = match browse_row.to_bytes() {
+        Ok(b) => b,
+        Err(e) => return Err(Response::internal_error(e)),
+    };
 
-    // The pointer first: a crash between the two writes leaves the pointer on
+    // The browse row goes first, so a browse never judges a version whose
+    // browse row is missing. The two writes are not atomic: after a crash
+    // between them either order hides the offering from browse until its next
+    // successful save, because the scan's record id and the stored row's
+    // differ.
+    if let Err(e) = AppDataLayer::put(
+        host,
+        INTENT_BROWSE.to_string(),
+        RecordWriteValue { id: payload.intent_id.clone(), payload: browse_bytes },
+    )
+    .await
+    {
+        return Err(Response::internal_error(e.to_string()));
+    }
+
+    // The pointer next: a crash between the two writes leaves the pointer on
     // the new version with no history row, so `intent.history` then lists every
     // version except the current one.
     if let Err(e) = AppDataLayer::put(
@@ -186,7 +211,7 @@ async fn persist_offering_records<H: AppHost>(
     if let Err(e) = AppDataLayer::put(
         host,
         INTENT_HISTORY.to_string(),
-        RecordWriteValue { id: record_id.to_string(), payload: envelope_json.into_bytes() },
+        RecordWriteValue { id: record_id.to_string(), payload: envelope_json.clone().into_bytes() },
     )
     .await
     {
@@ -283,16 +308,7 @@ async fn write_version<H: AppHost>(
     .await?;
     checks::after_signing(&payload, signed.issued_at_secs)?;
 
-    persist_offering_records(
-        host,
-        &payload,
-        &signed.record_id,
-        signed.envelope_json,
-        next_count,
-        count_publication,
-        now,
-    )
-    .await?;
+    persist_offering_records(host, &payload, &signed, next_count, count_publication, now).await?;
 
     let removed: Vec<String> =
         prior_hashes.into_iter().filter(|hash| !next_hashes.contains(hash)).collect();
