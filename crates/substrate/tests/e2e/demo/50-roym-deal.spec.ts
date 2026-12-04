@@ -208,6 +208,13 @@ test('Roym deal story: Alice and Bob form an agreement and decline a quote with 
       await expect(dialog).toHaveCount(0, { timeout: 15_000 });
       await expect(quote.locator('.accept-quote-button')).toHaveCount(0);
       await expect(quote.locator('.decline-quote-button')).toHaveCount(0);
+      // The card is drawn at once. Wait for the conversation transport to say
+      // Bob received it before his screen is asked to show it.
+      const declineMessage = threadMessage(page, declineNoteText);
+      await expect(declineMessage).toBeVisible({ timeout: 15_000 });
+      await expect(declineMessage.locator('.message-state')).toHaveText('delivered', {
+        timeout: DELIVERY_WAIT_MS,
+      });
     });
 
     await step(bobPage, "Bob's screen: see the quote declined with the note", async () => {
