@@ -251,11 +251,21 @@ async fn shop_browse_filters_by_area() {
     assert!(titles(&browse_ok(&h, far).await).is_empty());
 }
 
+/// Removes one offering's browse row from both builds, so an import has to
+/// rebuild it.
+async fn delete_browse_row(h: &Harness, id: &str) {
+    for (storage, ks) in [(&h.wasm_storage, &h.wasm_ks), (&h.native_storage, &h.native_ks)] {
+        let db = storage.open_service_db(&did_for_service("catalog"), ks).await.unwrap();
+        db.delete("intent_browse", id, None).await.unwrap();
+    }
+}
+
 #[tokio::test]
 async fn export_and_import_rebuild_the_browse_columns() {
     let h = harness().await;
     enrol_signing(&h, "catalog").await;
-    save(&h, "imported-kurta", "Imported kurta", &["clothing"], "active").await;
+    let id = save(&h, "imported-kurta", "Imported kurta", &["clothing"], "active").await;
+    delete_browse_row(&h, &id).await;
     let (w, n) = both_rpc(&h, "catalog.export", json!({})).await;
     assert_eq!(w, n);
     let mut bundle: Bundle = serde_json::from_value(n["result"].clone()).unwrap();
