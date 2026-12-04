@@ -80,18 +80,37 @@ async fn scenario_322_shop_browse_through_the_buyers_node_parity() {
 async fn scenario_323_shop_facets_ignore_their_own_filter_parity() {
     let h = harness().await;
     save_kurta(&h).await;
+    // A second offering with another fabric. The filter leaves it out of the
+    // results, but its value must still appear in the facet count.
+    let mut silk =
+        variant_offering_params("browse-silk", "confirm-first", "did:key:zPeerConversation");
+    silk["attributes"] = json!([{ "code": "fabric", "value": "silk" }]);
+    let (_, wasm, native) = set_and_get(&h, silk).await;
+    assert!(wasm["result"]["intent_id"].is_string(), "{wasm}");
+    assert!(native["result"]["intent_id"].is_string(), "{native}");
+
     let query = json!({
         "category": "clothing",
         "attributes": [{ "op": "eq", "code": "fabric", "value": "cotton" }]
     });
     let (wasm, native) = browse(&h, query).await;
     assert_eq!(wasm, native, "shop.browse parity");
+    assert_eq!(wasm["result"]["results"].as_array().unwrap().len(), 1, "{wasm}");
     let facets = wasm["result"]["facets"]["attributes"].as_array().unwrap();
     let fabric = facets.iter().find(|facet| facet["code"] == "fabric").unwrap();
-    assert_eq!(fabric["values"][0]["code"], "cotton", "{fabric}");
-    assert_eq!(fabric["values"][0]["count"], 1, "{fabric}");
-    let size = facets.iter().find(|facet| facet["code"] == "size").unwrap();
     let count = |code: &str| {
+        fabric["values"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|value| value["code"] == code)
+            .map(|value| value["count"].as_u64().unwrap())
+            .unwrap_or(0)
+    };
+    assert_eq!(count("cotton"), 1, "{fabric}");
+    assert_eq!(count("silk"), 1, "{fabric}");
+    let size = facets.iter().find(|facet| facet["code"] == "size").unwrap();
+    let size_count = |code: &str| {
         size["values"]
             .as_array()
             .unwrap()
@@ -100,6 +119,6 @@ async fn scenario_323_shop_facets_ignore_their_own_filter_parity() {
             .map(|value| value["count"].as_u64().unwrap())
             .unwrap_or(0)
     };
-    assert_eq!(count("m"), 1, "{size}");
-    assert_eq!(count("l"), 1, "{size}");
+    assert_eq!(size_count("m"), 1, "{size}");
+    assert_eq!(size_count("l"), 1, "{size}");
 }

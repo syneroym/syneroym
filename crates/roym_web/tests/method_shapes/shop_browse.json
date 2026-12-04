@@ -1,7 +1,17 @@
 {
   "answered_at_secs": "number",
   "facets": {
-    "attributes": [],
+    "attributes": [
+      {
+        "code": "string",
+        "values": [
+          {
+            "code": "string",
+            "count": "number"
+          }
+        ]
+      }
+    ],
     "categories": [
       {
         "code": "string",
@@ -9,7 +19,17 @@
       }
     ]
   },
-  "results": [],
+  "results": [
+    {
+      "area_match": {
+        "kind": "not-queried"
+      },
+      "envelope": "string",
+      "intent_id": "string",
+      "issued_at_secs": "number",
+      "record_id": "string"
+    }
+  ],
   "skipped_currency": {
     "at_least": "boolean",
     "count": "number"

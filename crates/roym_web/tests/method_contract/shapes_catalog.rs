@@ -5,7 +5,7 @@ use syneroym_roym_core::{disclosure::encode_base64url, services};
 use syneroym_signed_record::Envelope;
 
 use super::{
-    fixtures::{env, full_offering_params, jpeg, want_params},
+    fixtures::{both_rpc, enrol_signing, env, full_offering_params, jpeg, want_params},
     helpers::{Harness, anon_wire_caller, harness, owner_did},
     shapes::{assert_shape, enrol_native_signing, rpc},
 };
@@ -176,9 +176,17 @@ async fn variant_shapes(h: &Harness) {
 
 /// The wire browse over the owner's active offerings.
 async fn browse_shapes(h: &Harness) {
+    enrol_signing(h, "catalog").await;
+    let mut params = full_offering_params("browse-shape", "Cotton kurta");
+    params["categories"] = json!(["clothing"]);
+    params["attributes"] = json!([{ "code": "fabric", "value": "cotton" }]);
+    let (wasm, native) = both_rpc(h, "intent.set", params).await;
+    assert!(wasm["result"].is_object() && native["result"].is_object(), "{wasm} {native}");
+
     let (served, _) = h
         .wire_invoke_as(services::CATALOG, &env("shop.browse", json!({})), anon_wire_caller())
         .await;
+    assert_eq!(served["result"]["results"].as_array().map(Vec::len), Some(1), "{served}");
     assert_shape("shop_browse", &served["result"]);
 }
 

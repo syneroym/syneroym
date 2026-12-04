@@ -5,26 +5,21 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use syneroym_roym_core::{backup::Bundle, record::Envelope, services};
+use syneroym_roym_core::{backup::Bundle, browse::SHOP_READ_LIMIT, record::Envelope, services};
 use syneroym_rpc::AuthLevel;
 use syneroym_signed_record::decode_base64url;
 
 use super::{
     fixtures::{
-        both_rpc, enrol_signing, env, full_offering_params, resign_bundle, set_and_get, want_params,
+        both_rpc, enrol_signing, env, full_offering_params, resign_bundle, set_and_get,
+        want_params, wire_invoke_as,
     },
     helpers::{Harness, did_for_service, harness},
-    image_fixtures::{named, offering_with_images, uploaded},
+    image_fixtures::{jpeg, named, offering_with_images, uploaded},
 };
 
 async fn browse(h: &Harness, query: Value) -> (Value, Value) {
-    super::fixtures::wire_invoke_as(
-        h,
-        services::CATALOG,
-        &env("shop.browse", query),
-        AuthLevel::System,
-    )
-    .await
+    wire_invoke_as(h, services::CATALOG, &env("shop.browse", query), AuthLevel::System).await
 }
 
 async fn browse_ok(h: &Harness, query: Value) -> Value {
@@ -42,8 +37,7 @@ fn titles(answer: &Value) -> Vec<String> {
 }
 
 fn title(result: &Value) -> Option<String> {
-    let envelope =
-        syneroym_roym_core::record::Envelope::from_json(result["envelope"].as_str()?).ok()?;
+    let envelope = Envelope::from_json(result["envelope"].as_str()?).ok()?;
     envelope.payload.get("title")?.as_str().map(str::to_string)
 }
 
@@ -62,8 +56,7 @@ async fn shop_browse_lists_only_current_active_offerings() {
     save(&h, "active-kurta", "Active kurta", &["clothing"], "active").await;
     save(&h, "draft-kurta", "Draft kurta", &["clothing"], "draft").await;
     let gone = save(&h, "gone-kurta", "Gone kurta", &["clothing"], "active").await;
-    let (w, n) =
-        super::fixtures::both_rpc(&h, "intent.withdraw", json!({ "intent_id": gone })).await;
+    let (w, n) = both_rpc(&h, "intent.withdraw", json!({ "intent_id": gone })).await;
     assert!(w["result"].is_object() && n["result"].is_object(), "{w} {n}");
 
     save(&h, "versioned", "Old title", &["clothing"], "active").await;
@@ -74,7 +67,7 @@ async fn shop_browse_lists_only_current_active_offerings() {
     };
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
     let want = want_params("rice-want", "Rice", now);
-    let (w, n) = super::fixtures::both_rpc(&h, "intent.set", want).await;
+    let (w, n) = both_rpc(&h, "intent.set", want).await;
     assert!(w["result"].is_object() && n["result"].is_object(), "{w} {n}");
 
     let answer = browse_ok(&h, json!({ "category": "clothing", "page": { "size": 50 } })).await;
@@ -91,8 +84,7 @@ async fn shop_browse_lists_only_current_active_offerings() {
         .map(|result| result["intent_id"].as_str().unwrap())
         .collect();
     assert!(ids.contains(&versioned.as_str()), "{ids:?}");
-    let (get, _) =
-        super::fixtures::both_rpc(&h, "intent.get", json!({ "intent_id": versioned })).await;
+    let (get, _) = both_rpc(&h, "intent.get", json!({ "intent_id": versioned })).await;
     let record_id = get["result"]["record_id"].as_str().unwrap();
     let result = answer["results"]
         .as_array()
@@ -174,7 +166,7 @@ async fn shop_browse_ignores_unknown_input_fields() {
 async fn shop_browse_with_thumbnails_carries_the_bytes() {
     let h = harness().await;
     enrol_signing(&h, "catalog").await;
-    let image = super::image_fixtures::jpeg(3, 2);
+    let image = jpeg(3, 2);
     let reference = uploaded(&h, &image).await;
     let params = offering_with_images("thumb-browse", vec![named(&reference)]);
     set_and_get(&h, params).await;
@@ -204,7 +196,7 @@ async fn delete_image_row(h: &Harness, hash: &str) {
 async fn shop_browse_with_an_unreadable_thumbnail_answers_without_data() {
     let h = harness().await;
     enrol_signing(&h, "catalog").await;
-    let reference = uploaded(&h, &super::image_fixtures::jpeg(3, 2)).await;
+    let reference = uploaded(&h, &jpeg(3, 2)).await;
     let params = offering_with_images("thumb-missing", vec![named(&reference)]);
     set_and_get(&h, params).await;
     let thumb_hash = reference["thumb_hash"].as_str().unwrap().to_string();
@@ -428,7 +420,7 @@ async fn seed_fillers(h: &Harness, count: usize) {
 #[tokio::test]
 async fn shop_browse_without_a_filter_stops_at_the_read_limit_and_says_so() {
     let h = harness().await;
-    seed_fillers(&h, syneroym_roym_core::browse::SHOP_READ_LIMIT).await;
+    seed_fillers(&h, SHOP_READ_LIMIT + 50).await;
     let answer = browse_ok(&h, json!({ "page": { "size": 50 } })).await;
     assert_eq!(answer["truncated"]["results"], true, "{answer}");
     assert_eq!(answer["results"].as_array().unwrap().len(), 50);
@@ -438,7 +430,7 @@ async fn shop_browse_without_a_filter_stops_at_the_read_limit_and_says_so() {
 #[tokio::test]
 async fn shop_browse_finds_an_offering_past_the_read_limit_by_category() {
     let h = harness().await;
-    seed_fillers(&h, syneroym_roym_core::browse::SHOP_READ_LIMIT).await;
+    seed_fillers(&h, SHOP_READ_LIMIT + 50).await;
     let answer = browse_ok(&h, json!({ "category": "wanted" })).await;
     let found = titles(&answer);
     assert_eq!(found.len(), 1, "{answer}");
