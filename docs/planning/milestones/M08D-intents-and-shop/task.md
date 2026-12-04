@@ -133,12 +133,12 @@ Both are within their limit. The growth is the shop panel, the related-listings 
 | `conversation` | 1,069,053 | 1,069,149 | +96 | +40 KB |
 | `profile` | 785,849 | 785,889 | +40 | +40 KB |
 | `transaction` | 2,975,911 | 2,976,047 | +136 | +40 KB |
-| `catalog` | 1,416,734 | 1,589,075 | +172,341 | +40 KB |
+| `catalog` | 1,416,734 | 1,618,744 | +202,010 | +40 KB |
 | `directory` | 1,642,092 | 1,642,045 | −47 | +40 KB |
 | `scheduling` | 716,801 | 716,550 | −251 | +40 KB |
 | `web` | 311,372 | 311,372 | 0 | +40 KB |
 
-`catalog` is 132,341 bytes over its +40 KB limit. The growth is the shared `roym_core::browse` module (query, evaluator, facets, paging and the client check) and `shop.browse` with its admission row; no second copy of a serde type was found. The stored `intents` row also gains the browse columns, but that does not add a new record type. The owner accepts the excess or the code shrinks before D4a merges (PR #414).
+`catalog` is 161,050 bytes over its +40 KB limit. The growth is the shared `roym_core::browse` module (query, evaluator, facets, paging and the client check), `shop.browse` with its admission row, and the `intent_browse` row type that the scans read; no second copy of a serde type was found. The owner accepts the excess or the code shrinks before D4a merges (PR #414).
 
 **Parity runs need a fresh WASM build.** The dual-build parity harness loads pre-built `wasm32-wasip2` components. Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 
