@@ -1098,6 +1098,7 @@ shop-section-name = अनुभाग का नाम
 shop-featured = चुनी हुई लिस्टिंग
 shop-save = दुकान सहेजें
 shop-saved = दुकान सहेजी गई।
+shop-visible-note = दुकान सहेजने के बाद उसका नाम, परिचय, अनुभाग और तस्वीरें वह हर व्यक्ति देख सकता है जिसके पास आपका दुकान का पता है।
 shop-list-truncated = पहली { $count } लिस्टिंग दिखाई जा रही हैं।
 shop-error-featured-too-many = अधिकतम 8 चुनी हुई लिस्टिंग।
 shop-error-name = दुकान का नाम 1 से 128 बाइट का होना चाहिए।

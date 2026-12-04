@@ -29,3 +29,9 @@ export function shopAddressField(value = ""): ShopAddressField {
 export function activeNote(): HTMLElement {
   return text("p", t("listing-active-visible-note"), "listing-active-note");
 }
+
+/// What a saved shop means: it has no status, so it is visible from the first
+/// save to anyone who has the address.
+export function shopVisibleNote(): HTMLElement {
+  return text("p", t("shop-visible-note"), "shop-visible-note");
+}

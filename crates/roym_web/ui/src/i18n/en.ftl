@@ -1128,6 +1128,7 @@ shop-section-name = Section name
 shop-featured = Featured listings
 shop-save = Save shop
 shop-saved = Shop saved.
+shop-visible-note = Once you save your shop, its name, about text, sections and images can be seen by anyone who has your shop address.
 shop-list-truncated = Showing the first { $count } listings.
 shop-error-featured-too-many = At most 8 featured listings.
 shop-error-name = A shop needs a name of 1 to 128 bytes.

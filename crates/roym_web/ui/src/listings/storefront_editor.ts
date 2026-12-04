@@ -9,7 +9,7 @@ import { textLangSelect } from "../i18n/text_lang";
 import { imagesSection, type ListingImage } from "./images_section";
 import { listingErrorText } from "./editor_parts";
 import { ListingInputError } from "./input_error";
-import { activeNote } from "./shop_fields";
+import { shopVisibleNote } from "./shop_fields";
 import type { ListingOption } from "./links_section";
 
 /// The most featured listings one shop may name.
@@ -28,25 +28,52 @@ interface StorefrontGetOutput {
   envelope: string;
 }
 
+/// A translation of a text, as the record carries it.
+interface TextTranslationView {
+  lang: string;
+  text: string;
+}
+
+/// A text with its translations, as the record carries it.
+interface LocalTextView {
+  lang?: string;
+  text?: string;
+  translations?: TextTranslationView[];
+}
+
+/// A text the panel saves, with the translations it kept.
+interface LocalTextSave {
+  lang: string;
+  text: string;
+  translations?: TextTranslationView[];
+}
+
 interface StorefrontPayloadView {
   name?: string;
   lang?: string;
-  about?: { text?: string };
+  about?: LocalTextView;
   images?: ListingImage[];
-  collections?: Array<{ name?: { text?: string }; intent_ids?: string[] }>;
+  collections?: Array<{ name?: LocalTextView; intent_ids?: string[] }>;
   featured?: string[];
 }
 
 interface SectionRow {
   element: HTMLElement;
   name: HTMLInputElement;
+  list: HTMLElement;
   boxes: Map<string, HTMLInputElement>;
+  /// The name as loaded, so its translations can travel with an unchanged text.
+  loadedName?: LocalTextView;
+  /// Saved ids the panel cannot show because the active list was cut.
+  hiddenIds: string[];
 }
 
 export interface StorefrontEditor {
   element: HTMLElement;
   /// Loads the saved storefront and the owner's active listings once.
   load(): Promise<void>;
+  /// Re-reads the owner's active listings after a listing changes.
+  refreshListings(): Promise<void>;
   /// The owner's active listings, in list order.
   activeListings(): ListingOption[];
 }
@@ -63,7 +90,7 @@ export function storefrontEditor(
   const name = input(t("shop-name"));
   name.className = "storefront-name";
   // Under the name: who may see the shop once it is saved.
-  const note = activeNote();
+  const note = shopVisibleNote();
 
   const lang = textLangSelect("storefront-lang", currentLanguage());
   const about = document.createElement("textarea");
@@ -94,41 +121,80 @@ export function storefrontEditor(
   let activeListings: ListingOption[] = [];
   const sections: SectionRow[] = [];
   const featuredBoxes = new Map<string, HTMLInputElement>();
+  let loadedAbout: LocalTextView | undefined;
+  let loadedFeatured: string[] = [];
+  let listTruncated = false;
 
   function listingTitle(listing: ListingOption): string {
     return listing.title || listing.intent_id;
   }
 
-  function sectionCandidates(): ListingOption[] {
-    return activeListings;
+  function listingOption(row: ListingListRow): ListingOption {
+    return {
+      intent_id: row.intent_id,
+      slug: row.slug,
+      title: row.title || row.slug,
+    };
+  }
+
+  function checkedIds(boxes: Map<string, HTMLInputElement>): Set<string> {
+    const checked = new Set<string>();
+    for (const [intentId, box] of boxes) {
+      if (box.checked) checked.add(intentId);
+    }
+    return checked;
+  }
+
+  function updateListNote(count: number) {
+    listTruncated = count >= LIST_LIMIT;
+    listNote.textContent = listTruncated
+      ? t("shop-list-truncated", { count: String(LIST_LIMIT) })
+      : "";
+  }
+
+  /// Draws one tick list from the current active listings, keeping the ticks
+  /// of the ids still there.
+  function listingBoxes(
+    host: HTMLElement,
+    boxClass: string,
+    boxes: Map<string, HTMLInputElement>,
+    chosen: Set<string>,
+    onChange?: (box: HTMLInputElement) => void,
+  ) {
+    boxes.clear();
+    host.replaceChildren();
+    for (const listing of activeListings) {
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = listing.intent_id;
+      box.checked = chosen.has(listing.intent_id);
+      box.className = boxClass;
+      const label = document.createElement("label");
+      label.className = "checkbox-field";
+      label.append(box, text("span", listingTitle(listing)));
+      host.appendChild(label);
+      boxes.set(listing.intent_id, box);
+      if (onChange) box.onchange = () => onChange(box);
+    }
   }
 
   function addSection(section?: {
-    name?: string;
+    name?: LocalTextView;
     intent_ids?: string[];
   }): SectionRow {
     const row = document.createElement("div");
     row.className = "storefront-section";
 
-    const nameInput = input(t("shop-section-name"), section?.name ?? "");
+    const nameInput = input(t("shop-section-name"), section?.name?.text ?? "");
     nameInput.className = "storefront-section-name";
 
-    const chosen = new Set(section?.intent_ids ?? []);
-    const boxes = new Map<string, HTMLInputElement>();
     const list = document.createElement("div");
     list.className = "storefront-section-listings";
-    for (const listing of sectionCandidates()) {
-      const box = document.createElement("input");
-      box.type = "checkbox";
-      box.value = listing.intent_id;
-      box.checked = chosen.has(listing.intent_id);
-      box.className = "storefront-section-listing";
-      const label = document.createElement("label");
-      label.className = "checkbox-field";
-      label.append(box, text("span", listingTitle(listing)));
-      list.appendChild(label);
-      boxes.set(listing.intent_id, box);
-    }
+    const boxes = new Map<string, HTMLInputElement>();
+
+    const visible = new Set(activeListings.map((listing) => listing.intent_id));
+    const savedIds = section?.intent_ids ?? [];
+    const chosen = new Set(savedIds.filter((id) => visible.has(id)));
 
     const remove = text(
       "button",
@@ -137,7 +203,16 @@ export function storefrontEditor(
     ) as HTMLButtonElement;
     remove.type = "button";
 
-    const sectionRow: SectionRow = { element: row, name: nameInput, boxes };
+    const sectionRow: SectionRow = {
+      element: row,
+      name: nameInput,
+      list,
+      boxes,
+      loadedName: section?.name,
+      hiddenIds: listTruncated ? savedIds.filter((id) => !visible.has(id)) : [],
+    };
+    listingBoxes(list, "storefront-section-listing", boxes, chosen);
+
     remove.onclick = () => {
       const at = sections.indexOf(sectionRow);
       if (at !== -1) {
@@ -150,34 +225,30 @@ export function storefrontEditor(
     return sectionRow;
   }
 
-  function addSectionRow(section?: { name?: string; intent_ids?: string[] }) {
+  function addSectionRow(section?: {
+    name?: LocalTextView;
+    intent_ids?: string[];
+  }) {
     const row = addSection(section);
     sections.push(row);
     sectionList.appendChild(row.element);
   }
 
-  function buildFeatured() {
-    featuredBoxes.clear();
-    featuredList.replaceChildren();
-    for (const listing of activeListings) {
-      const box = document.createElement("input");
-      box.type = "checkbox";
-      box.value = listing.intent_id;
-      box.className = "storefront-featured-listing";
-      const label = document.createElement("label");
-      label.className = "checkbox-field";
-      label.append(box, text("span", listingTitle(listing)));
-      box.onchange = () => {
-        if (checkedFeatured().length > MAX_FEATURED) {
+  function buildFeatured(chosen: Set<string>) {
+    listingBoxes(
+      featuredList,
+      "storefront-featured-listing",
+      featuredBoxes,
+      chosen,
+      (box) => {
+        if (checkedIds(featuredBoxes).size > MAX_FEATURED) {
           box.checked = false;
           featuredStatus.textContent = t("shop-error-featured-too-many");
         } else {
           featuredStatus.textContent = "";
         }
-      };
-      featuredList.appendChild(label);
-      featuredBoxes.set(listing.intent_id, box);
-    }
+      },
+    );
   }
 
   function checkedFeatured(): string[] {
@@ -186,29 +257,51 @@ export function storefrontEditor(
       .map((listing) => listing.intent_id);
   }
 
-  function readSections(): Array<{ name: { lang: string; text: string }; intent_ids: string[] }> {
+  /// True when a text is unchanged and still carries the translations loaded
+  /// with it, so the record can keep them.
+  function unchangedTranslations(
+    loaded: LocalTextView | undefined,
+    text: string,
+  ): loaded is LocalTextView {
+    return (
+      loaded !== undefined &&
+      loaded.text === text &&
+      (loaded.translations?.length ?? 0) > 0
+    );
+  }
+
+  function readSections(): Array<{ name: LocalTextSave; intent_ids: string[] }> {
+    const visible = new Set(activeListings.map((listing) => listing.intent_id));
     return sections
-      .map((section) => ({
-        name: { lang: lang.value, text: section.name.value },
-        intent_ids: activeListings
+      .map((section) => {
+        const text: LocalTextSave = { lang: lang.value, text: section.name.value };
+        if (unchangedTranslations(section.loadedName, section.name.value)) {
+          text.translations = section.loadedName.translations;
+        }
+        const ids = activeListings
           .filter((listing) => section.boxes.get(listing.intent_id)?.checked)
-          .map((listing) => listing.intent_id),
-      }))
+          .map((listing) => listing.intent_id);
+        if (listTruncated) {
+          for (const id of section.hiddenIds) {
+            if (!visible.has(id) && !ids.includes(id)) ids.push(id);
+          }
+        }
+        return { name: text, intent_ids: ids };
+      })
       .filter((section) => section.name.text.trim() !== "");
   }
 
   function fill(payload: StorefrontPayloadView) {
     name.value = payload.name ?? "";
     if (payload.lang) lang.value = payload.lang;
+    loadedAbout = payload.about;
     about.value = payload.about?.text ?? "";
     images.set(payload.images ?? []);
     for (const section of payload.collections ?? []) {
-      addSectionRow({
-        name: section.name?.text ?? "",
-        intent_ids: section.intent_ids ?? [],
-      });
+      addSectionRow({ name: section.name, intent_ids: section.intent_ids ?? [] });
     }
-    const chosen = new Set(payload.featured ?? []);
+    loadedFeatured = payload.featured ?? [];
+    const chosen = new Set(loadedFeatured);
     for (const [intentId, box] of featuredBoxes) {
       box.checked = chosen.has(intentId);
     }
@@ -224,21 +317,38 @@ export function storefrontEditor(
           limit: LIST_LIMIT,
         }),
       ]);
-      activeListings = (list.intents ?? []).map((row) => ({
-        intent_id: row.intent_id,
-        title: row.title || row.slug,
-      }));
-      if (list.intents.length >= LIST_LIMIT) {
-        listNote.textContent = t("shop-list-truncated", {
-          count: String(LIST_LIMIT),
-        });
-      }
-      buildFeatured();
+      const rows = list.intents ?? [];
+      activeListings = rows.map(listingOption);
+      updateListNote(rows.length);
+      buildFeatured(new Set());
       if (saved) {
         const envelope = JSON.parse(saved.envelope) as {
           payload?: StorefrontPayloadView;
         };
         fill(envelope.payload ?? {});
+      }
+    } catch (err) {
+      listNote.textContent = errText(err);
+    }
+  }
+
+  async function refreshListings() {
+    try {
+      const list = await call<{ intents: ListingListRow[] }>("intent.list", {
+        status: "active",
+        limit: LIST_LIMIT,
+      });
+      const rows = list.intents ?? [];
+      activeListings = rows.map(listingOption);
+      updateListNote(rows.length);
+      buildFeatured(checkedIds(featuredBoxes));
+      for (const section of sections) {
+        listingBoxes(
+          section.list,
+          "storefront-section-listing",
+          section.boxes,
+          checkedIds(section.boxes),
+        );
       }
     } catch (err) {
       listNote.textContent = errText(err);
@@ -254,6 +364,12 @@ export function storefrontEditor(
     saveButton.disabled = true;
     try {
       const featured = checkedFeatured();
+      const visible = new Set(activeListings.map((listing) => listing.intent_id));
+      if (listTruncated) {
+        for (const id of loadedFeatured) {
+          if (!visible.has(id) && !featured.includes(id)) featured.push(id);
+        }
+      }
       if (featured.length > MAX_FEATURED) {
         throw new ListingInputError(t("shop-error-featured-too-many"));
       }
@@ -265,7 +381,11 @@ export function storefrontEditor(
         featured,
       };
       if (about.value.trim() !== "") {
-        params.about = { lang: lang.value, text: about.value };
+        const aboutText: LocalTextSave = { lang: lang.value, text: about.value };
+        if (unchangedTranslations(loadedAbout, about.value)) {
+          aboutText.translations = loadedAbout.translations;
+        }
+        params.about = aboutText;
       }
       if (collections.length > 0) params.collections = collections;
       await call("storefront.set", params);
@@ -298,6 +418,7 @@ export function storefrontEditor(
   return {
     element,
     load,
+    refreshListings,
     activeListings: () => activeListings,
   };
 }

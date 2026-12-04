@@ -81,14 +81,14 @@ export async function renderListings(container: HTMLElement, did = "") {
   box.className = "listings-screen";
   box.appendChild(text("h2", t("listing-screen-title")));
 
-  const shop = storefrontEditor(() => reload());
+  const shop = storefrontEditor(() => refreshAll());
   box.appendChild(shop.element);
 
   const listHost = document.createElement("div");
   listHost.className = "listing-list";
   box.appendChild(listHost);
 
-  const editor = buildEditor(() => reload(), did, shop.activeListings);
+  const editor = buildEditor(() => refreshAll(), did, shop.activeListings);
   box.appendChild(editor.root);
 
   box.appendChild(buildVerifyBox());
@@ -107,9 +107,15 @@ export async function renderListings(container: HTMLElement, did = "") {
       into.appendChild(text("p", t("listing-empty")));
     }
     for (const row of rows) {
-      into.appendChild(listingRow(row, reload));
+      into.appendChild(listingRow(row, refreshAll));
     }
   });
+
+  /// Redraws the list and the panel's active listings after a change, so the
+  /// tick lists and the related-listings select see a new or withdrawn listing.
+  async function refreshAll(): Promise<void> {
+    await Promise.all([reload(), shop.refreshListings()]);
+  }
 
   await Promise.all([reload(), shop.load()]);
   container.appendChild(box);

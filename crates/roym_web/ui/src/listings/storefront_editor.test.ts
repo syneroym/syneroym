@@ -55,9 +55,9 @@ describe("the shop panel", () => {
     stubRpc(handle()({ list: [] }));
     const panel = editor();
     await panel.load();
-    expect(panel.element.querySelector(".listing-active-note")?.textContent).toContain(
-      "shop address",
-    );
+    const note = panel.element.querySelector(".shop-visible-note")?.textContent ?? "";
+    expect(note).toContain("name");
+    expect(note).toContain("shop address");
   });
 
   it("offers only active listings, and asks for a shop-sized page", async () => {
@@ -74,6 +74,103 @@ describe("the shop panel", () => {
     const panel = editor();
     await panel.load();
     expect(panel.element.querySelector(".storefront-list-note")?.textContent).toContain("500");
+  });
+
+  it("re-reads the active listings and keeps the ticks left", async () => {
+    let list = rows(1);
+    stubRpc({
+      "storefront.get": () => null,
+      "intent.list": () => ({ intents: list }),
+      "storefront.set": () => ({ record_id: "rec_1", version_count: 1 }),
+    });
+    const panel = editor();
+    await panel.load();
+    panel.element.querySelector<HTMLInputElement>(".storefront-featured-listing")!.checked = true;
+    list = [
+      ...rows(1),
+      { intent_id: "int_new", slug: "new", title: "New scarf", status: "active" },
+    ];
+    await panel.refreshListings();
+    const boxes = [
+      ...panel.element.querySelectorAll<HTMLInputElement>(".storefront-featured-listing"),
+    ];
+    expect(boxes.map((box) => box.value)).toEqual(["int_0", "int_new"]);
+    expect(boxes[0].checked).toBe(true);
+  });
+
+  it("keeps the translations of an unchanged text", async () => {
+    const about = {
+      lang: "en",
+      text: "Cotton only.",
+      translations: [{ lang: "hi", text: "केवल कपास।" }],
+    };
+    const sectionName = {
+      lang: "en",
+      text: "Summer",
+      translations: [{ lang: "hi", text: "गर्मी" }],
+    };
+    const calls = stubRpc(
+      handle()({
+        list: rows(1),
+        saved: {
+          payload: {
+            name: "Shop",
+            lang: "en",
+            about,
+            collections: [{ name: sectionName, intent_ids: ["int_0"] }],
+          },
+        },
+      }),
+    );
+    const panel = editor();
+    await panel.load();
+    panel.element.querySelector<HTMLButtonElement>(".storefront-save")!.click();
+    await vi.waitFor(() => expect(setParams(calls)).toBeDefined());
+    expect(setParams(calls)?.about).toEqual(about);
+    const collections = setParams(calls)?.collections as Array<{ name: unknown }>;
+    expect(collections[0].name).toEqual(sectionName);
+  });
+
+  it("drops stale translations once the text changes", async () => {
+    const about = {
+      lang: "en",
+      text: "Cotton only.",
+      translations: [{ lang: "hi", text: "केवल कपास।" }],
+    };
+    const calls = stubRpc(
+      handle()({
+        list: [],
+        saved: { payload: { name: "Shop", lang: "en", about } },
+      }),
+    );
+    const panel = editor();
+    await panel.load();
+    panel.element.querySelector<HTMLTextAreaElement>(".storefront-about")!.value =
+      "Cotton and silk.";
+    panel.element.querySelector<HTMLButtonElement>(".storefront-save")!.click();
+    await vi.waitFor(() => expect(setParams(calls)).toBeDefined());
+    expect(setParams(calls)?.about).toEqual({ lang: "en", text: "Cotton and silk." });
+  });
+
+  it("keeps a saved id that the cut page cannot show", async () => {
+    const collections = [
+      { name: { lang: "en", text: "Archive" }, intent_ids: ["int_hidden", "int_0"] },
+    ];
+    const calls = stubRpc(
+      handle()({
+        list: rows(500),
+        saved: {
+          payload: { name: "Shop", lang: "en", collections, featured: ["int_hidden"] },
+        },
+      }),
+    );
+    const panel = editor();
+    await panel.load();
+    panel.element.querySelector<HTMLButtonElement>(".storefront-save")!.click();
+    await vi.waitFor(() => expect(setParams(calls)).toBeDefined());
+    const saved = setParams(calls)?.collections as Array<{ intent_ids: string[] }>;
+    expect(saved[0].intent_ids).toEqual(["int_0", "int_hidden"]);
+    expect(setParams(calls)?.featured).toEqual(["int_hidden"]);
   });
 
   it("loads a saved storefront into the fields", async () => {
