@@ -477,7 +477,7 @@ Code review fix round 3 (2026-12-04, DeepSeek V4.1 Flash): all 5 fixed, **0 open
   *Problem:* The size table was measured before `intent_browse` was added. `catalog` is now 1,619,113 bytes in my `mise run build:roym` folder, not 1,589,075. That is +202,379 bytes over the merge base in the table, so 162,379 bytes over the +40 KB limit, not 132,341.
   *Failure case:* The owner is asked to accept a size excess with numbers that are about 30 KB too small.
   *Fix:* Measure all seven components again at the head, in one `target/` folder with the merge base, as the table says. Update the table, the change doc row and the PR text.
-  *Status:* Fixed for the repository docs (close-out commit). I built `c74b680c` and then the head in the same `target/` folder with `mise run build:roym` and measured the seven `wasm32-wasip2` components. The table now reads `catalog` 1,416,734 → 1,618,744 (+202,010, 161,050 over the +40 KB limit); the other six are +96, +40, +136, −47, −251 and 0. The change doc row has the new numbers and names the `intent_browse` row type. **The PR text still needs the owner**: this environment has no GitHub token or `gh`, so it cannot edit PR #414. The sentence to paste is "`catalog` grew by 202,010 bytes (1,416,734 → 1,618,744), 161,050 over the +40 KB limit; the growth is the shared browse module, `shop.browse` and the `intent_browse` row type."
+  *Status:* Fixed for the repository docs at `331982bb`; the PR body followed in the round 4 fix (see R17 there). I built `c74b680c` and then the head in the same `target/` folder with `mise run build:roym` and measured the seven `wasm32-wasip2` components. The table now reads `catalog` 1,416,734 → 1,618,744 (+202,010, 161,050 over the +40 KB limit); the other six are +96, +40, +136, −47, −251 and 0. The change doc row has the new numbers and names the `intent_browse` row type. The PR body now says `catalog` goes from 1,416,734 to 1,618,744 bytes, 161,050 over the limit, and that the growth includes the `intent_browse` row type; it also says the read limit is 100 offerings.
 - [x] **R18 — minor.** *Where:* [intent_ops.rs:60](../../../../crates/roym_catalog/src/app/intent_ops.rs#L60) and :178 (`IntentRow.browse`); [backup.rs:152](../../../../crates/roym_catalog/src/app/backup.rs#L152) (`stamp_browse_fields`); [app.rs:32](../../../../crates/roym_catalog/src/app.rs#L32) (the version 11 comment); the shop change's SH-12/SH-13 row at [change.md:355](../../changes/roym-shop/change.md) ("`catalog`'s `intents` rows gain the columns, so a category, attribute or price filter reaches an offering past the shop's read limit").
   *Problem:* Every read with a browse filter now scans `intent_browse`. Nothing reads the browse columns on the `intents` row, but each save still writes them and each import still stamps them. The SH-12/SH-13 row still says the `intents` columns are what lets a filter reach past the read limit.
   *Failure case:* None for a buyer. Each `intents` row stores the columns twice, the component carries dead code, and a reader of the change doc looks for the narrowing in the wrong collection.
@@ -499,6 +499,7 @@ Reviewed at `331982bb` (the head of `feat/m08d-d4a-browse-query-shop-side`, PR #
 
 **Summary of the confirm check:** R15, R16, R18 and R19 are confirmed fixed. R17 is open again (partial). 1 new item, R20 (minor).
 **Open now: 2 (0 blocker, 0 major, 2 minor).** Two owner decisions are still open: the shop read limit of 100 and the `catalog` size excess (161,050 bytes over the +40 KB limit).
+Code review fix round 4 (2026-12-04, DeepSeek V4.1 Flash): R17 and R20 fixed, **0 open**; test commit `4465b0c4`, docs in the close-out commit. The PR body now has the new size and the read limit, and the IN-17 places and the test describe the `intent_browse` rows.
 
 ### Items confirmed fixed
 
@@ -509,14 +510,16 @@ Reviewed at `331982bb` (the head of `feat/m08d-d4a-browse-query-shop-side`, PR #
 
 ### Open again
 
-- [ ] **R17 — minor (open again, partial fix).** *Where:* the PR #414 description, item "`catalog` grew by 172,341 bytes, over the +40 KB limit".
+- [x] **R17 — minor (open again, partial fix).** *Where:* the PR #414 description, item "`catalog` grew by 172,341 bytes, over the +40 KB limit".
   *Problem:* task.md and the shop change now have the new numbers, but the PR text still has the old ones. The PR text is where the owner is asked to accept the excess.
   *Failure case:* The owner accepts 172,341 bytes (132,341 over the limit) when the real growth is 202,010 bytes (161,050 over).
   *Fix:* Change the PR text to `catalog` 1,416,734 → 1,618,744 bytes (+202,010, 161,050 over the +40 KB limit), and name the `intent_browse` row type as part of the growth.
+  *Status:* Fixed (PR #414 body, 2026-12-04; docs in the close-out commit). The size bullet now says `catalog` goes from 1,416,734 to 1,618,744 bytes, 161,050 over the +40 KB rule, and names the `intent_browse` row type. The same edit corrects two other stale PR lines: the `intent_browse` rows carry the browse columns, and the read limit is 100 offerings measured at 496 ms.
 
 ### New items
 
-- [ ] **R20 — minor.** *Where:* the IN-17 Test cell in [roym-intents/change.md:107](../../changes/roym-intents/change.md) ("`catalog` 11 (the browse columns on each `intents` row)"); the IN-17 deviation row for D4 at [roym-intents/change.md:651](../../changes/roym-intents/change.md) ("`catalog`'s `intents` rows gain the browse columns"); [contract_browse.rs:303](../../../../crates/roym_web/tests/method_contract/contract_browse.rs#L303) (`a_row_saved_before_the_browse_columns_still_loads`).
+- [x] **R20 — minor.** *Where:* the IN-17 Test cell in [roym-intents/change.md:107](../../changes/roym-intents/change.md) ("`catalog` 11 (the browse columns on each `intents` row)"); the IN-17 deviation row for D4 at [roym-intents/change.md:651](../../changes/roym-intents/change.md) ("`catalog`'s `intents` rows gain the browse columns"); [contract_browse.rs:303](../../../../crates/roym_web/tests/method_contract/contract_browse.rs#L303) (`a_row_saved_before_the_browse_columns_still_loads`).
   *Problem:* R18 removed the columns from the `intents` row, but the intents change doc still says they are there. The test removes five column keys that the row no longer has, so it changes nothing and checks nothing.
   *Failure case:* None for a user. A reader of IN-17 looks for the columns in the wrong collection, and the test list names a test that cannot fail.
   *Fix:* Make both IN-17 places say `catalog` 11 adds the `intent_browse` collection, as the shop change's SH-12/SH-13 row does. Delete the test and remove its name from the IN-17 cell. Or rewrite it to check what the backlog row says: an `intents` row with no `intent_browse` row is not listed by `shop.browse`.
+  *Status:* Fixed (4465b0c4, docs in the close-out commit). The IN-17 Test cell names the `intent_browse` rows and the new test; the deviation row says `catalog` gains the `intent_browse` collection. `an_intents_row_without_a_browse_row_is_not_listed` deletes the browse row, checks that `intent.get` still answers, and checks that `shop.browse` does not list the offering.
