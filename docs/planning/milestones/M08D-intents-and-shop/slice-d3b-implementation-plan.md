@@ -1451,37 +1451,51 @@ is written; `i18n/catalog.test.ts` checks both files.
 ## 10. Exit criteria
 
 - [x] The owner's answers to Q1 to Q6 are recorded in this plan and in the
-      change docs' deviations (2026-12-03: all (a)).
-- [ ] Each code of section 6.12 has its tests, and they pass in both
-      builds.
-- [ ] Every test of section 7.1 exists and passes: `link/tests.rs`,
+      change docs' deviations (2026-12-03: all (a); Q1 also accepts option
+      (a')).
+- [x] Each code of section 6.12 has its tests, and they pass in both
+      builds. Proof: the rows of section 6.12 name their tests, and the
+      code-review rounds R1 to R19 closed every finding with a failing run
+      and a passing run after the undo.
+- [x] Every test of section 7.1 exists and passes: `link/tests.rs`,
       `storefront/tests.rs`, `intent/tests/links.rs`,
       `contract_storefront.rs`, `contract_links.rs`, parity `storefront.rs`
-      (309 to 314), `shop.rs` (315), `search_scripts.rs` (316),
-      `roym_shop_e2e.rs` (the two new rows and the renamed probe), and the
-      Hub tests.
-- [ ] The method shape cases exist: `storefront_set_new`,
+      (309 to 314), `shop.rs` (315), `search_scripts.rs` (316 and 317 to
+      318), `roym_shop_e2e.rs` (the two new rows and the renamed probe),
+      and the Hub tests. Counts: 1,139 crate rows; 145 `method_contract`;
+      337 parity rows (1 skipped); 7 `roym_shop_e2e`; 954 Hub rows in 92
+      files.
+- [x] The method shape cases exist: `storefront_set_new`,
       `storefront_get_found`, `storefront_get_missing`,
       `storefront_verify_good`, `shop_resolve_offering`,
-      `shop_resolve_storefront` and `directory_shop_call_resolve`; no other
-      shape file changed.
-- [ ] A link to another person's offering is resolved at that person's
+      `shop_resolve_storefront` and `directory_shop_call_resolve`. No other
+      shape file changed, except `directory_publications_with_row.json`,
+      whose key order changed when `directory.publications` gained two
+      optional fields (recorded as a deviation).
+- [x] A link to another person's offering is resolved at that person's
       node and verified. Proof:
       `a_link_to_another_persons_offering_resolves_and_verifies` passes.
-- [ ] `shop.resolve` serves only an active offering and the current
+- [x] `shop.resolve` serves only an active offering and the current
       storefront, with one not-found answer for every other case. Proof:
       `shop_resolve_answers_not_found_for_each_hidden_case` in both builds.
-- [ ] The golden terms file is unchanged.
-- [ ] `intent.withdraw` does not run the link checks. Proof:
+- [x] The golden terms file is unchanged. Proof:
+      `git diff --exit-code 842b9e0f..HEAD -- crates/roym_core/src/as_listed/tests/golden_terms.json`
+      is empty.
+- [x] `intent.withdraw` does not run the link checks. Proof:
       `withdraw_does_not_run_the_link_checks`.
-- [ ] Story 70 passes in `mise run demo`, and the other stories still pass.
-- [ ] `catalog` 10 and `directory` 9, each with its comment; scenario 117
+- [x] Story 70 passes in `mise run demo`, and the other stories still pass.
+      Proof: `mise run verify` runs the Playwright demo suite.
+- [x] `catalog` 10 and `directory` 9, each with its comment; scenario 117
       reads the constant.
-- [ ] Sizes (components, Hub script, Hindi catalog) recorded in task.md
-      section 1 and within limits; the owner reviewed the Hindi.
-- [ ] Test cells, deviations, living docs and backlog rows of sections 8
+- [x] Sizes (components, Hub script, Hindi catalog) recorded in task.md
+      section 1 and within limits; the owner reviewed the Hindi
+      (2026-12-04).
+- [x] Test cells, deviations, living docs and backlog rows of sections 8
       and 9 are done.
-- [ ] `mise run verify` passes with no `--skip`, for each PR.
+- [x] `mise run verify` passes with no `--skip`, for each PR: D3b1
+      ([#412](https://github.com/syneroym/syneroym/pull/412)) and D3b2
+      ([#413](https://github.com/syneroym/syneroym/pull/413), verify passed
+      2026-12-04).
 
 ## 11. What D3b does not do
 

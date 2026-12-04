@@ -174,7 +174,7 @@ async function renderTabs(container: HTMLElement, did: string) {
     contacts: renderContacts,
     messages: (host, initial) => renderMessages(host, undefined, initial),
     groups: renderGroups,
-    listings: renderListings,
+    listings: (host) => renderListings(host, did),
     directory: renderDirectory,
     memberships: renderMemberships,
     synorg: renderSynOrg,

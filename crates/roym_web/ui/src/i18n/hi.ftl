@@ -1084,3 +1084,32 @@ listing-error-image-type = यह तस्वीर JPEG, PNG या WebP न�
 listing-error-image-too-large = यह तस्वीर बहुत बड़ी है। सीमा 2 MB है।
 listing-error-image-metadata = इस तस्वीर में अब भी स्थान या अन्य मेटाडेटा है। इसे फिर चुनें ताकि यह दोबारा बनाई जाए।
 listing-error-image-unknown = यह तस्वीर इस नोड पर संग्रहीत नहीं है। इसे फिर जोड़ें।
+
+## दुकान
+
+shop-heading = आपकी दुकान
+shop-name = दुकान का नाम
+shop-about = परिचय
+shop-language = भाषा
+shop-sections = अनुभाग
+shop-section-add = अनुभाग जोड़ें
+shop-section-remove = हटाएँ
+shop-section-name = अनुभाग का नाम
+shop-featured = चुनी हुई लिस्टिंग
+shop-save = दुकान सहेजें
+shop-saved = दुकान सहेजी गई।
+shop-visible-note = दुकान सहेजने के बाद उसका नाम, परिचय, अनुभाग और तस्वीरें वह हर व्यक्ति देख सकता है जिसके पास आपका दुकान का पता है।
+shop-list-truncated = पहली { $count } लिस्टिंग दिखाई जा रही हैं।
+shop-error-featured-too-many = अधिकतम 8 चुनी हुई लिस्टिंग।
+shop-error-name = दुकान का नाम 1 से 128 बाइट का होना चाहिए।
+shop-error-intent-unknown = किसी अनुभाग या चुनी हुई पंक्ति में ऐसी लिस्टिंग है जो आपकी सक्रिय पेशकश नहीं है।
+listing-links-heading = जुड़ी लिस्टिंग
+listing-link-add = जुड़ी लिस्टिंग जोड़ें
+listing-link-remove = हटाएँ
+listing-link-relation-related = संबंधित
+listing-link-relation-accessory = साथ की चीज़
+listing-link-relation-alternative = विकल्प
+listing-link-relation-part-of = इसका हिस्सा
+listing-link-target = जुड़ी लिस्टिंग
+listing-error-link-unknown = जुड़ी लिस्टिंग आपकी सक्रिय पेशकश नहीं है।
+listing-error-link-target = कोई लिस्टिंग खुद से नहीं जुड़ सकती। कोई दूसरी लिस्टिंग चुनें।

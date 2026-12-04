@@ -564,3 +564,16 @@ describe("images and the shop address", () => {
     expect(images[0].alt).toBe("");
   });
 });
+
+describe("the related listings", () => {
+  it("sends the links the form holds, and leaves the field out when empty", () => {
+    const form = emptyForm();
+    form.title = "Cotton kurta";
+    expect(buildSetListingParams(form).links).toBeUndefined();
+
+    form.links = [
+      { relation: "accessory", link: "roym:did:key:zMe/intent/int_scarf" },
+    ];
+    expect(buildSetListingParams(form).links).toEqual(form.links);
+  });
+});

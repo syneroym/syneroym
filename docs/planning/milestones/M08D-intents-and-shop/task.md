@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: started (2026-11-30). The task list is refreshed against `main` at `b953571e`. The owner answered every question in section 6 on 2026-11-30. D0 to D3a are done; the D3b plan is written (2026-12-03); D4 and D5 are not planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: started (2026-11-30). The task list is refreshed against `main` at `b953571e`. The owner answered every question in section 6 on 2026-11-30. D0 to D3b are done; D4 and D5 are not planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -116,6 +116,15 @@ Every component is within its limit. `catalog` grows the most (5.9% of its own s
 | `web` | 304,965 | 304,997 | +32 | +40 KB |
 
 Every component is within its limit. `catalog` grows the most (8.7% of its own size), because it stores the storefront, parses the record link, checks links on save and runs `shop.resolve`; `directory` grows by 2.5%, because it verifies a storefront and indexes the shop name. The Hub main script and the Hindi catalog do not change in this half: D3b2 adds the screens and their texts.
+
+**D3b2 Hub sizes** (the same `target/` folder, measured 2026-12-04). The "before" column is D3a's after column; D3b1 did not change the Hub.
+
+| Bundle | Before (bytes) | D3b2 after (bytes) | Change (bytes) | Limit |
+| --- | --- | --- | --- | --- |
+| Hub main script (`gzip -9`) | 92,640 | 95,358 | +2,718 | +5 KB |
+| Hindi catalog (`gzip -9`) | 20,506 | 20,947 | +441 | +1 KB |
+
+Both are within their limit. The growth is the shop panel, the related-listings part and the link parser and resolver. The D3b2 code review fixes add 520 and 61 bytes to the main script and the Hindi catalog.
 
 **Parity runs need a fresh WASM build.** The dual-build parity harness loads pre-built `wasm32-wasip2` components. Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 
@@ -234,6 +243,8 @@ Change docs: roym-shop, roym-intents, roym-agreements.
 - Demo: none of its own, or a step in story 70 (the plan confirms).
 
 Change docs: roym-shop, roym-multilingual (ML-23).
+
+**D3b result (2026-12-04):** done in two PRs, D3b1 ([#412](https://github.com/syneroym/syneroym/pull/412), merged) and D3b2 ([#413](https://github.com/syneroym/syneroym/pull/413)). A person signs one `storefront` record (name in any script, about text, images, sections and featured offerings); an offering links to another offering by record link with an optional shop-address hint; `shop.resolve` answers one active offering or the current storefront and one `record-not-found` for every other case; a directory adds the verified shop name to the offering's search text, so a Latin search finds a Devanagari name; the Hub has a "Your shop" panel and a "Related listings" part. Evidence: [status.md](status.md), [slice D3b review](slice-d3b-review.md) (0 open) and the D3b exit criteria in the [plan](slice-d3b-implementation-plan.md).
 
 ### D4 — Browse query (L)
 

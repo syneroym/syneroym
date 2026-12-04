@@ -1,6 +1,7 @@
 ---
 status: draft
 living-docs-touched:
+  - AGENTS.md
   - docs/TERMINOLOGY.md
   - docs/roym-integrated-experience-spec.md
   - docs/system-requirements-spec.md
@@ -525,7 +526,7 @@ Mapped to the slices of [M08D task.md](../../milestones/M08D-intents-and-shop/ta
 - [x] **D1b: the intent record.** `kind` in the record and the id; the kind table; `Price` and `accepts`; `WantTerms` and `gives`; the refusal codes; `intent-too-large`; `directory.publish`, `publish-to-source` and the record forward refuse a want; `intent.list` lists offerings by default; a want does not count against the publication limit; `ready` and `terms_from_offering` with `no-currency-accepted` and `not-an-offering`; service list translations; `shop_address` as an optional field; `SCHEMA_VERSION` bumps; the Hub's quote form fill and the editor's `accepts` section; the stale `catalog` module comment (backlog row). Story 50: the quote form fills from what Bob's offering accepts. IN-3 to IN-10, IN-12, IN-13, IN-17, IN-18; through them VX-1, IM-1, IM-2 and VX-4 (record), AG-45, AG-48.
 - [x] **D2: the admit table and `shop_address`.** `catalog`'s `WIRE_REACHABLE` with `shop.image` (in parts), the `intent_images` collection with its `owners` list, the off-node probe test, `shop_address` in the profile and the profile screen, `intent.set` copies it and refuses an offering without it, the Hub's "visible to anyone" note next to `active`. IN-14, IN-15 (for `shop.image`), IN-16. The image work itself is the shop change's.
 - [x] **D3a: variants in deal terms.** `AsListed.variant`, the three variant refusals, the variant's price and scope in `terms_from_offering`. IN-11; through it the variant part of AG-44.
-- [ ] **D3b:** `shop.resolve` added to the table, inside IN-15's bounds.
+- [x] **D3b:** `shop.resolve` added to the table, inside IN-15's bounds.
 - [ ] **D4:** `shop.browse` added to the table, inside IN-15's bounds.
 - [ ] **D5: close-out.** Every `IN-*` row names its tests. The criteria of other docs in [the ownership table](#criteria-of-other-change-docs-that-this-change-builds) say "Through IN-n". Living docs updated. `status: done`.
 
@@ -643,6 +644,14 @@ The owner's answers to the D3b plan's questions (recorded 2026-12-03): Q1 (a) an
 Written during D3b1 (2026-12-03), while the code and its tests were built.
 
 - **IN-17: the parity fixture reads the directory version.** `expected_schema_version` in the parity fixtures now reads `DIRECTORY_SCHEMA_VERSION` instead of the literal `8`, as scenario 117 does. The next bump then cannot break `scenario_8_status_on_all_six_services`.
+
+Written when the D4 plan was written (2026-12-04, [slice-d4-implementation-plan.md](../../milestones/M08D-intents-and-shop/slice-d4-implementation-plan.md)), after plan review round 1. The owner's answers are below the rows.
+
+- **IN-15: `shop.browse`'s bounds.** It reads only rows with `kind = offer` and `status = active`, makes no schema write (a node with no `intents` collection answers an empty page), calls no other service, and stops each read at a limit that a measurement sets (see the shop change). After it chooses a page, it reads each row again and leaves out a row that is no longer the same active offering. A thumbnail it cannot read gives a result with no picture data, never an error.
+- **IN-17: D4 bumps `catalog` to 11 and `directory` to 10.** `catalog`'s `intents` rows gain the browse columns. `directory`'s index rows gain the browse columns and the projection, and it gains a `thumbnails` collection.
+- **Names: two new `directory` methods.** `directory.browse` (wire-reachable, `Open`) and `directory.browse-source` (local, owner-only).
+
+The owner's answers to the D4 plan's questions (recorded 2026-12-04): Q1, Q2, Q4 and Q5 (a), with plan review changes; Q3 (a); Q6 (a) except the shop read limit, which a measurement sets; Q7 (a); Q8 (a). The rows above follow these answers.
 
 ## Close-out
 

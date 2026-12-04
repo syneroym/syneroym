@@ -134,10 +134,13 @@ export interface ListingForm {
   attributes?: AttributeValue[];
   /// The buyable versions of the offering.
   variants?: VariantFormRow[];
+  /// Links to the owner's own offerings.
+  links?: LinkRow[];
   as_listed: AsListedFields;
 }
 
 import { type AttributeValue } from "./attribute_controls";
+import { type LinkRow } from "./links_section";
 import { variantParams, type VariantFormRow } from "./variants";
 import {
   EXPONENT_0,
@@ -447,6 +450,8 @@ export function buildSetListingParams(form: ListingForm): Record<string, unknown
       ...(image.alt.trim() && image.lang ? { lang: image.lang } : {}),
     }));
   }
+  const links = form.links ?? [];
+  if (links.length > 0) params.links = links;
 
   const extension = extensionForMode(form.mode);
   if (extension) params.extension = extension;
