@@ -152,6 +152,63 @@ describe("the shop panel", () => {
     expect(setParams(calls)?.about).toEqual({ lang: "en", text: "Cotton and silk." });
   });
 
+  it("drops translations when the shop language changes", async () => {
+    const about = {
+      lang: "en",
+      text: "Cotton only.",
+      translations: [{ lang: "hi", text: "केवल कपास।" }],
+    };
+    const sectionName = {
+      lang: "en",
+      text: "Summer",
+      translations: [{ lang: "hi", text: "गर्मी" }],
+    };
+    const calls = stubRpc(
+      handle()({
+        list: rows(1),
+        saved: {
+          payload: {
+            name: "Shop",
+            lang: "en",
+            about,
+            collections: [{ name: sectionName, intent_ids: ["int_0"] }],
+          },
+        },
+      }),
+    );
+    const panel = editor();
+    await panel.load();
+    panel.element.querySelector<HTMLSelectElement>(".storefront-lang")!.value = "hi";
+    panel.element.querySelector<HTMLButtonElement>(".storefront-save")!.click();
+    await vi.waitFor(() => expect(setParams(calls)).toBeDefined());
+    expect(setParams(calls)?.about).toEqual({ lang: "hi", text: "Cotton only." });
+    const collections = setParams(calls)?.collections as Array<{ name: unknown }>;
+    expect(collections[0].name).toEqual({ lang: "hi", text: "Summer" });
+  });
+
+  it("leaves out a kept translation in the text's own language", async () => {
+    const about = {
+      lang: "en",
+      text: "Cotton only.",
+      translations: [
+        { lang: "en", text: "Stale English." },
+        { lang: "hi", text: "केवल कपास।" },
+      ],
+    };
+    const calls = stubRpc(
+      handle()({ list: [], saved: { payload: { name: "Shop", lang: "en", about } } }),
+    );
+    const panel = editor();
+    await panel.load();
+    panel.element.querySelector<HTMLButtonElement>(".storefront-save")!.click();
+    await vi.waitFor(() => expect(setParams(calls)).toBeDefined());
+    expect(setParams(calls)?.about).toEqual({
+      lang: "en",
+      text: "Cotton only.",
+      translations: [{ lang: "hi", text: "केवल कपास।" }],
+    });
+  });
+
   it("keeps a saved id that the cut page cannot show", async () => {
     const collections = [
       { name: { lang: "en", text: "Archive" }, intent_ids: ["int_hidden", "int_0"] },

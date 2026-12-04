@@ -257,17 +257,19 @@ export function storefrontEditor(
       .map((listing) => listing.intent_id);
   }
 
-  /// True when a text is unchanged and still carries the translations loaded
-  /// with it, so the record can keep them.
-  function unchangedTranslations(
+  /// The translations a text keeps: only when its language and text are
+  /// unchanged, and never one in the text's own language.
+  function keptTranslations(
     loaded: LocalTextView | undefined,
     text: string,
-  ): loaded is LocalTextView {
-    return (
-      loaded !== undefined &&
-      loaded.text === text &&
-      (loaded.translations?.length ?? 0) > 0
+  ): TextTranslationView[] | undefined {
+    if (loaded === undefined || loaded.lang !== lang.value || loaded.text !== text) {
+      return undefined;
+    }
+    const translations = (loaded.translations ?? []).filter(
+      (translation) => translation.lang !== lang.value,
     );
+    return translations.length > 0 ? translations : undefined;
   }
 
   function readSections(): Array<{ name: LocalTextSave; intent_ids: string[] }> {
@@ -275,9 +277,8 @@ export function storefrontEditor(
     return sections
       .map((section) => {
         const text: LocalTextSave = { lang: lang.value, text: section.name.value };
-        if (unchangedTranslations(section.loadedName, section.name.value)) {
-          text.translations = section.loadedName.translations;
-        }
+        const translations = keptTranslations(section.loadedName, section.name.value);
+        if (translations) text.translations = translations;
         const ids = activeListings
           .filter((listing) => section.boxes.get(listing.intent_id)?.checked)
           .map((listing) => listing.intent_id);
@@ -382,9 +383,8 @@ export function storefrontEditor(
       };
       if (about.value.trim() !== "") {
         const aboutText: LocalTextSave = { lang: lang.value, text: about.value };
-        if (unchangedTranslations(loadedAbout, about.value)) {
-          aboutText.translations = loadedAbout.translations;
-        }
+        const translations = keptTranslations(loadedAbout, about.value);
+        if (translations) aboutText.translations = translations;
         params.about = aboutText;
       }
       if (collections.length > 0) params.collections = collections;
