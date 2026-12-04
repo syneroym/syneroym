@@ -3,7 +3,10 @@
 
 use crate::{
     area::{self, Area},
+    browse::{AttributeFilter, BrowseItem, BrowseQuery, ItemVariant, PriceFilter},
     directory::AreaMatch,
+    intent::{AttributeValue, IntentKind, attributes::AttributeScalar},
+    taxonomy::Taxonomy,
 };
 
 /// The best area match between a query area and one offering's service
@@ -31,4 +34,164 @@ pub fn area_match(query_area: Option<&Area>, areas: &[Area]) -> Option<AreaMatch
                 .then_some(AreaMatch::Geometric { area_index: index as u32 })
         }),
     }
+}
+
+/// One filter to leave out, so a facet ignores its own filter.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Skip<'a> {
+    #[default]
+    Nothing,
+    Attribute(&'a str),
+    Category,
+}
+
+/// What one offering does under a query.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    NoMatch,
+    /// The price is in another currency, so the answer counts it instead.
+    OtherCurrency,
+    Match {
+        /// Every variant that passes every test at once; empty for an
+        /// offering with no variants.
+        variant_ids: Vec<String>,
+        /// The lowest matching amount, for a price sort.
+        sort_amount: Option<i64>,
+    },
+}
+
+impl Verdict {
+    pub fn is_match(&self) -> bool {
+        matches!(self, Self::Match { .. })
+    }
+}
+
+/// Whether one offering matches the query. `areas` are the offering's
+/// service areas; `skip` leaves out one filter for a facet.
+pub fn evaluate(
+    query: &BrowseQuery,
+    taxonomy: &Taxonomy,
+    item: &BrowseItem,
+    areas: &[Area],
+    skip: Skip<'_>,
+) -> Verdict {
+    if query.kind() == IntentKind::Want {
+        return Verdict::NoMatch;
+    }
+    if area_match(query.area.as_ref(), areas).is_none() {
+        return Verdict::NoMatch;
+    }
+    if !matches!(skip, Skip::Category)
+        && let Some(category) = &query.category
+        && !category_matches(taxonomy, category, &item.categories)
+    {
+        return Verdict::NoMatch;
+    }
+    if let Some(price) = &query.price {
+        let Some(item_price) = &item.price else {
+            return Verdict::NoMatch;
+        };
+        if item_price.currency != price.currency {
+            return Verdict::OtherCurrency;
+        }
+    }
+
+    if item.variants.is_empty() {
+        return evaluate_offering(query, item, skip);
+    }
+    evaluate_variants(query, item, skip)
+}
+
+fn evaluate_offering(query: &BrowseQuery, item: &BrowseItem, skip: Skip<'_>) -> Verdict {
+    for filter in &query.attributes {
+        if !applies(filter, skip) {
+            continue;
+        }
+        if !attribute_matches(filter, &item.attributes, None) {
+            return Verdict::NoMatch;
+        }
+    }
+    let amount = item.price.as_ref().and_then(|price| price.amount_minor);
+    if let Some(price) = &query.price {
+        let Some(amount) = amount else {
+            return Verdict::NoMatch;
+        };
+        if !in_price_range(price, amount) {
+            return Verdict::NoMatch;
+        }
+    }
+    Verdict::Match { variant_ids: Vec::new(), sort_amount: amount }
+}
+
+fn evaluate_variants(query: &BrowseQuery, item: &BrowseItem, skip: Skip<'_>) -> Verdict {
+    let mut variant_ids = Vec::new();
+    let mut lowest: Option<i64> = None;
+    for variant in &item.variants {
+        let mut passes = true;
+        for filter in &query.attributes {
+            if !applies(filter, skip) {
+                continue;
+            }
+            if !attribute_matches(filter, &item.attributes, Some(variant)) {
+                passes = false;
+                break;
+            }
+        }
+        if !passes {
+            continue;
+        }
+        if let Some(price) = &query.price
+            && !in_price_range(price, variant.amount_minor)
+        {
+            continue;
+        }
+        variant_ids.push(variant.variant_id.clone());
+        lowest = Some(lowest.map_or(variant.amount_minor, |low| low.min(variant.amount_minor)));
+    }
+    if variant_ids.is_empty() {
+        return Verdict::NoMatch;
+    }
+    Verdict::Match { variant_ids, sort_amount: lowest }
+}
+
+fn applies(filter: &AttributeFilter, skip: Skip<'_>) -> bool {
+    !matches!(skip, Skip::Attribute(code) if filter.code() == code)
+}
+
+/// One attribute test. A variant's own value for a code wins over the
+/// offering's value.
+fn attribute_matches(
+    filter: &AttributeFilter,
+    offering: &[AttributeValue],
+    variant: Option<&ItemVariant>,
+) -> bool {
+    let code = filter.code();
+    let value = variant
+        .and_then(|variant| variant.attributes.iter().find(|value| value.code == code))
+        .or_else(|| offering.iter().find(|value| value.code == code))
+        .map(|value| &value.value);
+    let Some(value) = value else { return false };
+    match filter {
+        AttributeFilter::Eq { value: wanted, .. } => value == wanted,
+        AttributeFilter::In { values, .. } => values.contains(value),
+        AttributeFilter::Range { min, max, .. } => match value {
+            AttributeScalar::Number(number) => {
+                min.is_none_or(|min| *number >= min) && max.is_none_or(|max| *number <= max)
+            }
+            _ => false,
+        },
+    }
+}
+
+fn in_price_range(price: &PriceFilter, amount: i64) -> bool {
+    price.min_minor.is_none_or(|min| amount >= min)
+        && price.max_minor.is_none_or(|max| amount <= max)
+}
+
+fn category_matches(taxonomy: &Taxonomy, asked: &str, categories: &[String]) -> bool {
+    if categories.iter().any(|code| code == asked) {
+        return true;
+    }
+    taxonomy.is_group(asked)
+        && categories.iter().any(|code| taxonomy.children(asked).any(|child| child == code))
 }
