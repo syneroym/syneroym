@@ -369,7 +369,7 @@ Written when the D4 plan was written (2026-12-04, [slice-d4-implementation-plan.
 - **New: a browse query tells the asked node the buyer's text and area.** `directory.shop-call` and `directory.browse-source` send them to the shop or directory that is asked. A client asks only after a person's action, as "SH-14, early: on a tap" says for photos.
 - **IM-3 note.** The matching change's hard filters let a quote-only offering pass a budget test and a remote offering pass an area test. M08F adds two optional query fields, `include_unpriced` and `include_remote`, both false by default, so the evaluator stays one function and no wire change breaks.
 
-The owner's answers to the D4 plan's questions (recorded 2026-12-04): Q1, Q2, Q4 and Q5 (a), with the changes of plan review items P3, P10, P13 and P18; Q3 (a), with the changes of P3; Q6 (a) except the shop read limit, which a measurement sets (P1, P2); Q7 (a), with the story step in the first D4 PR; Q8 (a), two PRs. The rows above follow these answers. Open question 1 is answered: (a).
+The owner's answers to the D4 plan's questions (recorded 2026-12-04): Q1, Q2, Q4 and Q5 (a), with the changes of plan review items P3, P10, P13 and P18; Q3 (a), with the changes of P3; Q6 (a) except the shop read limit, which a measurement sets (P1, P2); Q7 (a), with the story step in the first D4 PR; Q8 (a), two PRs. The rows above follow these answers. Open question 1 is answered: (a). After plan review round 2, the owner also accepted the cap of 800 index rows per directory read (2026-12-04).
 
 ## Close-out
 

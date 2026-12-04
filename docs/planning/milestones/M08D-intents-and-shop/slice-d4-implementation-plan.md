@@ -11,7 +11,9 @@ section 2.1 on 2026-12-04 (see "Owner answers" in section 2.1). Fix round 1
 (2026-12-04, Claude Opus 5.5) changed this plan for the answers and for all
 22 items. Plan review round 2 (confirm, 2026-12-04, Claude Sonnet 5.5)
 confirmed 20, reopened P18 and P22, and found P23 to P27. Fix round 2
-(2026-12-04, Claude Opus 5.5) fixed all 7. The change docs record the
+(2026-12-04, Claude Opus 5.5) fixed all 7. Plan review round 3 (confirm,
+2026-12-04) reopened P25 and found P28; fix round 3 fixed both, and the
+owner accepted the 800-row cap. The change docs record the
 deviations (section 2.3).**
 
 **Base.** Every link was checked on branch `feat/m08d-d3b2-storefront-hub`
@@ -219,7 +221,8 @@ gives no rank. So a read takes rows in id order up to a limit, and the
 guest sorts what it read.
 
 - (a) One path: the result read takes rows that pass the SQL part of the
-  filter, up to 200 distinct offerings, then the guest filters, sorts and
+  filter, up to 200 distinct offerings or 800 index rows, whichever comes
+  first, then the guest filters, sorts and
   pages them. When the read stopped early, `truncated.results` is true.
   A backlog row moves a real sort to M08F.
 - (b) Sort in SQL through the data layer's `aggregate` (`$sort`,
@@ -309,8 +312,8 @@ guest sorts what it read.
 - **Q6: (a), except the shop read limit** (P1, P2). Review round 2 found
   the directory row's "at most 299 rows" wrong (P27): an offering has up to
   8 index rows. Fix round 2 adds a cap of 800 rows per read; the 200
-  offerings stay. This is a correction to an accepted row, so it is
-  marked here for the owner. The shop now has browse
+  offerings stay. This corrected a row the owner had accepted; **the owner
+  accepted the 800-row cap on 2026-12-04.** The shop now has browse
   columns, so filters narrow its read too (P1), and step S4 measures the
   call on the WASM build before the limit is set (P2). The owner confirms
   the measured value in the D4a PR.
@@ -833,7 +836,10 @@ pub struct Facets { pub categories: Vec<FacetCount>, pub attributes: Vec<Attribu
 - **Membership once per issuer (P8).** A directory result carries no
   evidence. `issuers` maps each issuer DID on the page to its evidence (up
   to 4 credentials, the revocations and up to 8 decisions). The client
-  looks up the evidence by the issuer of the verified envelope.
+  looks up the evidence by the issuer of the verified envelope. The doc
+  comment of `issuers` says that one issuer's evidence is sent once but is
+  judged once per result, because the verdict depends on the offering
+  (its categories and areas) (P25).
 - **The cursor (P7).** The cursor is the position of the last result in the
   page: `"<sort>.<key>.<intent_id>"`, for example
   `newest.1764800000.3f2a…`. The next page starts strictly after it. A size
@@ -1047,10 +1053,16 @@ or not.
   one `ResultCheck` per result in the same order.
 - **The cost of `browse-source` (P25).** It runs inside one guest call
   of 5 seconds: the outbound call (up to 2 seconds), then up to 50
-  signature checks and 50 membership verdicts. Each issuer's evidence is
-  checked once (its credentials, revocations and decisions), and each
-  result is then judged against that issuer's checked evidence, so 50
-  results from one issuer cost one evidence check. A `ResultCheck` is
+  signature checks and 50 membership verdicts. `membership::evaluate`
+  ([membership.rs:488](../../../../crates/roym_core/src/membership.rs#L488))
+  is the only entry: one call verifies the issuer's credentials,
+  revocations and decisions and judges the offering. So each result runs
+  `evaluate` once, with its own offering: about 20 signature checks, so
+  about 1 ms, and about 50 ms for a full page. D4 does not split
+  `evaluate`. If the two-node test shows the page is too slow, the named
+  fallback is a step that splits `evaluate` into a check part (once per
+  issuer) and a judge part (once per result), recorded as a deviation. A
+  `ResultCheck` is
   about 200 bytes, so 50 of them add about 10 KB to an answer of at most
   819,200 bytes, under the Hub route's 1,048,576. The two-node test
   measures both (section 7.1).
@@ -1452,7 +1464,7 @@ New rows in [deferred-backlog.md](../../deferred-backlog.md), section 11:
 
 | Item | Why | Target |
 | --- | --- | --- |
-| A directory browse reads at most 200 matching offerings, then sorts | the data layer has no sort and no rank (Q3); every filter with a column narrows the read, but "newest first" is among what was read | M08F |
+| A directory browse reads at most 200 matching offerings or 800 index rows, whichever comes first, then sorts | the data layer has no sort and no rank (Q3); every filter with a column narrows the read, but "newest first" is among what was read | M08F |
 | `relevance` sorts as `newest` at the directory | `$search` gives no rank | M08F |
 | Attribute `range` filters and free-text attribute values do not narrow a read | they have no column; they are tested in the guest after the read | M08F |
 | Text at one shop is a substring test, not the folded search of the directory, and a text-only query reads only the first rows | Q2 (a); text has no column at a shop, so a narrower text does not reach past the read limit (P24); trigger: a person searches one shop in another script, or a shop passes the read limit | TBD |
