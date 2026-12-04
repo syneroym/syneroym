@@ -488,3 +488,35 @@ Code review fix round 3 (2026-12-04, DeepSeek V4.1 Flash): all 5 fixed, **0 open
   *Failure case:* None in normal runs. A reader who trusts the comment thinks this order keeps the offering visible after a failed save.
   *Fix:* Say what is true: either order hides the offering from browse until its next successful save. The order is chosen so that a browse never serves a version that the scan did not judge. If keeping the old version visible matters, the page read can fall back to the stored row when the `record_id` differs; that would be a separate decision.
   *Status:* Fixed (440ef210). The comment says either order hides the offering until its next successful save, and that the browse row goes first so a browse never judges a version whose browse row is missing.
+
+## Code review round 4 (confirm) — Claude Opus 5.5, 2026-12-04
+
+Reviewed at `331982bb` (the head of `feat/m08d-d4a-browse-query-shop-side`, PR #414, draft), after code review fix round 3 (DeepSeek V4.1 Flash). I read `git diff 7c000eff..331982bb`: 3 commits (1 code, 1 test, 1 docs). I checked R15 to R19. Checkout: the main checkout, not a worktree; `git pull` said "Already up to date". I did not change code, and I did not run the full suite or `mise run verify`.
+
+**CI.** Run [47379957034](https://github.com/syneroym/syneroym/actions/runs/47379957034) at `331982bb` **passes**: "Lints, licenses & checks", "Playwright E2E", "Test 1/6" to "Test 6/6"; the CLA check passes too.
+
+**Targeted runs** (after `mise run build:roym`, which passed): `-p syneroym-roym-catalog`: 15 passed; `-p syneroym-roym-web --test method_contract browse`: 15 passed; `import`: 5 passed; `shapes`: 17 passed; `--test dual_build_parity browse`: 5 passed; `-p syneroym-roym-core browse`: 68 passed; `-p roymctl browse`: 15 passed. One check by a temporary code change (undone with `git checkout`): with the `intent_browse` write in `catalog.import` turned off, `export_and_import_rebuild_the_browse_columns` now **fails**, as it should. The `catalog` component in my build folder is 1,618,744 bytes, the same as task.md.
+
+**Summary of the confirm check:** R15, R16, R18 and R19 are confirmed fixed. R17 is open again (partial). 1 new item, R20 (minor).
+**Open now: 2 (0 blocker, 0 major, 2 minor).** Two owner decisions are still open: the shop read limit of 100 and the `catalog` size excess (161,050 bytes over the +40 KB limit).
+
+### Items confirmed fixed
+
+- **R15: fixed.** `catalog.import` skips `INTENT_BROWSE` in its counts, so the answer has one entry per bundle section. `catalog_import.json` is the same as on `main`, and `catalog_shapes` passes.
+- **R16: fixed.** The test deletes the offering's `intent_browse` row in both builds before the export. My temporary change shows that it now fails when import does not write the row.
+- **R18: fixed in the code.** `IntentRow` has no browse columns, and `stamp_browse_fields` is gone. The version 11 comment and the shop change's SH-12/SH-13 row say the columns live in `intent_browse`. `catalog_export.json` dropped the five column keys, so it is the same as on `main` again. Two leftovers are in R20.
+- **R19: fixed.** The comment says that after a crash between the two writes, either order hides the offering until its next successful save.
+
+### Open again
+
+- [ ] **R17 — minor (open again, partial fix).** *Where:* the PR #414 description, item "`catalog` grew by 172,341 bytes, over the +40 KB limit".
+  *Problem:* task.md and the shop change now have the new numbers, but the PR text still has the old ones. The PR text is where the owner is asked to accept the excess.
+  *Failure case:* The owner accepts 172,341 bytes (132,341 over the limit) when the real growth is 202,010 bytes (161,050 over).
+  *Fix:* Change the PR text to `catalog` 1,416,734 → 1,618,744 bytes (+202,010, 161,050 over the +40 KB limit), and name the `intent_browse` row type as part of the growth.
+
+### New items
+
+- [ ] **R20 — minor.** *Where:* the IN-17 Test cell in [roym-intents/change.md:107](../../changes/roym-intents/change.md) ("`catalog` 11 (the browse columns on each `intents` row)"); the IN-17 deviation row for D4 at [roym-intents/change.md:651](../../changes/roym-intents/change.md) ("`catalog`'s `intents` rows gain the browse columns"); [contract_browse.rs:303](../../../../crates/roym_web/tests/method_contract/contract_browse.rs#L303) (`a_row_saved_before_the_browse_columns_still_loads`).
+  *Problem:* R18 removed the columns from the `intents` row, but the intents change doc still says they are there. The test removes five column keys that the row no longer has, so it changes nothing and checks nothing.
+  *Failure case:* None for a user. A reader of IN-17 looks for the columns in the wrong collection, and the test list names a test that cannot fail.
+  *Fix:* Make both IN-17 places say `catalog` 11 adds the `intent_browse` collection, as the shop change's SH-12/SH-13 row does. Delete the test and remove its name from the IN-17 cell. Or rewrite it to check what the backlog row says: an `intents` row with no `intent_browse` row is not listed by `shop.browse`.
