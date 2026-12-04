@@ -1254,6 +1254,20 @@ to anyone who has the shop address. After publishing the kurta to a directory, a
 for `bob ke kurte` finds the kurta, because the directory indexes the shop name next to
 the offering.
 
+**Browse the shop from the terminal.** Alice can browse Bob's shop with no Hub. The
+command sends one filter to Bob's node and checks every result on Alice's node:
+
+```bash
+HOST="${ALICE_HUB_URL#http://}"; HOST="${HOST%:*}"
+roymctl --dir "$S1_DIR" --api-url "$REGISTRY" --substrate "$S1_DID" --as owner \
+  roym browse --shop "$BOB_SHOP_ADDR" --category clothing \
+  --gateway-url "http://127.0.0.1:$S1_GW" --host "$HOST"
+```
+
+**Expect:** one line for the kurta with its price and kinds, the `fabric: cotton (1)`
+facet line under "counts as the source says", and a next-page line when the answer was
+cut. The same query against a directory comes with the next part of this slice.
+
 ### R3 Messages between two installations
 
 Automated: `mise run demo`. The script is the source of truth. This text may lag.

@@ -182,3 +182,13 @@ neighbourhood.
   `roym:<owner-did>/<record-type>/<record-id>`. It names no host and no
   address, so it stays valid when the owner moves to another node. The record
   id is the stable id: an `intent_id`, or `main` for a storefront.
+- **Browse query:** the one query shape that lists offerings at a shop or a
+  directory: a category with its sub-categories, typed attribute filters, a
+  price range in one currency, an area, text, a kind, a sort, a page size and
+  a cursor. `shop.browse` and `directory.browse` answer it, and the intent
+  matching change reuses it as its hard filter.
+- **Facet:** a count of the matching offerings for each value of one
+  attribute or each sub-category. A browse answer carries facets so a client
+  can show filter choices with numbers. Each facet ignores its own filter, so
+  a person sees the other choices without removing the one they picked. The
+  counts are the source's claim; the client checks the offerings themselves.

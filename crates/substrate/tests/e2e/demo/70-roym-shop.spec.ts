@@ -9,7 +9,7 @@ import {
   pickCategory,
   rpcCall,
 } from '../hub-helpers';
-import { requireEnv, runScript, step } from './steps';
+import { hubHost, requireEnv, roymctlAs, runScript, step } from './steps';
 import { noisyPhotoPng } from './photo';
 
 // Story 70, the first part: Bob puts a photo on an offering, and Alice sees
@@ -180,6 +180,33 @@ test('Roym shop story: Bob adds a photo and Alice sees it', async ({ browser, pa
   } finally {
     await aliceSession.close();
   }
+});
+
+test('Roym shop story, terminal: Alice browses Bob\'s shop with roymctl', async ({ page }) => {
+  test.skip(!listingId, 'the listing test above did not run');
+  const env = readDemoEnv();
+  const need = (key: string) => requireEnv(env, key, SCRIPT);
+  const bobShop = need('BOB_SHOP_ADDR');
+  const aliceHost = hubHost(need('ALICE_HUB_URL'));
+  const aliceGateway = `http://127.0.0.1:${need('S1_GW')}`;
+
+  await step(page, "Alice's terminal: browse Bob's shop with roymctl", async () => {
+    const output = roymctlAs(env, 'S1', [
+      'roym',
+      'browse',
+      '--shop',
+      bobShop,
+      '--category',
+      'clothing',
+      '--gateway-url',
+      aliceGateway,
+      '--host',
+      aliceHost,
+    ]);
+    console.log(output);
+    expect(output).toContain(listingTitle);
+    expect(output).toContain('fabric: cotton (1)');
+  });
 });
 
 test('Roym shop story: Bob names his shop and Alice finds it by the name', async ({ browser, page }) => {

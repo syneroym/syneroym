@@ -1834,13 +1834,15 @@ Every Roym service has a method table in its `api.rs`. `web` lists its own `sess
 
 ##### The image methods
 
-An offering owner uploads pictures with `intent.image-part` and `intent.image-put`, and reads its own pictures, drafts included, with `intent.image-get`. One upload part is at most 512 KiB (`IMAGE_PART_BYTES`), one image is at most 2,000,000 bytes, and an image is joined from at most 4 parts. A read answers at most 256 KiB (`READ_PART_BYTES`), so the client asks again until `done` and checks the hash of the joined bytes. Another node reads a picture through its own `directory.shop-call`, which names only `shop.image`, has a 2-second limit (`DEFAULT_SOURCE_TIMEOUT_MS`) and accepts an answer of at most 768 KiB (`SHOP_CALL_METHODS`). `shop.image` is the one `catalog` method that a stranger may call, and it serves a hash only while an active offering names it: a draft, a withdrawn offering, or a restored record that drops the image answers `image-not-found`. The owner's Hub re-encodes every picture in the browser before the upload, so the node's header walk and the browser's output together keep metadata out.
+An offering owner uploads pictures with `intent.image-part` and `intent.image-put`, and reads its own pictures, drafts included, with `intent.image-get`. One upload part is at most 512 KiB (`IMAGE_PART_BYTES`), one image is at most 2,000,000 bytes, and an image is joined from at most 4 parts. A read answers at most 256 KiB (`READ_PART_BYTES`), so the client asks again until `done` and checks the hash of the joined bytes. Another node reads a picture through its own `directory.shop-call`, which names only a shop read, has a 2-second limit (`DEFAULT_SOURCE_TIMEOUT_MS`) and accepts an answer of at most that method's cap (`SHOP_CALL_METHODS`). `shop.image` is the one `catalog` method that a stranger may call, and it serves a hash only while an active offering names it: a draft, a withdrawn offering, or a restored record that drops the image answers `image-not-found`. The owner's Hub re-encodes every picture in the browser before the upload, so the node's header walk and the browser's output together keep metadata out.
 
 ##### The shop methods
 
 The owner saves one storefront with `storefront.set`, reads it with `storefront.get` and checks any storefront with `storefront.verify`. The record holds the shop name (stored as written, in any script), a language tag, an optional about text, up to 8 images, up to 16 named collections of the owner's offerings, and up to 8 featured offerings. A collection names at most 32 offering ids, and every id must be one of the owner's active offerings. `storefront.get` answers `null` when the node has no storefront. A storefront has no status: once saved it is served until the person saves another.
 
-`shop.resolve` is the second wire read on `catalog`. Its input is `{ link }` and its answer is `{ envelope }`, the current version of one active offering or of the current storefront. A text that is not a record link answers `link-shape`. Every other case — a missing record, a draft, a withdrawn offering, a want, another owner, another record type, another storefront id, or a node with no recorded owner — answers the same `record-not-found`, so a caller cannot learn that a draft exists. `shop.resolve` serves an active offering to any caller, whatever its `relationship.open_to` says: `open_to` is a stated rule, not a gate.
+`shop.resolve` is a wire read on `catalog`. Its input is `{ link }` and its answer is `{ envelope }`, the current version of one active offering or of the current storefront. A text that is not a record link answers `link-shape`. Every other case — a missing record, a draft, a withdrawn offering, a want, another owner, another record type, another storefront id, or a node with no recorded owner — answers the same `record-not-found`, so a caller cannot learn that a draft exists. `shop.resolve` serves an active offering to any caller, whatever its `relationship.open_to` says: `open_to` is a stated rule, not a gate.
+
+`shop.browse` is the wire read that lists offerings. Its input is a browse query: `kind` (an offering by default; `want` answers an empty page), `category` (a taxonomy code; a group also finds its children), `attributes` (up to 16 `eq`, `in` or `range` filters), `price` (one currency, optional lower and upper bounds), `area`, `text`, `sort` (`newest`, `relevance`, `price-asc` or `price-desc`), `page` (`size` 1 to 50, and a cursor) and `thumbnails`. A bad bound answers `browse-query` with `data.field`. The answer has `results`, `facets`, `next_cursor`, `truncated`, `skipped_currency` and `answered_at_secs`; each result carries the signed offering, its matching variant ids, its area match and a thumbnail hash and source. On the owner's node, `text` is a lowercase substring test over the title, the summary and each translation, and `relevance` sorts as `newest`. A price filter names one currency; offerings in another currency are counted in `skipped_currency` instead of converted. The page ends before the result that would pass 768 KiB, and the cursor names the last result in the page. A client still checks each result against the verified envelope; see "Browse a shop from the terminal".
 
 `directory.publish` takes an optional `storefront` next to the offering, and `directory.publish-to-source` fills it from the owner's current storefront. A directory keeps only the verified name (`shop_name`) and its signed clock (`storefront_issued_at_secs`), and adds the name to the offering's search text. A publish with no storefront keeps the stored name, an older storefront never replaces a newer one, and a storefront this build cannot verify is ignored. A same-version republish refreshes the name without spending the publish budget only when it brings a newer storefront; every other publish spends one unit. A free refresh still restarts the retention clock, and it happens at most once for each storefront version the owner signs.
 
@@ -1969,7 +1971,8 @@ An agreement holds at most 64 step rows, of both parties together. A receiving n
 | `storage-full` | The owner's blob store is full (`quota-exceeded`). |
 | `shop-address-required` | `intent.set` saved an offering with no `shop_address` in its input or its profile. |
 | `shop-method-not-allowed` | `directory.shop-call` named a `shop.*` method this build does not allow. No call is made. `data.method` names it. |
-| `shop-answer-too-large` | A shop's answer is over the method's cap: 768 KiB for `shop.image`, 256 KiB for `shop.resolve`. |
+| `shop-answer-too-large` | A shop's answer is over the method's cap: 768 KiB for `shop.image`, 256 KiB for `shop.resolve`, and 800 KiB for `shop.browse`. |
+| `browse-query` | A browse query breaks a bound: a category or attribute code is not a token, too many attribute filters or `in` values, a range has no bound or is reversed, a price currency or bound is bad, an area is out of range, text is too long, a price sort has no price filter, or the page size or cursor is bad. `data.field` names the field. |
 | `shop-unreachable` | The shop's node did not answer, or answered an error at the connection level. `data.reason` is `timed-out`, `not-found`, `refused`, `not-started` or `unreadable`. |
 | `widget-not-found` | The widget id named in `widget.answer` was not found in the conversation. |
 | `widget-deleted` | The widget named in `widget.answer` was deleted. |
@@ -2732,6 +2735,17 @@ A directory that held listings before this search existed keeps their old text u
 ```bash
 roym directory.reindex | jq .result     # {"rebuilt": <rows>, "standing": <n>}
 ```
+
+**Browse one shop.** A person can browse one shop with no directory and no Hub. The command sends the shared browse query to the shop through this node:
+
+```bash
+roymctl roym browse --shop "$BOB_SHOP_ADDR" --category clothing \
+  --gateway-url "http://127.0.0.1:$S1_GW" --host "$HUB_HOST"
+```
+
+`--shop` is the routing id of the shop's `catalog` service, the value a person publishes as `shop_address`. The filters are `--category`, `--attr CODE=VALUE`, `--attr-in CODE=V1,V2`, `--attr-range CODE=MIN..MAX`, `--currency` with `--min` and `--max`, `--near lat,lon,radius_m`, `--text`, `--sort newest|relevance|price-asc|price-desc`, `--size`, `--cursor` and `--thumbnails`. The command checks the signature of every result on this node and runs the same evaluator again, so it prints "not verified", "does not match the query" or "picture does not match" when a source claim fails. It prints the facet counts under "counts as the source says", because a facet count is the source's claim. `--json` prints the answer unchanged for scripts.
+
+The query tells the shop the buyer's `text` and `area`, so a client asks only after a person's action.
 
 ### 6.7. Show cards
 
