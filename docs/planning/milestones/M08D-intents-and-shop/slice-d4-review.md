@@ -523,3 +523,26 @@ Code review fix round 4 (2026-12-04, DeepSeek V4.1 Flash): R17 and R20 fixed, **
   *Failure case:* None for a user. A reader of IN-17 looks for the columns in the wrong collection, and the test list names a test that cannot fail.
   *Fix:* Make both IN-17 places say `catalog` 11 adds the `intent_browse` collection, as the shop change's SH-12/SH-13 row does. Delete the test and remove its name from the IN-17 cell. Or rewrite it to check what the backlog row says: an `intents` row with no `intent_browse` row is not listed by `shop.browse`.
   *Status:* Fixed (4465b0c4, docs in the close-out commit). The IN-17 Test cell names the `intent_browse` rows and the new test; the deviation row says `catalog` gains the `intent_browse` collection. `an_intents_row_without_a_browse_row_is_not_listed` deletes the browse row, checks that `intent.get` still answers, and checks that `shop.browse` does not list the offering.
+
+## Code review round 5 (confirm) — Claude Opus 5.5, 2026-12-04
+
+Reviewed at `43e2bea2` (the head of `feat/m08d-d4a-browse-query-shop-side`, PR #414, draft), after code review fix round 4 (DeepSeek V4.1 Flash). I read `git diff c2c250c3..43e2bea2`: 2 commits (1 test, 1 docs), and the PR text. Checkout: the main checkout, not a worktree; `git pull` said "Already up to date". I did not change code, and I did not run the full suite or `mise run verify`.
+
+**CI.** Run [47385289428](https://github.com/syneroym/syneroym/actions/runs/47385289428) at `43e2bea2` was still running when I wrote this; the CLA check passes. The last full run, [47379957034](https://github.com/syneroym/syneroym/actions/runs/47379957034) at `331982bb`, passed every job. Since then only `contract_browse.rs` and docs changed.
+
+**Targeted runs** (after `mise run build:roym`, which passed outside the sandbox; inside it, npm could not unlink a file under `node_modules`): `-p syneroym-roym-web --test method_contract browse`: 15 passed, including `an_intents_row_without_a_browse_row_is_not_listed`; `shapes`: 17 passed; `--test dual_build_parity browse`: 5 passed.
+
+**Summary of the confirm check:** R17 and R20 are confirmed fixed. 1 new item, R21 (minor).
+**Open now: 1 (0 blocker, 0 major, 1 minor).** Two owner decisions are still open: the shop read limit of 100 and the `catalog` size excess (161,050 bytes over the +40 KB limit).
+
+### Items confirmed fixed
+
+- **R17: fixed.** The PR text says `catalog` goes from 1,416,734 to 1,618,744 bytes (+202,010, 161,050 over the +40 KB limit) and names the `intent_browse` row type. It also says the read limit is 100 and the `intent_browse` rows carry the browse columns.
+- **R20: fixed.** The IN-17 Test cell names the `intent_browse` rows and the new test, and the IN-17 deviation row says `catalog` gains the `intent_browse` collection. The empty test is replaced by `an_intents_row_without_a_browse_row_is_not_listed`: it deletes the browse row in both builds, checks that `intent.get` still answers, and checks that a category browse does not list the offering. This is what the backlog row says.
+
+### New items
+
+- [ ] **R21 — minor.** *Where:* the SH-12 Test cell in [roym-shop/change.md:86](../../changes/roym-shop/change.md) (it lists `a_row_saved_before_the_browse_columns_still_loads`).
+  *Problem:* Fix round 4 deleted that test, but the shop change still names it as SH-12 evidence. The IN-17 cell was updated; this one was missed.
+  *Failure case:* None for a user. A reader looks for a test that does not exist.
+  *Fix:* Replace the name with `an_intents_row_without_a_browse_row_is_not_listed` in the SH-12 cell.
