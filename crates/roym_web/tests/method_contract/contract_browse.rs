@@ -217,6 +217,25 @@ async fn shop_browse_with_an_unreadable_thumbnail_answers_without_data() {
 }
 
 #[tokio::test]
+async fn shop_browse_counts_another_currency_under_the_same_filters() {
+    let h = harness().await;
+    enrol_signing(&h, "catalog").await;
+    let mut inr = full_offering_params("inr-kurta", "Cotton kurta");
+    inr["price"] =
+        json!({ "currency": "INR", "model": "fixed", "amount_minor": 1200, "tax_included": true });
+    set_and_get(&h, inr).await;
+    let mut usd = full_offering_params("usd-scarf", "Silk scarf");
+    usd["price"] =
+        json!({ "currency": "USD", "model": "fixed", "amount_minor": 20, "tax_included": true });
+    set_and_get(&h, usd).await;
+
+    let with_text = browse_ok(&h, json!({ "price": { "currency": "INR" }, "text": "kurta" })).await;
+    assert_eq!(with_text["skipped_currency"]["count"], 0, "{with_text}");
+    let without_text = browse_ok(&h, json!({ "price": { "currency": "INR" } })).await;
+    assert_eq!(without_text["skipped_currency"]["count"], 1, "{without_text}");
+}
+
+#[tokio::test]
 async fn shop_browse_filters_by_area() {
     let h = harness().await;
     enrol_signing(&h, "catalog").await;

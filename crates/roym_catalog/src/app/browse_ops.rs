@@ -80,7 +80,8 @@ pub(crate) async fn browse<H: AppHost>(host: &H, query: BrowseQuery) -> Reply<Br
 
     let skipped_currency = match &reads.other_currency {
         Some(filter) => {
-            let (count, at_least) = count_other_currency(host, &shop_filter(filter)).await?;
+            let (count, at_least) =
+                count_other_currency(host, &shop_filter(filter), &query, taxonomy).await?;
             SkippedCurrency { count, at_least }
         }
         None => SkippedCurrency::default(),
@@ -208,9 +209,37 @@ async fn scan_facets<H: AppHost>(
     Ok((out, truncated))
 }
 
-async fn count_other_currency<H: AppHost>(host: &H, filter: &str) -> Result<(u32, bool), Response> {
+async fn count_other_currency<H: AppHost>(
+    host: &H,
+    filter: &str,
+    query: &BrowseQuery,
+    taxonomy: &taxonomy::Taxonomy,
+) -> Result<(u32, bool), Response> {
     let (rows, truncated) = read_rows(host, filter, CURRENCY_COUNT_LIMIT).await?;
-    Ok((rows.len() as u32, truncated))
+    // The SQL part cannot test the shop's text and area, so the count applies
+    // the rest of the query in the guest. The price filter is left out: every
+    // row it read is in another currency by construction.
+    let mut without_price = query.clone();
+    without_price.price = None;
+    let mut count = 0u32;
+    for row in rows {
+        if row.kind != IntentKind::Offer || row.status != IntentStatus::Active {
+            continue;
+        }
+        let Some((payload, issued_at_secs)) = parse_row(&row) else { continue };
+        if let Some(text) = &query.text
+            && !text.trim().is_empty()
+            && !browse::text_contains(&payload, text)
+        {
+            continue;
+        }
+        let areas = areas_of(&payload);
+        let item = BrowseItem::from_payload(&payload, issued_at_secs);
+        if browse::evaluate(&without_price, taxonomy, &item, &areas, Skip::Nothing).is_match() {
+            count += 1;
+        }
+    }
+    Ok((count, truncated))
 }
 
 fn parse_row(row: &Row) -> Option<(IntentPayload, u64)> {
