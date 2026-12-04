@@ -4,11 +4,11 @@ use super::payload;
 use crate::{
     browse::{
         AttributeFacet, BrowseItem, BrowseOutput, BrowseQuery, BrowseResult, BrowseSort,
-        FacetCount, Facets, Matched, PageRequest, PagedResult, SkippedCurrency, ThumbSource,
-        Truncated, Verdict, fill_page, page,
+        FacetCount, Facets, MAX_ANSWER_BYTES, Matched, PageRequest, PagedResult, ResultThumb,
+        SkippedCurrency, ThumbSource, Truncated, Verdict, fill_page, page,
     },
     directory::AreaMatch,
-    membership::MembershipEvidence,
+    membership::{MAX_EVIDENCE_CREDENTIALS, MAX_EVIDENCE_DECISIONS, MembershipEvidence},
 };
 
 fn matched(id: &str, issued_at_secs: u64, amount: Option<i64>) -> Matched {
@@ -159,13 +159,13 @@ fn the_largest_result_always_fits_one_page() {
     output.issuers.insert(
         "did:key:zIssuer".to_string(),
         MembershipEvidence {
-            credentials: (0..4).map(|i| "c".repeat(8_000 + i)).collect(),
-            revocations: vec!["r".repeat(4_000)],
-            decisions: (0..8).map(|i| "d".repeat(2_000 + i)).collect(),
+            credentials: (0..MAX_EVIDENCE_CREDENTIALS).map(|i| "c".repeat(8_000 + i)).collect(),
+            revocations: (0..MAX_EVIDENCE_CREDENTIALS).map(|i| "r".repeat(4_000 + i)).collect(),
+            decisions: (0..MAX_EVIDENCE_DECISIONS).map(|i| "d".repeat(2_000 + i)).collect(),
         },
     );
     let mut result = browse_result("int_large", 64 * 1024);
-    result.thumb = Some(crate::browse::ResultThumb {
+    result.thumb = Some(ResultThumb {
         hash: "a".repeat(64),
         source: ThumbSource::Shop,
         data: Some("A".repeat(44_000)),
@@ -174,4 +174,6 @@ fn the_largest_result_always_fits_one_page() {
     let filled = fill_page(output, paged, None);
     assert_eq!(filled.results.len(), 1);
     assert!(filled.next_cursor.is_none());
+    let bytes = serde_json::to_vec(&filled).unwrap().len();
+    assert!(bytes <= MAX_ANSWER_BYTES, "the largest page is {bytes} bytes");
 }

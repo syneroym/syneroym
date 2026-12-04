@@ -29,6 +29,7 @@ use super::{
 };
 use crate::{
     backup::ImportInput,
+    browse::MAX_ANSWER_BYTES,
     conversation::MessageView,
     envelope::{Request, Response},
     intent::{IntentKind, IntentStatus},
@@ -770,5 +771,5 @@ fn the_browse_cap_is_above_the_page_cut() {
         .find(|(name, _)| *name == "shop.browse")
         .map(|(_, cap)| *cap);
     assert_eq!(cap, Some(819_200));
-    assert!(cap.expect("shop.browse has a cap") > crate::browse::MAX_ANSWER_BYTES);
+    assert!(cap.expect("shop.browse has a cap") > MAX_ANSWER_BYTES);
 }

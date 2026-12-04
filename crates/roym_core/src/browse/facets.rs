@@ -51,6 +51,15 @@ fn category_facet(
     taxonomy: &Taxonomy,
     rows: &[FacetRow<'_>],
 ) -> Vec<FacetCount> {
+    let matches: Vec<bool> = rows
+        .iter()
+        .map(|row| {
+            matches!(
+                evaluate(query, taxonomy, row.item, row.areas, Skip::Category),
+                Verdict::Match { .. }
+            )
+        })
+        .collect();
     let codes = category_values(query, taxonomy);
     codes
         .into_iter()
@@ -58,11 +67,9 @@ fn category_facet(
         .map(|code| {
             let count = rows
                 .iter()
-                .filter(|row| {
-                    matches!(
-                        evaluate(query, taxonomy, row.item, row.areas, Skip::Category),
-                        Verdict::Match { .. }
-                    ) && counts_toward(taxonomy, &code, &row.item.categories)
+                .zip(&matches)
+                .filter(|(row, matched)| {
+                    **matched && counts_toward(taxonomy, &code, &row.item.categories)
                 })
                 .count();
             FacetCount { code, count: count as u32 }
@@ -155,19 +162,24 @@ fn attribute_values(
         Some(AttributeType::YesNo) => vec!["true".to_string(), "false".to_string()],
         Some(AttributeType::Number { .. } | AttributeType::Text) | None => Vec::new(),
     };
+    // The verdict does not depend on the value being counted, so one
+    // evaluation per row is enough for every value of this facet.
+    let verdicts: Vec<Option<Vec<String>>> = rows
+        .iter()
+        .map(|row| match evaluate(query, taxonomy, row.item, row.areas, Skip::Attribute(code)) {
+            Verdict::Match { variant_ids, .. } => Some(variant_ids),
+            _ => None,
+        })
+        .collect();
     values
         .into_iter()
         .take(MAX_FACET_VALUES)
         .map(|value| {
             let count = rows
                 .iter()
-                .filter(|row| {
-                    let verdict =
-                        evaluate(query, taxonomy, row.item, row.areas, Skip::Attribute(code));
-                    let Verdict::Match { variant_ids, .. } = verdict else {
-                        return false;
-                    };
-                    has_value(row.item, &variant_ids, code, &value)
+                .zip(&verdicts)
+                .filter(|(row, verdict)| {
+                    verdict.as_ref().is_some_and(|ids| has_value(row.item, ids, code, &value))
                 })
                 .count();
             FacetCount { code: value, count: count as u32 }

@@ -84,6 +84,10 @@ pub struct ResultCheck {
     pub intent_id: String,
     pub title: String,
     pub price: Option<ItemPrice>,
+    /// The area match computed from the verified payload and the query.
+    pub area_match: AreaMatch,
+    /// The routing id of the owner's `catalog`, from the verified payload.
+    pub shop_address: Option<String>,
     pub matches_query: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variant_ids: Vec<String>,
@@ -98,6 +102,8 @@ impl ResultCheck {
             intent_id: intent_id.into(),
             title: String::new(),
             price: None,
+            area_match: AreaMatch::NoAreaStated,
+            shop_address: None,
             matches_query: false,
             variant_ids: Vec::new(),
             thumb_ok: false,

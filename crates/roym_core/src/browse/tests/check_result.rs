@@ -3,10 +3,14 @@ use syneroym_signed_record::encode_base64url;
 
 use super::{base_taxonomy, payload, variant};
 use crate::{
-    browse::{AttributeFilter, BrowseQuery, BrowseResult, ResultThumb, ThumbSource, check_result},
+    backup::bytes_to_hex,
+    browse::{
+        AttributeFilter, BrowseQuery, BrowseResult, PriceFilter, ResultThumb, ThumbSource,
+        check_result,
+    },
     directory::AreaMatch,
     image::{ImageRef, MediaType},
-    intent::attributes::AttributeScalar,
+    intent::{IntentKind, IntentStatus, attributes::AttributeScalar},
 };
 
 fn result(intent_id: &str) -> BrowseResult {
@@ -19,15 +23,6 @@ fn result(intent_id: &str) -> BrowseResult {
         area_match: AreaMatch::NotQueried,
         thumb: None,
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    let mut out = String::new();
-    for byte in bytes {
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
 }
 
 #[test]
@@ -71,7 +66,7 @@ fn check_result_drops_an_unknown_variant_id() {
 #[test]
 fn check_result_flags_a_thumbnail_that_does_not_hash() {
     let good = b"the signed thumbnail".to_vec();
-    let hash = hex(&Sha256::digest(&good));
+    let hash = bytes_to_hex(&Sha256::digest(&good));
     let mut payload = payload(&["clothing"]);
     payload.images = vec![ImageRef {
         hash: "a".repeat(64),
@@ -96,7 +91,7 @@ fn check_result_flags_a_thumbnail_that_does_not_hash() {
 #[test]
 fn check_result_accepts_a_thumbnail_that_hashes() {
     let good = b"the signed thumbnail".to_vec();
-    let hash = hex(&Sha256::digest(&good));
+    let hash = bytes_to_hex(&Sha256::digest(&good));
     let mut payload = payload(&["clothing"]);
     payload.images = vec![ImageRef {
         hash: "a".repeat(64),
@@ -119,6 +114,31 @@ fn check_result_accepts_a_thumbnail_that_hashes() {
 }
 
 #[test]
+fn check_result_flags_a_want_a_draft_and_a_withdrawn_version() {
+    let query = BrowseQuery::default();
+    for payload in [
+        {
+            let mut payload = payload(&["clothing"]);
+            payload.kind = IntentKind::Want;
+            payload
+        },
+        {
+            let mut payload = payload(&["clothing"]);
+            payload.status = IntentStatus::Draft;
+            payload
+        },
+        {
+            let mut payload = payload(&["clothing"]);
+            payload.status = IntentStatus::Withdrawn;
+            payload
+        },
+    ] {
+        let check = check_result(&query, base_taxonomy(), &payload, 1_000, &result("int_x"));
+        assert!(!check.matches_query);
+    }
+}
+
+#[test]
 fn check_result_keeps_a_size_filter_out_of_the_variant_list() {
     let mut payload = payload(&["clothing"]);
     let mut large = variant("l", 900);
@@ -131,7 +151,7 @@ fn check_result_keeps_a_size_filter_out_of_the_variant_list() {
             code: "size".to_string(),
             value: AttributeScalar::Text("l".to_string()),
         }],
-        price: Some(crate::browse::PriceFilter {
+        price: Some(PriceFilter {
             currency: "INR".to_string(),
             min_minor: None,
             max_minor: Some(500),

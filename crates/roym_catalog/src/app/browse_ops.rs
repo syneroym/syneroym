@@ -34,7 +34,7 @@ mod tests;
 
 /// Rows per page in a browse read.
 const SHOP_PAGE_SIZE: u32 = 50;
-/// The most rows one browse read holds. The measurement test sets it.
+/// The most rows the other-currency count reads.
 const CURRENCY_COUNT_LIMIT: usize = MAX_SKIPPED_CURRENCY as usize;
 
 /// The fields of an `intents` row a browse read needs. The browse columns are
@@ -46,6 +46,14 @@ struct Row {
     intent_id: String,
     kind: IntentKind,
     status: IntentStatus,
+}
+
+/// One row that passed the checks every read shares: a current active
+/// offering, a parsed payload, and the text test.
+struct Candidate {
+    row: Row,
+    item: BrowseItem,
+    areas: Vec<Area>,
 }
 
 /// One browse call.
@@ -162,23 +170,12 @@ async fn scan_matches<H: AppHost>(
     let (rows, truncated) = read_rows(host, filter, SHOP_READ_LIMIT).await?;
     let mut matched = Vec::new();
     let mut record_ids = HashMap::new();
-    for row in rows {
-        if row.kind != IntentKind::Offer || row.status != IntentStatus::Active {
-            continue;
-        }
-        let Some((payload, issued_at_secs)) = parse_row(&row) else { continue };
-        if let Some(text) = &query.text
-            && !text.trim().is_empty()
-            && !browse::text_contains(&payload, text)
-        {
-            continue;
-        }
-        let areas = areas_of(&payload);
-        let item = BrowseItem::from_payload(&payload, issued_at_secs);
-        let verdict = browse::evaluate(query, taxonomy, &item, &areas, Skip::Nothing);
+    for candidate in candidates(rows, query) {
+        let verdict =
+            browse::evaluate(query, taxonomy, &candidate.item, &candidate.areas, Skip::Nothing);
         if verdict.is_match() {
-            record_ids.insert(row.intent_id.clone(), row.record_id.clone());
-            matched.push(Matched { item, areas, verdict });
+            record_ids.insert(candidate.row.intent_id.clone(), candidate.row.record_id.clone());
+            matched.push(Matched { item: candidate.item, areas: candidate.areas, verdict });
         }
     }
     Ok((matched, record_ids, truncated))
@@ -192,20 +189,10 @@ async fn scan_facets<H: AppHost>(
     query: &BrowseQuery,
 ) -> Result<(Vec<(BrowseItem, Vec<Area>)>, bool), Response> {
     let (rows, truncated) = read_rows(host, filter, SHOP_READ_LIMIT).await?;
-    let mut out = Vec::new();
-    for row in rows {
-        if row.kind != IntentKind::Offer || row.status != IntentStatus::Active {
-            continue;
-        }
-        let Some((payload, issued_at_secs)) = parse_row(&row) else { continue };
-        if let Some(text) = &query.text
-            && !text.trim().is_empty()
-            && !browse::text_contains(&payload, text)
-        {
-            continue;
-        }
-        out.push((BrowseItem::from_payload(&payload, issued_at_secs), areas_of(&payload)));
-    }
+    let out = candidates(rows, query)
+        .into_iter()
+        .map(|candidate| (candidate.item, candidate.areas))
+        .collect();
     Ok((out, truncated))
 }
 
@@ -222,6 +209,25 @@ async fn count_other_currency<H: AppHost>(
     let mut without_price = query.clone();
     without_price.price = None;
     let mut count = 0u32;
+    for candidate in candidates(rows, query) {
+        if browse::evaluate(
+            &without_price,
+            taxonomy,
+            &candidate.item,
+            &candidate.areas,
+            Skip::Nothing,
+        )
+        .is_match()
+        {
+            count += 1;
+        }
+    }
+    Ok((count, truncated))
+}
+
+/// The checks every browse read shares, so a rule changes in one place.
+fn candidates(rows: Vec<Row>, query: &BrowseQuery) -> Vec<Candidate> {
+    let mut out = Vec::new();
     for row in rows {
         if row.kind != IntentKind::Offer || row.status != IntentStatus::Active {
             continue;
@@ -233,13 +239,13 @@ async fn count_other_currency<H: AppHost>(
         {
             continue;
         }
-        let areas = areas_of(&payload);
-        let item = BrowseItem::from_payload(&payload, issued_at_secs);
-        if browse::evaluate(&without_price, taxonomy, &item, &areas, Skip::Nothing).is_match() {
-            count += 1;
-        }
+        out.push(Candidate {
+            item: BrowseItem::from_payload(&payload, issued_at_secs),
+            areas: areas_of(&payload),
+            row,
+        });
     }
-    Ok((count, truncated))
+    out
 }
 
 fn parse_row(row: &Row) -> Option<(IntentPayload, u64)> {

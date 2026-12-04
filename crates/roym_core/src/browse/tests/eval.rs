@@ -6,7 +6,7 @@ use crate::{
         item::text_contains,
     },
     directory::AreaMatch,
-    intent::{IntentKind, IntentTranslation, attributes::AttributeScalar},
+    intent::{IntentKind, IntentPayload, IntentTranslation, attributes::AttributeScalar},
     lang::LangTag,
 };
 
@@ -32,7 +32,7 @@ fn price(min: Option<i64>, max: Option<i64>) -> PriceFilter {
     PriceFilter { currency: "INR".to_string(), min_minor: min, max_minor: max }
 }
 
-fn with_size(payload: &mut crate::intent::IntentPayload, sizes: &[(&str, i64)]) {
+fn with_size(payload: &mut IntentPayload, sizes: &[(&str, i64)]) {
     payload.variants = sizes
         .iter()
         .map(|(id, amount)| {

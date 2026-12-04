@@ -4,13 +4,15 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::intent::{AttributeValue, IntentPayload, Variant};
+use crate::intent::{AttributeValue, IntentKind, IntentPayload, IntentStatus, Variant};
 
 /// The part of an offering that the evaluator reads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BrowseItem {
     pub intent_id: String,
     pub issued_at_secs: u64,
+    pub kind: IntentKind,
+    pub status: IntentStatus,
     pub categories: Vec<String>,
     pub price: Option<ItemPrice>,
     pub attributes: Vec<AttributeValue>,
@@ -37,6 +39,8 @@ impl BrowseItem {
         Self {
             intent_id: payload.intent_id.clone(),
             issued_at_secs,
+            kind: payload.kind,
+            status: payload.status,
             categories: payload.categories.clone(),
             price: payload.price.as_ref().map(|price| ItemPrice {
                 currency: price.currency.clone(),

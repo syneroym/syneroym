@@ -52,8 +52,10 @@ pub const DEFAULT_PAGE_SIZE: u32 = 20;
 pub const MAX_QUERY_TEXT_LEN: usize = 256;
 /// The longest cursor. It holds a sort, a number and an intent id.
 pub const MAX_CURSOR_LEN: usize = 160;
-/// The most rows one shop browse read holds. The measurement test sets it.
-pub const SHOP_READ_LIMIT: usize = 400;
+/// The most rows one shop browse read holds. The measurement test sets it:
+/// the worst call (result, facet and currency reads) stays under one second
+/// on the WASM build.
+pub const SHOP_READ_LIMIT: usize = 64;
 /// The most distinct offerings the other-currency count reads.
 pub const MAX_SKIPPED_CURRENCY: u32 = 50;
 

@@ -74,18 +74,24 @@ pub fn fill_page(
 ) -> BrowseOutput {
     let cap = MAX_ANSWER_BYTES.saturating_sub(FRAME_BYTES);
     let total = results.len();
+    // Measure the part that does not change once, then add each result's own
+    // size. Serializing the growing answer after every result is quadratic
+    // and dominated the cost of a large shop page.
+    let mut used = serialized_len(&output);
     let mut next_cursor = full_next_cursor;
     let mut last_cursor: Option<String> = None;
     for (index, paged) in results.into_iter().enumerate() {
-        output.results.push(paged.result);
-        let size = serialized_len(&output);
-        if size > cap && index > 0 {
-            output.results.pop();
+        let result_len = serialized_len(&paged.result);
+        // The comma before every result but the first, and the array's own
+        // brackets, are covered by the one byte of slack this adds.
+        if used.saturating_add(result_len).saturating_add(1) > cap && index > 0 {
             next_cursor = last_cursor;
             break;
         }
+        output.results.push(paged.result);
+        used = used.saturating_add(result_len).saturating_add(1);
         last_cursor = Some(paged.cursor);
-        if size > cap {
+        if used > cap {
             // The largest first result always fits. Keep it, and let the
             // next page start after it when anything remains.
             next_cursor = if index + 1 < total { last_cursor.clone() } else { next_cursor };
@@ -99,7 +105,7 @@ fn serialized_len<T: Serialize>(value: &T) -> usize {
     serde_json::to_vec(value).map(|bytes| bytes.len()).unwrap_or(usize::MAX)
 }
 
-fn compare(left: &Matched, right: &Matched, sort: BrowseSort) -> std::cmp::Ordering {
+fn compare(left: &Matched, right: &Matched, sort: BrowseSort) -> Ordering {
     match sort {
         BrowseSort::Newest | BrowseSort::Relevance => right
             .item
@@ -111,7 +117,7 @@ fn compare(left: &Matched, right: &Matched, sort: BrowseSort) -> std::cmp::Order
     }
 }
 
-fn price_order(left: &Matched, right: &Matched, descending: bool) -> std::cmp::Ordering {
+fn price_order(left: &Matched, right: &Matched, descending: bool) -> Ordering {
     let left_amount = left.verdict_sort_amount();
     let right_amount = right.verdict_sort_amount();
     // An offering with no amount sorts after every priced offering.

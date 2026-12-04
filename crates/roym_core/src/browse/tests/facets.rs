@@ -10,10 +10,7 @@ fn rows<'a>(items: &'a [BrowseItem]) -> Vec<FacetRow<'a>> {
 }
 
 fn sized(code: &str, value: &str) -> AttributeFilter {
-    crate::browse::AttributeFilter::Eq {
-        code: code.to_string(),
-        value: AttributeScalar::Text(value.to_string()),
-    }
+    AttributeFilter::Eq { code: code.to_string(), value: AttributeScalar::Text(value.to_string()) }
 }
 
 #[test]

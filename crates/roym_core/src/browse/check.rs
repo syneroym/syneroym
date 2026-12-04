@@ -5,8 +5,10 @@ use sha2::{Digest, Sha256};
 use syneroym_signed_record::decode_base64url;
 
 use crate::{
+    backup::bytes_to_hex,
     browse::{
-        BrowseItem, BrowseQuery, BrowseResult, ItemPrice, ResultCheck, Skip, Verdict, evaluate,
+        BrowseItem, BrowseQuery, BrowseResult, ItemPrice, ResultCheck, Skip, Verdict, area_match,
+        evaluate,
     },
     intent::IntentPayload,
     taxonomy::Taxonomy,
@@ -43,6 +45,9 @@ pub fn check_result(
             currency: price.currency.clone(),
             amount_minor: price.amount_minor,
         }),
+        area_match: area_match(query.area.as_ref(), &areas)
+            .unwrap_or(crate::directory::AreaMatch::NoAreaStated),
+        shop_address: payload.shop_address.clone(),
         matches_query,
         variant_ids,
         thumb_ok: thumb_ok(payload, result),
@@ -59,14 +64,5 @@ fn thumb_ok(payload: &IntentPayload, result: &BrowseResult) -> bool {
     }
     let Some(data) = &thumb.data else { return true };
     let Ok(bytes) = decode_base64url(data) else { return false };
-    hex(&Sha256::digest(&bytes)) == thumb.hash
-}
-
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
+    bytes_to_hex(&Sha256::digest(&bytes)) == thumb.hash
 }

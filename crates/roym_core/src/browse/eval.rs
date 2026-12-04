@@ -5,7 +5,7 @@ use crate::{
     area::{self, Area},
     browse::{AttributeFilter, BrowseItem, BrowseQuery, ItemVariant, PriceFilter},
     directory::AreaMatch,
-    intent::{AttributeValue, IntentKind, attributes::AttributeScalar},
+    intent::{AttributeValue, IntentKind, IntentStatus, attributes::AttributeScalar},
     taxonomy::Taxonomy,
 };
 
@@ -75,6 +75,11 @@ pub fn evaluate(
     areas: &[Area],
     skip: Skip<'_>,
 ) -> Verdict {
+    // A browse answer holds only current active offerings, whatever the
+    // source says about its row. The signed payload is the authority.
+    if item.kind != IntentKind::Offer || item.status != IntentStatus::Active {
+        return Verdict::NoMatch;
+    }
     if query.kind() == IntentKind::Want {
         return Verdict::NoMatch;
     }
