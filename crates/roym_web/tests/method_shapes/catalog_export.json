@@ -21,17 +21,12 @@
       {
         "id": "string",
         "payload": {
-          "attr_tokens": "string",
-          "categories": "string",
           "envelope": "string",
           "image_hashes": [
             "string"
           ],
           "intent_id": "string",
           "kind": "offer",
-          "price_currency": "string",
-          "price_max_minor": "number",
-          "price_min_minor": "number",
           "record_id": "string",
           "slug": "string",
           "status": "active",
@@ -43,15 +38,10 @@
       {
         "id": "string",
         "payload": {
-          "attr_tokens": "string",
-          "categories": "string",
           "envelope": "string",
           "image_hashes": [],
           "intent_id": "string",
           "kind": "offer",
-          "price_currency": "string",
-          "price_max_minor": "number",
-          "price_min_minor": "number",
           "record_id": "string",
           "slug": "string",
           "status": "active",
@@ -62,15 +52,10 @@
       {
         "id": "string",
         "payload": {
-          "attr_tokens": "string",
-          "categories": "string",
           "envelope": "string",
           "image_hashes": [],
           "intent_id": "string",
           "kind": "offer",
-          "price_currency": "string",
-          "price_max_minor": "number",
-          "price_min_minor": "number",
           "record_id": "string",
           "slug": "string",
           "status": "withdrawn",
@@ -81,15 +66,10 @@
       {
         "id": "string",
         "payload": {
-          "attr_tokens": "string",
-          "categories": "string",
           "envelope": "string",
           "image_hashes": [],
           "intent_id": "string",
           "kind": "want",
-          "price_currency": "null",
-          "price_max_minor": "null",
-          "price_min_minor": "null",
           "record_id": "string",
           "slug": "string",
           "status": "active",

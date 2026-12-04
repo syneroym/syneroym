@@ -29,8 +29,8 @@ use crate::api;
 /// offering's attribute values and variants, so an older bundle that drops
 /// them is refused. Version 10 stores the storefront and its history, the
 /// offering's links and the renamed image owner field, so an older bundle is
-/// refused. Version 11 adds the browse columns to each `intents` row and the
-/// `intent_browse` rows a browse scan reads, so an older bundle is refused.
+/// refused. Version 11 adds the `intent_browse` rows a browse scan reads, so
+/// an older bundle is refused.
 pub const SCHEMA_VERSION: u32 = 11;
 
 pub const INTENTS: &str = "intents";

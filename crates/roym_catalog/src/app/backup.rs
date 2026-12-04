@@ -8,7 +8,6 @@ use syneroym_app_host::{
 };
 use syneroym_roym_core::{
     backup::{self, Bundle, ImportInput, SECTION_INTENTS, SECTION_STOREFRONTS},
-    browse::BrowseColumns,
     clock,
     envelope::Response,
     intent::{self, IntentPayload},
@@ -96,7 +95,12 @@ pub(crate) async fn import<H: AppHost>(host: &H, input: ImportInput) -> Reply<Ca
         if let Err(e) = ensure_coll(host, collection, &[]).await {
             return Err(Response::internal_error(e));
         }
-        counts.insert(collection.to_string(), muts.len());
+        // `intent_browse` is derived from the intents section, so it is not a
+        // section a caller imported and the answer keeps one entry per bundle
+        // section.
+        if collection != INTENT_BROWSE {
+            counts.insert(collection.to_string(), muts.len());
+        }
         for chunk in muts.chunks(100) {
             if let Err(e) =
                 AppDataLayer::batch_mutate(host, collection.to_string(), chunk.to_vec()).await
@@ -145,18 +149,6 @@ async fn stored_payload<H: AppHost>(host: &H, id: &str) -> Option<IntentPayload>
     let envelope = value.get("envelope")?.as_str()?;
     let envelope = Envelope::from_json(envelope).ok()?;
     serde_json::from_value(envelope.payload).ok()
-}
-
-/// Rewrites the browse columns from the verified record, so a hand-edited
-/// bundle can never point a filter at the wrong offering.
-fn stamp_browse_fields(row: &mut Value, payload: &IntentPayload) {
-    let Value::Object(map) = row else { return };
-    let columns = serde_json::to_value(BrowseColumns::from_payload(payload)).unwrap_or(Value::Null);
-    if let Value::Object(columns) = columns {
-        for (key, value) in columns {
-            map.insert(key, value);
-        }
-    }
 }
 
 /// Rewrites the two derived fields from the verified record. The bundle's own
@@ -324,7 +316,6 @@ async fn prepare_sections<H: AppHost>(
                     verify_intent_record(&payload_val, &id, now, owner)?;
                 let prior = stored_payload(host, &id).await;
                 stamp_image_fields(&mut payload_val, &next);
-                stamp_browse_fields(&mut payload_val, &next);
                 // The browse row is derived, so a bundle never carries one:
                 // it is rebuilt from the verified payload here, the same way
                 // `intent.set` writes it.

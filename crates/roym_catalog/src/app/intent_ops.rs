@@ -6,7 +6,6 @@ use syneroym_app_host::{
     types::data_layer::{DataLayerError, IndexType, RecordWriteValue},
 };
 use syneroym_roym_core::{
-    browse::BrowseColumns,
     clock,
     deal::{DealError, ExtensionRef},
     envelope::Response,
@@ -54,10 +53,6 @@ struct IntentRow {
     /// check reads this; a row written before images existed holds none.
     #[serde(default)]
     image_hashes: Vec<String>,
-    /// The fields a browse read filters on. A row written before they
-    /// existed loads with defaults.
-    #[serde(flatten, default)]
-    browse: BrowseColumns,
 }
 
 async fn load_intent_row<H: AppHost>(
@@ -175,7 +170,6 @@ async fn persist_offering_records<H: AppHost>(
         version_count: next_count,
         thumb_hash: payload.images.first().map(|image| image.thumb_hash.clone()),
         image_hashes: image_ops::owners::hashes(payload),
-        browse: BrowseColumns::from_payload(payload),
     };
     let row_bytes = match serde_json::to_vec(&row) {
         Ok(b) => b,
@@ -187,10 +181,11 @@ async fn persist_offering_records<H: AppHost>(
         Err(e) => return Err(Response::internal_error(e)),
     };
 
-    // The browse row first: a crash before the pointer leaves the new
-    // projection beside the old version, and the page read drops it because
-    // the record ids differ. The other order would hide a saved offering from
-    // browse until its next write.
+    // The browse row goes first, so a browse never judges a version whose
+    // browse row is missing. The two writes are not atomic: after a crash
+    // between them either order hides the offering from browse until its next
+    // successful save, because the scan's record id and the stored row's
+    // differ.
     if let Err(e) = AppDataLayer::put(
         host,
         INTENT_BROWSE.to_string(),
