@@ -249,10 +249,15 @@ fn a_thumbnail_that_does_not_hash_is_refused() {
 
 #[test]
 fn a_result_from_another_shop_is_flagged() {
-    let mut payload = payload();
-    payload["shop_address"] = json!("did:key:zAnotherShop");
-    let text = printed(&answer(), &json!({}), &[verdict(payload)]);
+    let mut another = payload();
+    another["shop_address"] = json!("did:key:zAnotherShop");
+    let text = printed(&answer(), &json!({}), &[verdict(another)]);
     assert!(text.contains("not from this shop"), "{text}");
+
+    let mut no_address = payload();
+    no_address.as_object_mut().unwrap().remove("shop_address");
+    let text = printed(&answer(), &json!({}), &[verdict(no_address)]);
+    assert!(text.contains("shop not stated in the offering"), "{text}");
 }
 
 #[tokio::test]

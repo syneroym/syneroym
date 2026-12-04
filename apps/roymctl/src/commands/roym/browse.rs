@@ -357,10 +357,14 @@ pub(crate) fn print_browse_reply<W: Write>(
                 if !check.thumb_ok {
                     writeln!(out, "  picture does not match")?;
                 }
-                if let (Some(asked), Some(signed)) = (asked_shop, check.shop_address.as_deref())
-                    && asked != signed
-                {
-                    writeln!(out, "  not from this shop")?;
+                if let Some(asked) = asked_shop {
+                    match check.shop_address.as_deref() {
+                        Some(signed) if signed != asked => {
+                            writeln!(out, "  not from this shop")?;
+                        }
+                        None => writeln!(out, "  shop not stated in the offering")?,
+                        Some(_) => {}
+                    }
                 }
                 if !check.variant_ids.is_empty() {
                     writeln!(out, "  variants: {}", check.variant_ids.join(", "))?;
