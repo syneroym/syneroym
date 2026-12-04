@@ -247,7 +247,7 @@ async fn shop_browse_of_the_read_limit_of_large_offerings_answers_inside_the_cal
         .await;
     let elapsed = started.elapsed();
     eprintln!(
-        "shop.browse worst call over {SHOP_READ_LIMIT} large offerings answered in {elapsed:?}, \
+        "shop.browse worst call (result, facet and currency reads) answered in {elapsed:?}, \
          {answered} bytes"
     );
     assert!(answer["result"]["results"].is_array(), "{answer}");
