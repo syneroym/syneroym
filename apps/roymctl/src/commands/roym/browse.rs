@@ -251,28 +251,17 @@ async fn handle_browse_reply<W: Write>(
         writeln!(out, "{}", serde_json::to_string_pretty(&answer)?)?;
         return Ok(());
     }
-    let checks = verify_results(&answer, query, args, rpc).await?;
-    print_browse_reply(out, &answer, &checks)
+    let verdicts = verify_envelopes(&answer, args, rpc).await;
+    print_checked_reply(out, &answer, query, &verdicts, args)
 }
 
-/// Verifies each result on this node: the envelope's signature, then the
-/// pure check against the verified payload. The source's own claims are not
-/// trusted.
-async fn verify_results(
-    answer: &Value,
-    query: &Value,
-    args: &BrowseArgs,
-    rpc: Rpc<'_>,
-) -> Result<Vec<ResultCheck>> {
-    let Some(taxonomy) = taxonomy::base() else {
-        bail!("the base taxonomy did not load");
-    };
-    let query: BrowseQuery =
-        serde_json::from_value(query.clone()).context("the built query does not parse")?;
-    let results = answer.get("results").and_then(Value::as_array).cloned().unwrap_or_default();
-    let mut checks = Vec::with_capacity(results.len());
+/// Asks this node to verify each result's envelope. A failed call is kept as
+/// an error, so a test can feed canned verdicts through the same path.
+async fn verify_envelopes(answer: &Value, args: &BrowseArgs, rpc: Rpc<'_>) -> Vec<Result<Value>> {
+    let empty = Vec::new();
+    let results = answer.get("results").and_then(Value::as_array).unwrap_or(&empty);
+    let mut verdicts = Vec::with_capacity(results.len());
     for result in results {
-        let intent_id = result["intent_id"].as_str().unwrap_or("?").to_string();
         let envelope = result["envelope"].as_str().unwrap_or_default();
         let verdict = session::rpc_call(
             &args.gateway_url,
@@ -284,8 +273,34 @@ async fn verify_results(
             json!({ "envelope": envelope }),
         )
         .await;
+        verdicts.push(verdict);
+    }
+    verdicts
+}
+
+/// Turns each canned or real verify verdict into the check the printer shows.
+fn print_checked_reply<W: Write>(
+    out: W,
+    answer: &Value,
+    query: &Value,
+    verdicts: &[Result<Value>],
+    args: &BrowseArgs,
+) -> Result<()> {
+    let Some(taxonomy) = taxonomy::base() else {
+        bail!("the base taxonomy did not load");
+    };
+    let query: BrowseQuery =
+        serde_json::from_value(query.clone()).context("the built query does not parse")?;
+    let empty = Vec::new();
+    let results = answer.get("results").and_then(Value::as_array).unwrap_or(&empty);
+    let mut checks = Vec::with_capacity(results.len());
+    for (index, result) in results.iter().enumerate() {
+        let intent_id = result["intent_id"].as_str().unwrap_or("?").to_string();
+        let verdict = verdicts.get(index).and_then(|verdict| verdict.as_ref().ok());
         let check = match verdict {
-            Ok(verdict) if verdict["verified"] == json!(true) && verdict["payload"].is_object() => {
+            Some(verdict)
+                if verdict["verified"] == json!(true) && verdict["payload"].is_object() =>
+            {
                 match serde_json::from_value::<IntentPayload>(verdict["payload"].clone()) {
                     Ok(payload) => {
                         let issued = verdict["issued_at_secs"]
@@ -306,20 +321,21 @@ async fn verify_results(
         };
         checks.push(check);
     }
-    Ok(checks)
+    print_browse_reply(out, answer, &checks, args.shop.as_deref())
 }
 
 pub(crate) fn print_browse_reply<W: Write>(
     mut out: W,
     answer: &Value,
     checks: &[ResultCheck],
+    asked_shop: Option<&str>,
 ) -> Result<()> {
     let empty = Vec::new();
     let results = answer.get("results").and_then(Value::as_array).unwrap_or(&empty);
     writeln!(out, "{} result(s):", results.len())?;
     for (index, result) in results.iter().enumerate() {
         let check = checks.get(index);
-        let id = result["intent_id"].as_str().unwrap_or("?");
+        let id = check.map(|check| check.intent_id.as_str()).unwrap_or("?");
         let title = check.map(|check| check.title.as_str()).unwrap_or("");
         let price = check
             .and_then(|check| check.price.as_ref())
@@ -341,12 +357,22 @@ pub(crate) fn print_browse_reply<W: Write>(
                 if !check.thumb_ok {
                     writeln!(out, "  picture does not match")?;
                 }
+                if let (Some(asked), Some(signed)) = (asked_shop, check.shop_address.as_deref())
+                    && asked != signed
+                {
+                    writeln!(out, "  not from this shop")?;
+                }
                 if !check.variant_ids.is_empty() {
                     writeln!(out, "  variants: {}", check.variant_ids.join(", "))?;
                 }
             }
+            if check.verified {
+                let area = serde_json::to_string(&check.area_match).unwrap_or_default();
+                writeln!(out, "  area: {area}")?;
+            } else {
+                writeln!(out, "  area (source says): {}", result["area_match"])?;
+            }
         }
-        writeln!(out, "  area: {}", result["area_match"])?;
         let thumb = result["thumb"]["source"].as_str().unwrap_or("no picture");
         writeln!(out, "  picture: {thumb}")?;
     }

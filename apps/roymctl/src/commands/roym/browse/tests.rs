@@ -1,7 +1,15 @@
-use serde_json::json;
-use syneroym_roym_core::browse::{ItemPrice, ResultCheck};
+use std::path::Path;
 
-use super::{BrowseArgs, BrowseSortArg, Rpc, build_query, handle_browse_reply, print_browse_reply};
+use serde_json::{Value, json};
+use syneroym_roym_core::{
+    browse::{ItemPrice, ResultCheck},
+    directory::AreaMatch,
+};
+
+use super::{
+    BrowseArgs, BrowseSortArg, Rpc, build_query, handle_browse_reply, print_browse_reply,
+    print_checked_reply,
+};
 use crate::DEFAULT_GATEWAY_URL;
 
 fn args() -> BrowseArgs {
@@ -110,13 +118,15 @@ fn check(title: &str) -> ResultCheck {
         intent_id: "int_x".to_string(),
         title: title.to_string(),
         price: Some(ItemPrice { currency: "INR".to_string(), amount_minor: Some(120_000) }),
+        area_match: AreaMatch::NotQueried,
+        shop_address: Some("did:key:zShop".to_string()),
         matches_query: true,
         variant_ids: vec!["m".to_string()],
         thumb_ok: true,
     }
 }
 
-fn answer() -> serde_json::Value {
+fn answer() -> Value {
     json!({
         "results": [{
             "intent_id": "int_x",
@@ -138,10 +148,38 @@ fn answer() -> serde_json::Value {
     })
 }
 
+/// A signed payload with the fields the check and the printer read.
+fn payload() -> Value {
+    json!({
+        "intent_id": "int_x",
+        "kind": "offer",
+        "slug": "cotton-kurta",
+        "title": "Cotton kurta",
+        "summary": "Handloom cotton.",
+        "lang": "en",
+        "categories": ["clothing"],
+        "conversation_address": "did:key:zConversation",
+        "shop_address": "did:key:zShop",
+        "status": "active",
+        "price": { "currency": "INR", "model": "fixed", "amount_minor": 120_000, "tax_included": true },
+        "variants": [{
+            "variant_id": "m",
+            "label": { "lang": "en", "text": "Size M" },
+            "attributes": [],
+            "amount_minor": 120_000
+        }]
+    })
+}
+
+fn verdict(payload: Value) -> anyhow::Result<Value> {
+    Ok(json!({ "verified": true, "payload": payload, "issued_at_secs": 1 }))
+}
+
 #[test]
 fn prints_results_facets_and_the_next_page() {
     let mut out = Vec::new();
-    print_browse_reply(&mut out, &answer(), &[check("Cotton kurta")]).unwrap();
+    print_browse_reply(&mut out, &answer(), &[check("Cotton kurta")], Some("did:key:zShop"))
+        .unwrap();
     let text = String::from_utf8(out).unwrap();
     assert!(text.contains("1 result(s):"), "{text}");
     assert!(text.contains("Cotton kurta (int_x)"), "{text}");
@@ -155,33 +193,66 @@ fn prints_results_facets_and_the_next_page() {
 }
 
 #[test]
-fn a_lying_answer_shows_each_failure() {
-    let mut unverified = check("Lying");
-    unverified.verified = false;
-    let mut mismatched = check("Mismatched");
-    mismatched.matches_query = false;
-    let mut wrong_picture = check("Wrong picture");
-    wrong_picture.thumb_ok = false;
-    for (check, warning) in [
-        (unverified, "not verified"),
-        (mismatched, "does not match the query"),
-        (wrong_picture, "picture does not match"),
-    ] {
-        let mut out = Vec::new();
-        print_browse_reply(&mut out, &answer(), &[check]).unwrap();
-        let text = String::from_utf8(out).unwrap();
-        assert!(text.contains(warning), "{text}");
-    }
-}
-
-#[test]
 fn an_at_least_count_says_so() {
     let mut answer = answer();
     answer["skipped_currency"] = json!({ "count": 50, "at_least": true });
     let mut out = Vec::new();
-    print_browse_reply(&mut out, &answer, &[check("Cotton kurta")]).unwrap();
+    print_browse_reply(&mut out, &answer, &[check("Cotton kurta")], Some("did:key:zShop")).unwrap();
     let text = String::from_utf8(out).unwrap();
     assert!(text.contains("at least 50 more offering(s) in another currency"), "{text}");
+}
+
+fn printed(answer: &Value, query: &Value, verdicts: &[anyhow::Result<Value>]) -> String {
+    let mut out = Vec::new();
+    print_checked_reply(&mut out, answer, query, verdicts, &args()).unwrap();
+    String::from_utf8(out).unwrap()
+}
+
+#[test]
+fn a_failed_verify_is_flagged() {
+    let text = printed(&answer(), &json!({}), &[Err(anyhow::anyhow!("no signature"))]);
+    assert!(text.contains("not verified"), "{text}");
+}
+
+#[test]
+fn a_result_that_does_not_match_the_query_is_flagged() {
+    let text = printed(&answer(), &json!({ "category": "footwear" }), &[verdict(payload())]);
+    assert!(text.contains("does not match the query"), "{text}");
+}
+
+#[test]
+fn a_wrong_variant_id_is_not_printed() {
+    let mut answer = answer();
+    answer["results"][0]["variant_ids"] = json!(["ghost"]);
+    let text = printed(&answer, &json!({}), &[verdict(payload())]);
+    assert!(!text.contains("variants: ghost"), "{text}");
+}
+
+#[test]
+fn a_thumbnail_that_does_not_hash_is_refused() {
+    let mut answer = answer();
+    answer["results"][0]["thumb"]["data"] = json!("AAAA");
+    let mut payload = payload();
+    payload["images"] = json!([{
+        "hash": "b".repeat(64),
+        "media_type": "image/jpeg",
+        "width": 2,
+        "height": 2,
+        "bytes": 3,
+        "thumb_hash": "a".repeat(64),
+        "alt": "A cotton kurta",
+        "lang": "en"
+    }]);
+    let text = printed(&answer, &json!({}), &[verdict(payload)]);
+    assert!(text.contains("picture does not match"), "{text}");
+}
+
+#[test]
+fn a_result_from_another_shop_is_flagged() {
+    let mut payload = payload();
+    payload["shop_address"] = json!("did:key:zAnotherShop");
+    let text = printed(&answer(), &json!({}), &[verdict(payload)]);
+    assert!(text.contains("not from this shop"), "{text}");
 }
 
 #[tokio::test]
@@ -192,7 +263,7 @@ async fn an_error_answer_exits_non_zero() {
         err,
         &json!({}),
         &args(),
-        Rpc { dir: std::path::Path::new("."), run_as: None, ucan_path: None },
+        Rpc { dir: Path::new("."), run_as: None, ucan_path: None },
     )
     .await;
     assert!(handled.is_err());
