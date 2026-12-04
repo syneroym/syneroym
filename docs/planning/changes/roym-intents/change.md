@@ -645,6 +645,14 @@ Written during D3b1 (2026-12-03), while the code and its tests were built.
 
 - **IN-17: the parity fixture reads the directory version.** `expected_schema_version` in the parity fixtures now reads `DIRECTORY_SCHEMA_VERSION` instead of the literal `8`, as scenario 117 does. The next bump then cannot break `scenario_8_status_on_all_six_services`.
 
+Written when the D4 plan was written (2026-12-04, [slice-d4-implementation-plan.md](../../milestones/M08D-intents-and-shop/slice-d4-implementation-plan.md)), after plan review round 1. The owner's answers are below the rows.
+
+- **IN-15: `shop.browse`'s bounds.** It reads only rows with `kind = offer` and `status = active`, makes no schema write (a node with no `intents` collection answers an empty page), calls no other service, and stops each read at a limit that a measurement sets (see the shop change). After it chooses a page, it reads each row again and leaves out a row that is no longer the same active offering. A thumbnail it cannot read gives a result with no picture data, never an error.
+- **IN-17: D4 bumps `catalog` to 11 and `directory` to 10.** `catalog`'s `intents` rows gain the browse columns. `directory`'s index rows gain the browse columns and the projection, and it gains a `thumbnails` collection.
+- **Names: two new `directory` methods.** `directory.browse` (wire-reachable, `Open`) and `directory.browse-source` (local, owner-only).
+
+The owner's answers to the D4 plan's questions (recorded 2026-12-04): Q1, Q2, Q4 and Q5 (a), with plan review changes; Q3 (a); Q6 (a) except the shop read limit, which a measurement sets; Q7 (a); Q8 (a). The rows above follow these answers.
+
 ## Close-out
 
 Before merge of D5, update the living docs so they describe the result, then set `status: done` and fill in `living-docs-touched`. Expected changes:
