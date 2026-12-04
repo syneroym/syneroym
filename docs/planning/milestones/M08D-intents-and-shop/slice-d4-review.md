@@ -268,3 +268,17 @@ Plan reviewed: [slice-d4-implementation-plan.md](slice-d4-implementation-plan.md
   *Failure case:* The backlog row is copied as it stands. A later reader thinks a read always reaches 200 offerings, and does not know a multi-area directory can stop at 100.
   *Fix:* Write "up to 200 distinct offerings or 800 index rows" in both places.
   *Status:* Fixed (9bc2e868). Q3 option (a) and the backlog row now say "up to 200 distinct offerings or 800 index rows, whichever comes first".
+
+## Plan review round 4 (confirm) — Claude Sonnet 5.5, 2026-12-04
+
+Plan reviewed: [slice-d4-implementation-plan.md](slice-d4-implementation-plan.md) after fix round 3 (`9bc2e868`, Claude Opus 5.5), at `d0ec4b08` on `feat/m08d-d3b2-storefront-hub`. I read the plan and change-doc diff between `3de33d6b` and `9bc2e868`, and searched the plan and both change docs for any old wording.
+
+**Summary of the confirm check:** both items are confirmed fixed. No new items.
+**Open now: 0.**
+
+- **P25: fixed.** The "checked once" claim is gone. D-D4-9 now says `membership::evaluate` ([membership.rs:488](../../../../crates/roym_core/src/membership.rs#L488)) is the only entry, each result runs it once, and D4 does not split it. It gives the cost (about 20 signature checks per result) and a named fallback (split `evaluate` into a check part and a judge part, recorded as a deviation) if the two-node test shows the page is too slow. The `issuers` text in D-D4-4 says the evidence is sent once but judged once per result, because the verdict depends on the offering. This now agrees with "the same inputs as `membership_of`" and with the 4-second and `HUB_ROUTE_LIMIT` assertions in section 7.1. The "about 1 ms" figure is an estimate, not a measurement. The test is what settles it, and the plan says so.
+- **P28: fixed.** Q3 (a), the limits table, point 7, D-D4-3 and the backlog row all say "200 distinct offerings or 800 index rows, whichever comes first". A search for "at most 200", "up to 200", "200 matching" and "299" finds no old wording in the plan or in the shop and intents change docs. The remaining "once per issuer" lines are about sending the evidence, which is still true.
+
+**Owner acceptance of the 800-row cap.** The plan (Q6) and the shop change doc now say the owner accepted the cap on 2026-12-04. I cannot see that answer outside these docs, so I take it as written, as with the earlier owner answers.
+
+**Result of the four rounds:** 28 items were raised (P1 to P28: 0 blocker, 6 major, 22 minor). All 28 are fixed and confirmed. The plan is ready for the D4a branch to be cut after PR #413 merges.
