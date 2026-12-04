@@ -29,6 +29,7 @@ export function listingErrorText(err: unknown): string {
     if (code === "storefront-name") return t("shop-error-name");
     if (code === "storefront-intent-unknown") return t("shop-error-intent-unknown");
     if (code === "link-unknown") return t("listing-error-link-unknown");
+    if (code === "link-target") return t("listing-error-link-target");
   }
   return errText(err);
 }

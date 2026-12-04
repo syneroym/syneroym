@@ -403,7 +403,7 @@ function buildEditor(
 
   const attributes = attributesSection();
   const variants = variantsSection(() => syncVariantPrice());
-  const links = linksSection(ownerDid, listings);
+  const links = linksSection(ownerDid, listings, () => slug.value.trim());
   const categories = categoryPicker({
     className: "listing-categories-input",
     max: 8,

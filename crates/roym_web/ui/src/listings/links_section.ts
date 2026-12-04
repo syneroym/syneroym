@@ -21,6 +21,7 @@ const RELATION_LABELS = new Map<string, string>([
 /// One of the owner's listings that a link may name.
 export interface ListingOption {
   intent_id: string;
+  slug: string;
   title: string;
 }
 
@@ -42,12 +43,12 @@ interface Row {
   target: HTMLSelectElement;
 }
 
-/// `listings` answers the owner's own active offerings; `editingId` is the
-/// offering this form edits, which cannot link to itself.
+/// `listings` answers the owner's own active offerings; `editingSlug` answers
+/// the slug the form edits, which cannot link to itself.
 export function linksSection(
   ownerDid: string,
   listings: () => ListingOption[],
-  editingId?: string,
+  editingSlug?: () => string,
 ): LinksSection {
   const element = document.createElement("div");
   element.className = "listing-links";
@@ -65,7 +66,9 @@ export function linksSection(
   const rows: Row[] = [];
 
   function candidates(): ListingOption[] {
-    return listings().filter((listing) => listing.intent_id !== editingId);
+    const slug = editingSlug?.().trim() ?? "";
+    if (slug === "") return listings();
+    return listings().filter((listing) => listing.slug !== slug);
   }
 
   function buildRow(): Row {

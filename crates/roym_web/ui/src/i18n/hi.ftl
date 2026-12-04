@@ -1112,3 +1112,4 @@ listing-link-relation-alternative = विकल्प
 listing-link-relation-part-of = इसका हिस्सा
 listing-link-target = जुड़ी लिस्टिंग
 listing-error-link-unknown = जुड़ी लिस्टिंग आपकी सक्रिय पेशकश नहीं है।
+listing-error-link-target = कोई लिस्टिंग खुद से नहीं जुड़ सकती। कोई दूसरी लिस्टिंग चुनें।

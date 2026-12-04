@@ -364,6 +364,57 @@ describe("the listing editor with related listings", () => {
     await activate("en");
   });
 
+  function listing(intentId: string, slug: string, title: string) {
+    return {
+      intent_id: intentId,
+      slug,
+      title,
+      status: "active",
+      record_id: `r-${intentId}`,
+      updated_at_secs: 1,
+      version_count: 1,
+    };
+  }
+
+  it("does not offer the listing whose slug is typed", async () => {
+    stubRpc({
+      "storefront.get": () => null,
+      "intent.list": () => ({
+        intents: [listing("l1", "cotton-kurta", "Cotton kurta"), listing("l2", "cotton-scarf", "Cotton scarf")],
+      }),
+    });
+    const host = document.createElement("div");
+    await renderListings(host, "did:key:zMe");
+    host.querySelector<HTMLInputElement>(".listing-slug-input")!.value = "cotton-kurta";
+
+    host.querySelector<HTMLButtonElement>(".listing-link-add-btn")!.click();
+    const target = host.querySelector<HTMLSelectElement>(".listing-link-target")!;
+    expect([...target.options].map((option) => option.value)).toEqual(["l2"]);
+  });
+
+  it("offers a listing saved after the panel loaded", async () => {
+    let list = [listing("l1", "cotton-kurta", "Cotton kurta")];
+    stubRpc({
+      "storefront.get": () => null,
+      "intent.list": () => ({ intents: list }),
+      "intent.set": () => {
+        list = [...list, listing("l_new", "new-scarf", "New scarf")];
+        return { intent_id: "l_new", record_id: "r-l_new", version_count: 1 };
+      },
+    });
+    const host = document.createElement("div");
+    await renderListings(host, "did:key:zMe");
+    expect(host.querySelectorAll(".storefront-featured-listing")).toHaveLength(1);
+
+    host.querySelector<HTMLInputElement>(".listing-title-input")!.value = "New scarf";
+    host.querySelector<HTMLInputElement>(".listing-slug-input")!.value = "new-scarf";
+    host.querySelector<HTMLButtonElement>(".save-listing")!.click();
+
+    await vi.waitFor(() =>
+      expect(host.querySelectorAll(".storefront-featured-listing")).toHaveLength(2),
+    );
+  });
+
   it("sends a link to one of the owner's own offerings", async () => {
     let savedParams: Record<string, unknown> | undefined;
     const first = {

@@ -1142,3 +1142,4 @@ listing-link-relation-alternative = Alternative
 listing-link-relation-part-of = Part of
 listing-link-target = Related listing
 listing-error-link-unknown = A related listing is not one of your active offerings.
+listing-error-link-target = A listing cannot link to itself. Pick a different listing.

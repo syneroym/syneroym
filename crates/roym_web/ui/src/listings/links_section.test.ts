@@ -4,8 +4,8 @@ import { linksSection, type ListingOption } from "./links_section";
 
 const OWN = "did:key:zMe";
 const LISTINGS: ListingOption[] = [
-  { intent_id: "int_1", title: "Cotton kurta" },
-  { intent_id: "int_2", title: "Cotton scarf" },
+  { intent_id: "int_1", slug: "cotton-kurta", title: "Cotton kurta" },
+  { intent_id: "int_2", slug: "cotton-scarf", title: "Cotton scarf" },
 ];
 
 afterEach(async () => {
@@ -36,11 +36,18 @@ describe("the related listings part", () => {
     ]);
   });
 
-  it("does not offer the listing being edited", () => {
-    const section = linksSection(OWN, () => LISTINGS, "int_1");
+  it("does not offer the listing whose slug is being edited", () => {
+    const section = linksSection(OWN, () => LISTINGS, () => "cotton-kurta");
     const row = addRow(section);
     const target = row.querySelector<HTMLSelectElement>(".listing-link-target")!;
     expect([...target.options].map((o) => o.value)).toEqual(["int_2"]);
+  });
+
+  it("offers every listing while the slug is empty", () => {
+    const section = linksSection(OWN, () => LISTINGS, () => "  ");
+    const row = addRow(section);
+    const target = row.querySelector<HTMLSelectElement>(".listing-link-target")!;
+    expect([...target.options].map((o) => o.value)).toEqual(["int_1", "int_2"]);
   });
 
   it("builds an own link with no hint", () => {
@@ -54,7 +61,7 @@ describe("the related listings part", () => {
   });
 
   it("adds nothing when the person has no other listing", () => {
-    const section = linksSection(OWN, () => [LISTINGS[0]], "int_1");
+    const section = linksSection(OWN, () => [LISTINGS[0]], () => "cotton-kurta");
     section.element.querySelector<HTMLButtonElement>(".listing-link-add-btn")!.click();
     expect(section.element.querySelectorAll(".listing-link-row")).toHaveLength(0);
   });
