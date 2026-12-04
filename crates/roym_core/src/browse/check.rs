@@ -10,6 +10,7 @@ use crate::{
         BrowseItem, BrowseQuery, BrowseResult, ItemPrice, ResultCheck, Skip, Verdict, area_match,
         evaluate,
     },
+    directory::AreaMatch,
     intent::IntentPayload,
     taxonomy::Taxonomy,
 };
@@ -45,8 +46,7 @@ pub fn check_result(
             currency: price.currency.clone(),
             amount_minor: price.amount_minor,
         }),
-        area_match: area_match(query.area.as_ref(), &areas)
-            .unwrap_or(crate::directory::AreaMatch::NoAreaStated),
+        area_match: area_match(query.area.as_ref(), &areas).unwrap_or(AreaMatch::NoAreaStated),
         shop_address: payload.shop_address.clone(),
         matches_query,
         variant_ids,
