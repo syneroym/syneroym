@@ -410,3 +410,57 @@ fn refuses_choice_attribute_with_empty_choices() {
         TaxonomyError::Empty(attr) if attr == "attr"
     ));
 }
+
+fn two_level_taxonomy() -> Taxonomy {
+    let json = r#"{
+        "categories": [
+            { "code": "goods" },
+            { "code": "clothing", "parent": "goods" },
+            { "code": "footwear", "parent": "goods" }
+        ],
+        "units": ["kg"],
+        "payment_methods": ["cash"],
+        "attributes": [
+            { "code": "fabric", "categories": ["clothing"], "value": { "type": "choice", "choices": ["cotton", "silk"] } },
+            { "code": "size", "categories": ["clothing", "footwear"], "value": { "type": "choice", "choices": ["s", "m"] } },
+            { "code": "goods-kind", "categories": ["goods"], "value": { "type": "yes-no" } }
+        ]
+    }"#;
+    Taxonomy::parse(json).expect("the small taxonomy parses")
+}
+
+#[test]
+fn a_group_is_a_category_with_no_parent() {
+    let taxonomy = two_level_taxonomy();
+    assert!(taxonomy.is_group("goods"));
+    assert!(!taxonomy.is_group("clothing"));
+    assert!(!taxonomy.is_group("unknown"));
+}
+
+#[test]
+fn children_follow_the_file_order() {
+    let taxonomy = two_level_taxonomy();
+    assert_eq!(taxonomy.children("goods").collect::<Vec<_>>(), ["clothing", "footwear"]);
+    assert_eq!(taxonomy.children("clothing").count(), 0);
+    assert_eq!(taxonomy.children("unknown").count(), 0);
+}
+
+#[test]
+fn group_of_a_child_and_of_a_group() {
+    let taxonomy = two_level_taxonomy();
+    assert_eq!(taxonomy.group_of("clothing"), Some("goods"));
+    assert_eq!(taxonomy.group_of("goods"), None);
+    assert_eq!(taxonomy.group_of("unknown"), None);
+}
+
+#[test]
+fn attributes_for_a_child_include_its_groups() {
+    let taxonomy = two_level_taxonomy();
+    let codes = |category: &str| {
+        taxonomy.attributes_for(category).into_iter().map(|a| a.code.as_str()).collect::<Vec<_>>()
+    };
+    assert_eq!(codes("clothing"), ["fabric", "size", "goods-kind"]);
+    assert_eq!(codes("footwear"), ["size", "goods-kind"]);
+    assert_eq!(codes("goods"), ["goods-kind"]);
+    assert!(codes("unknown").is_empty());
+}

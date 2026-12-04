@@ -10,6 +10,7 @@ pub mod admit;
 pub mod area;
 pub mod as_listed;
 pub mod backup;
+pub mod browse;
 pub mod card;
 pub mod chat;
 pub mod clock;
