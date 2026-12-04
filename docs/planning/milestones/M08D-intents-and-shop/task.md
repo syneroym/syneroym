@@ -121,10 +121,10 @@ Every component is within its limit. `catalog` grows the most (8.7% of its own s
 
 | Bundle | Before (bytes) | D3b2 after (bytes) | Change (bytes) | Limit |
 | --- | --- | --- | --- | --- |
-| Hub main script (`gzip -9`) | 92,640 | 95,326 | +2,686 | +5 KB |
+| Hub main script (`gzip -9`) | 92,640 | 95,358 | +2,718 | +5 KB |
 | Hindi catalog (`gzip -9`) | 20,506 | 20,947 | +441 | +1 KB |
 
-Both are within their limit. The growth is the shop panel, the related-listings part and the link parser and resolver. The D3b2 code review fixes add 488 and 61 bytes to the main script and the Hindi catalog.
+Both are within their limit. The growth is the shop panel, the related-listings part and the link parser and resolver. The D3b2 code review fixes add 520 and 61 bytes to the main script and the Hindi catalog.
 
 **Parity runs need a fresh WASM build.** The dual-build parity harness loads pre-built `wasm32-wasip2` components. Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 
