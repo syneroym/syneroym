@@ -137,7 +137,13 @@ async fn node_b_browses_node_a_shop_and_the_answer_fits_the_hub_route() {
 /// One offering as large as the save limits allow: 32 variants with long
 /// labels, 8 images, a long summary and 4 translations. A list of these
 /// makes the read move as many bytes as the read limit permits.
-fn large_offering(node: &RoymNode, index: usize, currency: &str, images: &[Value]) -> Value {
+fn large_offering(
+    node: &RoymNode,
+    index: usize,
+    currency: &str,
+    fabric: &str,
+    images: &[Value],
+) -> Value {
     let attributes: Vec<Value> = (0..8)
         .map(|attribute| json!({ "code": format!("a{attribute}"), "value": "y".repeat(128) }))
         .collect();
@@ -170,7 +176,7 @@ fn large_offering(node: &RoymNode, index: usize, currency: &str, images: &[Value
         "shop_address": node.dids["catalog"],
         "price": { "currency": currency, "model": "fixed", "amount_minor": 100_000, "tax_included": true },
         "accepts": [{ "kind": "currency", "methods": ["cash"], "payee": "Bob" }],
-        "attributes": [{ "code": "fabric", "value": "cotton" }],
+        "attributes": [{ "code": "fabric", "value": fabric }],
         "variants": variants,
         "images": images,
         "translations": [
@@ -194,16 +200,30 @@ async fn shop_browse_of_the_read_limit_of_large_offerings_answers_inside_the_cal
     node_a
         .rpc_ok(
             "intent.set-limits",
-            json!({ "window_secs": 3_600, "max_per_window": SHOP_READ_LIMIT as u32 + 60 }),
+            json!({ "window_secs": 3_600, "max_per_window": 2 * SHOP_READ_LIMIT as u32 + 60 }),
         )
         .await;
     for index in 0..SHOP_READ_LIMIT {
-        node_a.rpc_ok("intent.set", large_offering(&node_a, index, "INR", &images)).await;
+        node_a.rpc_ok("intent.set", large_offering(&node_a, index, "INR", "cotton", &images)).await;
+    }
+    // The facet read leaves out the attribute filter, so these rows are read
+    // and judged there but never reach the result read. Without them every
+    // facet row is a cache hit and the call is not the worst one.
+    for index in 0..SHOP_READ_LIMIT {
+        node_a
+            .rpc_ok(
+                "intent.set",
+                large_offering(&node_a, SHOP_READ_LIMIT + index, "INR", "silk", &images),
+            )
+            .await;
     }
     // The other-currency count has its own read of at most 50 rows.
     for index in 0..50 {
         node_a
-            .rpc_ok("intent.set", large_offering(&node_a, SHOP_READ_LIMIT + index, "USD", &images))
+            .rpc_ok(
+                "intent.set",
+                large_offering(&node_a, 2 * SHOP_READ_LIMIT + index, "USD", "cotton", &images),
+            )
             .await;
     }
 

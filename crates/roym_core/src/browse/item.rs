@@ -63,21 +63,25 @@ impl From<&Variant> for ItemVariant {
     }
 }
 
-/// A lowercase substring test over the title, the summary and each
-/// translation's title and summary. A shop has no text index, so this is the
-/// whole text rule there.
-pub fn text_contains(payload: &IntentPayload, query: &str) -> bool {
+/// The lowercase text a shop browse tests: the title, the summary and each
+/// translation's title and summary. A stored browse row keeps these, so a
+/// scan does not read the signed envelope.
+pub fn text_fields(payload: &IntentPayload) -> Vec<String> {
+    let mut fields = vec![payload.title.to_lowercase(), payload.summary.to_lowercase()];
+    for translation in &payload.translations {
+        fields.push(translation.title.to_lowercase());
+        fields.push(translation.summary.to_lowercase());
+    }
+    fields
+}
+
+/// A lowercase substring test over the fields of [`text_fields`]. A shop has
+/// no text index, so this is the whole text rule there.
+pub fn text_matches(fields: &[String], query: &str) -> bool {
     let needle = query.trim().to_lowercase();
-    if needle.is_empty() {
-        return true;
-    }
-    if payload.title.to_lowercase().contains(&needle)
-        || payload.summary.to_lowercase().contains(&needle)
-    {
-        return true;
-    }
-    payload.translations.iter().any(|translation| {
-        translation.title.to_lowercase().contains(&needle)
-            || translation.summary.to_lowercase().contains(&needle)
-    })
+    needle.is_empty() || fields.iter().any(|field| field.contains(&needle))
+}
+
+pub fn text_contains(payload: &IntentPayload, query: &str) -> bool {
+    text_matches(&text_fields(payload), query)
 }

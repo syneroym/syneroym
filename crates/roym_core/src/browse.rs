@@ -33,7 +33,7 @@ pub use check::check_result;
 pub use columns::BrowseColumns;
 pub use eval::{Skip, Verdict, area_match, evaluate};
 pub use facets::{AttributeFacet, FacetCount, FacetRow, Facets, facets};
-pub use item::{BrowseItem, ItemPrice, ItemVariant, text_contains};
+pub use item::{BrowseItem, ItemPrice, ItemVariant, text_contains, text_fields, text_matches};
 pub use output::{
     BrowseOutput, BrowseResult, ResultCheck, ResultThumb, SkippedCurrency, ThumbSource, Truncated,
 };
@@ -54,9 +54,9 @@ pub const MAX_QUERY_TEXT_LEN: usize = 256;
 pub const MAX_CURSOR_LEN: usize = 160;
 /// The most rows one shop browse read holds. The measurement test sets it:
 /// the worst call (result, facet and currency reads) stays under one second
-/// on the WASM build. It stays one above `MAX_PAGE_SIZE`, so a full page can
-/// name the next cursor.
-pub const SHOP_READ_LIMIT: usize = 51;
+/// on the WASM build. It is a multiple of the shop's read page, so a read
+/// stops at the limit rather than after one more page.
+pub const SHOP_READ_LIMIT: usize = 100;
 /// The most distinct offerings the other-currency count reads.
 pub const MAX_SKIPPED_CURRENCY: u32 = 50;
 

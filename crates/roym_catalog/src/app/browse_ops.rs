@@ -7,15 +7,15 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use syneroym_app_host::{AppHost, types::data_layer::DataLayerError};
 use syneroym_roym_core::{
     area::Area,
     browse::{
-        self, BrowseItem, BrowseOutput, BrowseQuery, BrowseResult, FacetRow, MAX_SKIPPED_CURRENCY,
-        Matched, PagedResult, ResultThumb, SHOP_READ_LIMIT, Skip, SkippedCurrency, ThumbSource,
-        Truncated, Verdict,
+        self, BrowseColumns, BrowseItem, BrowseOutput, BrowseQuery, BrowseResult, FacetRow,
+        MAX_SKIPPED_CURRENCY, Matched, PagedResult, ResultThumb, SHOP_READ_LIMIT, Skip,
+        SkippedCurrency, ThumbSource, Truncated, Verdict,
     },
     clock,
     directory::AreaMatch,
@@ -23,11 +23,10 @@ use syneroym_roym_core::{
     intent::{IntentKind, IntentPayload, IntentStatus},
     method::Reply,
     paging::Pages,
-    record::Envelope,
     taxonomy,
 };
 
-use super::{INTENTS, image_ops, intent_ops};
+use super::{INTENT_BROWSE, image_ops, intent_ops};
 
 #[cfg(test)]
 mod tests;
@@ -37,21 +36,56 @@ const SHOP_PAGE_SIZE: u32 = 50;
 /// The most rows the other-currency count reads.
 const CURRENCY_COUNT_LIMIT: usize = MAX_SKIPPED_CURRENCY as usize;
 
-/// The fields of an `intents` row a browse read needs. The browse columns are
-/// used by the data-layer filter, not read here.
-#[derive(Debug, Deserialize)]
-struct Row {
-    envelope: String,
-    record_id: String,
-    intent_id: String,
+/// The projection one browse scan reads. It holds no signed envelope, so a
+/// scan moves only the fields the evaluator and the text test need. The page
+/// reads the `intents` row again for the envelope it returns.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct BrowseRow {
+    pub(crate) record_id: String,
+    pub(crate) intent_id: String,
     kind: IntentKind,
     status: IntentStatus,
+    /// Used by the data-layer filter, not read here.
+    #[serde(flatten)]
+    columns: BrowseColumns,
+    item: BrowseItem,
+    areas: Vec<Area>,
+    /// The lowercase text of [`browse::text_fields`].
+    text: Vec<String>,
+}
+
+impl BrowseRow {
+    pub(crate) fn from_payload(
+        payload: &IntentPayload,
+        record_id: &str,
+        issued_at_secs: u64,
+    ) -> Self {
+        Self {
+            record_id: record_id.to_string(),
+            intent_id: payload.intent_id.clone(),
+            kind: payload.kind,
+            status: payload.status,
+            columns: BrowseColumns::from_payload(payload),
+            item: BrowseItem::from_payload(payload, issued_at_secs),
+            areas: payload
+                .location
+                .as_ref()
+                .map(|location| location.service_area.clone())
+                .unwrap_or_default(),
+            text: browse::text_fields(payload),
+        }
+    }
+
+    pub(crate) fn to_bytes(&self) -> Result<Vec<u8>, String> {
+        serde_json::to_vec(self).map_err(|e| e.to_string())
+    }
 }
 
 /// One row that passed the checks every read shares: a current active
-/// offering, a parsed payload, and the text test.
+/// offering, a parsed projection, and the text test.
 struct Candidate {
-    row: Row,
+    record_id: String,
+    intent_id: String,
     item: BrowseItem,
     areas: Vec<Area>,
 }
@@ -141,11 +175,11 @@ async fn read_rows<H: AppHost>(
     host: &H,
     filter: &str,
     limit: usize,
-) -> Result<(Vec<Row>, bool), Response> {
+) -> Result<(Vec<BrowseRow>, bool), Response> {
     let mut rows = Vec::new();
     let mut seen = 0usize;
     let mut pages =
-        Pages::new(host, INTENTS, Some(filter.to_string())).with_page_size(SHOP_PAGE_SIZE);
+        Pages::new(host, INTENT_BROWSE, Some(filter.to_string())).with_page_size(SHOP_PAGE_SIZE);
     loop {
         let records = match pages.next_page_typed().await {
             Ok(Some(records)) => records,
@@ -155,7 +189,7 @@ async fn read_rows<H: AppHost>(
         };
         for record in records {
             seen += 1;
-            if let Ok(row) = serde_json::from_slice::<Row>(&record.payload) {
+            if let Ok(row) = serde_json::from_slice::<BrowseRow>(&record.payload) {
                 rows.push(row);
             }
         }
@@ -182,10 +216,7 @@ async fn scan_matches<H: AppHost>(
         let verdict =
             browse::evaluate(query, taxonomy, &candidate.item, &candidate.areas, Skip::Nothing);
         if verdict.is_match() {
-            sources.insert(
-                candidate.row.intent_id.clone(),
-                (candidate.row.record_id.clone(), matched.len()),
-            );
+            sources.insert(candidate.intent_id, (candidate.record_id, matched.len()));
             matched.push(Matched { item: candidate.item, areas: candidate.areas, verdict });
         }
     }
@@ -241,7 +272,7 @@ async fn count_other_currency<H: AppHost>(
 /// The checks every browse read shares, so a rule changes in one place. A
 /// row whose record id was parsed in an earlier read of this call reuses it.
 fn candidates(
-    rows: Vec<Row>,
+    rows: Vec<BrowseRow>,
     query: &BrowseQuery,
     cache: &mut HashMap<String, (BrowseItem, Vec<Area>)>,
 ) -> Vec<Candidate> {
@@ -251,32 +282,25 @@ fn candidates(
             continue;
         }
         if let Some((item, areas)) = cache.get(&row.record_id) {
-            out.push(Candidate { row, item: item.clone(), areas: areas.clone() });
+            out.push(Candidate {
+                record_id: row.record_id,
+                intent_id: row.intent_id,
+                item: item.clone(),
+                areas: areas.clone(),
+            });
             continue;
         }
-        let Some((payload, issued_at_secs)) = parse_row(&row) else { continue };
         if let Some(text) = &query.text
-            && !text.trim().is_empty()
-            && !browse::text_contains(&payload, text)
+            && !browse::text_matches(&row.text, text)
         {
             continue;
         }
-        let item = BrowseItem::from_payload(&payload, issued_at_secs);
-        let areas = areas_of(&payload);
+        let item = row.item;
+        let areas = row.areas;
         cache.insert(row.record_id.clone(), (item.clone(), areas.clone()));
-        out.push(Candidate { row, item, areas });
+        out.push(Candidate { record_id: row.record_id, intent_id: row.intent_id, item, areas });
     }
     out
-}
-
-fn parse_row(row: &Row) -> Option<(IntentPayload, u64)> {
-    let envelope = Envelope::from_json(&row.envelope).ok()?;
-    let payload = serde_json::from_value(envelope.payload).ok()?;
-    Some((payload, envelope.issued_at_secs))
-}
-
-fn areas_of(payload: &IntentPayload) -> Vec<Area> {
-    payload.location.as_ref().map(|location| location.service_area.clone()).unwrap_or_default()
 }
 
 /// Reads the chosen page's envelopes again, so a row that changed between the

@@ -29,12 +29,15 @@ use crate::api;
 /// offering's attribute values and variants, so an older bundle that drops
 /// them is refused. Version 10 stores the storefront and its history, the
 /// offering's links and the renamed image owner field, so an older bundle is
-/// refused. Version 11 adds the browse columns to each `intents` row, so an
-/// older bundle is refused.
+/// refused. Version 11 adds the browse columns to each `intents` row and the
+/// `intent_browse` rows a browse scan reads, so an older bundle is refused.
 pub const SCHEMA_VERSION: u32 = 11;
 
 pub const INTENTS: &str = "intents";
 pub const INTENT_HISTORY: &str = "intent_history";
+/// One row per offering, keyed by `intent_id`: the browse columns and the
+/// projection a browse scan needs, with no signed envelope.
+pub const INTENT_BROWSE: &str = "intent_browse";
 /// The one current storefront, keyed by its fixed id `main`.
 pub const STOREFRONTS: &str = "storefronts";
 /// One row per signed storefront version, keyed by `record_id`.

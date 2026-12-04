@@ -47,11 +47,38 @@ fn row(record_id: &str) -> Value {
     })
 }
 
+fn browse_row(record_id: &str) -> Value {
+    json!({
+        "record_id": record_id,
+        "intent_id": "int_1",
+        "kind": "offer",
+        "status": "active",
+        "categories": "|clothing|",
+        "attr_tokens": "",
+        "price_currency": "INR",
+        "price_min_minor": 1_000,
+        "price_max_minor": 1_000,
+        "item": {
+            "intent_id": "int_1",
+            "issued_at_secs": 1_000,
+            "kind": "offer",
+            "status": "active",
+            "categories": ["clothing"],
+            "price": { "currency": "INR", "amount_minor": 1_000 },
+            "attributes": [],
+            "variants": [],
+            "thumb_hash": null
+        },
+        "areas": [],
+        "text": ["cotton kurta", "handloom cotton."]
+    })
+}
+
 #[tokio::test]
 async fn a_row_withdrawn_between_the_scan_and_the_read_is_not_returned() {
     let host = TestHost::default();
     // The scan sees one active offering, signed as `rec_old`.
-    let scanned = row("rec_old");
+    let scanned = browse_row("rec_old");
     host.push_query_page(QueryResult {
         records: vec![RecordReadValue {
             id: "int_1".to_string(),

@@ -387,33 +387,72 @@ fn seeded_row(payload: &Value, record_id: &str, category: &str) -> Value {
     })
 }
 
+/// The browse projection a scan reads, built the way `intent.set` builds it.
+fn seeded_browse_row(payload: &Value, record_id: &str, category: &str) -> Value {
+    let title = payload["title"].as_str().unwrap_or_default().to_lowercase();
+    let summary = payload["summary"].as_str().unwrap_or_default().to_lowercase();
+    json!({
+        "record_id": record_id,
+        "intent_id": payload["intent_id"],
+        "kind": "offer",
+        "status": "active",
+        "categories": format!("|{category}|"),
+        "attr_tokens": "",
+        "price_currency": "INR",
+        "price_min_minor": 1_000,
+        "price_max_minor": 1_000,
+        "item": {
+            "intent_id": payload["intent_id"],
+            "issued_at_secs": 1_000,
+            "kind": "offer",
+            "status": "active",
+            "categories": payload["categories"],
+            "price": { "currency": "INR", "amount_minor": 1_000 },
+            "attributes": [],
+            "variants": [],
+            "thumb_hash": null
+        },
+        "areas": [],
+        "text": [title, summary]
+    })
+}
+
 async fn seed_fillers(h: &Harness, count: usize) {
     use syneroym_data_db::host_store::{CollectionSchema, RecordWriteValue};
     for (storage, ks) in [(&h.wasm_storage, &h.wasm_ks), (&h.native_storage, &h.native_ks)] {
         let db = storage.open_service_db(&did_for_service("catalog"), ks).await.unwrap();
-        db.create_collection(&CollectionSchema {
-            name: "intents".to_string(),
-            indexes: vec![],
-            text_fields: vec![],
-        })
-        .await
-        .unwrap();
+        for name in ["intents", "intent_browse"] {
+            db.create_collection(&CollectionSchema {
+                name: name.to_string(),
+                indexes: vec![],
+                text_fields: vec![],
+            })
+            .await
+            .unwrap();
+        }
         for index in 0..count {
             let payload = seeded_payload(index, "filler");
-            let row = seeded_row(&payload, &format!("rec_{index:03}"), "filler");
-            let write = RecordWriteValue {
-                id: payload["intent_id"].as_str().unwrap().to_string(),
-                payload: serde_json::to_vec(&row).unwrap(),
-            };
-            db.put("intents", &write, "test", None).await.unwrap();
+            let id = payload["intent_id"].as_str().unwrap().to_string();
+            let record_id = format!("rec_{index:03}");
+            let row = seeded_row(&payload, &record_id, "filler");
+            let browse = seeded_browse_row(&payload, &record_id, "filler");
+            for (collection, value) in [("intents", row), ("intent_browse", browse)] {
+                let write = RecordWriteValue {
+                    id: id.clone(),
+                    payload: serde_json::to_vec(&value).unwrap(),
+                };
+                db.put(collection, &write, "test", None).await.unwrap();
+            }
         }
         let payload = seeded_payload(count, "wanted");
+        let id = payload["intent_id"].as_str().unwrap().to_string();
         let row = seeded_row(&payload, "rec_wanted", "wanted");
-        let write = RecordWriteValue {
-            id: payload["intent_id"].as_str().unwrap().to_string(),
-            payload: serde_json::to_vec(&row).unwrap(),
-        };
-        db.put("intents", &write, "test", None).await.unwrap();
+        let browse = seeded_browse_row(&payload, "rec_wanted", "wanted");
+        for (collection, value) in [("intents", row), ("intent_browse", browse)] {
+            let write =
+                RecordWriteValue { id: id.clone(), payload: serde_json::to_vec(&value).unwrap() };
+            db.put(collection, &write, "test", None).await.unwrap();
+        }
     }
 }
 

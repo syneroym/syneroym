@@ -20,8 +20,8 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    INTENTS, SCHEMA_VERSION, STOREFRONTS, ensure_coll, ensure_intents, ensure_storefronts,
-    image_ops,
+    INTENT_BROWSE, INTENTS, SCHEMA_VERSION, STOREFRONTS, browse_ops::BrowseRow, ensure_coll,
+    ensure_intents, ensure_storefronts, image_ops,
 };
 
 /// One intent row the import will write, with the row it replaces.
@@ -183,7 +183,7 @@ fn verify_intent_record(
     id: &str,
     now: u64,
     owner: &str,
-) -> Result<IntentPayload, Response> {
+) -> Result<(IntentPayload, String, u64), Response> {
     let env_str = match payload_val.get("envelope").and_then(Value::as_str) {
         Some(s) => s,
         None => return Err(Response::invalid_params("intent record missing envelope")),
@@ -227,7 +227,7 @@ fn verify_intent_record(
             verified.issuer
         )));
     }
-    Ok(payload)
+    Ok((payload, verified.record_id, verified.issued_at_secs))
 }
 
 /// The signed payload of the storefront this import replaces, when one is
@@ -299,6 +299,7 @@ async fn prepare_sections<H: AppHost>(
     let mut prepared: Vec<(&'static str, Vec<Mutation>)> = Vec::new();
     let mut imported: Vec<ImportedRecord> = Vec::new();
     let mut imported_storefronts: Vec<ImportedStorefront> = Vec::new();
+    let mut browse_muts = Vec::new();
     for (name, records) in &bundle.sections {
         let collection = match name.as_str() {
             SECTION_INTENTS => INTENTS,
@@ -319,10 +320,23 @@ async fn prepare_sections<H: AppHost>(
                 None => return Err(Response::invalid_params("record missing payload")),
             };
             if name == SECTION_INTENTS {
-                let next = verify_intent_record(&payload_val, &id, now, owner)?;
+                let (next, record_id, issued_at) =
+                    verify_intent_record(&payload_val, &id, now, owner)?;
                 let prior = stored_payload(host, &id).await;
                 stamp_image_fields(&mut payload_val, &next);
                 stamp_browse_fields(&mut payload_val, &next);
+                // The browse row is derived, so a bundle never carries one:
+                // it is rebuilt from the verified payload here, the same way
+                // `intent.set` writes it.
+                let browse_row = BrowseRow::from_payload(&next, &record_id, issued_at);
+                let browse_bytes = match serde_json::to_vec(&browse_row) {
+                    Ok(b) => b,
+                    Err(e) => return Err(Response::internal_error(e.to_string())),
+                };
+                browse_muts.push(Mutation::Put(RecordWriteValue {
+                    id: id.clone(),
+                    payload: browse_bytes,
+                }));
                 imported.push(ImportedRecord { id: id.clone(), next, prior });
             } else {
                 if id != STOREFRONT_ID {
@@ -340,6 +354,9 @@ async fn prepare_sections<H: AppHost>(
             muts.push(Mutation::Put(RecordWriteValue { id, payload: payload_bytes }));
         }
         prepared.push((collection, muts));
+    }
+    if !browse_muts.is_empty() {
+        prepared.push((INTENT_BROWSE, browse_muts));
     }
 
     Ok(PreparedBundle { prepared, imported, imported_storefronts })
