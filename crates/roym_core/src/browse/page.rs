@@ -1,0 +1,163 @@
+//! Sorting, the cursor and the byte cut: one page builder both services
+//! call, so a size cut and a byte cut move the cursor the same way.
+
+use serde::Serialize;
+
+use crate::{
+    area::Area,
+    browse::{BrowseItem, BrowseOutput, BrowseQuery, BrowseResult, BrowseSort, Cursor, Verdict},
+};
+
+/// One offering that passed the query, with what the evaluator decided.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Matched {
+    pub item: BrowseItem,
+    pub areas: Vec<Area>,
+    pub verdict: Verdict,
+}
+
+/// The ids of one page, in order, each with its cursor.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PageSelection {
+    pub ids: Vec<String>,
+    pub cursors: Vec<String>,
+    /// The cursor for the next page when the whole selection is kept.
+    pub next_cursor: Option<String>,
+}
+
+/// The answer is at most this much JSON, so it fits the Hub's route.
+pub const MAX_ANSWER_BYTES: usize = 768 * 1024;
+/// Room for the JSON-RPC frame around the answer.
+const FRAME_BYTES: usize = 2_048;
+
+/// Sorts every match, starts after the cursor, and returns the page's ids.
+pub fn page(query: &BrowseQuery, matched: &[Matched]) -> PageSelection {
+    let mut sorted: Vec<&Matched> = matched.iter().collect();
+    sorted.sort_by(|left, right| compare(left, right, query.sort));
+
+    let start = query
+        .page
+        .cursor
+        .as_deref()
+        .and_then(Cursor::parse)
+        .map(|cursor| {
+            sorted
+                .iter()
+                .position(|matched| is_after(matched, &cursor, query.sort))
+                .unwrap_or(sorted.len())
+        })
+        .unwrap_or(0);
+    let size = query.page_size() as usize;
+    let end = start.saturating_add(size).min(sorted.len());
+    let ids = sorted[start..end].iter().map(|matched| matched.item.intent_id.clone()).collect();
+    let cursors: Vec<String> =
+        sorted[start..end].iter().map(|matched| cursor_of(matched, query.sort)).collect();
+    let next_cursor = if end < sorted.len() { cursors.last().cloned() } else { None };
+    PageSelection { ids, cursors, next_cursor }
+}
+
+/// One result with its own cursor, before the byte cut.
+#[derive(Debug, Clone)]
+pub struct PagedResult {
+    pub result: BrowseResult,
+    pub cursor: String,
+}
+
+/// Adds results until the next one would pass the cap. The cursor names the
+/// last result that stayed, so nothing is skipped.
+pub fn fill_page(
+    mut output: BrowseOutput,
+    results: Vec<PagedResult>,
+    full_next_cursor: Option<String>,
+) -> BrowseOutput {
+    let cap = MAX_ANSWER_BYTES.saturating_sub(FRAME_BYTES);
+    let total = results.len();
+    let mut next_cursor = full_next_cursor;
+    let mut last_cursor: Option<String> = None;
+    for (index, paged) in results.into_iter().enumerate() {
+        output.results.push(paged.result);
+        let size = serialized_len(&output);
+        if size > cap && index > 0 {
+            output.results.pop();
+            next_cursor = last_cursor;
+            break;
+        }
+        last_cursor = Some(paged.cursor);
+        if size > cap {
+            // The largest first result always fits. Keep it, and let the
+            // next page start after it when anything remains.
+            next_cursor = if index + 1 < total { last_cursor.clone() } else { next_cursor };
+        }
+    }
+    output.next_cursor = next_cursor;
+    output
+}
+
+fn serialized_len<T: Serialize>(value: &T) -> usize {
+    serde_json::to_vec(value).map(|bytes| bytes.len()).unwrap_or(usize::MAX)
+}
+
+fn compare(left: &Matched, right: &Matched, sort: BrowseSort) -> std::cmp::Ordering {
+    match sort {
+        BrowseSort::Newest | BrowseSort::Relevance => right
+            .item
+            .issued_at_secs
+            .cmp(&left.item.issued_at_secs)
+            .then_with(|| left.item.intent_id.cmp(&right.item.intent_id)),
+        BrowseSort::PriceAsc => price_order(left, right, false),
+        BrowseSort::PriceDesc => price_order(left, right, true),
+    }
+}
+
+fn price_order(left: &Matched, right: &Matched, descending: bool) -> std::cmp::Ordering {
+    let left_amount = left.verdict_sort_amount();
+    let right_amount = right.verdict_sort_amount();
+    // An offering with no amount sorts after every priced offering.
+    let missing = left_amount.is_none().cmp(&right_amount.is_none());
+    if missing != std::cmp::Ordering::Equal {
+        return missing;
+    }
+    let by_amount = match (left_amount, right_amount) {
+        (Some(left), Some(right)) => left.cmp(&right),
+        _ => std::cmp::Ordering::Equal,
+    };
+    let by_amount = if descending { by_amount.reverse() } else { by_amount };
+    by_amount.then_with(|| left.item.intent_id.cmp(&right.item.intent_id))
+}
+
+impl Matched {
+    fn verdict_sort_amount(&self) -> Option<i64> {
+        match &self.verdict {
+            Verdict::Match { sort_amount, .. } => *sort_amount,
+            _ => None,
+        }
+    }
+}
+
+fn cursor_of(matched: &Matched, sort: BrowseSort) -> String {
+    Cursor { sort, key: cursor_key(matched, sort), intent_id: matched.item.intent_id.clone() }
+        .to_text()
+}
+
+fn cursor_key(matched: &Matched, sort: BrowseSort) -> i64 {
+    match sort {
+        BrowseSort::Newest | BrowseSort::Relevance => {
+            i64::try_from(matched.item.issued_at_secs).unwrap_or(i64::MAX)
+        }
+        BrowseSort::PriceAsc => matched.verdict_sort_amount().unwrap_or(i64::MAX),
+        BrowseSort::PriceDesc => matched.verdict_sort_amount().unwrap_or(i64::MIN),
+    }
+}
+
+fn is_after(matched: &Matched, cursor: &Cursor, sort: BrowseSort) -> bool {
+    let key = cursor_key(matched, sort);
+    match key.cmp(&cursor.key) {
+        std::cmp::Ordering::Less => {
+            matches!(sort, BrowseSort::Newest | BrowseSort::Relevance | BrowseSort::PriceDesc)
+        }
+        std::cmp::Ordering::Greater => {
+            matches!(sort, BrowseSort::PriceAsc)
+        }
+        std::cmp::Ordering::Equal => matched.item.intent_id > cursor.intent_id,
+    }
+}

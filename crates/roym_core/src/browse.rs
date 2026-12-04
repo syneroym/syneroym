@@ -20,14 +20,24 @@ use crate::{
     money,
 };
 
+mod check;
 mod columns;
 mod eval;
+mod facets;
 mod item;
+mod output;
+mod page;
 mod reads;
 
+pub use check::check_result;
 pub use columns::BrowseColumns;
 pub use eval::{Skip, Verdict, area_match, evaluate};
+pub use facets::{AttributeFacet, FacetCount, FacetRow, Facets, facets};
 pub use item::{BrowseItem, ItemPrice, ItemVariant, text_contains};
+pub use output::{
+    BrowseOutput, BrowseResult, ResultCheck, ResultThumb, SkippedCurrency, ThumbSource, Truncated,
+};
+pub use page::{MAX_ANSWER_BYTES, Matched, PageSelection, PagedResult, fill_page, page};
 pub use reads::reads;
 
 /// The most attribute filters one query may carry.
