@@ -18,6 +18,10 @@ pub struct PublishInput {
     /// directory keeps the name it held.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storefront: Option<String>,
+    /// Unpadded base64url of the first image's thumbnail, so a browse result
+    /// can show a picture while the owner's node is offline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

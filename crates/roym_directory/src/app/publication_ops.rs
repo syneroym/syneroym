@@ -23,6 +23,7 @@ use syneroym_roym_core::{
 use super::{
     NODE_STATE, PUBLICATION_LOG, PUBLICATIONS, SEARCH_INDEX, SETTINGS, SETTINGS_KEY, ensure_coll,
     ensure_search_index, get_json, idx, owner_did_or_node, put_json, search_ops, standing, synorg,
+    thumbnail_ops,
 };
 
 /// An offering is admitted only from a member whose credential from this
@@ -203,6 +204,7 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
     require_member(host, &issuer, &payload, now).await?;
 
     let shop = resolve_shop_name(input.storefront.as_deref(), &issuer, now, existing_row.as_ref())?;
+    let validated_thumb = thumbnail_ops::validate_thumbnail(input.thumbnail.as_deref(), &payload)?;
 
     // A republish of the same signed version spends no publication budget only
     // when it brings a newer storefront. Any verified caller can replay the
@@ -234,6 +236,18 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
         &payload,
         &shop,
         &published_by,
+        now,
+    )
+    .await
+    {
+        return Err(Response::internal_error(e));
+    }
+    if let Err(e) = thumbnail_ops::store_or_keep(
+        host,
+        &payload.intent_id,
+        &record_id,
+        validated_thumb,
+        &payload,
         now,
     )
     .await
@@ -388,6 +402,9 @@ async fn withdraw_publication<H: AppHost>(host: &H, intent_id: &str) -> Reply<Pu
         return Err(Response::internal_error(e.to_string()));
     }
     if let Err(e) = delete_search_index_for(host, intent_id).await {
+        return Err(Response::internal_error(e));
+    }
+    if let Err(e) = thumbnail_ops::delete_for(host, intent_id).await {
         return Err(Response::internal_error(e));
     }
     Ok(PublishOutput { intent_id: intent_id.to_string(), record_id: None, withdrawn: Some(true) })
@@ -586,6 +603,7 @@ async fn prune_expired_publications_now<H: AppHost>(
     )
     .await
     .map_err(|e| e.to_string())?;
+    thumbnail_ops::prune_expired(host, floor).await?;
     Ok(())
 }
 
@@ -615,6 +633,9 @@ pub(crate) async fn unpublish<H: AppHost>(
         return Err(Response::internal_error(e.to_string()));
     }
     if let Err(e) = delete_search_index_for(host, &intent_id).await {
+        return Err(Response::internal_error(e));
+    }
+    if let Err(e) = thumbnail_ops::delete_for(host, &intent_id).await {
         return Err(Response::internal_error(e));
     }
     Ok(UnpublishOutput { intent_id, unpublished: true })

@@ -7,14 +7,17 @@ use syneroym_roym_core::{
     clock,
     directory::{MAX_SOURCES, SourceError},
     envelope::Response,
-    intent::IntentKind,
+    intent::{IntentKind, IntentPayload},
     method::{
         self, NoParams, Reply, SiblingError, call_sibling,
         catalog::{IntentGetOutput, IntentKeyInput},
         directory::{DirectoryInfoOutput, PublishOutput},
+        shop::{ImageReadInput, ImageReadOutput},
         storefront::StorefrontGetOutput,
     },
-    paging, person, services,
+    paging, person,
+    record::Envelope,
+    services,
 };
 
 use super::{SOURCES, ensure_coll, put_json, remote_call};
@@ -307,6 +310,9 @@ pub(crate) async fn publish_to_source<H: AppHost>(
     if let Some(storefront) = storefront {
         params["storefront"] = json!(storefront);
     }
+    if let Some(thumbnail) = read_first_thumbnail(host, &envelope).await {
+        params["thumbnail"] = json!(thumbnail);
+    }
     let publish_req = json!({ "method": "directory.publish", "params": params }).to_string();
     let raw =
         match remote_call::call_remote(host, &source, services::DIRECTORY, &publish_req, false)
@@ -320,4 +326,21 @@ pub(crate) async fn publish_to_source<H: AppHost>(
             }
         };
     remote_reply::<PublishOutput>(&raw)
+}
+
+/// Reads the first image's thumbnail from `catalog` if present. A refused or
+/// failed read sends none, so the publish still runs.
+async fn read_first_thumbnail<H: AppHost>(host: &H, envelope: &str) -> Option<String> {
+    let env = Envelope::from_json(envelope).ok()?;
+    let payload: IntentPayload = serde_json::from_value(env.payload).ok()?;
+    let thumb_hash = payload.images.first()?.thumb_hash.clone();
+    let part = call_sibling::<_, ImageReadInput, ImageReadOutput>(
+        host,
+        services::CATALOG,
+        "intent.image-get",
+        &ImageReadInput { hash: thumb_hash, offset: 0 },
+    )
+    .await
+    .ok()?;
+    part.done.then_some(part.data)
 }

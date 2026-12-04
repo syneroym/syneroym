@@ -2,7 +2,7 @@
 //! WASM and native builds, through the wire and through the buyer's node.
 
 use serde_json::{Value, json};
-use syneroym_roym_core::services;
+use syneroym_roym_core::{disclosure::encode_base64url, services};
 
 use super::{
     fixtures::{
@@ -10,6 +10,7 @@ use super::{
     },
     fixtures_variants::variant_offering_params,
     helpers::{Harness, anon_wire_caller, harness},
+    image_fixtures::{jpeg, named, offering_with_images, uploaded},
 };
 
 async fn browse(h: &Harness, query: Value) -> (Value, Value) {
@@ -136,4 +137,26 @@ async fn scenario_324_directory_search_finds_children_of_a_group_parity() {
         both_rpc(&h, "directory.search", json!({ "categories": ["agriculture"] })).await;
     assert_eq!(wasm, native, "directory.search group parity");
     assert_eq!(wasm["result"]["hits"].as_array().unwrap().len(), 1, "{wasm}");
+}
+
+#[tokio::test]
+async fn scenario_326_a_wrong_thumbnail_is_refused_parity() {
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    enrol_signing(&h, "catalog").await;
+    let reference = uploaded(&h, &jpeg(3, 2)).await;
+    let params = offering_with_images("parity-bad-thumb", vec![named(&reference)]);
+    let (_, gw, _) = set_and_get(&h, params).await;
+    let envelope = gw["result"]["envelope"].as_str().unwrap().to_string();
+
+    let (wasm, native) = both_rpc(
+        &h,
+        "directory.publish",
+        json!({ "envelope": envelope, "thumbnail": encode_base64url(&jpeg(4, 4)) }),
+    )
+    .await;
+    assert_eq!(wasm, native);
+    assert_eq!(wasm["error"]["code"], -32602);
+    assert_eq!(wasm["error"]["data"]["code"], "thumbnail-mismatch");
+    assert_eq!(wasm["error"]["data"]["reason"], "hash");
 }

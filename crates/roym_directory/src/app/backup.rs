@@ -25,7 +25,7 @@ use syneroym_roym_core::{
 use super::{
     CREDENTIALS, DECISIONS, HELD_MEMBERSHIPS, MEMBERS, PUBLICATION_LOG, PUBLICATIONS, REVOCATIONS,
     SCHEMA_VERSION, SETTINGS, SOURCES, ensure_coll, owner_did_or_node, publication_ops, search_ops,
-    standing,
+    standing, thumbnail_ops,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -140,9 +140,10 @@ pub(crate) async fn import<H: AppHost>(
             }
         }
     }
-    // `standing` and `search_index` are both derived, and nothing else
-    // populates them from an imported bundle. Standing first: the index
-    // rows read the standing to compute their listed window.
+    // `standing`, `search_index`, and `thumbnails` are derived or not backed up.
+    if let Err(e) = thumbnail_ops::clear_all(host).await {
+        return Err(Response::internal_error(e));
+    }
     let standing_rebuilt = match standing::rebuild_all(host).await {
         Ok(n) => n,
         Err(e) => return Err(Response::internal_error(e)),

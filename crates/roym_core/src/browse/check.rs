@@ -1,16 +1,15 @@
 //! The check a client runs on one browse result. It trusts only the signed
 //! envelope, never the fields the source added.
 
-use sha2::{Digest, Sha256};
 use syneroym_signed_record::decode_base64url;
 
 use crate::{
-    backup::bytes_to_hex,
     browse::{
         BrowseItem, BrowseQuery, BrowseResult, ItemPrice, ResultCheck, Skip, Verdict, area_match,
         evaluate,
     },
     directory::AreaMatch,
+    image,
     intent::IntentPayload,
     taxonomy::Taxonomy,
 };
@@ -64,5 +63,5 @@ fn thumb_ok(payload: &IntentPayload, result: &BrowseResult) -> bool {
     }
     let Some(data) = &thumb.data else { return true };
     let Ok(bytes) = decode_base64url(data) else { return false };
-    bytes_to_hex(&Sha256::digest(&bytes)) == thumb.hash
+    image::sha256_hex(&bytes) == thumb.hash
 }

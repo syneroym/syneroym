@@ -121,6 +121,43 @@ async fn server_shapes() {
 
     let import = rpc(&h, "directory.import", json!({ "bundle": export })).await;
     assert_shape("directory_import", &import);
+
+    publish_with_thumbnail_shape(&h).await;
+}
+
+async fn publish_with_thumbnail_shape(h: &Harness) {
+    let thumb_part =
+        rpc(h, "intent.image-part", json!({ "data": encode_base64url(&jpeg(2, 2)) })).await;
+    let img_part =
+        rpc(h, "intent.image-part", json!({ "data": encode_base64url(&jpeg(3, 2)) })).await;
+    let img_put = rpc(
+        h,
+        "intent.image-put",
+        json!({ "parts": [img_part["part_hash"]], "thumb_part": thumb_part["part_hash"] }),
+    )
+    .await;
+    let mut with_img = full_offering_params("hedge-thumb-shape", "Hedge with photo");
+    with_img["images"] = json!([{
+        "hash": img_put["hash"],
+        "media_type": img_put["media_type"],
+        "width": img_put["width"],
+        "height": img_put["height"],
+        "bytes": img_put["bytes"],
+        "thumb_hash": img_put["thumb_hash"],
+        "alt": "Hedge",
+        "lang": "en",
+    }]);
+    let set_img = rpc(h, "intent.set", with_img).await;
+    let get_img = rpc(h, "intent.get", json!({ "intent_id": set_img["intent_id"] })).await;
+    let thumb_get =
+        rpc(h, "intent.image-get", json!({ "hash": img_put["thumb_hash"], "offset": 0 })).await;
+    let pub_thumb = rpc(
+        h,
+        "directory.publish",
+        json!({ "envelope": get_img["envelope"], "thumbnail": thumb_get["data"] }),
+    )
+    .await;
+    assert_shape("directory_publish_with_thumbnail", &pub_thumb);
 }
 
 #[tokio::test]
