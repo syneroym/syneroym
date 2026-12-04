@@ -1,6 +1,7 @@
 ---
 status: draft
 living-docs-touched:
+  - AGENTS.md
   - docs/TERMINOLOGY.md
   - docs/roym-integrated-experience-spec.md
   - docs/system-requirements-spec.md

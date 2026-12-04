@@ -1,6 +1,7 @@
 ---
 status: draft
 living-docs-touched:
+  - AGENTS.md
   - docs/TERMINOLOGY.md
   - docs/system-architecture.md
   - docs/system-requirements-spec.md
