@@ -427,3 +427,22 @@ Reviewed at `8dd7d09e` (the head of `feat/m08d-d3b2-storefront-hub`, PR #413, dr
   *Status:* Fixed (2e8b2aa5). `keptTranslations` needs the loaded language to match the shop language as well as the text, and drops any kept translation in the text's own language. Proof: with the language check and the own-language filter removed, "drops translations when the shop language changes" failed, and passed again after the undo. A second test keeps a valid translation while leaving out a stale one in the main language.
 
 **2 fixed** (0 blocker, 0 major, 2 minor): R18, R19.
+
+## Code review round 3 (D3b2, confirm) — Claude Opus 5.5, 2026-12-04
+
+Reviewed at `ad901e08` (the head of `feat/m08d-d3b2-storefront-hub`, PR #413, draft). The fix commit is `2e8b2aa5`; the close commit is `ad901e08`. I read the whole diff `087e4895..ad901e08` and the PR #413 text, checked R18 and R19 against their fixes, and looked at both commits for new problems. Checkout: the main checkout, not a worktree; `git pull` said "Already up to date".
+
+**CI.** At `ad901e08`, the CLA check passes. "Lints, licenses & checks", "Test 1/6" to "Test 6/6" and "Playwright E2E" were still pending when I wrote this, so CI is not yet proof that the full suite passes at this head. No `.rs` file changed in this half. My local runs: `TZ=UTC npx vitest run` in `crates/roym_web/ui`: 954 passed in 92 files (952 + the two new R19 tests), as status.md and the PR text say; `npx tsc --noEmit` is clean.
+
+**Summary:** R18 and R19 are confirmed fixed. No new findings. **0 open** (0 blocker, 0 major, 0 minor).
+
+### Fixed items, checked
+
+- **R18 confirmed.** The PR #413 text now says 954 Hub tests, has the four deviation rows as the shop doc writes them (the shop's own note, one list load that is read again after a change, the kept translations and ids, the one Alice context), lists a failing proof run for each new test of R14 to R19 and for the three older tests round 1 named, gives the final Hub sizes, and says the owner's Hindi review is still to do. status.md says the same. One note, not a finding: the close commit removed my "Round 2 (confirm)" line under R18; the round 2 section above still records the reopen.
+- **R19 confirmed.** `keptTranslations` returns the loaded translations only when the loaded `lang` equals the panel's language and the text is unchanged, and it leaves out any translation in that language. Both callers (each section name, the about text) use it. "drops translations when the shop language changes" is my probe of round 2 as a real test, for the about text and a section name. "leaves out a kept translation in the text's own language" covers the filter. The shop doc's deviation row and the PR text say a text or language change drops the older translations. task.md's Hub size row matches the PR text (95,358 bytes, +2,718, within +5 KB).
+
+### Findings
+
+None.
+
+**0 open** (0 blocker, 0 major, 0 minor).
