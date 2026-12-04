@@ -67,12 +67,17 @@ pub(crate) async fn browse<H: AppHost>(host: &H, query: BrowseQuery) -> Reply<Br
         return Err(Response::internal_error("the base taxonomy did not load"));
     };
     let reads = browse::reads(&query, taxonomy);
+    // One call's reads overlap: the facet read holds the result rows, and a
+    // row with the same record id has the same signed payload. Parse each
+    // version once.
+    let mut cache = HashMap::new();
     let (matched, record_ids, results_truncated) =
-        scan_matches(host, &shop_filter(&reads.results), &query, taxonomy).await?;
+        scan_matches(host, &shop_filter(&reads.results), &query, taxonomy, &mut cache).await?;
 
     let (facets, facets_truncated) = match &reads.facets {
         Some(filter) => {
-            let (rows, truncated) = scan_facets(host, &shop_filter(filter), &query).await?;
+            let (rows, truncated) =
+                scan_facets(host, &shop_filter(filter), &query, &mut cache).await?;
             let refs: Vec<FacetRow> =
                 rows.iter().map(|(item, areas)| FacetRow { item, areas }).collect();
             (browse::facets(&query, taxonomy, &refs), truncated)
@@ -89,14 +94,15 @@ pub(crate) async fn browse<H: AppHost>(host: &H, query: BrowseQuery) -> Reply<Br
     let skipped_currency = match &reads.other_currency {
         Some(filter) => {
             let (count, at_least) =
-                count_other_currency(host, &shop_filter(filter), &query, taxonomy).await?;
+                count_other_currency(host, &shop_filter(filter), &query, taxonomy, &mut cache)
+                    .await?;
             SkippedCurrency { count, at_least }
         }
         None => SkippedCurrency::default(),
     };
 
     let selection = browse::page(&query, &matched);
-    let paged = page_results(host, &query, taxonomy, &selection, &record_ids).await?;
+    let paged = page_results(host, &query, &selection, &matched, &record_ids).await?;
     let output = BrowseOutput {
         results: Vec::new(),
         facets,
@@ -160,25 +166,30 @@ async fn read_rows<H: AppHost>(
 }
 
 /// The result read: keeps the rows that match the whole query, and remembers
-/// each one's signed version so the page can check it again.
+/// each one's signed version and its place in `matched` so the page can check
+/// it again without parsing the envelope a second time.
 async fn scan_matches<H: AppHost>(
     host: &H,
     filter: &str,
     query: &BrowseQuery,
     taxonomy: &taxonomy::Taxonomy,
-) -> Result<(Vec<Matched>, HashMap<String, String>, bool), Response> {
+    cache: &mut HashMap<String, (BrowseItem, Vec<Area>)>,
+) -> Result<(Vec<Matched>, HashMap<String, (String, usize)>, bool), Response> {
     let (rows, truncated) = read_rows(host, filter, SHOP_READ_LIMIT).await?;
     let mut matched = Vec::new();
-    let mut record_ids = HashMap::new();
-    for candidate in candidates(rows, query) {
+    let mut sources = HashMap::new();
+    for candidate in candidates(rows, query, cache) {
         let verdict =
             browse::evaluate(query, taxonomy, &candidate.item, &candidate.areas, Skip::Nothing);
         if verdict.is_match() {
-            record_ids.insert(candidate.row.intent_id.clone(), candidate.row.record_id.clone());
+            sources.insert(
+                candidate.row.intent_id.clone(),
+                (candidate.row.record_id.clone(), matched.len()),
+            );
             matched.push(Matched { item: candidate.item, areas: candidate.areas, verdict });
         }
     }
-    Ok((matched, record_ids, truncated))
+    Ok((matched, sources, truncated))
 }
 
 /// The facet read: keeps the rows the result read would drop, so each facet
@@ -187,9 +198,10 @@ async fn scan_facets<H: AppHost>(
     host: &H,
     filter: &str,
     query: &BrowseQuery,
+    cache: &mut HashMap<String, (BrowseItem, Vec<Area>)>,
 ) -> Result<(Vec<(BrowseItem, Vec<Area>)>, bool), Response> {
     let (rows, truncated) = read_rows(host, filter, SHOP_READ_LIMIT).await?;
-    let out = candidates(rows, query)
+    let out = candidates(rows, query, cache)
         .into_iter()
         .map(|candidate| (candidate.item, candidate.areas))
         .collect();
@@ -201,6 +213,7 @@ async fn count_other_currency<H: AppHost>(
     filter: &str,
     query: &BrowseQuery,
     taxonomy: &taxonomy::Taxonomy,
+    cache: &mut HashMap<String, (BrowseItem, Vec<Area>)>,
 ) -> Result<(u32, bool), Response> {
     let (rows, truncated) = read_rows(host, filter, CURRENCY_COUNT_LIMIT).await?;
     // The SQL part cannot test the shop's text and area, so the count applies
@@ -209,7 +222,7 @@ async fn count_other_currency<H: AppHost>(
     let mut without_price = query.clone();
     without_price.price = None;
     let mut count = 0u32;
-    for candidate in candidates(rows, query) {
+    for candidate in candidates(rows, query, cache) {
         if browse::evaluate(
             &without_price,
             taxonomy,
@@ -225,11 +238,20 @@ async fn count_other_currency<H: AppHost>(
     Ok((count, truncated))
 }
 
-/// The checks every browse read shares, so a rule changes in one place.
-fn candidates(rows: Vec<Row>, query: &BrowseQuery) -> Vec<Candidate> {
+/// The checks every browse read shares, so a rule changes in one place. A
+/// row whose record id was parsed in an earlier read of this call reuses it.
+fn candidates(
+    rows: Vec<Row>,
+    query: &BrowseQuery,
+    cache: &mut HashMap<String, (BrowseItem, Vec<Area>)>,
+) -> Vec<Candidate> {
     let mut out = Vec::new();
     for row in rows {
         if row.kind != IntentKind::Offer || row.status != IntentStatus::Active {
+            continue;
+        }
+        if let Some((item, areas)) = cache.get(&row.record_id) {
+            out.push(Candidate { row, item: item.clone(), areas: areas.clone() });
             continue;
         }
         let Some((payload, issued_at_secs)) = parse_row(&row) else { continue };
@@ -239,11 +261,10 @@ fn candidates(rows: Vec<Row>, query: &BrowseQuery) -> Vec<Candidate> {
         {
             continue;
         }
-        out.push(Candidate {
-            item: BrowseItem::from_payload(&payload, issued_at_secs),
-            areas: areas_of(&payload),
-            row,
-        });
+        let item = BrowseItem::from_payload(&payload, issued_at_secs);
+        let areas = areas_of(&payload);
+        cache.insert(row.record_id.clone(), (item.clone(), areas.clone()));
+        out.push(Candidate { row, item, areas });
     }
     out
 }
@@ -259,38 +280,28 @@ fn areas_of(payload: &IntentPayload) -> Vec<Area> {
 }
 
 /// Reads the chosen page's envelopes again, so a row that changed between the
-/// two reads is not served.
+/// two reads is not served. The row's signed version did not change when its
+/// record id matches, so the scan's parsed item and verdict are still valid.
 async fn page_results<H: AppHost>(
     host: &H,
     query: &BrowseQuery,
-    taxonomy: &taxonomy::Taxonomy,
     selection: &browse::PageSelection,
-    record_ids: &HashMap<String, String>,
+    matched: &[Matched],
+    sources: &HashMap<String, (String, usize)>,
 ) -> Result<Vec<PagedResult>, Response> {
     let mut paged = Vec::new();
     for (index, intent_id) in selection.ids.iter().enumerate() {
+        let Some((record_id, source_index)) = sources.get(intent_id) else { continue };
         let Some(state) = intent_ops::intent_state(host, intent_id).await? else { continue };
         if state.kind != IntentKind::Offer || state.status != IntentStatus::Active {
             continue;
         }
-        if record_ids.get(intent_id) != Some(&state.record_id) {
+        if &state.record_id != record_id {
             continue;
         }
-        let envelope = match Envelope::from_json(&state.envelope) {
-            Ok(envelope) => envelope,
-            Err(_) => continue,
-        };
-        let Ok(payload) = serde_json::from_value::<IntentPayload>(envelope.payload) else {
-            continue;
-        };
-        let areas = areas_of(&payload);
-        let item = BrowseItem::from_payload(&payload, envelope.issued_at_secs);
-        let verdict = browse::evaluate(query, taxonomy, &item, &areas, Skip::Nothing);
-        if !verdict.is_match() {
-            continue;
-        }
+        let Some(matched) = matched.get(*source_index) else { continue };
         let mut result =
-            build_result(&state, &payload, &verdict, &areas, query, envelope.issued_at_secs);
+            build_result(&state, &matched.item, &matched.verdict, &matched.areas, query);
         if query.thumbnails
             && let Some(thumb) = &mut result.thumb
         {
@@ -303,11 +314,10 @@ async fn page_results<H: AppHost>(
 
 fn build_result(
     state: &intent_ops::IntentState,
-    payload: &IntentPayload,
+    item: &BrowseItem,
     verdict: &Verdict,
     areas: &[Area],
     query: &BrowseQuery,
-    issued_at_secs: u64,
 ) -> BrowseResult {
     let variant_ids = match verdict {
         Verdict::Match { variant_ids, .. } => variant_ids.clone(),
@@ -315,16 +325,16 @@ fn build_result(
     };
     let area_match =
         browse::area_match(query.area.as_ref(), areas).unwrap_or(AreaMatch::NoAreaStated);
-    let thumb = payload.images.first().map(|image| ResultThumb {
-        hash: image.thumb_hash.clone(),
+    let thumb = item.thumb_hash.clone().map(|hash| ResultThumb {
+        hash,
         source: ThumbSource::Shop,
         data: None,
     });
     BrowseResult {
-        intent_id: payload.intent_id.clone(),
+        intent_id: item.intent_id.clone(),
         record_id: state.record_id.clone(),
         envelope: state.envelope.clone(),
-        issued_at_secs,
+        issued_at_secs: item.issued_at_secs,
         variant_ids,
         area_match,
         thumb,

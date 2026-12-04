@@ -54,8 +54,9 @@ pub const MAX_QUERY_TEXT_LEN: usize = 256;
 pub const MAX_CURSOR_LEN: usize = 160;
 /// The most rows one shop browse read holds. The measurement test sets it:
 /// the worst call (result, facet and currency reads) stays under one second
-/// on the WASM build.
-pub const SHOP_READ_LIMIT: usize = 64;
+/// on the WASM build. It stays one above `MAX_PAGE_SIZE`, so a full page can
+/// name the next cursor.
+pub const SHOP_READ_LIMIT: usize = 51;
 /// The most distinct offerings the other-currency count reads.
 pub const MAX_SKIPPED_CURRENCY: u32 = 50;
 
