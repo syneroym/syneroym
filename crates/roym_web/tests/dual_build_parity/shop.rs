@@ -72,7 +72,7 @@ async fn scenario_300_an_unknown_shop_method_makes_no_call_parity() {
     let (w, n) = both_rpc(
         &h,
         "directory.shop-call",
-        shop_call("did:key:shop-unbound", "shop.browse", json!({})),
+        shop_call("did:key:shop-unbound", "shop.not-a-read", json!({})),
     )
     .await;
     assert_eq!(w, n);

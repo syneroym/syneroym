@@ -174,6 +174,14 @@ async fn variant_shapes(h: &Harness) {
     assert_shape("intent_get_variants", &envelope.payload);
 }
 
+/// The wire browse over the owner's active offerings.
+async fn browse_shapes(h: &Harness) {
+    let (served, _) = h
+        .wire_invoke_as(services::CATALOG, &env("shop.browse", json!({})), anon_wire_caller())
+        .await;
+    assert_shape("shop_browse", &served["result"]);
+}
+
 /// The storefront's three methods and the one wire read of a record link.
 async fn storefront_shapes(h: &Harness) {
     let missing = rpc(h, "storefront.get", json!({})).await;
@@ -231,6 +239,7 @@ async fn catalog_shapes() {
     want_shapes(&h).await;
     variant_shapes(&h).await;
     storefront_shapes(&h).await;
+    browse_shapes(&h).await;
 
     let exp = rpc(&h, "catalog.export", json!({})).await;
     assert_shape("catalog_export", &exp);

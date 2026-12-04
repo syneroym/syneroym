@@ -27,6 +27,8 @@ mod agreement_lang;
 mod as_listed;
 #[path = "dual_build_parity/booking.rs"]
 mod booking;
+#[path = "dual_build_parity/browse.rs"]
+mod browse;
 #[path = "dual_build_parity/bundles.rs"]
 mod bundles;
 #[path = "dual_build_parity/card_sync.rs"]

@@ -29,8 +29,9 @@ use crate::api;
 /// offering's attribute values and variants, so an older bundle that drops
 /// them is refused. Version 10 stores the storefront and its history, the
 /// offering's links and the renamed image owner field, so an older bundle is
-/// refused.
-pub const SCHEMA_VERSION: u32 = 10;
+/// refused. Version 11 adds the browse columns to each `intents` row, so an
+/// older bundle is refused.
+pub const SCHEMA_VERSION: u32 = 11;
 
 pub const INTENTS: &str = "intents";
 pub const INTENT_HISTORY: &str = "intent_history";
@@ -110,6 +111,7 @@ pub async fn invoke<H: AppHost>(host: &H, req: Request) -> Response {
 }
 
 pub(crate) mod backup;
+pub(crate) mod browse_ops;
 pub(crate) mod image_ops;
 pub(crate) mod intent_ops;
 pub(crate) mod limits;

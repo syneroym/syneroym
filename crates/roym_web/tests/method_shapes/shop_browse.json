@@ -1,0 +1,21 @@
+{
+  "answered_at_secs": "number",
+  "facets": {
+    "attributes": [],
+    "categories": [
+      {
+        "code": "string",
+        "count": "number"
+      }
+    ]
+  },
+  "results": [],
+  "skipped_currency": {
+    "at_least": "boolean",
+    "count": "number"
+  },
+  "truncated": {
+    "facets": "boolean",
+    "results": "boolean"
+  }
+}

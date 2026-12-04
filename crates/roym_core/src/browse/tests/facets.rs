@@ -1,15 +1,15 @@
 use super::{attribute, base_taxonomy, item, payload};
 use crate::{
-    browse::{BrowseQuery, FacetRow, facets},
+    browse::{AttributeFilter, BrowseItem, BrowseQuery, FacetRow, facets},
     intent::attributes::AttributeScalar,
     taxonomy::Taxonomy,
 };
 
-fn rows<'a>(items: &'a [crate::browse::BrowseItem]) -> Vec<FacetRow<'a>> {
+fn rows<'a>(items: &'a [BrowseItem]) -> Vec<FacetRow<'a>> {
     items.iter().map(|item| FacetRow { item, areas: &[] }).collect()
 }
 
-fn sized(code: &str, value: &str) -> crate::browse::AttributeFilter {
+fn sized(code: &str, value: &str) -> AttributeFilter {
     crate::browse::AttributeFilter::Eq {
         code: code.to_string(),
         value: AttributeScalar::Text(value.to_string()),

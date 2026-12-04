@@ -1,0 +1,105 @@
+//! Dual-build parity for the shop browse query: the same answer from the
+//! WASM and native builds, through the wire and through the buyer's node.
+
+use serde_json::{Value, json};
+use syneroym_roym_core::services;
+
+use super::{
+    fixtures::{both_rpc, enrol_signing, env, set_and_get},
+    fixtures_variants::variant_offering_params,
+    helpers::{Harness, anon_wire_caller, harness},
+};
+
+async fn browse(h: &Harness, query: Value) -> (Value, Value) {
+    h.wire_invoke_as(services::CATALOG, &env("shop.browse", query), anon_wire_caller()).await
+}
+
+async fn save_kurta(h: &Harness) {
+    enrol_signing(h, "catalog").await;
+    let params =
+        variant_offering_params("browse-kurta", "confirm-first", "did:key:zPeerConversation");
+    let (id, wasm, native) = set_and_get(h, params).await;
+    assert!(wasm["result"]["intent_id"].is_string(), "{wasm}");
+    assert!(native["result"]["intent_id"].is_string(), "{native}");
+    assert!(id.starts_with("int_"));
+}
+
+#[tokio::test]
+async fn scenario_319_shop_browse_by_group_attribute_and_price_parity() {
+    let h = harness().await;
+    save_kurta(&h).await;
+    let query = json!({
+        "category": "goods",
+        "attributes": [{ "op": "eq", "code": "fabric", "value": "cotton" }],
+        "price": { "currency": "EUR", "max_minor": 3_550 }
+    });
+    let (wasm, native) = browse(&h, query).await;
+    assert_eq!(wasm, native, "shop.browse parity");
+    let results = wasm["result"]["results"].as_array().unwrap();
+    assert_eq!(results.len(), 1, "{wasm}");
+    assert_eq!(results[0]["variant_ids"], json!(["m"]), "{wasm}");
+}
+
+#[tokio::test]
+async fn scenario_320_a_refused_shop_query_parity() {
+    let h = harness().await;
+    let (wasm, native) = browse(&h, json!({ "page": { "size": 0 } })).await;
+    assert_eq!(wasm, native);
+    assert_eq!(wasm["error"]["data"]["code"], "browse-query");
+    assert_eq!(wasm["error"]["data"]["field"], "page.size");
+}
+
+#[tokio::test]
+async fn scenario_321_a_shop_browse_for_a_want_is_empty_parity() {
+    let h = harness().await;
+    let (wasm, native) = browse(&h, json!({ "kind": "want" })).await;
+    assert_eq!(wasm, native);
+    assert_eq!(wasm["result"]["results"], json!([]));
+}
+
+#[tokio::test]
+async fn scenario_322_shop_browse_through_the_buyers_node_parity() {
+    let h = harness().await;
+    save_kurta(&h).await;
+    let (wasm, native) = both_rpc(
+        &h,
+        "directory.shop-call",
+        json!({
+            "shop_address": "did:key:hForeignShop",
+            "method": "shop.browse",
+            "input": { "category": "clothing" }
+        }),
+    )
+    .await;
+    assert_eq!(wasm, native, "directory.shop-call parity");
+    let results = wasm["result"]["results"].as_array().unwrap();
+    assert_eq!(results.len(), 1, "{wasm}");
+}
+
+#[tokio::test]
+async fn scenario_323_shop_facets_ignore_their_own_filter_parity() {
+    let h = harness().await;
+    save_kurta(&h).await;
+    let query = json!({
+        "category": "clothing",
+        "attributes": [{ "op": "eq", "code": "fabric", "value": "cotton" }]
+    });
+    let (wasm, native) = browse(&h, query).await;
+    assert_eq!(wasm, native, "shop.browse parity");
+    let facets = wasm["result"]["facets"]["attributes"].as_array().unwrap();
+    let fabric = facets.iter().find(|facet| facet["code"] == "fabric").unwrap();
+    assert_eq!(fabric["values"][0]["code"], "cotton", "{fabric}");
+    assert_eq!(fabric["values"][0]["count"], 1, "{fabric}");
+    let size = facets.iter().find(|facet| facet["code"] == "size").unwrap();
+    let count = |code: &str| {
+        size["values"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|value| value["code"] == code)
+            .map(|value| value["count"].as_u64().unwrap())
+            .unwrap_or(0)
+    };
+    assert_eq!(count("m"), 1, "{size}");
+    assert_eq!(count("l"), 1, "{size}");
+}

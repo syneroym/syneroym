@@ -8,6 +8,7 @@ use syneroym_app_host::{
 };
 use syneroym_roym_core::{
     backup::{self, Bundle, ImportInput, SECTION_INTENTS, SECTION_STOREFRONTS},
+    browse::BrowseColumns,
     clock,
     envelope::Response,
     intent::{self, IntentPayload},
@@ -144,6 +145,18 @@ async fn stored_payload<H: AppHost>(host: &H, id: &str) -> Option<IntentPayload>
     let envelope = value.get("envelope")?.as_str()?;
     let envelope = Envelope::from_json(envelope).ok()?;
     serde_json::from_value(envelope.payload).ok()
+}
+
+/// Rewrites the browse columns from the verified record, so a hand-edited
+/// bundle can never point a filter at the wrong offering.
+fn stamp_browse_fields(row: &mut Value, payload: &IntentPayload) {
+    let Value::Object(map) = row else { return };
+    let columns = serde_json::to_value(BrowseColumns::from_payload(payload)).unwrap_or(Value::Null);
+    if let Value::Object(columns) = columns {
+        for (key, value) in columns {
+            map.insert(key, value);
+        }
+    }
 }
 
 /// Rewrites the two derived fields from the verified record. The bundle's own
@@ -309,6 +322,7 @@ async fn prepare_sections<H: AppHost>(
                 let next = verify_intent_record(&payload_val, &id, now, owner)?;
                 let prior = stored_payload(host, &id).await;
                 stamp_image_fields(&mut payload_val, &next);
+                stamp_browse_fields(&mut payload_val, &next);
                 imported.push(ImportedRecord { id: id.clone(), next, prior });
             } else {
                 if id != STOREFRONT_ID {

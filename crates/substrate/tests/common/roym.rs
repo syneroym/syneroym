@@ -39,6 +39,32 @@ pub const SIGNING_SERVICES: &[&str] =
     &["profile", "catalog", "conversation", "transaction", "scheduling", "directory"];
 pub const SESSION_COOKIE_NAME: &str = "syneroym_session";
 
+/// Boots two ready nodes that share the first node's registry. The second
+/// node reaches the first through the registry, as a buyer reaches a shop.
+pub async fn boot_pair() -> (RoymNode, RoymNode) {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let node_a = boot_node("node-a", None).await;
+    let registry = node_a.registry_url.clone();
+    let node_b = boot_node("node-b", Some(registry)).await;
+    (node_a, node_b)
+}
+
+/// Boots one ready node, optionally against an existing registry.
+pub async fn boot_node(label: &'static str, registry: Option<String>) -> RoymNode {
+    let dir = tempfile::tempdir().unwrap().keep();
+    let owner = Identity::generate().unwrap();
+    let mut node = RoymNode::boot(
+        label,
+        dir,
+        registry,
+        Identity::from_bytes(&owner.to_bytes()),
+        fast_conversation_role(3600),
+    )
+    .await;
+    node.full_bring_up().await;
+    node
+}
+
 pub fn far_future_not_after() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

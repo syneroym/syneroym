@@ -4,6 +4,7 @@ use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     admit::WireRule,
     backup::{Bundle, ImportInput},
+    browse::{BrowseOutput, BrowseQuery},
     intent::IntentVerdict,
     method::{
         EnvelopeHistoryOutput, MethodInfo, NoParams, PingOutput, PublicationLimitsInput, Reply,
@@ -25,14 +26,17 @@ use syneroym_roym_core::{
     },
 };
 
-use crate::app::{backup, image_ops, intent_ops, limits, shop_ops, storefront_ops};
+use crate::app::{backup, browse_ops, image_ops, intent_ops, limits, shop_ops, storefront_ops};
 
-/// The two methods another node may call: a read of an image that a current
-/// active offering or the current storefront names, and a read of one active
-/// offering or the current storefront by record link. Everything else here is
-/// the owner's own.
-pub const WIRE_REACHABLE: &[(&str, WireRule)] =
-    &[("shop.image", WireRule::Open), ("shop.resolve", WireRule::Open)];
+/// The methods another node may call: a read of an image that a current
+/// active offering or the current storefront names, a read of one active
+/// offering or the current storefront by record link, and a browse query over
+/// the current active offerings. Everything else here is the owner's own.
+pub const WIRE_REACHABLE: &[(&str, WireRule)] = &[
+    ("shop.image", WireRule::Open),
+    ("shop.resolve", WireRule::Open),
+    ("shop.browse", WireRule::Open),
+];
 
 async fn ping<H: AppHost>(_host: &H, _: NoParams) -> Reply<PingOutput> {
     Ok(PingOutput { service: services::CATALOG.name.to_string() })
@@ -53,6 +57,7 @@ syneroym_roym_core::service_methods! {
     "intent.image-get": image_ops::image_get [ImageReadInput => ImageReadOutput],
     "shop.image": shop_ops::image [ImageReadInput => ImageReadOutput],
     "shop.resolve": shop_ops::resolve [ResolveInput => ResolveOutput],
+    "shop.browse": browse_ops::browse [BrowseQuery => BrowseOutput],
     "storefront.set": storefront_ops::set [StorefrontSetInput => StorefrontWriteOutput],
     "storefront.get": storefront_ops::get [NoParams => Option<StorefrontGetOutput>],
     "storefront.verify": storefront_ops::verify [VerifyInput => StorefrontVerdict],

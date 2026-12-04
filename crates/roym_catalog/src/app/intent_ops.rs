@@ -6,6 +6,7 @@ use syneroym_app_host::{
     types::data_layer::{DataLayerError, IndexType, RecordWriteValue},
 };
 use syneroym_roym_core::{
+    browse::BrowseColumns,
     clock,
     deal::{DealError, ExtensionRef},
     envelope::Response,
@@ -53,6 +54,10 @@ struct IntentRow {
     /// check reads this; a row written before images existed holds none.
     #[serde(default)]
     image_hashes: Vec<String>,
+    /// The fields a browse read filters on. A row written before they
+    /// existed loads with defaults.
+    #[serde(flatten, default)]
+    browse: BrowseColumns,
 }
 
 async fn load_intent_row<H: AppHost>(
@@ -74,6 +79,7 @@ async fn load_intent_row<H: AppHost>(
 #[derive(Debug, serde::Deserialize)]
 pub(crate) struct IntentState {
     pub(crate) envelope: String,
+    pub(crate) record_id: String,
     pub(crate) kind: IntentKind,
     pub(crate) status: IntentStatus,
 }
@@ -165,6 +171,7 @@ async fn persist_offering_records<H: AppHost>(
         version_count: next_count,
         thumb_hash: payload.images.first().map(|image| image.thumb_hash.clone()),
         image_hashes: image_ops::owners::hashes(payload),
+        browse: BrowseColumns::from_payload(payload),
     };
     let row_bytes = match serde_json::to_vec(&row) {
         Ok(b) => b,

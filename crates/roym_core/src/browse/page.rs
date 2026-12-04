@@ -1,6 +1,8 @@
 //! Sorting, the cursor and the byte cut: one page builder both services
 //! call, so a size cut and a byte cut move the cursor the same way.
 
+use std::cmp::Ordering;
+
 use serde::Serialize;
 
 use crate::{
@@ -114,12 +116,12 @@ fn price_order(left: &Matched, right: &Matched, descending: bool) -> std::cmp::O
     let right_amount = right.verdict_sort_amount();
     // An offering with no amount sorts after every priced offering.
     let missing = left_amount.is_none().cmp(&right_amount.is_none());
-    if missing != std::cmp::Ordering::Equal {
+    if missing != Ordering::Equal {
         return missing;
     }
     let by_amount = match (left_amount, right_amount) {
         (Some(left), Some(right)) => left.cmp(&right),
-        _ => std::cmp::Ordering::Equal,
+        _ => Ordering::Equal,
     };
     let by_amount = if descending { by_amount.reverse() } else { by_amount };
     by_amount.then_with(|| left.item.intent_id.cmp(&right.item.intent_id))
@@ -152,12 +154,12 @@ fn cursor_key(matched: &Matched, sort: BrowseSort) -> i64 {
 fn is_after(matched: &Matched, cursor: &Cursor, sort: BrowseSort) -> bool {
     let key = cursor_key(matched, sort);
     match key.cmp(&cursor.key) {
-        std::cmp::Ordering::Less => {
+        Ordering::Less => {
             matches!(sort, BrowseSort::Newest | BrowseSort::Relevance | BrowseSort::PriceDesc)
         }
-        std::cmp::Ordering::Greater => {
+        Ordering::Greater => {
             matches!(sort, BrowseSort::PriceAsc)
         }
-        std::cmp::Ordering::Equal => matched.item.intent_id > cursor.intent_id,
+        Ordering::Equal => matched.item.intent_id > cursor.intent_id,
     }
 }

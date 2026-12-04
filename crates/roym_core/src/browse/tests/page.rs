@@ -4,8 +4,8 @@ use super::payload;
 use crate::{
     browse::{
         AttributeFacet, BrowseItem, BrowseOutput, BrowseQuery, BrowseResult, BrowseSort,
-        FacetCount, Facets, Matched, PagedResult, SkippedCurrency, Truncated, Verdict, fill_page,
-        page,
+        FacetCount, Facets, Matched, PageRequest, PagedResult, SkippedCurrency, ThumbSource,
+        Truncated, Verdict, fill_page, page,
     },
     directory::AreaMatch,
     membership::MembershipEvidence,
@@ -22,11 +22,7 @@ fn matched(id: &str, issued_at_secs: u64, amount: Option<i64>) -> Matched {
 }
 
 fn query(sort: BrowseSort, size: u32, cursor: Option<String>) -> BrowseQuery {
-    BrowseQuery {
-        sort,
-        page: crate::browse::PageRequest { size: Some(size), cursor },
-        ..BrowseQuery::default()
-    }
+    BrowseQuery { sort, page: PageRequest { size: Some(size), cursor }, ..BrowseQuery::default() }
 }
 
 fn browse_result(id: &str, envelope_bytes: usize) -> BrowseResult {
@@ -171,7 +167,7 @@ fn the_largest_result_always_fits_one_page() {
     let mut result = browse_result("int_large", 64 * 1024);
     result.thumb = Some(crate::browse::ResultThumb {
         hash: "a".repeat(64),
-        source: crate::browse::ThumbSource::Shop,
+        source: ThumbSource::Shop,
         data: Some("A".repeat(44_000)),
     });
     let paged = vec![PagedResult { result, cursor: "newest.1.int_large".to_string() }];

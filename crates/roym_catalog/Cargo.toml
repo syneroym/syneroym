@@ -16,6 +16,10 @@ syneroym-roym-core.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 
+[dev-dependencies]
+syneroym-roym-core = { workspace = true, features = ["test-host"] }
+tokio.workspace = true
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wit-bindgen.workspace = true
 syneroym-wit-interfaces = { path = "../wit_interfaces", default-features = false, features = [

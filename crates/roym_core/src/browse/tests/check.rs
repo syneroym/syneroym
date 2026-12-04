@@ -4,7 +4,7 @@ use crate::{
     area::Area,
     browse::{
         AttributeFilter, BrowseQuery, BrowseSort, MAX_ATTRIBUTE_FILTERS, MAX_IN_VALUES,
-        PageRequest, PriceFilter,
+        MAX_PAGE_SIZE, PageRequest, PriceFilter,
     },
     intent::attributes::AttributeScalar,
 };
@@ -145,7 +145,7 @@ fn an_unknown_currency_is_refused() {
 
 #[test]
 fn a_price_bound_outside_the_limit_is_refused() {
-    for bound in [-1, crate::browse::tests::max_amount() + 1] {
+    for bound in [-1, super::max_amount() + 1] {
         let query = BrowseQuery {
             price: Some(PriceFilter {
                 currency: "INR".to_string(),
@@ -198,7 +198,7 @@ fn a_price_sort_needs_a_price_filter() {
 
 #[test]
 fn a_page_size_outside_the_bounds_is_refused() {
-    for size in [0, crate::browse::MAX_PAGE_SIZE + 1] {
+    for size in [0, MAX_PAGE_SIZE + 1] {
         let query = BrowseQuery {
             page: PageRequest { size: Some(size), cursor: None },
             ..BrowseQuery::default()

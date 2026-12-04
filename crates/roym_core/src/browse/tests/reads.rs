@@ -2,7 +2,7 @@ use serde_json::to_string;
 
 use super::{attribute, base_taxonomy, payload, variant};
 use crate::{
-    browse::{AttributeFilter, BrowseQuery, PriceFilter, reads},
+    browse::{AttributeFilter, BrowseColumns, BrowseQuery, PriceFilter, reads},
     intent::attributes::AttributeScalar,
 };
 
@@ -31,7 +31,7 @@ fn attribute_tokens_cover_every_variant() {
     medium.attributes = vec![attribute("size", AttributeScalar::Text("m".to_string()))];
     payload.variants = vec![large, medium];
 
-    let columns = crate::browse::BrowseColumns::from_payload(&payload);
+    let columns = BrowseColumns::from_payload(&payload);
     assert_eq!(columns.attr_tokens, "|fabric=cotton|size=l|size=m|");
 }
 
@@ -39,7 +39,7 @@ fn attribute_tokens_cover_every_variant() {
 fn a_free_text_value_gets_no_token() {
     let mut payload = payload(&["electronics"]);
     payload.attributes = vec![attribute("brand", AttributeScalar::Text("Acme Home".to_string()))];
-    let columns = crate::browse::BrowseColumns::from_payload(&payload);
+    let columns = BrowseColumns::from_payload(&payload);
     assert!(columns.attr_tokens.is_empty(), "{}", columns.attr_tokens);
 }
 
@@ -50,7 +50,7 @@ fn a_number_and_a_yes_no_get_their_word() {
         attribute("seats", AttributeScalar::Number(4)),
         attribute("home-visit", AttributeScalar::YesNo(true)),
     ];
-    let columns = crate::browse::BrowseColumns::from_payload(&payload);
+    let columns = BrowseColumns::from_payload(&payload);
     assert!(columns.attr_tokens.contains("|seats=4|"), "{}", columns.attr_tokens);
     assert!(columns.attr_tokens.contains("|home-visit=true|"), "{}", columns.attr_tokens);
 }
@@ -60,7 +60,7 @@ fn price_columns_are_the_lowest_and_highest_amount() {
     let mut payload = payload(&["clothing"]);
     payload.price.as_mut().expect("a price").amount_minor = Some(1_200);
     payload.variants = vec![variant("s", 900), variant("xl", 1_500)];
-    let columns = crate::browse::BrowseColumns::from_payload(&payload);
+    let columns = BrowseColumns::from_payload(&payload);
     assert_eq!(columns.price_currency.as_deref(), Some("INR"));
     assert_eq!(columns.price_min_minor, Some(900));
     assert_eq!(columns.price_max_minor, Some(1_500));

@@ -52,6 +52,10 @@ pub const DEFAULT_PAGE_SIZE: u32 = 20;
 pub const MAX_QUERY_TEXT_LEN: usize = 256;
 /// The longest cursor. It holds a sort, a number and an intent id.
 pub const MAX_CURSOR_LEN: usize = 160;
+/// The most rows one shop browse read holds. The measurement test sets it.
+pub const SHOP_READ_LIMIT: usize = 400;
+/// The most distinct offerings the other-currency count reads.
+pub const MAX_SKIPPED_CURRENCY: u32 = 50;
 
 /// One browse query. Every field is optional; an empty query lists the
 /// newest active offerings. It is a wire input, so it ignores unknown fields.
