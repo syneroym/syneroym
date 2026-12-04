@@ -220,14 +220,14 @@ The owner's answers (all (a), with the review's changes) are recorded in the pla
   *Fix:* Say it in the `truncated` doc comment and in the shop deviation row: only category, `eq` and `in` attributes and price narrow a read; text and range do not at a shop. Add "a text query at a shop reads only the first rows" to the backlog row for the shop's text. If the owner wants more, a text token column is a later option.
   *Status:* Fixed (12ffeee7). The `truncated` doc comment now names which filters narrow a read (category, `eq` and `in` attributes, price) and which do not (text and `range` at a shop, `range` at a directory). Q2's recommendation and the shop deviation row say the same. The backlog row for the shop's text now includes "a text-only query reads only the first rows", with the trigger "a shop passes the read limit".
 
-- [ ] **P25 — minor.** *Where:* [D-D4-9, `directory.browse-source`](slice-d4-implementation-plan.md#L993); [section 7.1, two nodes](slice-d4-implementation-plan.md#L1272).
+- [x] **P25 — minor.** *Where:* [D-D4-9, `directory.browse-source`](slice-d4-implementation-plan.md#L993); [section 7.1, two nodes](slice-d4-implementation-plan.md#L1272).
   *Problem:* `browse-source` does the outbound call, then checks up to 50 signatures and a membership verdict for each result, and answers `{ answer, checks }`. Two things are not tested. (1) The guest has 5 seconds in all; the call can take up to 2 seconds, and each result's `membership::evaluate` verifies up to 4 credentials, the revocations and 8 decisions of its issuer. (2) The answer can be 819,200 bytes and `checks` is added, so it must stay under the Hub route's 1,048,576 bytes. The e2e test checks the route limit for the shop only.
   *Failure case:* A full page of 50 offerings from 50 issuers takes more than the remaining guest time, and `browse-source` is stopped with no answer. Or an answer at the cap plus the checks passes 1 MiB and the Hub cannot read it.
   *Fix:* Add to the directory e2e test a full page from many issuers through `browse-source`, asserting the time and `len() < HUB_ROUTE_LIMIT`. If the time is too long, check each issuer's evidence once and each result against that, or lower the page size of `browse-source`'s call.
   *Fix round 2 (12ffeee7):* D-D4-9 "The cost of `browse-source`": each issuer's evidence is checked once and each result is judged against it; the extra `checks` are about 10 KB, under the Hub route. Section 7.1 adds `a_full_browse_source_page_from_many_issuers_fits_the_time_and_the_hub_route` (50 offerings from 50 issuers, under 4 seconds and under `HUB_ROUTE_LIMIT`).
   *Reopened in round 3 (Claude Sonnet 5.5):* partial fix. The plan now says "each issuer's evidence is checked once and each result is judged against it", but no such function exists. [membership.rs:488](../../../../crates/roym_core/src/membership.rs#L488) `evaluate` is the only entry: it verifies the credentials, the revocation and the decisions and judges the offering in one call, and the same plan text (D-D4-9) says `browse-source` calls `membership::evaluate` per result "with the same inputs as `membership_of`". The two statements disagree, and no step splits `evaluate` into a check part and a judge part. The time and size parts of the fix are fine (the 4-second and `HUB_ROUTE_LIMIT` assertions in section 7.1).
   *Fix:* Either delete the "checked once" claim and say each result runs `evaluate` (about 20 signature checks, so about 1 ms; 50 results are about 50 ms, and the e2e test measures it), or add a named step that splits `evaluate`. Recommended: delete the claim. Then also say in the `issuers` doc comment that one issuer's evidence is sent once but judged once per result.
-  *Status:* Open.
+  *Status:* Fixed in fix round 3 (9bc2e868), the recommended option. The "checked once" claim is gone. D-D4-9 now says `membership::evaluate` (`membership.rs:488`) is the only entry, so each result runs it once with its own offering (about 20 signature checks, about 1 ms; about 50 ms a page), and the two-node test measures it. Splitting `evaluate` is named only as a fallback if the test shows a page is too slow. The doc comment of `issuers` says one issuer's evidence is sent once but judged once per result, because the verdict depends on the offering.
 
 - [x] **P26 — minor.** *Where:* [Q6](slice-d4-implementation-plan.md#L261) (16 attribute filters, `in` at most 32 values); [D-D4-3](slice-d4-implementation-plan.md#L743) (each `in` value becomes an `$or` term); [filter.rs:20](../../../../crates/data_db/src/filter.rs#L20) (`MAX_FILTER_DEPTH = 10`).
   *Problem:* The largest query is 16 filters with 32 values each: 512 `LIKE` terms, 1,024 bound parameters, in each of up to three reads, at an `Open` method. No test builds it. The depth limit is fine (the nesting is 3), but the plan does not say that the statement compiles and runs.
@@ -246,7 +246,7 @@ The owner's answers (all (a), with the review's changes) are recorded in the pla
 Plan reviewed: [slice-d4-implementation-plan.md](slice-d4-implementation-plan.md) after fix round 2 (`12ffeee7`, Claude Opus 5.5), at `4aa8bac1` on `feat/m08d-d3b2-storefront-hub`. I read the plan diff between `6a3d4d92` and `12ffeee7` (plan, shop change doc) and checked each item marked Fixed in fix round 2 against the plan and the code.
 
 **Summary of the confirm check:** 6 of the 7 items are confirmed fixed. 1 goes back to Open (P25, partial fix). 1 new item, P28 (minor, stale text).
-**Open now: 2 (0 blocker, 0 major, 2 minor).**
+**Open now: 2 (0 blocker, 0 major, 2 minor).** Fix round 3 (9bc2e868, Claude Opus 5.5, 2026-12-04) fixed both, with no pushback; the owner accepted the 800-row cap of P27. **0 open**.
 
 ### Items confirmed fixed
 
@@ -263,8 +263,8 @@ Plan reviewed: [slice-d4-implementation-plan.md](slice-d4-implementation-plan.md
 
 ### New items
 
-- [ ] **P28 — minor.** *Where:* [Q3 text, line 222](slice-d4-implementation-plan.md#L222) ("up to 200 distinct offerings, then the guest filters"); the backlog row "A directory browse reads at most 200 matching offerings, then sorts" ([section 8](slice-d4-implementation-plan.md#L1455)).
+- [x] **P28 — minor.** *Where:* [Q3 text, line 222](slice-d4-implementation-plan.md#L222) ("up to 200 distinct offerings, then the guest filters"); the backlog row "A directory browse reads at most 200 matching offerings, then sorts" ([section 8](slice-d4-implementation-plan.md#L1455)).
   *Problem:* Fix round 2 changed the directory limit to 200 offerings or 800 index rows, but these two places still say only 200. They are the text a reader sees when they decide Q3 and when the row is copied into `deferred-backlog.md`.
   *Failure case:* The backlog row is copied as it stands. A later reader thinks a read always reaches 200 offerings, and does not know a multi-area directory can stop at 100.
   *Fix:* Write "up to 200 distinct offerings or 800 index rows" in both places.
-  *Status:* Open.
+  *Status:* Fixed (9bc2e868). Q3 option (a) and the backlog row now say "up to 200 distinct offerings or 800 index rows, whichever comes first".
