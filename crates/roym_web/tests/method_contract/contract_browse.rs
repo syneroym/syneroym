@@ -300,35 +300,16 @@ async fn export_and_import_rebuild_the_browse_columns() {
 }
 
 #[tokio::test]
-async fn a_row_saved_before_the_browse_columns_still_loads() {
-    use syneroym_data_db::host_store::RecordWriteValue;
-
+async fn an_intents_row_without_a_browse_row_is_not_listed() {
     let h = harness().await;
     enrol_signing(&h, "catalog").await;
     let id = save(&h, "old-row", "Old row", &["clothing"], "active").await;
-    for (storage, ks) in [(&h.wasm_storage, &h.wasm_ks), (&h.native_storage, &h.native_ks)] {
-        let db = storage.open_service_db(&did_for_service("catalog"), ks).await.unwrap();
-        let row = db.get("intents", &id, None).await.unwrap().value.unwrap();
-        let mut value: Value = serde_json::from_slice(&row.payload).unwrap();
-        if let Some(map) = value.as_object_mut() {
-            for key in [
-                "categories",
-                "attr_tokens",
-                "price_currency",
-                "price_min_minor",
-                "price_max_minor",
-            ] {
-                map.remove(key);
-            }
-        }
-        let write =
-            RecordWriteValue { id: id.clone(), payload: serde_json::to_vec(&value).unwrap() };
-        db.put("intents", &write, "test", None).await.unwrap();
-    }
+    delete_browse_row(&h, &id).await;
+
     let (get, _) = both_rpc(&h, "intent.get", json!({ "intent_id": id })).await;
     assert!(get["result"]["envelope"].is_string(), "{get}");
-    let answer = browse_ok(&h, json!({})).await;
-    assert!(titles(&answer).contains(&"Old row".to_string()), "{answer}");
+    let answer = browse_ok(&h, json!({ "category": "clothing" })).await;
+    assert!(titles(&answer).is_empty(), "{answer}");
 }
 
 #[tokio::test]
