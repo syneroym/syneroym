@@ -9,7 +9,10 @@ Plan review round 1 (2026-12-04, Claude Sonnet 5.5) found 22 items, P1 to
 P22, in [slice-d4-review.md](slice-d4-review.md). The owner answered
 section 2.1 on 2026-12-04 (see "Owner answers" in section 2.1). Fix round 1
 (2026-12-04, Claude Opus 5.5) changed this plan for the answers and for all
-22 items. The change docs record the deviations (section 2.3).**
+22 items. Plan review round 2 (confirm, 2026-12-04, Claude Sonnet 5.5)
+confirmed 20, reopened P18 and P22, and found P23 to P27. Fix round 2
+(2026-12-04, Claude Opus 5.5) fixed all 7. The change docs record the
+deviations (section 2.3).**
 
 **Base.** Every link was checked on branch `feat/m08d-d3b2-storefront-hub`
 at `f4fbf6c2` (2026-12-04). Its Rust code is the same as `main` at
@@ -200,9 +203,11 @@ folds case and script ("ram" finds "राम").
   index in `catalog`.
 - (b) Give `catalog`'s `intents` collection a text index with the same text
   the directory builds.
-- **Recommendation: (a).** A shop is small, and the other filters already
-  narrow the read in SQL (D-D4-3), so the substring test runs over few
-  rows. (b) adds a write cost to every save for a small gain. The
+- **Recommendation: (a).** A shop is small. When the query also has a
+  category, an `eq` or `in` attribute or a price, those narrow the read in
+  SQL (D-D4-3), so the substring test runs over few rows. A text-only query
+  at a shop with more offerings than the read limit sees only the first
+  rows in id order (P24, section 8). (b) adds a write cost to every save for a small gain. The
   difference (a Latin search does not find a Devanagari title at the shop)
   goes to the backlog with the trigger "a person searches one shop in
   another script".
@@ -255,7 +260,7 @@ guest sorts what it read.
 | answer size | 768 KiB of JSON (786,432 bytes) | the change docs; fits the Hub's 1 MiB route |
 | `shop-call` and `browse-source` cap | 800 KiB (819,200 bytes) | the cap is on the raw JSON-RPC answer, which adds a frame around the 768 KiB |
 | shop read limit | set by the measurement of step S4 (start: 500 offerings, 50 rows per page) | the whole call must fit the buyer's 2-second call limit (P2) |
-| directory read limit | 200 distinct offerings, 100 rows per page; the read stops after the page in which the count reaches 200, so it reads at most 299 rows | `directory.search` uses the same 200 |
+| directory read limit | 200 distinct offerings or 800 index rows, whichever comes first, read 100 rows per page; a read holds at most 800 rows (an offering has one row per area, up to 8) | `directory.search` uses the same 200 |
 | facet read limit | the same as the result read at each place | facets need the rows the attribute filters drop |
 | currency count read | at most 50 distinct offerings; above that the answer says "at least 50" | the count is a hint, not a total |
 | attribute filters | at most 16; `in` at most 32 values | `MAX_ATTRIBUTES` (16) and `MAX_VARIANTS` (32) |
@@ -301,7 +306,11 @@ guest sorts what it read.
     D2 thumbnail walk on the bytes (D-D4-7).
 - **Q3: (a), with the changes of P3.** The read limit is stated as it
   really works; every filter that has a column narrows the read in SQL.
-- **Q6: (a), except the shop read limit** (P1, P2). The shop now has browse
+- **Q6: (a), except the shop read limit** (P1, P2). Review round 2 found
+  the directory row's "at most 299 rows" wrong (P27): an offering has up to
+  8 index rows. Fix round 2 adds a cap of 800 rows per read; the 200
+  offerings stay. This is a correction to an accepted row, so it is
+  marked here for the owner. The shop now has browse
   columns, so filters narrow its read too (P1), and step S4 measures the
   call on the WASM build before the limit is set (P2). The owner confirms
   the measured value in the D4a PR.
@@ -360,8 +369,10 @@ guest sorts what it read.
    checks the ceiling after each page of `PAGE_SIZE` (500) rows, and
    `directory.search`'s ceiling is 200
    ([search_ops.rs:227](../../../../crates/roym_directory/src/app/search_ops.rs#L227)).
-   So it reads at least 500 rows when that many match. Browse reads 100
-   rows per page (Q6).
+   So it reads at least 500 rows when that many match. And the ceiling
+   counts offerings, not rows: an offering has one index row per area (up
+   to 8), so 200 offerings can be 1,600 rows. Browse reads 100 rows per
+   page and also stops at 800 rows (Q6, P27).
 8. **`$search` must not be inside `$or`, but may sit beside one.** The
    `$or` arm compiles its parts with `is_conjunct = false`
    ([filter.rs:162](../../../../crates/data_db/src/filter.rs#L162)), which
@@ -764,7 +775,20 @@ pub struct Reads {
   distinct count reaches its limit (Q6). The answer says which read
   stopped: `truncated: { results, facets }`. The doc comment of each field
   says what it means for the client: "the results (or facets) cover only
-  the offerings read; a narrower filter reaches more".
+  the offerings read. A narrower category, `eq` or `in` attribute or price
+  reaches more; a narrower text or `range` does not at a shop, and a
+  narrower `range` does not at a directory" (P24).
+- **Limits per read.** At a shop: the measured read limit (D-D4-5). At a
+  directory: 200 distinct offerings or 800 index rows, whichever comes
+  first (Q6, P27).
+- **The largest query (P26).** 16 attribute filters with 32 `in` values
+  each is 512 `LIKE` terms and 1,024 bound parameters in one statement,
+  in each of up to three reads. The nesting depth is 3, under the data
+  layer's `MAX_FILTER_DEPTH` (10). The test
+  `the_largest_query_compiles_and_answers` runs it at both places and the
+  PR records its time. If it takes more than 200 ms, `BrowseQuery::check`
+  also caps the total number of `in` values (for example 64), and the
+  owner confirms the new bound in the PR.
 - **Second read of a page row (P12).** After the page is chosen, each
   service reads the envelope of each result again by id, and keeps the
   result only when the row is still an active offering with the same
@@ -850,10 +874,18 @@ New file `crates/roym_catalog/src/app/browse_ops.rs`:
 2. No `ensure_*`: a node with no `intents` collection answers an empty
    page (`CollectionNotFound`), as `owner_row_serves` already does for
    images ([shop_ops.rs:138](../../../../crates/roym_catalog/src/app/shop_ops.rs#L138)).
-3. `IntentRow` gains the `BrowseColumns` fields (flattened), filled by
-   `BrowseColumns::from_payload` at the one place that builds the row
-   ([intent_ops.rs:157](../../../../crates/roym_catalog/src/app/intent_ops.rs#L157)),
-   so `intent.set`, `intent.withdraw` and `catalog.import` all fill them.
+3. `IntentRow` gains the `BrowseColumns` fields (flattened, each with
+   `#[serde(default)]`, so a row saved before the bump still loads). Two
+   places fill them, both from the verified payload with
+   `BrowseColumns::from_payload`:
+   - the one literal that builds the row
+     ([intent_ops.rs:157](../../../../crates/roym_catalog/src/app/intent_ops.rs#L157)),
+     used by `intent.set` and `intent.withdraw`;
+   - `catalog.import`, which writes a bundle's row JSON as it is: a new
+     `stamp_browse_fields`, next to `stamp_image_fields`
+     ([backup.rs:152](../../../../crates/roym_catalog/src/app/backup.rs#L152)),
+     overwrites the bundle's columns, so they never come from the bundle
+     (P23).
    `catalog` bumps to 11.
 4. The reads of D-D4-3 with `Pages::with_page_size(50)`. For each row:
    parse the envelope and its payload (no signature check: this node wrote
@@ -904,7 +936,14 @@ search pipeline, which becomes `pub(super)` where needed:
    `build_index_rows`
    ([search_ops.rs:112](../../../../crates/roym_directory/src/app/search_ops.rs#L112))
    builds it. `directory.search` keeps reading `SearchIndexRow`, which
-   ignores the new fields, so its answers do not change.
+   ignores the new fields, so its answers do not change. **Every writer
+   uses the full type.** `rewrite_listed_windows`
+   ([search_ops.rs:487 to 495](../../../../crates/roym_directory/src/app/search_ops.rs#L487)),
+   which runs on every standing change
+   ([standing.rs:212](../../../../crates/roym_directory/src/app/standing.rs#L212)),
+   reads and writes `BrowseIndexRow`. With the slim type it would drop the
+   attribute tokens, the price columns and the projection on the write
+   (P22). Only the read paths of `directory.search` use `SearchIndexRow`.
 
 ### D-D4-7. A category group finds its children (backlog row :610)
 
@@ -934,8 +973,11 @@ or not.
   ([publication_ops.rs:199](../../../../crates/roym_directory/src/app/publication_ops.rs#L199)),
   so a withdraw never reads a thumbnail, and before any write. The
   payload's `images[0].thumb_hash` exists; the decoded bytes are at most
-  32,768; their SHA-256 equals the hash; and `image::scan_thumbnail` accepts
-  them (a JPEG with no metadata, the D2 rules, P18). A failure refuses the
+  32,768; their SHA-256 equals the hash; `image::scan_thumbnail` accepts
+  them (no metadata, the D2 rules); and the scan's `media_type` is
+  `MediaType::Jpeg`, as `intent.image-put` requires
+  ([image_ops.rs:216](../../../../crates/roym_catalog/src/app/image_ops.rs#L216)),
+  because `scan_thumbnail` also accepts a PNG or a WebP (P18). A failure refuses the
   whole publish with `thumbnail-mismatch` (`-32602`, with `data.reason`:
   `no-image`, `too-large`, `hash`, `type`) and writes nothing (P6). The
   publisher reads the bytes from its own content-addressed store, so a
@@ -1003,6 +1045,15 @@ or not.
   ([merge.rs:276](../../../../crates/roym_federated_query/src/merge.rs#L276)).
   Its answer is `{ answer, checks }`: the source's answer unchanged, and
   one `ResultCheck` per result in the same order.
+- **The cost of `browse-source` (P25).** It runs inside one guest call
+  of 5 seconds: the outbound call (up to 2 seconds), then up to 50
+  signature checks and 50 membership verdicts. Each issuer's evidence is
+  checked once (its credentials, revocations and decisions), and each
+  result is then judged against that issuer's checked evidence, so 50
+  results from one issuer cost one evidence check. A `ResultCheck` is
+  about 200 bytes, so 50 of them add about 10 KB to an answer of at most
+  819,200 bytes, under the Hub route's 1,048,576. The two-node test
+  measures both (section 7.1).
 - For a shop, the buyer's client runs the same checks itself: `roymctl`
   verifies with `intent.verify` and calls `check_result` (D-D4-10). D5
   decides how the Hub does it for a shop.
@@ -1116,8 +1167,10 @@ change: parity 298 to 303 and 317 pass unchanged.
 
 `BrowseIndexRow`; `build_index_rows` fills it; `DIRECTORY_SCHEMA_VERSION`
 10; the category expansion in `build_search_filter` (D-D4-7) with its
-parity scenario. Measure the largest index row and one result with
-typical evidence, and write both numbers in the PR (P8, P22).
+parity scenario. `rewrite_listed_windows` moves to `BrowseIndexRow`
+(P22). Measure the largest index row and one result with typical
+evidence, and write both numbers in the PR, with the largest row times
+800 (the most rows one read holds, P27) (P8, P22).
 
 ### 6.9 Step S9 — `directory`: the thumbnail
 
@@ -1218,6 +1271,11 @@ translation), `shop_browse_finds_an_offering_past_the_read_limit_by_category`
 `shop_browse_with_thumbnails_carries_the_bytes`,
 `shop_browse_with_an_unreadable_thumbnail_answers_without_data` (P13),
 `shop_browse_filters_by_area` (an offering with two areas),
+`export_and_import_rebuild_the_browse_columns` (a bundle row whose columns
+are wrong comes back with the columns of its signed payload, P23),
+`a_row_saved_before_the_browse_columns_still_loads` (`intent.get` reads an
+`intents` row with no columns, P23),
+`the_largest_query_compiles_and_answers` (16 filters × 32 `in` values, P26),
 `shop_browse_of_the_read_limit_of_large_offerings_answers_inside_the_call_limit`
 (P2, WASM build, in `crates/substrate/tests/roym_browse_e2e.rs`, because
 it needs the real call path).
@@ -1243,7 +1301,13 @@ areas appears once),
 unpublish, prune by time, import),
 `a_replay_with_no_thumbnail_keeps_the_stored_one` (P4),
 `a_new_version_with_another_image_deletes_the_stored_thumbnail` (P4),
-`a_wrong_thumbnail_is_refused_before_any_write` (each `reason`),
+`a_wrong_thumbnail_is_refused_before_any_write` (each `reason`, and a PNG
+thumbnail whose hash matches, refused with `type`, P18),
+`a_standing_change_keeps_the_browse_columns` (publish, change the member's
+standing, then browse by an attribute and a price, P22),
+`directory_browse_stops_at_the_row_limit_with_multi_area_offerings` (8
+areas per offering; `truncated.results` is true after 800 rows, P27),
+`the_largest_query_compiles_and_answers` at the directory (P26),
 `a_withdraw_with_a_wrong_thumbnail_still_withdraws` (P6),
 `a_refresh_from_a_newer_node_adds_the_thumbnail`,
 `reindex_fills_the_new_columns`.
@@ -1276,7 +1340,10 @@ D-D4-5. D4b:
 `the_directory_answers_with_the_thumbnail_while_the_owner_is_stopped`
 (`RoymNode::stop`, then `directory.browse-source` with `thumbnails: true`;
 the hash of the bytes equals the signed `thumb_hash`, and the check says
-so). Uses `boot_pair` from the shared harness.
+so) and `a_full_browse_source_page_from_many_issuers_fits_the_time_and_the_hub_route`
+(50 offerings from 50 issuers, each with full evidence; the call answers
+in under 4 seconds and its body is under `HUB_ROUTE_LIMIT`, P25). Uses
+`boot_pair` from the shared harness.
 
 **SH-15 (`roymctl`).** `browse.rs` unit tests: `build_query` for each flag;
 `typed_attribute_values` (a number, a yes-no, a choice and an unknown
@@ -1388,7 +1455,7 @@ New rows in [deferred-backlog.md](../../deferred-backlog.md), section 11:
 | A directory browse reads at most 200 matching offerings, then sorts | the data layer has no sort and no rank (Q3); every filter with a column narrows the read, but "newest first" is among what was read | M08F |
 | `relevance` sorts as `newest` at the directory | `$search` gives no rank | M08F |
 | Attribute `range` filters and free-text attribute values do not narrow a read | they have no column; they are tested in the guest after the read | M08F |
-| Text at one shop is a substring test, not the folded search of the directory | Q2 (a); trigger: a person searches one shop in another script | TBD |
+| Text at one shop is a substring test, not the folded search of the directory, and a text-only query reads only the first rows | Q2 (a); text has no column at a shop, so a narrower text does not reach past the read limit (P24); trigger: a person searches one shop in another script, or a shop passes the read limit | TBD |
 | A directory's thumbnails are not in its backup | a restored directory has none until each offering is published again | TBD |
 | `intents` rows saved before `catalog` 11 have no browse columns | no migration before release; a filtered browse misses them until the offering is saved again | TBD (none needed if no node holds such rows at release) |
 | Browse across many directories | the federated library runs only `directory.search` (row :632) | M08F |
@@ -1452,6 +1519,8 @@ Rows changed:
 - `roym_shop_e2e.rs`'s probe checks `shop.browse`.
 - Component sizes are recorded against the S0 sizes and are inside the
   limit (section 7.4), or the owner accepted the excess.
+- `the_largest_query_compiles_and_answers` passes at both places, and its
+  time is in the PR (P26).
 - The largest index row and one typical result are measured, and the
   numbers are in the D4b PR.
 - The change docs' criteria cells name their tests; the backlog and living
