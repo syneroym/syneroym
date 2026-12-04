@@ -2,13 +2,10 @@
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use syneroym_app_host::{
-    AppDataLayer, AppHost,
-    types::proxy::{CallOptions, CallTarget, ProxyError},
-};
+use syneroym_app_host::{AppDataLayer, AppHost, types::proxy::ProxyError};
 use syneroym_roym_core::{
     clock,
-    directory::{DEFAULT_SOURCE_TIMEOUT_MS, MAX_SOURCES, SourceError},
+    directory::{MAX_SOURCES, SourceError},
     envelope::Response,
     intent::IntentKind,
     method::{
@@ -20,7 +17,7 @@ use syneroym_roym_core::{
     paging, person, services,
 };
 
-use super::{SOURCES, ensure_coll, put_json};
+use super::{SOURCES, ensure_coll, put_json, remote_call};
 use crate::app;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -84,20 +81,7 @@ pub(in crate::app) fn remote_reply<O: DeserializeOwned>(raw: &str) -> Reply<O> {
 /// directory's public statement without adding it as a source.
 async fn probe_info<H: AppHost>(host: &H, did: &str) -> Result<String, ProxyError> {
     let probe_params = json!({ "method": "directory.info", "params": {} }).to_string();
-    host.call(
-        CallTarget::Service(did.to_string()),
-        services::DIRECTORY.interface.to_string(),
-        "invoke".to_string(),
-        json!([probe_params]).to_string(),
-        Some(CallOptions {
-            protocol: None,
-            idempotent: true,
-            timeout_ms: Some(DEFAULT_SOURCE_TIMEOUT_MS),
-            routing_key: None,
-            idempotency_key: None,
-        }),
-    )
-    .await
+    remote_call::call_remote(host, did, services::DIRECTORY, &probe_params, true).await
 }
 
 #[derive(Default)]
@@ -324,28 +308,16 @@ pub(crate) async fn publish_to_source<H: AppHost>(
         params["storefront"] = json!(storefront);
     }
     let publish_req = json!({ "method": "directory.publish", "params": params }).to_string();
-    let raw = match host
-        .call(
-            CallTarget::Service(source.clone()),
-            services::DIRECTORY.interface.to_string(),
-            "invoke".to_string(),
-            json!([publish_req]).to_string(),
-            Some(CallOptions {
-                protocol: None,
-                idempotent: false,
-                timeout_ms: Some(DEFAULT_SOURCE_TIMEOUT_MS),
-                routing_key: None,
-                idempotency_key: None,
-            }),
-        )
-        .await
-    {
-        Ok(r) => r,
-        Err(e) => {
-            return Err(Response::internal_error(format!(
-                "directory.publish at '{source}': {e:?}"
-            )));
-        }
-    };
+    let raw =
+        match remote_call::call_remote(host, &source, services::DIRECTORY, &publish_req, false)
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => {
+                return Err(Response::internal_error(format!(
+                    "directory.publish at '{source}': {e:?}"
+                )));
+            }
+        };
     remote_reply::<PublishOutput>(&raw)
 }

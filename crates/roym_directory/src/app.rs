@@ -16,6 +16,7 @@ pub mod credential_ops;
 pub mod held;
 pub mod moderation_ops;
 pub mod publication_ops;
+mod remote_call;
 pub mod search_ops;
 pub mod shop_call;
 pub mod standing;
