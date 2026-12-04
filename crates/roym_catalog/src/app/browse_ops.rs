@@ -52,12 +52,12 @@ struct Row {
 pub(crate) async fn browse<H: AppHost>(host: &H, query: BrowseQuery) -> Reply<BrowseOutput> {
     query.check().map_err(|error| error.response())?;
     let now = clock::now_secs();
-    let Some(taxonomy) = taxonomy::base() else {
-        return Err(Response::internal_error("the base taxonomy did not load"));
-    };
     if query.kind() == IntentKind::Want {
         return Ok(empty_page(now));
     }
+    let Some(taxonomy) = taxonomy::base() else {
+        return Err(Response::internal_error("the base taxonomy did not load"));
+    };
     let reads = browse::reads(&query, taxonomy);
     let (matched, record_ids, results_truncated) =
         scan_matches(host, &shop_filter(&reads.results), &query, taxonomy).await?;
