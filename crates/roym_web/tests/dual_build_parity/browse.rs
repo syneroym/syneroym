@@ -5,7 +5,9 @@ use serde_json::{Value, json};
 use syneroym_roym_core::services;
 
 use super::{
-    fixtures::{both_rpc, enrol_signing, env, set_and_get},
+    fixtures::{
+        both_rpc, enrol_signing, ensure_synorg, env, publish_offering_to_primary, set_and_get,
+    },
     fixtures_variants::variant_offering_params,
     helpers::{Harness, anon_wire_caller, harness},
 };
@@ -121,4 +123,17 @@ async fn scenario_323_shop_facets_ignore_their_own_filter_parity() {
     };
     assert_eq!(size_count("m"), 1, "{size}");
     assert_eq!(size_count("l"), 1, "{size}");
+}
+
+#[tokio::test]
+async fn scenario_324_directory_search_finds_children_of_a_group_parity() {
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    enrol_signing(&h, "catalog").await;
+    publish_offering_to_primary(&h, "group-search", "Hedge trimming").await;
+
+    let (wasm, native) =
+        both_rpc(&h, "directory.search", json!({ "categories": ["agriculture"] })).await;
+    assert_eq!(wasm, native, "directory.search group parity");
+    assert_eq!(wasm["result"]["hits"].as_array().unwrap().len(), 1, "{wasm}");
 }

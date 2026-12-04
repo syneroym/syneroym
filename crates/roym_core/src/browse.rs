@@ -38,7 +38,7 @@ pub use output::{
     BrowseOutput, BrowseResult, ResultCheck, ResultThumb, SkippedCurrency, ThumbSource, Truncated,
 };
 pub use page::{MAX_ANSWER_BYTES, Matched, PageSelection, PagedResult, fill_page, page};
-pub use reads::reads;
+pub use reads::{category_clause_filter, reads};
 
 /// The most attribute filters one query may carry.
 pub const MAX_ATTRIBUTE_FILTERS: usize = 16;

@@ -20,8 +20,10 @@ use crate::{area::Area, intent, safety::PublicationLimits};
 /// `intent_id` in publication rows and moderation scopes. Version 8 stores
 /// envelopes with the intent record's kind and in-return terms, and refuses a
 /// want on import. Version 9 stores the shop name next to each publication, so
-/// the search index finds an offering by its owner's shop name.
-pub const DIRECTORY_SCHEMA_VERSION: u32 = 9;
+/// the search index finds an offering by its owner's shop name. Version 10
+/// adds the browse columns and projection to index rows and stores offering
+/// thumbnails.
+pub const DIRECTORY_SCHEMA_VERSION: u32 = 10;
 pub const MAX_SYNORG_NAME_LEN: usize = 128;
 pub const MAX_RULES_LEN: usize = 8192;
 pub const MAX_CONTACT_LEN: usize = 256;
