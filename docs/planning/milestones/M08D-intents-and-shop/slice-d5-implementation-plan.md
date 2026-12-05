@@ -5,7 +5,9 @@ who answers the questions in section 2.1. You do not have the planning
 conversation. This plan is meant to stand alone.*
 
 **Status: plan written, 2026-12-05, by Claude Opus 5.5 (Claude Code). No
-review yet. The owner has not answered section 2.1. The change docs record
+review yet. The owner answered section 2.1 on 2026-12-05: every
+recommendation, Q1 to Q9 (a) (see "Owner answers" in section 2.1). The
+change docs record
 the deviations this plan proposes (section 2.3), marked as "written with the
 D5 plan".**
 
@@ -30,7 +32,7 @@ about 2,300 lines of production code and about 2,200 lines of tests:
 | Hub, owner side (editor loads an offering, translation rows, link) | 600 | 500 |
 | Story 70 | 90 | — |
 
-This plan recommends two PRs (Q1): **D5a** (the node additions, every buyer
+The owner chose two PRs (Q1 (a)): **D5a** (the node additions, every buyer
 screen, both actions, the hook points, the unit, and the end of story 70,
 steps S1 to S7) and **D5b** (the owner's editor rows and the close-out of
 every change doc and living doc, steps S8 to S11).
@@ -349,6 +351,25 @@ both `gzip -9`, per slice. The main script is 95,358 bytes after D3b2
   ([`i18n.ts:28`](../../../../crates/roym_web/ui/src/i18n/i18n.ts#L28)).
   If a measurement passes a limit, stop and tell the owner.
 
+### Owner answers (recorded 2026-12-05)
+
+The owner accepted every recommendation:
+
+- Q1 (a): two PRs, D5a (steps S1 to S7) and D5b (steps S8 to S11).
+- Q2 (a): `directory.shop-browse` checks a shop's page on the buyer's node.
+- Q3 (a): the query field `intent_ids`, at most 32 ids.
+- Q4 (a): a "Search in" choice on the Directory tab.
+- Q5 (a): "Ask" names the variant in the enquiry's description.
+- Q6 (a): a find hit gains `price` and `unit`.
+- Q7 (a): the want display hook point moves to M08F.
+- Q8 (a): D5b does all four editor rows (:597, :601, :602, :710).
+- Q9 (a): the shop screens are one lazy chunk with a 12 KB (`gzip -9`)
+  limit; the main script keeps +5 KB for D5, and the Hindi catalog +1 KB
+  per PR.
+
+The decisions in section 5 follow these answers. The deviations in
+section 2.3 hold as written.
+
 ### 2.2 Points found while reading
 
 - **P1. The fill-in named M08A.** The plan request named milestone M08A
@@ -413,7 +434,7 @@ both `gzip -9`, per slice. The main script is 95,358 bytes after D3b2
 
 ### 2.3 Deviations written now
 
-Written with this plan, with no owner answers yet. Each goes into the doc
+Written with this plan; the owner's answers (above) keep each row. Each goes into the doc
 that owns its criterion:
 
 - roym-shop:
@@ -430,8 +451,8 @@ that owns its criterion:
 - roym-multilingual: **ML-26: the want display hook point moves to M08F**
   (Q7 (a)); **ML-9: a reader's view of the unit** (Q6 (a)).
 
-The owner answers each question before code starts. If an answer differs,
-the row changes with the answer.
+Each change doc records, below its rows, that the owner accepted the
+recommendations on 2026-12-05.
 
 ## 3. What D5 meets
 

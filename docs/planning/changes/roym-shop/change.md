@@ -387,7 +387,7 @@ Written while building D4b (2026-12-05), the directory side.
 - **SH-14: `ResultCheck` gains `membership: Option<MembershipVerdict>`.** Carrying each result's verified standing on `ResultCheck` lets `directory.browse-source` and `roymctl roym browse --directory` return and print the membership verdict per result alongside the envelope check without breaking `shop.browse` clients.
 - **Test layout splits to stay under 800 lines per file.** Directory query filter, facet, issuer, suspension, read-limit, and large-query contract tests live in `contract_browse_directory_queries.rs` alongside `contract_browse_directory.rs`, and the canned lying directory (`did:key:hLyingBrowse`) lives in `dual_build_parity/browse_canned.rs` instead of `trust_harness.rs`.
 
-Written with the D5 plan (2026-12-05, [slice-d5-implementation-plan.md](../../milestones/M08D-intents-and-shop/slice-d5-implementation-plan.md)). The owner has not answered that plan's questions yet; a row changes if its answer differs.
+Written with the D5 plan (2026-12-05, [slice-d5-implementation-plan.md](../../milestones/M08D-intents-and-shop/slice-d5-implementation-plan.md)). The owner's answers are below the rows.
 
 - **SH-14, SH-17: `directory.shop-browse` checks a shop's page on the buyer's node (D5 plan Q2 (a)).** A new local, owner-only method on `directory`, `{ shop_address, query }`, makes the same call as `directory.shop-call` with `shop.browse`, refuses an answer over 800 KiB or with more results than the page size (`shop-answer-too-large`), and runs `browse::check_result` on each result. It answers `{ answer, checks }`, the shape of `directory.browse-source` without membership. The Hub then runs no copy of the evaluator. `directory.shop-call` stays the transparent wrapper SH-17 describes.
 - **SH-11: the query gains `intent_ids` (D5 plan Q3 (a)).** At most 32 offering ids (`MAX_IN_VALUES`, the same number as `MAX_COLLECTION_INTENTS`), each a valid id, no repeats; checked first, error field `intent_ids`. Every read adds the id list, so facets count only those offerings, and the evaluator answers no match for an id outside it. The shop page reads one collection or the featured list in one call. A node that ignores the field answers a wider page; the check flags each extra result as not matching.
@@ -395,6 +395,8 @@ Written with the D5 plan (2026-12-05, [slice-d5-implementation-plan.md](../../mi
 - **SH-15, the Hub part: one lazy chunk and a "Search in" choice (D5 plan Q4 (a), Q9 (a)).** The shop page, offering page, filter panel and results list load the first time a person opens a shop or a directory browse. The Directory tab chooses between "All my directories" (`directory.find`, no filter panel) and one directory (`directory.browse-source`, with the panel). The Hub reads display fields only from an envelope whose check says verified and matching.
 - **SH-16: "Ask" names the variant in the enquiry's description (D5 plan Q5 (a)).** A plain enquiry has no variant field. The form fills the description with the offering title and the chosen variant's label; the person can change it. "Agree as listed" sends `as_listed.variant` as written.
 - **SH-6: a value of the wrong type shows as unknown.** The offering page shows an attribute value whose type does not match the taxonomy as its raw code and text, as an unknown attribute, the same as the evaluator treats it.
+
+The owner's answers to the D5 plan's questions (recorded 2026-12-05): Q1 to Q9 (a), each the plan's recommendation. The rows above hold as written.
 
 ## Close-out
 
