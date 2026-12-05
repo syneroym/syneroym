@@ -144,15 +144,15 @@ Both are within their limit. The growth is the shop panel, the related-listings 
 
 | Component | Before (bytes) | D4b after (bytes) | Change (bytes) | Limit |
 | --- | --- | --- | --- | --- |
-| `catalog` | 1,618,744 | 1,623,980 | +5,236 | +40 KB |
+| `catalog` | 1,618,744 | 1,625,340 | +6,596 | +40 KB |
 | `conversation` | 1,069,149 | 1,069,178 | +29 | +40 KB |
-| `directory` | 1,642,045 | 1,960,544 | +318,499 | +40 KB |
+| `directory` | 1,642,045 | 1,966,381 | +324,336 | +40 KB |
 | `profile` | 785,889 | 785,889 | 0 | +40 KB |
 | `scheduling` | 716,550 | 716,550 | 0 | +40 KB |
 | `transaction` | 2,976,047 | 2,976,047 | 0 | +40 KB |
 | `web` | 311,372 | 311,372 | 0 | +40 KB |
 
-`directory` is 277,539 bytes over the +40 KB limit (+19.4%), because it links the shared `roym_core::browse` module (serializer and deserializer for `directory.browse-source` plus `check_result`), `BrowseIndexRow`, and `roym_core::image::scan_thumbnail` for incoming thumbnail verification; no duplicate copy of a serde type was found, and the owner approved continuing after S10.
+`directory` is 283,376 bytes over the +40 KB limit (+19.8%), because it links the shared `roym_core::browse` module (serializer and deserializer for `directory.browse-source` plus `check_result`), `BrowseIndexRow`, and `roym_core::image::scan_thumbnail` for incoming thumbnail verification; no duplicate copy of a serde type was found, and the owner approved continuing after S10.
 
 Measured directory numbers in D4b:
 - Largest `BrowseIndexRow`: 49,754 bytes (`x 800 = 39,803,200` bytes).
