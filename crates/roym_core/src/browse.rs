@@ -58,7 +58,7 @@ pub const MAX_CURSOR_LEN: usize = 160;
 /// the worst call (result, facet and currency reads) stays under one second
 /// on the WASM build. It is a multiple of the shop's read page, so a read
 /// stops at the limit rather than after one more page.
-pub const SHOP_READ_LIMIT: usize = 100;
+pub const SHOP_READ_LIMIT: usize = 50;
 /// The most distinct offerings one directory browse read holds.
 pub const DIRECTORY_READ_LIMIT: usize = 200;
 /// The most index rows one directory browse read holds.

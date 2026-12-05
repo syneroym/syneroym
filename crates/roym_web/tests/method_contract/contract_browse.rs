@@ -451,9 +451,9 @@ async fn seed_fillers(h: &Harness, count: usize) {
 async fn shop_browse_without_a_filter_stops_at_the_read_limit_and_says_so() {
     let h = harness().await;
     seed_fillers(&h, SHOP_READ_LIMIT + 50).await;
-    let answer = browse_ok(&h, json!({ "page": { "size": 50 } })).await;
+    let answer = browse_ok(&h, json!({ "page": { "size": 20 } })).await;
     assert_eq!(answer["truncated"]["results"], true, "{answer}");
-    assert_eq!(answer["results"].as_array().unwrap().len(), 50);
+    assert_eq!(answer["results"].as_array().unwrap().len(), 20);
     assert!(answer["next_cursor"].is_string(), "{answer}");
 }
 
