@@ -155,7 +155,7 @@ Both are within their limit. The growth is the shop panel, the related-listings 
 `directory` is 283,376 bytes over the +40 KB limit (+19.8%), because it links the shared `roym_core::browse` module (serializer and deserializer for `directory.browse-source` plus `check_result`), `BrowseIndexRow`, and `roym_core::image::scan_thumbnail` for incoming thumbnail verification; no duplicate copy of a serde type was found, and the owner approved continuing after S10.
 
 Measured directory numbers in D4b:
-- Largest `BrowseIndexRow`: 49,754 bytes (`x 800 = 39,803,200` bytes).
+- Largest `BrowseIndexRow`: 60,527 bytes (`x 800 = 48,421,600` bytes).
 - Typical `BrowseResult` without thumbnail: 2,609 bytes; one `MembershipEvidence` entry in `issuers`: 2,350 bytes.
 - Largest `directory.browse` query (WASM + native contract test): 32 ms.
 - 50 offerings from 50 issuers via `directory.browse-source` on real nodes (`roym_browse_e2e.rs`): 229 ms, 240,325 bytes (under the 4 s bound and the 1,048,576-byte Hub route limit).

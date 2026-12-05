@@ -270,6 +270,14 @@ async fn directory_browse_filters_by_area() {
         publish(&h, gw["result"]["envelope"].as_str().unwrap()).await;
     }
 
+    let mut two_areas = full_offering_params("area-both", "Two Areas");
+    two_areas["location"]["service_area"] = json!([
+        { "kind": "named", "label": "Mumbai" },
+        { "kind": "named", "label": "Bengaluru" }
+    ]);
+    let (_, gw, _) = set_and_get(&h, two_areas).await;
+    publish(&h, gw["result"]["envelope"].as_str().unwrap()).await;
+
     let (bw, bn) = both_rpc(
         &h,
         "directory.browse",
@@ -277,7 +285,15 @@ async fn directory_browse_filters_by_area() {
     )
     .await;
     assert_eq!(bw, bn);
-    assert_eq!(titles(&bw["result"]), vec!["Bengaluru"]);
+    let results = bw["result"]["results"].as_array().unwrap();
+    let mut got_titles = titles(&bw["result"]);
+    got_titles.sort();
+    assert_eq!(got_titles, vec!["Bengaluru", "Two Areas"]);
+    let two_res = results
+        .iter()
+        .find(|r| r["envelope"].as_str().unwrap_or_default().contains("Two Areas"))
+        .unwrap();
+    assert_eq!(two_res["area_match"], json!({ "kind": "named", "label": "bengaluru" }));
 }
 
 async fn seed_directory_clones(

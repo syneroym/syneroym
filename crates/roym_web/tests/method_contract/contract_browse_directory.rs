@@ -365,7 +365,7 @@ async fn a_standing_change_keeps_the_browse_columns() {
         &h,
         "member.suspend",
         json!({
-            "member_did": super::helpers::owner_did(),
+            "member_did": owner_did(),
             "rule": "conduct",
             "reason": "check"
         }),
@@ -430,7 +430,8 @@ async fn reindex_fills_the_new_columns() {
     let env = gw["result"]["envelope"].as_str().unwrap().to_string();
     publish(&h, json!({ "envelope": env })).await;
 
-    // Strip the browse columns from `search_index` to simulate a pre-reindex row.
+    // Strip the browse projection and browse columns from `search_index` to
+    // simulate a row written before schema version 10.
     let key = format!("{id}#0");
     for (storage, ks) in [(&h.wasm_storage, &h.wasm_ks), (&h.native_storage, &h.native_ks)] {
         let db = storage.open_service_db(&did_for_service("directory"), ks).await.unwrap();
@@ -438,8 +439,10 @@ async fn reindex_fills_the_new_columns() {
         let mut val: Value = serde_json::from_slice(&row.payload).unwrap();
         if let Some(obj) = val.as_object_mut() {
             obj.remove("browse");
-            obj.remove("attributes");
-            obj.remove("price_minor");
+            obj.remove("attr_tokens");
+            obj.remove("price_currency");
+            obj.remove("price_min_minor");
+            obj.remove("price_max_minor");
         }
         let write =
             RecordWriteValue { id: key.clone(), payload: serde_json::to_vec(&val).unwrap() };
@@ -505,4 +508,20 @@ async fn browse_source_checks_each_result() {
     assert_eq!(checks[2]["matches_query"], false, "wrong category: {}", checks[2]);
     assert_eq!(checks[3]["verified"], true, "{}", checks[3]);
     assert_eq!(checks[3]["membership"]["state"], "expired", "lapsed member: {}", checks[3]);
+
+    // A source returning more results than the asked page size is refused before
+    // checking.
+    let (over_w, over_n) = both_rpc(
+        &h,
+        "directory.browse-source",
+        json!({
+            "source": "did:key:hLyingBrowse",
+            "query": { "category": "clothing", "page": { "size": 3 } }
+        }),
+    )
+    .await;
+    assert_eq!(over_w, over_n);
+    assert_eq!(over_w["error"]["code"], -32602, "{over_w}");
+    assert_eq!(over_w["error"]["data"]["code"], "source-answer-too-large", "{over_w}");
+    assert_eq!(over_w["error"]["data"]["reason"], "results", "{over_w}");
 }

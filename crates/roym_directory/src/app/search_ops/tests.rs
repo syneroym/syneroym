@@ -1,19 +1,21 @@
 use syneroym_roym_core::{
-    area::Area,
+    area::{Area, MAX_NAMED_LABEL_LEN},
     deal::{ExtensionRef, LocalText},
     directory::SearchQuery,
     image::{ImageRef, MediaType},
     intent::{
         AcceptEntry, Acceptance, AddressDisclosure, AttributeValue, DEFAULT_INSTANT_CAP,
-        IntentKind, IntentPayload, IntentStatus, IntentTranslation, LocationTerms, PaymentModel,
-        Price, ServiceLocation, Variant,
+        IntentKind, IntentPayload, IntentStatus, IntentTranslation, LocationTerms, MAX_CATEGORIES,
+        MAX_CATEGORY_LEN, MAX_SUMMARY_LEN, MAX_TITLE_LEN, PaymentModel, Price, ServiceLocation,
+        Variant,
         attributes::{
             AttributeScalar, MAX_ATTRIBUTE_VALUE_LEN, MAX_ATTRIBUTES, MAX_VARIANT_ATTRIBUTES,
         },
         derive_intent_id,
         variants::MAX_VARIANTS,
     },
-    lang::LangTag,
+    lang::{LangTag, MAX_TRANSLATIONS},
+    storefront::MAX_SHOP_NAME_LEN,
     taxonomy,
 };
 
@@ -181,11 +183,31 @@ fn browse_index_row_serializes_with_slim_search_index_compatibility() {
 #[test]
 fn measure_largest_index_row() {
     let mut payload = sample_payload();
-    payload.summary = "x".repeat(2_000);
-    payload.categories = (0..8).map(|i| format!("cat-{i:02}")).collect();
+    payload.title = "t".repeat(MAX_TITLE_LEN);
+    payload.summary = "x".repeat(MAX_SUMMARY_LEN);
+    payload.translations = ["en", "ta", "bn", "mr"]
+        .into_iter()
+        .take(MAX_TRANSLATIONS)
+        .map(|tag| IntentTranslation {
+            lang: LangTag::parse(tag).unwrap(),
+            title: "t".repeat(MAX_TITLE_LEN),
+            summary: "x".repeat(MAX_SUMMARY_LEN),
+            includes: None,
+            excludes: None,
+            prerequisites: None,
+        })
+        .collect();
+    payload.categories = (0..MAX_CATEGORIES)
+        .map(|i| format!("{i:02}-{}", "c".repeat(MAX_CATEGORY_LEN - 3)))
+        .collect();
     payload.location = Some(LocationTerms {
         where_: ServiceLocation::AtGiver,
-        service_area: vec![Area::Named { label: "City".to_string(), code: None }],
+        service_area: (0..8)
+            .map(|i| Area::Named {
+                label: format!("l{i}-{}", "a".repeat(MAX_NAMED_LABEL_LEN - 3)),
+                code: None,
+            })
+            .collect(),
         address_disclosure: AddressDisclosure::OnAgreement,
     });
     payload.images = vec![ImageRef {
@@ -222,9 +244,17 @@ fn measure_largest_index_row() {
             sku: None,
         })
         .collect();
-    let rows =
-        build_index_rows(&payload, "rec_large", "did:key:zIssuer", 10, 20, Some("Shop"), (1, 999));
+    let shop_name = "s".repeat(MAX_SHOP_NAME_LEN);
+    let rows = build_index_rows(
+        &payload,
+        "rec_large",
+        "did:key:zIssuer",
+        10,
+        20,
+        Some(&shop_name),
+        (1, 999),
+    );
     let len = serde_json::to_vec(&rows[0]).unwrap().len();
     eprintln!("largest BrowseIndexRow: {len} bytes (x 800 = {} bytes)", len * 800);
-    assert!(len > 0);
+    assert!(len > 55_000 && len <= 65_536, "unexpected largest BrowseIndexRow size: {len} bytes");
 }
