@@ -653,6 +653,10 @@ Written when the D4 plan was written (2026-12-04, [slice-d4-implementation-plan.
 
 The owner's answers to the D4 plan's questions (recorded 2026-12-04): Q1, Q2, Q4 and Q5 (a), with plan review changes; Q3 (a); Q6 (a) except the shop read limit, which a measurement sets; Q7 (a); Q8 (a). The rows above follow these answers.
 
+Written with the D5 plan (2026-12-05, [slice-d5-implementation-plan.md](../../milestones/M08D-intents-and-shop/slice-d5-implementation-plan.md)). The owner has not answered that plan's questions yet.
+
+- **Names: one new `directory` method, `directory.shop-browse`** (local, owner-only; D5 plan Q2 (a)). It is not in `directory`'s admit table, so another node gets `-32013`.
+
 ## Close-out
 
 Before merge of D5, update the living docs so they describe the result, then set `status: done` and fill in `living-docs-touched`. Expected changes:
