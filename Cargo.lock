@@ -8097,6 +8097,7 @@ dependencies = [
  "hyper 1.13.0",
  "hyper-util",
  "iroh",
+ "iroh-relay",
  "metrics 0.23.1",
  "mime_guess",
  "p256",

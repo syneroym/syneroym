@@ -1,6 +1,7 @@
 use std::{net::SocketAddr, time::Duration};
 
 use iroh::{Endpoint, RelayMap, RelayMode, RelayUrl};
+use iroh_relay::server::{RelayConfig as ServerRelayConfig, Server, ServerConfig};
 use tokio::{net::TcpListener, time};
 
 use super::{HomeRelay, HomeRelayError};
@@ -125,4 +126,37 @@ async fn endpoint_addr_id_matches_endpoint_id() {
     let ep = bind_empty().await;
     let handle = HomeRelay::new(ep.clone(), Duration::from_secs(1));
     assert_eq!(handle.endpoint_addr().id, ep.id());
+}
+
+async fn spawn_relay() -> (Server, RelayUrl) {
+    let mut relay_config = ServerRelayConfig::new(SocketAddr::from(([127, 0, 0, 1], 0)));
+    relay_config.key_cache_capacity = Some(1024);
+    let mut server_config = ServerConfig::default();
+    server_config.relay = Some(relay_config);
+    let server = Server::spawn(server_config).await.unwrap();
+    let http_addr = server.http_addr().unwrap();
+    let url: RelayUrl = format!("http://{http_addr}").parse().unwrap();
+    (server, url)
+}
+
+#[tokio::test]
+async fn failed_switch_rolls_back_and_waits_for_old_relay_confirmation() {
+    let (_relay, r1) = spawn_relay().await;
+    let (_dead_listener, dead) = dead_relay().await;
+    let ep = bind_empty().await;
+    let handle = HomeRelay::new(ep.clone(), Duration::from_secs(5));
+
+    handle.set(r1.clone()).await.unwrap();
+    assert_eq!(handle.current_url(), Some(r1.clone()));
+
+    let res = handle.set(dead).await;
+    assert!(matches!(res, Err(HomeRelayError::NotConfirmed { .. })));
+
+    // Callers read the restored relay immediately once `set` returns.
+    let relays: Vec<RelayUrl> = ep.addr().relay_urls().cloned().collect();
+    assert_eq!(relays, vec![r1.clone()]);
+    assert_eq!(handle.in_map().await, Some(r1.clone()));
+    assert_eq!(handle.current_url(), Some(r1));
+
+    ep.close().await;
 }
