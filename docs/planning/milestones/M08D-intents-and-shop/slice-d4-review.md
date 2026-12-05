@@ -647,9 +647,11 @@ Reviewed at `9ec6dcff` (the head of `feat/m08d-d4b-browse-query-directory-side`,
 **Summary of the confirm check:** R22 to R30 are confirmed fixed. 2 new items: R31 and R32 (minor, both docs).
 **Open now: 2 (0 blocker, 0 major, 2 minor).**
 
-Owner decisions that are open and are not findings:
-- `SHOP_READ_LIMIT = 50`. The R22 status says "per owner decision", and the PR text asks the owner to confirm it. I found no owner comment in PR #415. What the owner confirms: when more than 50 active offerings pass the SQL part of a query (no category, no `eq`/`in` attribute filter and no price filter, or text only), a shop browse sees only the first 50 rows in intent-id order, which is a fixed hash order. `newest` sorts only those 50, and `truncated.results` says so. At page size 50 the answer then has no `next_cursor`.
-- The `directory` size excess (+324,336 bytes, 283,376 over the +40 KB limit) still has only "the owner approved continuing after S10".
+**Owner answers (2026-12-05, given in this review session):**
+- **`SHOP_READ_LIMIT = 50`: accepted.** The owner accepts what it means: when more than 50 active offerings pass the SQL part of a query (no category, no `eq`/`in` attribute filter and no price filter, or text only), a shop browse sees only the first 50 rows in intent-id order, which is a fixed hash order. `newest` sorts only those 50, and `truncated.results` says so. At page size 50 the answer then has no `next_cursor`.
+- **The `directory` size excess: accepted.** +324,336 bytes (1,642,045 to 1,966,381), 283,376 over the +40 KB limit.
+- **The 1-second bound, if CI fails.** The CI run at `9ec6dcff` was cancelled by the push of this review before its test jobs finished, so CI has not yet run the 1-second test on this head. The owner's rule: if `shop_browse_of_the_read_limit_of_large_offerings_answers_inside_the_call_limit` fails on CI because the worst call takes more than 1 second, loosen the bound instead of lowering the limit again. Loosen it only as far as CI needs, and at most to the 2-second call (`DEFAULT_SOURCE_TIMEOUT_MS`). Then record the CI time, the new bound and this owner answer in both SH-12 rows of the shop change doc (line 376, together with R31, and line 385). If CI passes at 1 second, nothing changes.
+- The fix author records the first two answers in PR #415, which asks for them, and in the two D4b deviation rows of the shop change doc (the size row at line 384 still says only "the owner approved continuing after S10").
 
 ### Items confirmed fixed
 
