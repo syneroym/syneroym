@@ -542,7 +542,93 @@ Reviewed at `43e2bea2` (the head of `feat/m08d-d4a-browse-query-shop-side`, PR #
 
 ### New items
 
-- [ ] **R21 — minor.** *Where:* the SH-12 Test cell in [roym-shop/change.md:86](../../changes/roym-shop/change.md) (it lists `a_row_saved_before_the_browse_columns_still_loads`).
+- [x] **R21 — minor.** *Where:* the SH-12 Test cell in [roym-shop/change.md:86](../../changes/roym-shop/change.md) (it lists `a_row_saved_before_the_browse_columns_still_loads`).
   *Problem:* Fix round 4 deleted that test, but the shop change still names it as SH-12 evidence. The IN-17 cell was updated; this one was missed.
   *Failure case:* None for a user. A reader looks for a test that does not exist.
   *Fix:* Replace the name with `an_intents_row_without_a_browse_row_is_not_listed` in the SH-12 cell.
+  *Status:* Fixed (e2eddab9, on the D4b branch). Confirmed in the D4b code review round 1 below.
+
+## Code review round 1 (D4b) — Claude Opus 5.5, 2026-12-05
+
+Reviewed at `37ea0ab1` (the head of `feat/m08d-d4b-browse-query-directory-side`, PR #415, draft). The focus is part D4b, the directory side (plan steps S7 to S12). The diff is `origin/main...HEAD`: 14 commits (5 code, 1 test, 1 story, 1 dependency update, 1 router fix, 5 docs). Checkout: the main checkout, not a worktree; `git pull` said "Already up to date". The code was written by Gemini 3.8 Flash. The rounds above are the D4a rounds; their last open item, R21, is confirmed fixed below. I did not change code, and I did not run the full suite or `mise run verify`.
+
+**CI.** Run [47481783331](https://github.com/syneroym/syneroym/actions/runs/47481783331) at `37ea0ab1` **passes**: "Lints, licenses & checks", "Playwright E2E" (story 70's `--directory` step included), "Test 1/6" to "Test 6/6" and the CLA check.
+
+**Targeted runs** (after `mise run build:roym`, which passed, so no test skipped for missing WASM): `cargo nextest run -p syneroym-roym-web --test method_contract browse_directory`: 20 passed (11 in `contract_browse_directory.rs`, 9 in `contract_browse_directory_queries.rs`); `--test method_contract shapes_directory contract::`: 25 passed; `--test dual_build_parity browse scenario_118`: 11 passed (scenarios 319 to 328 and 118); `-p syneroym-roym-directory -p roymctl`: 266 passed. These match the test files and the status row (`roym_browse_e2e` has 4 tests). One check by a temporary test change (undone with `git checkout`; the tree was clean after): with only the `obj.remove("browse")` line of `reindex_fills_the_new_columns` turned off, the test **fails** at "stale index row must miss before reindex" (R24).
+
+**Summary:** 0 blocker, 2 major, 7 minor. **9 open.** R21 is confirmed fixed.
+
+Owner decisions that are open and are not findings: `directory` grew +324,336 bytes (283,376 over the +40 KB limit). task.md and the PR say "the owner approved continuing after S10". That is not yet the owner accepting the excess, which D4a asked for in its PR. The owner should accept it, or ask for a smaller `directory`, in PR #415. R22 and R23 also need an owner answer.
+
+### Items confirmed fixed
+
+- **R21: fixed (e2eddab9).** The SH-12 Test cell names `an_intents_row_without_a_browse_row_is_not_listed`, and the deleted test name is gone from the shop change.
+
+### What was checked and found correct
+
+- **One outbound call (D-D4-9, S7).** `remote_call::call_remote` holds the one `host.call(CallTarget::Service(..))` with the 2-second limit. `probe_info`, `publish_to_source`, `shop_call` and `browse_source` use it, with the same `idempotent` flags as before. `shop_call` keeps its error code, message and cap check; the cap check moved to `check_answer_cap` with the same `data` shape. `cap_check_accepts_at_limit_and_refuses_one_byte_over` covers the edge.
+- **Index rows and category groups (D-D4-6 item 4, D-D4-7, S8).** `BrowseIndexRow` holds every `SearchIndexRow` field, the flattened `BrowseColumns` and `browse: BrowseItem`. `build_index_rows` fills it, and `rewrite_listed_windows` reads and writes it (P22); `a_standing_change_keeps_the_browse_columns` would fail with the slim type. `directory.search` still reads `SearchIndexRow`, keeps its page size of 500 and its old truncation rule (`max_rows: None`), and builds each category as its own clause, a group as one `$or` (`category_clause_filter`). The geometric and named-area clauses and the text clause moved to `area_and_text_clauses` unchanged, with their comment. `DIRECTORY_SCHEMA_VERSION` is 10 with one sentence.
+- **The thumbnail (D-D4-8, S9).** `validate_thumbnail` runs after the withdraw return and before the first write (`check_rate_limit`, `record_publication_and_prune`). The order of its checks gives `no-image`, `too-large` (encoded length, then decoded length), `hash`, `type` (any walk failure, then not JPEG). A PNG whose hash matches is refused with `type`. The keep rule: a publish with no thumbnail keeps the stored row only when `images[0].thumb_hash` equals the stored hash, else deletes it. Withdraw, unpublish, the time prune and `import` delete rows. `get_data` reads with no schema write and checks the hash. `publish_to_source` reads the first thumbnail with `intent.image-get` (base64url, one part, `done`) and sends none when the read fails.
+- **`directory.browse` (D-D4-6, S10).** The order is `check`, `kind: want` (empty page, before the taxonomy), the taxonomy, `ensure_search_index` and the prune, as `search` does. The result, facet and currency reads go through `refine_by_offering`, `standing_by_issuer` and `listed`, so a suspended member's offering is never in an answer (`directory_browse_leaves_out_a_suspended_member`). A read stops at 200 offerings or 800 rows, and `truncated` uses `Pages::is_done`, so a read that ends exactly at the limit is not flagged. The second read of the page keeps a result only when the publication row has the same `intent_id` and `record_id`. `fill_directory_page` adds each issuer's evidence once and counts it in the byte cut.
+- **`directory.browse-source` (D-D4-9).** The input refuses unknown fields; the source must be a `did:key` of at most `MAX_SHOP_ADDRESS_LEN` bytes; the query is checked before the call; the codes `source-unreachable` (-32603) and `source-answer-too-large` (-32602) are as planned. Each result: the envelope's signature, `check_result` on the verified payload, and `membership::evaluate` with the source row's pinned issuer and the payload's categories and areas, the same inputs as `membership_of`. A source with no pinned issuer gives `unknown (issuer-not-pinned)`, never `valid`.
+- **Access control.** `directory.browse` is `Open` in `WIRE_REACHABLE`; `directory.browse-source` is not in the table, so it stays local and owner-only. `WIRE_REACHABLE_DIRECTORY_VERBS`, scenario 118 and the `api.rs` comment name the verbs with no number (P11). The method table count asserts pass.
+- **Both builds.** Every new contract row and parity scenario compares the WASM and native builds and passed.
+- **`roymctl` and story 70 (D-D4-10, S11).** `--shop` and `--directory` conflict; `--directory` calls `directory.browse-source` and prints the node's checks with the membership verdict. Story 70 checks the title, the facet, `picture: directory` and `membership: valid`.
+- **Rules.** No planning id or size note in any added code line, comment or test name; no new `mod.rs`; every changed file is under 800 lines; no port literal in the new two-node tests.
+- **Backlog and living docs.** The backlog moves the group-search row and the `SearchQuery` row to "Recently resolved", adds the directory read-limit row and the thumbnail-backup row, and adds `directory.browse` and the thumbnail to the rate-limit and storage rows. AGENTS.md, the requirements spec's `Open` list, the developer guide's codes table and `roymctl` section, TERMINOLOGY.md and demo.md describe D4b, except the place in R27.
+
+### New items
+
+- [ ] **R22 — major.** *Where:* [roym_browse_e2e.rs:265](../../../../crates/substrate/tests/roym_browse_e2e.rs#L265) (`elapsed <= DEFAULT_SOURCE_TIMEOUT_MS`); the D4b deviation row "SH-12, SH-13 performance & call limit alignment" in [roym-shop/change.md:385](../../changes/roym-shop/change.md); the D4a row at [roym-shop/change.md:356](../../changes/roym-shop/change.md).
+  *Problem:* The measurement test of `shop.browse` now allows the whole 2-second call. D-D4-5 sets the bound at 1 second, "half of the 2-second call, which leaves room for the network", and says: "If it does not fit, lower the limit until it does". The owner confirmed the read limit of 100 against the 1-second bound. The PR says `main` CI took 1.252 s, so the limit did not fit, and the gate was loosened instead of the limit being lowered. Line 356 still says 1 second, so the two SH-12 rows now disagree.
+  *Failure case:* The guest part of the worst call takes 1.6 s on a slow node. The test passes. A real buyer's call adds the network time, passes 2 s and answers `shop-unreachable` for a shop that is online. The "measured" read limit no longer proves the call fits.
+  *Fix:* Put the 1-second bound back and lower `SHOP_READ_LIMIT` (for example to 50, a multiple of the page) until the test passes on CI; record the new time and limit in SH-12 and ask the owner to confirm. Or, if the owner wants to keep 100, the owner accepts in PR #415 a bound with no network margin, and both SH-12 rows say the same thing.
+  *Status:* Open
+
+- [ ] **R23 — major.** *Where:* commit `3f7c6ad1` (`cargo update` of the whole workspace, [Cargo.toml:167](../../../../Cargo.toml) `rustls` from `ring` to `aws-lc-rs`, and the provider in [net_iroh.rs:149](../../../../crates/router/src/net_iroh.rs#L149), [config.rs:177](../../../../crates/coordinator_iroh/src/config.rs#L177), both `main.rs` files and 67 test files); commit `23e2fed7` ([home_relay.rs:137](../../../../crates/router/src/home_relay.rs#L137)).
+  *Problem:* The D4b PR changes the TLS crypto library of every node, moves `iroh` to 1.6.0 and `wasmtime` to 48.0.11, and changes how the router rolls back a failed home-relay switch. None of this is in the plan, a change doc, a deviation row or the backlog. Commit `3f7c6ad1` has no body. The PR says the reason is that `ring` is deprecated, but `ring` is still built: `cargo tree -i ring` shows `iroh 1.6.0` → `noq-proto` → `ring`. So every node now links two crypto libraries. The home-relay change has no new test.
+  *Failure case:* A reviewer of the directory browse slice approves a TLS provider change without a written reason. If the home-relay rollback regresses (for example the wait never confirms), no test fails. Reverting D4b for a browse bug would also revert the `wasmtime` security fixes.
+  *Fix:* Move the dependency update, the provider switch and the router fix to their own PR, each with a commit body that says why. Add a unit test for the rollback path in `home_relay/tests.rs` (iroh clears the old relay, then the wait confirms it). State that `ring` stays through `iroh`, or keep `ring` until `iroh` drops it. If the owner wants them in this PR, record that in PR #415.
+  *Status:* Open
+
+- [ ] **R24 — minor.** *Where:* [contract_browse_directory.rs:433](../../../../crates/roym_web/tests/method_contract/contract_browse_directory.rs#L433) (`reindex_fills_the_new_columns`).
+  *Problem:* The comment says the test strips the browse columns. It removes `browse`, `attributes` and `price_minor`. The row has no `attributes` or `price_minor` keys; the columns are `categories`, `attr_tokens`, `price_currency`, `price_min_minor` and `price_max_minor`. The row misses before the reindex only because a row with no `browse` field no longer parses as `BrowseIndexRow`. My temporary change proves it: without the `browse` removal, the "must miss before reindex" assertion fails.
+  *Failure case:* None for a user. The test claims to check the case "a row with old columns" and does not; a `reindex` that rebuilt `browse` but not the columns would only be caught by the second query by chance.
+  *Fix:* Remove the real column keys (`attr_tokens`, `price_currency`, `price_min_minor`, `price_max_minor`) and `browse`, as a row written before version 10 has none of them, and fix the comment.
+  *Status:* Open
+
+- [ ] **R25 — minor.** *Where:* [page.rs:71 to 117](../../../../crates/roym_core/src/browse/page.rs#L71), `fill_page` and the new `fill_directory_page`; the overhead at [page.rs:99](../../../../crates/roym_core/src/browse/page.rs#L99).
+  *Problem:* The move to `fill_directory_page` deleted three "why" comments of D4a: that the fixed part is measured once because serializing the growing answer is quadratic; that one byte of slack covers the comma and the brackets; and that the first result always fits, so it is kept. The new code adds the numbers 14 and 4 with no comment. The first is 2 bytes short: `,"issuers":{` plus `}` plus the key's quotes and colon is 16 bytes.
+  *Failure case:* None today: the 2,048-byte frame covers 2 bytes. A later reader cannot tell why the loop measures as it does, or what 14 and 4 count, and may "fix" one of them.
+  *Fix:* Put the three comments back where their code still is. Name the two overheads as constants with a comment that spells the bytes they count, and make the first 16.
+  *Status:* Open
+
+- [ ] **R26 — minor.** *Where:* [browse_ops.rs:370](../../../../crates/roym_directory/src/app/browse_ops.rs#L370) (`browse_source` checks every result of the answer).
+  *Problem:* `directory.browse-source` runs a signature check and `membership::evaluate` (up to about 20 signature checks) for every result the source sends. Nothing limits the count to the query's page size (at most 50). The plan sized the guest's 5-second budget on 50 results (P25).
+  *Failure case:* A broken or hostile directory answers 600 small results under 819,200 bytes, all from one issuer with 4 credentials and 8 decisions. The buyer's node runs about 12,000 signature checks, the guest call passes 5 seconds, and the owner sees a time-out instead of "this source answered badly".
+  *Fix:* Before any check, refuse an answer with more results than `query.page.size` (or the default size), for example with `source-answer-too-large` and `data.reason: "results"`. Add the case to the canned lying directory.
+  *Status:* Open
+
+- [ ] **R27 — minor.** *Where:* [system-architecture.md:923](../../../system-architecture.md) ("stores the first image's thumbnail (at most 32 KB JPEG) in `thumbnails` when answering `directory.browse`").
+  *Problem:* The directory stores the thumbnail when `directory.publish` brings it, after the checks of SH-4. `directory.browse` only serves the stored copy when the query has `thumbnails: true`.
+  *Failure case:* A developer looks for the write in the browse path, or thinks a browse writes data on an anonymous call.
+  *Fix:* Say: the directory stores the thumbnail that `directory.publish` brings (a JPEG of at most 32,768 bytes that hashes to `images[0].thumb_hash`), and `directory.browse` serves it when asked.
+  *Status:* Open
+
+- [ ] **R28 — minor.** *Where:* [search_ops/tests.rs:182](../../../../crates/roym_directory/src/app/search_ops/tests.rs#L182) (`measure_largest_index_row`); the number 49,754 in [task.md](task.md) section 1 and the PR text.
+  *Problem:* The test is meant to build the largest index row (S8, P22), but it has no translations (`MAX_TRANSLATIONS` is 4, each with a title of up to 160 bytes and a summary of up to 2,048 bytes, all copied into `text`), a short title, short category codes and one short named area. So the recorded size is too small by at least about 9 KB per row, about 7 MB for an 800-row read. The test asserts only `len > 0`, so it can never fail.
+  *Failure case:* The owner judges the guest memory of a directory read on 39.8 MB when the real worst case is near 47 MB, and more with a large area.
+  *Fix:* Add four full translations, a full title, the longest category codes and the largest area the save rules allow; record the new number in task.md and the PR. Assert an upper bound (so the test fails when the row grows), or say in the PR that it only prints.
+  *Status:* Open
+
+- [ ] **R29 — minor.** *Where:* [contract_browse_directory_queries.rs:261](../../../../crates/roym_web/tests/method_contract/contract_browse_directory_queries.rs#L261) (`directory_browse_filters_by_area`); the PR #415 "Testing" section.
+  *Problem:* Plan section 7.1 says `directory_browse_filters_by_area` publishes "one offering published with two areas" and checks that it "appears once". The test publishes two offerings with one area each, so the merge of several index rows into one result is not tested at the contract level. Plan section 7.2 also asks for one run per new test file that fails before the code exists, recorded in the PR text. The PR has none.
+  *Failure case:* A change that lists an offering once per area passes every contract row.
+  *Fix:* Add an offering with two named areas, one matching, and check one result with the right `area_match`. Record a failing-first run for each new test file in the PR, or say why one is missing.
+  *Status:* Open
+
+- [ ] **R30 — minor.** *Where:* [browse_ops.rs:220](../../../../crates/roym_directory/src/app/browse_ops.rs#L220) (`load_publications`) and [intent_ops.rs:96](../../../../crates/roym_catalog/src/app/intent_ops.rs#L96) (`intent_states`); [browse.rs:219 to 246](../../../../apps/roymctl/src/commands/roym/browse.rs#L219) (two `session::rpc_call` arms); [intent_ops.rs:106](../../../../crates/roym_catalog/src/app/intent_ops.rs#L106) (`paging::Pages::new`); [search_ops.rs:504](../../../../crates/roym_directory/src/app/search_ops.rs#L504) (`std::slice::from_ref`); [contract_browse_directory.rs:368](../../../../crates/roym_web/tests/method_contract/contract_browse_directory.rs#L368) (`super::helpers::owner_did()`, already imported).
+  *Problem:* The two batch readers are the same loop as `paging::query_all_typed` plus a `CollectionNotFound` arm; only the page size differs, and 50 ids fit the default page of 500. The two `roymctl` arms differ only in the method and the params. The other three lines break the import rules (types by `use`, no inline paths with several `::`).
+  *Failure case:* None for a user. Two more copies of one helper to keep in step, which is what the duplication rule is for.
+  *Fix:* Call `paging::query_all_typed` with the `$in` filter and map `CollectionNotFound` to an empty map in both places (or add one shared helper in `paging`). Build `(method, params)` in the `match` and make one `rpc_call`. Import `Pages` and `slice`, and use the imported `owner_did`.
+  *Status:* Open
