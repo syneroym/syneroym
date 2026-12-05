@@ -182,15 +182,18 @@ test('Roym shop story: Bob adds a photo and Alice sees it', async ({ browser, pa
   }
 });
 
-test('Roym shop story, terminal: Alice browses Bob\'s shop with roymctl', async ({ page }) => {
+test("Roym shop story, terminal: Alice browses Bob's shop and directory with roymctl", async ({
+  page,
+}) => {
   test.skip(!listingId, 'the listing test above did not run');
   const env = readDemoEnv();
   const need = (key: string) => requireEnv(env, key, SCRIPT);
   const bobShop = need('BOB_SHOP_ADDR');
+  const bobDir = need('BOB_DIRECTORY_DID');
   const aliceHost = hubHost(need('ALICE_HUB_URL'));
   const aliceGateway = `http://127.0.0.1:${need('S1_GW')}`;
 
-  await step(page, "Alice's terminal: browse Bob's shop with roymctl", async () => {
+  await step(page, "Alice's terminal: browse Bob's shop and directory with roymctl", async () => {
     const output = roymctlAs(env, 'S1', [
       'roym',
       'browse',
@@ -206,6 +209,25 @@ test('Roym shop story, terminal: Alice browses Bob\'s shop with roymctl', async 
     console.log(output);
     expect(output).toContain(listingTitle);
     expect(output).toContain('fabric: cotton (1)');
+
+    const dirOutput = roymctlAs(env, 'S1', [
+      'roym',
+      'browse',
+      '--directory',
+      bobDir,
+      '--category',
+      'clothing',
+      '--thumbnails',
+      '--gateway-url',
+      aliceGateway,
+      '--host',
+      aliceHost,
+    ]);
+    console.log(dirOutput);
+    expect(dirOutput).toContain(listingTitle);
+    expect(dirOutput).toContain('fabric: cotton (1)');
+    expect(dirOutput).toContain('picture: directory');
+    expect(dirOutput).toContain('membership: valid');
   });
 });
 
