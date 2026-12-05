@@ -9,6 +9,7 @@
 //! verified.
 
 pub mod backup;
+pub mod browse_ops;
 pub mod client_find;
 pub mod client_runs;
 pub mod client_sources;

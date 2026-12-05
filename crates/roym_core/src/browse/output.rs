@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     browse::{Facets, ItemPrice},
     directory::AreaMatch,
-    membership::MembershipEvidence,
+    membership::{MembershipEvidence, MembershipVerdict},
 };
 
 /// One browse call's answer.
@@ -92,6 +92,10 @@ pub struct ResultCheck {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variant_ids: Vec<String>,
     pub thumb_ok: bool,
+    /// This node's own membership verdict from the directory's signed
+    /// evidence. Absent for a shop browse.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub membership: Option<MembershipVerdict>,
 }
 
 impl ResultCheck {
@@ -107,6 +111,7 @@ impl ResultCheck {
             matches_query: false,
             variant_ids: Vec::new(),
             thumb_ok: false,
+            membership: None,
         }
     }
 }

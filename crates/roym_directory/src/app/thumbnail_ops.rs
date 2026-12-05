@@ -18,7 +18,7 @@ use syneroym_roym_core::{
     intent::IntentPayload,
 };
 
-use super::{THUMBNAILS, ensure_coll, idx, put_json};
+use super::{THUMBNAILS, ensure_coll, get_json, idx, put_json};
 
 const MAX_THUMB_B64_LEN: usize = (MAX_THUMB_BYTES as usize * 4).div_ceil(3);
 
@@ -85,6 +85,17 @@ async fn load_row<H: AppHost>(host: &H, intent_id: &str) -> Result<Option<Thumbn
         Some(r) => serde_json::from_slice(&r.payload).map(Some).map_err(|e| e.to_string()),
         None => Ok(None),
     }
+}
+
+/// Reads stored thumbnail bytes when `hash` still matches. A missing
+/// collection or row means no stored copy, with no schema write.
+pub(in crate::app) async fn get_data<H: AppHost>(
+    host: &H,
+    intent_id: &str,
+    expected_hash: &str,
+) -> Option<String> {
+    let row = get_json::<H, ThumbnailRow>(host, THUMBNAILS, intent_id).await.ok().flatten()?;
+    (row.hash == expected_hash).then_some(row.data)
 }
 
 /// Stores a newly sent thumbnail, or keeps the stored one when a publish

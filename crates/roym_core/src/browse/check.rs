@@ -50,6 +50,7 @@ pub fn check_result(
         matches_query,
         variant_ids,
         thumb_ok: thumb_ok(payload, result),
+        membership: None,
     }
 }
 

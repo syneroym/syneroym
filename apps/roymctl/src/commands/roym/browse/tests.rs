@@ -7,14 +7,15 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    BrowseArgs, BrowseSortArg, Rpc, build_query, handle_browse_reply, print_browse_reply,
-    print_checked_reply,
+    BrowseArgs, BrowseSortArg, Rpc, build_query, handle_browse_reply, handle_directory_reply,
+    print_browse_reply, print_checked_reply,
 };
 use crate::DEFAULT_GATEWAY_URL;
 
 fn args() -> BrowseArgs {
     BrowseArgs {
         shop: Some("did:key:zShop".to_string()),
+        directory: None,
         category: None,
         attr: Vec::new(),
         attr_in: Vec::new(),
@@ -123,6 +124,7 @@ fn check(title: &str) -> ResultCheck {
         matches_query: true,
         variant_ids: vec!["m".to_string()],
         thumb_ok: true,
+        membership: None,
     }
 }
 
@@ -281,4 +283,45 @@ fn a_text_value_keeps_its_bytes() {
     args.attr = vec!["fabric=कॉटन".to_string()];
     let query = build_query(&args).unwrap();
     assert_eq!(query["attributes"][0]["value"], json!("कॉटन"));
+}
+
+#[test]
+fn directory_reply_prints_membership_and_json() {
+    let mut args = args();
+    args.shop = None;
+    args.directory = Some("did:key:zDir".to_string());
+    let reply = json!({
+        "answer": answer(),
+        "checks": [{
+            "verified": true,
+            "intent_id": "int_x",
+            "title": "Cotton kurta",
+            "price": { "currency": "INR", "amount_minor": 120_000 },
+            "area_match": { "kind": "not-queried" },
+            "shop_address": "did:key:zShop",
+            "matches_query": true,
+            "variant_ids": ["m"],
+            "thumb_ok": true,
+            "membership": {
+                "state": "valid",
+                "credential_record_id": "rec_c",
+                "issuer": "did:key:zIss",
+                "synorg_name": "Guild",
+                "scope": { "categories": ["clothing"], "area": [] },
+                "expires_at_secs": 100,
+                "revocations_checked_as_of_secs": 10
+            }
+        }]
+    });
+    let mut out = Vec::new();
+    handle_directory_reply(&mut out, Ok(reply.clone()), &args).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("membership: valid"), "{text}");
+
+    args.json = true;
+    let mut json_out = Vec::new();
+    handle_directory_reply(&mut json_out, Ok(reply), &args).unwrap();
+    let parsed: Value = serde_json::from_slice(&json_out).unwrap();
+    assert!(parsed["answer"].is_object());
+    assert!(parsed["checks"].is_array());
 }

@@ -8,7 +8,12 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{area::Area, directory::SearchHit, membership::MembershipEvidence};
+use crate::{
+    area::Area,
+    browse::{BrowseOutput, BrowseQuery, ResultCheck},
+    directory::SearchHit,
+    membership::MembershipEvidence,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PublishInput {
@@ -81,4 +86,20 @@ pub struct DirectoryInfoOutput {
     pub issuer_did: Option<String>,
     #[serde(default)]
     pub signing_did: Option<String>,
+}
+
+/// One browse call from the buyer's node to one directory, with each result
+/// checked on this node. Local input, so unknown fields are refused.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowseSourceInput {
+    pub source: String,
+    #[serde(default)]
+    pub query: BrowseQuery,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BrowseSourceOutput {
+    pub answer: BrowseOutput,
+    pub checks: Vec<ResultCheck>,
 }

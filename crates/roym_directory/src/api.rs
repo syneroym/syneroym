@@ -4,13 +4,14 @@ use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     admit::WireRule,
     backup::{Bundle, ImportInput},
+    browse::{BrowseOutput, BrowseQuery},
     directory::{Member, SearchQuery, SynOrgSettings},
     method::{
         MethodInfo, NoParams, PingOutput, PublicationLimitsInput, Reply, WireNoParams,
         catalog::IntentKeyInput,
         directory::{
-            DirectoryInfoOutput, PublishInput, PublishOutput, SearchOutput, StandingInput,
-            StandingOutput,
+            BrowseSourceInput, BrowseSourceOutput, DirectoryInfoOutput, PublishInput,
+            PublishOutput, SearchOutput, StandingInput, StandingOutput,
         },
         shop::{ShopAnswer, ShopCallInput},
     },
@@ -23,18 +24,19 @@ use syneroym_roym_core::{
 };
 
 use crate::app::{
-    self, backup, client_find, client_runs, client_sources, credential_ops, held, moderation_ops,
-    publication_ops, search_ops, shop_call, standing, synorg,
+    self, backup, browse_ops, client_find, client_runs, client_sources, credential_ops, held,
+    moderation_ops, publication_ops, search_ops, shop_call, standing, synorg,
 };
 
-/// The four methods a foreign node may reach. `directory.search`,
-/// `directory.info` and `directory.standing` admit a stranger with no
-/// identity at all -- reading something this installation publishes on
-/// purpose (including a member's own signed evidence) costs nothing to
-/// leave open. `directory.publish` records who asked, because a
+/// The wire-reachable directory methods. `directory.search`,
+/// `directory.browse`, `directory.info` and `directory.standing` admit a
+/// stranger with no identity at all -- reading something this installation
+/// publishes on purpose (including a member's own signed evidence) costs
+/// nothing to leave open. `directory.publish` records who asked, because a
 /// publication is durable and must name a party.
 pub const WIRE_REACHABLE: &[(&str, WireRule)] = &[
     ("directory.search", WireRule::Open),
+    ("directory.browse", WireRule::Open),
     ("directory.info", WireRule::Open),
     ("directory.publish", WireRule::VerifiedOnly),
     ("directory.standing", WireRule::Open),
@@ -56,6 +58,8 @@ syneroym_roym_core::service_methods! {
     "directory.unpublish": publication_ops::unpublish [IntentKeyInput => publication_ops::UnpublishOutput],
     "directory.publications": publication_ops::publications [NoParams => publication_ops::PublicationsOutput],
     "directory.search": search_ops::search [SearchQuery => SearchOutput],
+    "directory.browse": browse_ops::browse [BrowseQuery => BrowseOutput],
+    "directory.browse-source": browse_ops::browse_source [BrowseSourceInput => BrowseSourceOutput],
     "directory.shop-call": shop_call::shop_call [ShopCallInput => ShopAnswer],
     "directory.limits": publication_ops::limits [NoParams => PublicationLimits],
     "directory.set-limits": publication_ops::set_limits [PublicationLimitsInput => PublicationLimits],

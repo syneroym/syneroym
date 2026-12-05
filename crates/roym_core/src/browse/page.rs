@@ -8,6 +8,7 @@ use serde::Serialize;
 use crate::{
     area::Area,
     browse::{BrowseItem, BrowseOutput, BrowseQuery, BrowseResult, BrowseSort, Cursor, Verdict},
+    membership::MembershipEvidence,
 };
 
 /// One offering that passed the query, with what the evaluator decided.
@@ -68,32 +69,49 @@ pub struct PagedResult {
 /// Adds results until the next one would pass the cap. The cursor names the
 /// last result that stayed, so nothing is skipped.
 pub fn fill_page(
-    mut output: BrowseOutput,
+    output: BrowseOutput,
     results: Vec<PagedResult>,
     full_next_cursor: Option<String>,
 ) -> BrowseOutput {
+    let items = results.into_iter().map(|paged| (paged, None)).collect();
+    fill_directory_page(output, items, full_next_cursor)
+}
+
+/// Directory variant of [`fill_page`]: inserts each kept result's issuer
+/// evidence once into `output.issuers`, counting new issuer entries against
+/// the byte cap so dropped results never leave unused evidence behind.
+pub fn fill_directory_page(
+    mut output: BrowseOutput,
+    items: Vec<(PagedResult, Option<(String, MembershipEvidence)>)>,
+    full_next_cursor: Option<String>,
+) -> BrowseOutput {
     let cap = MAX_ANSWER_BYTES.saturating_sub(FRAME_BYTES);
-    let total = results.len();
-    // Measure the part that does not change once, then add each result's own
-    // size. Serializing the growing answer after every result is quadratic
-    // and dominated the cost of a large shop page.
+    let total = items.len();
     let mut used = serialized_len(&output);
     let mut next_cursor = full_next_cursor;
     let mut last_cursor: Option<String> = None;
-    for (index, paged) in results.into_iter().enumerate() {
+    for (index, (paged, issuer_ev)) in items.into_iter().enumerate() {
         let result_len = serialized_len(&paged.result);
-        // The comma before every result but the first, and the array's own
-        // brackets, are covered by the one byte of slack this adds.
-        if used.saturating_add(result_len).saturating_add(1) > cap && index > 0 {
+        let new_issuer = issuer_ev.filter(|(did, _)| !output.issuers.contains_key(did));
+        let issuer_len = new_issuer
+            .as_ref()
+            .map(|(did, ev)| {
+                let overhead = if output.issuers.is_empty() { 14 } else { 4 };
+                did.len().saturating_add(serialized_len(ev)).saturating_add(overhead)
+            })
+            .unwrap_or(0);
+        let add = result_len.saturating_add(issuer_len).saturating_add(1);
+        if used.saturating_add(add) > cap && index > 0 {
             next_cursor = last_cursor;
             break;
         }
         output.results.push(paged.result);
-        used = used.saturating_add(result_len).saturating_add(1);
+        if let Some((did, ev)) = new_issuer {
+            output.issuers.insert(did, ev);
+        }
+        used = used.saturating_add(add);
         last_cursor = Some(paged.cursor);
         if used > cap {
-            // The largest first result always fits. Keep it, and let the
-            // next page start after it when anything remains.
             next_cursor = if index + 1 < total { last_cursor.clone() } else { next_cursor };
         }
     }

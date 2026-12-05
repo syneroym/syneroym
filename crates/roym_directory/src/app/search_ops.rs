@@ -376,24 +376,50 @@ fn validate_search_query(query: &SearchQuery) -> Result<(), Response> {
     Ok(())
 }
 
+pub(in crate::app) fn listed_clauses(now: u64) -> Vec<Value> {
+    vec![
+        json!({ "status": "active" }),
+        json!({ "listed_from_secs": { "$lte": now } }),
+        json!({ "listed_until_secs": { "$gt": now } }),
+    ]
+}
+
+pub(in crate::app) fn area_and_text_clauses(area: Option<&Area>, text: Option<&str>) -> Vec<Value> {
+    let mut clauses = Vec::new();
+    if let Some(text) = text
+        && !text.trim().is_empty()
+    {
+        clauses.push(json!({ "text": { "$search": text } }));
+    }
+    let geometric_query = matches!(area, Some(Area::Bbox { .. }) | Some(Area::Circle { .. }));
+    if let Some(q_area) = area
+        && geometric_query
+        && let Some(bbox) = area::bounding_box(q_area)
+    {
+        clauses.push(json!({ "min_lat_e6": { "$lte": bbox.max_lat_e6 } }));
+        clauses.push(json!({ "max_lat_e6": { "$gte": bbox.min_lat_e6 } }));
+        clauses.push(json!({ "min_lon_e6": { "$lte": bbox.max_lon_e6 } }));
+        clauses.push(json!({ "max_lon_e6": { "$gte": bbox.min_lon_e6 } }));
+    }
+    // A named-area query narrows the sieve by label, the way a geometric
+    // one narrows it by bounding box -- so a directory with more matching
+    // offerings than the candidate ceiling cannot truncate the wanted
+    // label away in hash order.
+    if let Some(Area::Named { label, .. }) = area {
+        clauses.push(json!({ "area_label": area::normalize_label(label) }));
+    }
+    clauses
+}
+
 fn build_search_filter(
     query: &SearchQuery,
     taxonomy: &Taxonomy,
     now: u64,
 ) -> Result<Value, Response> {
-    let mut and_clauses: Vec<Value> = vec![
-        json!({ "status": "active" }),
-        json!({ "listed_from_secs": { "$lte": now } }),
-        json!({ "listed_until_secs": { "$gt": now } }),
-    ];
+    let mut and_clauses = listed_clauses(now);
     for cat in &query.categories {
         let normalized = normalize_category(cat);
         and_clauses.push(browse::category_clause_filter(taxonomy, &normalized));
-    }
-    if let Some(text) = &query.text
-        && !text.trim().is_empty()
-    {
-        and_clauses.push(json!({ "text": { "$search": text } }));
     }
     // The index stores the enum's serde spelling (`past-counterparties`,
     // not `PastCounterparties`).
@@ -406,23 +432,7 @@ fn build_search_filter(
         }
         and_clauses.push(json!({ "extension": extension }));
     }
-    let geometric_query = matches!(query.area, Some(Area::Bbox { .. }) | Some(Area::Circle { .. }));
-    if let Some(q_area) = &query.area
-        && geometric_query
-        && let Some(bbox) = area::bounding_box(q_area)
-    {
-        and_clauses.push(json!({ "min_lat_e6": { "$lte": bbox.max_lat_e6 } }));
-        and_clauses.push(json!({ "max_lat_e6": { "$gte": bbox.min_lat_e6 } }));
-        and_clauses.push(json!({ "min_lon_e6": { "$lte": bbox.max_lon_e6 } }));
-        and_clauses.push(json!({ "max_lon_e6": { "$gte": bbox.min_lon_e6 } }));
-    }
-    // A named-area query narrows the sieve by label, the way a geometric
-    // one narrows it by bounding box -- so a directory with more matching
-    // offerings than the candidate ceiling cannot truncate the wanted
-    // label away in hash order.
-    if let Some(Area::Named { label, .. }) = &query.area {
-        and_clauses.push(json!({ "area_label": area::normalize_label(label) }));
-    }
+    and_clauses.extend(area_and_text_clauses(query.area.as_ref(), query.text.as_deref()));
     Ok(json!({ "$and": and_clauses }))
 }
 

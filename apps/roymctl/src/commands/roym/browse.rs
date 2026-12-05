@@ -1,5 +1,5 @@
-//! `roymctl roym browse`: one query against a shop, printed with the
-//! verified payload rather than the source's claims.
+//! `roymctl roym browse`: one query against a shop or directory, printed with
+//! the verified payload rather than the source's claims.
 
 use std::{
     io::{self, Write},
@@ -16,14 +16,17 @@ use syneroym_roym_core::{
     taxonomy::{self, AttributeType},
 };
 
-use super::{parse_near, transaction::parse_minor_units};
+use super::{find, parse_near, transaction::parse_minor_units};
 use crate::{DEFAULT_GATEWAY_URL, commands::session};
 
 #[derive(Args, Debug, Clone)]
 pub struct BrowseArgs {
-    /// The routing id of the shop's catalog service.
-    #[arg(long)]
+    /// The routing id of a shop's catalog service.
+    #[arg(long, conflicts_with = "directory")]
     pub shop: Option<String>,
+    /// The routing id of a directory service.
+    #[arg(long, conflicts_with = "shop")]
+    pub directory: Option<String>,
     #[arg(long = "category")]
     pub category: Option<String>,
     #[arg(long = "attr", value_name = "CODE=VALUE")]
@@ -212,23 +215,53 @@ pub(super) async fn browse(
     run_as: Option<&str>,
     ucan_path: Option<&Path>,
 ) -> Result<()> {
-    let shop = args
-        .shop
-        .as_deref()
-        .context("--shop is required: name the routing id of a shop's catalog service")?;
     let query = build_query(&args)?;
-    let result = session::rpc_call(
-        &args.gateway_url,
-        args.host.as_deref(),
-        run_as,
-        ucan_path,
-        dir,
-        "directory.shop-call",
-        json!({ "shop_address": shop, "method": "shop.browse", "input": query }),
-    )
-    .await;
-    let rpc = Rpc { dir, run_as, ucan_path };
-    handle_browse_reply(io::stdout(), result, &query, &args, rpc).await
+    match (args.shop.as_deref(), args.directory.as_deref()) {
+        (Some(shop), None) => {
+            let result = session::rpc_call(
+                &args.gateway_url,
+                args.host.as_deref(),
+                run_as,
+                ucan_path,
+                dir,
+                "directory.shop-call",
+                json!({ "shop_address": shop, "method": "shop.browse", "input": query }),
+            )
+            .await;
+            let rpc = Rpc { dir, run_as, ucan_path };
+            handle_browse_reply(io::stdout(), result, &query, &args, rpc).await
+        }
+        (None, Some(directory)) => {
+            let result = session::rpc_call(
+                &args.gateway_url,
+                args.host.as_deref(),
+                run_as,
+                ucan_path,
+                dir,
+                "directory.browse-source",
+                json!({ "source": directory, "query": query }),
+            )
+            .await;
+            handle_directory_reply(io::stdout(), result, &args)
+        }
+        _ => bail!("name either --shop or --directory"),
+    }
+}
+
+fn handle_directory_reply<W: Write>(
+    mut out: W,
+    result: Result<Value>,
+    args: &BrowseArgs,
+) -> Result<()> {
+    let reply = result?;
+    if args.json {
+        writeln!(out, "{}", serde_json::to_string_pretty(&reply)?)?;
+        return Ok(());
+    }
+    let answer = &reply["answer"];
+    let checks: Vec<ResultCheck> = serde_json::from_value(reply["checks"].clone())
+        .context("directory.browse-source reply did not carry checks")?;
+    print_browse_reply(out, answer, &checks, None)
 }
 
 /// The session the local verify call runs in.
@@ -368,6 +401,9 @@ pub(crate) fn print_browse_reply<W: Write>(
                 }
                 if !check.variant_ids.is_empty() {
                     writeln!(out, "  variants: {}", check.variant_ids.join(", "))?;
+                }
+                if let Some(membership) = &check.membership {
+                    writeln!(out, "  membership: {}", find::membership_verdict_words(membership))?;
                 }
             }
             if check.verified {
