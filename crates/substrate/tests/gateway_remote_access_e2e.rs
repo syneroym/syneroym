@@ -11,7 +11,7 @@
 use std::{fs, net::Ipv4Addr, path::Path, str, time::Duration};
 
 use reqwest::Client;
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::{Value, json};
 use syneroym_core::{
     config::{AuthRole, ClientGatewayRole, IdentityMode, RemoteAccess},
@@ -71,7 +71,7 @@ async fn post_local_login(gateway_url: &str) -> (u16, String) {
 #[tokio::test]
 async fn local_login_through_the_gateway_still_works_with_remote_access_off() {
     let _serial = serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let (dir, alice_did) = identities_dir();
     let node = node_builder(dir.path(), false).boot().await;
 
@@ -148,7 +148,7 @@ async fn http_over_iroh_as(node: &SubstrateNode, caller: Identity, request: &str
 #[tokio::test]
 async fn local_login_over_iroh_from_another_identity_is_refused() {
     let _serial = serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let (dir, _) = identities_dir();
     let node = node_builder(dir.path(), false).boot().await;
     let body = r#"{"method":"local","identity":"alice"}"#;
@@ -168,7 +168,7 @@ async fn local_login_over_iroh_from_another_identity_is_refused() {
 #[tokio::test]
 async fn remote_access_turns_local_login_off_and_delegated_key_still_logs_in() {
     let _serial = serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let (dir, _) = identities_dir();
     let node = node_builder(dir.path(), true).boot().await;
     let gateway_url = node.gateway_url();
@@ -211,7 +211,7 @@ async fn a_roym_method_works_with_a_delegated_session_on_a_remote_access_node() 
         return;
     }
     let _serial = serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let dir = tempfile::tempdir().unwrap();
     let owner = Identity::generate().unwrap();
     let mut node = RoymNode::boot_with_remote_access(
@@ -233,7 +233,7 @@ async fn a_roym_method_works_with_a_delegated_session_on_a_remote_access_node() 
 #[tokio::test]
 async fn remote_access_in_fixed_mode_stops_startup() {
     let _serial = serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let error = SubstrateNode::builder()
         .configure(|c| {

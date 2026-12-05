@@ -5,7 +5,7 @@ use std::{fs, path::PathBuf, process};
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_core::config::{
     CoordinatorIrohConfig, CoordinatorRole, CoordinatorWebRtcConfig, EndpointConfig,
     ObservabilityRole, SubstrateConfig,
@@ -167,7 +167,7 @@ pub(crate) fn resolve_config(command: Commands) -> Result<SubstrateConfig> {
 }
 
 fn main() -> Result<()> {
-    if ring::default_provider().install_default().is_err() {
+    if aws_lc_rs::default_provider().install_default().is_err() {
         eprintln!("Failed to install rustls default crypto provider");
         process::exit(1);
     }

@@ -17,7 +17,7 @@
 
 use std::time::Duration;
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::{Value, json};
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
@@ -256,7 +256,7 @@ async fn commitments_on(node: &Node, agreement: &str) -> Vec<(String, String, Op
 #[tokio::test]
 async fn the_writer_marks_a_failed_slot_and_the_giver_releases_it() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;

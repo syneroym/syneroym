@@ -23,7 +23,7 @@ use common::{
     conversation_peer::Peer,
     roym::fast_conversation_role,
 };
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::{Value, json};
 use syneroym_conversation::{
     ids::derive_conversation_id,
@@ -73,7 +73,7 @@ async fn deliver(from: &Peer, to: &Peer, conv: &str, body: &str) -> String {
 #[tokio::test]
 async fn a_lost_ack_is_retried_and_stored_once_for_a_new_and_an_existing_session() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let wasm = wasm();
     let a = Peer::boot(None, default_role(), &wasm).await;
     let b = Peer::boot(Some(a.registry()), default_role(), &wasm).await;
@@ -117,7 +117,7 @@ async fn a_lost_ack_is_retried_and_stored_once_for_a_new_and_an_existing_session
 #[tokio::test]
 async fn a_delivery_claiming_another_nodes_authorship_is_refused_and_stores_nothing() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let wasm = wasm();
     let a = Peer::boot(None, default_role(), &wasm).await;
     let b = Peer::boot(Some(a.registry()), default_role(), &wasm).await;
@@ -153,7 +153,7 @@ async fn a_delivery_claiming_another_nodes_authorship_is_refused_and_stores_noth
 #[tokio::test]
 async fn a_different_signing_key_for_a_pinned_address_is_refused_and_the_pin_holds() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let wasm = wasm();
     let a = Peer::boot(None, default_role(), &wasm).await;
     let b = Peer::boot(Some(a.registry()), default_role(), &wasm).await;
@@ -196,7 +196,7 @@ async fn a_different_signing_key_for_a_pinned_address_is_refused_and_the_pin_hol
 #[tokio::test]
 async fn a_guest_calling_conversation_on_another_service_is_denied_by_the_proxy() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let wasm = wasm();
     let a = Peer::boot(None, default_role(), &wasm).await;
     let b = Peer::boot(Some(a.registry()), default_role(), &wasm).await;
@@ -234,7 +234,7 @@ async fn a_guest_calling_conversation_on_another_service_is_denied_by_the_proxy(
 #[tokio::test]
 async fn a_guest_reaching_its_own_deliver_arm_is_still_refused_by_the_arm() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let wasm = wasm();
     let a = Peer::boot(None, default_role(), &wasm).await;
 
@@ -274,7 +274,7 @@ async fn a_guest_reaching_its_own_deliver_arm_is_still_refused_by_the_arm() {
 #[tokio::test]
 async fn prekey_requests_past_the_hourly_limit_are_refused_and_do_not_starve_an_honest_peer() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let wasm = wasm();
     let a = Peer::boot(None, default_role(), &wasm).await;
     let role =
@@ -311,7 +311,7 @@ async fn prekey_requests_past_the_hourly_limit_are_refused_and_do_not_starve_an_
 #[tokio::test]
 async fn the_pending_quota_of_one_conversation_does_not_block_another() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let wasm = wasm();
     let role = AppSandboxRole { conversation_max_pending_per_conversation: 2, ..default_role() };
     let a = Peer::boot(None, role, &wasm).await;
@@ -338,7 +338,7 @@ async fn the_pending_quota_of_one_conversation_does_not_block_another() {
 #[tokio::test]
 async fn a_future_sender_timestamp_is_refused_and_a_past_one_is_kept() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let wasm = wasm();
     let a = Peer::boot(None, default_role(), &wasm).await;
     let b = Peer::boot(Some(a.registry()), default_role(), &wasm).await;
@@ -383,7 +383,7 @@ fn now_ms() -> i64 {
 #[tokio::test]
 async fn a_send_with_no_instance_certificate_fails_naming_the_certificate() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let wasm = wasm();
     let a = Peer::boot_as(
         Identity::generate().unwrap(),

@@ -5,10 +5,10 @@
 
 use std::process;
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 #[tokio::main]
 async fn main() {
-    if ring::default_provider().install_default().is_err() {
+    if aws_lc_rs::default_provider().install_default().is_err() {
         eprintln!("Failed to install rustls default crypto provider");
         process::exit(1);
     }

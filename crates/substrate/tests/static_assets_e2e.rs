@@ -18,7 +18,7 @@
 use std::collections::HashMap;
 
 use httparse::{EMPTY_HEADER, Response as HttparseResponse, Status};
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_core::{dht_registry::EndpointMechanism, test_constants};
 use syneroym_identity::{Identity, substrate};
 use syneroym_observability::MemoryRecorder;
@@ -192,7 +192,7 @@ fn counter_value(name: &str) -> u64 {
 
 #[tokio::test]
 async fn test_static_asset_serving_index_etag_and_directory_rewrite() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("21".repeat(32)).await.expect("inject_kek failed");
@@ -280,7 +280,7 @@ async fn test_static_asset_serving_index_etag_and_directory_rewrite() {
 
 #[tokio::test]
 async fn test_static_asset_cross_service_isolation() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("22".repeat(32)).await.expect("inject_kek failed");
@@ -335,7 +335,7 @@ async fn test_static_asset_cross_service_isolation() {
 
 #[tokio::test]
 async fn test_static_asset_private_visibility_matches_no_bundle() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("23".repeat(32)).await.expect("inject_kek failed");
@@ -396,7 +396,7 @@ async fn test_static_asset_private_visibility_matches_no_bundle() {
 
 #[tokio::test]
 async fn test_static_asset_multi_chunk_round_trip() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("24".repeat(32)).await.expect("inject_kek failed");
@@ -434,7 +434,7 @@ async fn test_static_asset_multi_chunk_round_trip() {
 
 #[tokio::test]
 async fn test_static_assets_and_http_routes_coexist() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("25".repeat(32)).await.expect("inject_kek failed");

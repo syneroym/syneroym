@@ -11,7 +11,7 @@
 use std::{net::TcpListener, sync::Arc, time::Duration};
 
 use common::SubstrateNode;
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::Map;
 use syneroym_app_orchestration::{AlertStore, models::AppInstanceId};
 use syneroym_identity::{Identity, substrate};
@@ -68,7 +68,7 @@ async fn owner_client_for(node: &SubstrateNode, owner: &Identity) -> SyneroymCli
 /// A single node, self-hosting its own registry and relay -- for a test that
 /// only needs one substrate.
 async fn boot_single(owner: &Identity) -> SubstrateNode {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     SubstrateNode::builder().owner(owner).boot().await
 }
 
@@ -76,7 +76,7 @@ async fn boot_single(owner: &Identity) -> SubstrateNode {
 /// injects a KEK during its own boot -- before the other node's boot can
 /// leave its connection idle -- so no post-boot redial is needed.
 async fn boot_pair(owner: &Identity) -> (SubstrateNode, SubstrateNode) {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let node_a = SubstrateNode::builder().owner(owner).inject_kek().boot().await;
     let node_b = SubstrateNode::builder()

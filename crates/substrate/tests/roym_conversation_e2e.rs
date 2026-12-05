@@ -40,7 +40,7 @@
 
 use std::time::Duration;
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::{Value, json};
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_catalog::app::SCHEMA_VERSION as CATALOG_SCHEMA_VERSION;
@@ -59,7 +59,7 @@ use common::roym::{
 )]
 async fn roym_conversation_survives_restarts_blocks_and_round_trips() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;
@@ -402,7 +402,7 @@ async fn roym_conversation_survives_restarts_blocks_and_round_trips() {
 #[tokio::test]
 async fn a_pending_message_and_its_body_survive_a_substrate_restart() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;
@@ -479,7 +479,7 @@ async fn a_pending_message_and_its_body_survive_a_substrate_restart() {
 #[tokio::test]
 async fn a_message_that_never_reaches_its_peer_settles_failed_with_the_hosts_reason() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;

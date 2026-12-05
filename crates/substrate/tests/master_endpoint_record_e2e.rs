@@ -47,7 +47,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use common::SubstrateNode;
 use ed25519_dalek::VerifyingKey;
 use reqwest::Client as HttpClient;
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_core::dht_registry::{
     DEFAULT_ENDPOINT_NOT_AFTER_SECS, EndpointInfo, EndpointType, RegistryClient,
 };
@@ -114,7 +114,7 @@ fn far_future_not_after() -> u64 {
 )]
 async fn a_member_master_did_resolves_to_an_address_and_follows_the_member_across_nodes() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     // An unowned substrate fails closed, so both nodes need an owner. One
     // `operator` identity owns both, and is also the caller presented against

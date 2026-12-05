@@ -37,7 +37,7 @@
 
 use common::SubstrateNode;
 use ed25519_dalek::VerifyingKey;
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_identity::{
     DelegationCertificate, Identity, delegation::SCOPE_SERVICE_INSTANCE, substrate,
 };
@@ -85,7 +85,7 @@ fn bare_tcp_manifest(port: u16, instance_certificate: Option<String>) -> DeployM
 #[tokio::test]
 async fn a_member_master_authorizes_a_distinct_instance_key_on_each_real_node_it_deploys_to() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     // One operator identity, reused against both nodes as both their owner
     // (an unowned substrate fails closed) and the caller of

@@ -11,7 +11,7 @@
 use std::{process::Command, time::Duration};
 
 use ed25519_dalek::VerifyingKey;
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_core::{
     config::{ClientGatewayRole, LogTarget, SubstrateConfig},
     dht_registry::EndpointMechanism,
@@ -164,7 +164,7 @@ fn has_podman() -> bool {
 
 #[tokio::test]
 async fn test_podman_lifecycle() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     if !has_podman() {
         println!("Skipping podman lifecycle integration test because podman is not available.");

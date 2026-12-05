@@ -11,7 +11,7 @@ use common::SubstrateNode;
 use ed25519_dalek::VerifyingKey;
 use futures::future::join_all;
 use iroh::{EndpointAddr, TransportAddr};
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::{Value, json};
 use syneroym_core::{
     config::MailboxRole,
@@ -270,7 +270,7 @@ async fn deploy_target_service(
 #[tokio::test]
 async fn mailbox_refuses_forged_preamble_signatures_at_handshake() -> anyhow::Result<()> {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let owner = Identity::generate()?;
     let node = SubstrateNode::builder()
@@ -387,7 +387,7 @@ async fn mailbox_refuses_forged_preamble_signatures_at_handshake() -> anyhow::Re
 #[tokio::test]
 async fn sdk_rehomes_when_target_service_moves_between_nodes() -> anyhow::Result<()> {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let [port1, port2] = common::alloc_ports::<2>();
     let _backend1 = spawn_echo_backend(port1, 1).await;
@@ -434,7 +434,7 @@ async fn sdk_rehomes_when_target_service_moves_between_nodes() -> anyhow::Result
 #[tokio::test]
 async fn sdk_rehomes_large_request_without_stream_hang() -> anyhow::Result<()> {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let [port1, port2] = common::alloc_ports::<2>();
     let _backend1 = spawn_echo_backend(port1, 1).await;
@@ -481,7 +481,7 @@ async fn sdk_rehomes_large_request_without_stream_hang() -> anyhow::Result<()> {
 #[tokio::test]
 async fn concurrent_requests_rehome_coalesced_when_service_moves() -> anyhow::Result<()> {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let [port1, port2] = common::alloc_ports::<2>();
     let _backend1 = spawn_echo_backend(port1, 1).await;
@@ -545,7 +545,7 @@ async fn concurrent_requests_rehome_coalesced_when_service_moves() -> anyhow::Re
 #[tokio::test]
 async fn gateway_passthrough_rehomes_on_target_relocation() -> anyhow::Result<()> {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let [port1, port2] = common::alloc_ports::<2>();
     let _backend1 = spawn_http_backend(port1, 1).await;
@@ -665,7 +665,7 @@ async fn gateway_passthrough_rehomes_on_target_relocation() -> anyhow::Result<()
 #[tokio::test]
 async fn client_without_registry_receives_readable_not_hosted_here_error() -> anyhow::Result<()> {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let [port1, port2] = common::alloc_ports::<2>();
     let _backend1 = spawn_echo_backend(port1, 1).await;
@@ -716,7 +716,7 @@ async fn client_without_registry_receives_readable_not_hosted_here_error() -> an
 async fn gateway_passthrough_slow_backend_and_large_response_after_half_close() -> anyhow::Result<()>
 {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let [port] = common::alloc_ports::<1>();
     let _backend =

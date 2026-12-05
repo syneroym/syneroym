@@ -9,7 +9,7 @@
 
 use std::time::Duration;
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::json;
 use syneroym_identity::{Identity, substrate};
 
@@ -22,7 +22,7 @@ use common::roym::{
 #[tokio::test]
 async fn a_rate_limited_sender_sees_the_reason_on_its_own_message() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;

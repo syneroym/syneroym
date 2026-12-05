@@ -6,7 +6,7 @@
 use std::time::{Duration, Instant};
 
 use reqwest::Client;
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::{Value, json};
 use syneroym_app_orchestration::{LogicalServiceName, MailboxChoice, Visibility};
 use syneroym_core::{
@@ -25,7 +25,7 @@ const INSTANCE_ID: &str = "auto-pin";
 
 #[tokio::test]
 async fn a_submit_with_auto_pins_a_listed_mailbox_and_its_record_names_it() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let owner = Identity::generate().unwrap();
     let node = SubstrateNode::builder()
         .owner(&owner)

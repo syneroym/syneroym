@@ -7,7 +7,7 @@ use std::{
 
 use anyhow::Result;
 use reqwest::{Certificate, Client};
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_core::{
     config::{
         CoordinatorIrohConfig, CoordinatorRole, LogTarget, SubstrateConfig, SubstrateTlsConfig,
@@ -21,7 +21,7 @@ mod common;
 #[tokio::test]
 async fn test_tls_rotation_sigusr1() -> Result<()> {
     // Install default crypto provider for rustls
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let temp_dir = tempfile::tempdir().expect("Failed to create temp dir");
     let base_path = temp_dir.path();

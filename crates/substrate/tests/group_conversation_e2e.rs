@@ -11,7 +11,7 @@ use std::{
 use common::SubstrateNode;
 use ed25519_dalek::VerifyingKey;
 use reqwest::Client;
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::{Value, json};
 use syneroym_core::{
     config::AppSandboxRole,
@@ -165,7 +165,7 @@ fn fixture_wasm() -> Option<Vec<u8>> {
 )]
 async fn three_members_converge_to_byte_identical_transcripts() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let wasm = fixture_wasm().expect("dual-build-fixture wasm artifact not built");
 
     let owner = Identity::generate().unwrap();

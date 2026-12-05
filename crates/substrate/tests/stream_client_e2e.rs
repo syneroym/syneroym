@@ -16,7 +16,7 @@
 
 use std::time::Duration;
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_core::test_constants;
 use syneroym_identity::{Identity, substrate};
 use syneroym_router::{RoutePreamble, RouteProtocol, RouteTransport};
@@ -67,7 +67,7 @@ async fn open_stream(
 
 #[tokio::test]
 async fn test_real_client_opens_direct_stream_both_directions() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let Ok(wasm_bytes) = std::fs::read(test_constants::stream_test_wasm_path()) else {
         eprintln!(
@@ -169,7 +169,7 @@ async fn test_real_client_opens_direct_stream_both_directions() {
 /// a raw stream against a protocol name nobody registered.
 #[tokio::test]
 async fn test_unregistered_stream_protocol_rejected_cleanly() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let [iroh_port, registry_port, gateway_port] = common::alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;

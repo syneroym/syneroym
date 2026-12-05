@@ -43,7 +43,7 @@ use std::{
 
 use reqwest::{Client, StatusCode};
 use roymctl::commands::session::{self, SessionCommands};
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::{Value, json};
 use syneroym_core::{
     config::{AuthRole, IdentityMode},
@@ -87,7 +87,7 @@ fn guest_wasm_manifest(wasm_bytes: Vec<u8>, http_routes: Value) -> DeployManifes
 async fn setup_gateway_test_node(
     session_ttl_secs: Option<u64>,
 ) -> (SubstrateTestContext, u16, String, String, String) {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     time::sleep(Duration::from_millis(1000)).await;
     let [iroh_port, registry_port, gateway_port] = common::alloc_ports::<3>();
 
@@ -165,7 +165,7 @@ async fn setup_gateway_test_node_with_mode(
     connection_auth_gate: bool,
     fixed_did: Option<String>,
 ) -> (SubstrateTestContext, u16, String, String, String) {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     time::sleep(Duration::from_millis(1000)).await;
     let [iroh_port, registry_port, gateway_port] = common::alloc_ports::<3>();
 

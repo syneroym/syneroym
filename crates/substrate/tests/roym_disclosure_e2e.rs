@@ -8,7 +8,7 @@
 //! Deal presentation tests across three independent substrate nodes:
 //! verifying agreements and quotes with chosen disclosures to a third party.
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::json;
 use syneroym_identity::Identity;
 use tempfile::TempDir;
@@ -37,7 +37,7 @@ async fn setup_three_nodes() -> Option<ThreeNodeFixture> {
         eprintln!("Skipping: Roym WASM components or UI bundle not built");
         return None;
     }
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let dir_bob = tempfile::tempdir().unwrap();
     let dir_alice = tempfile::tempdir().unwrap();

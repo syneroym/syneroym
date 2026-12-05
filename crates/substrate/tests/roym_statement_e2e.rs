@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::json;
 
 mod common;
@@ -115,7 +115,7 @@ async fn verify_statement_parity(node_x: &Node, node_y: &Node) {
 #[tokio::test]
 async fn both_sides_close_a_three_commitment_deal() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;
@@ -186,7 +186,7 @@ async fn both_sides_close_a_three_commitment_deal() {
 #[tokio::test]
 async fn the_driver_logs_with_no_hub() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;

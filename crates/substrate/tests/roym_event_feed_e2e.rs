@@ -12,7 +12,7 @@ use std::{
 
 use futures::{Stream, StreamExt};
 use reqwest::{Client, StatusCode};
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::json;
 use syneroym_core::protocol_utils::SESSION_COOKIE_NAME;
 use syneroym_identity::{Identity, substrate};
@@ -331,7 +331,7 @@ async fn check_cursor_from_before_restart_gets_reload(node_a: &mut RoymNode) {
 #[tokio::test]
 async fn roym_event_feed_reaches_clients_survives_reconnect_and_reloads_on_restart() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;

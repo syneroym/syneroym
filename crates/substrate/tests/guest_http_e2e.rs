@@ -18,7 +18,7 @@ use std::{collections::HashMap, time::Duration};
 
 use httparse::{EMPTY_HEADER, Response as HttparseResponse, Status};
 use iroh::endpoint::{RecvStream, SendStream};
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_core::{
     config::AppSandboxRole,
     dht_registry::{EndpointInfo, EndpointType},
@@ -215,7 +215,7 @@ macro_rules! skip_if_missing {
 #[tokio::test]
 async fn test_anonymous_request_to_non_public_route_is_401_with_zero_instantiations() {
     let wasm_bytes = skip_if_missing!("test_anonymous_request_to_non_public_route_is_401");
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("30".repeat(32)).await.expect("inject_kek failed");
@@ -254,7 +254,7 @@ async fn test_anonymous_request_to_non_public_route_is_401_with_zero_instantiati
 async fn test_public_route_reaches_guest_and_whoami_reports_anonymous() {
     let wasm_bytes =
         skip_if_missing!("test_public_route_reaches_guest_and_whoami_reports_anonymous");
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("31".repeat(32)).await.expect("inject_kek failed");
@@ -293,7 +293,7 @@ async fn test_public_route_reaches_guest_and_whoami_reports_anonymous() {
 async fn test_through_the_gateway_a_non_public_route_is_reached_and_reports_self_asserted_node_did()
 {
     let wasm_bytes = skip_if_missing!("test_through_the_gateway_reports_self_asserted_node_did");
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = common::alloc_ports();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("32".repeat(32)).await.expect("inject_kek failed");
@@ -376,7 +376,7 @@ async fn test_through_the_gateway_a_non_public_route_is_reached_and_reports_self
 #[tokio::test]
 async fn test_reject_returns_the_guests_own_status_and_message() {
     let wasm_bytes = skip_if_missing!("test_reject_returns_the_guests_own_status_and_message");
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("33".repeat(32)).await.expect("inject_kek failed");
@@ -413,7 +413,7 @@ async fn test_reject_returns_the_guests_own_status_and_message() {
 #[tokio::test]
 async fn test_over_cap_request_body_is_413_with_zero_instantiations() {
     let wasm_bytes = skip_if_missing!("test_over_cap_request_body_is_413");
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("34".repeat(32)).await.expect("inject_kek failed");
@@ -455,7 +455,7 @@ async fn test_over_cap_request_body_is_413_with_zero_instantiations() {
 #[tokio::test]
 async fn test_trap_and_spin_return_500_and_a_new_stream_still_succeeds() {
     let wasm_bytes = skip_if_missing!("test_trap_and_spin_return_500");
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("35".repeat(32)).await.expect("inject_kek failed");
@@ -512,7 +512,7 @@ async fn test_trap_and_spin_return_500_and_a_new_stream_still_succeeds() {
 #[tokio::test]
 async fn test_huge_and_bad_header_return_500_with_no_partial_body() {
     let wasm_bytes = skip_if_missing!("test_huge_and_bad_header_return_500");
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("36".repeat(32)).await.expect("inject_kek failed");
@@ -564,7 +564,7 @@ async fn test_huge_and_bad_header_return_500_with_no_partial_body() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_guest_http_concurrency_limit_returns_503_with_retry_after() {
     let wasm_bytes = skip_if_missing!("test_guest_http_concurrency_limit_returns_503");
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup_with(iroh_port, registry_port, gateway_port, |config| {
         config.roles.app_sandbox = Some(AppSandboxRole {
@@ -647,7 +647,7 @@ async fn test_guest_http_concurrency_limit_returns_503_with_retry_after() {
 #[tokio::test]
 async fn test_items_path_param_matches_the_captured_url_segment() {
     let wasm_bytes = skip_if_missing!("test_items_path_param_matches_the_captured_url_segment");
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("38".repeat(32)).await.expect("inject_kek failed");
@@ -687,7 +687,7 @@ async fn test_items_path_param_matches_the_captured_url_segment() {
 async fn test_framing_headers_are_stripped_and_content_length_is_the_hosts() {
     let wasm_bytes =
         skip_if_missing!("test_framing_headers_are_stripped_and_content_length_is_the_hosts");
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("39".repeat(32)).await.expect("inject_kek failed");
@@ -738,7 +738,7 @@ async fn test_framing_headers_are_stripped_and_content_length_is_the_hosts() {
 #[tokio::test]
 async fn test_rejected_ucan_reports_self_asserted_not_ucan() {
     let wasm_bytes = skip_if_missing!("test_rejected_ucan_reports_self_asserted_not_ucan");
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("3c".repeat(32)).await.expect("inject_kek failed");
@@ -800,7 +800,7 @@ async fn test_rejected_ucan_reports_self_asserted_not_ucan() {
 async fn test_guest_http_requests_within_budget_all_succeed_via_queuing() {
     let wasm_bytes =
         skip_if_missing!("test_guest_http_requests_within_budget_all_succeed_via_queuing");
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup_with(iroh_port, registry_port, gateway_port, |config| {
         config.roles.app_sandbox =
@@ -858,7 +858,7 @@ async fn test_guest_http_requests_within_budget_all_succeed_via_queuing() {
 #[tokio::test]
 async fn test_guest_route_and_data_layer_route_coexist() {
     let wasm_bytes = skip_if_missing!("test_guest_route_and_data_layer_route_coexist");
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("26".repeat(32)).await.expect("inject_kek failed");
@@ -908,7 +908,7 @@ async fn test_guest_route_and_data_layer_route_coexist() {
 #[tokio::test]
 async fn test_guest_route_and_asset_bundle_coexist() {
     let wasm_bytes = skip_if_missing!("test_guest_route_and_asset_bundle_coexist");
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("3a".repeat(32)).await.expect("inject_kek failed");

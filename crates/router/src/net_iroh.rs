@@ -19,7 +19,7 @@ use iroh::{
     Endpoint, EndpointAddr, RelayMap, RelayMode, RelayUrl, SecretKey,
     endpoint::{Builder, Connection, QuicTransportConfig, RecvStream, SendStream},
 };
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_core::{
     config::{IrohParentConfig, RetryPolicy},
     dht_registry::{
@@ -141,12 +141,12 @@ fn relay_mode(relay_url: Option<RelayUrl>) -> RelayMode {
 }
 
 /// An endpoint builder with no relay and no address lookup. It sets only the
-/// TLS crypto provider (ring, iroh's own default), which iroh requires. Every
+/// TLS crypto provider (`aws-lc-rs`), which iroh requires. Every
 /// endpoint starts here: the n0 presets add n0's public relays and DNS
 /// lookup, which would show metadata to a third party.
 #[must_use]
 pub fn empty_endpoint_builder() -> Builder {
-    Builder::empty().crypto_provider(Arc::new(ring::default_provider()))
+    Builder::empty().crypto_provider(Arc::new(aws_lc_rs::default_provider()))
 }
 
 pub async fn build_iroh_endpoint(

@@ -22,7 +22,7 @@ use common::{
         artifacts, dead_letter_keys, deploy_guest, guest_enqueue, publish_endpoint, wait_until,
     },
 };
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::json;
 use syneroym_core::{config::MailboxRole, mailbox::codes, test_constants};
 use syneroym_identity::{Identity, substrate};
@@ -126,7 +126,7 @@ async fn an_expired_deposit_goes_back_to_direct_and_lands_once_when_the_receiver
 
 #[tokio::test]
 async fn a_receiver_without_a_mailbox_is_never_deposited() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let (proxy_wasm, greeter_wasm) = artifacts().expect("wasm artifacts not built");
     let owner = Identity::generate().unwrap();
     let mut sender = SubstrateNode::builder()

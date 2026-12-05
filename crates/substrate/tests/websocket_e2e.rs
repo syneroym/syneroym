@@ -12,7 +12,7 @@ use std::{collections::HashMap, time::Duration};
 
 use httparse::{EMPTY_HEADER, Response as HttparseResponse, Status};
 use iroh::endpoint::RecvStream;
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_core::{config::AppSandboxRole, test_constants};
 use syneroym_sdk::{
     ArtifactSource, DeployManifest, ServiceConfig, ServiceType, SyneroymClient, WasmManifest,
@@ -47,7 +47,7 @@ fn guest_wasm_manifest(wasm_bytes: Vec<u8>, http_routes: serde_json::Value) -> D
 
 #[tokio::test]
 async fn test_websocket_concurrency_limit_returns_503_with_retry_after() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup_with(iroh_port, registry_port, gateway_port, |config| {
         config.roles.app_sandbox =
@@ -175,7 +175,7 @@ fn build_masked_text_frame(payload: &[u8]) -> Vec<u8> {
 
 #[tokio::test]
 async fn test_websocket_echo_unicast() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
 
@@ -261,7 +261,7 @@ async fn test_websocket_echo_unicast() {
 
 #[tokio::test]
 async fn test_websocket_broadcast_pubsub() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
 
@@ -342,7 +342,7 @@ async fn test_websocket_broadcast_pubsub() {
 
 #[tokio::test]
 async fn test_websocket_upgrade_rejects_unauthenticated_anonymous_on_private_route() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
 
@@ -385,7 +385,7 @@ async fn test_websocket_upgrade_rejects_unauthenticated_anonymous_on_private_rou
 
 #[tokio::test]
 async fn test_websocket_teardown_on_undeploy() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
 

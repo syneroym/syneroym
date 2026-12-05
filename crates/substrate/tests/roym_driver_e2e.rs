@@ -13,7 +13,7 @@
 
 use std::{path::Path, time::Duration};
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::json;
 use syneroym_identity::Identity;
 
@@ -134,7 +134,7 @@ async fn setup_driver_nodes(
 #[tokio::test]
 async fn two_nodes_reach_agreement_through_driver_without_manual_sync() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;
@@ -193,7 +193,7 @@ async fn two_nodes_reach_agreement_through_driver_without_manual_sync() {
 #[tokio::test]
 async fn stopped_quote_author_restarts_and_countersigns() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;

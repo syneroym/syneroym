@@ -14,7 +14,7 @@
 //! a named conflict, and the winner's booking runs to completion through
 //! both tracks. No directory is deployed anywhere.
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::{Value, json};
 use syneroym_identity::{Identity, substrate};
 
@@ -196,7 +196,7 @@ async fn assert_loser_retry(node_y: &Node, loser_node: &Node, loser_quote_record
 #[tokio::test]
 async fn a_losing_concurrent_booking_is_arbitrated_and_the_winner_completes() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;

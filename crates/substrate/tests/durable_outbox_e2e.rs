@@ -35,7 +35,7 @@ use std::{
 };
 
 use common::SubstrateNode;
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use semver::Version;
 use serde_json::{Value, json};
 use syneroym_app_orchestration::{
@@ -281,7 +281,7 @@ async fn active_alert_kinds(
 #[expect(clippy::too_many_lines, reason = "linear outbox convergence after substrate restart")]
 async fn a_binding_push_to_an_offline_substrate_converges_after_it_returns() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let supervisor_owner = Identity::generate().unwrap();
     let managed_owner = Identity::generate().unwrap();
@@ -537,7 +537,7 @@ async fn a_binding_push_to_an_offline_substrate_converges_after_it_returns() {
 #[expect(clippy::too_many_lines, reason = "linear dead-letter queue replay scenario")]
 async fn a_permanently_unreachable_substrate_lands_in_the_dlq_and_replays() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let supervisor_owner = Identity::generate().unwrap();
     let managed_owner = Identity::generate().unwrap();

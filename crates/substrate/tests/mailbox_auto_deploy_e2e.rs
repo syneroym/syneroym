@@ -15,7 +15,7 @@ use roymctl::commands::{
     member_identity,
     svc::{self, SvcCommands},
 };
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_app_orchestration::{AppInstanceId, DeploymentJournal, MailboxChoice};
 use syneroym_core::{
     config::MailboxRole, curated_list::MailboxEntry, dht_registry::RegistryClient,
@@ -58,7 +58,7 @@ fn list_only(listed: &str) -> impl FnOnce(common::NodeBuilder) -> common::NodeBu
 }
 
 async fn boot() -> Fixture {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let owner = Identity::generate().unwrap();
     let node = SubstrateNode::builder().owner(&owner).inject_kek().boot().await;
     let did = node.did().to_string();

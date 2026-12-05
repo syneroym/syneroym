@@ -12,7 +12,7 @@
 //! verbs `roymctl roym backup` uses, called directly.
 
 use roymctl::commands::roym::backup::{ARCHIVE_INFO, ARCHIVE_VERSION, RoymArchive, data_aad_bytes};
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::{Value, json};
 use syneroym_identity::{Identity, backup as identity_backup, substrate};
 use syneroym_roym_core::transaction::DEFAULT_DATA_USE_NOTICE;
@@ -583,7 +583,7 @@ async fn assert_post_restore_operations(
 #[tokio::test]
 async fn a_quote_author_transaction_survives_an_encrypted_backup_and_restore() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;

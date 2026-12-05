@@ -24,7 +24,7 @@ use std::{collections::HashMap, fs, str, time::Duration};
 
 use httparse::{EMPTY_HEADER, Response as HttparseResponse, Status};
 use iroh::endpoint::{RecvStream, SendStream};
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_core::{config::AppSandboxRole, test_constants};
 use syneroym_identity::{Identity, substrate};
 use syneroym_sdk::{
@@ -216,7 +216,7 @@ fn connect_peer(app: &str, ctx: &SubstrateTestContext) -> SyneroymClient {
 
 #[tokio::test]
 async fn test_signed_url_blob_get_resolves_end_to_end_and_meets_performance_budget() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     // Default `storage.encryption = true` requires a KEK before any
@@ -284,7 +284,7 @@ async fn test_signed_url_blob_get_resolves_end_to_end_and_meets_performance_budg
 
 #[tokio::test]
 async fn test_tampered_and_expired_signed_urls_are_rejected() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("12".repeat(32)).await.expect("inject_kek failed");
@@ -350,7 +350,7 @@ async fn test_signed_url_rejected_when_svc_does_not_match_connected_service() {
     // valid. This is the one piece of this access-control logic that
     // previously had no test proving it actually rejects the case it was
     // built for.
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("13".repeat(32)).await.expect("inject_kek failed");
@@ -413,7 +413,7 @@ async fn test_signed_url_rejected_when_svc_does_not_match_connected_service() {
 
 #[tokio::test]
 async fn test_data_layer_http_routes_error_mapping_and_fallthrough() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("13".repeat(32)).await.expect("inject_kek failed");
@@ -555,7 +555,7 @@ async fn test_data_layer_http_routes_error_mapping_and_fallthrough() {
 
 #[tokio::test]
 async fn test_sse_receives_message_published_via_http() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
 
@@ -605,7 +605,7 @@ async fn test_sse_receives_message_published_via_http() {
 
 #[tokio::test]
 async fn test_sse_rejects_missing_accept_header() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
 
@@ -638,7 +638,7 @@ async fn test_sse_rejects_missing_accept_header() {
 
 #[tokio::test]
 async fn test_sse_permit_exhaustion_returns_503_service_unavailable() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup_with(iroh_port, registry_port, gateway_port, |config| {
         config.roles.app_sandbox =
@@ -698,7 +698,7 @@ async fn test_sse_permit_exhaustion_returns_503_service_unavailable() {
 
 #[tokio::test]
 async fn test_chunked_upload_decline_and_round_trip_meets_performance_budget() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let Ok(wasm_bytes) = fs::read(test_constants::stream_test_wasm_path()) else {
         eprintln!(

@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::{Value, json};
 use syneroym_conversation::test_support::{clear_clock_offsets, set_clock_offset_ms};
 use syneroym_core::config::AppSandboxRole;
@@ -23,7 +23,7 @@ use common::{
 #[tokio::test]
 async fn three_members_see_one_order_from_skewed_clocks() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;
@@ -149,7 +149,7 @@ async fn membership_event_rows(node: &RoymNode, gid: &str) -> Vec<(String, Strin
 #[tokio::test]
 async fn a_joiner_reads_nothing_before_joining() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;
@@ -239,7 +239,7 @@ async fn a_joiner_reads_nothing_before_joining() {
 #[tokio::test]
 async fn a_removed_member_reads_nothing_after_removal() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;
@@ -339,7 +339,7 @@ async fn a_removed_member_reads_nothing_after_removal() {
 #[tokio::test]
 async fn a_scheduled_rekey_changes_the_key_with_stable_membership() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;

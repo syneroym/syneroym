@@ -10,7 +10,7 @@
 
 use std::{path::PathBuf, time::Duration};
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_core::{
     config::{MailboxRole, SubstrateConfig},
     dht_registry::RegistryClient,
@@ -194,7 +194,7 @@ async fn boot_nodes(
 
 pub async fn world(options: Options) -> World {
     let serial_guard = super::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let (proxy_wasm, greeter_wasm) =
         artifacts().expect("proxy-test/greeter wasm artifacts not built");
     let owner = Identity::generate().unwrap();

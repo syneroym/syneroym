@@ -3,7 +3,7 @@
 
 use std::{fs, time::Duration};
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::{Value, json};
 use syneroym_core::{config::AppSandboxRole, dht_registry::RegistryClient};
 use syneroym_identity::Identity;
@@ -20,7 +20,7 @@ use common::{
 #[tokio::test]
 async fn an_offline_member_pulls_the_gap_from_another_member() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;
@@ -73,7 +73,7 @@ async fn an_offline_member_pulls_the_gap_from_another_member() {
 #[tokio::test]
 async fn no_member_to_member_message_passes_through_non_members_storage() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;
@@ -203,7 +203,7 @@ async fn assert_coordinator_has_no_conversation_state(
 #[tokio::test]
 async fn a_stranger_adding_you_is_a_first_contact() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;
@@ -301,7 +301,7 @@ async fn a_stranger_adding_you_is_a_first_contact() {
 #[tokio::test]
 async fn a_message_to_a_member_removed_while_pending_settles_failed_after_the_age_window() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;

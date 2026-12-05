@@ -32,7 +32,7 @@ use std::{
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::{Map, Value, json};
 use syneroym_core::dht_registry::RegistryClient;
 use syneroym_identity::{Identity, substrate};
@@ -384,7 +384,7 @@ async fn searcher_leaves_with_their_data(t: &Trio, dir: &Path, quote_record_id: 
 #[tokio::test]
 async fn a_searcher_hires_a_member_found_through_a_synorg_on_a_third_installation() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;

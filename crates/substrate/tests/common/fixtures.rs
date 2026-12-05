@@ -9,7 +9,7 @@
 
 use std::{collections::BTreeMap, path::PathBuf};
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use semver::Version;
 use serde_json::{Map, Value, json};
 use syneroym_app_orchestration::{
@@ -164,7 +164,7 @@ pub async fn supervisor_and_managed(
     poll_interval_secs: u64,
     alias: &str,
 ) -> (SubstrateNode, SubstrateNode, String) {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let supervisor = SubstrateNode::builder()
         .owner(supervisor_owner)

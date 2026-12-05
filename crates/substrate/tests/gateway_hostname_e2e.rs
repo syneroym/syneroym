@@ -20,7 +20,7 @@ use std::{
 
 use common::{MANAGED_ALIAS, SubstrateNode};
 use reqwest::Client;
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use semver::Version;
 use serde_json::{Map, json};
 use syneroym_app_orchestration::{
@@ -280,7 +280,7 @@ async fn boot_pair(
     managed_owner: &Identity,
     supervisor_grant_resolve_to_node_did: bool,
 ) -> (SubstrateNode, SubstrateNode, String) {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let supervisor_node = SubstrateNode::builder()
         .owner(supervisor_owner)
@@ -334,7 +334,7 @@ async fn an_http_client_reaches_an_apps_logical_service_by_hostname_alone() {
 
     // The supervisor node's own DID is needed to name the grant's bare
     // `substrate:` resource, so it must boot first.
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let supervisor_node = SubstrateNode::builder()
         .owner(&supervisor_owner)
         .supervisor(common::supervisor_role(2))
