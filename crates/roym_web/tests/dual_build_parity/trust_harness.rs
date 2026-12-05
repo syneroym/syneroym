@@ -173,7 +173,7 @@ fn sign_claiming(identity: &Identity, issuer: &str, draft: RecordDraft) -> Strin
 /// The one offering every trust source serves, signed by
 /// `offering_owner_did()`. Category `gardening`: what `hTrustOutOfScope`'s
 /// credential leaves out.
-fn canned_offering_envelope() -> String {
+pub(crate) fn canned_offering_envelope() -> String {
     let issuer = offering_owner_did();
     let slug = "trust-hedges";
     let payload = json!({
@@ -206,6 +206,49 @@ fn canned_offering_envelope() -> String {
 }
 
 /// The membership credential a trust source serves for `offering_owner_did()`.
+/// One browse page whose only offering is signed by `offering_owner_did()`,
+/// not by this node's owner: the shop answer names its issuer.
+fn another_owner_shop_response() -> String {
+    let issuer = offering_owner_did();
+    let intent_id =
+        intent::derive_intent_id(&issuer, intent::IntentKind::Offer, "trust-hedges").unwrap();
+    let page = json!({
+        "results": [{
+            "intent_id": intent_id,
+            "record_id": "rec_trust_hedges",
+            "envelope": canned_offering_envelope(),
+            "issued_at_secs": CANNED_ISSUED_AT_SECS,
+            "area_match": { "kind": "no-area-stated" },
+        }],
+        "facets": { "categories": [], "attributes": [] },
+        "truncated": { "results": false, "facets": false },
+        "skipped_currency": { "count": 0, "at_least": false },
+        "answered_at_secs": CANNED_ISSUED_AT_SECS,
+    });
+    json!({ "result": page }).to_string()
+}
+
+/// Two results for a page that asks for one.
+fn greedy_shop_response() -> String {
+    let result = |number: u32| {
+        json!({
+            "intent_id": format!("int_{number}"),
+            "record_id": format!("rec_{number}"),
+            "envelope": "",
+            "issued_at_secs": CANNED_ISSUED_AT_SECS,
+            "area_match": { "kind": "no-area-stated" },
+        })
+    };
+    let page = json!({
+        "results": [result(1), result(2)],
+        "facets": { "categories": [], "attributes": [] },
+        "truncated": { "results": false, "facets": false },
+        "skipped_currency": { "count": 0, "at_least": false },
+        "answered_at_secs": CANNED_ISSUED_AT_SECS,
+    });
+    json!({ "result": page }).to_string()
+}
+
 fn canned_credential_envelope(target: &str) -> String {
     let categories =
         if target == "did:key:hTrustOutOfScope" { vec!["plumbing"] } else { vec!["gardening"] };
@@ -740,6 +783,18 @@ pub(crate) async fn canned_source_response(target: &str, params: &Value) -> Opti
     }
     if target == "did:key:hLyingBrowse" {
         return super::browse_canned::lying_browse_source_response(params);
+    }
+    if target == "did:key:hAnotherOwnerShop" {
+        if inner_method(params).as_deref() == Some("shop.browse") {
+            return Some(Value::String(another_owner_shop_response()));
+        }
+        return Some(Value::String(json!({ "result": {} }).to_string()));
+    }
+    if target == "did:key:hGreedyShop" {
+        if inner_method(params).as_deref() == Some("shop.browse") {
+            return Some(Value::String(greedy_shop_response()));
+        }
+        return Some(Value::String(json!({ "result": {} }).to_string()));
     }
     hostile_source_response(target).or_else(|| trust_source_response(target, params))
 }

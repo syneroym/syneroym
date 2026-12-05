@@ -14,10 +14,10 @@ use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::DataLayerError
 use syneroym_roym_core::{
     area::Area,
     browse::{
-        self, BROWSE_CALL_CAP_BYTES, BrowseItem, BrowseOutput, BrowseQuery, BrowseResult,
-        DIRECTORY_PAGE_SIZE, DIRECTORY_READ_LIMIT, DIRECTORY_ROW_LIMIT, FacetRow,
-        MAX_SKIPPED_CURRENCY, Matched, PagedResult, ResultCheck, ResultThumb, Skip,
-        SkippedCurrency, ThumbSource, Truncated, Verdict,
+        self, BrowseItem, BrowseOutput, BrowseQuery, BrowseResult, DIRECTORY_PAGE_SIZE,
+        DIRECTORY_READ_LIMIT, DIRECTORY_ROW_LIMIT, FacetRow, MAX_SKIPPED_CURRENCY, Matched,
+        PagedResult, ResultCheck, ResultThumb, Skip, SkippedCurrency, ThumbSource, Truncated,
+        Verdict,
     },
     clock,
     directory::AreaMatch,
@@ -33,8 +33,8 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    PUBLICATIONS, SOURCES,
-    client_sources::{SourceRow, remote_reply},
+    PUBLICATIONS, SOURCES, checked_page,
+    client_sources::SourceRow,
     ensure_coll, ensure_search_index, issuer_did,
     publication_ops::{self, PublicationRow},
     remote_call,
@@ -347,39 +347,23 @@ pub(crate) async fn browse_source<H: AppHost>(
             .with_data(json!({ "code": "source-unreachable", "reason": reason })));
         }
     };
-    remote_call::check_answer_cap(
-        &raw,
-        BROWSE_CALL_CAP_BYTES,
-        "source-answer-too-large",
-        "the directory answered more than this method may",
-    )?;
-    let answer = remote_reply::<BrowseOutput>(&raw)?;
-    let max_results = input.query.page_size() as usize;
-    if answer.results.len() > max_results {
-        return Err(Response::invalid_params("the directory answered more results than asked")
-            .with_data(json!({
-                "code": "source-answer-too-large",
-                "reason": "results",
-                "count": answer.results.len(),
-                "limit": max_results,
-            })));
-    }
     let now = clock::now_secs();
-    let checks = answer
-        .results
-        .iter()
-        .map(|result| {
+    checked_page::checked_page(
+        &raw,
+        &input.query,
+        taxonomy,
+        "source-answer-too-large",
+        |query, taxonomy, answer, result| {
             check_source_result(
-                &input.query,
+                query,
                 taxonomy,
                 result,
                 &answer.issuers,
                 pinned_issuer.as_deref(),
                 now,
             )
-        })
-        .collect();
-    Ok(BrowseSourceOutput { answer, checks })
+        },
+    )
 }
 
 async fn load_pinned_issuer<H: AppHost>(host: &H, source: &str) -> Option<String> {
@@ -407,7 +391,8 @@ fn check_source_result(
     else {
         return ResultCheck::unverified(result.intent_id.clone());
     };
-    let mut check = browse::check_result(query, taxonomy, &payload, issued_at_secs, result);
+    let mut check =
+        browse::check_result(query, taxonomy, &payload, issued_at_secs, result, Some(&issuer));
     let areas = payload.location.as_ref().map(|loc| loc.service_area.clone()).unwrap_or_default();
     let evidence = issuers.get(&issuer).cloned().unwrap_or_default();
     let membership_verdict = membership::evaluate(

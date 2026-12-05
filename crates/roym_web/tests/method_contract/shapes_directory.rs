@@ -513,6 +513,17 @@ async fn browse_shapes() {
     )
     .await;
     assert_shape("directory_browse_source", &browse_src);
+
+    let shop_browse = rpc(
+        &h,
+        "directory.shop-browse",
+        json!({
+            "shop_address": "did:key:hForeignShop",
+            "query": { "thumbnails": true },
+        }),
+    )
+    .await;
+    assert_shape("directory_shop_browse", &shop_browse);
 }
 
 #[tokio::test]

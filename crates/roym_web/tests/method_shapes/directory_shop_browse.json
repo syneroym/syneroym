@@ -1,0 +1,73 @@
+{
+  "answer": {
+    "answered_at_secs": "number",
+    "facets": {
+      "attributes": [
+        {
+          "code": "string",
+          "values": [
+            {
+              "code": "string",
+              "count": "number"
+            }
+          ]
+        }
+      ],
+      "categories": [
+        {
+          "code": "string",
+          "count": "number"
+        }
+      ]
+    },
+    "results": [
+      {
+        "area_match": {
+          "kind": "not-queried"
+        },
+        "envelope": "string",
+        "intent_id": "string",
+        "issued_at_secs": "number",
+        "record_id": "string",
+        "thumb": {
+          "data": "string",
+          "hash": "string",
+          "source": "string"
+        },
+        "variant_ids": [
+          "string"
+        ]
+      }
+    ],
+    "skipped_currency": {
+      "at_least": "boolean",
+      "count": "number"
+    },
+    "truncated": {
+      "facets": "boolean",
+      "results": "boolean"
+    }
+  },
+  "checks": [
+    {
+      "area_match": {
+        "kind": "not-queried"
+      },
+      "can_agree_as_listed": "boolean",
+      "intent_id": "string",
+      "issuer": "string",
+      "matches_query": "boolean",
+      "price": {
+        "amount_minor": "number",
+        "currency": "string"
+      },
+      "shop_address": "string",
+      "thumb_ok": "boolean",
+      "title": "string",
+      "variant_ids": [
+        "string"
+      ],
+      "verified": "boolean"
+    }
+  ]
+}

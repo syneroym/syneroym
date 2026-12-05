@@ -47,6 +47,8 @@ mod contract_intents;
 mod contract_links;
 #[path = "method_contract/contract_refusals.rs"]
 mod contract_refusals;
+#[path = "method_contract/contract_shop_browse.rs"]
+mod contract_shop_browse;
 #[path = "method_contract/contract_storefront.rs"]
 mod contract_storefront;
 #[path = "method_contract/contract_variants.rs"]

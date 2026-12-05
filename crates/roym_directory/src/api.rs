@@ -11,7 +11,7 @@ use syneroym_roym_core::{
         catalog::IntentKeyInput,
         directory::{
             BrowseSourceInput, BrowseSourceOutput, DirectoryInfoOutput, PublishInput,
-            PublishOutput, SearchOutput, StandingInput, StandingOutput,
+            PublishOutput, SearchOutput, ShopBrowseInput, StandingInput, StandingOutput,
         },
         shop::{ShopAnswer, ShopCallInput},
     },
@@ -25,7 +25,7 @@ use syneroym_roym_core::{
 
 use crate::app::{
     self, backup, browse_ops, client_find, client_runs, client_sources, credential_ops, held,
-    moderation_ops, publication_ops, search_ops, shop_call, standing, synorg,
+    moderation_ops, publication_ops, search_ops, shop_browse, shop_call, standing, synorg,
 };
 
 /// The wire-reachable directory methods. `directory.search`,
@@ -60,6 +60,7 @@ syneroym_roym_core::service_methods! {
     "directory.search": search_ops::search [SearchQuery => SearchOutput],
     "directory.browse": browse_ops::browse [BrowseQuery => BrowseOutput],
     "directory.browse-source": browse_ops::browse_source [BrowseSourceInput => BrowseSourceOutput],
+    "directory.shop-browse": shop_browse::shop_browse [ShopBrowseInput => BrowseSourceOutput],
     "directory.shop-call": shop_call::shop_call [ShopCallInput => ShopAnswer],
     "directory.limits": publication_ops::limits [NoParams => PublicationLimits],
     "directory.set-limits": publication_ops::set_limits [PublicationLimitsInput => PublicationLimits],

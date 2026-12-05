@@ -52,7 +52,7 @@ pub(crate) async fn shop_call<H: AppHost>(host: &H, input: ShopCallInput) -> Rep
 
 /// The call did not reach a shop. `reason` is the word a directory source
 /// already uses for the same failure.
-fn unreachable(error: &ProxyError) -> Response {
+pub(crate) fn unreachable(error: &ProxyError) -> Response {
     let reason = remote_call::unreachable_reason(error);
     Response::internal_error(format!("the shop could not be reached: {reason}"))
         .with_data(json!({ "code": "shop-unreachable", "reason": reason }))
