@@ -158,3 +158,35 @@ The owner has answered Q1 to Q9 (a). I do not change those answers. My view of e
   *Failure case:* The roadmap still says M08D is "planning" after D5b merges.
   *Fix:* Correct the link. Add the roadmap row and the overview's progress line to section 9, or say that a separate milestone close-out slice does them. In S0, check that `git merge-base --is-ancestor` shows #415 in `main` before the branch is cut.
   *Status:* Fixed (fd7a072e). Section 2.2 P8 fixes the `messages.ts:588` link, section 9 adds `roadmap.md` and `M08-overview.md`, and Base/S0 checks `git merge-base --is-ancestor` for #415 in `main` (`03cc5a10`).
+
+## Plan review round 2 (confirm) — Claude Sonnet 5.5, 2026-12-05
+
+Plan reviewed: [slice-d5-implementation-plan.md](slice-d5-implementation-plan.md) after fix round 1 (`fd7a072e`, with the close of round 1 at `f94adcd6`), on `feat/m08d-d5-hub-shop-close-out`. The owner asked to work on the current branch, so nothing was pulled. This is a confirm round: I checked each item marked Fixed against the plan text and the code, and I read the whole plan again for new items.
+
+**Summary:** 0 blocker, 0 major, 2 minor new. P1 to P18 are all confirmed fixed. After this round: **2 open** (P19, P20).
+
+### Fixed items checked
+
+All 18 fixes are in the plan, and none was wrong or partial. The checks that needed code:
+
+- **P1 (cut sections).** The plan sets the section `page.size` to the number of ids (at most 32, under `MAX_PAGE_SIZE` 50). It follows `next_cursor` and counts "no longer offered" only after the last page. The `intent_ids` filter is added to the data-layer read (D-D5-3, `reads.rs`), so the 50-row `SHOP_READ_LIMIT` applies after the narrowing and a 32-id section cannot be cut by it.
+- **P2 (`thumb_ok`).** The "Show photo" guard and the `shownResults` rules match `check_result` (`browse/check.rs:59`).
+- **P3 (variant label language).** The two-line scope (title, then label) avoids copying `VARIANT_JOIN`. The `viaMt` note and the SH-16 deviation row agree with `scope_of`.
+- **P4, P5.** Load path through `resolveIntentLink` and the `truncated.results` / `truncated.facets` lines are specified and tested.
+- **P8.** Parity ids 329 to 332 are free (last browse scenario is 328).
+- **P16.** `MAX_LINKS` is 16 and `links-too-many` is the real code (`intent/links.rs:38`, `intent/error.rs:185`). The status rule has a small error, see P19.
+- **P6, P7, P9 to P15, P17, P18.** Each has its text in the plan and a named test in section 7.1. #415 is in `main` at `03cc5a10`.
+
+### New items
+
+- [ ] **P19 — minor.** *Where:* [D-D5-14](slice-d5-implementation-plan.md#L841) ("Link from my listing": "enforces the draft/withdrawn rule").
+  *Problem:* The plan says the Hub enforces "withdrawn offerings cannot link; an active offering can link only to an active offering". The node rule is different. [`check_own_target`](../../../../crates/roym_catalog/src/app/intent_ops/checks.rs#L100) runs only for a link to the owner's own offering, and it limits the version being saved against the target's status. A saving version that is withdrawn may keep any link. A link to another person's offering (the case of this button, with a shop address hint) is not checked for status at all. So the rule as written does not match the node, and the tests built from it would check a rule that does not exist.
+  *Failure case:* A developer writes `a_withdrawn_offering_cannot_link` from this text. The node accepts a withdrawn version with a link, so the test passes only because the Hub adds its own refusal, and the Hub then blocks a save the node allows.
+  *Fix:* Say what the Hub really needs. Either drop the rule (the button saves a link to another person's offering for any own offering status, as the node allows), or call it a Hub rule: "the list offers only the owner's draft and active offerings", and say that it is not a node rule. Keep `links-too-many` as the one node code. Adjust the test line in section 7.1 to match.
+  *Status:* Open
+
+- [ ] **P20 — minor.** *Where:* [section 2.2](slice-d5-implementation-plan.md#L403) (points `P1` to `P13`) and the plan's front matter at line 8 ("P1 to P18"); inline marks `(P4)`, `(P5)`, `(P11)`, `(P13)` at lines 619, 680, 902 and 854.
+  *Problem:* The plan uses `P1`… for its own points in section 2.2, and the review file uses `P1`… for plan review findings. The two lists do not match (plan P5 is the 50-row read, review P5 is also the 50-row read, but plan P4 is the older shop and review P4 is the offering load path). A reader of one list who sees `(P4)` in the other can follow the wrong item.
+  *Failure case:* A fixer reads "(P5)" in D-D5-6, opens this file and edits review P5 instead of the plan's section 2.2 point, or the reverse.
+  *Fix:* Rename the plan's own points to `N1`… (or "point 4"), and update the inline marks. Leave review ids unchanged (ids are never renumbered).
+  *Status:* Open
