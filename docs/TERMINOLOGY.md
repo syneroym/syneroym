@@ -185,8 +185,8 @@ neighbourhood.
 - **Browse query:** the one query shape that lists offerings at a shop or a
   directory: a category with its sub-categories, typed attribute filters, a
   price range in one currency, an area, text, a kind, a sort, a page size and
-  a cursor. `shop.browse` answers it now; a directory will answer the same
-  query, and the intent matching change reuses it as its hard filter.
+  a cursor. Both `shop.browse` and `directory.browse` answer it, and the intent
+  matching change reuses it as its hard filter.
 - **Facet:** a count of the matching offerings for each value of one
   attribute or each sub-category. A browse answer carries facets so a client
   can show filter choices with numbers. Each facet ignores its own filter, so

@@ -140,6 +140,26 @@ Both are within their limit. The growth is the shop panel, the related-listings 
 
 `catalog` is 161,050 bytes over its +40 KB limit. The growth is the shared `roym_core::browse` module (query, evaluator, facets, paging and the client check), `shop.browse` with its admission row, and the `intent_browse` row type that the scans read; no second copy of a serde type was found. The owner accepts the excess or the code shrinks before D4a merges (PR #414).
 
+**D4b component sizes** (release `wasm32-wasip2`, one `target/` folder, measured 2026-12-05). The "before" column is `main` at `9eca8c6c` (D4a's "after" column) in the same folder.
+
+| Component | Before (bytes) | D4b after (bytes) | Change (bytes) | Limit |
+| --- | --- | --- | --- | --- |
+| `catalog` | 1,618,744 | 1,623,980 | +5,236 | +40 KB |
+| `conversation` | 1,069,149 | 1,069,178 | +29 | +40 KB |
+| `directory` | 1,642,045 | 1,960,544 | +318,499 | +40 KB |
+| `profile` | 785,889 | 785,889 | 0 | +40 KB |
+| `scheduling` | 716,550 | 716,550 | 0 | +40 KB |
+| `transaction` | 2,976,047 | 2,976,047 | 0 | +40 KB |
+| `web` | 311,372 | 311,372 | 0 | +40 KB |
+
+`directory` is 277,539 bytes over the +40 KB limit (+19.4%), because it links the shared `roym_core::browse` module (serializer and deserializer for `directory.browse-source` plus `check_result`), `BrowseIndexRow`, and `roym_core::image::scan_thumbnail` for incoming thumbnail verification; no duplicate copy of a serde type was found, and the owner approved continuing after S10.
+
+Measured directory numbers in D4b:
+- Largest `BrowseIndexRow`: 49,754 bytes (`x 800 = 39,803,200` bytes).
+- Typical `BrowseResult` without thumbnail: 2,609 bytes; one `MembershipEvidence` entry in `issuers`: 2,350 bytes.
+- Largest `directory.browse` query (WASM + native contract test): 32 ms.
+- 50 offerings from 50 issuers via `directory.browse-source` on real nodes (`roym_browse_e2e.rs`): 229 ms, 240,325 bytes (under the 4 s bound and the 1,048,576-byte Hub route limit).
+
 **Parity runs need a fresh WASM build.** The dual-build parity harness loads pre-built `wasm32-wasip2` components. Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 
 ## 2. Facts checked in the code for this plan
