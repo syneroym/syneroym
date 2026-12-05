@@ -1,4 +1,6 @@
-use crate::merge::{Row, merge_rows};
+use syneroym_roym_core::intent::PaymentModel;
+
+use crate::merge::{HitPrice, Row, merge_rows};
 
 fn test_row(source: &str, intent_id: &str, record_id: &str, issued_at: u64) -> Row {
     Row {
@@ -28,6 +30,23 @@ fn test_refused_row(source: &str, intent_id: &str, record_id: &str, reason: &str
         reason: Some(reason.to_string()),
         ..Default::default()
     }
+}
+
+#[test]
+fn a_hit_keeps_the_price_and_unit_of_its_row() {
+    let mut row = test_row("did:key:s1", "intent_1", "rec_v1", 100);
+    row.price = Some(HitPrice {
+        currency: "INR".to_string(),
+        model: PaymentModel::Fixed,
+        amount_minor: Some(1_200),
+    });
+    row.unit = Some("piece".to_string());
+
+    let res = merge_rows(vec![row], Vec::new(), 300);
+    let hit = &res.hits[0];
+    assert_eq!(hit.price.as_ref().expect("a price").currency, "INR");
+    assert_eq!(hit.price.as_ref().expect("a price").amount_minor, Some(1_200));
+    assert_eq!(hit.unit.as_deref(), Some("piece"));
 }
 
 #[test]
