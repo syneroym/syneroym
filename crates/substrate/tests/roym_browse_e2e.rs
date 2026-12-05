@@ -87,6 +87,12 @@ fn offering(node: &RoymNode, slug: &str, title: &str, category: &str) -> Value {
         "shop_address": node.dids["catalog"],
         "price": { "currency": "INR", "model": "fixed", "amount_minor": 120_000, "tax_included": true },
         "accepts": [{ "kind": "currency", "methods": ["cash"], "payee": "Bob" }],
+        "deal_terms": {
+            "cancellation_terms": { "lang": "en", "text": "Free until a day before" },
+            "refund_terms": { "lang": "en", "text": "Full refund" },
+            "dispute_path": { "lang": "en", "text": "Write first" },
+            "quote_valid_secs": 3600
+        },
         "attributes": [{ "code": "fabric", "value": "cotton" }],
         "variants": [
             {
@@ -140,6 +146,53 @@ async fn node_b_browses_node_a_shop_and_the_answer_fits_the_hub_route() {
     assert!(variants.is_array(), "{results:?}");
     let facets = answer["result"]["facets"]["attributes"].as_array().unwrap();
     assert!(facets.iter().any(|facet| facet["code"] == "fabric"), "{answer}");
+}
+
+#[tokio::test]
+async fn shop_browse_reads_a_collection_with_intent_ids() {
+    let _guard = common::serial_guard().await;
+    if !roym_artifacts_present() {
+        eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
+        return;
+    }
+    let (node_a, node_b) = boot_pair().await;
+    let first = save(&node_a, "collection-kurta", "Cotton kurta", "clothing").await;
+    let second = save(&node_a, "collection-scarf", "Cotton scarf", "clothing").await;
+    save(&node_a, "collection-bread", "Fresh bread", "food").await;
+
+    let (answer, sent, answered) = node_b
+        .rpc_sized(
+            "directory.shop-browse",
+            json!({
+                "shop_address": node_a.dids["catalog"],
+                "query": {
+                    "intent_ids": [first, second],
+                    "thumbnails": true,
+                    "page": { "size": 2 }
+                }
+            }),
+        )
+        .await;
+    assert!(answer["result"]["answer"]["results"].is_array(), "{answer}");
+    let results = answer["result"]["answer"]["results"].as_array().unwrap();
+    assert_eq!(results.len(), 2, "{answer}");
+    for result in results {
+        let id = result["intent_id"].as_str().unwrap();
+        assert!(id == first || id == second, "{id}");
+    }
+    let checks = answer["result"]["checks"].as_array().unwrap();
+    assert_eq!(checks.len(), 2, "{answer}");
+    let envelope_issuer = results[0]["envelope"]
+        .as_str()
+        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        .and_then(|envelope| envelope["issuer"].as_str().map(str::to_string))
+        .expect("the signed envelope names its issuer");
+    for check in checks {
+        assert_eq!(check["verified"], true, "{check}");
+        assert_eq!(check["issuer"], envelope_issuer, "{check}");
+        assert_eq!(check["can_agree_as_listed"], true, "{check}");
+    }
+    assert!(sent < HUB_ROUTE_LIMIT && answered < HUB_ROUTE_LIMIT, "{sent} / {answered}");
 }
 
 /// One offering as large as the save limits allow: 32 variants with long

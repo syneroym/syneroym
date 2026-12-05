@@ -3,13 +3,14 @@ import { readDemoEnv } from '../demo-nodes';
 import {
   directoryAddedStatus,
   ensureOwnSynOrg,
+  fillAsListedSection,
   hubMessage,
   issueOwnCredential,
   loginWithDelegatedKey,
   pickCategory,
   rpcCall,
 } from '../hub-helpers';
-import { hubHost, requireEnv, roymctlAs, runScript, step } from './steps';
+import { DELIVERY_WAIT_MS, hubHost, requireEnv, roymctlAs, runScript, step } from './steps';
 import { noisyPhotoPng } from './photo';
 
 // Story 70, the first part: Bob puts a photo on an offering, and Alice sees
@@ -20,6 +21,7 @@ import { noisyPhotoPng } from './photo';
 // and Alice finds the offering by the shop name in Latin letters.
 
 const SCRIPT = '20-roym-setup.sh';
+const SHOP_NAME = 'बॉब के कुर्ते';
 
 let listingId = '';
 let listingTitle = '';
@@ -73,6 +75,17 @@ test('Roym shop story: Bob adds a photo and Alice sees it', async ({ browser, pa
       await page.getByRole('button', { name: hubMessage('en', 'tab-listings') }).click();
       await page.locator('.listing-title-input').fill(listingTitle);
       await pickCategory(page.locator('.listing-categories-input'), 'clothing', 'en');
+      await page.locator('.block-price .block-enabled').check();
+      await fillAsListedSection(page, {
+        acceptance: 'instant',
+        notLimited: true,
+        cap: '5',
+        quoteHours: '1',
+        paymentTiming: 'after-work',
+        cancellation: 'Free until 24 hours before',
+        refund: 'Full refund',
+        dispute: 'Write to us first',
+      });
       await page.locator('.listing-attribute-fabric').selectOption('cotton');
       await page.locator('.listing-variant-add-btn').click();
       await page.locator('.listing-variant-add-btn').click();
@@ -245,7 +258,7 @@ test('Roym shop story: Bob names his shop and Alice finds it by the name', async
     shopAddr: need('BOB_SHOP_ADDR'),
     directoryDid: need('BOB_DIRECTORY_DID'),
   };
-  const shopName = 'बॉब के कुर्ते';
+  const shopName = SHOP_NAME;
 
   await step(page, "Bob's screen: name his shop and add a section", async () => {
     await page.goto(bob.hub);
@@ -333,6 +346,76 @@ test('Roym shop story: Bob names his shop and Alice finds it by the name', async
         .click();
       const hit = alicePage.locator(`.search-hit[data-listing-id="${listingId}"]`);
       await expect(hit).toHaveCount(1, { timeout: 20_000 });
+    });
+  } finally {
+    await aliceSession.close();
+  }
+});
+
+test('Roym shop story: Alice filters by size and agrees on size M', async ({ browser }) => {
+  test.skip(!listingId, 'the listing test above did not run');
+  const env = readDemoEnv();
+  const need = (key: string) => requireEnv(env, key, SCRIPT);
+  const alice = { hub: need('ALICE_HUB_URL'), key: need('ALICE_KEY') };
+  const bob = { directoryDid: need('BOB_DIRECTORY_DID') };
+
+  const aliceSession = await browser.newContext();
+  const alicePage = await aliceSession.newPage();
+  try {
+    await step(alicePage, "Alice's screen: open Bob's shop from her search hit", async () => {
+      await alicePage.goto(alice.hub);
+      await alicePage.waitForLoadState('networkidle');
+      await loginWithDelegatedKey(alicePage, alice.key);
+      await alicePage
+        .getByRole('button', { name: hubMessage('en', 'tab-directory'), exact: true })
+        .click();
+      await alicePage.locator('.search-text-input').fill('bob ke kurte');
+      await alicePage
+        .getByRole('button', { name: hubMessage('en', 'directory-search-button'), exact: true })
+        .click();
+      const hit = alicePage.locator(`.search-hit[data-listing-id="${listingId}"]`);
+      await expect(hit).toHaveCount(1, { timeout: 20_000 });
+      await hit.locator('.hit-open-shop').click();
+      await expect(alicePage.locator('.shop-name')).toHaveText(SHOP_NAME, {
+        timeout: DELIVERY_WAIT_MS,
+      });
+      await expect(
+        alicePage.locator('.shop-section-toggle', { hasText: 'Summer' }),
+      ).toBeVisible();
+    });
+
+    await step(alicePage, "Alice's screen: filter by size M and open the kurta", async () => {
+      const summer = alicePage.locator('.shop-section-toggle', { hasText: 'Summer' });
+      await summer.click();
+      const sizeM = alicePage.locator('.shop-facet input[data-code="size"][data-value="m"]');
+      await expect(sizeM).toBeVisible({ timeout: DELIVERY_WAIT_MS });
+      await sizeM.check();
+      const card = alicePage.locator('.shop-offerings .shop-result', { hasText: listingTitle });
+      await expect(card).toBeVisible({ timeout: DELIVERY_WAIT_MS });
+      await card.locator('.shop-result-open').click();
+      await expect(alicePage.locator('.shop-offering-title')).toContainText(listingTitle, {
+        timeout: DELIVERY_WAIT_MS,
+      });
+      await expect(alicePage.locator('.shop-offering-price')).toContainText('1,200');
+      expect(bob.directoryDid).toContain('did:key:');
+    });
+
+    await step(alicePage, "Alice's screen: choose M, agree as listed and send", async () => {
+      await alicePage.locator('.shop-offering-agree').click();
+      const panel = alicePage.locator('.shop-offering-tap');
+      const choices = panel.locator('input[type=radio]');
+      await expect(choices).toHaveCount(2, { timeout: DELIVERY_WAIT_MS });
+      await panel.locator('input[value="size-m"]').check();
+      await expect(panel.locator('.as-listed-price')).toContainText('1,200');
+      await panel.locator('button.as-listed-send').click();
+      await expect(alicePage.locator('.messages-screen')).toBeVisible({
+        timeout: DELIVERY_WAIT_MS,
+      });
+      const receipt = alicePage.locator('.thread-messages .card-agreement-receipt', {
+        hasText: listingTitle,
+      });
+      await expect(receipt.first()).toBeVisible({ timeout: DELIVERY_WAIT_MS });
+      await expect(receipt.first()).toContainText('Size M');
     });
   } finally {
     await aliceSession.close();
