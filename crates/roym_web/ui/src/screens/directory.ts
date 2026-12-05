@@ -5,7 +5,7 @@ import {
   type RefusedHit,
   type SourceOutcome,
 } from "../directory/search";
-import { errText, refiller, text } from "../dom";
+import { errText, field, refiller, select, text } from "../dom";
 import { codeWord, messageId, t } from "../i18n/i18n";
 import {
   checkedWords,
@@ -21,9 +21,12 @@ import { call } from "../rpc";
 import { cachedImage, rememberImage } from "../images/cache";
 import { MAX_THUMB_BYTES, readImage, shopPart } from "../images/read";
 import { categoryPicker } from "../taxonomy/category_picker";
-import { categoryLabel } from "../taxonomy/taxonomy";
+import { categoryLabel, unitLabel } from "../taxonomy/taxonomy";
+import { askOwner } from "./ask";
 import { renderAsListedTap } from "./as_listed_tap";
 import { openTab } from "../navigation";
+import { formatMinor } from "../money";
+import type { BrowseQuery, ShownPage, ShownResult } from "../shop/browse_client";
 import {
   machineNote,
   searchTargets,
@@ -117,7 +120,7 @@ export async function renderDirectory(container: HTMLElement) {
   box.appendChild(sourcesHost);
   box.appendChild(buildAddSource(() => reloadSources()));
 
-  box.appendChild(buildSearch());
+  let sources: SourceRow[] = [];
 
   const reloadSources = refiller(sourcesHost, async (into) => {
     into.appendChild(text("h3", t("directory-yours-heading")));
@@ -125,6 +128,7 @@ export async function renderDirectory(container: HTMLElement) {
     try {
       const res = await call<{ sources: SourceRow[] }>("directory.sources");
       rows = res.sources ?? [];
+      sources = rows;
     } catch (err) {
       into.appendChild(text("p", t("directory-load-failed", { detail: errText(err) })));
       return;
@@ -169,6 +173,7 @@ export async function renderDirectory(container: HTMLElement) {
   });
 
   await reloadSources();
+  box.appendChild(buildSearch(() => sources));
   container.appendChild(box);
 }
 
@@ -219,10 +224,25 @@ function buildAddSource(onAdded: () => Promise<void>): HTMLElement {
   return wrap;
 }
 
-function buildSearch(): HTMLElement {
+function mergePages(previous: ShownPage, next: ShownPage): ShownPage {
+  return {
+    shown: [...previous.shown, ...next.shown],
+    hidden: previous.hidden + next.hidden,
+    repeated: previous.repeated + next.repeated,
+  };
+}
+
+function buildSearch(getSources: () => SourceRow[]): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "directory-search";
   wrap.appendChild(text("h3", t("directory-search-heading")));
+
+  const mode = select([
+    ["", t("directory-search-in-all")],
+    ...getSources().map((row): [string, string] => [row.did, row.label || row.did]),
+  ]);
+  mode.className = "directory-search-in";
+  wrap.appendChild(field(t("directory-search-in"), mode));
 
   const textInput = document.createElement("input");
   textInput.className = "search-text search-text-input";
@@ -241,7 +261,120 @@ function buildSearch(): HTMLElement {
   const errorsHost = document.createElement("div");
   errorsHost.className = "search-source-errors";
 
+  const browseHost = document.createElement("div");
+  browseHost.className = "directory-browse";
+  browseHost.hidden = true;
+  const browsePanel = document.createElement("div");
+  const browseResults = document.createElement("div");
+  browseHost.append(browsePanel, browseResults);
+  let browseQuery: BrowseQuery = { thumbnails: true, page: { size: 20 } };
+  let browsePage: ShownPage = { shown: [], hidden: 0, repeated: 0 };
+
+  const openResult = (shown: ShownResult, shopOnly: boolean) => {
+    const shopAddress = shown.check.shop_address;
+    const ownerDid = shown.check.issuer;
+    if (!shopAddress || !ownerDid) return;
+    const state: { ownerDid: string; shopAddress: string; intentId?: string; envelope?: string } = {
+      ownerDid,
+      shopAddress,
+    };
+    if (!shopOnly) {
+      state.intentId = shown.intentId;
+      state.envelope = shown.result.envelope;
+    }
+    void openTab("shop", state);
+  };
+
+  const runBrowse = async (next: BrowseQuery, append = false) => {
+    const source = mode.value;
+    if (source === "") return;
+    const clean: BrowseQuery = {
+      ...next,
+      thumbnails: true,
+      page: { ...(next.page ?? {}), size: 20 },
+    };
+    goBtn.disabled = true;
+    try {
+      const [{ sourceBrowse, shownResults }, { renderFilterPanel }, { renderResults }] =
+        await Promise.all([
+          import("../shop/browse_client"),
+          import("../shop/filter_panel"),
+          import("../shop/results_list"),
+        ]);
+      const checked = await sourceBrowse(source, clean);
+      const page = shownResults(checked.answer, checked.checks);
+      browseQuery = clean;
+      browsePage = append ? mergePages(browsePage, page) : page;
+      renderFilterPanel(browsePanel, {
+        answer: checked.answer,
+        query: browseQuery,
+        onQuery: (query) => void runBrowse(query),
+        search: false,
+      });
+      renderResults(browseResults, browsePage, checked.answer, {
+        onOpen: (shown) => openResult(shown, false),
+        onOpenShop: (shown) => openResult(shown, true),
+        onMore: checked.answer.next_cursor
+          ? () =>
+              void runBrowse(
+                {
+                  ...browseQuery,
+                  page: { size: 20, cursor: checked.answer.next_cursor ?? undefined },
+                },
+                true,
+              )
+          : undefined,
+        extra: (shown, card) => {
+          if (!shown.check.membership) return;
+          const sourceEntry = {
+            directory: source,
+            record_id: shown.result.record_id,
+            received_at_secs: checked.answer.answered_at_secs,
+            membership: shown.check.membership as MergedHit["sources"][number]["membership"],
+          };
+          const hit = { issuer: shown.check.issuer ?? "" } as MergedHit;
+          card.appendChild(membershipLine(sourceEntry, hit));
+        },
+      });
+    } catch (err) {
+      browseResults.replaceChildren(
+        text("p", t("directory-browse-failed", { detail: errText(err) }), "directory-browse-error"),
+      );
+    } finally {
+      goBtn.disabled = false;
+    }
+  };
+
+  const setMode = () => {
+    const browsing = mode.value !== "";
+    browseHost.hidden = !browsing;
+    catPicker.root.hidden = browsing;
+    help.hidden = browsing;
+    results.hidden = browsing;
+    refusedHost.hidden = browsing;
+    errorsHost.hidden = browsing;
+  };
+
+  mode.onchange = () => {
+    setMode();
+    browsePage = { shown: [], hidden: 0, repeated: 0 };
+    browseQuery = {
+      thumbnails: true,
+      page: { size: 20 },
+      text: textInput.value.trim() || undefined,
+    };
+    if (mode.value !== "") void runBrowse(browseQuery);
+  };
+
   goBtn.onclick = async () => {
+    if (mode.value !== "") {
+      browsePage = { shown: [], hidden: 0, repeated: 0 };
+      await runBrowse({
+        ...browseQuery,
+        text: textInput.value.trim() || undefined,
+      });
+      return;
+    }
     results.replaceChildren();
     refusedHost.replaceChildren();
     errorsHost.replaceChildren();
@@ -288,6 +421,7 @@ function buildSearch(): HTMLElement {
 
   wrap.append(textInput, ...searchTranslateControls(textInput));
   wrap.append(catPicker.root, help, goBtn, progress, results, refusedHost, errorsHost);
+  wrap.append(browseHost);
   return wrap;
 }
 
@@ -362,6 +496,66 @@ function renderHits(host: HTMLElement, hits: MergedHit[], truncated: boolean, ru
   }
 }
 
+/// The word for a price model that has no fixed amount.
+function priceModelWord(model: string): string {
+  switch (model) {
+    case "per-hour":
+      return t("price-model-per-hour");
+    case "per-unit":
+      return t("price-model-per-unit");
+    default:
+      return t("price-model-quote-only");
+  }
+}
+
+/// "₹1,200 per piece", "Price: ₹1,200", or the model's word for a price with
+/// no fixed amount.
+function hitPriceLine(hit: MergedHit): HTMLElement | null {
+  const price = hit.price;
+  if (!price) return null;
+  if (price.model === "fixed" && price.amount_minor !== undefined) {
+    const amount = formatMinor(price.amount_minor, price.currency);
+    return text(
+      "div",
+      hit.unit
+        ? t("directory-hit-price-unit", { amount, unit: unitLabel(hit.unit) })
+        : t("directory-hit-price", { amount }),
+      "hit-price",
+    );
+  }
+  return text(
+    "div",
+    t("directory-hit-price-model", { model: priceModelWord(price.model) }),
+    "hit-price",
+  );
+}
+
+/// "Open shop" and "Open" for a verified hit whose signed offering names a
+/// shop. Both act only on the person's tap.
+function shopButtons(hit: MergedHit): HTMLElement[] {
+  if (!hit.verified || !hit.shop_address) return [];
+  const openShop = text(
+    "button",
+    t("directory-open-shop-button"),
+    "button hit-open-shop",
+  ) as HTMLButtonElement;
+  openShop.onclick = () => {
+    void openTab("shop", {
+      ownerDid: hit.issuer,
+      shopAddress: hit.shop_address!,
+    });
+  };
+  const open = text("button", t("directory-open-button"), "button hit-open") as HTMLButtonElement;
+  open.onclick = () => {
+    void openTab("shop", {
+      ownerDid: hit.issuer,
+      shopAddress: hit.shop_address!,
+      intentId: hit.intent_id,
+    });
+  };
+  return [openShop, open];
+}
+
 function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
   const card = document.createElement("div");
   card.className = "search-hit";
@@ -410,6 +604,8 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
       text("div", t("directory-hit-categories", { categories: labels }), "hit-categories"),
     );
   }
+  const price = hitPriceLine(hit);
+  if (price) card.appendChild(price);
   card.appendChild(text("div", t("directory-hit-offered-by", { issuer: hit.issuer }), "hit-issuer"));
   card.appendChild(text("div", t("directory-signed-age", { age: formatAge(hit.age_secs) }), "hit-age"));
 
@@ -465,15 +661,11 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
           engageOut.textContent = t("directory-engage-gone");
           return;
         }
-        const res = await call<{ conversation_id: string }>("conversation.open", {
-          address: hit.conversation_address,
-        });
-        await openTab("messages", {
-          conversationId: res.conversation_id,
-          preFill: {
-            listingId: hit.intent_id,
-            categories: hit.categories,
-          },
+        await askOwner({
+          conversationAddress: hit.conversation_address,
+          listingId: hit.intent_id,
+          categories: hit.categories,
+          title: hit.title,
         });
       } catch (err) {
         engageOut.textContent = t("directory-engage-failed", { detail: errText(err) });
@@ -482,6 +674,7 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
       }
     };
     card.append(engage, engageOut);
+    card.append(...shopButtons(hit));
     card.appendChild(
       recordForwardAction({
         type: "intent",
@@ -494,9 +687,16 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
       tapHost.className = "hit-as-listed";
       agree.onclick = () => {
         agree.disabled = true;
-        renderAsListedTap(tapHost, hit, runId, async (conversationId) => {
-          await openTab("messages", { conversationId });
-        });
+        renderAsListedTap(
+          tapHost,
+          {
+            loadEnvelope: () => runEnvelope(runId, hit.record_id),
+            conversationAddress: hit.conversation_address,
+          },
+          async (conversationId) => {
+            await openTab("messages", { conversationId });
+          },
+        );
       };
       card.append(agree, tapHost);
     }
