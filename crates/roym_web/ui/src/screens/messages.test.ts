@@ -787,7 +787,11 @@ describe("request form category picker reset", () => {
     const host = document.createElement("div");
     await renderMessages(host, undefined, {
       conversationId: "conv-bob",
-      preFill: { listingId: "int_gardening_1", categories: ["gardening"] },
+      preFill: {
+        listingId: "int_gardening_1",
+        categories: ["gardening"],
+        description: "About: Hedge trimming",
+      },
     });
 
     // The thread is rendered and request form is already open
@@ -804,10 +808,11 @@ describe("request form category picker reset", () => {
     const chip = host.querySelector<HTMLElement>('.request-cats-input .picker-chip[data-code="gardening"]');
     expect(chip).not.toBeNull();
 
-    // Description is empty for the person to type
+    // Description is prefilled with what the person asked about and stays
+    // editable.
     const descInput = host.querySelector<HTMLTextAreaElement>(".request-desc-input")!;
     expect(descInput).not.toBeNull();
-    expect(descInput.value).toBe("");
+    expect(descInput.value).toBe("About: Hedge trimming");
 
     // Person types what they need and submits
     descInput.value = "Need hedge trimming";

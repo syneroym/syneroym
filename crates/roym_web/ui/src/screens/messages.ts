@@ -573,6 +573,9 @@ function renderRequestSection(
   const descInput = document.createElement("textarea");
   descInput.placeholder = t("request-description-placeholder");
   descInput.className = "request-desc-input";
+  if (preFill?.description) {
+    descInput.value = preFill.description;
+  }
 
   const catsPicker = categoryPicker({
     className: "request-cats-input",

@@ -45,6 +45,14 @@ export interface MergedHit {
   shop_address?: string;
   /// The first image's thumbnail hash, verified with the offering.
   thumb_hash?: string;
+  /// The signed price, read from the verified payload.
+  price?: {
+    currency: string;
+    model: string;
+    amount_minor?: number;
+  };
+  /// The product's unit code, read from the verified payload.
+  unit?: string;
 }
 
 export interface RefusedHit {

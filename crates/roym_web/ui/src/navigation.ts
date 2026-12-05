@@ -1,6 +1,14 @@
 export interface RequestPreFill {
   listingId?: string;
   categories?: string[];
+  description?: string;
+}
+
+export interface ShopTabState {
+  ownerDid: string;
+  shopAddress: string;
+  intentId?: string;
+  envelope?: string;
 }
 
 export interface MessagesInitialState {
@@ -15,6 +23,7 @@ export interface TabStateMap {
   groups: void;
   listings: void;
   directory: void;
+  shop: ShopTabState;
   memberships: void;
   synorg: void;
   safety: void;
