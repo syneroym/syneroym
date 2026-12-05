@@ -101,6 +101,10 @@ export function categoryGroupOf(code: string): string | undefined {
 
 /// Every attribute a set of categories offers, in taxonomy order and once
 /// each. A child category also offers the attributes of its group.
+export function attributeByCode(code: string): RawAttribute | undefined {
+  return taxonomyData.attributes.find((attribute) => attribute.code === code);
+}
+
 export function attributesFor(categories: readonly string[]): RawAttribute[] {
   const wanted = new Set<string>();
   for (const code of categories) {
