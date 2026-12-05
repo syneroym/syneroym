@@ -644,8 +644,8 @@ Reviewed at `9ec6dcff` (the head of `feat/m08d-d4b-browse-query-directory-side`,
 - With `obj.remove("browse")` turned off in `reindex_fills_the_new_columns`, the test still **passes**: the row parses, and only the missing columns make it miss before the reindex. So the test now checks the columns.
 - Printing the rollback wait: it confirms after 4.0 s each time (3 runs), and the test's confirm limit is 5 s. The production limit is 15 s (`HOME_RELAY_CONFIRM_TIMEOUT`). The steady 4.0 s looks like a fixed iroh timer, not load, so I do not raise an item. The test takes about 13 s.
 
-**Summary of the confirm check:** R22 to R30 are confirmed fixed. 2 new items: R31 and R32 (minor, both docs).
-**Open now: 2 (0 blocker, 0 major, 2 minor).**
+**Summary of the confirm check:** R22 to R30 are confirmed fixed. 2 new items: R31 and R32 (minor, both docs). Code review fix round 2 of D4b (2026-12-05, Gemini 3.8 Flash, `cbe6a193`): R31 and R32 fixed, **0 open**; docs in close-out commit.
+**Open now: 0.**
 
 **Owner answers (2026-12-05, given in this review session):**
 - **`SHOP_READ_LIMIT = 50`: accepted.** The owner accepts what it means: when more than 50 active offerings pass the SQL part of a query (no category, no `eq`/`in` attribute filter and no price filter, or text only), a shop browse sees only the first 50 rows in intent-id order, which is a fixed hash order. `newest` sorts only those 50, and `truncated.results` says so. At page size 50 the answer then has no `next_cursor`.
@@ -667,14 +667,14 @@ Reviewed at `9ec6dcff` (the head of `feat/m08d-d4b-browse-query-directory-side`,
 
 ### New items
 
-- [ ] **R31 — minor.** *Where:* the D4a deviation row "SH-12: the measured shop read limit is 100 offerings, read from `intent_browse`" in [roym-shop/change.md:376](../../changes/roym-shop/change.md).
+- [x] **R31 — minor.** *Where:* the D4a deviation row "SH-12: the measured shop read limit is 100 offerings, read from `intent_browse`" in [roym-shop/change.md:376](../../changes/roym-shop/change.md).
   *Problem:* The row still says the measured limit is 100 and describes the 100-offering test (100 + 100 silk + 50 USD, 496 ms). The code is 50 and the D4b row at line 385 says 50. The change doc now says two limits.
   *Failure case:* The owner confirms the limit in PR #415 from the change doc and reads 100. A later slice that sizes the shop read from this row uses 100.
   *Fix:* Start the row with the current value (50), or add one sentence: "D4b lowered it to 50; see the D4b row below." Keep the D4a numbers as the D4a measurement.
-  *Status:* Open.
+  *Status:* Fixed (cbe6a193). Added `"D4b lowered it to 50; see the D4b row below."` to the D4a SH-12 row in [roym-shop/change.md:376](../../changes/roym-shop/change.md) while keeping the D4a numbers, and recorded the 2026-12-05 owner acceptances (`SHOP_READ_LIMIT = 50`, the `+324,336`-byte `directory` size excess, and the 1-second CI rule) in the D4b rows and PR #415.
 
-- [ ] **R32 — minor.** *Where:* [developer-guide.md:1980](../../../developer-guide.md) (`source-answer-too-large`: "exceeded the 800 KiB raw-JSON cap"); the row "New: `directory.browse-source { source, query }`" in [roym-shop/change.md:368](../../changes/roym-shop/change.md).
+- [x] **R32 — minor.** *Where:* [developer-guide.md:1980](../../../developer-guide.md) (`source-answer-too-large`: "exceeded the 800 KiB raw-JSON cap"); the row "New: `directory.browse-source { source, query }`" in [roym-shop/change.md:368](../../changes/roym-shop/change.md).
   *Problem:* The R26 fix adds a second reason for `source-answer-too-large`: more results than the query's page size. Neither doc names it. The two forms also have different `data`: the byte form has `bytes` and `cap` and no `reason`; the new form has `reason: "results"`, `count` and `limit`. No change doc row records this addition to the plan.
   *Failure case:* A developer sees `source-answer-too-large` on a 10 KB answer, reads the guide, and looks for a size problem. A client that reads `data.reason` gets nothing for the byte form.
   *Fix:* Add the result-count case and both `data` forms to the guide row and to the SH row (or a D4b deviation row). Adding `reason: "bytes"` to the byte form is optional; if done, note that `check_answer_cap` is shared with `directory.shop-call`.
-  *Status:* Open.
+  *Status:* Fixed (cbe6a193). Updated [developer-guide.md:1980](../../../developer-guide.md) and [roym-shop/change.md:368](../../changes/roym-shop/change.md) plus a new D4b `SH-14, SH-17` row in `roym-shop/change.md` to document both `source-answer-too-large` causes and `data` shapes (`bytes`/`cap` with no `reason` vs `reason = "results"`/`count`/`limit`).
