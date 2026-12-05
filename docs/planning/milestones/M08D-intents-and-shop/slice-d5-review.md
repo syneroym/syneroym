@@ -202,8 +202,8 @@ Plan reviewed: [slice-d5-implementation-plan.md](slice-d5-implementation-plan.md
 
 ### New item
 
-- [ ] **P21 — minor.** *Where:* this file, the status of P5 (line 82) and P18 (line 160) and the "Where" of P18 (line 156): "section 2.2 P5", "section 2.2 P8".
+- [x] **P21 — minor.** *Where:* this file, the status of P5 (line 82) and P18 (line 160) and the "Where" of P18 (line 156): "section 2.2 P5", "section 2.2 P8".
   *Problem:* The plan's section 2.2 points are now `N5` and `N8`. The text in this file still says `P5` and `P8`, so these links point to a label that no longer exists. This is the same confusion P20 was about.
   *Failure case:* A reader looks for "P8" in section 2.2 of the plan and does not find it.
   *Fix:* Change the three places to `N5` and `N8`. Leave the item ids unchanged.
-  *Status:* Open
+  *Status:* Fixed (05ffeb36). The three labels now read `N5` and `N8`; the item ids are unchanged. After this round: **0 open**.
