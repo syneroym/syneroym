@@ -632,3 +632,47 @@ Owner decisions that are open and are not findings: `directory` grew +324,336 by
   *Failure case:* None for a user. Two more copies of one helper to keep in step, which is what the duplication rule is for.
   *Fix:* Call `paging::query_all_typed` with the `$in` filter and map `CollectionNotFound` to an empty map in both places (or add one shared helper in `paging`). Build `(method, params)` in the `match` and make one `rpc_call`. Import `Pages` and `slice`, and use the imported `owner_did`.
   *Status:* Fixed (b592df1d, 56331ba6). `load_publications` and `intent_states` now call `paging::query_all_typed` directly (removing `Pages` from both files); `roymctl` `browse` builds `(method, params)` and calls `session::rpc_call` once; `search_ops.rs` imports `std::slice`; `contract_browse_directory.rs` uses the imported `owner_did()`.
+
+## Code review round 2 (D4b, confirm) — Claude Opus 5.5, 2026-12-05
+
+Reviewed at `9ec6dcff` (the head of `feat/m08d-d4b-browse-query-directory-side`, PR #415, draft), after code review fix round 1 of D4b (Gemini 3.8 Flash). I read `git diff 4b5fd73a..9ec6dcff`: 6 commits (2 code, 2 test, 2 docs). I checked R22 to R30. Checkout: the main checkout, not a worktree; `git pull` said "Already up to date". I did not change code, and I did not run the full suite or `mise run verify`.
+
+**CI.** Run [47492060611](https://github.com/syneroym/syneroym/actions/runs/47492060611) at `9ec6dcff`: "Lints, licenses & checks", "Playwright E2E" and the CLA check pass. "Test 1/6" to "Test 6/6" had not finished when this round was written, so CI is not yet proof for this head.
+
+**Targeted runs** (after `mise run build:roym`, which passed): `cargo nextest run -p syneroym-roym-web --test method_contract browse shapes_directory contract::`: 60 passed; `--test dual_build_parity browse scenario_118`: 11 passed; `-p syneroym-roym-core -p syneroym-roym-catalog -p syneroym-roym-directory -p roymctl`: 1,113 passed; `-p syneroym-router home_relay`: 9 passed; `-p syneroym-substrate --test roym_browse_e2e shop_browse_of_the_read_limit` two times: passed, the worst call answered in 391 ms and 394 ms (723,444 bytes). `measure_largest_index_row` prints 60,527 bytes. Three checks by a temporary change (each undone with `git checkout`; the tree was clean after):
+- With the rollback wait in `HomeRelay::handle_timeout` turned off (`false && match …`), `failed_switch_rolls_back_and_waits_for_old_relay_confirmation` **fails** with `left: []`, `right: [RelayUrl(..)]`. Restored, it passes.
+- With `obj.remove("browse")` turned off in `reindex_fills_the_new_columns`, the test still **passes**: the row parses, and only the missing columns make it miss before the reindex. So the test now checks the columns.
+- Printing the rollback wait: it confirms after 4.0 s each time (3 runs), and the test's confirm limit is 5 s. The production limit is 15 s (`HOME_RELAY_CONFIRM_TIMEOUT`). The steady 4.0 s looks like a fixed iroh timer, not load, so I do not raise an item. The test takes about 13 s.
+
+**Summary of the confirm check:** R22 to R30 are confirmed fixed. 2 new items: R31 and R32 (minor, both docs).
+**Open now: 2 (0 blocker, 0 major, 2 minor).**
+
+Owner decisions that are open and are not findings:
+- `SHOP_READ_LIMIT = 50`. The R22 status says "per owner decision", and the PR text asks the owner to confirm it. I found no owner comment in PR #415. What the owner confirms: when more than 50 active offerings pass the SQL part of a query (no category, no `eq`/`in` attribute filter and no price filter, or text only), a shop browse sees only the first 50 rows in intent-id order, which is a fixed hash order. `newest` sorts only those 50, and `truncated.results` says so. At page size 50 the answer then has no `next_cursor`.
+- The `directory` size excess (+324,336 bytes, 283,376 over the +40 KB limit) still has only "the owner approved continuing after S10".
+
+### Items confirmed fixed
+
+- **R22: fixed (135551c4).** The bound is `Duration::from_secs(1)` again ([roym_browse_e2e.rs:264](../../../../crates/substrate/tests/roym_browse_e2e.rs#L264)), and `SHOP_READ_LIMIT` is 50, which is one read page (`SHOP_PAGE_SIZE = 50`), so the doc comment "a multiple of the shop's read page" still holds. The D4b SH-12 row says 50 and 1 second. The contract row now asks for page size 20, so the read stops at 50 and a `next_cursor` still exists. The time fell only from 496 ms (limit 100, D4a laptop) to 392 ms here, because filling the page of 50 large results costs the same at both limits. If a slow CI runner comes near 1 s again, lowering the limit will not help much. The old SH-12 row still says 100 (R31).
+- **R23: fixed (3efc8c11).** The new test starts a real relay with `iroh-relay` (port 0, no literal), switches to a dead relay, and checks that `ep.addr()` lists the old relay as soon as `set` returns. It fails without the wait (see above). PR #415 says why the update is there, that `ring` stays through `iroh 1.6.0` → `noq-proto`, and that the owner keeps both commits in this PR.
+- **R24: fixed (56331ba6).** The test removes `browse` and the four real columns, and the comment says so. My check above shows the column part works alone.
+- **R25: fixed (b592df1d).** The three D4a comments are back in `fill_directory_page`. `FIRST_ISSUER_JSON_OVERHEAD = 16` and `EXTRA_ISSUER_JSON_OVERHEAD = 4` spell their bytes: `,"issuers":{` is 12, `}` 1, the key's two quotes and the colon 3.
+- **R26: fixed (b592df1d, 56331ba6).** `browse_source` refuses `answer.results.len() > input.query.page_size()` with `source-answer-too-large` and `data.reason: "results"` after the byte cap and before any signature check ([browse_ops.rs:357](../../../../crates/roym_directory/src/app/browse_ops.rs#L357)). `browse_source_checks_each_result` asks the canned lying directory for page size 3 and gets the refusal from both builds. The docs do not name this case (R32).
+- **R27: fixed (38e64c36).** [system-architecture.md:923](../../../system-architecture.md) says `directory.publish` stores the thumbnail and `directory.browse` serves it when asked.
+- **R28: fixed (56331ba6).** The row has the longest title, 4 full translations, 8 categories of `MAX_CATEGORY_LEN`, 8 named areas of `MAX_NAMED_LABEL_LEN` and the longest shop name, and the test asserts `55,000 < len <= 65,536`. task.md and the PR say 60,527 bytes (48,421,600 for 800 rows). A small point, no item: `(0..8)` could name `MAX_AREAS`.
+- **R29: fixed (56331ba6).** `directory_browse_filters_by_area` publishes one offering with the areas Mumbai and Bengaluru; a `bengaluru` query lists it once, with `area_match` `{ kind: named, label: bengaluru }`. The PR records the failing-first runs and says why `contract_browse_directory_queries.rs` has none (it was added in the same commit as `directory.browse`).
+- **R30: fixed (b592df1d, 56331ba6).** `load_publications` and `intent_states` call `paging::query_all_typed`. It skips a row that does not parse, as the old loops did, and its default page (500) holds every id of one browse page (at most 50). `IntentState` now reads `intent_id` from the row, which the `intents` row stores. `roymctl` makes one `rpc_call`; the import lines are fixed.
+
+### New items
+
+- [ ] **R31 — minor.** *Where:* the D4a deviation row "SH-12: the measured shop read limit is 100 offerings, read from `intent_browse`" in [roym-shop/change.md:376](../../changes/roym-shop/change.md).
+  *Problem:* The row still says the measured limit is 100 and describes the 100-offering test (100 + 100 silk + 50 USD, 496 ms). The code is 50 and the D4b row at line 385 says 50. The change doc now says two limits.
+  *Failure case:* The owner confirms the limit in PR #415 from the change doc and reads 100. A later slice that sizes the shop read from this row uses 100.
+  *Fix:* Start the row with the current value (50), or add one sentence: "D4b lowered it to 50; see the D4b row below." Keep the D4a numbers as the D4a measurement.
+  *Status:* Open.
+
+- [ ] **R32 — minor.** *Where:* [developer-guide.md:1980](../../../developer-guide.md) (`source-answer-too-large`: "exceeded the 800 KiB raw-JSON cap"); the row "New: `directory.browse-source { source, query }`" in [roym-shop/change.md:368](../../changes/roym-shop/change.md).
+  *Problem:* The R26 fix adds a second reason for `source-answer-too-large`: more results than the query's page size. Neither doc names it. The two forms also have different `data`: the byte form has `bytes` and `cap` and no `reason`; the new form has `reason: "results"`, `count` and `limit`. No change doc row records this addition to the plan.
+  *Failure case:* A developer sees `source-answer-too-large` on a 10 KB answer, reads the guide, and looks for a size problem. A client that reads `data.reason` gets nothing for the byte form.
+  *Fix:* Add the result-count case and both `data` forms to the guide row and to the SH row (or a D4b deviation row). Adding `reason: "bytes"` to the byte form is optional; if done, note that `check_answer_cap` is shared with `directory.shop-call`.
+  *Status:* Open.
