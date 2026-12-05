@@ -4,17 +4,18 @@
 who answers the questions in section 2.1. You do not have the planning
 conversation. This plan is meant to stand alone.*
 
-**Status: plan written, 2026-12-05, by Claude Opus 5.5 (Claude Code). No
-review yet. The owner answered section 2.1 on 2026-12-05: every
-recommendation, Q1 to Q9 (a) (see "Owner answers" in section 2.1). The
-change docs record
-the deviations this plan proposes (section 2.3), marked as "written with the
-D5 plan".**
+**Status: plan written, 2026-12-05, by Claude Opus 5.5 (Claude Code). Plan
+review round 1 folded, 2026-12-05 (P1 to P18). The owner answered
+section 2.1 on 2026-12-05: every recommendation, Q1 to Q9 (a) (see
+"Owner answers" in section 2.1). The change docs record the deviations
+this plan proposes (section 2.3), marked as "written with the D5
+plan".**
 
 **Base.** Every link was checked on branch
-`feat/m08d-d4b-browse-query-directory-side` at `b3619ba6` (2026-12-05). That
-branch holds D4b (PR #415). Links are relative to this folder. Step S0 checks
-the links again when the code branch is cut from `main` after #415 merges.
+`feat/m08d-d4b-browse-query-directory-side` at `b3619ba6` (2026-12-05).
+PR #415 merged into `main` at `03cc5a10`. Links are relative to this
+folder. Step S0 checks `git merge-base --is-ancestor` for #415 in `main`
+and checks the links again when the code branch is cut.
 
 **Dependencies.** [task.md](task.md), section 4: D5 comes after D4, and
 nothing runs beside it. D5 is the last slice of M08D. It closes `roym-shop`
@@ -191,9 +192,9 @@ How a developer can see it work:
 - `mise run test:roym-ui`: the shop page, filter panel, offering page and
   both actions, with mocked node answers (vitest).
 - `cargo nextest run -p syneroym-substrate --test roym_browse_e2e
-  shop_browse`: node B browses node A's shop through
-  `directory.shop-browse`, with `intent_ids` for a collection, and each
-  check carries the issuer and "can agree as listed".
+  shop_browse_reads_a_collection_with_intent_ids`: node B browses node A's
+  shop through `directory.shop-browse`, with `intent_ids` for a
+  collection, and each check carries the issuer and "can agree as listed".
 - `mise run demo`: story 70 ends with Alice opening Bob's shop, filtering
   by size M and agreeing as listed on size M at 1,200.
 
@@ -217,6 +218,8 @@ end of story 70 (D-D5-13).
   which is a different screen with its own risks. The close-out goes last
   because it must name the tests of both halves.
 
+Owner answer: (a), 2026-12-05.
+
 #### Q2. How does the Hub check a shop's browse answer?
 
 SH-14 says the client trusts only the envelope, runs the evaluator again,
@@ -237,6 +240,8 @@ Rust. The Hub has no evaluator.
   a few KB. (b) skips a check that SH-14 asks for and makes many calls.
   (c) is a second evaluator that will drift from the first.
 
+Owner answer: (a), 2026-12-05.
+
 #### Q3. How does the shop page get a collection or the featured list?
 
 A storefront names up to 16 collections of up to 32 offering ids each, and
@@ -255,6 +260,8 @@ up to 8 featured ids.
   id that the shop does not answer (a withdrawn offering, backlog row
   :600) is just absent, and the page says how many were not found.
 
+Owner answer: (a), 2026-12-05.
+
 #### Q4. Where does directory browse go in the Hub?
 
 Today the Directory tab runs `directory.find` over every directory the
@@ -268,6 +275,8 @@ person added. `directory.browse-source` reads one directory, with facets.
 - **Recommendation: (a).** One place to search. The filter panel is the
   same code as the shop page's. (c) would leave half of SH-15's Hub part
   undone; browse across many directories is M08F (task.md section 5).
+
+Owner answer: (a), 2026-12-05.
 
 #### Q5. How does "Ask" name the chosen variant?
 
@@ -284,6 +293,8 @@ the variant) and its category".
   schema and both nodes, for a value nobody needs to check by code: the
   quote decides the deal.
 
+Owner answer: (a), 2026-12-05.
+
 #### Q6. Does a find hit show the price and unit?
 
 The backlog row :574 asks that "directory hits and the offering page" show
@@ -297,6 +308,8 @@ the product unit. A find hit has no price and no unit today
   shows none.
 - **Recommendation: (a).** The row says hits. A buyer compares prices on
   the hit list. The change is the same shape as D2's two fields.
+
+Owner answer: (a), 2026-12-05.
 
 #### Q7. The want display hook point
 
@@ -313,6 +326,8 @@ No reader sees another person's want until M08F.
   needs no translation.
 - **Recommendation: (a).** A hook point with no reader cannot be tested as
   a reader would use it.
+
+Owner answer: (a), 2026-12-05.
 
 #### Q8. The owner-side editor rows in D5b
 
@@ -332,6 +347,8 @@ as-listed texts).
   slice. Without :597, the story 70 owner cannot edit his kurta without
   losing the variant ids that a deal names.
 
+Owner answer: (a), 2026-12-05.
+
 #### Q9. Hub size
 
 The limits are +5 KB for the main script and +1 KB for the Hindi catalog,
@@ -342,14 +359,25 @@ both `gzip -9`, per slice. The main script is 95,358 bytes after D3b2
   chunk, loaded the first time a person opens a shop or a directory
   browse. The chunk gets its own limit of 12 KB (`gzip -9`). The main
   script keeps +5 KB for the whole of D5. The Hindi catalog keeps +1 KB per
-  PR (D5a and D5b each).
+  PR (D5a and D5b each). Where each part lands:
+  - Main script: `en.ftl` (`i18n.ts:2` bundles it directly), the tap
+    panel, the Directory "Search in" select and buttons, the `shop` tab
+    renderer entry, and the `RequestPreFill` change.
+  - Lazy shop chunk: `screens/shop.ts` and `shop/*` (shop page, offering
+    page, filter panel, results list, browse client, payload reader).
+  - Lazy language file: `hi.ftl` and other non-English `.ftl` files.
 - (b) Everything in the main script, with a raised limit.
 - **Recommendation: (a).** A person who never opens a shop downloads
   nothing more. Vite already splits a dynamic `import()`
   ([`vite.config.ts`](../../../../crates/roym_web/ui/vite.config.ts) sets
   no option that stops it), and the Hindi catalog is already lazy
   ([`i18n.ts:28`](../../../../crates/roym_web/ui/src/i18n/i18n.ts#L28)).
-  If a measurement passes a limit, stop and tell the owner.
+  Measure the main script and Hindi catalog after S4 and after S6 (not
+  only at S7), and record the numbers in the PR. If the English messages
+  for the chunk alone are over about 2 KB, tell the owner at S4, not at
+  S7. If any measurement passes a limit, stop and tell the owner.
+
+Owner answer: (a), 2026-12-05.
 
 ### Owner answers (recorded 2026-12-05)
 
@@ -390,11 +418,14 @@ section 2.3 hold as written.
   unfiltered page. The check covers it: `check_result` runs the evaluator
   with the query, so a result outside `intent_ids` has
   `matches_query: false`, and the Hub hides it (D-D5-3).
-- **P5. `SHOP_READ_LIMIT` is 50, with no cursor past it.** An "All
-  offerings" list with no filter, in a shop of more than 50 offerings,
-  shows at most 50 in hash order and says `truncated` (shop deviation,
-  D4b). The shop page says "This shop has more offerings. Choose a
-  category." and opens the category choice (D-D5-6).
+- **P5. `SHOP_READ_LIMIT` is 50, with no cursor past it.** `shop.browse`
+  reads at most 50 rows in id order for every query. The data layer
+  narrows by category, choice/yes-no/number tokens and price only; text,
+  area, range and free-text attribute checks run after the read, so
+  `truncated.results` and `truncated.facets` can be true on a text
+  search too (shop deviation, D4b). Whenever `truncated.results` is true,
+  the list shows "Only part of this shop was read. Choose a category or a
+  price to narrow it." (D-D5-6).
 - **P6. Story 70's offering cannot be agreed as listed.** Test 2 writes the
   kurta with sizes M (1200) and L (1300) and a photo
   ([70-roym-shop.spec.ts:69](../../../../crates/substrate/tests/e2e/demo/70-roym-shop.spec.ts#L69)),
@@ -408,8 +439,9 @@ section 2.3 hold as written.
 - **P8. `RequestPreFill` has no description.**
   [`navigation.ts:1`](../../../../crates/roym_web/ui/src/navigation.ts#L1)
   holds `listingId` and `categories`;
-  [`messages.ts:557`](../../../../crates/roym_web/ui/src/screens/messages.ts#L557)
-  fills those two. D5 adds `description` (a few lines in `messages.ts`).
+  [`messages.ts:588`](../../../../crates/roym_web/ui/src/screens/messages.ts#L588)
+  fills `listingInput` (`descInput` is at line 573). D5 adds `description`
+  (a few lines in `messages.ts`).
 - **P9. A wrongly typed attribute value.** Backlog row :669: a hand-signed
   record can carry a known attribute with a value of the wrong type. D4's
   evaluator treats it as unknown. The offering page must show it as an
@@ -488,9 +520,9 @@ D5 stores nothing new. `catalog` stays at 11 and `directory` at 10. The
 | Change | Who sees it | Old behaviour | New behaviour | Safe because |
 | --- | --- | --- | --- | --- |
 | `ResultCheck` gains `issuer` and `can_agree_as_listed` | `directory.browse-source`, `roymctl --directory --json` | not present | two more fields | Added fields; readers ignore unknown fields. `directory_browse_source.json` method shape updated. |
-| `BrowseQuery` gains `intent_ids` | `shop.browse`, `directory.browse` callers | an unknown field, ignored | filters by id; a bad id or more than 32 answers `browse-query` with `data.field = "intent_ids"` | Absent means no filter. An older node ignores it and the check hides extra results (P4). |
+| `BrowseQuery` gains `intent_ids` | `shop.browse` and `directory.browse` callers | an unknown field, ignored | filters by `intent_id` alone (not `(issuer, intent_id)`); a bad id or more than 32 answers `browse-query` with `data.field = "intent_ids"` | Absent means no filter. An older node ignores it and the check hides extra results (P4). |
 | New `directory.shop-browse` | the owner's Hub | — | local method | Not in `WIRE_REACHABLE` ([`api.rs:37`](../../../../crates/roym_directory/src/api.rs#L37)), so `-32013` off the node. |
-| `MergedHit` gains `price` and `unit` (Q6) | Hub, `roymctl roym find --json` | not present | two optional fields | From the verified payload only. |
+| `MergedHit` gains `price` and `unit` (Q6) | Hub, `roymctl roym find --json` | not present | two optional fields | From the verified payload only. `directory_find_with_hits.json` method shape updated; `roymctl roym find --json` prints the two new hit fields. |
 | The tap panel accepts a variant offering | Hub | says "Ask" | shows a variant choice, sends `variant` | The node has accepted `variant` since D3a (IN-11). |
 | "Ask" fills the description | Hub | empty description | "About: <title>, <variant>" | The person can edit it. |
 | Find hit card gains "Open shop" and "Open" | Hub | — | two buttons on a verified hit with a shop address | Both act only on a tap. |
@@ -506,10 +538,13 @@ signed record changes.
 
 - A new tab key `shop` in `TabStateMap`
   ([`navigation.ts:11`](../../../../crates/roym_web/ui/src/navigation.ts#L11)):
-  `{ ownerDid, shopAddress, intentId? }`. With `intentId`, the tab opens on
-  that offering page. The tab has no button in the tab bar
-  ([`main.ts:202`](../../../../crates/roym_web/ui/src/main.ts#L202)); a
-  person reaches it from a hit or a result.
+  `{ ownerDid, shopAddress, intentId?, envelope? }`. With `intentId`, the
+  tab opens on that offering page (passing `envelope` from a list result
+  skips re-fetching, D-D5-7). The tab has no button in the tab bar
+  ([`main.ts:202`](../../../../crates/roym_web/ui/src/main.ts#L202)) and
+  sets no highlighted tab; a person reaches it from a hit or a result. A
+  tab switch loses the shop's filter state, as the Directory tab does
+  today.
 - `tabRenderers` ([`main.ts:172`](../../../../crates/roym_web/ui/src/main.ts#L172))
   gets `shop: (host, initial) => import("./screens/shop").then((m) =>
   m.renderShop(host, initial))`.
@@ -517,14 +552,25 @@ signed record changes.
   - `screens/shop.ts`: the tab: storefront, sections, "All offerings".
   - `shop/browse_client.ts`: `shopBrowse(shopAddress, query)` and
     `sourceBrowse(source, query)`, each answering `{ answer, checks }`;
-    `shownResults(answer, checks, expect)` keeps only results whose check
-    is `verified` and `matches_query`, whose `issuer` is the expected
-    owner (shop only) and whose `shop_address` is the shop asked (shop
-    only); it counts the rest.
+    `shownResults(answer, checks, expect)` enforces:
+    - keeps only results whose check is `verified` and `matches_query`,
+      whose `issuer` is the expected owner (shop only) and whose
+      `shop_address` is the shop asked (shop only); it counts the rest;
+    - uses `check.intent_id` (from the verified payload, never the
+      wrapper's `result.intent_id`) as the result's identity, and drops
+      and counts any repeated `intent_id`;
+    - draws a picture only when `check.thumb_ok` is true and
+      `thumb.data` is present; when `check.thumb_ok` is false, the result
+      is still listed, with no picture and with no "Show photo" button
+      for that hash;
+    - always formats the picture's data URL with media type
+      `image/jpeg`, never taking a type from the answer.
   - `shop/filter_panel.ts`: category, attribute facets, price, sort.
   - `shop/results_list.ts`: result cards, "More", truncated and
     other-currency lines.
-  - `shop/offering_page.ts`: one offering.
+  - `shop/offering_page.ts`: one offering, with a "Back to the list"
+    button that redraws the shop page with the same query (kept in the
+    tab's state, not in the URL).
   - `shop/payload.ts`: reads display fields from an envelope whose check
     or `intent.verify` said verified (D-D5-5).
 - `screens/as_listed_tap.ts` stays in the main script, because a find hit
@@ -559,7 +605,9 @@ signed record changes.
 ### D-D5-3. `BrowseQuery.intent_ids` (Q3 (a))
 
 - `#[serde(default, skip_serializing_if = "Vec::is_empty")] pub intent_ids:
-  Vec<String>`.
+  Vec<String>`. Its doc comment notes that `intent_ids` filters by
+  `intent_id` alone, not `(issuer, intent_id)` (both `shop.browse` and
+  `directory.browse` share this field).
 - `check()` tests it first: at most `MAX_IN_VALUES` (32), each a valid
   intent id (the existing id check), no duplicates. Error field
   `intent_ids`. The check order in the SH-11 row gains it at the front.
@@ -579,9 +627,13 @@ signed record changes.
   `None` when not verified.
 - `ResultCheck.can_agree_as_listed: bool`, `as_listed_ready(&payload)
   .is_ok()`, the same function a find hit uses.
-- `check_result` gains an `issuer` parameter. Its three callers
-  (`browse_source`, `shop_browse`, `roymctl`'s check) pass it. `roymctl`
-  prints nothing new.
+- `check_result` gains an `issuer` parameter. Its three production
+  callers (`browse_source`, `shop_browse`, `roymctl`'s `browse` command)
+  pass it, and the unit test calls in
+  `crates/roym_core/src/browse/tests/check_result.rs` and the
+  `ResultCheck` literal in
+  `apps/roymctl/src/commands/roym/browse/tests.rs:116` are updated.
+  `roymctl` prints nothing new.
 
 ### D-D5-5. The Hub reads display fields from a verified envelope only
 
@@ -592,7 +644,9 @@ signed record changes.
   `payload`, but only when its check says `verified` and
   `matches_query`. The parsed text is the text the node verified. A
   result whose check fails shows one line: "Not shown: <reason>".
-- The offering page calls `intent.verify { envelope }` (as
+- The offering page gets its envelope as D-D5-7 says (loaded via
+  `resolveIntentLink`, or passed from a list result and checked with
+  `intent.verify { envelope }`, as
   [`as_listed_tap.ts:104`](../../../../crates/roym_web/ui/src/screens/as_listed_tap.ts#L104)
   does) and uses its `payload`.
 
@@ -604,24 +658,50 @@ signed record changes.
     No storefront (`not-found`): the page shows the owner's DID and only
     "All offerings".
   - `shopBrowse(shopAddress, { thumbnails: true, page: { size: 20 } })`
-    for "All offerings".
+    for "All offerings" (page size 20).
 - With a storefront: the name, the about text through `recordText`
   (the storefront hook point), the first image on a tap ("Show photo",
-  D-D5-12), then one section per featured list and collection. Each
-  section is one `shopBrowse` call with `intent_ids`, made when the person
-  opens the section (sections start closed, the featured one open).
-- An id the shop did not answer: "1 offering in this section is no longer
-  offered." (backlog row :600).
-- "All offerings": the results list with the filter panel. `truncated`
-  with no filter: "This shop has more offerings. Choose a category." (P5).
+  D-D5-12), then one section per featured list (a section with at most 8
+  ids) and collection (at most 32 ids). Each section call is one
+  `shopBrowse` call with `intent_ids` and `page.size` set to the number
+  of ids in that section (at most 32, under `MAX_PAGE_SIZE` 50), made
+  when the person opens the section (sections start closed, the featured
+  one open).
+- If a section answer has `next_cursor` (for example from the 768 KiB
+  byte cut), the section shows "More" and sends the same query with the
+  cursor. The Hub counts "1 offering in this section is no longer
+  offered." (or N offerings) only when the last page of that section has
+  no `next_cursor`: ids not seen in any page of that section (backlog row
+  :600).
+- "All offerings": the results list with the filter panel, using
+  `page.size` 20. Whenever `truncated.results` is true, the list shows
+  "Only part of this shop was read. Choose a category or a price to
+  narrow it." under the results, and shows that line instead of "No
+  offerings match." when the list is empty (P5). Whenever
+  `truncated.facets` is true, the filter panel marks each facet count as
+  "at least".
 
 ### D-D5-7. The offering page
 
-- Opened from a result, a find hit ("Open") or a link. It shows:
+- Opened from a result, a find hit ("Open") or a link. The offering page
+  always loads the current version from the owner's shop with
+  `resolveIntentLink` (it checks the signature, the issuer, the id and
+  the active state), except when opened from a list result, which passes
+  its already verified `envelope` in tab state (`{ ownerDid, shopAddress,
+  intentId, envelope }`) to skip that call. A find hit and a link pass
+  no `envelope`. If the offering was withdrawn (or not found), the page
+  says so. The page shows the version it loaded, and "Agree as listed"
+  and "Ask" use that version. It shows:
   - title and summary through `recordText` (the offering hook point);
   - pictures: the thumbnail if the answer carried it, each full image on
     a tap through `readImage(shopPart(shopAddress, hash))`;
-  - price, with the unit's label (`unitLabel`) for a product (ML-9);
+  - price, with the unit's label (`unitLabel`) for a product (ML-9). On
+    a result card, an offering with variants says "from ₹X" (lowest
+    variant amount); when `check.variant_ids` is not empty, the Hub
+    reads those variants' amounts from the verified payload and shows
+    the lowest of them, with "from" only if more than one matches. A
+    quote-only or other non-fixed model shows the model's word, not an
+    amount;
   - attributes by their labels (`attributeLabel`, `choiceLabel`); an
     unknown code, or a value whose type does not match the taxonomy, shows
     as "code: value" (SH-6, row :669);
@@ -641,7 +721,9 @@ signed record changes.
   `directory.find`) or one source by its name.
 - With one source: the search box becomes the `text` of a browse query,
   the filter panel appears, and the results list calls
-  `sourceBrowse(source, query)` with `thumbnails: true`.
+  `sourceBrowse(source, query)` with `thumbnails: true`. A text search
+  runs on the "Search" button or Enter only (no call on a key press); a
+  filter tick or sort change runs one call per action (D-D5-12).
 - A result shows the membership verdict with the existing
   `membershipLine` ([`directory.ts:58`](../../../../crates/roym_web/ui/src/screens/directory.ts#L58)),
   and "Open shop" and "Open".
@@ -653,17 +735,32 @@ signed record changes.
 - `renderAsListedTap` changes its input from `(hit, runId)` to
   `{ loadEnvelope, conversationAddress }`. The find hit passes
   `() => runEnvelope(runId, hit.record_id)`; a result or offering page
-  passes the envelope it holds.
-- The refusal at line 119 goes. With variants, the panel draws one radio
-  button per variant (label and amount), none chosen; "Send" stays off
-  until one is chosen; the price line shows the chosen variant's amount;
-  `enquiry.set` sends `as_listed.variant`.
+  passes the envelope it holds, with `payload.conversation_address` read
+  from the verified payload (D-D5-5), never `shop_address`.
+- The refusal at line 119 goes. With variants:
+  - the panel draws one radio button per variant (label and amount),
+    none chosen; each radio uses the variant's label in the reader's
+    language when the offering has an author translation for it, else
+    the original;
+  - "Send" stays off until one is chosen; the price line shows the
+    chosen variant's amount;
+  - once a variant is chosen, the panel shows the scope as two lines:
+    the offering title and the chosen label, never a joined string (so
+    the Hub does not copy `VARIANT_JOIN`). Each line is in `shownLang`
+    when the offering has an author translation for it; otherwise it is
+    the original, with the same "machine version / original binds" note
+    (`viaMt` / `as-listed-mt-warning`) the deal texts get;
+  - `enquiry.set` sends `as_listed.variant`.
 - The completeness checks of lines 129 to 138 move into one exported
   function, `tapTerms(payload)`, tested on its own.
-- "Ask": `conversation.open`, then `openTab("messages", { conversationId,
-  preFill: { listingId, categories, description } })`. The description is
-  `t("ask-about", { title, variant })` in the reader's language. The find
-  hit's existing "engage" button
+- "Ask": `conversation.open` with `payload.conversation_address`, then
+  `openTab("messages", { conversationId, preFill: { listingId,
+  categories, description } })`. For a browse result or the offering
+  page, both `conversationAddress` (`payload.conversation_address`) and
+  `listingId` (`check.intent_id` / `payload.intent_id`) come from the
+  verified payload (D-D5-5), never `shop_address`. The description is
+  `t("ask-about", { title, variant })` in the reader's language. The
+  find hit's existing "engage" button
   ([`directory.ts:457`](../../../../crates/roym_web/ui/src/screens/directory.ts#L457))
   calls the same helper.
 
@@ -694,16 +791,24 @@ follows it:
   (storefront and one browse page with `thumbnails: true`). Opening a
   section is another action.
 - A directory browse asks the directory, not the owners, for thumbnails.
-  A result whose thumbnail source is `shop` shows "Show photo".
+  A result whose thumbnail source is `shop` shows "Show photo" only when
+  `thumb.data` is absent, `shop_address` and the payload's first image
+  exist, and `check.thumb_ok` is true.
+- On the shop page and single-directory browse, a text search runs on
+  the "Search" button or Enter only, and a filter tick or sort change
+  runs one call per action; never call on a key press.
 - Full images and links load on a tap only.
 
 ### D-D5-13. The end of story 70 (decision, not a question)
 
 task.md section 6, question 4, fixed the story: "Alice opens the shop,
 filters by size, and taps 'Agree as listed' on size M". For that, test 2's
-kurta must be complete. It gets: acceptance `instant`, "not limited",
-instant cap 5, quote valid 1 hour, payment after the work, the three deal
-texts, and a currency payee, as story 50 does. Instant means no step for
+kurta must be complete. It gets: fixed price model (`fixed`), `tax
+included`, payment method and currency payee, acceptance `instant`, "not
+limited", instant cap 5, quote valid 1 hour, payment after the work, and
+the three deal texts, as story 50 does. Extract story 50's as-listed
+block steps in `hub-helpers.ts` into one shared helper used by both
+stories, so story 70 does not copy story 50. Instant means no step for
 Bob; the deal forms when Bob's node answers.
 
 New test 5 (after test 4): Alice finds the kurta, taps "Open shop", sees
@@ -715,9 +820,11 @@ answer.
 ### D-D5-14. The owner's editor (D5b, Q8 (a))
 
 - **Load a saved offering.** A row's "Edit" button calls `intent.get`,
-  and `buildEditor` fills every field, the variant ids, the links, and the
-  translations from the stored payload. Save sends the same ids. New
-  file `listings/load.ts`; `listings.ts` grows by a few lines only.
+  and `buildEditor` fills every field (`params.*`), the variant ids, the
+  links, and the translations from the stored payload. A loaded variant
+  row's code is fixed (locked on load); only a newly added row gets a
+  derived code from its first label. Save sends the same ids. New file
+  `listings/load.ts`; `listings.ts` grows by a few lines only.
 - **Translation rows.** For each translation language of the offering,
   the editor shows one row each for the three deal texts, each service
   list item and each variant label. The refusal at
@@ -727,9 +834,16 @@ answer.
 - **Storefront translations.** The "Your shop" panel shows one row per
   translation for the about text and each section name, and keeps them on
   save (row :602).
-- **"Link from my listing".** On another person's offering page: choose
-  one of my offerings and a relation code; the Hub loads it (as above),
-  adds the link with the other person's shop address as hint, and saves.
+- **"Link from my listing".** On another person's offering page: the
+  button opens a small panel (choose one of my offerings, relation code,
+  then "Save link"). It shows the relation and the target offering's
+  title before it saves. It refuses an offering that already has
+  `MAX_LINKS` (16) links with the node's own code (`links-too-many`), and
+  enforces the draft/withdrawn rule (withdrawn offerings cannot link; an
+  active offering can link only to an active offering). The Hub loads the
+  chosen offering (as above), adds the link with the other person's shop
+  address as hint, and saves. After the save, it says "Publish again to
+  update directories" when the offering has a publication.
 
 ### D-D5-15. Close-out (D5b)
 
@@ -748,32 +862,44 @@ Each step builds, and its tests pass, before the next starts.
 
 ### 6.0 Step S0 — Start the branch
 
-- Cut `feat/m08d-d5a-hub-shop` from `main` after #415 merges. Check every
+- Confirm `git merge-base --is-ancestor` shows #415 in `main` (merged at
+  `03cc5a10`), and cut `feat/m08d-d5a-hub-shop` from `main`. Check every
   link of this plan; fix the line numbers that moved.
 - Measure the "before" sizes: components and the Hub main script and
   Hindi catalog (`gzip -9`), from one `target/` folder.
 
 ### 6.1 Step S1 — `roym_core`: `intent_ids` and the two check fields
 
-- D-D5-3, D-D5-4. Tests in `browse/tests/check.rs` and
-  `browse/tests/check_result.rs`, plus a new `browse/tests/intent_ids.rs`.
+- D-D5-3 (including the `intent_ids` doc comment), D-D5-4. Update all
+  test calls of `check_result` in
+  `crates/roym_core/src/browse/tests/check_result.rs` and the
+  `ResultCheck` literal in
+  `apps/roymctl/src/commands/roym/browse/tests.rs:116`.
+- Tests in `browse/tests/check.rs` and `browse/tests/check_result.rs`,
+  plus a new `browse/tests/intent_ids.rs` (including the directory
+  case).
 
 ### 6.2 Step S2 — `directory`: `directory.shop-browse`
 
-- D-D5-2: `checked_page.rs`, the method, the table row, the method shape
-  file `directory_shop_browse.json`, the contract count 39, parity 329 to
-  331.
+- D-D5-2: `checked_page.rs`, the method, the table row, update
+  `directory_browse_source.json`, add `directory_shop_browse.json`,
+  contract count 39, parity 329 to 332 (`329` `intent_ids`, `330` one
+  page, `331` more results than asked, `332` unreachable shop).
 - `mise run build:roym`, then parity.
 
 ### 6.3 Step S3 — `roym_federated_query`: price and unit on a hit (Q6)
 
-- D-D5-10, the hit shape and its tests in `merge.rs` tests.
+- D-D5-10, update `directory_find_with_hits.json` (and `roymctl roym
+  find --json`), and tests in `merge.rs` tests.
 
 ### 6.4 Step S4 — Hub: the tap panel, "Ask" and the hit card
 
 - D-D5-9, D-D5-10 on the hit card, "Open shop" and "Open" buttons (they
   open the `shop` tab; until S5 the tab shows a placeholder only in
   tests). `RequestPreFill.description`.
+- Measure the Hub main script and Hindi catalog (`gzip -9`) after S4 and
+  record the numbers in the PR. If the English messages for the chunk
+  alone are over about 2 KB, tell the owner now (P11).
 
 ### 6.5 Step S5 — Hub: the shop chunk
 
@@ -782,11 +908,14 @@ Each step builds, and its tests pass, before the next starts.
 ### 6.6 Step S6 — Hub: directory browse
 
 - D-D5-8.
+- Measure the Hub main script, shop chunk and Hindi catalog (`gzip -9`)
+  after S6 and record the numbers in the PR.
 
 ### 6.7 Step S7 — Story 70, sizes, D5a docs
 
-- D-D5-13. `mise run demo`. Measure sizes (section 7.4). Update the shop
-  and intents rows for D5a's tests. Open D5a's PR.
+- D-D5-13. `mise run demo`. Measure sizes (section 7.4) and record the
+  S4, S6 and S7 numbers in the PR. Update the shop and intents rows for
+  D5a's tests. Open D5a's PR.
 
 ### 6.8 Step S8 — D5b: load a saved offering
 
@@ -811,7 +940,7 @@ Each step builds, and its tests pass, before the next starts.
 | Code | Where | Test |
 | --- | --- | --- |
 | `browse-query` with `field = "intent_ids"` | `check()` | `intent_ids.rs` `too_many_ids_are_refused`, `a_bad_id_is_refused`, `a_repeated_id_is_refused` |
-| `shop-answer-too-large`, `reason = "results"` | `directory.shop-browse` | parity 330; `contract_shop_browse.rs` `more_results_than_asked_are_refused` |
+| `shop-answer-too-large`, `reason = "results"` | `directory.shop-browse` | parity 331; `contract_shop_browse.rs` `more_results_than_asked_are_refused` |
 
 `shop-unreachable` and `shop-answer-too-large` (bytes) are existing codes.
 
@@ -821,39 +950,56 @@ Each step builds, and its tests pass, before the next starts.
 
 - **SH-11** (`intent_ids`): `browse/tests/intent_ids.rs`:
   `only_the_listed_ids_are_read`, `facets_count_only_the_listed_ids`,
-  `an_id_outside_the_list_does_not_match`, the three refusals above.
-  Parity 329 (the same answer in both builds).
+  `an_id_outside_the_list_does_not_match`,
+  `a_directory_browse_reads_only_the_listed_ids`, the three refusals above.
+  Parity 329 (`intent_ids` at shop and directory, the same answer in both
+  builds).
 - **SH-14** (check fields): `check_result.rs`
   `the_check_names_the_issuer`, `can_agree_as_listed_follows_the_payload`.
 - **SH-14, SH-17** (`directory.shop-browse`): new
-  `crates/roym_directory/tests/contract_shop_browse.rs` (not
+  `crates/roym_web/tests/method_contract/contract_shop_browse.rs` (not
   `contract_storefront.rs`, which is 796 lines):
   `checks_each_result_of_a_shop_page`,
   `a_result_from_another_owner_is_named_by_its_issuer`,
   `more_results_than_asked_are_refused`,
-  `an_unreachable_shop_answers_shop_unreachable`. Parity 329 to 331. Two
+  `an_unreachable_shop_answers_shop_unreachable`. Parity 330 to 332 (`330`
+  one page, `331` more results than asked, `332` unreachable shop). Two
   nodes: `roym_browse_e2e.rs`
-  `node_b_reads_a_collection_of_node_a_with_intent_ids` (the answer fits
-  the Hub route).
+  `shop_browse_reads_a_collection_with_intent_ids` (the answer fits the
+  Hub route).
 - **SH-15 (Hub)**: vitest, new files:
   - `shop/browse_client.test.ts`: `shownResults` hides a failed check, a
-    non-matching result, another issuer and another shop, and counts them.
-  - `screens/shop.test.ts`: storefront with sections; no storefront; a
-    missing id line; "All offerings" truncated line; a section opens on a
-    tap only.
-  - `shop/filter_panel.test.ts`: facets drawn with counts; a tick builds
-    the right `attributes` filter; price needs a currency; "More" sends
-    the cursor.
-  - `shop/offering_page.test.ts`: labels, unknown code, wrongly typed
+    non-matching result, another issuer and another shop, and counts them;
+    with `thumb_ok` false, lists the result with no picture and no "Show
+    photo" button; uses `check.intent_id` as identity and drops and counts
+    a repeated id; always uses `image/jpeg` for the inline data URL.
+  - `screens/shop.test.ts`: storefront with sections; no storefront;
+    `a_section_longer_than_one_page_asks_for_more`;
+    `an_id_on_the_next_page_is_not_counted_as_missing`; a missing id line;
+    `an_empty_truncated_answer_does_not_say_no_match`; a section opens on
+    a tap only; `a_size_filter_shows_the_matching_variant_price`;
+    `typing_in_the_search_box_makes_no_call_until_search_is_pressed`.
+  - `shop/filter_panel.test.ts`: facets drawn with counts;
+    `a_truncated_facet_count_is_marked`; a tick builds the right
+    `attributes` filter; price needs a currency; "More" sends the cursor;
+    `typing_in_the_search_box_makes_no_call_until_search_is_pressed`.
+  - `shop/offering_page.test.ts`:
+    `a_page_opened_with_an_id_loads_the_current_version`,
+    `a_page_opened_with_an_envelope_makes_no_resolve_call`,
+    `a_withdrawn_offering_says_so`, labels, unknown code, wrongly typed
     value (row :669), unit label, variants, images on a tap, links on a
     tap.
   - `screens/directory_browse.test.ts`: the "Search in" select, a source
-    browse with membership lines.
+    browse with membership lines,
+    `typing_in_the_search_box_makes_no_call_until_search_is_pressed`.
 - **SH-16**: `as_listed_tap.test.ts` (extend):
   `a_variant_offering_needs_a_choice_before_send`,
-  `the_tap_names_the_chosen_variant`, `the_price_line_follows_the_choice`;
+  `the_tap_names_the_chosen_variant`, `the_price_line_follows_the_choice`,
+  `a_hindi_reader_of_an_english_variant_offering_sees_the_original_label_with_the_note`,
+  `an_authored_hindi_label_is_shown_in_hindi_and_is_not_marked_machine`;
   `tapTerms` cases; `shop/actions.test.ts`:
-  `ask_fills_the_description_with_title_and_variant`,
+  `ask_fills_the_description_with_title_and_variant`, a result's "Ask"
+  opens `payload.conversation_address` rather than `shop_address`,
   `a_slot_offering_shows_ask_alone`. `messages.test.ts`: the description
   prefill (one case).
 - **AG-44, VX-54 (M08D parts)**: the SH-16 tests, and story 70 test 5.
@@ -862,11 +1008,16 @@ Each step builds, and its tests pass, before the next starts.
 - **ML-9**: `offering_page.test.ts` and `directory.test.ts`
   (`a_hit_shows_price_and_unit`).
 - **D5b**: `listings/load.test.ts` (`an_edit_keeps_the_variant_ids`,
-  `an_edit_keeps_the_links`); `listings/translation_rows.test.ts` (one row
-  per language for each text; the node's `deal-terms-languages` refusal no
-  longer happens with the form's output); storefront editor test (rows
-  shown, kept on save); `offering_page.test.ts`
-  `link_from_my_listing_saves_the_link_with_the_hint`.
+  `an_edit_keeps_the_links`, `an_unchanged_load_and_save_signs_the_same_payload`,
+  `editing_a_loaded_variant_label_keeps_its_id`);
+  `listings/translation_rows.test.ts` (one row per language for each
+  text; the node's `deal-terms-languages` refusal no longer happens with
+  the form's output); storefront editor test (rows shown, kept on save);
+  `offering_page.test.ts`
+  `link_from_my_listing_saves_the_link_with_the_hint`, plus tests for the
+  confirmation panel (relation and target title), `MAX_LINKS` (16)
+  refusal (`links-too-many`), draft/withdrawn rule, and "Publish again to
+  update directories" notice.
 
 ### 7.2 Runs and proofs
 
@@ -896,7 +1047,10 @@ Each step builds, and its tests pass, before the next starts.
   `roymctl`; `roym_federated_query` touches `directory`. No new record
   code, so the limit is +40 KB each. Expected: a few KB.
 - Hub: main script +5 KB for D5 in total; the shop chunk at most 12 KB
-  (Q9); Hindi catalog +1 KB per PR. Record the table in task.md section 1.
+  (Q9); Hindi catalog +1 KB per PR. Measure main script and Hindi catalog
+  after S4 (tell the owner then if chunk English messages alone exceed
+  about 2 KB) and after S6, as well as S7, and record all numbers in the
+  PR and the final table in task.md section 1.
 
 ### 7.5 Hindi text
 
@@ -942,8 +1096,13 @@ D5 changes but keeps:
 
 D5 adds:
 
-- A shop page shows at most 50 offerings with no filter (P5), if the owner
-  wants a cursor past `SHOP_READ_LIMIT` later. Target TBD.
+- A shop page shows at most 50 offerings with no filter, and a text
+  search (plus area, range and free-text attribute filters) in a shop of
+  more than 50 offerings reads 50 rows only (P5), if the owner wants a
+  cursor past `SHOP_READ_LIMIT` later. Target TBD.
+- A tab switch loses the shop's filter state, as the Directory tab does
+  today, if the owner wants filter state kept across tab switches later.
+  Target TBD.
 - With Q7 (a): the want display hook point, M08F (inside row :588).
 
 Not touched: :587 and :715 (TBD by the owner's answers), :673
@@ -968,6 +1127,10 @@ Not touched: :587 and :715 (TBD by the owner's answers), :673
   there), and the intents doc's items.
 - `docs/demo/demo.md`: story 70's new steps.
 - `docs/planning/traceability-matrix.md`: the change-doc rows.
+- `docs/planning/roadmap.md`: row `M08D` (line 66) moves from `planning` to
+  `done` (or in the milestone close-out slice).
+- `docs/planning/milestones/M08-overview.md`: the `Progress` line (line
+  38) marks M08D done (or in the milestone close-out slice).
 - `AGENTS.md`: the `catalog`/`directory` summary names
   `directory.shop-browse` as a local method.
 - task.md: the D5 result paragraph and the size tables.
