@@ -28,8 +28,7 @@ use syneroym_roym_core::{
         Reply,
         directory::{BrowseSourceInput, BrowseSourceOutput},
     },
-    paging::Pages,
-    person, services,
+    paging, person, services,
     taxonomy::{self, Taxonomy},
 };
 
@@ -225,21 +224,10 @@ async fn load_publications<H: AppHost>(
         return Ok(HashMap::new());
     }
     let filter = json!({ "record_id": { "$in": record_ids } }).to_string();
-    let mut pages = Pages::new(host, PUBLICATIONS, Some(filter))
-        .with_page_size(u32::try_from(record_ids.len()).unwrap_or(50));
-    let mut out = HashMap::new();
-    loop {
-        let records = match pages.next_page_typed().await {
-            Ok(Some(records)) => records,
-            Ok(None) => return Ok(out),
-            Err(DataLayerError::CollectionNotFound) => return Ok(HashMap::new()),
-            Err(e) => return Err(Response::internal_error(e.to_string())),
-        };
-        for record in records {
-            if let Ok(row) = serde_json::from_slice::<PublicationRow>(&record.payload) {
-                out.insert(row.record_id.clone(), row);
-            }
-        }
+    match paging::query_all_typed::<H, PublicationRow>(host, PUBLICATIONS, Some(filter)).await {
+        Ok(rows) => Ok(rows.into_iter().map(|row| (row.record_id.clone(), row)).collect()),
+        Err(DataLayerError::CollectionNotFound) => Ok(HashMap::new()),
+        Err(e) => Err(Response::internal_error(e.to_string())),
     }
 }
 
@@ -366,6 +354,16 @@ pub(crate) async fn browse_source<H: AppHost>(
         "the directory answered more than this method may",
     )?;
     let answer = remote_reply::<BrowseOutput>(&raw)?;
+    let max_results = input.query.page_size() as usize;
+    if answer.results.len() > max_results {
+        return Err(Response::invalid_params("the directory answered more results than asked")
+            .with_data(json!({
+                "code": "source-answer-too-large",
+                "reason": "results",
+                "count": answer.results.len(),
+                "limit": max_results,
+            })));
+    }
     let now = clock::now_secs();
     let checks = answer
         .results

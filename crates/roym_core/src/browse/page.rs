@@ -32,6 +32,12 @@ pub struct PageSelection {
 pub const MAX_ANSWER_BYTES: usize = 768 * 1024;
 /// Room for the JSON-RPC frame around the answer.
 const FRAME_BYTES: usize = 2_048;
+/// JSON bytes added when `issuers` moves from empty (skipped) to one entry:
+/// `,"issuers":{` (12) + `}` (1) + `"` (1) + `"` (1) + `:` (1).
+const FIRST_ISSUER_JSON_OVERHEAD: usize = 16;
+/// JSON bytes added for each extra entry in `issuers`:
+/// `,` (1) + `"` (1) + `"` (1) + `:` (1).
+const EXTRA_ISSUER_JSON_OVERHEAD: usize = 4;
 
 /// Sorts every match, starts after the cursor, and returns the page's ids.
 pub fn page(query: &BrowseQuery, matched: &[Matched]) -> PageSelection {
@@ -87,6 +93,9 @@ pub fn fill_directory_page(
 ) -> BrowseOutput {
     let cap = MAX_ANSWER_BYTES.saturating_sub(FRAME_BYTES);
     let total = items.len();
+    // Measure the part that does not change once, then add each result's own
+    // size. Serializing the growing answer after every result is quadratic
+    // and dominated the cost of a large shop page.
     let mut used = serialized_len(&output);
     let mut next_cursor = full_next_cursor;
     let mut last_cursor: Option<String> = None;
@@ -96,10 +105,16 @@ pub fn fill_directory_page(
         let issuer_len = new_issuer
             .as_ref()
             .map(|(did, ev)| {
-                let overhead = if output.issuers.is_empty() { 14 } else { 4 };
+                let overhead = if output.issuers.is_empty() {
+                    FIRST_ISSUER_JSON_OVERHEAD
+                } else {
+                    EXTRA_ISSUER_JSON_OVERHEAD
+                };
                 did.len().saturating_add(serialized_len(ev)).saturating_add(overhead)
             })
             .unwrap_or(0);
+        // The comma before every result but the first, and the array's own
+        // brackets, are covered by the one byte of slack this adds.
         let add = result_len.saturating_add(issuer_len).saturating_add(1);
         if used.saturating_add(add) > cap && index > 0 {
             next_cursor = last_cursor;
@@ -112,6 +127,8 @@ pub fn fill_directory_page(
         used = used.saturating_add(add);
         last_cursor = Some(paged.cursor);
         if used > cap {
+            // The largest first result always fits. Keep it, and let the
+            // next page start after it when anything remains.
             next_cursor = if index + 1 < total { last_cursor.clone() } else { next_cursor };
         }
     }

@@ -73,6 +73,7 @@ async fn load_intent_row<H: AppHost>(
 /// it or decide whether a link may name it.
 #[derive(Debug, serde::Deserialize)]
 pub(crate) struct IntentState {
+    pub(crate) intent_id: String,
     pub(crate) envelope: String,
     pub(crate) record_id: String,
     pub(crate) kind: IntentKind,
@@ -103,21 +104,10 @@ pub(crate) async fn intent_states<H: AppHost>(
         return Ok(HashMap::new());
     }
     let filter = json!({ "intent_id": { "$in": ids } }).to_string();
-    let mut pages = paging::Pages::new(host, INTENTS, Some(filter))
-        .with_page_size(u32::try_from(ids.len()).unwrap_or(50));
-    let mut out = HashMap::new();
-    loop {
-        let records = match pages.next_page_typed().await {
-            Ok(Some(records)) => records,
-            Ok(None) => return Ok(out),
-            Err(DataLayerError::CollectionNotFound) => return Ok(HashMap::new()),
-            Err(e) => return Err(Response::internal_error(e.to_string())),
-        };
-        for record in records {
-            if let Ok(state) = serde_json::from_slice::<IntentState>(&record.payload) {
-                out.insert(record.id, state);
-            }
-        }
+    match paging::query_all_typed::<H, IntentState>(host, INTENTS, Some(filter)).await {
+        Ok(rows) => Ok(rows.into_iter().map(|state| (state.intent_id.clone(), state)).collect()),
+        Err(DataLayerError::CollectionNotFound) => Ok(HashMap::new()),
+        Err(e) => Err(Response::internal_error(e.to_string())),
     }
 }
 

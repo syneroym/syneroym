@@ -216,35 +216,31 @@ pub(super) async fn browse(
     ucan_path: Option<&Path>,
 ) -> Result<()> {
     let query = build_query(&args)?;
-    match (args.shop.as_deref(), args.directory.as_deref()) {
-        (Some(shop), None) => {
-            let result = session::rpc_call(
-                &args.gateway_url,
-                args.host.as_deref(),
-                run_as,
-                ucan_path,
-                dir,
-                "directory.shop-call",
-                json!({ "shop_address": shop, "method": "shop.browse", "input": query }),
-            )
-            .await;
-            let rpc = Rpc { dir, run_as, ucan_path };
-            handle_browse_reply(io::stdout(), result, &query, &args, rpc).await
-        }
+    let (method, params) = match (args.shop.as_deref(), args.directory.as_deref()) {
+        (Some(shop), None) => (
+            "directory.shop-call",
+            json!({ "shop_address": shop, "method": "shop.browse", "input": query }),
+        ),
         (None, Some(directory)) => {
-            let result = session::rpc_call(
-                &args.gateway_url,
-                args.host.as_deref(),
-                run_as,
-                ucan_path,
-                dir,
-                "directory.browse-source",
-                json!({ "source": directory, "query": query }),
-            )
-            .await;
-            handle_directory_reply(io::stdout(), result, &args)
+            ("directory.browse-source", json!({ "source": directory, "query": query }))
         }
         _ => bail!("name either --shop or --directory"),
+    };
+    let result = session::rpc_call(
+        &args.gateway_url,
+        args.host.as_deref(),
+        run_as,
+        ucan_path,
+        dir,
+        method,
+        params,
+    )
+    .await;
+    if args.shop.is_some() {
+        let rpc = Rpc { dir, run_as, ucan_path };
+        handle_browse_reply(io::stdout(), result, &query, &args, rpc).await
+    } else {
+        handle_directory_reply(io::stdout(), result, &args)
     }
 }
 

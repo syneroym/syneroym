@@ -1,6 +1,9 @@
 //! Server half: search index and directory search.
 
-use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+use std::{
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
+    slice,
+};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -501,7 +504,7 @@ pub(in crate::app) fn refine_by_offering<R: IndexRow>(
     for row in candidates {
         // One index row holds one area; the shared rule reports the row's own
         // area index, which is what the hit carries.
-        let one_area = row.area().map(std::slice::from_ref).unwrap_or_default();
+        let one_area = row.area().map(slice::from_ref).unwrap_or_default();
         let effective = match browse::area_match(query_area, one_area) {
             Some(AreaMatch::Geometric { .. }) => {
                 AreaMatch::Geometric { area_index: row.area_index() }
