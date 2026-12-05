@@ -28,6 +28,7 @@ use syneroym_roym_core::{
         Reply,
         directory::{BrowseSourceInput, BrowseSourceOutput},
     },
+    paging::Pages,
     person, services,
     taxonomy::{self, Taxonomy},
 };
@@ -35,7 +36,7 @@ use syneroym_roym_core::{
 use super::{
     PUBLICATIONS, SOURCES,
     client_sources::{SourceRow, remote_reply},
-    ensure_coll, ensure_search_index, get_json, issuer_did,
+    ensure_coll, ensure_search_index, issuer_did,
     publication_ops::{self, PublicationRow},
     remote_call,
     search_ops::{self, BrowseIndexRow, CandidateError},
@@ -216,6 +217,32 @@ async fn count_other_currency<H: AppHost>(
     Ok(SkippedCurrency { count: capped, at_least })
 }
 
+async fn load_publications<H: AppHost>(
+    host: &H,
+    record_ids: &[String],
+) -> Result<HashMap<String, PublicationRow>, Response> {
+    if record_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let filter = json!({ "record_id": { "$in": record_ids } }).to_string();
+    let mut pages = Pages::new(host, PUBLICATIONS, Some(filter))
+        .with_page_size(u32::try_from(record_ids.len()).unwrap_or(50));
+    let mut out = HashMap::new();
+    loop {
+        let records = match pages.next_page_typed().await {
+            Ok(Some(records)) => records,
+            Ok(None) => return Ok(out),
+            Err(DataLayerError::CollectionNotFound) => return Ok(HashMap::new()),
+            Err(e) => return Err(Response::internal_error(e.to_string())),
+        };
+        for record in records {
+            if let Ok(row) = serde_json::from_slice::<PublicationRow>(&record.payload) {
+                out.insert(row.record_id.clone(), row);
+            }
+        }
+    }
+}
+
 async fn page_results<H: AppHost>(
     host: &H,
     query: &BrowseQuery,
@@ -224,15 +251,23 @@ async fn page_results<H: AppHost>(
     sources: &SourceMap,
     standing: &StandingMap,
 ) -> Result<Vec<PagedItem>, Response> {
+    let record_ids: Vec<String> = selection
+        .ids
+        .iter()
+        .filter_map(|intent_id| {
+            sources.get(intent_id).map(|(record_id, _, _, _)| record_id.clone())
+        })
+        .collect();
+    let pubs = load_publications(host, &record_ids).await?;
     let mut paged = Vec::new();
     for (index, intent_id) in selection.ids.iter().enumerate() {
         let Some((record_id, issuer, area_match, source_index)) = sources.get(intent_id) else {
             continue;
         };
-        let pub_row = match get_json::<H, PublicationRow>(host, PUBLICATIONS, record_id).await {
-            Ok(Some(row)) if row.intent_id == *intent_id && row.record_id == *record_id => row,
-            Ok(_) | Err(_) => continue,
-        };
+        let Some(pub_row) = pubs.get(record_id) else { continue };
+        if pub_row.intent_id != *intent_id || pub_row.record_id != *record_id {
+            continue;
+        }
         let Some(matched_row) = matched.get(*source_index) else { continue };
         let result = build_result(
             host,

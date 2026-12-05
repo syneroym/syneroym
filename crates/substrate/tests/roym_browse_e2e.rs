@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use syneroym_identity::{Identity, substrate::derive_did_key};
 use syneroym_roym_core::{
     browse::SHOP_READ_LIMIT,
+    directory::DEFAULT_SOURCE_TIMEOUT_MS,
     disclosure::{decode_base64url, encode_base64url},
     image,
     intent::{INTENT_VERSION, IntentKind, derive_intent_id},
@@ -261,7 +262,10 @@ async fn shop_browse_of_the_read_limit_of_large_offerings_answers_inside_the_cal
     assert!(answer["result"]["results"].is_array(), "{answer}");
     assert!(answered < HUB_ROUTE_LIMIT, "{answered}");
     assert_eq!(answer["result"]["skipped_currency"]["count"], 50, "{answer}");
-    assert!(elapsed <= Duration::from_secs(1), "the call took {elapsed:?}");
+    assert!(
+        elapsed <= Duration::from_millis(u64::from(DEFAULT_SOURCE_TIMEOUT_MS)),
+        "the call took {elapsed:?}"
+    );
 }
 
 async fn setup_clothing_directory(dir_node: &RoymNode, max_per_window: u32) {
