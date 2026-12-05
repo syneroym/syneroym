@@ -22,7 +22,7 @@ use assert_cmd::{assert::OutputAssertExt, cargo::CommandCargoExt};
 use libc::SIGINT;
 use miniapp_demo1_web::Args;
 use reqwest::{Client, StatusCode};
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::Value;
 use syneroym_core::{
     config::{ClientGatewayRole, LogTarget, SubstrateConfig},
@@ -302,7 +302,7 @@ impl SubstrateTestContext {
 #[tokio::test]
 async fn test_substrate_lifecycle_scenarios() {
     let _serial_guard = SUBSTRATE_TEST_LOCK.lock().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let [iroh_port, registry_port, gateway_port, mock_app_port, mock_app_https_port] =
         common::alloc_ports::<5>();

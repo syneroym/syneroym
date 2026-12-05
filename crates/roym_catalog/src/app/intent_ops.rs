@@ -1,4 +1,4 @@
-use std::cmp::Reverse;
+use std::{cmp::Reverse, collections::HashMap};
 
 use serde_json::{Value, json};
 use syneroym_app_host::{
@@ -73,6 +73,7 @@ async fn load_intent_row<H: AppHost>(
 /// it or decide whether a link may name it.
 #[derive(Debug, serde::Deserialize)]
 pub(crate) struct IntentState {
+    pub(crate) intent_id: String,
     pub(crate) envelope: String,
     pub(crate) record_id: String,
     pub(crate) kind: IntentKind,
@@ -89,6 +90,23 @@ pub(crate) async fn intent_state<H: AppHost>(
     match AppDataLayer::get(host, INTENTS.to_string(), intent_id.to_string()).await {
         Ok(Some(row)) => Ok(serde_json::from_slice(&row.payload).ok()),
         Ok(None) | Err(DataLayerError::CollectionNotFound) => Ok(None),
+        Err(e) => Err(Response::internal_error(e.to_string())),
+    }
+}
+
+/// Batch reads current offering rows for one page. Runs one query with no
+/// schema write, so missing collections answer empty without writing.
+pub(crate) async fn intent_states<H: AppHost>(
+    host: &H,
+    ids: &[String],
+) -> Result<HashMap<String, IntentState>, Response> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let filter = json!({ "intent_id": { "$in": ids } }).to_string();
+    match paging::query_all_typed::<H, IntentState>(host, INTENTS, Some(filter)).await {
+        Ok(rows) => Ok(rows.into_iter().map(|state| (state.intent_id.clone(), state)).collect()),
+        Err(DataLayerError::CollectionNotFound) => Ok(HashMap::new()),
         Err(e) => Err(Response::internal_error(e.to_string())),
     }
 }

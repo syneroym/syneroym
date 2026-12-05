@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::json;
 use syneroym_identity::Identity;
 use syneroym_roym_core::{
@@ -119,7 +119,7 @@ async fn setup_cross_quote_fixture() -> CrossQuoteFixture {
 #[tokio::test]
 async fn each_party_quotes_the_other_at_once() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;
@@ -222,7 +222,7 @@ async fn each_party_quotes_the_other_at_once() {
 #[tokio::test]
 async fn each_party_quotes_the_other_and_both_deals_agree() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;
@@ -318,7 +318,7 @@ async fn wait_both_agreements_closed(
 #[tokio::test]
 async fn service_for_service_and_goods_deals_close() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;
@@ -448,7 +448,7 @@ fn make_hand_signed_acceptance(
 #[tokio::test]
 async fn decline_reaches_the_other_node() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;
@@ -520,7 +520,7 @@ async fn decline_reaches_the_other_node() {
 #[tokio::test]
 async fn enquiry_decline_and_withdrawal_reach_the_other_node() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;
@@ -588,7 +588,7 @@ async fn enquiry_decline_and_withdrawal_reach_the_other_node() {
 #[tokio::test]
 async fn refused_superseded_acceptance_shows_on_that_version() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;

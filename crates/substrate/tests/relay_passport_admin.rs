@@ -8,7 +8,7 @@ use common::{
     SubstrateNode,
     passport::{register_test_passport, setup_certs},
 };
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_core::config::{CoordinatorAccess, SubstrateTlsConfig};
 use syneroym_identity::{Identity, substrate};
 use syneroym_rpc::{JsonRpcError, PERMISSION_DENIED_CODE};
@@ -16,7 +16,7 @@ use syneroym_rpc::{JsonRpcError, PERMISSION_DENIED_CODE};
 #[tokio::test]
 async fn relay_passport_admin_controls_leases_and_denies() -> anyhow::Result<()> {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     // 1. Boot an open relay node.
     let open = SubstrateNode::builder().boot().await;

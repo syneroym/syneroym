@@ -2,25 +2,25 @@
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use syneroym_app_host::{
-    AppDataLayer, AppHost,
-    types::proxy::{CallOptions, CallTarget, ProxyError},
-};
+use syneroym_app_host::{AppDataLayer, AppHost, types::proxy::ProxyError};
 use syneroym_roym_core::{
     clock,
-    directory::{DEFAULT_SOURCE_TIMEOUT_MS, MAX_SOURCES, SourceError},
+    directory::{MAX_SOURCES, SourceError},
     envelope::Response,
-    intent::IntentKind,
+    intent::{IntentKind, IntentPayload},
     method::{
         self, NoParams, Reply, SiblingError, call_sibling,
         catalog::{IntentGetOutput, IntentKeyInput},
         directory::{DirectoryInfoOutput, PublishOutput},
+        shop::{ImageReadInput, ImageReadOutput},
         storefront::StorefrontGetOutput,
     },
-    paging, person, services,
+    paging, person,
+    record::Envelope,
+    services,
 };
 
-use super::{SOURCES, ensure_coll, put_json};
+use super::{SOURCES, ensure_coll, put_json, remote_call};
 use crate::app;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -84,20 +84,7 @@ pub(in crate::app) fn remote_reply<O: DeserializeOwned>(raw: &str) -> Reply<O> {
 /// directory's public statement without adding it as a source.
 async fn probe_info<H: AppHost>(host: &H, did: &str) -> Result<String, ProxyError> {
     let probe_params = json!({ "method": "directory.info", "params": {} }).to_string();
-    host.call(
-        CallTarget::Service(did.to_string()),
-        services::DIRECTORY.interface.to_string(),
-        "invoke".to_string(),
-        json!([probe_params]).to_string(),
-        Some(CallOptions {
-            protocol: None,
-            idempotent: true,
-            timeout_ms: Some(DEFAULT_SOURCE_TIMEOUT_MS),
-            routing_key: None,
-            idempotency_key: None,
-        }),
-    )
-    .await
+    remote_call::call_remote(host, did, services::DIRECTORY, &probe_params, true).await
 }
 
 #[derive(Default)]
@@ -323,29 +310,37 @@ pub(crate) async fn publish_to_source<H: AppHost>(
     if let Some(storefront) = storefront {
         params["storefront"] = json!(storefront);
     }
+    if let Some(thumbnail) = read_first_thumbnail(host, &envelope).await {
+        params["thumbnail"] = json!(thumbnail);
+    }
     let publish_req = json!({ "method": "directory.publish", "params": params }).to_string();
-    let raw = match host
-        .call(
-            CallTarget::Service(source.clone()),
-            services::DIRECTORY.interface.to_string(),
-            "invoke".to_string(),
-            json!([publish_req]).to_string(),
-            Some(CallOptions {
-                protocol: None,
-                idempotent: false,
-                timeout_ms: Some(DEFAULT_SOURCE_TIMEOUT_MS),
-                routing_key: None,
-                idempotency_key: None,
-            }),
-        )
-        .await
-    {
-        Ok(r) => r,
-        Err(e) => {
-            return Err(Response::internal_error(format!(
-                "directory.publish at '{source}': {e:?}"
-            )));
-        }
-    };
+    let raw =
+        match remote_call::call_remote(host, &source, services::DIRECTORY, &publish_req, false)
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => {
+                return Err(Response::internal_error(format!(
+                    "directory.publish at '{source}': {e:?}"
+                )));
+            }
+        };
     remote_reply::<PublishOutput>(&raw)
+}
+
+/// Reads the first image's thumbnail from `catalog` if present. A refused or
+/// failed read sends none, so the publish still runs.
+async fn read_first_thumbnail<H: AppHost>(host: &H, envelope: &str) -> Option<String> {
+    let env = Envelope::from_json(envelope).ok()?;
+    let payload: IntentPayload = serde_json::from_value(env.payload).ok()?;
+    let thumb_hash = payload.images.first()?.thumb_hash.clone();
+    let part = call_sibling::<_, ImageReadInput, ImageReadOutput>(
+        host,
+        services::CATALOG,
+        "intent.image-get",
+        &ImageReadInput { hash: thumb_hash, offset: 0 },
+    )
+    .await
+    .ok()?;
+    part.done.then_some(part.data)
 }

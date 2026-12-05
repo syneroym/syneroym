@@ -6,7 +6,7 @@ use std::io::{self, Write};
 
 use anyhow::Result;
 use serde_json::{Value, json};
-use syneroym_roym_core::membership;
+use syneroym_roym_core::membership::{self, MembershipVerdict};
 
 use super::parse_near;
 use crate::commands::session;
@@ -42,20 +42,25 @@ pub(crate) fn source_note(outcome: &Value) -> Option<String> {
 /// membership check) reads as "not checked".
 pub(crate) fn membership_words(membership: Option<&Value>) -> String {
     let Some(v) = membership else { return "not checked".to_string() };
-    let Ok(verdict) = serde_json::from_value::<membership::MembershipVerdict>(v.clone()) else {
+    let Ok(verdict) = serde_json::from_value::<MembershipVerdict>(v.clone()) else {
         return "unreadable".to_string();
     };
-    let word = membership::verdict_word(&verdict);
-    match &verdict {
-        membership::MembershipVerdict::Suspended { rule, reason, .. } => {
+    membership_verdict_words(&verdict)
+}
+
+pub(crate) fn membership_verdict_words(verdict: &MembershipVerdict) -> String {
+    let word = membership::verdict_word(verdict);
+    match verdict {
+        MembershipVerdict::Suspended { rule, reason, .. } => {
             format!("{word} (rule: {rule}, reason: {reason})")
         }
-        membership::MembershipVerdict::Revoked { reason, .. } => format!("{word} ({reason})"),
-        membership::MembershipVerdict::OutOfScope { outside, .. } => {
+        MembershipVerdict::Revoked { reason, .. } => format!("{word} ({reason})"),
+        MembershipVerdict::OutOfScope { outside, .. } => {
             format!("{word} ({})", outside.join(", "))
         }
-        membership::MembershipVerdict::Unknown { reason }
-        | membership::MembershipVerdict::Refused { reason } => format!("{word} ({reason})"),
+        MembershipVerdict::Unknown { reason } | MembershipVerdict::Refused { reason } => {
+            format!("{word} ({reason})")
+        }
         _ => word.to_string(),
     }
 }

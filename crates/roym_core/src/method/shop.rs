@@ -11,7 +11,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::image::MediaType;
+use crate::{browse::BROWSE_CALL_CAP_BYTES, image::MediaType};
 
 /// One upload part, as unpadded base64url.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,5 +100,5 @@ pub const SHOP_CALL_METHODS: &[(&str, usize)] = &[
     ("shop.image", 768 * 1024),
     ("shop.resolve", 256 * 1024),
     // The page is 768 KiB; the frame sits between it and this cap.
-    ("shop.browse", 800 * 1024),
+    ("shop.browse", BROWSE_CALL_CAP_BYTES),
 ];

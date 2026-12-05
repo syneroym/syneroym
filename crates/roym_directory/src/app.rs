@@ -9,6 +9,7 @@
 //! verified.
 
 pub mod backup;
+pub mod browse_ops;
 pub mod client_find;
 pub mod client_runs;
 pub mod client_sources;
@@ -16,10 +17,12 @@ pub mod credential_ops;
 pub mod held;
 pub mod moderation_ops;
 pub mod publication_ops;
+mod remote_call;
 pub mod search_ops;
 pub mod shop_call;
 pub mod standing;
 pub mod synorg;
+mod thumbnail_ops;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -51,6 +54,7 @@ pub const SETTINGS: &str = "settings";
 pub const MEMBERS: &str = "members";
 pub const PUBLICATIONS: &str = "publications";
 pub const SEARCH_INDEX: &str = "search_index";
+pub const THUMBNAILS: &str = "thumbnails";
 pub const PUBLICATION_LOG: &str = "publication_log";
 pub const SOURCES: &str = "sources";
 pub const SEARCH_RUNS: &str = "search_runs";

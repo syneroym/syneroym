@@ -134,12 +134,20 @@ impl HomeRelay {
         confirmed: Option<RelayUrl>,
         url: RelayUrl,
     ) -> Result<(), HomeRelayError> {
-        // iroh keeps its old home relay when the new one does not answer,
-        // so the old relay still works: put it back.
+        // Putting the old relay back starts a new probe when iroh cleared it
+        // during the failed switch, so wait until it lists as home again.
         if let Some(old) = confirmed {
             replace_relay(endpoint, Some(&url), &old).await;
-            if !endpoint.addr().relay_urls().any(|u| *u == old) {
-                // Not confirmed: very unlikely, logged so it can be seen.
+            let listed = endpoint.addr().relay_urls().any(|u| *u == old)
+                || match wait_until_home(endpoint, &old, self.inner.confirm_timeout).await {
+                    Confirm::Home => true,
+                    Confirm::Closed => {
+                        *in_map = Some(old);
+                        return Err(HomeRelayError::EndpointClosed);
+                    }
+                    Confirm::TimedOut => false,
+                };
+            if !listed {
                 warn!(
                     relay_url = %old,
                     "rolled back to the old relay, but iroh does not list it as the home relay"

@@ -140,6 +140,26 @@ Both are within their limit. The growth is the shop panel, the related-listings 
 
 `catalog` is 161,050 bytes over its +40 KB limit. The growth is the shared `roym_core::browse` module (query, evaluator, facets, paging and the client check), `shop.browse` with its admission row, and the `intent_browse` row type that the scans read; no second copy of a serde type was found. The owner accepts the excess or the code shrinks before D4a merges (PR #414).
 
+**D4b component sizes** (release `wasm32-wasip2`, one `target/` folder, measured 2026-12-05). The "before" column is `main` at `9eca8c6c` (D4a's "after" column) in the same folder.
+
+| Component | Before (bytes) | D4b after (bytes) | Change (bytes) | Limit |
+| --- | --- | --- | --- | --- |
+| `catalog` | 1,618,744 | 1,625,340 | +6,596 | +40 KB |
+| `conversation` | 1,069,149 | 1,069,178 | +29 | +40 KB |
+| `directory` | 1,642,045 | 1,966,381 | +324,336 | +40 KB |
+| `profile` | 785,889 | 785,889 | 0 | +40 KB |
+| `scheduling` | 716,550 | 716,550 | 0 | +40 KB |
+| `transaction` | 2,976,047 | 2,976,047 | 0 | +40 KB |
+| `web` | 311,372 | 311,372 | 0 | +40 KB |
+
+`directory` is 283,376 bytes over the +40 KB limit (+19.8%), because it links the shared `roym_core::browse` module (serializer and deserializer for `directory.browse-source` plus `check_result`), `BrowseIndexRow`, and `roym_core::image::scan_thumbnail` for incoming thumbnail verification; no duplicate copy of a serde type was found, and the owner approved continuing after S10.
+
+Measured directory numbers in D4b:
+- Largest `BrowseIndexRow`: 60,527 bytes (`x 800 = 48,421,600` bytes).
+- Typical `BrowseResult` without thumbnail: 2,609 bytes; one `MembershipEvidence` entry in `issuers`: 2,350 bytes.
+- Largest `directory.browse` query (WASM + native contract test): 32 ms.
+- 50 offerings from 50 issuers via `directory.browse-source` on real nodes (`roym_browse_e2e.rs`): 229 ms, 240,325 bytes (under the 4 s bound and the 1,048,576-byte Hub route limit).
+
 **Parity runs need a fresh WASM build.** The dual-build parity harness loads pre-built `wasm32-wasip2` components. Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 
 ## 2. Facts checked in the code for this plan
@@ -272,6 +292,8 @@ Change docs: roym-shop, roym-multilingual (ML-23).
 - Demo: none (D5 shows it in the Hub).
 
 Change docs: roym-shop.
+
+**D4 result (2026-12-05):** done in two PRs, D4a ([#414](https://github.com/syneroym/syneroym/pull/414), merged) and D4b ([#415](https://github.com/syneroym/syneroym/pull/415)). `roym_core::browse` gives the shared query, browse columns, evaluator, facets, sort, cursor, 768 KiB page cut and client `check_result`; `catalog` (`SCHEMA_VERSION` 11) adds `intent_browse` and `shop.browse` (read limit 50, measured 393.7 ms) and `directory.shop-call` accepts it; `directory` (`DIRECTORY_SCHEMA_VERSION` 10) adds `BrowseIndexRow`, group expansion in `directory.search`, validated 32 KB JPEG thumbnails in `thumbnails`, `directory.browse` (200 offerings or 800 rows) and local `directory.browse-source`; `roymctl roym browse` (`--shop` and `--directory`) checks and prints results; story 70 runs both terminal commands. Evidence: [status.md](status.md), [slice D4 review](slice-d4-review.md) (0 open) and the D4 exit criteria in the [plan](slice-d4-implementation-plan.md).
 
 ### D5 — Hub shop pages and close-out (L)
 

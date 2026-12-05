@@ -37,8 +37,10 @@ pub use item::{BrowseItem, ItemPrice, ItemVariant, text_contains, text_fields, t
 pub use output::{
     BrowseOutput, BrowseResult, ResultCheck, ResultThumb, SkippedCurrency, ThumbSource, Truncated,
 };
-pub use page::{MAX_ANSWER_BYTES, Matched, PageSelection, PagedResult, fill_page, page};
-pub use reads::reads;
+pub use page::{
+    MAX_ANSWER_BYTES, Matched, PageSelection, PagedResult, fill_directory_page, fill_page, page,
+};
+pub use reads::{category_clause_filter, reads};
 
 /// The most attribute filters one query may carry.
 pub const MAX_ATTRIBUTE_FILTERS: usize = 16;
@@ -56,7 +58,15 @@ pub const MAX_CURSOR_LEN: usize = 160;
 /// the worst call (result, facet and currency reads) stays under one second
 /// on the WASM build. It is a multiple of the shop's read page, so a read
 /// stops at the limit rather than after one more page.
-pub const SHOP_READ_LIMIT: usize = 100;
+pub const SHOP_READ_LIMIT: usize = 50;
+/// The most distinct offerings one directory browse read holds.
+pub const DIRECTORY_READ_LIMIT: usize = 200;
+/// The most index rows one directory browse read holds.
+pub const DIRECTORY_ROW_LIMIT: usize = 800;
+/// Rows per page in a directory browse read.
+pub const DIRECTORY_PAGE_SIZE: u32 = 100;
+/// The raw JSON-RPC cap for `shop.browse` and `directory.browse-source`.
+pub const BROWSE_CALL_CAP_BYTES: usize = 800 * 1024;
 /// The most distinct offerings the other-currency count reads.
 pub const MAX_SKIPPED_CURRENCY: u32 = 50;
 

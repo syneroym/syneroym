@@ -7,6 +7,9 @@
 )]
 
 #[allow(dead_code)]
+#[path = "dual_build_parity/browse_canned.rs"]
+pub(crate) mod browse_canned;
+#[allow(dead_code)]
 #[path = "dual_build_parity/deal_fixtures.rs"]
 pub(crate) mod deal_fixtures;
 #[allow(dead_code)]
@@ -28,6 +31,10 @@ mod trust_harness;
 mod contract;
 #[path = "method_contract/contract_browse.rs"]
 mod contract_browse;
+#[path = "method_contract/contract_browse_directory.rs"]
+mod contract_browse_directory;
+#[path = "method_contract/contract_browse_directory_queries.rs"]
+mod contract_browse_directory_queries;
 #[path = "method_contract/contract_directory.rs"]
 mod contract_directory;
 #[path = "method_contract/contract_image_limits.rs"]

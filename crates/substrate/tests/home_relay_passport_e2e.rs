@@ -13,7 +13,7 @@ use common::{
 };
 use iroh::RelayUrl;
 use roymctl::commands::substrate::home_relay::{SetArgs, build_set_request};
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_identity::{Identity, substrate};
 use syneroym_passport::{
     CapabilityToken, PassportId,
@@ -101,7 +101,7 @@ async fn wait_for_status(
 #[tokio::test]
 async fn a_node_with_a_passport_is_admitted_without_restart() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let relay = PassportRelay::boot().await;
     let owner = Identity::generate().expect("owner");
@@ -133,7 +133,7 @@ async fn a_node_with_a_passport_is_admitted_without_restart() {
 #[tokio::test]
 async fn a_restarted_node_registers_before_it_connects() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let relay = PassportRelay::boot().await;
     let owner = Identity::generate().expect("owner");
@@ -171,7 +171,7 @@ async fn a_restarted_node_registers_before_it_connects() {
 #[tokio::test]
 async fn a_restarted_relay_keeps_the_lease() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let mut relay = PassportRelay::boot().await;
     let owner = Identity::generate().expect("owner");
@@ -194,7 +194,7 @@ async fn a_restarted_relay_keeps_the_lease() {
 #[tokio::test]
 async fn a_denied_passport_is_refused_on_the_next_connect() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let mut relay = PassportRelay::boot().await;
     let owner = Identity::generate().expect("owner");
@@ -250,7 +250,7 @@ async fn a_denied_passport_is_refused_on_the_next_connect() {
 #[tokio::test]
 async fn an_expired_token_ends_access_and_a_new_passport_restores_it() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let mut relay = PassportRelay::boot().await;
     let owner = Identity::generate().expect("owner");
@@ -317,7 +317,7 @@ async fn an_expired_token_ends_access_and_a_new_passport_restores_it() {
 #[tokio::test]
 async fn a_node_without_a_fixed_relay_refuses_set() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let relay = PassportRelay::boot().await;
     let owner = Identity::generate().expect("owner");
@@ -361,7 +361,7 @@ async fn a_node_without_a_fixed_relay_refuses_set() {
 #[tokio::test]
 async fn only_the_owner_may_set_or_read() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let relay = PassportRelay::boot().await;
     let owner = Identity::generate().expect("owner");
@@ -400,7 +400,7 @@ async fn only_the_owner_may_set_or_read() {
 #[tokio::test]
 async fn the_bootstrap_order_moves_a_node_onto_a_passport_relay() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let relay = PassportRelay::boot().await;
     let owner = Identity::generate().expect("owner");

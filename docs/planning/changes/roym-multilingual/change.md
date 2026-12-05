@@ -655,6 +655,13 @@ Written when the D3b plan of M08D was written (2026-12-03, [slice-d3b-implementa
 
 The owner answered the D3b plan's question Q1 on 2026-12-03: (a) and option (a') of Q1, the plan's recommendations. The ML-23 row above holds as written.
 
+Written with the D5 plan of M08D (2026-12-05, [slice-d5-implementation-plan.md](../../milestones/M08D-intents-and-shop/slice-d5-implementation-plan.md)). The owner's answers are below the rows.
+
+- **ML-26: the want display hook point moves to M08F (D5 plan Q7 (a)).** A want never leaves its owner's node in M08D (intents change, IN-6), so no reader sees another person's want before wants are published. D5 builds the offering and storefront display hook points.
+- **ML-9: a reader sees another node's product unit (D5 plan Q6 (a)).** A find hit, a browse result and the offering page show the unit's label in the reader's language, next to the price. The merged find hit gains `price` and `unit` from the verified payload.
+
+The owner's answers to the D5 plan's questions (recorded 2026-12-05): Q1 to Q9 (a), each the plan's recommendation. The rows above hold as written.
+
 ## Close-out
 
 Before merge, update the living docs (requirements, architecture, user guide) so they describe the result. Then set `status: done` and fill in `living-docs-touched`. Record anything you postponed in [deferred-backlog.md](../../deferred-backlog.md).

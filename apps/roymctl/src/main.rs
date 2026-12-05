@@ -6,7 +6,7 @@ use std::{path::PathBuf, process};
 
 use clap::Parser;
 use roymctl::{DEFAULT_API_URL, commands, commands::Commands};
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 
 // Keeps the macOS SystemConfiguration interface-name crash out of this binary.
 syneroym_core::install_macos_network_compat!();
@@ -53,7 +53,7 @@ struct Cli {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    if ring::default_provider().install_default().is_err() {
+    if aws_lc_rs::default_provider().install_default().is_err() {
         eprintln!("Failed to install rustls default crypto provider");
         process::exit(1);
     }

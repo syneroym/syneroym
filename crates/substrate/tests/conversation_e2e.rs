@@ -21,7 +21,7 @@ use common::{
     conversation_fixture::{Deploy, deploy_fixture, fixture_run, fixture_wasm, publish_endpoint},
     roym::{fast_conversation_role, wait_until},
 };
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::json;
 use syneroym_core::config::AppSandboxRole;
 use syneroym_identity::{Identity, substrate};
@@ -39,7 +39,7 @@ mod common;
 #[expect(clippy::too_many_lines, reason = "linear conversation persistence and restart scenario")]
 async fn a_message_survives_a_restart_and_delivers_once_the_peer_exists() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let wasm = fixture_wasm().expect("dual-build-fixture wasm artifact not built");
 
     // Node A hosts the shared registry, so its own restart wipes it --

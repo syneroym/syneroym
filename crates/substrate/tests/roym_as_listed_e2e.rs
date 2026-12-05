@@ -16,7 +16,7 @@
 
 use std::time::Duration;
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::json;
 use syneroym_identity::Identity;
 use syneroym_roym_core::transaction;
@@ -47,7 +47,7 @@ async fn boot_node(label: &'static str, registry: Option<String>) -> Node {
 }
 
 async fn boot_pair() -> (Node, Node) {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let node_a = boot_node("variant-a", None).await;
     let registry = node_a.registry_url.clone();
     let node_b = boot_node("variant-b", Some(registry)).await;

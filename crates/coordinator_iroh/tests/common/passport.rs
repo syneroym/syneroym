@@ -49,7 +49,7 @@ pub async fn passport_coordinator_with_relay(
     host: &HostIdentity,
     enable_relay: bool,
 ) -> Result<(CoordinatorIroh, Client)> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let cert_path = base.join("cert.pem");
     let key_path = base.join("key.pem");
     if !cert_path.exists() {

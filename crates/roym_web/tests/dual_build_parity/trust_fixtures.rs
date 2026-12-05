@@ -135,10 +135,15 @@ pub(crate) fn all_directory_verbs() -> Vec<String> {
     directory_api::method_table().into_iter().map(|m| m.name.to_string()).collect()
 }
 
-/// The whole security claim of this slice: exactly these four verbs
-/// answer anything other than `-32013` over the wire.
-pub(crate) const WIRE_REACHABLE_DIRECTORY_VERBS: &[&str] =
-    &["directory.search", "directory.info", "directory.publish", "directory.standing"];
+/// The whole security claim of this wire surface: only these verbs answer
+/// anything other than `-32013` over the wire.
+pub(crate) const WIRE_REACHABLE_DIRECTORY_VERBS: &[&str] = &[
+    "directory.search",
+    "directory.info",
+    "directory.publish",
+    "directory.standing",
+    "directory.browse",
+];
 
 /// A directory's own search hit must carry no verification verdict, only
 /// the issuer's evidence: no `verified`/`revocation_status`/`credential`

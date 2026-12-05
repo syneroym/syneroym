@@ -15,7 +15,7 @@
 
 use std::time::{Duration, Instant};
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_identity::{Identity, substrate};
 use syneroym_sdk::{Publication, SyneroymClient};
 use tokio::time;
@@ -26,7 +26,7 @@ use common::SubstrateTestContext;
 #[tokio::test]
 #[expect(clippy::too_many_lines, reason = "linear native subscriber push delivery scenario")]
 async fn test_native_subscriber_receives_push_delivery_and_close_unsubscribes() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let [iroh_port, registry_port, gateway_port] = common::alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;

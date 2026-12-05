@@ -63,6 +63,12 @@ fn needs_facet_read(query: &BrowseQuery, taxonomy: &Taxonomy) -> bool {
         || query.category.as_deref().is_some_and(|code| taxonomy.group_of(code).is_some())
 }
 
+/// One category filter clause. A group expands to an `$or` over itself and
+/// its children.
+pub fn category_clause_filter(taxonomy: &Taxonomy, category: &str) -> Value {
+    category_clause(taxonomy, category, false)
+}
+
 fn category_clause(taxonomy: &Taxonomy, category: &str, widen: bool) -> Value {
     let code = if widen { taxonomy.group_of(category).unwrap_or(category) } else { category };
     if taxonomy.is_group(code) {

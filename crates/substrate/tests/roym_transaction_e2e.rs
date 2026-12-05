@@ -19,7 +19,7 @@
 
 use std::{path::Path, time::Duration};
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::{Value, json};
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
@@ -49,7 +49,7 @@ use common::{
 )]
 async fn an_offer_is_agreed_across_two_installations() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;
@@ -364,7 +364,7 @@ async fn an_offer_is_agreed_across_two_installations() {
 #[tokio::test]
 async fn a_tampered_card_is_filed_refused_and_never_verified() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;
@@ -521,7 +521,7 @@ fn viewed_in(half: &Value) -> (String, bool) {
 #[tokio::test]
 async fn accepting_an_author_translation_is_signed_and_the_pair_completes() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;

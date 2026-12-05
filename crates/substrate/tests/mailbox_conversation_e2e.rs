@@ -22,7 +22,7 @@ use common::{
     mailbox_receiver::MailboxReceiver,
     roym::{fast_conversation_role, wait_until},
 };
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::json;
 use syneroym_core::config::{AppSandboxRole, MailboxRole};
 use syneroym_identity::{Identity, substrate::derive_did_key};
@@ -97,7 +97,7 @@ fn deposit_failed_so_far() -> u64 {
 }
 
 async fn world() -> World {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let wasm = fixture_wasm().expect("dual-build-fixture wasm artifact not built");
     let a = Peer::boot(None, role(), &wasm).await;
     let mailbox = SubstrateNode::builder()

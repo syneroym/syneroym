@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail, ensure};
 use iroh_base::EndpointId;
 use iroh_relay::server::{self as relay, QuicConfig, ServerConfig};
 use relay::{Access, AccessControl, AllowAll, CertConfig, ClientRequest, RelayConfig, TlsConfig};
-use rustls::{ServerConfig as RustlsServerConfig, crypto::ring};
+use rustls::{ServerConfig as RustlsServerConfig, crypto::aws_lc_rs};
 use rustls_pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 use syneroym_core::config::{CoordinatorAccess, CoordinatorIrohConfig, CoordinatorRole};
 use syneroym_passport::LeaseStore;
@@ -174,9 +174,9 @@ pub async fn build_relay_config(
         .context("join blocking cert load")??;
 
         let server_config =
-            RustlsServerConfig::builder_with_provider(Arc::new(ring::default_provider()))
+            RustlsServerConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
                 .with_safe_default_protocol_versions()
-                .map_err(|e| anyhow::anyhow!("protocols supported by ring: {e}"))?
+                .map_err(|e| anyhow::anyhow!("protocols supported by aws-lc-rs: {e}"))?
                 .with_no_client_auth()
                 .with_single_cert(certs, private_key)
                 .context("failed to create rustls ServerConfig")?;

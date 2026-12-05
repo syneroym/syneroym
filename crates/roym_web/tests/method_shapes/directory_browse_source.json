@@ -1,0 +1,94 @@
+{
+  "answer": {
+    "answered_at_secs": "number",
+    "facets": {
+      "attributes": [
+        {
+          "code": "string",
+          "values": [
+            {
+              "code": "string",
+              "count": "number"
+            }
+          ]
+        }
+      ],
+      "categories": [
+        {
+          "code": "string",
+          "count": "number"
+        }
+      ]
+    },
+    "issuers": {
+      "did:key:h7wyt195mrxos3bj1a4ihoq843ixkxnp6bt5mfrodgob3z6wm8w5e4ae": {
+        "credentials": [
+          "string"
+        ],
+        "decisions": [],
+        "revocations": []
+      }
+    },
+    "results": [
+      {
+        "area_match": {
+          "kind": "not-queried"
+        },
+        "envelope": "string",
+        "intent_id": "string",
+        "issued_at_secs": "number",
+        "record_id": "string",
+        "thumb": {
+          "data": "string",
+          "hash": "string",
+          "source": "string"
+        },
+        "variant_ids": [
+          "string"
+        ]
+      }
+    ],
+    "skipped_currency": {
+      "at_least": "boolean",
+      "count": "number"
+    },
+    "truncated": {
+      "facets": "boolean",
+      "results": "boolean"
+    }
+  },
+  "checks": [
+    {
+      "area_match": {
+        "kind": "not-queried"
+      },
+      "intent_id": "string",
+      "matches_query": "boolean",
+      "membership": {
+        "credential_record_id": "string",
+        "expires_at_secs": "number",
+        "issuer": "string",
+        "revocations_checked_as_of_secs": "number",
+        "scope": {
+          "area": [],
+          "categories": [
+            "string"
+          ]
+        },
+        "state": "valid",
+        "synorg_name": "string"
+      },
+      "price": {
+        "amount_minor": "number",
+        "currency": "string"
+      },
+      "shop_address": "string",
+      "thumb_ok": "boolean",
+      "title": "string",
+      "variant_ids": [
+        "string"
+      ],
+      "verified": "boolean"
+    }
+  ]
+}

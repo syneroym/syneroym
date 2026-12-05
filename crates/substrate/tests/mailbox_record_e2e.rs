@@ -8,7 +8,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use common::SubstrateNode;
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_core::dht_registry::{
     DEFAULT_ENDPOINT_NOT_AFTER_SECS, EndpointInfo, EndpointMailbox, EndpointType, RegistryClient,
     SignedEndpointInfo,
@@ -50,7 +50,7 @@ struct Fixture {
 }
 
 async fn boot() -> Fixture {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let owner = Identity::generate().unwrap();
     let node = SubstrateNode::builder().owner(&owner).inject_kek_bytes([0x55; 32]).boot().await;
     let mut operator = node.client_as(Identity::from_bytes(&owner.to_bytes()));

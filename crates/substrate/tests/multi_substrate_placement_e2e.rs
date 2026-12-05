@@ -20,7 +20,7 @@ use std::{
 };
 
 use common::SubstrateNode;
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use semver::Version;
 use serde_json::Map;
 use syneroym_app_orchestration::{
@@ -230,7 +230,7 @@ async fn boot_pair(
     operator: &Identity,
     node_b_base_path: Option<PathBuf>,
 ) -> (SubstrateNode, SubstrateNode, BTreeMap<SubstrateAlias, Arc<SyneroymClient>>) {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     // Each node injects its own KEK during its own boot, before the sibling's
     // boot can leave its connection idle -- so no post-boot redial is needed.

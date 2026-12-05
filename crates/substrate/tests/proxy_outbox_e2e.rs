@@ -28,7 +28,7 @@ use common::{
         dead_letter_keys, deploy_guest, guest_enqueue, outbox_keys, publish_endpoint, wait_until,
     },
 };
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_core::{dht_registry::RegistryClient, test_constants};
 use syneroym_identity::{Identity, substrate};
 use tokio::time;
@@ -59,7 +59,7 @@ mod retry;
 #[expect(clippy::too_many_lines, reason = "linear queued call delivery after node recovery")]
 async fn a_queued_guest_call_to_an_offline_node_lands_after_it_returns() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let (proxy_wasm, greeter_wasm) =
         artifacts().expect("proxy-test/greeter wasm artifacts not built");
 
@@ -283,7 +283,7 @@ async fn a_queued_guest_call_to_an_offline_node_lands_after_it_returns() {
 #[tokio::test]
 async fn a_permanently_unreachable_target_lands_in_the_dlq_and_replays() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let (proxy_wasm, greeter_wasm) =
         artifacts().expect("proxy-test/greeter wasm artifacts not built");
 

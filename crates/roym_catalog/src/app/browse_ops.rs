@@ -81,6 +81,18 @@ impl BrowseRow {
     }
 }
 
+/// Reads stored browse rows without buffering the flattened filter columns.
+#[derive(Deserialize)]
+struct BrowseReadRow {
+    record_id: String,
+    intent_id: String,
+    kind: IntentKind,
+    status: IntentStatus,
+    item: BrowseItem,
+    areas: Vec<Area>,
+    text: Vec<String>,
+}
+
 /// One row that passed the checks every read shares: a current active
 /// offering, a parsed projection, and the text test.
 struct Candidate {
@@ -175,7 +187,7 @@ async fn read_rows<H: AppHost>(
     host: &H,
     filter: &str,
     limit: usize,
-) -> Result<(Vec<BrowseRow>, bool), Response> {
+) -> Result<(Vec<BrowseReadRow>, bool), Response> {
     let mut rows = Vec::new();
     let mut seen = 0usize;
     let mut pages =
@@ -189,7 +201,7 @@ async fn read_rows<H: AppHost>(
         };
         for record in records {
             seen += 1;
-            if let Ok(row) = serde_json::from_slice::<BrowseRow>(&record.payload) {
+            if let Ok(row) = serde_json::from_slice::<BrowseReadRow>(&record.payload) {
                 rows.push(row);
             }
         }
@@ -272,7 +284,7 @@ async fn count_other_currency<H: AppHost>(
 /// The checks every browse read shares, so a rule changes in one place. A
 /// row whose record id was parsed in an earlier read of this call reuses it.
 fn candidates(
-    rows: Vec<BrowseRow>,
+    rows: Vec<BrowseReadRow>,
     query: &BrowseQuery,
     cache: &mut HashMap<String, (BrowseItem, Vec<Area>)>,
 ) -> Vec<Candidate> {
@@ -313,10 +325,11 @@ async fn page_results<H: AppHost>(
     matched: &[Matched],
     sources: &HashMap<String, (String, usize)>,
 ) -> Result<Vec<PagedResult>, Response> {
+    let states = intent_ops::intent_states(host, &selection.ids).await?;
     let mut paged = Vec::new();
     for (index, intent_id) in selection.ids.iter().enumerate() {
         let Some((record_id, source_index)) = sources.get(intent_id) else { continue };
-        let Some(state) = intent_ops::intent_state(host, intent_id).await? else { continue };
+        let Some(state) = states.get(intent_id) else { continue };
         if state.kind != IntentKind::Offer || state.status != IntentStatus::Active {
             continue;
         }
@@ -325,7 +338,7 @@ async fn page_results<H: AppHost>(
         }
         let Some(matched) = matched.get(*source_index) else { continue };
         let mut result =
-            build_result(&state, &matched.item, &matched.verdict, &matched.areas, query);
+            build_result(state, &matched.item, &matched.verdict, &matched.areas, query);
         if query.thumbnails
             && let Some(thumb) = &mut result.thumb
         {

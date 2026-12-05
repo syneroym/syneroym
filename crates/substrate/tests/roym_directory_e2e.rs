@@ -54,7 +54,7 @@
 //! Skips when the Roym wasm artifacts or the UI bundle are absent
 //! (`mise run build:roym` / `mise run build:roym-ui`).
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::{Value, json};
 use syneroym_identity::{Identity, substrate};
 
@@ -84,7 +84,7 @@ fn offering_params(title: &str, summary: &str, shop_address: &str) -> Value {
 #[expect(clippy::too_many_lines, reason = "linear roym directory search across three substrates")]
 async fn roym_directory_search_half_across_three_substrates() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;

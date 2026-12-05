@@ -61,7 +61,7 @@ use std::{
 };
 
 use common::SubstrateNode;
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use semver::Version;
 use serde_json::{Value, json};
 use syneroym_app_orchestration::{
@@ -269,7 +269,7 @@ async fn the_reference_scenario_runs_end_to_end_over_two_substrates() {
     assert!(test_constants::greeter_wasm_path().exists(), "greeter wasm artifact not built");
     assert!(test_constants::proxy_test_wasm_path().exists(), "proxy-test wasm artifact not built");
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let supervisor_owner = Identity::generate().unwrap();
     let managed_owner = Identity::generate().unwrap();

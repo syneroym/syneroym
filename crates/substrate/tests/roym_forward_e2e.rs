@@ -5,7 +5,7 @@
 
 use std::{collections::HashMap, time::Duration};
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::{Value, json};
 use syneroym_core::config::AppSandboxRole;
 use syneroym_roym_core::{backup::bytes_from_hex, card::MAILBOX_CARD_BODY_BYTES};
@@ -185,7 +185,7 @@ async fn assert_own_forward_keeps_count(
 #[tokio::test]
 async fn a_forward_keeps_the_author_and_the_count_across_three_nodes() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;

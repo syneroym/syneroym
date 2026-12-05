@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 
 use common::SubstrateNode;
 use reqwest::Client as HttpClient;
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::{Map, json};
 use syneroym_core::{
     config::IdentityConfig,
@@ -173,7 +173,7 @@ async fn register_service(
 #[expect(clippy::too_many_lines, reason = "linear federated fdae cross-substrate scenario")]
 async fn federated_fdae_fetch_across_two_real_substrates() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let alice_identity = Identity::generate().unwrap();
     let alice_did = substrate::derive_did_key(&alice_identity.public_key());

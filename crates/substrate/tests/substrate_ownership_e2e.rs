@@ -15,7 +15,7 @@
 //! (`orchestrator/deploy` and `security`) together.
 
 use common::SubstrateNode;
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_identity::{Identity, substrate::SubstrateIdentityStatus};
 use syneroym_rpc::{JsonRpcError, PERMISSION_DENIED_CODE};
 use syneroym_sdk::{NetworkEndpoint, Publication};
@@ -67,7 +67,7 @@ async fn boot_unowned() -> SubstrateNode {
 #[tokio::test]
 async fn a_claimed_substrate_admits_its_controller_and_denies_everyone_else() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let controller = Identity::generate().unwrap();
     let controller_for_client = Identity::from_bytes(&controller.to_bytes());
@@ -163,7 +163,7 @@ async fn a_claimed_substrate_admits_its_controller_and_denies_everyone_else() {
 #[tokio::test]
 async fn an_unowned_substrate_rejects_a_deploy() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let node = boot_unowned().await;
 

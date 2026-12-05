@@ -43,7 +43,7 @@ mod common;
 
 use common::SubstrateNode;
 use ed25519_dalek::VerifyingKey;
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_core::dht_registry::RegistryClient;
 use syneroym_identity::{
     DelegationCertificate, Identity, delegation::SCOPE_SERVICE_INSTANCE, substrate,
@@ -120,7 +120,7 @@ fn delegated_preamble(
 async fn renew_cert_installs_over_the_real_wire_and_refuses_a_certificate_for_the_wrong_derived_key()
  {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let operator = Identity::generate().unwrap();
     let mut node_a = SubstrateNode::builder().owner(&operator).boot().await;
@@ -268,7 +268,7 @@ async fn renew_cert_installs_over_the_real_wire_and_refuses_a_certificate_for_th
 #[tokio::test]
 async fn a_revoked_instance_key_handshake_fails_while_a_fresh_one_verifies() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let operator = Identity::generate().unwrap();
     // One node is enough here: what is under test is the registry

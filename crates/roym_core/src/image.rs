@@ -7,8 +7,9 @@
 //! carry metadata that the browser's own step failed to remove.
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
-use crate::lang::LangTag;
+use crate::{backup::bytes_to_hex, lang::LangTag};
 
 mod scan;
 
@@ -35,6 +36,12 @@ pub const READ_PART_BYTES: usize = 262_144;
 pub const MAX_SERVE_CHECKS: usize = 8;
 /// The most bytes one image's alt text may hold.
 pub const MAX_ALT_LEN: usize = 512;
+
+/// Lowercase hex SHA-256 digest of `bytes`.
+#[must_use]
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    bytes_to_hex(&Sha256::digest(bytes))
+}
 
 /// The image types the node accepts, named by their media type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

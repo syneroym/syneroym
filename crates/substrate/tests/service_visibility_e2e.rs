@@ -17,7 +17,7 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_core::dht_registry::{
     DEFAULT_ENDPOINT_NOT_AFTER_SECS, EndpointInfo, EndpointType, RegistryClient,
 };
@@ -78,7 +78,7 @@ fn tcp_manifest(
 /// not published -- a registry lookup for it misses.
 #[tokio::test]
 async fn undeclared_visibility_deploys_and_publishes_nothing() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = common::alloc_ports();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
 
@@ -105,7 +105,7 @@ async fn undeclared_visibility_deploys_and_publishes_nothing() {
 /// the missing certificate.
 #[tokio::test]
 async fn declaring_public_with_no_certificate_is_refused() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = common::alloc_ports();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
 
@@ -129,7 +129,7 @@ async fn declaring_public_with_no_certificate_is_refused() {
 /// resolves through the registry.
 #[tokio::test]
 async fn declaring_public_with_a_matching_certificate_publishes_and_resolves() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = common::alloc_ports();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
 
@@ -185,7 +185,7 @@ async fn declaring_public_with_a_matching_certificate_publishes_and_resolves() {
 /// continuing to *republish* it, not the registry's own TTL).
 #[tokio::test]
 async fn a_public_service_redeployed_private_is_recorded_as_private() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = common::alloc_ports();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
 
@@ -247,7 +247,7 @@ async fn a_public_service_redeployed_private_is_recorded_as_private() {
 /// are indistinguishable from the outside.
 #[tokio::test]
 async fn list_distinguishes_a_private_service_from_a_public_one() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = common::alloc_ports();
     let mut ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.wait_for_ready(Duration::from_secs(10)).await.unwrap();

@@ -30,7 +30,7 @@ use std::{
 };
 
 use reqwest::Client;
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::{Value, json};
 use syneroym_app_orchestration::{
     AppInstanceId, DeploymentJournal, DeploymentPlan, DeploymentState, LocalFilesystemCatalog,
@@ -165,7 +165,7 @@ struct RoymDeployment {
 
 #[expect(clippy::too_many_lines, reason = "complex roym app deployment helper")]
 async fn deploy_roym_app() -> RoymDeployment {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, reg_port, gw_port] = alloc_ports::<3>();
 
     let person_identities_dir = tempfile::tempdir().unwrap();

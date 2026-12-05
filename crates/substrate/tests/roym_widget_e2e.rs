@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use serde_json::json;
 use syneroym_identity::Identity;
 use syneroym_roym_core::widget::poll_definition;
@@ -111,7 +111,7 @@ async fn wait_for_vote_counts(
 #[tokio::test]
 async fn a_poll_in_a_direct_chat_counts_each_persons_newest_vote() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;
@@ -175,7 +175,7 @@ async fn a_poll_in_a_direct_chat_counts_each_persons_newest_vote() {
 #[tokio::test]
 async fn a_poll_in_a_group_shows_the_same_counts_on_every_member() {
     let _guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
         eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
         return;

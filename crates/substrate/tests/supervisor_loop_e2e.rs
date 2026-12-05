@@ -25,7 +25,7 @@ use std::{
 use common::{
     SubstrateNode, compiled_plan_json, node_wide_supervisor_grant, submission, supervisor_role,
 };
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use semver::Version;
 use serde_json::json;
 use syneroym_app_orchestration::models::{
@@ -142,7 +142,7 @@ fn signal_of<'a>(services: &'a [serde_json::Value], logical_ref: &str) -> Option
 )]
 async fn a_partial_deploy_is_degraded_and_its_failed_service_is_retried_without_rollback() {
     let _serial_guard = common::serial_guard().await;
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let supervisor_owner = Identity::generate().unwrap();
     let managed_owner = Identity::generate().unwrap();

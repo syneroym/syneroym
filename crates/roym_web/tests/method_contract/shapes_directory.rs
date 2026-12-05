@@ -5,7 +5,9 @@ use super::{
     fixtures::{ensure_dir2_synorg, ensure_synorg, full_offering_params, jpeg, peer_did},
     helpers::{Driver, Harness, HttpDriver, harness, owner_did},
     shapes::{assert_shape, enrol_native_signing, rpc, shape},
-    trust_fixtures::{FIXTURE_CATEGORIES, fixture_credential_expires_at_secs, stranger_did},
+    trust_fixtures::{
+        FIXTURE_CATEGORIES, dir2_owner_did, fixture_credential_expires_at_secs, stranger_did,
+    },
 };
 
 #[tokio::test]
@@ -121,6 +123,43 @@ async fn server_shapes() {
 
     let import = rpc(&h, "directory.import", json!({ "bundle": export })).await;
     assert_shape("directory_import", &import);
+
+    publish_with_thumbnail_shape(&h).await;
+}
+
+async fn publish_with_thumbnail_shape(h: &Harness) {
+    let thumb_part =
+        rpc(h, "intent.image-part", json!({ "data": encode_base64url(&jpeg(2, 2)) })).await;
+    let img_part =
+        rpc(h, "intent.image-part", json!({ "data": encode_base64url(&jpeg(3, 2)) })).await;
+    let img_put = rpc(
+        h,
+        "intent.image-put",
+        json!({ "parts": [img_part["part_hash"]], "thumb_part": thumb_part["part_hash"] }),
+    )
+    .await;
+    let mut with_img = full_offering_params("hedge-thumb-shape", "Hedge with photo");
+    with_img["images"] = json!([{
+        "hash": img_put["hash"],
+        "media_type": img_put["media_type"],
+        "width": img_put["width"],
+        "height": img_put["height"],
+        "bytes": img_put["bytes"],
+        "thumb_hash": img_put["thumb_hash"],
+        "alt": "Hedge",
+        "lang": "en",
+    }]);
+    let set_img = rpc(h, "intent.set", with_img).await;
+    let get_img = rpc(h, "intent.get", json!({ "intent_id": set_img["intent_id"] })).await;
+    let thumb_get =
+        rpc(h, "intent.image-get", json!({ "hash": img_put["thumb_hash"], "offset": 0 })).await;
+    let pub_thumb = rpc(
+        h,
+        "directory.publish",
+        json!({ "envelope": get_img["envelope"], "thumbnail": thumb_get["data"] }),
+    )
+    .await;
+    assert_shape("directory_publish_with_thumbnail", &pub_thumb);
 }
 
 #[tokio::test]
@@ -379,6 +418,101 @@ async fn standing_shapes() {
 
     let memberships = rpc(&h, "directory.memberships", json!({})).await;
     assert_shape("directory_memberships", &memberships);
+}
+
+async fn setup_browse_synorgs(h: &Harness) {
+    ensure_synorg(h).await;
+    ensure_dir2_synorg(h).await;
+    let cats = json!(["clothing", "gardening"]);
+    let settings = json!({
+        "name": "Guild",
+        "rules": "r",
+        "area": [],
+        "categories": cats,
+        "support_contact": "s@example.org",
+        "dispute_path": "d",
+        "retention_secs": 2_592_000,
+        "publication_limits": { "window_secs": 86400, "max_per_window": 50 }
+    });
+    let cred = json!({
+        "member_did": owner_did(),
+        "categories": cats,
+        "expires_at_secs": fixture_credential_expires_at_secs(),
+    });
+    let _ = rpc(h, "directory.set-settings", settings.clone()).await;
+    let _ = rpc(h, "credential.issue", cred.clone()).await;
+    let _ = h.dir2_local("directory.set-settings", settings).await;
+    let _ = h.dir2_local("credential.issue", cred).await;
+    let _ = enrol_native_signing(h, "catalog").await;
+}
+
+#[tokio::test]
+async fn browse_shapes() {
+    let h = harness().await;
+    setup_browse_synorgs(&h).await;
+
+    let full = rpc(&h, "intent.image-part", json!({ "data": encode_base64url(&jpeg(3, 2)) })).await;
+    let thumb =
+        rpc(&h, "intent.image-part", json!({ "data": encode_base64url(&jpeg(2, 2)) })).await;
+    let put = rpc(
+        &h,
+        "intent.image-put",
+        json!({ "parts": [full["part_hash"]], "thumb_part": thumb["part_hash"] }),
+    )
+    .await;
+    let mut params = full_offering_params("browse-shape", "Browse shape");
+    params["categories"] = json!(["clothing"]);
+    params["attributes"] = json!([{ "code": "fabric", "value": "cotton" }]);
+    params["price"] =
+        json!({ "currency": "EUR", "model": "fixed", "amount_minor": 3_000, "tax_included": true });
+    params["variants"] = json!([{
+        "variant_id": "m",
+        "label": { "lang": "en", "text": "Size M" },
+        "attributes": [{ "code": "size", "value": "m" }],
+        "amount_minor": 3_000
+    }]);
+    params["images"] = json!([{
+        "hash": put["hash"],
+        "media_type": put["media_type"],
+        "width": put["width"],
+        "height": put["height"],
+        "bytes": put["bytes"],
+        "thumb_hash": put["thumb_hash"],
+        "alt": "A cotton kurta",
+        "lang": "en",
+    }]);
+    let set_res = rpc(&h, "intent.set", params).await;
+    let intent_id = set_res["intent_id"].as_str().unwrap().to_string();
+    let get_res = rpc(&h, "intent.get", json!({ "intent_id": intent_id })).await;
+    let envelope = get_res["envelope"].as_str().unwrap().to_string();
+    let thumb_b64 = encode_base64url(&jpeg(2, 2));
+
+    let _ =
+        rpc(&h, "directory.publish", json!({ "envelope": envelope, "thumbnail": thumb_b64 })).await;
+    let browse =
+        rpc(&h, "directory.browse", json!({ "category": "clothing", "thumbnails": true })).await;
+    assert_shape("directory_browse", &browse);
+
+    let (pw, pn) = h
+        .dir2_local("directory.publish", json!({ "envelope": envelope, "thumbnail": thumb_b64 }))
+        .await;
+    assert!(pw["result"]["record_id"].is_string() && pn["result"]["record_id"].is_string());
+    let _ = rpc(
+        &h,
+        "directory.add-source",
+        json!({ "did": "did:key:hForeignWire2", "issuer_did": dir2_owner_did() }),
+    )
+    .await;
+    let browse_src = rpc(
+        &h,
+        "directory.browse-source",
+        json!({
+            "source": "did:key:hForeignWire2",
+            "query": { "category": "clothing", "thumbnails": true },
+        }),
+    )
+    .await;
+    assert_shape("directory_browse_source", &browse_src);
 }
 
 #[tokio::test]

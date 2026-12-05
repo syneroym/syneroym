@@ -42,7 +42,7 @@ pub const SESSION_COOKIE_NAME: &str = "syneroym_session";
 /// Boots two ready nodes that share the first node's registry. The second
 /// node reaches the first through the registry, as a buyer reaches a shop.
 pub async fn boot_pair() -> (RoymNode, RoymNode) {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let node_a = boot_node("node-a", None).await;
     let registry = node_a.registry_url.clone();
     let node_b = boot_node("node-b", Some(registry)).await;

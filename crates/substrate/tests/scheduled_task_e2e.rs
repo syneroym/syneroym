@@ -31,7 +31,7 @@ use std::{
 };
 
 use common::{MANAGED_ALIAS, SubstrateNode, node_wide_supervisor_grant, supervisor_role};
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use semver::Version;
 use serde_json::{Value, json};
 use syneroym_app_orchestration::{
@@ -243,7 +243,7 @@ fn fail_if_fixture_missing() {
 async fn a_scheduled_task_runs_on_its_own_cadence_and_only_once_per_tick() {
     let _serial_guard = common::serial_guard().await;
     fail_if_fixture_missing();
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let supervisor_owner = Identity::generate().unwrap();
     let managed_owner = Identity::generate().unwrap();
@@ -385,7 +385,7 @@ async fn a_scheduled_task_runs_on_its_own_cadence_and_only_once_per_tick() {
 async fn a_supervisor_restart_skips_the_ticks_it_missed() {
     let _serial_guard = common::serial_guard().await;
     fail_if_fixture_missing();
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
 
     let supervisor_owner = Identity::generate().unwrap();
     let managed_owner = Identity::generate().unwrap();

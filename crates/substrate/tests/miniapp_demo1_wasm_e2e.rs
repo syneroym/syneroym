@@ -16,7 +16,7 @@ use std::{collections::HashMap, time::Duration};
 
 use httparse::{EMPTY_HEADER, Response as HttparseResponse, Status};
 use iroh::endpoint::RecvStream;
-use rustls::crypto::ring;
+use rustls::crypto::aws_lc_rs;
 use syneroym_core::test_constants;
 use syneroym_observability::MemoryRecorder;
 use syneroym_sdk::{
@@ -210,7 +210,7 @@ fn build_masked_text_frame(payload: &[u8]) -> Vec<u8> {
 
 #[tokio::test]
 async fn test_miniapp_demo1_wasm_static_asset_serving_zero_instantiations() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("21".repeat(32)).await.expect("inject_kek failed");
@@ -270,7 +270,7 @@ async fn test_miniapp_demo1_wasm_static_asset_serving_zero_instantiations() {
 
 #[tokio::test]
 async fn test_miniapp_demo1_wasm_comments_spa_page() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("21".repeat(32)).await.expect("inject_kek failed");
@@ -300,7 +300,7 @@ async fn test_miniapp_demo1_wasm_comments_spa_page() {
 
 #[tokio::test]
 async fn test_miniapp_demo1_wasm_rest_comments_lifecycle() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("21".repeat(32)).await.expect("inject_kek failed");
@@ -386,7 +386,7 @@ async fn test_miniapp_demo1_wasm_rest_comments_lifecycle() {
 
 #[tokio::test]
 async fn test_miniapp_demo1_wasm_stream_upload_and_download() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("21".repeat(32)).await.expect("inject_kek failed");
@@ -462,7 +462,7 @@ async fn test_miniapp_demo1_wasm_stream_upload_and_download() {
 
 #[tokio::test]
 async fn test_miniapp_demo1_wasm_sse_live_updates() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("21".repeat(32)).await.expect("inject_kek failed");
@@ -527,7 +527,7 @@ async fn test_miniapp_demo1_wasm_sse_live_updates() {
 
 #[tokio::test]
 async fn test_miniapp_demo1_wasm_websocket_echo_and_updates() {
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let [iroh_port, registry_port, gateway_port] = alloc_ports::<3>();
     let ctx = SubstrateTestContext::setup(iroh_port, registry_port, gateway_port).await;
     ctx.substrate_client.inject_kek("21".repeat(32)).await.expect("inject_kek failed");

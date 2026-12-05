@@ -708,7 +708,7 @@ Private SynApp services enforce an application-tier admission firewall on all in
 - **Caller Origin Inspection:** Inbound method dispatch inspects caller origin through the invocation host interface (`syneroym:invocation/invocation`). Calls originating from inside the local substrate installation resolve to `CallerOrigin::Internal`.
 - **Fail-Closed Rejection (`NOT_LOCAL`):** The firewall rejects inbound calls from remote nodes (`CallerOrigin::Verified` or `CallerOrigin::Anonymous`) with JSON-RPC error code `-32013` (`NOT_LOCAL`: "this method is reachable only from inside this installation"). This refusal reveals no internal service identifiers or caller DIDs to unauthorized callers.
 - **Explicit Wire Exceptions:** A service may define an explicit wire exception table (`WireRule`) for foreign callers. `directory` and `catalog` each have one:
-  - `WireRule::Open`: Permits unauthenticated foreign callers for public read operations (`directory.search`, `directory.info`, `directory.standing`, `catalog`'s `shop.image`, `shop.resolve` and `shop.browse`).
+  - `WireRule::Open`: Permits unauthenticated foreign callers for public read operations (`directory.search`, `directory.browse`, `directory.info`, `directory.standing`, `catalog`'s `shop.image`, `shop.resolve` and `shop.browse`).
   - `WireRule::VerifiedOnly`: Permits remote callers whose identity was verified by the router for authenticated operations (`directory.publish`).
 - **Default Isolation:** Services without explicit wire exception tables (such as `profile`, `transaction`, `scheduling`, `conversation` and `web`) remain internal and reject all off-node calls.
 
