@@ -293,6 +293,8 @@ Change docs: roym-shop, roym-multilingual (ML-23).
 
 Change docs: roym-shop.
 
+**D4 result (2026-12-05):** done in two PRs, D4a ([#414](https://github.com/syneroym/syneroym/pull/414), merged) and D4b ([#415](https://github.com/syneroym/syneroym/pull/415)). `roym_core::browse` gives the shared query, browse columns, evaluator, facets, sort, cursor, 768 KiB page cut and client `check_result`; `catalog` (`SCHEMA_VERSION` 11) adds `intent_browse` and `shop.browse` (read limit 50, measured 393.7 ms) and `directory.shop-call` accepts it; `directory` (`DIRECTORY_SCHEMA_VERSION` 10) adds `BrowseIndexRow`, group expansion in `directory.search`, validated 32 KB JPEG thumbnails in `thumbnails`, `directory.browse` (200 offerings or 800 rows) and local `directory.browse-source`; `roymctl roym browse` (`--shop` and `--directory`) checks and prints results; story 70 runs both terminal commands. Evidence: [status.md](status.md), [slice D4 review](slice-d4-review.md) (0 open) and the D4 exit criteria in the [plan](slice-d4-implementation-plan.md).
+
 ### D5 — Hub shop pages and close-out (L)
 
 - Hub: the shop page (storefront, collections, offerings), the offering page with images, the filter side panel with facets, and the browse results list (SH-15, the Hub part).

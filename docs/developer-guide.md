@@ -2752,7 +2752,7 @@ roymctl roym browse --directory "$BOB_DIR_DID" --category clothing --thumbnails 
 
 `--shop` names the routing id of a shop's `catalog` service (`directory.shop-call` with `shop.browse`); `--directory` names the routing id of a `directory` service (`directory.browse-source`). The filters are `--category`, `--attr CODE=VALUE`, `--attr-in CODE=V1,V2`, `--attr-range CODE=MIN..MAX`, `--currency` with `--min` and `--max`, `--near lat,lon,radius_m`, `--text`, `--sort newest|relevance|price-asc|price-desc`, `--size`, `--cursor` and `--thumbnails`. The node checks the signature of every result and runs the same evaluator again, and `--directory` also verifies and prints each issuer's `membership` verdict, so it prints "not verified", "does not match the query" or "picture does not match" when a source claim fails. It prints the facet counts under "counts as the source says", because a facet count is the source's claim. `--json` prints the answer unchanged for scripts.
 
-The query tells the shop the buyer's `text` and `area`, so a client asks only after a person's action.
+The query tells the asked shop or directory the buyer's `text` and `area`, so a client asks only after a person's action.
 
 ### 6.7. Show cards
 
