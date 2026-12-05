@@ -82,12 +82,18 @@ pub struct ResultCheck {
     /// only what the wrapper said.
     pub verified: bool,
     pub intent_id: String,
+    /// The envelope's issuer. Absent when the envelope did not verify.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuer: Option<String>,
     pub title: String,
     pub price: Option<ItemPrice>,
     /// The area match computed from the verified payload and the query.
     pub area_match: AreaMatch,
     /// The routing id of the owner's `catalog`, from the verified payload.
     pub shop_address: Option<String>,
+    /// Whether the verified payload has complete terms for agree as listed.
+    #[serde(default)]
+    pub can_agree_as_listed: bool,
     pub matches_query: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variant_ids: Vec<String>,
@@ -104,10 +110,12 @@ impl ResultCheck {
         Self {
             verified: false,
             intent_id: intent_id.into(),
+            issuer: None,
             title: String::new(),
             price: None,
             area_match: AreaMatch::NoAreaStated,
             shop_address: None,
+            can_agree_as_listed: false,
             matches_query: false,
             variant_ids: Vec::new(),
             thumb_ok: false,

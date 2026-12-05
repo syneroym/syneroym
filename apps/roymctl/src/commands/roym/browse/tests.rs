@@ -117,10 +117,12 @@ fn check(title: &str) -> ResultCheck {
     ResultCheck {
         verified: true,
         intent_id: "int_x".to_string(),
+        issuer: Some("did:key:zIssuer".to_string()),
         title: title.to_string(),
         price: Some(ItemPrice { currency: "INR".to_string(), amount_minor: Some(120_000) }),
         area_match: AreaMatch::NotQueried,
         shop_address: Some("did:key:zShop".to_string()),
+        can_agree_as_listed: true,
         matches_query: true,
         variant_ids: vec!["m".to_string()],
         thumb_ok: true,

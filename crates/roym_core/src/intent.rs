@@ -275,6 +275,12 @@ pub(crate) fn valid_token(s: &str, max: usize) -> bool {
     !s.is_empty() && s.len() <= max && s.chars().all(is_slug_char)
 }
 
+/// Whether `id` has the shape of an intent id: the `int_` prefix and the
+/// record-id character and length rules.
+pub(crate) fn is_intent_id(id: &str) -> bool {
+    id.starts_with(INTENT_ID_PREFIX) && crate::link::is_record_id(id)
+}
+
 impl IntentPayload {
     pub fn validate(&self) -> Result<(), IntentError> {
         self.validate_common()?;

@@ -2,6 +2,7 @@ mod check;
 mod check_result;
 mod eval;
 mod facets;
+mod intent_ids;
 mod page;
 mod reads;
 

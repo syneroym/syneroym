@@ -6,6 +6,8 @@
 //! services read rows through their own data-layer filters and hand the
 //! projections to these functions.
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -83,6 +85,11 @@ pub struct BrowseQuery {
     /// Every filter must hold.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attributes: Vec<AttributeFilter>,
+    /// Read only these offerings, at most [`MAX_IN_VALUES`]. The filter matches
+    /// the `intent_id` alone, not the pair `(issuer, intent_id)`, because both
+    /// `shop.browse` and `directory.browse` share this query.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub intent_ids: Vec<String>,
     #[serde(default)]
     pub price: Option<PriceFilter>,
     #[serde(default)]
@@ -235,6 +242,7 @@ impl BrowseQuery {
     /// Every bound, in the order a client meets them. No filter is built
     /// before this passes.
     pub fn check(&self) -> Result<(), BrowseQueryError> {
+        self.check_intent_ids()?;
         self.check_category()?;
         self.check_attributes()?;
         self.check_price()?;
@@ -254,6 +262,31 @@ impl BrowseQuery {
         self.check_sort()?;
         self.check_page_size()?;
         self.check_cursor()
+    }
+
+    fn check_intent_ids(&self) -> Result<(), BrowseQueryError> {
+        if self.intent_ids.len() > MAX_IN_VALUES {
+            return Err(BrowseQueryError::new(
+                "intent_ids",
+                format!("more than {MAX_IN_VALUES} intent ids"),
+            ));
+        }
+        let mut seen = HashSet::with_capacity(self.intent_ids.len());
+        for id in &self.intent_ids {
+            if !intent::is_intent_id(id) {
+                return Err(BrowseQueryError::new(
+                    "intent_ids",
+                    format!("'{id}' is not an offering id"),
+                ));
+            }
+            if !seen.insert(id) {
+                return Err(BrowseQueryError::new(
+                    "intent_ids",
+                    format!("offering '{id}' appears twice"),
+                ));
+            }
+        }
+        Ok(())
     }
 
     fn check_category(&self) -> Result<(), BrowseQueryError> {

@@ -337,9 +337,14 @@ fn print_checked_reply<W: Write>(
                             .or_else(|| result["issued_at_secs"].as_u64())
                             .unwrap_or(0);
                         match serde_json::from_value::<BrowseResult>(result.clone()) {
-                            Ok(browse_result) => {
-                                check_result(&query, taxonomy, &payload, issued, &browse_result)
-                            }
+                            Ok(browse_result) => check_result(
+                                &query,
+                                taxonomy,
+                                &payload,
+                                issued,
+                                &browse_result,
+                                verdict["issuer"].as_str(),
+                            ),
                             Err(_) => ResultCheck::unverified(intent_id),
                         }
                     }

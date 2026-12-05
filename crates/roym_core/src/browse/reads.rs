@@ -26,6 +26,7 @@ pub fn reads(query: &BrowseQuery, taxonomy: &Taxonomy) -> Reads {
     let results = and(query_clauses(query, taxonomy));
     let facets = needs_facet_read(query, taxonomy).then(|| {
         let mut clauses = Vec::new();
+        clauses.extend(intent_ids_clause(query));
         if let Some(category) = &query.category {
             let widen = taxonomy.group_of(category).is_some();
             clauses.push(category_clause(taxonomy, category, widen));
@@ -35,6 +36,7 @@ pub fn reads(query: &BrowseQuery, taxonomy: &Taxonomy) -> Reads {
     });
     let other_currency = query.price.as_ref().map(|price| {
         let mut clauses = Vec::new();
+        clauses.extend(intent_ids_clause(query));
         if let Some(category) = &query.category {
             clauses.push(category_clause(taxonomy, category, false));
         }
@@ -47,6 +49,7 @@ pub fn reads(query: &BrowseQuery, taxonomy: &Taxonomy) -> Reads {
 
 fn query_clauses(query: &BrowseQuery, taxonomy: &Taxonomy) -> Vec<Value> {
     let mut clauses = Vec::new();
+    clauses.extend(intent_ids_clause(query));
     if let Some(category) = &query.category {
         clauses.push(category_clause(taxonomy, category, false));
     }
@@ -58,6 +61,10 @@ fn query_clauses(query: &BrowseQuery, taxonomy: &Taxonomy) -> Vec<Value> {
 /// A facet read is needed when the result read would drop rows a facet must
 /// count: an attribute filter, or a child category whose group must be
 /// visible to the category facet.
+fn intent_ids_clause(query: &BrowseQuery) -> Option<Value> {
+    (!query.intent_ids.is_empty()).then(|| json!({ "intent_id": { "$in": query.intent_ids } }))
+}
+
 fn needs_facet_read(query: &BrowseQuery, taxonomy: &Taxonomy) -> bool {
     !query.attributes.is_empty()
         || query.category.as_deref().is_some_and(|code| taxonomy.group_of(code).is_some())
