@@ -678,3 +678,18 @@ Reviewed at `9ec6dcff` (the head of `feat/m08d-d4b-browse-query-directory-side`,
   *Failure case:* A developer sees `source-answer-too-large` on a 10 KB answer, reads the guide, and looks for a size problem. A client that reads `data.reason` gets nothing for the byte form.
   *Fix:* Add the result-count case and both `data` forms to the guide row and to the SH row (or a D4b deviation row). Adding `reason: "bytes"` to the byte form is optional; if done, note that `check_answer_cap` is shared with `directory.shop-call`.
   *Status:* Fixed (cbe6a193). Updated [developer-guide.md:1980](../../../developer-guide.md) and [roym-shop/change.md:368](../../changes/roym-shop/change.md) plus a new D4b `SH-14, SH-17` row in `roym-shop/change.md` to document both `source-answer-too-large` causes and `data` shapes (`bytes`/`cap` with no `reason` vs `reason = "results"`/`count`/`limit`).
+
+## Code review round 3 (D4b, confirm) — Claude Opus 5.5, 2026-12-05
+
+Reviewed at `c6a7a417` (the head of `feat/m08d-d4b-browse-query-directory-side`, PR #415, draft), after code review fix round 2 of D4b (Gemini 3.8 Flash). I read `git diff ed038f34..c6a7a417`: 2 commits, docs only (the developer guide, the shop change doc, this file and status.md). No code changed, so I ran no tests. Checkout: the main checkout, not a worktree; `git pull` said "Already up to date". I did not change code, and I did not run the full suite or `mise run verify`.
+
+**CI.** Run [47494663305](https://github.com/syneroym/syneroym/actions/runs/47494663305) at `c6a7a417` **passes**: "Lints, licenses & checks", "Playwright E2E", "Test 1/6" to "Test 6/6" and the CLA check. This is the first full CI run of the code since R22's fix; the runs at `9ec6dcff` and `ed038f34` were cancelled by the next push. `shop_browse_of_the_read_limit_of_large_offerings_answers_inside_the_call_limit` passed in "Test 3/6" on its first try, with the 1-second bound. So the owner's rule (loosen the bound only if CI fails) does not apply now. The test's time is not in the CI log, because nextest shows output only for a failing test.
+
+**Summary of the confirm check:** R31 and R32 are confirmed fixed. No new items. **0 open.**
+
+### Items confirmed fixed
+
+- **R31: fixed (cbe6a193).** The D4a SH-12 row in [roym-shop/change.md:376](../../changes/roym-shop/change.md) now says "D4b lowered it to 50; see the D4b row below." and keeps the D4a numbers as the D4a measurement. The D4b SH-12 row records the owner's answers: the limit of 50 (with what it means) and the CI rule. The D4b size row records that the owner accepted the excess on 2026-12-05. PR #415's text says the same.
+- **R32: fixed (cbe6a193).** [developer-guide.md:1980](../../../developer-guide.md) and the `directory.browse-source` row at [roym-shop/change.md:368](../../changes/roym-shop/change.md) name both causes of `source-answer-too-large` and both `data` forms (`bytes`/`cap`, and `reason: "results"`/`count`/`limit`). A new D4b row ("SH-14, SH-17") records the result-count refusal as a difference from the plan. Its page-size numbers (default 20, max 50) match `DEFAULT_PAGE_SIZE` and `MAX_PAGE_SIZE`.
+
+No owner decision is open for D4b.
