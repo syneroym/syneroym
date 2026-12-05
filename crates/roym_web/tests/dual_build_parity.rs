@@ -4,6 +4,8 @@
 //! linked in via `syneroym-app-host-native` -- and asserting the results
 //! are identical across all scenarios.
 
+#[path = "dual_build_parity/browse_canned.rs"]
+pub(crate) mod browse_canned;
 #[path = "dual_build_parity/deal_fixtures.rs"]
 pub(crate) mod deal_fixtures;
 #[path = "dual_build_parity/fixtures.rs"]

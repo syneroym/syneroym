@@ -6,11 +6,13 @@ use syneroym_roym_core::{disclosure::encode_base64url, services};
 
 use super::{
     fixtures::{
-        both_rpc, enrol_signing, ensure_synorg, env, publish_offering_to_primary, set_and_get,
+        both_rpc, enrol_signing, ensure_dir2_synorg, ensure_synorg, env, full_offering_params,
+        publish_offering_to_primary, set_and_get,
     },
     fixtures_variants::variant_offering_params,
-    helpers::{Harness, anon_wire_caller, harness},
+    helpers::{Harness, anon_wire_caller, harness, owner_did},
     image_fixtures::{jpeg, named, offering_with_images, uploaded},
+    trust_fixtures::{dir2_owner_did, fixture_credential_expires_at_secs},
 };
 
 async fn browse(h: &Harness, query: Value) -> (Value, Value) {
@@ -159,4 +161,118 @@ async fn scenario_326_a_wrong_thumbnail_is_refused_parity() {
     assert_eq!(wasm["error"]["code"], -32602);
     assert_eq!(wasm["error"]["data"]["code"], "thumbnail-mismatch");
     assert_eq!(wasm["error"]["data"]["reason"], "hash");
+}
+
+#[tokio::test]
+async fn scenario_325_directory_browse_with_facets_and_issuers_parity() {
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    let cats = json!(["clothing", "gardening"]);
+    both_rpc(
+        &h,
+        "directory.set-settings",
+        json!({
+            "name": "Guild",
+            "rules": "r",
+            "area": [],
+            "categories": cats,
+            "support_contact": "s@example.org",
+            "dispute_path": "d",
+            "retention_secs": 2_592_000,
+            "publication_limits": { "window_secs": 86400, "max_per_window": 20 }
+        }),
+    )
+    .await;
+    both_rpc(
+        &h,
+        "credential.issue",
+        json!({
+            "member_did": owner_did(),
+            "categories": cats,
+            "expires_at_secs": fixture_credential_expires_at_secs(),
+        }),
+    )
+    .await;
+    enrol_signing(&h, "catalog").await;
+
+    let cotton =
+        variant_offering_params("dir-browse-cotton", "confirm-first", "did:key:zPeerConversation");
+    let (_, cgw, _) = set_and_get(&h, cotton).await;
+    both_rpc(&h, "directory.publish", json!({ "envelope": cgw["result"]["envelope"] })).await;
+
+    let mut silk =
+        variant_offering_params("dir-browse-silk", "confirm-first", "did:key:zPeerConversation");
+    silk["attributes"] = json!([{ "code": "fabric", "value": "silk" }]);
+    let (_, sgw, _) = set_and_get(&h, silk).await;
+    both_rpc(&h, "directory.publish", json!({ "envelope": sgw["result"]["envelope"] })).await;
+
+    let (wasm, native) = h
+        .wire_invoke_as(
+            services::DIRECTORY,
+            &env(
+                "directory.browse",
+                json!({
+                    "category": "clothing",
+                    "attributes": [{ "op": "eq", "code": "fabric", "value": "cotton" }]
+                }),
+            ),
+            anon_wire_caller(),
+        )
+        .await;
+    assert_eq!(wasm, native, "directory.browse parity");
+    assert_eq!(wasm["result"]["results"].as_array().unwrap().len(), 1, "{wasm}");
+    assert_eq!(wasm["result"]["issuers"].as_object().unwrap().len(), 1, "{wasm}");
+}
+
+#[tokio::test]
+async fn scenario_327_directory_browse_source_to_second_directory_parity() {
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    ensure_dir2_synorg(&h).await;
+    enrol_signing(&h, "catalog").await;
+    both_rpc(
+        &h,
+        "directory.add-source",
+        json!({ "did": "did:key:hForeignWire2", "issuer_did": dir2_owner_did() }),
+    )
+    .await;
+
+    let params = full_offering_params("dir2-browse-src", "Second Dir Roses");
+    let (_, gw, _) = set_and_get(&h, params).await;
+    let env_str = gw["result"]["envelope"].as_str().unwrap().to_string();
+    let (pw, pn) = h.dir2_local("directory.publish", json!({ "envelope": env_str })).await;
+    assert!(pw["result"]["record_id"].is_string() && pn["result"]["record_id"].is_string());
+
+    let (wasm, native) = both_rpc(
+        &h,
+        "directory.browse-source",
+        json!({
+            "source": "did:key:hForeignWire2",
+            "query": { "category": "gardening" }
+        }),
+    )
+    .await;
+    assert_eq!(wasm, native, "directory.browse-source parity");
+    let checks = wasm["result"]["checks"].as_array().unwrap();
+    assert_eq!(checks.len(), 1, "{wasm}");
+    assert_eq!(checks[0]["verified"], true, "{wasm}");
+    assert_eq!(checks[0]["membership"]["state"], "valid", "{wasm}");
+}
+
+#[tokio::test]
+async fn scenario_328_directory_browse_source_unreachable_parity() {
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    let (wasm, native) = both_rpc(
+        &h,
+        "directory.browse-source",
+        json!({
+            "source": "did:key:hunboundDirectory",
+            "query": {}
+        }),
+    )
+    .await;
+    assert_eq!(wasm, native, "unreachable browse-source parity");
+    assert_eq!(wasm["error"]["data"]["code"], "source-unreachable", "{wasm}");
+    assert_eq!(wasm["error"]["data"]["reason"], "not-found", "{wasm}");
 }

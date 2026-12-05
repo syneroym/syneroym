@@ -13,14 +13,15 @@ use syneroym_roym_core::{
 };
 
 use super::{
+    browse_canned::lying_browse_issuer_did,
     contract_images::png,
     fixtures::{
         both_rpc, enrol_signing, ensure_synorg, full_offering_params, peer_did, resign_bundle,
         set_and_get, sign_as_peer,
     },
-    helpers::{Harness, did_for_service, harness},
+    helpers::{Harness, did_for_service, harness, owner_did},
     image_fixtures::{jpeg, jpeg_of_size, named, offering_with_images, part, put, uploaded},
-    trust_fixtures::{issue_credential, service_rows},
+    trust_fixtures::{fixture_credential_expires_at_secs, issue_credential, service_rows},
 };
 
 async fn publish(h: &Harness, params: Value) -> (Value, Value) {
@@ -271,4 +272,237 @@ async fn a_stored_thumbnail_is_deleted_by_unpublish_prune_and_import() {
     assert!(iw["result"].is_object() && inn["result"].is_object(), "{iw} {inn}");
     let (tw, tn) = thumb_rows(&h).await;
     assert!(tw.is_empty() && tn.is_empty(), "import must clear thumbnails");
+}
+
+#[tokio::test]
+async fn directory_browse_ignores_unknown_input_fields() {
+    let h = harness().await;
+    let (bw, bn) =
+        both_rpc(&h, "directory.browse", json!({ "category": "gardening", "future_field": true }))
+            .await;
+    assert_eq!(bw, bn);
+    assert!(bw["result"].is_object(), "{bw}");
+
+    // Local `directory.browse-source` rejects unknown fields.
+    let (sw, sn) = both_rpc(
+        &h,
+        "directory.browse-source",
+        json!({
+            "source": "did:key:hForeignWire2",
+            "query": {},
+            "extra_local_field": 1
+        }),
+    )
+    .await;
+    assert_eq!(sw, sn);
+    assert_eq!(sw["error"]["code"], -32602, "{sw}");
+    assert_eq!(sw["error"]["data"]["field"], "extra_local_field", "{sw}");
+}
+
+#[tokio::test]
+async fn directory_browse_with_thumbnails_on_a_fresh_directory_answers() {
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    enrol_signing(&h, "catalog").await;
+    let reference = uploaded(&h, &jpeg(3, 2)).await;
+    let params = offering_with_images("fresh-no-thumb", vec![named(&reference)]);
+    let (_, gw, _) = set_and_get(&h, params).await;
+    let env = gw["result"]["envelope"].as_str().unwrap().to_string();
+    let (pw, pn) = publish(&h, json!({ "envelope": env })).await;
+    assert!(pw["result"]["record_id"].is_string() && pn["result"]["record_id"].is_string());
+
+    let (bw, bn) =
+        both_rpc(&h, "directory.browse", json!({ "category": "gardening", "thumbnails": true }))
+            .await;
+    assert_eq!(bw, bn);
+    let results = bw["result"]["results"].as_array().unwrap();
+    assert_eq!(results.len(), 1, "{bw}");
+    assert_eq!(results[0]["thumb"]["source"], "shop", "{bw}");
+}
+
+#[tokio::test]
+async fn a_standing_change_keeps_the_browse_columns() {
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    let cats = json!(["clothing", "gardening"]);
+    both_rpc(
+        &h,
+        "directory.set-settings",
+        json!({
+            "name": "Guild",
+            "rules": "r",
+            "area": [],
+            "categories": cats,
+            "support_contact": "s@example.org",
+            "dispute_path": "d",
+            "retention_secs": 2_592_000,
+            "publication_limits": { "window_secs": 86400, "max_per_window": 20 }
+        }),
+    )
+    .await;
+    both_rpc(
+        &h,
+        "credential.issue",
+        json!({
+            "member_did": owner_did(),
+            "categories": cats,
+            "expires_at_secs": fixture_credential_expires_at_secs(),
+        }),
+    )
+    .await;
+    enrol_signing(&h, "catalog").await;
+
+    let mut params = full_offering_params("standing-cols", "Cotton Kurta");
+    params["categories"] = json!(["clothing"]);
+    params["attributes"] = json!([{ "code": "fabric", "value": "cotton" }]);
+    params["price"] =
+        json!({ "currency": "EUR", "model": "fixed", "amount_minor": 2_500, "tax_included": true });
+    let (_, gw, _) = set_and_get(&h, params).await;
+    let env = gw["result"]["envelope"].as_str().unwrap().to_string();
+    publish(&h, json!({ "envelope": env })).await;
+
+    let (sw, _) = both_rpc(
+        &h,
+        "member.suspend",
+        json!({
+            "member_did": super::helpers::owner_did(),
+            "rule": "conduct",
+            "reason": "check"
+        }),
+    )
+    .await;
+    let dec_rec = sw["result"]["record_id"].as_str().unwrap().to_string();
+    both_rpc(&h, "member.lift", json!({ "decision_record_id": dec_rec, "reason": "cleared" }))
+        .await;
+
+    let (bw, bn) = both_rpc(
+        &h,
+        "directory.browse",
+        json!({
+            "category": "clothing",
+            "attributes": [{ "op": "eq", "code": "fabric", "value": "cotton" }],
+            "price": { "currency": "EUR", "max_minor": 3_000 }
+        }),
+    )
+    .await;
+    assert_eq!(bw, bn);
+    assert_eq!(bw["result"]["results"].as_array().unwrap().len(), 1, "{bw}");
+}
+
+#[tokio::test]
+async fn reindex_fills_the_new_columns() {
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    let cats = json!(["clothing", "gardening"]);
+    both_rpc(
+        &h,
+        "directory.set-settings",
+        json!({
+            "name": "Guild",
+            "rules": "r",
+            "area": [],
+            "categories": cats,
+            "support_contact": "s@example.org",
+            "dispute_path": "d",
+            "retention_secs": 2_592_000,
+            "publication_limits": { "window_secs": 86400, "max_per_window": 20 }
+        }),
+    )
+    .await;
+    both_rpc(
+        &h,
+        "credential.issue",
+        json!({
+            "member_did": owner_did(),
+            "categories": cats,
+            "expires_at_secs": fixture_credential_expires_at_secs(),
+        }),
+    )
+    .await;
+    enrol_signing(&h, "catalog").await;
+
+    let mut params = full_offering_params("reindex-cols", "Cotton Shirt");
+    params["categories"] = json!(["clothing"]);
+    params["attributes"] = json!([{ "code": "fabric", "value": "cotton" }]);
+    params["price"] =
+        json!({ "currency": "EUR", "model": "fixed", "amount_minor": 2_000, "tax_included": true });
+    let (id, gw, _) = set_and_get(&h, params).await;
+    let env = gw["result"]["envelope"].as_str().unwrap().to_string();
+    publish(&h, json!({ "envelope": env })).await;
+
+    // Strip the browse columns from `search_index` to simulate a pre-reindex row.
+    let key = format!("{id}#0");
+    for (storage, ks) in [(&h.wasm_storage, &h.wasm_ks), (&h.native_storage, &h.native_ks)] {
+        let db = storage.open_service_db(&did_for_service("directory"), ks).await.unwrap();
+        let row = db.get("search_index", &key, None).await.unwrap().value.unwrap();
+        let mut val: Value = serde_json::from_slice(&row.payload).unwrap();
+        if let Some(obj) = val.as_object_mut() {
+            obj.remove("browse");
+            obj.remove("attributes");
+            obj.remove("price_minor");
+        }
+        let write =
+            RecordWriteValue { id: key.clone(), payload: serde_json::to_vec(&val).unwrap() };
+        db.put("search_index", &write, "test", None).await.unwrap();
+    }
+
+    let (mw, mn) = both_rpc(
+        &h,
+        "directory.browse",
+        json!({ "attributes": [{ "op": "eq", "code": "fabric", "value": "cotton" }] }),
+    )
+    .await;
+    assert_eq!(mw, mn);
+    assert_eq!(mw["result"]["results"], json!([]), "stale index row must miss before reindex");
+
+    let (rw, rn) = both_rpc(&h, "directory.reindex", json!({})).await;
+    assert_eq!(rw, rn);
+    assert_eq!(rw["result"]["rebuilt"], 1, "{rw}");
+
+    let (aw, an) = both_rpc(
+        &h,
+        "directory.browse",
+        json!({
+            "attributes": [{ "op": "eq", "code": "fabric", "value": "cotton" }],
+            "price": { "currency": "EUR", "max_minor": 3_000 }
+        }),
+    )
+    .await;
+    assert_eq!(aw, an);
+    assert_eq!(aw["result"]["results"].as_array().unwrap().len(), 1, "{aw}");
+}
+
+#[tokio::test]
+async fn browse_source_checks_each_result() {
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    both_rpc(
+        &h,
+        "directory.add-source",
+        json!({
+            "did": "did:key:hLyingBrowse",
+            "issuer_did": lying_browse_issuer_did()
+        }),
+    )
+    .await;
+
+    let (bw, bn) = both_rpc(
+        &h,
+        "directory.browse-source",
+        json!({
+            "source": "did:key:hLyingBrowse",
+            "query": { "category": "clothing", "thumbnails": true }
+        }),
+    )
+    .await;
+    assert_eq!(bw, bn, "directory.browse-source parity");
+    let checks = bw["result"]["checks"].as_array().unwrap();
+    assert_eq!(checks.len(), 4, "{bw}");
+    assert_eq!(checks[0]["verified"], false, "forged signature: {}", checks[0]);
+    assert_eq!(checks[1]["verified"], true, "{}", checks[1]);
+    assert_eq!(checks[1]["thumb_ok"], false, "wrong thumb bytes: {}", checks[1]);
+    assert_eq!(checks[2]["verified"], true, "{}", checks[2]);
+    assert_eq!(checks[2]["matches_query"], false, "wrong category: {}", checks[2]);
+    assert_eq!(checks[3]["verified"], true, "{}", checks[3]);
+    assert_eq!(checks[3]["membership"]["state"], "expired", "lapsed member: {}", checks[3]);
 }

@@ -14,14 +14,22 @@
 //!
 //! Skips when the Roym wasm artifacts are absent (`mise run build:roym`).
 
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
-use syneroym_roym_core::{browse::SHOP_READ_LIMIT, disclosure::encode_base64url};
+use syneroym_identity::{Identity, substrate::derive_did_key};
+use syneroym_roym_core::{
+    browse::SHOP_READ_LIMIT,
+    disclosure::{decode_base64url, encode_base64url},
+    image,
+    intent::{INTENT_VERSION, IntentKind, derive_intent_id},
+    record::RECORD_INTENT,
+};
+use syneroym_signed_record::{Envelope, RecordDraft};
 
 mod common;
 
-use common::roym::{RoymNode, boot_pair, roym_artifacts_present};
+use common::roym::{RoymNode, boot_node, boot_pair, roym_artifacts_present};
 
 const HUB_ROUTE_LIMIT: usize = 1_048_576;
 
@@ -254,4 +262,203 @@ async fn shop_browse_of_the_read_limit_of_large_offerings_answers_inside_the_cal
     assert!(answered < HUB_ROUTE_LIMIT, "{answered}");
     assert_eq!(answer["result"]["skipped_currency"]["count"], 50, "{answer}");
     assert!(elapsed <= Duration::from_secs(1), "the call took {elapsed:?}");
+}
+
+async fn setup_clothing_directory(dir_node: &RoymNode, max_per_window: u32) {
+    dir_node
+        .rpc_ok(
+            "directory.set-settings",
+            json!({
+                "name": "Browse Guild",
+                "rules": "r",
+                "area": [],
+                "categories": ["clothing"],
+                "support_contact": "s@example.org",
+                "dispute_path": "d",
+                "retention_secs": 2_592_000,
+                "publication_limits": { "window_secs": 86400, "max_per_window": max_per_window }
+            }),
+        )
+        .await;
+}
+
+async fn issue_clothing_credential(dir_node: &RoymNode, member_did: &str) {
+    let exp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + 365 * 24 * 3600;
+    dir_node
+        .rpc_ok(
+            "credential.issue",
+            json!({
+                "member_did": member_did,
+                "categories": ["clothing"],
+                "expires_at_secs": exp,
+            }),
+        )
+        .await;
+}
+
+#[tokio::test]
+async fn the_directory_answers_with_the_thumbnail_while_the_owner_is_stopped() {
+    if !roym_artifacts_present() {
+        return;
+    }
+    let dir_node = boot_node("dir", None).await;
+    let buyer = boot_node("buyer", Some(dir_node.registry_url.clone())).await;
+    let mut shop = boot_node("shop", Some(dir_node.registry_url.clone())).await;
+
+    setup_clothing_directory(&dir_node, 20).await;
+    let shop_owner = derive_did_key(&shop.owner.public_key());
+    issue_clothing_credential(&dir_node, &shop_owner).await;
+
+    let thumb_bytes = jpeg(50);
+    let expected_thumb_hash = image::sha256_hex(&thumb_bytes);
+    let reference = upload(&shop, &jpeg(200)).await;
+    let saved = shop
+        .rpc_ok(
+            "intent.set",
+            json!({
+                "slug": "dir-cached-thumb",
+                "title": "Silk Scarf",
+                "summary": "Handwoven scarf.",
+                "lang": "en",
+                "categories": ["clothing"],
+                "conversation_address": shop.dids["conversation"],
+                "shop_address": shop.dids["catalog"],
+                "images": [{
+                    "hash": reference["hash"],
+                    "media_type": reference["media_type"],
+                    "width": reference["width"],
+                    "height": reference["height"],
+                    "bytes": reference["bytes"],
+                    "thumb_hash": expected_thumb_hash,
+                    "alt": "Silk scarf",
+                    "lang": "en"
+                }]
+            }),
+        )
+        .await;
+    let intent_id = saved["intent_id"].as_str().unwrap().to_string();
+    shop.rpc_ok("directory.add-source", json!({ "did": dir_node.dids["directory"] })).await;
+    shop.rpc_ok(
+        "directory.publish-to-source",
+        json!({ "source": dir_node.dids["directory"], "intent_id": intent_id }),
+    )
+    .await;
+
+    // Stop the owner node completely so only the directory holds the thumbnail.
+    shop.stop(None).await;
+
+    let dir_issuer = derive_did_key(&dir_node.owner.public_key());
+    buyer
+        .rpc_ok(
+            "directory.add-source",
+            json!({ "did": dir_node.dids["directory"], "issuer_did": dir_issuer }),
+        )
+        .await;
+    let reply = buyer
+        .rpc_ok(
+            "directory.browse-source",
+            json!({
+                "source": dir_node.dids["directory"],
+                "query": { "category": "clothing", "thumbnails": true }
+            }),
+        )
+        .await;
+
+    let answer = &reply["answer"];
+    assert_eq!(answer["results"].as_array().unwrap().len(), 1, "{reply}");
+    let thumb = &answer["results"][0]["thumb"];
+    assert_eq!(thumb["source"], "directory", "{reply}");
+    let decoded = decode_base64url(thumb["data"].as_str().unwrap()).unwrap();
+    assert_eq!(image::sha256_hex(&decoded), expected_thumb_hash);
+    assert_eq!(reply["checks"][0]["verified"], true, "{reply}");
+    assert_eq!(reply["checks"][0]["thumb_ok"], true, "{reply}");
+    assert_eq!(reply["checks"][0]["membership"]["state"], "valid", "{reply}");
+}
+
+#[tokio::test]
+async fn a_full_browse_source_page_from_many_issuers_fits_the_time_and_the_hub_route() {
+    if !roym_artifacts_present() {
+        return;
+    }
+    let (node_a, node_b) = boot_pair().await;
+    setup_clothing_directory(&node_a, 100).await;
+
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs().saturating_sub(30);
+    for i in 0..50 {
+        let member = Identity::generate().unwrap();
+        let member_did = derive_did_key(&member.public_key());
+        issue_clothing_credential(&node_a, &member_did).await;
+        let susp = node_a
+            .rpc_ok(
+                "member.suspend",
+                json!({ "member_did": member_did, "rule": "conduct", "reason": "audit" }),
+            )
+            .await;
+        node_a
+            .rpc_ok(
+                "member.lift",
+                json!({ "decision_record_id": susp["record_id"], "reason": "cleared" }),
+            )
+            .await;
+
+        let slug = format!("issuer-kurta-{i:02}");
+        let id = derive_intent_id(&member_did, IntentKind::Offer, &slug).unwrap();
+        let payload = json!({
+            "intent_id": id,
+            "kind": "offer",
+            "slug": slug,
+            "title": format!("Issuer Kurta {i:02}"),
+            "summary": "Handloom cotton kurta.",
+            "lang": "en",
+            "categories": ["clothing"],
+            "conversation_address": format!("did:key:zConv{i:02}"),
+            "status": "active",
+        });
+        let draft = RecordDraft {
+            version: INTENT_VERSION,
+            record_type: RECORD_INTENT.to_string(),
+            subject: id,
+            payload,
+            expires_at_secs: None,
+            supersedes: None,
+        };
+        let (mut env, bytes) = Envelope::unsigned(draft, member_did, None, now).unwrap();
+        env.attach_signature(z32::encode(&member.sign(&bytes).to_bytes())).unwrap();
+        node_a.rpc_ok("directory.publish", json!({ "envelope": env.to_json().unwrap() })).await;
+    }
+
+    let dir_issuer = derive_did_key(&node_a.owner.public_key());
+    node_b
+        .rpc_ok(
+            "directory.add-source",
+            json!({ "did": node_a.dids["directory"], "issuer_did": dir_issuer }),
+        )
+        .await;
+
+    let started = Instant::now();
+    let (resp, _sent, answered) = node_b
+        .rpc_sized(
+            "directory.browse-source",
+            json!({
+                "source": node_a.dids["directory"],
+                "query": { "category": "clothing", "page": { "size": 50 } }
+            }),
+        )
+        .await;
+    let elapsed = started.elapsed();
+    let reply = &resp["result"];
+    eprintln!(
+        "directory.browse-source 50 offerings from 50 issuers answered in {elapsed:?}, {answered} \
+         bytes"
+    );
+    assert_eq!(reply["answer"]["results"].as_array().unwrap().len(), 50, "{resp}");
+    assert_eq!(reply["answer"]["issuers"].as_object().unwrap().len(), 50, "{resp}");
+    let checks = reply["checks"].as_array().unwrap();
+    assert_eq!(checks.len(), 50, "{resp}");
+    for check in checks {
+        assert_eq!(check["verified"], true, "{check}");
+        assert_eq!(check["membership"]["state"], "valid", "{check}");
+    }
+    assert!(answered < HUB_ROUTE_LIMIT, "{answered}");
+    assert!(elapsed <= Duration::from_secs(4), "the call took {elapsed:?}");
 }

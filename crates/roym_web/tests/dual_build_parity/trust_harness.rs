@@ -738,5 +738,8 @@ pub(crate) async fn canned_source_response(target: &str, params: &Value) -> Opti
     if target == "did:key:hNewer" {
         return newer_source_response(params);
     }
+    if target == "did:key:hLyingBrowse" {
+        return super::browse_canned::lying_browse_source_response(params);
+    }
     hostile_source_response(target).or_else(|| trust_source_response(target, params))
 }

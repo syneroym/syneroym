@@ -537,7 +537,7 @@ async fn scenario_109_no_wire_reachable_method_calls_a_sibling_parity() {
 }
 
 #[tokio::test]
-async fn scenario_118_exactly_four_directory_verbs_are_wire_reachable_parity() {
+async fn scenario_118_directory_verbs_match_their_wire_reach_parity() {
     let h = harness().await;
     for method in &all_directory_verbs() {
         // Every listed verb must be a real dispatch arm, not a stale or
