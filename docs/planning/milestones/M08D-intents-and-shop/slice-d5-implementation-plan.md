@@ -5,11 +5,11 @@ who answers the questions in section 2.1. You do not have the planning
 conversation. This plan is meant to stand alone.*
 
 **Status: plan written, 2026-12-05, by Claude Opus 5.5 (Claude Code). Plan
-review round 1 folded, 2026-12-05 (P1 to P18). The owner answered
-section 2.1 on 2026-12-05: every recommendation, Q1 to Q9 (a) (see
-"Owner answers" in section 2.1). The change docs record the deviations
-this plan proposes (section 2.3), marked as "written with the D5
-plan".**
+review round 1 (P1 to P18) and round 2 (P19, P20) folded, 2026-12-05.
+The owner answered section 2.1 on 2026-12-05: every recommendation, Q1
+to Q9 (a) (see "Owner answers" in section 2.1). The change docs record
+the deviations this plan proposes (section 2.3), marked as "written with
+the D5 plan".**
 
 **Base.** Every link was checked on branch
 `feat/m08d-d4b-browse-query-directory-side` at `b3619ba6` (2026-12-05).
@@ -400,25 +400,25 @@ section 2.3 hold as written.
 
 ### 2.2 Points found while reading
 
-- **P1. The fill-in named M08A.** The plan request named milestone M08A
+- **N1. The fill-in named M08A.** The plan request named milestone M08A
   and folder `M08A-open-foundation`. D5 "Hub shop pages and close-out" is
   M08D's slice ([task.md:298](task.md)). This plan is in the M08D folder.
-- **P2. A check has no issuer.** `ResultCheck` carries the shop address
+- **N2. A check has no issuer.** `ResultCheck` carries the shop address
   but not who signed the offering. The Hub needs it to show "Offered by"
   on a directory result and to check that a shop's result is the shop
   owner's (a shop can send another person's signed offering). D-D5-4 adds
   it.
-- **P3. Only a find hit knows "can agree as listed".**
+- **N3. Only a find hit knows "can agree as listed".**
   `can_agree_as_listed` is computed in the federated query library
   ([`verify.rs:140`](../../../../crates/roym_federated_query/src/verify.rs#L140))
   with `as_listed_ready`. A browse result has no such field. D-D5-4 adds
   it to the check, from the same function.
-- **P4. An older shop ignores `intent_ids`.** D4 ignores an unknown input
+- **N4. An older shop ignores `intent_ids`.** D4 ignores an unknown input
   field (SH-11 row). A D5 Hub asking a D4 shop for a collection gets an
   unfiltered page. The check covers it: `check_result` runs the evaluator
   with the query, so a result outside `intent_ids` has
   `matches_query: false`, and the Hub hides it (D-D5-3).
-- **P5. `SHOP_READ_LIMIT` is 50, with no cursor past it.** `shop.browse`
+- **N5. `SHOP_READ_LIMIT` is 50, with no cursor past it.** `shop.browse`
   reads at most 50 rows in id order for every query. The data layer
   narrows by category, choice/yes-no/number tokens and price only; text,
   area, range and free-text attribute checks run after the read, so
@@ -426,40 +426,40 @@ section 2.3 hold as written.
   search too (shop deviation, D4b). Whenever `truncated.results` is true,
   the list shows "Only part of this shop was read. Choose a category or a
   price to narrow it." (D-D5-6).
-- **P6. Story 70's offering cannot be agreed as listed.** Test 2 writes the
+- **N6. Story 70's offering cannot be agreed as listed.** Test 2 writes the
   kurta with sizes M (1200) and L (1300) and a photo
   ([70-roym-shop.spec.ts:69](../../../../crates/substrate/tests/e2e/demo/70-roym-shop.spec.ts#L69)),
   but no acceptance mode, accepted payment or deal texts. D-D5-13 adds
   them, as story 50 does
   ([50-roym-deal.spec.ts:263](../../../../crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts#L263)).
-- **P7. The tap panel refuses a variant offering.**
+- **N7. The tap panel refuses a variant offering.**
   [`as_listed_tap.ts:119`](../../../../crates/roym_web/ui/src/screens/as_listed_tap.ts#L119)
   answers `as-listed-variant-offering`. The node accepts a variant since
   D3a (IN-11). D5 removes the refusal and the message.
-- **P8. `RequestPreFill` has no description.**
+- **N8. `RequestPreFill` has no description.**
   [`navigation.ts:1`](../../../../crates/roym_web/ui/src/navigation.ts#L1)
   holds `listingId` and `categories`;
   [`messages.ts:588`](../../../../crates/roym_web/ui/src/screens/messages.ts#L588)
   fills `listingInput` (`descInput` is at line 573). D5 adds `description`
   (a few lines in `messages.ts`).
-- **P9. A wrongly typed attribute value.** Backlog row :669: a hand-signed
+- **N9. A wrongly typed attribute value.** Backlog row :669: a hand-signed
   record can carry a known attribute with a value of the wrong type. D4's
   evaluator treats it as unknown. The offering page must show it as an
   unknown value (raw code and text), never as a label (D-D5-7).
-- **P10. The `directory` component is already over its limit.** D4b grew
+- **N10. The `directory` component is already over its limit.** D4b grew
   it by 324,336 bytes; the owner accepted it (task.md section 1). D5 must
   not add another large piece. `directory.shop-browse` reuses code it
   already links (`check_result`, `remote_call`), so the growth should be a
   few KB.
-- **P11. The integrated spec still excludes the shop page.** Rows at
+- **N11. The integrated spec still excludes the shop page.** Rows at
   [roym-integrated-experience-spec.md:244](../../../roym-integrated-experience-spec.md)
   to 246 list "a shop page", "a shop page and filter panel in the Hub",
   "the sections and related listings shown to a buyer" and "translated
   storefront texts" under "Excluded". D5b updates them.
-- **P12. The agreements doc says "none until D5".** Its demo list (line 17)
+- **N12. The agreements doc says "none until D5".** Its demo list (line 17)
   and its deviation at line 1555 name D5. D5b adds story 70 to that demo
   list and a short deviation that the variant tap now has a Hub screen.
-- **P13. The overview's M08D task has stale words.** The intents doc
+- **N13. The overview's M08D task has stale words.** The intents doc
   "Differences" row (line 456) says the overview's M08D task should lose
   "The instant or confirm-first mode moves into the intent record" at D5.
   D5b fixes it when it ticks the task (line 731).
@@ -520,7 +520,7 @@ D5 stores nothing new. `catalog` stays at 11 and `directory` at 10. The
 | Change | Who sees it | Old behaviour | New behaviour | Safe because |
 | --- | --- | --- | --- | --- |
 | `ResultCheck` gains `issuer` and `can_agree_as_listed` | `directory.browse-source`, `roymctl --directory --json` | not present | two more fields | Added fields; readers ignore unknown fields. `directory_browse_source.json` method shape updated. |
-| `BrowseQuery` gains `intent_ids` | `shop.browse` and `directory.browse` callers | an unknown field, ignored | filters by `intent_id` alone (not `(issuer, intent_id)`); a bad id or more than 32 answers `browse-query` with `data.field = "intent_ids"` | Absent means no filter. An older node ignores it and the check hides extra results (P4). |
+| `BrowseQuery` gains `intent_ids` | `shop.browse` and `directory.browse` callers | an unknown field, ignored | filters by `intent_id` alone (not `(issuer, intent_id)`); a bad id or more than 32 answers `browse-query` with `data.field = "intent_ids"` | Absent means no filter. An older node ignores it and the check hides extra results (N4). |
 | New `directory.shop-browse` | the owner's Hub | — | local method | Not in `WIRE_REACHABLE` ([`api.rs:37`](../../../../crates/roym_directory/src/api.rs#L37)), so `-32013` off the node. |
 | `MergedHit` gains `price` and `unit` (Q6) | Hub, `roymctl roym find --json` | not present | two optional fields | From the verified payload only. `directory_find_with_hits.json` method shape updated; `roymctl roym find --json` prints the two new hit fields. |
 | The tap panel accepts a variant offering | Hub | says "Ask" | shows a variant choice, sends `variant` | The node has accepted `variant` since D3a (IN-11). |
@@ -616,7 +616,7 @@ signed record changes.
   the currency-count read, so facets count only the section.
 - `evaluate` ([`eval.rs:71`](../../../../crates/roym_core/src/browse/eval.rs#L71))
   answers no match when the list is not empty and the item's id is not in
-  it. So `check_result` flags a result outside the list (P4).
+  it. So `check_result` flags a result outside the list (N4).
 - Results keep the query's sort, not the storefront's order. The shop page
   sorts each section by the storefront's order in the Hub (32 items at
   most).
@@ -677,7 +677,7 @@ signed record changes.
   `page.size` 20. Whenever `truncated.results` is true, the list shows
   "Only part of this shop was read. Choose a category or a price to
   narrow it." under the results, and shows that line instead of "No
-  offerings match." when the list is empty (P5). Whenever
+  offerings match." when the list is empty (N5). Whenever
   `truncated.facets` is true, the filter panel marks each facet count as
   "at least".
 
@@ -838,9 +838,10 @@ answer.
   button opens a small panel (choose one of my offerings, relation code,
   then "Save link"). It shows the relation and the target offering's
   title before it saves. It refuses an offering that already has
-  `MAX_LINKS` (16) links with the node's own code (`links-too-many`), and
-  enforces the draft/withdrawn rule (withdrawn offerings cannot link; an
-  active offering can link only to an active offering). The Hub loads the
+  `MAX_LINKS` (16) links with the node's own code (`links-too-many`). As a
+  Hub rule (not a node rule), the list offers only the owner's draft and
+  active offerings (`withdrawn` offerings are not offered); `links-too-many`
+  is the one node refusal code. The Hub loads the
   chosen offering (as above), adds the link with the other person's shop
   address as hint, and saves. After the save, it says "Publish again to
   update directories" when the offering has a publication.
@@ -851,7 +852,7 @@ answer.
   Tasks line ticked; `status: done`; `living-docs-touched` filled.
 - roym-agreements, roym-multilingual (`done` docs): one deviation each
   saying what D5 finished; story 70 added to the agreements demo list.
-- roym-value-exchange: tick the M08D task and fix its words (P13); add
+- roym-value-exchange: tick the M08D task and fix its words (N13); add
   story 70 to its demo list. Stays `draft`.
 - roym-intent-matching: no change.
 - The backlog rows of section 8.
@@ -899,7 +900,7 @@ Each step builds, and its tests pass, before the next starts.
   tests). `RequestPreFill.description`.
 - Measure the Hub main script and Hindi catalog (`gzip -9`) after S4 and
   record the numbers in the PR. If the English messages for the chunk
-  alone are over about 2 KB, tell the owner now (P11).
+  alone are over about 2 KB, tell the owner now (review P11).
 
 ### 6.5 Step S5 — Hub: the shop chunk
 
@@ -1016,8 +1017,8 @@ Each step builds, and its tests pass, before the next starts.
   `offering_page.test.ts`
   `link_from_my_listing_saves_the_link_with_the_hint`, plus tests for the
   confirmation panel (relation and target title), `MAX_LINKS` (16)
-  refusal (`links-too-many`), draft/withdrawn rule, and "Publish again to
-  update directories" notice.
+  refusal (`links-too-many`), `offers_only_draft_and_active_own_offerings`,
+  and "Publish again to update directories" notice.
 
 ### 7.2 Runs and proofs
 
@@ -1098,7 +1099,7 @@ D5 adds:
 
 - A shop page shows at most 50 offerings with no filter, and a text
   search (plus area, range and free-text attribute filters) in a shop of
-  more than 50 offerings reads 50 rows only (P5), if the owner wants a
+  more than 50 offerings reads 50 rows only (N5), if the owner wants a
   cursor past `SHOP_READ_LIMIT` later. Target TBD.
 - A tab switch loses the shop's filter state, as the Directory tab does
   today, if the owner wants filter state kept across tab switches later.
@@ -1110,7 +1111,7 @@ Not touched: :587 and :715 (TBD by the owner's answers), :673
 
 ## 9. Living docs and the change docs at close-out
 
-- `docs/roym-integrated-experience-spec.md`: rows 244 to 246 (P11): the
+- `docs/roym-integrated-experience-spec.md`: rows 244 to 246 (N11): the
   shop page, filter panel, sections and related listings, and translated
   storefront texts move from "Excluded" to the scenario and acceptance
   columns; the intents doc's close-out items.
