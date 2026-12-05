@@ -190,3 +190,20 @@ All 18 fixes are in the plan, and none was wrong or partial. The checks that nee
   *Failure case:* A fixer reads "(P5)" in D-D5-6, opens this file and edits review P5 instead of the plan's section 2.2 point, or the reverse.
   *Fix:* Rename the plan's own points to `N1`… (or "point 4"), and update the inline marks. Leave review ids unchanged (ids are never renumbered).
   *Status:* Fixed (35c865b5). Section 2.2 points `P1`..`P13` are renamed `N1`..`N13` and their inline marks (`(N4)`, `(N5)`, `(N11)`, `(N13)`) are updated; the S4 note uses `(review P11)`.
+
+## Plan review round 3 (confirm) — Claude Sonnet 5.5, 2026-12-05
+
+Plan reviewed: [slice-d5-implementation-plan.md](slice-d5-implementation-plan.md) after fix round 2 (`35c865b5`, `79157ce3`), on `feat/m08d-d5-hub-shop-close-out`. This round checks only P19, P20 and the lines the fix touched.
+
+**Summary:** 0 blocker, 0 major, 1 minor new. P19 and P20 are confirmed fixed. After this round: **1 open** (P21).
+
+- **P19 confirmed.** D-D5-14 now says the list of own offerings is a Hub rule (draft and active only, `withdrawn` not offered) and that `links-too-many` is the one node refusal code. This matches [`check_own_target`](../../../../crates/roym_catalog/src/app/intent_ops/checks.rs#L100). Section 7.1 names `offers_only_draft_and_active_own_offerings`.
+- **P20 confirmed in the plan.** Section 2.2 points are `N1` to `N13`. The inline marks `(N4)`, `(N5)`, `(N11)` and `(N13)` point to the right points. The S4 note says `(review P11)`, which is the Hub size item. A search for `P` plus digits in the plan finds only the front-matter line (review ids) and that note.
+
+### New item
+
+- [ ] **P21 — minor.** *Where:* this file, the status of P5 (line 82) and P18 (line 160) and the "Where" of P18 (line 156): "section 2.2 P5", "section 2.2 P8".
+  *Problem:* The plan's section 2.2 points are now `N5` and `N8`. The text in this file still says `P5` and `P8`, so these links point to a label that no longer exists. This is the same confusion P20 was about.
+  *Failure case:* A reader looks for "P8" in section 2.2 of the plan and does not find it.
+  *Fix:* Change the three places to `N5` and `N8`. Leave the item ids unchanged.
+  *Status:* Open
