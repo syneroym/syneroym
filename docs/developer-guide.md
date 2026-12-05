@@ -1977,7 +1977,7 @@ An agreement holds at most 64 step rows, of both parties together. A receiving n
 | `thumbnail-mismatch` | `directory.publish` received a `thumbnail` on an offering with no image (`no-image`), over 32,768 bytes (`too-large`), with a non-JPEG payload (`type`), or whose SHA-256 differs from `images[0].thumb_hash` (`hash`). `data.reason` names it. |
 | `browse-query` | A browse query breaks a bound: a category or attribute code is not a token, too many attribute filters or `in` values, a range has no bound or is reversed, a price currency or bound is bad, an area is out of range, text is too long, a price sort has no price filter, or the page size or cursor is bad. `data.field` names the field. |
 | `shop-unreachable`, `source-unreachable` | The shop's or directory's node did not answer, or answered an error at the connection level. `data.reason` is `timed-out`, `not-found`, `refused`, `not-started` or `unreadable`. |
-| `source-answer-too-large` | A directory's answer to `directory.browse-source` exceeded the 800 KiB raw-JSON cap. |
+| `source-answer-too-large` | A directory's answer to `directory.browse-source` exceeded the 800 KiB raw-JSON cap (`data.bytes`, `data.cap`) or returned more results than `query.page.size` (`data.reason = "results"`, `data.count`, `data.limit`). |
 | `widget-not-found` | The widget id named in `widget.answer` was not found in the conversation. |
 | `widget-deleted` | The widget named in `widget.answer` was deleted. |
 | `answer-too-large` | A widget answer body is larger than 8 KiB. |
