@@ -10,7 +10,6 @@ import { renderBackup } from "./screens/backup";
 import { renderContacts } from "./screens/contacts";
 import { renderDirectory } from "./screens/directory";
 import { renderGroups } from "./screens/groups";
-import { renderListings } from "./screens/listings";
 import { renderMemberships } from "./screens/memberships";
 import {
   messageElement,
@@ -174,7 +173,7 @@ async function renderTabs(container: HTMLElement, did: string) {
     contacts: renderContacts,
     messages: (host, initial) => renderMessages(host, undefined, initial),
     groups: renderGroups,
-    listings: (host) => renderListings(host, did),
+    listings: (host) => import("./screens/listings").then((m) => m.renderListings(host, did)),
     directory: renderDirectory,
     shop: (host, initial) => import("./screens/shop").then((m) => m.renderShop(host, initial)),
     memberships: renderMemberships,
