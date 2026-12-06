@@ -131,7 +131,7 @@ describe("the shop panel", () => {
     expect(collections[0].name).toEqual(sectionName);
   });
 
-  it("drops stale translations once the text changes", async () => {
+  it("keeps a shown translation after the text changes", async () => {
     const about = {
       lang: "en",
       text: "Cotton only.",
@@ -149,7 +149,55 @@ describe("the shop panel", () => {
       "Cotton and silk.";
     panel.element.querySelector<HTMLButtonElement>(".storefront-save")!.click();
     await vi.waitFor(() => expect(setParams(calls)).toBeDefined());
-    expect(setParams(calls)?.about).toEqual({ lang: "en", text: "Cotton and silk." });
+    expect(setParams(calls)?.about).toEqual({
+      lang: "en",
+      text: "Cotton and silk.",
+      translations: [{ lang: "hi", text: "केवल कपास।" }],
+    });
+  });
+
+  it("shows a row per translation and keeps an edited one", async () => {
+    const about = {
+      lang: "en",
+      text: "Cotton only.",
+      translations: [{ lang: "hi", text: "केवल कपास।" }],
+    };
+    const sectionName = {
+      lang: "en",
+      text: "Summer",
+      translations: [{ lang: "hi", text: "गर्मी" }],
+    };
+    const calls = stubRpc(
+      handle()({
+        list: rows(1),
+        saved: {
+          payload: {
+            name: "Shop",
+            lang: "en",
+            about,
+            collections: [{ name: sectionName, intent_ids: ["int_0"] }],
+          },
+        },
+      }),
+    );
+    const panel = editor();
+    await panel.load();
+    expect(panel.element.querySelectorAll(".storefront-about-translations .storefront-translation-row")).toHaveLength(
+      1,
+    );
+    expect(
+      panel.element.querySelectorAll(".storefront-section-translations .storefront-translation-row"),
+    ).toHaveLength(1);
+    panel.element.querySelector<HTMLInputElement>(
+      ".storefront-about-translations .storefront-translation-text",
+    )!.value = "केवल कपास, बदला हुआ।";
+    panel.element.querySelector<HTMLButtonElement>(".storefront-save")!.click();
+    await vi.waitFor(() => expect(setParams(calls)).toBeDefined());
+    expect(setParams(calls)?.about).toEqual({
+      lang: "en",
+      text: "Cotton only.",
+      translations: [{ lang: "hi", text: "केवल कपास, बदला हुआ।" }],
+    });
   });
 
   it("drops translations when the shop language changes", async () => {

@@ -158,6 +158,29 @@ test('Roym shop story: Bob adds a photo and Alice sees it', async ({ browser, pa
       );
     });
 
+    await step(page, "Bob's screen: edit the summary and keep the kinds", async () => {
+      const row = page.locator('.listing-row', { hasText: listingTitle }).first();
+      await row.locator('.edit-listing').click();
+      await expect(page.locator('.listing-title-input')).toHaveValue(listingTitle, {
+        timeout: 20_000,
+      });
+      await expect(page.locator('.listing-variant-id').nth(0)).toHaveValue('size-m');
+      await expect(page.locator('.listing-variant-id').nth(1)).toHaveValue('size-l');
+      await page.locator('.listing-summary-input').fill('Edited after the first save.');
+      await page.locator('.save-listing').click();
+      await expect(page.locator('.listing-save-result')).toContainText('int_', {
+        timeout: 20_000,
+      });
+      const got = await rpcCall(page, 'intent.get', { intent_id: listingId });
+      const payload = (
+        JSON.parse((got.result as { envelope: string }).envelope) as {
+          payload: { summary: string; variants: Array<{ variant_id: string }> };
+        }
+      ).payload;
+      expect(payload.summary).toBe('Edited after the first save.');
+      expect(payload.variants.map((variant) => variant.variant_id)).toEqual(['size-m', 'size-l']);
+    });
+
     await step(alicePage, "Alice's screen: find it and see Bob's photo", async () => {
       await alicePage.goto(alice.hub);
       await alicePage.waitForLoadState('networkidle');

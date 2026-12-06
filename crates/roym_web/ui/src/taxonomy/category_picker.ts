@@ -19,6 +19,8 @@ export interface CategoryPicker {
   root: HTMLElement;
   codes(): string[];
   clear(): void;
+  /// Replaces the chosen codes, as a saved record's categories arrive.
+  set(codes: readonly string[]): void;
 }
 
 export function categoryPicker(opts: CategoryPickerOptions): CategoryPicker {
@@ -265,6 +267,16 @@ export function categoryPicker(opts: CategoryPickerOptions): CategoryPicker {
     },
     clear() {
       selectedCodes.length = 0;
+      filter.value = "";
+      closeOptions();
+      renderChips();
+      renderOptions();
+    },
+    set(codes: readonly string[]) {
+      selectedCodes.length = 0;
+      for (const code of codes) {
+        if (!selectedCodes.includes(code)) selectedCodes.push(code);
+      }
       filter.value = "";
       closeOptions();
       renderChips();

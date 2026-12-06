@@ -12,6 +12,8 @@ export interface VariantFormRow {
   amount: string;
   sku: string;
   attributes: AttributeValue[];
+  /// The label in each translation language of the offering.
+  label_translations?: Array<{ lang: string; label: string }>;
 }
 
 export interface VariantParams {
@@ -43,6 +45,7 @@ export function variantParams(
   lang: string,
   exponent: number,
   offeringCodes: readonly string[],
+  translationLangs: readonly string[] = [],
 ): VariantParams {
   const variants: Array<Record<string, unknown>> = [];
   let lowestMinor: number | undefined;
@@ -75,9 +78,23 @@ export function variantParams(
       throw new ListingInputError(t("listing-error-variant-amount"));
     }
 
+    const labelText: Record<string, unknown> = { lang, text: label };
+    if (translationLangs.length > 0) {
+      const translations: Array<{ lang: string; text: string }> = [];
+      for (const translationLang of translationLangs) {
+        const translated = row.label_translations?.find((t) => t.lang === translationLang);
+        const text = translated?.label.trim() ?? "";
+        if (text === "") {
+          throw new ListingInputError(t("listing-error-variant-label-translations"));
+        }
+        translations.push({ lang: translationLang, text });
+      }
+      labelText.translations = translations;
+    }
+
     const variant: Record<string, unknown> = {
       variant_id,
-      label: { lang, text: label },
+      label: labelText,
       amount_minor: amount,
     };
     if (row.attributes.length > 0) variant.attributes = row.attributes;

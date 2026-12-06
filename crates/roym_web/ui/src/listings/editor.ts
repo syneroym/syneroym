@@ -73,6 +73,14 @@ export interface RelationshipFields {
   member_of: string;
 }
 
+/// One author translation of the three deal texts, in one language.
+export interface DealTextTranslation {
+  lang: string;
+  cancellation_terms: string;
+  refund_terms: string;
+  dispute_path: string;
+}
+
 /// The "Agree as listed" section: how the owner answers a tap, how long a
 /// quote built from the listing stays valid, and the texts it carries.
 export interface AsListedFields {
@@ -84,6 +92,18 @@ export interface AsListedFields {
   cancellation_terms: string;
   refund_terms: string;
   dispute_path: string;
+  /// The deal texts in each translation language of the offering.
+  deal_text_translations?: DealTextTranslation[];
+}
+
+/// One author translation of the offering's title, summary and service lists.
+export interface ListingTranslation {
+  lang: string;
+  title: string;
+  summary: string;
+  includes?: string[];
+  excludes?: string[];
+  prerequisites?: string[];
 }
 
 export interface ServiceRecordFields {
@@ -109,7 +129,7 @@ export interface ListingForm {
   title: string;
   summary: string;
   lang?: string;
-  translations?: Array<{ lang: string; title: string; summary: string }>;
+  translations?: ListingTranslation[];
   categories: string[];
   conversation_address: string;
   /// The routing id of the owner's own `catalog`. Pasted from
@@ -330,10 +350,32 @@ function serviceRecordBlock(f: ServiceRecordFields): Block {
   };
 }
 
+/// The translations of one deal text, in every language the offering has.
+function dealTextTranslations(
+  f: AsListedFields,
+  field: keyof Omit<DealTextTranslation, "lang">,
+  langs: readonly string[],
+): Array<{ lang: string; text: string }> {
+  const out: Array<{ lang: string; text: string }> = [];
+  for (const lang of langs) {
+    const translated = f.deal_text_translations?.find((row) => row.lang === lang);
+    const text = translated?.[field]?.trim() ?? "";
+    if (text === "") {
+      throw new ListingInputError(t("listing-error-deal-translations"));
+    }
+    out.push({ lang, text });
+  }
+  return out;
+}
+
 /// The deal-terms block, or `undefined` when the owner left it empty. A
 /// listing with no block cannot be agreed as listed; the three texts must be
 /// filled together, because the node refuses an empty one.
-function asListedBlock(f: AsListedFields, lang: string): Block | undefined {
+function asListedBlock(
+  f: AsListedFields,
+  lang: string,
+  translationLangs: readonly string[],
+): Block | undefined {
   const texts = [f.cancellation_terms, f.refund_terms, f.dispute_path].map((s) => s.trim());
   if (texts.every((body) => body === "")) return undefined;
   if (texts.some((body) => body === "")) {
@@ -349,6 +391,23 @@ function asListedBlock(f: AsListedFields, lang: string): Block | undefined {
     dispute_path: { lang, text: texts[2] },
     quote_valid_secs: hours * 3_600,
   };
+  if (translationLangs.length > 0) {
+    (block.cancellation_terms as Block).translations = dealTextTranslations(
+      f,
+      "cancellation_terms",
+      translationLangs,
+    );
+    (block.refund_terms as Block).translations = dealTextTranslations(
+      f,
+      "refund_terms",
+      translationLangs,
+    );
+    (block.dispute_path as Block).translations = dealTextTranslations(
+      f,
+      "dispute_path",
+      translationLangs,
+    );
+  }
   if (f.payment_timing !== "none") block.payment_timing = f.payment_timing;
   return block;
 }
@@ -371,7 +430,8 @@ export function buildSetListingParams(form: ListingForm): Record<string, unknown
   params.acceptance = form.as_listed.acceptance;
   params.not_limited = form.as_listed.not_limited;
   params.instant_cap = requireWhole(form.as_listed.instant_cap, t("listing-instant-cap"));
-  const dealTerms = asListedBlock(form.as_listed, lang);
+  const translationLangs = (form.translations ?? []).map((tr) => tr.lang);
+  const dealTerms = asListedBlock(form.as_listed, lang, translationLangs);
   if (dealTerms !== undefined) params.deal_terms = dealTerms;
   if (form.as_listed.acceptance === "instant" && dealTerms === undefined) {
     throw new ListingInputError(t("listing-error-deal-terms-required"));
@@ -392,11 +452,15 @@ export function buildSetListingParams(form: ListingForm): Record<string, unknown
         throw new ListingInputError(t("listing-error-translation-duplicate"));
       }
       seenLangs.add(tr.lang);
-      translations.push({
+      const translated: Record<string, unknown> = {
         lang: tr.lang,
         title: trTitle,
         summary: tr.summary.trim(),
-      });
+      };
+      if (tr.includes !== undefined) translated.includes = tr.includes;
+      if (tr.excludes !== undefined) translated.excludes = tr.excludes;
+      if (tr.prerequisites !== undefined) translated.prerequisites = tr.prerequisites;
+      translations.push(translated);
     }
     params.translations = translations;
   }
@@ -417,9 +481,6 @@ export function buildSetListingParams(form: ListingForm): Record<string, unknown
   let variantCurrency = "";
   let variantExponent: number | undefined;
   if (hasVariants) {
-    if (form.translations && form.translations.length > 0) {
-      throw new ListingInputError(t("listing-error-variants-translations"));
-    }
     if (form.price.value.model === "quote-only") {
       throw new ListingInputError(t("listing-error-variants-price-model"));
     }
@@ -433,6 +494,7 @@ export function buildSetListingParams(form: ListingForm): Record<string, unknown
       lang,
       variantExponent,
       attributes.map((attribute) => attribute.code),
+      translationLangs,
     );
     lowestMinor = built.lowestMinor;
     params.variants = built.variants;

@@ -10,6 +10,7 @@ import type { AcceptFields } from "./editor";
 /// Builds the section and a reader for its current values.
 export function acceptsSection(): {
   element: HTMLFieldSetElement;
+  set(fields: AcceptFields): void;
   read: () => AcceptFields;
 } {
   const element = document.createElement("fieldset");
@@ -50,6 +51,14 @@ export function acceptsSection(): {
 
   return {
     element,
+    set(fields: AcceptFields): void {
+      money.box.checked = fields.currency;
+      for (const box of methodBoxes) box.checked = fields.methods.includes(box.value);
+      payee.value = fields.payee;
+      eep.box.checked = fields.eep;
+      goods.box.checked = fields.goods;
+      categories.set(fields.categories);
+    },
     read: () => ({
       currency: money.box.checked,
       methods: methodBoxes.filter((box) => box.checked).map((box) => box.value),
