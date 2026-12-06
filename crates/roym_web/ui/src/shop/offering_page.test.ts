@@ -248,6 +248,23 @@ describe("the offering page", () => {
     return { intent_id: id, title, status };
   }
 
+  it("loads the link panel only when its button is pressed", async () => {
+    let listed = 0;
+    stubRpc({
+      "intent.verify": () => verify(offerPayload()),
+      "intent.list": () => {
+        listed += 1;
+        return { intents: [ownListing("int_mine", "My scarf", "active")] };
+      },
+    });
+    const host = document.createElement("div");
+    await renderOfferingPage(host, WITH_ENVELOPE, () => {});
+    expect(listed).toBe(0);
+    host.querySelector<HTMLButtonElement>(".shop-link-from-mine")!.click();
+    await vi.waitFor(() => expect(host.querySelector(".shop-link-own")).not.toBeNull());
+    expect(listed).toBe(1);
+  });
+
   it("links from my listing with the target's shop address as the hint", async () => {
     let saved: Record<string, unknown> | undefined;
     const mine = offerPayload({ intent_id: "int_mine", title: "My scarf" });

@@ -20,7 +20,6 @@ import {
   type RawAttribute,
 } from "../taxonomy/taxonomy";
 import { drawOfferingText } from "./offering_text";
-import { openLinkFromListing } from "./link_from_listing";
 import { offeringPrice, readPayload, type Payload, type PayloadAttribute } from "./payload";
 import { photoButton } from "./photo";
 import { priceWords } from "./price";
@@ -270,6 +269,7 @@ export async function renderOfferingPage(
   linkPanel.className = "shop-link-from-mine-panel";
   linkFromMine.onclick = async () => {
     linkFromMine.disabled = true;
+    const { openLinkFromListing } = await import("./link_from_listing");
     await openLinkFromListing(linkPanel, {
       ownerDid: state.ownerDid,
       shopAddress: state.shopAddress,
