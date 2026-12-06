@@ -243,4 +243,100 @@ describe("the offering page", () => {
     expect(host.querySelector(".shop-variant-label")?.textContent).toBe("Size M");
     expect(host.querySelector(".shop-variant-price")).toBeNull();
   });
+
+  function ownListing(id: string, title: string, status: string) {
+    return { intent_id: id, title, status };
+  }
+
+  it("links from my listing with the target's shop address as the hint", async () => {
+    let saved: Record<string, unknown> | undefined;
+    const mine = offerPayload({ intent_id: "int_mine", title: "My scarf" });
+    stubRpc({
+      "intent.verify": () => verify(offerPayload()),
+      "intent.list": () => ({
+        intents: [
+          ownListing("int_mine", "My scarf", "active"),
+          ownListing("int_draft", "My draft", "draft"),
+          ownListing("int_gone", "My old scarf", "withdrawn"),
+        ],
+      }),
+      "intent.get": () => ({ envelope: envelopeFor(mine) }),
+      "intent.set": (params) => {
+        saved = params;
+        return { intent_id: "int_mine", record_id: "r2", version_count: 2 };
+      },
+    });
+    const host = document.createElement("div");
+    await renderOfferingPage(host, WITH_ENVELOPE, () => {});
+    host.querySelector<HTMLButtonElement>(".shop-link-from-mine")!.click();
+    await vi.waitFor(() => expect(host.querySelector(".shop-link-own")).not.toBeNull());
+
+    const own = host.querySelector<HTMLSelectElement>(".shop-link-own")!;
+    expect([...own.options].map((option) => option.value)).toEqual(["int_mine", "int_draft"]);
+    own.value = "int_mine";
+    own.dispatchEvent(new Event("change"));
+    const relation = host.querySelector<HTMLSelectElement>(".shop-link-relation")!;
+    relation.value = "accessory";
+    relation.dispatchEvent(new Event("change"));
+    expect(host.querySelector(".shop-link-summary")?.textContent).toContain("Cotton kurta");
+    expect(host.querySelector(".shop-link-summary")?.textContent).toContain("Accessory");
+
+    host.querySelector<HTMLButtonElement>(".shop-link-save")!.click();
+    await vi.waitFor(() => expect(saved).toBeDefined());
+    expect(saved!.links).toEqual([
+      {
+        relation: "accessory",
+        link: `roym:${OWNER}/intent/int_kurta`,
+        shop_address: SHOP,
+      },
+    ]);
+  });
+
+  it("refuses a seventeenth link before it saves", async () => {
+    let saves = 0;
+    const links = Array.from({ length: 16 }, (_, index) => ({
+      relation: "related",
+      link: `roym:${OWNER}/intent/int_${index}`,
+    }));
+    const mine = offerPayload({ intent_id: "int_mine", title: "My scarf", links });
+    stubRpc({
+      "intent.verify": () => verify(offerPayload()),
+      "intent.list": () => ({ intents: [ownListing("int_mine", "My scarf", "active")] }),
+      "intent.get": () => ({ envelope: envelopeFor(mine) }),
+      "intent.set": () => {
+        saves += 1;
+        return { intent_id: "int_mine", record_id: "r2", version_count: 2 };
+      },
+    });
+    const host = document.createElement("div");
+    await renderOfferingPage(host, WITH_ENVELOPE, () => {});
+    host.querySelector<HTMLButtonElement>(".shop-link-from-mine")!.click();
+    await vi.waitFor(() => expect(host.querySelector(".shop-link-save")).not.toBeNull());
+    host.querySelector<HTMLButtonElement>(".shop-link-save")!.click();
+    await vi.waitFor(() =>
+      expect(host.querySelector(".shop-link-result")?.textContent).toContain("16 links"),
+    );
+    expect(saves).toBe(0);
+  });
+
+  it("says to publish again when the listing is published", async () => {
+    const mine = offerPayload({ intent_id: "int_mine", title: "My scarf" });
+    stubRpc({
+      "intent.verify": () => verify(offerPayload()),
+      "intent.list": () => ({ intents: [ownListing("int_mine", "My scarf", "active")] }),
+      "intent.get": () => ({ envelope: envelopeFor(mine) }),
+      "intent.set": () => ({ intent_id: "int_mine", record_id: "r2", version_count: 2 }),
+      "directory.publications": () => ({
+        publications: [{ intent_id: "int_mine" }],
+      }),
+    });
+    const host = document.createElement("div");
+    await renderOfferingPage(host, WITH_ENVELOPE, () => {});
+    host.querySelector<HTMLButtonElement>(".shop-link-from-mine")!.click();
+    await vi.waitFor(() => expect(host.querySelector(".shop-link-save")).not.toBeNull());
+    host.querySelector<HTMLButtonElement>(".shop-link-save")!.click();
+    await vi.waitFor(() =>
+      expect(host.querySelector(".shop-link-result")?.textContent).toContain("Publish again"),
+    );
+  });
 });

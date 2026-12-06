@@ -20,6 +20,7 @@ import {
   type RawAttribute,
 } from "../taxonomy/taxonomy";
 import { drawOfferingText } from "./offering_text";
+import { openLinkFromListing } from "./link_from_listing";
 import { offeringPrice, readPayload, type Payload, type PayloadAttribute } from "./payload";
 import { photoButton } from "./photo";
 import { priceWords } from "./price";
@@ -259,6 +260,28 @@ export async function renderOfferingPage(
   drawAttributes(host, payload);
   drawVariants(host, payload, readerLang);
   drawLinks(host, payload, state);
+
+  const linkFromMine = text(
+    "button",
+    t("shop-link-from-mine"),
+    "button shop-link-from-mine",
+  ) as HTMLButtonElement;
+  const linkPanel = document.createElement("div");
+  linkPanel.className = "shop-link-from-mine-panel";
+  linkFromMine.onclick = async () => {
+    linkFromMine.disabled = true;
+    await openLinkFromListing(linkPanel, {
+      ownerDid: state.ownerDid,
+      shopAddress: state.shopAddress,
+      intentId: payload.intent_id,
+      title: payload.title,
+    });
+    linkFromMine.disabled = false;
+  };
+  const linkRow = document.createElement("div");
+  linkRow.className = "shop-link-from-mine-row";
+  linkRow.append(linkFromMine, linkPanel);
+  host.appendChild(linkRow);
 
   let askVariant: string | undefined;
   if (payload.variants.length > 0) {
