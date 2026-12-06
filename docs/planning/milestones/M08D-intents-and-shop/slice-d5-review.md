@@ -327,3 +327,51 @@ Reviewed at `c2c80d08` (the head of `feat/m08d-d5-hub-shop-close-out`, PR #416, 
   *Failure case:* The tool record of the slice is wrong, and a later fix round is given to the wrong tool.
   *Fix:* The owner confirms the tool; the fix round corrects the "Implemented by" cell if needed.
   *Status:* Rejected: the owner's fill-in names DeepSeek V4.1 Flash as the tool for this round, and `status.md` already says "DeepSeek V4.1 Flash (D5a)", so there is nothing to correct. The review prompt's "Gemini 3.8 Flash" was the wrong name.
+
+## Code review round 2 (D5a, confirm) — Claude Opus 5.5, 2026-12-06
+
+Reviewed at `45b3455b` (PR #416, draft). The fix round is 9 commits after `e63e2d4b`: `01975d70`, `79a31390` (Rust), `bd9637f6`, `52dfc8c2`, `71368ba6`, `e6282721` (Hub), `265fc51e` (story 70), `039f5098` and `45b3455b` (docs). Checkout: the main checkout, not a worktree; `git pull` said "Already up to date".
+
+**CI.** `gh pr checks 416` at `45b3455b`: the CLA check passes; "Lints, licenses & checks", "Playwright E2E" and "Test 1/6" to "Test 6/6" were still pending when I wrote this, so CI is not yet proof for this head. The last full run (`c2c80d08`) was green.
+
+**Targeted runs.** `TZ=UTC npx vitest run`: 1,015 tests in 100 files pass. (Without `TZ=UTC`, 7 date tests in `format.test.ts` and `hindi-screens.test.ts` fail on this machine's IST zone; that is the known setting, not this change.) `cargo nextest list` prints 903 for `roym_core` + `directory` + `federated-query`, 185 for `method_contract` and 5 for `roym_browse_e2e`. All match the status.md row. Two temporary vitest files (deleted after the run, nothing committed) prove R16.
+
+**Summary:** R1 to R14 confirmed fixed; R15's rejection accepted. 3 new findings: 0 blocker, 0 major, 3 minor. **3 open.**
+
+### Fixed items checked
+
+- **R1.** `renderShop` now draws `renderOfferingPage` when the tab state has `intentId`, passing `envelope` and `canAgreeAsListed`; "Back to the list" draws the shop with no id. The two new `shop.test.ts` cases cover the id and the envelope paths.
+- **R2.** A result card passes the label of the one variant `check.variant_ids` names; the offering page has one radio group (`shop-offering-ask-variant`) above the actions, and "Ask" sends the chosen label. `shop/actions.test.ts` has the three planned tests and the card case. Story 70 has an Ask step (see R18).
+- **R3.** `IntentVerdict.can_agree_as_listed` is `Some(as_listed_ready(payload).is_ok())` only in the verified branch of `verify_envelope`, so every verdict path shares the rule; only `intent.verify` serializes the type, and `intent.verify` is local (not in `catalog`'s admit table). `intent_verify_good.json` has the field, and the `roym-intents` deviation records it. The offering page shows Agree only when the verdict is `true`; `tapTerms` now only draws the terms. One case is still wrong: R16.
+- **R4.** The facet box has only `onchange`; the test fires click then change in browser order and counts one call.
+- **R5, R6.** One group name per panel from a module counter, `onchange` only; one `updateSend` uses `mtConfirmed` and the chosen kind. Both new tests are in `as_listed_tap.test.ts`.
+- **R7.** `intent_ids_clause`, `needs_facet_read`, `another_owner_shop_response`, `canned_credential_envelope`, `attributeByCode` and `attributesFor` each carry their own comment; `checked_page` takes `cap_message`, and each method passes its old words.
+- **R8.** `sectionBody` returns before clearing when there is no answer; a load with no cursor resets `page` and `seen`; `mergePages` (now in `browse_client.ts`) drops and counts an id a previous page held; a collection with no ids is not drawn.
+- **R9.** Only `not-found` says "has not saved a shop page"; `unreachable` and `mismatch` show `shop-offering-unreachable`.
+- **R10.** `reloadSources` refills the "Search in" select and keeps a value that still exists; a price sort without a price resets the select and shows `shop-sort-needs-price`.
+- **R11.** One `mergePages`, `modelWords` imported in `directory.ts`, one `drawOfferingText`; the browse code moved to the chunk file `shop/directory_browse.ts`; `directory.ts` is 713 lines; the hit tests are in `directory_hit.test.ts`. The move added one regression: R17.
+- **R12.** Line 400 and `bob` are gone; the facet row "Medium" is checked for "(1)" before the tick; a new test asks from the filtered card.
+- **R13.** task.md section 1 has the "D5a component sizes" table from one `target/` folder (`directory` +16,144, `catalog` +3,087, `transaction` +99, four unchanged); the PR says the S4 and S6 Hub numbers were not recorded. The Hub numbers in the table are the ones measured at `c2c80d08`, before the fix round; the fix adds one message to each catalog (`gzip -9` of `hi.ftl` goes from +834 to +848 bytes over `main`), so both stay under their limits.
+- **R14.** `link::is_record_id` and `IntentPayload` are imported; a variant row draws no amount when the payload has no price.
+- **R15.** Rejected: the owner's fill-in for this round names DeepSeek V4.1 Flash, which status.md already says. Accepted.
+- **Rules in the fix commits.** No planning id in an added code line or test name; no comment cites a size rule; every changed Rust file is at most 800 lines.
+
+### New items
+
+- [ ] **R16 — minor.** *Where:* [shop/offering_page.ts:206 to :216](../../../../crates/roym_web/ui/src/shop/offering_page.ts#L206) (`canAgreeAsListed: state.canAgreeAsListed ?? verdict.can_agree_as_listed`); the caller [screens/directory.ts:497](../../../../crates/roym_web/ui/src/screens/directory.ts#L497) (a find hit's "Open" passes `hit.can_agree_as_listed` and no envelope).
+  *Problem:* A page opened by id loads the shop's current version with `resolveIntentLink`, and that answer's verdict has its own `can_agree_as_listed`. But the caller's value wins. A find hit's value is about the version the directory held, which can be older than the version the page now shows. The page's own comment says it "always uses the version it loaded".
+  *Failure case:* Proven with a temporary test: state `{ intentId, canAgreeAsListed: true }` with no envelope, and the shop answers a version with `tax_included: false` and `can_agree_as_listed: false`. The page shows "Agree as listed"; Send is then refused by the node, as in R3.
+  *Fix:* In the link branch of `load`, use `verdict.can_agree_as_listed` only (the caller's value is about another version). Keep the caller's value only in the envelope branch, where it describes the same envelope (or use the fresh verdict there too, since `intent.verify` runs anyway). Do not pass `canAgreeAsListed` from the hit's "Open". Add `offering_page.test.ts` `a_page_loaded_by_id_uses_the_verdict_of_the_loaded_version`.
+  *Status:* Open.
+
+- [ ] **R17 — minor.** *Where:* [screens/directory.ts:328 to :331](../../../../crates/roym_web/ui/src/screens/directory.ts#L328) (Search calls `startBrowse`, which makes a new view); [shop/directory_browse.ts:103 to :107](../../../../crates/roym_web/ui/src/shop/directory_browse.ts#L103) (`search` sets `query` to the text alone). Added in `bd9637f6`.
+  *Problem:* Before the fix, Search in single-directory mode kept the current query and changed only `text` (`{ ...browseQuery, text }`). Now every Search builds a new view whose query is `{ thumbnails, page, text }`, so a ticked category, attribute, price or sort is dropped. The shop page's own search box keeps them (`{ ...query, text }` in `filter_panel.ts`), so the two screens that share the panel now act differently.
+  *Failure case:* Alice picks Bob's directory, ticks "Size: Medium", then types "kurta" and presses Search. The list shows every kurta, and the size tick is gone.
+  *Fix:* Create the view once per chosen source (on `mode.onchange`) and keep it; Search calls a `view.setText(text)` that runs `{ ...query, text, page: first page }`. A source change makes a new view. Add a `directory_browse.test.ts` case: tick a facet, press Search, and assert the sent query has both the text and the attribute filter.
+  *Status:* Open.
+
+- [ ] **R18 — minor.** *Where:* [70-roym-shop.spec.ts](../../../../crates/substrate/tests/e2e/demo/70-roym-shop.spec.ts), test "Alice asks about size M": `sizeM.check()`, then `expect(card).toBeVisible()`, then `card.locator('.shop-result-ask').click()`.
+  *Problem:* The kurta card is already in "All offerings" before the tick, so `toBeVisible` passes at once, and the click can land on the old card, drawn before the filtered answer, whose check names no single variant. Then "Ask" fills "About: <title>" with no size, and the last assertion fails. The step passes only when Bob's node answers the filtered `shop.browse` faster than Playwright's click.
+  *Failure case:* On a slow CI runner the filtered answer takes longer than the click; the story fails at `expect(value).toContain('Size M')`.
+  *Fix:* Wait for the filtered page before the click: for example, give a result card a `data-variant-ids` attribute (from `check.variant_ids`) and wait for `card` to have `data-variant-ids="size-m"`, or wait for the request to `directory.shop-browse` with the size filter to finish (`page.waitForResponse`) before clicking.
+  *Status:* Open.
