@@ -138,8 +138,8 @@ Pilot 1 is the substrate main story. Pilot 2 is the Roym chat story.
 | Other substrate stories (identity, data protection, health and metrics) | No | Later, one at a time |
 | Substrate stories that need more than two nodes (multi-hop, supervisor) | No | Later |
 | Roym directory search and publish | M08F splits the directory into membership and exchange. | No. Add a new story in M08F |
-| Roym request, quote, accept | M08C rebuilds it as commitments and agreements. | No. Add a new story in M08C |
-| Roym listings | M08D reshapes them as intents and a shop. | No. Add a new story in M08D |
+| Roym request, quote, accept | M08C rebuilds it as commitments and agreements. | No. M08C added story 50 (`50-roym-deal.spec.ts`) |
+| Roym listings | M08D reshapes them as intents and a shop. | No. M08D added story 70 (`70-roym-shop.spec.ts`) |
 
 Most of the effort is the harness, which every later story reuses. The Roym story will need small edits at M08A and M08C. That is expected, and the demo run finds them.
 
