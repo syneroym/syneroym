@@ -660,6 +660,10 @@ Written with the D5 plan (2026-12-05, [slice-d5-implementation-plan.md](../../mi
 
 The owner's answers to the D5 plan's questions (recorded 2026-12-05): Q1 to Q9 (a), each the plan's recommendation. The rows above hold as written.
 
+Written while fixing the D5a code review (2026-12-06).
+
+- **IN-7, SH-14: `intent.verify` answers `can_agree_as_listed` for a verified record.** A page opened from a link or a find hit has no result check to read. The verdict carries `Some(as_listed_ready(payload).is_ok())` when the record verifies and nothing when it does not, so the offering page shows "Agree as listed" on the same rule a list result and a find hit use, not on a Hub copy of the terms. The field is left out of the JSON when absent, so a refused verdict keeps its old shape.
+
 ## Close-out
 
 Before merge of D5, update the living docs so they describe the result, then set `status: done` and fill in `living-docs-touched`. Expected changes:

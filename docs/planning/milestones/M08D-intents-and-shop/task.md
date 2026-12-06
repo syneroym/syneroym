@@ -160,6 +160,20 @@ Measured directory numbers in D4b:
 - Largest `directory.browse` query (WASM + native contract test): 32 ms.
 - 50 offerings from 50 issuers via `directory.browse-source` on real nodes (`roym_browse_e2e.rs`): 229 ms, 240,325 bytes (under the 4 s bound and the 1,048,576-byte Hub route limit).
 
+**D5a component sizes** (release `wasm32-wasip2`, one `target/` folder, measured 2026-12-06). The "before" column is built at the branch's merge base, `main` at `03cc5a10`, in the same folder. D5a adds no new record type, so every component keeps the +40 KB limit (plan section 7.4).
+
+| Component | Before (bytes) | D5a after (bytes) | Change (bytes) | Limit |
+| --- | --- | --- | --- | --- |
+| `conversation` | 1,069,178 | 1,069,178 | 0 | +40 KB |
+| `profile` | 785,889 | 785,889 | 0 | +40 KB |
+| `transaction` | 2,976,047 | 2,976,146 | +99 | +40 KB |
+| `catalog` | 1,626,195 | 1,629,282 | +3,087 | +40 KB |
+| `directory` | 1,968,144 | 1,984,288 | +16,144 | +40 KB |
+| `scheduling` | 716,550 | 716,550 | 0 | +40 KB |
+| `web` | 311,372 | 311,372 | 0 | +40 KB |
+
+Every component is within its limit. `directory` grows the most, by 16,144 bytes, because it gains `directory.shop-browse` and shares the page check; `catalog` grows by 3,087 bytes, from the new check fields and the id filter; `transaction` grows by 99 bytes from the verdict field. The other four are unchanged. The Hub main script (`gzip -9`) went 95,358 -> 98,480 bytes (+3,122, limit +5 KB), and the Hindi catalog went 20,947 -> 21,782 bytes (+835, limit +1 KB).
+
 **Parity runs need a fresh WASM build.** The dual-build parity harness loads pre-built `wasm32-wasip2` components. Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 
 ## 2. Facts checked in the code for this plan
