@@ -464,3 +464,42 @@ Reviewed at `9f909ff6`, the head of `feat/m08d-d5b-close-out` (PR #417, draft). 
 ### Counts
 
 0 blocker, 2 major (R19, R20), 6 minor (R21 to R26). **8 open.** Fix round 1 (2026-12-06, DeepSeek V4.1 Flash): R19 to R26 fixed, **0 open**.
+
+## Code review round 2 (D5b, confirm) — Claude Opus 5.5, 2026-12-06
+
+Reviewed at `97d65d4c` (PR #417, draft). The fix round is `a977c62e` (R19), `0360de4c` (R21), `d85d7d3e` (R22), `8bc7183d` and `434961ff` (R26), `e1cfcd61` (R20), `9b104e1e` (docs: R20, R23 to R25) and `6be3fcf1` (statuses). After it, the owner's milestone close-out `97d65d4c` marks M08D done and names two items still owed before #417 merges: the read of the D5b Hindi lines and this confirm round. Checkout: the main checkout, not a worktree; `git pull` said "Already up to date".
+
+**CI.** `gh pr checks 417` at `97d65d4c`: "Lints, licenses & checks" and CLA pass; "Playwright E2E" and "Test 1/6" to "Test 6/6" were still pending when I wrote this, so CI is not yet proof for this head. The last full run (`9f909ff6`) was green.
+
+**Targeted runs.** `TZ=UTC npx vitest run`: 1,035 tests in 102 files pass, which matches status.md. `npx tsc --noEmit` is clean. `npx vite build` into a temporary folder (`gzip -9`): main script `index` 86,163 bytes, Hindi catalog 22,211, and the lazy chunks `listings` 13,245, `load` 6,147, `shop` 4,444, `results_list` 3,639 and `directory_browse` 718. The import lines of the built files show that `shop` imports `load` and `results_list` statically (see R27).
+
+**Summary:** R19 and R21 to R26 confirmed fixed. R20 confirmed fixed for the main script, but its fix adds one new major problem (R27). 1 more new minor (R28). **2 open** (0 blocker, 1 major, 1 minor).
+
+### Fixed items checked
+
+- **R19.** `listingFormFromPayload` maps each image to `alt: image.alt ?? ""`, and `imagesSection.set` does the same, so the listing editor, the link panel and the storefront panel all get empty text. The four new tests cover the pure load, the editor's save, the storefront save and "Link from my listing"; each asserts `alt: ""` and no `lang`, or a save with no throw.
+- **R20.** `main.ts` loads the Listings screen with `import()`, as it loads the Shop tab. The main script is 86,163 bytes, so D5 as a whole is 95,358 -> 86,163, inside the +5 KB limit. task.md, the shop deviation and status.md now give the per-PR numbers. The Listings tab now fetches its chunk on first open; the shop deviation records this. The new problem the move made is R27.
+- **R21.** `serviceLists()` answers empty lists while the service block is off, and the block's checkbox refreshes every translation row. The new test turns the block off after typing a translation and finds neither `service` nor a translated list in the params.
+- **R22.** `fillForm(controls, form, editing)` sets `slug.readOnly`, shows "Editing: <title>", and shows the "New listing" button; `clear()` fills a blank form with `editing = false`. The new test checks the lock and the cleared, editable slug. One gap: R28.
+- **R23.** The backlog has the row "The shop panel cannot add a translation" (TBD), the SH-8 deviation says the panel shows and edits only loaded translations, and the resolved row says the same.
+- **R24.** AG-44 names the four `as_listed_tap.test.ts` cases (each exists once), `shop/actions.test.ts` and story 70; "says Ask and sends nothing" is gone. ML-9 names `screens/directory_hit.test.ts` "a hit shows its price and product unit" and no longer lists `shop/price.ts`.
+- **R25.** `9b104e1e` set the three docs to "in review". The owner's close-out `97d65d4c` then marks M08D done on purpose, and its status.md note names the D5b Hindi read and this confirm round as owed before #417 merges. The over-claim is now an explicit owner decision with its open items named, so I accept it. Exit criterion 7 stays the owner's.
+- **R26.** `fillForm` and `readForm` live in `listings/form_state.ts` over one `EditorControls` object; `STATUS_LABELS` is in `labels.ts` and shared by the list, the editor and the verify box; the `MAX_LINKS` export is gone; the deal-text inputs carry one class with no language; the extra blank lines are gone. `buildEditor` is still one function of about 507 lines (about 440 on `main`). The split asked for is done, so I count R26 as fixed.
+
+### New items
+
+- [ ] **R27 — major.** *Where:* [shop/offering_page.ts:23](../../../../crates/roym_web/ui/src/shop/offering_page.ts#L23) (a static `import { openLinkFromListing } from "./link_from_listing"`, which imports `listings/load.ts` and `listings/editor.ts`); [task.md:185 and :189](task.md) ("Shop chunk 4,444 ... 12 KB", "The shop page chunk is 4,444 bytes, under its 12 KB limit"); the same sentence in the shop deviation "Hub sizes after D5b" ([roym-shop change.md:413](../../changes/roym-shop/change.md)). Added in `e1cfcd61`.
+  *Problem:* Before the R20 fix, `editor.ts` and `load.ts` were in the main script, so the shop page reused them. Now they are a lazy `load` chunk, and the `shop` chunk imports it statically. Opening a shop now downloads `shop` 4,444 + `results_list` 3,639 + `load` 6,147 = 14,230 bytes (`gzip -9`). Q9 (a) gives "the shop page, offering page and filter panel" one limit of 12 KB, and D5a counted that limit over every chunk the page loads ("7.67 KB in all"). Before the fix the same visit was 8,083 bytes. The new docs compare only the `shop` file against the 12 KB. The 6,147 bytes are the listing editor's save code, which a buyer needs only after pressing "Link from my listing".
+  *Failure case:* Alice, who has no listings, opens Bob's shop on a phone and downloads the listing editor's form code. The owner reads "4,444, under its 12 KB limit" and does not know their limit is passed.
+  *Fix:* In `offering_page.ts`, load `link_from_listing` with `import()` inside the button's click handler, so the shop visit is `shop` + `results_list` again (about 8.1 KB). Then record the size of a shop visit (the sum of the chunks it loads) in task.md and the shop deviation, as D5a did. A test can check that `renderOfferingPage` does not call `intent.list` until the button is pressed. The size is proven by the build's import lines.
+  *Status:* Open.
+
+- [ ] **R28 — minor.** *Where:* [listings/form.ts:565 to :566](../../../../crates/roym_web/ui/src/listings/form.ts#L565) (`clear()` fills `blankForm()`); [listings/as_listed_section.ts:73](../../../../crates/roym_web/ui/src/listings/as_listed_section.ts#L73) (`populateDefaults` runs once, when the editor is built). Added in `d85d7d3e`.
+  *Problem:* A fresh editor fills the deal texts and the quote hours from the owner's saved defaults (`deal.defaults-get`). "New listing" sets them to empty text and 1 hour instead, so the cleared form is not the form a new page shows.
+  *Failure case:* Bob saved default cancellation, refund and dispute texts. He edits the kurta, then presses "New listing" for a scarf and turns on instant acceptance. The save is refused with `listing-error-deal-terms-required`, though a reload would have filled his defaults.
+  *Fix:* Give `asListedSection` a `reset()` that clears the fields and runs `populateDefaults` again, and call it from `clear()` after `fillForm` (or keep the defaults from the first call and put them into `blankForm`). Add one case to the "New listing" test: the defaults stub answers texts, and after "New listing" the three inputs hold them.
+  *Status:* Open.
+
+### Counts
+
+R19 to R26: fixed and confirmed (R25 accepted as the owner's close-out decision). New: 0 blocker, 1 major (R27), 1 minor (R28). **2 open.**
