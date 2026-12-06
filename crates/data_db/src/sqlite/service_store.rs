@@ -127,7 +127,7 @@ pub(super) fn run_writer_loop(
                 let _ = resp.send(do_drop_collection(&mut conn, &name));
             }
             DbCommand::ExecuteDdl { sql, resp } => {
-                let _ = resp.send(do_execute_ddl(&conn, &sql));
+                let _ = resp.send(do_execute_ddl(&mut conn, &sql));
             }
             DbCommand::Put { collection, value, creator_id, sieve, resp } => {
                 let _ = resp.send(do_authorized_put(

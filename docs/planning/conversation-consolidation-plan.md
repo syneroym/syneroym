@@ -279,9 +279,9 @@ the transcript digest over the whole log.**
   `application/json`, `*+json`). Card JSON stays searchable, as today.
   Membership and name entries are not searched.
 - FTS5 and `trigram` are available. FTS5 is a compile flag, not a cargo
-  feature: the `bundled-sqlcipher` build of `libsqlite3-sys` 0.36.0 (the
+  feature: the `bundled-sqlcipher` build of `libsqlite3-sys` 0.40.0 (the
   version in `Cargo.lock`) compiles SQLite with `-DSQLITE_ENABLE_FTS5`. Its
-  bundled SQLite (3.50.4) includes the `trigram` tokenizer. No code in the
+  bundled SQLite (3.54.1) includes the `trigram` tokenizer. No code in the
   project uses FTS5 yet. H4 adds a unit test that creates a `trigram` FTS5
   table, so a future dependency change that drops it fails a test instead
   of failing in production.

@@ -104,6 +104,11 @@ allow = [
     "ISC",
     "CC0-1.0",
     "Zlib",
+    # `blessing` is SQLite's public-domain release notice; `WTFPL` covers
+    # libtomcrypt in the bundled SQLCipher source. Both are
+    # public-domain-equivalent and impose no conditions.
+    "blessing",
+    "WTFPL",
 ]
 # The confidence threshold for detecting a license from license text.
 # The higher the value, the more closely the license text must be to the
