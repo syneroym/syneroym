@@ -87,7 +87,6 @@ describe("a search hit's actions", () => {
       ownerDid: "did:key:zListingOwner",
       shopAddress: "did:key:zShop",
       intentId: "int_1",
-      canAgreeAsListed: true,
     });
   });
 });

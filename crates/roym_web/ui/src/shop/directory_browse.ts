@@ -29,8 +29,8 @@ export interface DirectoryBrowseOptions {
 }
 
 export interface DirectoryBrowseView {
-  /// Runs page 1 for the text and the source the view was made with.
-  search(text: string | undefined): Promise<void>;
+  /// Runs a first page with the filters already chosen and `text`.
+  setText(text: string | undefined): Promise<void>;
 }
 
 function emptyPage(): ShownPage {
@@ -100,9 +100,9 @@ export function createDirectoryBrowse(options: DirectoryBrowseOptions): Director
   };
 
   return {
-    search(text) {
+    setText(text) {
       page = emptyPage();
-      query = { thumbnails: true, page: { size: PAGE_SIZE }, text };
+      query = { ...query, text, page: { size: PAGE_SIZE } };
       return run(query);
     },
   };

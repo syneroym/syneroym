@@ -285,10 +285,13 @@ function buildSearch(
   const browsePanel = document.createElement("div");
   const browseResults = document.createElement("div");
   browseHost.append(browsePanel, browseResults);
+  let browseView: { setText(text: string | undefined): Promise<void> } | null = null;
+  let browseSource = "";
 
   const startBrowse = async (source: string, text: string | undefined) => {
     const { createDirectoryBrowse } = await import("../shop/directory_browse");
-    const view = createDirectoryBrowse({
+    browseSource = source;
+    browseView = createDirectoryBrowse({
       source,
       panel: browsePanel,
       results: browseResults,
@@ -307,7 +310,7 @@ function buildSearch(
         card.appendChild(membershipLine(sourceEntry, hit));
       },
     });
-    await view.search(text);
+    await browseView.setText(text);
   };
 
   const setMode = () => {
@@ -322,12 +325,22 @@ function buildSearch(
 
   mode.onchange = () => {
     setMode();
-    if (mode.value !== "") void startBrowse(mode.value, textInput.value.trim() || undefined);
+    if (mode.value !== "") {
+      void startBrowse(mode.value, textInput.value.trim() || undefined);
+    } else {
+      browseView = null;
+      browseSource = "";
+    }
   };
 
   goBtn.onclick = async () => {
     if (mode.value !== "") {
-      await startBrowse(mode.value, textInput.value.trim() || undefined);
+      const text = textInput.value.trim() || undefined;
+      if (browseView !== null && browseSource === mode.value) {
+        await browseView.setText(text);
+      } else {
+        await startBrowse(mode.value, text);
+      }
       return;
     }
     results.replaceChildren();
@@ -494,7 +507,6 @@ function shopButtons(hit: MergedHit): HTMLElement[] {
       ownerDid: hit.issuer,
       shopAddress: hit.shop_address!,
       intentId: hit.intent_id,
-      canAgreeAsListed: hit.can_agree_as_listed,
     });
   };
   return [openShop, open];

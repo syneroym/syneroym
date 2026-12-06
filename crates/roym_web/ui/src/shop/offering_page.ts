@@ -212,7 +212,9 @@ async function load(
   return {
     envelope: resolved.envelope,
     payload,
-    canAgreeAsListed: state.canAgreeAsListed ?? verdict.can_agree_as_listed,
+    // A caller's value describes the version it held; this page shows the
+    // version it just loaded, so only that version's verdict counts.
+    canAgreeAsListed: verdict.can_agree_as_listed,
   };
 }
 

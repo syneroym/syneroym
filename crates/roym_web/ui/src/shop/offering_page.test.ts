@@ -206,6 +206,25 @@ describe("the offering page", () => {
     expect(host.querySelector(".shop-offering-agree")).toBeNull();
   });
 
+  it("uses the loaded version's verdict when opened by id", async () => {
+    const payload = offerPayload({
+      price: { currency: "INR", model: "fixed", amount_minor: 120_000, tax_included: false },
+    });
+    stubRpc({
+      "directory.shop-call": (params) => {
+        if ((params as { method: string }).method === "shop.resolve") {
+          return { envelope: envelopeFor(payload) };
+        }
+        throw new Error("unexpected call");
+      },
+      "intent.verify": () => verify(payload, false),
+    });
+    const host = document.createElement("div");
+    await renderOfferingPage(host, { ...WITH_ID, canAgreeAsListed: true }, () => {});
+    expect(host.querySelector(".shop-offering-ask")).not.toBeNull();
+    expect(host.querySelector(".shop-offering-agree")).toBeNull();
+  });
+
   it("draws no variant amount when the offering has no price", async () => {
     const payload = offerPayload({
       variants: [

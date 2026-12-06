@@ -90,6 +90,46 @@ describe("directory browse", () => {
     );
   });
 
+  it("keeps the chosen facets when Search runs in one directory", async () => {
+    const queries: Array<Record<string, unknown>> = [];
+    stubRpc({
+      "directory.sources": () => ({ sources: [{ did: SOURCE, label: "Canned Guild" }] }),
+      "directory.browse-source": (params) => {
+        const query = (params as { query: Record<string, unknown> }).query;
+        queries.push(query);
+        const result = resultFor("int_1");
+        const answer = answerFor([result]);
+        answer.facets = {
+          categories: [],
+          attributes: [{ code: "size", values: [{ code: "m", count: 1 }] }],
+        };
+        return { answer, checks: [checkFor("int_1")] };
+      },
+    });
+    const host = document.createElement("div");
+    await openBrowse(host);
+    const facet = host.querySelector<HTMLInputElement>(
+      '.shop-facet input[data-code="size"][data-value="m"]',
+    )!;
+    facet.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    facet.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() =>
+      expect(queries[queries.length - 1]?.["attributes"]).toEqual([
+        { op: "in", code: "size", values: ["m"] },
+      ]),
+    );
+    const search = host.querySelector<HTMLInputElement>(".search-text-input")!;
+    await vi.waitFor(() =>
+      expect(host.querySelector<HTMLButtonElement>("button.run-search")!.disabled).toBe(false),
+    );
+    search.value = "kurta";
+    host.querySelector<HTMLButtonElement>("button.run-search")!.click();
+    await vi.waitFor(() => expect(queries[queries.length - 1]?.["text"]).toBe("kurta"));
+    expect(queries[queries.length - 1]?.["attributes"]).toEqual([
+      { op: "in", code: "size", values: ["m"] },
+    ]);
+  });
+
   it("makes no call while typing until Search is pressed", async () => {
     const calls = stubDirectory();
     const host = document.createElement("div");
