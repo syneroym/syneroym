@@ -114,6 +114,12 @@ export function buildEditor(
     };
   }
 
+  for (const control of [svcIncludes, svcExcludes, svcPrereq]) {
+    control.addEventListener("input", () => {
+      for (const row of translationRows) row.extras.refreshLists();
+    });
+  }
+
   // --- translations ---
   const translationsWrap = document.createElement("div");
   translationsWrap.className = "listing-translations";
