@@ -162,6 +162,13 @@ describe("loading a saved offering", () => {
     expect(params.links).toEqual(form.links);
   });
 
+  it("editing a loaded variant label keeps its id", () => {
+    const form = listingFormFromPayload(payloadOf(buildSetListingParams(fullForm())))!;
+    form.variants![0].label = "Size Medium";
+    const variants = buildSetListingParams(form).variants as Array<Record<string, unknown>>;
+    expect(variants[0].variant_id).toBe("size-m");
+  });
+
   it("reads the offering named by intent.get", async () => {
     const params = buildSetListingParams(fullForm());
     stubRpc({

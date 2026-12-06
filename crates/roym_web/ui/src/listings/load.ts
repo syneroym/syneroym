@@ -2,6 +2,7 @@
 // links and translations a deal may name.
 
 import { minorToDecimal, currencyMinorExponent } from "../money";
+import { t } from "../i18n/i18n";
 import { ONE_SHOT_REF, SCHEDULING_REF, type ExtensionRef } from "../extensions/registry";
 import { call } from "../rpc";
 import type {
