@@ -503,3 +503,23 @@ Reviewed at `97d65d4c` (PR #417, draft). The fix round is `a977c62e` (R19), `036
 ### Counts
 
 R19 to R26: fixed and confirmed (R25 accepted as the owner's close-out decision). New: 0 blocker, 1 major (R27), 1 minor (R28). **2 open.** Fix round 2 (2026-12-06, DeepSeek V4.1 Flash): R27 and R28 fixed, **0 open**.
+
+## Code review round 3 (D5b, confirm) — Claude Opus 5.5, 2026-12-06
+
+Reviewed at `feb6fc19` (PR #417, draft): the fix commits `34bab050` (R27) and `dd258da0` (R28), and the docs commit `feb6fc19`. Checkout: the main checkout, not a worktree; `git pull` said "Already up to date".
+
+**CI.** `gh pr checks 417` at `feb6fc19`: every job passes (CI Pipeline, "Lints, licenses & checks", "Playwright E2E", "Test 1/6" to "Test 6/6", CLA). Benchmarks and coverage are skipped, as on every PR.
+
+**Targeted runs.** `TZ=UTC npx vitest run`: 1,036 tests in 102 files pass, which matches status.md. `npx tsc --noEmit` is clean. `npx vite build` into a temporary folder (`gzip -9`): main script 86,180, `listings` 13,289, `load` 5,754, `shop` 4,129, `results_list` 3,637, `link_from_listing` 888, `directory_browse` 718 and `link` 509 bytes; the Hindi catalog is 22,211. Every number matches task.md section 1 and the shop deviation.
+
+### Fixed items checked
+
+- **R27.** `offering_page.ts` no longer imports `link_from_listing` at the top; the button's click handler loads it with `import()`. In the built files, `shop` imports only `index`, `link` and `results_list`; `load` is imported only by `listings` and `link_from_listing`. A shop visit is 4,129 + 3,637 + 509 = 8,275 bytes, under the 12 KB limit, and task.md and the shop deviation now count the whole visit, as D5a did. The new test "loads the link panel only when its button is pressed" finds no `intent.list` call before the tap and one after it.
+- **R28.** `asListedSection.reset()` sets the section back to its new-form values and runs `populateDefaults` again; `clear()` calls it after `fillForm`, so the reset wins over the blank form's empty texts. The "New listing" test stubs `deal.defaults-get` and finds the three default texts and 2 hours after the button.
+- **Rules in the fix commits.** No planning id in an added code line or test name; no new comment; no file over 800 lines.
+
+One point is noted and not raised as a finding. If the link panel's chunk fails to load (the network drops), the `import()` rejects and the button stays disabled with no message. The Shop and Listings tabs load their chunks the same way, so this is the Hub's general lazy-load behaviour, not something D5b adds.
+
+### Counts
+
+0 blocker, 0 major, 0 minor new. R19 to R28 are fixed and confirmed (R25 accepted as the owner's close-out decision). **0 open.**
