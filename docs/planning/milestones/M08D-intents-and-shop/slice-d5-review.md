@@ -375,3 +375,18 @@ Reviewed at `45b3455b` (PR #416, draft). The fix round is 9 commits after `e63e2
   *Failure case:* On a slow CI runner the filtered answer takes longer than the click; the story fails at `expect(value).toContain('Size M')`.
   *Fix:* Wait for the filtered page before the click: for example, give a result card a `data-variant-ids` attribute (from `check.variant_ids`) and wait for `card` to have `data-variant-ids="size-m"`, or wait for the request to `directory.shop-browse` with the size filter to finish (`page.waitForResponse`) before clicking.
   *Status:* Fixed (e0677934). A result card carries `data-variant-ids` from its check, and the Ask step waits for `size-m` on the card before it clicks. `shop.test.ts` asserts the attribute after a size filter, and `mise run demo` passed 17 stories. Proof: with the attribute removed, the shop test fails; with it, the story waits for the filtered card.
+
+## Code review round 3 (D5a, confirm) — Claude Opus 5.5, 2026-12-06
+
+Reviewed at `accda03d`: the fix commits `378d650f` (R16, R17) and `e0677934` (R18). CI at `accda03d` is green: CI Pipeline, Lints, Playwright E2E (which runs the demo stories), Test 1/6 to 6/6 and CLA pass; Benchmarks and Coverage are skipped. `TZ=UTC npx vitest run` in `crates/roym_web/ui` passes 1,017 tests in 100 files, which matches status.md. The three changed test files (`offering_page.test.ts`, `directory_browse.test.ts`, `shop.test.ts`) pass 30 tests.
+
+### Checked and correct
+
+- **R16.** The link branch of `load` in `offering_page.ts` returns only `verdict.can_agree_as_listed`, the verdict of the version it just loaded. `shopButtons` in `directory.ts` no longer passes the hit's value. The envelope branch still prefers the caller's value, and that is correct: there the caller's value and the page describe the same envelope (`openResult` in `directory_browse.ts` and `openOffering` in `shop.ts` pass both together). No other caller passes `canAgreeAsListed` without an envelope.
+- **R17.** `buildSearch` keeps one view and its source. Search calls `setText` on that view when the source is unchanged, and makes a new view only for a new source. A source change, or a switch back to the directory search, drops the old view. `setText` keeps the current query, sets the text and goes back to the first page (no old cursor), and `run` still forces `thumbnails` and the page size.
+- **R18.** `resultCard` sets `data-variant-ids` from `check.variant_ids`, joined with commas (empty when the check names none). Story 70 waits for the card to have `data-variant-ids="size-m"` before it clicks Ask, so it clicks only the filtered card. Playwright E2E passes in CI.
+- **Rules in the fix commits.** No planning id in an added code line or test name; the one new comment says why, and cites no rule; no new import breaks the import rules.
+
+### Counts
+
+0 blocker, 0 major, 0 minor new. R1 to R14 and R16 to R18 are fixed; R15 is rejected, and the rejection is accepted. **0 open.**
