@@ -107,22 +107,18 @@ pub(super) fn install_watchdog(
 /// Installs the watchdog for the duration of `run`, then clears it. Used where
 /// a transaction holds the connection's shared borrow for the whole block:
 /// hook registration needs `&mut Connection`, so a `ProgressGuard` cannot stay
-/// alive across `Connection::transaction`. The handler is cleared on both the
-/// success and error paths; on unwind the connection is dropped with its owner
-/// (the writer thread owns it outright, and the pool discards a panicked
-/// `interact` connection).
+/// alive across `Connection::transaction`. The guard clears the handler on
+/// every exit, including unwind.
 pub(super) fn with_watchdog<R>(
     conn: &mut Connection,
     enabled: bool,
-    run: impl FnOnce(&mut Connection) -> R,
+    run: impl FnOnce(&mut Connection) -> Result<R, host_store::DataLayerError>,
 ) -> Result<R, host_store::DataLayerError> {
     if !enabled {
-        return Ok(run(conn));
+        return run(conn);
     }
-    conn.progress_handler(FDAE_MAX_VM_OPS, Some(|| true)).map_err(map_rusqlite_error)?;
-    let result = run(conn);
-    let _ = conn.progress_handler(0, None::<fn() -> bool>);
-    Ok(result)
+    let guard = install_watchdog(conn)?;
+    run(&mut *guard.conn)
 }
 
 /// Returns `(clause, params)` = RLS ∧ each compiled caveat's `where`. RLS

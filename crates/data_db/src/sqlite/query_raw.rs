@@ -150,10 +150,10 @@ pub(super) fn do_query_raw(
 ) -> Result<host_store::RawQueryResult, host_store::DataLayerError> {
     let bound: Vec<SqlValue> = params.iter().map(wit_to_rusqlite_value).collect();
 
-    conn.authorizer(Some(deny_query_raw_escapes)).map_err(map_rusqlite_error)?;
-    conn.progress_handler(QUERY_RAW_MAX_VM_OPS, Some(|| true)).map_err(map_rusqlite_error)?;
-    let conn = QueryRawGuard { conn };
-    run_query_raw(&conn, "query-raw", sql, &bound)
+    let guard = QueryRawGuard { conn };
+    guard.conn.authorizer(Some(deny_query_raw_escapes)).map_err(map_rusqlite_error)?;
+    guard.conn.progress_handler(QUERY_RAW_MAX_VM_OPS, Some(|| true)).map_err(map_rusqlite_error)?;
+    run_query_raw(&guard, "query-raw", sql, &bound)
 }
 
 pub(super) fn run_query_raw(

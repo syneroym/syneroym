@@ -238,7 +238,7 @@ pub(super) fn do_delete_many(
 
         tx.commit().map_err(map_rusqlite_error)?;
         Ok(rowids.len() as u64)
-    })?
+    })
 }
 
 pub(super) fn do_batch_mutate(
@@ -301,7 +301,7 @@ pub(super) fn do_batch_mutate(
         }
         tx.commit().map_err(map_rusqlite_error)?;
         Ok(())
-    })?
+    })
 }
 
 pub(super) fn do_create(
@@ -332,7 +332,7 @@ pub(super) fn do_create(
         }
         tx.commit().map_err(map_rusqlite_error)?;
         Ok(None)
-    })?
+    })
 }
 
 /// The unsieved create-vs-update probe: decides *which* rule applies
@@ -553,7 +553,7 @@ pub(super) fn do_authorized_put(
             do_put(&tx, collection, value, creator_id)?;
         }
         tx.commit().map_err(map_rusqlite_error)
-    })?
+    })
 }
 
 /// Transaction wrapper for a `patch`. Every write and its index rows commit
@@ -576,7 +576,7 @@ pub(super) fn do_authorized_patch(
             do_patch(&tx, collection, id, patch_json)?;
         }
         tx.commit().map_err(map_rusqlite_error)
-    })?
+    })
 }
 
 /// Transaction wrapper for a `delete`. Every write and its index rows commit
@@ -599,5 +599,5 @@ pub(super) fn do_authorized_delete(
             do_delete(&tx, collection, id)?;
         }
         tx.commit().map_err(map_rusqlite_error)
-    })?
+    })
 }
