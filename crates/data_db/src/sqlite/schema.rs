@@ -1,4 +1,4 @@
-use std::{collections::HashSet, sync::LazyLock};
+use std::{collections::HashSet, ops::Deref, sync::LazyLock};
 
 use regex::Regex;
 use rusqlite::{
@@ -142,7 +142,15 @@ fn deny_vault_access(ctx: AuthContext<'_>) -> Authorization {
 
 /// Clears the authorizer when dropped, so the writer connection's own
 /// statements (vault writes included) are never checked by it.
-struct DdlAuthorizer<'c>(&'c Connection);
+struct DdlAuthorizer<'c>(&'c mut Connection);
+
+impl Deref for DdlAuthorizer<'_> {
+    type Target = Connection;
+
+    fn deref(&self) -> &Self::Target {
+        self.0
+    }
+}
 
 impl Drop for DdlAuthorizer<'_> {
     fn drop(&mut self) {
@@ -151,11 +159,11 @@ impl Drop for DdlAuthorizer<'_> {
 }
 
 pub(super) fn do_execute_ddl(
-    conn: &Connection,
+    conn: &mut Connection,
     sql: &str,
 ) -> Result<(), host_store::DataLayerError> {
     conn.authorizer(Some(deny_vault_access)).map_err(map_rusqlite_error)?;
-    let _authorizer = DdlAuthorizer(conn);
+    let conn = DdlAuthorizer(conn);
     // Syntax-check first via a plain `prepare` (compiles without stepping the
     // statement, so nothing is mutated), then run the real statement(s).
     // NOTE: only the leading statement of a multi-statement `sql` is checked

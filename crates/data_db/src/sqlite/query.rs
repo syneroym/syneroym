@@ -17,7 +17,7 @@ use crate::{aggregate, errors::map_rusqlite_error, filter, host_store, text_matc
 /// self-contained `WHERE` -- no separate `id = ?1` alongside it, which would
 /// double-bind the id.
 pub(super) fn do_get(
-    conn: &Connection,
+    conn: &mut Connection,
     collection: &str,
     id: &str,
     sieve: Option<&CompiledSieve>,
@@ -38,7 +38,7 @@ pub(super) fn do_get(
                     read_record_row,
                 ),
                 Some(s) => {
-                    let _watchdog = install_watchdog(conn)?;
+                    let conn = install_watchdog(&mut *conn)?;
                     let (clause, sieve_params) = merge_sieve(s)?;
                     conn.query_row(
                         &format!(
@@ -138,7 +138,7 @@ pub(crate) fn query_sql(
 }
 
 pub(super) fn do_query(
-    conn: &Connection,
+    conn: &mut Connection,
     collection: &str,
     opts: &host_store::QueryOptions,
     sieve: Option<&CompiledSieve>,
@@ -174,10 +174,24 @@ pub(super) fn do_query(
         None
     };
 
-    let _watchdog = if sieve.is_some() { Some(install_watchdog(conn)?) } else { None };
+    let cursor = opts.cursor.as_deref();
+    if sieve.is_some() {
+        let watchdog = install_watchdog(conn)?;
+        run_query_page(&watchdog, collection, sieve_data, compiled.as_ref(), cursor, limit)
+    } else {
+        run_query_page(conn, collection, sieve_data, compiled.as_ref(), cursor, limit)
+    }
+}
 
-    let (sql, bound_params) =
-        query_sql(collection, sieve_data, compiled.as_ref(), opts.cursor.as_deref(), limit);
+fn run_query_page(
+    conn: &Connection,
+    collection: &str,
+    sieve_data: Option<(String, Vec<SqlValue>)>,
+    compiled: Option<&filter::CompiledFilter>,
+    cursor: Option<&str>,
+    limit: u32,
+) -> Result<host_store::QueryResult, host_store::DataLayerError> {
+    let (sql, bound_params) = query_sql(collection, sieve_data, compiled, cursor, limit);
 
     let mut stmt = conn.prepare(&sql).map_err(map_rusqlite_error)?;
     let mut records = stmt
@@ -210,7 +224,7 @@ pub(super) fn do_query(
 /// (possibly the `deny_all` `0=1`) is a self-contained `id`-bound predicate
 /// (`Mode::PointInTime`), same shape as `do_get`'s sieve branch.
 pub(super) fn do_check_access(
-    conn: &Connection,
+    conn: &mut Connection,
     collection: &str,
     id: &str,
     sieve: Option<&CompiledSieve>,
@@ -229,7 +243,7 @@ pub(super) fn do_check_access(
                 |row| row.get::<_, bool>(0),
             ),
             Some(s) => {
-                let _watchdog = install_watchdog(conn)?;
+                let conn = install_watchdog(&mut *conn)?;
                 let (clause, sieve_params) = merge_sieve(s)?;
                 conn.query_row(
                     &format!("SELECT EXISTS(SELECT 1 FROM {collection} WHERE {clause})"),
@@ -307,7 +321,7 @@ pub(super) fn do_list_collections(
 /// would-be-denied row's contribution the same way a masked field can leak
 /// through `SUM`/`AVG`.
 pub(super) fn do_aggregate(
-    conn: &Connection,
+    conn: &mut Connection,
     collection: &str,
     pipeline_json: &str,
     sieve: Option<&CompiledSieve>,
@@ -329,6 +343,6 @@ pub(super) fn do_aggregate(
 
     let compiled = aggregate::compile(collection, pipeline_json, sieve_arg)?;
     conn.progress_handler(QUERY_RAW_MAX_VM_OPS, Some(|| true)).map_err(map_rusqlite_error)?;
-    let _guard = QueryRawGuard { conn };
-    run_query_raw(conn, "aggregate", &compiled.sql, &compiled.params)
+    let conn = QueryRawGuard { conn };
+    run_query_raw(&conn, "aggregate", &compiled.sql, &compiled.params)
 }

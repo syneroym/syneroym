@@ -10,7 +10,7 @@ use super::{
     query_raw::map_query_raw_step_error,
     schema::{RECORD_COLUMNS, validate_identifier},
     sieve::{
-        ModeAOutcome, emit_mode_a_execution_trace, emit_mode_b_trace, install_watchdog, merge_sieve,
+        ModeAOutcome, emit_mode_a_execution_trace, emit_mode_b_trace, merge_sieve, with_watchdog,
     },
     text_index,
 };
@@ -216,29 +216,29 @@ pub(super) fn do_delete_many(
         format!("WHERE {}", where_clauses.join(" AND "))
     };
 
-    let tx = conn.transaction().map_err(map_rusqlite_error)?;
-    let watchdog = if sieve.is_some() { Some(install_watchdog(&tx)?) } else { None };
+    with_watchdog(conn, sieve.is_some(), |conn| {
+        let tx = conn.transaction().map_err(map_rusqlite_error)?;
 
-    let rowids: Vec<i64> = {
-        let sql = format!("DELETE FROM {collection} {where_sql} RETURNING rowid");
-        let mut stmt = tx.prepare(&sql).map_err(map_query_raw_step_error)?;
-        let rows = stmt
-            .query_map(rusqlite::params_from_iter(bound_params.iter()), |row| row.get(0))
-            .map_err(map_query_raw_step_error)?;
-        let mut collected = Vec::new();
-        for r in rows {
-            collected.push(r.map_err(map_query_raw_step_error)?);
+        let rowids: Vec<i64> = {
+            let sql = format!("DELETE FROM {collection} {where_sql} RETURNING rowid");
+            let mut stmt = tx.prepare(&sql).map_err(map_query_raw_step_error)?;
+            let rows = stmt
+                .query_map(rusqlite::params_from_iter(bound_params.iter()), |row| row.get(0))
+                .map_err(map_query_raw_step_error)?;
+            let mut collected = Vec::new();
+            for r in rows {
+                collected.push(r.map_err(map_query_raw_step_error)?);
+            }
+            collected
+        };
+
+        if !fields.is_empty() && !rowids.is_empty() {
+            text_index::remove_rows(&tx, collection, &rowids)?;
         }
-        collected
-    };
 
-    if !fields.is_empty() && !rowids.is_empty() {
-        text_index::remove_rows(&tx, collection, &rowids)?;
-    }
-
-    drop(watchdog);
-    tx.commit().map_err(map_rusqlite_error)?;
-    Ok(rowids.len() as u64)
+        tx.commit().map_err(map_rusqlite_error)?;
+        Ok(rowids.len() as u64)
+    })?
 }
 
 pub(super) fn do_batch_mutate(
@@ -254,49 +254,54 @@ pub(super) fn do_batch_mutate(
             "batch exceeds MAX_BATCH_SIZE ({MAX_BATCH_SIZE})"
         )));
     }
-    let tx = conn.transaction().map_err(map_rusqlite_error)?;
-    for mutation in mutations {
-        match mutation {
-            host_store::Mutation::Put(value) => {
-                // Only probed under a sieve (decides the create-vs-update
-                // branch of the `USING`/`WITH CHECK` split below) --
-                // `authorize_and_mutate` ignores `require_pre_image` entirely
-                // on the policy-absent path, so there is nothing to gain
-                // from paying this query when `sieve` is `None`.
-                let existed =
-                    if sieve.is_some() { row_exists(&tx, collection, &value.id)? } else { false };
-                authorize_and_mutate(
-                    &tx,
-                    collection,
-                    &value.id,
-                    sieve,
-                    existed,
-                    true,
-                    false,
-                    |c| do_put(c, collection, value, creator_id),
-                )?;
-            }
-            host_store::Mutation::Patch(patch_mutation) => {
-                authorize_and_mutate(
-                    &tx,
-                    collection,
-                    &patch_mutation.id,
-                    sieve,
-                    true,
-                    true,
-                    false,
-                    |c| do_patch(c, collection, &patch_mutation.id, &patch_mutation.patch_json),
-                )?;
-            }
-            host_store::Mutation::Delete(id) => {
-                authorize_and_mutate(&tx, collection, id, sieve, true, false, false, |c| {
-                    do_delete(c, collection, id)
-                })?;
+    with_watchdog(conn, sieve.is_some(), |conn| {
+        let tx = conn.transaction().map_err(map_rusqlite_error)?;
+        for mutation in mutations {
+            match mutation {
+                host_store::Mutation::Put(value) => {
+                    // Only probed under a sieve (decides the create-vs-update
+                    // branch of the `USING`/`WITH CHECK` split below) --
+                    // `authorize_and_mutate` ignores `require_pre_image` entirely
+                    // on the policy-absent path, so there is nothing to gain
+                    // from paying this query when `sieve` is `None`.
+                    let existed = if sieve.is_some() {
+                        row_exists(&tx, collection, &value.id)?
+                    } else {
+                        false
+                    };
+                    authorize_and_mutate(
+                        &tx,
+                        collection,
+                        &value.id,
+                        sieve,
+                        existed,
+                        true,
+                        false,
+                        |c| do_put(c, collection, value, creator_id),
+                    )?;
+                }
+                host_store::Mutation::Patch(patch_mutation) => {
+                    authorize_and_mutate(
+                        &tx,
+                        collection,
+                        &patch_mutation.id,
+                        sieve,
+                        true,
+                        true,
+                        false,
+                        |c| do_patch(c, collection, &patch_mutation.id, &patch_mutation.patch_json),
+                    )?;
+                }
+                host_store::Mutation::Delete(id) => {
+                    authorize_and_mutate(&tx, collection, id, sieve, true, false, false, |c| {
+                        do_delete(c, collection, id)
+                    })?;
+                }
             }
         }
-    }
-    tx.commit().map_err(map_rusqlite_error)?;
-    Ok(())
+        tx.commit().map_err(map_rusqlite_error)?;
+        Ok(())
+    })?
 }
 
 pub(super) fn do_create(
@@ -312,20 +317,22 @@ pub(super) fn do_create(
             "batch exceeds MAX_BATCH_SIZE ({MAX_BATCH_SIZE})"
         )));
     }
-    let tx = conn.transaction().map_err(map_rusqlite_error)?;
-    for value in values {
-        if row_exists(&tx, collection, &value.id)? {
-            // Dropping `tx` rolls back every row created above.
-            return Ok(Some(value.id.clone()));
+    with_watchdog(conn, sieve.is_some(), |conn| {
+        let tx = conn.transaction().map_err(map_rusqlite_error)?;
+        for value in values {
+            if row_exists(&tx, collection, &value.id)? {
+                // Dropping `tx` rolls back every row created above.
+                return Ok(Some(value.id.clone()));
+            }
+            // The same arguments `do_batch_mutate` passes for a `Put` whose
+            // row did not exist.
+            authorize_and_mutate(&tx, collection, &value.id, sieve, false, true, false, |c| {
+                do_put(c, collection, value, creator_id)
+            })?;
         }
-        // The same arguments `do_batch_mutate` passes for a `Put` whose
-        // row did not exist.
-        authorize_and_mutate(&tx, collection, &value.id, sieve, false, true, false, |c| {
-            do_put(c, collection, value, creator_id)
-        })?;
-    }
-    tx.commit().map_err(map_rusqlite_error)?;
-    Ok(None)
+        tx.commit().map_err(map_rusqlite_error)?;
+        Ok(None)
+    })?
 }
 
 /// The unsieved create-vs-update probe: decides *which* rule applies
@@ -420,7 +427,6 @@ fn row_reachable(
     trace_allows: bool,
 ) -> Result<bool, host_store::DataLayerError> {
     let outcome: Result<rusqlite::Result<bool>, host_store::DataLayerError> = (|| {
-        let _watchdog = install_watchdog(conn)?;
         let (clause, mut params) = merge_sieve(sieve)?;
         params.push(SqlValue::Text(id.to_string()));
         Ok(conn.query_row(
@@ -529,16 +535,25 @@ pub(super) fn do_authorized_put(
     sieve: Option<&CompiledSieve>,
 ) -> Result<(), host_store::DataLayerError> {
     validate_identifier(collection)?;
-    let tx = conn.transaction().map_err(map_rusqlite_error)?;
-    if let Some(sieve) = sieve {
-        let existed = row_exists(&tx, collection, &value.id)?;
-        authorize_and_mutate(&tx, collection, &value.id, Some(sieve), existed, true, true, |c| {
-            do_put(c, collection, value, creator_id)
-        })?;
-    } else {
-        do_put(&tx, collection, value, creator_id)?;
-    }
-    tx.commit().map_err(map_rusqlite_error)
+    with_watchdog(conn, sieve.is_some(), |conn| {
+        let tx = conn.transaction().map_err(map_rusqlite_error)?;
+        if let Some(sieve) = sieve {
+            let existed = row_exists(&tx, collection, &value.id)?;
+            authorize_and_mutate(
+                &tx,
+                collection,
+                &value.id,
+                Some(sieve),
+                existed,
+                true,
+                true,
+                |c| do_put(c, collection, value, creator_id),
+            )?;
+        } else {
+            do_put(&tx, collection, value, creator_id)?;
+        }
+        tx.commit().map_err(map_rusqlite_error)
+    })?
 }
 
 /// Transaction wrapper for a `patch`. Every write and its index rows commit
@@ -551,15 +566,17 @@ pub(super) fn do_authorized_patch(
     sieve: Option<&CompiledSieve>,
 ) -> Result<(), host_store::DataLayerError> {
     validate_identifier(collection)?;
-    let tx = conn.transaction().map_err(map_rusqlite_error)?;
-    if let Some(sieve) = sieve {
-        authorize_and_mutate(&tx, collection, id, Some(sieve), true, true, true, |c| {
-            do_patch(c, collection, id, patch_json)
-        })?;
-    } else {
-        do_patch(&tx, collection, id, patch_json)?;
-    }
-    tx.commit().map_err(map_rusqlite_error)
+    with_watchdog(conn, sieve.is_some(), |conn| {
+        let tx = conn.transaction().map_err(map_rusqlite_error)?;
+        if let Some(sieve) = sieve {
+            authorize_and_mutate(&tx, collection, id, Some(sieve), true, true, true, |c| {
+                do_patch(c, collection, id, patch_json)
+            })?;
+        } else {
+            do_patch(&tx, collection, id, patch_json)?;
+        }
+        tx.commit().map_err(map_rusqlite_error)
+    })?
 }
 
 /// Transaction wrapper for a `delete`. Every write and its index rows commit
@@ -572,13 +589,15 @@ pub(super) fn do_authorized_delete(
     sieve: Option<&CompiledSieve>,
 ) -> Result<(), host_store::DataLayerError> {
     validate_identifier(collection)?;
-    let tx = conn.transaction().map_err(map_rusqlite_error)?;
-    if let Some(sieve) = sieve {
-        authorize_and_mutate(&tx, collection, id, Some(sieve), true, false, true, |c| {
-            do_delete(c, collection, id)
-        })?;
-    } else {
-        do_delete(&tx, collection, id)?;
-    }
-    tx.commit().map_err(map_rusqlite_error)
+    with_watchdog(conn, sieve.is_some(), |conn| {
+        let tx = conn.transaction().map_err(map_rusqlite_error)?;
+        if let Some(sieve) = sieve {
+            authorize_and_mutate(&tx, collection, id, Some(sieve), true, false, true, |c| {
+                do_delete(c, collection, id)
+            })?;
+        } else {
+            do_delete(&tx, collection, id)?;
+        }
+        tx.commit().map_err(map_rusqlite_error)
+    })?
 }
