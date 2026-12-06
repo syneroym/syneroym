@@ -13,7 +13,7 @@ use syneroym_roym_core::{
 use crate::{
     SourceReport,
     gather::{Source, SourceOutcome},
-    merge::Row,
+    merge::{HitPrice, Row},
 };
 
 /// Membership evidence collected from a verified search hit for retention.
@@ -140,6 +140,12 @@ fn build_verified_row(
     let can_agree_as_listed = as_listed_ready(&payload).is_ok();
     let shop_address = payload.shop_address.clone();
     let thumb_hash = payload.images.first().map(|image| image.thumb_hash.clone());
+    let price = payload.price.as_ref().map(|price| HitPrice {
+        currency: price.currency.clone(),
+        model: price.model,
+        amount_minor: price.amount_minor,
+    });
+    let unit = payload.product.as_ref().map(|product| product.unit.clone());
     envelopes_by_record_id.insert(record_id.clone(), hit.envelope.clone());
     evidence.push(HeldEvidence {
         source: source.did.clone(),
@@ -170,6 +176,8 @@ fn build_verified_row(
         can_agree_as_listed,
         shop_address,
         thumb_hash,
+        price,
+        unit,
     })
 }
 

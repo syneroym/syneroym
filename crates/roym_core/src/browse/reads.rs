@@ -26,6 +26,7 @@ pub fn reads(query: &BrowseQuery, taxonomy: &Taxonomy) -> Reads {
     let results = and(query_clauses(query, taxonomy));
     let facets = needs_facet_read(query, taxonomy).then(|| {
         let mut clauses = Vec::new();
+        clauses.extend(intent_ids_clause(query));
         if let Some(category) = &query.category {
             let widen = taxonomy.group_of(category).is_some();
             clauses.push(category_clause(taxonomy, category, widen));
@@ -35,6 +36,7 @@ pub fn reads(query: &BrowseQuery, taxonomy: &Taxonomy) -> Reads {
     });
     let other_currency = query.price.as_ref().map(|price| {
         let mut clauses = Vec::new();
+        clauses.extend(intent_ids_clause(query));
         if let Some(category) = &query.category {
             clauses.push(category_clause(taxonomy, category, false));
         }
@@ -47,12 +49,19 @@ pub fn reads(query: &BrowseQuery, taxonomy: &Taxonomy) -> Reads {
 
 fn query_clauses(query: &BrowseQuery, taxonomy: &Taxonomy) -> Vec<Value> {
     let mut clauses = Vec::new();
+    clauses.extend(intent_ids_clause(query));
     if let Some(category) = &query.category {
         clauses.push(category_clause(taxonomy, category, false));
     }
     clauses.extend(attribute_clauses(&query.attributes));
     clauses.extend(query.price.as_ref().map(price_clauses).unwrap_or_default());
     clauses
+}
+
+/// The `intent_ids` filter: one `$in` clause over the id column. It matches
+/// the id alone, not the pair of issuer and id.
+fn intent_ids_clause(query: &BrowseQuery) -> Option<Value> {
+    (!query.intent_ids.is_empty()).then(|| json!({ "intent_id": { "$in": query.intent_ids } }))
 }
 
 /// A facet read is needed when the result read would drop rows a facet must

@@ -62,7 +62,9 @@
       "area_match": {
         "kind": "not-queried"
       },
+      "can_agree_as_listed": "boolean",
       "intent_id": "string",
+      "issuer": "string",
       "matches_query": "boolean",
       "membership": {
         "credential_record_id": "string",

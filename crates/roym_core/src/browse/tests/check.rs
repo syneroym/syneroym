@@ -46,8 +46,19 @@ fn a_valid_query_passes_with_every_field() {
         sort: BrowseSort::PriceAsc,
         page: PageRequest { size: Some(20), cursor: Some("price-asc.1000.int_x".to_string()) },
         thumbnails: true,
+        intent_ids: vec!["int_1".to_string()],
     };
     query.check().expect("every bound holds");
+}
+
+#[test]
+fn a_bad_intent_id_is_named_before_a_bad_category() {
+    let query = BrowseQuery {
+        intent_ids: vec!["not-an-id".to_string()],
+        category: Some("Clothing".to_string()),
+        ..BrowseQuery::default()
+    };
+    assert_eq!(fields(&query), "intent_ids");
 }
 
 #[test]

@@ -10,6 +10,11 @@
       "intent_id": "string",
       "issuer": "string",
       "lang": "string",
+      "price": {
+        "amount_minor": "number",
+        "currency": "string",
+        "model": "string"
+      },
       "record_id": "string",
       "revocation_status": "unknown",
       "shop_address": "string",
@@ -38,6 +43,7 @@
       "summary": "string",
       "title": "string",
       "translations": [],
+      "unit": "string",
       "verified": "boolean",
       "versions_differ": "boolean"
     }

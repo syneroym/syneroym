@@ -176,6 +176,7 @@ async function renderTabs(container: HTMLElement, did: string) {
     groups: renderGroups,
     listings: (host) => renderListings(host, did),
     directory: renderDirectory,
+    shop: (host, initial) => import("./screens/shop").then((m) => m.renderShop(host, initial)),
     memberships: renderMemberships,
     synorg: renderSynOrg,
     safety: renderSafety,

@@ -9,9 +9,8 @@ use syneroym_signed_record as signed_record;
 use crate::{
     deal::LocalText,
     image::ImageRef,
-    intent::{self, MAX_SHOP_ADDRESS_LEN},
+    intent::{self, MAX_SHOP_ADDRESS_LEN, is_intent_id},
     lang::LangTag,
-    link,
     record::{self, RECORD_STOREFRONT, VerifyOptions},
     verdict::RecordVerdict,
 };
@@ -27,8 +26,6 @@ pub const MAX_COLLECTIONS: usize = 16;
 pub const MAX_COLLECTION_NAME_LEN: usize = 64;
 pub const MAX_COLLECTION_INTENTS: usize = 32;
 pub const MAX_FEATURED: usize = 8;
-
-const INTENT_ID_PREFIX: &str = "int_";
 
 /// One person's shop. Subject: the owner's DID.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,7 +120,7 @@ impl StorefrontPayload {
 fn check_ids(ids: &[String]) -> Result<(), String> {
     let mut seen = HashSet::with_capacity(ids.len());
     for id in ids {
-        if !id.starts_with(INTENT_ID_PREFIX) || !link::is_record_id(id) {
+        if !is_intent_id(id) {
             return Err(format!("'{id}' is not an offering id"));
         }
         if !seen.insert(id) {

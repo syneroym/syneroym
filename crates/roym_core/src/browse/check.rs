@@ -4,6 +4,7 @@
 use syneroym_signed_record::decode_base64url;
 
 use crate::{
+    as_listed::as_listed_ready,
     browse::{
         BrowseItem, BrowseQuery, BrowseResult, ItemPrice, ResultCheck, Skip, Verdict, area_match,
         evaluate,
@@ -22,6 +23,7 @@ pub fn check_result(
     payload: &IntentPayload,
     issued_at_secs: u64,
     result: &BrowseResult,
+    issuer: Option<&str>,
 ) -> ResultCheck {
     let areas =
         payload.location.as_ref().map(|location| location.service_area.clone()).unwrap_or_default();
@@ -40,6 +42,7 @@ pub fn check_result(
     ResultCheck {
         verified: true,
         intent_id: payload.intent_id.clone(),
+        issuer: issuer.map(str::to_string),
         title: payload.title.clone(),
         price: payload.price.as_ref().map(|price| ItemPrice {
             currency: price.currency.clone(),
@@ -47,6 +50,7 @@ pub fn check_result(
         }),
         area_match: area_match(query.area.as_ref(), &areas).unwrap_or(AreaMatch::NoAreaStated),
         shop_address: payload.shop_address.clone(),
+        can_agree_as_listed: as_listed_ready(payload).is_ok(),
         matches_query,
         variant_ids,
         thumb_ok: thumb_ok(payload, result),

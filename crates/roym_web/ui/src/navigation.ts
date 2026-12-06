@@ -1,6 +1,18 @@
 export interface RequestPreFill {
   listingId?: string;
   categories?: string[];
+  description?: string;
+}
+
+export interface ShopTabState {
+  ownerDid: string;
+  shopAddress: string;
+  intentId?: string;
+  envelope?: string;
+  /// The node's verdict on "Agree as listed" for this version, when the
+  /// caller already holds it. A page loaded by id reads it from
+  /// `intent.verify`.
+  canAgreeAsListed?: boolean;
 }
 
 export interface MessagesInitialState {
@@ -15,6 +27,7 @@ export interface TabStateMap {
   groups: void;
   listings: void;
   directory: void;
+  shop: ShopTabState;
   memberships: void;
   synorg: void;
   safety: void;

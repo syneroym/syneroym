@@ -17,6 +17,7 @@ use crate::{
     extension::SCHEDULING_EXTENSION,
     image::{ImageRef, MAX_IMAGES},
     lang::LangTag,
+    link,
 };
 
 pub mod as_listed;
@@ -275,6 +276,12 @@ pub(crate) fn valid_token(s: &str, max: usize) -> bool {
     !s.is_empty() && s.len() <= max && s.chars().all(is_slug_char)
 }
 
+/// Whether `id` has the shape of an intent id: the `int_` prefix and the
+/// record-id character and length rules.
+pub(crate) fn is_intent_id(id: &str) -> bool {
+    id.starts_with(INTENT_ID_PREFIX) && link::is_record_id(id)
+}
+
 impl IntentPayload {
     pub fn validate(&self) -> Result<(), IntentError> {
         self.validate_common()?;
@@ -507,6 +514,11 @@ pub struct IntentVerdict {
     /// when `verified` is `false`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub supersedes: Option<String>,
+    /// Whether the offering can be agreed as listed, computed with the same
+    /// rule the check of a listed offering uses. `Some` only when `verified`;
+    /// a want is never agree-as-listed, so it answers `false`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_agree_as_listed: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub payload: Option<IntentPayload>,
 }
@@ -524,6 +536,7 @@ impl IntentVerdict {
             status: None,
             issued_at_secs: None,
             supersedes: None,
+            can_agree_as_listed: None,
             payload: None,
         }
     }
@@ -585,6 +598,7 @@ pub fn verify_envelope(envelope: &str, now_secs: u64) -> IntentVerdict {
         status: Some(payload.status),
         issued_at_secs: Some(verified.issued_at_secs),
         supersedes: verified.supersedes.clone(),
+        can_agree_as_listed: Some(as_listed::as_listed_ready(&payload).is_ok()),
         payload: Some(payload),
     }
 }

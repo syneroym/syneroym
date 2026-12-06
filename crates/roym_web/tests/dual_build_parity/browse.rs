@@ -260,6 +260,86 @@ async fn scenario_327_directory_browse_source_to_second_directory_parity() {
 }
 
 #[tokio::test]
+async fn scenario_329_intent_ids_at_a_shop_and_a_directory_parity() {
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    enrol_signing(&h, "catalog").await;
+    let params = full_offering_params("intent-ids-hedge", "Intent ids hedge");
+    let (id, gateway, _) = set_and_get(&h, params).await;
+    let envelope = gateway["result"]["envelope"].as_str().unwrap().to_string();
+    both_rpc(&h, "directory.publish", json!({ "envelope": envelope })).await;
+
+    let query = json!({ "intent_ids": [id, "int_other"] });
+    let (shop_wasm, shop_native) = browse(&h, query.clone()).await;
+    assert_eq!(shop_wasm, shop_native, "shop.browse intent_ids parity");
+    assert_eq!(shop_wasm["result"]["results"].as_array().unwrap().len(), 1, "{shop_wasm}");
+
+    let (dir_wasm, dir_native) = h
+        .wire_invoke_as(services::DIRECTORY, &env("directory.browse", query), anon_wire_caller())
+        .await;
+    assert_eq!(dir_wasm, dir_native, "directory.browse intent_ids parity");
+    assert_eq!(dir_wasm["result"]["results"].as_array().unwrap().len(), 1, "{dir_wasm}");
+}
+
+#[tokio::test]
+async fn scenario_330_directory_shop_browse_one_page_parity() {
+    let h = harness().await;
+    enrol_signing(&h, "catalog").await;
+    let params =
+        variant_offering_params("shop-browse-page", "confirm-first", "did:key:zPeerConversation");
+    let (id, _, _) = set_and_get(&h, params).await;
+
+    let (wasm, native) = both_rpc(
+        &h,
+        "directory.shop-browse",
+        json!({
+            "shop_address": "did:key:hForeignShop",
+            "query": { "intent_ids": [id] },
+        }),
+    )
+    .await;
+    assert_eq!(wasm, native, "directory.shop-browse parity");
+    let checks = wasm["result"]["checks"].as_array().unwrap();
+    assert_eq!(checks.len(), 1, "{wasm}");
+    assert_eq!(checks[0]["verified"], true, "{wasm}");
+    assert_eq!(checks[0]["can_agree_as_listed"], true, "{wasm}");
+}
+
+#[tokio::test]
+async fn scenario_331_a_shop_that_answers_more_results_than_asked_parity() {
+    let h = harness().await;
+    let (wasm, native) = both_rpc(
+        &h,
+        "directory.shop-browse",
+        json!({
+            "shop_address": "did:key:hGreedyShop",
+            "query": { "page": { "size": 1 } },
+        }),
+    )
+    .await;
+    assert_eq!(wasm, native, "directory.shop-browse parity");
+    assert_eq!(wasm["error"]["data"]["code"], "shop-answer-too-large", "{wasm}");
+    assert_eq!(wasm["error"]["data"]["reason"], "results", "{wasm}");
+}
+
+#[tokio::test]
+async fn scenario_332_an_unreachable_shop_parity() {
+    let h = harness().await;
+    let (wasm, native) = both_rpc(
+        &h,
+        "directory.shop-browse",
+        json!({
+            "shop_address": "did:key:hunboundShop",
+            "query": {},
+        }),
+    )
+    .await;
+    assert_eq!(wasm, native, "directory.shop-browse parity");
+    assert_eq!(wasm["error"]["data"]["code"], "shop-unreachable", "{wasm}");
+    assert_eq!(wasm["error"]["data"]["reason"], "not-found", "{wasm}");
+}
+
+#[tokio::test]
 async fn scenario_328_directory_browse_source_unreachable_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;

@@ -150,6 +150,34 @@ export interface AsListedListing {
   dispute: string;
 }
 
+/// The fields that make an offering complete enough to agree as listed: a
+/// fixed price, tax included, a currency entry with a payee, and the owner's
+/// acceptance, cap, quote life, payment timing and three deal texts.
+export async function fillAsListedSection(
+  page: Page,
+  asListed: AsListedListing,
+  lang = 'en',
+): Promise<void> {
+  await page.locator('.price-model').selectOption('fixed');
+  await page.locator('.price-tax-included').check();
+  await page.locator('.block-accepts .accepts-currency-toggle').check();
+  await page.locator('.accepts-method-upi').check();
+  await page.locator('.accepts-payee-input').fill('Bob');
+  await page.locator('.block-accepts .accepts-goods-toggle').check();
+  await pickCategory(page.locator('.accepts-categories'), 'groceries', lang);
+  const block = page.locator('.block-as-listed');
+  const instant = block.locator('.as-listed-acceptance option[value="instant"]');
+  await expect(instant).toBeEnabled({ timeout: 15_000 });
+  await block.locator('.as-listed-acceptance').selectOption(asListed.acceptance);
+  await block.locator('.as-listed-not-limited').setChecked(asListed.notLimited);
+  await block.locator('.as-listed-instant-cap').fill(asListed.cap);
+  await block.locator('.as-listed-quote-hours').fill(asListed.quoteHours);
+  await block.locator('.as-listed-payment-timing').selectOption(asListed.paymentTiming);
+  await block.locator('.as-listed-cancellation').fill(asListed.cancellation);
+  await block.locator('.as-listed-refund').fill(asListed.refund);
+  await block.locator('.as-listed-dispute').fill(asListed.dispute);
+}
+
 export async function publishListing(
   page: Page,
   title: string,
@@ -172,27 +200,7 @@ export async function publishListing(
   await page.locator('.block-price .block-enabled').check();
   await page.locator('.price-amount-input').fill('100');
   if (asListed) {
-    // A fixed price, tax included and a currency entry with a payee are what
-    // makes the offering complete enough to agree as listed. It also accepts
-    // UPI and groceries, so the quote form has a payee to fill.
-    await page.locator('.price-model').selectOption('fixed');
-    await page.locator('.price-tax-included').check();
-    await page.locator('.block-accepts .accepts-currency-toggle').check();
-    await page.locator('.accepts-method-upi').check();
-    await page.locator('.accepts-payee-input').fill('Bob');
-    await page.locator('.block-accepts .accepts-goods-toggle').check();
-    await pickCategory(page.locator('.accepts-categories'), 'groceries', lang);
-    const block = page.locator('.block-as-listed');
-    const instant = block.locator('.as-listed-acceptance option[value="instant"]');
-    await expect(instant).toBeEnabled({ timeout: 15_000 });
-    await block.locator('.as-listed-acceptance').selectOption(asListed.acceptance);
-    await block.locator('.as-listed-not-limited').setChecked(asListed.notLimited);
-    await block.locator('.as-listed-instant-cap').fill(asListed.cap);
-    await block.locator('.as-listed-quote-hours').fill(asListed.quoteHours);
-    await block.locator('.as-listed-payment-timing').selectOption(asListed.paymentTiming);
-    await block.locator('.as-listed-cancellation').fill(asListed.cancellation);
-    await block.locator('.as-listed-refund').fill(asListed.refund);
-    await block.locator('.as-listed-dispute').fill(asListed.dispute);
+    await fillAsListedSection(page, asListed, lang);
   }
   await page.locator('.save-listing').click();
   await expect(page.locator('.listing-save-result')).toContainText('int_', { timeout: 15_000 });
@@ -384,7 +392,7 @@ export async function findListingHit(
 
 /**
  * Tap "Ask" on a directory hit, assert navigation to Messages, and assert the request form
- * has the listing id and category pre-filled with an empty description.
+ * has the listing id and category pre-filled and a description that names the offering.
  */
 export async function askFromHit(
   page: Page,
@@ -397,7 +405,7 @@ export async function askFromHit(
   await expect(page.locator('.request-form')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('.request-listing-input')).toHaveValue(listingId);
   await expect(page.locator(`.request-cats-input .picker-chip[data-code="${category}"]`)).toBeVisible();
-  await expect(page.locator('.request-desc-input')).toHaveValue('');
+  await expect(page.locator('.request-desc-input')).not.toHaveValue('');
 }
 
 /** Open the quote form from a request and check what the offering filled in. */

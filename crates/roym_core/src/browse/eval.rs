@@ -83,6 +83,9 @@ pub fn evaluate(
     if query.kind() == IntentKind::Want {
         return Verdict::NoMatch;
     }
+    if !query.intent_ids.is_empty() && !query.intent_ids.iter().any(|id| id == &item.intent_id) {
+        return Verdict::NoMatch;
+    }
     if area_match(query.area.as_ref(), areas).is_none() {
         return Verdict::NoMatch;
     }

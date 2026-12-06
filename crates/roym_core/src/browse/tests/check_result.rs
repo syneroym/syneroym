@@ -5,12 +5,16 @@ use super::{base_taxonomy, payload, variant};
 use crate::{
     backup::bytes_to_hex,
     browse::{
-        AttributeFilter, BrowseQuery, BrowseResult, PriceFilter, ResultThumb, ThumbSource,
-        check_result,
+        AttributeFilter, BrowseQuery, BrowseResult, PriceFilter, ResultCheck, ResultThumb,
+        ThumbSource, check_result,
     },
+    deal::LocalText,
     directory::AreaMatch,
     image::{ImageRef, MediaType},
-    intent::{IntentKind, IntentStatus, attributes::AttributeScalar},
+    intent::{
+        AcceptEntry, IntentKind, IntentStatus, OfferingDealTerms, attributes::AttributeScalar,
+    },
+    lang::LangTag,
 };
 
 fn result(intent_id: &str) -> BrowseResult {
@@ -33,7 +37,7 @@ fn check_result_takes_fields_from_the_payload() {
     let mut result = result("int_wrapper");
     result.variant_ids = vec!["ghost".to_string()];
     let query = BrowseQuery::default();
-    let check = check_result(&query, base_taxonomy(), &payload, 1_000, &result);
+    let check = check_result(&query, base_taxonomy(), &payload, 1_000, &result, None);
     assert_eq!(check.intent_id, "int_payload");
     assert_eq!(check.title, "The signed title");
     assert!(check.matches_query);
@@ -45,7 +49,7 @@ fn check_result_takes_fields_from_the_payload() {
 fn check_result_flags_a_result_that_does_not_match() {
     let payload = payload(&["footwear"]);
     let query = BrowseQuery { category: Some("clothing".to_string()), ..BrowseQuery::default() };
-    let check = check_result(&query, base_taxonomy(), &payload, 1_000, &result("int_x"));
+    let check = check_result(&query, base_taxonomy(), &payload, 1_000, &result("int_x"), None);
     assert!(!check.matches_query);
 }
 
@@ -59,7 +63,8 @@ fn check_result_drops_an_unknown_variant_id() {
     payload.variants = vec![large, medium];
     let mut result = result("int_x");
     result.variant_ids = vec!["l".to_string(), "ghost".to_string()];
-    let check = check_result(&BrowseQuery::default(), base_taxonomy(), &payload, 1_000, &result);
+    let check =
+        check_result(&BrowseQuery::default(), base_taxonomy(), &payload, 1_000, &result, None);
     assert_eq!(check.variant_ids, ["l"]);
 }
 
@@ -84,7 +89,8 @@ fn check_result_flags_a_thumbnail_that_does_not_hash() {
         source: ThumbSource::Directory,
         data: Some(encode_base64url(b"another picture")),
     });
-    let check = check_result(&BrowseQuery::default(), base_taxonomy(), &payload, 1_000, &result);
+    let check =
+        check_result(&BrowseQuery::default(), base_taxonomy(), &payload, 1_000, &result, None);
     assert!(!check.thumb_ok);
 }
 
@@ -109,7 +115,8 @@ fn check_result_accepts_a_thumbnail_that_hashes() {
         source: ThumbSource::Directory,
         data: Some(encode_base64url(&good)),
     });
-    let check = check_result(&BrowseQuery::default(), base_taxonomy(), &payload, 1_000, &result);
+    let check =
+        check_result(&BrowseQuery::default(), base_taxonomy(), &payload, 1_000, &result, None);
     assert!(check.thumb_ok);
 }
 
@@ -133,7 +140,7 @@ fn check_result_flags_a_want_a_draft_and_a_withdrawn_version() {
             payload
         },
     ] {
-        let check = check_result(&query, base_taxonomy(), &payload, 1_000, &result("int_x"));
+        let check = check_result(&query, base_taxonomy(), &payload, 1_000, &result("int_x"), None);
         assert!(!check.matches_query);
     }
 }
@@ -160,7 +167,57 @@ fn check_result_keeps_a_size_filter_out_of_the_variant_list() {
     };
     let mut result = result("int_x");
     result.variant_ids = vec!["l".to_string()];
-    let check = check_result(&query, base_taxonomy(), &payload, 1_000, &result);
+    let check = check_result(&query, base_taxonomy(), &payload, 1_000, &result, None);
     assert!(!check.matches_query);
     assert!(check.variant_ids.is_empty());
+}
+
+#[test]
+fn the_check_names_the_issuer() {
+    let payload = payload(&["clothing"]);
+    let check = check_result(
+        &BrowseQuery::default(),
+        base_taxonomy(),
+        &payload,
+        1_000,
+        &result("int_x"),
+        Some("did:key:zIssuer"),
+    );
+    assert_eq!(check.issuer.as_deref(), Some("did:key:zIssuer"));
+    assert_eq!(ResultCheck::unverified("int_x").issuer, None);
+}
+
+#[test]
+fn can_agree_as_listed_follows_the_payload() {
+    let mut complete = payload(&["clothing"]);
+    let lang = LangTag::parse("en").expect("en is a language tag");
+    complete.accepts =
+        vec![AcceptEntry::Currency { methods: Vec::new(), payee: "Ravi".to_string() }];
+    complete.deal_terms = Some(OfferingDealTerms {
+        cancellation_terms: LocalText::plain(lang.clone(), "Free until a day before"),
+        refund_terms: LocalText::plain(lang.clone(), "Full refund"),
+        dispute_path: LocalText::plain(lang, "Write first"),
+        quote_valid_secs: 3_600,
+        payment_timing: None,
+    });
+    let check = check_result(
+        &BrowseQuery::default(),
+        base_taxonomy(),
+        &complete,
+        1_000,
+        &result("int_x"),
+        None,
+    );
+    assert!(check.can_agree_as_listed);
+    let mut incomplete = complete.clone();
+    incomplete.price.as_mut().expect("a price").tax_included = false;
+    let check = check_result(
+        &BrowseQuery::default(),
+        base_taxonomy(),
+        &incomplete,
+        1_000,
+        &result("int_x"),
+        None,
+    );
+    assert!(!check.can_agree_as_listed);
 }

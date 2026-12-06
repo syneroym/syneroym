@@ -5,7 +5,7 @@ import {
   type RefusedHit,
   type SourceOutcome,
 } from "../directory/search";
-import { errText, refiller, text } from "../dom";
+import { errText, field, refiller, select, text } from "../dom";
 import { codeWord, messageId, t } from "../i18n/i18n";
 import {
   checkedWords,
@@ -21,9 +21,12 @@ import { call } from "../rpc";
 import { cachedImage, rememberImage } from "../images/cache";
 import { MAX_THUMB_BYTES, readImage, shopPart } from "../images/read";
 import { categoryPicker } from "../taxonomy/category_picker";
-import { categoryLabel } from "../taxonomy/taxonomy";
+import { categoryLabel, unitLabel } from "../taxonomy/taxonomy";
+import { askOwner } from "./ask";
 import { renderAsListedTap } from "./as_listed_tap";
 import { openTab } from "../navigation";
+import { formatMinor } from "../money";
+import { modelWords } from "../shop/price";
 import {
   machineNote,
   searchTargets,
@@ -117,7 +120,8 @@ export async function renderDirectory(container: HTMLElement) {
   box.appendChild(sourcesHost);
   box.appendChild(buildAddSource(() => reloadSources()));
 
-  box.appendChild(buildSearch());
+  let sources: SourceRow[] = [];
+  let refreshMode: () => void = () => {};
 
   const reloadSources = refiller(sourcesHost, async (into) => {
     into.appendChild(text("h3", t("directory-yours-heading")));
@@ -125,10 +129,12 @@ export async function renderDirectory(container: HTMLElement) {
     try {
       const res = await call<{ sources: SourceRow[] }>("directory.sources");
       rows = res.sources ?? [];
+      sources = rows;
     } catch (err) {
       into.appendChild(text("p", t("directory-load-failed", { detail: errText(err) })));
       return;
     }
+    refreshMode();
     if (rows.length === 0) {
       into.appendChild(text("p", t("directory-empty"), "directory-empty"));
       return;
@@ -169,6 +175,14 @@ export async function renderDirectory(container: HTMLElement) {
   });
 
   await reloadSources();
+  box.appendChild(
+    buildSearch(
+      () => sources,
+      (refresh) => {
+        refreshMode = refresh;
+      },
+    ),
+  );
   container.appendChild(box);
 }
 
@@ -219,10 +233,34 @@ function buildAddSource(onAdded: () => Promise<void>): HTMLElement {
   return wrap;
 }
 
-function buildSearch(): HTMLElement {
+function buildSearch(
+  getSources: () => SourceRow[],
+  onModeReady: (refresh: () => void) => void,
+): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "directory-search";
   wrap.appendChild(text("h3", t("directory-search-heading")));
+
+  const mode = select([]);
+  const fillMode = () => {
+    const chosen = mode.value;
+    mode.replaceChildren();
+    const all = document.createElement("option");
+    all.value = "";
+    all.textContent = t("directory-search-in-all");
+    mode.appendChild(all);
+    for (const row of getSources()) {
+      const option = document.createElement("option");
+      option.value = row.did;
+      option.textContent = row.label || row.did;
+      mode.appendChild(option);
+    }
+    if ([...mode.options].some((option) => option.value === chosen)) mode.value = chosen;
+  };
+  fillMode();
+  onModeReady(fillMode);
+  mode.className = "directory-search-in";
+  wrap.appendChild(field(t("directory-search-in"), mode));
 
   const textInput = document.createElement("input");
   textInput.className = "search-text search-text-input";
@@ -241,7 +279,70 @@ function buildSearch(): HTMLElement {
   const errorsHost = document.createElement("div");
   errorsHost.className = "search-source-errors";
 
+  const browseHost = document.createElement("div");
+  browseHost.className = "directory-browse";
+  browseHost.hidden = true;
+  const browsePanel = document.createElement("div");
+  const browseResults = document.createElement("div");
+  browseHost.append(browsePanel, browseResults);
+  let browseView: { setText(text: string | undefined): Promise<void> } | null = null;
+  let browseSource = "";
+
+  const startBrowse = async (source: string, text: string | undefined) => {
+    const { createDirectoryBrowse } = await import("../shop/directory_browse");
+    browseSource = source;
+    browseView = createDirectoryBrowse({
+      source,
+      panel: browsePanel,
+      results: browseResults,
+      onBusy: (busy) => {
+        goBtn.disabled = busy;
+      },
+      extra: (shown, card, answer) => {
+        if (!shown.check.membership) return;
+        const sourceEntry = {
+          directory: source,
+          record_id: shown.result.record_id,
+          received_at_secs: answer.answered_at_secs,
+          membership: shown.check.membership as MergedHit["sources"][number]["membership"],
+        };
+        const hit = { issuer: shown.check.issuer ?? "" } as MergedHit;
+        card.appendChild(membershipLine(sourceEntry, hit));
+      },
+    });
+    await browseView.setText(text);
+  };
+
+  const setMode = () => {
+    const browsing = mode.value !== "";
+    browseHost.hidden = !browsing;
+    catPicker.root.hidden = browsing;
+    help.hidden = browsing;
+    results.hidden = browsing;
+    refusedHost.hidden = browsing;
+    errorsHost.hidden = browsing;
+  };
+
+  mode.onchange = () => {
+    setMode();
+    if (mode.value !== "") {
+      void startBrowse(mode.value, textInput.value.trim() || undefined);
+    } else {
+      browseView = null;
+      browseSource = "";
+    }
+  };
+
   goBtn.onclick = async () => {
+    if (mode.value !== "") {
+      const text = textInput.value.trim() || undefined;
+      if (browseView !== null && browseSource === mode.value) {
+        await browseView.setText(text);
+      } else {
+        await startBrowse(mode.value, text);
+      }
+      return;
+    }
     results.replaceChildren();
     refusedHost.replaceChildren();
     errorsHost.replaceChildren();
@@ -288,6 +389,7 @@ function buildSearch(): HTMLElement {
 
   wrap.append(textInput, ...searchTranslateControls(textInput));
   wrap.append(catPicker.root, help, goBtn, progress, results, refusedHost, errorsHost);
+  wrap.append(browseHost);
   return wrap;
 }
 
@@ -362,6 +464,54 @@ function renderHits(host: HTMLElement, hits: MergedHit[], truncated: boolean, ru
   }
 }
 
+/// "₹1,200 per piece", "Price: ₹1,200", or the model's word for a price with
+/// no fixed amount.
+function hitPriceLine(hit: MergedHit): HTMLElement | null {
+  const price = hit.price;
+  if (!price) return null;
+  if (price.model === "fixed" && price.amount_minor !== undefined) {
+    const amount = formatMinor(price.amount_minor, price.currency);
+    return text(
+      "div",
+      hit.unit
+        ? t("directory-hit-price-unit", { amount, unit: unitLabel(hit.unit) })
+        : t("directory-hit-price", { amount }),
+      "hit-price",
+    );
+  }
+  return text(
+    "div",
+    t("directory-hit-price-model", { model: modelWords(price.model) }),
+    "hit-price",
+  );
+}
+
+/// "Open shop" and "Open" for a verified hit whose signed offering names a
+/// shop. Both act only on the person's tap.
+function shopButtons(hit: MergedHit): HTMLElement[] {
+  if (!hit.verified || !hit.shop_address) return [];
+  const openShop = text(
+    "button",
+    t("directory-open-shop-button"),
+    "button hit-open-shop",
+  ) as HTMLButtonElement;
+  openShop.onclick = () => {
+    void openTab("shop", {
+      ownerDid: hit.issuer,
+      shopAddress: hit.shop_address!,
+    });
+  };
+  const open = text("button", t("directory-open-button"), "button hit-open") as HTMLButtonElement;
+  open.onclick = () => {
+    void openTab("shop", {
+      ownerDid: hit.issuer,
+      shopAddress: hit.shop_address!,
+      intentId: hit.intent_id,
+    });
+  };
+  return [openShop, open];
+}
+
 function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
   const card = document.createElement("div");
   card.className = "search-hit";
@@ -410,6 +560,8 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
       text("div", t("directory-hit-categories", { categories: labels }), "hit-categories"),
     );
   }
+  const price = hitPriceLine(hit);
+  if (price) card.appendChild(price);
   card.appendChild(text("div", t("directory-hit-offered-by", { issuer: hit.issuer }), "hit-issuer"));
   card.appendChild(text("div", t("directory-signed-age", { age: formatAge(hit.age_secs) }), "hit-age"));
 
@@ -465,15 +617,11 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
           engageOut.textContent = t("directory-engage-gone");
           return;
         }
-        const res = await call<{ conversation_id: string }>("conversation.open", {
-          address: hit.conversation_address,
-        });
-        await openTab("messages", {
-          conversationId: res.conversation_id,
-          preFill: {
-            listingId: hit.intent_id,
-            categories: hit.categories,
-          },
+        await askOwner({
+          conversationAddress: hit.conversation_address,
+          listingId: hit.intent_id,
+          categories: hit.categories,
+          title: hit.title,
         });
       } catch (err) {
         engageOut.textContent = t("directory-engage-failed", { detail: errText(err) });
@@ -482,6 +630,7 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
       }
     };
     card.append(engage, engageOut);
+    card.append(...shopButtons(hit));
     card.appendChild(
       recordForwardAction({
         type: "intent",
@@ -494,9 +643,16 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
       tapHost.className = "hit-as-listed";
       agree.onclick = () => {
         agree.disabled = true;
-        renderAsListedTap(tapHost, hit, runId, async (conversationId) => {
-          await openTab("messages", { conversationId });
-        });
+        renderAsListedTap(
+          tapHost,
+          {
+            loadEnvelope: () => runEnvelope(runId, hit.record_id),
+            conversationAddress: hit.conversation_address,
+          },
+          async (conversationId) => {
+            await openTab("messages", { conversationId });
+          },
+        );
       };
       card.append(agree, tapHost);
     }

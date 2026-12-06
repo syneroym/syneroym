@@ -103,3 +103,13 @@ pub struct BrowseSourceOutput {
     pub answer: BrowseOutput,
     pub checks: Vec<ResultCheck>,
 }
+
+/// One browse call from the buyer's node to one shop, with each result
+/// checked on this node. Local input, so unknown fields are refused.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShopBrowseInput {
+    pub shop_address: String,
+    #[serde(default)]
+    pub query: BrowseQuery,
+}

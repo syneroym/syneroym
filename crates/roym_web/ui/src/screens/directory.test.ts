@@ -350,6 +350,7 @@ describe("category search and hit display", () => {
       preFill: {
         listingId: "int_1",
         categories: ["gardening"],
+        description: "About: Jam",
       },
     });
     // engage-address was removed; output text is empty on successful open

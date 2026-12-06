@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use syneroym_roym_core::{
     area::Area,
     directory::{MAX_HITS_PER_SOURCE, MAX_REFUSED_RESULTS, MAX_SEARCH_RESULTS},
-    intent::IntentTranslation,
+    intent::{IntentTranslation, PaymentModel},
     membership::{self, CheckInput, IntentRef, MembershipEvidence, MembershipVerdict},
 };
 
@@ -47,6 +47,21 @@ pub struct MergedHit {
     /// The first image's thumbnail hash, verified with the offering.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thumb_hash: Option<String>,
+    /// The signed price, read from the verified payload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price: Option<HitPrice>,
+    /// The product's unit code, read from the verified payload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+}
+
+/// The part of a signed price a hit card shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HitPrice {
+    pub currency: String,
+    pub model: PaymentModel,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amount_minor: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,6 +94,8 @@ pub struct Row {
     pub can_agree_as_listed: bool,
     pub shop_address: Option<String>,
     pub thumb_hash: Option<String>,
+    pub price: Option<HitPrice>,
+    pub unit: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -268,6 +285,8 @@ fn build_hits(
                 can_agree_as_listed: winner.can_agree_as_listed,
                 shop_address: winner.shop_address.clone(),
                 thumb_hash: winner.thumb_hash.clone(),
+                price: winner.price.clone(),
+                unit: winner.unit.clone(),
             })
         })
         .collect()
