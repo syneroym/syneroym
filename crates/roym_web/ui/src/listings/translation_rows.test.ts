@@ -127,6 +127,9 @@ describe("the translation rows", () => {
     host.querySelector<HTMLInputElement>(".listing-service-includes")!.value = "hemming";
     host.querySelector<HTMLInputElement>(".listing-service-excludes")!.value = "wash";
     host.querySelector<HTMLInputElement>(".listing-service-prerequisites")!.value = "measure";
+    const service = host.querySelector<HTMLInputElement>(".block-service .block-enabled")!;
+    service.checked = true;
+    service.dispatchEvent(new Event("change"));
     host.querySelector<HTMLButtonElement>(".listing-translation-add-btn")!.click();
 
     expect(host.querySelector(".listing-deal-cancellation-hi")).not.toBeNull();
@@ -136,5 +139,37 @@ describe("the translation rows", () => {
 
     host.querySelector<HTMLButtonElement>(".listing-variant-add-btn")!.click();
     expect(host.querySelector(".listing-variant-label-hi")).not.toBeNull();
+  });
+
+  it("sends no service translation when the service block is off", async () => {
+    let saved: Record<string, unknown> | undefined;
+    stubRpc({
+      "storefront.get": () => null,
+      "intent.list": () => ({ intents: [] }),
+      "intent.set": (params) => {
+        saved = params;
+        return { intent_id: "l1", record_id: "r1", version_count: 1 };
+      },
+    });
+    const host = document.createElement("div");
+    await renderListings(host);
+    host.querySelector<HTMLInputElement>(".listing-title-input")!.value = "Cotton kurta";
+    host.querySelector<HTMLInputElement>(".listing-slug-input")!.value = "cotton-kurta";
+    host.querySelector<HTMLInputElement>(".listing-service-includes")!.value = "hemming";
+    const enabled = host.querySelector<HTMLInputElement>(".block-service .block-enabled")!;
+    enabled.checked = true;
+    enabled.dispatchEvent(new Event("change"));
+    host.querySelector<HTMLButtonElement>(".listing-translation-add-btn")!.click();
+    host.querySelector<HTMLInputElement>(".listing-translation-title")!.value = "सूती कुर्ता";
+    host.querySelector<HTMLInputElement>(".listing-service-translation-includes-0")!.value = "फीता";
+
+    enabled.checked = false;
+    enabled.dispatchEvent(new Event("change"));
+
+    host.querySelector<HTMLButtonElement>(".save-listing")!.click();
+    await vi.waitFor(() => expect(saved).toBeDefined());
+    expect(saved!.service).toBeUndefined();
+    const translations = saved!.translations as Array<Record<string, unknown>>;
+    expect(translations[0].includes).toBeUndefined();
   });
 });

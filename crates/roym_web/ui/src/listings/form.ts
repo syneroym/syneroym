@@ -106,6 +106,9 @@ export function buildEditor(
   );
 
   function serviceLists(): ServiceLists {
+    if (!service.enabled.checked) {
+      return { includes: [], excludes: [], prerequisites: [] };
+    }
     return {
       includes: tokens(svcIncludes.value),
       excludes: tokens(svcExcludes.value),
@@ -118,6 +121,9 @@ export function buildEditor(
       for (const row of translationRows) row.extras.refreshLists();
     });
   }
+  service.enabled.addEventListener("change", () => {
+    for (const row of translationRows) row.extras.refreshLists();
+  });
 
   // --- translations ---
   const translationsWrap = document.createElement("div");
