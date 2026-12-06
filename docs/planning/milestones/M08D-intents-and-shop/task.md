@@ -418,7 +418,7 @@ Moved to later milestones (each is a row in the [deferred backlog](../../deferre
 
 - **M08F:** publishing wants, want screens and the public want's area (IM-2, VX-4); the want display hook point (ML-26); browse across many directories (SH-13); the hard filters and matching (IM-3 to IM-21); the browse query options `include_unpriced` and `include_remote` (new row).
 - **M08G:** the opinion hook point (ML-26); ranking by reputation.
-- **M08E, M08H:** EEPs beyond the yes-or-no flag in `accepts` and `gives`.
+- **M08E, M08H:** EEPs beyond the yes-or-no flag in `accepts` and `gives`, and the obligations change doc's stale names for the old listing code (new row, target M08E).
 - **TBD (owner decisions 2026-11-30):** choosing a slot before "Agree as listed" (section 6, question 1); agree as listed for more offering kinds (question 2); the two-node as-listed parity 255 and the native wiring test (pickup trigger kept); the M08D test gaps found by this audit (new row).
 
 The owner read the D5b Hindi lines on 2026-12-06 (D5 exit criterion 7, review item R25). Code review rounds 2 and 3 of D5b confirmed R19 to R28, and [slice-d5-review.md](slice-d5-review.md) has 0 open. Nothing in M08D's folder is open. Component sizes: the owner accepted `catalog` (+202,010 bytes in D4a) and `directory` (+324,336 bytes in D4b) over the +40 KB limit; every other change is within its limit (section 1).
