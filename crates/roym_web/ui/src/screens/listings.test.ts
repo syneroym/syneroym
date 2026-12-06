@@ -562,6 +562,12 @@ describe("the listing editor with kinds", () => {
         ],
       }),
       "intent.get": () => ({ envelope: JSON.stringify({ payload }) }),
+      "deal.defaults-get": () => ({
+        cancellation_terms: "Cancel default",
+        refund_terms: "Refund default",
+        dispute_path: "Dispute default",
+        quote_valid_secs: 7200,
+      }),
     });
     const host = document.createElement("div");
     await renderListings(host);
@@ -578,6 +584,14 @@ describe("the listing editor with kinds", () => {
     expect(slug.value).toBe("");
     expect(bar.hidden).toBe(true);
     expect(host.querySelector<HTMLInputElement>(".listing-title-input")!.value).toBe("");
+    await vi.waitFor(() =>
+      expect(host.querySelector<HTMLInputElement>(".as-listed-cancellation")?.value).toBe(
+        "Cancel default",
+      ),
+    );
+    expect(host.querySelector<HTMLInputElement>(".as-listed-refund")?.value).toBe("Refund default");
+    expect(host.querySelector<HTMLInputElement>(".as-listed-dispute")?.value).toBe("Dispute default");
+    expect(host.querySelector<HTMLInputElement>(".as-listed-quote-hours")?.value).toBe("2");
   });
 
   it("saves a picture with no description without inventing one", async () => {

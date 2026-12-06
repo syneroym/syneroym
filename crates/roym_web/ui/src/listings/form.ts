@@ -564,6 +564,7 @@ export function buildEditor(
 
   function clear(): void {
     fillForm(controls, blankForm(), false);
+    controls.asListed.reset();
     result.textContent = "";
   }
 

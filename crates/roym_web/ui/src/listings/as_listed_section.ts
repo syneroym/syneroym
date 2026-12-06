@@ -12,6 +12,7 @@ import type { AsListedFields, Acceptance, PaymentTiming } from "./editor";
 export function asListedSection(isNew = true): {
   element: HTMLFieldSetElement;
   set(fields: AsListedFields): void;
+  reset(): void;
   read: () => AsListedFields;
 } {
   const element = document.createElement("fieldset");
@@ -97,6 +98,17 @@ export function asListedSection(isNew = true): {
       cancellation.value = fields.cancellation_terms;
       refund.value = fields.refund_terms;
       dispute.value = fields.dispute_path;
+    },
+    reset(): void {
+      acceptance.value = "confirm-first";
+      notLimited.box.checked = false;
+      instantCap.value = "20";
+      quoteValidHours.value = "";
+      paymentTiming.value = "none";
+      cancellation.value = "";
+      refund.value = "";
+      dispute.value = "";
+      populateDefaults(cancellation, refund, dispute, quoteValidHours);
     },
     read: () => ({
       acceptance: acceptance.value as Acceptance,
