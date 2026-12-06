@@ -421,5 +421,5 @@ Moved to later milestones (each is a row in the [deferred backlog](../../deferre
 - **M08E, M08H:** EEPs beyond the yes-or-no flag in `accepts` and `gives`.
 - **TBD (owner decisions 2026-11-30):** choosing a slot before "Agree as listed" (section 6, question 1); agree as listed for more offering kinds (question 2); the two-node as-listed parity 255 and the native wiring test (pickup trigger kept); the M08D test gaps found by this audit (new row).
 
-Open for the owner before PR #417 merges: the read of the D5b Hindi lines (D5 exit criterion 7, review item R25), and a confirm round of the D5b review fixes R19 to R26, which is not recorded. Component sizes: the owner accepted `catalog` (+202,010 bytes in D4a) and `directory` (+324,336 bytes in D4b) over the +40 KB limit; every other change is within its limit (section 1).
+The owner read the D5b Hindi lines on 2026-12-06 (D5 exit criterion 7, review item R25). Code review rounds 2 and 3 of D5b confirmed R19 to R28, and [slice-d5-review.md](slice-d5-review.md) has 0 open. Nothing in M08D's folder is open. Component sizes: the owner accepted `catalog` (+202,010 bytes in D4a) and `directory` (+324,336 bytes in D4b) over the +40 KB limit; every other change is within its limit (section 1).
 
