@@ -173,3 +173,21 @@ export function shownResults(
   });
   return { shown, hidden, repeated };
 }
+
+/// Adds a page to the ones already shown. An `intentId` that a previous page
+/// already held is dropped and counted as repeated, so two pages of one
+/// section never draw the same card twice.
+export function mergePages(previous: ShownPage, next: ShownPage): ShownPage {
+  const seen = new Set(previous.shown.map((entry) => entry.intentId));
+  const shown = [...previous.shown];
+  let repeated = previous.repeated + next.repeated;
+  for (const entry of next.shown) {
+    if (seen.has(entry.intentId)) {
+      repeated += 1;
+      continue;
+    }
+    seen.add(entry.intentId);
+    shown.push(entry);
+  }
+  return { shown, hidden: previous.hidden + next.hidden, repeated };
+}

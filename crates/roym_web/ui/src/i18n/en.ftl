@@ -1186,6 +1186,7 @@ shop-sort-relevance = Best match
 shop-sort-newest = Newest
 shop-sort-price-asc = Price: low to high
 shop-sort-price-desc = Price: high to low
+shop-sort-needs-price = Choose a currency first.
 shop-unit-price = { $amount } per { $unit }
 shop-price-from = from { $amount }
 shop-yes = Yes

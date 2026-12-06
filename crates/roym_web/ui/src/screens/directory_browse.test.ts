@@ -71,6 +71,25 @@ describe("directory browse", () => {
     expect(host.querySelector(".shop-filter-panel")).not.toBeNull();
   });
 
+  it("offers a newly added directory in the Search in choice", async () => {
+    let sources: Array<{ did: string; label: string }> = [];
+    stubRpc({
+      "directory.sources": () => ({ sources }),
+      "directory.add-source": () => {
+        sources = [{ did: SOURCE, label: "Canned Guild" }];
+        return { source: sources[0], probe: null };
+      },
+    });
+    const host = document.createElement("div");
+    await renderDirectory(host);
+    expect(host.querySelector(".directory-search-in")?.textContent).not.toContain("Canned Guild");
+    host.querySelector<HTMLInputElement>(".add-source-did")!.value = SOURCE;
+    host.querySelector<HTMLButtonElement>(".add-source-btn")!.click();
+    await vi.waitFor(() =>
+      expect(host.querySelector(".directory-search-in")?.textContent).toContain("Canned Guild"),
+    );
+  });
+
   it("makes no call while typing until Search is pressed", async () => {
     const calls = stubDirectory();
     const host = document.createElement("div");

@@ -47,7 +47,7 @@ describe("the shop filter panel", () => {
     expect(host.textContent).toContain("at least 2");
   });
 
-  it("builds an in filter for the chosen values", () => {
+  it("builds an in filter for the chosen values from one tick", () => {
     const calls: unknown[] = [];
     const host = document.createElement("div");
     renderFilterPanel(host, {
@@ -55,12 +55,30 @@ describe("the shop filter panel", () => {
       query: DEFAULT_QUERY,
       onQuery: (query) => calls.push(query),
     });
-    host
-      .querySelector<HTMLInputElement>('.shop-facet input[data-code="fabric"][data-value="cotton"]')!
-      .click();
+    const box = host.querySelector<HTMLInputElement>(
+      '.shop-facet input[data-code="fabric"][data-value="cotton"]',
+    )!;
+    box.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    box.dispatchEvent(new Event("change", { bubbles: true }));
     expect(calls).toHaveLength(1);
     const query = calls[0] as { attributes: unknown[] };
     expect(query.attributes).toEqual([{ op: "in", code: "fabric", values: ["cotton"] }]);
+  });
+
+  it("says why a price sort needs a currency first", () => {
+    const calls: unknown[] = [];
+    const host = document.createElement("div");
+    renderFilterPanel(host, {
+      answer: panels(),
+      query: DEFAULT_QUERY,
+      onQuery: (query) => calls.push(query),
+    });
+    const sort = host.querySelector<HTMLSelectElement>(".shop-filter-sort")!;
+    sort.value = "price-asc";
+    sort.dispatchEvent(new Event("change"));
+    expect(calls).toHaveLength(0);
+    expect(host.querySelector(".shop-filter-sort-hint")?.textContent).toContain("currency");
+    expect(sort.value).toBe("newest");
   });
 
   it("needs a currency to apply a price", () => {

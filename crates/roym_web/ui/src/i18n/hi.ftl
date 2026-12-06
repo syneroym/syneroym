@@ -1156,6 +1156,7 @@ shop-sort-relevance = सबसे अच्छा मेल
 shop-sort-newest = सबसे नया
 shop-sort-price-asc = कीमत: कम से अधिक
 shop-sort-price-desc = कीमत: अधिक से कम
+shop-sort-needs-price = पहले मुद्रा चुनें।
 shop-unit-price = { $amount } प्रति { $unit }
 shop-price-from = { $amount } से
 shop-yes = हाँ

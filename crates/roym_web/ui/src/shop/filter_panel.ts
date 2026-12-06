@@ -83,7 +83,6 @@ function attributeSection(
       onQuery({ ...query, attributes, page: nextPage(query) });
     };
     box.onchange = choose;
-    box.onclick = choose;
     section.appendChild(wrap);
   }
   host.appendChild(section);
@@ -206,10 +205,17 @@ export function renderFilterPanel(host: HTMLElement, panel: FilterPanelInput): v
     query.sort ?? "newest",
   );
   sort.className = "shop-filter-sort";
+  const sortHint = text("p", "", "shop-filter-sort-hint");
   sort.onchange = () => {
     const value = sort.value as NonNullable<BrowseQuery["sort"]>;
-    if ((value === "price-asc" || value === "price-desc") && !query.price) return;
+    if ((value === "price-asc" || value === "price-desc") && !query.price) {
+      sort.value = query.sort ?? "newest";
+      sortHint.textContent = t("shop-sort-needs-price");
+      return;
+    }
+    sortHint.textContent = "";
     onQuery({ ...query, sort: value, page: nextPage(query) });
   };
   host.appendChild(field(t("shop-filter-sort"), sort));
+  host.appendChild(sortHint);
 }

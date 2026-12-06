@@ -9,6 +9,10 @@ export interface ShopTabState {
   shopAddress: string;
   intentId?: string;
   envelope?: string;
+  /// The node's verdict on "Agree as listed" for this version, when the
+  /// caller already holds it. A page loaded by id reads it from
+  /// `intent.verify`.
+  canAgreeAsListed?: boolean;
 }
 
 export interface MessagesInitialState {
