@@ -69,6 +69,63 @@ export interface ListingEditor {
   root: HTMLElement;
   /// Fills every control from a saved offering's form.
   fill(form: ListingForm): void;
+  /// Empties the form for a new offering.
+  clear(): void;
+}
+
+/// The form's starting values, so "New listing" leaves no saved field behind.
+function blankForm(): ListingForm {
+  return {
+    slug: "",
+    title: "",
+    summary: "",
+    lang: currentLanguage(),
+    translations: [],
+    categories: [],
+    conversation_address: "",
+    status: "active",
+    mode: "enquiry",
+    booking: {
+      enabled: false,
+      value: { lead_time_secs: "0", cancellation_window_secs: "0", max_per_booking: "1" },
+    },
+    price: {
+      enabled: false,
+      value: { currency: "INR", model: "per-hour", amount: "", tax_included: false, fees: "" },
+    },
+    accepts: { currency: false, methods: [], payee: "", eep: false, goods: false, categories: [] },
+    product: {
+      enabled: false,
+      value: { unit: "piece", pack_size: "1", condition: "new", sku: "" },
+    },
+    service: {
+      enabled: false,
+      value: { duration_secs: "3600", includes: "", excludes: "", prerequisites: "" },
+    },
+    location: {
+      enabled: false,
+      value: { where: "remote", address_disclosure: "on-agreement", area_label: "" },
+    },
+    relationship: { enabled: false, value: { open_to: "anyone", member_of: "" } },
+    service_record: {
+      enabled: false,
+      value: { issues_fulfilment_receipt: false, warranty_secs: "0", retention_secs: "0" },
+    },
+    attributes: [],
+    variants: [],
+    links: [],
+    as_listed: {
+      acceptance: "confirm-first",
+      not_limited: false,
+      instant_cap: "20",
+      quote_valid_hours: "1",
+      payment_timing: "none",
+      cancellation_terms: "",
+      refund_terms: "",
+      dispute_path: "",
+      deal_text_translations: [],
+    },
+  };
 }
 
 export function buildEditor(
@@ -79,6 +136,15 @@ export function buildEditor(
   const root = document.createElement("div");
   root.className = "listing-editor";
   root.appendChild(text("h3", t("listing-editor-heading")));
+
+  const editBar = document.createElement("div");
+  editBar.className = "listing-edit-bar";
+  const editingNote = text("span", "", "listing-editing-note");
+  const newListingBtn = text("button", t("listing-new"), "button listing-new-listing") as HTMLButtonElement;
+  newListingBtn.type = "button";
+  editBar.append(editingNote, newListingBtn);
+  editBar.hidden = true;
+  root.appendChild(editBar);
 
   const slug = input(t("listing-placeholder-slug"));
   slug.className = "listing-slug-input";
@@ -579,7 +645,10 @@ export function buildEditor(
     target.details.open = enabled;
   }
 
-  function fill(form: ListingForm): void {
+  function fill(form: ListingForm, editing = true): void {
+    editBar.hidden = !editing;
+    editingNote.textContent = editing ? t("listing-editing", { title: form.title }) : "";
+    slug.readOnly = editing;
     title.value = form.title;
     slug.value = form.slug;
     summary.value = form.summary;
@@ -642,5 +711,15 @@ export function buildEditor(
     syncVariantPrice();
   }
 
-  return { root, fill };
+  function clear(): void {
+    fill(blankForm(), false);
+    result.textContent = "";
+  }
+
+  newListingBtn.onclick = () => {
+    clear();
+    root.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  };
+
+  return { root, fill, clear };
 }

@@ -531,6 +531,55 @@ describe("the listing editor with kinds", () => {
     expect(saved!.summary).toBe("New summary");
   });
 
+  it("locks the slug while editing and offers a new listing", async () => {
+    const payload = {
+      intent_id: "int_kurta",
+      kind: "offer",
+      slug: "cotton-kurta",
+      title: "Cotton kurta",
+      summary: "",
+      lang: "en",
+      categories: ["clothing"],
+      conversation_address: "did:key:zConv",
+      status: "active",
+      acceptance: "confirm-first",
+      not_limited: false,
+      instant_cap: 20,
+    };
+    stubRpc({
+      "storefront.get": () => null,
+      "intent.list": () => ({
+        intents: [
+          {
+            intent_id: "int_kurta",
+            slug: "cotton-kurta",
+            title: "Cotton kurta",
+            status: "active",
+            record_id: "r1",
+            updated_at_secs: 1,
+            version_count: 1,
+          },
+        ],
+      }),
+      "intent.get": () => ({ envelope: JSON.stringify({ payload }) }),
+    });
+    const host = document.createElement("div");
+    await renderListings(host);
+    const slug = host.querySelector<HTMLInputElement>(".listing-slug-input")!;
+    host.querySelector<HTMLButtonElement>(".edit-listing")!.click();
+    await vi.waitFor(() => expect(slug.value).toBe("cotton-kurta"));
+    const bar = host.querySelector<HTMLElement>(".listing-edit-bar")!;
+    expect(slug.readOnly).toBe(true);
+    expect(bar.hidden).toBe(false);
+    expect(bar.textContent).toContain("Cotton kurta");
+
+    host.querySelector<HTMLButtonElement>(".listing-new-listing")!.click();
+    expect(slug.readOnly).toBe(false);
+    expect(slug.value).toBe("");
+    expect(bar.hidden).toBe(true);
+    expect(host.querySelector<HTMLInputElement>(".listing-title-input")!.value).toBe("");
+  });
+
   it("saves a picture with no description without inventing one", async () => {
     const payload = {
       intent_id: "int_kurta",
