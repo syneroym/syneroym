@@ -477,12 +477,12 @@ describe("the listing editor with kinds", () => {
       acceptance: "confirm-first",
       not_limited: false,
       instant_cap: 20,
-      attributes: [{ code: "size", value: "m" }],
+      attributes: [{ code: "fabric", value: "cotton" }],
       variants: [
         {
           variant_id: "size-m",
           label: { lang: "en", text: "Size M" },
-          attributes: [],
+          attributes: [{ code: "size", value: "m" }],
           amount_minor: 120_000,
         },
       ],
@@ -526,6 +526,8 @@ describe("the listing editor with kinds", () => {
     await vi.waitFor(() => expect(saved).toBeDefined());
     const variants = saved!.variants as Array<Record<string, unknown>>;
     expect(variants.map((variant) => variant.variant_id)).toEqual(["size-m"]);
+    expect(variants[0].attributes).toEqual([{ code: "size", value: "m" }]);
+    expect(saved!.attributes).toEqual([{ code: "fabric", value: "cotton" }]);
     expect(saved!.summary).toBe("New summary");
   });
 

@@ -281,6 +281,7 @@ export function categoryPicker(opts: CategoryPickerOptions): CategoryPicker {
       closeOptions();
       renderChips();
       renderOptions();
+      opts.onChange?.(Array.from(new Set(selectedCodes)));
     },
   };
 }
