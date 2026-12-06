@@ -493,38 +493,38 @@ fn seed_one_row_documents(conn: &Connection) {
 
 #[test]
 fn fdae_watchdog_interrupts_do_query_as_quota_exceeded() {
-    let conn = Connection::open_in_memory().unwrap();
+    let mut conn = Connection::open_in_memory().unwrap();
     seed_one_row_documents(&conn);
     let sieve = pathological_sieve();
     let opts = host_store::QueryOptions { filter: None, limit: None, cursor: None };
-    let err = do_query(&conn, "documents", &opts, Some(&sieve)).unwrap_err();
+    let err = do_query(&mut conn, "documents", &opts, Some(&sieve)).unwrap_err();
     assert!(matches!(err, host_store::DataLayerError::QuotaExceeded));
 
     // The guard cleared the progress handler on drop -- the connection
     // remains fully usable for an ordinary (unsieved) query afterwards.
-    let result = do_query(&conn, "documents", &opts, None).unwrap();
+    let result = do_query(&mut conn, "documents", &opts, None).unwrap();
     assert_eq!(result.records.len(), 1);
 }
 
 #[test]
 fn fdae_watchdog_interrupts_do_get_as_quota_exceeded() {
-    let conn = Connection::open_in_memory().unwrap();
+    let mut conn = Connection::open_in_memory().unwrap();
     seed_one_row_documents(&conn);
     let sieve = pathological_sieve();
-    let err = do_get(&conn, "documents", "doc-1", Some(&sieve)).unwrap_err();
+    let err = do_get(&mut conn, "documents", "doc-1", Some(&sieve)).unwrap_err();
     assert!(matches!(err, host_store::DataLayerError::QuotaExceeded));
-    assert!(do_get(&conn, "documents", "doc-1", None).unwrap().is_some());
+    assert!(do_get(&mut conn, "documents", "doc-1", None).unwrap().is_some());
 }
 
 #[test]
 fn fdae_watchdog_interrupt_denies_do_check_access() {
-    let conn = Connection::open_in_memory().unwrap();
+    let mut conn = Connection::open_in_memory().unwrap();
     seed_one_row_documents(&conn);
     let sieve = pathological_sieve();
     // Fail-closed: a watchdog interrupt must surface as `Ok(false)`,
     // never as an `Err` a caller could misread as "allowed".
-    assert!(!do_check_access(&conn, "documents", "doc-1", Some(&sieve)).unwrap());
-    assert!(do_check_access(&conn, "documents", "doc-1", None).unwrap());
+    assert!(!do_check_access(&mut conn, "documents", "doc-1", Some(&sieve)).unwrap());
+    assert!(do_check_access(&mut conn, "documents", "doc-1", None).unwrap());
 }
 
 /// ADR-0017 §9 decision trace, "rows not reached": `compile_read`
@@ -541,7 +541,7 @@ fn decision_trace_records_rows_not_reached_after_check_access_executes() {
     use syneroym_ucan::{Capability, ResourceUri, SessionContext};
     use tracing_subscriber::prelude::*;
 
-    let conn = Connection::open_in_memory().unwrap();
+    let mut conn = Connection::open_in_memory().unwrap();
     conn.execute_batch(
         "CREATE TABLE users (id TEXT PRIMARY KEY, payload TEXT NOT NULL DEFAULT '{}');
              CREATE TABLE documents (id TEXT PRIMARY KEY, payload TEXT NOT NULL DEFAULT '{}');
@@ -617,7 +617,7 @@ fn decision_trace_records_rows_not_reached_after_check_access_executes() {
     let subscriber = tracing_subscriber::registry().with(layer);
 
     let allowed = tracing::subscriber::with_default(subscriber, || {
-        do_check_access(&conn, "documents", "doc-1", Some(&sieve)).unwrap()
+        do_check_access(&mut conn, "documents", "doc-1", Some(&sieve)).unwrap()
     });
     assert!(!allowed, "bob is not doc-1's creator");
 
@@ -642,7 +642,7 @@ fn decision_trace_distinguishes_an_aborted_evaluation_from_a_real_no_row() {
 
     use tracing_subscriber::prelude::*;
 
-    let conn = Connection::open_in_memory().unwrap();
+    let mut conn = Connection::open_in_memory().unwrap();
     seed_one_row_documents(&conn);
     let sieve = pathological_sieve();
 
@@ -665,7 +665,7 @@ fn decision_trace_distinguishes_an_aborted_evaluation_from_a_real_no_row() {
     let subscriber = tracing_subscriber::registry().with(layer);
 
     let allowed = tracing::subscriber::with_default(subscriber, || {
-        do_check_access(&conn, "documents", "doc-1", Some(&sieve)).unwrap()
+        do_check_access(&mut conn, "documents", "doc-1", Some(&sieve)).unwrap()
     });
     assert!(!allowed, "fail-closed on a watchdog interrupt");
 
@@ -695,7 +695,7 @@ fn decision_trace_records_rows_not_reached_after_do_get_executes() {
     use syneroym_ucan::{Capability, ResourceUri, SessionContext};
     use tracing_subscriber::prelude::*;
 
-    let conn = Connection::open_in_memory().unwrap();
+    let mut conn = Connection::open_in_memory().unwrap();
     conn.execute_batch(
         "CREATE TABLE users (id TEXT PRIMARY KEY, payload TEXT NOT NULL DEFAULT '{}');
              CREATE TABLE documents (id TEXT PRIMARY KEY, payload TEXT NOT NULL DEFAULT '{}', \
@@ -766,7 +766,7 @@ fn decision_trace_records_rows_not_reached_after_do_get_executes() {
     let subscriber = tracing_subscriber::registry().with(layer);
 
     let record = tracing::subscriber::with_default(subscriber, || {
-        do_get(&conn, "documents", "doc-1", Some(&sieve)).unwrap()
+        do_get(&mut conn, "documents", "doc-1", Some(&sieve)).unwrap()
     });
     assert!(record.is_none(), "bob is not doc-1's creator");
 
@@ -789,7 +789,7 @@ fn decision_trace_emits_remote_fetch_provenance_for_a_mode_b_query() {
     use syneroym_fdae::RemoteFetchTrace;
     use tracing_subscriber::prelude::*;
 
-    let conn = Connection::open_in_memory().unwrap();
+    let mut conn = Connection::open_in_memory().unwrap();
     seed_one_row_documents(&conn);
 
     let sieve = CompiledSieve {
@@ -830,7 +830,7 @@ fn decision_trace_emits_remote_fetch_provenance_for_a_mode_b_query() {
 
     let opts = host_store::QueryOptions { filter: None, limit: None, cursor: None };
     tracing::subscriber::with_default(subscriber, || {
-        do_query(&conn, "documents", &opts, Some(&sieve)).unwrap()
+        do_query(&mut conn, "documents", &opts, Some(&sieve)).unwrap()
     });
 
     let logs_content = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
@@ -869,13 +869,13 @@ fn fdae_watchdog_interrupt_denies_a_write_and_rolls_back() {
         .unwrap_err();
     assert!(matches!(err, host_store::DataLayerError::PermissionDenied));
 
-    let record = do_get(&conn, "documents", "doc-1", None).unwrap().unwrap();
+    let record = do_get(&mut conn, "documents", "doc-1", None).unwrap().unwrap();
     let payload: Value = serde_json::from_slice(&record.payload).unwrap();
     assert!(payload.get("x").is_none(), "a watchdog-denied write must not have applied");
 
     // The connection remains fully usable afterward.
     do_authorized_patch(&mut conn, "documents", "doc-1", br#"{"x":1}"#, None).unwrap();
-    let record = do_get(&conn, "documents", "doc-1", None).unwrap().unwrap();
+    let record = do_get(&mut conn, "documents", "doc-1", None).unwrap().unwrap();
     let payload: Value = serde_json::from_slice(&record.payload).unwrap();
     assert_eq!(payload["x"], 1);
 }

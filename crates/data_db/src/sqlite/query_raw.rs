@@ -1,3 +1,5 @@
+use std::ops::Deref;
+
 use rusqlite::{Connection, types::Value as SqlValue};
 
 use super::{MAX_QUERY_PAGE_SIZE, schema::touches_vault};
@@ -109,7 +111,15 @@ pub(super) const QUERY_RAW_MAX_VM_OPS: i32 = 50_000_000;
 /// guard makes the cleanup correct regardless of that pool behavior, not
 /// dependent on it.
 pub(super) struct QueryRawGuard<'c> {
-    pub(super) conn: &'c Connection,
+    pub(super) conn: &'c mut Connection,
+}
+
+impl Deref for QueryRawGuard<'_> {
+    type Target = Connection;
+
+    fn deref(&self) -> &Self::Target {
+        self.conn
+    }
 }
 
 impl Drop for QueryRawGuard<'_> {
@@ -134,16 +144,16 @@ impl Drop for QueryRawGuard<'_> {
 /// (`QUERY_RAW_MAX_VM_OPS`) additionally bounds total compute, independent
 /// of the row-count page cap.
 pub(super) fn do_query_raw(
-    conn: &Connection,
+    conn: &mut Connection,
     sql: &str,
     params: &[host_store::SqlValue],
 ) -> Result<host_store::RawQueryResult, host_store::DataLayerError> {
     let bound: Vec<SqlValue> = params.iter().map(wit_to_rusqlite_value).collect();
 
-    conn.authorizer(Some(deny_query_raw_escapes)).map_err(map_rusqlite_error)?;
-    conn.progress_handler(QUERY_RAW_MAX_VM_OPS, Some(|| true)).map_err(map_rusqlite_error)?;
-    let _guard = QueryRawGuard { conn };
-    run_query_raw(conn, "query-raw", sql, &bound)
+    let guard = QueryRawGuard { conn };
+    guard.conn.authorizer(Some(deny_query_raw_escapes)).map_err(map_rusqlite_error)?;
+    guard.conn.progress_handler(QUERY_RAW_MAX_VM_OPS, Some(|| true)).map_err(map_rusqlite_error)?;
+    run_query_raw(&guard, "query-raw", sql, &bound)
 }
 
 pub(super) fn run_query_raw(
@@ -159,7 +169,7 @@ pub(super) fn run_query_raw(
     }
 
     let column_count = stmt.column_count();
-    let columns: Vec<String> = stmt.column_names().into_iter().map(str::to_string).collect();
+    let columns: Vec<String> = stmt.column_names().map(str::to_string).collect();
 
     // Unlike `query`, there is no cursor for arbitrary raw SQL, so a result
     // exceeding the page cap fails loudly rather than being silently

@@ -1,3 +1,5 @@
+use std::ops::Deref;
+
 use rusqlite::{Connection, types::Value as SqlValue};
 use syneroym_fdae::{CompiledSieve, DecisionTrace, Mode, compile_read};
 use syneroym_ucan::Ability;
@@ -75,11 +77,18 @@ const FDAE_MAX_VM_OPS: i32 = QUERY_RAW_MAX_VM_OPS;
 /// Clears only the progress handler on drop -- unlike `QueryRawGuard`, the
 /// FDAE sieve paths install no authorizer (they emit only host-generated,
 /// parameterized SQL, never arbitrary caller SQL), so clearing one here
-/// would be dead noise. Needed on both reader-pool connections (reused
-/// across calls) and the persistent writer connection (`delete_many`) so a
-/// sieve'd call never leaves its budget installed for the next borrower.
+/// would be dead noise. This guard holds `&mut Connection`, so it cannot span
+/// a `Connection::transaction`; `with_watchdog` covers the transaction paths.
 pub(super) struct ProgressGuard<'c> {
-    conn: &'c Connection,
+    conn: &'c mut Connection,
+}
+
+impl Deref for ProgressGuard<'_> {
+    type Target = Connection;
+
+    fn deref(&self) -> &Self::Target {
+        self.conn
+    }
 }
 
 impl Drop for ProgressGuard<'_> {
@@ -89,10 +98,27 @@ impl Drop for ProgressGuard<'_> {
 }
 
 pub(super) fn install_watchdog(
-    conn: &Connection,
+    conn: &mut Connection,
 ) -> Result<ProgressGuard<'_>, host_store::DataLayerError> {
     conn.progress_handler(FDAE_MAX_VM_OPS, Some(|| true)).map_err(map_rusqlite_error)?;
     Ok(ProgressGuard { conn })
+}
+
+/// Installs the watchdog for the duration of `run`, then clears it. Used where
+/// a transaction holds the connection's shared borrow for the whole block:
+/// hook registration needs `&mut Connection`, so a `ProgressGuard` cannot stay
+/// alive across `Connection::transaction`. The guard clears the handler on
+/// every exit, including unwind.
+pub(super) fn with_watchdog<R>(
+    conn: &mut Connection,
+    enabled: bool,
+    run: impl FnOnce(&mut Connection) -> Result<R, host_store::DataLayerError>,
+) -> Result<R, host_store::DataLayerError> {
+    if !enabled {
+        return run(conn);
+    }
+    let guard = install_watchdog(conn)?;
+    run(&mut *guard.conn)
 }
 
 /// Returns `(clause, params)` = RLS ∧ each compiled caveat's `where`. RLS
