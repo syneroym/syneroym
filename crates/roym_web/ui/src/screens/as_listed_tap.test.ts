@@ -262,10 +262,17 @@ function stubVariantOffering(payload: unknown, sent: { value?: Record<string, un
   });
 }
 
+/// A browser tick: the click moves the radio group, the change calls the panel.
+function choose(radio: HTMLInputElement): void {
+  radio.click();
+  radio.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
 describe("agree as listed on an offering with variants", () => {
   afterEach(async () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    setTargetsForTest([]);
     await activate("en");
   });
 
@@ -282,6 +289,7 @@ describe("agree as listed on an offering with variants", () => {
     expect(choices).toHaveLength(2);
 
     choices[1]!.click();
+    choices[1]!.dispatchEvent(new Event("change", { bubbles: true }));
     await vi.waitFor(() => expect(send.disabled).toBe(false));
     send.click();
     await vi.waitFor(() => expect(sent.value).toBeDefined());
@@ -298,7 +306,7 @@ describe("agree as listed on an offering with variants", () => {
     expect(host.querySelector(".as-listed-price")?.textContent).toContain(
       formatMinor(3_500, "EUR"),
     );
-    host.querySelectorAll<HTMLInputElement>("input[type=radio]")[0]!.click();
+    choose(host.querySelectorAll<HTMLInputElement>("input[type=radio]")[0]!);
     await vi.waitFor(() =>
       expect(host.querySelector(".as-listed-price")?.textContent).toContain(
         formatMinor(1_200, "EUR"),
@@ -315,6 +323,9 @@ describe("agree as listed on an offering with variants", () => {
     await vi.waitFor(() => expect(host.querySelectorAll("input[type=radio]")).toHaveLength(2));
     expect(host.querySelector(".as-listed-variant-label")?.textContent).toContain("Size M");
     host.querySelectorAll<HTMLInputElement>("input[type=radio]")[0]!.click();
+    host.querySelectorAll<HTMLInputElement>("input[type=radio]")[0]!.dispatchEvent(
+      new Event("change", { bubbles: true }),
+    );
     await vi.waitFor(() => expect(host.querySelector(".as-listed-scope")).not.toBeNull());
     const scope = host.querySelector(".as-listed-scope")?.textContent ?? "";
     expect(scope).toContain("Size M");
@@ -345,10 +356,53 @@ describe("agree as listed on an offering with variants", () => {
     await vi.waitFor(() => expect(host.querySelectorAll("input[type=radio]")).toHaveLength(1));
     expect(host.querySelector(".as-listed-variant-label")?.textContent).toContain("आकार एम");
     host.querySelector<HTMLInputElement>("input[type=radio]")!.click();
+    host.querySelector<HTMLInputElement>("input[type=radio]")!.dispatchEvent(
+      new Event("change", { bubbles: true }),
+    );
     await vi.waitFor(() =>
       expect(host.querySelector(".as-listed-scope")?.textContent).toContain("आकार एम"),
     );
     expect(host.querySelector(".as-listed-scope-note")).toBeNull();
+  });
+
+  it("choosing a second kind clears the first", async () => {
+    const sent: { value?: Record<string, unknown> } = {};
+    stubVariantOffering(VARIANTS, sent);
+    const host = document.createElement("div");
+    mount(host);
+    await vi.waitFor(() => expect(host.querySelectorAll("input[type=radio]")).toHaveLength(2));
+    const choices = host.querySelectorAll<HTMLInputElement>("input[type=radio]");
+    choose(choices[0]!);
+    choose(choices[1]!);
+    expect(choices[0]!.checked).toBe(false);
+    expect(choices[1]!.checked).toBe(true);
+    host.querySelector<HTMLButtonElement>("button.as-listed-send")!.click();
+    await vi.waitFor(() => expect(sent.value).toBeDefined());
+    expect((sent.value?.["as_listed"] as Record<string, unknown>)["variant"]).toBe("l");
+  });
+
+  it("confirming the machine text before choosing a kind allows send", async () => {
+    await activate("hi");
+    setTargetsForTest(["hi"]);
+    const sent: { value?: Record<string, unknown> } = {};
+    stubRpc({
+      "intent.verify": () => ({ verified: true, payload: VARIANTS }),
+      "conversation.open": () => ({ conversation_id: "conv_1" }),
+      "translation.translate": fakeEngine([]),
+      "enquiry.set": (params) => {
+        sent.value = params as Record<string, unknown>;
+        return {};
+      },
+    });
+    const host = document.createElement("div");
+    mount(host);
+    await vi.waitFor(() => expect(host.querySelector(".as-listed-mt-warning")).not.toBeNull());
+    const send = host.querySelector<HTMLButtonElement>("button.as-listed-send")!;
+    expect(send.disabled).toBe(true);
+    host.querySelector<HTMLButtonElement>("button.as-listed-mt-confirm")!.click();
+    expect(send.disabled).toBe(true);
+    choose(host.querySelectorAll<HTMLInputElement>("input[type=radio]")[0]!);
+    expect(send.disabled).toBe(false);
   });
 });
 

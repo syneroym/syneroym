@@ -63,6 +63,10 @@ function originals(terms: ListingDealTerms): DealTexts {
   };
 }
 
+/// One radio group per panel, so two panels on one screen never share a
+/// group.
+let nextVariantGroup = 0;
+
 /// One radio for each variant, with its label in the reader's language when
 /// the author translated it, else the original.
 function variantChoices(
@@ -73,18 +77,15 @@ function variantChoices(
   onChoose: (variant: ListingVariant) => void,
 ): HTMLInputElement[] {
   host.appendChild(text("p", t("as-listed-variant-heading"), "as-listed-variant-heading"));
+  const groupName = `as-listed-variant-${nextVariantGroup++}`;
   const boxes: HTMLInputElement[] = [];
-  variants.forEach((variant, index) => {
+  variants.forEach((variant) => {
     const row = document.createElement("label");
     row.className = "as-listed-variant";
     const input = document.createElement("input");
     input.type = "radio";
-    input.name = `as-listed-variant-${index}`;
+    input.name = groupName;
     input.value = variant.variant_id;
-    input.onclick = () => {
-      input.checked = true;
-      onChoose(variant);
-    };
     input.onchange = () => onChoose(variant);
     const label = shownLine(variant.label, readerLang);
     const line = text(
@@ -212,6 +213,7 @@ export function renderAsListedTap(
     const tapHours = String(Math.round(holdSecs / 3600));
     const variants = payload.variants ?? [];
     let chosen: ListingVariant | null = null;
+    let mtConfirmed = false;
 
     const priceLine = text(
       "p",
@@ -226,7 +228,11 @@ export function renderAsListedTap(
       "button as-listed-send",
     ) as HTMLButtonElement;
     const err = text("p", "", "as-listed-send-error");
-    sendBtn.disabled = viaMt || variants.length > 0;
+    const updateSend = () => {
+      sendBtn.disabled =
+        (viaMt && !mtConfirmed) || (variants.length > 0 && chosen === null);
+    };
+    updateSend();
 
     panel.textContent = "";
     if (viaMt) {
@@ -239,7 +245,8 @@ export function renderAsListedTap(
         "button as-listed-mt-confirm",
       ) as HTMLButtonElement;
       confirm.onclick = () => {
-        sendBtn.disabled = variants.length > 0 && chosen === null;
+        mtConfirmed = true;
+        updateSend();
         mtBox.remove();
       };
       mtBox.appendChild(confirm);
@@ -286,7 +293,7 @@ export function renderAsListedTap(
         priceLine.textContent = t("as-listed-price", {
           amount: formatMinor(variant.amount_minor, ready.price.currency),
         });
-        sendBtn.disabled = viaMt;
+        updateSend();
         scopeLines(scope, payload, variant, readerLang);
       });
       panel.appendChild(scope);
