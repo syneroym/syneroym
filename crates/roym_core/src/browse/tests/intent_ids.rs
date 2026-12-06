@@ -5,14 +5,14 @@ use crate::{
     browse::{
         BrowseQuery, FacetRow, MAX_IN_VALUES, PriceFilter, Skip, Verdict, evaluate, facets, reads,
     },
-    intent::attributes::AttributeScalar,
+    intent::{IntentPayload, attributes::AttributeScalar},
 };
 
 fn id(number: usize) -> String {
     format!("int_{number}")
 }
 
-fn with_fabric(fabric: &str, intent_id: &str) -> crate::intent::IntentPayload {
+fn with_fabric(fabric: &str, intent_id: &str) -> IntentPayload {
     let mut payload = payload(&["clothing"]);
     payload.intent_id = intent_id.to_string();
     payload.attributes = vec![attribute("fabric", AttributeScalar::Text(fabric.to_string()))];

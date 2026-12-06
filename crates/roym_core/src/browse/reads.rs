@@ -58,13 +58,15 @@ fn query_clauses(query: &BrowseQuery, taxonomy: &Taxonomy) -> Vec<Value> {
     clauses
 }
 
-/// A facet read is needed when the result read would drop rows a facet must
-/// count: an attribute filter, or a child category whose group must be
-/// visible to the category facet.
+/// The `intent_ids` filter: one `$in` clause over the id column. It matches
+/// the id alone, not the pair of issuer and id.
 fn intent_ids_clause(query: &BrowseQuery) -> Option<Value> {
     (!query.intent_ids.is_empty()).then(|| json!({ "intent_id": { "$in": query.intent_ids } }))
 }
 
+/// A facet read is needed when the result read would drop rows a facet must
+/// count: an attribute filter, or a child category whose group must be
+/// visible to the category facet.
 fn needs_facet_read(query: &BrowseQuery, taxonomy: &Taxonomy) -> bool {
     !query.attributes.is_empty()
         || query.category.as_deref().is_some_and(|code| taxonomy.group_of(code).is_some())

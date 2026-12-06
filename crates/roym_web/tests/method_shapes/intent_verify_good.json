@@ -1,4 +1,5 @@
 {
+  "can_agree_as_listed": "boolean",
   "conversation_address": "string",
   "intent_id": "string",
   "issued_at_secs": "number",
