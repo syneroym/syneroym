@@ -178,15 +178,15 @@ Every component is within its limit. `directory` grows the most, by 16,144 bytes
 
 | Bundle | Before (bytes) | D5b after (bytes) | Change (bytes) | Limit |
 | --- | --- | --- | --- | --- |
-| Hub main script (`gzip -9`) | 98,480 | 86,163 | −12,317 | +5 KB for D5 |
+| Hub main script (`gzip -9`) | 98,480 | 86,180 | −12,300 | +5 KB for D5 |
 | Hindi catalog (`gzip -9`) | 21,782 | 22,211 | +429 | +1 KB |
-| Listings chunk (`gzip -9`) | — | 13,245 | — | none set |
-| Load chunk (`gzip -9`) | — | 6,147 | — | none set |
-| Shop chunk (`gzip -9`) | — | 4,444 | — | 12 KB |
-| Results list chunk (`gzip -9`) | — | 3,639 | — | none set |
+| Listings chunk (`gzip -9`) | — | 13,289 | — | none set |
+| Load chunk (`gzip -9`) | — | 5,754 | — | none set |
+| Shop chunk (`gzip -9`) | — | 4,129 | — | 12 KB for a shop visit |
+| Results list chunk (`gzip -9`) | — | 3,637 | — | none set |
 | Directory browse chunk (`gzip -9`) | — | 721 | — | none set |
 
-The Listings tab now loads its screen with `import()`, as the Shop tab does, so the listing editor and its saved-offering loader left the main script. The main script went 98,480 -> 86,163 bytes in D5b, and D5 as a whole went 95,358 -> 86,163 (−9,195, within the +5 KB limit for D5). The Hindi catalog grew by 429 bytes in D5b and 835 in D5a, each under the +1 KB limit for one PR. The shop page chunk is 4,444 bytes, under its 12 KB limit. The Listings chunk and the loader it shares with the link panel are the two new lazy chunks.
+The Listings tab now loads its screen with `import()`, as the Shop tab does, so the listing editor and its saved-offering loader left the main script. The main script went 98,480 -> 86,180 bytes in D5b, and D5 as a whole went 95,358 -> 86,180 (−9,178, within the +5 KB limit for D5). The Hindi catalog grew by 429 bytes in D5b and 835 in D5a, each under the +1 KB limit for one PR. A shop visit loads the shop chunk (4,129), the results list (3,637) and the shared link chunk (509), 8,275 bytes in all, under the 12 KB the shop pages share. The link panel is not part of that visit: its button loads the panel chunk (888) and the load chunk it shares with the Listings screen (5,754).
 
 **Parity runs need a fresh WASM build.** The dual-build parity harness loads pre-built `wasm32-wasip2` components. Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 
