@@ -531,6 +531,66 @@ describe("the listing editor with kinds", () => {
     expect(saved!.summary).toBe("New summary");
   });
 
+  it("saves a picture with no description without inventing one", async () => {
+    const payload = {
+      intent_id: "int_kurta",
+      kind: "offer",
+      slug: "cotton-kurta",
+      title: "Cotton kurta",
+      summary: "",
+      lang: "en",
+      categories: ["clothing"],
+      conversation_address: "did:key:zConv",
+      status: "active",
+      acceptance: "confirm-first",
+      not_limited: false,
+      instant_cap: 20,
+      images: [
+        {
+          hash: "a".repeat(64),
+          media_type: "image/jpeg",
+          width: 2,
+          height: 2,
+          bytes: 4,
+          thumb_hash: "b".repeat(64),
+        },
+      ],
+    };
+    let saved: Record<string, unknown> | undefined;
+    stubRpc({
+      "storefront.get": () => null,
+      "intent.list": () => ({
+        intents: [
+          {
+            intent_id: "int_kurta",
+            slug: "cotton-kurta",
+            title: "Cotton kurta",
+            status: "active",
+            record_id: "r1",
+            updated_at_secs: 1,
+            version_count: 1,
+          },
+        ],
+      }),
+      "intent.get": () => ({ envelope: JSON.stringify({ payload }) }),
+      "intent.set": (params) => {
+        saved = params;
+        return { intent_id: "int_kurta", record_id: "r2", version_count: 2 };
+      },
+    });
+    const host = document.createElement("div");
+    await renderListings(host);
+    host.querySelector<HTMLButtonElement>(".edit-listing")!.click();
+    await vi.waitFor(() =>
+      expect(host.querySelector<HTMLInputElement>(".listing-image-alt")?.value).toBe(""),
+    );
+    host.querySelector<HTMLButtonElement>(".save-listing")!.click();
+    await vi.waitFor(() => expect(saved).toBeDefined());
+    const images = saved!.images as Array<Record<string, unknown>>;
+    expect(images[0].alt).toBe("");
+    expect(images[0].lang).toBeUndefined();
+  });
+
   it("turns the price on and makes the amount read-only when the first kind exists", async () => {
     stubRpc({ "storefront.get": () => null, "intent.list": () => ({ intents: [] }) });
     const host = document.createElement("div");

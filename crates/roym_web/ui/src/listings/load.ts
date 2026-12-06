@@ -235,7 +235,7 @@ export function listingFormFromPayload(payload: unknown): ListingForm | null {
     categories: view.categories ?? [],
     conversation_address: view.conversation_address ?? "",
     shop_address: view.shop_address,
-    images: view.images ?? [],
+    images: (view.images ?? []).map((image) => ({ ...image, alt: image.alt ?? "" })),
     status:
       view.status === "draft" || view.status === "withdrawn" ? view.status : "active",
     mode: modeOf(view.extension),

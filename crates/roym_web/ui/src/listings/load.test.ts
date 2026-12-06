@@ -141,6 +141,18 @@ describe("loading a saved offering", () => {
     expect(again).toEqual(params);
   });
 
+  it("fills a picture with no description as empty text", () => {
+    const params = buildSetListingParams(fullForm());
+    const images = params.images as Array<Record<string, unknown>>;
+    delete images[0].alt;
+    delete images[0].lang;
+    const form = listingFormFromPayload(payloadOf(params))!;
+    expect(form.images?.[0].alt).toBe("");
+    const again = buildSetListingParams(form).images as Array<Record<string, unknown>>;
+    expect(again[0].alt).toBe("");
+    expect(again[0].lang).toBeUndefined();
+  });
+
   it("an edit keeps the variant ids", () => {
     const form = listingFormFromPayload(payloadOf(buildSetListingParams(fullForm())))!;
     form.variants![0].label = "Size Medium";

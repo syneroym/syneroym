@@ -292,6 +292,48 @@ describe("the offering page", () => {
     ]);
   });
 
+  it("links from a listing whose picture has no description", async () => {
+    let saved: Record<string, unknown> | undefined;
+    const mine = offerPayload({
+      intent_id: "int_mine",
+      title: "My scarf",
+      images: [
+        {
+          hash: "a".repeat(64),
+          media_type: "image/jpeg",
+          width: 2,
+          height: 2,
+          bytes: 4,
+          thumb_hash: "b".repeat(64),
+        },
+      ],
+    });
+    stubRpc({
+      "intent.verify": () => verify(offerPayload()),
+      "intent.list": () => ({ intents: [ownListing("int_mine", "My scarf", "active")] }),
+      "intent.get": () => ({ envelope: envelopeFor(mine) }),
+      "intent.set": (params) => {
+        saved = params;
+        return { intent_id: "int_mine", record_id: "r2", version_count: 2 };
+      },
+    });
+    const host = document.createElement("div");
+    await renderOfferingPage(host, WITH_ENVELOPE, () => {});
+    host.querySelector<HTMLButtonElement>(".shop-link-from-mine")!.click();
+    await vi.waitFor(() => expect(host.querySelector(".shop-link-save")).not.toBeNull());
+    host.querySelector<HTMLButtonElement>(".shop-link-save")!.click();
+    await vi.waitFor(() => expect(saved).toBeDefined());
+    expect(saved!.links).toEqual([
+      {
+        relation: "related",
+        link: `roym:${OWNER}/intent/int_kurta`,
+        shop_address: SHOP,
+      },
+    ]);
+    const images = saved!.images as Array<Record<string, unknown>>;
+    expect(images[0].alt).toBe("");
+  });
+
   it("refuses a seventeenth link before it saves", async () => {
     let saves = 0;
     const links = Array.from({ length: 16 }, (_, index) => ({

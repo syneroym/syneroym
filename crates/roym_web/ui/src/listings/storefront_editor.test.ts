@@ -200,6 +200,40 @@ describe("the shop panel", () => {
     });
   });
 
+  it("keeps a shop picture with no description empty", async () => {
+    const calls = stubRpc(
+      handle()({
+        list: rows(1),
+        saved: {
+          payload: {
+            name: "Shop",
+            lang: "en",
+            images: [
+              {
+                hash: "a".repeat(64),
+                media_type: "image/jpeg",
+                width: 2,
+                height: 2,
+                bytes: 4,
+                thumb_hash: "b".repeat(64),
+              },
+            ],
+          },
+        },
+      }),
+    );
+    const panel = editor();
+    await panel.load();
+    expect(
+      panel.element.querySelector<HTMLInputElement>(".listing-image-alt")?.value,
+    ).toBe("");
+    panel.element.querySelector<HTMLButtonElement>(".storefront-save")!.click();
+    await vi.waitFor(() => expect(setParams(calls)).toBeDefined());
+    const images = setParams(calls)?.images as Array<Record<string, unknown>>;
+    expect(images[0].alt).toBe("");
+    expect(images[0].lang).toBeUndefined();
+  });
+
   it("drops translations when the shop language changes", async () => {
     const about = {
       lang: "en",
