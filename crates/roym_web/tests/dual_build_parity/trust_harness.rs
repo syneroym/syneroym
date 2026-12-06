@@ -205,7 +205,6 @@ pub(crate) fn canned_offering_envelope() -> String {
     )
 }
 
-/// The membership credential a trust source serves for `offering_owner_did()`.
 /// One browse page whose only offering is signed by `offering_owner_did()`,
 /// not by this node's owner: the shop answer names its issuer.
 fn another_owner_shop_response() -> String {
@@ -249,6 +248,7 @@ fn greedy_shop_response() -> String {
     json!({ "result": page }).to_string()
 }
 
+/// The membership credential a trust source serves for `offering_owner_did()`.
 fn canned_credential_envelope(target: &str) -> String {
     let categories =
         if target == "did:key:hTrustOutOfScope" { vec!["plumbing"] } else { vec!["gardening"] };

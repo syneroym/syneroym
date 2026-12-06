@@ -48,6 +48,7 @@ pub(crate) async fn shop_browse<H: AppHost>(
         &query,
         taxonomy,
         "shop-answer-too-large",
+        "the shop answered more than this method may",
         |query, taxonomy, _answer, result| check_shop_result(query, taxonomy, result, now),
     )
 }

@@ -12,24 +12,22 @@ use syneroym_roym_core::{
 use super::{client_sources::remote_reply, remote_call};
 
 /// Caps the raw answer, refuses more results than the page asked for, and
-/// builds one check per result. `per_result` is the caller's own rule: the
-/// directory source adds membership, a shop browse adds none.
+/// builds one check per result. `code` and `cap_message` are the caller's own
+/// refusal words: a source and a shop name themselves in different ways.
+/// `per_result` is the caller's own rule: the directory source adds
+/// membership, a shop browse adds none.
 pub(crate) fn checked_page<F>(
     raw: &str,
     query: &BrowseQuery,
     taxonomy: &Taxonomy,
     code: &'static str,
+    cap_message: &'static str,
     per_result: F,
 ) -> Reply<BrowseSourceOutput>
 where
     F: Fn(&BrowseQuery, &Taxonomy, &BrowseOutput, &BrowseResult) -> ResultCheck,
 {
-    remote_call::check_answer_cap(
-        raw,
-        BROWSE_CALL_CAP_BYTES,
-        code,
-        "the source answered more than this method may",
-    )?;
+    remote_call::check_answer_cap(raw, BROWSE_CALL_CAP_BYTES, code, cap_message)?;
     let answer = remote_reply::<BrowseOutput>(raw)?;
     let limit = query.page_size() as usize;
     if answer.results.len() > limit {
