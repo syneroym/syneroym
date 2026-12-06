@@ -10,6 +10,7 @@ living-docs-touched:
   - docs/planning/deferred-backlog.md
 demo:
   - crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts
+  - crates/substrate/tests/e2e/demo/70-roym-shop.spec.ts
 ---
 # Roym Value Exchange
 
@@ -272,7 +273,7 @@ Rules:
 - A **resource** has a kind: a service in a time slot, goods or a service without a slot, currency, or an EEP. The kind decides how a commitment to give it is settled (see [Agreements made of commitments](#agreements-made-of-commitments)).
 - **Currency has two roles.** As a resource, it is money that one side pays. As the unit of account, it is how every price, declared value and EEP face value is stated. A mixed exchange has no currency resource, but it still has a unit of account, so each side's resources can be compared and reported.
 - **One currency per agreement in v1.** Every declared value in an agreement uses the same unit of account.
-- An **offering** is today's `listing`: what the participant gives, its price in the unit of account, and what it **accepts in return**. Its `PaymentTerms` becomes a `Price` block (the unit of account) and an `accepts` list of resource kinds: currency methods and a payee, goods or services (a mixed exchange), EEPs (`crates/roym_core/src/intent/price.rs`). "Accepts EEPs" means EEPs at face value. Which issuer and how much are negotiated in the quote and fixed in the agreement. Acceptance rules are never published in detail.
+- An **offering** (called a `listing` before M08D) is what the participant gives, its price in the unit of account, and what it **accepts in return**. Its `PaymentTerms` becomes a `Price` block (the unit of account) and an `accepts` list of resource kinds: currency methods and a payee, goods or services (a mixed exchange), EEPs (`crates/roym_core/src/intent/price.rs`). "Accepts EEPs" means EEPs at face value. Which issuer and how much are negotiated in the quote and fixed in the agreement. Acceptance rules are never published in detail.
 - A **want** is the mirror of an offering: what the participant needs (categories, description), an approximate area, a time window, a close time, and what it can **give in return** (currency, its own goods or services, EEPs). Offerings and wants are one intent record in `catalog`, with a kind field.
 - An EEP is a resource like any other. Once transfer is enabled, a holder can list an EEP in an offering, and a participant can publish a want for EEPs of one issuer.
 
@@ -728,7 +729,7 @@ Milestone 8 is split into sub-milestones, in dependency order. Each has a folder
 - [x] **M08A, open foundation.** [Roym open foundation](../roym-open-foundation/change.md): the participant rename, the federated query library, the event feed, remote clients, typed methods.
 - [x] **M08B, language and structure.** [Roym multilingual foundation](../roym-multilingual/change.md): string catalog, local formats, taxonomy with attributes, language tags, search keys and FTS5, translation hook points.
 - [x] **M08C, deal core and extensions.** Resource kinds. Commitments with kinds, states (each with a failure end), details and declared values, in one currency. Quote author as the single writer. Reserve and release hooks. Selective disclosure on the quote and the receipt. Agree as listed (instant or confirm first) and closing in one action. The event log and the statement export. [Roym extensions](../roym-extensions/change.md), with scheduling and one-shot. [Message forwarding](../roym-message-forwarding/change.md).
-- [ ] **M08D, intents and shop.** Offerings and wants as one intent record in `catalog`, with in-return terms. The instant or confirm-first mode moves into the intent record. [Roym shop](../roym-shop/change.md).
+- [x] **M08D, intents and shop.** Offerings and wants as one intent record in `catalog`, with in-return terms. The accept-at-once or confirm-first mode stays on the offering record, as M08C put it there; D1 records that nothing moved. [Roym intents](../roym-intents/change.md), [Roym shop](../roym-shop/change.md).
 - [ ] **M08E, EEPs between two parties.** First: revocations gain `effective_from` and a reason, with the countersign rule after a key compromise, and the mailbox signs its `stored` receipt. Then the `obligation` service, deployed `public`, with its wire-reachable methods and mailbox paths: issue, redemption with the claim rule, decline, set-off, split signed by the issuer, expiry, holder acknowledgements, the restore rule, the per-issuer limit, the stated outstanding total. Work items: a wallet screen in the Hub and card types for EEP records.
 - [ ] **M08F, discovery and matching.** Wants and bids (Want-Bid) next to offerings and enquiries (List-Search), with one negotiation flow. [Roym intent matching](../roym-intent-matching/change.md). Split the directory into `membership` and `exchange`. Friend exchanges with one-hop forwarding and the v1 merge rule.
 - [ ] **M08G, reputation, evidence and opinions.** An ADR for the disclosure rule first. Evidence records, responses and withdrawals on the exchange, with credential labels. Opinions from both parties: sealed writing, reveal to each other, resolution window, then publish. Feedback that points at an extension step. Contact queries over Conversation, one level. The three-source view.
@@ -763,8 +764,8 @@ change doc refines each row below through its `AG-*` rows.
   can form from one tap. A slot offering cannot yet show its free slots
   before the tap, because a searcher's node does not hold the owner's
   availability. The Hub shows "Ask" alone on such a hit. Choosing a slot
-  before agreeing is in the deferred backlog, for the offering page in
-  M08D. The instant cap is checked again by the writer under its fence, so
+  before agreeing is in the deferred backlog (target TBD: M08D left it
+  out, and its offering page shows "Ask" alone on a slot offering). The instant cap is checked again by the writer under its fence, so
   the one-place race named in the plan remains possible and is also in the
   backlog.
 
@@ -776,6 +777,14 @@ change doc refines each row below through its `AG-*` rows.
 
 - **VX-45: one event log per writer, and the statement joins them.** Agreement events are in `transaction`'s log. EEP events will be in `obligation`'s own log. The statement joins both. One writer per log, and each log is repaired by its own derive step. The VX-45 criterion text stays as written.
 - **The overview now describes what M08C built.** The agreement life, the declared value, selective disclosure and the card count follow the agreements change. The term "barter" is gone; the text says "mixed exchange".
+
+**Written when M08D closed out (2026-12-06).**
+
+- **VX-1 is met through IN-3.** One identity saves an offering and a want on one node with no role switch.
+- **VX-4 is met for the record only.** A want holds no address field, and its area is one `Named` area or one `Circle` of at least 1,000 m with its centre rounded to 0.01 degree (IN-5). Publishing wants, and the public want's approximate area, are M08F.
+- **VX-54, the M08D part.** The offering page and each browse result offer "Agree as listed" (with the chosen variant) and "Ask" (SH-16, through AG-44). Choosing a slot before the tap is not built: the offering page shows "Ask" alone on a slot offering, as a directory hit does. Target TBD (M08D task.md, section 6, question 1).
+- **More offering kinds for agree as listed are not built.** Per hour, per unit, by quote, before tax, at the receiver's address, and an offering that accepts no currency stay refused. Target TBD (M08D task.md, section 6, question 2; backlog row "Agree as listed refuses some offerings").
+- **The price is its own block.** `PaymentTerms` did not become the `accepts` list as a whole: the price stays a `Price` block, and only the payment methods and the payee moved into the `currency` entry (intents change, "Differences from the overview and sibling changes").
 
 ## Close-out
 

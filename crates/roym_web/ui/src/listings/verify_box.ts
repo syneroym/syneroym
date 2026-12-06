@@ -2,14 +2,9 @@
 /// screen.
 
 import { errText, text } from "../dom";
-import { codeWord, messageId, t } from "../i18n/i18n";
+import { codeWord, t } from "../i18n/i18n";
 import { call } from "../rpc";
-
-const STATUS_LABELS = new Map<string, string>([
-  ["active", messageId("listing-status-active")],
-  ["draft", messageId("listing-status-draft")],
-  ["withdrawn", messageId("listing-status-withdrawn")],
-]);
+import { STATUS_LABELS } from "./labels";
 
 export function buildVerifyBox(): HTMLElement {
   const wrap = document.createElement("div");

@@ -62,10 +62,16 @@ interface SectionRow {
   name: HTMLInputElement;
   list: HTMLElement;
   boxes: Map<string, HTMLInputElement>;
-  /// The name as loaded, so its translations can travel with an unchanged text.
-  loadedName?: LocalTextView;
+  translationsHost: HTMLElement;
+  translations: TranslationRow[];
   /// Saved ids the panel cannot show because the active list was cut.
   hiddenIds: string[];
+}
+
+interface TranslationRow {
+  element: HTMLElement;
+  lang: HTMLSelectElement;
+  text: HTMLInputElement;
 }
 
 export interface StorefrontEditor {
@@ -97,6 +103,10 @@ export function storefrontEditor(
   about.className = "storefront-about";
   about.placeholder = t("shop-about");
 
+  const aboutTranslationsHost = document.createElement("div");
+  aboutTranslationsHost.className = "storefront-about-translations";
+  const aboutTranslations: TranslationRow[] = [];
+
   const images = imagesSection(() => lang.value);
 
   const sectionsHeading = text("h4", t("shop-sections"), "storefront-sections-heading");
@@ -121,7 +131,6 @@ export function storefrontEditor(
   let activeListings: ListingOption[] = [];
   const sections: SectionRow[] = [];
   const featuredBoxes = new Map<string, HTMLInputElement>();
-  let loadedAbout: LocalTextView | undefined;
   let loadedFeatured: string[] = [];
   let listTruncated = false;
 
@@ -203,15 +212,27 @@ export function storefrontEditor(
     ) as HTMLButtonElement;
     remove.type = "button";
 
+    const translationsHost = document.createElement("div");
+    translationsHost.className = "storefront-section-translations";
+    const translations: TranslationRow[] = [];
+
     const sectionRow: SectionRow = {
       element: row,
       name: nameInput,
       list,
       boxes,
-      loadedName: section?.name,
+      translationsHost,
+      translations,
       hiddenIds: listTruncated ? savedIds.filter((id) => !visible.has(id)) : [],
     };
     listingBoxes(list, "storefront-section-listing", boxes, chosen);
+    addTranslationRows(
+      translationsHost,
+      translations,
+      section?.name?.translations,
+      section?.name?.lang ?? lang.value,
+      t("shop-section-name"),
+    );
 
     remove.onclick = () => {
       const at = sections.indexOf(sectionRow);
@@ -221,7 +242,12 @@ export function storefrontEditor(
       }
     };
 
-    row.append(field(t("shop-section-name"), nameInput), list, remove);
+    row.append(
+      field(t("shop-section-name"), nameInput),
+      translationsHost,
+      list,
+      remove,
+    );
     return sectionRow;
   }
 
@@ -257,18 +283,53 @@ export function storefrontEditor(
       .map((listing) => listing.intent_id);
   }
 
-  /// The translations a text keeps: only when its language and text are
-  /// unchanged, and never one in the text's own language.
-  function keptTranslations(
-    loaded: LocalTextView | undefined,
-    text: string,
-  ): TextTranslationView[] | undefined {
-    if (loaded === undefined || loaded.lang !== lang.value || loaded.text !== text) {
-      return undefined;
+  /// The translations a text keeps: one row per author translation, never one
+  /// in the text's own language.
+  function addTranslationRows(
+    host: HTMLElement,
+    rows: TranslationRow[],
+    translations: TextTranslationView[] | undefined,
+    ownLang: string,
+    placeholder: string,
+  ) {
+    rows.splice(0).forEach((row) => row.element.remove());
+    host.replaceChildren();
+    const shown = (translations ?? []).filter((translation) => translation.lang !== ownLang);
+    if (shown.length === 0) return;
+    host.appendChild(text("h5", t("shop-translations-heading"), "storefront-translations-heading"));
+    for (const translation of shown) {
+      const rowEl = document.createElement("div");
+      rowEl.className = "storefront-translation-row";
+      const rowLang = textLangSelect("shop-translation-lang", translation.lang);
+      const rowText = input(placeholder, translation.text);
+      rowText.className = "storefront-translation-text";
+      const remove = text(
+        "button",
+        t("shop-translation-remove"),
+        "button storefront-translation-remove",
+      ) as HTMLButtonElement;
+      remove.type = "button";
+      const row: TranslationRow = { element: rowEl, lang: rowLang, text: rowText };
+      remove.onclick = () => {
+        const at = rows.indexOf(row);
+        if (at !== -1) {
+          rows.splice(at, 1);
+          rowEl.remove();
+        }
+      };
+      rowEl.append(field(t("shop-translation-language"), rowLang), rowText, remove);
+      rows.push(row);
+      host.appendChild(rowEl);
     }
-    const translations = (loaded.translations ?? []).filter(
-      (translation) => translation.lang !== lang.value,
-    );
+  }
+
+  function readTranslations(
+    rows: readonly TranslationRow[],
+    ownLang: string,
+  ): TextTranslationView[] | undefined {
+    const translations = rows
+      .map((row) => ({ lang: row.lang.value, text: row.text.value.trim() }))
+      .filter((translation) => translation.text !== "" && translation.lang !== ownLang);
     return translations.length > 0 ? translations : undefined;
   }
 
@@ -277,7 +338,7 @@ export function storefrontEditor(
     return sections
       .map((section) => {
         const text: LocalTextSave = { lang: lang.value, text: section.name.value };
-        const translations = keptTranslations(section.loadedName, section.name.value);
+        const translations = readTranslations(section.translations, lang.value);
         if (translations) text.translations = translations;
         const ids = activeListings
           .filter((listing) => section.boxes.get(listing.intent_id)?.checked)
@@ -295,8 +356,14 @@ export function storefrontEditor(
   function fill(payload: StorefrontPayloadView) {
     name.value = payload.name ?? "";
     if (payload.lang) lang.value = payload.lang;
-    loadedAbout = payload.about;
     about.value = payload.about?.text ?? "";
+    addTranslationRows(
+      aboutTranslationsHost,
+      aboutTranslations,
+      payload.about?.translations,
+      payload.about?.lang ?? lang.value,
+      t("shop-about"),
+    );
     images.set(payload.images ?? []);
     for (const section of payload.collections ?? []) {
       addSectionRow({ name: section.name, intent_ids: section.intent_ids ?? [] });
@@ -383,7 +450,7 @@ export function storefrontEditor(
       };
       if (about.value.trim() !== "") {
         const aboutText: LocalTextSave = { lang: lang.value, text: about.value };
-        const translations = keptTranslations(loadedAbout, about.value);
+        const translations = readTranslations(aboutTranslations, lang.value);
         if (translations) aboutText.translations = translations;
         params.about = aboutText;
       }
@@ -403,6 +470,7 @@ export function storefrontEditor(
     note,
     field(t("shop-language"), lang),
     field(t("shop-about"), about),
+    aboutTranslationsHost,
     images.element,
     sectionsHeading,
     sectionList,

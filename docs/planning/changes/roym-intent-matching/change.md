@@ -162,6 +162,16 @@ The cost is bounded: an offering change is matched against the standing wants in
 
 ## Deviations
 
+Written when M08D closed out (2026-12-06). M08D built the intent fields through the [intents](../roym-intents/change.md) change; the rows below are its differences from this document.
+
+- **IM-1: an offering's `currency` entry also carries the payee.** The payee was on the old `PaymentTerms` and moved there. A want's `currency` entry has no payee.
+- **IM-2 and IM-3: a want carries 1 to 8 categories**, the common field of every intent, not one category. M08F decides whether one matching category is enough for IM-3.
+- **IM-2 is met for the record only.** The want record and its refusals are built (IN-5). A want stays on its owner's node (IN-6). Publishing wants and matching are M08F.
+- **IM-3 and IM-21: the intent record has no validity or expiry field.** Only `deal_terms` has a validity, and it is the validity of a quote built from the offering. M08F adds a field or drops the time rule on the offering side.
+- **IM-3: the shared browse query has no `include_unpriced` or `include_remote` option.** The browse evaluator drops an offering with no price from a price filter, and a remote offering from an area filter. IM-3 needs a quote-only offering to pass a budget test and a remote offering to pass an area test, so M08F adds these two optional query fields (shop change, IM-3 note; backlog row).
+- **"Why not `catalog`": `catalog` is already deployed `public`.** The gate is the admit check (`roym_core::admit::admit`), and no `catalog` method is mailbox-eligible. M08D opens three read-only methods (`shop.image`, `shop.resolve`, `shop.browse`) and no mailbox path. The reason for a separate `inbox` service stays: `notify` writes, and these methods only read.
+- **The browse query is the base of the hard filters.** `roym_core::browse` (category with sub-categories, attribute filters, price range, area, text, kind, sort, cursor) runs at one shop and at one directory. M08F reuses it at the exchange.
+
 ## Close-out
 
 Before merge, update the living docs (requirements `[P2P-DSC]`, integrated spec search section, architecture, terminology) so they describe the result. Then set `status: done` and fill in `living-docs-touched`. Record anything you postponed in [deferred-backlog.md](../../deferred-backlog.md).

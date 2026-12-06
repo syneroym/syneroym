@@ -1222,7 +1222,7 @@ Each has a recommendation and a reason. The owner decides.
 
 9. **What "has a published offering" means for VX-13.** (New.)
    Recommendation: an active listing in the issuer's own catalog, published to a directory or not.
-   Reason: the issuer's node can check it alone and at once. A stranger may reach a listing by a direct link, and the node cannot know what other nodes found. M08D renames listings to intents, and the rule moves with them.
+   Reason: the issuer's node can check it alone and at once. A stranger may reach an offering by a direct link, and the node cannot know what other nodes found. Since M08D a listing is an intent of kind `offer`, and the rule applies to an active offering in the issuer's own `catalog`.
 
 10. **Partial redemption by a change EEP, not by a split.** (New.)
     Recommendation: the Hub builds "pay ₹200 with a ₹300 EEP" to the issuer as one agreement with a return and a new ₹100 EEP. A split stays for a holder who wants smaller parts.

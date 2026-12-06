@@ -9,6 +9,8 @@ import { attributeControls, type AttributeControls, type AttributeValue } from "
 export interface AttributesSection {
   element: HTMLElement;
   setCategories(codes: readonly string[]): void;
+  /// Fills the controls from a saved offering's values.
+  setValues(values: readonly AttributeValue[]): void;
   read(): AttributeValue[];
 }
 
@@ -19,6 +21,7 @@ export function attributesSection(): AttributesSection {
   const host = document.createElement("div");
   element.appendChild(host);
 
+  let codes: readonly string[] = [];
   let current: AttributeControls = attributeControls([], "listing-attribute");
   host.appendChild(current.root);
 
@@ -30,8 +33,18 @@ export function attributesSection(): AttributesSection {
 
   return {
     element,
-    setCategories(codes: readonly string[]): void {
+    setCategories(nextCodes: readonly string[]): void {
+      codes = nextCodes;
       redraw(attributesFor(codes), current.raw());
+    },
+    setValues(values: readonly AttributeValue[]): void {
+      const raw = new Map(
+        values.map((value): [string, string] => [
+          value.code,
+          typeof value.value === "boolean" ? (value.value ? "yes" : "no") : String(value.value),
+        ]),
+      );
+      redraw(attributesFor(codes), raw);
     },
     read(): AttributeValue[] {
       return current.read();

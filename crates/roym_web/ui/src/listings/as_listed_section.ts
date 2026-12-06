@@ -11,6 +11,8 @@ import type { AsListedFields, Acceptance, PaymentTiming } from "./editor";
 /// Builds the section and a reader for its current values.
 export function asListedSection(isNew = true): {
   element: HTMLFieldSetElement;
+  set(fields: AsListedFields): void;
+  reset(): void;
   read: () => AsListedFields;
 } {
   const element = document.createElement("fieldset");
@@ -87,6 +89,27 @@ export function asListedSection(isNew = true): {
 
   return {
     element,
+    set(fields: AsListedFields): void {
+      acceptance.value = fields.acceptance;
+      notLimited.box.checked = fields.not_limited;
+      instantCap.value = fields.instant_cap;
+      quoteValidHours.value = fields.quote_valid_hours;
+      paymentTiming.value = fields.payment_timing;
+      cancellation.value = fields.cancellation_terms;
+      refund.value = fields.refund_terms;
+      dispute.value = fields.dispute_path;
+    },
+    reset(): void {
+      acceptance.value = "confirm-first";
+      notLimited.box.checked = false;
+      instantCap.value = "20";
+      quoteValidHours.value = "";
+      paymentTiming.value = "none";
+      cancellation.value = "";
+      refund.value = "";
+      dispute.value = "";
+      populateDefaults(cancellation, refund, dispute, quoteValidHours);
+    },
     read: () => ({
       acceptance: acceptance.value as Acceptance,
       not_limited: notLimited.box.checked,

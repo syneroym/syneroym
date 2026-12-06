@@ -7,48 +7,6 @@
 
 [advisories]
 ignore = [
-    # --- iroh 1.4 (netwatch's network-interface code) ---
-    # paste 1.0.15 is unmaintained. It is a build-time proc-macro, not code
-    # that runs in the substrate. It comes from netlink-packet-core 0.8,
-    # which netwatch 0.19 (iroh 1.4's network-interface crate) uses directly
-    # and through netdev 0.45. netlink-packet-core 0.9 no longer needs paste,
-    # and netwatch 0.20 uses it, but iroh 1.4.1 requires netwatch ^0.19.3.
-    # Delete when iroh moves to netwatch 0.20.
-    "RUSTSEC-2024-0436",
-
-    # --- wasmtime's on-disk compile cache (wasmtime-internal-cache) ---
-    # zstd 0.13.3 / zstd-safe 7.3.0. Every wasmtime line up to 50.0.0 still
-    # requires zstd ^0.13; the fixes are in zstd 0.14.3 / zstd-safe 8.2.0.
-    # We keep the cache because without it every substrate restart and every
-    # test pays a full Cranelift compile per component.
-    #
-    # None of these code paths is reachable in our build. The cache only calls
-    # the one-shot `zstd::encode_all` / `zstd::decode_all`, each on a new
-    # context, and zstd-safe is built with only its `std` feature. So:
-    # - 0391 (data leaks on a reused context): no context is reused.
-    # - 0398, 0396 (`Seekable`): the `seekable` feature is off.
-    # - 0403 (legacy frame decode): the `legacy` feature is off.
-    # - 0401 (`train_from_buffer`): the `zdict_builder` feature is off.
-    # - 0402, 0406 (multithreaded contexts): the `zstdmt` feature is off.
-    # - 0395 (`CParameter::StableInBuffer`): the `experimental` feature is off.
-    # - 0399, 0400 (dictionaries), 0404 (`DCtx::try_clone`), 0397
-    #   (`OutBuffer::around_pos`), 0405 (out-of-range `InBuffer::pos`): the
-    #   cache never calls these APIs and passes no hand-built buffers.
-    # Delete when wasmtime-internal-cache moves to zstd 0.14.
-    "RUSTSEC-2026-0391",
-    "RUSTSEC-2026-0395",
-    "RUSTSEC-2026-0396",
-    "RUSTSEC-2026-0397",
-    "RUSTSEC-2026-0398",
-    "RUSTSEC-2026-0399",
-    "RUSTSEC-2026-0400",
-    "RUSTSEC-2026-0401",
-    "RUSTSEC-2026-0402",
-    "RUSTSEC-2026-0403",
-    "RUSTSEC-2026-0404",
-    "RUSTSEC-2026-0405",
-    "RUSTSEC-2026-0406",
-
     # --- rusqlite 0.38 / libsqlite3-sys 0.36 (CVE-2026-119375) ---
     # `libsqlite3-sys` 0.36.0 comes from `rusqlite` 0.38.0.
     # `deadpool-sqlite` 0.13 requires `rusqlite` 0.38.0. `deadpool-sqlite` 0.14

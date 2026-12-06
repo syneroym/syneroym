@@ -459,6 +459,201 @@ describe("the listing editor with kinds", () => {
     await activate("en");
   });
 
+  it("loads a saved offering and keeps its kind ids when it is saved again", async () => {
+    const payload = {
+      intent_id: "int_kurta",
+      kind: "offer",
+      slug: "cotton-kurta",
+      title: "Cotton kurta",
+      summary: "Old summary",
+      lang: "en",
+      categories: ["clothing"],
+      conversation_address: "did:key:zConv",
+      shop_address: "did:key:zShop",
+      status: "active",
+      price: { currency: "INR", model: "fixed", amount_minor: 120_000, tax_included: true },
+      accepts: [{ kind: "currency", methods: ["cash"], payee: "Ravi" }],
+      product: { unit: "piece", pack_size: 1, condition: "new" },
+      acceptance: "confirm-first",
+      not_limited: false,
+      instant_cap: 20,
+      attributes: [{ code: "fabric", value: "cotton" }],
+      variants: [
+        {
+          variant_id: "size-m",
+          label: { lang: "en", text: "Size M" },
+          attributes: [{ code: "size", value: "m" }],
+          amount_minor: 120_000,
+        },
+      ],
+      links: [],
+      images: [],
+    };
+    let saved: Record<string, unknown> | undefined;
+    stubRpc({
+      "storefront.get": () => null,
+      "intent.list": () => ({
+        intents: [
+          {
+            intent_id: "int_kurta",
+            slug: "cotton-kurta",
+            title: "Cotton kurta",
+            status: "active",
+            record_id: "r1",
+            updated_at_secs: 1,
+            version_count: 1,
+          },
+        ],
+      }),
+      "intent.get": () => ({ envelope: JSON.stringify({ payload }) }),
+      "intent.set": (params) => {
+        saved = params;
+        return { intent_id: "int_kurta", record_id: "r2", version_count: 2 };
+      },
+    });
+    const host = document.createElement("div");
+    await renderListings(host);
+    host.querySelector<HTMLButtonElement>(".edit-listing")!.click();
+    await vi.waitFor(() =>
+      expect(host.querySelector<HTMLInputElement>(".listing-title-input")?.value).toBe(
+        "Cotton kurta",
+      ),
+    );
+    expect(host.querySelector<HTMLInputElement>(".listing-variant-id")?.value).toBe("size-m");
+
+    host.querySelector<HTMLInputElement>(".listing-summary-input")!.value = "New summary";
+    host.querySelector<HTMLButtonElement>(".save-listing")!.click();
+    await vi.waitFor(() => expect(saved).toBeDefined());
+    const variants = saved!.variants as Array<Record<string, unknown>>;
+    expect(variants.map((variant) => variant.variant_id)).toEqual(["size-m"]);
+    expect(variants[0].attributes).toEqual([{ code: "size", value: "m" }]);
+    expect(saved!.attributes).toEqual([{ code: "fabric", value: "cotton" }]);
+    expect(saved!.summary).toBe("New summary");
+  });
+
+  it("locks the slug while editing and offers a new listing", async () => {
+    const payload = {
+      intent_id: "int_kurta",
+      kind: "offer",
+      slug: "cotton-kurta",
+      title: "Cotton kurta",
+      summary: "",
+      lang: "en",
+      categories: ["clothing"],
+      conversation_address: "did:key:zConv",
+      status: "active",
+      acceptance: "confirm-first",
+      not_limited: false,
+      instant_cap: 20,
+    };
+    stubRpc({
+      "storefront.get": () => null,
+      "intent.list": () => ({
+        intents: [
+          {
+            intent_id: "int_kurta",
+            slug: "cotton-kurta",
+            title: "Cotton kurta",
+            status: "active",
+            record_id: "r1",
+            updated_at_secs: 1,
+            version_count: 1,
+          },
+        ],
+      }),
+      "intent.get": () => ({ envelope: JSON.stringify({ payload }) }),
+      "deal.defaults-get": () => ({
+        cancellation_terms: "Cancel default",
+        refund_terms: "Refund default",
+        dispute_path: "Dispute default",
+        quote_valid_secs: 7200,
+      }),
+    });
+    const host = document.createElement("div");
+    await renderListings(host);
+    const slug = host.querySelector<HTMLInputElement>(".listing-slug-input")!;
+    host.querySelector<HTMLButtonElement>(".edit-listing")!.click();
+    await vi.waitFor(() => expect(slug.value).toBe("cotton-kurta"));
+    const bar = host.querySelector<HTMLElement>(".listing-edit-bar")!;
+    expect(slug.readOnly).toBe(true);
+    expect(bar.hidden).toBe(false);
+    expect(bar.textContent).toContain("Cotton kurta");
+
+    host.querySelector<HTMLButtonElement>(".listing-new-listing")!.click();
+    expect(slug.readOnly).toBe(false);
+    expect(slug.value).toBe("");
+    expect(bar.hidden).toBe(true);
+    expect(host.querySelector<HTMLInputElement>(".listing-title-input")!.value).toBe("");
+    await vi.waitFor(() =>
+      expect(host.querySelector<HTMLInputElement>(".as-listed-cancellation")?.value).toBe(
+        "Cancel default",
+      ),
+    );
+    expect(host.querySelector<HTMLInputElement>(".as-listed-refund")?.value).toBe("Refund default");
+    expect(host.querySelector<HTMLInputElement>(".as-listed-dispute")?.value).toBe("Dispute default");
+    expect(host.querySelector<HTMLInputElement>(".as-listed-quote-hours")?.value).toBe("2");
+  });
+
+  it("saves a picture with no description without inventing one", async () => {
+    const payload = {
+      intent_id: "int_kurta",
+      kind: "offer",
+      slug: "cotton-kurta",
+      title: "Cotton kurta",
+      summary: "",
+      lang: "en",
+      categories: ["clothing"],
+      conversation_address: "did:key:zConv",
+      status: "active",
+      acceptance: "confirm-first",
+      not_limited: false,
+      instant_cap: 20,
+      images: [
+        {
+          hash: "a".repeat(64),
+          media_type: "image/jpeg",
+          width: 2,
+          height: 2,
+          bytes: 4,
+          thumb_hash: "b".repeat(64),
+        },
+      ],
+    };
+    let saved: Record<string, unknown> | undefined;
+    stubRpc({
+      "storefront.get": () => null,
+      "intent.list": () => ({
+        intents: [
+          {
+            intent_id: "int_kurta",
+            slug: "cotton-kurta",
+            title: "Cotton kurta",
+            status: "active",
+            record_id: "r1",
+            updated_at_secs: 1,
+            version_count: 1,
+          },
+        ],
+      }),
+      "intent.get": () => ({ envelope: JSON.stringify({ payload }) }),
+      "intent.set": (params) => {
+        saved = params;
+        return { intent_id: "int_kurta", record_id: "r2", version_count: 2 };
+      },
+    });
+    const host = document.createElement("div");
+    await renderListings(host);
+    host.querySelector<HTMLButtonElement>(".edit-listing")!.click();
+    await vi.waitFor(() =>
+      expect(host.querySelector<HTMLInputElement>(".listing-image-alt")?.value).toBe(""),
+    );
+    host.querySelector<HTMLButtonElement>(".save-listing")!.click();
+    await vi.waitFor(() => expect(saved).toBeDefined());
+    const images = saved!.images as Array<Record<string, unknown>>;
+    expect(images[0].alt).toBe("");
+    expect(images[0].lang).toBeUndefined();
+  });
+
   it("turns the price on and makes the amount read-only when the first kind exists", async () => {
     stubRpc({ "storefront.get": () => null, "intent.list": () => ({ intents: [] }) });
     const host = document.createElement("div");

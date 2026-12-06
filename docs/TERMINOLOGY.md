@@ -178,15 +178,27 @@ neighbourhood.
   has no status: it is served until the person saves another.
 - **Collection:** a named section of one shop, such as "Summer" or "Kids":
   a name and an ordered list of the owner's own offering ids.
+- **Featured offerings:** up to 8 offering ids that a storefront names as the
+  first thing a visitor sees. The Hub draws them as an open section.
+- **Shop page:** the Hub screen for one shop: its name, about text, pictures,
+  featured offerings, collections and all its offerings, with a filter panel.
+  The page reads the owner's storefront and one browse page.
+- **Offering page:** the Hub screen for one offering: its pictures,
+  attributes, variants, unit, price and links, with "Agree as listed" and
+  "Ask". It always loads the current version from the owner's shop.
+- **Find hit:** one merged result of `directory.find`, the search across every
+  directory a person added. A hit is not a shop page; it opens one.
 - **Record link:** a text that names one signed record:
   `roym:<owner-did>/<record-type>/<record-id>`. It names no host and no
   address, so it stays valid when the owner moves to another node. The record
   id is the stable id: an `intent_id`, or `main` for a storefront.
 - **Browse query:** the one query shape that lists offerings at a shop or a
   directory: a category with its sub-categories, typed attribute filters, a
-  price range in one currency, an area, text, a kind, a sort, a page size and
-  a cursor. Both `shop.browse` and `directory.browse` answer it, and the intent
-  matching change reuses it as its hard filter.
+  price range in one currency, an area, text, at most 32 named offering ids
+  (`intent_ids`), a kind, a sort, a page size and a cursor. Both `shop.browse`
+  and `directory.browse` answer it, and the intent matching change reuses it
+  as its hard filter. A buyer's node checks one shop's answer with the local
+  `directory.shop-browse` method.
 - **Facet:** a count of the matching offerings for each value of one
   attribute or each sub-category. A browse answer carries facets so a client
   can show filter choices with numbers. Each facet ignores its own filter, so

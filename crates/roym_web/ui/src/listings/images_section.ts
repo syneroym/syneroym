@@ -118,7 +118,7 @@ export function imagesSection(language: () => string): ImagesSection {
 
   function set(images: ListingImage[]) {
     rows.splice(0).forEach((row) => row.element.remove());
-    for (const image of images) add(image);
+    for (const image of images) add({ ...image, alt: image.alt ?? "" });
   }
 
   addButton.onclick = () => {

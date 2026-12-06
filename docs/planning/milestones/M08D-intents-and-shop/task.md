@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: started (2026-11-30). The task list is refreshed against `main` at `b953571e`. The owner answered every question in section 6 on 2026-11-30. D0 to D3b are done; D4 and D5 are not planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: done (2026-12-06). Every slice is merged; D5b and the close-out audit (section 9) merge together in PR #417. The owner answered every question in section 6 on 2026-11-30.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -20,8 +20,8 @@ Read them first. Each slice below names the change docs it builds part of.
 
 | Change doc | Status | Criteria built here |
 | --- | --- | --- |
-| [roym-intents](../../changes/roym-intents/change.md) | draft (D0). The owner answered its eight questions on 2026-11-30 (all recommendations accepted). Review round 1 is folded in ([review.md](../../changes/roym-intents/review.md)). | `IN-1` to `IN-18` |
-| [roym-shop](../../changes/roym-shop/change.md) | draft. Review round 1 is folded in ([review.md](../../changes/roym-shop/review.md)). The owner answered its question 4 on 2026-11-30: `directory` makes the outbound shop call (`directory.shop-call`). | `SH-1` to `SH-17`. `SH-5` is mostly built in M08B (section 2). Browse across many directories through the federated query library is M08F (section 5). |
+| [roym-intents](../../changes/roym-intents/change.md) | done (M08D). The owner answered its eight questions on 2026-11-30 (all recommendations accepted). Review round 1 is folded in ([review.md](../../changes/roym-intents/review.md)). | `IN-1` to `IN-18` |
+| [roym-shop](../../changes/roym-shop/change.md) | done (M08D). Review round 1 is folded in ([review.md](../../changes/roym-shop/review.md)). The owner answered its question 4 on 2026-11-30: `directory` makes the outbound shop call (`directory.shop-call`). | `SH-1` to `SH-17`. `SH-5` is mostly built in M08B (section 2). Browse across many directories through the federated query library is M08F (section 5). |
 | [roym-value-exchange](../../changes/roym-value-exchange/change.md) (overview) | draft | `VX-1`, and `VX-4` for the record only, through the intents doc |
 | [roym-agreements](../../changes/roym-agreements/change.md) | done (M08C) | The M08D parts of `AG-44`, `AG-45`, `AG-48` (and `VX-54`) that M08C's task.md, section 5, lists |
 | [roym-intent-matching](../../changes/roym-intent-matching/change.md) | draft | `IM-1`, and `IM-2` for the record only. Everything else is M08F. |
@@ -60,7 +60,7 @@ Every component is within its +40 KB limit.
 | Component | Before (bytes) | D1b after (bytes) | Change (bytes) | Limit |
 | --- | --- | --- | --- | --- |
 | `conversation` | 1,068,391 | 1,069,028 | +637 | +40 KB |
-| `profile` | 783,710 | 783,638 | −72 | +40 KB |
+| `profile` | 783,710 | 783,639 | −72 | +40 KB |
 | `transaction` | 2,886,230 | 2,937,258 | +51,028 | 15% |
 | `catalog` | 960,538 | 1,084,691 | +124,153 | 15% |
 | `directory` | 1,504,348 | 1,560,798 | +56,450 | 15% |
@@ -78,7 +78,7 @@ measured 2026-12-02). The "before" column is the D1b "after" column above.
 | `directory` | 1,560,798 | 1,587,480 | +26,682 | 15% |
 | `transaction` | 2,937,258 | 2,948,273 | +11,015 | 15% |
 | `conversation` | 1,069,028 | 1,069,028 | 0 | +40 KB |
-| `profile` | 783,638 | 785,824 | +2,186 | +40 KB |
+| `profile` | 783,639 | 785,824 | +2,186 | +40 KB |
 | `scheduling` | 716,776 | 716,776 | 0 | +40 KB |
 | `web` | 311,324 | 311,324 | 0 | +40 KB |
 
@@ -173,6 +173,20 @@ Measured directory numbers in D4b:
 | `web` | 311,372 | 311,372 | 0 | +40 KB |
 
 Every component is within its limit. `directory` grows the most, by 16,144 bytes, because it gains `directory.shop-browse` and shares the page check; `catalog` grows by 3,087 bytes, from the new check fields and the id filter; `transaction` grows by 99 bytes from the verdict field. The other four are unchanged. The Hub main script (`gzip -9`) went 95,358 -> 98,480 bytes (+3,122, limit +5 KB), and the Hindi catalog went 20,947 -> 21,782 bytes (+835, limit +1 KB).
+
+**D5b Hub sizes** (the same `target/` folder, measured 2026-12-06). D5b changes no Rust crate, so the D5a component sizes hold. The "before" column is the D5a Hub numbers above.
+
+| Bundle | Before (bytes) | D5b after (bytes) | Change (bytes) | Limit |
+| --- | --- | --- | --- | --- |
+| Hub main script (`gzip -9`) | 98,480 | 86,180 | −12,300 | +5 KB for D5 |
+| Hindi catalog (`gzip -9`) | 21,782 | 22,211 | +429 | +1 KB |
+| Listings chunk (`gzip -9`) | — | 13,289 | — | none set |
+| Load chunk (`gzip -9`) | — | 5,754 | — | none set |
+| Shop chunk (`gzip -9`) | — | 4,129 | — | 12 KB for a shop visit |
+| Results list chunk (`gzip -9`) | — | 3,637 | — | none set |
+| Directory browse chunk (`gzip -9`) | — | 721 | — | none set |
+
+The Listings tab now loads its screen with `import()`, as the Shop tab does, so the listing editor and its saved-offering loader left the main script. The main script went 98,480 -> 86,180 bytes in D5b, and D5 as a whole went 95,358 -> 86,180 (−9,178, within the +5 KB limit for D5). The Hindi catalog grew by 429 bytes in D5b and 835 in D5a, each under the +1 KB limit for one PR. A shop visit loads the shop chunk (4,129), the results list (3,637) and the shared link chunk (509), 8,275 bytes in all, under the 12 KB the shop pages share. The link panel is not part of that visit: its button loads the panel chunk (888) and the load chunk it shares with the Listings screen (5,754).
 
 **Parity runs need a fresh WASM build.** The dual-build parity harness loads pre-built `wasm32-wasip2` components. Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 
@@ -322,6 +336,8 @@ Change docs: roym-shop.
 
 Change docs: all.
 
+**D5 result (2026-12-06):** two PRs, D5a ([PR #416](https://github.com/syneroym/syneroym/pull/416), merged) and D5b ([PR #417](https://github.com/syneroym/syneroym/pull/417), with the milestone close-out). `roym_core` gains `intent_ids` and two check fields; `directory.shop-browse` checks one shop's page on the buyer's node; a merged find hit carries `price` and `unit`; the Hub draws the shop page, the offering page, the filter panel, the results list and a Directory "Search in" choice, with both actions and the variant choice; the listing editor loads a saved offering and shows translation rows for the deal texts, service lists and kind labels; the shop panel shows storefront translation rows; the offering page adds "Link from my listing"; story 70 runs to the deal at ₹1,200 on size M. Evidence: [status.md](status.md), [slice D5 review](slice-d5-review.md) (0 open) and the D5 exit criteria in the [plan](slice-d5-implementation-plan.md).
+
 ## 4. Order and parallel work
 
 ```text
@@ -386,3 +402,24 @@ All six were answered on 2026-11-30. The owner accepted each recommendation.
 - Video. A web page for visitors with no node.
 - Ranking by reputation (M08G).
 - EEPs as a resource in `accepts` and `gives` beyond the yes-or-no flag (M08E, M08H).
+
+## 9. Close-out (2026-12-06)
+
+All slices (D0 to D5b) are merged; D5b merges with this close-out in [PR #417](https://github.com/syneroym/syneroym/pull/417) ([status.md](status.md)). The audit checked every criterion that M08D owns against the code and the tests it names.
+
+- [roym-intents](../../changes/roym-intents/change.md) (`IN-1` to `IN-18`) and [roym-shop](../../changes/roym-shop/change.md) (`SH-1` to `SH-18`): every row is met, and every named test exists. Both docs are `status: done`. Stale row text and wrong test locations were corrected. Some tests prove less than their row says; each doc lists them under "Found at the M08D close-out", and one backlog row holds them for the owner to decide on.
+- [roym-value-exchange](../../changes/roym-value-exchange/change.md): VX-1 is met, VX-4 for the record only, and the M08D part of VX-54. The doc stays `draft`; its Deviations now have an M08D block.
+- [roym-agreements](../../changes/roym-agreements/change.md): the M08D parts of AG-44, AG-45 and AG-48 are met. Four design lines that still described M08D as future work were corrected.
+- [roym-intent-matching](../../changes/roym-intent-matching/change.md): IM-1 is met, IM-2 for the record only. The doc stays `draft`; its empty Deviations section now records the M08D differences.
+- [roym-multilingual](../../changes/roym-multilingual/change.md): the rest of ML-23 and the offering and storefront parts of ML-26 are met; ML-9's reader view is met. The rows no longer say "Later (M08D)". The Hindi shop page test that a deviation named does not exist; that sentence is corrected and the gap is in the backlog.
+- [demo-stories](../../changes/demo-stories/change.md) and [roym-obligations](../../changes/roym-obligations/change.md) named M08D as future work in one line each; both are corrected.
+
+Moved to later milestones (each is a row in the [deferred backlog](../../deferred-backlog.md)):
+
+- **M08F:** publishing wants, want screens and the public want's area (IM-2, VX-4); the want display hook point (ML-26); browse across many directories (SH-13); the hard filters and matching (IM-3 to IM-21); the browse query options `include_unpriced` and `include_remote` (new row).
+- **M08G:** the opinion hook point (ML-26); ranking by reputation.
+- **M08E, M08H:** EEPs beyond the yes-or-no flag in `accepts` and `gives`, and the obligations change doc's stale names for the old listing code (new row, target M08E).
+- **TBD (owner decisions 2026-11-30):** choosing a slot before "Agree as listed" (section 6, question 1); agree as listed for more offering kinds (question 2); the two-node as-listed parity 255 and the native wiring test (pickup trigger kept); the M08D test gaps found by this audit (new row).
+
+The owner read the D5b Hindi lines on 2026-12-06 (D5 exit criterion 7, review item R25). Code review rounds 2 and 3 of D5b confirmed R19 to R28, and [slice-d5-review.md](slice-d5-review.md) has 0 open. Nothing in M08D's folder is open. Component sizes: the owner accepted `catalog` (+202,010 bytes in D4a) and `directory` (+324,336 bytes in D4b) over the +40 KB limit; every other change is within its limit (section 1).
+
