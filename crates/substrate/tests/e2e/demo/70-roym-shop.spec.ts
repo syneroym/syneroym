@@ -357,7 +357,6 @@ test('Roym shop story: Alice filters by size and agrees on size M', async ({ bro
   const env = readDemoEnv();
   const need = (key: string) => requireEnv(env, key, SCRIPT);
   const alice = { hub: need('ALICE_HUB_URL'), key: need('ALICE_KEY') };
-  const bob = { directoryDid: need('BOB_DIRECTORY_DID') };
 
   const aliceSession = await browser.newContext();
   const alicePage = await aliceSession.newPage();
@@ -389,6 +388,9 @@ test('Roym shop story: Alice filters by size and agrees on size M', async ({ bro
       await summer.click();
       const sizeM = alicePage.locator('.shop-facet input[data-code="size"][data-value="m"]');
       await expect(sizeM).toBeVisible({ timeout: DELIVERY_WAIT_MS });
+      await expect(
+        alicePage.locator('.shop-facet label.checkbox-field', { hasText: 'Medium' }),
+      ).toContainText('(1)');
       await sizeM.check();
       const card = alicePage.locator('.shop-offerings .shop-result', { hasText: listingTitle });
       await expect(card).toBeVisible({ timeout: DELIVERY_WAIT_MS });
@@ -397,7 +399,6 @@ test('Roym shop story: Alice filters by size and agrees on size M', async ({ bro
         timeout: DELIVERY_WAIT_MS,
       });
       await expect(alicePage.locator('.shop-offering-price')).toContainText('1,200');
-      expect(bob.directoryDid).toContain('did:key:');
     });
 
     await step(alicePage, "Alice's screen: choose M, agree as listed and send", async () => {
@@ -416,6 +417,54 @@ test('Roym shop story: Alice filters by size and agrees on size M', async ({ bro
       });
       await expect(receipt.first()).toBeVisible({ timeout: DELIVERY_WAIT_MS });
       await expect(receipt.first()).toContainText('Size M');
+    });
+  } finally {
+    await aliceSession.close();
+  }
+});
+
+test('Roym shop story: Alice asks about size M', async ({ browser }) => {
+  test.skip(!listingId, 'the listing test above did not run');
+  const env = readDemoEnv();
+  const need = (key: string) => requireEnv(env, key, SCRIPT);
+  const alice = { hub: need('ALICE_HUB_URL'), key: need('ALICE_KEY') };
+
+  const aliceSession = await browser.newContext();
+  const alicePage = await aliceSession.newPage();
+  try {
+    await step(alicePage, "Alice's screen: Ask on the filtered card names the size", async () => {
+      await alicePage.goto(alice.hub);
+      await alicePage.waitForLoadState('networkidle');
+      await loginWithDelegatedKey(alicePage, alice.key);
+      await alicePage
+        .getByRole('button', { name: hubMessage('en', 'tab-directory'), exact: true })
+        .click();
+      await alicePage.locator('.search-text-input').fill('bob ke kurte');
+      await alicePage
+        .getByRole('button', { name: hubMessage('en', 'directory-search-button'), exact: true })
+        .click();
+      const hit = alicePage.locator(`.search-hit[data-listing-id="${listingId}"]`);
+      await expect(hit).toHaveCount(1, { timeout: 20_000 });
+      await hit.locator('.hit-open-shop').click();
+      await expect(alicePage.locator('.shop-name')).toHaveText(SHOP_NAME, {
+        timeout: DELIVERY_WAIT_MS,
+      });
+      await alicePage.locator('.shop-section-toggle', { hasText: 'Summer' }).click();
+      const sizeM = alicePage.locator('.shop-facet input[data-code="size"][data-value="m"]');
+      await expect(sizeM).toBeVisible({ timeout: DELIVERY_WAIT_MS });
+      await sizeM.check();
+      const card = alicePage.locator('.shop-offerings .shop-result', { hasText: listingTitle });
+      await expect(card).toBeVisible({ timeout: DELIVERY_WAIT_MS });
+      await card.locator('.shop-result-ask').click();
+      await expect(alicePage.locator('.messages-screen')).toBeVisible({
+        timeout: DELIVERY_WAIT_MS,
+      });
+      const description = alicePage.locator('.request-desc-input');
+      await expect
+        .poll(async () => description.inputValue(), { timeout: DELIVERY_WAIT_MS })
+        .toContain(listingTitle);
+      const value = await description.inputValue();
+      expect(value).toContain('Size M');
     });
   } finally {
     await aliceSession.close();
