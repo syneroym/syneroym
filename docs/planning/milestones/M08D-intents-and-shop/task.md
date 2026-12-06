@@ -178,11 +178,11 @@ Every component is within its limit. `directory` grows the most, by 16,144 bytes
 
 | Bundle | Before (bytes) | D5b after (bytes) | Change (bytes) | Limit |
 | --- | --- | --- | --- | --- |
-| Hub main script (`gzip -9`) | 98,480 | 102,562 | +4,082 | +5 KB for D5 |
+| Hub main script (`gzip -9`) | 98,480 | 102,592 | +4,112 | +5 KB for D5 |
 | Hindi catalog (`gzip -9`) | 21,782 | 22,188 | +406 | +1 KB |
 | Lazy shop chunk (`gzip -9`) | — | 4.40 kB at most | — | 12 KB |
 
-Both catalogs stay within their limits. D5 as a whole adds 4,082 bytes to the main script and 406 bytes to the Hindi catalog. The growth is the saved-offering load, the translation rows, the link panel and their messages.
+Both catalogs stay within their limits. D5 as a whole adds 4,112 bytes to the main script and 406 bytes to the Hindi catalog. The growth is the saved-offering load, the translation rows, the link panel and their messages.
 
 **Parity runs need a fresh WASM build.** The dual-build parity harness loads pre-built `wasm32-wasip2` components. Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 
