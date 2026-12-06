@@ -13,6 +13,7 @@ import {
   type BrowseQuery,
   type ShownPage,
   type ShownResult,
+  mergePages,
   shopBrowse,
   shownResults,
 } from "../shop/browse_client";
@@ -55,14 +56,6 @@ function emptyPage(): ShownPage {
   return { shown: [], hidden: 0, repeated: 0 };
 }
 
-function mergePage(previous: ShownPage, next: ShownPage): ShownPage {
-  return {
-    shown: [...previous.shown, ...next.shown],
-    hidden: previous.hidden + next.hidden,
-    repeated: previous.repeated + next.repeated,
-  };
-}
-
 function drawLocalText(host: HTMLElement, field: StorefrontText, key: string): void {
   const versions: TextVersion<{ text: string }>[] = [
     { lang: field.lang, fields: { text: field.text }, byAuthor: false },
@@ -98,8 +91,8 @@ function missingLine(ids: string[], seen: Set<string>): HTMLElement | null {
 }
 
 function sectionBody(section: Section, onOpen: (shown: ShownResult) => void): void {
+  if (section.answer === null || section.page === null) return;
   section.host.replaceChildren();
-  if (section.page === null || section.answer === null) return;
   const ordered = [...section.page.shown].sort(
     (left, right) => section.ids.indexOf(left.intentId) - section.ids.indexOf(right.intentId),
   );
@@ -118,6 +111,10 @@ function sectionBody(section: Section, onOpen: (shown: ShownResult) => void): vo
 
 async function loadSection(section: Section, cursor?: string): Promise<void> {
   section.host.replaceChildren(text("p", t("shop-section-loading"), "shop-section-loading"));
+  if (cursor === undefined) {
+    section.page = null;
+    section.seen = new Set();
+  }
   try {
     const checked = await shopBrowse(section.shop.shopAddress, {
       thumbnails: true,
@@ -129,7 +126,7 @@ async function loadSection(section: Section, cursor?: string): Promise<void> {
       shopAddress: section.shop.shopAddress,
     });
     for (const shown of page.shown) section.seen.add(shown.intentId);
-    section.page = section.page ? mergePage(section.page, page) : page;
+    section.page = section.page ? mergePages(section.page, page) : page;
     section.answer = checked.answer;
   } catch (err) {
     section.host.replaceChildren(
@@ -195,6 +192,7 @@ function buildSections(storefront: StorefrontPayload | null, shop: ShopTabState)
       });
     }
     for (const [index, collection] of (storefront.collections ?? []).entries()) {
+      if (collection.intent_ids.length === 0) continue;
       sections.push({
         key: `collection:${index}`,
         title: collection.name,
@@ -225,7 +223,15 @@ async function drawShop(host: HTMLElement, initial: ShopTabState, query: BrowseQ
   header.className = "shop-header";
   if ("failed" in storefront) {
     header.appendChild(text("h2", initial.ownerDid, "shop-name"));
-    header.appendChild(text("p", t("shop-no-storefront"), "shop-no-storefront"));
+    header.appendChild(
+      text(
+        "p",
+        storefront.failed === "not-found"
+          ? t("shop-no-storefront")
+          : t("shop-offering-unreachable"),
+        "shop-no-storefront",
+      ),
+    );
   } else {
     const payload = storefront.verdict.payload as StorefrontPayload | undefined;
     header.appendChild(text("h2", payload?.name ?? initial.ownerDid, "shop-name"));
@@ -258,6 +264,7 @@ async function drawShop(host: HTMLElement, initial: ShopTabState, query: BrowseQ
         shopAddress: initial.shopAddress,
         intentId: shown.intentId,
         envelope: shown.result.envelope,
+        canAgreeAsListed: shown.check.can_agree_as_listed,
       },
       () => void drawShop(host, initial, query),
     );
@@ -307,7 +314,7 @@ async function drawShop(host: HTMLElement, initial: ShopTabState, query: BrowseQ
         shopAddress: initial.shopAddress,
       });
       query = clean;
-      allShown = append ? mergePage(allShown, page) : page;
+      allShown = append ? mergePages(allShown, page) : page;
       allAnswer = checked.answer;
     } catch (err) {
       allShown = emptyPage();
@@ -356,6 +363,23 @@ async function drawShop(host: HTMLElement, initial: ShopTabState, query: BrowseQ
 export async function renderShop(host: HTMLElement, initial?: ShopTabState): Promise<void> {
   if (!initial) {
     host.replaceChildren(text("p", t("shop-no-owner"), "shop-no-owner"));
+    return;
+  }
+  if (initial.intentId) {
+    const state = {
+      ownerDid: initial.ownerDid,
+      shopAddress: initial.shopAddress,
+      intentId: initial.intentId,
+      envelope: initial.envelope,
+      canAgreeAsListed: initial.canAgreeAsListed,
+    };
+    await renderOfferingPage(host, state, () =>
+      drawShop(
+        host,
+        { ownerDid: initial.ownerDid, shopAddress: initial.shopAddress },
+        { thumbnails: true, page: { size: ALL_PAGE_SIZE } },
+      ),
+    );
     return;
   }
   await drawShop(host, initial, { thumbnails: true, page: { size: ALL_PAGE_SIZE } });

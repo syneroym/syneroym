@@ -32,7 +32,7 @@ function storefront(overrides: Record<string, unknown> = {}): Record<string, unk
 
 interface StubShop {
   storefront?: Record<string, unknown> | "not-found";
-  browse: (query: Record<string, unknown>) => { answer: BrowseAnswer; checks: unknown[] };
+  browse: (query: Record<string, unknown>) => unknown;
 }
 
 function stubShop(shop: StubShop) {
@@ -182,5 +182,126 @@ describe("the shop page", () => {
     expect(calls()).toBe(1);
     host.querySelector<HTMLButtonElement>(".shop-search-button")!.click();
     await vi.waitFor(() => expect(calls()).toBe(2));
+  });
+
+  it("opens the offering page when the tab carries an id", async () => {
+    let browses = 0;
+    let resolves = 0;
+    const payload = offerPayload({ intent_id: "int_1" });
+    stubRpc({
+      "directory.shop-call": (params) => {
+        if ((params as { method: string }).method === "shop.resolve") {
+          resolves += 1;
+          return { envelope: envelopeFor(payload) };
+        }
+        throw new Error("unexpected shop call");
+      },
+      "intent.verify": () => ({
+        verified: true,
+        issuer: OWNER,
+        payload,
+        can_agree_as_listed: true,
+      }),
+      "directory.shop-browse": () => {
+        browses += 1;
+        return page([]);
+      },
+    });
+    const host = document.createElement("div");
+    await renderShop(host, { ...STATE, intentId: "int_1" });
+    expect(host.querySelector(".shop-offering-title")?.textContent).toBe("Cotton kurta");
+    expect(host.querySelector(".shop-offering-back")).not.toBeNull();
+    expect(resolves).toBe(1);
+    expect(browses).toBe(0);
+  });
+
+  it("opens the offering page without a resolve call when the tab carries an envelope", async () => {
+    let resolves = 0;
+    const payload = offerPayload({ intent_id: "int_1" });
+    stubRpc({
+      "directory.shop-call": () => {
+        resolves += 1;
+        return { envelope: envelopeFor(payload) };
+      },
+      "intent.verify": () => ({
+        verified: true,
+        issuer: OWNER,
+        payload,
+        can_agree_as_listed: true,
+      }),
+    });
+    const host = document.createElement("div");
+    await renderShop(host, {
+      ...STATE,
+      intentId: "int_1",
+      envelope: envelopeFor(payload),
+    });
+    expect(host.querySelector(".shop-offering-title")?.textContent).toBe("Cotton kurta");
+    expect(resolves).toBe(0);
+  });
+
+  it("keeps a section's error when More fails", async () => {
+    stubShop({
+      storefront: storefront({ featured: ["int_a", "int_b"] }),
+      browse: (query) => {
+        const cursor = (query["page"] as { cursor?: string } | undefined)?.cursor;
+        if (cursor) return new Error("the shop timed out");
+        return page([resultFor("int_a")], { next_cursor: "newest.1.int_a" });
+      },
+    });
+    const host = document.createElement("div");
+    await renderShop(host, STATE);
+    await vi.waitFor(() => expect(host.querySelector(".shop-section .shop-result")).not.toBeNull());
+    host.querySelector<HTMLButtonElement>(".shop-section .shop-more")!.click();
+    await vi.waitFor(() => expect(host.querySelector(".shop-section-error")).not.toBeNull());
+    expect(host.querySelector(".shop-section-error")?.textContent).toContain("timed out");
+  });
+
+  it("does not double a section's cards when it is reopened after a failed More", async () => {
+    stubShop({
+      storefront: storefront({ featured: ["int_a", "int_b"] }),
+      browse: (query) => {
+        const cursor = (query["page"] as { cursor?: string } | undefined)?.cursor;
+        if (cursor) return new Error("the shop timed out");
+        return page([resultFor("int_a")], { next_cursor: "newest.1.int_a" });
+      },
+    });
+    const host = document.createElement("div");
+    await renderShop(host, STATE);
+    await vi.waitFor(() => expect(host.querySelector(".shop-section .shop-result")).not.toBeNull());
+    host.querySelector<HTMLButtonElement>(".shop-section .shop-more")!.click();
+    await vi.waitFor(() => expect(host.querySelector(".shop-section-error")).not.toBeNull());
+    const toggle = host.querySelector<HTMLButtonElement>(".shop-section-toggle")!;
+    toggle.click();
+    toggle.click();
+    await vi.waitFor(() => expect(host.querySelector(".shop-section .shop-result")).not.toBeNull());
+    expect(host.querySelectorAll(".shop-section .shop-result")).toHaveLength(1);
+  });
+
+  it("makes no call for a section with no ids", async () => {
+    const calls = stubShop({
+      storefront: storefront({
+        collections: [{ name: { lang: "en", text: "Empty shelf" }, intent_ids: [] }],
+      }),
+      browse: () => page([resultFor("int_1")]),
+    });
+    const host = document.createElement("div");
+    await renderShop(host, STATE);
+    expect(host.textContent).not.toContain("Empty shelf");
+    expect(calls()).toBe(1);
+  });
+
+  it("says a storefront could not be checked when its signature fails", async () => {
+    stubRpc({
+      "directory.shop-call": () => ({ envelope: envelopeFor(storefront()) }),
+      "storefront.verify": () => ({ verified: false }),
+      "directory.shop-browse": () => page([resultFor("int_1")]),
+    });
+    const host = document.createElement("div");
+    await renderShop(host, STATE);
+    expect(host.querySelector(".shop-no-storefront")?.textContent).toContain(
+      "could not be reached",
+    );
+    expect(host.textContent).not.toContain("has not saved a shop page");
   });
 });
