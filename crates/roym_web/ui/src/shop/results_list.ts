@@ -46,6 +46,7 @@ function resultCard(shown: ShownResult, actions: ResultActions): HTMLElement {
   const card = document.createElement("div");
   card.className = "shop-result";
   card.dataset.intentId = shown.intentId;
+  card.dataset.variantIds = (shown.check.variant_ids ?? []).join(",");
   const payload = readPayload(shown.result.envelope);
   if (payload === null) {
     card.appendChild(text("p", t("shop-result-unreadable"), "shop-result-unreadable"));

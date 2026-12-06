@@ -169,6 +169,7 @@ describe("the shop page", () => {
     const price = host.querySelector(".shop-result-price")?.textContent ?? "";
     expect(price).toContain(formatMinor(130_000, "INR"));
     expect(price).not.toContain("from");
+    expect(host.querySelector(".shop-result")?.getAttribute("data-variant-ids")).toBe("l");
   });
 
   it("makes no call while typing in the shop search until Search", async () => {

@@ -454,7 +454,9 @@ test('Roym shop story: Alice asks about size M', async ({ browser }) => {
       await expect(sizeM).toBeVisible({ timeout: DELIVERY_WAIT_MS });
       await sizeM.check();
       const card = alicePage.locator('.shop-offerings .shop-result', { hasText: listingTitle });
-      await expect(card).toBeVisible({ timeout: DELIVERY_WAIT_MS });
+      await expect(card).toHaveAttribute('data-variant-ids', 'size-m', {
+        timeout: DELIVERY_WAIT_MS,
+      });
       await card.locator('.shop-result-ask').click();
       await expect(alicePage.locator('.messages-screen')).toBeVisible({
         timeout: DELIVERY_WAIT_MS,
