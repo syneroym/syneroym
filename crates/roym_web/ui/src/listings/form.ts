@@ -85,7 +85,6 @@ export function buildEditor(
   const title = input(t("listing-placeholder-title"));
   title.className = "listing-title-input";
   const langSelect = textLangSelect("listing-text-lang", currentLanguage());
-  langSelect.className = "listing-lang-select";
   const summary = input(t("listing-placeholder-summary"));
   summary.className = "listing-summary-input";
 
