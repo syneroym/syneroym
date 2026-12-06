@@ -16,10 +16,10 @@ import {
   openToLabel,
   serviceLocationEditorLabel,
   SERVICE_LOCATION_KINDS,
+  STATUS_LABELS,
 } from "./labels";
 import { asListedSection } from "./as_listed_section";
 import { attributesSection } from "./attributes_section";
-import { type AttributeValue } from "./attribute_controls";
 import { type VariantFormRow } from "./variants";
 import { variantsSection } from "./variants_section";
 import { acceptsSection } from "./accepts_section";
@@ -59,12 +59,6 @@ const BOOKING_MODE_LABELS = new Map<string, string>([
   ["slots", messageId("listing-mode-slots")],
   ["order", messageId("listing-mode-order")],
 ]);
-const STATUS_LABELS = new Map<string, string>([
-  ["active", messageId("listing-status-active")],
-  ["draft", messageId("listing-status-draft")],
-  ["withdrawn", messageId("listing-status-withdrawn")],
-]);
-
 export interface ListingEditor {
   root: HTMLElement;
   /// Fills every control from a saved offering's form.
@@ -125,6 +119,228 @@ function blankForm(): ListingForm {
       dispute_path: "",
       deal_text_translations: [],
     },
+  };
+}
+
+type BlockControls = ReturnType<typeof block>;
+
+/// Every control the form fills from a saved offering and reads on save.
+interface EditorControls {
+  editBar: HTMLElement;
+  editingNote: HTMLElement;
+  slug: HTMLInputElement;
+  title: HTMLInputElement;
+  summary: HTMLInputElement;
+  langSelect: HTMLSelectElement;
+  address: HTMLInputElement;
+  shop: ReturnType<typeof shopAddressField>;
+  status: HTMLSelectElement;
+  bookingMode: HTMLSelectElement;
+  booking: BlockControls;
+  bookingLead: HTMLInputElement;
+  bookingCancel: HTMLInputElement;
+  bookingMax: HTMLInputElement;
+  price: BlockControls;
+  priceCurrency: HTMLInputElement;
+  priceModel: HTMLSelectElement;
+  priceAmount: HTMLInputElement;
+  priceTax: { box: HTMLInputElement };
+  priceFees: HTMLInputElement;
+  accepts: ReturnType<typeof acceptsSection>;
+  product: BlockControls;
+  prodUnit: HTMLSelectElement;
+  prodPack: HTMLInputElement;
+  prodCondition: HTMLSelectElement;
+  prodSku: HTMLInputElement;
+  service: BlockControls;
+  svcDuration: HTMLInputElement;
+  svcIncludes: HTMLInputElement;
+  svcExcludes: HTMLInputElement;
+  svcPrereq: HTMLInputElement;
+  location: BlockControls;
+  locWhere: HTMLSelectElement;
+  locDisclosure: HTMLSelectElement;
+  locArea: HTMLInputElement;
+  relationship: BlockControls;
+  relOpen: HTMLSelectElement;
+  relMember: HTMLInputElement;
+  serviceRecord: BlockControls;
+  srReceipt: { box: HTMLInputElement };
+  srWarranty: HTMLInputElement;
+  srRetention: HTMLInputElement;
+  images: ReturnType<typeof imagesSection>;
+  categories: ReturnType<typeof categoryPicker>;
+  attributes: ReturnType<typeof attributesSection>;
+  variants: ReturnType<typeof variantsSection>;
+  links: ReturnType<typeof linksSection>;
+  asListed: ReturnType<typeof asListedSection>;
+  addTranslationRow(initial?: ListingTranslation, deal?: DealTextTranslation): void;
+  resetTranslationRows(): void;
+  readListingTranslations(): ListingTranslation[];
+  readDealTranslations(): DealTextTranslation[];
+  syncVariantPrice(): void;
+}
+
+function setBlock(target: BlockControls, enabled: boolean) {
+  target.enabled.checked = enabled;
+  target.details.open = enabled;
+}
+
+/// Fills every control from one form. `editing` locks the slug and names the
+/// saved offering; a new listing leaves both alone.
+function fillForm(controls: EditorControls, form: ListingForm, editing: boolean): void {
+  controls.editBar.hidden = !editing;
+  controls.editingNote.textContent = editing ? t("listing-editing", { title: form.title }) : "";
+  controls.slug.readOnly = editing;
+  controls.title.value = form.title;
+  controls.slug.value = form.slug;
+  controls.summary.value = form.summary;
+  controls.langSelect.value = form.lang ?? currentLanguage();
+  controls.address.value = form.conversation_address;
+  controls.shop.input.value = form.shop_address ?? "";
+  controls.status.value = form.status;
+  controls.bookingMode.value = form.mode;
+  controls.bookingMode.onchange?.(new Event("change"));
+  setBlock(controls.booking, form.booking.enabled);
+  controls.bookingLead.value = form.booking.value.lead_time_secs;
+  controls.bookingCancel.value = form.booking.value.cancellation_window_secs;
+  controls.bookingMax.value = form.booking.value.max_per_booking;
+  setBlock(controls.price, form.price.enabled);
+  controls.priceCurrency.value = form.price.value.currency;
+  controls.priceModel.value = form.price.value.model;
+  controls.priceAmount.value = form.price.value.amount;
+  controls.priceTax.box.checked = form.price.value.tax_included;
+  controls.priceFees.value = form.price.value.fees;
+  controls.accepts.set(form.accepts);
+  setBlock(controls.product, form.product.enabled);
+  controls.prodUnit.value = form.product.value.unit;
+  controls.prodPack.value = form.product.value.pack_size;
+  controls.prodCondition.value = form.product.value.condition;
+  controls.prodSku.value = form.product.value.sku;
+  setBlock(controls.service, form.service.enabled);
+  controls.svcDuration.value = form.service.value.duration_secs;
+  controls.svcIncludes.value = form.service.value.includes;
+  controls.svcExcludes.value = form.service.value.excludes;
+  controls.svcPrereq.value = form.service.value.prerequisites;
+  setBlock(controls.location, form.location.enabled);
+  controls.locWhere.value = form.location.value.where;
+  controls.locDisclosure.value = form.location.value.address_disclosure;
+  controls.locArea.value = form.location.value.area_label;
+  setBlock(controls.relationship, form.relationship.enabled);
+  controls.relOpen.value = form.relationship.value.open_to;
+  controls.relMember.value = form.relationship.value.member_of;
+  setBlock(controls.serviceRecord, form.service_record.enabled);
+  controls.srReceipt.box.checked = form.service_record.value.issues_fulfilment_receipt;
+  controls.srWarranty.value = form.service_record.value.warranty_secs;
+  controls.srRetention.value = form.service_record.value.retention_secs;
+  controls.images.set(form.images ?? []);
+
+  controls.resetTranslationRows();
+  const langs = (form.translations ?? []).map((translation) => translation.lang);
+  controls.variants.setLanguages(langs);
+  for (const translation of form.translations ?? []) {
+    const deal = form.as_listed.deal_text_translations?.find(
+      (row) => row.lang === translation.lang,
+    );
+    controls.addTranslationRow(translation, deal);
+  }
+
+  controls.categories.set(form.categories);
+  controls.attributes.setValues(form.attributes ?? []);
+  controls.variants.set(form.variants ?? []);
+  controls.links.set(form.links ?? []);
+  controls.asListed.set(form.as_listed);
+  controls.syncVariantPrice();
+}
+
+/// The form the save signs.
+function readForm(controls: EditorControls): ListingForm {
+  const asListedFields = controls.asListed.read();
+  asListedFields.deal_text_translations = controls.readDealTranslations();
+  // An instant offering must be open to anyone. The as-listed section
+  // cannot reach the relationship controls, so the save turns the block on
+  // with `anyone` when the owner picked instant.
+  if (asListedFields.acceptance === "instant" && !controls.relationship.enabled.checked) {
+    controls.relationship.enabled.checked = true;
+    controls.relationship.details.open = true;
+    controls.relOpen.value = "anyone";
+  }
+  return {
+    slug: controls.slug.value,
+    title: controls.title.value,
+    summary: controls.summary.value,
+    lang: controls.langSelect.value,
+    translations: controls.readListingTranslations(),
+    categories: controls.categories.codes(),
+    conversation_address: controls.address.value,
+    shop_address: controls.shop.input.value,
+    images: controls.images.references(),
+    status: controls.status.value as ListingForm["status"],
+    mode: controls.bookingMode.value as ListingForm["mode"],
+    booking: {
+      enabled: controls.booking.enabled.checked,
+      value: {
+        lead_time_secs: controls.bookingLead.value,
+        cancellation_window_secs: controls.bookingCancel.value,
+        max_per_booking: controls.bookingMax.value,
+      },
+    },
+    price: {
+      enabled: controls.price.enabled.checked,
+      value: {
+        currency: controls.priceCurrency.value,
+        model: controls.priceModel.value as "fixed" | "per-hour" | "per-unit" | "quote-only",
+        amount: controls.priceAmount.value,
+        tax_included: controls.priceTax.box.checked,
+        fees: controls.priceFees.value,
+      },
+    },
+    accepts: controls.accepts.read(),
+    product: {
+      enabled: controls.product.enabled.checked,
+      value: {
+        unit: controls.prodUnit.value,
+        pack_size: controls.prodPack.value,
+        condition: controls.prodCondition.value as "new" | "used" | "refurbished",
+        sku: controls.prodSku.value,
+      },
+    },
+    service: {
+      enabled: controls.service.enabled.checked,
+      value: {
+        duration_secs: controls.svcDuration.value,
+        includes: controls.svcIncludes.value,
+        excludes: controls.svcExcludes.value,
+        prerequisites: controls.svcPrereq.value,
+      },
+    },
+    location: {
+      enabled: controls.location.enabled.checked,
+      value: {
+        where: controls.locWhere.value as ServiceLocationKind,
+        address_disclosure: controls.locDisclosure.value as "on-agreement" | "public",
+        area_label: controls.locArea.value,
+      },
+    },
+    relationship: {
+      enabled: controls.relationship.enabled.checked,
+      value: {
+        open_to: controls.relOpen.value as OpenTo,
+        member_of: controls.relMember.value,
+      },
+    },
+    attributes: controls.attributes.read(),
+    variants: controls.variants.read(),
+    links: controls.links.read(),
+    service_record: {
+      enabled: controls.serviceRecord.enabled.checked,
+      value: {
+        issues_fulfilment_receipt: controls.srReceipt.box.checked,
+        warranty_secs: controls.srWarranty.value,
+        retention_secs: controls.srRetention.value,
+      },
+    },
+    as_listed: asListedFields,
   };
 }
 
@@ -225,6 +441,27 @@ export function buildEditor(
 
   function refreshVariantLanguages() {
     variants.setLanguages(translationLangs());
+  }
+
+  function resetTranslationRows() {
+    translationRows.splice(0).forEach((row) => row.rowEl.remove());
+    updateAddButton();
+  }
+
+  function readListingTranslations(): ListingTranslation[] {
+    return translationRows.map((row): ListingTranslation => {
+      const lists = row.extras.read().lists;
+      return {
+        lang: row.langSelect.value,
+        title: row.titleInput.value,
+        summary: row.summaryInput.value,
+        ...lists,
+      };
+    });
+  }
+
+  function readDealTranslations(): DealTextTranslation[] {
+    return translationRows.map((row) => row.extras.read().deal);
   }
 
   function addTranslationRow(
@@ -508,112 +745,71 @@ export function buildEditor(
   const result = text("p", "", "listing-save-result");
   root.append(saveBtn, result);
 
+  const controls: EditorControls = {
+    editBar,
+    editingNote,
+    slug,
+    title,
+    summary,
+    langSelect,
+    address,
+    shop,
+    status,
+    bookingMode,
+    booking,
+    bookingLead,
+    bookingCancel,
+    bookingMax,
+    price,
+    priceCurrency,
+    priceModel,
+    priceAmount,
+    priceTax,
+    priceFees,
+    accepts,
+    product,
+    prodUnit,
+    prodPack,
+    prodCondition,
+    prodSku,
+    service,
+    svcDuration,
+    svcIncludes,
+    svcExcludes,
+    svcPrereq,
+    location,
+    locWhere,
+    locDisclosure,
+    locArea,
+    relationship,
+    relOpen,
+    relMember,
+    serviceRecord,
+    srReceipt,
+    srWarranty,
+    srRetention,
+    images,
+    categories,
+    attributes,
+    variants,
+    links,
+    asListed,
+    addTranslationRow,
+    resetTranslationRows,
+    readListingTranslations,
+    readDealTranslations,
+    syncVariantPrice,
+  };
+
   saveBtn.onclick = async () => {
     result.textContent = "";
-    const asListedFields = asListed.read();
-    asListedFields.deal_text_translations = translationRows.map((row) => row.extras.read().deal);
-    // An instant offering must be open to anyone. The as-listed section
-    // cannot reach the relationship controls, so the save turns the block on
-    // with `anyone` when the owner picked instant.
-    if (asListedFields.acceptance === "instant" && !relationship.enabled.checked) {
-      relationship.enabled.checked = true;
-      relationship.details.open = true;
-      relOpen.value = "anyone";
-    }
-    let attributeValues: AttributeValue[];
-    let variantRows: VariantFormRow[];
+    let form: ListingForm;
     try {
-      attributeValues = attributes.read();
-      variantRows = variants.read();
+      form = readForm(controls);
     } catch (err) {
       result.textContent = errText(err);
       return;
     }
-    const form: ListingForm = {
-      slug: slug.value,
-      title: title.value,
-      summary: summary.value,
-      lang: langSelect.value,
-      translations: translationRows.map((r): ListingTranslation => {
-        const lists = r.extras.read().lists;
-        return {
-          lang: r.langSelect.value,
-          title: r.titleInput.value,
-          summary: r.summaryInput.value,
-          ...lists,
-        };
-      }),
-      categories: categories.codes(),
-      conversation_address: address.value,
-      shop_address: shop.input.value,
-      images: images.references(),
-      status: status.value as ListingForm["status"],
-      mode: bookingMode.value as ListingForm["mode"],
-      booking: {
-        enabled: booking.enabled.checked,
-        value: {
-          lead_time_secs: bookingLead.value,
-          cancellation_window_secs: bookingCancel.value,
-          max_per_booking: bookingMax.value,
-        },
-      },
-      price: {
-        enabled: price.enabled.checked,
-        value: {
-          currency: priceCurrency.value,
-          model: priceModel.value as "fixed" | "per-hour" | "per-unit" | "quote-only",
-          amount: priceAmount.value,
-          tax_included: priceTax.box.checked,
-          fees: priceFees.value,
-        },
-      },
-      accepts: accepts.read(),
-      product: {
-        enabled: product.enabled.checked,
-        value: {
-          unit: prodUnit.value,
-          pack_size: prodPack.value,
-          condition: prodCondition.value as "new" | "used" | "refurbished",
-          sku: prodSku.value,
-        },
-      },
-      service: {
-        enabled: service.enabled.checked,
-        value: {
-          duration_secs: svcDuration.value,
-          includes: svcIncludes.value,
-          excludes: svcExcludes.value,
-          prerequisites: svcPrereq.value,
-        },
-      },
-      location: {
-        enabled: location.enabled.checked,
-        value: {
-          where: locWhere.value as ServiceLocationKind,
-          address_disclosure: locDisclosure.value as "on-agreement" | "public",
-          area_label: locArea.value,
-        },
-      },
-      relationship: {
-        enabled: relationship.enabled.checked,
-        value: {
-          open_to: relOpen.value as OpenTo,
-          member_of: relMember.value,
-        },
-      },
-      attributes: attributeValues,
-      variants: variantRows,
-      links: links.read(),
-      service_record: {
-        enabled: serviceRecord.enabled.checked,
-        value: {
-          issues_fulfilment_receipt: srReceipt.box.checked,
-          warranty_secs: srWarranty.value,
-          retention_secs: srRetention.value,
-        },
-      },
-      as_listed: asListedFields,
-    };
 
     let params: Record<string, unknown>;
     try {
@@ -640,79 +836,12 @@ export function buildEditor(
     saveBtn.disabled = false;
   };
 
-  function setBlock(target: typeof booking, enabled: boolean) {
-    target.enabled.checked = enabled;
-    target.details.open = enabled;
-  }
-
-  function fill(form: ListingForm, editing = true): void {
-    editBar.hidden = !editing;
-    editingNote.textContent = editing ? t("listing-editing", { title: form.title }) : "";
-    slug.readOnly = editing;
-    title.value = form.title;
-    slug.value = form.slug;
-    summary.value = form.summary;
-    langSelect.value = form.lang ?? currentLanguage();
-    address.value = form.conversation_address;
-    shop.input.value = form.shop_address ?? "";
-    status.value = form.status;
-    bookingMode.value = form.mode;
-    bookingMode.onchange?.(new Event("change"));
-    setBlock(booking, form.booking.enabled);
-    bookingLead.value = form.booking.value.lead_time_secs;
-    bookingCancel.value = form.booking.value.cancellation_window_secs;
-    bookingMax.value = form.booking.value.max_per_booking;
-    setBlock(price, form.price.enabled);
-    priceCurrency.value = form.price.value.currency;
-    priceModel.value = form.price.value.model;
-    priceAmount.value = form.price.value.amount;
-    priceTax.box.checked = form.price.value.tax_included;
-    priceFees.value = form.price.value.fees;
-    accepts.set(form.accepts);
-    setBlock(product, form.product.enabled);
-    prodUnit.value = form.product.value.unit;
-    prodPack.value = form.product.value.pack_size;
-    prodCondition.value = form.product.value.condition;
-    prodSku.value = form.product.value.sku;
-    setBlock(service, form.service.enabled);
-    svcDuration.value = form.service.value.duration_secs;
-    svcIncludes.value = form.service.value.includes;
-    svcExcludes.value = form.service.value.excludes;
-    svcPrereq.value = form.service.value.prerequisites;
-    setBlock(location, form.location.enabled);
-    locWhere.value = form.location.value.where;
-    locDisclosure.value = form.location.value.address_disclosure;
-    locArea.value = form.location.value.area_label;
-    setBlock(relationship, form.relationship.enabled);
-    relOpen.value = form.relationship.value.open_to;
-    relMember.value = form.relationship.value.member_of;
-    setBlock(serviceRecord, form.service_record.enabled);
-    srReceipt.box.checked = form.service_record.value.issues_fulfilment_receipt;
-    srWarranty.value = form.service_record.value.warranty_secs;
-    srRetention.value = form.service_record.value.retention_secs;
-    images.set(form.images ?? []);
-
-    translationRows.splice(0).forEach((row) => row.rowEl.remove());
-    updateAddButton();
-    const translationLangs = (form.translations ?? []).map((translation) => translation.lang);
-    variants.setLanguages(translationLangs);
-    for (const translation of form.translations ?? []) {
-      const deal = form.as_listed.deal_text_translations?.find(
-        (row) => row.lang === translation.lang,
-      );
-      addTranslationRow(translation, deal);
-    }
-
-    categories.set(form.categories);
-    attributes.setValues(form.attributes ?? []);
-    variants.set(form.variants ?? []);
-    links.set(form.links ?? []);
-    asListed.set(form.as_listed);
-    syncVariantPrice();
+  function fill(form: ListingForm): void {
+    fillForm(controls, form, true);
   }
 
   function clear(): void {
-    fill(blankForm(), false);
+    fillForm(controls, blankForm(), false);
     result.textContent = "";
   }
 

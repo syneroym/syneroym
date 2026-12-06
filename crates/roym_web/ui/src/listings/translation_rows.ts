@@ -32,7 +32,6 @@ export function translationExtras(
 ): TranslationExtras {
   const element = document.createElement("div");
   element.className = "listing-translation-extras";
-  const tag = lang();
   const listWord = (name: ListName): string =>
     name === "includes"
       ? t("listing-service-translation-includes")
@@ -42,11 +41,11 @@ export function translationExtras(
 
   const dealHeading = text("h5", t("listing-deal-translations-heading"), "listing-deal-translations-heading");
   const cancellation = input(t("listing-deal-cancellation"));
-  cancellation.className = `listing-deal-cancellation-${tag}`;
+  cancellation.className = "listing-deal-cancellation";
   const refund = input(t("listing-deal-refund"));
-  refund.className = `listing-deal-refund-${tag}`;
+  refund.className = "listing-deal-refund";
   const dispute = input(t("listing-deal-dispute"));
-  dispute.className = `listing-deal-dispute-${tag}`;
+  dispute.className = "listing-deal-dispute";
   element.append(
     dealHeading,
     field(t("listing-deal-cancellation"), cancellation),

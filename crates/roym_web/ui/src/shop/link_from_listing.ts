@@ -130,5 +130,3 @@ async function showRepublishNotice(result: HTMLElement, intentId: string): Promi
     // No local directory, or an older node: the save still succeeded.
   }
 }
-
-export { MAX_LINKS };

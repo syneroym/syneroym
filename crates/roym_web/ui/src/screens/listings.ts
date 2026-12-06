@@ -1,13 +1,14 @@
 import { publishRefusalWords } from "../directory/membership";
 import { storefrontEditor } from "../listings/storefront_editor";
 import { buildEditor, type ListingEditor } from "../listings/form";
+import { STATUS_LABELS } from "../listings/labels";
 import { loadSavedOffering } from "../listings/load";
 import { availabilityEditor } from "../listings/availability_editor";
 import { buildVerifyBox } from "../listings/verify_box";
 import { cachedImage, rememberImage } from "../images/cache";
 import { localPart, MAX_THUMB_BYTES, readImage } from "../images/read";
 import { errText, input, refiller, text } from "../dom";
-import { codeWord, messageId, t } from "../i18n/i18n";
+import { codeWord, t } from "../i18n/i18n";
 import { call } from "../rpc";
 
 interface ListingListRow {
@@ -21,15 +22,6 @@ interface ListingListRow {
   /// The first image's thumbnail, so the row can show the offering's picture.
   thumb_hash?: string;
 }
-
-/// Message id for each code shown as a word. A `Map`, so a code from
-/// another node can never hit an inherited property; a code not in a table
-/// is shown as it came.
-const STATUS_LABELS = new Map<string, string>([
-  ["active", messageId("listing-status-active")],
-  ["draft", messageId("listing-status-draft")],
-  ["withdrawn", messageId("listing-status-withdrawn")],
-]);
 
 export async function renderListings(container: HTMLElement, did = "") {
   container.replaceChildren();

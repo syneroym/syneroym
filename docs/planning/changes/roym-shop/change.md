@@ -398,7 +398,6 @@ Written with the D5 plan (2026-12-05, [slice-d5-implementation-plan.md](../../mi
 
 The owner's answers to the D5 plan's questions (recorded 2026-12-05): Q1 to Q9 (a), each the plan's recommendation. The rows above hold as written.
 
-
 Written while building D5a (2026-12-05), the node and buyer half. Each row is a difference found in the code, not a change of a decision.
 
 - **SH-15: the Hub loads four lazy chunks, not one.** Vite puts the shared modules in their own chunks because both the Shop tab and the Directory tab load them with `import()`: `shop` (3.75 KB gzip), `browse_client` (0.51 KB), `filter_panel` (1.49 KB) and `results_list` (1.92 KB), 7.67 KB in all. Nothing is in the main script, and the total is under the 12 KB limit. The main script grew by 3,122 bytes (`95,358` -> `98,480`, limit +5 KB) and the Hindi catalog by 835 bytes (`20,947` -> `21,782`, limit +1 KB).
@@ -412,7 +411,6 @@ Written while building D5b (2026-12-06), the owner-side editor and close-out. Ea
 - **SH-9: "Link from my listing" on the offering page.** The person chooses one of their draft or active offerings and a relation, sees the relation and the target title, and the node signs the new version with the target's `shop_address` as the hint. The panel refuses a seventeenth link before it saves, and says to publish again when the chosen offering appears in this node's `directory.publications`. A publication at a directory source this node does not run is not visible to that check, so the notice is a hint, not a rule.
 - **"Different from the plan": the editor moved to `listings/form.ts`.** The plan kept `buildEditor` in `screens/listings.ts` and added a few lines for the "Edit" button. Filling every field would have pushed that file past its size habit, so the form lives in its own file and `screens/listings.ts` keeps the list, the row and the button. `listings/load.ts` and `listings/translation_rows.ts` are the new files the plan named.
 - **Hub sizes after D5b.** The main script went 98,480 -> 102,592 bytes (`gzip -9`, +4,112, limit +5 KB for D5) and the Hindi catalog 21,782 -> 22,188 bytes (+406, limit +1 KB). The lazy shop chunks are 4.40 kB gzip or less.
-
 
 ## Close-out
 

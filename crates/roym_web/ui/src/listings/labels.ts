@@ -7,6 +7,13 @@
 import { codeWord, messageId } from "../i18n/i18n";
 import type { OpenTo, ServiceLocationKind } from "./editor";
 
+/// Message id for each offering status shown as a word.
+export const STATUS_LABELS = new Map<string, string>([
+  ["active", messageId("listing-status-active")],
+  ["draft", messageId("listing-status-draft")],
+  ["withdrawn", messageId("listing-status-withdrawn")],
+]);
+
 /// For the forms where the person is the one who gives the work.
 const EDITOR_LABELS = new Map<string, string>([
   ["at-giver", messageId("place-editor-at-giver")],

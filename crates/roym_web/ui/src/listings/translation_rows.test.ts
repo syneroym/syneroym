@@ -132,7 +132,7 @@ describe("the translation rows", () => {
     service.dispatchEvent(new Event("change"));
     host.querySelector<HTMLButtonElement>(".listing-translation-add-btn")!.click();
 
-    expect(host.querySelector(".listing-deal-cancellation-hi")).not.toBeNull();
+    expect(host.querySelector(".listing-deal-cancellation")).not.toBeNull();
     expect(host.querySelectorAll(".listing-service-translation-includes-0")).toHaveLength(1);
     expect(host.querySelectorAll(".listing-service-translation-excludes-0")).toHaveLength(1);
     expect(host.querySelectorAll(".listing-service-translation-prerequisites-0")).toHaveLength(1);
