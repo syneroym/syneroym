@@ -24,8 +24,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function verify(payload: object) {
-  return { verified: true, issuer: OWNER, payload };
+function verify(payload: object, canAgree = true) {
+  return { verified: true, issuer: OWNER, payload, can_agree_as_listed: canAgree };
 }
 
 describe("the offering page", () => {
@@ -195,5 +195,33 @@ describe("the offering page", () => {
     await renderOfferingPage(host, { ...WITH_ENVELOPE, envelope: envelopeFor(payload) }, () => {});
     expect(host.querySelector(".shop-offering-ask")).not.toBeNull();
     expect(host.querySelector(".shop-offering-agree")).not.toBeNull();
+  });
+
+  it("follows the node verdict for Agree, not the payload", async () => {
+    const payload = offerPayload();
+    stubRpc({ "intent.verify": () => verify(payload, false) });
+    const host = document.createElement("div");
+    await renderOfferingPage(host, { ...WITH_ENVELOPE, envelope: envelopeFor(payload) }, () => {});
+    expect(host.querySelector(".shop-offering-ask")).not.toBeNull();
+    expect(host.querySelector(".shop-offering-agree")).toBeNull();
+  });
+
+  it("draws no variant amount when the offering has no price", async () => {
+    const payload = offerPayload({
+      variants: [
+        {
+          variant_id: "m",
+          label: { lang: "en", text: "Size M" },
+          attributes: [],
+          amount_minor: 120_000,
+        },
+      ],
+    });
+    delete payload["price"];
+    stubRpc({ "intent.verify": () => verify(payload) });
+    const host = document.createElement("div");
+    await renderOfferingPage(host, { ...WITH_ENVELOPE, envelope: envelopeFor(payload) }, () => {});
+    expect(host.querySelector(".shop-variant-label")?.textContent).toBe("Size M");
+    expect(host.querySelector(".shop-variant-price")).toBeNull();
   });
 });

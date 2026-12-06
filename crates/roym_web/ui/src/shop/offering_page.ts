@@ -5,15 +5,13 @@
 import { text } from "../dom";
 import { manifestFor } from "../extensions/registry";
 import { currentLanguage, t } from "../i18n/i18n";
-import { langAttr } from "../i18n/text_lang";
 import { openTab } from "../navigation";
 import { intentLink, parseLink, type RecordLink } from "../records/link";
-import { recordText, textFields, type TextVersion } from "../records/record_text";
 import { resolveIntentLink } from "../records/resolve";
 import { call } from "../rpc";
 import { askOwner } from "../screens/ask";
 import { renderAsListedTap } from "../screens/as_listed_tap";
-import { shownLine, tapTerms } from "../screens/tap_terms";
+import { shownLine } from "../screens/tap_terms";
 import {
   attributeLabel,
   attributeByCode,
@@ -21,6 +19,7 @@ import {
   unitLabel,
   type RawAttribute,
 } from "../taxonomy/taxonomy";
+import { drawOfferingText } from "./offering_text";
 import { offeringPrice, readPayload, type Payload, type PayloadAttribute } from "./payload";
 import { photoButton } from "./photo";
 import { priceWords } from "./price";
@@ -30,44 +29,15 @@ export interface OfferingState {
   shopAddress: string;
   intentId: string;
   envelope?: string;
+  /// The node's verdict on "Agree as listed", when the caller already holds
+  /// it. A page loaded by id reads it from `intent.verify`.
+  canAgreeAsListed?: boolean;
 }
 
 interface VerifyAnswer {
   verified: boolean;
   payload?: unknown;
-}
-
-interface PageText {
-  title: string;
-  summary: string;
-}
-
-function drawHeading(host: HTMLElement, payload: Payload): void {
-  const versions: TextVersion<PageText>[] = [
-    {
-      lang: payload.lang,
-      fields: { title: payload.title, summary: payload.summary },
-      byAuthor: false,
-    },
-    ...(payload.translations ?? []).map((tr) => ({
-      lang: tr.lang,
-      fields: { title: tr.title ?? "", summary: tr.summary ?? "" },
-      byAuthor: true,
-    })),
-  ];
-  recordText(
-    host,
-    versions,
-    (version) => {
-      const title = text("h2", version.fields.title || t("directory-untitled"), "shop-offering-title");
-      if (version.fields.title) title.setAttribute("lang", langAttr(version.lang));
-      const summary = text("p", version.fields.summary, "shop-offering-summary");
-      summary.setAttribute("lang", langAttr(version.lang));
-      return [title, summary];
-    },
-    textFields<PageText>(["title", "summary"]),
-    `offering:${payload.intent_id}`,
-  );
+  can_agree_as_listed?: boolean;
 }
 
 function valueWord(attribute: RawAttribute | undefined, value: PayloadAttribute["value"]): string {
@@ -119,24 +89,59 @@ function drawAttributes(host: HTMLElement, payload: Payload): void {
 function drawVariants(host: HTMLElement, payload: Payload, readerLang: string): void {
   if (payload.variants.length === 0) return;
   host.appendChild(text("h3", t("shop-variants"), "shop-variants-heading"));
+  const currency = payload.price?.currency;
   for (const variant of payload.variants) {
     const row = document.createElement("div");
     row.className = "shop-variant";
     const label = shownLine(variant.label, readerLang);
     const labelText = text("span", label?.text ?? variant.variant_id, "shop-variant-label");
     if (label) labelText.setAttribute("lang", label.lang);
-    const amount = text(
-      "span",
-      priceWords(
-        { kind: "amount", amountMinor: variant.amount_minor, currency: payload.price?.currency ?? "INR", from: false },
-        payload.product?.unit,
-      ),
-      "shop-variant-price",
-    );
-    row.append(labelText, amount);
+    row.append(labelText);
+    if (currency !== undefined) {
+      row.append(
+        text(
+          "span",
+          priceWords(
+            { kind: "amount", amountMinor: variant.amount_minor, currency, from: false },
+            payload.product?.unit,
+          ),
+          "shop-variant-price",
+        ),
+      );
+    }
     for (const attribute of variant.attributes) row.appendChild(valueLine(attribute));
     host.appendChild(row);
   }
+}
+
+/// A choice of one kind above the actions, so "Ask" can name the kind the
+/// person wants. The chosen label goes into the enquiry form; with no choice
+/// the form names the offering alone.
+function askVariantChoices(
+  payload: Payload,
+  readerLang: string,
+  onChoose: (label: string) => void,
+): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "shop-offering-ask-variants";
+  wrap.appendChild(
+    text("p", t("as-listed-variant-heading"), "shop-offering-variant-heading"),
+  );
+  for (const variant of payload.variants) {
+    const row = document.createElement("label");
+    row.className = "shop-offering-variant";
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = "shop-offering-ask-variant";
+    input.value = variant.variant_id;
+    const label = shownLine(variant.label, readerLang);
+    input.onchange = () => onChoose(label?.text ?? variant.variant_id);
+    const line = text("span", label?.text ?? variant.variant_id, "shop-offering-variant-label");
+    if (label) line.setAttribute("lang", label.lang);
+    row.append(input, line);
+    wrap.appendChild(row);
+  }
+  return wrap;
 }
 
 function drawLinks(host: HTMLElement, payload: Payload, state: OfferingState): void {
@@ -172,9 +177,15 @@ function failureWord(failure: "not-found" | "unreachable" | "mismatch"): string 
   return t("shop-offering-not-found");
 }
 
+interface LoadedOffering {
+  envelope: string;
+  payload: Payload;
+  canAgreeAsListed?: boolean;
+}
+
 async function load(
   state: OfferingState,
-): Promise<{ envelope: string; payload: Payload } | { failure: "not-found" | "unreachable" | "mismatch" }> {
+): Promise<LoadedOffering | { failure: "not-found" | "unreachable" | "mismatch" }> {
   if (state.envelope) {
     let verdict: VerifyAnswer;
     try {
@@ -186,14 +197,23 @@ async function load(
     const payload = readPayload(state.envelope);
     if (payload === null) return { failure: "mismatch" };
     if (payload.status !== "active") return { failure: "not-found" };
-    return { envelope: state.envelope, payload };
+    return {
+      envelope: state.envelope,
+      payload,
+      canAgreeAsListed: state.canAgreeAsListed ?? verdict.can_agree_as_listed,
+    };
   }
   const link: RecordLink = intentLink(state.ownerDid, state.intentId);
   const resolved = await resolveIntentLink(link, state.shopAddress, state.shopAddress);
   if ("failed" in resolved) return { failure: resolved.failed };
   const payload = readPayload(resolved.envelope);
   if (payload === null) return { failure: "mismatch" };
-  return { envelope: resolved.envelope, payload };
+  const verdict = resolved.verdict as { can_agree_as_listed?: boolean };
+  return {
+    envelope: resolved.envelope,
+    payload,
+    canAgreeAsListed: state.canAgreeAsListed ?? verdict.can_agree_as_listed,
+  };
 }
 
 export async function renderOfferingPage(
@@ -210,9 +230,9 @@ export async function renderOfferingPage(
     host.appendChild(text("p", failureWord(loaded.failure), "shop-offering-error"));
     return;
   }
-  const { envelope, payload } = loaded;
+  const { envelope, payload, canAgreeAsListed } = loaded;
   const readerLang = currentLanguage();
-  drawHeading(host, payload);
+  drawOfferingText(host, payload, "page");
 
   if (payload.images.length > 0) {
     const pictures = document.createElement("div");
@@ -238,6 +258,13 @@ export async function renderOfferingPage(
   drawVariants(host, payload, readerLang);
   drawLinks(host, payload, state);
 
+  let askVariant: string | undefined;
+  if (payload.variants.length > 0) {
+    host.appendChild(askVariantChoices(payload, readerLang, (label) => {
+      askVariant = label;
+    }));
+  }
+
   const actions = document.createElement("div");
   actions.className = "shop-offering-actions";
   const ask = text("button", t("shop-ask-button"), "button shop-offering-ask") as HTMLButtonElement;
@@ -249,6 +276,7 @@ export async function renderOfferingPage(
         listingId: payload.intent_id,
         categories: payload.categories,
         title: payload.title,
+        variant: askVariant,
       });
     } finally {
       ask.disabled = false;
@@ -257,7 +285,7 @@ export async function renderOfferingPage(
   actions.appendChild(ask);
   const extension = payload.extension ?? undefined;
   const reserved = extension !== undefined && manifestFor(extension)?.hooks?.includes("reserve");
-  if (!reserved && tapTerms(payload) !== null) {
+  if (!reserved && canAgreeAsListed === true) {
     const agree = text(
       "button",
       t("shop-agree-button"),

@@ -3,13 +3,13 @@
 
 import { text } from "../dom";
 import { manifestFor } from "../extensions/registry";
-import { langAttr } from "../i18n/text_lang";
-import { t } from "../i18n/i18n";
+import { currentLanguage, t } from "../i18n/i18n";
 import { openTab } from "../navigation";
-import { recordText, textFields, type TextVersion } from "../records/record_text";
 import { askOwner } from "../screens/ask";
 import { renderAsListedTap } from "../screens/as_listed_tap";
+import { shownLine } from "../screens/tap_terms";
 import type { BrowseAnswer, ShownPage, ShownResult } from "./browse_client";
+import { drawOfferingText } from "./offering_text";
 import { offeringPrice, readPayload, type Payload } from "./payload";
 import { inlinePicture, photoButton } from "./photo";
 import { priceWords } from "./price";
@@ -23,45 +23,22 @@ export interface ResultActions {
   extra?: (shown: ShownResult, card: HTMLElement) => void;
 }
 
-interface CardText {
-  title: string;
-  summary: string;
+/// The label of the one variant a filter matched, in the reader's language.
+/// A filter that named no variant, or more than one, gives no label.
+function oneVariantLabel(shown: ShownResult, payload: Payload): string | undefined {
+  const ids = shown.check.variant_ids ?? [];
+  if (ids.length !== 1) return undefined;
+  const variant = payload.variants.find((entry) => entry.variant_id === ids[0]);
+  return variant ? (shownLine(variant.label, currentLanguage())?.text ?? undefined) : undefined;
 }
 
-function drawTitle(host: HTMLElement, payload: Payload): void {
-  const versions: TextVersion<CardText>[] = [
-    {
-      lang: payload.lang,
-      fields: { title: payload.title, summary: payload.summary },
-      byAuthor: false,
-    },
-    ...(payload.translations ?? []).map((tr) => ({
-      lang: tr.lang,
-      fields: { title: tr.title ?? "", summary: tr.summary ?? "" },
-      byAuthor: true,
-    })),
-  ];
-  recordText(
-    host,
-    versions,
-    (version) => {
-      const title = text("div", version.fields.title || t("directory-untitled"), "shop-result-title");
-      if (version.fields.title) title.setAttribute("lang", langAttr(version.lang));
-      const summary = text("div", version.fields.summary, "shop-result-summary");
-      summary.setAttribute("lang", langAttr(version.lang));
-      return [title, summary];
-    },
-    textFields<CardText>(["title", "summary"]),
-    `offering:${payload.intent_id}`,
-  );
-}
-
-function ask(payload: Payload): Promise<void> {
+function ask(payload: Payload, variant?: string): Promise<void> {
   return askOwner({
     conversationAddress: payload.conversation_address,
     listingId: payload.intent_id,
     categories: payload.categories,
     title: payload.title,
+    variant,
   });
 }
 
@@ -81,7 +58,7 @@ function resultCard(shown: ShownResult, actions: ResultActions): HTMLElement {
       photoButton(shown.check.shop_address, shown.showPhotoHash, payload.title),
     );
   }
-  drawTitle(card, payload);
+  drawOfferingText(card, payload, "card");
   const price = offeringPrice(payload, shown.check.variant_ids ?? []);
   if (price !== null) {
     card.appendChild(
@@ -99,10 +76,11 @@ function resultCard(shown: ShownResult, actions: ResultActions): HTMLElement {
   const open = text("button", t("shop-open-button"), "button shop-result-open") as HTMLButtonElement;
   open.onclick = () => actions.onOpen(shown, payload);
   const askButton = text("button", t("shop-ask-button"), "button shop-result-ask") as HTMLButtonElement;
+  const variantLabel = oneVariantLabel(shown, payload);
   askButton.onclick = async () => {
     askButton.disabled = true;
     try {
-      await ask(payload);
+      await ask(payload, variantLabel);
     } finally {
       askButton.disabled = false;
     }
