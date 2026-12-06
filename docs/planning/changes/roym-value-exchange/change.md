@@ -10,6 +10,7 @@ living-docs-touched:
   - docs/planning/deferred-backlog.md
 demo:
   - crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts
+  - crates/substrate/tests/e2e/demo/70-roym-shop.spec.ts
 ---
 # Roym Value Exchange
 
@@ -728,7 +729,7 @@ Milestone 8 is split into sub-milestones, in dependency order. Each has a folder
 - [x] **M08A, open foundation.** [Roym open foundation](../roym-open-foundation/change.md): the participant rename, the federated query library, the event feed, remote clients, typed methods.
 - [x] **M08B, language and structure.** [Roym multilingual foundation](../roym-multilingual/change.md): string catalog, local formats, taxonomy with attributes, language tags, search keys and FTS5, translation hook points.
 - [x] **M08C, deal core and extensions.** Resource kinds. Commitments with kinds, states (each with a failure end), details and declared values, in one currency. Quote author as the single writer. Reserve and release hooks. Selective disclosure on the quote and the receipt. Agree as listed (instant or confirm first) and closing in one action. The event log and the statement export. [Roym extensions](../roym-extensions/change.md), with scheduling and one-shot. [Message forwarding](../roym-message-forwarding/change.md).
-- [ ] **M08D, intents and shop.** Offerings and wants as one intent record in `catalog`, with in-return terms. The instant or confirm-first mode moves into the intent record. [Roym shop](../roym-shop/change.md).
+- [x] **M08D, intents and shop.** Offerings and wants as one intent record in `catalog`, with in-return terms. The accept-at-once or confirm-first mode stays on the offering record, as M08C put it there; D1 records that nothing moved. [Roym shop](../roym-shop/change.md).
 - [ ] **M08E, EEPs between two parties.** First: revocations gain `effective_from` and a reason, with the countersign rule after a key compromise, and the mailbox signs its `stored` receipt. Then the `obligation` service, deployed `public`, with its wire-reachable methods and mailbox paths: issue, redemption with the claim rule, decline, set-off, split signed by the issuer, expiry, holder acknowledgements, the restore rule, the per-issuer limit, the stated outstanding total. Work items: a wallet screen in the Hub and card types for EEP records.
 - [ ] **M08F, discovery and matching.** Wants and bids (Want-Bid) next to offerings and enquiries (List-Search), with one negotiation flow. [Roym intent matching](../roym-intent-matching/change.md). Split the directory into `membership` and `exchange`. Friend exchanges with one-hop forwarding and the v1 merge rule.
 - [ ] **M08G, reputation, evidence and opinions.** An ADR for the disclosure rule first. Evidence records, responses and withdrawals on the exchange, with credential labels. Opinions from both parties: sealed writing, reveal to each other, resolution window, then publish. Feedback that points at an extension step. Contact queries over Conversation, one level. The three-source view.

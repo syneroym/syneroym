@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: started (2026-11-30). The task list is refreshed against `main` at `b953571e`. The owner answered every question in section 6 on 2026-11-30. D0 to D3b are done; D4 and D5 are not planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: started (2026-11-30). The task list is refreshed against `main` at `b953571e`. The owner answered every question in section 6 on 2026-11-30. D0 to D5 are done; M08D is complete.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -174,6 +174,16 @@ Measured directory numbers in D4b:
 
 Every component is within its limit. `directory` grows the most, by 16,144 bytes, because it gains `directory.shop-browse` and shares the page check; `catalog` grows by 3,087 bytes, from the new check fields and the id filter; `transaction` grows by 99 bytes from the verdict field. The other four are unchanged. The Hub main script (`gzip -9`) went 95,358 -> 98,480 bytes (+3,122, limit +5 KB), and the Hindi catalog went 20,947 -> 21,782 bytes (+835, limit +1 KB).
 
+**D5b Hub sizes** (the same `target/` folder, measured 2026-12-06). D5b changes no Rust crate, so the D5a component sizes hold. The "before" column is the D5a Hub numbers above.
+
+| Bundle | Before (bytes) | D5b after (bytes) | Change (bytes) | Limit |
+| --- | --- | --- | --- | --- |
+| Hub main script (`gzip -9`) | 98,480 | 102,562 | +4,082 | +5 KB for D5 |
+| Hindi catalog (`gzip -9`) | 21,782 | 22,188 | +406 | +1 KB |
+| Lazy shop chunk (`gzip -9`) | — | 4.40 kB at most | — | 12 KB |
+
+Both catalogs stay within their limits. D5 as a whole adds 4,082 bytes to the main script and 406 bytes to the Hindi catalog. The growth is the saved-offering load, the translation rows, the link panel and their messages.
+
 **Parity runs need a fresh WASM build.** The dual-build parity harness loads pre-built `wasm32-wasip2` components. Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 
 ## 2. Facts checked in the code for this plan
@@ -321,6 +331,8 @@ Change docs: roym-shop.
 - Demo: finish story 70 (Alice opens the shop, filters by size, and taps "Agree as listed" on size M).
 
 Change docs: all.
+
+**D5 result (2026-12-06):** done in two PRs, D5a ([PR #416](https://github.com/syneroym/syneroym/pull/416), merged) and D5b ([PR #417](https://github.com/syneroym/syneroym/pull/417)). `roym_core` gains `intent_ids` and two check fields; `directory.shop-browse` checks one shop's page on the buyer's node; a merged find hit carries `price` and `unit`; the Hub draws the shop page, the offering page, the filter panel, the results list and a Directory "Search in" choice, with both actions and the variant choice; the listing editor loads a saved offering and shows translation rows for the deal texts, service lists and kind labels; the shop panel shows storefront translation rows; the offering page adds "Link from my listing"; story 70 runs to the deal at ₹1,200 on size M. Evidence: [status.md](status.md), [slice D5 review](slice-d5-review.md) (0 open) and the D5 exit criteria in the [plan](slice-d5-implementation-plan.md).
 
 ## 4. Order and parallel work
 

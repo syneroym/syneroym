@@ -1254,8 +1254,12 @@ to anyone who has the shop address. After publishing the kurta to a directory, a
 for `bob ke kurte` finds the kurta, because the directory indexes the shop name next to
 the offering.
 
-**Browse the shop and directory from the terminal.** Alice can browse Bob's shop directly or browse Bob's directory without opening the Hub. Each command sends one filter and checks every returned result on Alice's node:
+**Edit a saved listing.** In Bob's **Listings** tab, press **Edit** on the kurta's row. The form fills with the saved title, summary, fabric and both kinds. Change the summary and save.
+**Expect:** the record has the new summary and the same kind ids (`size-m` and `size-l`), so an enquiry that names a size still finds it.
 
+**Open the shop, filter and agree.** In Alice's Hub, open **Directory**, add Bob's directory and search for the kurta. Under the hit, press **Open shop**. **Expect:** Bob's shop name, his "Summer" section and his offerings appear. Tick **Size: Medium** in the filter panel: the list shows only the kurta and the facet shows its count. Open the kurta. The page shows its picture, fabric, sizes and "₹1,200 per piece". Choose **Size M**, press **Agree as listed**, read the terms and press **Send**. **Expect:** the message thread shows the deal at ₹1,200 on size M. Press **Ask** on the kurta instead and **Expect:** the enquiry form already names the kurta and size M.
+
+**Browse the shop and directory from the terminal.** Alice can browse Bob's shop directly or browse Bob's directory without opening the Hub. Each command sends one filter and checks every returned result on Alice's node:
 ```bash
 HOST="${ALICE_HUB_URL#http://}"; HOST="${HOST%:*}"
 roymctl --dir "$S1_DIR" --api-url "$REGISTRY" --substrate "$S1_DID" --as owner \

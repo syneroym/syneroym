@@ -662,6 +662,11 @@ Written with the D5 plan of M08D (2026-12-05, [slice-d5-implementation-plan.md](
 
 The owner's answers to the D5 plan's questions (recorded 2026-12-05): Q1 to Q9 (a), each the plan's recommendation. The rows above hold as written.
 
+Written while building D5 (2026-12-06), the Hub half.
+
+- **ML-26: the offering and storefront display hook points are built.** The offering page and each browse result call `recordText` with the card key `offering:<intent_id>`; the shop about text and each section name call it on the shop page; the shop name stays as written. Tests: `crates/roym_web/ui/src/shop/hook_points.test.ts` (the four cases for each hook point) and `crates/roym_web/ui/src/i18n/hindi-screens.test.ts` ("the shop page, in Hindi"). The want hook point moves to M08F.
+- **ML-9: the reader's view of another node's product unit is built.** A find hit, a browse result and the offering page show the unit's label next to the price. Tests: `shop/offering_page.test.ts` (the unit label), `screens/directory.test.ts` (`a_hit_shows_price_and_unit`) and `shop/price.ts`.
+
 ## Close-out
 
 Before merge, update the living docs (requirements, architecture, user guide) so they describe the result. Then set `status: done` and fill in `living-docs-touched`. Record anything you postponed in [deferred-backlog.md](../../deferred-backlog.md).

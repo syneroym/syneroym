@@ -1771,11 +1771,21 @@ No Directory needs to be deployed anywhere for the rest of Roym's flow to
 work — a searcher reaching a listing owner by direct link completes the whole
 find-and-engage path with `roym directory sources` returning nothing.
 
-The Hub has a **Directory** tab (add a directory, search, read the merged
-hits and refused evidence) and a **SynOrg** tab (settings and roster) that
-drive the same JSON-RPC API. This command group and the browser Hub are
-two clients of one service; both call `directory.find` to perform federated
-fan-out across sources in parallel.
+The Hub has a **Directory** tab (add a directory, search all sources, or
+browse one source with the same filter panel) and a **SynOrg** tab (settings
+and roster) that drive the same JSON-RPC API. This command group and the
+browser Hub are two clients of one service; both call `directory.find` to
+perform federated fan-out across sources in parallel.
+
+The **Shop** tab opens one shop. Its page, offering page, filter panel and
+results list are one lazy chunk under `crates/roym_web/ui/src/shop/` and
+`screens/shop.ts`, loaded the first time a person opens a shop or a
+directory browse. The chunk calls the local `directory.shop-browse` for a
+shop and `directory.browse-source` for a directory, so the node checks
+every result and the Hub keeps no copy of the evaluator. A section call
+names at most 32 offering ids (`intent_ids`). Opening a shop is the person's
+action: the page then calls the owner's node, a text search runs only on
+"Search" or Enter, and a picture or a link loads only on a tap.
 
 ##### Add a code to the base taxonomy
 
@@ -1785,7 +1795,7 @@ To add a category, unit, payment method, or attribute to the base taxonomy:
 2. Add the corresponding label to both `crates/roym_web/ui/src/i18n/taxonomy/en.ftl` and `hi.ftl`.
 3. Run `cargo nextest run -p syneroym-roym-core taxonomy` and `mise run test:roym-ui` to verify.
 
-A choice or an attribute that a newer build adds is checked at save on that build (`attribute-value`). An older build checks only the shape, so it still accepts and verifies the record. No reader shows attribute values yet; the offering page will show a value whose type it does not know as raw code and text.
+A choice or an attribute that a newer build adds is checked at save on that build (`attribute-value`). An older build checks only the shape, so it still accepts and verifies the record. The offering page shows a value whose type it does not know, or whose type does not match the taxonomy, as its raw code and value.
 
 ##### Hub text and languages
 
@@ -1842,9 +1852,9 @@ The owner saves one storefront with `storefront.set`, reads it with `storefront.
 
 `shop.resolve` is a wire read on `catalog`. Its input is `{ link }` and its answer is `{ envelope }`, the current version of one active offering or of the current storefront. A text that is not a record link answers `link-shape`. Every other case — a missing record, a draft, a withdrawn offering, a want, another owner, another record type, another storefront id, or a node with no recorded owner — answers the same `record-not-found`, so a caller cannot learn that a draft exists. `shop.resolve` serves an active offering to any caller, whatever its `relationship.open_to` says: `open_to` is a stated rule, not a gate.
 
-`shop.browse` is the wire read that lists offerings. Its input is a browse query: `kind` (an offering by default; `want` answers an empty page), `category` (a taxonomy code; a group also finds its children), `attributes` (up to 16 `eq`, `in` or `range` filters), `price` (one currency, optional lower and upper bounds), `area`, `text`, `sort` (`newest`, `relevance`, `price-asc` or `price-desc`), `page` (`size` 1 to 50, and a cursor) and `thumbnails`. A bad bound answers `browse-query` with `data.field`. The answer has `results`, `facets`, `next_cursor`, `truncated`, `skipped_currency` and `answered_at_secs`; each result carries the signed offering, its matching variant ids, its area match and a thumbnail hash and source. On the owner's node, `text` is a lowercase substring test over the title, the summary and each translation, and `relevance` sorts as `newest`. A price filter names one currency; offerings in another currency are counted in `skipped_currency` instead of converted. The page ends before the result that would pass 768 KiB, and the cursor names the last result in the page. A client still checks each result against the verified envelope; see "Browse a shop from the terminal".
+`shop.browse` is the wire read that lists offerings. Its input is a browse query: `kind` (an offering by default; `want` answers an empty page), `category` (a taxonomy code; a group also finds its children), `attributes` (up to 16 `eq`, `in` or `range` filters), `price` (one currency, optional lower and upper bounds), `area`, `text`, `intent_ids` (up to 32 offering ids, which also narrows the facets), `sort` (`newest`, `relevance`, `price-asc` or `price-desc`), `page` (`size` 1 to 50, and a cursor) and `thumbnails`. A bad bound answers `browse-query` with `data.field`. The answer has `results`, `facets`, `next_cursor`, `truncated`, `skipped_currency` and `answered_at_secs`; each result carries the signed offering, its matching variant ids, its area match and a thumbnail hash and source. On the owner's node, `text` is a lowercase substring test over the title, the summary and each translation, and `relevance` sorts as `newest`. A price filter names one currency; offerings in another currency are counted in `skipped_currency` instead of converted. The page ends before the result that would pass 768 KiB, and the cursor names the last result in the page. A client still checks each result against the verified envelope; see "Browse a shop from the terminal".
 
-`directory.browse` is the matching wire read on `directory`. It answers up to 200 distinct offerings or 800 index rows per read, expands category groups, indexes text with `$search`, sends each page issuer's membership evidence once in `issuers`, and serves stored 32 KB JPEG thumbnails when `thumbnails` is true. `directory.browse-source` (`{ source, query }`) is the local owner-only method that calls `directory.browse` on one directory (800 KiB answer cap) and returns `{ answer, checks }` with one verified `ResultCheck` and `MembershipVerdict` per result.
+`directory.browse` is the matching wire read on `directory`. It answers up to 200 distinct offerings or 800 index rows per read, expands category groups, indexes text with `$search`, sends each page issuer's membership evidence once in `issuers`, and serves stored 32 KB JPEG thumbnails when `thumbnails` is true. `directory.browse-source` (`{ source, query }`) is the local owner-only method that calls `directory.browse` on one directory (800 KiB answer cap) and returns `{ answer, checks }` with one verified `ResultCheck` and `MembershipVerdict` per result. `directory.shop-browse` (`{ shop_address, query }`) is the local owner-only method for one shop: it calls that shop's `shop.browse` through the same wait and cap, refuses an answer with more results than `query.page.size`, and returns `{ answer, checks }` with one `ResultCheck` per result. A check names the verified issuer and whether the offering can be agreed as listed, as a find hit does.
 
 `directory.publish` takes an optional `storefront` next to the offering and an optional JPEG `thumbnail` (at most 32 KiB, matching `images[0].thumb_hash`), and `directory.publish-to-source` fills both from the owner's node. A directory keeps only the verified name (`shop_name`) and its signed clock (`storefront_issued_at_secs`), and adds the name to the offering's search text. A publish with no storefront keeps the stored name, an older storefront never replaces a newer one, and a storefront this build cannot verify is ignored. A same-version republish refreshes the name without spending the publish budget only when it brings a newer storefront; every other publish spends one unit. A free refresh still restarts the retention clock, and it happens at most once for each storefront version the owner signs.
 
@@ -1973,9 +1983,9 @@ An agreement holds at most 64 step rows, of both parties together. A receiving n
 | `storage-full` | The owner's blob store is full (`quota-exceeded`). |
 | `shop-address-required` | `intent.set` saved an offering with no `shop_address` in its input or its profile. |
 | `shop-method-not-allowed` | `directory.shop-call` named a `shop.*` method this build does not allow. No call is made. `data.method` names it. |
-| `shop-answer-too-large` | A shop's answer is over the method's cap: 768 KiB for `shop.image`, 256 KiB for `shop.resolve`, and 800 KiB for `shop.browse`. |
+| `shop-answer-too-large` | A shop's answer is over the method's cap: 768 KiB for `shop.image`, 256 KiB for `shop.resolve`, and 800 KiB for `shop.browse`, also when `directory.shop-browse` reads one page. |
 | `thumbnail-mismatch` | `directory.publish` received a `thumbnail` on an offering with no image (`no-image`), over 32,768 bytes (`too-large`), with a non-JPEG payload (`type`), or whose SHA-256 differs from `images[0].thumb_hash` (`hash`). `data.reason` names it. |
-| `browse-query` | A browse query breaks a bound: a category or attribute code is not a token, too many attribute filters or `in` values, a range has no bound or is reversed, a price currency or bound is bad, an area is out of range, text is too long, a price sort has no price filter, or the page size or cursor is bad. `data.field` names the field. |
+| `browse-query` | A browse query breaks a bound: a category or attribute code is not a token, too many attribute filters or `in` values, a range has no bound or is reversed, a price currency or bound is bad, an area is out of range, text is too long, a price sort has no price filter, more than 32 `intent_ids`, a repeated or malformed id, or the page size or cursor is bad. `data.field` names the field. |
 | `shop-unreachable`, `source-unreachable` | The shop's or directory's node did not answer, or answered an error at the connection level. `data.reason` is `timed-out`, `not-found`, `refused`, `not-started` or `unreadable`. |
 | `source-answer-too-large` | A directory's answer to `directory.browse-source` exceeded the 800 KiB raw-JSON cap (`data.bytes`, `data.cap`) or returned more results than `query.page.size` (`data.reason = "results"`, `data.count`, `data.limit`). |
 | `widget-not-found` | The widget id named in `widget.answer` was not found in the conversation. |

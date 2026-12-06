@@ -14,7 +14,7 @@ living-docs-touched:
 demo:
   - crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts
   - none: background driver has no new user-visible screens or commands; covered by two-node e2e tests (C3c1)
-  - none: the variant tap has no Hub screen until D5; roym_as_listed_e2e covers it across two nodes
+  - crates/substrate/tests/e2e/demo/70-roym-shop.spec.ts
 ---
 # Roym agreements
 
@@ -1556,6 +1556,10 @@ The owner answered that plan's questions Q1 to Q8 on 2026-11-23; the rows below 
 - **AG-45: no change for variants.** `not_limited` and `instant_cap` stay one value for the whole offering.
 
 The owner's answers to the D3a plan's questions (recorded 2026-12-02): Q1 (a), Q2 (a), Q3 (a), Q4 (a), Q5 (a), Q6 (a), each the plan's recommendation. The rows above that name a question hold as written.
+
+**Written while building M08D D5 (2026-12-06).**
+
+- **AG-44: the variant tap has a Hub screen.** The offering page and each browse result now choose a kind, show the offering title and the chosen label as two scope lines, and send `as_listed.variant`. Story 70 agrees on size M at 1,200. The row above that said the Hub says "Ask" on a variant offering until D5 no longer holds.
 
 ## Close-out
 

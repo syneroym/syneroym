@@ -1,5 +1,5 @@
 ---
-status: draft
+status: done
 living-docs-touched:
   - AGENTS.md
   - docs/TERMINOLOGY.md
@@ -529,7 +529,7 @@ Mapped to the slices of [M08D task.md](../../milestones/M08D-intents-and-shop/ta
 - [x] **D3a: variants in deal terms.** `AsListed.variant`, the three variant refusals, the variant's price and scope in `terms_from_offering`. IN-11; through it the variant part of AG-44.
 - [x] **D3b:** `shop.resolve` added to the table, inside IN-15's bounds.
 - [x] **D4:** `shop.browse` added to the `catalog` admit table (`IN-15`); `directory.browse` added to the `directory` admit table (`WireRule::Open`), local `directory.browse-source` added, and `directory` bumped to 10 (`IN-17`).
-- [ ] **D5: close-out.** Every `IN-*` row names its tests. The criteria of other docs in [the ownership table](#criteria-of-other-change-docs-that-this-change-builds) say "Through IN-n". Living docs updated. `status: done`.
+- [x] **D5: close-out.** Every `IN-*` row names its tests. The criteria of other docs in [the ownership table](#criteria-of-other-change-docs-that-this-change-builds) say "Through IN-n". Living docs updated. `status: done`.
 
 **On approval** (done in the D0 PR)
 
@@ -663,6 +663,11 @@ The owner's answers to the D5 plan's questions (recorded 2026-12-05): Q1 to Q9 (
 Written while fixing the D5a code review (2026-12-06).
 
 - **IN-7, SH-14: `intent.verify` answers `can_agree_as_listed` for a verified record.** A page opened from a link or a find hit has no result check to read. The verdict carries `Some(as_listed_ready(payload).is_ok())` when the record verifies and nothing when it does not, so the offering page shows "Agree as listed" on the same rule a list result and a find hit use, not on a Hub copy of the terms. The field is left out of the JSON when absent, so a refused verdict keeps its old shape.
+
+Written while building D5b (2026-12-06).
+
+- **IN-11: the Hub's editor sends a variant label in every offering language.** The form shows one label input per translation language and refuses a save with a missing one before the node sees it, so a variant offering with translations no longer fails `variant-label-languages`.
+- **IN-13: the editor sends a translated service list only when every item has a text.** An incomplete list is left out, which the record allows; the client then shows the original items. The same editor now shows the three deal texts for each translation language.
 
 ## Close-out
 
