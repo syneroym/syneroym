@@ -2190,7 +2190,10 @@ OB-22: OB-12, OB-13, OB-19, OB-23, OB-38, OB-51, OB-60, OB-61, OB-68 and
 OB-69. OB-22's row text is unchanged: its split by case is in the Tasks list
 and in the milestone plan (owner answer Q3 (a)).
 
-One small difference from the plan's stated new text: the `hpke` facts row
-keeps its first sentence, the HPKE cipher suite, which is still true, and only
-changes the version and adds the `danger` note. The suite is named nowhere
-else in the document, so dropping it would lose a fact.
+Two small differences from the plan's stated text, both recorded under
+"Different from the plan (E0)" in the document's Deviations: OQ 22 describes
+the old rule as one that "read a field that no commitment carries", so no
+renamed code name remains in the document and the plan's check holds; and the
+`hpke` facts row keeps its first sentence, the HPKE cipher suite, which is
+still true, and changes only the version and adds the `danger` note. The suite
+is named nowhere else in the document, so dropping it would lose a fact.

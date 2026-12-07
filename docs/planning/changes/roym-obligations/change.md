@@ -1314,7 +1314,7 @@ Each has a recommendation and a reason. The owner decided every question: OQ 3, 
     **Decided 2026-12-07, owner:** as recommended.
 
 22. **The "above the listed price" check after intents and variants.** (New, from M08D.)
-    A deal names one offering for the whole deal, in `DealTerms.intent_id`, and a commitment names no offering. An offering with variants keeps `price.amount_minor` equal to the lowest variant amount, as a "from" price. So the old rule, which compared each issuer-given commitment whose hidden `listing_id` is the demanded listing with the listing's `fixed` price, named a field that does not exist, and it warned falsely for a variant priced above the "from" price.
+    A deal names one offering for the whole deal, in `DealTerms.intent_id`, and a commitment names no offering. An offering with variants keeps `price.amount_minor` equal to the lowest variant amount, as a "from" price. So the old rule, which compared each issuer-given commitment whose hidden field named the demanded record with that record's `fixed` price, read a field that no commitment carries, and it warned falsely for a variant priced above the "from" price.
     The options:
     - **A.** The demand names `intent_id`, `intent_record` and `variant_id`. The check runs only when the quote's hidden `terms.intent_id` is the demanded `intent_id`, the issuer gives exactly one `fulfilment` commitment, and the demanded version has the `fixed` model with an amount in the agreement's currency. It compares the declared value with the demanded variant's amount.
     - **B.** Keep the old shape with the new names, and compare with `price.amount_minor`. It warns falsely for an offering with variants.
@@ -1402,6 +1402,11 @@ Added by the owner's decisions, 2026-11-26:
 Added in review round 6:
 
 - **Service mailbox change, `D-C6-5`: `mailbox_methods` is allowed only with a mailbox.** The manifest compiler and the supervisor's plan check accept the list with no mailbox, where it has no effect, and `roymctl app deploy` warns. `roymctl svc deploy` keeps its refusal of `--mailbox-method` without `--mailbox`.
+
+Different from the plan (E0):
+
+- **OQ 22's problem text names no old code name.** The plan's text for OQ 22 quotes the old demand field. E0 says the old rule "read a field that no commitment carries" instead, so the plan's check that no renamed code name remains in this document (section 7.1 of the plan) holds. The old name stays in the plan and its review.
+- **The `hpke` facts row keeps its first sentence.** The plan's replacement text drops the HPKE cipher suite. E0 keeps it, because it is true and is named nowhere else in this document, and changes only the version and adds the `danger` note.
 
 ## Close-out
 
