@@ -30,9 +30,9 @@ use syneroym_roym_core::{
 
 use self::cards::{file_enquiry_card, file_quote_card};
 use super::{
-    AGREEMENTS, AgreementRow, CARDS, CardRow, LEDGER, SYNC_STATE, SyncStateRow, decide,
-    disclosures, ensure_collections, eventlog_ops, get_row, hooks::ExtensionHooks, progress_ops,
-    put_card, put_row,
+    AGREEMENTS, AgreementRow, CARDS, CardRow, LEDGER, SYNC_STATE, SyncStateRow, claim_card_record,
+    decide, disclosures, ensure_collections, eventlog_ops, get_row, hooks::ExtensionHooks,
+    progress_ops, put_card, put_row,
 };
 
 #[derive(Debug, Deserialize)]
@@ -149,7 +149,13 @@ pub(crate) async fn sync_direct<H: AppHost>(
 
     let new_last_seq = match first_declined {
         Some(o) => o,
-        None => sync_state.last_seq.max(last_seq),
+        None => {
+            let latest_seq = get_row::<SyncStateRow, _>(host, SYNC_STATE, conversation)
+                .await
+                .map_err(SyncError::Internal)?
+                .map_or(sync_state.last_seq, |s| s.last_seq);
+            latest_seq.max(last_seq)
+        }
     };
     if let Err(e) =
         put_row(host, SYNC_STATE, conversation, &SyncStateRow { last_seq: new_last_seq }).await
@@ -585,11 +591,11 @@ async fn file_agreement_receipt_card<H: AppHost>(
                 updated_at_secs: now,
             },
         };
-    if let (Some(rid), Some(half)) = (&v.record_id, row_agr.half(payload.role))
-        && rid == &half.record_id
-    {
-        row.repeat = true;
-    }
+    let rid = v.record_id.as_deref().unwrap_or_default();
+    let already_held = row_agr.half(payload.role).is_some_and(|half| half.record_id == rid);
+    row.repeat =
+        claim_card_record(host, conversation, rid, &row.message_id, row.direction, already_held)
+            .await?;
     if row_agr.half(payload.role).is_none() {
         let half = ReceiptHalf {
             envelope: envelope.to_string(),

@@ -1,12 +1,12 @@
 //! Filing and verification of deal-decline cards.
 
 use serde_json::Value;
-use syneroym_app_host::AppHost;
+use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::RecordWriteValue};
 use syneroym_roym_core::transaction::{self, DealDeclinePayload};
 
 use super::{FileCardResult, refuse_card};
 use crate::app::{
-    CardRow, ENQUIRIES, ENQUIRY_HISTORY, LEDGER, QUOTES, RecordPointerRow, decline_ops,
+    self, CardRow, ENQUIRIES, ENQUIRY_HISTORY, LEDGER, QUOTES, RecordPointerRow, decline_ops,
     disclosures::{self, HeldQuote, LoadQuoteError},
     get_bytes, get_row, put_card, put_row,
 };
@@ -114,6 +114,54 @@ async fn verify_and_apply_declined_enquiry<H: AppHost>(
     Ok(DeclineVerification::Valid)
 }
 
+async fn record_decline_ledger<H: AppHost>(
+    host: &H,
+    row: &mut CardRow,
+    payload: &DealDeclinePayload,
+    rid: &str,
+    envelope: &str,
+    conversation: &str,
+    now: u64,
+) -> Result<(), String> {
+    let dec_key = decline_ops::decline_id(&payload.deal);
+    let existing_dec = get_row::<decline_ops::DeclineRow, _>(host, LEDGER, &dec_key).await?;
+    let already_held = existing_dec.as_ref().is_some_and(|ex| ex.record_id == rid);
+    row.repeat = app::claim_card_record(
+        host,
+        conversation,
+        rid,
+        &row.message_id,
+        row.direction,
+        already_held,
+    )
+    .await?;
+
+    if !already_held {
+        let dec_row = decline_ops::DeclineRow {
+            kind: "decline".to_string(),
+            deal: payload.deal.clone(),
+            declines: payload.declines.clone(),
+            record_id: rid.to_string(),
+            envelope: envelope.to_string(),
+            created_at_secs: now,
+            message_id: Some(row.message_id.clone()),
+        };
+        let dec_payload = serde_json::to_vec(&dec_row).map_err(|e| e.to_string())?;
+        let dec_write = RecordWriteValue { id: dec_key.clone(), payload: dec_payload };
+        if AppDataLayer::create(host, LEDGER.to_string(), vec![dec_write])
+            .await
+            .map_err(|e| e.to_string())?
+            .is_some()
+        {
+            let current = get_row::<decline_ops::DeclineRow, _>(host, LEDGER, &dec_key).await?;
+            if current.as_ref().is_none_or(|ex| ex.record_id != rid) {
+                put_row(host, LEDGER, &dec_key, &dec_row).await?;
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) async fn file_deal_decline_card<H: AppHost>(
     host: &H,
     mut row: CardRow,
@@ -179,24 +227,8 @@ pub(crate) async fn file_deal_decline_card<H: AppHost>(
         }
     }
 
-    let dec_key = decline_ops::decline_id(&payload.deal);
-    if let (Some(rid), Ok(Some(existing_dec))) = (
-        v.record_id.as_deref(),
-        get_row::<decline_ops::DeclineRow, _>(host, LEDGER, &dec_key).await,
-    ) && rid == existing_dec.record_id
-    {
-        row.repeat = true;
-    }
-    let dec_row = decline_ops::DeclineRow {
-        kind: "decline".to_string(),
-        deal: payload.deal.clone(),
-        declines: payload.declines.clone(),
-        record_id: v.record_id.clone().unwrap_or_default(),
-        envelope: envelope.to_string(),
-        created_at_secs: now,
-        message_id: Some(row.message_id.clone()),
-    };
-    put_row(host, LEDGER, &dec_key, &dec_row).await?;
+    let rid = v.record_id.as_deref().unwrap_or_default();
+    record_decline_ledger(host, &mut row, payload, rid, envelope, conversation, now).await?;
 
     row.verified = true;
     row.data = Some(serde_json::to_value(payload).unwrap_or(Value::Null));

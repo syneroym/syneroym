@@ -3,6 +3,7 @@
 use serde_json::Value;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
+    conversation::Direction,
     deal::SettlementRole,
     disclosure::{STEP_SET, reveal_hidden_strict},
     extension::{self, Registry},
@@ -13,7 +14,8 @@ use syneroym_roym_core::{
 
 use super::{
     super::{
-        AGREEMENTS, AgreementRow, CardRow, SendState, disclosures, get_row, parties, put_card,
+        AGREEMENTS, AgreementRow, CardRow, SendState, claim_card_record, disclosures, get_row,
+        parties, put_card,
         step_ops::{self, StepRow},
     },
     FileCardResult,
@@ -144,7 +146,8 @@ pub(crate) async fn file_step_card_in<H: AppHost>(
         },
         state: SendState::Delivered,
     };
-    match store_step(host, stored, p.role, disclosures, now).await? {
+    match store_step(host, stored, p.role, disclosures, &row.message_id, row.direction, now).await?
+    {
         Stored::New => {}
         Stored::Repeat => row.repeat = true,
         Stored::Refused(reason) => return refuse_card(host, row, reason).await,
@@ -178,23 +181,58 @@ async fn store_step<H: AppHost>(
     stored: StepRow,
     role: SettlementRole,
     disclosures: &[String],
+    message_id: &str,
+    direction: Direction,
     now: u64,
 ) -> Result<Stored, String> {
     let key = step_ops::step_id(&stored.agreement, &stored.commitment_id, &stored.step_type, role);
     let existing = step_ops::load_step_row(host, &key).await?;
     if let Some(ex) = existing {
-        return Ok(if ex.half.record_id == stored.half.record_id {
-            Stored::Repeat
+        return if ex.half.record_id == stored.half.record_id {
+            let is_repeat = claim_card_record(
+                host,
+                &stored.conversation,
+                &stored.half.record_id,
+                message_id,
+                direction,
+                true,
+            )
+            .await?;
+            Ok(if is_repeat { Stored::Repeat } else { Stored::New })
         } else {
-            Stored::Refused("a second step of this type by this role")
-        });
+            Ok(Stored::Refused("a second step of this type by this role"))
+        };
     }
     let held = step_ops::count_steps(host, &stored.agreement).await?;
     if held >= MAX_STEPS_PER_AGREEMENT {
         return Ok(Stored::Refused("too-many-steps"));
     }
+    let is_repeat = claim_card_record(
+        host,
+        &stored.conversation,
+        &stored.half.record_id,
+        message_id,
+        direction,
+        false,
+    )
+    .await?;
     disclosures::store(host, &stored.half.record_id, RECORD_STEP, disclosures, now).await?;
-    claim_received_row(host, &key, &stored).await
+    match claim_received_row(host, &key, &stored).await? {
+        Stored::New => Ok(if is_repeat { Stored::Repeat } else { Stored::New }),
+        Stored::Repeat => {
+            let still_repeat = claim_card_record(
+                host,
+                &stored.conversation,
+                &stored.half.record_id,
+                message_id,
+                direction,
+                true,
+            )
+            .await?;
+            Ok(if still_repeat { Stored::Repeat } else { Stored::New })
+        }
+        Stored::Refused(reason) => Ok(Stored::Refused(reason)),
+    }
 }
 
 /// Writes the row of a received step, whose disclosure is already stored. If

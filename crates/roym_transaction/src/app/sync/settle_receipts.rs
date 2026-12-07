@@ -19,8 +19,8 @@ use syneroym_roym_core::{
 use super::{
     super::{
         AGREEMENTS, AgreementRow, CardRow, FULFILMENTS, FulfilmentsRow, PAYMENTS, PaymentsRow,
-        disclosures, fulfilment_ops::fulfilment_id, get_row, payment_ops::payment_id, progress_ops,
-        put_card, put_row,
+        claim_card_record, disclosures, fulfilment_ops::fulfilment_id, get_row,
+        payment_ops::payment_id, progress_ops, put_card, put_row,
     },
     FileCardResult,
     receipts::defer_or_refuse,
@@ -197,8 +197,13 @@ pub(crate) async fn file_payment_request_card<H: AppHost>(
                 deferred: false,
             });
         }
-        row.repeat = true;
+        row.repeat =
+            claim_card_record(host, conversation, &rec_id, &row.message_id, row.direction, true)
+                .await?;
     } else {
+        row.repeat =
+            claim_card_record(host, conversation, &rec_id, &row.message_id, row.direction, false)
+                .await?;
         disclosures::store(host, &rec_id, RECORD_PAYMENT_REQUEST, disclosures, now).await?;
         let args = RecordPaymentRequestHalfArgs {
             p_id: &p_id,
@@ -333,7 +338,8 @@ pub(crate) async fn file_payment_ack_card<H: AppHost>(
         DealRole::QuoteAuthor => &mut payments.quote_author,
     };
 
-    let is_repeat = versions.iter().any(|x| Some(x.record_id.as_str()) == v.record_id.as_deref());
+    let rec_id = v.record_id.as_deref().unwrap_or_default();
+    let already_held = versions.iter().any(|x| x.record_id == rec_id);
 
     let _first = match append_ack_half(versions, env.supersedes.as_deref(), envelope, &v, p, now) {
         AckAppendResult::First => true,
@@ -343,6 +349,10 @@ pub(crate) async fn file_payment_ack_card<H: AppHost>(
             return defer_or_refuse(host, row, envelope, now, reason).await;
         }
     };
+
+    let is_repeat =
+        claim_card_record(host, conversation, rec_id, &row.message_id, row.direction, already_held)
+            .await?;
 
     if let Some(rec_id) = v.record_id.as_deref() {
         disclosures::store(host, rec_id, RECORD_PAYMENT_ACKNOWLEDGEMENT, disclosures, now).await?;
@@ -421,6 +431,80 @@ fn validate_fulfilment_card_agr(
     Ok((agr, deal_role))
 }
 
+struct FulfilmentStoreArgs<'a> {
+    p: &'a fulfilment::FulfilmentReceiptPayload,
+    deal_role: DealRole,
+    rec_id: &'a str,
+    envelope: &'a str,
+    disclosures: &'a [String],
+    issuer: &'a str,
+    issued_at: u64,
+    conversation: &'a str,
+    now: u64,
+}
+
+async fn store_fulfilment_record<H: AppHost>(
+    host: &H,
+    row: &mut CardRow,
+    args: FulfilmentStoreArgs<'_>,
+) -> Result<Option<&'static str>, String> {
+    let f_id = fulfilment_id(&args.p.agreement, &args.p.commitment_id);
+    let fulfilments: FulfilmentsRow =
+        get_row(host, FULFILMENTS, &f_id).await?.unwrap_or_else(|| FulfilmentsRow {
+            agreement: args.p.agreement.clone(),
+            commitment_id: args.p.commitment_id.clone(),
+            conversation: args.conversation.to_string(),
+            counterparty: None,
+            quote_author: None,
+            updated_at_secs: args.now,
+        });
+    let existing = match args.deal_role {
+        DealRole::Counterparty => fulfilments.counterparty.as_ref(),
+        DealRole::QuoteAuthor => fulfilments.quote_author.as_ref(),
+    };
+    if let Some(ex) = existing {
+        if ex.record_id != args.rec_id {
+            return Ok(Some("a second receipt from this party"));
+        }
+        row.repeat = claim_card_record(
+            host,
+            args.conversation,
+            args.rec_id,
+            &row.message_id,
+            row.direction,
+            true,
+        )
+        .await?;
+        return Ok(None);
+    }
+    row.repeat = claim_card_record(
+        host,
+        args.conversation,
+        args.rec_id,
+        &row.message_id,
+        row.direction,
+        false,
+    )
+    .await?;
+    disclosures::store(host, args.rec_id, RECORD_FULFILMENT_RECEIPT, args.disclosures, args.now)
+        .await?;
+    record_fulfilment_half_card(
+        host,
+        RecordFulfilmentHalfArgs {
+            f_id: &f_id,
+            fulfilments,
+            deal_role: args.deal_role,
+            rec_id: args.rec_id,
+            envelope: args.envelope,
+            issuer: args.issuer,
+            issued_at: args.issued_at,
+            now: args.now,
+        },
+    )
+    .await?;
+    Ok(None)
+}
+
 pub(crate) async fn file_fulfilment_card<H: AppHost>(
     host: &H,
     mut row: CardRow,
@@ -457,42 +541,20 @@ pub(crate) async fn file_fulfilment_card<H: AppHost>(
             Err((reason, false)) => return refuse_card(host, row, reason).await,
         };
 
-    let f_id = fulfilment_id(&p.agreement, &p.commitment_id);
-    let fulfilments: FulfilmentsRow =
-        get_row(host, FULFILMENTS, &f_id).await?.unwrap_or_else(|| FulfilmentsRow {
-            agreement: p.agreement.clone(),
-            commitment_id: p.commitment_id.clone(),
-            conversation: conversation.to_string(),
-            counterparty: None,
-            quote_author: None,
-            updated_at_secs: now,
-        });
-
     let rec_id = v.record_id.clone().unwrap_or_default();
-    let existing = match deal_role {
-        DealRole::Counterparty => fulfilments.counterparty.as_ref(),
-        DealRole::QuoteAuthor => fulfilments.quote_author.as_ref(),
+    let store_args = FulfilmentStoreArgs {
+        p,
+        deal_role,
+        rec_id: &rec_id,
+        envelope,
+        disclosures,
+        issuer: v.issuer.as_deref().unwrap_or_default(),
+        issued_at: v.issued_at_secs.unwrap_or(now),
+        conversation,
+        now,
     };
-
-    if let Some(ex) = existing {
-        if ex.record_id == rec_id {
-            row.repeat = true;
-        } else {
-            return refuse_card(host, row, "a second receipt from this party").await;
-        }
-    } else {
-        disclosures::store(host, &rec_id, RECORD_FULFILMENT_RECEIPT, disclosures, now).await?;
-        let args = RecordFulfilmentHalfArgs {
-            f_id: &f_id,
-            fulfilments,
-            deal_role,
-            rec_id: &rec_id,
-            envelope,
-            issuer: v.issuer.as_deref().unwrap_or_default(),
-            issued_at: v.issued_at_secs.unwrap_or(now),
-            now,
-        };
-        record_fulfilment_half_card(host, args).await?;
+    if let Some(reason) = store_fulfilment_record(host, &mut row, store_args).await? {
+        return refuse_card(host, row, reason).await;
     }
 
     if apply_progress(

@@ -10,7 +10,7 @@ use syneroym_roym_core::{
 
 use super::{FileCardResult, refuse_card};
 use crate::app::{
-    AS_LISTED, CardRow, ENQUIRY_HISTORY, QUOTE_HISTORY, as_listed_ops,
+    self, AS_LISTED, CardRow, ENQUIRY_HISTORY, QUOTE_HISTORY, as_listed_ops,
     as_listed_ops::Trigger,
     disclosures,
     enquiry_ops::{
@@ -45,17 +45,24 @@ pub(super) async fn file_enquiry_card<H: AppHost>(
     if payload.conversation != conversation {
         return refuse_card(host, row, "card names another conversation").await;
     }
-    let already_held = match &v.record_id {
-        Some(rid) => get_bytes(host, ENQUIRY_HISTORY, rid).await?.is_some(),
-        None => false,
-    };
+    let rid = v.record_id.as_deref().unwrap_or_default();
+    let already_held = !rid.is_empty() && get_bytes(host, ENQUIRY_HISTORY, rid).await?.is_some();
+    let is_repeat = app::claim_card_record(
+        host,
+        conversation,
+        rid,
+        &row.message_id,
+        row.direction,
+        already_held,
+    )
+    .await?;
     let version_count = match store_received_enquiry(host, envelope, &v, payload, now, owner).await
     {
         Ok(vc) => vc,
         Err(e) => return refuse_card(host, row, e).await,
     };
     row.verified = true;
-    row.repeat = already_held;
+    row.repeat = is_repeat;
     row.version_count = Some(version_count);
     row.data = Some(serde_json::to_value(payload).unwrap_or(Value::Null));
     row.issuer = v.issuer;
@@ -148,6 +155,15 @@ pub(super) async fn file_quote_card<H: AppHost>(
             .await;
     }
 
+    let is_repeat = app::claim_card_record(
+        host,
+        conversation,
+        rid,
+        &row.message_id,
+        row.direction,
+        already_held,
+    )
+    .await?;
     disclosures::store(host, rid, RECORD_QUOTE, &effective_disclosures, now).await?;
 
     let version_count = match store_received_quote(host, envelope, &v, payload, now, owner).await {
@@ -155,7 +171,7 @@ pub(super) async fn file_quote_card<H: AppHost>(
         Err(e) => return refuse_card(host, row, e).await,
     };
     row.verified = true;
-    row.repeat = already_held;
+    row.repeat = is_repeat;
     row.expired = v.expired;
     row.version_count = Some(version_count);
     row.data = Some(disclosures::plain_view(

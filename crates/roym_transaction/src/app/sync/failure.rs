@@ -16,7 +16,7 @@ use syneroym_roym_core::{
 
 use super::{
     super::{
-        AGREEMENTS, AgreementRow, CardRow, LEDGER, get_row,
+        AGREEMENTS, AgreementRow, CardRow, LEDGER, claim_card_record, get_row,
         hooks::needs_reservation,
         ledger::{FailureRow, LedgerKind, failure_id},
         progress_ops, put_card,
@@ -62,6 +62,57 @@ fn check_against_agreement<'a>(
     Ok(commitment)
 }
 
+enum FailureClaim {
+    Ready { key: String, created_here: bool },
+    Refused(&'static str),
+}
+
+async fn claim_failure_ledger<H: AppHost>(
+    host: &H,
+    row: &mut CardRow,
+    agr: &AgreementRow,
+    p: &CommitmentFailurePayload,
+    ctx: (&str, &str, &str, &str, &str, u64),
+) -> Result<FailureClaim, String> {
+    let (envelope, rec_id, issuer, conversation, owner, now) = ctx;
+    let key = failure_id(&p.agreement, &p.commitment_id);
+    if let Some(stored) = get_row::<FailureRow, _>(host, LEDGER, &key).await? {
+        if stored.record_id != rec_id {
+            return Ok(FailureClaim::Refused("a second failure for this commitment"));
+        }
+        row.repeat =
+            claim_card_record(host, conversation, rec_id, &row.message_id, row.direction, true)
+                .await?;
+        return Ok(FailureClaim::Ready { key, created_here: false });
+    }
+    if let Err(reason) = check_against_agreement(agr, p, conversation, owner, issuer) {
+        return Ok(FailureClaim::Refused(reason));
+    }
+    row.repeat =
+        claim_card_record(host, conversation, rec_id, &row.message_id, row.direction, false)
+            .await?;
+    // The row comes first: a stop after the snapshot must leave
+    // a row that the next filing of this card finds.
+    let created_here = store_failure(host, &key, p, envelope, rec_id, &row.message_id, now).await?;
+    if !created_here {
+        match get_row::<FailureRow, _>(host, LEDGER, &key).await? {
+            Some(stored) if stored.record_id == rec_id => {
+                row.repeat = claim_card_record(
+                    host,
+                    conversation,
+                    rec_id,
+                    &row.message_id,
+                    row.direction,
+                    true,
+                )
+                .await?;
+            }
+            _ => return Ok(FailureClaim::Refused("a second failure for this commitment")),
+        }
+    }
+    Ok(FailureClaim::Ready { key, created_here })
+}
+
 pub(crate) async fn file_commitment_failure_card<H: AppHost>(
     host: &H,
     mut row: CardRow,
@@ -87,26 +138,22 @@ pub(crate) async fn file_commitment_failure_card<H: AppHost>(
     };
 
     if issuer != owner {
-        let key = failure_id(&p.agreement, &p.commitment_id);
-        match get_row::<FailureRow, _>(host, LEDGER, &key).await? {
-            Some(stored) if stored.record_id == rec_id => row.repeat = true,
-            Some(_) => {
-                return refuse_card(host, row, "a second failure for this commitment").await;
-            }
-            None => {
-                if let Err(reason) = check_against_agreement(&agr, p, conversation, owner, &issuer)
-                {
-                    return refuse_card(host, row, reason).await;
-                }
-                // The row comes first: a stop after the snapshot must leave
-                // a row that the next filing of this card finds.
-                store_failure(host, &key, p, envelope, &rec_id, now).await?;
-            }
-        }
+        let (key, created_here) = match claim_failure_ledger(
+            host,
+            &mut row,
+            &agr,
+            p,
+            (envelope, &rec_id, &issuer, conversation, owner, now),
+        )
+        .await?
+        {
+            FailureClaim::Ready { key, created_here } => (key, created_here),
+            FailureClaim::Refused(reason) => return refuse_card(host, row, reason).await,
+        };
         if !shows_failed(&agr, &p.commitment_id)
             && let Err(reason) = apply_failure(host, p, now).await
         {
-            if !row.repeat {
+            if created_here {
                 // Nothing came of the card, so it leaves no row behind.
                 let _ = AppDataLayer::delete(host, LEDGER.to_string(), key).await;
             }
@@ -162,8 +209,9 @@ async fn store_failure<H: AppHost>(
     p: &CommitmentFailurePayload,
     envelope: &str,
     record_id: &str,
+    message_id: &str,
     now: u64,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let row = FailureRow {
         kind: LedgerKind::Failure,
         agreement: p.agreement.clone(),
@@ -172,12 +220,12 @@ async fn store_failure<H: AppHost>(
         record_id: record_id.to_string(),
         envelope: envelope.to_string(),
         created_at_secs: now,
-        message_id: None,
+        message_id: Some(message_id.to_string()),
     };
     let payload = serde_json::to_vec(&row).map_err(|e| e.to_string())?;
     let write = RecordWriteValue { id: key.to_string(), payload };
-    AppDataLayer::create(host, LEDGER.to_string(), vec![write])
+    let existing = AppDataLayer::create(host, LEDGER.to_string(), vec![write])
         .await
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    Ok(existing.is_none())
 }

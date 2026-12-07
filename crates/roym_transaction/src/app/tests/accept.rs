@@ -713,7 +713,7 @@ async fn a_snapshot_whose_formed_as_changed_is_refused() {
         .expect("file progress card");
     assert!(res.filed && !res.refused, "{res:?}");
 
-    let (card, snap_env) = make_progress_card_with_formed_as(
+    let (mut card, snap_env) = make_progress_card_with_formed_as(
         &author,
         &rec_id,
         &f.master_did,
@@ -722,11 +722,12 @@ async fn a_snapshot_whose_formed_as_changed_is_refused() {
         FormedAs::Quote,
         now + 20,
     );
+    card.message_id = "msg_progress_2".to_string();
     let res = file_progress_card(&f.host, card, &snap_env, &[], "conv_1", now + 20, &f.master_did)
         .await
         .expect("file progress card");
     assert!(res.refused, "{res:?}");
     let stored: CardRow =
-        get_row(&f.host, CARDS, "msg_progress_1").await.expect("get card").expect("card exists");
+        get_row(&f.host, CARDS, "msg_progress_2").await.expect("get card").expect("card exists");
     assert_eq!(stored.reason.as_deref(), Some("formed-as-changed"));
 }

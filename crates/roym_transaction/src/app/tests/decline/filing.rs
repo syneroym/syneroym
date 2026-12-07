@@ -334,3 +334,136 @@ async fn decline_filing_retries_on_write_failure() {
         get_row(&f.host, QUOTES, &quote.quote_id).await.unwrap().unwrap();
     assert_eq!(ptr_after.declined_at_secs, Some(now));
 }
+
+fn mock_changes_single_card(f: &TestFixture, msg_id: &str, body: String, now: u64) {
+    let msg_id = msg_id.to_string();
+    f.host.on_call("conversation", "conversation.changes", move |_| {
+        Ok(json!({
+            "result": {
+                "messages": [
+                    {
+                        "id": msg_id,
+                        "conversation": "conv_1",
+                        "author": "did:key:cp",
+                        "direction": "incoming",
+                        "sender_timestamp_ms": (now * 1000) as i64,
+                        "content_type": CARD_CONTENT_TYPE,
+                        "languages": ["en"],
+                        "body_encoding": "utf8",
+                        "restored": false,
+                        "state": "delivered",
+                        "stored_at_secs": now as i64,
+                        "visible_seq": 1,
+                        "verified": true,
+                        "body": body,
+                    }
+                ],
+                "last_seq": 1,
+                "kind": "direct"
+            }
+        })
+        .to_string())
+    });
+}
+
+#[tokio::test]
+async fn decline_filing_concurrent_sync_keeps_repeat_false_and_distinct_message_is_repeat() {
+    let f = fixture();
+    let now = f.host.now();
+    let cp = Identity::generate().expect("cp");
+    let (q_rec_id, quote, _terms) = setup_quote_for_decline_filing(&f, &cp, now).await;
+
+    let (dec_json, dec_rec_id) =
+        make_decline_envelope(&cp, &q_rec_id, &quote.quote_id, "conv_1", now);
+    let dec_body = card::card_body(RECORD_DEAL_DECLINE, DEAL_DECLINE_VERSION, &dec_json, &[])
+        .expect("card body");
+
+    mock_changes_single_card(&f, "msg_dec_1", dec_body.clone(), now);
+
+    let input = || SyncInput { conversation: "conv_1".to_string(), full: false };
+    let (r1, r2) =
+        tokio::join!(sync::sync_at(&f.host, input(), now), sync::sync_at(&f.host, input(), now));
+    r1.expect("first concurrent sync");
+    r2.expect("second concurrent sync");
+
+    let card1: CardRow = get_row(&f.host, CARDS, "msg_dec_1").await.unwrap().unwrap();
+    assert!(card1.verified);
+    assert!(!card1.repeat, "first message must never be marked repeat by concurrent sync");
+
+    // Simulate a second concurrent sync that checked CARDS before the first
+    // wrote msg_dec_1, running after LEDGER and CARD_CLAIMS are populated.
+    let card_msg1 = json!({
+        "id": "msg_dec_1",
+        "direction": "incoming",
+        "sender_timestamp_ms": (now * 1000) as i64,
+        "body": dec_body,
+    });
+    let res_same =
+        sync::file_incoming_card(&f.host, &card_msg1, "conv_1", now, &f.master_did).await.unwrap();
+    assert!(res_same.filed);
+    let card1_after: CardRow = get_row(&f.host, CARDS, "msg_dec_1").await.unwrap().unwrap();
+    assert!(!card1_after.repeat, "same message_id must remain repeat=false");
+
+    // A genuinely different message_id carrying the same decline record must be
+    // repeat=true.
+    let card_msg2 = json!({
+        "id": "msg_dec_2",
+        "direction": "incoming",
+        "sender_timestamp_ms": ((now + 1) * 1000) as i64,
+        "body": dec_body,
+    });
+    let res_other = sync::file_incoming_card(&f.host, &card_msg2, "conv_1", now + 1, &f.master_did)
+        .await
+        .unwrap();
+    assert!(res_other.filed);
+    let card2: CardRow = get_row(&f.host, CARDS, "msg_dec_2").await.unwrap().unwrap();
+    assert!(card2.verified);
+    assert!(card2.repeat, "different message_id with same decline record must be repeat=true");
+    assert_eq!(card2.record_id.as_deref(), Some(dec_rec_id.as_str()));
+}
+
+#[tokio::test]
+async fn decline_filing_for_already_held_record_without_claim_marks_new_message_repeat() {
+    let f = fixture();
+    let now = f.host.now();
+    let cp = Identity::generate().expect("cp");
+    let (q_rec_id, quote, _terms) = setup_quote_for_decline_filing(&f, &cp, now).await;
+
+    let (dec_json, dec_rec_id) =
+        make_decline_envelope(&cp, &q_rec_id, &quote.quote_id, "conv_1", now);
+    let dec_body = card::card_body(RECORD_DEAL_DECLINE, DEAL_DECLINE_VERSION, &dec_json, &[])
+        .expect("card body");
+
+    // Seed LEDGER directly without a CARD_CLAIMS row, matching a restored backup.
+    let dec_key = decline_ops::decline_id(&quote.quote_id);
+    put_row(
+        &f.host,
+        LEDGER,
+        &dec_key,
+        &decline_ops::DeclineRow {
+            kind: "decline".to_string(),
+            deal: quote.quote_id.clone(),
+            declines: q_rec_id,
+            record_id: dec_rec_id,
+            envelope: dec_json,
+            created_at_secs: now,
+            message_id: Some("msg_dec_old".to_string()),
+        },
+    )
+    .await
+    .unwrap();
+
+    mock_changes_single_card(&f, "msg_dec_after_restore", dec_body, now + 5);
+    let sync_res = sync::sync_at(
+        &f.host,
+        SyncInput { conversation: "conv_1".to_string(), full: false },
+        now + 5,
+    )
+    .await
+    .unwrap();
+    assert_eq!(sync_res.filed, 1);
+
+    let card: CardRow = get_row(&f.host, CARDS, "msg_dec_after_restore").await.unwrap().unwrap();
+    assert!(card.verified);
+    assert!(card.repeat, "new incoming message for already-held record must be repeat=true");
+}

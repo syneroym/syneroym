@@ -1,9 +1,12 @@
-use syneroym_roym_core::progress::{AgreementProgressPayload, AgreementState, FormedAs};
+use syneroym_roym_core::{
+    conversation::Direction,
+    progress::{AgreementProgressPayload, AgreementState, FormedAs},
+};
 
 use crate::app::{
-    AGREEMENT_PROGRESS,
+    AGREEMENT_PROGRESS, CARDS, CardRow, claim_card_record,
     decide::{SnapshotRow, snapshot_id},
-    put_row,
+    ensure_collections, get_row, put_card, put_row,
     sync::receipts::check_progress_fork,
     tests::fixture,
 };
@@ -85,6 +88,67 @@ async fn test_progress_fork_detection() {
     assert_eq!(fr.record_id, "rec_snap_forked");
 
     let stored_orig: Option<SnapshotRow> =
-        crate::app::get_row(&f.host, AGREEMENT_PROGRESS, &snap_key).await.unwrap();
+        get_row(&f.host, AGREEMENT_PROGRESS, &snap_key).await.unwrap();
     assert_eq!(stored_orig.unwrap().record_id, "rec_snap_orig");
+}
+
+#[tokio::test]
+async fn put_card_does_not_overwrite_existing_card_and_claim_is_idempotent() {
+    let f = fixture();
+    let now = f.host.now();
+    ensure_collections(&f.host).await.unwrap();
+
+    let first_claim_repeat =
+        claim_card_record(&f.host, "conv_1", "rec_1", "msg_1", Direction::Incoming, false)
+            .await
+            .unwrap();
+    assert!(!first_claim_repeat);
+
+    // Concurrent sync filing the exact same message_id after the domain record
+    // was stored sees already_held = true, and still gets repeat = false.
+    let same_msg_repeat =
+        claim_card_record(&f.host, "conv_1", "rec_1", "msg_1", Direction::Incoming, true)
+            .await
+            .unwrap();
+    assert!(!same_msg_repeat);
+
+    // A different message_id for the same record_id gets repeat = true.
+    let other_msg_repeat =
+        claim_card_record(&f.host, "conv_1", "rec_1", "msg_2", Direction::Incoming, true)
+            .await
+            .unwrap();
+    assert!(other_msg_repeat);
+
+    // put_card writes once and never overwrites an existing CardRow.
+    let first_card = CardRow {
+        message_id: "msg_1".to_string(),
+        conversation: "conv_1".to_string(),
+        direction: Direction::Incoming,
+        sender_timestamp_ms: (now * 1000) as i64,
+        card_type: "deal-decline".to_string(),
+        version: 1,
+        known: true,
+        verified: true,
+        expired: false,
+        repeat: false,
+        reason: None,
+        issuer: None,
+        record_id: Some("rec_1".to_string()),
+        revocation_status: None,
+        data: None,
+        stored_at_secs: now,
+        declined: None,
+        deal_state: None,
+        version_count: None,
+        agreement_payee: None,
+        agreement_payment_methods: Vec::new(),
+    };
+    put_card(&f.host, &first_card).await.unwrap();
+
+    let mut overwrite_attempt = first_card.clone();
+    overwrite_attempt.repeat = true;
+    put_card(&f.host, &overwrite_attempt).await.unwrap();
+
+    let stored: CardRow = get_row(&f.host, CARDS, "msg_1").await.unwrap().unwrap();
+    assert!(!stored.repeat, "put_card must never overwrite an existing CardRow");
 }

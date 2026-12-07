@@ -72,6 +72,7 @@ pub(crate) const QUOTES: &str = "quotes";
 pub(crate) const QUOTE_HISTORY: &str = "quote_history";
 pub(crate) const AGREEMENTS: &str = "agreements";
 pub(crate) const CARDS: &str = "cards";
+pub(crate) const CARD_CLAIMS: &str = "card_claims";
 pub(crate) const SYNC_STATE: &str = "sync_state";
 pub(crate) const LEDGER: &str = "ledger";
 pub(crate) const AGREEMENT_PROGRESS: &str = "agreement_progress";
@@ -416,6 +417,7 @@ pub(crate) async fn ensure_collections<H: AppHost>(host: &H) -> Result<(), Strin
     .await?;
     ensure_coll(host, EVENT_LOG_STATE, &[]).await?;
     ensure_coll(host, DEAL_DEFAULTS, &[]).await?;
+    ensure_coll(host, CARD_CLAIMS, &[]).await?;
     Ok(())
 }
 
@@ -435,8 +437,58 @@ pub(crate) async fn put_row<H: AppHost, T: Serialize>(
     .map_err(|e| e.to_string())
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CardClaimRow {
+    message_id: String,
+}
+
+/// Claims `record_id` in `conversation` for `message_id` when the record is not
+/// yet held, or when filing an outgoing message whose local state was saved
+/// before sending. Returns `true` if another message already claimed the
+/// record, and `false` when `message_id` is the first message to claim it
+/// (including when two concurrent syncs file the exact same `message_id`).
+pub(crate) async fn claim_card_record<H: AppHost>(
+    host: &H,
+    conversation: &str,
+    record_id: &str,
+    message_id: &str,
+    direction: Direction,
+    already_held: bool,
+) -> Result<bool, String> {
+    if record_id.is_empty() || message_id.is_empty() {
+        return Ok(already_held);
+    }
+    let key = format!("{conversation}:{record_id}");
+    let claim = CardClaimRow { message_id: message_id.to_string() };
+    if !already_held || direction == Direction::Outgoing {
+        let payload = serde_json::to_vec(&claim).map_err(|e| e.to_string())?;
+        let write_val = RecordWriteValue { id: key.clone(), payload };
+        if AppDataLayer::create(host, CARD_CLAIMS.to_string(), vec![write_val])
+            .await
+            .map_err(|e| e.to_string())?
+            .is_none()
+        {
+            return Ok(false);
+        }
+    }
+    match get_row::<CardClaimRow, _>(host, CARD_CLAIMS, &key).await? {
+        Some(existing) => Ok(existing.message_id != message_id),
+        // `already_held` was true for an incoming card with no claim row
+        // (such as a record restored from backup): treat it as a repeat.
+        None => Ok(true),
+    }
+}
+
 pub(crate) async fn put_card<H: AppHost>(host: &H, card: &CardRow) -> Result<(), String> {
-    put_row(host, CARDS, &card.message_id, card).await?;
+    let payload = serde_json::to_vec(card).map_err(|e| e.to_string())?;
+    let write_val = RecordWriteValue { id: card.message_id.clone(), payload };
+    if AppDataLayer::create(host, CARDS.to_string(), vec![write_val])
+        .await
+        .map_err(|e| e.to_string())?
+        .is_some()
+    {
+        return Ok(());
+    }
     // The row is stored either way; a missed event only delays a client's refresh.
     let _ = host
         .record_event(
@@ -534,6 +586,9 @@ pub(crate) async fn file_own_card<H: AppHost>(
 ) -> Result<(), String> {
     let envelope = Envelope::from_json(card.envelope).map_err(|e| e.to_string())?;
     let record_id = envelope.record_id().map_err(|e| e.to_string())?;
+    let is_repeat =
+        claim_card_record(host, conversation, &record_id, message_id, Direction::Outgoing, false)
+            .await?;
     let plain_data = disclosures::plain_view(&envelope.payload, card.view);
     let card_row = CardRow {
         message_id: message_id.to_string(),
@@ -545,7 +600,7 @@ pub(crate) async fn file_own_card<H: AppHost>(
         known: true,
         verified: true,
         expired: false,
-        repeat: false,
+        repeat: is_repeat,
         reason: None,
         issuer: Some(envelope.issuer),
         record_id: Some(record_id),
