@@ -1193,14 +1193,16 @@ M08H's slice H0 extends this document with the transfer flows. This document lea
 
 ## Open questions
 
-Each has a recommendation and a reason. The owner decides.
+Each has a recommendation and a reason. The owner decided every question: OQ 3, 13, 16, 17 and 18 on 2026-11-26, the others on 2026-12-07.
 
 1. **The default EEP expiry, and its limits.**
    Recommendation: default 12 months, the overview's first value. The agreement names a life (`expires_in_secs`), from 7 days to 5 years, counted from version 1's signing time.
    Reason: 12 months covers a season of goods or services. The lower limit equals the longest time an open mailbox holds a message: an issuer may be offline that long, so a shorter EEP could end before the issuer ever sees a demand. A demand that reached the issuer or its mailbox before the expiry must still be answered in its notice, so the holder always gets one full notice for a demand made in time. The upper limit keeps old promises from outliving the people's plans. The overview says EEPs "can live for years", which 5 years allows. A life, not a date, because a quote can live 90 days, and a date written in it could be past when the agreement forms (review round 1, P5, P21).
+   **Decided 2026-12-07, owner:** as recommended.
 
 2. **A refused EEP in a bundle: one payment commitment per EEP, or one payment with a refund rule.**
    Recommendation: decided in H0. M08E has no bundles and no refusals, so it does not need the answer.
+   **Decided 2026-12-07, owner:** as recommended: H0 decides it.
 
 3. **A redemption whose delivery the holder never confirmed.** (New.)
    The overview (VX-17) says that if the issuer's delivery ends unconfirmed, the issuer reissues the EEP to the holder. A later owner decision made closing optional (VX-55). So a holder who never confirms would get both the goods and the EEP back.
@@ -1216,38 +1218,47 @@ Each has a recommendation and a reason. The owner decides.
 4. **Must an EEP's currency equal the agreement's currency, and its face value equal the declared value?** (New, from the agreements document.)
    Recommendation: yes, both.
    Reason: "one currency per agreement" needs it, and the statement then shows an EEP at its face value with no second number. A discount shows in the values of the other side's commitments.
+   **Decided 2026-12-07, owner:** as recommended.
 
 5. **Drop the overview's `returned` state and the return endorsement.** (New.)
    Recommendation: yes. `eep-return` goes `promised` → `closed`, with `reinstated` as a failure end.
    Reason: the claim at signing time and the holder's agreement half already do what the endorsement would do. One record and one step fewer. M08H still has endorsements for transfers, where the issuer is not a party.
+   **Decided 2026-12-07, owner:** as recommended.
 
 6. **The redemption notice.**
    Recommendation: 7 days, fixed, written into each demand as `answer_by_secs`.
    Reason: it equals the open mailbox's longest time-to-live (`OPEN_MAX_TTL_SECS`), so a demand that the issuer did not collect in time has also expired at the mailbox, and the evidence is clean. A dedicated mailbox may keep a message 30 days (`DEDICATED_MAX_TTL_SECS`). That is not a reason for a longer notice: a fixed notice makes evidence comparable between issuers.
+   **Decided 2026-12-07, owner:** as recommended.
 
 7. **A "deposit first" option for demands.** (New.)
    Recommendation: yes. When the issuer has a mailbox, the holder's node deposits a demand even when a direct call would work.
    Reason: a direct delivery leaves the holder no evidence that a third party can check. The cost is a delay of at most one pull (60 seconds) and an `enqueue` option, built in E2b with the deposit status read (see [The send path](#the-send-path)). The same option serves declines and acknowledgements, which then get a third-party time (open question 17).
+   **Decided 2026-12-07, owner:** as recommended.
 
 8. **Issue version 1 with no person action.** (New.)
    Recommendation: yes. The issuer's node signs version 1 when the agreement forms.
    Reason: the person agreed to the EEP when it signed the agreement. A second step would only let an issuer agree and then not issue (principle 13: the least ceremony).
+   **Decided 2026-12-07, owner:** as recommended.
 
 9. **What "has a published offering" means for VX-13.** (New.)
    Recommendation: an active offering in the issuer's own catalog, published to a directory or not.
    Reason: the issuer's node can check it alone and at once. A stranger may reach an offering by a direct link, and the node cannot know what other nodes found. Since M08D a listing is an intent of kind `offer`, and the rule applies to an active offering in the issuer's own `catalog`.
+   **Decided 2026-12-07, owner:** as recommended.
 
 10. **Partial redemption by a change EEP, not by a split.** (New.)
     Recommendation: the Hub builds "pay ₹200 with a ₹300 EEP" to the issuer as one agreement with a return and a new ₹100 EEP. A split stays for a holder who wants smaller parts.
     Reason: one agreement, one decision on the issuer's node, no extra wire call, and no new mechanism.
+    **Decided 2026-12-07, owner:** as recommended.
 
 11. **Two revocation reasons only: `retired` and `compromised`.** (New.)
     Recommendation: yes. A lost device is `compromised`.
     Reason: the rule has two behaviours. More reasons would be labels with no effect, and a wrong label could weaken a check.
+    **Decided 2026-12-07, owner:** as recommended.
 
 12. **Revocation checks only in `obligation` in M08E.** (New.)
     Recommendation: the time rule goes into `signed_record` for every caller. Only `obligation` reads anchors and passes a revocation source. The other Roym services keep `EmptyRevocations` until a backlog item wires them.
     Reason: EEPs are the records that live for years. Wiring every service is a larger change, and today no other Roym record depends on it.
+    **Decided 2026-12-07, owner:** as recommended.
 
 13. **`obligation` always deployed with a mailbox.** (New.)
     Recommendation (first draft): yes, and fail the deploy when no mailbox host can be found.
@@ -1256,10 +1267,12 @@ Each has a recommendation and a reason. The owner decides.
 14. **Mailbox eligibility covers all of `invoke`.** (New, from the code.)
     Recommendation: accept it for M08E. The admission table is the gate, and a deferred call to a local-only method is closed with an unsigned `rejected(call_failed)`.
     Reason: per-JSON-method eligibility would need the mailbox puller to read inside Roym's request. Nothing reaches a local-only method this way.
+    **Decided 2026-12-07, owner:** as recommended.
 
 15. **Should the demand carry the holder's prekey bundle, so the issuer can quote while the holder is offline?** (New.)
     Recommendation: not in M08E. The issuer's quote waits in the conversation outbox until the holder's node is online once. Add a backlog row.
     Reason: first contact for an offline party is a Conversation feature that the mailbox change left out. Solving it inside `obligation` would duplicate it.
+    **Decided 2026-12-07, owner:** as recommended.
 
 16. **May an issuer refuse a split, and for which reasons?** (New, review round 1, P11.)
     The overview says only "The issuer signs every split" and "A holder asks the issuer to split". The draft made the node split with no person action, and said a refusal would count against the issuer. That is a new product rule, and without limits it is an abuse path: each split costs the issuer 17 signatures and about 20 rows, and parts can be split again.
@@ -1286,6 +1299,29 @@ Each has a recommendation and a reason. The owner decides.
     - **B.** The issuer's node signs a short "received" receipt in the direct reply of `obligation.demand`, so a direct delivery has the strength of a signed `delivered` receipt.
     Recommendation: neither in M08E. Two backlog rows, and M08G's reputation document decides what evidence weighs.
     Reason: both add a record or a proof rule for a case the owner accepted as weaker. B is only as strong as the issuer's own node, as the `delivered` receipt is. A has no cost to the issuer and is the stronger of the two, so it is the first to add if M08G needs it.
+    **Decided 2026-12-07, owner:** as recommended.
+
+20. **The `eep` entry in an offering's `accepts` and a want's `gives`.** (New, from M08D.)
+    M08D left the entry as a yes-or-no flag and asked M08E to decide. The entry says "I accept EEPs from my buyers" (an `eep-issue` by the buyer). It has nothing to do with redemption: an issuer's duty covers its own offerings whatever the entry says.
+    Recommendation: keep the flag with no data in M08E. The Hub's quote form offers an `eep-issue` line when the offering accepts EEPs, and no node rule ties the entry to an EEP commitment, because the seller signs the quote anyway. Accepted issuers, or a limit on the entry, come with EEPs listed for trade in M08H.
+    Reason: the signed quote is where a seller says what it accepts, and it can leave out what it does not. A node rule would need a field no record carries. The flag stays useful as a hint for the quote form.
+    **Decided 2026-12-07, owner:** as recommended. See [The `eep` entry of an offering or a want](#the-eep-entry-of-an-offering-or-a-want).
+
+21. **OB-61's Hub revoke action does not exist.** (New, from the code.)
+    The Hub cannot revoke a key today. Its "revoke" screens withdraw membership credentials, not keys. Building a key revoke screen is new work.
+    Recommendation: E1 changes `RegistryClient::revoke_key` and `roymctl identity revoke-key` only. E0 removes the Hub from OB-61, and E1 adds a backlog row for a Hub key revoke screen (target TBD).
+    Reason: `roymctl` is the path that writes a revocation today, and OB-61's rule is about the time that a key compromise needs. A Hub screen is a separate feature, and no slice of M08E builds it.
+    **Decided 2026-12-07, owner:** as recommended.
+
+22. **The "above the listed price" check after intents and variants.** (New, from M08D.)
+    A deal names one offering for the whole deal, in `DealTerms.intent_id`, and a commitment names no offering. An offering with variants keeps `price.amount_minor` equal to the lowest variant amount, as a "from" price. So the old rule, which compared each issuer-given commitment whose hidden `listing_id` is the demanded listing with the listing's `fixed` price, named a field that does not exist, and it warned falsely for a variant priced above the "from" price.
+    The options:
+    - **A.** The demand names `intent_id`, `intent_record` and `variant_id`. The check runs only when the quote's hidden `terms.intent_id` is the demanded `intent_id`, the issuer gives exactly one `fulfilment` commitment, and the demanded version has the `fixed` model with an amount in the agreement's currency. It compares the declared value with the demanded variant's amount.
+    - **B.** Keep the old shape with the new names, and compare with `price.amount_minor`. It warns falsely for an offering with variants.
+    - **C.** Drop the check, and always show "price not checked".
+    Recommendation: A.
+    Reason: "exactly one fulfilment" is the shape that "agree as listed" builds, so the common redemption is checked, and a quote with two lines reads "price not checked" instead of a false warning. The new field costs one string in a record that no code has built yet. B teaches the holder to ignore the warning, and C leaves OB-19 with nothing to test.
+    **Decided 2026-12-07, owner:** as recommended. See [List price is a maximum](#list-price-is-a-maximum).
 
 ## Tasks
 
