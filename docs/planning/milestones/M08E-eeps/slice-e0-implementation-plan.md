@@ -6,7 +6,8 @@ questions in section 2.1. You do not have the planning conversation. This plan
 is meant to stand alone.*
 
 **Status: plan written, 2026-12-07, by Claude Opus 5.5 (Claude Code). Not yet
-reviewed. The owner has not yet answered section 2.1.**
+reviewed. The owner answered section 2.1 on 2026-12-07: every
+recommendation, Q1 to Q3 (a) (see "Owner answers" in section 2.1).**
 
 **Base.** Every link was checked on `main` at `c0aac765` (2026-12-07). That
 commit is `02b2f449` (the base of [task.md](task.md)) plus one docs-only commit
@@ -217,6 +218,18 @@ crash-recovery path.
 
 **Recommendation: (a).** Every other OB row that spans slices is already split
 this way (OB-4, OB-6, OB-11, OB-51, OB-68, OB-69).
+
+### Owner answers (recorded 2026-12-07)
+
+The owner accepted every recommendation:
+
+- **Q1: (a).** The demand names `intent_id`, `intent_record` and `variant_id`,
+  and the check runs only on one `fulfilment` for the demanded offering
+  (D-E0-3). It becomes OQ 22, decided 2026-12-07.
+- **Q2: (a).** The `eep` entry decision is written only in the obligations doc
+  (D-E0-7, OQ 20). The intents doc is not edited.
+- **Q3: (a).** E3 builds and tests the version-1 case of OB-22; E4a the rest
+  (D-E0-9, D-E0-10).
 
 ### 2.2 Points found while reading
 
@@ -449,7 +462,7 @@ And it adds these rows at the end, under "*Refreshed in E0:*":
 - Words a person sees in the Hub are not named in the doc, so nothing else
   changes.
 
-### D-E0-3. The new text for OB-19, "List price is a maximum" and the demand (if Q1 (a))
+### D-E0-3. The new text for OB-19, "List price is a maximum" and the demand (Q1 (a))
 
 **OB-19:**
 
@@ -494,9 +507,6 @@ as-listed path already uses
 The issuer's node does not check `variant_id`: the person may quote any
 variant." "The demand", step 1 (change.md:414), gains "and, for an offering
 with variants, the variant".
-
-If the owner picks (b) or (c), the implementer writes that option's text
-instead, in the same three places, and the confirm round checks it.
 
 ### D-E0-4. Slice names and the removed hedges
 
@@ -577,7 +587,7 @@ of an offering or a want.**":
 
 Replace change.md:1277-1284 with one line per slice of task.md section 3, in
 order. Each line names the slice, a few words of what it builds, and the OB
-rows from task.md section 3, with Q3's split if the owner picks (a):
+rows from task.md section 3, with Q3's split:
 
 ```text
 - [x] E0: refresh of this document; every open question decided.
@@ -605,7 +615,7 @@ must name the same OB rows."
 - task.md section 2, "Changed since …": add "Fixed in E0." at the end of each
   bullet that E0 fixes (the intent names, `catalog`'s wire table, `hpke`, the
   Hub revoke action).
-- task.md section 3, if Q3 (a): E3's criteria gain "the version-1 case of
+- task.md section 3 (Q3 (a)): E3's criteria gain "the version-1 case of
   OB-22"; E4a's "OB-20 to OB-22" becomes "OB-20 to OB-22 (OB-22 without the
   version-1 case)".
 - task.md, the status line at the top: "No slice is planned yet." becomes
@@ -640,8 +650,8 @@ The renames in the places of the audit table, then the three count fixes.
 
 ### 6.3 Step S3 — The list price check (D-E0-3)
 
-OB-19, "List price is a maximum", the demand record, "The demand" step 1. Use
-the text of the option the owner chose.
+OB-19, "List price is a maximum", the demand record, "The demand" step 1, with
+the text of D-E0-3.
 
 ### 6.4 Step S4 — The `eep` entry (D-E0-7) and the Issue text
 
@@ -781,7 +791,7 @@ length. `review.md` grows by the E0 map and the confirm round.
 - No design change beyond section 4. In particular, no change to the record
   formats other than the demand, no new method, code (other than the renamed
   one), limit or state.
-- No edit to another change doc (unless the owner picks Q2 (b)).
+- No edit to another change doc (Q2 (a)).
 - No choice of how `can-issue` reads a price (E3), how the master anchor stores
   more entries (E1), or how the mailbox signs (E2a). Those stay "the E… plan
   checks".
