@@ -18,4 +18,4 @@ The plan and the slice order are in [task.md](task.md). This file records what i
 | E4c | Not started | — | — | — | — | — |
 | E5 | Not started | — | — | — | — | — |
 
-**Milestone start (2026-12-07, Claude Opus 5.5):** `task.md` refreshed against `main` at `02b2f449`, and this file created. The owner's four questions in [task.md](task.md), section 6, are open.
+**Milestone start (2026-12-07, Claude Opus 5.5):** `task.md` refreshed against `main` at `02b2f449`, and this file created. The owner answered the four questions of [task.md](task.md), section 6, on 2026-12-07 (all recommendations accepted).

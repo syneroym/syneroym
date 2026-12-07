@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: started (2026-12-07). The plan is refreshed against `main` at `02b2f449`. The owner's questions are in section 6. No slice is planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: started (2026-12-07). The plan is refreshed against `main` at `02b2f449`. The owner answered the four questions of section 6 on 2026-12-07 (all recommendations accepted). No slice is planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -15,7 +15,7 @@ Two platform changes come first, because EEP evidence needs them:
 
 Terms: **EEP**, **issuer**, **holder**, **version**, **claim**, **demand**, **decline**, **set-off**, **split** and **obligation address** are defined in the [obligations](../../changes/roym-obligations/change.md) change doc, section "Terms". **Mailbox**, **master DID** and **instance DID** are in [TERMINOLOGY.md](../../../TERMINOLOGY.md).
 
-**Demo** (proposal, section 6, question 3)**:** a new story `demo/80-roym-eeps.spec.ts`. Alice has an active offering. She buys from Bob and pays part of the price with an EEP she issues. Both Hubs show the EEP in the wallet, with the standard sentence. Later Bob redeems it: first inside their conversation, then with a demand while Alice is offline. E3 starts the story, E4a and E4b extend it.
+**Demo** (owner confirmed, 2026-12-07, section 6, question 3)**:** a new story `demo/80-roym-eeps.spec.ts`. Alice has an active offering. She buys from Bob and pays part of the price with an EEP she issues. Both Hubs show the EEP in the wallet, with the standard sentence. Later Bob redeems it: first inside their conversation, then with a demand while Alice is offline. E3 starts the story, E4a and E4b extend it.
 
 ## Change docs
 
@@ -207,16 +207,18 @@ Record each in the obligations doc's `## Deviations` when its slice is planned.
 
 ## 6. Questions for the owner
 
-1. **The open questions of the obligations doc that have no recorded decision.** You decided questions 3, 13, 16, 17 and 18 on 2026-11-26. Questions 1, 2, 4 to 12, 14, 15 and 19 still say only "Recommendation". Among them: a 12-month default life (7 days to 5 years), a 7-day redemption notice, "deposit first" for demands, version 1 signed with no person action, "active offering" for VX-13, revocation checks only in `obligation`. **Recommendation:** accept every remaining recommendation. E0 marks each "Decided".
-2. **The EEP flag in `accepts` and `gives`.** M08D left it as a yes-or-no flag and asked M08E to decide (backlog row, section 7). The flag says "I accept EEPs from my buyers" (an `eep-issue` by the buyer). It has nothing to do with redemption: an issuer's duty covers its own offerings whatever their flag says. **Recommendation:** keep the flag with no data in M08E. The quote form offers an `eep-issue` line when the offering accepts EEPs, and no node rule ties the flag to an EEP commitment, because the seller signs the quote anyway. Issuer lists or limits on the flag go to M08H (EEPs listed for trade). E0 writes this into the obligations doc.
-3. **The demo.** **Recommendation:** story 80 as in the Demo line above. E3 starts it with the issue, E4a adds the redemption in the conversation, E4b adds the demand to an offline issuer.
-4. **OB-61's Hub revoke action does not exist.** The Hub cannot revoke a key today. Building a key revoke screen is new work. **Recommendation:** E1 changes `RegistryClient::revoke_key` and `roymctl identity revoke-key` only. E0 removes the Hub from OB-61, and E1 adds a backlog row for a Hub key revoke screen (target TBD).
+All four were answered on 2026-12-07. The owner accepted each recommendation.
+
+1. **The open questions of the obligations doc that have no recorded decision.** You decided questions 3, 13, 16, 17 and 18 on 2026-11-26. Questions 1, 2, 4 to 12, 14, 15 and 19 still say only "Recommendation". Among them: a 12-month default life (7 days to 5 years), a 7-day redemption notice, "deposit first" for demands, version 1 signed with no person action, "active offering" for VX-13, revocation checks only in `obligation`. **Recommendation:** accept every remaining recommendation. E0 marks each "Decided". **Answer:** accepted.
+2. **The EEP flag in `accepts` and `gives`.** M08D left it as a yes-or-no flag and asked M08E to decide (backlog row, section 7). The flag says "I accept EEPs from my buyers" (an `eep-issue` by the buyer). It has nothing to do with redemption: an issuer's duty covers its own offerings whatever their flag says. **Recommendation:** keep the flag with no data in M08E. The quote form offers an `eep-issue` line when the offering accepts EEPs, and no node rule ties the flag to an EEP commitment, because the seller signs the quote anyway. Issuer lists or limits on the flag go to M08H (EEPs listed for trade). E0 writes this into the obligations doc. **Answer:** accepted.
+3. **The demo.** **Recommendation:** story 80 as in the Demo line above. E3 starts it with the issue, E4a adds the redemption in the conversation, E4b adds the demand to an offline issuer. **Answer:** accepted.
+4. **OB-61's Hub revoke action does not exist.** The Hub cannot revoke a key today. Building a key revoke screen is new work. **Recommendation:** E1 changes `RegistryClient::revoke_key` and `roymctl identity revoke-key` only. E0 removes the Hub from OB-61, and E1 adds a backlog row for a Hub key revoke screen (target TBD). **Answer:** accepted.
 
 ## 7. Deferred-backlog rows for M08E
 
 | Row | What M08E does |
 | --- | --- |
-| EEP entries in an intent's in-return terms are a yes-or-no flag, and the obligations change doc still names the old listing code (new, 2026-12-06) | E0 fixes the names, and records the answer to section 6, question 2. The row moves to "Recently resolved" when E0 merges. |
+| EEP entries in an intent's in-return terms are a yes-or-no flag, and the obligations change doc still names the old listing code (new, 2026-12-06) | E0 fixes the names, and records the answer to section 6, question 2 (no data on the flag in M08E). The row moves to "Recently resolved" when E0 merges. |
 | System coins and mutual credit (DLN) | Not work: the row records that EEPs replace them. It stays. |
 | Issuer-key revocation is not checked on any membership record; a listing hit is never checked against a revocation list | Not in M08E. E1 gives every caller the time rule, but only `obligation` passes a revocation source (the obligations doc's question 12). E5 points both rows at the new rule. |
 
