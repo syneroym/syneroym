@@ -2,6 +2,7 @@
 
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
+    conversation::Direction,
     progress::{self, AgreementState, MAX_DEFER_SECS},
     record::Envelope,
     transaction::{DealRole, RecordVerdict},
@@ -9,12 +10,12 @@ use syneroym_roym_core::{
 
 use super::{
     super::{
-        AGREEMENT_PROGRESS, AGREEMENTS, AgreementRow, CardRow, EVENT_PROGRESS,
+        AGREEMENT_PROGRESS, AGREEMENTS, AgreementRow, CardRow, EVENT_PROGRESS, cards as app_cards,
         decide::{SnapshotRow, snapshot_id},
         disclosures::{self, HeldQuote, LoadQuoteError},
         get_row,
         hooks::{self, Ended, ExtensionHooks},
-        put_card, put_row,
+        put_row,
     },
     FileCardResult, refuse_card,
 };
@@ -155,6 +156,84 @@ fn verify_progress_card(
     Ok((v, p))
 }
 
+struct ProgressApplyContext<'a> {
+    p: &'a progress::AgreementProgressPayload,
+    v: &'a RecordVerdict<progress::AgreementProgressPayload>,
+    envelope: &'a str,
+    conversation: &'a str,
+    is_writer: bool,
+    now: u64,
+}
+
+async fn apply_progress_state<H: AppHost>(
+    host: &H,
+    row: &mut CardRow,
+    agr: AgreementRow,
+    ctx: ProgressApplyContext<'_>,
+) -> Result<(), String> {
+    let ProgressApplyContext { p, v, envelope, conversation, is_writer, now } = ctx;
+    let rec_id = v.record_id.clone().unwrap_or_default();
+    let snap_key = snapshot_id(&p.agreement, p.seq);
+
+    if is_writer {
+        let already_held = get_row::<SnapshotRow, _>(host, AGREEMENT_PROGRESS, &snap_key)
+            .await?
+            .is_some_and(|s| s.record_id == rec_id);
+        row.repeat = app_cards::claim_card_record(
+            host,
+            conversation,
+            &rec_id,
+            &row.message_id,
+            row.direction == Direction::Outgoing,
+            already_held,
+        )
+        .await?;
+        let writer_ctx = WriterProgressContext {
+            snap_key: &snap_key,
+            rec_id: &rec_id,
+            envelope,
+            message_id: &row.message_id,
+            now,
+        };
+        apply_writer_progress(host, p, agr, writer_ctx).await?;
+    } else if p.seq > agr.seq.unwrap_or(0) {
+        row.repeat = app_cards::claim_card_record(
+            host,
+            conversation,
+            &rec_id,
+            &row.message_id,
+            row.direction == Direction::Outgoing,
+            false,
+        )
+        .await?;
+        let newer_ctx = NewerSnapshotContext {
+            snap_key: &snap_key,
+            rec_id,
+            envelope,
+            issued_at: v.issued_at_secs,
+            now,
+        };
+        apply_newer_snapshot(host, p, agr, newer_ctx).await?;
+    } else if p.seq == agr.seq.unwrap_or(0) {
+        if let Some(reason) =
+            check_progress_fork(host, p, &snap_key, &rec_id, envelope, now).await?
+        {
+            row.reason = Some(reason);
+        } else {
+            row.repeat = app_cards::claim_card_record(
+                host,
+                conversation,
+                &rec_id,
+                &row.message_id,
+                row.direction == Direction::Outgoing,
+                true,
+            )
+            .await?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) async fn file_progress_card<H: AppHost>(
     host: &H,
     mut row: CardRow,
@@ -215,48 +294,19 @@ pub(crate) async fn file_progress_card<H: AppHost>(
         return refuse_card(host, row, "formed-as-changed").await;
     }
 
-    let rec_id = v.record_id.clone().unwrap_or_default();
-    let snap_key = snapshot_id(&p.agreement, p.seq);
-
-    if is_writer {
-        if let Ok(Some(existing_snap)) =
-            get_row::<SnapshotRow, _>(host, AGREEMENT_PROGRESS, &snap_key).await
-            && existing_snap.record_id == rec_id
-        {
-            row.repeat = true;
-        }
-        let ctx = WriterProgressContext {
-            snap_key: &snap_key,
-            rec_id: &rec_id,
-            envelope,
-            message_id: &row.message_id,
-            now,
-        };
-        apply_writer_progress(host, p, agr, ctx).await?;
-    } else if p.seq > agr.seq.unwrap_or(0) {
-        let ctx = NewerSnapshotContext {
-            snap_key: &snap_key,
-            rec_id,
-            envelope,
-            issued_at: v.issued_at_secs,
-            now,
-        };
-        apply_newer_snapshot(host, p, agr, ctx).await?;
-    } else if p.seq == agr.seq.unwrap_or(0) {
-        if let Some(reason) =
-            check_progress_fork(host, p, &snap_key, &rec_id, envelope, now).await?
-        {
-            row.reason = Some(reason);
-        } else {
-            row.repeat = true;
-        }
-    }
+    apply_progress_state(
+        host,
+        &mut row,
+        agr,
+        ProgressApplyContext { p, v, envelope, conversation, is_writer, now },
+    )
+    .await?;
 
     row.known = true;
     row.verified = true;
     row.record_id = v.record_id.clone();
     row.data = serde_json::to_value(p).ok();
-    put_card(host, &row).await?;
+    app_cards::store_verified_card(host, &row).await?;
     Ok(FileCardResult {
         filed: true,
         refused: false,

@@ -30,9 +30,9 @@ use syneroym_roym_core::{
 
 use self::cards::{file_enquiry_card, file_quote_card};
 use super::{
-    AGREEMENTS, AgreementRow, CARDS, CardRow, LEDGER, SYNC_STATE, SyncStateRow, decide,
-    disclosures, ensure_collections, eventlog_ops, get_row, hooks::ExtensionHooks, progress_ops,
-    put_card, put_row,
+    AGREEMENTS, AgreementRow, CARDS, CardRow, LEDGER, SYNC_STATE, SyncStateRow, cards as app_cards,
+    decide, disclosures, ensure_collections, eventlog_ops, get_row, hooks::ExtensionHooks,
+    progress_ops, put_row,
 };
 
 #[derive(Debug, Deserialize)]
@@ -147,10 +147,10 @@ pub(crate) async fn sync_direct<H: AppHost>(
         }
     }
 
-    let new_last_seq = match first_declined {
-        Some(o) => o,
-        None => sync_state.last_seq.max(last_seq),
-    };
+    // A concurrent sync with no decline can advance `last_seq` past a row that
+    // a slower run deferred, though `card_claims` still prevents duplicate
+    // state writes if messages are re-scanned.
+    let new_last_seq = first_declined.unwrap_or_else(|| sync_state.last_seq.max(last_seq));
     if let Err(e) =
         put_row(host, SYNC_STATE, conversation, &SyncStateRow { last_seq: new_last_seq }).await
     {
@@ -473,7 +473,7 @@ pub(crate) async fn file_incoming_card<H: AppHost>(
     row.version = card.version;
     row.known = card::is_known_card(&card.card_type, card.version);
     if !row.known {
-        put_card(host, &row).await?;
+        app_cards::insert_card_once(host, &row).await?;
         return Ok(FileCardResult {
             filed: true,
             refused: false,
@@ -486,14 +486,14 @@ pub(crate) async fn file_incoming_card<H: AppHost>(
     dispatch_known_card(host, row, &card, conversation, now, owner).await
 }
 
-/// Stores `row` with `reason` and reports it as filed-but-refused.
+/// Stores a refused card only if no card row exists yet for `message_id`.
 pub(crate) async fn refuse_card<H: AppHost>(
     host: &H,
     mut row: CardRow,
     reason: impl Into<String>,
 ) -> Result<FileCardResult, String> {
     row.reason = Some(reason.into());
-    put_card(host, &row).await?;
+    app_cards::insert_card_once(host, &row).await?;
     Ok(FileCardResult {
         filed: true,
         refused: true,
@@ -537,6 +537,32 @@ async fn validate_receipt_against_quote<H: AppHost>(
     Ok(held)
 }
 
+fn init_receipt_agreement_row(
+    payload: &AgreementReceiptPayload,
+    held: &disclosures::HeldQuote,
+    conversation: &str,
+    now: u64,
+) -> AgreementRow {
+    AgreementRow {
+        quote_record_id: payload.quote_record_id.clone(),
+        formed_as: None,
+        quote_id: held.signed.quote_id.clone(),
+        conversation: conversation.to_string(),
+        counterparty_did: payload.counterparty_did.clone(),
+        quote_author_did: payload.quote_author_did.clone(),
+        terms: held.terms.clone(),
+        state: None,
+        state_reason: None,
+        cancel_reason: None,
+        seq: None,
+        commitments: Vec::new(),
+        agreed_at_secs: None,
+        counterparty: None,
+        quote_author: None,
+        updated_at_secs: now,
+    }
+}
+
 async fn file_agreement_receipt_card<H: AppHost>(
     host: &H,
     mut row: CardRow,
@@ -566,30 +592,19 @@ async fn file_agreement_receipt_card<H: AppHost>(
     let mut row_agr: AgreementRow =
         match get_row(host, AGREEMENTS, &payload.quote_record_id).await? {
             Some(r) => r,
-            None => AgreementRow {
-                quote_record_id: payload.quote_record_id.clone(),
-                formed_as: None,
-                quote_id: held.signed.quote_id.clone(),
-                conversation: conversation.to_string(),
-                counterparty_did: payload.counterparty_did.clone(),
-                quote_author_did: payload.quote_author_did.clone(),
-                terms: held.terms.clone(),
-                state: None,
-                state_reason: None,
-                cancel_reason: None,
-                seq: None,
-                commitments: Vec::new(),
-                agreed_at_secs: None,
-                counterparty: None,
-                quote_author: None,
-                updated_at_secs: now,
-            },
+            None => init_receipt_agreement_row(payload, &held, conversation, now),
         };
-    if let (Some(rid), Some(half)) = (&v.record_id, row_agr.half(payload.role))
-        && rid == &half.record_id
-    {
-        row.repeat = true;
-    }
+    let rid = v.record_id.as_deref().unwrap_or_default();
+    let already_held = row_agr.half(payload.role).is_some_and(|half| half.record_id == rid);
+    row.repeat = app_cards::claim_card_record(
+        host,
+        conversation,
+        rid,
+        &row.message_id,
+        row.direction == Direction::Outgoing,
+        already_held,
+    )
+    .await?;
     if row_agr.half(payload.role).is_none() {
         let half = ReceiptHalf {
             envelope: envelope.to_string(),
@@ -632,7 +647,7 @@ async fn file_agreement_receipt_card<H: AppHost>(
     } else {
         false
     };
-    put_card(host, &row).await?;
+    app_cards::store_verified_card(host, &row).await?;
     Ok(FileCardResult {
         filed: true,
         refused: false,

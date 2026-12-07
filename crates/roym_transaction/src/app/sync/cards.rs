@@ -3,6 +3,7 @@
 use serde_json::Value;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
+    conversation::Direction,
     deal::sd::reveal_terms_strict,
     record::RECORD_QUOTE,
     transaction::{self, Answers},
@@ -12,12 +13,12 @@ use super::{FileCardResult, refuse_card};
 use crate::app::{
     AS_LISTED, CardRow, ENQUIRY_HISTORY, QUOTE_HISTORY, as_listed_ops,
     as_listed_ops::Trigger,
-    disclosures,
+    cards as app_cards, disclosures,
     enquiry_ops::{
         as_listed::{AsListedRow, AsListedState},
         store_received_enquiry,
     },
-    get_bytes, get_row, put_card,
+    get_bytes, get_row,
     quote_ops::store_received_quote,
 };
 
@@ -45,23 +46,30 @@ pub(super) async fn file_enquiry_card<H: AppHost>(
     if payload.conversation != conversation {
         return refuse_card(host, row, "card names another conversation").await;
     }
-    let already_held = match &v.record_id {
-        Some(rid) => get_bytes(host, ENQUIRY_HISTORY, rid).await?.is_some(),
-        None => false,
-    };
+    let rid = v.record_id.as_deref().unwrap_or_default();
+    let already_held = !rid.is_empty() && get_bytes(host, ENQUIRY_HISTORY, rid).await?.is_some();
+    let is_repeat = app_cards::claim_card_record(
+        host,
+        conversation,
+        rid,
+        &row.message_id,
+        row.direction == Direction::Outgoing,
+        already_held,
+    )
+    .await?;
     let version_count = match store_received_enquiry(host, envelope, &v, payload, now, owner).await
     {
         Ok(vc) => vc,
         Err(e) => return refuse_card(host, row, e).await,
     };
     row.verified = true;
-    row.repeat = already_held;
+    row.repeat = is_repeat;
     row.version_count = Some(version_count);
     row.data = Some(serde_json::to_value(payload).unwrap_or(Value::Null));
     row.issuer = v.issuer;
     row.record_id = v.record_id.clone();
     row.revocation_status = v.revocation_status;
-    put_card(host, &row).await?;
+    app_cards::store_verified_card(host, &row).await?;
     if payload.as_listed.is_some()
         && let Some(record_id) = &v.record_id
     {
@@ -148,6 +156,15 @@ pub(super) async fn file_quote_card<H: AppHost>(
             .await;
     }
 
+    let is_repeat = app_cards::claim_card_record(
+        host,
+        conversation,
+        rid,
+        &row.message_id,
+        row.direction == Direction::Outgoing,
+        already_held,
+    )
+    .await?;
     disclosures::store(host, rid, RECORD_QUOTE, &effective_disclosures, now).await?;
 
     let version_count = match store_received_quote(host, envelope, &v, payload, now, owner).await {
@@ -155,7 +172,7 @@ pub(super) async fn file_quote_card<H: AppHost>(
         Err(e) => return refuse_card(host, row, e).await,
     };
     row.verified = true;
-    row.repeat = already_held;
+    row.repeat = is_repeat;
     row.expired = v.expired;
     row.version_count = Some(version_count);
     row.data = Some(disclosures::plain_view(
@@ -165,7 +182,7 @@ pub(super) async fn file_quote_card<H: AppHost>(
     row.issuer = v.issuer;
     row.record_id = v.record_id.clone();
     row.revocation_status = v.revocation_status;
-    put_card(host, &row).await?;
+    app_cards::store_verified_card(host, &row).await?;
     if let Answers::Enquiry { record_id } = &payload.answers
         && let Ok(Some(held)) = get_row::<AsListedRow, _>(host, AS_LISTED, record_id).await
         && held.state == AsListedState::Waiting

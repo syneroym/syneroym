@@ -18,13 +18,13 @@ use syneroym_roym_core::{
 
 use crate::app::{
     AGREEMENT_PROGRESS, AGREEMENTS, AgreementRow, CARDS, CardRow, Direction, LEDGER, QUOTE_HISTORY,
-    QUOTES, RecordPointerRow, SYNC_STATE, SyncStateRow,
+    QUOTES, RecordPointerRow, SYNC_STATE, SyncStateRow, cards,
     decide::{
         self, CountersignRow, DecisionRow, DecisionState, RefusedRow, SnapshotRow, countersign_id,
         decision_id, refused_id, snapshot_id,
     },
     disclosures::{self, HeldQuote},
-    get_row, put_bytes, put_card, put_row,
+    get_row, put_bytes, put_row,
     sync::{self, SyncInput},
     tests::{TestFixture, fixture},
 };
@@ -231,7 +231,7 @@ async fn file_card_and_move_cursor(f: &TestFixture, conv: &str, msg_id: &str, no
         agreement_payee: None,
         agreement_payment_methods: vec![],
     };
-    put_card(&f.host, &card_row).await.expect("put card");
+    cards::store_verified_card(&f.host, &card_row).await.expect("store verified card");
     put_row(&f.host, SYNC_STATE, conv, &SyncStateRow { last_seq: 1 })
         .await
         .expect("put sync state");

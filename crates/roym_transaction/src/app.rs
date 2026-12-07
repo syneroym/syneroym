@@ -2,6 +2,7 @@
 
 pub mod agreement_ops;
 pub mod backup;
+pub(crate) mod cards;
 pub mod close_ops;
 pub mod decide;
 pub mod decline_ops;
@@ -72,6 +73,7 @@ pub(crate) const QUOTES: &str = "quotes";
 pub(crate) const QUOTE_HISTORY: &str = "quote_history";
 pub(crate) const AGREEMENTS: &str = "agreements";
 pub(crate) const CARDS: &str = "cards";
+pub(crate) const CARD_CLAIMS: &str = "card_claims";
 pub(crate) const SYNC_STATE: &str = "sync_state";
 pub(crate) const LEDGER: &str = "ledger";
 pub(crate) const AGREEMENT_PROGRESS: &str = "agreement_progress";
@@ -416,6 +418,7 @@ pub(crate) async fn ensure_collections<H: AppHost>(host: &H) -> Result<(), Strin
     .await?;
     ensure_coll(host, EVENT_LOG_STATE, &[]).await?;
     ensure_coll(host, DEAL_DEFAULTS, &[]).await?;
+    ensure_coll(host, CARD_CLAIMS, &[]).await?;
     Ok(())
 }
 
@@ -433,19 +436,6 @@ pub(crate) async fn put_row<H: AppHost, T: Serialize>(
     )
     .await
     .map_err(|e| e.to_string())
-}
-
-pub(crate) async fn put_card<H: AppHost>(host: &H, card: &CardRow) -> Result<(), String> {
-    put_row(host, CARDS, &card.message_id, card).await?;
-    // The row is stored either way; a missed event only delays a client's refresh.
-    let _ = host
-        .record_event(
-            EVENT_CARD.to_string(),
-            card.conversation.clone(),
-            Some(card.message_id.clone()),
-        )
-        .await;
-    Ok(())
 }
 
 pub(crate) async fn get_row<T: for<'a> Deserialize<'a>, H: AppHost>(
@@ -534,6 +524,8 @@ pub(crate) async fn file_own_card<H: AppHost>(
 ) -> Result<(), String> {
     let envelope = Envelope::from_json(card.envelope).map_err(|e| e.to_string())?;
     let record_id = envelope.record_id().map_err(|e| e.to_string())?;
+    let is_repeat =
+        cards::claim_card_record(host, conversation, &record_id, message_id, true, false).await?;
     let plain_data = disclosures::plain_view(&envelope.payload, card.view);
     let card_row = CardRow {
         message_id: message_id.to_string(),
@@ -545,7 +537,7 @@ pub(crate) async fn file_own_card<H: AppHost>(
         known: true,
         verified: true,
         expired: false,
-        repeat: false,
+        repeat: is_repeat,
         reason: None,
         issuer: Some(envelope.issuer),
         record_id: Some(record_id),
@@ -558,7 +550,7 @@ pub(crate) async fn file_own_card<H: AppHost>(
         agreement_payment_methods: Vec::new(),
         version_count,
     };
-    put_card(host, &card_row).await
+    cards::store_verified_card(host, &card_row).await
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
