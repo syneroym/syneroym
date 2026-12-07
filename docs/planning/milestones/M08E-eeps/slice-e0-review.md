@@ -121,7 +121,7 @@ The owner answered Q1 to Q3 (a) on 2026-12-07. I do not change those answers. My
 
 Plan re-checked at `a97e57f1` (the fix commit of the Opus 5.5 round). I read the full diff of the plan from `bb800b20` to `a97e57f1`, and checked each new statement against `main` and `change.md`. `cargo xtask check-change-docs` passes (15 docs valid). The branch is clean.
 
-**Summary:** P1 to P12 are all verified fixed. 0 blocker, 0 major, 3 minor new (P13 to P15). 3 open.
+**Summary:** P1 to P12 are all verified fixed. 0 blocker, 0 major, 3 minor new (P13 to P15). 3 were open; all 3 are closed by the plan fixes of 2026-12-07.
 
 ### P1 to P12: verified
 
@@ -140,20 +140,20 @@ Plan re-checked at `a97e57f1` (the fix commit of the Opus 5.5 round). I read the
 
 ### Findings
 
-- [ ] **P13 — minor.** *Where:* [D-E0-3](slice-e0-implementation-plan.md#L519) ("`obligation` runs the check there"); the audit row for `demand.answered` (plan section 4).
+- [x] **P13 — minor.** *Where:* [D-E0-3](slice-e0-implementation-plan.md#L519) ("`obligation` runs the check there"); the audit row for `demand.answered` (plan section 4).
   *Problem:* P1 asked for the compare to run in `obligation` and for `demand.answered` to take the quote's terms. The plan says what `demand.answered` answers, but not what it receives. The check needs the issuer-given commitments, their hidden `intent_id`, their declared amounts and the agreement's currency, and it needs to know which demand the quote answers. The current Methods row says only "Marks a demand `quoted` when a quote answers it." The "What does not change" list also says only the inputs of `demand.send` and `demand.answered` change, but no text defines the second.
   *Failure case:* The E4b implementer invents the input. `transaction` passes a whole deal, or only the demand id, and then `obligation` has nothing to compare.
   *Fix:* In D-E0-3 and the Methods row of `demand.answered`, write the input: the demand `record_id`, and the quote's issuer-given commitments (each with its `intent_id` and declared amount) and the agreement's currency. Say which side reads which field of `DealTerms` (`terms.intent_id` is per deal, `deal.rs:187`).
-  *Status:* Open
+  *Status:* Closed, 2026-12-07, Claude Opus 5.5. Fixed in D-E0-3 and its Methods text: the input is `{ demand, intent_id, currency, issuer_given }`. `demand` is the `record_id` from the quote's `answers`; `intent_id` is `terms.intent_id`, once per deal, because a commitment has no intent id of its own (`deal.rs:149-175`, `:187`); `currency` is `terms.currency`; `issuer_given` lists each commitment whose `giver` is the issuer's role, as `{ kind, declared_value_minor }`. The answer also gains `within`, for a checked price that is not above.
 
-- [ ] **P14 — minor.** *Where:* [Step S3](slice-e0-implementation-plan.md#L729) (and S5, S6); [section 4](slice-e0-implementation-plan.md#L414).
+- [x] **P14 — minor.** *Where:* [Step S3](slice-e0-implementation-plan.md#L729) (and S5, S6); [section 4](slice-e0-implementation-plan.md#L414).
   *Problem:* The step text of S3 names OB-19, "List price is a maximum", the demand record and "The demand" step 1. The audit table has four more places that belong to this change: the Methods rows `:1037` and `:1039`, step 4 `:418`, `offering-withdrawn` `:436`, and the "Rows that grow" row `:825`. An implementer who follows the steps gets them only if they also read section 4 for every step. S2 says "the places of the audit table", but S3 does not.
   *Failure case:* The implementer finishes S3 as written and leaves the `:825` row or the Methods rows unchanged. The confirm round finds them.
   *Fix:* Change S3 to "OB-19, "List price is a maximum", the demand record and the other rows of section 4 that name review P1, P4 or P5 (`:418`, `:436`, `:825`, `:1037`, `:1039`)".
-  *Status:* Open
+  *Status:* Closed, 2026-12-07, Claude Opus 5.5. Fixed: S3 now names every place (:129, :414, :418, :436, :459-463, :825, :931-943, :1037, :1039) and says each section 4 row for Q1 (a), P1, P4 or P5 is done by the end of the step. S5 and S6 list their places too.
 
-- [ ] **P15 — minor.** *Where:* D-E0-3 ("Rows that grow" text: "bounded by the same one open demand per (EEP, version). Kept."); change.md:825.
+- [x] **P15 — minor.** *Where:* D-E0-3 ("Rows that grow" text: "bounded by the same one open demand per (EEP, version). Kept."); change.md:825.
   *Problem:* The row says each demand holds one envelope "bounded by the same one open demand per (EEP, version)". The existing limit is on *open* demands. A closed, declined or quoted demand is kept ("they are the holder's evidence"), so its envelope is kept too. The count of envelopes is the count of all demands ever made, not one per (EEP, version). Each envelope is at most 64 KiB.
   *Failure case:* A holder makes and loses many demands over a long time. The rows grow by up to 64 KiB each, and the "Rows that grow" table says they are bounded.
   *Fix:* Say it plainly: one envelope per demand, kept with the demand, at most 64 KiB, and growth is as fast as demands are made (at most one open per (EEP, version) and then at most 7 days apart, OB-47). Or keep only the fields the check needs (the price and variant amounts) in place of the whole envelope, which is smaller but loses the signature. The owner may choose; I prefer to write the cost and keep the envelope, because the signed envelope is the evidence.
-  *Status:* Open
+  *Status:* Closed, 2026-12-07, Claude Opus 5.5. Fixed as you preferred: the row now says one envelope per demand ever made, up to 64 KiB each, kept as evidence; only the node's own person makes demands, at most one open per (EEP, version). The whole envelope is kept, because its signature is the evidence.

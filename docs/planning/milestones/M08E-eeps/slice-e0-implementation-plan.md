@@ -6,8 +6,8 @@ questions in section 2.1. You do not have the planning conversation. This plan
 is meant to stand alone.*
 
 **Status: plan written, 2026-12-07, by Claude Opus 5.5 (Claude Code).
-Reviewed in round 1 by Claude Sonnet 5.5 ([slice-e0-review.md](slice-e0-review.md));
-findings P1 to P12 are fixed in this plan. The owner answered section 2.1 on
+Reviewed in rounds 1 and 2 by Claude Sonnet 5.5 ([slice-e0-review.md](slice-e0-review.md));
+findings P1 to P15 are fixed in this plan. The owner answered section 2.1 on
 2026-12-07: every recommendation, Q1 to Q3 (a) (see "Owner answers" in
 section 2.1).**
 
@@ -416,8 +416,8 @@ Everything else in the obligations doc stays as it is, word for word.
 | New demand field `variant_id: string \| null` | :937-938 | Q1 (a) |
 | `demand.send` takes the offering envelope, verifies it (new local code `offering-invalid`), refuses a `variant_id` that the version does not hold with `variant-unknown`, and keeps the envelope on the demand row | demand record notes, "The demand" step 1 (:414), the `demand.send` row of Methods (:1037) | Q1 (a), review P1 |
 | Shape rules for `intent_id` and `variant_id` on both nodes | demand record notes | review P5 |
-| `demand.answered` runs the list price check on the holder's node and returns its result | :418, the `demand.answered` row of Methods (:1039) | review P1 |
-| A holder-side demand row also holds one offering envelope | "Rows that grow", holder-side demand rows (:825) | review P1 |
+| `demand.answered` takes `{ demand, intent_id, currency, issuer_given }`, runs the list price check on the holder's node and returns its result | :418, the `demand.answered` row of Methods (:1039) | review P1 |
+| A holder-side demand row also holds one offering envelope, kept: up to 64 KiB per demand ever made | "Rows that grow", holder-side demand rows (:825) | review P1, P15 |
 | The list price check: the new rule, with a null `variant_id` on a version with variants and a quote for more than one item | OB-19 (:129), "List price is a maximum" (:461) | Q1 (a), review P4, P5 |
 | `offering-withdrawn` covers a want and an unknown id | :436 | review P5 |
 | Code `no-active-listing` → `no-active-offering` | OB-12 (:121), :396, :1028 | IN-1 |
@@ -516,9 +516,15 @@ And it adds these rows at the end, under "*Refreshed in E0:*":
 with the same rule in prose, and add: "The holder's node keeps the offering
 version it saw (the `intent_record` envelope, verified by `demand.send`) on its
 demand row, so the check reads no other node. The holder's `transaction` calls
-`demand.answered` when it files a quote that answers a demand. `obligation`
-runs the check there, against the kept envelope, and answers
-`{ above: { listed_minor, declared_minor } }` or `not-checked`. `transaction`
+`demand.answered` when it files a quote that answers a demand. Its input is
+`{ demand, intent_id, currency, issuer_given }`: `demand` is the `record_id`
+from the quote's `answers`; `intent_id` is the quote's hidden
+`terms.intent_id` (one per deal, or null); `currency` is `terms.currency`; and
+`issuer_given` lists each commitment whose `giver` is the issuer's role, as
+`{ kind, declared_value_minor }`. `transaction` builds this from the quote; it
+reads nothing else. `obligation` runs the check against the kept envelope, and
+answers `{ above: { listed_minor, declared_minor } }`, `within`, or
+`not-checked`. `transaction`
 keeps that answer with the quote, and the Hub shows it before the person signs.
 The version never leaves `obligation`. The issuer's node keeps no envelope, so
 its `demand.answered` always answers `not-checked`. 'Exactly one `fulfilment`'
@@ -565,11 +571,18 @@ signed records, so they need no row in the agreements reason-code table.
 variants, the variant". Step 4 (change.md:418) gains, after "The holder's
 `transaction` does the same when it files the quote": "and keeps the list
 price answer (see [List price is a maximum](#list-price-is-a-maximum))". The
-Methods table (change.md:1037, :1039) names the new input of `demand.send` and
-the answer of `demand.answered`. In "Rows that grow" (change.md:825), the
-holder-side demand row gains: "Each also holds one offering envelope (its
-payload at most 64 KiB), bounded by the same one open demand per (EEP,
-version). Kept."
+Methods table (change.md:1037, :1039) names the new input of `demand.send`, and
+the input and the answer of `demand.answered` (above). The `demand.answered`
+row becomes: "Input `{ demand, intent_id, currency, issuer_given }`. Marks a
+demand `quoted`. On the holder's node it also runs the list price check and
+answers `{ above: … }`, `within` or `not-checked`; on the issuer's node it
+always answers `not-checked`." In "Rows that grow" (change.md:825), the
+holder-side demand row gains: "Each demand also holds one offering envelope
+(its payload at most 64 KiB), kept with the demand as evidence. So these rows
+grow by up to 64 KiB for every demand ever made, not per open demand. Only
+this node's person makes a demand, at most one open per (EEP, version)
+(OB-47), so the growth is the person's own action. Kept, because the signed
+envelope is the evidence of the price the holder saw."
 
 **`offering-withdrawn`** (change.md:436): "the `intent_id` the demand names is
 not an active offering (kind `offer`, status `active`) in this node's
@@ -728,8 +741,12 @@ The renames in the places of the audit table, then the three count fixes.
 
 ### 6.3 Step S3 — The list price check (D-E0-3)
 
-OB-19, "List price is a maximum", the demand record, "The demand" step 1, with
-the text of D-E0-3.
+With the text of D-E0-3: OB-19 (:129), "List price is a maximum" (:459-463),
+the demand record (:931-943), "The demand" step 1 (:414) and step 4 (:418),
+`offering-withdrawn` (:436), the holder-side demand row of "Rows that grow"
+(:825), and the Methods rows of `demand.send` (:1037) and `demand.answered`
+(:1039). Every row of section 4 that names Q1 (a) or review P1, P4 or P5 must
+be done at the end of this step.
 
 ### 6.4 Step S4 — The `eep` entry (D-E0-7) and the Issue text
 
@@ -739,7 +756,12 @@ The new paragraph, and in Issue step 1 the sentence "An offering with no
 
 ### 6.5 Step S5 — Slice names and hedges (D-E0-4)
 
+The places of D-E0-4: :111, :168, :178, :189, :190, :440, :579, :612, :622,
+:1217, and the hedges at :133, :587 and :904.
+
 ### 6.6 Step S6 — OB-61 and the revoke table (D-E0-6)
+
+OB-61 (:179) and the `RegistryClient::revoke_key` row (:738).
 
 ### 6.7 Step S7 — Open questions (D-E0-8)
 
