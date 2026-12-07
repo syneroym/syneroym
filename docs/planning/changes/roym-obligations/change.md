@@ -1325,7 +1325,7 @@ Each has a recommendation and a reason. The owner decided every question: OQ 3, 
 
 ## Tasks
 
-- [ ] E0: refresh of this document; every open question decided.
+- [x] E0: refresh of this document; every open question decided.
 - [ ] E1: revocations with a time and a reason, and the anchor read host function (OB-1 to OB-3, OB-50, OB-61; the host function part of OB-4; VX-22, rule only).
 - [ ] E2a: the signed `stored` receipt, sealing from a seed, the deposit proof and `verify_message` (OB-5; the unit part of OB-6; OB-55; OB-56; VX-49).
 - [ ] E2b: the "deposit first" and "retry until" `enqueue` options, the deposit status read with `receiver_mailbox`, and `invocation.delivery()` (the WIT, the puller, the dual-build shim's `AppInvocation`, `roym_core::admit::delivery`, and a setter on the shared `TestHost` so that Roym service tests can fake it) (OB-63; the host-function test of OB-51; the router tests of OB-68 and OB-69).
