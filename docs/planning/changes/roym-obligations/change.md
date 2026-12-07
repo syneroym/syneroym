@@ -1325,12 +1325,17 @@ Each has a recommendation and a reason. The owner decided every question: OQ 3, 
 
 ## Tasks
 
-- [ ] E0 (this document): owner review of this draft and the open questions.
-- [ ] E1: revocation entries with `effective_from_secs` and a reason; every reader and writer of `revoked_keys`; `check_key(master, key)`; the time rule and the countersign rule in `signed_record`; the host function that reads an anchor's entries (OB-1 to OB-4, OB-50, OB-61).
-- [ ] E2: the signed `stored` receipt; the seeded random source for `hpke` (a small `rand_core` 0.10 generator over HKDF-SHA256 that implements `TryRng` and `TryCryptoRng`, a direct `rand_core = "0.10"` dependency of `mailbox_format` with `default-features = false`, and a known-answer test); sealing from a seed; the deposit proof and `verify_message`; the "deposit first" and "retry until" `enqueue` options and the deposit status read with `receiver_mailbox`; the mailbox's stored time through a new `invocation.delivery()` function (the WIT, the puller, the dual-build shim's `AppInvocation`, `roym_core::admit::delivery`, and a setter on the shared `TestHost` so that Roym service tests can fake it) (OB-63, OB-5, OB-6, OB-55, OB-56, the host-function test of OB-51, the router tests of OB-68 and OB-69). This is the largest part of E2.
-- [ ] E3: the `obligation` service, deployed `public`, with a mailbox when the operator gives one; the removal of the compiler's refusal of `mailbox_methods` with no mailbox (and of its test), and the `app deploy` warning for such a service: the EEP record, issue, acknowledgements, expiry, `eep-issue`, the `eep` card, the wallet screen. The wire table with all five entries, and the handlers of `acknowledge` and `deliver`; `demand`, `split` and `holdings` answer `not-built` until E4 (OB-7 to OB-16, OB-31, OB-36 to OB-38, OB-43, OB-48, the service test of OB-51, OB-57, OB-60, OB-64, OB-65, OB-67, OB-69).
-- [ ] E4: the handlers of `demand`, `split` and `holdings`; declines, the claim, `eep-return`, resolving a return, partial redemption, set-off, split, the restore rule, forks, holdings requests, the per-issuer limit, the stated total, the event log and the statement part (OB-17 to OB-30, OB-32 to OB-35, OB-39 to OB-42, OB-44 to OB-47, OB-49, OB-52 to OB-54, OB-58, OB-59, OB-62, OB-66, the two-node test of OB-68, OB-70).
-- [ ] E5: close-out, and a demo story for issue and redemption.
+- [ ] E0: refresh of this document; every open question decided.
+- [ ] E1: revocations with a time and a reason, and the anchor read host function (OB-1 to OB-3, OB-50, OB-61; the host function part of OB-4; VX-22, rule only).
+- [ ] E2a: the signed `stored` receipt, sealing from a seed, the deposit proof and `verify_message` (OB-5; the unit part of OB-6; OB-55; OB-56; VX-49).
+- [ ] E2b: the "deposit first" and "retry until" `enqueue` options, the deposit status read with `receiver_mailbox`, and `invocation.delivery()` (the WIT, the puller, the dual-build shim's `AppInvocation`, `roym_core::admit::delivery`, and a setter on the shared `TestHost` so that Roym service tests can fake it) (OB-63; the host-function test of OB-51; the router tests of OB-68 and OB-69).
+- [ ] E3: the `obligation` service and issue, and `obligation.export` and `.import` with the backup section, `export_started_at_secs` and the `restore:` row (the service test of OB-4; OB-7 to OB-10; OB-11, the record shows `expired`; OB-12 to OB-16; the version-1 case of OB-22, with a restore of an old backup; OB-31; OB-36 to OB-38; OB-43; OB-48; the service test of OB-51; OB-57; OB-60; OB-64; OB-65; OB-67; the wallet part of OB-69).
+- [ ] E4a: redemption inside an agreement (OB-11, a claim of an expired EEP is refused, and a claim taken before the expiry still resolves after it; OB-20 to OB-22, without the version-1 case of OB-22; OB-24; OB-39 to OB-41; OB-45; OB-46; OB-52; OB-62).
+- [ ] E4b: requests over the wire, and catch-up after a known restore, which reads the `restore:` rows of E3 (the three-node test of OB-6; OB-11, split refused and demand declined; OB-17 to OB-19; OB-23; OB-25; OB-28 to OB-30; OB-32; OB-33; OB-42; OB-44; OB-47; OB-49; OB-53; OB-54; OB-58; OB-59; the two-node test of OB-68; the demand-screen part of OB-69; OB-70).
+- [ ] E4c: limits, totals, event log and statement (OB-26; OB-27; OB-34; OB-35; OB-66).
+- [ ] E5: close-out; demo story 80 runs in `mise run demo`.
+
+[M08E task.md](../../milestones/M08E-eeps/task.md) is the source for the order of the slices and their dependencies. This list must name the same OB rows, and the same part of each row that spans slices.
 
 ## Deviations
 

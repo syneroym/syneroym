@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: started (2026-12-07). The plan is refreshed against `main` at `02b2f449`. The owner answered the four questions of section 6 on 2026-12-07 (all recommendations accepted). No slice is planned yet.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: started (2026-12-07). The plan is refreshed against `main` at `02b2f449`. The owner answered the four questions of section 6 on 2026-12-07 (all recommendations accepted). E0 is planned (see status.md).** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -23,7 +23,7 @@ Read them first. Each slice below names the change docs it builds part of.
 
 | Change doc | Status | Criteria built here |
 | --- | --- | --- |
-| [roym-obligations](../../changes/roym-obligations/change.md) | draft. Written in [PR #385](https://github.com/syneroym/syneroym/pull/385) (2026-11-27). 8 review rounds, P1 to P48 closed ([review.md](../../changes/roym-obligations/review.md)). The owner decided its open questions 3, 13 (reversed), 16, 17 and 18 on 2026-11-26. Questions 1, 2, 4 to 12, 14, 15 and 19 have a recommendation and no recorded decision (section 6, question 1). Some code facts are stale after M08D (section 2). | `OB-1` to `OB-70` |
+| [roym-obligations](../../changes/roym-obligations/change.md) | draft, refreshed in E0 (2026-12-07): names fixed after M08D, every open question decided, task list matches section 3. Confirm round in review.md. | `OB-1` to `OB-70` |
 | [roym-value-exchange](../../changes/roym-value-exchange/change.md) (overview) | draft | `VX-13` to `VX-24`, `VX-49`, `VX-50`; the EEP parts of `VX-45` (EEP events in the log) and `VX-46` (the statement's EEP section). VX-15 holds only for an issuer with a mailbox (obligations doc, Deviations). |
 | [roym-agreements](../../changes/roym-agreements/change.md) | done (M08C) | `AG-24` and `AG-25` (as `OB-12`, `OB-13`, `OB-37`, `OB-38`); the EEP kinds of `AG-2`, `AG-4` and `AG-6` (as `OB-16`); the EEP section of `AG-30` (as `OB-35`). `AG-26` is M08H. The obligations doc lists the agreement rules it changes (cancel rule, reason codes, `commitment-failure` signer, card count). |
 | [service-mailbox](../../changes/service-mailbox/change.md) | done (M06D) | None of its own. E2a and E2b change what it built: the signed `stored` receipt, sealing from a seed, two `enqueue` options, the deposit status read, `invocation.delivery()`. E3 changes `D-C6-5` (`mailbox_methods` with no mailbox). Each slice records these in the obligations doc's Deviations, and the close-out updates the mailbox doc. |
@@ -67,12 +67,12 @@ Checked on `main` at `02b2f449` (2026-12-07). The obligations doc checked its fa
 
 **Changed since the obligations doc was written**
 
-- **M08D renamed listings to intents.** `ListingPayload` in `listing.rs` is now `IntentPayload` in `crates/roym_core/src/intent.rs`, and it carries `conversation_address` (`:204`). `PaymentTerms` is now `Price` and the `accepts` list (`crates/roym_core/src/intent/price.rs`); `PaymentModel` keeps its four models. The doc's demand record still has `listing_id` and `listing_record`, and its text says "active listing" where the code now has an active offering (an intent of kind `offer`). E0 fixes these names (backlog row in section 7).
+- **M08D renamed listings to intents.** `ListingPayload` in `listing.rs` is now `IntentPayload` in `crates/roym_core/src/intent.rs`, and it carries `conversation_address` (`:204`). `PaymentTerms` is now `Price` and the `accepts` list (`crates/roym_core/src/intent/price.rs`); `PaymentModel` keeps its four models. The doc's demand record still has `listing_id` and `listing_record`, and its text says "active listing" where the code now has an active offering (an intent of kind `offer`). E0 fixes these names (backlog row in section 7). Fixed in E0.
 - **`Answers`** has `Enquiry { record_id }` and `Want { intent_id, record_id }` (`deal.rs:197`). E4b adds `Demand`.
-- **`catalog` has a wire table since M08D D2** (`crates/roym_catalog/src/api.rs:35`). The doc says `directory` has the only one, and that `obligation` is the second. `obligation` is the third.
+- **`catalog` has a wire table since M08D D2** (`crates/roym_catalog/src/api.rs:35`). The doc says `directory` has the only one, and that `obligation` is the second. `obligation` is the third. Fixed in E0.
 - **An offering can say "I accept EEPs", with no data.** `AcceptEntry::Eep` (`intent/price.rs:45`) and a want's `GiveEntry::Eep` (`intent/want.rs:55`) carry no issuer and no amount. Agree as listed never builds an EEP commitment (`as_listed.rs` sets `eep: None`). The obligations doc does not say how this flag relates to an EEP commitment (section 6, question 2).
-- **`hpke` is 0.15.2 in `Cargo.lock`, not 0.15.1.** `single_shot_seal_with_rng` is still there and still takes a `rand_core` 0.10 source (0.10.1 is in the lock). The new `danger` module has only streaming encryption, so the doc's point holds: a seeded random source is the only public way to seal the same bytes again.
-- **The Hub has no key revoke action.** Its "revoke" screens withdraw membership credentials, not keys. OB-61 asks "the Hub's revoke action" to require `effective_from_secs` for `compromised` (section 6, question 4).
+- **`hpke` is 0.15.2 in `Cargo.lock`, not 0.15.1.** `single_shot_seal_with_rng` is still there and still takes a `rand_core` 0.10 source (0.10.1 is in the lock). The new `danger` module has only streaming encryption, so the doc's point holds: a seeded random source is the only public way to seal the same bytes again. Fixed in E0.
+- **The Hub has no key revoke action.** Its "revoke" screens withdraw membership credentials, not keys. OB-61 asks "the Hub's revoke action" to require `effective_from_secs` for `compromised` (section 6, question 4). Fixed in E0.
 - **The outline said "E3 needs E0, E1, M08C".** E3 also needs E2b: OB-51 (the service copies deposit proofs), OB-69 (the no-mailbox warning reads `receiver_mailbox`) and the "deposit first" acknowledgements all use the deposit status read.
 
 **Other facts**
@@ -131,9 +131,10 @@ Change docs: roym-obligations, service-mailbox (Deviations).
 - The EEP record and its derived id, the unique insert on `(eep_id, version)`, expiry, the revocation source from W2.
 - Issue: `can-issue`, `issue`, `receive`, the `eep-issue` kind in `quote.set` and `verify_quote`, the `eep` card, the holder's acknowledgement.
 - The wire table with all five entries. `acknowledge` and `deliver` are built. `demand`, `split` and `holdings` answer `not-built` until E4b (OB-60). The per-caller slot limit and the counter cleanup.
+- `obligation.export` and `.import` with the backup section, `export_started_at_secs` and the `restore:` row.
 - The Hub: the wallet screen (EEPs issued and held, the standard sentence in English and Hindi, face value, expiry, state, the no-mailbox warning) and the `eep` card in the conversation. The quote form can add an `eep-issue` line.
 - The plan checks the size first. If it finds a clean cut, it splits E3 into E3a (the service and its wire methods) and E3b (issue in `transaction`, the card and the Hub), and records why.
-- Criteria: OB-4 (service test), OB-7 to OB-10, OB-11 (the record shows `expired`), OB-12 to OB-16, OB-31, OB-36 to OB-38, OB-43, OB-48, OB-51 (service test), OB-57, OB-60, OB-64, OB-65, OB-67, OB-69; VX-13, VX-14, VX-21, VX-50; AG-24, AG-25.
+- Criteria: OB-4 (service test), OB-7 to OB-10, OB-11 (the record shows `expired`), OB-12 to OB-16, the version-1 case of OB-22, with a restore of an old backup, OB-31, OB-36 to OB-38, OB-43, OB-48, OB-51 (service test), OB-57, OB-60, OB-64, OB-65, OB-67, the wallet part of OB-69; VX-13, VX-14, VX-21, VX-50; AG-24, AG-25.
 - Demo: story 80 starts (Alice pays part with an EEP she issues; both wallets show it).
 
 Change docs: roym-obligations, roym-value-exchange, roym-agreements (AG-24, AG-25), service-mailbox (`D-C6-5` deviation).
@@ -144,7 +145,7 @@ Change docs: roym-obligations, roym-value-exchange, roym-agreements (AG-24, AG-2
 - Resolving a return (close, or reinstate under option A of the doc's question 3), the issuer's last-resort resolution, and the in-agreement records after a restore.
 - Partial redemption with a change EEP, set-off, and the narrow `agreement.cancel` rule.
 - The Hub: "redeem" in the conversation, and the closed or reinstated state in the wallet.
-- Criteria: OB-11 (a claim of an expired EEP is refused), OB-20 to OB-22, OB-24, OB-39 to OB-41, OB-45, OB-46, OB-52, OB-62; VX-17, VX-20.
+- Criteria: OB-11 (a claim of an expired EEP is refused, and a claim taken before the expiry still resolves after it), OB-20 to OB-22 (OB-22 without the version-1 case), OB-24, OB-39 to OB-41, OB-45, OB-46, OB-52, OB-62; VX-17, VX-20.
 - Demo: story 80 grows (Bob redeems inside the conversation; the EEP is closed).
 
 Change docs: roym-obligations, roym-value-exchange, roym-agreements (Deviations).
@@ -155,7 +156,7 @@ Change docs: roym-obligations, roym-value-exchange, roym-agreements (Deviations)
 - Split inside its limits, holdings requests, catch-up after a known restore, and forks.
 - The node-wide junk limit, the per-holder holdings limit, and the cap on coded declines.
 - The Hub: the demand screen and its states, the decline with an optional reason, and the split request.
-- Criteria: OB-6 (three-node), OB-11 (split refused, demand declined), OB-17 to OB-19, OB-23, OB-25, OB-28 to OB-30, OB-32, OB-33, OB-42, OB-44, OB-47, OB-49, OB-53, OB-54, OB-58, OB-59, OB-68 (two-node), OB-70; VX-15, VX-16, VX-18, VX-23, VX-24.
+- Criteria: OB-6 (three-node), OB-11 (split refused, demand declined), OB-17 to OB-19, OB-23, OB-25, OB-28 to OB-30, OB-32, OB-33, OB-42, OB-44, OB-47, OB-49, OB-53, OB-54, OB-58, OB-59, OB-68 (two-node), the demand-screen part of OB-69, OB-70; VX-15, VX-16, VX-18, VX-23, VX-24.
 - Demo: story 80 grows (Bob sends a demand while Alice is offline; Alice answers with a quote).
 
 Change docs: roym-obligations, roym-value-exchange.
