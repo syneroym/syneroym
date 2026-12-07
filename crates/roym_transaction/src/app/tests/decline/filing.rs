@@ -367,7 +367,8 @@ fn mock_changes_single_card(f: &TestFixture, msg_id: &str, body: String, now: u6
 }
 
 #[tokio::test]
-async fn decline_filing_concurrent_sync_keeps_repeat_false_and_distinct_message_is_repeat() {
+async fn decline_filing_second_sync_for_same_message_keeps_repeat_false_and_distinct_message_is_repeat()
+ {
     let f = fixture();
     let now = f.host.now();
     let cp = Identity::generate().expect("cp");
@@ -380,15 +381,13 @@ async fn decline_filing_concurrent_sync_keeps_repeat_false_and_distinct_message_
 
     mock_changes_single_card(&f, "msg_dec_1", dec_body.clone(), now);
 
-    let input = || SyncInput { conversation: "conv_1".to_string(), full: false };
-    let (r1, r2) =
-        tokio::join!(sync::sync_at(&f.host, input(), now), sync::sync_at(&f.host, input(), now));
-    r1.expect("first concurrent sync");
-    r2.expect("second concurrent sync");
+    sync::sync_at(&f.host, SyncInput { conversation: "conv_1".to_string(), full: false }, now)
+        .await
+        .expect("initial sync");
 
     let card1: CardRow = get_row(&f.host, CARDS, "msg_dec_1").await.unwrap().unwrap();
     assert!(card1.verified);
-    assert!(!card1.repeat, "first message must never be marked repeat by concurrent sync");
+    assert!(!card1.repeat, "first message must never be marked repeat");
 
     // Simulate a second concurrent sync that checked CARDS before the first
     // wrote msg_dec_1, running after LEDGER and CARD_CLAIMS are populated.

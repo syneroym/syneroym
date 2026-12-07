@@ -2,6 +2,7 @@
 
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
+    conversation::Direction,
     progress::{self, AgreementState, MAX_DEFER_SECS},
     record::Envelope,
     transaction::{DealRole, RecordVerdict},
@@ -9,12 +10,12 @@ use syneroym_roym_core::{
 
 use super::{
     super::{
-        AGREEMENT_PROGRESS, AGREEMENTS, AgreementRow, CardRow, EVENT_PROGRESS, claim_card_record,
+        AGREEMENT_PROGRESS, AGREEMENTS, AgreementRow, CardRow, EVENT_PROGRESS, cards as app_cards,
         decide::{SnapshotRow, snapshot_id},
         disclosures::{self, HeldQuote, LoadQuoteError},
         get_row,
         hooks::{self, Ended, ExtensionHooks},
-        put_card, put_row,
+        put_row,
     },
     FileCardResult, refuse_card,
 };
@@ -178,12 +179,12 @@ async fn apply_progress_state<H: AppHost>(
         let already_held = get_row::<SnapshotRow, _>(host, AGREEMENT_PROGRESS, &snap_key)
             .await?
             .is_some_and(|s| s.record_id == rec_id);
-        row.repeat = claim_card_record(
+        row.repeat = app_cards::claim_card_record(
             host,
             conversation,
             &rec_id,
             &row.message_id,
-            row.direction,
+            row.direction == Direction::Outgoing,
             already_held,
         )
         .await?;
@@ -196,9 +197,15 @@ async fn apply_progress_state<H: AppHost>(
         };
         apply_writer_progress(host, p, agr, writer_ctx).await?;
     } else if p.seq > agr.seq.unwrap_or(0) {
-        row.repeat =
-            claim_card_record(host, conversation, &rec_id, &row.message_id, row.direction, false)
-                .await?;
+        row.repeat = app_cards::claim_card_record(
+            host,
+            conversation,
+            &rec_id,
+            &row.message_id,
+            row.direction == Direction::Outgoing,
+            false,
+        )
+        .await?;
         let newer_ctx = NewerSnapshotContext {
             snap_key: &snap_key,
             rec_id,
@@ -213,12 +220,12 @@ async fn apply_progress_state<H: AppHost>(
         {
             row.reason = Some(reason);
         } else {
-            row.repeat = claim_card_record(
+            row.repeat = app_cards::claim_card_record(
                 host,
                 conversation,
                 &rec_id,
                 &row.message_id,
-                row.direction,
+                row.direction == Direction::Outgoing,
                 true,
             )
             .await?;
@@ -299,7 +306,7 @@ pub(crate) async fn file_progress_card<H: AppHost>(
     row.verified = true;
     row.record_id = v.record_id.clone();
     row.data = serde_json::to_value(p).ok();
-    put_card(host, &row).await?;
+    app_cards::store_verified_card(host, &row).await?;
     Ok(FileCardResult {
         filed: true,
         refused: false,

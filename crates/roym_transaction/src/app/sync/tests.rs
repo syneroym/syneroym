@@ -4,9 +4,10 @@ use syneroym_roym_core::{
 };
 
 use crate::app::{
-    AGREEMENT_PROGRESS, CARDS, CardRow, claim_card_record,
+    AGREEMENT_PROGRESS, CARDS, CardRow,
+    cards::{claim_card_record, insert_card_once, store_verified_card},
     decide::{SnapshotRow, snapshot_id},
-    ensure_collections, get_row, put_card, put_row,
+    ensure_collections, get_row, put_row,
     sync::receipts::check_progress_fork,
     tests::fixture,
 };
@@ -93,33 +94,41 @@ async fn test_progress_fork_detection() {
 }
 
 #[tokio::test]
-async fn put_card_does_not_overwrite_existing_card_and_claim_is_idempotent() {
+async fn card_claim_and_card_write_semantics() {
     let f = fixture();
     let now = f.host.now();
     ensure_collections(&f.host).await.unwrap();
 
     let first_claim_repeat =
-        claim_card_record(&f.host, "conv_1", "rec_1", "msg_1", Direction::Incoming, false)
-            .await
-            .unwrap();
+        claim_card_record(&f.host, "conv_1", "rec_1", "msg_1", false, false).await.unwrap();
     assert!(!first_claim_repeat);
 
     // Concurrent sync filing the exact same message_id after the domain record
     // was stored sees already_held = true, and still gets repeat = false.
     let same_msg_repeat =
-        claim_card_record(&f.host, "conv_1", "rec_1", "msg_1", Direction::Incoming, true)
-            .await
-            .unwrap();
+        claim_card_record(&f.host, "conv_1", "rec_1", "msg_1", false, true).await.unwrap();
     assert!(!same_msg_repeat);
 
     // A different message_id for the same record_id gets repeat = true.
     let other_msg_repeat =
-        claim_card_record(&f.host, "conv_1", "rec_1", "msg_2", Direction::Incoming, true)
-            .await
-            .unwrap();
+        claim_card_record(&f.host, "conv_1", "rec_1", "msg_2", false, true).await.unwrap();
     assert!(other_msg_repeat);
 
-    // put_card writes once and never overwrites an existing CardRow.
+    // Own outgoing card with already_held = true still claims an unclaimed record
+    // as primary (since the node created the domain record before sending).
+    let own_msg_repeat =
+        claim_card_record(&f.host, "conv_1", "rec_own", "msg_own", true, true).await.unwrap();
+    assert!(!own_msg_repeat);
+
+    // An incoming card with already_held = true and no claim row (such as a
+    // record restored from backup) is treated as a repeat.
+    let restored_msg_repeat =
+        claim_card_record(&f.host, "conv_1", "rec_restored", "msg_restored", false, true)
+            .await
+            .unwrap();
+    assert!(restored_msg_repeat);
+
+    // store_verified_card never overwrites an existing verified CardRow.
     let first_card = CardRow {
         message_id: "msg_1".to_string(),
         conversation: "conv_1".to_string(),
@@ -143,12 +152,41 @@ async fn put_card_does_not_overwrite_existing_card_and_claim_is_idempotent() {
         agreement_payee: None,
         agreement_payment_methods: Vec::new(),
     };
-    put_card(&f.host, &first_card).await.unwrap();
+    store_verified_card(&f.host, &first_card).await.unwrap();
 
     let mut overwrite_attempt = first_card.clone();
     overwrite_attempt.repeat = true;
-    put_card(&f.host, &overwrite_attempt).await.unwrap();
+    store_verified_card(&f.host, &overwrite_attempt).await.unwrap();
 
     let stored: CardRow = get_row(&f.host, CARDS, "msg_1").await.unwrap().unwrap();
-    assert!(!stored.repeat, "put_card must never overwrite an existing CardRow");
+    assert!(!stored.repeat, "store_verified_card must never overwrite a verified CardRow");
+
+    // insert_card_once must never overwrite an existing verified CardRow with a
+    // refusal.
+    let mut late_refusal = first_card.clone();
+    late_refusal.verified = false;
+    late_refusal.reason = Some("late refusal".to_string());
+    insert_card_once(&f.host, &late_refusal).await.unwrap();
+
+    let still_verified: CardRow = get_row(&f.host, CARDS, "msg_1").await.unwrap().unwrap();
+    assert!(still_verified.verified, "insert_card_once must not overwrite a verified row");
+    assert!(still_verified.reason.is_none());
+
+    // An earlier refused row can be replaced by a verified filing of the same
+    // message_id.
+    let mut refused_first = first_card.clone();
+    refused_first.message_id = "msg_refused_then_ok".to_string();
+    refused_first.verified = false;
+    refused_first.reason = Some("raced check".to_string());
+    insert_card_once(&f.host, &refused_first).await.unwrap();
+
+    let mut verified_retry = first_card;
+    verified_retry.message_id = "msg_refused_then_ok".to_string();
+    verified_retry.verified = true;
+    verified_retry.reason = None;
+    store_verified_card(&f.host, &verified_retry).await.unwrap();
+
+    let upgraded: CardRow = get_row(&f.host, CARDS, "msg_refused_then_ok").await.unwrap().unwrap();
+    assert!(upgraded.verified, "store_verified_card must replace an unverified row");
+    assert!(upgraded.reason.is_none());
 }

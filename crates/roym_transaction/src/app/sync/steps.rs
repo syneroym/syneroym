@@ -14,8 +14,8 @@ use syneroym_roym_core::{
 
 use super::{
     super::{
-        AGREEMENTS, AgreementRow, CardRow, SendState, claim_card_record, disclosures, get_row,
-        parties, put_card,
+        AGREEMENTS, AgreementRow, CardRow, SendState, cards as app_cards, disclosures, get_row,
+        parties,
         step_ops::{self, StepRow},
     },
     FileCardResult,
@@ -158,7 +158,7 @@ pub(crate) async fn file_step_card_in<H: AppHost>(
     row.verified = true;
     row.record_id = Some(rec_id);
     row.data = Some(disclosures::plain_view(&p_val, disclosures));
-    put_card(host, &row).await?;
+    app_cards::store_verified_card(host, &row).await?;
     Ok(FileCardResult {
         filed: true,
         refused: false,
@@ -187,14 +187,15 @@ async fn store_step<H: AppHost>(
 ) -> Result<Stored, String> {
     let key = step_ops::step_id(&stored.agreement, &stored.commitment_id, &stored.step_type, role);
     let existing = step_ops::load_step_row(host, &key).await?;
+    let is_own_card = direction == Direction::Outgoing;
     if let Some(ex) = existing {
         return if ex.half.record_id == stored.half.record_id {
-            let is_repeat = claim_card_record(
+            let is_repeat = app_cards::claim_card_record(
                 host,
                 &stored.conversation,
                 &stored.half.record_id,
                 message_id,
-                direction,
+                is_own_card,
                 true,
             )
             .await?;
@@ -207,30 +208,18 @@ async fn store_step<H: AppHost>(
     if held >= MAX_STEPS_PER_AGREEMENT {
         return Ok(Stored::Refused("too-many-steps"));
     }
-    let is_repeat = claim_card_record(
+    let is_repeat = app_cards::claim_card_record(
         host,
         &stored.conversation,
         &stored.half.record_id,
         message_id,
-        direction,
+        is_own_card,
         false,
     )
     .await?;
     disclosures::store(host, &stored.half.record_id, RECORD_STEP, disclosures, now).await?;
     match claim_received_row(host, &key, &stored).await? {
-        Stored::New => Ok(if is_repeat { Stored::Repeat } else { Stored::New }),
-        Stored::Repeat => {
-            let still_repeat = claim_card_record(
-                host,
-                &stored.conversation,
-                &stored.half.record_id,
-                message_id,
-                direction,
-                true,
-            )
-            .await?;
-            Ok(if still_repeat { Stored::Repeat } else { Stored::New })
-        }
+        Stored::New | Stored::Repeat => Ok(if is_repeat { Stored::Repeat } else { Stored::New }),
         Stored::Refused(reason) => Ok(Stored::Refused(reason)),
     }
 }

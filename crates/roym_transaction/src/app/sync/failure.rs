@@ -9,6 +9,7 @@ use serde_json::Value;
 use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::RecordWriteValue};
 use syneroym_roym_core::{
     commitment_failure::{CommitmentFailurePayload, verify_commitment_failure},
+    conversation::Direction,
     deal::{Commitment, transition::CommitmentState},
     progress::{AgreementEvent, AgreementState},
     transaction::DealRole,
@@ -16,10 +17,10 @@ use syneroym_roym_core::{
 
 use super::{
     super::{
-        AGREEMENTS, AgreementRow, CardRow, LEDGER, claim_card_record, get_row,
+        AGREEMENTS, AgreementRow, CardRow, LEDGER, cards as app_cards, get_row,
         hooks::needs_reservation,
         ledger::{FailureRow, LedgerKind, failure_id},
-        progress_ops, put_card,
+        progress_ops,
     },
     FileCardResult, refuse_card,
 };
@@ -67,46 +68,58 @@ enum FailureClaim {
     Refused(&'static str),
 }
 
+struct FailureClaimContext<'a> {
+    envelope: &'a str,
+    rec_id: &'a str,
+    issuer: &'a str,
+    conversation: &'a str,
+    owner: &'a str,
+    now: u64,
+}
+
 async fn claim_failure_ledger<H: AppHost>(
     host: &H,
     row: &mut CardRow,
     agr: &AgreementRow,
     p: &CommitmentFailurePayload,
-    ctx: (&str, &str, &str, &str, &str, u64),
+    ctx: FailureClaimContext<'_>,
 ) -> Result<FailureClaim, String> {
-    let (envelope, rec_id, issuer, conversation, owner, now) = ctx;
+    let is_own_card = row.direction == Direction::Outgoing;
     let key = failure_id(&p.agreement, &p.commitment_id);
     if let Some(stored) = get_row::<FailureRow, _>(host, LEDGER, &key).await? {
-        if stored.record_id != rec_id {
+        if stored.record_id != ctx.rec_id {
             return Ok(FailureClaim::Refused("a second failure for this commitment"));
         }
-        row.repeat =
-            claim_card_record(host, conversation, rec_id, &row.message_id, row.direction, true)
-                .await?;
+        row.repeat = app_cards::claim_card_record(
+            host,
+            ctx.conversation,
+            ctx.rec_id,
+            &row.message_id,
+            is_own_card,
+            true,
+        )
+        .await?;
         return Ok(FailureClaim::Ready { key, created_here: false });
     }
-    if let Err(reason) = check_against_agreement(agr, p, conversation, owner, issuer) {
+    if let Err(reason) = check_against_agreement(agr, p, ctx.conversation, ctx.owner, ctx.issuer) {
         return Ok(FailureClaim::Refused(reason));
     }
-    row.repeat =
-        claim_card_record(host, conversation, rec_id, &row.message_id, row.direction, false)
-            .await?;
+    row.repeat = app_cards::claim_card_record(
+        host,
+        ctx.conversation,
+        ctx.rec_id,
+        &row.message_id,
+        is_own_card,
+        false,
+    )
+    .await?;
     // The row comes first: a stop after the snapshot must leave
     // a row that the next filing of this card finds.
-    let created_here = store_failure(host, &key, p, envelope, rec_id, &row.message_id, now).await?;
+    let created_here =
+        store_failure(host, &key, p, ctx.envelope, ctx.rec_id, &row.message_id, ctx.now).await?;
     if !created_here {
         match get_row::<FailureRow, _>(host, LEDGER, &key).await? {
-            Some(stored) if stored.record_id == rec_id => {
-                row.repeat = claim_card_record(
-                    host,
-                    conversation,
-                    rec_id,
-                    &row.message_id,
-                    row.direction,
-                    true,
-                )
-                .await?;
-            }
+            Some(stored) if stored.record_id == ctx.rec_id => {}
             _ => return Ok(FailureClaim::Refused("a second failure for this commitment")),
         }
     }
@@ -143,7 +156,14 @@ pub(crate) async fn file_commitment_failure_card<H: AppHost>(
             &mut row,
             &agr,
             p,
-            (envelope, &rec_id, &issuer, conversation, owner, now),
+            FailureClaimContext {
+                envelope,
+                rec_id: &rec_id,
+                issuer: &issuer,
+                conversation,
+                owner,
+                now,
+            },
         )
         .await?
         {
@@ -166,7 +186,7 @@ pub(crate) async fn file_commitment_failure_card<H: AppHost>(
     row.issuer = Some(issuer);
     row.record_id = Some(rec_id);
     row.data = Some(serde_json::to_value(p).unwrap_or(Value::Null));
-    put_card(host, &row).await?;
+    app_cards::store_verified_card(host, &row).await?;
     Ok(FileCardResult {
         filed: true,
         refused: false,

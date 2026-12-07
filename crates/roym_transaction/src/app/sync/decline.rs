@@ -2,13 +2,17 @@
 
 use serde_json::Value;
 use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::RecordWriteValue};
-use syneroym_roym_core::transaction::{self, DealDeclinePayload};
+use syneroym_roym_core::{
+    conversation::Direction,
+    transaction::{self, DealDeclinePayload},
+};
 
 use super::{FileCardResult, refuse_card};
 use crate::app::{
-    self, CardRow, ENQUIRIES, ENQUIRY_HISTORY, LEDGER, QUOTES, RecordPointerRow, decline_ops,
+    CardRow, ENQUIRIES, ENQUIRY_HISTORY, LEDGER, QUOTES, RecordPointerRow, cards as app_cards,
+    decline_ops,
     disclosures::{self, HeldQuote, LoadQuoteError},
-    get_bytes, get_row, put_card, put_row,
+    get_bytes, get_row, put_row,
 };
 
 #[derive(Debug)]
@@ -126,12 +130,12 @@ async fn record_decline_ledger<H: AppHost>(
     let dec_key = decline_ops::decline_id(&payload.deal);
     let existing_dec = get_row::<decline_ops::DeclineRow, _>(host, LEDGER, &dec_key).await?;
     let already_held = existing_dec.as_ref().is_some_and(|ex| ex.record_id == rid);
-    row.repeat = app::claim_card_record(
+    row.repeat = app_cards::claim_card_record(
         host,
         conversation,
         rid,
         &row.message_id,
-        row.direction,
+        row.direction == Direction::Outgoing,
         already_held,
     )
     .await?;
@@ -153,6 +157,7 @@ async fn record_decline_ledger<H: AppHost>(
             .map_err(|e| e.to_string())?
             .is_some()
         {
+            // A distinct concurrent decline for the same deal supersedes the earlier row.
             let current = get_row::<decline_ops::DeclineRow, _>(host, LEDGER, &dec_key).await?;
             if current.as_ref().is_none_or(|ex| ex.record_id != rid) {
                 put_row(host, LEDGER, &dec_key, &dec_row).await?;
@@ -235,7 +240,7 @@ pub(crate) async fn file_deal_decline_card<H: AppHost>(
     row.issuer = v.issuer;
     row.record_id = v.record_id;
     row.revocation_status = v.revocation_status;
-    put_card(host, &row).await?;
+    app_cards::store_verified_card(host, &row).await?;
 
     Ok(FileCardResult {
         filed: true,

@@ -4,6 +4,7 @@
 use serde_json::Value;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
+    conversation::Direction,
     deal::{CommitmentKind, SettlementRole},
     disclosure::{FULFILMENT_SET, PAYMENT_ACK_SET, PAYMENT_REQUEST_SET, reveal_hidden_strict},
     fulfilment::{self, FulfilmentHidden},
@@ -19,8 +20,8 @@ use syneroym_roym_core::{
 use super::{
     super::{
         AGREEMENTS, AgreementRow, CardRow, FULFILMENTS, FulfilmentsRow, PAYMENTS, PaymentsRow,
-        claim_card_record, disclosures, fulfilment_ops::fulfilment_id, get_row,
-        payment_ops::payment_id, progress_ops, put_card, put_row,
+        cards as app_cards, disclosures, fulfilment_ops::fulfilment_id, get_row,
+        payment_ops::payment_id, progress_ops, put_row,
     },
     FileCardResult,
     receipts::defer_or_refuse,
@@ -76,7 +77,7 @@ async fn finish_filed_card<H: AppHost>(
     row.verified = true;
     row.record_id = record_id;
     row.data = Some(plain_data);
-    put_card(host, &row).await?;
+    app_cards::store_verified_card(host, &row).await?;
     Ok(FileCardResult {
         filed: true,
         refused: false,
@@ -125,6 +126,25 @@ fn validate_payment_request_agr(
     Ok(agr)
 }
 
+fn verify_payment_request_card(
+    envelope: &str,
+    disclosures: &[String],
+    now: u64,
+) -> Result<RecordVerdict<payment::PaymentRequestPayload>, String> {
+    let v = payment::verify_payment_request(envelope, now);
+    if !v.verified {
+        return Err(v.reason.unwrap_or_else(|| "payment request does not verify".to_string()));
+    }
+    {
+        let p = v.payload.as_ref().ok_or_else(|| "missing payload".to_string())?;
+        let hidden: PaymentRequestHidden =
+            reveal_hidden_strict(&p.sd, &PAYMENT_REQUEST_SET, disclosures)
+                .map_err(|e| format!("payment request disclosures: {}", e.code()))?;
+        hidden.validate().map_err(|e| format!("payment request hidden: {}", e.code()))?;
+    }
+    Ok(v)
+}
+
 pub(crate) async fn file_payment_request_card<H: AppHost>(
     host: &H,
     mut row: CardRow,
@@ -134,30 +154,13 @@ pub(crate) async fn file_payment_request_card<H: AppHost>(
     now: u64,
     owner: &str,
 ) -> Result<FileCardResult, String> {
-    let v = payment::verify_payment_request(envelope, now);
-    if !v.verified {
-        let reason = v.reason.unwrap_or_else(|| "payment request does not verify".to_string());
-        return refuse_card(host, row, reason).await;
-    }
-    let p = match v.payload.as_ref() {
-        Some(p) => p,
-        None => return refuse_card(host, row, "missing payload").await,
+    let v = match verify_payment_request_card(envelope, disclosures, now) {
+        Ok(v) => v,
+        Err(reason) => return refuse_card(host, row, reason).await,
     };
-    let hidden: PaymentRequestHidden =
-        match reveal_hidden_strict(&p.sd, &PAYMENT_REQUEST_SET, disclosures) {
-            Ok(h) => h,
-            Err(e) => {
-                return refuse_card(
-                    host,
-                    row,
-                    format!("payment request disclosures: {}", e.code()),
-                )
-                .await;
-            }
-        };
-    if let Err(e) = hidden.validate() {
-        return refuse_card(host, row, format!("payment request hidden: {}", e.code())).await;
-    }
+    let Some(p) = v.payload.as_ref() else {
+        return refuse_card(host, row, "missing payload").await;
+    };
     let agr: Option<AgreementRow> = get_row(host, AGREEMENTS, &p.agreement).await?;
     let agr = match validate_payment_request_agr(agr, p, conversation, v.issuer.as_deref()) {
         Ok(a) => a,
@@ -181,6 +184,7 @@ pub(crate) async fn file_payment_request_card<H: AppHost>(
     let p_val = serde_json::to_value(p).unwrap_or(Value::Null);
     let plain_data = disclosures::plain_view(&p_val, disclosures);
 
+    let is_own_card = row.direction == Direction::Outgoing;
     if let Some(existing) = &payments.request {
         if existing.record_id != rec_id {
             row.known = true;
@@ -188,7 +192,7 @@ pub(crate) async fn file_payment_request_card<H: AppHost>(
             row.record_id = Some(rec_id);
             row.reason = Some("a second payment request for one commitment".to_string());
             row.data = Some(plain_data);
-            put_card(host, &row).await?;
+            app_cards::insert_card_once(host, &row).await?;
             return Ok(FileCardResult {
                 filed: true,
                 refused: false,
@@ -197,13 +201,25 @@ pub(crate) async fn file_payment_request_card<H: AppHost>(
                 deferred: false,
             });
         }
-        row.repeat =
-            claim_card_record(host, conversation, &rec_id, &row.message_id, row.direction, true)
-                .await?;
+        row.repeat = app_cards::claim_card_record(
+            host,
+            conversation,
+            &rec_id,
+            &row.message_id,
+            is_own_card,
+            true,
+        )
+        .await?;
     } else {
-        row.repeat =
-            claim_card_record(host, conversation, &rec_id, &row.message_id, row.direction, false)
-                .await?;
+        row.repeat = app_cards::claim_card_record(
+            host,
+            conversation,
+            &rec_id,
+            &row.message_id,
+            is_own_card,
+            false,
+        )
+        .await?;
         disclosures::store(host, &rec_id, RECORD_PAYMENT_REQUEST, disclosures, now).await?;
         let args = RecordPaymentRequestHalfArgs {
             p_id: &p_id,
@@ -350,9 +366,15 @@ pub(crate) async fn file_payment_ack_card<H: AppHost>(
         }
     };
 
-    let is_repeat =
-        claim_card_record(host, conversation, rec_id, &row.message_id, row.direction, already_held)
-            .await?;
+    let is_repeat = app_cards::claim_card_record(
+        host,
+        conversation,
+        rec_id,
+        &row.message_id,
+        row.direction == Direction::Outgoing,
+        already_held,
+    )
+    .await?;
 
     if let Some(rec_id) = v.record_id.as_deref() {
         disclosures::store(host, rec_id, RECORD_PAYMENT_ACKNOWLEDGEMENT, disclosures, now).await?;
@@ -443,11 +465,16 @@ struct FulfilmentStoreArgs<'a> {
     now: u64,
 }
 
+enum FulfilmentClaim {
+    Ready,
+    Refused(&'static str),
+}
+
 async fn store_fulfilment_record<H: AppHost>(
     host: &H,
     row: &mut CardRow,
     args: FulfilmentStoreArgs<'_>,
-) -> Result<Option<&'static str>, String> {
+) -> Result<FulfilmentClaim, String> {
     let f_id = fulfilment_id(&args.p.agreement, &args.p.commitment_id);
     let fulfilments: FulfilmentsRow =
         get_row(host, FULFILMENTS, &f_id).await?.unwrap_or_else(|| FulfilmentsRow {
@@ -462,27 +489,28 @@ async fn store_fulfilment_record<H: AppHost>(
         DealRole::Counterparty => fulfilments.counterparty.as_ref(),
         DealRole::QuoteAuthor => fulfilments.quote_author.as_ref(),
     };
+    let is_own_card = row.direction == Direction::Outgoing;
     if let Some(ex) = existing {
         if ex.record_id != args.rec_id {
-            return Ok(Some("a second receipt from this party"));
+            return Ok(FulfilmentClaim::Refused("a second receipt from this party"));
         }
-        row.repeat = claim_card_record(
+        row.repeat = app_cards::claim_card_record(
             host,
             args.conversation,
             args.rec_id,
             &row.message_id,
-            row.direction,
+            is_own_card,
             true,
         )
         .await?;
-        return Ok(None);
+        return Ok(FulfilmentClaim::Ready);
     }
-    row.repeat = claim_card_record(
+    row.repeat = app_cards::claim_card_record(
         host,
         args.conversation,
         args.rec_id,
         &row.message_id,
-        row.direction,
+        is_own_card,
         false,
     )
     .await?;
@@ -502,7 +530,7 @@ async fn store_fulfilment_record<H: AppHost>(
         },
     )
     .await?;
-    Ok(None)
+    Ok(FulfilmentClaim::Ready)
 }
 
 pub(crate) async fn file_fulfilment_card<H: AppHost>(
@@ -553,8 +581,9 @@ pub(crate) async fn file_fulfilment_card<H: AppHost>(
         conversation,
         now,
     };
-    if let Some(reason) = store_fulfilment_record(host, &mut row, store_args).await? {
-        return refuse_card(host, row, reason).await;
+    match store_fulfilment_record(host, &mut row, store_args).await? {
+        FulfilmentClaim::Ready => {}
+        FulfilmentClaim::Refused(reason) => return refuse_card(host, row, reason).await,
     }
 
     if apply_progress(
@@ -582,7 +611,7 @@ pub(crate) async fn file_fulfilment_card<H: AppHost>(
     row.verified = true;
     row.record_id = Some(rec_id);
     row.data = Some(plain_data);
-    put_card(host, &row).await?;
+    app_cards::store_verified_card(host, &row).await?;
 
     Ok(FileCardResult {
         filed: true,
