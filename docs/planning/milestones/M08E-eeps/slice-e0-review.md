@@ -116,3 +116,44 @@ The owner answered Q1 to Q3 (a) on 2026-12-07. I do not change those answers. My
   *Failure case:* A reader of the obligations doc alone does not learn that E2b must change the dual-build shim and `TestHost`, and the E2b plan misses a caller.
   *Fix:* Keep the details in the E2b line: "`invocation.delivery()` (the WIT, the puller, the dual-build shim's `AppInvocation`, `roym_core::admit::delivery`, and a setter on the shared `TestHost`)". Or say in the sentence under the list that task.md holds the build details.
   *Status:* Closed, 2026-12-07, Claude Opus 5.5. Fixed: the E2b line keeps the `invocation.delivery()` build details (the WIT, the puller, `AppInvocation`, `roym_core::admit::delivery`, the `TestHost` setter). The `rand_core` details stay at change.md:622.
+
+## Plan review round 2 — Claude Sonnet 5.5, 2026-12-07
+
+Plan re-checked at `a97e57f1` (the fix commit of the Opus 5.5 round). I read the full diff of the plan from `bb800b20` to `a97e57f1`, and checked each new statement against `main` and `change.md`. `cargo xtask check-change-docs` passes (15 docs valid). The branch is clean.
+
+**Summary:** P1 to P12 are all verified fixed. 0 blocker, 0 major, 3 minor new (P13 to P15). 3 open.
+
+### P1 to P12: verified
+
+- **P1.** The envelope path is now complete on the `demand.send` side: input `{ eep_id, version, intent_envelope, variant_id }`; verified before signing (signature, signer is the EEP issuer, kind `offer`); `intent_id` and `intent_record` are taken from the envelope, so they cannot disagree; new local code `offering-invalid`. The compare runs in `obligation`, so the version never leaves it. The 64 KiB bound is real (`card.rs:68`, `MAX_PAYLOAD_BYTES`). The `demand.answered` input is not stated (P13).
+- **P2.** E3 now builds `obligation.export` and `.import` with the backup section, `export_started_at_secs` and the `restore:` row. D-E0-9, D-E0-10 and the Q3 answer agree. E4b keeps catch-up after a known restore.
+- **P3.** Header, section 6, 6.9 and exit criterion 8 say the branch changes `Cargo.lock` and `verify` runs every gate.
+- **P4.** "or a quantity" is gone. The limit (a `fixed` price is the price of the whole offering) is written. The Q1 link now points at `as_listed.rs:140`, which is the `commitments` list.
+- **P5.** All three edges are decided. `is_intent_id` (`intent.rs:281`) and the 32-character `[a-z0-9-]` token rule (`MAX_VARIANT_ID_LEN`, `variants.rs:34`; text at `error.rs:131`) exist as the plan says. A null `variant_id` on a version with variants has its own test case. `offering-withdrawn` now covers a want and an unknown id.
+- **P6.** `:579` is in D-E0-4 and the audit table. `:111` becomes "(slice E2a)".
+- **P7.** E4a gains the resolve-after-expiry part of OB-11. E3 has the wallet part of OB-69 and E4b the demand-screen part. Both lists and task.md section 3 agree in the plan's text. S8 checks the spanning rows by eye.
+- **P8.** OQ 9 has an audit row. I confirmed its title already says "offering" on `main` (`change.md:1223`), and the plan now says so. OB-22's row text is unchanged.
+- **P9.** The Deviations row (`change.md:1337`) is extended in the audit table. The second meaning of `offering-withdrawn` is named.
+- **P10.** The new `grep listing` has two allowed hits. I ran it on today's `change.md`: 20 lines now. Every one is in the audit table or is rewritten by D-E0-1 (`:219`, `:224`) except `:1225`, whose history sentence is the first allowed hit. The IN-1 fact row is added by E0, so it is the second. The per-question script replaces the count.
+- **P11.** Section 9 names `TERMINOLOGY.md:81` and `system-requirements-spec.md:729`, and the link paths resolve.
+- **P12.** The E2b line keeps the build details.
+
+### Findings
+
+- [ ] **P13 — minor.** *Where:* [D-E0-3](slice-e0-implementation-plan.md#L519) ("`obligation` runs the check there"); the audit row for `demand.answered` (plan section 4).
+  *Problem:* P1 asked for the compare to run in `obligation` and for `demand.answered` to take the quote's terms. The plan says what `demand.answered` answers, but not what it receives. The check needs the issuer-given commitments, their hidden `intent_id`, their declared amounts and the agreement's currency, and it needs to know which demand the quote answers. The current Methods row says only "Marks a demand `quoted` when a quote answers it." The "What does not change" list also says only the inputs of `demand.send` and `demand.answered` change, but no text defines the second.
+  *Failure case:* The E4b implementer invents the input. `transaction` passes a whole deal, or only the demand id, and then `obligation` has nothing to compare.
+  *Fix:* In D-E0-3 and the Methods row of `demand.answered`, write the input: the demand `record_id`, and the quote's issuer-given commitments (each with its `intent_id` and declared amount) and the agreement's currency. Say which side reads which field of `DealTerms` (`terms.intent_id` is per deal, `deal.rs:187`).
+  *Status:* Open
+
+- [ ] **P14 — minor.** *Where:* [Step S3](slice-e0-implementation-plan.md#L729) (and S5, S6); [section 4](slice-e0-implementation-plan.md#L414).
+  *Problem:* The step text of S3 names OB-19, "List price is a maximum", the demand record and "The demand" step 1. The audit table has four more places that belong to this change: the Methods rows `:1037` and `:1039`, step 4 `:418`, `offering-withdrawn` `:436`, and the "Rows that grow" row `:825`. An implementer who follows the steps gets them only if they also read section 4 for every step. S2 says "the places of the audit table", but S3 does not.
+  *Failure case:* The implementer finishes S3 as written and leaves the `:825` row or the Methods rows unchanged. The confirm round finds them.
+  *Fix:* Change S3 to "OB-19, "List price is a maximum", the demand record and the other rows of section 4 that name review P1, P4 or P5 (`:418`, `:436`, `:825`, `:1037`, `:1039`)".
+  *Status:* Open
+
+- [ ] **P15 — minor.** *Where:* D-E0-3 ("Rows that grow" text: "bounded by the same one open demand per (EEP, version). Kept."); change.md:825.
+  *Problem:* The row says each demand holds one envelope "bounded by the same one open demand per (EEP, version)". The existing limit is on *open* demands. A closed, declined or quoted demand is kept ("they are the holder's evidence"), so its envelope is kept too. The count of envelopes is the count of all demands ever made, not one per (EEP, version). Each envelope is at most 64 KiB.
+  *Failure case:* A holder makes and loses many demands over a long time. The rows grow by up to 64 KiB each, and the "Rows that grow" table says they are bounded.
+  *Fix:* Say it plainly: one envelope per demand, kept with the demand, at most 64 KiB, and growth is as fast as demands are made (at most one open per (EEP, version) and then at most 7 days apart, OB-47). Or keep only the fields the check needs (the price and variant amounts) in place of the whole envelope, which is smaller but loses the signature. The owner may choose; I prefer to write the cost and keep the envelope, because the signed envelope is the evidence.
+  *Status:* Open
