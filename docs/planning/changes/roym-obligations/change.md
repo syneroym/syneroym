@@ -118,8 +118,8 @@ Kinds of test, as in the agreements document:
 | OB-10 | An EEP version still verifies after the delegated key that signed it has expired, when it was signed inside the certificate's window (VX-21). | Unit. |
 | OB-11 | An EEP whose `expires_at_secs` has passed still verifies as a record, and shows `expired`. The issuer's node refuses a claim or a split of it, and declines a demand that reached it after the expiry with code `eep-expired`. A demand that reached it (or its mailbox) before the expiry must still be answered by its `answer_by_secs`. A claim taken before the expiry still resolves after it. | Service with a controllable clock. |
 | **Issue** | | |
-| OB-12 | **One node only.** The issuer's node refuses to sign a quote or an acceptance that makes it the giver of an `eep-issue` commitment while it has no active listing (VX-13, AG-24). | Service, on the issuer's node. |
-| OB-13 | **One node only.** The issuer's node refuses an `eep-issue` commitment whose currency does not appear in one of its active listings (VX-14, AG-25). The integer and value rules are OB-37, and what the receiving node shows is OB-38. | Service, on the issuer's node. |
+| OB-12 | **One node only.** The issuer's node refuses to sign a quote or an acceptance that makes it the giver of an `eep-issue` commitment while it has no active offering (VX-13, AG-24). (Changed in E0: intent names.) | Service, on the issuer's node. |
+| OB-13 | **One node only.** The issuer's node refuses an `eep-issue` commitment whose currency does not appear in one of its active offerings (VX-14, AG-25). The integer and value rules are OB-37, and what the receiving node shows is OB-38. (Changed in E0: intent names.) | Service, on the issuer's node. |
 | OB-14 | When an agreement with an `eep-issue` commitment forms, the issuer's node signs version 1 with no action by the person, and sends it as an `eep` card. The node that files the card first calls `obligation.receive`, and moves the commitment only when `obligation` accepts the version. The writer moves the commitment to `issued` only when it holds a version 1 whose id, issuer, holder, currency, face value and life (`expires_at_secs` minus `issued_at_secs`) match the commitment. A version that does not match is kept as evidence, and the commitment does not move. A card that `obligation.issue` is given after a restore is checked the same way before it is stored. | Two-node; service for the mismatch cases. |
 | OB-15 | The holder's node signs an acknowledgement of each version that names it as holder, once, and sends it to the issuer's obligation address. The issuer stores it. A repeat is a no-op. | Two-node. |
 | OB-16 | The transition tables of `eep-issue` and `eep-return` in [Commitments](#commitments) hold for every (state, event) pair (AG-6 for the EEP kinds). | Unit. |
@@ -152,7 +152,7 @@ Kinds of test, as in the agreements document:
 | OB-36 | The card table has the `eep` card. The Hub renders it in the conversation with the sentence, the face value and the version. | Unit; Hub. |
 | **Added in review round 1** | | |
 | OB-37 | Every node refuses an `eep` commitment whose face value is not an integer from 1 to 10^15, differs from its declared value, or whose EEP currency differs from `terms.currency`, and an `eep-issue` whose `expires_in_secs` is not from 7 days to 5 years. | Unit for the validator. |
-| OB-38 | The receiving node shows the listing rule of OB-12 and OB-13 as "not checked" unless it found an active listing of the issuer, in that currency, that is valid now. | Service, on the receiving node. |
+| OB-38 | The receiving node shows the offering rule of OB-12 and OB-13 as "not checked" unless it found an active offering of the issuer, in that currency, that is valid now. (Changed in E0: intent names.) | Service, on the receiving node. |
 | OB-39 | When the issuer is the counterparty and the writer's countersigned half reaches it after the quote's expiry, `claim-confirm` keeps the version locked: it confirms the claim, or takes a new round when the old one was freed and no other claim took the version. When another claim took it, the issuer's node sends a `commitment-failure` with `eep-claimed`, and the writer marks the `eep-return` `failed`. | Service with a controllable clock: accept, move past the quote expiry, file the countersign, confirm; and the same with a second claim in between. |
 | OB-40 | When the writer's snapshots stop, the issuer's node still resolves a confirmed claim: at the issuer's own computed track end of the `eep-return` plus `ISSUER_TICK_GRACE_SECS`, it resolves from its own view of the commitments it gives. | Service with a controllable clock: the writer stops after `agreed`. |
 | OB-41 | `agreement.cancel` is refused with `eep-return-to-counterparty` when the counterparty receives an `eep-return` and gives no commitment other than `eep-return` commitments (open question 18, decided 2026-11-26). This covers a two-way set-off, where the counterparty also gives an `eep-return`. When the counterparty also gives another kind of commitment, cancel is allowed while every commitment is `promised`, and the claim is released. | Service, all three cases (one-way set-off, two-way set-off, a non-empty G); two-node race of a one-way set-off and a cancel. |
@@ -237,7 +237,7 @@ These facts were checked on `main` at `c0aac765` (2026-12-07); first checked at 
 
 - **A new service, `obligation`**, in the Roym SynApp, on every participant's node. It is deployed `public`, because only a public service can have a mailbox (service mailbox change, `D-C3-4`). The operator chooses its mailbox at deploy, as for any public service (service mailbox change, K-3). A mailbox is not required (open question 13, reversed by the owner on 2026-11-26): a deploy without one succeeds with a warning (see [An issuer or holder with no mailbox](#an-issuer-or-holder-with-no-mailbox)).
 - `obligation` holds `CallTarget::Service`, because it calls the `obligation` service of a node it may never have met. Today `directory` is the only Roym service that does.
-- `obligation` depends on `catalog` (to check that the issuer has an active listing). `transaction` and `web` gain a dependency on `obligation`. `obligation` never calls `transaction`, so there is no cycle. This matches the agreements document: only `transaction` calls `obligation`, never the other way.
+- `obligation` depends on `catalog` (to check that the issuer has an active offering). `transaction` and `web` gain a dependency on `obligation`. `obligation` never calls `transaction`, so there is no cycle. This matches the agreements document: only `transaction` calls `obligation`, never the other way.
 - `obligation` has a wake every 60 seconds (`obligation.drive`) to send queued records and to release lapsed claims. It uses the same wake mechanism as `transaction.drive` ([ADR-0031](../../../decisions/0031-node-local-wake.md)).
 
 **Two channels, one writer.**
@@ -399,8 +399,8 @@ The overview's `returned` state is dropped. The claim, taken when the agreement 
 
 ### Issue
 
-1. **At signing.** When this node will be the giver of an `eep-issue` commitment, it calls `obligation.can-issue { currency }` before it signs the quote (as quote author) or its acceptance (as counterparty). `can-issue` answers `no-active-listing` when the person has no active listing in its own `catalog`, and `currency-not-offered` when no active listing is priced in that currency. The signing is then refused with that code (OB-12, OB-13).
-   "Active listing" means a listing with status `active` in the issuer's own catalog. It need not be published to a directory: a stranger may reach it by a direct link, and the node cannot know what other nodes found (open question 9).
+1. **At signing.** When this node will be the giver of an `eep-issue` commitment, it calls `obligation.can-issue { currency }` before it signs the quote (as quote author) or its acceptance (as counterparty). `can-issue` answers `no-active-offering` when the person has no active offering in its own `catalog`, and `currency-not-offered` when no active offering is priced in that currency. The signing is then refused with that code (OB-12, OB-13).
+   "Active offering" means an intent of kind `offer` with status `active` in the issuer's own catalog. It need not be published to a directory: a stranger may reach it by a direct link, and the node cannot know what other nodes found (open question 9).
 2. **At formation.** When the issuer's node sees the agreement formed (the writer after its countersign, the counterparty when it files the countersigned half), its `transaction` calls `obligation.issue`. `obligation` signs version 1 and stores it (see [Write order](#write-order-and-crash-recovery)). No person acts: the person already agreed to the EEP when it signed the agreement (open question 8).
 3. `transaction` sends the version as an `eep` card in the conversation.
 4. The holder's `transaction` files the card and calls `obligation.receive`. `obligation` verifies it, stores it as held, signs an acknowledgement, and queues the acknowledgement for the issuer's obligation address.
@@ -472,7 +472,7 @@ The quote and the demand are both signed, so a price above the list price is vis
 
 The claim is the issuer's lock on the returned version. It is taken at signing time, on the issuer's own node, as the agreements document's reservations are:
 
-- **The issuer is the writer** (the usual redemption: the issuer owns the listing and writes the quote). The claim is part of step 3 of the writer's decision: the writer reserves its own resources, and it also claims each `eep-return` it receives.
+- **The issuer is the writer** (the usual redemption: the issuer owns the offering and writes the quote). The claim is part of step 3 of the writer's decision: the writer reserves its own resources, and it also claims each `eep-return` it receives.
 - **The issuer is the counterparty** (for example in a set-off where the other party wrote the quote). `agreement.accept` claims each `eep-return` this node receives before it signs, in the same place as its own reservations.
 
 So for `eep-return` the **receiver** owns the hold, not the giver. The rule is fixed by the commitment kind, so no record field names the owner. This is the case the agreements document left out ("a case where the receiver owns the reservation is not in v1"). See [Deviations](#deviations).
@@ -1031,7 +1031,7 @@ Every other method is local-only (`-32013` from another node).
 | `obligation.acknowledge` | **yes** | a holder's node | Input `{ acknowledgements: [envelope], versions: [envelope] }`. Stores each acknowledgement of a version or a decline this node wrote. A version the node does not know goes to catch-up. **Why wire:** the acknowledgement must reach the issuer for VX-22, and it may arrive while the issuer is offline. |
 | `obligation.holdings` | **yes** | a holder's node | Input `{ request }`. Queues the latest live versions for that holder. **Why wire:** a holder who lost its data may have no conversation left. |
 | `obligation.deliver` | **yes** | an issuer's node | Input `{ answers: "rec_…" \| null, records: [envelope] }`: EEP versions, declines. Applies the acceptance rule above, verifies each record against the EEP and its issuer, stores it, and acknowledges new versions and declines. **Why wire:** this is how answers to the four methods above come back. |
-| `obligation.can-issue` | no | `transaction` | Input `{ currency }`. Answers `ok`, `no-active-listing` or `currency-not-offered`. |
+| `obligation.can-issue` | no | `transaction` | Input `{ currency }`. Answers `ok`, `no-active-offering` or `currency-not-offered`. |
 | `obligation.issue` | no | `transaction` | Input: agreement, commitment id, holder, currency, face value, expiry, optional found card. Returns version 1. |
 | `obligation.claim`, `.claim-confirm`, `.claim-release` | no | `transaction` | See [The claim](#the-claim). |
 | `obligation.resolve-return` | no | `transaction` | Input: agreement, commitment id, `outcome: close \| reinstate`, optional found card. Returns version v+1. |
@@ -1068,7 +1068,7 @@ Every other method is local-only (`-32013` from another node).
 
 Demands, declines, split requests, acknowledgements and holdings requests are not cards. They travel on the obligation channel, and the Hub shows them on the wallet screen. A quote that answers a demand is an ordinary `quote` card.
 
-The agreements document's card table has twelve types once the extensions' `widget` and `widget-answer` land (ten in `CARD_TYPES` today). With `eep` it has thirteen.
+The agreements document's card table has ten types, in `CARD_TYPES`. Widgets and widget answers are chat messages, not cards. With `eep` it has eleven.
 
 **The wallet screen** is a new Hub screen with two lists: "EEPs I hold" and "EEPs I issued". Each row shows the issuer or holder, the face value, the expiry, the state and the sentence. A held EEP offers "Ask to redeem", "Ask to split" and "Request my EEPs again". An issued EEP shows its demands and acknowledgements. The screen also holds the per-issuer limits, the stated total, and the open demands to answer. It shows no yield, no price history and no ranking of issuers.
 
@@ -1227,7 +1227,7 @@ Each has a recommendation and a reason. The owner decides.
    Reason: the person agreed to the EEP when it signed the agreement. A second step would only let an issuer agree and then not issue (principle 13: the least ceremony).
 
 9. **What "has a published offering" means for VX-13.** (New.)
-   Recommendation: an active listing in the issuer's own catalog, published to a directory or not.
+   Recommendation: an active offering in the issuer's own catalog, published to a directory or not.
    Reason: the issuer's node can check it alone and at once. A stranger may reach an offering by a direct link, and the node cannot know what other nodes found. Since M08D a listing is an intent of kind `offer`, and the rule applies to an active offering in the issuer's own `catalog`.
 
 10. **Partial redemption by a change EEP, not by a split.** (New.)
@@ -1303,13 +1303,13 @@ Each row is a rule of the overview or the agreements document that this design c
 - **Overview, mailbox change: the `stored` receipt signs "deposit id, destination, message hash and time".** The mailbox cannot know the message hash, which is computed from the plaintext. It signs the hash of the sealed bytes instead, plus the mailbox DID and the time-to-live.
 - **Overview, revocations: "today a revoked signing key fails every record it ever signed".** True only for a caller that passes a revocation source. No Roym caller does today, so today no Roym record is checked against revocations at all. M08E wires it into `obligation` only (open question 12).
 - **Overview, channel table: EEP traffic between a holder and an issuer uses the obligation methods.** EEP versions made inside an agreement travel as `eep` cards in that agreement's conversation. Everything else uses the obligation methods.
-- **Overview, VX-13: "a participant with no published offering cannot issue".** "Published" means an active listing in the issuer's own catalog (open question 9).
+- **Overview, VX-13: "a participant with no published offering cannot issue".** "Published" means an active offering in the issuer's own catalog (open question 9).
 - **Overview, "after expiry the issuer may delete its records".** No node deletes EEP records in M08E. Pruning is a backlog item.
 - **Agreements, "Who reserves": the giver owns its reservation; a receiver-owned hold is not in v1.** For `eep-return` the receiver (the issuer) owns the claim. The kind fixes it, so no `reserved_by` field is added.
 - **Agreements, the writer's decision, step 3, and AG-15: reserve each resource this node gives.** Also claim each `eep-return` this node receives.
 - **Agreements, `Answers`: `enquiry` or `want`.** Adds `{ kind: "demand", record_id }`.
 - **Agreements, open point: must an EEP's currency equal the agreement's currency?** Yes, and its face value equals its declared value (open question 4).
-- **Agreements, the card table grows to twelve.** It grows to thirteen, with `eep`.
+- **Agreements, the card table has ten types.** It grows to eleven, with `eep`.
 
 Added in review round 1:
 
@@ -1340,9 +1340,9 @@ Added in review round 3:
 - **Agreements, the track window.** `eep-return` ends at the latest track end of the issuer's other commitments plus a 7-day resolution window, and its `tick` moves it only when no version is held.
 - **Agreements, the writer as the only source of final states.** The issuer's node, as a last resort, resolves its own claim at the `eep-return`'s track end (which holds `RESOLUTION_WINDOW_SECS`) plus `ISSUER_TICK_GRACE_SECS`, from its own view.
 - **Agreements, cancellation: "only the quote author, and only while no commitment has moved".** Also refused when the counterparty receives an `eep-return` and gives no commitment other than `eep-return` commitments (open question 18, decided 2026-11-26; narrowed in round 2).
-- **Agreements, the reason-code table.** Adds `eep-unknown`, `version-unknown`, `version-superseded`, `not-holder`, `eep-closed`, `eep-expired`, `eep-claimed`, `eep-terms-mismatch`, `eep-not-held`, `demand-late`, `demand-open`, `split-limit`, `cause-not-supported` and `eep-return-to-counterparty`.
+- **Agreements, the reason-code table.** Adds `eep-unknown`, `version-unknown`, `version-superseded`, `not-holder`, `eep-closed`, `eep-expired`, `eep-claimed`, `eep-terms-mismatch`, `eep-not-held`, `demand-late`, `demand-open`, `split-limit`, `cause-not-supported`, `eep-return-to-counterparty`, `no-active-offering` and `currency-not-offered`. `offering-withdrawn` is already an agreements code (a `deal-decline` of an as-listed enquiry); this document also uses it as an `eep-decline` code for a demand, and the table names both uses.
 - **Agreements, AG-24 and AG-25 as one row each.** Split into OB-12, OB-13, OB-37 and OB-38, so each rule can fail on its own.
-- **Agreements, `admit`: `directory` is the only Roym service with a wire table.** `obligation` is the second, and the first whose every entry is `VerifiedOnly`.
+- **Agreements, `admit`: `directory` is the only Roym service with a wire table.** `catalog` has had one since M08D. `obligation` is the third, and the first whose every entry is `VerifiedOnly`.
 
 Added by the owner's decisions, 2026-11-26:
 
