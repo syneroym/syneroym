@@ -1,0 +1,21 @@
+# M08E status
+
+*Reader: developers who build this sub-milestone.*
+
+The plan and the slice order are in [task.md](task.md). This file records what is done, with evidence, and which tool did each step of each slice.
+
+**Step** is one of: Not started, Plan written, Plan reviewed, Implemented, Code reviewed, Fixes done, Merged. "—" means the step has not happened yet.
+
+| Slice | Step | Plan by | Plan review by | Implemented by | Code review by | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| E0 | Not started | — | — | — | — | Docs only. The [obligations change doc](../../changes/roym-obligations/change.md) draft exists from before this milestone: written by Claude Opus 5.5 and reviewed by Claude Sonnet 5.5 in 8 rounds, P1 to P48 closed ([review.md](../../changes/roym-obligations/review.md)), merged in [PR #385](https://github.com/syneroym/syneroym/pull/385). E0 is its refresh: the names M08D changed and the open questions in [task.md](task.md), section 6. |
+| E1 | Not started | — | — | — | — | — |
+| E2a | Not started | — | — | — | — | — |
+| E2b | Not started | — | — | — | — | — |
+| E3 | Not started | — | — | — | — | — |
+| E4a | Not started | — | — | — | — | — |
+| E4b | Not started | — | — | — | — | — |
+| E4c | Not started | — | — | — | — | — |
+| E5 | Not started | — | — | — | — | — |
+
+**Milestone start (2026-12-07, Claude Opus 5.5):** `task.md` refreshed against `main` at `02b2f449`, and this file created. The owner's four questions in [task.md](task.md), section 6, are open.
