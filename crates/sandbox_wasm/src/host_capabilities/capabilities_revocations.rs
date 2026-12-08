@@ -43,6 +43,6 @@ fn revoked_key_out(entry: RevokedKey) -> WitRevokedKey {
 fn reason_out(reason: RevocationReason) -> WitRevocationReason {
     match reason {
         RevocationReason::Retired => WitRevocationReason::Retired,
-        syneroym_signed_record::RevocationReason::Compromised => WitRevocationReason::Compromised,
+        RevocationReason::Compromised => WitRevocationReason::Compromised,
     }
 }

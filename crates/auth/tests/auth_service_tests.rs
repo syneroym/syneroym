@@ -155,6 +155,37 @@ async fn delegated_key_login_flow_and_refusals() {
     assert_eq!(err.0, 401);
     assert_eq!(err.1, "delegated key is in master revoked_keys list");
 
+    // 7b. The same key, listed by its hex public key, is refused too.
+    let hex_resolver = Arc::new(MockAnchorResolver {
+        resolvable: true,
+        revoked: vec![
+            RevokedKey::new(
+                hex::encode(temp_id.public_key().as_bytes()),
+                9_999_999_999,
+                9_999_999_999,
+                RevocationReason::Compromised,
+            )
+            .unwrap(),
+        ],
+    });
+    let auth_id_hex = Identity::generate().unwrap();
+    let hex_service = AuthService::new(auth_id_hex, node_did.clone(), 3600, 60, None, hex_resolver);
+    let ch_hex = hex_service.issue_challenge(None);
+    let sig_hex = temp_id
+        .sign_json(&gateway_session_assertion(&node_did, &ch_hex.nonce, &master_did))
+        .unwrap();
+    let err = hex_service
+        .login_delegated_key(&DelegatedKeyLoginParams {
+            temp_did: temp_did.clone(),
+            delegation: delegation.clone(),
+            nonce: ch_hex.nonce,
+            signature: sig_hex,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(err.0, 401);
+    assert_eq!(err.1, "delegated key is in master revoked_keys list");
+
     // 8. Expired delegation refused
     let ch4 = service.issue_challenge(None);
     let mut expired_delegation = DelegationCertificate::issue(

@@ -69,14 +69,16 @@ async fn revoke_key_e2e_refuses_caller_and_republish_anchor_keeps_revocations() 
     );
     let _ = client1.shutdown().await;
 
-    // 5. Call roymctl revoke_key as a compromise, effective an hour ago.
-    let revoked_at_secs = now_secs();
+    // 5. Call roymctl revoke_key as a compromise, effective at a fixed past time.
+    const EFFECTIVE_FROM_SECS: u64 = 1_700_000_000;
+    let before_secs = now_secs();
     let revocation = Revocation {
         reason: RevocationReason::Compromised,
-        effective_from_secs: Some(revoked_at_secs - 3_600),
+        effective_from_secs: Some(EFFECTIVE_FROM_SECS),
     };
     identity::revoke_key(&reg_client, temp_dir.path(), master_name, &temp_did, &revocation, false)
         .await?;
+    let after_secs = now_secs();
 
     // 6. A new client with the same key and certificate now fails with
     //    JsonRpcError.code == -32097!
@@ -108,7 +110,14 @@ async fn revoke_key_e2e_refuses_caller_and_republish_anchor_keeps_revocations() 
         .find(|entry| entry.key == temp_did)
         .expect("republish_master_anchor must preserve existing revoked keys");
     assert_eq!(entry.reason, RevocationReason::Compromised);
-    assert_eq!(entry.effective_from_secs, revoked_at_secs - 3_600);
+    assert_eq!(entry.effective_from_secs, EFFECTIVE_FROM_SECS);
+    assert!(
+        (before_secs..=after_secs).contains(&entry.revoked_at_secs),
+        "revoked_at_secs {} must lie between {} and {}",
+        entry.revoked_at_secs,
+        before_secs,
+        after_secs
+    );
 
     // And verify the revoked key is STILL refused after republish!
     let mut client3 = SyneroymClient::new_with_identity(

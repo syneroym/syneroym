@@ -132,6 +132,22 @@ async fn a_failure_is_cached_and_retried_after_its_ttl() {
 }
 
 #[tokio::test]
+async fn a_failure_is_cached_for_its_nonzero_ttl() {
+    let resolver = FakeResolver::failing();
+    let reader = reader(
+        resolver.clone(),
+        Duration::from_secs(1),
+        Duration::from_secs(300),
+        Duration::from_secs(60),
+        MAX_CACHED,
+    );
+    let master = master();
+    assert!(reader.read(&master).await.is_err());
+    assert!(reader.read(&master).await.is_err());
+    assert_eq!(resolver.calls(), 1);
+}
+
+#[tokio::test]
 async fn a_resolver_that_never_answers_gives_unreadable_after_the_timeout() {
     let resolver = Arc::new(FakeResolver {
         calls: AtomicUsize::new(0),

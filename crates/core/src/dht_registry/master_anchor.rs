@@ -203,13 +203,13 @@ impl SignedMasterAnchor {
     /// carried alongside is byte-for-byte the one inside the packet, and that
     /// payload's timestamp is the packet's.
     ///
-    /// For a master reading back its own anchor to re-sign it. Freshness is
-    /// a consumer's question -- "is this revocation list current enough to
-    /// act on" -- and applying it here would make a late refresh silently
+    /// Two callers use this. A master reading back its own anchor to re-sign
+    /// it must not apply freshness, because a late refresh would silently
     /// publish an empty payload over a stale but perfectly authentic one.
-    ///
-    /// **Never consume an anchor through this.** Revocation checks use
-    /// `verify`.
+    /// A record verifier may also read an anchor of any signed age through
+    /// it: a published revocation stays true, and the verifier applies the
+    /// 24-hour rule only to its "not listed" answer. A key that is in use now
+    /// must use `verify`, which keeps the bound.
     pub fn verify_signature(&self) -> Result<(), anyhow::Error> {
         let pubkey = substrate::resolve_did_key(&self.master_id)
             .map_err(|e| anyhow::anyhow!("Failed to parse public key from master_id DID: {e}"))?;

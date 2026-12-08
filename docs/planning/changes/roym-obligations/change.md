@@ -741,9 +741,10 @@ RevokedKey {
 - A lost device with no sign of misuse is `compromised`. Two reasons give two behaviours. More reasons would add none (open question 11).
 - `effective_from_secs` cannot be after `revoked_at_secs`. A revocation into the future would let a key keep signing.
 - The master anchor is a pkarr DNS record, which is small. Each entry holds
-  about 90 bytes in its array form. The measured limit is at most 7 entries in
-  the longest form (a `compromised` entry with 10-digit times and a 64-character
-  hex key), and fewer with a `revoke_list_registry` link. `revoke_key` refuses
+  about 90 bytes in its array form. The measured limit is 7 entries in the
+  longest form (a `compromised` entry with 10-digit times and a 64-character
+  hex key), with or without a 45-character `revoke_list_registry` link; a
+  longer link reduces the count. `revoke_key` refuses
   a new key past the limit with a clear error. A smaller anchor and a full list
   behind an API come with the Hub key-revoke screen (backlog).
 
