@@ -10,7 +10,7 @@ This is round 1, so there are no earlier items to re-check.
 
 **Change docs.** The prompt lists `roym-obligations`, `roym-value-exchange` and `service-mailbox`. [task.md](task.md) names exactly these three for E2a ("Change docs: roym-obligations, roym-value-exchange (VX-49), service-mailbox (Deviations)"). Nothing is missing. The split is right: OB-5, OB-6, OB-55 and OB-56 and the design of the signed receipt (change.md:608-682) belong to the obligations doc, VX-49 to the overview, and the service mailbox doc gets only the pointer row of Q4 (b). The `Countersign` hand-off from E1 is not in the list yet (P7).
 
-**Summary:** 0 blocker, 1 major, 9 minor. All 10 are open after this round.
+**Summary:** 0 blocker, 1 major, 9 minor. All 10 were open after this round; fix round 1 (`68630169`, DeepSeek V4.1 Flash) fixed all 10.
 
 ### What was checked and found correct
 
@@ -41,61 +41,61 @@ The owner answered Q1 to Q4 on 2026-12-08. I do not change those answers. My vie
 
 ### Findings
 
-- [ ] **P1 — major.** *Where:* [D-E2a-7](slice-e2a-implementation-plan.md#L862) step 10 and `CheckedDeposit.final_outcome` ([L822-827](slice-e2a-implementation-plan.md#L822)); T7 and T8.
+- [x] **P1 — major.** *Where:* [D-E2a-7](slice-e2a-implementation-plan.md#L862) step 10 and `CheckedDeposit.final_outcome` ([L822-827](slice-e2a-implementation-plan.md#L822)); T7 and T8.
   *Problem:* Step 10 checks a `delivered` (or signed `rejected`) final receipt only with `Receipt::verify_signed`. That function checks the receiver's certificate window and the signature, and nothing about revocation. The live sender path does more: [poll.rs:120-124](../../../../crates/router/src/proxy/mailbox/poll.rs#L120) refuses a receipt whose signing instance key is listed in the receiver master's anchor (`receiver_key_revoked`), and its doc comment says `verify_signed` alone is not enough. The change doc's step 7 says the receipt is "checked as the sender checks one today", so the proof check must do at least that. `check` already gets a `RevocationSource`, but it uses it only for the sender key.
   *Failure case:* Alice revokes her instance key as `compromised`. The thief signs a `delivered` receipt for a demand that Alice's node never collected, and a holder who works with the thief shows the proof. The check gives `final_outcome: Some(Delivered)`, and E4b reads "the issuer's node received the demand and did not answer", the negative level of the "No answer" table. The revocation that should void the receipt has no effect. The output also carries no key, so E4b cannot repair this later without reading the receipt again.
   *Fix:* In step 10, read the receipt's signing key (`Delivered { proof, .. }` or `Rejected { proof: Some(proof), .. }`, `proof.receiver_certificate.temporary_did`) and ask `revocations.check_key(destination, that key)`. `NotListed` or `Unknown`: keep the outcome, and put the status in `CheckedDeposit` (a new field `final_key_status: RevocationStatus`) so E4b can show "revocation not checked". `Listed(retired)`: keep the outcome when the receipt's `at_secs` is before `entry.effective_from()`, else `None`. `Listed(compromised)`: `None`, because the receipt time is written by the receiver and no third-party time exists for it. Keep the sender-key rule (D-E2a-8) unchanged. Add cases to T8: a final receipt signed by a `retired` key before and after its effective time, by a `compromised` key, by an unlisted key, and with a stale anchor (`Unknown`). Say in section 2.3 that this is the one place where the proof check does more than change.md:676.
-  *Status:* Open.
+  *Status:* Fixed (68630169). Step 10 now runs D-E2a-9: `CheckedFinal` carries the outcome and its key status, a `retired` key counts before its effective time, a `compromised` key never does, and an unlisted or stale anchor keeps the outcome with `Good` or `Unknown`. T7 and T8 carry the cases, and section 2.3 records the difference.
 
-- [ ] **P2 — minor.** *Where:* [`ReceiverMailbox`](slice-e2a-implementation-plan.md#L793) (`signed_at_secs`, `not_after_secs`) and the check at step 5.
+- [x] **P2 — minor.** *Where:* [`ReceiverMailbox`](slice-e2a-implementation-plan.md#L793) (`signed_at_secs`, `not_after_secs`) and the check at step 5.
   *Problem:* The two fields come from the same record but have different units in the code. `EndpointInfo.not_after` is Unix seconds. The signed time is the pkarr packet timestamp, in **microseconds**: `CheckedRecord` keeps `timestamp.as_u64()` as it is ([record.rs:55](../../../../crates/mailbox/src/record.rs#L55)), and the E1 reader divides by 1,000,000 ([revocation_reader.rs:95](../../../../crates/core/src/dht_registry/revocation_reader.rs#L95)). The plan names the field `signed_at_secs` and says only "the record's signed time".
   *Failure case:* The E4b caller copies the packet timestamp into `signed_at_secs` without the division. Every proof then has `signed_at_secs > T + 24 h` and is refused with `OutsideRecord`. This fails closed, but it is the first thing the real caller will hit, and the T7 table cannot see it because it passes plain seconds.
   *Fix:* Write in the doc comment of both fields: "Unix seconds. The pkarr timestamp is in microseconds; divide it by 1,000,000 first." Add the same sentence to the E4b bullet in task.md (S6).
-  *Status:* Open.
+  *Status:* Fixed (68630169). `signed_at_secs` says the pkarr timestamp is in microseconds and must be divided by 1,000,000; `not_after_secs` says it is already Unix seconds; S6 adds the same note to the E4b bullet.
 
-- [ ] **P3 — minor.** *Where:* [D-E2a-6](slice-e2a-implementation-plan.md#L731) (the list of changed callers); section 7.3 ("every caller … from a `grep`").
+- [x] **P3 — minor.** *Where:* [D-E2a-6](slice-e2a-implementation-plan.md#L731) (the list of changed callers); section 7.3 ("every caller … from a `grep`").
   *Problem:* The list misses two callers of `MailboxStore::open` with the old three arguments: [settled_paths.rs:58](../../../../crates/mailbox/src/store/tests/settled_paths.rs#L58) and [:66](../../../../crates/mailbox/src/store/tests/settled_paths.rs#L66) (`MailboxStore::open(&path, limits_with_cap(10), None)`). The list names `settled_receipts.rs:194`, `:206` and `plaintext.rs:23` but not this file. The other `#[cfg(test)]` callers (`lease_limits.rs:21`, `worker/tests.rs:19`, `test_support.rs:191`) keep their signature, so they are right to be left out.
   *Failure case:* The implementer follows the list, and S4 stops on a compile error in a test file the plan never named. This is the "caller of a changed signature missed" kind of finding (E1 P6), in a plan that says it avoids that kind (7.3).
   *Fix:* Add `crates/mailbox/src/store/tests/settled_paths.rs:58`, `:66` to the list. Write the grep the list came from into the plan: `grep -rn -e "MailboxStore::open(" -e "MailboxService::open(" -e "init_mailbox(" crates apps xtask --include='*.rs'`.
-  *Status:* Open.
+  *Status:* Fixed (68630169). Both callers are in D-E2a-6, the grep is written there, and S0 runs it again.
 
-- [ ] **P4 — minor.** *Where:* [Section 9](slice-e2a-implementation-plan.md#L1138) ("its `living-docs-touched` and `demo` lists are filled at E5") and S6.
+- [x] **P4 — minor.** *Where:* [Section 9](slice-e2a-implementation-plan.md#L1138) ("its `living-docs-touched` and `demo` lists are filled at E5") and S6.
   *Problem:* The obligations doc says the opposite in its first Deviations row: "Each later slice replaces the `none` entries with what it changed." E1 did that (the front matter now lists the architecture doc, the requirements, the developer guide and the backlog, and a `demo:` line for the `revoke-key` option). The value exchange doc has the same shape. The plan does not say which entries E2a adds.
   *Failure case:* E2a edits `system-architecture.md` and `system-requirements-spec.md` (section 9). The obligations doc already lists both, but its `demo:` list has a line that names only the `revoke-key` option, and nothing says that E2a changes no screen. At E5 the close-out then has no record of E2a's part, and the two docs disagree with their own rule.
   *Fix:* In S6 and section 9, say: both docs keep `status: draft`; confirm that `living-docs-touched` names the two living docs E2a changes (add any missing one); add one `demo:` line for E2a to the obligations doc, `- none: no screen, command or working path a viewer can see changes (the mailbox signs a receipt that no screen shows)`. Delete the sentence that moves this to E5.
-  *Status:* Open.
+  *Status:* Fixed (68630169). S6 and section 9 keep both docs `draft`, confirm the two living docs, and add the E2a `demo:` line; the E5 sentence is gone.
 
-- [ ] **P5 — minor.** *Where:* [Section 7.2](slice-e2a-implementation-plan.md#L1056) (the last check) and [S7](slice-e2a-implementation-plan.md#L1018).
+- [x] **P5 — minor.** *Where:* [Section 7.2](slice-e2a-implementation-plan.md#L1056) (the last check) and [S7](slice-e2a-implementation-plan.md#L1018).
   *Problem:* The check `grep -rnE "\bM08|\bE2a\b|slice|OB-[0-9]|VX-[0-9]"` "prints nothing" is wrong. The word `slice` has no word boundary, so it matches `as_slice` (the plan's own `Plaintext::as_slice`, `SealedBytes::as_slice`) and every comment that says "slice of bytes". Over `crates/mailbox_format/src` and `crates/mailbox/src` the pattern finds 15 lines today, before any E2a change. The repository has the real gate: `python3 .github/scripts/check-planning-refs.py`, which CI runs ([ci.yml:56](../../../../.github/workflows/ci.yml#L56)). It also finds design ids (`D-C4-20`), task ids and "review round N", which the plan's pattern does not. S7 names neither this gate nor the ratchets (duplication percent, file-length baselines), although "Mandatory Ratchet Update" says the gates fail when a number gets better.
   *Failure case:* The implementer runs the check, sees 15 lines, and either removes real uses of `as_slice` or decides that the check is noise and skips it. A real citation such as `D-E2a-7` in a comment then reaches CI.
   *Fix:* Replace the check with `python3 .github/scripts/check-planning-refs.py` (exit 0). In S7, add: run it; and "if `check-duplication` or `check-file-lengths` names a new baseline, record it in the same change". The E1 plan has the same pattern in its 7.2, but E1 is merged, so only this plan changes.
-  *Status:* Open.
+  *Status:* Fixed (68630169). Section 7.2 uses `python3 .github/scripts/check-planning-refs.py`, and S7 names it and the ratchets.
 
-- [ ] **P6 — minor.** *Where:* [Section 3.1](slice-e2a-implementation-plan.md#L390) (OB-5 row) and S6 ("OB-5's … test cells name their test files").
+- [x] **P6 — minor.** *Where:* [Section 3.1](slice-e2a-implementation-plan.md#L390) (OB-5 row) and S6 ("OB-5's … test cells name their test files").
   *Problem:* The OB-5 row of the obligations doc ([change.md:117](../../changes/roym-obligations/change.md#L117)) lists "domain, mailbox DID, destination, deposit id, the SHA-256 …, the time-to-live and the time" and says `verify_stored` refuses "other sealed bytes, another destination or another mailbox". It has no `sender`. The statement of the same doc (change.md:613-622), its text at :628, the plan's section 3.1 row and T3 all have the `sender`. S6 says only that the test cell names the files.
   *Failure case:* After the slice, the acceptance row reads weaker than the code and the tests. A reader who checks the row finds that "another sender" is tested but not required.
   *Fix:* In S6, change the OB-5 text to add `sender` to the signed list and "another sender" to the refusals, and say so in the Deviations rows ("the statement signs the sender; the OB-5 row now says so").
-  *Status:* Open.
+  *Status:* Fixed (68630169). S6 adds `sender` to OB-5's signed list and "another sender" to its refusals, and section 2.3 records the correction.
 
-- [ ] **P7 — minor.** *Where:* Point 8 ([L335-343](slice-e2a-implementation-plan.md#L335)), section 2.3 and S6's task.md bullet ([L1011-1015](slice-e2a-implementation-plan.md#L1011)).
+- [x] **P7 — minor.** *Where:* Point 8 ([L335-343](slice-e2a-implementation-plan.md#L335)), section 2.3 and S6's task.md bullet ([L1011-1015](slice-e2a-implementation-plan.md#L1011)).
   *Problem:* E1 handed one job to E2a: "No mailbox receipt as a countersign: E2a adds that constructor" ([E1 plan](slice-e1-implementation-plan.md#L1420), section 11, and [L812](slice-e1-implementation-plan.md#L812)). Point 8 moves it to E4b, and that is a good call. But the move is written only in point 8. It is not a Deviations row (2.3), and S6's task.md edit adds OB-55, the record parts of OB-6 and the guest route, not the constructor. Also, the constructor cannot be in `mailbox_format`: the fields of `Countersign` are private ([revocation.rs:248](../../../../crates/signed_record/src/revocation.rs#L248)), so a second constructor must be a new function in `signed_record`, which every Roym guest links. That has a size cost for the Roym components.
   *Failure case:* E4b is planned from task.md, never sees the constructor, and the compromised-key rule has no way to take a deposit proof as a countersign. Or E4b adds it to `signed_record` without a size report.
   *Fix:* Add to S6's task.md edit: the E4b bullet gains "the `Countersign` constructor for a checked deposit proof (it must live in `signed_record`, because the fields are private; report the component sizes)". Add the same line to section 2.3 and to the obligations doc's Tasks line for E4b.
-  *Status:* Open.
+  *Status:* Fixed (68630169). S6's task.md and change-doc edits, section 2.3, section 8 and section 11 name the constructor, its place in `signed_record` and the size report; point 8 gives the reason.
 
-- [ ] **P8 — minor.** *Where:* [D-E2a-2](slice-e2a-implementation-plan.md#L468) and the known-answer test T2 (a), (d).
+- [x] **P8 — minor.** *Where:* [D-E2a-2](slice-e2a-implementation-plan.md#L468) and the known-answer test T2 (a), (d).
   *Problem:* The sealed bytes of a seeded seal depend on how many bytes `hpke` takes from the generator, in which order. That is inside `hpke` and is not part of its API. A deposit proof is evidence that `obligation` keeps for as long as the EEP lives (the obligations doc allows a life of years). If a later `hpke` release draws the key differently, the known-answer test fails at upgrade time, but every proof already kept stops verifying, with no way to make it verify again.
   *Failure case:* A routine `cargo update` or a bump to `hpke` 0.16 changes the draw. The KAT fails, a developer "fixes" it by re-pinning the new bytes, and all old proofs say `NotStored(BadSignature)`.
   *Fix:* Add two sentences to D-E2a-2: the generator and the way `hpke` draws from it are part of the proof format, a failing known-answer test after an `hpke` change means the new version may not be taken (or the old draw must be kept), and the test's pinned values must never be updated to make it pass. Put one comment line above the `hpke` entry in the root `Cargo.toml` saying the same. Optionally, pin the whole first sealed message (all bytes, not only the hash and `enc`) in the KAT.
-  *Status:* Open.
+  *Status:* Fixed (68630169). D-E2a-2 says the draw is part of the format and that a failing KAT is a stop sign; S2 adds the root `Cargo.toml` comment; T2 (a) pins the whole sealed message.
 
-- [ ] **P9 — minor.** *Where:* [Section 9](slice-e2a-implementation-plan.md#L1128) ("The `receipts` store bullet (line 2147) stays true").
+- [x] **P9 — minor.** *Where:* [Section 9](slice-e2a-implementation-plan.md#L1128) ("The `receipts` store bullet (line 2147) stays true").
   *Problem:* The bullet is at [system-architecture.md:2130](../../../system-architecture.md#L2130). Line 2147 is a configuration bullet (`deposits_per_minute_per_sender`). The same section's "Fair eviction" paragraph (:2154) says an evicted message gets "an unsigned `Receipt::Expired`", which stays true, but the paragraph that follows the table must be read once for any sentence that says a `stored` receipt has no signature.
   *Failure case:* The implementer opens line 2147, finds no receipts bullet, and either edits the wrong bullet or concludes that the check is done.
   *Fix:* Change the line to 2130, and add: "read lines 2107-2160 once for any sentence that calls the `stored` receipt unsigned; there is none today".
-  *Status:* Open.
+  *Status:* Fixed (68630169). Section 9 names line 2130 for the receipts bullet and adds the read-once sentence; I checked that no sentence in 2107-2160 calls a `stored` receipt unsigned.
 
-- [ ] **P10 — minor.** *Where:* [T7](slice-e2a-implementation-plan.md#L1039), [T3](slice-e2a-implementation-plan.md#L1035), [T2](slice-e2a-implementation-plan.md#L1034).
+- [x] **P10 — minor.** *Where:* [T7](slice-e2a-implementation-plan.md#L1039), [T3](slice-e2a-implementation-plan.md#L1035), [T2](slice-e2a-implementation-plan.md#L1034).
   *Problem:* The tables miss cases that follow from the design, each one a rule the plan states:
   1. A proof whose `stored_receipt` is a `delivered` or `expired` receipt, or a `stored` with no proof, must give `NotStored(NotStored)` and `NotStored(Unsigned)` through `check`, not only through `verify_stored` (T3).
   2. A valid signed `rejected` final receipt gives `final_outcome: Some(Rejected(code))`. T7 tests only `delivered`, a wrong hash and an unsigned `rejected`. (The backlog row on `from_future` shows that signed rejections have a quirk.)
@@ -105,4 +105,4 @@ The owner answered Q1 to Q4 on 2026-12-08. I do not change those answers. My vie
   6. T4 has no test that a signed receipt survives a reopen of the store (a restart) with the same key.
   *Failure case:* A later change breaks one of these rules and every test stays green.
   *Fix:* Add the six cases to T7 (1 to 5) and T4 (6), and the final-receipt cases of P1 to T8.
-  *Status:* Open.
+  *Status:* Fixed (68630169). T4 has the reopen case; T7 has the five proof cases; T8 has the final-receipt key cases.
