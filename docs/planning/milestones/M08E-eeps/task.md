@@ -36,7 +36,7 @@ The obligations doc is the module doc for this sub-milestone. E0 refreshes it an
 | --- | --- | --- | --- |
 | W1 | **Revocation entry and time rule.** `RevokedKey { key, revoked_at_secs, effective_from_secs, reason }` in the master anchor; `RevocationSource::check_key(master, key)` in `signed_record`; the `retired` and `compromised` rules; the countersign rule. | Every EEP record check (E3 to E4c) | E1 |
 | W2 | **Anchor read for a guest.** One host function that returns the revoked-key entries of a master DID, with a short cache, through the dual-build shim and the shared `TestHost`. | `obligation`'s revocation source (E3) | E1 |
-| W3 | **Signed `stored` receipt and deposit proof.** `StoredStatement`, `MailboxProof`, the seeded random source for `hpke`, `DepositProof`, and `verify_message` in `mailbox_format`. | Acknowledgements (E3), demands and their evidence (E4b) | E2a |
+| W3 | **Signed `stored` receipt and deposit proof.** `StoredStatement`, `MailboxProof`, the seeded random source for `hpke` (through `hpke::rand_core`), `DepositProof`, and `verify_message` in `mailbox_format`. The generic proof has no `binding` field; the caller verifies the receiver record and passes its facts. | Acknowledgements (E3), demands and their evidence (E4b) | E2a |
 | W4 | **Send path for queued calls.** The "deposit first" and "retry until" `enqueue` options, and the deposit status read with `receiver_mailbox`. | `obligation.drive` (E3 on) | E2b |
 | W5 | **Stored time for the receiver.** `invocation.delivery()`: the mailbox and the stored time of a call delivered from a mailbox. | The demand checks `eep-expired` and `demand-late` (E4b) | E2b |
 | W6 | **EEP types in `roym_core`.** `EepPayload` and its `Cause`, the derived EEP id, the five other record types, the `eep` card, the EEP resource and commitment kinds with their transition tables. | E3 to E4c | E3 (record, `eep-issue`, both tables); E4a (`eep-return` on the deal path) |
@@ -111,13 +111,15 @@ Change docs: roym-obligations, roym-value-exchange (VX-22).
 ### E2a — Signed `stored` receipt and deposit proof (M)
 
 - W3. The mailbox signs every `stored` receipt (`StoredStatement`). A repeated deposit returns the same signed receipt.
-- The seeded random source for `hpke`: a small `rand_core` 0.10 generator over HKDF-SHA256 in `mailbox_format`, a direct `rand_core = { version = "0.10", default-features = false }` dependency, and a known-answer test. Sealing from a seed.
+- The seeded random source for `hpke`: a small generator over HKDF-SHA256 in `mailbox_format`, which names the `rand_core` 0.10 traits through `hpke`'s own re-export, and a known-answer test. Sealing from a seed.
 - `DepositProof` and its check, and `verify_message` (the receiver's whole open check as one pure function).
 - No WIT and no router change. The router does not use the seed yet.
-- Criteria: OB-5; OB-6 (unit part); OB-55; OB-56; VX-49.
+- Criteria: OB-5; OB-6 (unit part); OB-56; VX-49. OB-55 and the record parts of OB-6 are E4b's.
 - Demo: none (no screen or command).
 
 Change docs: roym-obligations, roym-value-exchange (VX-49), service-mailbox (Deviations).
+
+**E2a result (2026-12-08):** implemented on `feat/m08e-e2a-signed-stored-receipt`. The mailbox signs every `stored` receipt with its node key, a seeded seal rebuilds the same sealed bytes, and `DepositProof::check` runs the re-seal, the stored receipt, the receiver's open check at the stored time, the call, the sender key and the final receipt's key. Tests: `syneroym-mailbox-format` 122, `syneroym-mailbox` 147, `syneroym-router` 545, `syneroym-core` 214, `mailbox_service_e2e` 7, all passed. The full `mise run verify` is left to CI and the slice close step. The details are in [status.md](status.md) and [slice-e2a-review.md](slice-e2a-review.md).
 
 ### E2b — Send path and stored time (L)
 
@@ -138,6 +140,7 @@ Change docs: roym-obligations, service-mailbox (Deviations).
 - `obligation.export` and `.import` with the backup section, `export_started_at_secs` and the `restore:` row.
 - The Hub: the wallet screen (EEPs issued and held, the standard sentence in English and Hindi, face value, expiry, state, the no-mailbox warning) and the `eep` card in the conversation. The quote form can add an `eep-issue` line.
 - The plan checks the size first. If it finds a clean cut, it splits E3 into E3a (the service and its wire methods) and E3b (issue in `transaction`, the card and the Hub), and records why.
+- The plan checks how a guest verifies a service record (a host function, or pkarr's packet check built for `wasm32-wasip2`), as input to E4b.
 - Criteria: OB-4 (service test), OB-7 to OB-10, OB-11 (the record shows `expired`), OB-12 to OB-16, the version-1 case of OB-22, with a restore of an old backup, OB-31, OB-36 to OB-38, OB-43, OB-48, OB-51 (service test), OB-57, OB-60, OB-64, OB-65, OB-67, the wallet part of OB-69; VX-13, VX-14, VX-21, VX-50; AG-24, AG-25.
 - Demo: story 80 starts (Alice pays part with an EEP she issues; both wallets show it).
 
@@ -159,6 +162,7 @@ Change docs: roym-obligations, roym-value-exchange, roym-agreements (Deviations)
 - The handlers of `demand`, `split` and `holdings`. The automatic checks and coded declines, a person's decline, the quote that answers a demand (`Answers::Demand`), and the "no answer" levels from the deposit status read.
 - Split inside its limits, holdings requests, catch-up after a known restore, and forks.
 - The node-wide junk limit, the per-holder holdings limit, and the cap on coded declines.
+- Under Q2 (a), this slice also builds OB-55, the record parts of OB-6's unit test (the record, binding, version and 24-hour rules), the guest route for step 1 of the deposit proof check, and the `Countersign` constructor for a checked deposit proof (it must live in `signed_record`, because the fields are private; report the component sizes). The pkarr timestamp is in microseconds: divide it by 1,000,000 before passing `signed_at_secs`.
 - The Hub: the demand screen and its states, the decline with an optional reason, and the split request.
 - Criteria: OB-6 (three-node), OB-11 (split refused, demand declined), OB-17 to OB-19, OB-23, OB-25, OB-28 to OB-30, OB-32, OB-33, OB-42, OB-44, OB-47, OB-49, OB-53, OB-54, OB-58, OB-59, OB-68 (two-node), the demand-screen part of OB-69, OB-70; VX-15, VX-16, VX-18, VX-23, VX-24.
 - Demo: story 80 grows (Bob sends a demand while Alice is offline; Alice answers with a quote).

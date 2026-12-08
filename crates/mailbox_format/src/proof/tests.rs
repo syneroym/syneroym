@@ -4,11 +4,13 @@ use syneroym_identity::{
 use syneroym_signed_record::{EmptyRevocations, RevocationSource, RevocationStatus};
 
 use crate::{
-    Deposit, DepositId, DepositProof, DepositProofError, ExpectedCall, MAX_CLOCK_SKEW_SECS,
-    MessageContent, OpenPolicy, OpenedMessage, Plaintext, Receipt, ReceiptError, ReceiverMailbox,
-    Recipient, RejectCode, SealSeed, SealedBytes, Sender, StoredFacts, crypto,
+    CheckedDeposit, DEPOSIT_PROOF_VERSION, Deposit, DepositId, DepositProof, DepositProofError,
+    ExpectedCall, MAX_CLOCK_SKEW_SECS, MessageContent, OpenPolicy, OpenedMessage, Plaintext,
+    Receipt, ReceiptError, ReceiverMailbox, Recipient, RejectCode, SealSeed, SealedBytes, Sender,
+    SignedOutcome, StoredFacts, crypto,
     error::OpenError,
     message::{seal_seeded_with, verify_message},
+    open,
     seed::MAX_PLAINTEXT_BYTES,
     test_support::{CERT_LIFE_SECS, Member, TTL_SECS, common_now, content, seal_between},
 };
@@ -40,7 +42,7 @@ fn build_proof(
     let facts = StoredFacts::for_deposit(mailbox_did, sender_master, &sealed.sealed.deposit);
     let stored_receipt = Receipt::sign_stored(mailbox, &facts, stored_at).unwrap();
     DepositProof {
-        proof_version: crate::DEPOSIT_PROOF_VERSION,
+        proof_version: DEPOSIT_PROOF_VERSION,
         receiver_record: "{}".to_string(),
         destination: sealed.sealed.deposit.destination.clone(),
         sender: sender_master.to_string(),
@@ -127,7 +129,7 @@ impl Fixture {
         &self,
         revocations: &dyn RevocationSource,
         now_secs: u64,
-    ) -> Result<crate::CheckedDeposit, DepositProofError> {
+    ) -> Result<CheckedDeposit, DepositProofError> {
         self.proof.check(self.receiver_mailbox(), self.call(), revocations, now_secs)
     }
 
@@ -298,7 +300,7 @@ fn a_proof_with_the_largest_plaintext_verifies() {
     let facts =
         StoredFacts::for_deposit(&mailbox_did, &sender.service_id(), &sealed.sealed.deposit);
     let proof = DepositProof {
-        proof_version: crate::DEPOSIT_PROOF_VERSION,
+        proof_version: DEPOSIT_PROOF_VERSION,
         receiver_record: "{}".to_string(),
         destination,
         sender: sender.service_id(),
@@ -378,7 +380,7 @@ fn check_with(
     stored_at: u64,
     now: u64,
     revocations: &dyn RevocationSource,
-) -> Result<crate::CheckedDeposit, DepositProofError> {
+) -> Result<CheckedDeposit, DepositProofError> {
     proof.check(
         ReceiverMailbox {
             destination: &proof.destination,
@@ -393,10 +395,7 @@ fn check_with(
     )
 }
 
-fn refused_code(
-    result: Result<crate::CheckedDeposit, DepositProofError>,
-    stored_at: u64,
-) -> RejectCode {
+fn refused_code(result: Result<CheckedDeposit, DepositProofError>, stored_at: u64) -> RejectCode {
     match result {
         Err(DepositProofError::Message(OpenError::Refused(refused))) => refused.code,
         other => panic!("expected a refused message at {stored_at}, got {other:?}"),
@@ -496,7 +495,7 @@ fn a_final_receipt_is_reported_and_a_bad_one_is_ignored() {
     let checked =
         proof.check(f.receiver_mailbox(), f.call(), &EmptyRevocations, f.stored_at).unwrap();
     let final_outcome = checked.final_outcome.unwrap();
-    assert_eq!(final_outcome.outcome, crate::SignedOutcome::Delivered);
+    assert_eq!(final_outcome.outcome, SignedOutcome::Delivered);
     assert_eq!(final_outcome.key_status, RevocationStatus::Unknown);
 
     let signed_rejected = f
@@ -509,14 +508,14 @@ fn a_final_receipt_is_reported_and_a_bad_one_is_ignored() {
         .unwrap();
     assert_eq!(
         checked.final_outcome.unwrap().outcome,
-        crate::SignedOutcome::Rejected(RejectCode::Revoked)
+        SignedOutcome::Rejected(RejectCode::Revoked)
     );
 
     // A delivered receipt for another message, and an unsigned rejection,
     // do not count; the proof itself still passes.
     let (other_sender, other_receiver) = (Member::new(CERT_LIFE_SECS), Member::new(CERT_LIFE_SECS));
     let (other_sealed, _) = seal_between(&other_sender, &other_receiver);
-    let other_opened = crate::open(
+    let other_opened = open(
         &other_receiver.mailbox,
         &other_receiver.service_id(),
         &other_sealed.deposit.deposit_id,

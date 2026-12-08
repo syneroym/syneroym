@@ -4,7 +4,7 @@ use syneroym_mailbox_format::{Deposit, Receipt, StoredFacts, open};
 use crate::{
     record::CheckedRecord,
     store::MailboxStore,
-    test_support::{Member, record, sealed_deposit, small_limits, test_key},
+    test_support::{Member, record, sealed_deposit, small_limits, store_with, test_key},
 };
 
 const NODE_DID: &str = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
@@ -15,7 +15,7 @@ fn facts_of(store: &MailboxStore, sender: &Member, deposit: &Deposit) -> StoredF
 
 #[test]
 fn an_identical_repeat_while_queued_answers_the_same_json() {
-    let store = crate::test_support::store_with(small_limits());
+    let store = store_with(small_limits());
     let sender = Member::new(3600);
     let receiver = Member::new(3600);
     let now = receiver.cert.issued_at_secs + 10;
@@ -68,7 +68,7 @@ fn a_signed_stored_receipt_survives_a_reopen_with_the_same_key() {
 
 #[test]
 fn a_receipt_row_with_broken_json_answers_an_unsigned_stored_receipt() {
-    let store = crate::test_support::store_with(small_limits());
+    let store = store_with(small_limits());
     let sender = Member::new(3600);
     let receiver = Member::new(3600);
     let now = receiver.cert.issued_at_secs + 10;
@@ -94,7 +94,7 @@ fn a_receipt_row_with_broken_json_answers_an_unsigned_stored_receipt() {
 fn a_repeat_after_ack_answers_the_final_receipt_as_before() {
     // The signed `stored` receipt does not outlive delivery: the mailbox
     // replaces it with the receiver's final one.
-    let store = crate::test_support::store_with(small_limits());
+    let store = store_with(small_limits());
     let sender = Member::new(3600);
     let receiver = Member::new(3600);
     let now = receiver.cert.issued_at_secs + 10;

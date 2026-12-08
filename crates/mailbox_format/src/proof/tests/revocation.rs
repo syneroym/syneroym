@@ -3,7 +3,7 @@ use syneroym_signed_record::{
     RevokedKey,
 };
 
-use super::{DAY, Fixture};
+use super::{DAY, DepositProofError, Fixture};
 
 fn entry(key: &str, revoked_at: u64, effective_from: u64, reason: RevocationReason) -> RevokedKey {
     RevokedKey::new(key.to_string(), revoked_at, effective_from, reason).unwrap()
@@ -41,7 +41,7 @@ fn a_retired_sender_key_counts_before_its_effective_time() {
     let set = anchor(RevocationSet::new(now), &f.proof.sender, vec![at], now);
     assert_eq!(
         f.check(&set, f.stored_at),
-        Err(crate::DepositProofError::SenderKeyRetired { effective_from_secs: f.sent_at })
+        Err(DepositProofError::SenderKeyRetired { effective_from_secs: f.sent_at })
     );
 }
 
@@ -58,7 +58,7 @@ fn a_compromised_sender_key_needs_a_stored_time_before_it() {
     let set = anchor(RevocationSet::new(now), &f.proof.sender, vec![at], now);
     assert_eq!(
         f.check(&set, f.stored_at),
-        Err(crate::DepositProofError::SenderKeyCompromised { effective_from_secs: f.stored_at })
+        Err(DepositProofError::SenderKeyCompromised { effective_from_secs: f.stored_at })
     );
 }
 

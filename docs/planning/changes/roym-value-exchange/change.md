@@ -209,7 +209,7 @@ These are overview criteria. Each module change document refines them into tests
 | VX-47 | An exchange shares an aggregate only when it covers at least a minimum number of participants. | |
 | VX-48 | Suggestions for one participant are computed on that participant's node, never on the exchange. | |
 | **Mailbox** | | |
-| VX-49 | The mailbox signs its `stored` receipt, so a holder can prove that a message was deposited for the issuer at a given time. | |
+| VX-49 | The mailbox signs its `stored` receipt, so a holder can prove that a message was deposited for the issuer at a given time. | Unit: `crates/mailbox_format/src/stored/tests.rs`; proof: `crates/mailbox_format/src/proof/tests.rs`; service: `crates/mailbox/src/service/tests/stored.rs`; substrate: `crates/substrate/tests/mailbox_service_e2e.rs`. |
 
 ## Design
 
