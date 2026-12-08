@@ -14,6 +14,7 @@ mod error;
 mod keys;
 mod message;
 mod receipt;
+mod seed;
 
 pub use deposit::{Deposit, DepositId, DepositIdParseError, SealedBytes, SealedBytesParseError};
 pub use error::{DepositError, OpenError, ReceiptError, SealError};
@@ -23,9 +24,10 @@ pub use keys::{KeyParseError, MailboxPublicKey, MailboxSecretKey};
 pub use message::seal_unchecked;
 pub use message::{
     MessageContent, MessageHash, MessageHashParseError, OpenPolicy, OpenedMessage, Recipient,
-    RefusedMessage, Sealed, Sender, SentDeposit, open, seal,
+    RefusedMessage, Sealed, Sender, SentDeposit, open, seal, verify_message,
 };
 pub use receipt::{Receipt, ReceiverProof, RejectCode, SignedOutcome};
+pub use seed::{Plaintext, PlaintextParseError};
 
 /// The HPKE `info` input: domain separation for every sealed message.
 pub const HPKE_INFO: &[u8] = b"syneroym-mailbox-v1";

@@ -19,6 +19,7 @@ use crate::{
     error::{OpenError, ReceiptError, SealError},
     keys::{MailboxPublicKey, MailboxSecretKey},
     receipt::{self, Receipt, RejectCode, SignedOutcome},
+    seed::Plaintext,
 };
 
 /// The call a sender seals. Only the receiver reads it.
@@ -380,20 +381,45 @@ pub fn open(
     policy: OpenPolicy,
     now_secs: u64,
 ) -> Result<OpenedMessage, OpenError> {
-    let inner = decrypt_inner(key, sealed)?;
-    let message = check_signature(inner, own_service_id, deposit_id)?;
-    check_sender(message, policy, now_secs)
+    let plaintext = decrypt_inner(key, sealed)?;
+    check_plaintext(&plaintext, own_service_id, deposit_id, policy, now_secs)
 }
 
-fn decrypt_inner(key: &MailboxSecretKey, sealed: &SealedBytes) -> Result<SealedContent, OpenError> {
+/// The receiver's whole open check on an already decrypted plaintext, run
+/// with `at_secs` as "now" and the open mailbox limits
+/// ([`OpenPolicy::default`]): the sender's signature over `destination` and
+/// `deposit_id`, its certificate at the send time, and the send time against
+/// `at_secs`. A deposit proof runs it at the stored time.
+pub fn verify_message(
+    plaintext: &Plaintext,
+    destination: &str,
+    deposit_id: &DepositId,
+    at_secs: u64,
+) -> Result<OpenedMessage, OpenError> {
+    check_plaintext(plaintext.as_slice(), destination, deposit_id, OpenPolicy::default(), at_secs)
+}
+
+fn decrypt_inner(key: &MailboxSecretKey, sealed: &SealedBytes) -> Result<Vec<u8>, OpenError> {
     if sealed.len() > MAX_SEALED_BYTES {
         return Err(OpenError::TooLarge { bytes: sealed.len(), max: MAX_SEALED_BYTES });
     }
-    let plaintext = crypto::open_with(key.seed(), sealed.as_slice()).map_err(|e| match e {
+    crypto::open_with(key.seed(), sealed.as_slice()).map_err(|e| match e {
         CryptoError::TooShort => OpenError::Malformed("too short".to_string()),
         _ => OpenError::Undecryptable,
-    })?;
-    serde_json::from_slice(&plaintext).map_err(|e| OpenError::Malformed(e.to_string()))
+    })
+}
+
+fn check_plaintext(
+    bytes: &[u8],
+    own_service_id: &str,
+    deposit_id: &DepositId,
+    policy: OpenPolicy,
+    now_secs: u64,
+) -> Result<OpenedMessage, OpenError> {
+    let inner: SealedContent =
+        serde_json::from_slice(bytes).map_err(|e| OpenError::Malformed(e.to_string()))?;
+    let message = check_signature(inner, own_service_id, deposit_id)?;
+    check_sender(message, policy, now_secs)
 }
 
 /// The signature is checked against the certificate's own `temporary_did`.
