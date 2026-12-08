@@ -248,3 +248,45 @@ are fixed by DeepSeek V4.1 Flash on 2026-12-08 (see each item's status).
    *Status:* Fixed (6812232). The three phrases use double quotes.
    `grep -n "'price not checked'"` finds nothing, and
    `grep -n '"price not checked"'` finds the line.
+
+## Code review round 1 — fixes confirmed — Claude Opus 5.5 (Claude Code desktop), 2026-12-08
+
+Checked the fix commits `02cf1f02`..`0fbddb15` against R1 to R7. Every
+item is fixed as written. No new item is open.
+
+- **R1.** Step 4 of "The demand" (change.md:428) now says one `fulfilment`
+  from the issuer at the current amount of the demanded offering, the
+  variant's amount when the demand names one, with the hidden
+  `terms.intent_id` set to the demand's `intent_id`. Nothing in the step
+  says a commitment names an offering any more. OB-19's test column adds the
+  Hub case "the quote form for a demand sets `terms.intent_id`". The
+  Deviations name the change.
+- **R2.** The `eep` entry is now the heading "#### The `eep` entry of an
+  offering or a want" (change.md:411), under "### Issue". Its slug is
+  `the-eep-entry-of-an-offering-or-a-want`, which is what OQ 20's link
+  (change.md:1310) names, and no other heading has that slug. The sentence
+  about `issuer_address` stays in the Issue text above the new heading.
+- **R3.** The verify step (change.md:432) adds the shape of `intent_id` and
+  `variant_id` to the checks, and says a failure gets an error in the direct
+  reply only, before catch-up, with no signed record and no stored demand
+  row, as for `eep-unknown`. This matches `not-holder` and `eep-unknown` in
+  the table below it, and the Deviations give the reason.
+- **R4.** "Rows that grow" (change.md:837) and the E0 map in review.md both
+  say a payload of at most 64 KiB plus its signature and delegation
+  certificate.
+- **R5.** `git diff origin/main...HEAD -- Cargo.lock` shows only the
+  `serde_json` version (1.0.154 → 1.0.157) and its checksum.
+  `data-encoding-macro-internal` uses `syn 3.0.10` again, as on `main`.
+  `cargo metadata --locked` exits 0.
+- **R6.** review.md ends with "Doc review round 9 (E0 confirm)", which points
+  to this file and holds no findings. Plan section 6.10 and exit criterion 7
+  say the confirm round is the slice's code review, so task.md:26 is now
+  true.
+- **R7.** change.md:473 uses double quotes for "Exactly one `fulfilment`",
+  "agree as listed" and "price not checked". No single-quoted Hub label is
+  left in the document.
+
+`cargo xtask check-change-docs` passes. CI for `0fbddb15` was still running
+when this section was written, so it is not yet proof for the fix commits.
+The only code-facing change since the green run at `76a1e2dc` is the lock,
+which now equals `main`'s plus `serde_json`.
