@@ -108,7 +108,7 @@ Kinds of test, as in the agreements document:
 | OB-2 | A record signed with a `retired` key verifies when its `issued_at_secs` is before `effective_from_secs`, and fails from that time on (VX-22). | Unit: a table over (signed before, at, after). |
 | OB-3 | A record signed with a `compromised` key verifies only with a countersign: a record by another identity that names the record's `record_id`, that verifies on its own, whose own key needs no countersign, and whose `issued_at_secs` is before `effective_from_secs`. A countersign by the same master, a countersign dated at or after `effective_from_secs`, and a countersign that itself needs a countersign are each refused (VX-22). | Unit: a table over each case. |
 | OB-4 | `obligation` verifies every EEP record against the issuer's and the holder's current revocations, read from their master anchors. If an anchor cannot be read, the record verifies with revocation status `unknown`, as today, and the Hub shows "revocation not checked". | Service, with a fake anchor reader. |
-| **Prerequisite: the signed `stored` receipt (slice E2)** | | |
+| **Prerequisite: the signed `stored` receipt (slice E2a)** | | |
 | OB-5 | The mailbox signs every `stored` receipt: domain, mailbox DID, destination, deposit id, the SHA-256 of the sealed bytes, the time-to-live and the time. A repeated deposit returns the same signed receipt. `Receipt::verify_stored` refuses a receipt for other sealed bytes, another destination or another mailbox (VX-49). | Unit (`mailbox_format`); service (`mailbox`). |
 | OB-6 | A deposit proof shows that a given demand was the stored message: the verifier re-seals the kept plaintext with the kept seed and the mailbox key in the issuer's signed service record, compares the hash, and runs the receiver's whole open check (signature and sender) at the stored time. It refuses a proof whose plaintext, seed, destination, sender, record, version or demand differs in any byte, and a well-formed message the issuer's router would refuse: a sender certificate that does not verify at the send time (`BadCertificate`), a send time too old or too new for the stored time (`TooOld`, `FromFuture`), another interface or method, or a demand signed more than 24 hours before the stored time. A `delivered` receipt in the proof is checked against the rebuilt statement. | Unit: one valid proof, one changed copy per field, and one proof per refusal reason. Three-node: a demand to an offline issuer, then the proof verifies on a fourth identity's verifier. |
 | **The EEP record** | | |
@@ -118,19 +118,19 @@ Kinds of test, as in the agreements document:
 | OB-10 | An EEP version still verifies after the delegated key that signed it has expired, when it was signed inside the certificate's window (VX-21). | Unit. |
 | OB-11 | An EEP whose `expires_at_secs` has passed still verifies as a record, and shows `expired`. The issuer's node refuses a claim or a split of it, and declines a demand that reached it after the expiry with code `eep-expired`. A demand that reached it (or its mailbox) before the expiry must still be answered by its `answer_by_secs`. A claim taken before the expiry still resolves after it. | Service with a controllable clock. |
 | **Issue** | | |
-| OB-12 | **One node only.** The issuer's node refuses to sign a quote or an acceptance that makes it the giver of an `eep-issue` commitment while it has no active listing (VX-13, AG-24). | Service, on the issuer's node. |
-| OB-13 | **One node only.** The issuer's node refuses an `eep-issue` commitment whose currency does not appear in one of its active listings (VX-14, AG-25). The integer and value rules are OB-37, and what the receiving node shows is OB-38. | Service, on the issuer's node. |
+| OB-12 | **One node only.** The issuer's node refuses to sign a quote or an acceptance that makes it the giver of an `eep-issue` commitment while it has no active offering (VX-13, AG-24). (Changed in E0: intent names.) | Service, on the issuer's node. |
+| OB-13 | **One node only.** The issuer's node refuses an `eep-issue` commitment whose currency does not appear in one of its active offerings (VX-14, AG-25). The integer and value rules are OB-37, and what the receiving node shows is OB-38. (Changed in E0: intent names.) | Service, on the issuer's node. |
 | OB-14 | When an agreement with an `eep-issue` commitment forms, the issuer's node signs version 1 with no action by the person, and sends it as an `eep` card. The node that files the card first calls `obligation.receive`, and moves the commitment only when `obligation` accepts the version. The writer moves the commitment to `issued` only when it holds a version 1 whose id, issuer, holder, currency, face value and life (`expires_at_secs` minus `issued_at_secs`) match the commitment. A version that does not match is kept as evidence, and the commitment does not move. A card that `obligation.issue` is given after a restore is checked the same way before it is stored. | Two-node; service for the mismatch cases. |
 | OB-15 | The holder's node signs an acknowledgement of each version that names it as holder, once, and sends it to the issuer's obligation address. The issuer stores it. A repeat is a no-op. | Two-node. |
 | OB-16 | The transition tables of `eep-issue` and `eep-return` in [Commitments](#commitments) hold for every (state, event) pair (AG-6 for the EEP kinds). | Unit. |
 | **Redemption, decline, no answer** | | |
 | OB-17 | A holder sends a demand to the issuer's obligation address while the issuer is offline and its record names a mailbox. The demand waits in the issuer's mailbox and is handled when the issuer comes back. The holder needs no conversation with the issuer for this (VX-15). An issuer with no mailbox is OB-68. (Changed by the owner's decision on open question 13, 2026-11-26.) | Three-node: the holder's node has no conversation thread with the issuer. |
 | OB-18 | The issuer answers a demand with a quote that names the demand (`answers.kind = "demand"`), or with a signed decline. A decline by the person has an optional reason and no code. The node itself declines with a code, at once, a demand for an EEP that is unknown, expired, closed, claimed, or held at another version, or one signed by someone who is not the holder (VX-16). | Service for each code; two-node for a decline by the person. |
-| OB-19 | The holder's node never accepts a quote that answers a demand on its own. When the demanded listing version has the `fixed` price model in the agreement's currency, and the issuer's declared value for a commitment that names that listing is higher than its price, the Hub shows "above the listed price" before the person signs. It does not block. For every other price model, and for a listing in another currency, the Hub shows "price not checked" (VX-16). | Service, one case per price model and one for another currency; Hub. |
+| OB-19 | The holder's node never accepts a quote that answers a demand on its own. The Hub compares the price only when the quote's hidden `terms.intent_id` is the demanded `intent_id`, the issuer gives exactly one `fulfilment` commitment, and the demanded offering version (`intent_record`) has the `fixed` model with an amount in the agreement's currency. The list price is the amount of the demand's `variant_id` in that version, or the version's `price.amount_minor` when the demand names no variant and the version has no variants. A demand with no `variant_id` for a version that has variants is not checked. The holder's `obligation` runs the check when `transaction` calls `demand.answered`. When the fulfilment's declared value is higher, the Hub shows "above the listed price", with both values, before the person signs. It does not block. In every other case the Hub shows "price not checked" (VX-16). (Changed in E0: intents and variants, OQ 22.) | Service: one case per price model, one for another currency, one for a variant price above the "from" price, one with no `variant_id` on a version with variants, one with two fulfilments, one where `terms.intent_id` names another offering; Hub: the quote form for a demand sets `terms.intent_id`. |
 | OB-20 | A version claimed by one agreement cannot be used again. Of two agreements that return the same version, exactly one forms, and the other ends `not-formed` with `eep-claimed` (writer side) or `reserve-failed` with `eep-claimed` (counterparty side). A split of a claimed version is declined with `eep-claimed`. A claim for the same (agreement, commitment) after its round was released takes a new round when the version is free, and answers `eep-claimed` when another agreement has taken it since (VX-17). | Service; two-node for the writer case. |
 | OB-21 | When every commitment the issuer gives in a redemption, other than `eep-return` commitments, is final, the issuer's node closes or reinstates the returned version by the function in [Resolving a return](#resolving-a-return). The `eep-return` commitment then reads `closed` or `reinstated`, not `ended-unconfirmed`. A cancelled or unformed agreement releases the claim, and the holder's version stays live (VX-17). | Unit: a table over every combination of states of up to three issuer-given commitments, checking both the EEP's result and the commitment's state. Service with a controllable clock. |
 | OB-22 | A restored issuer signs no second, different version 1, closing version or reinstatement for a place it already filled. It takes the record from its own `eep` card in the conversation first. | Service: restore an old backup, then sync. |
-| OB-23 | After the redemption notice ends with no answer, the holder's Hub shows the demand as "no answer", with the evidence the holder holds, in the words of its level in [No answer](#no-answer): "received, not answered" (a signed `delivered` receipt), "stored, never collected" (a `stored` receipt and a deposit proof, and no `rejected(call_failed)`), "stored, the issuer's service answered with an error" (a `rejected(call_failed)`), "received by the issuer's node, no proof" (a direct delivery to an issuer with no mailbox), "could not reach the issuer" (a call that never got through; not the issuer's fault), or "no proof of delivery". It labels each as weaker than a signed decline. (Two levels added by the owner's decision on open question 13, 2026-11-26.) A late answer changes the state to `answered-late`. The states that come from receipts are built when the deposit status read of [The send path](#the-send-path) exists. | Service with a controllable clock, one case per level; Hub. |
+| OB-23 | After the redemption notice ends with no answer, the holder's Hub shows the demand as "no answer", with the evidence the holder holds, in the words of its level in [No answer](#no-answer): "received, not answered" (a signed `delivered` receipt), "stored, never collected" (a `stored` receipt and a deposit proof, and no `rejected(call_failed)`), "stored, the issuer's service answered with an error" (a `rejected(call_failed)`), "received by the issuer's node, no proof" (a direct delivery to an issuer with no mailbox), "could not reach the issuer" (a call that never got through; not the issuer's fault), or "no proof of delivery". It labels each as weaker than a signed decline. (Two levels added by the owner's decision on open question 13, 2026-11-26.) A late answer changes the state to `answered-late`. (Changed in E0: the deposit status read is built before demands.) | Service with a controllable clock, one case per level; Hub. |
 | **Set-off and split** | | |
 | OB-24 | Two parties who hold each other's EEPs in the same currency return them in one agreement. Both versions are closed when the agreement forms, with no other step (VX-20). | Two-node. |
 | OB-25 | Only the issuer splits. A split has 2 to 16 parts, each at least 1 minor unit, and their face values add up exactly to the original. These are the validator's rules; the policy limits are OB-44. The closing version and every part are stored in one write. A repeated split request returns the same parts. A split request signed by anyone but the holder of that version is declined with `not-holder` (VX-18). | Unit for the validator; service for the write; two-node for the round trip. |
@@ -152,7 +152,7 @@ Kinds of test, as in the agreements document:
 | OB-36 | The card table has the `eep` card. The Hub renders it in the conversation with the sentence, the face value and the version. | Unit; Hub. |
 | **Added in review round 1** | | |
 | OB-37 | Every node refuses an `eep` commitment whose face value is not an integer from 1 to 10^15, differs from its declared value, or whose EEP currency differs from `terms.currency`, and an `eep-issue` whose `expires_in_secs` is not from 7 days to 5 years. | Unit for the validator. |
-| OB-38 | The receiving node shows the listing rule of OB-12 and OB-13 as "not checked" unless it found an active listing of the issuer, in that currency, that is valid now. | Service, on the receiving node. |
+| OB-38 | The receiving node shows the offering rule of OB-12 and OB-13 as "not checked" unless it found an active offering of the issuer, in that currency, that is valid now. (Changed in E0: intent names.) | Service, on the receiving node. |
 | OB-39 | When the issuer is the counterparty and the writer's countersigned half reaches it after the quote's expiry, `claim-confirm` keeps the version locked: it confirms the claim, or takes a new round when the old one was freed and no other claim took the version. When another claim took it, the issuer's node sends a `commitment-failure` with `eep-claimed`, and the writer marks the `eep-return` `failed`. | Service with a controllable clock: accept, move past the quote expiry, file the countersign, confirm; and the same with a second claim in between. |
 | OB-40 | When the writer's snapshots stop, the issuer's node still resolves a confirmed claim: at the issuer's own computed track end of the `eep-return` plus `ISSUER_TICK_GRACE_SECS`, it resolves from its own view of the commitments it gives. | Service with a controllable clock: the writer stops after `agreed`. |
 | OB-41 | `agreement.cancel` is refused with `eep-return-to-counterparty` when the counterparty receives an `eep-return` and gives no commitment other than `eep-return` commitments (open question 18, decided 2026-11-26). This covers a two-way set-off, where the counterparty also gives an `eep-return`. When the counterparty also gives another kind of commitment, cancel is allowed while every commitment is `promised`, and the claim is released. | Service, all three cases (one-way set-off, two-way set-off, a non-empty G); two-node race of a one-way set-off and a cancel. |
@@ -165,7 +165,7 @@ Kinds of test, as in the agreements document:
 | OB-48 | No wire call's request string, as sent (escaped, as the one argument of `invoke`), is larger than 48 KiB. A larger set of records is sent as several calls, each with its own idempotency key. | Service. |
 | OB-49 | A demand, a decline and an acknowledgement still count after a `compromised` revocation of their signer's key when they carry a countersign of [Countersigns for every record](#countersigns-for-every-record). Without one, the Hub shows them as "signed with a key revoked as compromised". | Unit; service. |
 | OB-50 | After E1, every reader of `revoked_keys` outside the record verifier (the auth service, the mailbox caller check, the UCAN edge check) still refuses a listed key at once, whatever its time and reason, in both key forms it accepts today. A key listed in another master's anchor has no effect on a record of this master. | Unit and service in each crate. |
-| OB-51 | `obligation` reads, for each queued call, its delivery state and, for a deposit, its deposit proof, through the deposit status read of [The send path](#the-send-path). It copies the proof into its own data on the first read. | E2: unit and substrate test of the host function. E3: service test of `obligation` with a fake proxy. |
+| OB-51 | `obligation` reads, for each queued call, its delivery state and, for a deposit, its deposit proof, through the deposit status read of [The send path](#the-send-path). It copies the proof into its own data on the first read. (Changed in E0: slice names.) | E2b: unit and substrate test of the host function. E3: service test of `obligation` with a fake proxy. |
 | **Added in review round 2** | | |
 | OB-52 | A confirmed claim of a deal that ends `not-formed` (for example a later confirm of another reservation is refused) is released, and the version can be claimed again. | Service: confirm a claim, fail the next confirm, claim again. |
 | OB-53 | After a known restore, a demand or split request for an EEP that was created after the backup, or for a newer version, is caught up from the version the call carries, before `eep-unknown` or `not-holder` is checked. | Service, one case each. |
@@ -175,8 +175,8 @@ Kinds of test, as in the agreements document:
 | OB-57 | Each caller may make at most 60 wire calls an hour, counted in its slot. Two callers in the same slot share the 60. (Changed in review round 6, P45.) | Service, with a test salt that puts two callers in one slot. |
 | OB-58 | An issuer answers at most one holdings request per holder per hour. | Service. |
 | OB-59 | Every demand that hits a coded decline gets its own signed decline, whose `answers` names that demand. At most 5 coded declines are signed per (EEP, version) per day. Past that, the demand gets an error in the direct reply and nothing is signed. (Changed in review round 3, P39.) | Service with a controllable clock: a second demand gets a decline naming it; the sixth in one day bucket gets an error only; after the bucket edge (`floor(now / 86400)` changes), the next demand is signed again. |
-| OB-60 | Until E4, `obligation.demand`, `obligation.split` and `obligation.holdings` are in the wire table and answer `not-built`. | Service, in E3. |
-| OB-61 | `revoke_key` and the Hub's revoke action require an `effective_from_secs` when the reason is `compromised`. | Unit; Hub. |
+| OB-60 | Until E4b, `obligation.demand`, `obligation.split` and `obligation.holdings` are in the wire table and answer `not-built`. (Changed in E0: slice names.) | Service, in E3. |
+| OB-61 | `RegistryClient::revoke_key` and `roymctl identity revoke-key` require an `effective_from_secs` when the reason is `compromised`. The Hub has no key revoke action in M08E (OQ 21). (Changed in E0, owner decision 2026-12-07.) | Unit; `roymctl` command test. |
 | **Added in review round 3** | | |
 | OB-62 | When the issuer is the counterparty and the deal reads `expired` on its node, its claim is not released before the quote's expiry plus 30 days. A countersigned half signed before the expiry and filed after it keeps the version locked, also when another agreement tries to claim the same version in between (that agreement gets `eep-claimed`). A `not-formed` snapshot from the writer releases at once. | Service with a controllable clock: accept, move past the expiry, try a competing claim, file the late countersign. |
 | OB-63 | `invocation.delivery()` answers the mailbox and the stored time for a call delivered from a mailbox, and none for every other call. | Substrate unit test of the puller and the shim; service test through `TestHost`. |
@@ -186,15 +186,15 @@ Kinds of test, as in the agreements document:
 | OB-66 | `obligation.drive` deletes an `out:`/`sent:` pair 1 day after `sent:` exists, an issuer-side demand row 30 days after its final state, and a coded decline row 30 days after its demand's `answer_by_secs`. A person's decline, an EEP version and a fence row are never deleted. A coded decline makes no `eep_log` entry. | Service with a controllable clock. |
 | **Added by the owner's decisions, 2026-11-26** | | |
 | OB-67 | Deploying `obligation` with no mailbox succeeds. The manifest compiler and the supervisor's plan check accept a service that lists `mailbox_methods` and has no mailbox. `roymctl app deploy` prints one warning for each such public service. A service with a mailbox gets no warning. An explicit `auto` that finds no mailbox still fails. `roymctl svc deploy --mailbox-method` without `--mailbox` is still refused. (Changed in review round 6, P44.) | Compiler unit test: such an app compiles (the test that expects the refusal is changed); supervisor plan check test; `roymctl app deploy` test with and without a mailbox. |
-| OB-68 | A demand to an issuer whose record names no mailbox is retried by the holder's outbox until its `answer_by_secs`, past the attempt budget, and is handled when it gets through. One that never gets through ends `unanswered` with the level "could not reach the issuer". | E2: router test of "retry until". E4: two-node, with the issuer offline longer than the attempt budget and back before `answer_by_secs`, and once not back. |
-| OB-69 | When the last call to an issuer that read a record got `receiver_mailbox` = `none`, the holder's Hub shows the no-mailbox warning on that issuer's EEPs and on the demand screen. A later call with `unknown` leaves the shown state as it was; with only `unknown` values, no warning shows. The state is the row `mailbox_of:<issuer>`, so the warning stays when the holder has made no call to the issuer for longer than the router keeps its status rows. (Changed in review round 6, P47, and round 7, P48.) | Service with a fake deposit status read, one case per value, one for `none` then `unknown`, and one where the status rows are gone and the warning stays; Hub. E2: router test that a failed lookup gives `unknown`. |
+| OB-68 | A demand to an issuer whose record names no mailbox is retried by the holder's outbox until its `answer_by_secs`, past the attempt budget, and is handled when it gets through. One that never gets through ends `unanswered` with the level "could not reach the issuer". (Changed in E0: slice names.) | E2b: router test of "retry until". E4b: two-node, with the issuer offline longer than the attempt budget and back before `answer_by_secs`, and once not back. |
+| OB-69 | When the last call to an issuer that read a record got `receiver_mailbox` = `none`, the holder's Hub shows the no-mailbox warning on that issuer's EEPs and on the demand screen. A later call with `unknown` leaves the shown state as it was; with only `unknown` values, no warning shows. The state is the row `mailbox_of:<issuer>`, so the warning stays when the holder has made no call to the issuer for longer than the router keeps its status rows. (Changed in review round 6, P47, and round 7, P48; slice names in E0.) | Service with a fake deposit status read, one case per value, one for `none` then `unknown`, and one where the status rows are gone and the warning stays; Hub. E2b: router test that a failed lookup gives `unknown`. |
 | OB-70 | After the issuer redeploys without its mailbox, a deposit proof made while its record named the mailbox still verifies, and the next call to the issuer goes direct. A demand that was waiting in the dropped mailbox gets an `expired` receipt, is retried directly until `answer_by_secs`, and when it gets through reads "received by the issuer's node, no proof". When it does not, it reads "stored, never collected". (Changed in review round 6, P46.) | Unit for the proof and for the order of levels; three-node: deposit, drop the mailbox, bring both nodes online, check the level; and once with the issuer kept offline. |
 
 ## Design
 
 ### Facts checked in the code
 
-These facts were checked on `main` at `933fb399` (2026-11-26). Each row names the function or constant, so that it stays useful when lines move.
+These facts were checked on `main` at `c0aac765` (2026-12-07); first checked at `933fb399` (2026-11-26). Each row names the function or constant, so that it stays useful when lines move.
 
 | Fact | Where |
 | --- | --- |
@@ -205,33 +205,39 @@ These facts were checked on `main` at `933fb399` (2026-11-26). Each row names th
 | No WIT interface lets a guest read a master anchor. | `crates/wit_interfaces/wit/` (no anchor or revocation function) |
 | A `stored` receipt is not signed. A `delivered` receipt, and a `rejected` one for a sender fault, is signed by the receiver's instance key. | `Receipt` and `sign` (`crates/mailbox_format/src/receipt.rs`) |
 | The message hash a receipt names is computed from the plaintext message statement by the sender and the receiver. The mailbox sees only the sealed bytes. | `message_hash`, `seal_unchecked`, `check_signature` (`crates/mailbox_format/src/message.rs`); `Deposit` (`deposit.rs`) |
-| Sealing uses HPKE (X25519, HKDF-SHA256, AES-256-GCM) with a fresh random ephemeral key. The `hpke` crate at the version in `Cargo.lock` (0.15.1) also has `single_shot_seal_with_rng`, which takes the random source as an argument. | `seal_to` (`crates/mailbox_format/src/crypto.rs`); the cached `hpke-0.15.1/src/single_shot.rs` |
+| Sealing uses HPKE (X25519, HKDF-SHA256, AES-256-GCM) with a fresh random ephemeral key. `hpke` 0.15.2 (in `Cargo.lock`) has `single_shot_seal_with_rng`, which takes the random source as an argument. Its `danger` module has only streaming encryption. | `seal_to` (`crates/mailbox_format/src/crypto.rs`); the cached `hpke-0.15.2/src/single_shot.rs` |
 | A sealed message is at most 64 KiB. An open mailbox keeps a message at most 7 days; a dedicated one at most 30 days. | `MAX_SEALED_BYTES`, `OPEN_MAX_TTL_SECS`, `DEDICATED_MAX_TTL_SECS` (`crates/mailbox_format/src/lib.rs`) |
 | A message delivered from a mailbox reaches the service with the sender's member master as a verified caller, and no on-behalf proof. | Service mailbox change, `D-C6-6` |
 | Mailbox eligibility is per WIT method (`<interface>#<method>`). Every Roym service exports one `invoke` method that carries the JSON method name inside. So eligibility covers all of a Roym service's JSON methods at once, and the admission table is the real gate (from reading, not run). | `mailbox_methods` (service mailbox change, `D-C6-5`); `crates/roym_transaction/wit/world.wit` |
-| `admit::admit` takes a table of wire-reachable methods (`Open` or `VerifiedOnly`). A verified caller's DID names the calling service, never a person. | `crates/roym_core/src/admit.rs`; the only table today is `WIRE_REACHABLE` in `crates/roym_directory/src/api.rs` |
+| `admit::admit` takes a table of wire-reachable methods (`Open` or `VerifiedOnly`). A verified caller's DID names the calling service, never a person. | `crates/roym_core/src/admit.rs`; the tables today are `WIRE_REACHABLE` in `crates/roym_directory/src/api.rs` and in `crates/roym_catalog/src/api.rs` |
 | The Roym app has seven services. `transaction` depends on `conversation`, `scheduling` and `catalog`, and has a wake every 30 seconds. | `services::ALL` (`crates/roym_core/src/services.rs`); `crates/roym_core/app/roym.toml` |
 | The commitment model has no EEP kinds yet. A commitment's `eep` field exists, and the validator refuses any value but `null`. A quote answers an `Enquiry` or a `Want`. | `ResourceKind`, `CommitmentKind`, `Commitment.eep`, `DealError::EepField`, `Answers` (`crates/roym_core/src/deal.rs`) |
-| The card table has ten types today. | `CARD_TYPES` (`crates/roym_core/src/card.rs`) |
+| The card table has ten types. Widgets and widget answers are chat messages, not cards. | `CARD_TYPES` (`crates/roym_core/src/card.rs`); agreements change |
 | A unique insert is `AppDataLayer::create`: all rows or none, on one collection of one service, at most 200 rows. | `create` (`crates/wit_interfaces/wit/data-layer/data-layer.wit`); `MAX_BATCH_SIZE` (`crates/data_db/src/sqlite.rs`) |
 | The scheduling extension's seat claim never deletes a row. Each state change is a unique insert, and a freed seat is taken again in a new round (`seat:<slot>:<seat>:<round>`). | `crates/roym_scheduling/src/app/reservation.rs`, `reservation/rows.rs` |
 | A backup bundle's manifest is signed by the person as a `bundle-manifest` record. | `Bundle.manifest_signature` (`crates/roym_core/src/backup.rs`) |
-| A profile and a listing each carry the owner's `conversation_address`, signed. | `ProfilePayload` (`crates/roym_core/src/person.rs`); `ListingPayload` (`listing.rs`) |
+| A profile and an offering each carry the owner's `conversation_address`, signed. | `ProfilePayload` (`crates/roym_core/src/person.rs`); `IntentPayload` (`crates/roym_core/src/intent.rs`) |
 | *Added in review round 1:* | |
 | The receiver's open check has two parts: `check_signature` (the key the certificate names signed the message) and `check_sender` (the certificate at the send time, and the send time against the receiver's clock, the time-to-live and the skew). `BadCertificate` and `TooOld` are not sender faults, so no signed receipt says the message was refused. | `check_signature`, `check_sender` (`crates/mailbox_format/src/message.rs`); `RejectCode::is_sender_fault` (`receipt.rs`) |
 | Only a queued call can be deposited: `proxy.enqueue`, or a Conversation `deliver`. A synchronous `call` never deposits. The guest that enqueues never sees the result. The router keeps only the mailbox and the `SentDeposit` of a deposit, no sealed bytes, and its poll returns only a state. Each new deposit is sealed again, with a new deposit id. | Service mailbox change, open question on eligibility; `enqueue` (`crates/wit_interfaces/wit/proxy/proxy.wit`); `DepositContext` (`crates/router/src/proxy/mailbox.rs`); the poll states (`mailbox/poll.rs`); `seal` (`message.rs`) |
 | `revoked_keys` is read as a list of strings by the auth service (the `did:key` form and the hex public key), the mailbox caller check and the UCAN edge check, and is written by `RegistryClient::revoke_key` and the supervisor's `revoke-instance`. `RevocationSource::check_did` takes no master DID, and `RevocationSet` is one flat set of DIDs. | `crates/auth/src/service.rs`; `crates/mailbox/src/caller.rs`; `crates/core/src/dht_registry/revocation.rs`, `client.rs`; `revoke-instance` (`crates/wit_interfaces/wit/supervisor/supervisor.wit`); `crates/signed_record/src/verify.rs` |
-| A listing's price has one of four models: `fixed`, `per-hour`, `per-unit`, `quote-only`, and its amount is optional. | `PaymentModel`, `PaymentTerms` (`crates/roym_core/src/listing.rs`) |
-| `hpke` 0.15.1 takes a random source of `rand_core` 0.10. The workspace's `rand` 0.9 uses `rand_core` 0.9. | `single_shot_seal_with_rng` (cached `hpke-0.15.1`); workspace `Cargo.toml` |
+| An offering's price (`Price`) has one of four models, `fixed`, `per-hour`, `per-unit`, `quote-only`, and its amount is optional. An offering with variants gives each variant its own amount, and its `price.amount_minor` is the lowest one. | `PaymentModel` (`crates/roym_core/src/intent.rs`); `Price` (`intent/price.rs`); `Variant` and the "from" price rule (`intent/variants.rs`) |
+| `hpke` 0.15.2 takes a random source of `rand_core` 0.10 (0.10.1 is in `Cargo.lock`). The workspace's `rand` 0.9 uses `rand_core` 0.9. | `single_shot_seal_with_rng` (cached `hpke-0.15.2`); workspace `Cargo.toml` |
 | A queued call to a receiver with no mailbox ends after the outbox's attempt budget: 54 attempts, with a backoff that grows from 100 ms to at most 15 minutes, so about 10 hours. Only a call to a receiver with a mailbox can wait up to the outbox's 30-day row age. The receiver's call dedup window is derived from the attempt budget. | `default_supervisor_queue_max_attempts`, `default_supervisor_queue_max_backoff_secs` (`crates/core/src/config/roles.rs`); `settle_pending` (`crates/router/src/proxy/outbox_forwarding.rs`); `MAX_ROW_AGE_MS` (`crates/router/src/proxy_outbox.rs`); `DedupConfig::derive` in `build_proxy` (`crates/router/src/route_handler.rs`) |
 | A public service may be deployed with no mailbox. An explicit `auto` that finds no entry in the open list is an error. A redeploy can drop the mailbox, and the control plane then removes the queue. | Service mailbox change, K-3, `D-C7-6`, `D-C5-2`, `D-C6-10` |
 | But a service that lists `mailbox_methods` and has no mailbox is refused: "'<name>' lists mailbox_methods but has no mailbox". The check runs in `validate_plan_member_settings`, which both `compile` and the supervisor's `submit` call. `roymctl app deploy` applies its `--mailbox` options to the manifest before `compile`, so a mailbox given at deploy passes. `roymctl svc deploy` has its own refusal, "--mailbox-method needs --mailbox". Nothing else depends on the refusal: the plan's methods reach the substrate only inside the mailbox credentials, which exist only with a mailbox key, and no Roym manifest lists `mailbox_methods` today. | `check_mailbox_methods` (`crates/app_orchestration/src/compiler.rs`), its test in `compiler/tests/member_settings.rs`; `submit` (`crates/app_supervisor/src/service/verbs/submit.rs`); `apply_mailbox_overrides` before `compile` (`apps/roymctl/src/commands/app/deploy.rs`); `apps/roymctl/src/commands/svc/deploy.rs`; the `MailboxCredentials` mapping (`crates/sdk/src/mapper.rs`); service mailbox change, `D-C6-5` |
+| *Refreshed in E0:* | |
+| A deal names one offering, for the whole deal, in the hidden field `terms.intent_id`. A commitment names no offering. | `DealTerms.intent_id`, `Commitment` (`crates/roym_core/src/deal.rs`); the hidden fields (`deal/sd.rs`) |
+| An offering's `accepts` list and a want's `gives` list can hold an `eep` entry with no data. "Agree as listed" never builds an EEP commitment. | `AcceptEntry::Eep` (`intent/price.rs`); `GiveEntry::Eep` (`intent/want.rs`); `eep: None` in `crates/roym_core/src/as_listed.rs` |
+| No record type, method, wire field or error code may name the record "listing". A test lists the names and fails on the old word. | roym-intents change, IN-1; `crates/roym_core/src/record/tests/old_record_word.rs` |
+| `catalog`'s local `intent.list` filters by kind and status, and its items carry no price. | `IntentListInput`, `IntentListItem` (`crates/roym_catalog/src/app/intent_ops/input.rs`) |
+| The Hub has no action that revokes a key. Its "revoke" screens withdraw membership credentials. | `crates/roym_web/ui/src/directory/membership.ts`, `screens/synorg_members.ts` |
 
 ### Where it runs
 
 - **A new service, `obligation`**, in the Roym SynApp, on every participant's node. It is deployed `public`, because only a public service can have a mailbox (service mailbox change, `D-C3-4`). The operator chooses its mailbox at deploy, as for any public service (service mailbox change, K-3). A mailbox is not required (open question 13, reversed by the owner on 2026-11-26): a deploy without one succeeds with a warning (see [An issuer or holder with no mailbox](#an-issuer-or-holder-with-no-mailbox)).
 - `obligation` holds `CallTarget::Service`, because it calls the `obligation` service of a node it may never have met. Today `directory` is the only Roym service that does.
-- `obligation` depends on `catalog` (to check that the issuer has an active listing). `transaction` and `web` gain a dependency on `obligation`. `obligation` never calls `transaction`, so there is no cycle. This matches the agreements document: only `transaction` calls `obligation`, never the other way.
+- `obligation` depends on `catalog` (to check that the issuer has an active offering). `transaction` and `web` gain a dependency on `obligation`. `obligation` never calls `transaction`, so there is no cycle. This matches the agreements document: only `transaction` calls `obligation`, never the other way.
 - `obligation` has a wake every 60 seconds (`obligation.drive`) to send queued records and to release lapsed claims. It uses the same wake mechanism as `transaction.drive` ([ADR-0031](../../../decisions/0031-node-local-wake.md)).
 
 **Two channels, one writer.**
@@ -393,14 +399,18 @@ The overview's `returned` state is dropped. The claim, taken when the agreement 
 
 ### Issue
 
-1. **At signing.** When this node will be the giver of an `eep-issue` commitment, it calls `obligation.can-issue { currency }` before it signs the quote (as quote author) or its acceptance (as counterparty). `can-issue` answers `no-active-listing` when the person has no active listing in its own `catalog`, and `currency-not-offered` when no active listing is priced in that currency. The signing is then refused with that code (OB-12, OB-13).
-   "Active listing" means a listing with status `active` in the issuer's own catalog. It need not be published to a directory: a stranger may reach it by a direct link, and the node cannot know what other nodes found (open question 9).
+1. **At signing.** When this node will be the giver of an `eep-issue` commitment, it calls `obligation.can-issue { currency }` before it signs the quote (as quote author) or its acceptance (as counterparty). `can-issue` answers `no-active-offering` when the person has no active offering in its own `catalog`, and `currency-not-offered` when no active offering is priced in that currency. The signing is then refused with that code (OB-12, OB-13). An offering with no `price` offers no currency.
+   "Active offering" means an intent of kind `offer` with status `active` in the issuer's own catalog. It need not be published to a directory: a stranger may reach it by a direct link, and the node cannot know what other nodes found (open question 9).
 2. **At formation.** When the issuer's node sees the agreement formed (the writer after its countersign, the counterparty when it files the countersigned half), its `transaction` calls `obligation.issue`. `obligation` signs version 1 and stores it (see [Write order](#write-order-and-crash-recovery)). No person acts: the person already agreed to the EEP when it signed the agreement (open question 8).
 3. `transaction` sends the version as an `eep` card in the conversation.
 4. The holder's `transaction` files the card and calls `obligation.receive`. `obligation` verifies it, stores it as held, signs an acknowledgement, and queues the acknowledgement for the issuer's obligation address.
 5. The writer moves the commitment to `issued` when it holds a matching version 1: the issuer's own when the issuer is the writer, the filed card when the holder is the writer.
 
 The holder learns the issuer's obligation address from the version itself (`issuer_address`). The issuer needs no address of the holder for an issue.
+
+#### The `eep` entry of an offering or a want
+
+An offering's `accepts` list and a want's `gives` list may hold an `eep` entry with no data. On an offering it says "I accept EEPs from my buyers": a buyer may give an `eep-issue` in a deal for it. On a want it says "I can pay with EEPs I issue". It is about issue only. It has nothing to do with redemption: an issuer's duty covers all its own active offerings, whatever their entries say. No node rule ties the entry to an EEP commitment, because the seller signs the quote anyway and can leave out what it does not accept. The Hub's quote form offers an `eep-issue` line from the buyer when the offering's `accepts` has the entry, or the want's `gives` has it. "Agree as listed" never builds an EEP commitment. Accepted issuers, or a limit on the entry, come with EEPs listed for trade in M08H (OQ 20).
 
 ### Redemption
 
@@ -411,15 +421,15 @@ A redemption is an ordinary agreement. The holder gives an `eep-return` of the i
 
 #### The demand
 
-1. The holder picks a live EEP it holds and one active listing of the issuer that it saw. `demand.send` signs an `eep-demand` and stores it.
+1. The holder picks a live EEP it holds and one active offering of the issuer that it saw, and, for an offering with variants, the variant. `demand.send` signs an `eep-demand` and stores it.
 2. `obligation` calls `obligation.demand` on the issuer's obligation address. When the issuer is offline and has a mailbox, the call waits in the issuer's mailbox (service mailbox change, S-2), and the holder's node keeps the deposit proof (see [The mailbox side](#the-mailbox-side)). When the issuer has no mailbox, the call waits in the holder's own outbox until `answer_by_secs` (see [An issuer or holder with no mailbox](#an-issuer-or-holder-with-no-mailbox)).
 3. The issuer's `obligation.demand` verifies the demand and runs the automatic checks below. If one fails, the node signs a decline with that code at once and sends it to the demand's `reply_to`. Otherwise it stores the demand, and the issuer's Hub shows it.
 4. The issuer's person answers in one of two ways:
-   - **A quote.** The Hub opens a conversation with the holder at the demand's `conversation_address` and fills a quote: an `eep-return` from the holder, and a commitment from the issuer that names the demanded listing at its current price. The quote's `answers` is `{ kind: "demand", record_id }`. `transaction` calls `demand.answered` on its own node. The holder's `transaction` does the same when it files the quote. From here it is a normal deal.
+   - **A quote.** The Hub opens a conversation with the holder at the demand's `conversation_address` and fills a quote: an `eep-return` from the holder, and one `fulfilment` from the issuer at the current amount of the demanded offering (the demanded variant's amount when the demand names one), with the hidden `terms.intent_id` set to the demand's `intent_id`. The quote's `answers` is `{ kind: "demand", record_id }`. `transaction` calls `demand.answered` on its own node. The holder's `transaction` does the same when it files the quote, and keeps the list price answer (see [List price is a maximum](#list-price-is-a-maximum)). From here it is a normal deal.
    - **A decline**, with an optional reason (`demand.decline`). The issuer's node sends it to `reply_to`.
 5. If neither happens before `answer_by_secs`, the demand ends `unanswered` on both nodes (see [No answer](#no-answer)).
 
-A demand call carries the demand and the latest issuer-signed version the holder holds (`obligation.demand { demand, version }`). The node first verifies both together: the version is the one the demand names (`eep_id`, `version`, `eep_record`), it is signed by this node's person, and the demand's signer is its `holder_did`. Then, **with a known restore**, an EEP the node has no record of, or a version newer than its latest, goes to catch-up first (see [Restore](#restore-from-an-old-backup)). After a restore, an EEP made after the backup is wholly unknown, and that is the common loss, so catch-up must run before `eep-unknown`.
+A demand call carries the demand and the latest issuer-signed version the holder holds (`obligation.demand { demand, version }`). The node first verifies both together: the version is the one the demand names (`eep_id`, `version`, `eep_record`), it is signed by this node's person, the demand's signer is its `holder_did`, and the demand's `intent_id` and `variant_id` have the shapes given in [Records](#records). A demand that fails this verification gets an error in the direct reply only, before catch-up: no signed record and no stored demand row, as for `eep-unknown`. Then, **with a known restore**, an EEP the node has no record of, or a version newer than its latest, goes to catch-up first (see [Restore](#restore-from-an-old-backup)). After a restore, an EEP made after the backup is wholly unknown, and that is the common loss, so catch-up must run before `eep-unknown`.
 
 Then the automatic checks, in this order. The first two make the node **sign no record and store no row**, except one counter per hour: it answers an error in the direct reply only (see [Methods](#methods)). Signing a decline for them would let any verified caller, with a fresh key, make the node sign, store and send to an address the caller picks. A real holder of an unknown EEP still keeps its issuer-signed version as evidence.
 
@@ -433,11 +443,11 @@ Then the automatic checks, in this order. The first two make the node **sign no 
 | `eep-expired` | the demand reached the issuer after the EEP's `expires_at_secs`. "Reached" is the mailbox's stored time when the demand came from the issuer's mailbox, else the time of the call (see below). | signed decline |
 | `eep-claimed` | a claim on the version holds | signed decline |
 | `demand-late` | the demand reached the issuer after its own `answer_by_secs` | signed decline |
-| `offering-withdrawn` | the listing the demand names is not active | signed decline |
+| `offering-withdrawn` | the `intent_id` the demand names is not an active offering (kind `offer`, status `active`) in this node's `catalog` | signed decline |
 
 A demand that reached the issuer, or its mailbox, before the EEP expired is under the issuer's duty until `answer_by_secs`, also when that is after the expiry.
 
-**How the issuer's service learns the stored time.** A guest sees only `invocation.caller()`, which says nothing about a mailbox. The mailbox's `claim` answer already gives the puller each message's `deposited_at_secs` (`ClaimedMessage`, `crates/core/src/mailbox.rs`, built in `crates/mailbox/src/store/claim.rs`). E2 passes it on through a new function of the `invocation` interface, so no existing guest changes:
+**How the issuer's service learns the stored time.** A guest sees only `invocation.caller()`, which says nothing about a mailbox. The mailbox's `claim` answer already gives the puller each message's `deposited_at_secs` (`ClaimedMessage`, `crates/core/src/mailbox.rs`, built in `crates/mailbox/src/store/claim.rs`). E2b passes it on through a new function of the `invocation` interface, so no existing guest changes:
 
 ```text
 record delivery-info {
@@ -458,7 +468,9 @@ A first contact in Conversation with an offline party still needs one live `prek
 
 #### List price is a maximum
 
-The demand names the listing version the holder saw (`listing_record`). When the holder's node files a quote that answers a demand, it runs the check only when that listing version's `PaymentTerms` has model `fixed`, an amount, and the agreement's currency. Then it compares each issuer-given commitment whose hidden `listing_id` is the demanded listing with that price. When the declared value is higher, the Hub shows "above the listed price", with both values, before the person signs. It never blocks: the holder may accept. In every other case (`per-hour`, `per-unit`, `quote-only`, no amount, another currency) the Hub shows "price not checked", because the declared value then depends on a quantity or a rate the quote does not carry. The holder's node never accepts a quote that answers a demand on its own (OB-19).
+The demand names the offering version the holder saw (`intent_record`), and the variant it wants (`variant_id`) when there is one. When the holder's node files a quote that answers a demand, it runs the check only when the quote's hidden `terms.intent_id` is the demanded `intent_id`, the issuer gives exactly one `fulfilment` commitment, and the demanded version has the `fixed` model with an amount in the agreement's currency. The list price is the amount of the demanded variant in that version, or the version's `price.amount_minor` when the demand names no variant and the version has no variants. A demand with no variant for a version that has variants is not checked. When the `fulfilment`'s declared value is higher, the Hub shows "above the listed price", with both values, before the person signs. It never blocks: the holder may accept. In every other case (`per-hour`, `per-unit`, `quote-only`, no amount, another currency, another offering, two fulfilments) the Hub shows "price not checked". The holder's node never accepts a quote that answers a demand on its own (OB-19).
+
+The holder's node keeps the offering version it saw (the `intent_record` envelope, verified by `demand.send`) on its demand row, so the check reads no other node. The holder's `transaction` calls `demand.answered` when it files a quote that answers a demand. Its input is `{ demand, intent_id, currency, issuer_given }`: `demand` is the `record_id` from the quote's `answers`; `intent_id` is the quote's hidden `terms.intent_id` (one per deal, or null); `currency` is `terms.currency`; and `issuer_given` lists each commitment whose `giver` is the issuer's role, as `{ kind, declared_value_minor }`. `transaction` builds this from the quote; it reads nothing else. `obligation` runs the check against the kept envelope, and answers `{ above: { listed_minor, declared_minor } }`, `within`, or `not-checked`. `transaction` keeps that answer with the quote, and the Hub shows it before the person signs. The version never leaves `obligation`. The issuer's node keeps no envelope, so its `demand.answered` always answers `not-checked`. "Exactly one `fulfilment`" is the shape that "agree as listed" builds. A quote with more lines reads "price not checked" rather than a false warning. A commitment has no quantity: a `fixed` price is the price of the whole offering, so a quote for more than one item is read as above it. The warning never blocks, and the person may accept. A change EEP is an `eep-issue`, not a `fulfilment`, so a partial redemption is still checked.
 
 The quote and the demand are both signed, so a price above the list price is visible evidence. A refusal to go below the list price is normal.
 
@@ -466,7 +478,7 @@ The quote and the demand are both signed, so a price above the list price is vis
 
 The claim is the issuer's lock on the returned version. It is taken at signing time, on the issuer's own node, as the agreements document's reservations are:
 
-- **The issuer is the writer** (the usual redemption: the issuer owns the listing and writes the quote). The claim is part of step 3 of the writer's decision: the writer reserves its own resources, and it also claims each `eep-return` it receives.
+- **The issuer is the writer** (the usual redemption: the issuer owns the offering and writes the quote). The claim is part of step 3 of the writer's decision: the writer reserves its own resources, and it also claims each `eep-return` it receives.
 - **The issuer is the counterparty** (for example in a set-off where the other party wrote the quote). `agreement.accept` claims each `eep-return` this node receives before it signs, in the same place as its own reservations.
 
 So for `eep-return` the **receiver** owns the hold, not the giver. The rule is fixed by the commitment kind, so no record field names the owner. This is the case the agreements document left out ("a case where the receiver owns the reservation is not in v1"). See [Deviations](#deviations).
@@ -576,7 +588,7 @@ A request over a limit is declined with `split-limit`, which names the limit. Wi
 
 ### The send path
 
-Every call between two `obligation` services is a queued call: `proxy.enqueue`, with an idempotency key. Only a queued call can wait in a mailbox. A synchronous `call` never deposits (service mailbox change, open question on eligibility). Today the guest that enqueues never sees the result, and the router keeps no sealed bytes. So M08E needs one new host feature, and slice E2 builds it first:
+Every call between two `obligation` services is a queued call: `proxy.enqueue`, with an idempotency key. Only a queued call can wait in a mailbox. A synchronous `call` never deposits (service mailbox change, open question on eligibility). Today the guest that enqueues never sees the result, and the router keeps no sealed bytes. So M08E needs one new host feature, and slice E2b builds it first:
 
 - **Deposit first.** An `enqueue` option that deposits at once when the receiver has a mailbox, even when a direct attempt would work (open question 7). The `obligation` service sets it for every demand, decline and acknowledgement, so that each has a third-party time. For a receiver with no mailbox it has no effect.
 - **Retry until.** An `enqueue` option that keeps retrying a receiver with no mailbox until a given time, at most the outbox's 30-day row age, at the backoff ceiling (15 minutes), instead of ending after the attempt budget (about 10 hours). `obligation` sets it on every call: `answer_by_secs` for a demand, and 30 days after signing for every other record (the conversation outbox's retry time). Without it, a demand to an issuer with no mailbox that is offline for more than about 10 hours is lost. A retry past the receiver's call dedup window may run twice. That is harmless, because every wire method of `obligation` is idempotent by its own key ([Methods](#methods)).
@@ -584,7 +596,7 @@ Every call between two `obligation` services is a queued call: `proxy.enqueue`, 
 - **The deposit status read.** A new host function, for example `proxy.queued-status(idempotency-key)`, returns for one queued call: its state (`pending`, `deposited`, `delivered`, `rejected` with the code and whether it is signed, `given-up`), what the last attempt learned of the receiver's mailbox (`receiver_mailbox`: the mailbox DID; `none`, when the router read a valid record that names no mailbox; or `unknown`, when no valid record was read, for example because the lookup failed or the record had expired), and for each deposit the router made for it, the deposit proof. A retry after an `expired` receipt is a new seal with a new deposit id (`seal` makes a new one each time), so the router keeps every deposit's proof, not only the last. The router keeps these rows for as long as it keeps the outbox row, plus 14 days (the mailbox's receipt keep time).
 - **Who keeps the proof.** `obligation.drive` reads the status of each queued call it sent, and copies each new proof and receipt into its own data on the first read (OB-51). So the proof rides in `obligation`'s backup. A restore of the substrate alone loses only proofs that `obligation` had not copied yet. A holder whose router lost a proof keeps the demand, and its evidence falls to the last row of [No answer](#no-answer).
 
-**Who owns retries.** The proxy outbox does, as for every queued call. `obligation`'s `out:` rows only cover the gap between storing a record and handing it to `enqueue`: `obligation.drive` enqueues each `out:` row that has no `sent:` row, and creates `sent:` as soon as `enqueue` accepts it. The demand's states (`deposited`, `delivered`, `undeliverable`) come from the deposit status read. Until E2 delivers it, those states are not built, and a demand goes from `sent` straight to an answer or to `unanswered`.
+**Who owns retries.** The proxy outbox does, as for every queued call. `obligation`'s `out:` rows only cover the gap between storing a record and handing it to `enqueue`: `obligation.drive` enqueues each `out:` row that has no `sent:` row, and creates `sent:` as soon as `enqueue` accepts it. The demand's states (`deposited`, `delivered`, `undeliverable`) come from the deposit status read.
 
 ### The mailbox side
 
@@ -609,7 +621,7 @@ MailboxProof { signer_certificate: DelegationCertificate or absent, signature: s
 ```
 
 - `sender` is the depositor whose identity the mailbox checks at `deposit` (service mailbox change, `D-C4-20`), as the `delivered` receipt names the sender. So one depositor's receipt cannot be shown as another's.
-- The signature chains to the mailbox DID that the receiver's signed service record names. Whether the mailbox signs with its node key directly or with an instance key and a certificate is the E2 plan's choice (unverified). The verifier rule is the same.
+- The signature chains to the mailbox DID that the receiver's signed service record names. Whether the mailbox signs with its node key directly or with an instance key and a certificate is the E2a plan's choice (unverified). The verifier rule is the same.
 - A repeated deposit with the same deposit id returns the stored receipt, with the same signature (`D-C4-20`).
 - `delivered` and `rejected` receipts stay as they are: signed by the receiver.
 - A sender that reads a `stored` receipt with a missing or bad signature handles it as today: as not delivered. Only the EEP evidence needs the signature.
@@ -619,7 +631,7 @@ MailboxProof { signer_certificate: DelegationCertificate or absent, signature: s
 
 The receipt proves "these sealed bytes were stored for this destination at this time". To prove that the bytes were a given demand, the holder must be able to rebuild them. Today the sealed bytes depend on a random ephemeral key that nobody keeps. So:
 
-1. **Seal from a seed.** For a call with "deposit first", the router draws a random 32-byte `seal_seed` and seals with `hpke::single_shot_seal_with_rng`. `hpke` 0.15.1 needs a random source of `rand_core` 0.10, and the workspace's `rand` 0.9 uses `rand_core` 0.9, so there is no ready seeded generator. E2 writes a small one in `mailbox_format`: it implements the `rand_core` 0.10 traits and expands the seed with HKDF-SHA256 (the same KDF that `hpke` already uses), so no new generator crate is needed. The generator implements `rand_core` 0.10's `TryRng` (with `Error = Infallible`) and `TryCryptoRng`; the `Rng` and `CryptoRng` traits that `hpke` asks for follow from `rand_core`'s blanket implementations. `mailbox_format` gains a direct dependency `rand_core = { version = "0.10", default-features = false }`: it is already in `Cargo.lock`, so no new crate is fetched, but it is a new line in the crate's `Cargo.toml`. HPKE then gives the same bytes for the same seed, key and plaintext. No public `hpke` API takes an ephemeral key: `Kem` has only `encap` and `encap_with_rng`, and the deterministic encapsulation exists only in its test code. So a seeded random source is the only public route. A known-answer test pins it: the same seed, key and plaintext give the same sealed bytes, and a different seed gives different bytes that open to the same plaintext.
+1. **Seal from a seed.** For a call with "deposit first", the router draws a random 32-byte `seal_seed` and seals with `hpke::single_shot_seal_with_rng`. `hpke` 0.15.2 needs a random source of `rand_core` 0.10, and the workspace's `rand` 0.9 uses `rand_core` 0.9, so there is no ready seeded generator. E2a writes a small one in `mailbox_format`: it implements the `rand_core` 0.10 traits and expands the seed with HKDF-SHA256 (the same KDF that `hpke` already uses), so no new generator crate is needed. The generator implements `rand_core` 0.10's `TryRng` (with `Error = Infallible`) and `TryCryptoRng`; the `Rng` and `CryptoRng` traits that `hpke` asks for follow from `rand_core`'s blanket implementations. `mailbox_format` gains a direct dependency `rand_core = { version = "0.10", default-features = false }`: it is already in `Cargo.lock`, so no new crate is fetched, but it is a new line in the crate's `Cargo.toml`. HPKE then gives the same bytes for the same seed, key and plaintext. No public `hpke` API takes an ephemeral key: `Kem` has only `encap` and `encap_with_rng`, and the deterministic encapsulation exists only in its test code. So a seeded random source is the only public route. A known-answer test pins it: the same seed, key and plaintext give the same sealed bytes, and a different seed gives different bytes that open to the same plaintext.
 2. **Keep the proof.** The router keeps a deposit proof per deposit, and `obligation` reads it (see [The send path](#the-send-path)).
 
 ```text
@@ -735,7 +747,7 @@ RevokedKey {
 | auth service (`crates/auth/src/service.rs`) | refuses a delegated key whose `did:key` or hex public key is in the list | the same, matching `RevokedKey.key` in both forms. A listed key is refused at once, whatever its time and reason. |
 | mailbox caller check (`crates/mailbox/src/caller.rs`) | refuses a listed instance DID | the same, at once |
 | UCAN edge check (`crates/core/src/dht_registry/revocation.rs`) | refuses a listed audience | the same, at once |
-| `RegistryClient::revoke_key` (`client.rs`), and `roymctl` through it | appends a DID | takes a reason and an `effective_from_secs`. For `compromised` the time is required and has no default: the Hub and `roymctl` help ask for the earliest time the person suspects, because every record dated between the real compromise and `effective_from_secs` still counts with a countersign. For `retired` it defaults to now. Keeps every earlier entry unchanged (OB-61). |
+| `RegistryClient::revoke_key` (`client.rs`), and `roymctl` through it | appends a DID | takes a reason and an `effective_from_secs`. For `compromised` the time is required and has no default: `roymctl` asks for the earliest time the person suspects, because every record dated between the real compromise and `effective_from_secs` still counts with a countersign. For `retired` it defaults to now. Keeps every earlier entry unchanged (OB-61). |
 | the supervisor's `revoke-instance` | appends the derived instance DID | appends it as `retired`, `effective_from_secs` = now. An instance key signs no person's records, so the reason only matters for the record verifier. |
 | `mailbox/test_support.rs` | builds a list | builds entries |
 
@@ -822,7 +834,7 @@ Every row type of `obligation` is listed here, with what bounds it or what remov
 | `out:`, `sent:` | `eeps` and `held` | only this node, one per record it signs to send | `obligation.drive` deletes an `out:` row and its `sent:` row 1 day after `sent:` exists. The proxy outbox owns the retries from then on. A demand row keeps the idempotency key that the deposit status read needs. |
 | `restore:` | `eeps` | the owner's own restore | one per restore. Kept. |
 | `held:`, `ack:` | `held` | an issuer's `deliver` or an `eep` card, only when it answers a request this node sent or extends a chain it holds (OB-43); junk is dropped and makes no row | bounded by the EEPs this node really holds. Kept. |
-| holder-side demand rows and their deposit proofs | `held` | only this node's person | at most one open demand per (EEP, version) (OB-47). One proof per deposit, and the proxy outbox makes few deposits per call (its retry schedule). Kept: they are the holder's evidence. |
+| holder-side demand rows and their deposit proofs | `held` | only this node's person | at most one open demand per (EEP, version) (OB-47). One proof per deposit, and the proxy outbox makes few deposits per call (its retry schedule). Each demand also holds one offering envelope: a payload of at most 64 KiB, plus its signature and delegation certificate, kept with the demand as evidence. So these rows grow by about one envelope (a little over 64 KiB at most) for every demand ever made, not per open demand. Only this node's person makes a demand, at most one open per (EEP, version) (OB-47), so the growth is the person's own action. Kept, because the signed envelope is the evidence of the price the holder saw. |
 | junk wire calls (unknown EEP, non-holder) | none | anyone | no row, only the counters above (OB-42). |
 | limit settings | `settings` | only this node's person | owner action. Kept. |
 | `mailbox_of:<issuer>` | `held` | only this node, from its own status reads | one row per issuer of an EEP version this node holds; it is overwritten, never added again. Kept, as the versions it is about are kept. |
@@ -901,7 +913,7 @@ On the holder's node, the same states are shown from the versions the holder hol
 | `answered-late` | an answer came after `answer_by_secs` | none: final. The answer is kept and shown with its date. |
 | `undeliverable` | a signed `rejected` receipt came (for example the issuer's key was revoked, or the method is not eligible) | none: final |
 
-`deposited`, `delivered`, `call-failed` and `undeliverable` come from the deposit status read of [The send path](#the-send-path). Until it exists, a demand goes from `sent` straight to an answer or to `unanswered`.
+`deposited`, `delivered`, `call-failed` and `undeliverable` come from the deposit status read of [The send path](#the-send-path).
 
 A demand to an issuer with no mailbox never reaches `deposited` or `call-failed`. Its `delivered` means that a direct call got through. One that never got through ends `unanswered` at `answer_by_secs` (see [An issuer or holder with no mailbox](#an-issuer-or-holder-with-no-mailbox)).
 
@@ -934,8 +946,9 @@ EepDemandPayload {
   version:              u32
   eep_record:           "rec_…"
   issuer_did:           string
-  listing_id:           string           // the issuer's listing the holder wants
-  listing_record:       "rec_…"          // the listing version the holder saw
+  intent_id:            string           // the issuer's offering the holder wants
+  intent_record:        "rec_…"          // the offering version the holder saw
+  variant_id:           string | null    // the variant the holder wants; null when none
   note:                 LocalText | null // 512 bytes; for example "2 kg, after Monday"
   conversation_address: string           // where the issuer may open a conversation to quote
   reply_to:             string           // the holder's obligation address
@@ -943,6 +956,8 @@ EepDemandPayload {
 }
 ```
 
+- **Shape.** Both nodes' demand validators check `intent_id` with the intent id shape (the `int_` prefix and the record-id rules, `is_intent_id` in `crates/roym_core/src/intent.rs`) and `variant_id`, when present, with the as-listed token rule: 1 to 32 characters of `[a-z0-9-]` (`MAX_VARIANT_ID_LEN`, `crates/roym_core/src/intent/variants.rs`). A demand that fails is refused when it is made and when it is filed.
+- **The offering envelope.** `demand.send` takes `{ eep_id, version, intent_envelope, variant_id }`; the Hub passes the offering envelope it showed the person. Before it signs, `obligation` verifies the envelope: its signature, its signer is the issuer of the EEP version, and its record is an intent of kind `offer`. It then takes the demand's `intent_id` from the envelope's `payload.intent_id` and `intent_record` from its `record_id`, so the two cannot disagree with the kept envelope. It refuses an envelope that fails with `offering-invalid`, and a `variant_id` that the version does not hold with `variant-unknown`, the code the as-listed path already uses ([as_listed.rs:120](../../../../crates/roym_core/src/intent/as_listed.rs#L120)). It keeps the verified envelope on the demand row. The issuer's node does not check `variant_id`: the person may quote any variant.
 - `note` is not hidden. A demand may become evidence, so the Hub tells the holder that the note may be shown to others.
 - One open demand per (EEP, version) on the holder's node. A second `demand.send` for the same version while one is open is refused with `demand-open`.
 
@@ -1025,7 +1040,7 @@ Every other method is local-only (`-32013` from another node).
 | `obligation.acknowledge` | **yes** | a holder's node | Input `{ acknowledgements: [envelope], versions: [envelope] }`. Stores each acknowledgement of a version or a decline this node wrote. A version the node does not know goes to catch-up. **Why wire:** the acknowledgement must reach the issuer for VX-22, and it may arrive while the issuer is offline. |
 | `obligation.holdings` | **yes** | a holder's node | Input `{ request }`. Queues the latest live versions for that holder. **Why wire:** a holder who lost its data may have no conversation left. |
 | `obligation.deliver` | **yes** | an issuer's node | Input `{ answers: "rec_…" \| null, records: [envelope] }`: EEP versions, declines. Applies the acceptance rule above, verifies each record against the EEP and its issuer, stores it, and acknowledges new versions and declines. **Why wire:** this is how answers to the four methods above come back. |
-| `obligation.can-issue` | no | `transaction` | Input `{ currency }`. Answers `ok`, `no-active-listing` or `currency-not-offered`. |
+| `obligation.can-issue` | no | `transaction` | Input `{ currency }`. Answers `ok`, `no-active-offering` or `currency-not-offered`. |
 | `obligation.issue` | no | `transaction` | Input: agreement, commitment id, holder, currency, face value, expiry, optional found card. Returns version 1. |
 | `obligation.claim`, `.claim-confirm`, `.claim-release` | no | `transaction` | See [The claim](#the-claim). |
 | `obligation.resolve-return` | no | `transaction` | Input: agreement, commitment id, `outcome: close \| reinstate`, optional found card. Returns version v+1. |
@@ -1034,9 +1049,9 @@ Every other method is local-only (`-32013` from another node).
 | `eep.get`, `eep.list` | no | Hub | The EEPs this node issued or holds, with their versions, state, acknowledgements and demands. |
 | `eep.verify` | no | Hub | Verifies an EEP version from anyone, with the revocation rule, and returns the verdict. |
 | `eep.fork-proof` | no | Hub | Verifies two versions as a fork. |
-| `demand.send`, `.get`, `.list` | no | Hub | The holder's demands, with their state and evidence. |
+| `demand.send`, `.get`, `.list` | no | Hub | The holder's demands, with their state and evidence. `demand.send` takes `{ eep_id, version, intent_envelope, variant_id }`, and keeps the verified offering envelope on the demand row. |
 | `demand.decline` | no | Hub | The issuer's person declines, with an optional reason. |
-| `demand.answered` | no | `transaction` | Marks a demand `quoted` when a quote answers it. |
+| `demand.answered` | no | `transaction` | Input `{ demand, intent_id, currency, issuer_given }`. Marks a demand `quoted`. On the holder's node it also runs the list price check and answers `{ above: … }`, `within` or `not-checked`; on the issuer's node it always answers `not-checked`. |
 | `split.request` | no | Hub | The holder asks for a split. |
 | `holdings.request` | no | Hub | The holder asks an issuer for its current versions. |
 | `limit.set`, `.list`, `.check` | no | Hub | The per-issuer limit. |
@@ -1062,7 +1077,7 @@ Every other method is local-only (`-32013` from another node).
 
 Demands, declines, split requests, acknowledgements and holdings requests are not cards. They travel on the obligation channel, and the Hub shows them on the wallet screen. A quote that answers a demand is an ordinary `quote` card.
 
-The agreements document's card table has twelve types once the extensions' `widget` and `widget-answer` land (ten in `CARD_TYPES` today). With `eep` it has thirteen.
+The agreements document's card table has ten types, in `CARD_TYPES`. Widgets and widget answers are chat messages, not cards. With `eep` it has eleven.
 
 **The wallet screen** is a new Hub screen with two lists: "EEPs I hold" and "EEPs I issued". Each row shows the issuer or holder, the face value, the expiry, the state and the sentence. A held EEP offers "Ask to redeem", "Ask to split" and "Request my EEPs again". An issued EEP shows its demands and acknowledgements. The screen also holds the per-issuer limits, the stated total, and the open demands to answer. It shows no yield, no price history and no ranking of issuers.
 
@@ -1180,14 +1195,16 @@ M08H's slice H0 extends this document with the transfer flows. This document lea
 
 ## Open questions
 
-Each has a recommendation and a reason. The owner decides.
+Each has a recommendation and a reason. The owner decided every question: OQ 3, 13, 16, 17 and 18 on 2026-11-26, the others on 2026-12-07.
 
 1. **The default EEP expiry, and its limits.**
    Recommendation: default 12 months, the overview's first value. The agreement names a life (`expires_in_secs`), from 7 days to 5 years, counted from version 1's signing time.
    Reason: 12 months covers a season of goods or services. The lower limit equals the longest time an open mailbox holds a message: an issuer may be offline that long, so a shorter EEP could end before the issuer ever sees a demand. A demand that reached the issuer or its mailbox before the expiry must still be answered in its notice, so the holder always gets one full notice for a demand made in time. The upper limit keeps old promises from outliving the people's plans. The overview says EEPs "can live for years", which 5 years allows. A life, not a date, because a quote can live 90 days, and a date written in it could be past when the agreement forms (review round 1, P5, P21).
+   **Decided 2026-12-07, owner:** as recommended.
 
 2. **A refused EEP in a bundle: one payment commitment per EEP, or one payment with a refund rule.**
    Recommendation: decided in H0. M08E has no bundles and no refusals, so it does not need the answer.
+   **Decided 2026-12-07, owner:** as recommended: H0 decides it.
 
 3. **A redemption whose delivery the holder never confirmed.** (New.)
    The overview (VX-17) says that if the issuer's delivery ends unconfirmed, the issuer reissues the EEP to the holder. A later owner decision made closing optional (VX-55). So a holder who never confirms would get both the goods and the EEP back.
@@ -1203,38 +1220,47 @@ Each has a recommendation and a reason. The owner decides.
 4. **Must an EEP's currency equal the agreement's currency, and its face value equal the declared value?** (New, from the agreements document.)
    Recommendation: yes, both.
    Reason: "one currency per agreement" needs it, and the statement then shows an EEP at its face value with no second number. A discount shows in the values of the other side's commitments.
+   **Decided 2026-12-07, owner:** as recommended.
 
 5. **Drop the overview's `returned` state and the return endorsement.** (New.)
    Recommendation: yes. `eep-return` goes `promised` → `closed`, with `reinstated` as a failure end.
    Reason: the claim at signing time and the holder's agreement half already do what the endorsement would do. One record and one step fewer. M08H still has endorsements for transfers, where the issuer is not a party.
+   **Decided 2026-12-07, owner:** as recommended.
 
 6. **The redemption notice.**
    Recommendation: 7 days, fixed, written into each demand as `answer_by_secs`.
    Reason: it equals the open mailbox's longest time-to-live (`OPEN_MAX_TTL_SECS`), so a demand that the issuer did not collect in time has also expired at the mailbox, and the evidence is clean. A dedicated mailbox may keep a message 30 days (`DEDICATED_MAX_TTL_SECS`). That is not a reason for a longer notice: a fixed notice makes evidence comparable between issuers.
+   **Decided 2026-12-07, owner:** as recommended.
 
 7. **A "deposit first" option for demands.** (New.)
    Recommendation: yes. When the issuer has a mailbox, the holder's node deposits a demand even when a direct call would work.
-   Reason: a direct delivery leaves the holder no evidence that a third party can check. The cost is a delay of at most one pull (60 seconds) and an `enqueue` option, built in E2 with the deposit status read (see [The send path](#the-send-path)). The same option serves declines and acknowledgements, which then get a third-party time (open question 17).
+   Reason: a direct delivery leaves the holder no evidence that a third party can check. The cost is a delay of at most one pull (60 seconds) and an `enqueue` option, built in E2b with the deposit status read (see [The send path](#the-send-path)). The same option serves declines and acknowledgements, which then get a third-party time (open question 17).
+   **Decided 2026-12-07, owner:** as recommended.
 
 8. **Issue version 1 with no person action.** (New.)
    Recommendation: yes. The issuer's node signs version 1 when the agreement forms.
    Reason: the person agreed to the EEP when it signed the agreement. A second step would only let an issuer agree and then not issue (principle 13: the least ceremony).
+   **Decided 2026-12-07, owner:** as recommended.
 
 9. **What "has a published offering" means for VX-13.** (New.)
-   Recommendation: an active listing in the issuer's own catalog, published to a directory or not.
+   Recommendation: an active offering in the issuer's own catalog, published to a directory or not.
    Reason: the issuer's node can check it alone and at once. A stranger may reach an offering by a direct link, and the node cannot know what other nodes found. Since M08D a listing is an intent of kind `offer`, and the rule applies to an active offering in the issuer's own `catalog`.
+   **Decided 2026-12-07, owner:** as recommended.
 
 10. **Partial redemption by a change EEP, not by a split.** (New.)
     Recommendation: the Hub builds "pay ₹200 with a ₹300 EEP" to the issuer as one agreement with a return and a new ₹100 EEP. A split stays for a holder who wants smaller parts.
     Reason: one agreement, one decision on the issuer's node, no extra wire call, and no new mechanism.
+    **Decided 2026-12-07, owner:** as recommended.
 
 11. **Two revocation reasons only: `retired` and `compromised`.** (New.)
     Recommendation: yes. A lost device is `compromised`.
     Reason: the rule has two behaviours. More reasons would be labels with no effect, and a wrong label could weaken a check.
+    **Decided 2026-12-07, owner:** as recommended.
 
 12. **Revocation checks only in `obligation` in M08E.** (New.)
     Recommendation: the time rule goes into `signed_record` for every caller. Only `obligation` reads anchors and passes a revocation source. The other Roym services keep `EmptyRevocations` until a backlog item wires them.
     Reason: EEPs are the records that live for years. Wiring every service is a larger change, and today no other Roym record depends on it.
+    **Decided 2026-12-07, owner:** as recommended.
 
 13. **`obligation` always deployed with a mailbox.** (New.)
     Recommendation (first draft): yes, and fail the deploy when no mailbox host can be found.
@@ -1243,10 +1269,12 @@ Each has a recommendation and a reason. The owner decides.
 14. **Mailbox eligibility covers all of `invoke`.** (New, from the code.)
     Recommendation: accept it for M08E. The admission table is the gate, and a deferred call to a local-only method is closed with an unsigned `rejected(call_failed)`.
     Reason: per-JSON-method eligibility would need the mailbox puller to read inside Roym's request. Nothing reaches a local-only method this way.
+    **Decided 2026-12-07, owner:** as recommended.
 
 15. **Should the demand carry the holder's prekey bundle, so the issuer can quote while the holder is offline?** (New.)
     Recommendation: not in M08E. The issuer's quote waits in the conversation outbox until the holder's node is online once. Add a backlog row.
     Reason: first contact for an offline party is a Conversation feature that the mailbox change left out. Solving it inside `obligation` would duplicate it.
+    **Decided 2026-12-07, owner:** as recommended.
 
 16. **May an issuer refuse a split, and for which reasons?** (New, review round 1, P11.)
     The overview says only "The issuer signs every split" and "A holder asks the issuer to split". The draft made the node split with no person action, and said a refusal would count against the issuer. That is a new product rule, and without limits it is an abuse path: each split costs the issuer 17 signatures and about 20 rows, and parts can be split again.
@@ -1273,15 +1301,43 @@ Each has a recommendation and a reason. The owner decides.
     - **B.** The issuer's node signs a short "received" receipt in the direct reply of `obligation.demand`, so a direct delivery has the strength of a signed `delivered` receipt.
     Recommendation: neither in M08E. Two backlog rows, and M08G's reputation document decides what evidence weighs.
     Reason: both add a record or a proof rule for a case the owner accepted as weaker. B is only as strong as the issuer's own node, as the `delivered` receipt is. A has no cost to the issuer and is the stronger of the two, so it is the first to add if M08G needs it.
+    **Decided 2026-12-07, owner:** as recommended.
+
+20. **The `eep` entry in an offering's `accepts` and a want's `gives`.** (New, from M08D.)
+    M08D left the entry as a yes-or-no flag and asked M08E to decide. The entry says "I accept EEPs from my buyers" (an `eep-issue` by the buyer). It has nothing to do with redemption: an issuer's duty covers its own offerings whatever the entry says.
+    Recommendation: keep the flag with no data in M08E. The Hub's quote form offers an `eep-issue` line when the offering accepts EEPs, and no node rule ties the entry to an EEP commitment, because the seller signs the quote anyway. Accepted issuers, or a limit on the entry, come with EEPs listed for trade in M08H.
+    Reason: the signed quote is where a seller says what it accepts, and it can leave out what it does not. A node rule would need a field no record carries. The flag stays useful as a hint for the quote form.
+    **Decided 2026-12-07, owner:** as recommended. See [The `eep` entry of an offering or a want](#the-eep-entry-of-an-offering-or-a-want).
+
+21. **OB-61's Hub revoke action does not exist.** (New, from the code.)
+    The Hub cannot revoke a key today. Its "revoke" screens withdraw membership credentials, not keys. Building a key revoke screen is new work.
+    Recommendation: E1 changes `RegistryClient::revoke_key` and `roymctl identity revoke-key` only. E0 removes the Hub from OB-61, and E1 adds a backlog row for a Hub key revoke screen (target TBD).
+    Reason: `roymctl` is the path that writes a revocation today, and OB-61's rule is about the time that a key compromise needs. A Hub screen is a separate feature, and no slice of M08E builds it.
+    **Decided 2026-12-07, owner:** as recommended.
+
+22. **The "above the listed price" check after intents and variants.** (New, from M08D.)
+    A deal names one offering for the whole deal, in `DealTerms.intent_id`, and a commitment names no offering. An offering with variants keeps `price.amount_minor` equal to the lowest variant amount, as a "from" price. So the old rule, which compared each issuer-given commitment whose hidden field named the demanded record with that record's `fixed` price, read a field that no commitment carries, and it warned falsely for a variant priced above the "from" price.
+    The options:
+    - **A.** The demand names `intent_id`, `intent_record` and `variant_id`. The check runs only when the quote's hidden `terms.intent_id` is the demanded `intent_id`, the issuer gives exactly one `fulfilment` commitment, and the demanded version has the `fixed` model with an amount in the agreement's currency. It compares the declared value with the demanded variant's amount.
+    - **B.** Keep the old shape with the new names, and compare with `price.amount_minor`. It warns falsely for an offering with variants.
+    - **C.** Drop the check, and always show "price not checked".
+    Recommendation: A.
+    Reason: "exactly one fulfilment" is the shape that "agree as listed" builds, so the common redemption is checked, and a quote with two lines reads "price not checked" instead of a false warning. The new field costs one string in a record that no code has built yet. B teaches the holder to ignore the warning, and C leaves OB-19 with nothing to test.
+    **Decided 2026-12-07, owner:** as recommended. See [List price is a maximum](#list-price-is-a-maximum).
 
 ## Tasks
 
-- [ ] E0 (this document): owner review of this draft and the open questions.
-- [ ] E1: revocation entries with `effective_from_secs` and a reason; every reader and writer of `revoked_keys`; `check_key(master, key)`; the time rule and the countersign rule in `signed_record`; the host function that reads an anchor's entries (OB-1 to OB-4, OB-50, OB-61).
-- [ ] E2: the signed `stored` receipt; the seeded random source for `hpke` (a small `rand_core` 0.10 generator over HKDF-SHA256 that implements `TryRng` and `TryCryptoRng`, a direct `rand_core = "0.10"` dependency of `mailbox_format` with `default-features = false`, and a known-answer test); sealing from a seed; the deposit proof and `verify_message`; the "deposit first" and "retry until" `enqueue` options and the deposit status read with `receiver_mailbox`; the mailbox's stored time through a new `invocation.delivery()` function (the WIT, the puller, the dual-build shim's `AppInvocation`, `roym_core::admit::delivery`, and a setter on the shared `TestHost` so that Roym service tests can fake it) (OB-63, OB-5, OB-6, OB-55, OB-56, the host-function test of OB-51, the router tests of OB-68 and OB-69). This is the largest part of E2.
-- [ ] E3: the `obligation` service, deployed `public`, with a mailbox when the operator gives one; the removal of the compiler's refusal of `mailbox_methods` with no mailbox (and of its test), and the `app deploy` warning for such a service: the EEP record, issue, acknowledgements, expiry, `eep-issue`, the `eep` card, the wallet screen. The wire table with all five entries, and the handlers of `acknowledge` and `deliver`; `demand`, `split` and `holdings` answer `not-built` until E4 (OB-7 to OB-16, OB-31, OB-36 to OB-38, OB-43, OB-48, the service test of OB-51, OB-57, OB-60, OB-64, OB-65, OB-67, OB-69).
-- [ ] E4: the handlers of `demand`, `split` and `holdings`; declines, the claim, `eep-return`, resolving a return, partial redemption, set-off, split, the restore rule, forks, holdings requests, the per-issuer limit, the stated total, the event log and the statement part (OB-17 to OB-30, OB-32 to OB-35, OB-39 to OB-42, OB-44 to OB-47, OB-49, OB-52 to OB-54, OB-58, OB-59, OB-62, OB-66, the two-node test of OB-68, OB-70).
-- [ ] E5: close-out, and a demo story for issue and redemption.
+- [x] E0: refresh of this document; every open question decided.
+- [ ] E1: revocations with a time and a reason, and the anchor read host function (OB-1 to OB-3, OB-50, OB-61; the host function part of OB-4; VX-22, rule only).
+- [ ] E2a: the signed `stored` receipt, sealing from a seed, the deposit proof and `verify_message` (OB-5; the unit part of OB-6; OB-55; OB-56; VX-49).
+- [ ] E2b: the "deposit first" and "retry until" `enqueue` options, the deposit status read with `receiver_mailbox`, and `invocation.delivery()` (the WIT, the puller, the dual-build shim's `AppInvocation`, `roym_core::admit::delivery`, and a setter on the shared `TestHost` so that Roym service tests can fake it) (OB-63; the host-function test of OB-51; the router tests of OB-68 and OB-69).
+- [ ] E3: the `obligation` service and issue, and `obligation.export` and `.import` with the backup section, `export_started_at_secs` and the `restore:` row (the service test of OB-4; OB-7 to OB-10; OB-11, the record shows `expired`; OB-12 to OB-16; the version-1 case of OB-22, with a restore of an old backup; OB-31; OB-36 to OB-38; OB-43; OB-48; the service test of OB-51; OB-57; OB-60; OB-64; OB-65; OB-67; the wallet part of OB-69).
+- [ ] E4a: redemption inside an agreement (OB-11, a claim of an expired EEP is refused, and a claim taken before the expiry still resolves after it; OB-20 to OB-22, without the version-1 case of OB-22; OB-24; OB-39 to OB-41; OB-45; OB-46; OB-52; OB-62).
+- [ ] E4b: requests over the wire, and catch-up after a known restore, which reads the `restore:` rows of E3 (the three-node test of OB-6; OB-11, split refused and demand declined; OB-17 to OB-19; OB-23; OB-25; OB-28 to OB-30; OB-32; OB-33; OB-42; OB-44; OB-47; OB-49; OB-53; OB-54; OB-58; OB-59; the two-node test of OB-68; the demand-screen part of OB-69; OB-70).
+- [ ] E4c: limits, totals, event log and statement (OB-26; OB-27; OB-34; OB-35; OB-66).
+- [ ] E5: close-out; demo story 80 runs in `mise run demo`.
+
+[M08E task.md](../../milestones/M08E-eeps/task.md) is the source for the order of the slices and their dependencies. This list must name the same OB rows, and the same part of each row that spans slices.
 
 ## Deviations
 
@@ -1297,13 +1353,13 @@ Each row is a rule of the overview or the agreements document that this design c
 - **Overview, mailbox change: the `stored` receipt signs "deposit id, destination, message hash and time".** The mailbox cannot know the message hash, which is computed from the plaintext. It signs the hash of the sealed bytes instead, plus the mailbox DID and the time-to-live.
 - **Overview, revocations: "today a revoked signing key fails every record it ever signed".** True only for a caller that passes a revocation source. No Roym caller does today, so today no Roym record is checked against revocations at all. M08E wires it into `obligation` only (open question 12).
 - **Overview, channel table: EEP traffic between a holder and an issuer uses the obligation methods.** EEP versions made inside an agreement travel as `eep` cards in that agreement's conversation. Everything else uses the obligation methods.
-- **Overview, VX-13: "a participant with no published offering cannot issue".** "Published" means an active listing in the issuer's own catalog (open question 9).
+- **Overview, VX-13: "a participant with no published offering cannot issue".** "Published" means an active offering in the issuer's own catalog (open question 9).
 - **Overview, "after expiry the issuer may delete its records".** No node deletes EEP records in M08E. Pruning is a backlog item.
 - **Agreements, "Who reserves": the giver owns its reservation; a receiver-owned hold is not in v1.** For `eep-return` the receiver (the issuer) owns the claim. The kind fixes it, so no `reserved_by` field is added.
 - **Agreements, the writer's decision, step 3, and AG-15: reserve each resource this node gives.** Also claim each `eep-return` this node receives.
 - **Agreements, `Answers`: `enquiry` or `want`.** Adds `{ kind: "demand", record_id }`.
 - **Agreements, open point: must an EEP's currency equal the agreement's currency?** Yes, and its face value equals its declared value (open question 4).
-- **Agreements, the card table grows to twelve.** It grows to thirteen, with `eep`.
+- **Agreements, the card table has ten types.** It grows to eleven, with `eep`.
 
 Added in review round 1:
 
@@ -1334,9 +1390,9 @@ Added in review round 3:
 - **Agreements, the track window.** `eep-return` ends at the latest track end of the issuer's other commitments plus a 7-day resolution window, and its `tick` moves it only when no version is held.
 - **Agreements, the writer as the only source of final states.** The issuer's node, as a last resort, resolves its own claim at the `eep-return`'s track end (which holds `RESOLUTION_WINDOW_SECS`) plus `ISSUER_TICK_GRACE_SECS`, from its own view.
 - **Agreements, cancellation: "only the quote author, and only while no commitment has moved".** Also refused when the counterparty receives an `eep-return` and gives no commitment other than `eep-return` commitments (open question 18, decided 2026-11-26; narrowed in round 2).
-- **Agreements, the reason-code table.** Adds `eep-unknown`, `version-unknown`, `version-superseded`, `not-holder`, `eep-closed`, `eep-expired`, `eep-claimed`, `eep-terms-mismatch`, `eep-not-held`, `demand-late`, `demand-open`, `split-limit`, `cause-not-supported` and `eep-return-to-counterparty`.
+- **Agreements, the reason-code table.** Adds `eep-unknown`, `version-unknown`, `version-superseded`, `not-holder`, `eep-closed`, `eep-expired`, `eep-claimed`, `eep-terms-mismatch`, `eep-not-held`, `demand-late`, `demand-open`, `split-limit`, `cause-not-supported`, `eep-return-to-counterparty`, `no-active-offering` and `currency-not-offered`. `offering-withdrawn` is already an agreements code (a `deal-decline` of an as-listed enquiry); this document also uses it as an `eep-decline` code for a demand, and the table names both uses.
 - **Agreements, AG-24 and AG-25 as one row each.** Split into OB-12, OB-13, OB-37 and OB-38, so each rule can fail on its own.
-- **Agreements, `admit`: `directory` is the only Roym service with a wire table.** `obligation` is the second, and the first whose every entry is `VerifiedOnly`.
+- **Agreements, `admit`: `directory` is the only Roym service with a wire table.** `catalog` has had one since M08D. `obligation` is the third, and the first whose every entry is `VerifiedOnly`.
 
 Added by the owner's decisions, 2026-11-26:
 
@@ -1348,6 +1404,17 @@ Added by the owner's decisions, 2026-11-26:
 Added in review round 6:
 
 - **Service mailbox change, `D-C6-5`: `mailbox_methods` is allowed only with a mailbox.** The manifest compiler and the supervisor's plan check accept the list with no mailbox, where it has no effect, and `roymctl app deploy` warns. `roymctl svc deploy` keeps its refusal of `--mailbox-method` without `--mailbox`.
+
+Different from the plan (E0):
+
+- **OQ 22's problem text names no old code name.** The plan's text for OQ 22 quotes the old demand field. E0 says the old rule "read a field that no commitment carries" instead, so the plan's check that no renamed code name remains in this document (section 7.1 of the plan) holds. The old name stays in the plan and its review.
+- **The `hpke` facts row keeps its first sentence.** The plan's replacement text drops the HPKE cipher suite. E0 keeps it, because it is true and is named nowhere else in this document, and changes only the version and adds the `danger` note.
+
+Different from the plan (E0), code review round 1:
+
+- **Step 4 of "The demand" says how the quote answers the demand.** It is one `fulfilment` at the demanded amount, with the hidden `terms.intent_id` set to the demand's `intent_id`. Without it, a real Hub quote would leave `terms.intent_id` unset and the list price check would never run.
+- **A demand that fails verification gets an error in the direct reply only.** No signed record and no stored demand row, as for `eep-unknown`. A signed decline would let any verified caller make the issuer sign, store and send to an address the caller picks.
+- **The offering envelope's bound is more than its payload.** It is a payload of at most 64 KiB plus its signature and delegation certificate, so a holder's demand rows grow by a little over 64 KiB for every demand, not by exactly 64 KiB.
 
 ## Close-out
 

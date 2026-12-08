@@ -2122,3 +2122,99 @@ it first. This round checks only P48 and the text that the fix changed.
   bounded by the issuers the holder deals with. It is kept for as long as those
   versions are kept. A stranger cannot raise the number of these rows, which is
   the test that section sets for a row type.
+
+## E0 refresh — DeepSeek V4.1 Flash, 2026-12-07
+
+This is not a review round and has no findings. It is the map for the confirm
+round: it says what E0 changed in [change.md](change.md) and why. The
+[E0 plan](../../milestones/M08E-eeps/slice-e0-implementation-plan.md) items
+D-E0-1 to D-E0-10 are the source of each change, and section 4 of that plan
+lists every design change.
+
+The change was made on `docs/m08e-e0-obligations-refresh` against `main` at
+`c0aac765`. `git log c0aac765..origin/main -- docs/planning/changes/roym-obligations/`
+printed nothing before the work started, so the document had not changed on
+`main` since the plan was written.
+
+By heading of the document:
+
+- **Facts checked in the code:** the header now says the facts were checked on
+  `main` at `c0aac765` (2026-12-07). Six rows change: the `hpke` version,
+  `admit` with two wire tables, the card count with widgets as chat messages,
+  the offering payload, `Price` with variants, and the `rand_core` version.
+  Five rows are added under "*Refreshed in E0:*": the deal's single
+  `terms.intent_id`, the `eep` entry, IN-1's ban on the old record word, the
+  `catalog` list items, and the Hub's revoke screens (D-E0-1, plan section 2.2).
+- **Issue:** the refusal code is `no-active-offering`, "active offering" means
+  an intent of kind `offer` with status `active` in the issuer's own `catalog`,
+  an offering with no `price` offers no currency, and a new subsection after
+  step 5 fixes what the `eep` entry means (D-E0-2, D-E0-7, point 6).
+- **Redemption → The demand:** the fields `intent_id`, `intent_record` and
+  `variant_id`; the offering envelope that `demand.send` verifies and keeps;
+  the shape rules for both demand validators, with a shape failure answered by
+  an error in the direct reply only (no signed record and no stored demand
+  row); step 1 names the variant; step 4's quote is one `fulfilment` at the
+  demanded amount with the hidden `terms.intent_id` set, and keeps the list
+  price answer; `offering-withdrawn` names a kind, a status and a catalog
+  (D-E0-3).
+- **List price is a maximum:** the rewritten rule, the input and answer of
+  `demand.answered`, and the limit that a `fixed` price is the price of the
+  whole offering (D-E0-3, OQ 22).
+- **Rows that grow, and their cleanup:** a holder-side demand row keeps one
+  offering envelope (a payload of up to 64 KiB, plus its signature and
+  delegation certificate), for every demand ever made (D-E0-3).
+- **The send path, the mailbox side, the demand states and OQ 7:** slice names
+  only (E2a, E2b), and the three "not built until E2" hedges are removed
+  (D-E0-4).
+- **Revocations:** the `RegistryClient::revoke_key` row drops the Hub, and
+  OB-61 names the client method and `roymctl` only (D-E0-6, OQ 21).
+- **Card types and Deviations:** ten card types and eleven with `eep`;
+  `obligation` is the third wire table, and the first whose every entry is
+  `VerifiedOnly`; the reason-code row adds `no-active-offering` and
+  `currency-not-offered`, and names the second use of `offering-withdrawn`
+  (D-E0-2, D-E0-5).
+- **Open questions:** every question has a decision. OQ 1, 2, 4 to 12, 14, 15
+  and 19 are decided 2026-12-07 as recommended, OQ 9's recommendation says
+  "active offering", and OQ 20 to 22 are new (D-E0-8).
+- **Tasks:** the five old slices become the nine slices of the milestone plan,
+  each with the OB rows it builds (D-E0-9).
+
+The new questions:
+
+- **OQ 20, the `eep` entry in `accepts` and `gives`:** the flag keeps no data
+  in M08E, and no node rule ties it to an EEP commitment.
+- **OQ 21, OB-61's Hub revoke action:** the Hub has no key revoke action in
+  M08E, so OB-61 names `RegistryClient::revoke_key` and `roymctl` only.
+- **OQ 22, the list price check after intents and variants:** the demand names
+  the offering and the variant, and the check runs on one `fulfilment` for the
+  demanded offering.
+
+The OB rows changed in place, each with a "(Changed in E0, …)" note except
+OB-22: OB-12, OB-13, OB-19, OB-23, OB-38, OB-51, OB-60, OB-61, OB-68 and
+OB-69. OB-22's row text is unchanged: its split by case is in the Tasks list
+and in the milestone plan (owner answer Q3 (a)).
+
+Differences from the plan's stated text, recorded under "Different from the
+plan (E0)" in the document's Deviations: OQ 22 describes the old rule as one
+that "read a field that no commitment carries", so no renamed code name remains
+in the document and the plan's check holds; and the `hpke` facts row keeps its
+first sentence, the HPKE cipher suite, which is still true, and changes only
+the version and adds the `danger` note. The suite is named nowhere else in the
+document, so dropping it would lose a fact. The code review round adds three
+more: step 4 of "The demand" says the quote is one `fulfilment` at the demanded
+amount with `terms.intent_id` set; a demand that fails verification gets an
+error in the direct reply only; and the offering envelope's bound is its
+payload plus its signature and delegation certificate.
+
+## Doc review round 9 (E0 confirm) — Claude Opus 5.5, 2026-12-07
+
+This is the E0 confirm round of the
+[E0 plan](../../milestones/M08E-eeps/slice-e0-implementation-plan.md) (section
+6.10). E0 changes only this change doc, so the confirm round was done as the
+slice's code review: see "Code review round 1" in
+[slice-e0-review.md](../../milestones/M08E-eeps/slice-e0-review.md). That round
+checks the changed facts against the code at the branch base, checks that the
+audit table of the plan is complete, and checks that OQ 20 to 22 say what the
+owner decided. Its findings are R1 to R7 there, with their statuses. This
+section holds no findings of its own, because the findings are in the slice
+review file.
