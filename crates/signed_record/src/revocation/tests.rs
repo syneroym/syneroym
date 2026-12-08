@@ -5,7 +5,7 @@ use crate::{
     envelope::{Envelope, RecordDraft},
     revocation::{
         ANCHOR_FRESH_SECS, AnchorRevocations, Countersign, KeyCheck, RevocationReason,
-        RevocationSet, RevocationSource, RevokedKey,
+        RevocationSet, RevocationSource, RevokedKey, RevokedKeyError,
     },
     verify::{RevocationStatus, VerifiedRecord, VerifyError, VerifyOptions, verify},
 };
@@ -69,7 +69,7 @@ fn compromised(key: &str, effective_from_secs: u64) -> RevokedKey {
 fn a_revoked_key_entry_refuses_a_time_after_it_was_written() {
     assert!(matches!(
         RevokedKey::new("did:key:k".into(), 1_000, 1_001, RevocationReason::Retired),
-        Err(crate::revocation::RevokedKeyError::EffectiveAfterRevoked { .. })
+        Err(RevokedKeyError::EffectiveAfterRevoked { .. })
     ));
     assert!(
         RevokedKey::new("did:key:k".into(), 1_000, 1_000, RevocationReason::Compromised).is_ok()

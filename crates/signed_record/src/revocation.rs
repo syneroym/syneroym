@@ -4,7 +4,10 @@
 //! record is checked against its own master's anchor only: a key listed in
 //! another master's anchor has no effect on it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -22,8 +25,8 @@ pub enum RevocationReason {
     Compromised,
 }
 
-impl std::fmt::Display for RevocationReason {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for RevocationReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Retired => f.write_str("retired"),
             Self::Compromised => f.write_str("compromised"),
@@ -285,39 +288,50 @@ pub(crate) fn check_signing_key(
     match source.check_key(issuer, signer) {
         KeyCheck::NotListed => Ok((RevocationStatus::Good, None)),
         KeyCheck::Unknown => Ok((RevocationStatus::Unknown, None)),
-        KeyCheck::Listed(entry) => {
-            let effective_from_secs = entry.effective_from();
-            match entry.reason {
-                RevocationReason::Retired => {
-                    if issued_at_secs < effective_from_secs {
-                        Ok((RevocationStatus::Good, None))
-                    } else {
-                        Err(VerifyError::KeyRetired {
-                            key: signer.to_string(),
-                            effective_from_secs,
-                        })
-                    }
-                }
-                RevocationReason::Compromised => {
-                    for countersign in countersigns {
-                        if countersign.names_record_id == record_id
-                            && countersign.issuer != issuer
-                            && countersign.at_secs < effective_from_secs
-                        {
-                            return Ok((
-                                RevocationStatus::Good,
-                                Some(countersign.record_id.clone()),
-                            ));
-                        }
-                    }
-                    Err(VerifyError::KeyCompromised {
-                        key: signer.to_string(),
-                        effective_from_secs,
-                    })
-                }
+        KeyCheck::Listed(entry) => match entry.reason {
+            RevocationReason::Retired => {
+                retired_rule(&entry, signer, issued_at_secs).map(|status| (status, None))
             }
+            RevocationReason::Compromised => {
+                compromised_rule(&entry, countersigns, issuer, signer, record_id)
+            }
+        },
+    }
+}
+
+/// A retired key keeps the value of what it signed before it was retired.
+fn retired_rule(
+    entry: &RevokedKey,
+    signer: &str,
+    issued_at_secs: u64,
+) -> Result<RevocationStatus, VerifyError> {
+    let effective_from_secs = entry.effective_from();
+    if issued_at_secs < effective_from_secs {
+        Ok(RevocationStatus::Good)
+    } else {
+        Err(VerifyError::KeyRetired { key: signer.to_string(), effective_from_secs })
+    }
+}
+
+/// A compromised key keeps the value of what it signed only when another
+/// identity countersigned the record before the key may have been misused.
+fn compromised_rule(
+    entry: &RevokedKey,
+    countersigns: &[Countersign],
+    issuer: &str,
+    signer: &str,
+    record_id: &str,
+) -> Result<(RevocationStatus, Option<String>), VerifyError> {
+    let effective_from_secs = entry.effective_from();
+    for countersign in countersigns {
+        if countersign.names_record_id == record_id
+            && countersign.issuer != issuer
+            && countersign.at_secs < effective_from_secs
+        {
+            return Ok((RevocationStatus::Good, Some(countersign.record_id.clone())));
         }
     }
+    Err(VerifyError::KeyCompromised { key: signer.to_string(), effective_from_secs })
 }
 
 #[cfg(test)]
