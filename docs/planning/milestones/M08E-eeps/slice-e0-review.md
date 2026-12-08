@@ -165,7 +165,8 @@ This is code review round 1, so there are no earlier R items to re-check. The pl
 
 **CI.** `gh pr checks 421` at `76a1e2dc`: every job passes (Lints, licenses & checks; Test 1/6 to 6/6; Playwright E2E; CLA). Code Coverage and Benchmarks skip, as on every PR. I ran no suite.
 
-**Summary:** 0 blocker, 1 major, 6 minor (R1 to R7). All 7 are open.
+**Summary:** 0 blocker, 1 major, 6 minor (R1 to R7). All 7 were open; all 7
+are fixed by DeepSeek V4.1 Flash on 2026-12-08 (see each item's status).
 
 ### What was checked and found correct
 
@@ -186,44 +187,64 @@ This is code review round 1, so there are no earlier R items to re-check. The pl
 
 ### Findings
 
-- [ ] **R1 — major.** *Where:* [change.md:426](../../changes/roym-obligations/change.md) ("The demand", step 4, "A quote": "a commitment from the issuer that names the demanded offering at its current price").
+- [x] **R1 — major.** *Where:* [change.md:426](../../changes/roym-obligations/change.md) ("The demand", step 4, "A quote": "a commitment from the issuer that names the demanded offering at its current price").
   *Problem:* E0 renamed "listing" to "offering" here, but the sentence still says a commitment *names* the offering. After M08D no commitment names an offering; the new facts row says so in this same doc ("A commitment names no offering", :230, under "Refreshed in E0"). The new OB-19 and "List price is a maximum" run the check only when the quote's hidden `terms.intent_id` is the demanded `intent_id`. Step 4 is the only place that says how the Hub builds the quote that answers a demand, and it does not say to set `terms.intent_id`. `DealTerms.intent_id` is optional (`skip_serializing_if = "Option::is_none"`). It also says "at its current price", which for an offering with variants does not say which amount.
   *Failure case:* The E4b implementer builds the quote form from step 4. The form fills one `fulfilment` at the offering's `price.amount_minor` and leaves `terms.intent_id` unset. OB-19's service tests build their own quotes with `intent_id` set and pass. In the real Hub path every redemption quote reads "price not checked", so VX-16's "list price is a maximum" never warns. For a variant offering, the issuer's form fills the "from" price, not the demanded variant's.
   *Fix:* Rewrite the quote bullet of step 4: "fills a quote: an `eep-return` from the holder, and one `fulfilment` from the issuer at the current amount of the demanded offering (the demanded variant's amount when the demand names one), with the hidden `terms.intent_id` set to the demand's `intent_id`." Add this sentence to the audit map in `review.md` and to OB-19's Hub test ("the Hub's quote form for a demand sets `terms.intent_id`").
-  *Status:* Open.
+   *Status:* Fixed (6812232). Step 4 says one `fulfilment` at the demanded
+   amount, with `terms.intent_id` set. OB-19's test column names the Hub case,
+   and the E0 map and the Deviations name the change.
 
-- [ ] **R2 — minor.** *Where:* [change.md:1308](../../changes/roym-obligations/change.md) (OQ 20's decision line, link `#the-eep-entry-of-an-offering-or-a-want`); the target at :409.
+- [x] **R2 — minor.** *Where:* [change.md:1308](../../changes/roym-obligations/change.md) (OQ 20's decision line, link `#the-eep-entry-of-an-offering-or-a-want`); the target at :409.
   *Problem:* The target is a bold lead-in ("**The `eep` entry of an offering or a want.**"), not a heading, so no anchor with that id exists. The link is broken. Every other in-doc link in OQ 20 to 22 points at a real heading.
   *Failure case:* A reader of OQ 20 clicks the link and lands nowhere; a link checker fails it.
   *Fix:* Make the paragraph a heading (`#### The `eep` entry of an offering or a want`, under "Issue", with the paragraph text below it), or point the link at `#issue`.
-  *Status:* Open.
+   *Status:* Fixed (6812232). The `eep` entry is a `####` heading with its
+   paragraph below it, so the OQ 20 anchor exists. Proof: a script that
+   resolves every in-doc `](#…)` link fails on the old text (`broken anchors:
+   the-eep-entry-of-an-offering-or-a-want`, exit 1) and passes now (52
+   anchors, exit 0).
 
-- [ ] **R3 — minor.** *Where:* [change.md:957](../../changes/roym-obligations/change.md) (the demand "Shape" note: "A demand that fails is refused when it is made and when it is filed"); the demand verify paragraph (:430) and the automatic-checks table (:432-445).
+- [x] **R3 — minor.** *Where:* [change.md:957](../../changes/roym-obligations/change.md) (the demand "Shape" note: "A demand that fails is refused when it is made and when it is filed"); the demand verify paragraph (:430) and the automatic-checks table (:432-445).
   *Problem:* On the issuer's node, "refused when it is filed" names no answer. The checks table gives each refusal an answer kind, and the doc forbids signing anything for a call that may come from any verified caller (the first two rows). A shape failure has no row and no rule, so it is open whether the node signs a coded decline.
   *Failure case:* The E4b implementer adds the shape check after the automatic checks and answers with a signed `eep-decline`. A verified caller with a fresh key sends demands with a bad `variant_id` and makes the issuer sign, store and send a decline to an address the caller picks, which is the abuse the first two rows prevent.
   *Fix:* Put the shape check into the verify step of :430 ("The node first verifies both together: … and the demand's `intent_id` and `variant_id` have the shapes of [The demand record]"), and say that a demand that fails verification gets an error in the direct reply only, with no record and no row, as for `eep-unknown`. Add the sentence to the audit map.
-  *Status:* Open.
+   *Status:* Fixed (6812232). The verify step names the shape of `intent_id`
+   and `variant_id` and says a failure gets an error in the direct reply only:
+   no signed record and no stored demand row, before catch-up. The E0 map and
+   the Deviations name it.
 
-- [ ] **R4 — minor.** *Where:* [change.md:835](../../changes/roym-obligations/change.md) (holder-side demand rows: "one offering envelope (its payload at most 64 KiB) … grow by up to 64 KiB for every demand ever made"); the `review.md` E0 map ("up to 64 KiB").
+- [x] **R4 — minor.** *Where:* [change.md:835](../../changes/roym-obligations/change.md) (holder-side demand rows: "one offering envelope (its payload at most 64 KiB) … grow by up to 64 KiB for every demand ever made"); the `review.md` E0 map ("up to 64 KiB").
   *Problem:* 64 KiB is the payload ceiling (`MAX_PAYLOAD_BYTES`). The kept envelope also holds the signature, other envelope fields and the delegation certificate; `card.rs:68-75` sizes a whole envelope body at up to 160 KiB with escaping. "Grow by up to 64 KiB" understates the bound that the "Rows that grow" table exists to state.
   *Failure case:* An E4b or E4c reviewer sizes the `held` collection from this row and is low by the certificate per demand; a later limit set from it is too tight.
   *Fix:* Write "one offering envelope: a payload of at most 64 KiB, plus its signature and delegation certificate", and "grow by about one envelope (a little over 64 KiB at most) for every demand ever made". Same in the E0 map.
-  *Status:* Open.
+   *Status:* Fixed (6812232). Both places now say a payload of at most 64 KiB
+   plus its signature and delegation certificate, and "a little over 64 KiB at
+   most" for the growth.
 
-- [ ] **R5 — minor.** *Where:* `Cargo.lock:1790` (`data-encoding-macro-internal` 0.1.19), commit `2924c74b`.
+- [x] **R5 — minor.** *Where:* `Cargo.lock:1790` (`data-encoding-macro-internal` 0.1.19), commit `2924c74b`.
   *Problem:* The commit says it upgrades only `serde_json` (1.0.154 → 1.0.157), and the plan's "Base" says the same. It also moves `data-encoding-macro-internal`'s `syn` from 3.0.10 to 1.0.109. Its requirement is `syn >= 1, < 4`, so both are valid, but it is an unrelated downgrade that nobody asked for, and the `syn` 1.x build now serves two crates (`nom-derive-impl` and this one) instead of one. Likely a `cargo update -p serde_json` run with a different cargo than the one that wrote `main`'s lock.
   *Failure case:* None at run time (CI is green). The risk is review noise: the next `cargo update` on `main` flips it back, and a reader of the PR cannot tell from the message why `syn` changed.
   *Fix:* Re-make the lock from `main`'s: `git checkout origin/main -- Cargo.lock && cargo update -p serde_json --precise 1.0.157`, check that the diff is only the `serde_json` version and checksum, and amend or add a commit. Or keep it and say so in the commit message and the plan's "Base".
-  *Status:* Open.
+   *Status:* Fixed (02cf1f0). The lock is `main`'s plus `serde_json` 1.0.157
+   only: `git diff -- Cargo.lock` shows the version and checksum lines and
+   nothing else. Proof: `cargo metadata --locked` exit 0, `cargo audit` exit 0
+   (no vulnerabilities), and `cargo check -p syneroym-coordinator-iroh` exit 0,
+   which builds `data-encoding-macro-internal` against `syn` 3.0.10.
 
-- [ ] **R6 — minor.** *Where:* [task.md:26](task.md) (the roym-obligations row: "Confirm round in review.md."); [plan section 6.10 and exit criterion 7](slice-e0-implementation-plan.md#L793).
+- [x] **R6 — minor.** *Where:* [task.md:26](task.md) (the roym-obligations row: "Confirm round in review.md."); [plan section 6.10 and exit criterion 7](slice-e0-implementation-plan.md#L793).
   *Problem:* The plan's S10 asks for "Doc review round 9 (E0 confirm)" in the change doc's `review.md`, with findings from P49, and exit criterion 7 needs it. This PR has the E0 map but no confirm round, and the review that is happening is this code review, in `slice-e0-review.md`, with R ids. task.md already says the confirm round is in `review.md`, which is not true yet.
   *Failure case:* E0 merges with exit criterion 7 unmet, or a later reader of `review.md` looks for round 9 and finds none.
   *Fix:* Treat this code review as the confirm round, and say so in one place: add a short section "Doc review round 9 (E0 confirm) — Claude Opus 5.5, 2026-12-07" to `review.md` that points to this round of `slice-e0-review.md` and holds no findings of its own; change S10 and exit criterion 7 of the plan to say the confirm round is the slice code review. Keep task.md's sentence only once that section exists.
-  *Status:* Open.
+   *Status:* Fixed (dad8ea5). `review.md` ends with "Doc review round 9 (E0
+   confirm)", which points to this code review and holds no findings of its
+   own. Plan section 6.10 and exit criterion 7 say the confirm round is the
+   slice's code review, so task.md's sentence is now true.
 
-- [ ] **R7 — minor.** *Where:* [change.md:471](../../changes/roym-obligations/change.md) ("'Exactly one `fulfilment`' is the shape that 'agree as listed' builds. A quote with more lines reads 'price not checked' …").
+- [x] **R7 — minor.** *Where:* [change.md:471](../../changes/roym-obligations/change.md) ("'Exactly one `fulfilment`' is the shape that 'agree as listed' builds. A quote with more lines reads 'price not checked' …").
   *Problem:* The plan wrote this text inside a double-quoted block and used single quotes there; E0 copied the single quotes into the doc. Everywhere else the doc writes Hub words in double quotes ("price not checked", "above the listed price"), and a Hub string is an exact label.
   *Failure case:* A grep for `"price not checked"` misses this line; a reader may think the label differs.
   *Fix:* Use double quotes for the three quoted phrases on that line.
-  *Status:* Open.
+   *Status:* Fixed (6812232). The three phrases use double quotes.
+   `grep -n "'price not checked'"` finds nothing, and
+   `grep -n '"price not checked"'` finds the line.
