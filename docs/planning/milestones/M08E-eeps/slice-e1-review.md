@@ -136,7 +136,7 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e1-revocation-time-reason`
 
 **CI.** `gh pr checks 423` at `9286db62`: the CI Pipeline, Lints/licenses/checks, Test 1/6 to 6/6, Playwright E2E and the CLA check pass. Benchmarks and Code Coverage skip, as on every PR. I ran no full suite. Targeted runs: `cargo nextest run -p syneroym-signed-record -p syneroym-core` -> 258 passed (45 and 213); `-p syneroym-roym-core -p syneroym-sandbox-wasm -p syneroym-app-host-native` -> 1,130 passed; `-p syneroym-auth -p syneroym-mailbox -p syneroym-router -p syneroym-coordinator-iroh -p syneroym-community-registry -p syneroym-app-supervisor -p roymctl` -> 1,381 passed (1 skipped). The signed-record, core and 1,130 counts match [status.md](status.md). The 1,586 in status.md is the S3-step run; at this head core has 8 more tests, so the same seven-crate set plus core prints 1,594. That is a recorded historical count, not a wrong one.
 
-**Summary:** 0 blocker, 0 major, 6 minor (R1 to R6). All 6 are open.
+**Summary:** 0 blocker, 0 major, 6 minor (R1 to R6). All 6 are fixed in `7646e37d`.
 
 ### What was checked and found correct
 
@@ -154,38 +154,38 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e1-revocation-time-reason`
 
 ### Findings
 
-- [ ] **R1 — minor.** *Where:* [crates/auth/tests/auth_service_tests.rs:128-140](../../../../crates/auth/tests/auth_service_tests.rs#L128) and [crates/auth/src/service.rs:292-294](../../../../crates/auth/src/service.rs#L292).
+- [x] **R1 — minor.** *Where:* [crates/auth/tests/auth_service_tests.rs:128-140](../../../../crates/auth/tests/auth_service_tests.rs#L128) and [crates/auth/src/service.rs:292-294](../../../../crates/auth/src/service.rs#L292).
   *Problem:* The auth reader still checks the `did:key` form and the hex public-key form (OB-50: "both key forms it accepts today"; T6: "Auth: both the `did:key` and the hex form"). The only auth revocation test lists the `did:key` form. No test lists the hex form.
   *Failure case:* A later change drops the `lists_key(&temp_pubkey_hex)` branch, or makes the reader single-form; every test stays green and a key that the master listed by its hex public key is accepted at login.
   *Fix:* Add one case to the auth test that puts `hex::encode(temp_id.public_key().as_bytes())` in the anchor's `revoked_keys` and asserts the same 401 with "delegated key is in master revoked_keys list". Keep the `did:key` case.
-  *Status:* Open.
+  *Status:* Fixed (7646e37d).
 
-- [ ] **R2 — minor.** *Where:* [crates/substrate/tests/revoke_key_e2e.rs:72-79](../../../../crates/substrate/tests/revoke_key_e2e.rs#L72) and :104-111.
+- [x] **R2 — minor.** *Where:* [crates/substrate/tests/revoke_key_e2e.rs:72-79](../../../../crates/substrate/tests/revoke_key_e2e.rs#L72) and :104-111.
   *Problem:* The test captures `revoked_at_secs` with `now_secs()` before `identity::revoke_key` does its file reads, then `republish_with` reads its own `now_secs` later. The stored `effective_from_secs` is `later_now - 3_600`, so the exact `== revoked_at_secs - 3_600` assert fails if the wall clock crosses a second between the two reads. The test also never asserts the stored `revoked_at_secs`, although T9 says "both times".
   *Failure case:* A loaded CI runner crosses a second boundary; the e2e test fails with a one-second difference, unrelated to the code. Or a bug that writes a wrong `revoked_at_secs` passes because only `effective_from_secs` is checked.
   *Fix:* Use a fixed `--effective-from` in the past (for example `1_700_000_000`) and assert both fields exactly; or assert `entry.effective_from_secs` is in `[revoked_at_secs - 3_600, revoked_at_secs - 3_600 + 2]`, and `entry.revoked_at_secs >= revoked_at_secs` and `<= now_secs()`.
-  *Status:* Open.
+  *Status:* Fixed (7646e37d).
 
-- [ ] **R3 — minor.** *Where:* [crates/core/src/dht_registry/master_anchor.rs:200-213](../../../../crates/core/src/dht_registry/master_anchor.rs#L200) and [crates/core/src/dht_registry/client.rs:348](../../../../crates/core/src/dht_registry/client.rs#L348).
+- [x] **R3 — minor.** *Where:* [crates/core/src/dht_registry/master_anchor.rs:200-213](../../../../crates/core/src/dht_registry/master_anchor.rs#L200) and [crates/core/src/dht_registry/client.rs:348](../../../../crates/core/src/dht_registry/client.rs#L348).
   *Problem:* The `verify_signature` doc comment says "For a master reading back its own anchor to re-sign it" and "**Never consume an anchor through this.** Revocation checks use `verify`." E1 makes `resolve_master_anchor_any_age` use `verify_signature` for the record verifier's read, so the comment is now false and tells a future reader not to do what the code does.
   *Failure case:* A later developer takes the comment as the rule, "fixes" the any-age read to call `verify`, and the record verifier throws away every anchor older than 24 hours. A stale but authentic revocation list is then lost, and "not listed" becomes `Unknown` instead of the intended answer.
   *Fix:* Rewrite the doc to say a record verifier may consume an anchor through this method: it keeps the entries of an anchor of any signed age and applies its own freshness to "not listed"; a live-key reader must use `verify`. Keep the "why" about not publishing an empty payload over a stale authentic anchor.
-  *Status:* Open.
+  *Status:* Fixed (7646e37d).
 
-- [ ] **R4 — minor.** *Where:* [crates/sandbox_wasm/src/host_capabilities/capabilities_revocations.rs:46](../../../../crates/sandbox_wasm/src/host_capabilities/capabilities_revocations.rs#L46).
+- [x] **R4 — minor.** *Where:* [crates/sandbox_wasm/src/host_capabilities/capabilities_revocations.rs:46](../../../../crates/sandbox_wasm/src/host_capabilities/capabilities_revocations.rs#L46).
   *Problem:* `RevocationReason` is imported at the top, but the `Compromised` arm spells `syneroym_signed_record::RevocationReason::Compromised`. AGENTS.md's mandatory import cleanup forbids inline fully-qualified paths.
   *Failure case:* The file passes clippy and CI, but it does not follow the import rule; a later import cleanup or a crate-path rename has to touch this line for no reason.
   *Fix:* `RevocationReason::Compromised => WitRevocationReason::Compromised,`.
-  *Status:* Open.
+  *Status:* Fixed (7646e37d).
 
-- [ ] **R5 — minor.** *Where:* [docs/planning/changes/roym-obligations/change.md:743-746](../../changes/roym-obligations/change.md#L743), [docs/system-architecture.md:866](../../../system-architecture.md#L866), [docs/planning/deferred-backlog.md:219](../../deferred-backlog.md#L219); the same change doc's Deviations at :1437.
+- [x] **R5 — minor.** *Where:* [docs/planning/changes/roym-obligations/change.md:743-746](../../changes/roym-obligations/change.md#L743), [docs/system-architecture.md:866](../../../system-architecture.md#L866), [docs/planning/deferred-backlog.md:219](../../deferred-backlog.md#L219); the same change doc's Deviations at :1437.
   *Problem:* Three places say the limit is "at most 7 ... and fewer with a `revoke_list_registry` link". The measured test signs 7 entries with a 45-character link, and the Deviations say "with or without a `revoke_list_registry` link". A reader can conclude that a master with a short registry link can keep only 6, which the test disproves; only a long link reduces the count.
   *Failure case:* An operator with a short `revoke_list_registry` believes the 7th revocation will fail and does not publish it, leaving a key live; or a later capacity test is written to the wrong bound.
   *Fix:* Say "7 entries with or without a 45-character `revoke_list_registry` link; a longer link reduces the count" in the change doc and the architecture doc, and match the backlog row to it.
-  *Status:* Open.
+  *Status:* Fixed (7646e37d).
 
-- [ ] **R6 — minor.** *Where:* [crates/core/src/dht_registry/revocation_reader/tests.rs:118-132](../../../../crates/core/src/dht_registry/revocation_reader/tests.rs#L118).
+- [x] **R6 — minor.** *Where:* [crates/core/src/dht_registry/revocation_reader/tests.rs:118-132](../../../../crates/core/src/dht_registry/revocation_reader/tests.rs#L118).
   *Problem:* `a_failure_is_cached_and_retried_after_its_ttl` sets `failed_ttl = Duration::ZERO`, so it only proves that a failed read is retried after its TTL. It never proves that a failure is cached for a nonzero TTL. A bug that never stores a failure, or that returns zero for the failure TTL, would pass.
   *Failure case:* A later change removes the failure cache or makes `ttl_for` return zero for errors. Every record check for an unreadable master then goes to the network, the load the cache exists to bound.
   *Fix:* Add a test with `failed_ttl = Duration::from_secs(60)` that reads twice and asserts one resolver call; keep the zero-TTL test for the retry after expiry.
-  *Status:* Open.
+  *Status:* Fixed (7646e37d).
