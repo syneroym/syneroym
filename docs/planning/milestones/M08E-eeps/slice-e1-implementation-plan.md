@@ -201,14 +201,15 @@ The plan therefore does both:
   room, not that a fixed count was reached, so a person sees the real cause.
 - T7 measures the constant twice: with no link, and with a 45-character
   `revoke_list_registry` and a 64-character hex entry. `MAX_REVOKED_KEYS` is
-  the smaller measured number; the test asserts that form signs and that one
-  more entry is `Full`.
+  the smaller measured number. If that is 7 rather than 8, 7 is the answer.
+  The test asserts that form signs and that one more entry is `Full`.
 
 So Q1's answer is "at most 8, fewer with a registry link or a longer key form".
 The early count check stays, because it is cheap and gives the same error.
 
 
-**The cost of (a) that the owner should know.** Once a master has 8 entries, it
+**The cost of (a) that the owner should know.** Once a master reaches the
+measured limit (8 entries, or 7 with a registry link and a long key form), it
 cannot revoke a 9th key, even a compromised one, until the smaller anchor
 below exists (backlog row 2). The error tells the person so. Q5 still lets them make an existing
 entry stricter.
@@ -776,8 +777,7 @@ KeyCompromised { key: String, effective_from_secs: u64 },
 The existing `check_did(&signer_did)` call stays where it is, with its
 `Revoked` refusal (P9). Only the anchor rule is new. So `revoked_dids` keeps
 exactly today's meaning for a delegated key, and a later caller that fills it
-still gets the refusal it expects. The 7.2 grep for that call is therefore
-removed, not kept.
+still gets the refusal it expects.
 
 `RevokedKey(String)` stays, for a revoked issuer. Nothing outside
 `signed_record` matches `VerifyError` exhaustively (checked: no `match` on its
@@ -1239,7 +1239,7 @@ the type with `lists_key` and every reader (writers still append
 | T4 | A table for `compromised`, `effective_from` = 1,000, one row per case of OB-3: a countersign by another master dated 999 saves the record (`countersigned_by` set); dated 1,000 refused; dated 1,001 refused; by the **same** master refused; naming another `record_id` refused; no countersign refused; `Countersign::from_verified` gives `None` for a record with `countersigned_by` set, and for a record with status `Unknown` (Q6); a countersign whose own key is `compromised` with no countersign of its own fails to verify, so it cannot be built | same | OB-3 |
 | T5 | `lists_key` and `with_revocation`: add; no-op on the same entry; `retired` → `compromised` replaces; an earlier time replaces; a later explicit time or `compromised` → `retired` gives `Weaker`; a second `retired_now` a day later is a successful no-op; a `retired_now` over a stored `compromised` is a successful no-op; the `MAX_REVOKED_KEYS + 1`-th key gives `Full`; making an entry stricter on a full anchor works; other entries are unchanged in every case | `crates/core/src/dht_registry/tests.rs` (or a new `tests/revocations.rs` sibling if that file passes 800 lines) | Q5, P1, Q1 |
 | T6 | Each live-key reader refuses a listed key whose entry has `effective_from` far in the future and reason `retired`: the reason and time are ignored. Auth: both the `did:key` and the hex form. A key listed only in another master's anchor is not refused | `crates/auth/tests/auth_service_tests.rs`; `crates/mailbox` caller tests; `crates/core/src/dht_registry/revocation/tests.rs`; `crates/router/src/handshake/tests.rs`; the poll and pull tests next to `crates/router/src/proxy/mailbox/poll.rs` and `mailbox_pull/message.rs` (extend the existing revoked-key cases) | OB-50 |
-| T7 | Capacity and the packet-size error: an anchor with `MAX_REVOKED_KEYS` entries of the longest form (`compromised`, 10-digit times, a 56-character `did:key`) signs with no `revoke_list_registry`; the same with a 45-character `revoke_list_registry` and a 64-character hex entry also signs; one more entry is refused by `sign` with `Full`; a 500-character `revoke_list_registry` with `MAX_REVOKED_KEYS` entries is refused by `sign` with `Full` (the `PacketTooLarge` mapping), while `SignedPacket::new` gives `PacketTooLarge`. Set `MAX_REVOKED_KEYS` to the largest number for which both sign cases hold. `sign` refuses an entry with `effective_from > revoked_at`. A stored anchor with an entry whose `effective_from_secs > revoked_at_secs` refreshes, and the entry comes out with `effective_from_secs == revoked_at_secs` (P5) | `crates/core/src/dht_registry/tests.rs`; `crates/community_registry/src/registry/tests.rs` for the refresh | OB-1, Q1, P2, P5 |
+| T7 | Capacity and the packet-size error: an anchor with `MAX_REVOKED_KEYS` entries of the longest form (`compromised`, 10-digit times, a 56-character `did:key`) signs with no `revoke_list_registry`; the same with a 45-character `revoke_list_registry` and a 64-character hex entry also signs; one more entry is refused by `sign` with `Full`; a 500-character `revoke_list_registry` with `MAX_REVOKED_KEYS` entries is refused by `sign` with `Full` (the `PacketTooLarge` mapping), while `SignedPacket::new` gives `PacketTooLarge`. Set `MAX_REVOKED_KEYS` to the largest number for which both sign cases hold. If the two cases give different numbers (for example 8 without a link and 7 with a link and a hex entry), set the smaller; the `PacketTooLarge` mapping covers a longer form that the count would let through. `sign` refuses an entry with `effective_from > revoked_at`. A stored anchor with an entry whose `effective_from_secs > revoked_at_secs` refreshes, and the entry comes out with `effective_from_secs == revoked_at_secs` (P5) | `crates/core/src/dht_registry/tests.rs`; `crates/community_registry/src/registry/tests.rs` for the refresh | OB-1, Q1, P2, P5 |
 | T8 | `Revocation::entry`: `compromised` with no time gives `CompromisedNeedsTime`; a time after now gives `EffectiveInFuture`; `retired` with no time uses now. The supervisor test at `rotation.rs:676` also asserts `RevocationReason::Retired` and `effective_from_secs == revoked_at_secs`; `record_revocation` run twice with a writer that stores entries succeeds both times (P1) | `crates/core/src/dht_registry/tests.rs`; `crates/app_supervisor/src/service/tests/rotation.rs` | OB-61, D-E1-8, P1 |
 | T9 | `roymctl`: `revoke-key --help` lists `--reason` and `--effective-from`; `--reason compromised` with no `--effective-from` exits non-zero with the error text, and with a missing key file, which proves it stops before reading keys or the network; `revocation_from_args` parses RFC 3339 and Unix seconds. The e2e `revoke_key_e2e.rs` revokes as `compromised` with a time one hour back, then checks the handshake refusal as today and that the anchor read back holds one entry with that reason and both times | new `apps/roymctl/tests/identity_revoke_key.rs` (not `cli_args.rs`, which is 797 lines); `crates/substrate/tests/revoke_key_e2e.rs` | OB-61 |
 | T10 | `RevocationReader`: a fake resolver's anchor comes back with `signed_at_secs` in seconds; the second read within 300 s does not call the resolver (count calls); a failure is cached and retried after 60 s (inject the clock or make the TTLs fields); a resolver that never answers gives `Unreadable` after the timeout (use a short timeout field in the test); `did:web:x` gives `InvalidMaster`; at `MAX_CACHED` an expired entry is evicted first, then the oldest, and the map is not cleared | `crates/core/src/dht_registry/revocation_reader/tests.rs` | OB-4 (host), P12 |
