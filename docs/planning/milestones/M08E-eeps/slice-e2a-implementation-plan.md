@@ -233,10 +233,10 @@ the record parts of OB-6, and the `Countersign` constructor (P7).
 remaining step to the slice that has its inputs. (b) builds code that might
 never run in production. (c) tests rows whose records do not exist yet, so E4b
 would rewrite them, and it pulls a WASM question about pkarr into a slice that
-has no guest. What (a) changes in the change doc: the Tasks list moves OB-55 and
-the record parts of OB-6 from E2a to E4b, task.md's E2a and E4b bullets say the
-same, and a Deviation row says that `binding` is outside the generic proof
-(section 2.3).
+has no guest. What (a) changes in the change doc: the Tasks list puts OB-55,
+the record parts of OB-6 and the `Countersign` constructor on the E4b line,
+task.md's E2a and E4b bullets say the same, and a Deviation row says that
+`binding` is outside the generic proof (section 2.3).
 
 #### Q3. How `mailbox_format` names `rand_core` 0.10
 
@@ -1113,10 +1113,10 @@ after each step (the branch is not `main`), with a Conventional Commits subject.
   - OB-56's test cell names its test file;
   - OB-6's cell names its unit test file and, under Q2 (a), says the record
     parts are E4b's;
-  - the Tasks list (change.md:1350-1354) moves OB-55 and the record parts of
-    OB-6 to the E4b line, adds the `Countersign` constructor to that line (it
-    must live in `signed_record`, because the fields are private; report the
-    component sizes), and ticks E2a;
+  - the Tasks list (change.md:1350-1354) already has OB-55, the record parts
+    of OB-6 and the `Countersign` constructor on the E4b line (it must live in
+    `signed_record`, because the fields are private; report the component
+    sizes): confirm this, and tick E2a;
   - its `living-docs-touched` list already names
     `docs/system-architecture.md` and `docs/system-requirements-spec.md`, the
     two living docs E2a changes: confirm this and add any that is missing;
@@ -1128,13 +1128,15 @@ after each step (the branch is not `main`), with a Conventional Commits subject.
   with its node key, and that a sender may now seal from a seed (still a fresh
   random value for every message). The design and reasons are in the
   obligations doc. The doc stays `done`.
-- [task.md](task.md): the E2a "result" paragraph; under Q2 (a), the E4b bullet
-  gains OB-55, the record parts of OB-6's unit test, "the guest route for step
-  1 of the deposit proof check", the `Countersign` constructor (in
-  `signed_record`; report the component sizes) and the sentence that the pkarr
-  timestamp is in microseconds (divide by 1,000,000); the E3 bullet gains
-  "check how a guest verifies a service record" (as input to E4b). Section 1's
-  W3 row: no `binding` in the generic proof.
+- [task.md](task.md): the E2a "result" paragraph; the E2a criteria line loses
+  OB-55 (Q2 (a)); the W3 bullet says `hpke::rand_core`, not a direct
+  `rand_core` dependency (Q3 (a)); under Q2 (a), the E4b bullet gains OB-55,
+  the record parts of OB-6's unit test, "the guest route for step 1 of the
+  deposit proof check", the `Countersign` constructor (in `signed_record`;
+  report the component sizes) and the sentence that the pkarr timestamp is in
+  microseconds (divide by 1,000,000); the E3 bullet gains "check how a guest
+  verifies a service record" (as input to E4b). Section 1's W3 row: no
+  `binding` in the generic proof.
 - [status.md](status.md): the E2a row.
 
 ### 6.7 Step S7 — Verify
