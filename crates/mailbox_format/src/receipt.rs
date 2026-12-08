@@ -19,6 +19,7 @@ use crate::{
     deposit::DepositId,
     error::ReceiptError,
     message::{MessageHash, OpenedMessage, SentDeposit},
+    stored::MailboxProof,
 };
 
 /// Why a message was closed without delivery. On the wire a code is a plain
@@ -103,7 +104,8 @@ pub struct ReceiverProof {
 }
 
 /// What the mailbox answers to `status` for one deposit id. The mailbox
-/// stores a receiver-signed receipt as it got it; it cannot make one.
+/// signs `stored` itself; it stores a receiver-signed receipt as it got it,
+/// and still cannot make a `delivered` or a signed `rejected`.
 ///
 /// There is no `deny_unknown_fields`: a sender reads receipts from mailboxes
 /// of other operators, which may run a newer version.
@@ -116,6 +118,10 @@ pub struct ReceiverProof {
 pub enum Receipt {
     Stored {
         at_secs: u64,
+        /// The mailbox's signature. Absent from a mailbox that does not sign;
+        /// a sender reads such a receipt as before.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        proof: Option<MailboxProof>,
     },
     Delivered {
         at_secs: u64,

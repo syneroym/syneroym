@@ -56,7 +56,7 @@ impl MailboxStore {
                 && existing.ttl_secs == deposit.ttl_secs
             {
                 return Ok(DepositOutcome {
-                    receipt: Receipt::Stored { at_secs: existing.at },
+                    receipt: Receipt::Stored { at_secs: existing.at, proof: None },
                     evicted: 0,
                 });
             }
@@ -112,13 +112,13 @@ impl MailboxStore {
                 content_hash: &content_hash,
                 deposited_at: now,
                 ttl_secs: deposit.ttl_secs,
-                receipt: &Receipt::Stored { at_secs: now },
+                receipt: &Receipt::Stored { at_secs: now, proof: None },
                 expires_at: expires.saturating_add(self.limits.receipt_keep_secs),
             },
         )?;
 
         tx.commit()?;
-        Ok(DepositOutcome { receipt: Receipt::Stored { at_secs: now }, evicted })
+        Ok(DepositOutcome { receipt: Receipt::Stored { at_secs: now, proof: None }, evicted })
     }
 
     /// Reads back delivery receipts for previously deposited messages.
@@ -215,7 +215,7 @@ fn check_existing_receipt(
                 let ttl_secs = from_sql(r.get(3)?);
                 let json: String = r.get(4)?;
                 let receipt = serde_json::from_str::<Receipt>(&json)
-                    .unwrap_or(Receipt::Stored { at_secs: deposited_at });
+                    .unwrap_or(Receipt::Stored { at_secs: deposited_at, proof: None });
                 Ok(ExistingReceipt { destination, content_hash, ttl_secs, receipt })
             },
         )

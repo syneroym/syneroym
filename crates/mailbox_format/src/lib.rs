@@ -5,8 +5,9 @@
 //! the sender reads back.
 //!
 //! Every function here is pure: the caller passes the time and does any
-//! network lookup. Revocation of a sender's instance key is not checked
-//! here; the receiver checks it against the master's anchor after `open`.
+//! network lookup. The deposit proof check takes a revocation source from
+//! the caller; `open` itself checks no revocation, and the receiver checks
+//! it against the master's anchor afterwards.
 
 mod crypto;
 mod deposit;
@@ -15,6 +16,7 @@ mod keys;
 mod message;
 mod receipt;
 mod seed;
+mod stored;
 
 pub use deposit::{Deposit, DepositId, DepositIdParseError, SealedBytes, SealedBytesParseError};
 pub use error::{DepositError, OpenError, ReceiptError, SealError};
@@ -29,6 +31,7 @@ pub use message::{
 };
 pub use receipt::{Receipt, ReceiverProof, RejectCode, SignedOutcome};
 pub use seed::{Plaintext, PlaintextParseError, SealSeed, SealSeedParseError};
+pub use stored::{MailboxProof, StoredFacts};
 
 /// The HPKE `info` input: domain separation for every sealed message.
 pub const HPKE_INFO: &[u8] = b"syneroym-mailbox-v1";
@@ -36,6 +39,8 @@ pub const HPKE_INFO: &[u8] = b"syneroym-mailbox-v1";
 pub const MESSAGE_DOMAIN: &str = "syneroym-mailbox-message-v1";
 /// Domain tag of the receiver's signature over a receipt.
 pub const RECEIPT_DOMAIN: &str = "syneroym-mailbox-receipt-v1";
+/// Domain tag of the mailbox's signature over a `stored` receipt.
+pub const STORED_DOMAIN: &str = "syneroym-mailbox-stored-v1";
 /// Largest sealed message, in raw bytes before base64.
 pub const MAX_SEALED_BYTES: usize = 64 * 1024;
 /// Longest time-to-live of an open mailbox. A dedicated mailbox may allow

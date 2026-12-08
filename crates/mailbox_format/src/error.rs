@@ -72,6 +72,8 @@ pub enum ReceiptError {
     FromFuture,
     #[error("the receipt is older than the message it answers")]
     BeforeSend,
+    #[error("the receipt is not a stored receipt")]
+    NotStored,
     #[error("the instance key does not match the certificate")]
     SignerMismatch,
     #[error("json: {0}")]

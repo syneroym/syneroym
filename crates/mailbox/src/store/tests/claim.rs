@@ -132,7 +132,7 @@ fn an_ack_during_the_fifth_visibility_window_succeeds() {
     // During the 5th visibility window (t + 5 < t + 10):
     // 1. A status check shows message is NOT closed with TooManyClaims
     let st_during = store.status(&sender.service_id(), &[dep_id], t + 5).unwrap();
-    assert_eq!(st_during[0].receipt, Receipt::Stored { at_secs: now });
+    assert_eq!(st_during[0].receipt, Receipt::Stored { at_secs: now, proof: None });
 
     // 2. An ack during this window succeeds
     let opened = open(
@@ -228,7 +228,7 @@ fn an_ack_of_a_stored_or_unknown_receipt_is_refused() {
                 AckEntry {
                     sender: "did:key:dummy".to_string(),
                     deposit_id: DepositId::random().unwrap(),
-                    receipt: Receipt::Stored { at_secs: now },
+                    receipt: Receipt::Stored { at_secs: now, proof: None },
                 },
                 AckEntry {
                     sender: "did:key:dummy".to_string(),

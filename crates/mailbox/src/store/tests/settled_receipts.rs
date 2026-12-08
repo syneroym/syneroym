@@ -130,7 +130,7 @@ fn a_receipt_of_a_held_message_is_never_dropped() {
     let at = f.now + 3;
     assert_eq!(f.receipt(ids[0], at), Receipt::Unknown);
     assert!(matches!(f.receipt(ids[1], at), Receipt::Rejected { .. }));
-    assert_eq!(f.receipt(ids[2], at), Receipt::Stored { at_secs: f.now });
+    assert_eq!(f.receipt(ids[2], at), Receipt::Stored { at_secs: f.now, proof: None });
 }
 
 #[test]
@@ -145,7 +145,7 @@ fn deposits_are_accepted_when_the_settled_receipts_are_at_the_cap() {
     let third = sealed_deposit(&f.sender, &f.receiver, 3600, f.now + 4);
     let out = f.store.deposit(&f.sender.service_id(), &third.deposit, f.now + 4).unwrap();
 
-    assert_eq!(out.receipt, Receipt::Stored { at_secs: f.now + 4 });
+    assert_eq!(out.receipt, Receipt::Stored { at_secs: f.now + 4, proof: None });
     assert_eq!(f.store.totals().unwrap().messages, 1);
 }
 
@@ -161,7 +161,7 @@ fn an_identical_retry_after_its_receipt_was_dropped_is_stored_again() {
 
     let retry = f.store.deposit(&f.sender.service_id(), &first.deposit, f.now + 3).unwrap();
 
-    assert_eq!(retry.receipt, Receipt::Stored { at_secs: f.now + 3 });
+    assert_eq!(retry.receipt, Receipt::Stored { at_secs: f.now + 3, proof: None });
     assert_eq!(f.store.totals().unwrap().messages, 1);
 }
 
