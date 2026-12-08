@@ -2147,18 +2147,22 @@ By heading of the document:
   `catalog` list items, and the Hub's revoke screens (D-E0-1, plan section 2.2).
 - **Issue:** the refusal code is `no-active-offering`, "active offering" means
   an intent of kind `offer` with status `active` in the issuer's own `catalog`,
-  an offering with no `price` offers no currency, and a new paragraph after
+  an offering with no `price` offers no currency, and a new subsection after
   step 5 fixes what the `eep` entry means (D-E0-2, D-E0-7, point 6).
 - **Redemption → The demand:** the fields `intent_id`, `intent_record` and
   `variant_id`; the offering envelope that `demand.send` verifies and keeps;
-  the shape rules for both demand validators; step 1 names the variant; step 4
-  keeps the list price answer; `offering-withdrawn` names a kind, a status and
-  a catalog (D-E0-3).
+  the shape rules for both demand validators, with a shape failure answered by
+  an error in the direct reply only (no signed record and no stored demand
+  row); step 1 names the variant; step 4's quote is one `fulfilment` at the
+  demanded amount with the hidden `terms.intent_id` set, and keeps the list
+  price answer; `offering-withdrawn` names a kind, a status and a catalog
+  (D-E0-3).
 - **List price is a maximum:** the rewritten rule, the input and answer of
   `demand.answered`, and the limit that a `fixed` price is the price of the
   whole offering (D-E0-3, OQ 22).
 - **Rows that grow, and their cleanup:** a holder-side demand row keeps one
-  offering envelope of up to 64 KiB, for every demand ever made (D-E0-3).
+  offering envelope (a payload of up to 64 KiB, plus its signature and
+  delegation certificate), for every demand ever made (D-E0-3).
 - **The send path, the mailbox side, the demand states and OQ 7:** slice names
   only (E2a, E2b), and the three "not built until E2" hedges are removed
   (D-E0-4).
@@ -2190,10 +2194,27 @@ OB-22: OB-12, OB-13, OB-19, OB-23, OB-38, OB-51, OB-60, OB-61, OB-68 and
 OB-69. OB-22's row text is unchanged: its split by case is in the Tasks list
 and in the milestone plan (owner answer Q3 (a)).
 
-Two small differences from the plan's stated text, both recorded under
-"Different from the plan (E0)" in the document's Deviations: OQ 22 describes
-the old rule as one that "read a field that no commitment carries", so no
-renamed code name remains in the document and the plan's check holds; and the
-`hpke` facts row keeps its first sentence, the HPKE cipher suite, which is
-still true, and changes only the version and adds the `danger` note. The suite
-is named nowhere else in the document, so dropping it would lose a fact.
+Differences from the plan's stated text, recorded under "Different from the
+plan (E0)" in the document's Deviations: OQ 22 describes the old rule as one
+that "read a field that no commitment carries", so no renamed code name remains
+in the document and the plan's check holds; and the `hpke` facts row keeps its
+first sentence, the HPKE cipher suite, which is still true, and changes only
+the version and adds the `danger` note. The suite is named nowhere else in the
+document, so dropping it would lose a fact. The code review round adds three
+more: step 4 of "The demand" says the quote is one `fulfilment` at the demanded
+amount with `terms.intent_id` set; a demand that fails verification gets an
+error in the direct reply only; and the offering envelope's bound is its
+payload plus its signature and delegation certificate.
+
+## Doc review round 9 (E0 confirm) — Claude Opus 5.5, 2026-12-07
+
+This is the E0 confirm round of the
+[E0 plan](../../milestones/M08E-eeps/slice-e0-implementation-plan.md) (section
+6.10). E0 changes only this change doc, so the confirm round was done as the
+slice's code review: see "Code review round 1" in
+[slice-e0-review.md](../../milestones/M08E-eeps/slice-e0-review.md). That round
+checks the changed facts against the code at the branch base, checks that the
+audit table of the plan is complete, and checks that OQ 20 to 22 say what the
+owner decided. Its findings are R1 to R7 there, with their statuses. This
+section holds no findings of its own, because the findings are in the slice
+review file.
