@@ -272,3 +272,20 @@ The fix commits add no new problem.
   *Failure case:* The files pass clippy and CI, but they do not follow the import rule. The next cleanup pass has to touch these lines.
   *Fix:* Add `use std::fmt;` and write `impl fmt::Display`, `fmt::Formatter`, `fmt::Result`. Add `use chrono::DateTime;` and call `DateTime::parse_from_rfc3339`. Import `RevokedKeyError` in the test. Add `use std::collections::BTreeMap;` and `use std::time::{SystemTime, UNIX_EPOCH};`. Add `use tokio::time;` and call `time::sleep`.
   *Status:* Fixed (d3e61117, 15887333, fef7e006). Every listed line imports its type by name: `fmt`, `DateTime`, `RevokedKeyError`, `BTreeMap`, `SystemTime`/`UNIX_EPOCH` and `time`.
+
+## Code review round 2 — fixes confirmed — Claude Opus 5.5, 2026-12-08
+
+Checked: the five fix commits `d3e61117`, `91685b93`, `15887333`, `fef7e006` and `c9c66a6d`, and the record commit `9f034849`, on `feat/m08e-e1-revocation-time-reason` at `9f034849`. Checkout: the main checkout, not a git worktree. `git pull` said "Already up to date". `9f034849` changes only this file and [status.md](status.md).
+
+**CI.** `gh pr checks 423` at `9f034849`: Lints/licenses/checks, Playwright E2E and the CLA check pass. Test 1/6 to 6/6 were still queued when this section was written. Targeted runs at `9f034849`, outside the sandbox: `syneroym-signed-record`, `syneroym-core`, `syneroym-auth`, `syneroym-mailbox`, `syneroym-router` and `roymctl` together give 1,217 passed. That is the 259 + 958 that [status.md](status.md) records. `dual_build_parity revocations` gives 1 passed. The fixture is unchanged since its last build, so the pre-built component is current.
+
+**Result:** R7 to R14 are fixed as written. No new item. **0 open.**
+
+- **R7.** All seven listed reader tests now use `RevocationReason::Retired` with both times at 9,999,999,999. The auth hex case (step 7b) stays `compromised`, as the fix allowed. The UCAN test with the other master keeps `compromised`, which does not matter for that test. The fixer's proof is sound: a reader that honours the time fails the UCAN edge tests.
+- **R8.** `signing/revocations` is gone from the proxy capability list. The linker bullet says it is read-only and has no proxy path.
+- **R9.** "Verifying" points live-key checks to Passive Revocation and gives both `Good` cases and both `Unknown` cases. The developer guide gives separate outcomes for `retired` and `compromised`.
+- **R10.** For the listed master, the parity test asserts the entry's key and its `compromised` reason. For the missing master, it asserts an `unreadable` error. An `unavailable` answer from both builds now fails on the `entry["key"]` assert.
+- **R11.** The first Deviation states the 4-item array, the order of its items, and both limits (7 and 5). The design block points to it.
+- **R12.** The task.md sentence now separates the targeted counts from the full verify summary, which is recorded at slice close.
+- **R13.** `retired_rule` and `compromised_rule` keep the old logic line for line: the same comparisons, the same errors, and the same `countersigned_by`. The `Listed` arm is a two-arm match.
+- **R14.** `fmt`, `DateTime`, `RevokedKeyError`, `BTreeMap`, `SystemTime`/`UNIX_EPOCH` and `time` are imported by name. A grep for inline paths over the lines added since `607aa0cf` prints nothing.
