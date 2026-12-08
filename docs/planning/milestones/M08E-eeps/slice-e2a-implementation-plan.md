@@ -5,7 +5,8 @@ this plan, and the project owner, who answers the questions in section 2.1. You
 do not have the planning conversation. This plan is meant to stand alone.*
 
 **Status: plan written, 2026-12-08, by Claude Opus 5.5 (Claude Code). Not yet
-reviewed. The owner has not answered section 2.1 yet.**
+reviewed. The owner accepted every recommendation of section 2.1 on
+2026-12-08: Q1 (a), Q2 (a), Q3 (a), Q4 (b).**
 
 **Base.** Every link was checked on `main` at `25fc56af` (2026-12-08,
 "revocations with a time and a reason"). Links are relative to this folder.
@@ -171,6 +172,8 @@ against the mailbox DID with no certificate.
 - **(c)** As (a), but keep an optional `signer_certificate` field, always empty,
   for later.
 
+**Owner answer (2026-12-08): (a), as recommended.**
+
 **Recommendation: (a).** It is the smallest change and needs no new key
 handling. The node key already signs this node's own records
 (`NodeRecordSigner`, [router.rs:452](../../../../crates/substrate/src/runtime/router.rs#L452)).
@@ -222,6 +225,8 @@ Options:
   and JSON place) and test records made of arbitrary JSON, and proves that
   pkarr's packet check builds for `wasm32-wasip2`.
 
+**Owner answer (2026-12-08): (a), as recommended.**
+
 **Recommendation: (a).** It builds what E2a can test for real and leaves each
 remaining step to the slice that has its inputs. (b) builds code that might
 never run in production. (c) tests rows whose records do not exist yet, so E4b
@@ -242,6 +247,8 @@ that its traits are exposed in `hpke`'s own API (cached
 
 - **(a)** Use `hpke::rand_core`. No new line in `Cargo.toml`.
 - **(b)** Add the direct dependency, as the change doc says.
+
+**Owner answer (2026-12-08): (a), as recommended.**
 
 **Recommendation: (a).** The seeded generator must implement exactly the traits
 that `hpke` asks for. The re-export makes that true by construction, also when
@@ -265,6 +272,8 @@ updates the mailbox doc.
   the mailbox signs `stored` with its node key, and a repeated deposit answers
   the stored row; the design and reasons are in the obligations doc. The
   mailbox doc stays `done`.
+
+**Owner answer (2026-12-08): (b), as recommended.**
 
 **Recommendation: (b).** The obligations doc owns the design of the signed
 receipt (change.md:608), so every detail and every code-vs-plan difference goes
@@ -346,8 +355,7 @@ until E5. One pointer row costs nothing and matches task.md section 3.
 The signed receipt and the deposit proof are designed in
 [roym-obligations](../../changes/roym-obligations/change.md) (change.md:606-682).
 The implementer adds these rows to its `## Deviations`, under a new heading
-"Different from the design (E2a)", in step S6, after the owner has answered
-section 2.1:
+"Different from the design (E2a)", in step S6:
 
 - The mailbox signs with its node key, and `MailboxProof` has only a signature
   (Q1).
@@ -369,7 +377,7 @@ Deviation row: VX-49 is built as the overview states it. Its VX-49 row gets
 its test files (section 9).
 
 [service-mailbox](../../changes/service-mailbox/change.md) gets the one pointer
-row of Q4 (b), if the owner chooses it.
+row of Q4 (b).
 
 ## 3. What E2a meets
 
@@ -434,8 +442,8 @@ every Roym service, record, card and Hub screen.
 
 ## 5. Decisions this plan makes
 
-Each decision follows the owner's answers in section 2.1 as recommended. If the
-owner chooses otherwise, the implementer changes the named decision only.
+Each decision follows the owner's answers in section 2.1 (every recommendation
+accepted).
 
 ### D-E2a-1. Where the code lives
 
@@ -999,7 +1007,7 @@ after each step (the branch is not `main`), with a Conventional Commits subject.
   the record parts of OB-6 to the E4b line and ticks E2a. The doc stays
   `status: draft`.
 - The value exchange doc: VX-49's test cell (vx.md:212) names the test files.
-- The service mailbox doc: the pointer row of Q4 (b), if chosen.
+- The service mailbox doc: the pointer row of Q4 (b).
 - [task.md](task.md): the E2a "result" paragraph; under Q2 (a), the E4b bullet
   gains OB-55, the record parts of OB-6's unit test and "the guest route for
   step 1 of the deposit proof check", and the E3 bullet gains "check how a
@@ -1100,8 +1108,7 @@ E2a does not build are planned work of this milestone, not deferrals:
   and the obligations doc's Tasks list in S6;
 - the router's use of the seeded seal and its kept proofs are E2b (task.md).
 
-If the owner picks Q2 (b) or (c), this section does not change. No `TODO` or
-`FIXME` marker is added.
+No `TODO` or `FIXME` marker is added.
 
 ## 9. Living docs and the change docs at close-out
 
