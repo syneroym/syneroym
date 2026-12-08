@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: started (2026-12-07). The plan is refreshed against `main` at `02b2f449`. The owner answered the four questions of section 6 on 2026-12-07 (all recommendations accepted). E0 is planned (see status.md).** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: started (2026-12-07). The plan is refreshed against `main` at `02b2f449`. The owner answered the four questions of section 6 on 2026-12-07 (all recommendations accepted). E0 is merged (see status.md).** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -92,6 +92,8 @@ Every slice is one PR that passes `mise run verify`. Sizes are S, M and L, as in
 - Demo: none (docs only).
 
 Change docs: roym-obligations.
+
+**E0 result (2026-12-08):** done in [PR #421](https://github.com/syneroym/syneroym/pull/421), merged as `5f652a78`. The obligations doc uses the intent names, every open question OQ 1 to OQ 22 is decided, the Tasks list matches section 3, the backlog row is in "Recently resolved", and the confirm round closed with 0 open. No code changed beyond the `serde_json` lock bump for RUSTSEC-2026-0649. Evidence: [status.md](status.md), [slice E0 review](slice-e0-review.md) (0 open) and the E0 exit criteria in the [plan](slice-e0-implementation-plan.md).
 
 ### E1 — Revocations with a time and a reason (L)
 
