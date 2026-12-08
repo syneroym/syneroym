@@ -23,7 +23,7 @@ const DAY: u64 = 24 * 3600;
 /// by `mailbox` as stored at `stored_at`. `sender_master` is the depositor
 /// the mailbox checked, which may differ from the certificate's master in a
 /// test that wants a message from another master.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "a fixture builder that mirrors the proof's inputs")]
 fn build_proof(
     content: &MessageContent,
     recipient: Recipient<'_>,
