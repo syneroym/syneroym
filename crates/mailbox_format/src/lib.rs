@@ -14,12 +14,13 @@ mod deposit;
 mod error;
 mod keys;
 mod message;
+mod proof;
 mod receipt;
 mod seed;
 mod stored;
 
 pub use deposit::{Deposit, DepositId, DepositIdParseError, SealedBytes, SealedBytesParseError};
-pub use error::{DepositError, OpenError, ReceiptError, SealError};
+pub use error::{DepositError, DepositProofError, OpenError, ReceiptError, SealError};
 pub use keys::{KeyParseError, MailboxPublicKey, MailboxSecretKey};
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
@@ -28,6 +29,10 @@ pub use message::{
     MessageContent, MessageHash, MessageHashParseError, OpenPolicy, OpenedMessage, Recipient,
     RefusedMessage, Sealed, SeededSeal, Sender, SentDeposit, open, seal, seal_seeded,
     verify_message,
+};
+pub use proof::{
+    CheckedDeposit, CheckedFinal, DEPOSIT_PROOF_VERSION, DepositProof, ExpectedCall,
+    ReceiverMailbox,
 };
 pub use receipt::{Receipt, ReceiverProof, RejectCode, SignedOutcome};
 pub use seed::{Plaintext, PlaintextParseError, SealSeed, SealSeedParseError};

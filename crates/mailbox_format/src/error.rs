@@ -81,6 +81,32 @@ pub enum ReceiptError {
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum DepositProofError {
+    #[error("deposit proof version {0} is not supported")]
+    UnsupportedVersion(u32),
+    #[error("the proof is for another destination than the receiver record")]
+    WrongDestination,
+    #[error("the plaintext does not seal to the mailbox key: {0}")]
+    Seal(String),
+    #[error("the stored receipt does not cover these sealed bytes: {0}")]
+    NotStored(ReceiptError),
+    #[error("the stored time is in the future")]
+    StoredInFuture,
+    #[error("the stored time {at_secs} is outside the receiver record's validity")]
+    OutsideRecord { at_secs: u64 },
+    #[error("the receiver would not open this message at the stored time: {0}")]
+    Message(OpenError),
+    #[error("the message names another sender")]
+    WrongSender,
+    #[error("the message calls {interface}#{method}, not the expected call")]
+    WrongCall { interface: String, method: String },
+    #[error("the sender key was retired from {effective_from_secs}")]
+    SenderKeyRetired { effective_from_secs: u64 },
+    #[error("the sender key was revoked as compromised from {effective_from_secs}")]
+    SenderKeyCompromised { effective_from_secs: u64 },
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum DepositError {
     #[error("destination is not a did:key: {0}")]
     NotADidKey(String),
