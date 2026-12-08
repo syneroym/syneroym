@@ -1,7 +1,9 @@
 ---
 status: draft
 living-docs-touched:
+  - none: E0 refreshes the obligations design; no living doc describes it yet, and E5 adds it.
 demo:
+  - none: docs only; no screen or command changes.
 ---
 # Roym obligations
 
@@ -1415,6 +1417,10 @@ Different from the plan (E0), code review round 1:
 - **Step 4 of "The demand" says how the quote answers the demand.** It is one `fulfilment` at the demanded amount, with the hidden `terms.intent_id` set to the demand's `intent_id`. Without it, a real Hub quote would leave `terms.intent_id` unset and the list price check would never run.
 - **A demand that fails verification gets an error in the direct reply only.** No signed record and no stored demand row, as for `eep-unknown`. A signed decline would let any verified caller make the issuer sign, store and send to an address the caller picks.
 - **The offering envelope's bound is more than its payload.** It is a payload of at most 64 KiB plus its signature and delegation certificate, so a holder's demand rows grow by a little over 64 KiB for every demand, not by exactly 64 KiB.
+
+Different from the plan (E0), close-out:
+
+- **The front matter records the close-out lists now, while the document stays `draft`.** The plan leaves `living-docs-touched` and `demo` empty until the document is `done`, because the checker reads them only then. E0 writes `- none: <reason>` in both, so a reader sees why E0 changed no living doc and added no demo story. The document still becomes `done` in E5.
 
 ## Close-out
 
