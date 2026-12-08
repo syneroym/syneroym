@@ -736,6 +736,8 @@ RevokedKey {
 }
 ```
 
+The wire form is a 4-item JSON array, not an object; the Deviations give the item order.
+
 - `retired`: the key was taken out of use, for example a device was replaced. Its owner still trusts what it signed before.
 - `compromised`: someone else may have the key. Signer-written times from it cannot be trusted.
 - A lost device with no sign of misuse is `compromised`. Two reasons give two behaviours. More reasons would add none (open question 11).
@@ -1435,6 +1437,7 @@ Different from the plan (E0), close-out:
 
 Different from the design (E1):
 
+- **The entry is a 4-item JSON array, not an object.** `["<key>", revoked_at_secs, effective_from_secs, "retired"|"compromised"]`, in that order. The Rust type keeps named fields. The array form fits 7 entries; the object form fits 5.
 - **The measured entry limit is 7, not 8.** The longest form (a `compromised` entry with 10-digit times and a 64-character hex key) fits 7 entries in the signed pkarr packet, with or without a `revoke_list_registry` link. `MAX_REVOKED_KEYS` is 7. `sign` also maps pkarr's packet-too-large error to the same `Full` error, so a shorter key form that lets the count pass still gets a clear message when the packet is too large.
 - **Three more live-key readers.** The router handshake, the mailbox poll and the mailbox pull read `revoked_keys` too. All three keep "refused at once", and the table above names them.
 - **The anchor read is `syneroym:signing/revocations`.** A separate interface in the existing `signing` package, imported only by a world that reads anchors.
