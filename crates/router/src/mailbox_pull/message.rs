@@ -150,7 +150,9 @@ impl MailboxPuller {
     ) -> Option<Handled> {
         match self.proxy.revoked_keys(opened.sender_master_did(), pass.anchors).await {
             None => return Some(Handled::NoAck("the sender's anchor cannot be read".into())),
-            Some(revoked) if revoked.iter().any(|k| k == opened.sender_instance_did()) => {
+            Some(revoked)
+                if revoked.iter().any(|entry| entry.key == opened.sender_instance_did()) =>
+            {
                 return Some(reject(opened, me, certificate, RejectCode::Revoked, now));
             }
             Some(_) => {}

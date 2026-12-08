@@ -7,11 +7,18 @@ use pkarr::{
         CLASS, Name, ResourceRecord,
         rdata::{RData, TXT},
     },
+    errors::SignedPacketBuildError,
 };
 use serde::{Deserialize, Serialize};
 use syneroym_identity::{Identity, substrate};
+use syneroym_signed_record::{RevocationReason, RevokedKey, RevokedKeyError};
 
 use super::types::{PKARR_DNS_NAME, PKARR_TTL};
+
+/// The largest revoked-key list that still fits the pkarr packet, for the
+/// longest key form we accept. A longer list, or a longer key, is refused by
+/// `sign` when the encoded packet passes pkarr's 1,000-byte cap.
+pub const MAX_REVOKED_KEYS: usize = 7;
 
 /// The canonical schema identifier for Master Anchor payloads
 pub const MASTER_ANCHOR_SCHEMA_V1: &str = "master_anchor_v1";
@@ -24,7 +31,7 @@ fn default_schema() -> String {
 pub struct MasterAnchorPayload {
     #[serde(default = "default_schema")]
     pub schema: String,
-    pub revoked_keys: Vec<String>,
+    pub revoked_keys: Vec<RevokedKey>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revoke_list_registry: Option<String>,
     pub timestamp: u64,
@@ -42,7 +49,69 @@ impl Default for MasterAnchorPayload {
 }
 
 impl MasterAnchorPayload {
+    /// The live-key rule: any entry that names `key`, whatever its time and
+    /// reason. A key in use now is refused at once.
+    pub fn lists_key(&self, key: &str) -> bool {
+        self.revoked_keys.iter().any(|entry| entry.key == key)
+    }
+
+    /// Adds or replaces the entry for `key`, and checks the size limit.
+    ///
+    /// A repeated revocation must not silently weaken an earlier one: a
+    /// stricter entry replaces the old one, an equal one is a no-op, and a
+    /// weaker one is refused. A `retired` request with no explicit time asks
+    /// for "now", which is not comparable with a stored time; it is always a
+    /// successful no-op, so a repeated command or a repeated `revoke-instance`
+    /// still reaches its next step.
+    pub fn with_revocation(
+        mut self,
+        key: &str,
+        revocation: &Revocation,
+        now_secs: u64,
+    ) -> Result<Self, RevokeError> {
+        let new = revocation.entry(key, now_secs)?;
+        let Some(position) = self.revoked_keys.iter().position(|entry| entry.key == key) else {
+            if self.revoked_keys.len() >= MAX_REVOKED_KEYS {
+                return Err(RevokeError::Full);
+            }
+            self.revoked_keys.push(new);
+            return Ok(self);
+        };
+
+        let old = self.revoked_keys[position].clone();
+        if revocation.effective_from_secs.is_none()
+            && revocation.reason == RevocationReason::Retired
+        {
+            return Ok(self);
+        }
+        let stricter = match (old.reason, new.reason) {
+            (RevocationReason::Retired, RevocationReason::Compromised) => true,
+            (old_reason, new_reason) if old_reason == new_reason => {
+                new.effective_from() < old.effective_from()
+            }
+            _ => false,
+        };
+        if stricter {
+            self.revoked_keys[position] = new;
+            return Ok(self);
+        }
+        if old.reason == new.reason && new.effective_from() == old.effective_from() {
+            return Ok(self);
+        }
+        Err(RevokeError::Weaker {
+            key: key.to_string(),
+            reason: old.reason,
+            effective_from_secs: old.effective_from(),
+        })
+    }
+
     pub fn sign(mut self, identity: &Identity) -> Result<SignedMasterAnchor, anyhow::Error> {
+        for entry in &self.revoked_keys {
+            entry.check().map_err(anyhow::Error::from)?;
+        }
+        if self.revoked_keys.len() > MAX_REVOKED_KEYS {
+            return Err(RevokeError::Full.into());
+        }
         let master_id = substrate::derive_did_key(&identity.public_key());
         let keypair = Keypair::from_secret_key(&identity.to_bytes());
 
@@ -57,11 +126,68 @@ impl MasterAnchorPayload {
             .map_err(|e| anyhow::anyhow!("Failed to create DNS name: {e}"))?;
 
         let records = vec![ResourceRecord::new(name, CLASS::IN, PKARR_TTL, RData::TXT(txt_rdata))];
-        let signed_packet = SignedPacket::new(&keypair, &records, timestamp)
-            .map_err(|e| anyhow::anyhow!("Failed to sign pkarr packet for Master Anchor: {e}"))?;
+        let signed_packet =
+            SignedPacket::new(&keypair, &records, timestamp).map_err(|e| match e {
+                SignedPacketBuildError::PacketTooLarge(_) => anyhow::Error::from(RevokeError::Full),
+                other => anyhow::anyhow!("Failed to sign pkarr packet for Master Anchor: {other}"),
+            })?;
         let pkarr_packet_hex = hex::encode(signed_packet.to_relay_payload());
         Ok(SignedMasterAnchor { master_id, payload: self, pkarr_packet_hex })
     }
+}
+
+/// What a person asks for when they revoke a key.
+///
+/// `effective_from_secs: None` means "now"; it is refused for a compromised
+/// key, because every record dated between the real compromise and that time
+/// still counts with a countersign.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Revocation {
+    pub reason: RevocationReason,
+    pub effective_from_secs: Option<u64>,
+}
+
+impl Revocation {
+    /// A routine retirement that takes effect now.
+    pub fn retired_now() -> Self {
+        Self { reason: RevocationReason::Retired, effective_from_secs: None }
+    }
+
+    /// Builds the anchor entry. Refuses a time after `now_secs` and a missing
+    /// time for a compromised key.
+    pub fn entry(&self, key: &str, now_secs: u64) -> Result<RevokedKey, RevokeError> {
+        let effective_from_secs = match self.reason {
+            RevocationReason::Compromised => {
+                self.effective_from_secs.ok_or(RevokeError::CompromisedNeedsTime)?
+            }
+            RevocationReason::Retired => self.effective_from_secs.unwrap_or(now_secs),
+        };
+        if effective_from_secs > now_secs {
+            return Err(RevokeError::EffectiveInFuture(effective_from_secs));
+        }
+        RevokedKey::new(key.to_string(), now_secs, effective_from_secs, self.reason)
+            .map_err(RevokeError::from)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum RevokeError {
+    #[error("a compromised key needs --effective-from: the earliest time it may have been misused")]
+    CompromisedNeedsTime,
+    #[error("the effective time {0} is in the future")]
+    EffectiveInFuture(u64),
+    #[error(
+        "key {key} is already revoked as {reason} from {effective_from_secs}; a weaker revocation \
+         is not allowed"
+    )]
+    Weaker { key: String, reason: RevocationReason, effective_from_secs: u64 },
+    #[error(
+        "this master anchor has no room for another revoked key (the encoded anchor is at most \
+         1,000 bytes)"
+    )]
+    Full,
+    #[error(transparent)]
+    Entry(#[from] RevokedKeyError),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

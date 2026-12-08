@@ -16,6 +16,7 @@ use syneroym_identity::substrate;
 use syneroym_rpc::AuthLevel;
 
 use super::super::*;
+pub(super) use super::recording_anchor_writer::RecordingAnchorWriter;
 
 mod scheduled_actor;
 mod started_actor;
@@ -548,38 +549,6 @@ impl SubstrateActor for RenewalActor {
 
     async fn held_generation(&self, _app_instance_id: &str) -> Result<Option<u64>, String> {
         unimplemented!("not exercised by renewal tests")
-    }
-}
-
-/// An `AnchorWriter` that records what it was asked to publish and can
-/// be made to fail, so both the schedule and the revocation write are
-/// testable with no registry.
-#[derive(Debug, Default)]
-pub(super) struct RecordingAnchorWriter {
-    pub(super) refreshed: Mutex<Vec<String>>,
-    pub(super) revoked: Mutex<Vec<(String, String)>>,
-    pub(super) fail: bool,
-}
-
-#[async_trait::async_trait]
-impl AnchorWriter for RecordingAnchorWriter {
-    async fn refresh(&self, master: &Identity) -> Result<(), String> {
-        if self.fail {
-            return Err("registry unreachable".to_string());
-        }
-        self.refreshed.lock().unwrap().push(substrate::derive_did_key(&master.public_key()));
-        Ok(())
-    }
-
-    async fn revoke_instance(&self, master: &Identity, instance_did: &str) -> Result<(), String> {
-        if self.fail {
-            return Err("registry unreachable".to_string());
-        }
-        self.revoked
-            .lock()
-            .unwrap()
-            .push((substrate::derive_did_key(&master.public_key()), instance_did.to_string()));
-        Ok(())
     }
 }
 

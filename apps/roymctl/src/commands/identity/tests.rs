@@ -1,6 +1,6 @@
 use std::fs;
 
-use syneroym_core::dht_registry::RegistryClient;
+use syneroym_core::dht_registry::{RegistryClient, Revocation};
 use syneroym_identity::{Identity, substrate};
 
 use super::*;
@@ -91,7 +91,16 @@ async fn test_revoke_key_refuses_non_did_key() {
     .unwrap();
 
     let client = RegistryClient::new(false, Some("http://registry.invalid".to_string()));
-    let err = revoke_key(&client, dir.path(), "master", "not-a-did-key", false).await.unwrap_err();
+    let err = revoke_key(
+        &client,
+        dir.path(),
+        "master",
+        "not-a-did-key",
+        &Revocation::retired_now(),
+        false,
+    )
+    .await
+    .unwrap_err();
     assert!(err.to_string().contains("must be a did:key"), "{err}");
 }
 
@@ -113,6 +122,9 @@ async fn test_revoke_key_refuses_master_own_did() {
     let master_did = substrate::derive_did_key(&master_id.public_key());
 
     let client = RegistryClient::new(false, Some("http://registry.invalid".to_string()));
-    let err = revoke_key(&client, dir.path(), "master", &master_did, false).await.unwrap_err();
+    let err =
+        revoke_key(&client, dir.path(), "master", &master_did, &Revocation::retired_now(), false)
+            .await
+            .unwrap_err();
     assert!(err.to_string().contains("names the master itself"), "{err}");
 }

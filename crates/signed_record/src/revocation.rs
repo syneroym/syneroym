@@ -22,6 +22,15 @@ pub enum RevocationReason {
     Compromised,
 }
 
+impl std::fmt::Display for RevocationReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Retired => f.write_str("retired"),
+            Self::Compromised => f.write_str("compromised"),
+        }
+    }
+}
+
 /// One entry of a master anchor's revoked-key list.
 ///
 /// JSON form: `["did:key:...", revoked_at_secs, effective_from_secs,

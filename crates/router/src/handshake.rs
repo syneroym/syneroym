@@ -138,7 +138,7 @@ async fn verify_presented(
             .await
             .map_err(|_| anyhow!("Timeout resolving master anchor"))??;
 
-    if anchor.revoked_keys.contains(&temporary_did) {
+    if anchor.lists_key(&temporary_did) {
         return Err(anyhow!(
             "Temporary DID {temporary_did} has been revoked by master {}",
             cert.master_did

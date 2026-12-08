@@ -2,7 +2,10 @@
 
 use serde_json::json;
 use syneroym_async_queue::{DeadLetter, Queue, QueueItem};
-use syneroym_core::mailbox::codes;
+use syneroym_core::{
+    dht_registry::{RevocationReason, RevokedKey},
+    mailbox::codes,
+};
 use tokio::time;
 
 use super::{helpers::*, mailbox_helpers::*};
@@ -120,7 +123,10 @@ async fn a_receipt_that_cannot_be_trusted_sends_the_row_back_to_direct_attempts(
     let node = outbox_sender_node(3).await;
     deposited_call(&node).await;
     node.receiver_delivers().await;
-    node.router_anchors.revoked.lock().unwrap().push(node.receiver.cert.temporary_did.clone());
+    node.router_anchors.revoked.lock().unwrap().push(
+        RevokedKey::new(node.receiver.cert.temporary_did.clone(), 0, 0, RevocationReason::Retired)
+            .unwrap(),
+    );
     make_parked_rows_due(&node).await;
 
     node.router.drain_outboxes_once().await;

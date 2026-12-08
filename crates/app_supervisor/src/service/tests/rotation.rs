@@ -1,9 +1,12 @@
 use std::collections::BTreeMap;
 
+use syneroym_core::dht_registry::Revocation;
 use syneroym_identity::substrate;
 
 use super::{super::*, helpers::*};
 use crate::tier1::RegistryTier1Writer;
+
+mod revocation;
 
 /// A `0` here would make every signed topology document born expired.
 #[test]
@@ -684,7 +687,7 @@ async fn revoke_instance_appends_the_derived_instance_did_to_revoked_keys() {
 
     assert_eq!(
         *writer.revoked.lock().unwrap(),
-        vec![(master_did.clone(), "did:key:zInstanceKey".to_string())]
+        vec![(master_did.clone(), "did:key:zInstanceKey".to_string(), Revocation::retired_now())]
     );
     assert_ne!(
         writer.revoked.lock().unwrap()[0].1,

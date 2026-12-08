@@ -11,13 +11,14 @@ use std::{
 
 use anyhow::Context;
 use clap::Subcommand;
-use syneroym_core::dht_registry::RegistryClient;
+use syneroym_core::dht_registry::{RegistryClient, Revocation};
 use syneroym_identity::{
     DelegationCertificate, Identity,
     backup::{self, IdentityBackup},
     substrate,
 };
 use syneroym_sdk::deploy;
+use syneroym_signed_record::RevocationReason;
 use syneroym_ucan::{Ability, Capability, CapabilityToken, ResourceUri};
 
 use super::member_identity;
@@ -65,6 +66,15 @@ pub enum IdentityCommands {
         /// The `did:key` of the temporary key to revoke.
         #[arg(long)]
         key: String,
+        /// Why the key is revoked. Required: a key taken out of use and a key
+        /// someone else may hold behave differently in a record check.
+        #[arg(long, value_enum)]
+        reason: ReasonArg,
+        /// When the revocation starts counting: RFC 3339
+        /// (`2026-12-01T09:00:00Z`) or Unix seconds. Required for
+        /// `compromised`, and defaults to now for `retired`.
+        #[arg(long)]
+        effective_from: Option<String>,
         #[arg(long)]
         registry_url: String,
     },
@@ -286,16 +296,66 @@ async fn handle_publish_anchor(dir: &Path, master: &str, registry_url: &str) -> 
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum ReasonArg {
+    Retired,
+    Compromised,
+}
+
+impl From<ReasonArg> for RevocationReason {
+    fn from(reason: ReasonArg) -> Self {
+        match reason {
+            ReasonArg::Retired => Self::Retired,
+            ReasonArg::Compromised => Self::Compromised,
+        }
+    }
+}
+
+/// Parses `--reason` and `--effective-from` before any key file or network
+/// is touched, so a missing time for a compromised key stops the command
+/// with a usage error.
+pub fn revocation_from_args(
+    reason: ReasonArg,
+    effective_from: Option<&str>,
+) -> anyhow::Result<Revocation> {
+    let effective_from_secs = match effective_from {
+        Some(raw) => Some(parse_effective_from(raw)?),
+        None => None,
+    };
+    if reason == ReasonArg::Compromised && effective_from_secs.is_none() {
+        anyhow::bail!(
+            "--reason compromised needs --effective-from: the earliest time the key may have been \
+             misused"
+        );
+    }
+    Ok(Revocation { reason: reason.into(), effective_from_secs })
+}
+
+fn parse_effective_from(raw: &str) -> anyhow::Result<u64> {
+    if let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(raw) {
+        return u64::try_from(parsed.timestamp())
+            .map_err(|_| anyhow::anyhow!("--effective-from must not be before the Unix epoch"));
+    }
+    if let Ok(secs) = raw.parse::<u64>() {
+        return Ok(secs);
+    }
+    anyhow::bail!(
+        "--effective-from must be an RFC 3339 time (2026-12-01T09:00:00Z) or Unix seconds, got \
+         '{raw}'"
+    )
+}
+
 /// What `identity revoke-key` runs: the HTTP registry plus the DHT, and
 /// waits for the DHT copy because the process exits right after.
 async fn handle_revoke_key(
     dir: &Path,
     master: &str,
     key: &str,
+    revocation: &Revocation,
     registry_url: &str,
 ) -> anyhow::Result<()> {
     let client = RegistryClient::new(true, Some(registry_url.to_string()));
-    revoke_key(&client, dir, master, key, true).await
+    revoke_key(&client, dir, master, key, revocation, true).await
 }
 
 /// Public so a substrate test can call it with a DHT-less client, like
@@ -311,6 +371,7 @@ pub async fn revoke_key(
     dir: &Path,
     master: &str,
     key: &str,
+    revocation: &Revocation,
     sync_dht: bool,
 ) -> anyhow::Result<()> {
     let key_path = require_key_present(dir, master, "Master identity")?;
@@ -320,7 +381,7 @@ pub async fn revoke_key(
     if key == master_did {
         anyhow::bail!("--key names the master itself; revoke a delegated key");
     }
-    client.revoke_key(&master_identity, key, sync_dht).await?;
+    client.revoke_key(&master_identity, key, revocation, sync_dht).await?;
     println!("Revoked {key} for {master_did}");
     Ok(())
 }
@@ -458,8 +519,9 @@ pub async fn handle(
         IdentityCommands::PublishAnchor { master, registry_url } => {
             handle_publish_anchor(dir, master, registry_url).await?;
         }
-        IdentityCommands::RevokeKey { master, key, registry_url } => {
-            handle_revoke_key(dir, master, key, registry_url).await?;
+        IdentityCommands::RevokeKey { master, key, reason, effective_from, registry_url } => {
+            let revocation = revocation_from_args(*reason, effective_from.as_deref())?;
+            handle_revoke_key(dir, master, key, &revocation, registry_url).await?;
         }
         IdentityCommands::IssueGrant { from, to, can, with, expires_days, no_delegate } => {
             handle_issue_grant(dir, from, to, can, with, *expires_days, *no_delegate)?;

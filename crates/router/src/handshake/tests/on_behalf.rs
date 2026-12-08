@@ -1,6 +1,6 @@
 use std::sync::RwLock;
 
-use syneroym_core::dht_registry::MasterAnchorPayload;
+use syneroym_core::dht_registry::{MasterAnchorPayload, RevocationReason, RevokedKey};
 use syneroym_identity::{DelegationCertificate, Identity, substrate};
 use syneroym_rpc::OnBehalfProof;
 
@@ -57,7 +57,15 @@ async fn test_verify_on_behalf_cases() {
 
     // 4. Revoked P key
     let mut revoked_anchor = MasterAnchorPayload::default();
-    revoked_anchor.revoked_keys.push(p_did);
+    revoked_anchor.revoked_keys.push(
+        RevokedKey::new(
+            p_did.to_string(),
+            9_999_999_999,
+            9_999_999_999,
+            RevocationReason::Compromised,
+        )
+        .unwrap(),
+    );
     let revoked_resolver = MockResolver { anchor: RwLock::new(revoked_anchor) };
     let err = HandshakeVerifier::verify_on_behalf_at(&valid_proof, &revoked_resolver, now)
         .await

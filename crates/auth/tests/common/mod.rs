@@ -10,7 +10,7 @@ use std::{
 use serde_json::Value;
 use syneroym_app_host::types::http::HttpRequest;
 use syneroym_auth::AuthService;
-use syneroym_core::dht_registry::{MasterAnchorPayload, MasterAnchorResolver};
+use syneroym_core::dht_registry::{MasterAnchorPayload, MasterAnchorResolver, RevokedKey};
 use syneroym_identity::{Identity, substrate};
 use syneroym_rpc::{AuthLevel, CallerContext};
 
@@ -21,7 +21,7 @@ pub fn now_secs() -> u64 {
 #[derive(Debug)]
 pub struct MockAnchorResolver {
     pub resolvable: bool,
-    pub revoked: Vec<String>,
+    pub revoked: Vec<RevokedKey>,
 }
 
 #[async_trait::async_trait]

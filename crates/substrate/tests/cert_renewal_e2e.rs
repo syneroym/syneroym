@@ -44,7 +44,7 @@ mod common;
 use common::SubstrateNode;
 use ed25519_dalek::VerifyingKey;
 use rustls::crypto::aws_lc_rs;
-use syneroym_core::dht_registry::RegistryClient;
+use syneroym_core::dht_registry::{RegistryClient, Revocation};
 use syneroym_identity::{
     DelegationCertificate, Identity, delegation::SCOPE_SERVICE_INSTANCE, substrate,
 };
@@ -319,7 +319,7 @@ async fn a_revoked_instance_key_handshake_fails_while_a_fresh_one_verifies() {
     // calls. Earlier nothing outside a unit test's in-memory mock could
     // put a key on this list at all.
     registry
-        .revoke_key(&member_master, &doomed_did, false)
+        .revoke_key(&member_master, &doomed_did, &Revocation::retired_now(), false)
         .await
         .expect("the revocation must publish");
 
@@ -338,7 +338,12 @@ async fn a_revoked_instance_key_handshake_fails_while_a_fresh_one_verifies() {
     // backlog row called out, exercised against a real registry.
     let second = Identity::generate().unwrap();
     registry
-        .revoke_key(&member_master, &substrate::derive_did_key(&second.public_key()), false)
+        .revoke_key(
+            &member_master,
+            &substrate::derive_did_key(&second.public_key()),
+            &Revocation::retired_now(),
+            false,
+        )
         .await
         .expect("the second revocation must publish");
     let err = HandshakeVerifier::verify_preamble(&doomed_preamble, &registry)

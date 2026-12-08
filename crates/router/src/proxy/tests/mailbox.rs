@@ -1,5 +1,9 @@
 use serde_json::json;
-use syneroym_core::{config::MailboxRole, mailbox::codes};
+use syneroym_core::{
+    config::MailboxRole,
+    dht_registry::{RevocationReason, RevokedKey},
+    mailbox::codes,
+};
 use syneroym_mailbox_format::{OPEN_MAX_TTL_SECS, Receipt};
 use syneroym_rpc::{
     Delivery, DepositStatus, DepositTicket, NOT_HOSTED_HERE_RPC_CODE, PreambleSignature,
@@ -320,7 +324,15 @@ async fn poll_retries_when_the_receiver_key_is_revoked() {
     let node = node(vec![MockOutcome::Transport]).await;
     let ticket = deposited(&node).await;
     node.receiver_delivers().await;
-    node.router_anchors.revoked.lock().unwrap().push(node.receiver.cert.temporary_did.clone());
+    node.router_anchors.revoked.lock().unwrap().push(
+        RevokedKey::new(
+            node.receiver.cert.temporary_did.clone(),
+            9_999_999_999,
+            9_999_999_999,
+            RevocationReason::Compromised,
+        )
+        .unwrap(),
+    );
 
     assert!(is_retry(&poll_one(&node, &ticket).await));
 }

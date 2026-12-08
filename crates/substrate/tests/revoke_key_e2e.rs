@@ -9,10 +9,14 @@ use common::SubstrateNode;
 use roymctl::commands::identity;
 use rustls::crypto::aws_lc_rs;
 use serde_json::Value;
-use syneroym_core::dht_registry::RegistryClient;
+use syneroym_core::dht_registry::{RegistryClient, Revocation, RevocationReason};
 use syneroym_identity::{DelegationCertificate, Identity, substrate};
 use syneroym_rpc::{JsonRpcError, STREAM_UNAUTHENTICATED_RPC_CODE};
 use syneroym_sdk::SyneroymClient;
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
+}
 
 #[tokio::test]
 async fn revoke_key_e2e_refuses_caller_and_republish_anchor_keeps_revocations() -> anyhow::Result<()>
@@ -65,8 +69,14 @@ async fn revoke_key_e2e_refuses_caller_and_republish_anchor_keeps_revocations() 
     );
     let _ = client1.shutdown().await;
 
-    // 5. Call roymctl revoke_key
-    identity::revoke_key(&reg_client, temp_dir.path(), master_name, &temp_did, false).await?;
+    // 5. Call roymctl revoke_key as a compromise, effective an hour ago.
+    let revoked_at_secs = now_secs();
+    let revocation = Revocation {
+        reason: RevocationReason::Compromised,
+        effective_from_secs: Some(revoked_at_secs - 3_600),
+    };
+    identity::revoke_key(&reg_client, temp_dir.path(), master_name, &temp_did, &revocation, false)
+        .await?;
 
     // 6. A new client with the same key and certificate now fails with
     //    JsonRpcError.code == -32097!
@@ -92,10 +102,13 @@ async fn revoke_key_e2e_refuses_caller_and_republish_anchor_keeps_revocations() 
     // 7. Call republish_master_anchor and verify revocations were kept!
     reg_client.republish_master_anchor(&master, false).await?;
     let anchor = reg_client.resolve_master_anchor(&master_did, None).await?;
-    assert!(
-        anchor.revoked_keys.contains(&temp_did),
-        "republish_master_anchor must preserve existing revoked keys"
-    );
+    let entry = anchor
+        .revoked_keys
+        .iter()
+        .find(|entry| entry.key == temp_did)
+        .expect("republish_master_anchor must preserve existing revoked keys");
+    assert_eq!(entry.reason, RevocationReason::Compromised);
+    assert_eq!(entry.effective_from_secs, revoked_at_secs - 3_600);
 
     // And verify the revoked key is STILL refused after republish!
     let mut client3 = SyneroymClient::new_with_identity(

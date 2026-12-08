@@ -1,6 +1,6 @@
 use std::sync::RwLock;
 
-use syneroym_core::dht_registry::MasterAnchorPayload;
+use syneroym_core::dht_registry::{MasterAnchorPayload, RevocationReason, RevokedKey};
 use syneroym_identity::{DelegationCertificate, Identity, substrate};
 
 use super::*;
@@ -123,7 +123,15 @@ async fn test_handshake_passive_revocation() {
     {
         let temp_did = substrate::derive_did_key(&temp_pubkey);
         let mut anchor_guard = resolver.anchor.write().unwrap();
-        anchor_guard.revoked_keys.push(temp_did);
+        anchor_guard.revoked_keys.push(
+            RevokedKey::new(
+                temp_did.to_string(),
+                9_999_999_999,
+                9_999_999_999,
+                RevocationReason::Compromised,
+            )
+            .unwrap(),
+        );
     }
 
     let res2 = HandshakeVerifier::verify_preamble(&preamble, &resolver).await;
@@ -240,7 +248,15 @@ async fn a_revoked_instance_key_is_rejected_while_the_member_master_still_certif
     preamble1.sign(&instance1, now_secs());
 
     let resolver = MockResolver { anchor: RwLock::new(MasterAnchorPayload::default()) };
-    resolver.anchor.write().unwrap().revoked_keys.push(instance1_did);
+    resolver.anchor.write().unwrap().revoked_keys.push(
+        RevokedKey::new(
+            instance1_did.to_string(),
+            9_999_999_999,
+            9_999_999_999,
+            RevocationReason::Compromised,
+        )
+        .unwrap(),
+    );
 
     let res1 = HandshakeVerifier::verify_preamble(&preamble1, &resolver).await;
     assert!(res1.is_err(), "a revoked instance key must be rejected");

@@ -2,7 +2,10 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-use syneroym_core::{dht_registry::MasterAnchorPayload, storage::MockStorage};
+use syneroym_core::{
+    dht_registry::{MasterAnchorPayload, RevocationReason, RevokedKey},
+    storage::MockStorage,
+};
 use syneroym_identity::{Identity, substrate::derive_did_key};
 use tokio::io::{AsyncWriteExt, duplex};
 
@@ -19,7 +22,7 @@ fn empty_registry() -> EndpointRegistry {
 /// per-issuer, mirroring `handshake.rs`'s own test `MockResolver`.
 #[derive(Debug)]
 struct MockResolver {
-    revoked: HashMap<String, Vec<String>>,
+    revoked: HashMap<String, Vec<RevokedKey>>,
 }
 
 #[async_trait::async_trait]
@@ -352,7 +355,10 @@ async fn build_caller_rejects_a_revoked_chain() {
     let preamble = ucan_preamble(token);
     let id = VerifiedIdentity { master_did: client_did.clone(), temporary_did: client_did };
     let resolver = MockResolver {
-        revoked: HashMap::from([(admin_root.clone(), vec![id.master_did.clone()])]),
+        revoked: HashMap::from([(
+            admin_root.clone(),
+            vec![RevokedKey::new(id.master_did.clone(), 0, 0, RevocationReason::Retired).unwrap()],
+        )]),
     };
 
     let caller = build_caller(
@@ -989,8 +995,12 @@ async fn owner_rooted_chain_is_rejected_when_revoked() {
 
     let preamble = ucan_preamble(token);
     let id = VerifiedIdentity { master_did: client_did.clone(), temporary_did: client_did };
-    let resolver =
-        MockResolver { revoked: HashMap::from([(owner_did, vec![id.master_did.clone()])]) };
+    let resolver = MockResolver {
+        revoked: HashMap::from([(
+            owner_did,
+            vec![RevokedKey::new(id.master_did.clone(), 0, 0, RevocationReason::Retired).unwrap()],
+        )]),
+    };
 
     // An unrelated admin_root, distinct from `client` -- an owned
     // substrate on which this caller is not the owner, so no node-wide

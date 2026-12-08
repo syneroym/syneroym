@@ -2,7 +2,10 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use syneroym_core::mailbox::{self as wire, MAX_STATUS_BATCH, StatusAnswer, StatusParams};
+use syneroym_core::{
+    dht_registry::RevokedKey,
+    mailbox::{self as wire, MAX_STATUS_BATCH, StatusAnswer, StatusParams},
+};
 use syneroym_mailbox_format::{
     DepositId, MAX_CLOCK_SKEW_SECS, Receipt, SentDeposit, SignedOutcome,
 };
@@ -17,7 +20,7 @@ const RECEIVER_ANCHOR_TIMEOUT: Duration = Duration::from_secs(5);
 /// where the anchor could not be read. Most receipts in a poll are from the
 /// same receiver, so each master is looked up once, and an anchor that does
 /// not answer costs one wait for the whole poll.
-pub(crate) type AnchorCache = HashMap<String, Option<Vec<String>>>;
+pub(crate) type AnchorCache = HashMap<String, Option<Vec<RevokedKey>>>;
 
 fn retry(reason: &str) -> DepositStatus {
     DepositStatus::Retry { reason: reason.to_string() }
@@ -143,7 +146,7 @@ impl ProxyRouter {
             return Some(false);
         };
         let revoked = self.revoked_keys(&sent.receiver_service_id, anchors).await?;
-        Some(revoked.contains(&proof.receiver_certificate.temporary_did))
+        Some(revoked.iter().any(|entry| entry.key == proof.receiver_certificate.temporary_did))
     }
 
     /// The revoked keys of `master`, read once per `cache`; `None` when the
@@ -152,7 +155,7 @@ impl ProxyRouter {
         &self,
         master: &str,
         cache: &'a mut AnchorCache,
-    ) -> Option<&'a [String]> {
+    ) -> Option<&'a [RevokedKey]> {
         if !cache.contains_key(master) {
             let read = time::timeout(
                 RECEIVER_ANCHOR_TIMEOUT,

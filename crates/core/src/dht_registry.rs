@@ -31,4 +31,5 @@ pub(crate) use pkarr::{
 pub use revocation::chain_edges_not_revoked;
 #[cfg(test)]
 pub(crate) use syneroym_identity::substrate;
+pub use syneroym_signed_record::{RevocationReason, RevokedKey};
 pub use types::*;

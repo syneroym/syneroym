@@ -8,7 +8,10 @@ use syneroym_auth::{
     AUTH_METHOD_DELEGATED_KEY, AUTH_METHOD_LOCAL, AuthService, DelegatedKeyLoginParams,
     SessionToken,
 };
-use syneroym_core::protocol_utils::gateway_session_assertion;
+use syneroym_core::{
+    dht_registry::{RevocationReason, RevokedKey},
+    protocol_utils::gateway_session_assertion,
+};
 use syneroym_identity::{
     DelegationCertificate, Identity,
     delegation::{SCOPE_ROUTING, SCOPE_SERVICE_INSTANCE, SCOPE_SESSION_AUTH},
@@ -123,8 +126,18 @@ async fn delegated_key_login_flow_and_refusals() {
     assert_eq!(err.1, "invalid delegation certificate");
 
     // 7. Revoked key refused
-    let rev_resolver =
-        Arc::new(MockAnchorResolver { resolvable: true, revoked: vec![temp_did.clone()] });
+    let rev_resolver = Arc::new(MockAnchorResolver {
+        resolvable: true,
+        revoked: vec![
+            RevokedKey::new(
+                temp_did.clone(),
+                9_999_999_999,
+                9_999_999_999,
+                RevocationReason::Compromised,
+            )
+            .unwrap(),
+        ],
+    });
     let auth_id_rev = Identity::generate().unwrap();
     let rev_service = AuthService::new(auth_id_rev, node_did.clone(), 3600, 60, None, rev_resolver);
     let ch3 = rev_service.issue_challenge(None);

@@ -2,6 +2,7 @@
 
 use syneroym_identity::Identity;
 use syneroym_mailbox_format::MailboxSecretKey;
+use syneroym_signed_record::RevokedKeyError;
 
 use super::*;
 
@@ -234,10 +235,15 @@ async fn test_dht_publication_skipped_for_private_record() {
     );
 }
 
+fn revoked_key(key: &str) -> RevokedKey {
+    RevokedKey::new(key.to_string(), 0, 0, RevocationReason::Retired).unwrap()
+}
+
 #[test]
 fn a_stale_anchor_still_passes_verify_signature_and_still_fails_verify() {
     let identity = Identity::generate().unwrap();
-    let payload = MasterAnchorPayload { revoked_keys: vec!["k".to_string()], ..Default::default() };
+    let payload =
+        MasterAnchorPayload { revoked_keys: vec![revoked_key("k")], ..Default::default() };
 
     let signed = sign_backdated(payload, &identity, 25);
 
@@ -266,7 +272,7 @@ fn an_anchor_whose_master_id_does_not_resolve_is_rejected() {
 fn stripping_a_revoked_key_after_signing_is_rejected() {
     let identity = Identity::generate().unwrap();
     let payload = MasterAnchorPayload {
-        revoked_keys: vec!["did:key:zRevoked".to_string()],
+        revoked_keys: vec![revoked_key("did:key:zRevoked")],
         ..Default::default()
     };
 
@@ -282,7 +288,7 @@ fn adding_a_revoked_key_after_signing_is_rejected() {
     let payload = MasterAnchorPayload::default();
 
     let mut signed = payload.sign(&identity).unwrap();
-    signed.payload.revoked_keys.push("did:key:zInjected".to_string());
+    signed.payload.revoked_keys.push(revoked_key("did:key:zInjected"));
 
     assert!(signed.verify_signature().is_err());
 }
@@ -403,4 +409,157 @@ fn a_record_with_a_malformed_mailbox_key_does_not_parse() {
     let mut value = serde_json::to_value(sample_endpoint_info(&did)).unwrap();
     value["mailbox"] = serde_json::json!({"service_id": did, "key": "not a key"});
     assert!(serde_json::from_value::<EndpointInfo>(value).is_err());
+}
+
+fn anchor_with(entries: Vec<RevokedKey>) -> MasterAnchorPayload {
+    MasterAnchorPayload { revoked_keys: entries, ..Default::default() }
+}
+
+fn revocation(reason: RevocationReason, effective_from_secs: Option<u64>) -> Revocation {
+    Revocation { reason, effective_from_secs }
+}
+
+fn entry(
+    key: &str,
+    revoked_at_secs: u64,
+    effective_from_secs: u64,
+    reason: RevocationReason,
+) -> RevokedKey {
+    RevokedKey::new(key.to_string(), revoked_at_secs, effective_from_secs, reason).unwrap()
+}
+
+fn full_error(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<RevokeError>().is_some_and(|e| matches!(e, RevokeError::Full))
+}
+
+#[test]
+fn adding_and_replacing_a_revocation_follows_the_stricter_rule() {
+    let now = 1_000;
+    let key = "did:key:k";
+    let payload = anchor_with(vec![])
+        .with_revocation(key, &revocation(RevocationReason::Retired, Some(500)), now)
+        .unwrap();
+    assert!(payload.lists_key(key));
+    assert_eq!(payload.revoked_keys.len(), 1);
+    assert_eq!(payload.revoked_keys[0].effective_from(), 500);
+
+    let same = payload
+        .clone()
+        .with_revocation(key, &revocation(RevocationReason::Retired, Some(500)), now)
+        .unwrap();
+    assert_eq!(same.revoked_keys, payload.revoked_keys);
+
+    let compromised = payload
+        .clone()
+        .with_revocation(key, &revocation(RevocationReason::Compromised, Some(900)), now)
+        .unwrap();
+    assert_eq!(compromised.revoked_keys[0].reason, RevocationReason::Compromised);
+
+    let earlier = compromised
+        .clone()
+        .with_revocation(key, &revocation(RevocationReason::Compromised, Some(400)), now)
+        .unwrap();
+    assert_eq!(earlier.revoked_keys[0].effective_from(), 400);
+
+    let later = earlier
+        .clone()
+        .with_revocation(key, &revocation(RevocationReason::Compromised, Some(450)), now)
+        .unwrap_err();
+    assert!(matches!(later, RevokeError::Weaker { .. }));
+
+    let weaker_reason = earlier
+        .clone()
+        .with_revocation(key, &revocation(RevocationReason::Retired, Some(300)), now)
+        .unwrap_err();
+    assert!(matches!(weaker_reason, RevokeError::Weaker { .. }));
+
+    let day_later = 2_000;
+    let repeat =
+        payload.clone().with_revocation(key, &Revocation::retired_now(), day_later).unwrap();
+    assert_eq!(repeat.revoked_keys, payload.revoked_keys);
+
+    let over_compromised =
+        compromised.clone().with_revocation(key, &Revocation::retired_now(), day_later).unwrap();
+    assert_eq!(over_compromised.revoked_keys, compromised.revoked_keys);
+}
+
+#[test]
+fn the_revoked_key_list_is_capped_and_a_full_anchor_can_still_tighten_an_entry() {
+    let now = 1_000;
+    let entries: Vec<_> = (0..MAX_REVOKED_KEYS)
+        .map(|i| entry(&format!("did:key:k{i}"), now, now, RevocationReason::Retired))
+        .collect();
+    let payload = anchor_with(entries);
+    let err = payload
+        .clone()
+        .with_revocation("did:key:extra", &Revocation::retired_now(), now)
+        .unwrap_err();
+    assert!(matches!(err, RevokeError::Full));
+
+    let tightened = payload
+        .with_revocation("did:key:k0", &revocation(RevocationReason::Compromised, Some(500)), now)
+        .unwrap();
+    assert_eq!(tightened.revoked_keys.len(), MAX_REVOKED_KEYS);
+    assert_eq!(tightened.revoked_keys[0].reason, RevocationReason::Compromised);
+    assert_eq!(tightened.revoked_keys[1].reason, RevocationReason::Retired);
+}
+
+#[test]
+fn a_revocation_entry_needs_a_time_for_a_compromise_and_no_future_time() {
+    assert!(matches!(
+        Revocation::retired_now().entry("did:key:k", 1_000).unwrap().reason,
+        RevocationReason::Retired
+    ));
+    assert!(matches!(
+        revocation(RevocationReason::Compromised, None).entry("did:key:k", 1_000),
+        Err(RevokeError::CompromisedNeedsTime)
+    ));
+    assert!(matches!(
+        revocation(RevocationReason::Compromised, Some(1_001)).entry("did:key:k", 1_000),
+        Err(RevokeError::EffectiveInFuture(1_001))
+    ));
+    let retired = revocation(RevocationReason::Retired, None).entry("did:key:k", 1_000).unwrap();
+    assert_eq!(retired.effective_from_secs, 1_000);
+}
+
+#[test]
+fn a_full_anchor_signs_at_the_limit_and_a_longer_one_is_refused() {
+    let identity = Identity::generate().unwrap();
+    let did = substrate::derive_did_key(&identity.public_key());
+    let longest: Vec<_> = (0..MAX_REVOKED_KEYS)
+        .map(|i| {
+            let key = if i == 0 { did.clone() } else { "a".repeat(64) };
+            entry(&key, 1_765_000_000, 1_765_000_000, RevocationReason::Compromised)
+        })
+        .collect();
+
+    let payload = anchor_with(longest.clone());
+    assert!(payload.sign(&identity).is_ok());
+
+    let mut with_link = anchor_with(longest.clone());
+    with_link.revoke_list_registry = Some("x".repeat(45));
+    assert!(with_link.sign(&identity).is_ok());
+
+    let mut over = anchor_with(longest.clone());
+    over.revoked_keys.push(entry(&did, 1_765_000_000, 1_765_000_000, RevocationReason::Retired));
+    let err = over.sign(&identity).unwrap_err();
+    assert!(full_error(&err), "{err:?}");
+
+    let mut too_long = anchor_with(longest);
+    too_long.revoke_list_registry = Some("x".repeat(500));
+    let err = too_long.sign(&identity).unwrap_err();
+    assert!(full_error(&err), "{err:?}");
+}
+
+#[test]
+fn sign_refuses_an_entry_whose_effective_time_is_after_it_was_written() {
+    let identity = Identity::generate().unwrap();
+    let bad = RevokedKey {
+        key: "did:key:k".to_string(),
+        revoked_at_secs: 1_000,
+        effective_from_secs: 1_001,
+        reason: RevocationReason::Retired,
+    };
+    let err = anchor_with(vec![bad]).sign(&identity).unwrap_err();
+    assert!(err.downcast_ref::<RevokedKeyError>().is_some(), "{err:?}");
 }

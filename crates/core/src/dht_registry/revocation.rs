@@ -22,7 +22,7 @@ pub async fn chain_edges_not_revoked(
             continue;
         }
         if let Ok(anchor) = resolver.resolve_master_anchor(issuer).await
-            && anchor.revoked_keys.iter().any(|k| k == audience)
+            && anchor.lists_key(audience)
         {
             return false;
         }

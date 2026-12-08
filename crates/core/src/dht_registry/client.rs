@@ -4,7 +4,7 @@ use reqwest::Client as ReqwestClient;
 use syneroym_identity::{Identity, substrate};
 
 use super::{
-    master_anchor::{MASTER_ANCHOR_SCHEMA_V1, MasterAnchorPayload, SignedMasterAnchor},
+    master_anchor::{MASTER_ANCHOR_SCHEMA_V1, MasterAnchorPayload, Revocation, SignedMasterAnchor},
     types::{EndpointInfo, EndpointType, PKARR_DNS_NAME, SignedEndpointInfo},
 };
 use crate::registry_http;
@@ -391,7 +391,7 @@ impl RegistryClient {
     pub async fn publish_master_anchor(
         &self,
         master_id: &str,
-        revoked_keys: Vec<String>,
+        revoked_keys: Vec<syneroym_signed_record::RevokedKey>,
         revoke_list_registry: Option<String>,
         identity: &Identity,
         sync_dht: bool,
@@ -554,27 +554,40 @@ impl RegistryClient {
         &self,
         master: &Identity,
         key_did: &str,
+        revocation: &Revocation,
         sync_dht: bool,
     ) -> anyhow::Result<()> {
-        self.republish_with(master, Some(key_did), sync_dht).await
+        self.republish_with(master, Some((key_did, revocation)), sync_dht).await
     }
 
     async fn republish_with(
         &self,
         master: &Identity,
-        extra_revoked: Option<&str>,
+        extra_revoked: Option<(&str, &Revocation)>,
         sync_dht: bool,
     ) -> anyhow::Result<()> {
+        let now_secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
         let master_did = substrate::derive_did_key(&master.public_key());
         let (mut revoked_keys, revoke_list_registry) = self
             .fetch_own_master_anchor(&master_did)
             .await?
             .map(|prev| (prev.revoked_keys, prev.revoke_list_registry))
             .unwrap_or_default();
-        if let Some(did) = extra_revoked
-            && !revoked_keys.iter().any(|k| k == did)
-        {
-            revoked_keys.push(did.to_string());
+        // Repair any entry another writer left with an effective time after
+        // the time it was written, so a bad entry never blocks a refresh.
+        for entry in &mut revoked_keys {
+            entry.effective_from_secs = entry.effective_from();
+        }
+        if let Some((key_did, revocation)) = extra_revoked {
+            let payload = MasterAnchorPayload {
+                revoked_keys,
+                revoke_list_registry: revoke_list_registry.clone(),
+                ..Default::default()
+            };
+            revoked_keys = payload.with_revocation(key_did, revocation, now_secs)?.revoked_keys;
         }
         self.publish_master_anchor(
             &master_did,
