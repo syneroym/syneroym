@@ -10,6 +10,7 @@
 
 pub mod disclosure;
 pub mod envelope;
+pub mod revocation;
 pub mod verify;
 
 pub use disclosure::{
@@ -21,6 +22,7 @@ pub use envelope::{
     DraftError, ENVELOPE_VERSION, Envelope, EnvelopeError, MAX_PAYLOAD_BYTES, MAX_PAYLOAD_DEPTH,
     MAX_RECORD_TYPE_LEN, MAX_SUBJECT_LEN, RECORD_ID_PREFIX, RecordDraft, content_digest,
 };
+pub use revocation::{EmptyRevocations, RevocationCheck, RevocationSet, RevocationSource};
 /// The delegation certificate and the canonicalizer, re-exported so a
 /// component checks a certificate, and hashes a document, with the same
 /// code the host runs. Nothing here can produce a signature: `issue`
@@ -30,6 +32,6 @@ pub use syneroym_identity::{
     substrate::canonicalize_json_value,
 };
 pub use verify::{
-    DEFAULT_ACCEPTED_SCOPES, EmptyRevocations, RevocationCheck, RevocationSet, RevocationSource,
-    RevocationStatus, VerifiedRecord, VerifyError, VerifyOptions, verify, verify_json,
+    DEFAULT_ACCEPTED_SCOPES, RevocationStatus, VerifiedRecord, VerifyError, VerifyOptions, verify,
+    verify_json,
 };
