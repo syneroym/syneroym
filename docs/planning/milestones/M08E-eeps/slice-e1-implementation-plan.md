@@ -5,7 +5,8 @@ this plan, and the project owner, who answers the questions in section 2.1. You
 do not have the planning conversation. This plan is meant to stand alone.*
 
 **Status: plan written, 2026-12-08, by Claude Opus 5.5 (Claude Code). Not yet
-reviewed. The owner questions Q1 to Q6 (section 2.1) are open.**
+reviewed. The owner answered Q1 to Q6 on 2026-12-08 (section 2.1): every
+recommendation is taken.**
 
 **Base.** Every link was checked on `main` at `a762e06f` (2026-12-08, "close
 M08E slice E0"). Links are relative to this folder. "change.md:N" means line N
@@ -132,6 +133,12 @@ How a developer can see it work:
 
 ### 2.1 Questions
 
+**Owner answers (2026-12-08).** Q1 (a), Q2 (a), Q3 (b), Q4 (a), Q5 (a),
+Q6 (a). For Q1, the owner proposed a smaller anchor: it keeps only the entries
+that readers still need, and an API serves the full list. That design goes to a
+later slice, together with the Hub screen that revokes a key (backlog rows 1
+and 2, section 8). The reason is under Q1.
+
 #### Q1. The master anchor holds far fewer entries in the new form
 
 **The fact.** The master anchor is one DNS TXT record inside a pkarr packet.
@@ -181,9 +188,47 @@ real work with its own design questions, and nothing in M08E needs more than 8
 entries.
 
 **The cost of (a) that the owner should know.** Once a master has 8 entries, it
-cannot revoke a 9th key, even a compromised one, until the overflow list
-exists. The error tells the person so. Q5 still lets them make an existing
+cannot revoke a 9th key, even a compromised one, until the smaller anchor
+below exists (backlog row 2). The error tells the person so. Q5 still lets them make an existing
 entry stricter.
+
+**The smaller anchor, and why it is a later slice.** The capacity numbers
+above count possible entries, not keys revoked today. The owner asked whether
+the anchor can hold only the entries still needed, with an API for the rest.
+Who needs which entry:
+
+| Entry | Live-key readers (router, auth, mailbox) | Record verifier |
+| --- | --- | --- |
+| The key still has an unexpired certificate | needed | needed |
+| `retired`, every certificate expired | not needed: an expired certificate is refused anyway | not needed in practice: nobody else holds the key, so nobody signs after the cutoff |
+| `compromised`, every certificate expired | not needed | needed forever: a record counts when its signer-written time is inside the certificate's period ([verify.rs:204](../../../../crates/signed_record/src/verify.rs#L204)), so a thief can sign today and write an old time |
+
+So the smallest anchor holds the entries of keys with a live certificate, and
+every `compromised` entry. A full list, signed by the master and named by its
+hash in the anchor, holds every entry. Only the record verifier reads it, so
+the six live-key readers do not change.
+
+Dropping an entry is safe only if the master never certifies that key again.
+That is not true today. A node's record-signing key is derived from the node
+identity and the (owner, service) pair
+([record_signer.rs:105](../../../../crates/core/src/record_signer.rs#L105)),
+and each `roymctl roym enrol-signing` gives the same key a new certificate
+([signing.rs:105](../../../../apps/roymctl/src/commands/roym/signing.rs#L105)).
+If the anchor dropped that key's entry, a later enrolment would make the revoked
+key work again, with no warning. So the smaller anchor needs three parts
+together:
+
+1. Drop an entry from the anchor only after its last certificate expires.
+2. The signed full list, and a registry endpoint for it.
+3. `roymctl identity delegate`, `roymctl session delegate` and
+   `roymctl roym enrol-signing` refuse a key that is in the master's full list.
+
+The entries that would leave the anchor are mostly Hub and `roymctl` session
+keys, which are random and live 24 hours. Nobody revokes them today, because
+no screen does it. The Hub "revoke a key" screen is what would fill an anchor,
+so the three parts go into the slice that builds that screen. In M08E only EEP
+issuers revoke keys, mostly a compromised record-signing key, which is rare.
+Before the release no anchor needs a migration, so the format can change then.
 
 #### Q2. Where the anchor read goes in the WIT
 
@@ -219,7 +264,12 @@ it was signed
 ([master_anchor.rs:150-163](../../../../crates/core/src/dht_registry/master_anchor.rs#L150)).
 The App Supervisor republishes the anchor of each *member service* master
 every 12 hours. A *person's* anchor is republished only when the person runs
-`roymctl identity publish-anchor` (`docs/system-architecture.md:880`). An EEP's
+`roymctl identity publish-anchor` (`docs/system-architecture.md:880`). The
+person's substrate cannot do it: the person's master key is a file in the
+`roymctl` folder (`identities/<name>.key`, `docs/system-architecture.md:1673`),
+not on the node. The node holds only a key that the master delegated to. The
+registry also keeps anchors in memory only, so a registry restart removes
+them until the next publish. An EEP's
 issuer and holder are persons. So, as the code is today, a person's anchor is
 often more than 24 hours old, and a read through `resolve_master_anchor` fails.
 Every EEP record would then verify with revocation status `unknown`.
@@ -240,6 +290,14 @@ republish already reads its anchor at any age, on purpose
   and treats "not listed" as known (`Good`) only when the anchor is at most 24
   hours old. Otherwise "not listed" is `unknown`.
 
+(b) does not mean that the reader keeps an old copy. The reader still reads the
+anchor from the registry, with the cache of D-E1-10. It only changes what the
+reader does with an anchor older than 24 hours. Today it throws the whole anchor
+away. Under (b) it keeps the listed entries, but it does not conclude "this key
+is not revoked". The 24-hour rule exists because someone could replay an older
+signed anchor to hide a newer revocation. Only the "not revoked" conclusion can
+be wrong in that case.
+
 **Recommendation: (b).** A revocation that the master published is never
 hidden because the master was late to republish, and an old anchor never claims
 that a key is clean. The live-key readers do not change: they still call
@@ -251,8 +309,11 @@ that a person's anchor is refreshed only by hand (section 8).
 - **(a) Required, no default.**
 - **(b) Default `retired`.**
 
-**Recommendation: (a).** A wrong `retired` keeps trusting every time the key
-wrote, which is the danger the reason exists to stop. A person who revokes a key
+**Recommendation: (a).** `retired` trusts the time that the signer wrote in a
+record. If a stolen key is marked `retired` by mistake, the thief can sign a new
+record, write a time before `effective_from`, and the record counts.
+`compromised` does not trust that time; it needs a countersign. A default of
+`retired` would make the unsafe choice the easy one. A person who revokes a key
 should say which case it is. The supervisor's `revoke-instance` always writes
 `retired` (change.md:753), so no script that revokes instance keys changes.
 
@@ -265,7 +326,9 @@ a key retired last month turns out to have been stolen.
 
 - **(a) A stricter entry replaces the old one; the same entry is a no-op; a
   weaker one is refused.** Stricter means: `retired` → `compromised`, or the
-  same reason with an earlier `effective_from_secs`. Weaker is the reverse.
+  same reason with an earlier `effective_from_secs`. Weaker is the reverse:
+  `compromised` → `retired`, or the same reason with a later
+  `effective_from_secs`. A weaker entry makes more old records count again.
 - **(b) The first entry always stays.** A second revoke is a no-op.
 - **(c) The last entry always wins.**
 
@@ -1106,15 +1169,24 @@ New rows in [deferred-backlog.md](../../deferred-backlog.md), section 3
    `roymctl identity revoke-key`. Target TBD. Source: obligations doc, OQ 21
    (change.md:1314); task.md section 6, question 4.
 2. **A master anchor lists at most `MAX_REVOKED_KEYS` keys** (Q1). Past that,
-   `revoke_key` refuses, even for a compromised key. The overflow list through
-   `revoke_list_registry` is not built. Target TBD. Source:
-   `crates/core/src/dht_registry/master_anchor.rs` (`MAX_REVOKED_KEYS`).
+   `revoke_key` refuses, even for a compromised key. The fix is the smaller
+   anchor of Q1: drop an entry after its key's last certificate expires, keep
+   every entry in a master-signed full list served by the registry, and make
+   `roymctl` refuse to certify a key that list holds. It is built with row 1.
+   Target TBD. Source: `crates/core/src/dht_registry/master_anchor.rs`
+   (`MAX_REVOKED_KEYS`); this plan, Q1.
 3. **A person's master anchor is refreshed only by hand** (Q3). After 24 hours,
    the record verifier can still use the entries it lists, but cannot tell that
    a key is clean, so EEP records show "revocation not checked" until the
    person runs `roymctl identity publish-anchor`. Target TBD (to be reviewed in
    E3, where `obligation` first depends on it). Source:
    `docs/system-architecture.md`, "The anchor is a duty".
+4. **A node cannot replace a compromised record-signing key.** The key is
+   derived from the node identity and the (owner, service) pair. After the
+   person revokes it as `compromised`, that node cannot sign Roym records for
+   that owner and service again, unless the node gets a new identity. Target
+   TBD. Source: `crates/core/src/record_signer.rs`
+   (`derive_service_identity`).
 
 Not new: "revocation checks in the other Roym services" is E5's, from the
 obligations doc's Close-out (change.md:1437). The existing rows "Issuer-key
@@ -1167,7 +1239,7 @@ No `TODO` or `FIXME` marker is added.
 3. Tests T1 to T13 exist and pass; the checks of section 7.2 hold.
 4. The component table of section 7.4 is filled in status.md, and every
    component is within its limit.
-5. The living docs of section 9, the obligations doc edits of S7, and the three
+5. The living docs of section 9, the obligations doc edits of S7, and the four
    backlog rows of section 8 are in the PR.
 6. status.md and task.md are updated (S7).
 7. `mise run verify` passes with no `--skip`, and status.md records its
@@ -1179,7 +1251,7 @@ No `TODO` or `FIXME` marker is added.
   `obligation`, in E3 (OQ 12).
 - No new Roym record type, card, wire method, or Hub screen. No Hub key revoke
   screen (OQ 21; backlog row 1).
-- No overflow list for a full anchor (Q1; backlog row 2).
+- No smaller anchor and no full revocation list (Q1; backlog row 2).
 - No change to how often a person's anchor is republished (backlog row 3).
 - No mailbox receipt as a countersign: E2a adds that constructor.
 - No anchor read for container services over native JSON-RPC (point 8).
