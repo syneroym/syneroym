@@ -309,6 +309,16 @@ impl RegistryClient {
         master_id: &str,
         cached_timestamp: Option<u64>,
     ) -> Result<MasterAnchorPayload, anyhow::Error> {
+        self.resolve_master_anchor_with_freshness(master_id, cached_timestamp, Freshness::Fresh24h)
+            .await
+    }
+
+    async fn resolve_master_anchor_with_freshness(
+        &self,
+        master_id: &str,
+        cached_timestamp: Option<u64>,
+        freshness: Freshness,
+    ) -> Result<MasterAnchorPayload, anyhow::Error> {
         let mut result = None;
 
         // Try HTTP registry first
@@ -330,7 +340,11 @@ impl RegistryClient {
                     ));
                 }
 
-                if let Err(e) = signed_anchor.verify() {
+                let verified = match freshness {
+                    Freshness::Fresh24h => signed_anchor.verify(),
+                    Freshness::AnySignedAge => signed_anchor.verify_signature(),
+                };
+                if let Err(e) = verified {
                     return Err(anyhow::anyhow!(
                         "Registry returned invalid Master Anchor for {master_id}: {e}"
                     ));
@@ -600,12 +614,31 @@ impl RegistryClient {
     }
 }
 
+/// Which freshness bound an anchor read applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Freshness {
+    /// The 24-hour bound. A key in use now is refused against a stale anchor.
+    Fresh24h,
+    /// Any anchor whose signature verifies. For a record verifier, whose only
+    /// wrong answer from an old anchor is "not listed".
+    AnySignedAge,
+}
+
 #[async_trait::async_trait]
 pub trait MasterAnchorResolver: std::fmt::Debug + Send + Sync {
     async fn resolve_master_anchor(
         &self,
         master_id: &str,
     ) -> Result<MasterAnchorPayload, anyhow::Error>;
+
+    /// For record verification only: an anchor whose signature verifies,
+    /// whatever its age. Live-key checks must use `resolve_master_anchor`.
+    async fn resolve_master_anchor_any_age(
+        &self,
+        master_id: &str,
+    ) -> Result<MasterAnchorPayload, anyhow::Error> {
+        self.resolve_master_anchor(master_id).await
+    }
 }
 
 #[async_trait::async_trait]
@@ -615,5 +648,12 @@ impl MasterAnchorResolver for RegistryClient {
         master_id: &str,
     ) -> Result<MasterAnchorPayload, anyhow::Error> {
         self.resolve_master_anchor(master_id, None).await
+    }
+
+    async fn resolve_master_anchor_any_age(
+        &self,
+        master_id: &str,
+    ) -> Result<MasterAnchorPayload, anyhow::Error> {
+        self.resolve_master_anchor_with_freshness(master_id, None, Freshness::AnySignedAge).await
     }
 }

@@ -14,7 +14,7 @@ use syneroym_conversation::{
 use syneroym_core::{
     asset_manifest::AssetRegistry,
     config::{BlobBackend, RetryPolicy, SubstrateConfig},
-    dht_registry::RegistryClient,
+    dht_registry::{RegistryClient, RevocationReader},
     endpoint_publisher::EndpointPublisher,
     event_bus::EventBus,
     host_identity::HostIdentity,
@@ -208,17 +208,7 @@ async fn setup_router(
     // Built here rather than in `build_route_handler_deps` because it needs
     // the finished `EndpointRegistry`, and handed to the control plane so a
     // deploy can publish immediately instead of waiting for the heartbeat.
-    let publisher = (config.substrate.registry_url.is_some()
-        || config.substrate.enable_bep0044_dht)
-        .then(|| {
-            Arc::new(EndpointPublisher::new(
-                Arc::new(RegistryClient::new(
-                    config.substrate.enable_bep0044_dht,
-                    config.substrate.registry_url.clone(),
-                )),
-                config.hosted_apps_dir(),
-            ))
-        });
+    let publisher = build_registry_publisher(config, &shared);
 
     if let Some(publisher) = &publisher {
         // A registry is configured, so a deploy must be able to publish. A
@@ -256,6 +246,26 @@ async fn setup_router(
         mailbox,
         event_bus: shared.event_bus().clone(),
     })
+}
+
+/// Builds the one registry client this node uses for publishing and for a
+/// guest's anchor reads, and returns the publisher over it.
+///
+/// A second client with the DHT on would open a second pkarr socket for the
+/// same node, so the reader shares this one.
+fn build_registry_publisher(
+    config: &SubstrateConfig,
+    shared: &SharedNodeHandles,
+) -> Option<Arc<EndpointPublisher>> {
+    if config.substrate.registry_url.is_none() && !config.substrate.enable_bep0044_dht {
+        return None;
+    }
+    let client = Arc::new(RegistryClient::new(
+        config.substrate.enable_bep0044_dht,
+        config.substrate.registry_url.clone(),
+    ));
+    shared.record_signer().set_revocation_reader(Arc::new(RevocationReader::new(client.clone())));
+    Some(Arc::new(EndpointPublisher::new(client, config.hosted_apps_dir())))
 }
 
 /// Registers the supervisor role's two reserved endpoints (`supervisor`,

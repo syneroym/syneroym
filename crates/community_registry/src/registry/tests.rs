@@ -7,7 +7,7 @@ use syneroym_core::{
     config::{AccessControl, ServiceRegistryRole, SubstrateConfig},
     dht_registry::{
         EndpointInfo, EndpointMechanism, EndpointType, MASTER_ANCHOR_SCHEMA_V1,
-        MasterAnchorPayload, RegistryClient, RevocationReason, RevokedKey,
+        MasterAnchorPayload, MasterAnchorResolver, RegistryClient, RevocationReason, RevokedKey,
     },
     endpoint_publisher::EndpointPublisher,
     util,
@@ -666,4 +666,23 @@ fn sign_backdated(
     let signed_packet = SignedPacket::new(&keypair, &records, timestamp).unwrap();
     let pkarr_packet_hex = hex::encode(signed_packet.to_relay_payload());
     SignedMasterAnchor { master_id, payload, pkarr_packet_hex }
+}
+
+#[tokio::test]
+async fn an_any_age_read_returns_a_stale_but_authentic_anchor() {
+    let (registry, url) = spawn_registry().await;
+    let client = RegistryClient::new(false, Some(url));
+    let master = Identity::generate().unwrap();
+    let master_did = substrate::derive_did_key(&master.public_key());
+
+    let stale_payload = MasterAnchorPayload {
+        revoked_keys: vec![revoked_key("did:key:zRevoked")],
+        ..Default::default()
+    };
+    let stale_signed = sign_backdated(stale_payload, &master, 25);
+    registry.state.master_anchors.insert(master_did.clone(), (stale_signed, Instant::now()));
+
+    let any_age = client.resolve_master_anchor_any_age(&master_did).await.unwrap();
+    assert_eq!(any_age.revoked_keys, vec![revoked_key("did:key:zRevoked")]);
+    assert!(client.resolve_master_anchor(&master_did, None).await.is_err());
 }
