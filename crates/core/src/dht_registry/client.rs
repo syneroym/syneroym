@@ -1,3 +1,5 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use bytes::Bytes;
 use pkarr::{Client, PublicKey, ResolvePolicy, SignedPacket, dns::rdata::RData};
 use reqwest::Client as ReqwestClient;
@@ -580,10 +582,7 @@ impl RegistryClient {
         extra_revoked: Option<(&str, &Revocation)>,
         sync_dht: bool,
     ) -> anyhow::Result<()> {
-        let now_secs = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
+        let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
         let master_did = substrate::derive_did_key(&master.public_key());
         let (mut revoked_keys, revoke_list_registry) = self
             .fetch_own_master_anchor(&master_did)

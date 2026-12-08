@@ -8,11 +8,12 @@
 
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
 use syneroym_identity::substrate;
+use tokio::time;
 
 use super::MasterAnchorResolver;
 use crate::dht_registry::AnchorRevocations;
@@ -85,26 +86,24 @@ impl RevocationReader {
             return cached;
         }
 
-        let result = match tokio::time::timeout(
-            self.timeout,
-            self.resolver.resolve_master_anchor_any_age(master),
-        )
-        .await
-        {
-            Ok(Ok(payload)) => Ok(AnchorRevocations {
-                entries: payload.revoked_keys,
-                signed_at_secs: payload.timestamp / 1_000_000,
-            }),
-            Ok(Err(e)) => Err(ReadError::Unreadable(e.to_string())),
-            Err(_) => Err(ReadError::Unreadable("the read timed out".to_string())),
-        };
+        let result =
+            match time::timeout(self.timeout, self.resolver.resolve_master_anchor_any_age(master))
+                .await
+            {
+                Ok(Ok(payload)) => Ok(AnchorRevocations {
+                    entries: payload.revoked_keys,
+                    signed_at_secs: payload.timestamp / 1_000_000,
+                }),
+                Ok(Err(e)) => Err(ReadError::Unreadable(e.to_string())),
+                Err(_) => Err(ReadError::Unreadable("the read timed out".to_string())),
+            };
 
         self.store(master, result.clone());
         result
     }
 
     fn cached(&self, master: &str) -> Option<Result<AnchorRevocations, ReadError>> {
-        let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
         let cached = cache.get(master)?;
         if cached.at.elapsed() > self.ttl_for(&cached.result) {
             return None;
@@ -120,7 +119,7 @@ impl RevocationReader {
     }
 
     fn store(&self, master: &str, result: Result<AnchorRevocations, ReadError>) {
-        let mut cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
         if cache.len() >= self.max_cached && !cache.contains_key(master) {
             cache.retain(|_, cached| cached.at.elapsed() <= self.ttl_for(&cached.result));
             if cache.len() >= self.max_cached

@@ -1,4 +1,5 @@
 use syneroym_core::dht_registry::ReadError;
+use syneroym_signed_record::{RevocationReason, RevokedKey};
 
 use super::*;
 
@@ -30,7 +31,7 @@ fn anchor_out(anchor: AnchorRevocations) -> WitAnchorRevocations {
     }
 }
 
-fn revoked_key_out(entry: syneroym_signed_record::RevokedKey) -> WitRevokedKey {
+fn revoked_key_out(entry: RevokedKey) -> WitRevokedKey {
     WitRevokedKey {
         key: entry.key,
         revoked_at_secs: entry.revoked_at_secs,
@@ -39,9 +40,9 @@ fn revoked_key_out(entry: syneroym_signed_record::RevokedKey) -> WitRevokedKey {
     }
 }
 
-fn reason_out(reason: syneroym_signed_record::RevocationReason) -> WitRevocationReason {
+fn reason_out(reason: RevocationReason) -> WitRevocationReason {
     match reason {
-        syneroym_signed_record::RevocationReason::Retired => WitRevocationReason::Retired,
+        RevocationReason::Retired => WitRevocationReason::Retired,
         syneroym_signed_record::RevocationReason::Compromised => WitRevocationReason::Compromised,
     }
 }
