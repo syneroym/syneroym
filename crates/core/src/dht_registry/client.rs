@@ -4,6 +4,7 @@ use bytes::Bytes;
 use pkarr::{Client, PublicKey, ResolvePolicy, SignedPacket, dns::rdata::RData};
 use reqwest::Client as ReqwestClient;
 use syneroym_identity::{Identity, substrate};
+use syneroym_signed_record::RevokedKey;
 
 use super::{
     master_anchor::{MASTER_ANCHOR_SCHEMA_V1, MasterAnchorPayload, Revocation, SignedMasterAnchor},
@@ -407,7 +408,7 @@ impl RegistryClient {
     pub async fn publish_master_anchor(
         &self,
         master_id: &str,
-        revoked_keys: Vec<syneroym_signed_record::RevokedKey>,
+        revoked_keys: Vec<RevokedKey>,
         revoke_list_registry: Option<String>,
         identity: &Identity,
         sync_dht: bool,
