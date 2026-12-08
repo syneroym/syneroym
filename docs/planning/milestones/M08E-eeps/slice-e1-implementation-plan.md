@@ -4,9 +4,9 @@
 this plan, and the project owner, who answers the questions in section 2.1. You
 do not have the planning conversation. This plan is meant to stand alone.*
 
-**Status: plan written, 2026-12-08, by Claude Opus 5.5 (Claude Code). Not yet
-reviewed. The owner answered Q1 to Q6 on 2026-12-08 (section 2.1): every
-recommendation is taken.**
+**Status: plan written, 2026-12-08, by Claude Opus 5.5 (Claude Code). Plan
+review round 1 folded, 2026-12-08 (P1 to P14). The owner answered Q1 to Q6 on
+2026-12-08 (section 2.1).**
 
 **Base.** Every link was checked on `main` at `a762e06f` (2026-12-08, "close
 M08E slice E0"). Links are relative to this folder. "change.md:N" means line N
@@ -137,7 +137,10 @@ How a developer can see it work:
 Q6 (a). For Q1, the owner proposed a smaller anchor: it keeps only the entries
 that readers still need, and an API serves the full list. That design goes to a
 later slice, together with the Hub screen that revokes a key (backlog rows 1
-and 2, section 8). The reason is under Q1.
+and 2, section 8). The reason is under Q1. Q1's limit detail changes in P2.
+Q3's consequence is that a person's anchor is refreshed only by hand; backlog
+row 3 gets a target when E3 is planned. Q5 (a) is right for an explicit time;
+the implicit "now" of `retired` is not weaker, as P1 fixes.
 
 #### Q1. The master anchor holds far fewer entries in the new form
 
@@ -156,10 +159,11 @@ that copies this layout gives, for an ed25519 `did:key` (56 characters) and
 | Change doc: an object `{"key":…,"revoked_at_secs":…,"effective_from_secs":…,"reason":"compromised"}` | 152 | **5** |
 | An array `["did:key:…",1765000000,1765000000,"compromised"]` | about 92 | **8** |
 
-These are estimates from the layout. Step S3 adds a test that signs a real
-anchor and measures the exact number. Past the limit, `MasterAnchorPayload::sign`
-fails with pkarr's "DNS Packet is too large", so the revocation is not
-published at all.
+These are estimates from the layout. Test T7 signs a real anchor and measures
+the exact number, with and without `revoke_list_registry`. Past the limit,
+`MasterAnchorPayload::sign` fails with `RevokeError::Full`; it maps pkarr's
+packet-too-large error to that same error, so the person sees the cause and the
+revocation is not silently lost.
 
 The `revoke_list_registry` field exists for this case, but no code reads it
 ([client.rs:569-583](../../../../crates/core/src/dht_registry/client.rs#L569)
@@ -178,14 +182,31 @@ only carries it forward; `docs/system-architecture.md:862` says the same).
   a new registry endpoint, a second read in six readers, and a new failure mode
   (the anchor is readable and the list is not). This would grow E1 well past L.
 
-**Recommendation: (a).** 8 entries per master covers a person who replaces a
-device now and then for years. Instance keys of a member service are listed in
-that member's own master anchor, not the person's
-([anchors.rs:73](../../../../crates/app_supervisor/src/anchors.rs#L73)), so
-they do not use up the person's entries. The object form halves the room for
+**Recommendation: (a).** About 8 entries per master (T7 measures the exact
+number) covers a person who replaces a device now and then for years. Instance
+keys of a member service are listed in that member's own master anchor, not the
+person's ([anchors.rs:73](../../../../crates/app_supervisor/src/anchors.rs#L73)),
+so they do not use up the person's entries. The object form halves the room for
 readability that only a developer reading raw JSON gains. The overflow list is
 real work with its own design questions, and nothing in M08E needs more than 8
 entries.
+
+**The measured limit is not only a count (P2).** The estimates in the table use
+no `revoke_list_registry` and a 56-character `did:key`. The signed JSON also
+carries `revoke_list_registry`, and another tool may write a 64-character hex
+key. Each of those makes the packet longer, so the real limit is 8 or fewer.
+The plan therefore does both:
+- `sign` refuses a packet that pkarr sizes over 1,000 bytes with the same
+  `RevokeError::Full` as the count check. The message says the anchor has no
+  room, not that a fixed count was reached, so a person sees the real cause.
+- T7 measures the constant twice: with no link, and with a 45-character
+  `revoke_list_registry` and a 64-character hex entry. `MAX_REVOKED_KEYS` is
+  the smaller measured number; the test asserts that form signs and that one
+  more entry is `Full`.
+
+So Q1's answer is "at most 8, fewer with a registry link or a longer key form".
+The early count check stays, because it is cheap and gives the same error.
+
 
 **The cost of (a) that the owner should know.** Once a master has 8 entries, it
 cannot revoke a 9th key, even a compromised one, until the smaller anchor
@@ -230,6 +251,9 @@ so the three parts go into the slice that builds that screen. In M08E only EEP
 issuers revoke keys, mostly a compromised record-signing key, which is rare.
 Before the release no anchor needs a migration, so the format can change then.
 
+Owner answer: (a), 2026-12-08. The limit's detail changes in P2: at most 8
+entries, fewer with a registry link or a longer key form.
+
 #### Q2. Where the anchor read goes in the WIT
 
 The host function is new. Three places are possible:
@@ -256,6 +280,8 @@ The host function is new. Three places are possible:
 WIT boundaries, and it costs one `add_to_linker` line, one trait and three trait
 implementations. A component that only verifies records can import it without
 `signing`.
+
+Owner answer: (a), 2026-12-08.
 
 #### Q3. A master anchor older than 24 hours
 
@@ -304,6 +330,10 @@ that a key is clean. The live-key readers do not change: they still call
 `resolve_master_anchor`, which keeps the 24-hour rule. A backlog row records
 that a person's anchor is refreshed only by hand (section 8).
 
+Owner answer: (b), 2026-12-08. A person's anchor is refreshed only by hand, so
+most people's anchors will be old and most records will show "revocation not
+checked". Backlog row 3 gets a target when E3 is planned.
+
 #### Q4. Is `--reason` required on `roymctl identity revoke-key`?
 
 - **(a) Required, no default.**
@@ -316,6 +346,8 @@ record, write a time before `effective_from`, and the record counts.
 `retired` would make the unsafe choice the easy one. A person who revokes a key
 should say which case it is. The supervisor's `revoke-instance` always writes
 `retired` (change.md:753), so no script that revokes instance keys changes.
+
+Owner answer: (a), 2026-12-08.
 
 #### Q5. Revoking a key that is already listed
 
@@ -339,6 +371,18 @@ time count again. The change doc says `revoke_key` "keeps every earlier entry
 unchanged" (change.md:752); (a) keeps every *other* entry unchanged, and the
 implementer writes this in the Deviations (section 2.3).
 
+One case is not "weaker": a request with no explicit time. `retired` with no
+`--effective-from` means "now". A plain repeat would look like the same reason
+with a later time and fail, so the repeat must be a successful no-op when the
+key is already listed, whatever the stored reason and time. The same holds for
+the supervisor's `revoke-instance`, which always writes `retired` with no
+explicit time: its second step, the local exclusion, must still run after a
+repeated verb. `Weaker` stays for an explicit later time, and for `compromised`
+→ `retired`.
+
+Owner answer: (a), 2026-12-08. This is right for an explicit time. The implicit
+"now" of `retired` is not weaker, per P1.
+
 #### Q6. A countersign whose own key was not checked
 
 OB-3 says a countersign counts when it "verifies on its own" and "its own key
@@ -355,6 +399,8 @@ should fail closed. The cost: `obligation` (E3) must read the holder's anchor
 as well as the issuer's, which OB-4 already asks for. When the holder's anchor
 cannot be read, the EEP record shows "signed with a key revoked as compromised"
 until a later read succeeds.
+
+Owner answer: (a), 2026-12-08.
 
 ### 2.2 Points found while reading
 
@@ -417,17 +463,22 @@ which owns the revocation design (change.md:724-782). The implementer adds these
 rows to its `## Deviations`, under a new heading "Different from the design
 (E1)", in step S7, after the owner has answered section 2.1:
 
-- The entry's JSON form (Q1), and the limit and error past it.
+- The entry's JSON form (Q1), the measured limit (at most 8, fewer with a
+  registry link or a longer key form), and the `Full` error that covers both
+  the count and pkarr's packet-size failure (P2).
 - Three more live-key readers (point 2), all "refused at once".
 - The anchor read is the interface `revocations` in `syneroym:signing` (Q2).
 - An anchor of any age gives its listed entries; "not listed" is known only for
   an anchor at most 24 hours old (Q3).
 - A second revoke of a listed key (Q5): "keeps every earlier entry unchanged"
-  becomes "keeps every other entry unchanged".
+  becomes "keeps every other entry unchanged". A repeated `retired` with no
+  explicit time is a successful no-op, whatever the stored entry (P1).
 - The revocation status says whether the signing key was checked; the issuer
   and record lists only refuse (D-E1-4).
 - A reader takes `min(effective_from_secs, revoked_at_secs)`, so a bad entry
-  written by another tool never makes a revocation start later (D-E1-2).
+  written by another tool never makes a revocation start later (D-E1-2). A
+  republish repairs such a carried entry to the smaller time, so it can always
+  refresh (P5).
 - A countersign must itself verify with status `Good` (Q6).
 
 [roym-value-exchange](../../changes/roym-value-exchange/change.md) gets no row:
@@ -474,18 +525,19 @@ Everything not in this table stays as it is.
 | --- | --- | --- |
 | A master anchor's `revoked_keys` entries are `RevokedKey`, not strings, in the JSON form of Q1 | [master_anchor.rs:27](../../../../crates/core/src/dht_registry/master_anchor.rs#L27) | Every anchor reader and writer; the registry stores the new form as is |
 | An anchor in the string form no longer parses | same | Point 6 |
-| `MasterAnchorPayload::sign` refuses an entry with `effective_from_secs > revoked_at_secs`, and an anchor past the entry limit | [master_anchor.rs:45](../../../../crates/core/src/dht_registry/master_anchor.rs#L45) | Writers |
-| `RegistryClient::revoke_key` takes a `Revocation` (reason and optional time); `compromised` without a time, or a time in the future, is refused; a listed key follows Q5; a full anchor is refused | [client.rs:553](../../../../crates/core/src/dht_registry/client.rs#L553) | `roymctl`, the supervisor |
+| `MasterAnchorPayload::sign` refuses an entry with `effective_from_secs > revoked_at_secs`, an anchor past the measured entry limit, and a packet that pkarr sizes over 1,000 bytes (the same `Full` error) | [master_anchor.rs:45](../../../../crates/core/src/dht_registry/master_anchor.rs#L45) | Writers |
+| `RegistryClient::revoke_key` takes a `Revocation` (reason and optional time); `compromised` without a time, or a time in the future, is refused; a listed key follows Q5, and a `retired` with no explicit time is a no-op; a full anchor is refused | [client.rs:553](../../../../crates/core/src/dht_registry/client.rs#L553) | `roymctl`, the supervisor |
+| `RegistryClient::republish_with` repairs a carried entry whose `effective_from_secs` is after `revoked_at_secs` to the smaller time | [client.rs:562](../../../../crates/core/src/dht_registry/client.rs#L562) | Internal; a stored bad entry never blocks a refresh (P5) |
 | `RegistryClient::publish_master_anchor` takes `Vec<RevokedKey>` | [client.rs:391](../../../../crates/core/src/dht_registry/client.rs#L391) | Internal; tests |
 | `roymctl identity revoke-key` gains `--reason <retired\|compromised>` (required, Q4) and `--effective-from <TIME>` | [identity.rs:61](../../../../apps/roymctl/src/commands/identity.rs#L61) | A person at the command line |
 | The supervisor's `revoke-instance` writes `retired`, `effective_from_secs` = now | [revoke.rs:177](../../../../crates/app_supervisor/src/service/verbs/revoke.rs#L177) | Operators: no visible change |
 | `RevocationSource` gains `check_key(master, key)`; `RevocationSet` holds anchors per master | [verify.rs:13](../../../../crates/signed_record/src/verify.rs#L13) | Code only; no production caller builds a source today |
 | `verify` applies the time and countersign rule to the signing key. New errors `KeyRetired` and `KeyCompromised` | [verify.rs:158](../../../../crates/signed_record/src/verify.rs#L158) | Only a caller that passes a source. Every Roym caller passes `EmptyRevocations`, so **no Roym record verifies differently in E1** |
-| `verify` checks the signature before the key rule. A record that has a bad signature *and* a revoked key now fails with `BadSignature`, not `RevokedKey` | same | Error text only |
-| `revocation_status` comes from the signing-key check alone (D-E1-4) | same | With `EmptyRevocations` it is still `Unknown`, as today |
+| `verify` checks the signature before the anchor key rule. A record whose anchor entry is `retired` or `compromised` *and* has a bad signature now fails with `BadSignature`, not `KeyRetired`/`KeyCompromised`. The old `check_did(signer)` refusal stays (P9), so a key listed in `revoked_dids` still fails before the signature | same | Error text only; no result changes |
+| `revocation_status` comes from the signing-key check alone (D-E1-4); a record signed by a service key with no anchor is `Unknown` | same | With `EmptyRevocations` it is still `Unknown`, as today |
 | `VerifyOptions` gains `countersigns` (empty by default); `VerifiedRecord` gains `countersigned_by` | [verify.rs:55](../../../../crates/signed_record/src/verify.rs#L55), :123 | Code only |
 | New interface `syneroym:signing/revocations` with `revoked-keys(master)` | `crates/wit_interfaces/wit/signing/signing.wit` | Components that import it (the fixture in E1) |
-| `MasterAnchorResolver` gains `resolve_master_anchor_any_age`, with a default that calls `resolve_master_anchor` | [client.rs:591](../../../../crates/core/src/dht_registry/client.rs#L591) | Code only; every test double keeps compiling |
+| `MasterAnchorResolver` gains `resolve_master_anchor_any_age`; both read methods share one private body with a freshness choice | [client.rs:591](../../../../crates/core/src/dht_registry/client.rs#L591) | Code only; every test double keeps compiling |
 | The live-key readers call `MasterAnchorPayload::lists_key` | auth, mailbox caller, UCAN edge, handshake, mailbox poll and pull | **No change in result**: a listed key is refused at once, whatever its time and reason |
 
 What does **not** change: the 24-hour rule for live-key readers; the 5-second
@@ -515,7 +567,7 @@ ones.
 pub enum RevocationReason { Retired, Compromised }
 
 /// One entry of a master anchor's revoked-key list.
-/// JSON form (Q1 (a)): ["did:key:…", revoked_at_secs, effective_from_secs, "retired"|"compromised"]
+/// JSON form: ["did:key:…", revoked_at_secs, effective_from_secs, "retired"|"compromised"]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RevokedKey {
     pub key: String,
@@ -525,7 +577,7 @@ pub struct RevokedKey {
 }
 // Serialize/Deserialize by hand as a 4-tuple (serde's tuple form of
 // (String, u64, u64, RevocationReason)). Deserialize does NOT check the time
-// rule (D-E1-2).
+// rule.
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RevokedKeyError {
@@ -534,7 +586,7 @@ pub enum RevokedKeyError {
 }
 
 impl RevokedKey {
-    /// The writer's constructor. Refuses effective_from_secs > revoked_at_secs (OB-1).
+    /// The writer's constructor. Refuses effective_from_secs > revoked_at_secs.
     pub fn new(key: String, revoked_at_secs: u64, effective_from_secs: u64,
                reason: RevocationReason) -> Result<Self, RevokedKeyError>;
     /// The check `new` runs, for an entry built another way.
@@ -556,8 +608,19 @@ pub struct AnchorRevocations {
 pub const ANCHOR_FRESH_SECS: u64 = 24 * 60 * 60;
 ```
 
-If the owner picks Q1 (b), `RevokedKey` uses serde's default struct form and
-nothing else in this plan changes.
+The JSON form is the 4-item array of Q1 (a); the Rust type keeps named fields.
+The comments above name plan ids for the reader. Write each comment again as a
+plain "why", with no id, section or line number. Where a comment states a real
+rule (the array form, the 24-hour meaning), keep that text and drop only the id.
+
+The public surface of the anchor payload is re-exported from
+`syneroym_core::dht_registry`: `RevokedKey` and `RevocationReason` (from
+`syneroym-signed-record`) and `Revocation` and `RevokeError` (from
+`master_anchor.rs`). The six crates whose tests name an entry (`auth`, `mailbox`,
+`router`, `coordinator-iroh`, `community-registry`, `app-supervisor`) already
+depend on `syneroym-core`, so no Cargo dependency is added. They build an entry
+with `RevokedKey::new(did.to_string(), 0, 0, RevocationReason::Retired)`, so
+there is no per-crate test helper to duplicate (P7).
 
 ### D-E1-2. Write strictly, read leniently
 
@@ -567,6 +630,11 @@ nothing else in this plan changes.
 - A **reader** parses an entry with no time check, and uses
   `effective_from()`, the smaller of the two times. A bad entry from another
   tool therefore never makes a revocation start *later* than it was written.
+- **A republish repairs a carried entry.** `republish_with` writes each carried
+  entry back with `effective_from_secs = effective_from()` before `sign`. An
+  entry from another tool that breaks the time rule is fixed, instead of
+  blocking every refresh of that master (P5). The entry being added still goes
+  through `Revocation::entry`, so it is strict.
 - An unknown `reason` string makes the whole anchor fail to parse. Only the
   master can sign its anchor, so this happens only through the master's own
   bug, and live-key readers then fail closed, as for a missing anchor.
@@ -597,21 +665,26 @@ pub trait RevocationSource {
 
 impl RevocationSource for EmptyRevocations { /* check_key → Unknown; the rest as today */ }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct RevocationSet {
     now_secs: u64,
     anchors: BTreeMap<String, AnchorRevocations>,
-    pub revoked_dids: BTreeSet<String>,     // kept, same meaning
-    pub revoked_records: BTreeSet<String>,  // kept, same meaning
+    revoked_dids: BTreeSet<String>,     // kept, same meaning
+    revoked_records: BTreeSet<String>,  // kept, same meaning
 }
 impl RevocationSet {
+    /// The only constructor: the staleness rule needs a real "now". There is
+    /// no `Default`, because a zero clock would make every anchor look fresh.
     pub fn new(now_secs: u64) -> Self;
+    pub fn with_revoked_did(self, did: impl Into<String>) -> Self;
+    pub fn with_revoked_record(self, record_id: impl Into<String>) -> Self;
     /// Replaces any anchor already held for `master`.
     pub fn add_anchor(&mut self, master: &str, anchor: AnchorRevocations);
 }
-// check_key: anchor missing → Unknown; entry with entry.key == key → Listed;
-// else if now_secs.saturating_sub(signed_at_secs) <= ANCHOR_FRESH_SECS → NotListed;
-// else → Unknown.
+// check_key: anchor missing → Unknown. Otherwise take every entry whose key
+// matches. If there is none: fresh → NotListed, stale → Unknown. If there are
+// some: Listed(strictest), where compromised wins over retired, and the
+// smaller effective_from() wins inside one reason.
 ```
 
 This follows Q3 (b). Under Q3 (a), `check_key` answers `NotListed` for every
@@ -620,6 +693,13 @@ anchor it holds, because the reader only returns fresh ones.
 `check_did` keeps its name. The doc's "the check on the issuer DID itself keeps
 today's meaning" (change.md:764) holds: `verify` still calls
 `check_did(issuer)` and refuses `Revoked`.
+
+The strictest matching entry (P4) means a duplicated key in an anchor signed by
+another tool cannot weaken a revocation: a `compromised` entry wins over
+`retired`, and an earlier time wins over a later one. `RevocationSet` has no
+`Default` and its two sets are private (P3), so a caller cannot build one with a
+zero clock and make a 30-day-old anchor look fresh. The tests that build one
+use `new(now)` and the `with_*` methods.
 
 ### D-E1-4. The revocation status reflects the signing key
 
@@ -637,13 +717,20 @@ A record with no delegation (the master signed it itself) checks
 [identity.rs:320](../../../../apps/roymctl/src/commands/identity.rs#L320)), so
 with a fresh anchor this is `Good`.
 
+A record signed with `principal::service` also has no delegation, but its
+issuer is the service's own derived `did:key`, which publishes no anchor. So
+`check_key(issuer, issuer)` finds no anchor and the status is `Unknown` in every
+case. That is not a bug: `roym_core::revocations::load` must not be asked for
+such a master, because its read can only fail and would be cached as a failure
+(P14).
+
 ### D-E1-5. The rule in `verify`
 
 `verify` keeps its steps up to the signature. Then it computes `record_id`, and
 calls one new helper in `revocation.rs`:
 
 ```rust
-/// Applies the master's entry for `signer` to the record (change.md:758-763).
+/// Applies the master's entry for `signer` to the record.
 /// Ok(status, countersigned_by).
 pub(crate) fn check_signing_key(
     source: &dyn RevocationSource,
@@ -686,6 +773,12 @@ KeyRetired { key: String, effective_from_secs: u64 },
 KeyCompromised { key: String, effective_from_secs: u64 },
 ```
 
+The existing `check_did(&signer_did)` call stays where it is, with its
+`Revoked` refusal (P9). Only the anchor rule is new. So `revoked_dids` keeps
+exactly today's meaning for a delegated key, and a later caller that fills it
+still gets the refusal it expects. The 7.2 grep for that call is therefore
+removed, not kept.
+
 `RevokedKey(String)` stays, for a revoked issuer. Nothing outside
 `signed_record` matches `VerifyError` exhaustively (checked: no `match` on its
 variants outside the crate), so the new variants break no caller.
@@ -707,7 +800,7 @@ impl Countersign {
     /// id that `countersign`'s payload names; the caller reads it, because only
     /// the caller knows the payload's type.
     /// None when `countersign` was itself saved by a countersign
-    /// (`countersigned_by.is_some()`), or its status is not Good (Q6).
+    /// (`countersigned_by.is_some()`), or its status is not Good.
     pub fn from_verified(countersign: &VerifiedRecord, names_record_id: &str) -> Option<Self>;
 }
 ```
@@ -715,9 +808,9 @@ impl Countersign {
 The fields are private, so a `Countersign` can only come from a
 `VerifiedRecord`. A countersign whose own key is `compromised` either failed to
 verify (no countersign given for it) or was saved by one (`countersigned_by`
-set), so `from_verified` gives `None` in both cases: the rule never chains
-(change.md:762). E2a adds a second constructor for a mailbox `stored` receipt,
-which is not an envelope.
+set), so `from_verified` gives `None` in both cases: the rule never chains. A
+countersign also needs status `Good`, not `Unknown` (Q6). E2a adds a second
+constructor for a mailbox `stored` receipt, which is not an envelope.
 
 `VerifyOptions` gains `pub countersigns: &'a [Countersign]` (empty in `new`)
 and `with_countersigns(&'a [Countersign])`. `VerifiedRecord` gains
@@ -732,15 +825,23 @@ In [master_anchor.rs](../../../../crates/core/src/dht_registry/master_anchor.rs)
 ```rust
 pub revoked_keys: Vec<RevokedKey>,   // was Vec<String>
 
-/// Measured by the capacity test (S3); the value below is the estimate.
+/// The largest entry count that still fits the pkarr packet. The capacity
+/// test measures it with a registry link and a long key form; the value
+/// below is the estimate.
 pub const MAX_REVOKED_KEYS: usize = 8;
 
 impl MasterAnchorPayload {
     /// The live-key rule: any entry names `key`, whatever its time and reason.
     pub fn lists_key(&self, key: &str) -> bool;
-    /// Adds or replaces the entry for `entry.key` by the rule of Q5, and
-    /// checks the limit. Every other entry stays as it is.
-    pub fn with_revocation(self, entry: RevokedKey) -> Result<Self, RevokeError>;
+    /// Adds or replaces the entry for `key` by the rule of Q5, and checks the
+    /// limit. Every other entry stays as it is. A request with no explicit
+    /// time is never weaker.
+    pub fn with_revocation(
+        self,
+        key: &str,
+        revocation: &Revocation,
+        now_secs: u64,
+    ) -> Result<Self, RevokeError>;
 }
 
 /// What a person asks for. `effective_from_secs: None` means "now"; it is
@@ -748,6 +849,8 @@ impl MasterAnchorPayload {
 pub struct Revocation { pub reason: RevocationReason, pub effective_from_secs: Option<u64> }
 impl Revocation {
     pub fn retired_now() -> Self;
+    /// Builds the entry. Refuses a time after `now_secs` and a missing time
+    /// for Compromised.
     pub fn entry(&self, key: &str, now_secs: u64) -> Result<RevokedKey, RevokeError>;
 }
 
@@ -759,7 +862,7 @@ pub enum RevokeError {
     EffectiveInFuture(u64),
     #[error("key {key} is already revoked as {reason} from {effective_from_secs}; a weaker revocation is not allowed")]
     Weaker { key: String, reason: RevocationReason, effective_from_secs: u64 },
-    #[error("this master anchor is full ({MAX_REVOKED_KEYS} revoked keys); it cannot list another key yet")]
+    #[error("this master anchor has no room for another revoked key (the encoded anchor is at most 1,000 bytes)")]
     Full,
     #[error(transparent)]
     Entry(#[from] RevokedKeyError),
@@ -767,18 +870,31 @@ pub enum RevokeError {
 ```
 
 `sign` calls `check()` on every entry and refuses more than `MAX_REVOKED_KEYS`
-entries before it builds the packet. Rule of Q5 (a) inside `with_revocation`:
-for an existing entry `old` of the same key, the new entry `new` replaces it
-when `new` is stricter (`old` is `retired` and `new` is `compromised`, or the
-same reason and `new.effective_from() < old.effective_from()`); it is a no-op
-when the reason and `effective_from()` are equal; otherwise `Weaker`.
+entries before it builds the packet. It also matches
+`SignedPacketBuildError::PacketTooLarge` to `Full`, so a packet over pkarr's
+1,000-byte cap gives the same clear error as the count check (P2).
+
+Rule of Q5 (a) inside `with_revocation`:
+- Build `new` with `revocation.entry(key, now_secs)`.
+- If the key is new, `Full` when the list already has `MAX_REVOKED_KEYS`
+  entries; otherwise push it.
+- If the key is already listed as `old`, a request with no explicit time and
+  reason `retired` returns `Ok(self)` unchanged, whatever `old` says. This is
+  the implicit "now", and a repeated `retired` or `revoke-instance` must
+  succeed (P1).
+- Otherwise `new` replaces `old` when it is stricter: `old` is `retired` and
+  `new` is `compromised`, or the same reason and
+  `new.effective_from() < old.effective_from()`.
+- It is a no-op when the reason and `effective_from()` are equal. Otherwise
+  `Weaker`.
 Replacing does not change the count, so a full anchor can still make an entry
 stricter.
 
 `RegistryClient::revoke_key(master, key_did, revocation: &Revocation,
-sync_dht)` builds the entry with `revocation.entry(key_did, now)` and calls
-`republish_with`, which now applies `with_revocation` to the fetched payload.
-`publish_master_anchor` takes `Vec<RevokedKey>`.
+sync_dht)` passes the request to `republish_with`, which fetches the stored
+payload, repairs each carried entry to `effective_from()` (D-E1-2), applies
+`with_revocation(key, revocation, now)` and publishes. `now` is read once, at
+the start. `publish_master_anchor` takes `Vec<RevokedKey>`.
 
 Putting the rules in `master_anchor.rs` (167 lines today) makes them pure, so
 the tests of OB-61's rules need no registry, and `client.rs` (606 lines) grows
@@ -803,7 +919,10 @@ only by the changed signatures.
   passes `Revocation::retired_now()`. The test double `RecordingAnchorWriter`
   records it, so the existing test
   [rotation.rs:676](../../../../crates/app_supervisor/src/service/tests/rotation.rs#L676)
-  can assert `retired` with no network.
+  can assert `retired` with no network. Add a test that runs
+  `record_revocation` twice with a writer that stores entries: both calls
+  succeed, so a repeated `revoke-instance` still reaches its local exclusion
+  (P1).
 - **`mailbox/test_support.rs`** `Anchors::revoke`
   ([test_support.rs:141](../../../../crates/mailbox/src/test_support.rs#L141))
   pushes a `RevokedKey` (`retired`, times 0) when the key is not listed yet.
@@ -844,7 +963,7 @@ pub enum ReadError { InvalidMaster(String), Unreadable(String) }
 const READ_TIMEOUT: Duration = Duration::from_secs(5);   // as the handshake
 const FOUND_TTL: Duration = Duration::from_secs(300);
 const FAILED_TTL: Duration = Duration::from_secs(60);
-const MAX_CACHED: usize = 1024;                          // cleared when full
+const MAX_CACHED: usize = 1024;                          // evict expired, then oldest
 
 impl RevocationReader {
     pub fn new(resolver: Arc<dyn MasterAnchorResolver>) -> Self;
@@ -855,7 +974,10 @@ impl RevocationReader {
 
 `read` calls `resolver.resolve_master_anchor_any_age(master)` under the
 timeout, converts `timestamp` (microseconds) to seconds, and caches both
-answers. A new trait method, with a default:
+answers. When the cache is full it evicts expired entries first, then the
+oldest, so one caller that names many masters cannot flush every other entry
+(P12). Two concurrent reads of one master are not joined; that is left out.
+A new trait method, with a default:
 
 ```rust
 #[async_trait::async_trait]
@@ -871,9 +993,12 @@ pub trait MasterAnchorResolver: fmt::Debug + Send + Sync {
 
 `RegistryClient` overrides it: the HTTP registry with `verify_signature` (the
 path `fetch_own_master_anchor` already takes), then the DHT, which today does
-not check the age anyway (backlog row at `deferred-backlog.md:198`). The
-existing test doubles keep the default. Under Q3 (a) this method is not added,
-and `read` calls `resolve_master_anchor`.
+not check the age anyway (backlog row at `deferred-backlog.md:198`). Both public
+methods call one private body with a `Freshness` argument (`Fresh24h` keeps
+`verify()`, `AnySignedAge` uses `verify_signature()`), so the 70-line HTTP-then-DHT
+body exists once and `cargo dupes` does not count a copy (P12). The existing
+test doubles keep the default. Under Q3 (a) this method is not added, and
+`read` calls `resolve_master_anchor`.
 
 **Where it lives on the host.** `NodeRecordSigner`
 ([record_signer.rs:71](../../../../crates/core/src/record_signer.rs#L71))
@@ -885,10 +1010,12 @@ already reaches every `HostState` and both builds
 [roym.rs:118](../../../../crates/substrate/src/runtime/roym.rs#L118),
 [dual_build_fixture.rs:70](../../../../crates/substrate/src/runtime/dual_build_fixture.rs#L70)),
 so no new field has to be threaded through the engine, the factory and the
-runtime. In `router.rs`, after the signer is built, the runtime sets a reader
-over a `RegistryClient` when `substrate.registry_url` is set or the DHT is on,
-as `auth.rs:43` and `router.rs:211` already build one. With neither, no reader
-is set, and the host function answers `unavailable`.
+runtime. In `router.rs`, build one `Arc<RegistryClient>` before the publisher
+(around line 211), give it to the publisher and to the reader, and do not build
+a second client: with the DHT on, another client is another pkarr socket, which
+the supervisor's own comment warns about (P12). This follows the one-client
+pattern of `auth.rs:43`. With no registry URL and no DHT, no reader is set, and
+the host function answers `unavailable`.
 
 ### D-E1-11. The WIT interface (Q2 (a))
 
@@ -990,9 +1117,11 @@ after each step (the branch is not `main`), with a Conventional Commits subject.
 - `crates/roym_core/src/record.rs:4-8`: also re-export `AnchorRevocations`,
   `Countersign`, `KeyCheck`, `RevocationReason`, `RevokedKey`,
   `ANCHOR_FRESH_SECS`.
-- Update the two tests in `verify/tests.rs` that build a custom source or a
-  `RevocationSet` (`a_known_clean_did_and_record…`, `a_revoked_signing_key…`)
-  to the new trait.
+- Update the tests in `verify/tests.rs` that build a custom source or a
+  `RevocationSet`: `a_known_clean_did_and_record…` (the custom source gains
+  `check_key`), and `a_revoked_signing_key…`, `a_revoked_issuer_did…` and
+  `a_revoked_record_id…` (they use `RevocationSet::new(now)` and the
+  `with_revoked_*` methods).
 - Add tests T1 to T4 in `crates/signed_record/src/revocation/tests.rs` (and
   `revocation/tests/` sub-files if one grows past 400 lines).
 - `cargo nextest run -p syneroym-signed-record -p syneroym-roym-core`.
@@ -1008,20 +1137,31 @@ This step changes one type, so every user changes in the same commit.
   `lists_key`, `with_revocation`, `Revocation`, `RevokeError`, the checks in
   `sign`).
 - The six readers of D-E1-9.
-- Every test double and fixture that builds `revoked_keys` (list from
-  `grep -rn "revoked_keys" --include=*.rs crates apps`):
-  `crates/core/src/dht_registry/tests.rs` (:240, :269, :274, :285),
-  `revocation/tests.rs:34`, `crates/auth/tests/common/mod.rs:35`,
-  `crates/mailbox/src/test_support.rs:136-148`,
-  `crates/router/src/route_handler/io/tests.rs:31`,
-  `crates/router/src/test_support/mailbox.rs:50`,
-  `crates/router/src/handshake/tests.rs:126`, `:243`,
-  `crates/router/src/handshake/tests/on_behalf.rs:60`,
-  `crates/coordinator_iroh/src/passport/tests.rs:25`,
-  `crates/community_registry/src/registry/tests.rs` (:76, :93, :369, :386,
-  :395), `crates/substrate/tests/revoke_key_e2e.rs:96`. Where a test pushed a
-  string, it pushes `RevokedKey` built by one small test helper per crate (look
-  for an existing helper first; `cargo dupes report` must not grow).
+- Every test double and fixture that builds `revoked_keys`. The list comes from
+  two greps, not one, because a changed signature is not a `revoked_keys` use:
+  - `grep -rn "revoked_keys" --include=*.rs crates apps test-components`:
+    `crates/core/src/dht_registry/tests.rs` (:240, :269, :274, :285),
+    `revocation/tests.rs:34`, `crates/auth/tests/common/mod.rs:35`,
+    `crates/mailbox/src/test_support.rs:136-148`,
+    `crates/router/src/route_handler/io/tests.rs:31`,
+    `crates/router/src/test_support/mailbox.rs:50`,
+    `crates/router/src/handshake/tests.rs:126`, `:243`,
+    `crates/router/src/handshake/tests/on_behalf.rs:60`,
+    `crates/coordinator_iroh/src/passport/tests.rs:25`,
+    `crates/community_registry/src/registry/tests.rs` (:76, :93, :369, :386,
+    :395), `crates/substrate/tests/revoke_key_e2e.rs:96`.
+  - `grep -rnE "revoke_key\(|publish_master_anchor\(|revoke_instance\("
+    --include=*.rs crates apps`: `apps/roymctl/src/commands/identity/tests.rs:94`
+    and `:116`; `crates/substrate/tests/cert_renewal_e2e.rs:322` and `:341`;
+    `crates/app_supervisor/src/service/tests/helpers.rs:574` (the
+    `RecordingAnchorWriter` and its `revoked` field);
+    `crates/router/src/route_handler/io/tests.rs:22` (the `MockResolver` field
+    and every test that fills it); `crates/community_registry/src/registry/tests.rs:356`.
+    A `publish_master_anchor(..., vec![], ...)` call needs no edit: the empty
+    vector infers the new element type.
+  Where a test pushed a string, it pushes
+  `RevokedKey::new(did.to_string(), 0, 0, RevocationReason::Retired)` (P7).
+  Do not add a helper per crate; `cargo dupes report` must not grow.
 - `client.rs`: `publish_master_anchor` takes `Vec<RevokedKey>`;
   `republish_with` uses `with_revocation`; `revoke_key` takes `&Revocation`.
 - The supervisor (D-E1-8): `AnchorWriter::revoke_instance` gains `&Revocation`;
@@ -1032,8 +1172,10 @@ This step changes one type, so every user changes in the same commit.
 - Tests T5 to T9.
 - `cargo nextest run -p syneroym-core -p syneroym-auth -p syneroym-mailbox
   -p syneroym-router -p syneroym-coordinator-iroh -p syneroym-community-registry
-  -p syneroym-app-supervisor -p roymctl`, then the substrate test of T9 (sandbox
-  off; see the memory note on sandboxed substrate tests).
+  -p syneroym-app-supervisor -p roymctl`, then the substrate tests
+  `cargo nextest run -p syneroym-substrate --test revoke_key_e2e --test
+  cert_renewal_e2e` (sandbox off; see the memory note on sandboxed substrate
+  tests).
 
 S3 is the largest step. If it does not converge, split it in two commits: first
 the type with `lists_key` and every reader (writers still append
@@ -1042,10 +1184,12 @@ the type with `lists_key` and every reader (writers still append
 ### 6.4 Step S4 — The anchor reader (OB-4, host part)
 
 - `revocation_reader.rs` and `resolve_master_anchor_any_age` (D-E1-10), with
-  the `RegistryClient` override.
+  the `RegistryClient` override built on the one private body.
 - `NodeRecordSigner`: the reader field, setter and getter.
-- `crates/substrate/src/runtime/router.rs`: build and set the reader after
-  `NodeRecordSigner::new` (line 442).
+- `crates/substrate/src/runtime/router.rs`: build one `Arc<RegistryClient>`
+  before the publisher (around line 211), hand it to the publisher, then set a
+  reader over the same client after `NodeRecordSigner::new` (line 442). Do not
+  build a second client.
 - Test T10.
 - `cargo nextest run -p syneroym-core`.
 
@@ -1069,8 +1213,9 @@ the type with `lists_key` and every reader (writers still append
 - The living docs of section 9.
 - The obligations doc: the Deviations of section 2.3; tick E1 in its `## Tasks`
   list; the revoke table (change.md:747-754) gains the three readers of point
-  2, and its JSON shape (change.md:730-737) shows the chosen form, with a
-  "(Changed in E1 …)" note. The doc stays `status: draft`.
+  2. The design text already carries the owner answers of section 2.1; add a
+  note there only where the code differs from it. The doc stays `status:
+  draft`.
 - The backlog rows of section 8.
 - [task.md](task.md): an "E1 result" paragraph under E1, as E0 has.
 - [status.md](status.md): the E1 row with the evidence.
@@ -1089,18 +1234,18 @@ the type with `lists_key` and every reader (writers still append
 | Id | Test | File | Criterion |
 | --- | --- | --- | --- |
 | T1 | `RevokedKey::new` refuses `effective_from > revoked_at` and accepts equal; serde round trip of both reasons in the chosen JSON form; a parsed entry with `effective_from > revoked_at` is accepted and `effective_from()` returns `revoked_at`; an unknown reason fails to parse | `crates/signed_record/src/revocation/tests.rs` | OB-1 |
-| T2 | `RevocationSet::check_key`: listed in a fresh anchor; listed in a 30-day-old anchor (still `Listed`); not listed in a fresh anchor (`NotListed`); not listed in an anchor of `ANCHOR_FRESH_SECS + 1` seconds (`Unknown`); no anchor (`Unknown`); the key listed only in **another** master's anchor (`NotListed` for this master) | same | D-E1-3, OB-50 last sentence |
+| T2 | `RevocationSet::check_key`: listed in a fresh anchor; listed in a 30-day-old anchor (still `Listed`); not listed in a fresh anchor (`NotListed`); not listed in an anchor of `ANCHOR_FRESH_SECS + 1` seconds (`Unknown`); no anchor (`Unknown`); the key listed only in **another** master's anchor (`NotListed` for this master); the key listed twice in one anchor returns the strictest entry (`compromised` over `retired`, then the smallest `effective_from()`) | same | D-E1-3, P4, OB-50 last sentence |
 | T3 | A table for `retired`, `effective_from` = 1,000: a record dated 999 verifies `Good`; 1,000 and 1,001 fail `KeyRetired`; a countersign does not save a record dated 1,000 | same | OB-2 |
 | T4 | A table for `compromised`, `effective_from` = 1,000, one row per case of OB-3: a countersign by another master dated 999 saves the record (`countersigned_by` set); dated 1,000 refused; dated 1,001 refused; by the **same** master refused; naming another `record_id` refused; no countersign refused; `Countersign::from_verified` gives `None` for a record with `countersigned_by` set, and for a record with status `Unknown` (Q6); a countersign whose own key is `compromised` with no countersign of its own fails to verify, so it cannot be built | same | OB-3 |
-| T5 | `lists_key` and `with_revocation`: add; no-op on the same entry; `retired` → `compromised` replaces; an earlier time replaces; a later time or `compromised` → `retired` gives `Weaker`; the `MAX_REVOKED_KEYS + 1`-th key gives `Full`; making an entry stricter on a full anchor works; other entries are unchanged in every case | `crates/core/src/dht_registry/tests.rs` (or a new `tests/revocations.rs` sibling if that file passes 800 lines) | Q5, Q1 |
+| T5 | `lists_key` and `with_revocation`: add; no-op on the same entry; `retired` → `compromised` replaces; an earlier time replaces; a later explicit time or `compromised` → `retired` gives `Weaker`; a second `retired_now` a day later is a successful no-op; a `retired_now` over a stored `compromised` is a successful no-op; the `MAX_REVOKED_KEYS + 1`-th key gives `Full`; making an entry stricter on a full anchor works; other entries are unchanged in every case | `crates/core/src/dht_registry/tests.rs` (or a new `tests/revocations.rs` sibling if that file passes 800 lines) | Q5, P1, Q1 |
 | T6 | Each live-key reader refuses a listed key whose entry has `effective_from` far in the future and reason `retired`: the reason and time are ignored. Auth: both the `did:key` and the hex form. A key listed only in another master's anchor is not refused | `crates/auth/tests/auth_service_tests.rs`; `crates/mailbox` caller tests; `crates/core/src/dht_registry/revocation/tests.rs`; `crates/router/src/handshake/tests.rs`; the poll and pull tests next to `crates/router/src/proxy/mailbox/poll.rs` and `mailbox_pull/message.rs` (extend the existing revoked-key cases) | OB-50 |
-| T7 | Capacity: an anchor with `MAX_REVOKED_KEYS` entries of the longest form (`compromised`, 10-digit times, a 56-character `did:key`) signs; one more entry is refused by `sign` with `Full`; and with `MAX_REVOKED_KEYS + 1` entries the pkarr packet itself would be too large (build it directly with `SignedPacket::new` and assert the error). Set `MAX_REVOKED_KEYS` to the largest number for which the first assertion holds. `sign` refuses an entry with `effective_from > revoked_at` | `crates/core/src/dht_registry/tests.rs` | OB-1, Q1 |
-| T8 | `Revocation::entry`: `compromised` with no time gives `CompromisedNeedsTime`; a time after now gives `EffectiveInFuture`; `retired` with no time uses now. The supervisor test at `rotation.rs:676` also asserts `RevocationReason::Retired` and `effective_from_secs == revoked_at_secs` | `crates/core/src/dht_registry/tests.rs`; `crates/app_supervisor/src/service/tests/rotation.rs` | OB-61, D-E1-8 |
+| T7 | Capacity and the packet-size error: an anchor with `MAX_REVOKED_KEYS` entries of the longest form (`compromised`, 10-digit times, a 56-character `did:key`) signs with no `revoke_list_registry`; the same with a 45-character `revoke_list_registry` and a 64-character hex entry also signs; one more entry is refused by `sign` with `Full`; a 500-character `revoke_list_registry` with `MAX_REVOKED_KEYS` entries is refused by `sign` with `Full` (the `PacketTooLarge` mapping), while `SignedPacket::new` gives `PacketTooLarge`. Set `MAX_REVOKED_KEYS` to the largest number for which both sign cases hold. `sign` refuses an entry with `effective_from > revoked_at`. A stored anchor with an entry whose `effective_from_secs > revoked_at_secs` refreshes, and the entry comes out with `effective_from_secs == revoked_at_secs` (P5) | `crates/core/src/dht_registry/tests.rs`; `crates/community_registry/src/registry/tests.rs` for the refresh | OB-1, Q1, P2, P5 |
+| T8 | `Revocation::entry`: `compromised` with no time gives `CompromisedNeedsTime`; a time after now gives `EffectiveInFuture`; `retired` with no time uses now. The supervisor test at `rotation.rs:676` also asserts `RevocationReason::Retired` and `effective_from_secs == revoked_at_secs`; `record_revocation` run twice with a writer that stores entries succeeds both times (P1) | `crates/core/src/dht_registry/tests.rs`; `crates/app_supervisor/src/service/tests/rotation.rs` | OB-61, D-E1-8, P1 |
 | T9 | `roymctl`: `revoke-key --help` lists `--reason` and `--effective-from`; `--reason compromised` with no `--effective-from` exits non-zero with the error text, and with a missing key file, which proves it stops before reading keys or the network; `revocation_from_args` parses RFC 3339 and Unix seconds. The e2e `revoke_key_e2e.rs` revokes as `compromised` with a time one hour back, then checks the handshake refusal as today and that the anchor read back holds one entry with that reason and both times | new `apps/roymctl/tests/identity_revoke_key.rs` (not `cli_args.rs`, which is 797 lines); `crates/substrate/tests/revoke_key_e2e.rs` | OB-61 |
-| T10 | `RevocationReader`: a fake resolver's anchor comes back with `signed_at_secs` in seconds; the second read within 300 s does not call the resolver (count calls); a failure is cached and retried after 60 s (inject the clock or make the TTLs fields); a resolver that never answers gives `Unreadable` after the timeout (use a short timeout field in the test); `did:web:x` gives `InvalidMaster`; the cache is cleared at `MAX_CACHED` | `crates/core/src/dht_registry/revocation_reader/tests.rs` | OB-4 (host) |
+| T10 | `RevocationReader`: a fake resolver's anchor comes back with `signed_at_secs` in seconds; the second read within 300 s does not call the resolver (count calls); a failure is cached and retried after 60 s (inject the clock or make the TTLs fields); a resolver that never answers gives `Unreadable` after the timeout (use a short timeout field in the test); `did:web:x` gives `InvalidMaster`; at `MAX_CACHED` an expired entry is evicted first, then the oldest, and the map is not cleared | `crates/core/src/dht_registry/revocation_reader/tests.rs` | OB-4 (host), P12 |
 | T11 | Host function: no signer → `unavailable`; a signer with no reader → `unavailable`; a reader over a fake resolver → the entries | `crates/sandbox_wasm/src/host_capabilities/tests/tests_revocations.rs` | OB-4 (host) |
 | T12 | `roym_core::revocations::load` through `TestHost`: one master set, one failing, one not set; the set answers `Listed`/`NotListed` for the first and `Unknown` for the others; then `verify` with that set gives `Good` for a clean record and `KeyRetired` for a record dated after a `retired` entry | `crates/roym_core/src/revocations/tests.rs` | OB-4 (host) |
-| T13 | Parity: both builds answer the fixture's `revoked-keys` op the same, for a master with an anchor (the harness sets a reader over a fake resolver on its `NodeRecordSigner`, `helpers.rs:655`) and for one without | new `crates/app_host_native/tests/dual_build_parity/revocations.rs` | OB-4 (host) |
+| T13 | Parity: both builds answer the fixture's `revoked-keys` op the same, for a master with an anchor (the harness builds the reader and sets it on its `NodeRecordSigner` in the new sibling file, not in `helpers.rs`) and for one without | new `crates/app_host_native/tests/dual_build_parity/revocations.rs` | OB-4 (host), P8 |
 
 No e2e Playwright test and no demo story: nothing a viewer can see changes
 (section 9).
@@ -1109,8 +1254,9 @@ No e2e Playwright test and no demo story: nothing a viewer can see changes
 
 - `grep -rn "revoked_keys.contains\|revoked_keys.iter().any" --include=*.rs
   crates apps` prints nothing outside `master_anchor.rs`.
-- `grep -rn "check_did(&signer" crates/signed_record` prints nothing: the
-  signing key goes through `check_key`.
+- `grep -rn "check_did(&signer" crates/signed_record` still prints the kept
+  call at `verify.rs:215`; that is intended (P9). The new anchor rule is the
+  only thing that goes through `check_key`.
 - `grep -rnE "\bM08|\bE1\b|slice|OB-[0-9]" ` over the changed `.rs` and `.wit`
   files prints nothing (comment rule).
 
@@ -1120,12 +1266,16 @@ No e2e Playwright test and no demo story: nothing a viewer can see changes
   re-checks when `main` moved.
 - **A reader or writer missed.** Section 4 and D-E1-9 come from a `grep` of
   every `revoked_keys` use, which found three readers the change doc missed.
-  S3's file list is that `grep`.
+  S3's file list comes from two greps: `revoked_keys` and the changed
+  signatures (P6), because a `revoke_key` caller does not mention
+  `revoked_keys`.
 - **One build forgotten.** The host function has a parity test (T13), and S5
   rebuilds the WASM before trusting it.
 - **A design change not written down.** Section 2.3 lists every change to the
-  obligations doc's design; S7 writes them.
-- **A file or function over its limit.** Section 7.4.
+  obligations doc's design; S7 writes them, and the design text already carries
+  the owner answers.
+- **A file or function over its limit.** Section 7.4, including the capped test
+  files (P8).
 
 ### 7.4 Size
 
@@ -1140,6 +1290,9 @@ No e2e Playwright test and no demo story: nothing a viewer can see changes
 | `crates/app_supervisor/src/service/tests/rotation.rs` | 780 | at most a few assert lines; if it would pass 800, move the revoke tests to a sibling file |
 | `crates/auth/src/service.rs` | 680 | changes 2 lines |
 | `crates/sandbox_wasm/src/engine.rs` | 683 | one import line |
+| `crates/router/src/route_handler/io/tests.rs` | 1,115, capped | the `MockResolver` field and its fills change in place. If the file shrinks, lower its line in `xtask/oversized-test-files.txt` in the same commit (P8) |
+| `crates/app_supervisor/src/service/tests/helpers.rs` | 1,100, capped | `RecordingAnchorWriter` records the `Revocation`. Keep the edit to the same lines; if it would grow, move the writer to a new sibling file. Never raise the cap (P8) |
+| `crates/app_host_native/tests/dual_build_parity/helpers.rs` | 824, capped | unchanged: T13's reader setup lives in the new sibling `dual_build_parity/revocations.rs` (P8) |
 
 **Components.** The seven Roym components link `signed_record`, so each grows by
 the new rule. None gains a new record type, so the limit is +40 KB each (task.md
@@ -1178,14 +1331,15 @@ New rows in [deferred-backlog.md](../../deferred-backlog.md), section 3
 3. **A person's master anchor is refreshed only by hand** (Q3). After 24 hours,
    the record verifier can still use the entries it lists, but cannot tell that
    a key is clean, so EEP records show "revocation not checked" until the
-   person runs `roymctl identity publish-anchor`. Target TBD (to be reviewed in
-   E3, where `obligation` first depends on it). Source:
-   `docs/system-architecture.md`, "The anchor is a duty".
-4. **A node cannot replace a compromised record-signing key.** The key is
-   derived from the node identity and the (owner, service) pair. After the
-   person revokes it as `compromised`, that node cannot sign Roym records for
-   that owner and service again, unless the node gets a new identity. Target
-   TBD. Source: `crates/core/src/record_signer.rs`
+   person runs `roymctl identity publish-anchor`. Target TBD; set it when E3 is
+   planned, because E3 first depends on it and most people's anchors will be
+   old. Source: `docs/system-architecture.md`, "The anchor is a duty".
+4. **A node cannot replace a record-signing key after it is revoked as
+   `retired` or `compromised`.** The key is derived from the node identity and
+   the (owner, service) pair. After the person revokes it, that node cannot sign
+   Roym records for that owner and service again, unless the node gets a new
+   identity. A routine "retired" rotation stops the node from signing, not only
+   a compromise. Target TBD. Source: `crates/core/src/record_signer.rs`
    (`derive_service_identity`).
 
 Not new: "revocation checks in the other Roym services" is E5's, from the
@@ -1208,8 +1362,16 @@ No `TODO` or `FIXME` marker is added.
     supervisor writes `retired`; live-key readers refuse a listed key at once;
     the record verifier uses the time and the reason. Remove the false sentence
     "No `roymctl` command revokes the delegated key of a person" and the
-    "Envisioned" note that repeats it (point 5).
+    "Envisioned" note that repeats it (point 5). Also remove the false sentence
+    "`roymctl identity publish-anchor` writes an anchor with an empty list, so
+    it removes earlier entries": it is a read-modify-write
+    ([identity.rs:284](../../../../apps/roymctl/src/commands/identity.rs#L284)),
+    and the developer guide already says it keeps entries. Replace "revoking a
+    key twice does not add a second entry" with the new rule: a repeat is a
+    no-op, and a stricter repeat replaces the entry (P11).
   - The key table row (line 1674): the two new options.
+  - The diagram label at line 905: "adds the key to `revoked_keys`" becomes
+    "adds a `RevokedKey` entry (time and reason)" (P11).
   - The list of host interfaces: name `syneroym:signing/revocations` where the
     linker's interfaces are described (line 1750).
 - **`docs/system-requirements-spec.md`** (lines 864-865): `revoked_keys` is a
@@ -1219,7 +1381,9 @@ No `TODO` or `FIXME` marker is added.
   `--reason` and `--effective-from`, and what each reason means; the
   `revoke-instance` paragraph (line 995) says the entry is `retired`; one
   sentence that an anchor in the old string form no longer parses, and that a
-  registry restart clears it (point 6).
+  registry restart clears it (point 6); one sentence that revoking a node's
+  record-signing key as `retired` or `compromised` stops that node from signing
+  for that owner and service until it gets a new identity (P13).
 - **`AGENTS.md`**: no change. Its WIT list names packages, and the new
   interface is inside `signing`.
 - **`docs/TERMINOLOGY.md`**: no change in E1. "Master anchor" is defined in the

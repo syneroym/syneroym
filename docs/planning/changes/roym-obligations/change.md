@@ -740,7 +740,12 @@ RevokedKey {
 - `compromised`: someone else may have the key. Signer-written times from it cannot be trusted.
 - A lost device with no sign of misuse is `compromised`. Two reasons give two behaviours. More reasons would add none (open question 11).
 - `effective_from_secs` cannot be after `revoked_at_secs`. A revocation into the future would let a key keep signing.
-- The master anchor is a pkarr DNS record, which is small. Each entry now holds about 120 bytes. The E1 plan checks how many entries fit, and how `revoke_list_registry` takes the rest (unverified).
+- The master anchor is a pkarr DNS record, which is small. Each entry holds
+  about 90 bytes in its array form. The E1 plan measures how many entries fit.
+  The anchor lists at most that many (at most 8, fewer with a
+  `revoke_list_registry` link or a longer key form), and `revoke_key` refuses a
+  new key past the limit with a clear error. A smaller anchor and a full list
+  behind an API come with the Hub key-revoke screen (backlog).
 
 **Every reader and writer of `revoked_keys` changes in E1.** The product is not released, so the format changes in place.
 
@@ -749,7 +754,7 @@ RevokedKey {
 | auth service (`crates/auth/src/service.rs`) | refuses a delegated key whose `did:key` or hex public key is in the list | the same, matching `RevokedKey.key` in both forms. A listed key is refused at once, whatever its time and reason. |
 | mailbox caller check (`crates/mailbox/src/caller.rs`) | refuses a listed instance DID | the same, at once |
 | UCAN edge check (`crates/core/src/dht_registry/revocation.rs`) | refuses a listed audience | the same, at once |
-| `RegistryClient::revoke_key` (`client.rs`), and `roymctl` through it | appends a DID | takes a reason and an `effective_from_secs`. For `compromised` the time is required and has no default: `roymctl` asks for the earliest time the person suspects, because every record dated between the real compromise and `effective_from_secs` still counts with a countersign. For `retired` it defaults to now. Keeps every earlier entry unchanged (OB-61). |
+| `RegistryClient::revoke_key` (`client.rs`), and `roymctl` through it | appends a DID | takes a required reason and an optional `effective_from_secs`. For `compromised` the time is required and has no default: `roymctl` asks for the earliest time the person suspects, because every record dated between the real compromise and `effective_from_secs` still counts with a countersign. For `retired` it defaults to now. A repeat for a key already listed is a no-op when it asks for `retired` with no explicit time; an explicit stricter entry (`retired` → `compromised`, or an earlier time) replaces that key's entry; a weaker one is refused. Keeps every other entry unchanged (OB-61). |
 | the supervisor's `revoke-instance` | appends the derived instance DID | appends it as `retired`, `effective_from_secs` = now. An instance key signs no person's records, so the reason only matters for the record verifier. |
 | `mailbox/test_support.rs` | builds a list | builds entries |
 
@@ -759,11 +764,13 @@ These readers check live keys, so for them a revoked key stays refused at once. 
 
 1. If no entry of **M's** anchor names K, R is checked as today. An entry in any other master's anchor has no effect on R.
 2. If the entry is `retired`: R is valid only when t < `effective_from_secs`.
-3. If the entry is `compromised`: R is valid only when the verifier holds a countersign C of [Countersigns for every record](#countersigns-for-every-record), and C's time is before `effective_from_secs`. A countersign that itself needs a countersign does not count, so the check never chains.
+3. If the entry is `compromised`: R is valid only when the verifier holds a countersign C of [Countersigns for every record](#countersigns-for-every-record), and C's time is before `effective_from_secs`. A countersign that itself needs a countersign does not count, so the check never chains. A countersign also counts only when its own signing key verified with status `good`: an anchor that cannot be read for the countersigner makes the countersign not count.
 
 `RevocationSource` changes so that a check names the master: `check_key(master, key)` returns the entry of `master`'s anchor that names `key`, or none. The flat `RevocationSet` is replaced by a map from master to entries. Without this, a holder could list the issuer's delegated key in its own anchor and make the issuer's records fail. `verify` applies steps 2 and 3 to the signing key. The check on the issuer DID itself keeps today's meaning. Steps 1 to 3 are in `signed_record`, so every caller gets them. In M08E only `obligation` passes a revocation source and countersigns (open question 12).
 
 **Reading the anchor.** A guest cannot read a master anchor today. E1 adds one host function that returns the revoked-key entries of a master DID, with a short cache, so that `obligation` can build a `RevocationSource`. An anchor that cannot be read gives revocation status `unknown`, as today (OB-4). Catch-up is the exception: it needs a known answer (see [Restore](#restore-from-an-old-backup)).
+
+An anchor older than 24 hours still gives the entries it lists, because a published revocation stays true. But "not listed" counts as known only for an anchor at most 24 hours old; for an older anchor the status is `unknown`. A replay of an old anchor can hide a newer revocation, and only the "not revoked" conclusion can be wrong.
 
 #### Countersigns for every record
 
