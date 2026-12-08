@@ -7,6 +7,7 @@ use std::{
 };
 
 use syneroym_identity::{Identity, substrate};
+use tokio::time;
 
 use super::*;
 use crate::dht_registry::{MasterAnchorPayload, RevocationReason, RevokedKey};
@@ -54,7 +55,7 @@ impl MasterAnchorResolver for FakeResolver {
         _master_id: &str,
     ) -> Result<MasterAnchorPayload, anyhow::Error> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        tokio::time::sleep(self.delay).await;
+        time::sleep(self.delay).await;
         self.result.lock().unwrap().clone().map_err(anyhow::Error::msg)
     }
 }

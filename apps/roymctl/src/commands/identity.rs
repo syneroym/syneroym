@@ -10,6 +10,7 @@ use std::{
 };
 
 use anyhow::Context;
+use chrono::DateTime;
 use clap::Subcommand;
 use syneroym_core::dht_registry::{RegistryClient, Revocation};
 use syneroym_identity::{
@@ -332,7 +333,7 @@ pub fn revocation_from_args(
 }
 
 fn parse_effective_from(raw: &str) -> anyhow::Result<u64> {
-    if let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(raw) {
+    if let Ok(parsed) = DateTime::parse_from_rfc3339(raw) {
         return u64::try_from(parsed.timestamp())
             .map_err(|_| anyhow::anyhow!("--effective-from must not be before the Unix epoch"));
     }

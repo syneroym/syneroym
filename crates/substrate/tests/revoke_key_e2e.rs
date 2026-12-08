@@ -3,7 +3,10 @@
 
 mod common;
 
-use std::fs;
+use std::{
+    fs,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use common::SubstrateNode;
 use roymctl::commands::identity;
@@ -15,7 +18,7 @@ use syneroym_rpc::{JsonRpcError, STREAM_UNAUTHENTICATED_RPC_CODE};
 use syneroym_sdk::SyneroymClient;
 
 fn now_secs() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
 }
 
 #[tokio::test]
