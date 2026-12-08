@@ -741,10 +741,10 @@ RevokedKey {
 - A lost device with no sign of misuse is `compromised`. Two reasons give two behaviours. More reasons would add none (open question 11).
 - `effective_from_secs` cannot be after `revoked_at_secs`. A revocation into the future would let a key keep signing.
 - The master anchor is a pkarr DNS record, which is small. Each entry holds
-  about 90 bytes in its array form. The E1 plan measures how many entries fit.
-  The anchor lists at most that many (at most 8, fewer with a
-  `revoke_list_registry` link or a longer key form), and `revoke_key` refuses a
-  new key past the limit with a clear error. A smaller anchor and a full list
+  about 90 bytes in its array form. The measured limit is at most 7 entries in
+  the longest form (a `compromised` entry with 10-digit times and a 64-character
+  hex key), and fewer with a `revoke_list_registry` link. `revoke_key` refuses
+  a new key past the limit with a clear error. A smaller anchor and a full list
   behind an API come with the Hub key-revoke screen (backlog).
 
 **Every reader and writer of `revoked_keys` changes in E1.** The product is not released, so the format changes in place.
@@ -754,6 +754,9 @@ RevokedKey {
 | auth service (`crates/auth/src/service.rs`) | refuses a delegated key whose `did:key` or hex public key is in the list | the same, matching `RevokedKey.key` in both forms. A listed key is refused at once, whatever its time and reason. |
 | mailbox caller check (`crates/mailbox/src/caller.rs`) | refuses a listed instance DID | the same, at once |
 | UCAN edge check (`crates/core/src/dht_registry/revocation.rs`) | refuses a listed audience | the same, at once |
+| router handshake (`crates/router/src/handshake.rs`) | refuses a listed temporary key | the same, at once |
+| mailbox poll (`crates/router/src/proxy/mailbox/poll.rs`) | ignores a receipt signed by a listed receiver key | the same, at once |
+| mailbox pull (`crates/router/src/mailbox_pull/message.rs`) | rejects a message from a listed sender key | the same, at once |
 | `RegistryClient::revoke_key` (`client.rs`), and `roymctl` through it | appends a DID | takes a required reason and an optional `effective_from_secs`. For `compromised` the time is required and has no default: `roymctl` asks for the earliest time the person suspects, because every record dated between the real compromise and `effective_from_secs` still counts with a countersign. For `retired` it defaults to now. A repeat for a key already listed is a no-op when it asks for `retired` with no explicit time; an explicit stricter entry (`retired` → `compromised`, or an earlier time) replaces that key's entry; a weaker one is refused. Keeps every other entry unchanged (OB-61). |
 | the supervisor's `revoke-instance` | appends the derived instance DID | appends it as `retired`, `effective_from_secs` = now. An instance key signs no person's records, so the reason only matters for the record verifier. |
 | `mailbox/test_support.rs` | builds a list | builds entries |
@@ -1337,7 +1340,7 @@ Each has a recommendation and a reason. The owner decided every question: OQ 3, 
 ## Tasks
 
 - [x] E0: refresh of this document; every open question decided.
-- [ ] E1: revocations with a time and a reason, and the anchor read host function (OB-1 to OB-3, OB-50, OB-61; the host function part of OB-4; VX-22, rule only).
+- [x] E1: revocations with a time and a reason, and the anchor read host function (OB-1 to OB-3, OB-50, OB-61; the host function part of OB-4; VX-22, rule only).
 - [ ] E2a: the signed `stored` receipt, sealing from a seed, the deposit proof and `verify_message` (OB-5; the unit part of OB-6; OB-55; OB-56; VX-49).
 - [ ] E2b: the "deposit first" and "retry until" `enqueue` options, the deposit status read with `receiver_mailbox`, and `invocation.delivery()` (the WIT, the puller, the dual-build shim's `AppInvocation`, `roym_core::admit::delivery`, and a setter on the shared `TestHost` so that Roym service tests can fake it) (OB-63; the host-function test of OB-51; the router tests of OB-68 and OB-69).
 - [ ] E3: the `obligation` service and issue, and `obligation.export` and `.import` with the backup section, `export_started_at_secs` and the `restore:` row (the service test of OB-4; OB-7 to OB-10; OB-11, the record shows `expired`; OB-12 to OB-16; the version-1 case of OB-22, with a restore of an old backup; OB-31; OB-36 to OB-38; OB-43; OB-48; the service test of OB-51; OB-57; OB-60; OB-64; OB-65; OB-67; the wallet part of OB-69).
@@ -1428,6 +1431,19 @@ Different from the plan (E0), code review round 1:
 Different from the plan (E0), close-out:
 
 - **The front matter records the close-out lists now, while the document stays `draft`.** The plan leaves `living-docs-touched` and `demo` empty until the document is `done`, because the checker reads them only then. E0 writes `- none: <reason>` in both, so a reader sees why E0 changed no living doc and added no demo story. The document still becomes `done` in E5.
+
+Different from the design (E1):
+
+- **The measured entry limit is 7, not 8.** The longest form (a `compromised` entry with 10-digit times and a 64-character hex key) fits 7 entries in the signed pkarr packet, with or without a `revoke_list_registry` link. `MAX_REVOKED_KEYS` is 7. `sign` also maps pkarr's packet-too-large error to the same `Full` error, so a shorter key form that lets the count pass still gets a clear message when the packet is too large.
+- **Three more live-key readers.** The router handshake, the mailbox poll and the mailbox pull read `revoked_keys` too. All three keep "refused at once", and the table above names them.
+- **The anchor read is `syneroym:signing/revocations`.** A separate interface in the existing `signing` package, imported only by a world that reads anchors.
+- **An anchor of any age gives its listed entries.** "Not listed" counts as known only for an anchor at most 24 hours old; an older anchor gives `unknown` for a key it does not list. The live-key readers keep the 24-hour rule.
+- **A repeat revoke is a no-op when it asks for `retired` with no explicit time.** It succeeds whatever the stored entry, so a repeated `revoke-instance` still reaches its local exclusion. A `retired` to `compromised` entry or an earlier explicit time replaces the old entry; a weaker one is refused.
+- **The revocation status reflects the signing key alone.** The issuer-DID and record-id lists still refuse, but their `Unknown` no longer makes the status `Unknown`.
+- **A reader takes `min(effective_from_secs, revoked_at_secs)`.** A bad entry from another tool never makes a revocation start later than it was written. A republish repairs such an entry to the smaller time, so it can always refresh.
+- **A countersign must verify with status `Good`.** An unreadable anchor for the countersigner makes the countersign not count.
+- **The single registry client is built in `setup_router`, not beside the record signer.** `NodeRecordSigner` is created in `build_route_handler_deps`, so the anchor reader is set on `shared.record_signer()` after the one client is built. The publisher and the reader still share one client and one pkarr socket.
+- **The native parity harness needed a record-signer getter.** `NativeHostFactory::record_signer()` returns the signer so the parity test can set the same reader on both builds. No production path calls it.
 
 ## Close-out
 
