@@ -12,7 +12,7 @@ This is round 1, so there are no earlier items to re-check.
 
 **Change docs.** The prompt lists `roym-obligations` and `roym-value-exchange`. [task.md](task.md) names exactly these two for E1 ("Change docs: roym-obligations, roym-value-exchange (VX-22)"). Nothing is missing. The plan puts OB-1 to OB-4, OB-50 and OB-61 under the obligations doc, VX-22 under the value-exchange doc, and records all design changes in the obligations doc's Deviations. That split is right: the revocation design (change.md:724-782) is owned by the obligations doc, and the value-exchange doc only states the overview rule.
 
-**Summary:** 0 blocker, 1 major, 13 minor. All 14 are open after this round.
+**Summary:** 0 blocker, 1 major, 13 minor. All 14 were open after this round; fix round 1 (`5532fa0e`, DeepSeek V4.1 Flash) fixed all 14.
 
 ### What was checked and found correct
 
@@ -46,86 +46,86 @@ The owner answered Q1 to Q6 on 2026-12-08. I do not change those answers. My vie
 
 ### Findings
 
-- [ ] **P1 — major.** *Where:* Q5 and [D-E1-7](slice-e1-implementation-plan.md#L728) (`with_revocation`, `Weaker`); D-E1-8 (`Revocation::retired_now`); T5 and T8.
+- [x] **P1 — major.** *Where:* Q5 and [D-E1-7](slice-e1-implementation-plan.md#L728) (`with_revocation`, `Weaker`); D-E1-8 (`Revocation::retired_now`); T5 and T8.
   *Problem:* Q5 (a) treats "the same reason and a later `effective_from_secs`" as `Weaker` and refuses it. `retired_now()` and `roymctl identity revoke-key --reason retired` with no time both use *now* as `effective_from_secs`. So the second call of either, any time after the first, is "the same reason with a later time", and it fails. Today a repeat is idempotent: [client.rs:575](../../../../crates/core/src/dht_registry/client.rs#L575) skips a key already listed and republishes.
   *Failure case:* `revoke-instance` writes two things in order: the anchor first, then the local exclusion ([revoke.rs:177-205](../../../../crates/app_supervisor/src/service/verbs/revoke.rs#L177)). Its own doc says a failure after the first step leaves the placement half-revoked, and the operator repeats the verb. Under the plan the repeat gets `Weaker` from the anchor step ("failed to publish the revocation"), so the local exclusion is never written and renewal keeps minting certificates for a key that every consumer refuses. A person who runs `revoke-key --reason retired` twice also gets an error for a no-op. No test in the plan covers a repeat with the default time.
   *Fix:* A request with no explicit time never counts as weaker. In `with_revocation` (or `Revocation::entry`), when the request was `retired` with no `effective_from_secs`, an existing entry for the key, of any reason and time, makes the call a no-op that succeeds. Keep `Weaker` for an explicit time that is later than the stored one, and for `compromised` → `retired`. Add to T5: a second `retired_now` a day later is a no-op; a `retired_now` over a stored `compromised` is a no-op. Add to T8 or the rotation tests: `record_revocation` run twice with a writer that stores entries succeeds both times.
-  *Status:* Open.
+  *Status:* Fixed (5532fa0e). Q5 and D-E1-7 now make a `retired` request with no explicit time a no-op over any stored entry; `Weaker` stays for an explicit later time and `compromised` → `retired`. D-E1-8, T5 and T8 cover the repeat.
 
-- [ ] **P2 — minor.** *Where:* Q1; [D-E1-7](slice-e1-implementation-plan.md#L728) (`MAX_REVOKED_KEYS`, `Full`); T7.
+- [x] **P2 — minor.** *Where:* Q1; [D-E1-7](slice-e1-implementation-plan.md#L728) (`MAX_REVOKED_KEYS`, `Full`); T7.
   *Problem:* The limit of 8 is measured with `revoke_list_registry: None`. The field is part of the signed JSON, and the code carries it forward ([client.rs:569-582](../../../../crates/core/src/dht_registry/client.rs#L569)); one existing test publishes an anchor with it set ([community_registry tests.rs:356](../../../../crates/community_registry/src/registry/tests.rs#L356)). My layout calculation with a 45-character URL gives 7 entries, not 8. Also a hex entry (64 characters, written by another tool) is 8 bytes longer than a `did:key`.
   *Failure case:* An anchor with 7 entries and a `revoke_list_registry` passes the `MAX_REVOKED_KEYS` count check, then fails in `SignedPacket::new` with "DNS Packet is too large". The revocation is not published, and the message does not say why. This is the failure Q1 set out to avoid.
   *Fix:* Do not rely on the count alone. Either let `sign` map pkarr's `PacketTooLarge` to `RevokeError::Full` (and keep `MAX_REVOKED_KEYS` as the early, cheap check), or make T7 measure with `revoke_list_registry` set and set the constant to the smaller number. Say in Q1 that the limit is "at most 8, fewer with a registry link".
-  *Status:* Open.
+  *Status:* Fixed (5532fa0e). Q1 says at most 8, fewer with a registry link or a longer key form. `sign` maps pkarr's `PacketTooLarge` to `Full`, and T7 measures both cases.
 
-- [ ] **P3 — minor.** *Where:* [D-E1-3](slice-e1-implementation-plan.md#L574) (`RevocationSet`, `#[derive(Default)]`, `now_secs`).
+- [x] **P3 — minor.** *Where:* [D-E1-3](slice-e1-implementation-plan.md#L574) (`RevocationSet`, `#[derive(Default)]`, `now_secs`).
   *Problem:* `RevocationSet` keeps `Default`, and the new `now_secs` field then defaults to 0. `check_key` computes `now_secs.saturating_sub(signed_at_secs)`, which is 0 for every anchor, so every stale anchor reads as fresh and gives `NotListed` (status `Good`). Both public sets (`revoked_dids`, `revoked_records`) are `pub`, so `RevocationSet { revoked_dids, ..Default::default() }` is the natural way to build one; the existing tests build it with `default()`.
   *Failure case:* A caller builds the set with `..Default::default()` and adds an anchor that is 30 days old. A key that was revoked after that anchor was signed verifies as `Good`. The staleness rule of Q3 is off by default.
   *Fix:* Remove `Default` from `RevocationSet` and make `new(now_secs)` the only constructor, with `with_revoked_did` and `with_revoked_record` for the two sets (or make the fields private). Update the two tests of S2 that build one.
-  *Status:* Open.
+  *Status:* Fixed (5532fa0e). `RevocationSet` has no `Default`; `new(now)` is the only constructor and the two sets are private behind `with_revoked_*`. S2 and T2 update the tests.
 
-- [ ] **P4 — minor.** *Where:* [D-E1-3](slice-e1-implementation-plan.md#L574) (`check_key`: "entry with entry.key == key → Listed"); D-E1-2.
+- [x] **P4 — minor.** *Where:* [D-E1-3](slice-e1-implementation-plan.md#L574) (`check_key`: "entry with entry.key == key → Listed"); D-E1-2.
   *Problem:* D-E1-2 says a reader never lets a revocation start later than written. But if an anchor lists one key twice (a bug or another tool), `check_key` takes the first match, which may be the weaker entry (`retired`, or a later time). `with_revocation` keeps entries unique only for our own writes.
   *Failure case:* An anchor holds `[K, retired, t=2000]` and `[K, compromised, t=1000]`. `check_key` returns the first, so a record dated 1500 passes as `retired`-valid when the stricter entry would need a countersign.
   *Fix:* `check_key` returns the strictest matching entry: `compromised` over `retired`, then the smallest `effective_from()`. Add one row to T2.
-  *Status:* Open.
+  *Status:* Fixed (5532fa0e). `check_key` returns the strictest matching entry (`compromised` over `retired`, then the smallest `effective_from()`); T2 adds the duplicate-key case.
 
-- [ ] **P5 — minor.** *Where:* [D-E1-2](slice-e1-implementation-plan.md#L562) ("write strictly, read leniently") and D-E1-7 (`sign` calls `check()` on every entry).
+- [x] **P5 — minor.** *Where:* [D-E1-2](slice-e1-implementation-plan.md#L562) ("write strictly, read leniently") and D-E1-7 (`sign` calls `check()` on every entry).
   *Problem:* The republish path reads the stored anchor with the lenient parser and signs it again with the strict one. An entry with `effective_from_secs > revoked_at_secs` that came from another tool parses, and then `sign` refuses the whole anchor.
   *Failure case:* The supervisor refreshes each member master's anchor every 12 hours (`AnchorWriter::refresh`). It reads such an entry from the registry, `sign` fails, and the refresh fails every time. After 24 hours the anchor no longer verifies, and every live-key reader fails closed for that master, including all its member services. The product is not released, so this needs a hand-made anchor, but the cost is a full outage of one master.
   *Fix:* When `republish_with` carries entries forward, replace each carried entry's `effective_from_secs` with `effective_from()` (the minimum) before `sign`, so a bad entry is repaired and never blocks a refresh. Keep the strict check for the entry being added. Add a test: a stored anchor with a bad entry refreshes, and the entry comes out with `effective_from_secs == revoked_at_secs`.
-  *Status:* Open.
+  *Status:* Fixed (5532fa0e). D-E1-2 and D-E1-7 repair a carried entry to `effective_from()` before `sign`; T7 adds the refresh case.
 
-- [ ] **P6 — minor.** *Where:* [Step S3](slice-e1-implementation-plan.md#L1003) (the file list "from `grep -rn "revoked_keys"`"); section 7.3 ("S3's file list is that `grep`").
+- [x] **P6 — minor.** *Where:* [Step S3](slice-e1-implementation-plan.md#L1003) (the file list "from `grep -rn "revoked_keys"`"); section 7.3 ("S3's file list is that `grep`").
   *Problem:* The `revoked_keys` grep finds users of the field, not callers of the changed functions. These break on the new signatures and are not in the list: `RegistryClient::revoke_key` at [cert_renewal_e2e.rs:322](../../../../crates/substrate/tests/cert_renewal_e2e.rs#L322) and `:341`; `revoke_key` in [identity/tests.rs:94](../../../../apps/roymctl/src/commands/identity/tests.rs#L94) and `:116` (two existing tests with the old argument list); `RecordingAnchorWriter::revoke_instance` at [helpers.rs:574](../../../../crates/app_supervisor/src/service/tests/helpers.rs#L574), with its `revoked: Mutex<Vec<(String, String)>>` field; the `MockResolver { revoked: HashMap<String, Vec<String>> }` of [route_handler/io/tests.rs:22](../../../../crates/router/src/route_handler/io/tests.rs#L22) (the plan lists only `:31`, and the tests that fill the map must change too); and `publish_master_anchor` at [community_registry tests.rs:356](../../../../crates/community_registry/src/registry/tests.rs#L356), which passes a string. The plan's own end-of-step `clippy --all-targets` would find them, but the step's `nextest` list does not include `syneroym-substrate`'s other tests.
   *Failure case:* The implementer follows S3's list, runs its `nextest` line, and finds the rest only at the end of the step.
   *Fix:* Add these call sites to S3 and say the list comes from two greps: `revoked_keys` and `revoke_key(`/`publish_master_anchor(`/`revoke_instance(`. Add `cert_renewal_e2e` to the step's substrate test run.
-  *Status:* Open.
+  *Status:* Fixed (5532fa0e). S3 now uses two greps and names the changed-signature call sites, including `cert_renewal_e2e`.
 
-- [ ] **P7 — minor.** *Where:* [D-E1-1](slice-e1-implementation-plan.md#L499) (where the types live); S3's "one small test helper per crate"; T8.
+- [x] **P7 — minor.** *Where:* [D-E1-1](slice-e1-implementation-plan.md#L499) (where the types live); S3's "one small test helper per crate"; T8.
   *Problem:* `RevokedKey` and `RevocationReason` live in `syneroym-signed-record`. Only `syneroym-core` and `roymctl` depend on that crate. `syneroym-auth`, `-mailbox`, `-router`, `-coordinator-iroh`, `-community-registry` and `-app-supervisor` do not, yet their tests (and `app_supervisor`'s T8 assert on `RevocationReason::Retired`) must name the types. The plan does not say how they get them.
   *Failure case:* The implementer adds a dependency on `syneroym-signed-record` to six crates, or does not know where to import from. `cargo shear` and the dependency lints then have to be satisfied for each.
   *Fix:* State that `syneroym_core::dht_registry` re-exports `RevokedKey`, `RevocationReason` and `Revocation` (the types of `MasterAnchorPayload`'s public surface), and that no Cargo dependency is added. One shared test helper `revoked_key(did)` there (under a `test-support` item the other crates already use, or a `#[cfg(test)]`-free tiny constructor) also removes the "one helper per crate" duplication that `cargo dupes` would count.
-  *Status:* Open.
+  *Status:* Fixed (5532fa0e). D-E1-1 re-exports the types from `syneroym_core::dht_registry`; no Cargo dependency is added and tests use `RevokedKey::new`, so no per-crate helper is needed.
 
-- [ ] **P8 — minor.** *Where:* [section 7.4](slice-e1-implementation-plan.md#L1130) (files near a limit).
+- [x] **P8 — minor.** *Where:* [section 7.4](slice-e1-implementation-plan.md#L1130) (files near a limit).
   *Problem:* The table lists only files below 800 lines. The plan also edits three test files that are over 800 and capped at their recorded size in `xtask/oversized-test-files.txt`: [route_handler/io/tests.rs](../../../../crates/router/src/route_handler/io/tests.rs) (1,115), [app_supervisor/src/service/tests/helpers.rs](../../../../crates/app_supervisor/src/service/tests/helpers.rs) (1,100), and [dual_build_parity/helpers.rs](../../../../crates/app_host_native/tests/dual_build_parity/helpers.rs) (824; T13 says the harness "sets a reader over a fake resolver" at `helpers.rs:655`). `check-file-lengths` fails when a capped file grows, and also when it shrinks and the baseline is not lowered.
   *Failure case:* The `RecordingAnchorWriter` change (it must record the `Revocation`) adds lines to the 1,100-line helper, and T13's setup adds lines to the 824-line harness. `mise run verify` fails at the file-length gate at the end of the slice.
   *Fix:* Add these three files to 7.4. Put new test doubles and the reader setup in new sibling files (`dual_build_parity/revocations.rs` already is one: it can build the reader and set it through `NodeRecordSigner::set_revocation_reader`, so `helpers.rs` needs no edit). Where a type change cannot grow a file, say so; where it shrinks one, lower the baseline in the same commit.
-  *Status:* Open.
+  *Status:* Fixed (5532fa0e). Section 7.4 lists the three capped test files; T13's reader setup goes in the new `dual_build_parity/revocations.rs`, so `helpers.rs` does not change.
 
-- [ ] **P9 — minor.** *Where:* [D-E1-5](slice-e1-implementation-plan.md#L640); section 4 (behaviour audit); section 7.2 (`grep "check_did(&signer"` must print nothing); section 2.3.
+- [x] **P9 — minor.** *Where:* [D-E1-5](slice-e1-implementation-plan.md#L640); section 4 (behaviour audit); section 7.2 (`grep "check_did(&signer"` must print nothing); section 2.3.
   *Problem:* Today `verify` refuses a record whose signing key is in `RevocationSet.revoked_dids` (`check_did(&signer_did)`, [verify.rs:216](../../../../crates/signed_record/src/verify.rs#L215)). The plan removes that call for the signing key and the check at 7.2 makes sure it stays removed. So a delegated signing key listed in `revoked_dids` no longer refuses its records. The audit and the Deviations do not say this. D-E1-5 says only that `check_did(issuer)` "keeps today's meaning".
   *Failure case:* A later caller (E5 wires the other services) fills `revoked_dids` with a revoked delegated key and expects the old refusal. Nothing refuses.
   *Fix:* Either keep `check_did(signer)` and its refusal when `signer != issuer` (the smallest change; the 7.2 grep then goes), or keep the removal and add a row to section 4 and a Deviations row ("a revoked DID in `revoked_dids` no longer refuses a delegated signing key; only the master's anchor does"). I recommend keeping the call: it costs one line, and it changes nothing for anyone.
-  *Status:* Open.
+  *Status:* Fixed (5532fa0e). Kept `check_did(&signer_did)` and its `Revoked` refusal; D-E1-5, section 4 and 7.2 say so.
 
-- [ ] **P10 — minor.** *Where:* the code snippets of D-E1-1, D-E1-5, D-E1-6, D-E1-7 and D-E1-10; AGENTS.md ("Comments explain why, not which plan").
+- [x] **P10 — minor.** *Where:* the code snippets of D-E1-1, D-E1-5, D-E1-6, D-E1-7 and D-E1-10; AGENTS.md ("Comments explain why, not which plan").
   *Problem:* The snippets carry planning ids in comments: "(OB-1)", "(Q1 (a))", "(D-E1-2)", "(change.md:758-763)", "Measured by the capacity test (S3)", "(Q6)". The plan tells the implementer to build from these snippets. Section 7.2 has a grep that would catch them at the end, but the plan does not tell the implementer to rewrite them.
   *Failure case:* The implementer copies the doc comments as written. The 7.2 grep fails late, or a stale id such as `change.md:758` reaches `main`.
   *Fix:* Add one sentence to D-E1-1: "Comments in the snippets of this plan name plan ids for the reader. Write each comment again as a plain 'why', with no id, no section and no line number." Where a snippet comment states a real rule (the 4-item array form, the 24-hour meaning), keep that text and drop the id.
-  *Status:* Open.
+  *Status:* Fixed (5532fa0e). D-E1-1 tells the implementer to rewrite the snippet comments as plain 'why' text with no plan ids, and the edited snippets no longer carry ids.
 
-- [ ] **P11 — minor.** *Where:* [Section 9](slice-e1-implementation-plan.md#L1198) (`docs/system-architecture.md`, "Passive Revocation").
+- [x] **P11 — minor.** *Where:* [Section 9](slice-e1-implementation-plan.md#L1198) (`docs/system-architecture.md`, "Passive Revocation").
   *Problem:* The plan rewrites the paragraph at line 872 and removes one false sentence (point 5). The same paragraph has two more statements that the code contradicts or that E1 changes: "`roymctl identity publish-anchor` writes an anchor with an empty list, so it removes earlier entries" (false today: `handle_publish_anchor` calls `republish_master_anchor`, a read-modify-write, [identity.rs:283](../../../../apps/roymctl/src/commands/identity.rs#L284); the developer guide says it keeps entries), and "revoking a key twice does not add a second entry" (Q5 now lets a second revoke replace the entry). Also `docs/system-requirements-spec.md:864` has `revoked_keys: Vec<String>`; the plan covers that, but the architecture doc's JSON example (line 857) and the line 905 diagram label need the new entry form as well.
   *Failure case:* The living docs keep one false sentence about `publish-anchor` after the rewrite, and the rewrite is read as done.
   *Fix:* Add both sentences to the section 9 bullet for "Passive Revocation", and the diagram label at line 905.
-  *Status:* Open.
+  *Status:* Fixed (5532fa0e). Section 9 now also removes the false `publish-anchor` sentence, replaces the repeat-revoke sentence, and updates the diagram label.
 
-- [ ] **P12 — minor.** *Where:* [D-E1-10](slice-e1-implementation-plan.md#L831) (the reader and its wiring).
+- [x] **P12 — minor.** *Where:* [D-E1-10](slice-e1-implementation-plan.md#L831) (the reader and its wiring).
   *Problem:* Three points. (1) The runtime builds "a reader over a `RegistryClient`" in `router.rs`. A `RegistryClient::new(dht = true, …)` opens its own pkarr client and socket, and `auth.rs:43`, `router.rs:215`, `mailbox.rs:54` and `supervisor.rs:63` already build one each. [anchors.rs:37-41](../../../../crates/app_supervisor/src/anchors.rs#L37) says the supervisor shares one client so "a supervisor with the DHT enabled opens one pkarr client and socket, not two". The plan adds another. (2) `resolve_master_anchor_any_age` on `RegistryClient` repeats the 70-line HTTP-then-DHT body of `resolve_master_anchor` with one check removed; `cargo dupes` counts that. (3) The cache "is cleared when full" at 1,024. A caller that names many masters can flush the cache of every other master (the `obligation` service will be `public`, and OB-57 limits only 60 calls an hour per caller), and two concurrent reads of one master both go to the network.
   *Failure case:* An extra UDP socket per node with the DHT on; the duplication ratchet moves; an attacker with enough slots keeps the cache cold.
   *Fix:* (1) Build one `Arc<RegistryClient>` early in `router.rs` and give it to the publisher and to the reader. (2) Move the body into one private function with a `Freshness` argument (`Fresh24h` / `AnySignedAge`) that both public methods call. (3) Evict expired entries first and then the oldest, not the whole map. Joining concurrent reads of one master is optional; say so if it is left out.
-  *Status:* Open.
+  *Status:* Fixed (5532fa0e). D-E1-10 builds one shared `Arc<RegistryClient>` for publisher and reader, uses one private resolve body with a `Freshness` choice, and evicts expired/oldest entries instead of clearing the cache; T10 covers it.
 
-- [ ] **P13 — minor.** *Where:* [Section 8](slice-e1-implementation-plan.md#L1163), backlog row 4.
+- [x] **P13 — minor.** *Where:* [Section 8](slice-e1-implementation-plan.md#L1163), backlog row 4.
   *Problem:* Row 4 says a node cannot replace a record-signing key "after the person revokes it as `compromised`". It is the same for `retired`: the key is derived from the node identity, the owner and the service ([record_signer.rs:105](../../../../crates/core/src/record_signer.rs#L105)), so after a `retired` entry with `effective_from` = now, every record the node signs afterwards is dated after it and fails with `KeyRetired`. A person who "retires" the record-signing key to rotate it ends up unable to sign at all.
   *Failure case:* A person retires the record-signing key with `--reason retired` as a routine rotation. No new EEP of theirs ever verifies again, and nothing says why.
   *Fix:* Say "retired or compromised" in row 4. Add one sentence to the `revoke-key` text in the developer guide: revoking a node's record-signing key stops that node from signing for that owner and service until the node has a new identity.
-  *Status:* Open.
+  *Status:* Fixed (5532fa0e). Backlog row 4 says `retired` or `compromised`, and section 9 adds the developer-guide sentence about a retired record-signing key.
 
-- [ ] **P14 — minor.** *Where:* [D-E1-4](slice-e1-implementation-plan.md#L624) ("A master never lists itself … with a fresh anchor this is `Good`").
+- [x] **P14 — minor.** *Where:* [D-E1-4](slice-e1-implementation-plan.md#L624) ("A master never lists itself … with a fresh anchor this is `Good`").
   *Problem:* A record with no delegation is signed by its issuer. That includes a record signed with `principal::service`, where the issuer is the service's own derived `did:key`. That key has no master anchor at all, so `check_key(issuer, issuer)` never gets an anchor and the status is always `Unknown`; `roym_core::revocations::load` will also try (and fail, then cache the failure for 60 seconds) to read an anchor for it. The sentence is true only for a master that publishes an anchor.
   *Failure case:* An implementer or a later E3 reader expects `Good` for service-signed records and treats `Unknown` as a bug.
   *Fix:* Add one sentence to D-E1-4: a record signed by a service key (no delegation, no anchor) is `Unknown` in every case, and `load` should not be asked for such a master. No code change in E1.
-  *Status:* Open.
+  *Status:* Fixed (5532fa0e). D-E1-4 says a service-signed record with no anchor is `Unknown` in every case, and `load` is not asked for such a master.
