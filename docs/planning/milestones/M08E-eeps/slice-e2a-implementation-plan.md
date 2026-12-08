@@ -4,9 +4,10 @@
 this plan, and the project owner, who answers the questions in section 2.1. You
 do not have the planning conversation. This plan is meant to stand alone.*
 
-**Status: plan written, 2026-12-08, by Claude Opus 5.5 (Claude Code). Not yet
-reviewed. The owner accepted every recommendation of section 2.1 on
-2026-12-08: Q1 (a), Q2 (a), Q3 (a), Q4 (b).**
+**Status: plan written 2026-12-08 by Claude Opus 5.5 (Claude Code). Plan
+review round 1 and its fixes were folded by DeepSeek V4.1 Flash on 2026-12-08.
+The owner accepted every recommendation of section 2.1 on 2026-12-08: Q1 (a),
+Q2 (a), Q3 (a), Q4 (b).**
 
 **Base.** Every link was checked on `main` at `25fc56af` (2026-12-08,
 "revocations with a time and a reason"). Links are relative to this folder.
@@ -123,7 +124,7 @@ same seed, key and plaintext always give the same bytes. It adds
 plaintext. And it adds the deposit proof and its check: re-seal, check the
 mailbox signature, run the open check at the stored time, check the call, check
 the sender key against revocations (the E1 time rule), and check a `delivered`
-receipt if the proof has one. Everything new is in `mailbox_format` and is pure,
+receipt and its signing key if the proof has one. Everything new is in `mailbox_format` and is pure,
 so it also builds for `wasm32-wasip2`. The router does not use the seed yet;
 E2b does. No WIT, no router change, no Roym change.
 
@@ -172,7 +173,7 @@ against the mailbox DID with no certificate.
 - **(c)** As (a), but keep an optional `signer_certificate` field, always empty,
   for later.
 
-**Owner answer (2026-12-08): (a), as recommended.**
+**Owner answer: (a), 2026-12-08.**
 
 **Recommendation: (a).** It is the smallest change and needs no new key
 handling. The node key already signs this node's own records
@@ -225,7 +226,8 @@ Options:
   and JSON place) and test records made of arbitrary JSON, and proves that
   pkarr's packet check builds for `wasm32-wasip2`.
 
-**Owner answer (2026-12-08): (a), as recommended.**
+**Owner answer: (a), 2026-12-08.** The three jobs that move to E4b are OB-55,
+the record parts of OB-6, and the `Countersign` constructor (P7).
 
 **Recommendation: (a).** It builds what E2a can test for real and leaves each
 remaining step to the slice that has its inputs. (b) builds code that might
@@ -248,7 +250,7 @@ that its traits are exposed in `hpke`'s own API (cached
 - **(a)** Use `hpke::rand_core`. No new line in `Cargo.toml`.
 - **(b)** Add the direct dependency, as the change doc says.
 
-**Owner answer (2026-12-08): (a), as recommended.**
+**Owner answer: (a), 2026-12-08.**
 
 **Recommendation: (a).** The seeded generator must implement exactly the traits
 that `hpke` asks for. The re-export makes that true by construction, also when
@@ -273,7 +275,9 @@ updates the mailbox doc.
   the stored row; the design and reasons are in the obligations doc. The
   mailbox doc stays `done`.
 
-**Owner answer (2026-12-08): (b), as recommended.**
+**Owner answer: (b), 2026-12-08.** The pointer row says two things: the mailbox
+signs every `stored` receipt with its node key, and a sender may now seal from a
+seed (still a fresh random value for every message).
 
 **Recommendation: (b).** The obligations doc owns the design of the signed
 receipt (change.md:608), so every detail and every code-vs-plan difference goes
@@ -340,7 +344,10 @@ until E5. One pointer row costs nothing and matches task.md section 3.
    ([revocation.rs:248](../../../../crates/signed_record/src/revocation.rs#L248))
    cannot take a `mailbox_format` type. The E1 plan said "E2a adds that
    constructor" (E1 plan, section 11); under Q2 (a) it moves to E4b, because a
-   countersign must name record R, which only steps 5 and 6 confirm.
+   countersign must name record R, which only steps 5 and 6 confirm. E4b adds
+   it as a second constructor in `signed_record` itself, because the fields are
+   private, and reports the component sizes, because every Roym guest links
+   that crate.
 9. **The change doc's Facts rows become false.** "A `stored` receipt is not
    signed" (change.md:211) and the sealing row's "fresh random ephemeral key"
    (change.md:213) change. S6 updates both rows.
@@ -371,13 +378,26 @@ The implementer adds these rows to its `## Deviations`, under a new heading
 - The check refuses a stored time more than the clock allowance ahead of the
   verifier's clock, and a stored time outside the receiver record's validity,
   using the record's signed time minus the clock allowance (D-E2a-7).
+- The proof checks the signing key of a final receipt against the receiver
+  master's anchor (D-E2a-9), and keeps a `delivered` receipt whose key was
+  retired after the receipt time. change.md:676 asks only for `verify_signed`.
+  `CheckedFinal` carries the status, so E4b can show "revocation not checked".
+- The statement signs the sender, so OB-5's row now names it and says
+  `verify_stored` refuses another sender. change.md:613 already had it; the row
+  was shorter than the statement (P6).
+- The `Countersign` constructor for a checked deposit proof moves from E2a to
+  E4b (Q2, P7). It must live in `signed_record`, because the fields are
+  private. Every Roym guest links `signed_record`, so E4b reports the component
+  sizes.
 
 [roym-value-exchange](../../changes/roym-value-exchange/change.md) gets no
 Deviation row: VX-49 is built as the overview states it. Its VX-49 row gets
 its test files (section 9).
 
 [service-mailbox](../../changes/service-mailbox/change.md) gets the one pointer
-row of Q4 (b).
+row of Q4 (b). The row says that the mailbox signs every `stored` receipt with
+its node key, and that a sender may now seal from a seed (still a fresh random
+value for every message).
 
 ## 3. What E2a meets
 
@@ -388,7 +408,7 @@ row of Q4 (b).
 | Row | What E2a builds | Test (section 7) |
 | --- | --- | --- |
 | OB-5 | The mailbox signs every `stored` receipt over the domain, mailbox DID, destination, sender, deposit id, SHA-256 of the sealed bytes, time-to-live and time. A repeated deposit returns the same signed receipt. `Receipt::verify_stored` refuses other sealed bytes, another destination, another sender and another mailbox. | T3, T4, T5, T6 |
-| OB-6, unit part (with Q2 (a): the transport part) | `DepositProof::check`: re-seal and compare through the signed hash; the open check at the stored time with `BadCertificate`, `TooOld`, `FromFuture`; another interface or WIT method; a changed plaintext, seed, destination, sender, deposit id or time-to-live; a `delivered` receipt checked against the rebuilt statement. | T2, T7 |
+| OB-6, unit part (with Q2 (a): the transport part) | `DepositProof::check`: re-seal and compare through the signed hash; the open check at the stored time with `BadCertificate`, `TooOld`, `FromFuture`; another interface or WIT method; a changed plaintext, seed, destination, sender, deposit id or time-to-live; a `delivered` receipt checked against the rebuilt statement, and its signing key checked against the receiver master's anchor (D-E2a-9). | T2, T7 |
 | OB-56 | The sender-key rule: a `retired` key verifies when the send time is before `effective_from_secs`; a `compromised` key only when the stored time is before it. | T8 |
 | OB-55 | Under Q2 (a): nothing in E2a; moves to E4b. Under (c): the row table as data. | — |
 
@@ -430,7 +450,7 @@ Everything not in this table stays as it is.
 | A receipt row whose JSON does not parse answers an unsigned `stored` with the row's deposit time, as today | [deposit.rs:217-218](../../../../crates/mailbox/src/store/deposit.rs#L217) | No change in result |
 | `MailboxStore::open` and `MailboxService::open` take the node key, and `open` fails when its DID is not the host's node DID | [store.rs:35](../../../../crates/mailbox/src/store.rs#L35), [service.rs:77](../../../../crates/mailbox/src/service.rs#L77) | Code only; a wrong key is a wiring bug and stops the boot |
 | `init_mailbox` takes the node identity | [runtime/mailbox.rs:38](../../../../crates/substrate/src/runtime/mailbox.rs#L38), called at [router.rs:154](../../../../crates/substrate/src/runtime/router.rs#L154) | Code only |
-| New pure API in `mailbox_format`: `StoredFacts`, `MailboxProof`, `Receipt::sign_stored`, `Receipt::verify_stored`, `seal_seeded`, `SeededSeal`, `SealSeed`, `Plaintext`, `verify_message`, `DepositProof`, `ReceiverMailbox`, `ExpectedCall`, `CheckedDeposit`, `DepositProofError`; `ReceiptError` gains `NotStored` | [lib.rs:18-28](../../../../crates/mailbox_format/src/lib.rs#L18) | Code only; no production caller outside the mailbox until E2b |
+| New pure API in `mailbox_format`: `StoredFacts`, `MailboxProof`, `Receipt::sign_stored`, `Receipt::verify_stored`, `seal_seeded`, `SeededSeal`, `SealSeed`, `Plaintext`, `verify_message`, `DepositProof`, `ReceiverMailbox`, `ExpectedCall`, `CheckedDeposit`, `CheckedFinal`, `DepositProofError`; `ReceiptError` gains `NotStored` | [lib.rs:18-28](../../../../crates/mailbox_format/src/lib.rs#L18) | Code only; no production caller outside the mailbox until E2b |
 | `open` runs through the same plaintext check that `verify_message` uses | [message.rs:375](../../../../crates/mailbox_format/src/message.rs#L375) | No change in result: the same checks in the same order |
 | `mailbox_format` depends on `syneroym-signed-record` | `crates/mailbox_format/Cargo.toml` | Build graph only; no Roym component links `mailbox_format` (point 7) |
 
@@ -454,7 +474,7 @@ modules beside the existing ones, so `receipt.rs` and `message.rs` stay small:
 - `src/stored.rs`: `StoredFacts`, `MailboxProof`, and the `impl Receipt` block
   with `sign_stored` and `verify_stored`.
 - `src/proof.rs`: `DepositProof`, `ReceiverMailbox`, `ExpectedCall`,
-  `CheckedDeposit`, and the check.
+  `CheckedDeposit`, `CheckedFinal`, and the check.
 - `message.rs` gains `seal_seeded`, `SeededSeal` and `verify_message`.
 - `error.rs` gains `DepositProofError`, and `ReceiptError` gains `NotStored`.
 - `lib.rs` re-exports every new public name, and gains
@@ -525,6 +545,12 @@ impl TryCryptoRng for SeedRng {}
   `hpke-0.15.2/src/single_shot.rs:138-145`).
 - `hkdf` 0.12 and `sha2` 0.10 are already dependencies of the crate. `hpke`
   uses its own `hkdf` 0.13 internally; the two do not meet.
+- The generator and the way `hpke` draws from it are part of the proof format.
+  The draw is not in `hpke`'s API, so a later `hpke` release could change it,
+  and every kept proof would stop verifying. A failing known-answer test after
+  an `hpke` change means the new version may not be taken, or the old draw must
+  be kept. Never update the pinned values to make the test pass. A comment
+  above the `hpke` line of the root `Cargo.toml` says the same.
 
 ### D-E2a-3. Sealing from a seed
 
@@ -743,8 +769,12 @@ Stored {
     `crates/router/src/mailbox_pull/tests/helpers.rs:309` (pass the existing
     `mailbox_identity` in an `Arc`), and
     `crates/mailbox/src/store/tests/settled_receipts.rs:194`, `:206`,
+    `crates/mailbox/src/store/tests/settled_paths.rs:58`, `:66`, and
     `crates/mailbox/src/store/tests/plaintext.rs:23` (`MailboxStore::open`
     with a fresh key).
+- The list comes from this command on `25fc56af`; run it again in S0:
+  `grep -rn -e "MailboxStore::open(" -e "MailboxService::open(" -e
+  "init_mailbox(" crates apps xtask --include='*.rs'`.
 - Every test that compares a whole `Receipt::Stored { at_secs }` value changes
   to match the state and time and to check the proof:
   `crates/mailbox/src/store/tests/deposit.rs:39`, `:44`, `:62-63`, `:297`,
@@ -798,9 +828,11 @@ pub struct ReceiverMailbox<'a> {
     pub mailbox: &'a str,
     /// The record's mailbox key.
     pub key: &'a MailboxPublicKey,
-    /// The record's signed time.
+    /// The record's signed time, in Unix seconds. The pkarr packet timestamp
+    /// is in microseconds: divide it by 1,000,000 before passing it here.
     pub signed_at_secs: u64,
-    /// The record's `not_after`.
+    /// The record's `not_after`, in Unix seconds as `EndpointInfo.not_after`
+    /// stores it. No conversion.
     pub not_after_secs: u64,
 }
 
@@ -809,6 +841,17 @@ pub struct ReceiverMailbox<'a> {
 pub struct ExpectedCall<'a> {
     pub interface: &'a str,
     pub method: &'a str,
+}
+
+/// A final receipt that verified, with the revocation check of the key that
+/// signed it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckedFinal {
+    pub outcome: SignedOutcome,
+    /// `Unknown` when the receiver master's anchor was missing, stale or
+    /// unreadable. The receipt still counts, but a caller may show
+    /// "revocation not checked".
+    pub key_status: RevocationStatus,
 }
 
 /// A deposit proof that passed every check of this crate.
@@ -821,9 +864,10 @@ pub struct CheckedDeposit {
     pub stored_at_secs: u64,
     /// `Unknown` when the sender master's anchor could not be read.
     pub sender_key_status: RevocationStatus,
-    /// The outcome of a `delivered` (or signed `rejected`) final receipt that
-    /// verified. `None` when there is none, or it did not verify.
-    pub final_outcome: Option<SignedOutcome>,
+    /// A `delivered` (or signed `rejected`) final receipt that verified and
+    /// whose signing key passed D-E2a-9. `None` when there is none, or it did
+    /// not verify, or its key failed that rule.
+    pub final_outcome: Option<CheckedFinal>,
 }
 
 impl DepositProof {
@@ -861,11 +905,12 @@ The check, in this order. Each numbered line is one small private helper, so
 9. The sender-key rule (D-E2a-8) gives `sender_key_status`, or an error.
 10. If `final_receipt` is set: rebuild `SentDeposit { deposit_id,
     receiver_service_id: destination, sender_master_did: sender, message_hash:
-    message.message_hash, sent_at_secs: message.sent_at_secs }` and call
+    message.message_hash, sent_at_secs: message.sent_at_secs }`, call
     `verify_signed(&sent, MAX_CLOCK_SKEW_SECS, now_secs)`
-    ([receipt.rs:230](../../../../crates/mailbox_format/src/receipt.rs#L230)).
-    `Ok(outcome)` → `Some(outcome)`; any error → `None` (the change doc's
-    "a receipt that fails this is ignored", change.md:676).
+    ([receipt.rs:230](../../../../crates/mailbox_format/src/receipt.rs#L230)),
+    then run the final-key rule of D-E2a-9. `Some(CheckedFinal { outcome,
+    key_status })`; any failure, including a failed key rule, gives `None` (the
+    change doc's "a receipt that fails this is ignored", change.md:676).
 
 ```rust
 // error.rs
@@ -937,6 +982,60 @@ fn sender_key_rule(
   (`syneroym-signed-record.workspace = true`); it brings no new crate to the
   lock file. Point 8 explains the direction.
 
+### D-E2a-9. The final receipt's signing key
+
+The live sender refuses a `delivered` or `rejected` receipt whose signing
+instance key is in the receiver master's anchor, whatever the time
+(`receiver_key_revoked`,
+[poll.rs:140](../../../../crates/router/src/proxy/mailbox/poll.rs#L140)), because
+`verify_signed` checks only the certificate window. The proof check must do at
+least that much. It applies the time rule, so that a routine redeploy does not
+void a receipt signed before it.
+
+```rust
+// proof.rs
+/// The time and the signing key of a `delivered` or signed `rejected` receipt.
+fn final_receipt_key(receipt: &Receipt) -> Option<(u64, &str)> {
+    match receipt {
+        Receipt::Delivered { at_secs, proof }
+        | Receipt::Rejected { at_secs, proof: Some(proof), .. } => {
+            Some((*at_secs, proof.receiver_certificate.temporary_did.as_str()))
+        }
+        _ => None,
+    }
+}
+
+/// Applies `master`'s entry for the receipt's key. `None` means the receipt
+/// does not count.
+fn final_key_status(
+    revocations: &dyn RevocationSource,
+    master: &str,
+    key: &str,
+    at_secs: u64,
+) -> Option<RevocationStatus> {
+    match revocations.check_key(master, key) {
+        KeyCheck::NotListed => Some(RevocationStatus::Good),
+        KeyCheck::Unknown => Some(RevocationStatus::Unknown),
+        // The receipt time is written by the receiver, so it can only excuse a
+        // `retired` key. A `compromised` key has no third-party time to use.
+        KeyCheck::Listed(entry) => match entry.reason {
+            RevocationReason::Retired if at_secs < entry.effective_from() => {
+                Some(RevocationStatus::Good)
+            }
+            _ => None,
+        },
+    }
+}
+```
+
+- `master` is `self.destination`: `verify_signed` already refused a certificate
+  of another master.
+- This is the one place where the proof check does more than change.md:676
+  asks. The change doc says "checked as the sender checks one today", and the
+  live sender does the revocation check. The time rule is E1's rule for every
+  key, not a new one.
+- The sender-key rule (D-E2a-8) is unchanged.
+
 ## 6. Step-by-step changes
 
 Each step ends with the workspace building and the named tests passing. Run
@@ -949,6 +1048,7 @@ after each step (the branch is not `main`), with a Conventional Commits subject.
 - On `feat/m08e-e2a-signed-stored-receipt`. `git fetch` and check that `main`
   has no new commit touching the files of section 4; if it has, re-check the
   links of this plan before going on.
+- Run the caller `grep` of D-E2a-6 and add any new caller to that list.
 - No component sizes to record: no `roym_*` crate changes (point 7).
 
 ### 6.1 Step S1 — The plaintext check and `verify_message` (OB-6, part)
@@ -963,6 +1063,9 @@ after each step (the branch is not `main`), with a Conventional Commits subject.
 - D-E2a-2 and D-E2a-3: `SealSeed`, `SeedRng` with the `hpke::rand_core`
   traits, `seal_to_seeded`, `build_plaintext`, `check_sender_side`,
   `seal_seeded`, `SeededSeal`, the test-only `seal_seeded_with`.
+- One comment above the `hpke` line of the root `Cargo.toml`, saying that the
+  generator and the draw from it are part of the deposit-proof format
+  (D-E2a-2).
 - Tests T2.
 - `cargo nextest run -p syneroym-mailbox-format`.
 
@@ -990,7 +1093,7 @@ after each step (the branch is not `main`), with a Conventional Commits subject.
 
 ### 6.5 Step S5 — The deposit proof (OB-6 part, OB-56)
 
-- D-E2a-7 and D-E2a-8: `proof.rs`, `DepositProofError`, the
+- D-E2a-7, D-E2a-8 and D-E2a-9: `proof.rs`, `DepositProofError`, the
   `syneroym-signed-record` dependency, the `lib.rs` re-exports.
 - Tests T7, T8.
 - `cargo nextest run -p syneroym-mailbox-format`, and
@@ -999,28 +1102,51 @@ after each step (the branch is not `main`), with a Conventional Commits subject.
 ### 6.6 Step S6 — Docs
 
 - The living docs of section 9.
-- The obligations change doc: the "Different from the design (E2a)" rows of
-  section 2.3; change.md:629 states the choice of Q1; the Facts rows at
-  change.md:211 and :213 (point 9); OB-5's and OB-56's test cells name their
-  test files; OB-6's cell names its unit test file and, under Q2 (a), says the
-  record parts are E4b's; the Tasks list (change.md:1350-1354) moves OB-55 and
-  the record parts of OB-6 to the E4b line and ticks E2a. The doc stays
-  `status: draft`.
+- The obligations change doc (it stays `status: draft`):
+  - the "Different from the design (E2a)" rows of section 2.3, including the
+    final-receipt key rule (D-E2a-9), the OB-5 sender correction and the
+    `Countersign` move;
+  - change.md:629 states the choice of Q1;
+  - the Facts rows at change.md:211 and :213 (point 9);
+  - OB-5's text gains `sender` in the signed list and "another sender" in the
+    refusals, and its test cell names its test files;
+  - OB-56's test cell names its test file;
+  - OB-6's cell names its unit test file and, under Q2 (a), says the record
+    parts are E4b's;
+  - the Tasks list (change.md:1350-1354) moves OB-55 and the record parts of
+    OB-6 to the E4b line, adds the `Countersign` constructor to that line (it
+    must live in `signed_record`, because the fields are private; report the
+    component sizes), and ticks E2a;
+  - its `living-docs-touched` list already names
+    `docs/system-architecture.md` and `docs/system-requirements-spec.md`, the
+    two living docs E2a changes: confirm this and add any that is missing;
+  - add one `demo:` line: `- none: no screen, command or working path a viewer
+    can see changes (the mailbox signs a receipt that no screen shows)`.
 - The value exchange doc: VX-49's test cell (vx.md:212) names the test files.
-- The service mailbox doc: the pointer row of Q4 (b).
+- The service mailbox doc: one pointer row under a new heading "Changed after
+  this change was done". It says that the mailbox signs every `stored` receipt
+  with its node key, and that a sender may now seal from a seed (still a fresh
+  random value for every message). The design and reasons are in the
+  obligations doc. The doc stays `done`.
 - [task.md](task.md): the E2a "result" paragraph; under Q2 (a), the E4b bullet
-  gains OB-55, the record parts of OB-6's unit test and "the guest route for
-  step 1 of the deposit proof check", and the E3 bullet gains "check how a
-  guest verifies a service record" (as input to E4b). Section 1's W3 row: no
-  `binding` in the generic proof.
+  gains OB-55, the record parts of OB-6's unit test, "the guest route for step
+  1 of the deposit proof check", the `Countersign` constructor (in
+  `signed_record`; report the component sizes) and the sentence that the pkarr
+  timestamp is in microseconds (divide by 1,000,000); the E3 bullet gains
+  "check how a guest verifies a service record" (as input to E4b). Section 1's
+  W3 row: no `binding` in the generic proof.
 - [status.md](status.md): the E2a row.
 
 ### 6.7 Step S7 — Verify
 
 - The import cleanup pass over every edited `.rs` file (AGENTS.md).
+- `python3 .github/scripts/check-planning-refs.py` exits 0 over the changed
+  files (the comment rule).
 - `cargo dupes report` for the changed files (recipe in AGENTS.md). The stored
   statement and the receiver statement are both small `json!` builders; keep
   them separate, they sign different domains.
+- If `check-duplication` or `check-file-lengths` names a new baseline, record
+  the better value in the same change (AGENTS.md, Mandatory Ratchet Update).
 - `mise run verify` in the background, with no `--skip`. Record the gate
   summary and the test counts in status.md.
 
@@ -1031,13 +1157,13 @@ after each step (the branch is not `main`), with a Conventional Commits subject.
 | Id | Test | File | Criterion |
 | --- | --- | --- | --- |
 | T1 | `verify_message`: the plaintext of a normal seal (from `seal_seeded_with`) passes at its send time and gives the same `OpenedMessage` (content, certificate, time, deposit id, message hash) that `open` gives; another destination or deposit id gives `BadSignature`; a send time older than `at_secs - (7 days + 24 h)` gives `Refused(TooOld)`; newer than `at_secs + 24 h` gives `Refused(FromFuture)`; a certificate not valid at the send time gives `Refused(BadCertificate)`; bytes that are not `SealedContent` give `Malformed`; a `Plaintext` text over the size limit is refused at parse | `crates/mailbox_format/src/message/tests/verify_message.rs` (new sibling; `message/tests.rs` gains one `mod` line) | OB-6 (part) |
-| T2 | Seeded seal: (a) known answer: seed `[7; 32]`, the mailbox key from `MailboxSecretKey` seed `[9; 32]`, plaintext `b"syneroym seeded seal known answer"`: pin the hex of the sealed bytes' SHA-256 and the first 32 bytes (`enc`); (b) the same seed, key and plaintext seal to equal bytes twice; (c) another seed gives other bytes that open with `crypto::open_with` to the same plaintext; (d) `SeedRng`: pin the first 64 bytes for seed `[0; 32]`, and `try_next_u64` of a fresh generator equals the little-endian first 8 bytes; (e) `seal_seeded`'s sealed bytes open with `open` and pass every check, and re-sealing its `plaintext` with its `seal_seed` gives its exact `deposit.sealed`; (f) `SealSeed` and `Plaintext` text round trip, and a 31- or 33-byte seed and non-base64url text are refused; (g) `Debug` of `SealSeed` shows no bytes | `crates/mailbox_format/src/seed/tests.rs`; (a) to (c) in `crates/mailbox_format/src/crypto/tests.rs` | OB-6 (re-seal), change.md:639 known-answer test |
+| T2 | Seeded seal: (a) known answer: seed `[7; 32]`, the mailbox key from `MailboxSecretKey` seed `[9; 32]`, plaintext `b"syneroym seeded seal known answer"`: pin the whole sealed bytes as lowercase hex, and also their SHA-256 and the first 32 bytes (`enc`); (b) the same seed, key and plaintext seal to equal bytes twice; (c) another seed gives other bytes that open with `crypto::open_with` to the same plaintext; (d) `SeedRng`: pin the first 64 bytes for seed `[0; 32]`, and `try_next_u64` of a fresh generator equals the little-endian first 8 bytes; (e) `seal_seeded`'s sealed bytes open with `open` and pass every check, and re-sealing its `plaintext` with its `seal_seed` gives its exact `deposit.sealed`; (f) `SealSeed` and `Plaintext` text round trip, and a 31- or 33-byte seed and non-base64url text are refused; (g) `Debug` of `SealSeed` shows no bytes | `crates/mailbox_format/src/seed/tests.rs`; (a) to (c) in `crates/mailbox_format/src/crypto/tests.rs` | OB-6 (re-seal), change.md:639 known-answer test |
 | T3 | Stored statement: `sign_stored` then `verify_stored` with the same facts gives `at_secs`; each changed fact (mailbox, destination, sender, deposit id, sealed hash, time-to-live) gives `BadSignature`; a changed `at_secs` in the receipt gives `BadSignature`; a `stored` with `proof: None` gives `Unsigned`; `delivered`, `expired` and `unknown` give `NotStored`; `sign_stored` with a key whose DID is not `facts.mailbox` gives `SignerMismatch`; JSON: an unsigned `stored` serializes as today (`{"state":"stored","at_secs":5}`) and a signed one round trips; `StoredFacts::for_deposit` hashes the raw sealed bytes, not the base64 text | `crates/mailbox_format/src/stored/tests.rs` | OB-5 |
-| T4 | Mailbox store: a new deposit answers a `stored` receipt that `verify_stored` accepts for the store's `mailbox_did()`, the sender, the deposit's facts and the deposit time; `status` answers the same value; an identical repeat while the message is queued answers a byte-identical JSON receipt; an identical repeat after `ack` answers the final receipt, as today; a repeat with other content or time-to-live gives `DuplicateDeposit`, as today; a row with broken JSON answers an unsigned `stored` | `crates/mailbox/src/store/tests/deposit.rs` (existing cases updated, new cases in a sibling `store/tests/stored.rs` if the file would pass 400 lines) | OB-5, D-C4-20 |
+| T4 | Mailbox store: a new deposit answers a `stored` receipt that `verify_stored` accepts for the store's `mailbox_did()`, the sender, the deposit's facts and the deposit time; `status` answers the same value; an identical repeat while the message is queued answers a byte-identical JSON receipt; an identical repeat after `ack` answers the final receipt, as today; a repeat with other content or time-to-live gives `DuplicateDeposit`, as today; a row with broken JSON answers an unsigned `stored`; a signed receipt survives a reopen of the store with the same key (a restart), and `status` and an identical repeat after the reopen answer it and it still verifies | `crates/mailbox/src/store/tests/deposit.rs` (existing cases updated, new cases in a sibling `store/tests/stored.rs` if the file would pass 400 lines) | OB-5, D-C4-20 |
 | T5 | Mailbox service: `deposit` through `dispatch_at` answers a receipt that verifies against the node DID the service was opened with; a second identical `deposit` answers the same JSON; `MailboxService::open` with a key whose DID is not the host's node DID fails | new `crates/mailbox/src/service/tests/stored.rs` (`service/tests.rs` is 712 lines; it gains one `mod stored;` line) | OB-5 |
 | T6 | Substrate end to end: in `mailbox_service_e2e.rs`, after the first deposit (line 253) and the duplicate (line 407), `verify_stored` accepts the answer for `node.did()`, the sender master, the deposit's facts; the duplicate's answer equals the first | `crates/substrate/tests/mailbox_service_e2e.rs` | OB-5 (service, real wiring of the node key) |
-| T7 | Deposit proof, a table from one valid proof (built with `seal_seeded_with`, `sign_stored` by a test mailbox key, an `EmptyRevocations` source): the valid proof passes with `sender_key_status: Unknown`; one changed copy each of `plaintext`, `seal_seed`, `destination` (with the receiver changed to match, so step 4 fails), `sender`, `deposit_id`, `ttl_secs` and the stored time, each refused with `NotStored`; the receiver's key or mailbox changed gives `NotStored`; `receiver.destination` different gives `WrongDestination`; `proof_version` 2 gives `UnsupportedVersion`; an unknown JSON field fails to parse; T after `now + 24 h` gives `StoredInFuture`; T after `not_after_secs`, and `signed_at_secs` after `T + 24 h`, give `OutsideRecord`; a message sealed with a certificate not valid at its send time, a send time more than 7 days + 24 h before T, and one more than 24 h after T, each give `Message(Refused(…))` with `BadCertificate`, `TooOld`, `FromFuture` (built with `seal_seeded_with` and a matching signed receipt, so only the open check fails); another `interface` and another `method` give `WrongCall`; a message whose certificate names another master than `sender`, with a receipt signed for `sender`, gives `WrongSender`; a valid `delivered` final receipt gives `final_outcome: Some(Delivered)`; a `delivered` receipt for another message hash, and an unsigned `rejected`, give `None` and the proof still passes | `crates/mailbox_format/src/proof/tests.rs` (and `proof/tests/` sub-files if it grows past 400 lines) | OB-6 (unit, transport part) |
-| T8 | Sender-key rule with a `RevocationSet` holding a fresh anchor for the sender master: not listed → `Good`; `retired` with `effective_from` after the send time → `Good`, at or before it → `SenderKeyRetired`; `compromised` with `effective_from` after T → `Good`, at or before T → `SenderKeyCompromised`, also when the send time is before it; the key listed only in **another** master's anchor → `Good`; a stale anchor that does not list the key → `Unknown` | `crates/mailbox_format/src/proof/tests/revocation.rs` | OB-56 |
+| T7 | Deposit proof, a table from one valid proof (built with `seal_seeded_with`, `sign_stored` by a test mailbox key, an `EmptyRevocations` source): the valid proof passes with `sender_key_status: Unknown`; one changed copy each of `plaintext`, `seal_seed`, `destination` (with the receiver changed to match, so step 4 fails), `sender`, `deposit_id`, `ttl_secs` and the stored time, each refused with `NotStored`; a `stored_receipt` that is `delivered`, `expired` or `unknown` gives `NotStored(NotStored)`, and a `stored` with no proof gives `NotStored(Unsigned)`; the receiver's key or mailbox changed gives `NotStored`; `receiver.destination` different gives `WrongDestination`; `proof_version` 2 gives `UnsupportedVersion`; an unknown JSON field fails to parse, and a proof serializes to JSON and reads back equal; a `Plaintext` of exactly `MAX_SEALED_BYTES - SEAL_OVERHEAD` bytes parses and one byte more is refused at parse, and a proof whose plaintext is that large verifies; two signed `stored` receipts over the same facts with different times each verify; T after `now + 24 h` gives `StoredInFuture`; T after `not_after_secs`, and `signed_at_secs` after `T + 24 h`, give `OutsideRecord`; a message sealed with a certificate not valid at its send time, a send time more than 7 days + 24 h before T, and one more than 24 h after T, each give `Message(Refused(…))` with `BadCertificate`, `TooOld`, `FromFuture` (built with `seal_seeded_with` and a matching signed receipt, so only the open check fails); another `interface` and another `method` give `WrongCall`; a message whose certificate names another master than `sender`, with a receipt signed for `sender`, gives `WrongSender`; a valid `delivered` final receipt gives `final_outcome: Some(CheckedFinal { outcome: Delivered, key_status: Unknown })`; a valid signed `rejected` gives `Some(Rejected(code))`; a `delivered` receipt for another message hash, and an unsigned `rejected`, give `None` and the proof still passes | `crates/mailbox_format/src/proof/tests.rs` (and `proof/tests/` sub-files if it grows past 400 lines) | OB-6 (unit, transport part) |
+| T8 | Sender-key rule with a `RevocationSet` holding a fresh anchor for the sender master: not listed → `Good`; `retired` with `effective_from` after the send time → `Good`, at or before it → `SenderKeyRetired`; `compromised` with `effective_from` after T → `Good`, at or before T → `SenderKeyCompromised`, also when the send time is before it; the key listed only in **another** master's anchor → `Good`; a stale anchor that does not list the key → `Unknown`. Final-receipt key rule (D-E2a-9), with the destination master's anchor: a `delivered` receipt by an unlisted key gives `final_outcome.key_status: Good`; by a key in a stale anchor gives `Unknown`; by a `retired` key whose effective time is after the receipt time gives `Good`; by the same key at or after that time gives `None`; by a `compromised` key at any time gives `None`; the proof still passes in every `None` case | `crates/mailbox_format/src/proof/tests/revocation.rs` | OB-56, D-E2a-9 |
 
 No Playwright test and no demo story: nothing a viewer can see changes
 (section 9).
@@ -1053,15 +1179,19 @@ No Playwright test and no demo story: nothing a viewer can see changes
   (point 6).
 - `cargo tree -p syneroym-roym-web --target wasm32-wasip2 -e normal -i
   syneroym-mailbox-format` still prints nothing (point 7).
-- `grep -rnE "\bM08|\bE2a\b|slice|OB-[0-9]|VX-[0-9]"` over the changed `.rs`
-  files prints nothing (comment rule).
+- `python3 .github/scripts/check-planning-refs.py` exits 0 over the changed
+  `.rs` files (comment rule). It is the gate CI runs, and it also finds design
+  ids, task ids and "review round N".
+- The ratchet gates of AGENTS.md ("Mandatory Ratchet Update") pass, and a
+  number that got better is recorded in the same change.
 
 ### 7.3 How E2a avoids the kinds of findings in earlier reviews
 
 - **A caller of a changed signature missed** (E1 P6). D-E2a-6 lists every
   caller of `MailboxStore::open`, `MailboxService::open` and `init_mailbox`,
   and every test that compares a whole `Receipt::Stored`, from a `grep` of the
-  call and of the value, not only of a field name.
+  call and of the value, not only of a field name. The `grep` command is in
+  D-E2a-6, and S0 runs it again.
 - **A constructor that silently gives a weak default** (E1 P3). The store has
   no default signer in production; only the two `#[cfg(test)]` constructors
   make a random one. `MailboxService::open` refuses a key that is not the
@@ -1103,9 +1233,10 @@ for E2a. **Hub.** No Hub change.
 No new row in [deferred-backlog.md](../../deferred-backlog.md). The parts that
 E2a does not build are planned work of this milestone, not deferrals:
 
-- under Q2 (a), OB-55, the record parts of OB-6 and the guest route for step 1
-  go to E4b (and the E3 plan's check of the guest route), written into task.md
-  and the obligations doc's Tasks list in S6;
+- under Q2 (a), OB-55, the record parts of OB-6, the guest route for step 1
+  and the `Countersign` constructor go to E4b (and the E3 plan's check of the
+  guest route), written into task.md and the obligations doc's Tasks list in
+  S6;
 - the router's use of the seeded seal and its kept proofs are E2b (task.md).
 
 No `TODO` or `FIXME` marker is added.
@@ -1125,7 +1256,10 @@ No `TODO` or `FIXME` marker is added.
     check which message was stored (`DepositProof` in `mailbox_format`); and
     that today no sender seals from a seed or keeps proofs (the router does
     from E2b). Do not cite the change doc or slice ids (living-doc rule).
-  - The `receipts` store bullet (line 2147) stays true; no change.
+  - The `receipts` store bullet
+    ([line 2130](../../../system-architecture.md#L2130)) stays true; no change.
+    Read lines 2107-2160 once for any sentence that calls the `stored` receipt
+    unsigned; there is none today.
 - **`docs/system-requirements-spec.md`**, the Service Mailbox line (1102): add
   one sentence: "The mailbox signs each `stored` receipt with its node key, so
   a sender can show a third party when its message was stored."
@@ -1135,11 +1269,16 @@ No `TODO` or `FIXME` marker is added.
   the obligations doc's Terms when E5 adds that doc's terms.
 - **`AGENTS.md`**: no change.
 - **Traceability matrix**: no change; E5 audits the OB rows.
-- **Change docs**: the edits of S6. The obligations doc stays `draft`; its
-  `living-docs-touched` and `demo` lists are filled at E5.
+- **Change docs**: the edits of S6. Both change docs stay `draft`. The
+  obligations doc's `living-docs-touched` list already names the two living
+  docs E2a changes; confirm it keeps them. Its `demo` list gains one line for
+  E2a: `- none: no screen, command or working path a viewer can see changes
+  (the mailbox signs a receipt that no screen shows)`. The mailbox doc gets the
+  pointer row.
 - **Demo close-out:** none. No screen, command or working path a viewer can see
   changes; the `deposit` answer gains a field that no screen shows. task.md
-  says the same ("Demo: none").
+  says the same ("Demo: none"), and the obligations doc's new `demo` line says
+  it too.
 
 ## 10. Exit criteria
 
@@ -1163,7 +1302,9 @@ No `TODO` or `FIXME` marker is added.
 - No WIT, no host function, no `invocation.delivery()` (E2b).
 - Under Q2 (a): no check of the receiver's service record or of `binding`
   (step 1), no record rows (steps 5 and 6, OB-55), no 24-hour rule, and no
-  `Countersign` built from a deposit proof (point 8). All E4b.
+  `Countersign` built from a deposit proof (point 8). All E4b. The constructor
+  is a second one in `signed_record`, because the fields are private, and E4b
+  reports the component sizes.
 - No change to the mailbox's limits, eviction, sweep, receipt cap or error
   codes.
 - No Roym change, no component size change, no Hub change.
