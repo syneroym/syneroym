@@ -11,12 +11,13 @@ use std::{
 };
 
 use syneroym_app_host::{
-    AppInvocation, AppProxy, AppSigning,
+    AppInvocation, AppProxy, AppRevocations, AppSigning,
     types::{
         data_layer::{DataLayerError, QueryOptions, QueryResult},
         events::{Event, EventsError, ReadResult},
         invocation::CallerOrigin,
         proxy::{CallOptions, CallRequest, CallTarget, ProxyError},
+        revocations::{AnchorRevocations, RevocationReadError},
         signing::{Principal, RecordDraft, SigningError, SigningIdentity},
     },
 };
@@ -78,6 +79,7 @@ pub struct TestHostInner {
     pub(crate) call_handlers: Mutex<HashMap<(String, String), CallHandler>>,
     pub(crate) sent_cards: Mutex<Vec<String>>,
     pub(crate) salt_seed: Mutex<u64>,
+    pub(crate) anchors: Mutex<HashMap<String, Result<AnchorRevocations, RevocationReadError>>>,
     pub(crate) salt_counter: AtomicU64,
     pub(crate) events: Mutex<Vec<Event>>,
     pub(crate) read_events_override: Mutex<Option<Result<ReadResult, EventsError>>>,
@@ -159,6 +161,14 @@ impl TestHost {
         F: Fn(RecordDraft, Principal, u64) -> Result<String, SigningError> + Send + Sync + 'static,
     {
         *self.record_signer.lock().unwrap() = Some(Box::new(f));
+    }
+
+    pub fn set_anchor(
+        &self,
+        master: impl Into<String>,
+        result: Result<AnchorRevocations, RevocationReadError>,
+    ) {
+        self.anchors.lock().unwrap().insert(master.into(), result);
     }
 
     pub fn set_now(&self, secs: u64) {
@@ -295,6 +305,17 @@ impl TestHost {
 impl AppInvocation for TestHost {
     async fn caller(&self) -> CallerOrigin {
         self.caller_origin.lock().unwrap().clone().unwrap_or(CallerOrigin::Internal)
+    }
+}
+
+impl AppRevocations for TestHost {
+    async fn revoked_keys(&self, master: String) -> Result<AnchorRevocations, RevocationReadError> {
+        self.anchors
+            .lock()
+            .unwrap()
+            .get(&master)
+            .cloned()
+            .unwrap_or(Err(RevocationReadError::Unavailable))
     }
 }
 

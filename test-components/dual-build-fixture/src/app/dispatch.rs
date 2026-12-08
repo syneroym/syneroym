@@ -518,6 +518,10 @@ pub(super) async fn dispatch<H: AppHost>(
             let salts = host.fresh_salts(count).await.map_err(fmt_err)?;
             Ok(json!({ "salts": salts }))
         }
+        Request::RevokedKeys { master } => match host.revoked_keys(master).await {
+            Ok(anchor) => Ok(json!({ "anchor": anchor })),
+            Err(e) => Ok(json!({ "err": e })),
+        },
         Request::VerifyRecord { signed_json, now_secs } => {
             let env: Envelope = serde_json::from_str(&signed_json).map_err(fmt_err)?;
             let check_now = now_secs.unwrap_or(env.issued_at_secs);

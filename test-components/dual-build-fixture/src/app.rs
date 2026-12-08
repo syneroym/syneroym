@@ -251,6 +251,9 @@ pub enum Request {
     FreshSalts {
         count: u32,
     },
+    RevokedKeys {
+        master: String,
+    },
     VerifyRecord {
         signed_json: String,
         #[serde(alias = "now_secs")]

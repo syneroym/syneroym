@@ -165,6 +165,10 @@ impl NativeHostFactory {
         let _ = self.record_signer.set(signer);
     }
 
+    pub fn record_signer(&self) -> Option<&Arc<NodeRecordSigner>> {
+        self.record_signer.get()
+    }
+
     /// Sets the app's inbound message entry point. Panics if called twice --
     /// the app and the factory are constructed in a fixed order, exactly as
     /// `ControlPlaneService.service_proxy` is.

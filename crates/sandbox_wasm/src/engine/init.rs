@@ -408,6 +408,7 @@ impl AppSandboxEngine {
         websocket::add_to_linker::<_, HasSelf<HostState>>(&mut linker, |state| state)?;
         conversation::add_to_linker::<_, HasSelf<HostState>>(&mut linker, |state| state)?;
         signing::add_to_linker::<_, HasSelf<HostState>>(&mut linker, |state| state)?;
+        revocations::add_to_linker::<_, HasSelf<HostState>>(&mut linker, |state| state)?;
         invocation::add_to_linker::<_, HasSelf<HostState>>(&mut linker, |state| state)?;
         events::add_to_linker::<_, HasSelf<HostState>>(&mut linker, |state| state)?;
         translation::add_to_linker::<_, HasSelf<HostState>>(&mut linker, |state| state)?;

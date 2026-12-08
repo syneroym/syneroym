@@ -48,6 +48,7 @@ use wasmtime::component::Resource;
 
 use crate::{convert, factory::NativeHostFactory};
 
+mod revocations;
 mod translation;
 
 /// One invocation's handle to the host. A cheap `Arc` newtype, so a blob
