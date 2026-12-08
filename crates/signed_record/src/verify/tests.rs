@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use serde_json::json;
 use syneroym_identity::{
     Identity,
@@ -245,8 +247,8 @@ fn a_record_dated_at_or_after_the_certificate_expires_is_refused() {
 }
 
 struct CleanRevocationSource {
-    clean_dids: std::collections::BTreeSet<String>,
-    clean_records: std::collections::BTreeSet<String>,
+    clean_dids: BTreeSet<String>,
+    clean_records: BTreeSet<String>,
 }
 
 impl RevocationSource for CleanRevocationSource {
@@ -349,10 +351,8 @@ fn a_known_clean_did_and_record_verify_as_good_with_good_revocation_status() {
     let env = sign_env(&key, sample_draft(), issuer.clone(), None, 1000);
     let rec_id = env.record_id().unwrap();
 
-    let mut src = CleanRevocationSource {
-        clean_dids: std::collections::BTreeSet::new(),
-        clean_records: std::collections::BTreeSet::new(),
-    };
+    let mut src =
+        CleanRevocationSource { clean_dids: BTreeSet::new(), clean_records: BTreeSet::new() };
     src.clean_dids.insert(issuer);
     src.clean_records.insert(rec_id);
 

@@ -11,6 +11,7 @@ living-docs-touched:
 demo:
   - crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts
   - crates/substrate/tests/e2e/demo/70-roym-shop.spec.ts
+  - none: the revocation change adds a new option on `roymctl identity revoke-key`; no screen or demo story changes.
 ---
 # Roym Value Exchange
 
@@ -171,7 +172,7 @@ These are overview criteria. Each module change document refines them into tests
 | VX-19 | A participant can set a private limit per issuer. A quote that would go over it shows a warning. It does not block. | |
 | VX-20 | Two parties who hold each other's EEPs in the same currency can cancel them against each other in one bilateral step. | |
 | VX-21 | An EEP still verifies after the delegated key that signed it has expired. | |
-| VX-22 | A record signed before a revocation's effective time stays valid. After a key compromise, it stays valid only when another party countersigned or acknowledged it before that time. | |
+| VX-22 | A record signed before a revocation's effective time stays valid. After a key compromise, it stays valid only when another party countersigned or acknowledged it before that time. | Rule built and unit-tested in `crates/signed_record/src/revocation/tests.rs` (a `retired` key keeps what it signed before its effective time; a `compromised` key needs a countersign by another identity dated before it). No Roym service passes a revocation source until `obligation`; the EEP records that use the rule are [roym-obligations](../roym-obligations/change.md) OB-4, OB-28 and OB-49. |
 | VX-23 | After a known restore, a holder's version that the issuer signed after the backup time brings the issuer up to date. A version dated before the backup time is not accepted this way. | |
 | VX-24 | If an issuer reissues from stale state, the two issuer-signed EEPs with the same id and version are proof against the issuer, and both holders keep a valid claim. | |
 | VX-50 | Every EEP shows the standard earnest-effort sentence of its record version. No EEP carries a text of its own that changes the promise. | |
