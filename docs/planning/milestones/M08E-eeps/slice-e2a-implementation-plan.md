@@ -124,9 +124,9 @@ same seed, key and plaintext always give the same bytes. It adds
 plaintext. And it adds the deposit proof and its check: re-seal, check the
 mailbox signature, run the open check at the stored time, check the call, check
 the sender key against revocations (the E1 time rule), and check a `delivered`
-receipt and its signing key if the proof has one. Everything new is in `mailbox_format` and is pure,
-so it also builds for `wasm32-wasip2`. The router does not use the seed yet;
-E2b does. No WIT, no router change, no Roym change.
+receipt and its signing key if the proof has one. Everything new is in
+`mailbox_format` and is pure, so it also builds for `wasm32-wasip2`. The router
+does not use the seed yet; E2b does. No WIT, no router change, no Roym change.
 
 ## How this is shown to an end user
 
@@ -364,11 +364,8 @@ The signed receipt and the deposit proof are designed in
 The implementer adds these rows to its `## Deviations`, under a new heading
 "Different from the design (E2a)", in step S6:
 
-- The mailbox signs with its node key, and `MailboxProof` has only a signature
-  (Q1).
 - The proof on `Receipt::Stored` is optional on the wire, so a mailbox that
   does not sign is read as today (point 2).
-- `hpke`'s re-export of `rand_core` is used, with no direct dependency (Q3).
 - The generic `DepositProof` in `mailbox_format` has no `binding` field. The
   caller verifies the receiver record (step 1) and passes its facts; steps 1
   (record and binding), 5 (the JSON method and R's place) and 6 are built with
@@ -380,8 +377,9 @@ The implementer adds these rows to its `## Deviations`, under a new heading
   using the record's signed time minus the clock allowance (D-E2a-7).
 - The proof checks the signing key of a final receipt against the receiver
   master's anchor (D-E2a-9), and keeps a `delivered` receipt whose key was
-  retired after the receipt time. change.md:676 asks only for `verify_signed`.
-  `CheckedFinal` carries the status, so E4b can show "revocation not checked".
+  retired only after the receipt time. change.md:676 asks only for
+  `verify_signed`. `CheckedFinal` carries the status, so E4b can show
+  "revocation not checked".
 - The statement signs the sender, so OB-5's row now names it and says
   `verify_stored` refuses another sender. change.md:613 already had it; the row
   was shorter than the statement (P6).
@@ -1106,7 +1104,8 @@ after each step (the branch is not `main`), with a Conventional Commits subject.
   - the "Different from the design (E2a)" rows of section 2.3, including the
     final-receipt key rule (D-E2a-9), the OB-5 sender correction and the
     `Countersign` move;
-  - change.md:629 states the choice of Q1;
+  - change.md:629 and :639 already state Q1's and Q3's choices: confirm they
+    match the code (the node key signs; `hpke::rand_core`);
   - the Facts rows at change.md:211 and :213 (point 9);
   - OB-5's text gains `sender` in the signed list and "another sender" in the
     refusals, and its test cell names its test files;
