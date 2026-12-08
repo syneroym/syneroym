@@ -32,6 +32,7 @@ use types::{
     invocation::CallerOrigin,
     messaging::MessagingError,
     proxy::{CallOptions, CallRequest, CallTarget, ProxyError},
+    revocations::{AnchorRevocations, RevocationReadError},
     signing::{Principal, RecordDraft, SigningError, SigningIdentity},
     translation::{Detected, Translated, TranslationError},
     vault::VaultError,
@@ -47,6 +48,7 @@ pub trait AppHost:
     + AppAppConfig
     + AppVault
     + AppSigning
+    + AppRevocations
     + AppInvocation
     + AppWebSocket
     + AppEvents
@@ -64,6 +66,7 @@ impl<T> AppHost for T where
         + AppAppConfig
         + AppVault
         + AppSigning
+        + AppRevocations
         + AppInvocation
         + AppWebSocket
         + AppEvents
@@ -132,6 +135,14 @@ pub trait AppSigning {
     fn signing_identity(
         &self,
     ) -> impl Future<Output = Result<SigningIdentity, SigningError>> + Send;
+}
+
+/// Mirrors `syneroym:signing/revocations@0.1.0`.
+pub trait AppRevocations {
+    fn revoked_keys(
+        &self,
+        master: String,
+    ) -> impl Future<Output = Result<AnchorRevocations, RevocationReadError>> + Send;
 }
 
 /// Mirrors `syneroym:invocation/invocation@0.1.0`. One function, and the

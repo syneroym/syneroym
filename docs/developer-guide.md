@@ -991,9 +991,9 @@ roymctl --substrate <supervisor-node-did> supervisor revoke-instance \
 ```
 
 Two writes in one action, because either alone is not a revocation. First
-the member master's anchor gains that member's derived instance DID in its
-`revoked_keys` list, so every handshake presenting that key fails from then
-on. Second, the placement is recorded revoked locally, so **nothing
+the member master's anchor gains that member's derived instance DID as a
+`retired` entry, effective now, so every handshake presenting that key fails
+from then on. Second, the placement is recorded revoked locally, so **nothing
 re-certifies it on any write path — the resident loop's renewal, `submit`,
 and `force-reconcile` alike**. Without the second half, the very next
 ordinary resubmit would silently mint a fresh certificate and reinstate the
@@ -2258,9 +2258,15 @@ To generate a Master Identity and delegate access to a Temporary Identity:
    roymctl identity revoke-key \
      --master master-key \
      --key <TEMP_DID> \
+     --reason compromised \
+     --effective-from 2026-12-01T09:00:00Z \
      --registry-url http://localhost:7961
    ```
-   Revokes `<TEMP_DID>` on the master anchor in the registry and publishes the updated anchor to the DHT (`sync_dht: true`). Inbound streams signed by this key are subsequently refused with error `-32097` (`Unauthenticated`).
+   `--reason` is required. Use `retired` when the key was taken out of use, for example when a device was replaced, and `compromised` when someone else may have it. A `compromised` key needs `--effective-from`: the earliest time it may have been misused, as RFC 3339 or Unix seconds. For `retired`, the time defaults to now. The command adds the entry to the master anchor in the registry and publishes the updated anchor to the DHT (`sync_dht: true`). Inbound streams signed by this key are refused with error `-32097` (`Unauthenticated`) at once. A record that the key signed before the effective time keeps verifying for a `retired` entry. For a `compromised` entry, a record verifies only with a countersign by another identity dated before that time.
+
+   Revoking a node's record-signing key as `retired` or `compromised` stops that node from signing Roym records for that owner and service. The key is derived from the node identity and the (owner, service) pair, so the node needs a new identity before it can sign again.
+
+   An anchor in the old string form does not parse after this change. A live-key reader then fails closed, as for a missing anchor, and `roymctl identity publish-anchor` stops instead of overwriting it with an empty list. The community registry keeps anchors in memory only, so a registry restart clears the old form; each master then publishes again.
 
 > **A member master's instance certificate is a separate flow:**
 > `roymctl identity certify-instance --master <name> --substrate <did>`

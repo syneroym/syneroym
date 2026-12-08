@@ -18,6 +18,7 @@ use serde_json::Value;
 use syneroym_app_host::types::http::FrameKind as AppFrameKind;
 use syneroym_app_orchestration::{AppInstanceId, LogicalResolver, LogicalServiceName, TopologyKey};
 use syneroym_core::{
+    dht_registry::AnchorRevocations,
     event_bus::EventBus,
     local_registry::SubstrateEndpoint,
     record_signer::{
@@ -68,9 +69,16 @@ use syneroym_wit_interfaces::{
     invocation_host::syneroym::invocation::invocation::{
         self as invocation, CallerOrigin as WitCallerOrigin,
     },
-    signing_host::syneroym::signing::signing::{
-        self, Principal as WitPrincipal, RecordDraft as WitRecordDraft,
-        SigningError as WitSigningError, SigningIdentity as WitSigningIdentity,
+    signing_host::syneroym::signing::{
+        revocations::{
+            self as wit_revocations, AnchorRevocations as WitAnchorRevocations,
+            ReadError as WitRevocationReadError, RevocationReason as WitRevocationReason,
+            RevokedKey as WitRevokedKey,
+        },
+        signing::{
+            self, Principal as WitPrincipal, RecordDraft as WitRecordDraft,
+            SigningError as WitSigningError, SigningIdentity as WitSigningIdentity,
+        },
     },
 };
 use tracing::error;
@@ -649,6 +657,7 @@ pub(crate) use capabilities_call_all::WaitCredit;
 mod capabilities_events;
 mod capabilities_messaging;
 mod capabilities_proxy;
+mod capabilities_revocations;
 #[cfg(test)]
 use capabilities_proxy::MAX_IDEMPOTENCY_KEY_BYTES;
 mod capabilities_services;

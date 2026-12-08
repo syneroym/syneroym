@@ -7,7 +7,7 @@ use syneroym_core::{
     config::{AccessControl, ServiceRegistryRole, SubstrateConfig},
     dht_registry::{
         EndpointInfo, EndpointMechanism, EndpointType, MASTER_ANCHOR_SCHEMA_V1,
-        MasterAnchorPayload, RegistryClient,
+        MasterAnchorPayload, MasterAnchorResolver, RegistryClient, RevocationReason, RevokedKey,
     },
     endpoint_publisher::EndpointPublisher,
     util,
@@ -15,6 +15,10 @@ use syneroym_core::{
 use syneroym_identity::{Identity, substrate};
 
 use super::*;
+
+fn revoked_key(key: &str) -> RevokedKey {
+    RevokedKey::new(key.to_string(), 0, 0, RevocationReason::Retired).unwrap()
+}
 
 fn create_signed_info(identity: &Identity, info: EndpointInfo) -> SignedEndpointInfo {
     info.sign(identity).unwrap()
@@ -73,7 +77,7 @@ async fn test_master_anchor_register_and_lookup() {
     let _temp_identity = Identity::generate().unwrap();
 
     let payload = MasterAnchorPayload {
-        revoked_keys: vec!["did:key:revoked".to_string()],
+        revoked_keys: vec![revoked_key("did:key:revoked")],
         timestamp: 1690000000,
         ..Default::default()
     };
@@ -355,7 +359,7 @@ async fn refreshing_a_master_anchor_keeps_its_revocations_and_its_revoke_list_re
     client
         .publish_master_anchor(
             &master_did,
-            vec!["did:key:zRevoked".to_string()],
+            vec![revoked_key("did:key:zRevoked")],
             Some("https://revocations.example/list".to_string()),
             &master,
             true,
@@ -366,7 +370,7 @@ async fn refreshing_a_master_anchor_keeps_its_revocations_and_its_revoke_list_re
     client.refresh_master_anchor(&master).await.unwrap();
 
     let refreshed = client.resolve_master_anchor(&master_did, None).await.unwrap();
-    assert_eq!(refreshed.revoked_keys, vec!["did:key:zRevoked".to_string()]);
+    assert_eq!(refreshed.revoked_keys, vec![revoked_key("did:key:zRevoked")]);
     assert_eq!(
         refreshed.revoke_list_registry,
         Some("https://revocations.example/list".to_string())
@@ -383,7 +387,12 @@ async fn refreshing_a_stale_master_anchor_keeps_its_revocations() {
     // Seed the registry directly with a backdated, but genuinely signed,
     // anchor -- the common case a late operator hits.
     let stale_payload = MasterAnchorPayload {
-        revoked_keys: vec!["did:key:zRevoked".to_string()],
+        revoked_keys: vec![RevokedKey {
+            key: "did:key:zRevoked".to_string(),
+            revoked_at_secs: 1_000,
+            effective_from_secs: 2_000,
+            reason: RevocationReason::Compromised,
+        }],
         ..Default::default()
     };
     let stale_signed = sign_backdated(stale_payload, &master, 25);
@@ -392,7 +401,7 @@ async fn refreshing_a_stale_master_anchor_keeps_its_revocations() {
     client.refresh_master_anchor(&master).await.unwrap();
 
     let refreshed = client.resolve_master_anchor(&master_did, None).await.unwrap();
-    assert_eq!(refreshed.revoked_keys, vec!["did:key:zRevoked".to_string()]);
+    assert_eq!(refreshed.revoked_keys[0].effective_from_secs, 1_000);
 }
 
 #[tokio::test]
@@ -657,4 +666,23 @@ fn sign_backdated(
     let signed_packet = SignedPacket::new(&keypair, &records, timestamp).unwrap();
     let pkarr_packet_hex = hex::encode(signed_packet.to_relay_payload());
     SignedMasterAnchor { master_id, payload, pkarr_packet_hex }
+}
+
+#[tokio::test]
+async fn an_any_age_read_returns_a_stale_but_authentic_anchor() {
+    let (registry, url) = spawn_registry().await;
+    let client = RegistryClient::new(false, Some(url));
+    let master = Identity::generate().unwrap();
+    let master_did = substrate::derive_did_key(&master.public_key());
+
+    let stale_payload = MasterAnchorPayload {
+        revoked_keys: vec![revoked_key("did:key:zRevoked")],
+        ..Default::default()
+    };
+    let stale_signed = sign_backdated(stale_payload, &master, 25);
+    registry.state.master_anchors.insert(master_did.clone(), (stale_signed, Instant::now()));
+
+    let any_age = client.resolve_master_anchor_any_age(&master_did).await.unwrap();
+    assert_eq!(any_age.revoked_keys, vec![revoked_key("did:key:zRevoked")]);
+    assert!(client.resolve_master_anchor(&master_did, None).await.is_err());
 }

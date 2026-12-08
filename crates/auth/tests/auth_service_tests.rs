@@ -8,7 +8,10 @@ use syneroym_auth::{
     AUTH_METHOD_DELEGATED_KEY, AUTH_METHOD_LOCAL, AuthService, DelegatedKeyLoginParams,
     SessionToken,
 };
-use syneroym_core::protocol_utils::gateway_session_assertion;
+use syneroym_core::{
+    dht_registry::{RevocationReason, RevokedKey},
+    protocol_utils::gateway_session_assertion,
+};
 use syneroym_identity::{
     DelegationCertificate, Identity,
     delegation::{SCOPE_ROUTING, SCOPE_SERVICE_INSTANCE, SCOPE_SESSION_AUTH},
@@ -123,8 +126,18 @@ async fn delegated_key_login_flow_and_refusals() {
     assert_eq!(err.1, "invalid delegation certificate");
 
     // 7. Revoked key refused
-    let rev_resolver =
-        Arc::new(MockAnchorResolver { resolvable: true, revoked: vec![temp_did.clone()] });
+    let rev_resolver = Arc::new(MockAnchorResolver {
+        resolvable: true,
+        revoked: vec![
+            RevokedKey::new(
+                temp_did.clone(),
+                9_999_999_999,
+                9_999_999_999,
+                RevocationReason::Retired,
+            )
+            .unwrap(),
+        ],
+    });
     let auth_id_rev = Identity::generate().unwrap();
     let rev_service = AuthService::new(auth_id_rev, node_did.clone(), 3600, 60, None, rev_resolver);
     let ch3 = rev_service.issue_challenge(None);
@@ -136,6 +149,37 @@ async fn delegated_key_login_flow_and_refusals() {
             delegation: delegation.clone(),
             nonce: ch3.nonce,
             signature: sig3,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(err.0, 401);
+    assert_eq!(err.1, "delegated key is in master revoked_keys list");
+
+    // 7b. The same key, listed by its hex public key, is refused too.
+    let hex_resolver = Arc::new(MockAnchorResolver {
+        resolvable: true,
+        revoked: vec![
+            RevokedKey::new(
+                hex::encode(temp_id.public_key().as_bytes()),
+                9_999_999_999,
+                9_999_999_999,
+                RevocationReason::Compromised,
+            )
+            .unwrap(),
+        ],
+    });
+    let auth_id_hex = Identity::generate().unwrap();
+    let hex_service = AuthService::new(auth_id_hex, node_did.clone(), 3600, 60, None, hex_resolver);
+    let ch_hex = hex_service.issue_challenge(None);
+    let sig_hex = temp_id
+        .sign_json(&gateway_session_assertion(&node_did, &ch_hex.nonce, &master_did))
+        .unwrap();
+    let err = hex_service
+        .login_delegated_key(&DelegatedKeyLoginParams {
+            temp_did: temp_did.clone(),
+            delegation: delegation.clone(),
+            nonce: ch_hex.nonce,
+            signature: sig_hex,
         })
         .await
         .unwrap_err();

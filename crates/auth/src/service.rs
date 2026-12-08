@@ -289,9 +289,7 @@ impl AuthService {
         let temp_pubkey_res = substrate::resolve_did_key(&params.temp_did);
         let temp_pubkey_hex =
             temp_pubkey_res.as_ref().map(|pk| hex::encode(pk.as_bytes())).unwrap_or_default();
-        if master_anchor.revoked_keys.contains(&params.temp_did)
-            || master_anchor.revoked_keys.contains(&temp_pubkey_hex)
-        {
+        if master_anchor.lists_key(&params.temp_did) || master_anchor.lists_key(&temp_pubkey_hex) {
             return Err((401, "delegated key is in master revoked_keys list"));
         }
 

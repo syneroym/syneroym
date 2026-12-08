@@ -9,7 +9,7 @@
 
 use std::{
     sync::{
-        Arc,
+        Arc, OnceLock,
         atomic::{AtomicU64, Ordering},
     },
     time::{SystemTime, UNIX_EPOCH},
@@ -22,7 +22,7 @@ use syneroym_identity::{
 };
 use syneroym_signed_record::{DraftError, Envelope, RecordDraft, disclosure};
 
-use crate::local_registry::EndpointRegistry;
+use crate::{dht_registry::RevocationReader, local_registry::EndpointRegistry};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SigningPrincipal {
@@ -74,6 +74,7 @@ pub struct NodeRecordSigner {
     clock: RecordClock,
     salts: RecordSalts,
     salt_counter: AtomicU64,
+    revocations: OnceLock<Arc<RevocationReader>>,
 }
 
 impl NodeRecordSigner {
@@ -84,6 +85,7 @@ impl NodeRecordSigner {
             clock: RecordClock::System,
             salts: RecordSalts::System,
             salt_counter: AtomicU64::new(0),
+            revocations: OnceLock::new(),
         })
     }
 
@@ -93,7 +95,24 @@ impl NodeRecordSigner {
         clock: RecordClock,
         salts: RecordSalts,
     ) -> Arc<Self> {
-        Arc::new(Self { node_identity, registry, clock, salts, salt_counter: AtomicU64::new(0) })
+        Arc::new(Self {
+            node_identity,
+            registry,
+            clock,
+            salts,
+            salt_counter: AtomicU64::new(0),
+            revocations: OnceLock::new(),
+        })
+    }
+
+    /// Sets the reader a guest uses to read a master's revoked keys. Set
+    /// once, after the node's registry client exists.
+    pub fn set_revocation_reader(&self, reader: Arc<RevocationReader>) {
+        let _ = self.revocations.set(reader);
+    }
+
+    pub fn revocation_reader(&self) -> Option<&Arc<RevocationReader>> {
+        self.revocations.get()
     }
 
     fn service_identity(&self, service_id: &str) -> Result<(Identity, String), SigningError> {

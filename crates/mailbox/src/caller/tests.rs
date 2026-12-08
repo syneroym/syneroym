@@ -1,3 +1,4 @@
+use syneroym_core::dht_registry::{RevocationReason, RevokedKey};
 use syneroym_identity::{DelegationCertificate, Identity, delegation::SCOPE_ROUTING};
 use syneroym_rpc::{AuthLevel, CallerContext, CallerProof, SessionContext};
 
@@ -148,7 +149,16 @@ async fn revoked_instance_key_is_refused() {
     let instance = member.instance();
     let anchors = Anchors::new();
     anchors.publish(&member.service_id());
-    anchors.revoke(&member.service_id(), &instance.instance_did);
+    anchors.revoke_entry(
+        &member.service_id(),
+        RevokedKey::new(
+            instance.instance_did.clone(),
+            9_999_999_999,
+            9_999_999_999,
+            RevocationReason::Retired,
+        )
+        .unwrap(),
+    );
     assert!(matches!(
         check_not_revoked(&anchors, &instance).await.unwrap_err(),
         MailboxError::NotAnInstance(_)

@@ -1,3 +1,5 @@
+use syneroym_core::dht_registry::Revocation;
+
 use super::*;
 
 impl SupervisorService {
@@ -192,7 +194,7 @@ impl SupervisorService {
                 .await
                 .map_err(|e| e.to_string())?;
         writer
-            .revoke_instance(&master, instance_did)
+            .revoke_instance(&master, instance_did, &Revocation::retired_now())
             .await
             .map_err(|e| format!("failed to publish the revocation: {e}"))?;
 

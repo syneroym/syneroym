@@ -2,35 +2,24 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-use syneroym_core::{dht_registry::MasterAnchorPayload, storage::MockStorage};
+use syneroym_core::{
+    dht_registry::{MasterAnchorPayload, RevocationReason, RevokedKey},
+    storage::MockStorage,
+};
 use syneroym_identity::{Identity, substrate::derive_did_key};
 use tokio::io::{AsyncWriteExt, duplex};
 
 use super::*;
 use crate::handshake::HandshakeVerifier;
 
+mod resolver;
+
+use resolver::{MockResolver, revoked_key};
+
 /// A fresh, empty `EndpointRegistry` for tests that don't exercise
 /// owner-rooted trust (every other test in this module).
 fn empty_registry() -> EndpointRegistry {
     EndpointRegistry::new_mock(Arc::new(MockStorage::new()))
-}
-
-/// A `MasterAnchorResolver` double whose `revoked_keys` are configured
-/// per-issuer, mirroring `handshake.rs`'s own test `MockResolver`.
-#[derive(Debug)]
-struct MockResolver {
-    revoked: HashMap<String, Vec<String>>,
-}
-
-#[async_trait::async_trait]
-impl MasterAnchorResolver for MockResolver {
-    async fn resolve_master_anchor(
-        &self,
-        master_id: &str,
-    ) -> Result<MasterAnchorPayload, anyhow::Error> {
-        let revoked_keys = self.revoked.get(master_id).cloned().unwrap_or_default();
-        Ok(MasterAnchorPayload { revoked_keys, ..Default::default() })
-    }
 }
 
 fn ucan_preamble(token: CapabilityToken) -> RoutePreamble {
@@ -352,7 +341,7 @@ async fn build_caller_rejects_a_revoked_chain() {
     let preamble = ucan_preamble(token);
     let id = VerifiedIdentity { master_did: client_did.clone(), temporary_did: client_did };
     let resolver = MockResolver {
-        revoked: HashMap::from([(admin_root.clone(), vec![id.master_did.clone()])]),
+        revoked: HashMap::from([(admin_root.clone(), vec![revoked_key(&id.master_did)])]),
     };
 
     let caller = build_caller(
@@ -990,7 +979,7 @@ async fn owner_rooted_chain_is_rejected_when_revoked() {
     let preamble = ucan_preamble(token);
     let id = VerifiedIdentity { master_did: client_did.clone(), temporary_did: client_did };
     let resolver =
-        MockResolver { revoked: HashMap::from([(owner_did, vec![id.master_did.clone()])]) };
+        MockResolver { revoked: HashMap::from([(owner_did, vec![revoked_key(&id.master_did)])]) };
 
     // An unrelated admin_root, distinct from `client` -- an owned
     // substrate on which this caller is not the owner, so no node-wide

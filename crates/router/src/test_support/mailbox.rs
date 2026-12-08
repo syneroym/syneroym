@@ -9,7 +9,8 @@ use std::sync::{
 use serde_json::Value;
 use syneroym_core::{
     dht_registry::{
-        EndpointInfo, EndpointMailbox, EndpointType, MasterAnchorPayload, SignedEndpointInfo,
+        EndpointInfo, EndpointMailbox, EndpointType, MasterAnchorPayload, RevokedKey,
+        SignedEndpointInfo,
     },
     mailbox::AckOutcome,
 };
@@ -30,7 +31,7 @@ use crate::{MasterAnchorResolver, handshake::now_secs};
 /// a test says so.
 #[derive(Debug, Default)]
 pub(crate) struct TestAnchors {
-    pub(crate) revoked: Mutex<Vec<String>>,
+    pub(crate) revoked: Mutex<Vec<RevokedKey>>,
     pub(crate) unreadable: AtomicBool,
     /// How many anchors were asked for.
     pub(crate) lookups: AtomicUsize,

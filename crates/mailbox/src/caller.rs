@@ -102,7 +102,7 @@ pub(crate) async fn check_not_revoked(
         }
     };
 
-    if anchor.revoked_keys.contains(&who.instance_did) {
+    if anchor.lists_key(&who.instance_did) {
         return Err(MailboxError::NotAnInstance("the instance key is revoked".to_string()));
     }
 

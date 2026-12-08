@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use syneroym_core::{
     dht_registry::{
         EndpointInfo, EndpointMailbox, EndpointType, MasterAnchorPayload, MasterAnchorResolver,
-        SignedEndpointInfo,
+        RevocationReason, RevokedKey, SignedEndpointInfo,
     },
     host_identity::HostIdentity,
     mailbox::QueueLimits,
@@ -139,13 +139,20 @@ impl Anchors {
     }
 
     pub(crate) fn revoke(&self, master_did: &str, key_did: &str) {
+        self.revoke_entry(
+            master_did,
+            RevokedKey::new(key_did.to_string(), 0, 0, RevocationReason::Retired).unwrap(),
+        );
+    }
+
+    pub(crate) fn revoke_entry(&self, master_did: &str, entry: RevokedKey) {
         let mut map = self.anchors.lock().unwrap();
         let payload = map.entry(master_did.to_string()).or_insert_with(|| MasterAnchorPayload {
             revoked_keys: Vec::new(),
             ..Default::default()
         });
-        if !payload.revoked_keys.contains(&key_did.to_string()) {
-            payload.revoked_keys.push(key_did.to_string());
+        if !payload.lists_key(&entry.key) {
+            payload.revoked_keys.push(entry);
         }
     }
 

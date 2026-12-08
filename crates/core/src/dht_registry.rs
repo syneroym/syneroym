@@ -6,6 +6,7 @@
 pub mod client;
 pub mod master_anchor;
 pub mod revocation;
+pub mod revocation_reader;
 pub mod types;
 
 #[cfg(test)]
@@ -29,6 +30,8 @@ pub(crate) use pkarr::{
     },
 };
 pub use revocation::chain_edges_not_revoked;
+pub use revocation_reader::{ReadError, RevocationReader};
 #[cfg(test)]
 pub(crate) use syneroym_identity::substrate;
+pub use syneroym_signed_record::{AnchorRevocations, RevocationReason, RevokedKey};
 pub use types::*;

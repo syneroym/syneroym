@@ -1,7 +1,7 @@
 crates/app_host_native/tests/dual_build_parity/helpers.rs 824
 crates/app_orchestration/src/resolver/tests.rs 881
 crates/app_supervisor/src/service/tests/bindings.rs 996
-crates/app_supervisor/src/service/tests/helpers.rs 1100
+crates/app_supervisor/src/service/tests/helpers.rs 1069
 crates/app_supervisor/src/service/tests/resident_loop.rs 961
 crates/app_supervisor/src/service/tests/schedules.rs 802
 crates/app_supervisor/src/service/tests/verbs.rs 988
@@ -14,7 +14,7 @@ crates/control_plane/src/service/tests.rs 1306
 crates/data_db/src/sqlite/tests.rs 881
 crates/data_db/src/tests_crud.rs 818
 crates/data_db/src/tests_fdae.rs 1787
-crates/router/src/route_handler/io/tests.rs 1115
+crates/router/src/route_handler/io/tests.rs 1104
 crates/router/tests/proxy_dispatch.rs 979
 crates/roym_web/tests/dual_build_parity/directory.rs 981
 crates/roym_web/tests/dual_build_parity/helpers.rs 1177

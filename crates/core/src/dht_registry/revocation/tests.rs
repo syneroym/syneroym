@@ -4,20 +4,31 @@ use std::{
 };
 
 use super::*;
-use crate::dht_registry::MasterAnchorPayload;
+use crate::dht_registry::{MasterAnchorPayload, RevocationReason, RevokedKey};
 
 /// Answers from a fixed table of revoked keys; an issuer that is not in
 /// the table fails to resolve. Counts the lookups.
 #[derive(Debug, Default)]
 struct TableResolver {
-    revoked: HashMap<String, Vec<String>>,
+    revoked: HashMap<String, Vec<RevokedKey>>,
     calls: AtomicUsize,
 }
 
 impl TableResolver {
     fn revoking(issuer: &str, audience: &str) -> Self {
         let mut revoked = HashMap::new();
-        revoked.insert(issuer.to_string(), vec![audience.to_string()]);
+        revoked.insert(
+            issuer.to_string(),
+            vec![
+                RevokedKey::new(
+                    audience.to_string(),
+                    9_999_999_999,
+                    9_999_999_999,
+                    RevocationReason::Retired,
+                )
+                .unwrap(),
+            ],
+        );
         Self { revoked, calls: AtomicUsize::new(0) }
     }
 }
@@ -36,6 +47,24 @@ impl MasterAnchorResolver for TableResolver {
             None => Err(anyhow::anyhow!("no anchor for {master_id}")),
         }
     }
+}
+
+#[tokio::test]
+async fn a_key_listed_in_another_masters_anchor_does_not_revoke_the_edge() {
+    let mut resolver = TableResolver::default();
+    resolver.revoked.insert(
+        "root".to_string(),
+        vec![
+            RevokedKey::new(
+                "member".to_string(),
+                9_999_999_999,
+                9_999_999_999,
+                RevocationReason::Compromised,
+            )
+            .unwrap(),
+        ],
+    );
+    assert!(chain_edges_not_revoked(&[("owner", "member")], &resolver).await);
 }
 
 #[tokio::test]

@@ -56,6 +56,7 @@ mod bindings {
             "syneroym:app-config/app-config@0.1.0": syneroym_wit_interfaces::app_config::syneroym::app_config::app_config,
             "syneroym:vault/vault@0.1.0": syneroym_wit_interfaces::vault::syneroym::vault::vault,
             "syneroym:signing/signing@0.1.0": syneroym_wit_interfaces::signing::syneroym::signing::signing,
+            "syneroym:signing/revocations@0.1.0": syneroym_wit_interfaces::signing::syneroym::signing::revocations,
             "syneroym:invocation/invocation@0.1.0": syneroym_wit_interfaces::invocation::syneroym::invocation::invocation,
             "syneroym:events/events@0.1.0": syneroym_wit_interfaces::events::syneroym::events::events,
             "syneroym:translation/translation@0.1.0": syneroym_wit_interfaces::translation::syneroym::translation::translation,

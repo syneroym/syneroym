@@ -100,10 +100,47 @@ interface signing {
     identity: func() -> result<signing-identity, signing-error>;
 }
 
+
+/// The key revocations a master DID has published in its master anchor, so
+/// a component can check a signed record against them. Read-only. Anchors
+/// are public, so no permission is needed.
+interface revocations {
+    enum revocation-reason { retired, compromised }
+
+    record revoked-key {
+        /// The revoked key, as the anchor holds it (normally a `did:key`).
+        key: string,
+        revoked-at-secs: u64,
+        effective-from-secs: u64,
+        reason: revocation-reason,
+    }
+
+    record anchor-revocations {
+        entries: list<revoked-key>,
+        /// When the master signed this anchor, in Unix seconds. May be more
+        /// than 24 hours ago; the caller decides what that means.
+        signed-at-secs: u64,
+    }
+
+    variant read-error {
+        /// `master` is not a `did:key`.
+        invalid-master(string),
+        /// No anchor was found, it did not verify, or the read timed out.
+        unreadable(string),
+        /// This node has no registry and no DHT to read from.
+        unavailable,
+    }
+
+    /// Answers from a short host cache (about 5 minutes for an anchor, 1
+    /// minute for a failure).
+    revoked-keys: func(master: string) -> result<anchor-revocations, read-error>;
+}
+
 /// One world, used by both bindgen passes: this package has no exports, so
 /// the guest view and the host view are the same shape. `proxy-import` and
 /// `conversation-import` needed a second world only because their packages
 /// also declare guest exports.
 world signing-import {
     import signing;
+    import revocations;
 }

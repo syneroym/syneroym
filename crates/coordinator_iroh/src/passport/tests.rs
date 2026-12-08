@@ -2,7 +2,7 @@ use std::{net::Ipv4Addr, sync::Arc};
 
 use axum::http::Request;
 use serde_json::Map;
-use syneroym_core::dht_registry::MasterAnchorPayload;
+use syneroym_core::dht_registry::{MasterAnchorPayload, RevocationReason, RevokedKey};
 use syneroym_identity::{Identity, substrate::SubstrateIdentityStatus};
 use syneroym_passport::{
     Challenge, child_token, issue_passport, sign_challenge,
@@ -22,7 +22,9 @@ impl MasterAnchorResolver for Revokes {
         if let Some((issuer, revoked_audience)) = &self.0
             && master_id == issuer
         {
-            anchor.revoked_keys = vec![revoked_audience.clone()];
+            anchor.revoked_keys = vec![
+                RevokedKey::new(revoked_audience.clone(), 0, 0, RevocationReason::Retired).unwrap(),
+            ];
         }
         Ok(anchor)
     }

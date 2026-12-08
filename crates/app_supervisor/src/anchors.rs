@@ -9,7 +9,7 @@
 
 use std::{fmt, sync::Arc};
 
-use syneroym_core::dht_registry::RegistryClient;
+use syneroym_core::dht_registry::{RegistryClient, Revocation};
 use syneroym_identity::Identity;
 
 /// The two anchor writes a supervisor issues.
@@ -29,7 +29,12 @@ pub trait AnchorWriter: fmt::Debug + Send + Sync {
     /// Adds a derived instance DID to `master`'s revoked-key list and
     /// republishes. `instance_did` is the certificate's `temporary_did`,
     /// never the master's own.
-    async fn revoke_instance(&self, master: &Identity, instance_did: &str) -> Result<(), String>;
+    async fn revoke_instance(
+        &self,
+        master: &Identity,
+        instance_did: &str,
+        revocation: &Revocation,
+    ) -> Result<(), String>;
 }
 
 /// The production writer: this node's configured HTTP registry (and, when
@@ -70,7 +75,15 @@ impl AnchorWriter for RegistryAnchorWriter {
         self.client.refresh_master_anchor(master).await.map_err(|e| e.to_string())
     }
 
-    async fn revoke_instance(&self, master: &Identity, instance_did: &str) -> Result<(), String> {
-        self.client.revoke_key(master, instance_did, false).await.map_err(|e| e.to_string())
+    async fn revoke_instance(
+        &self,
+        master: &Identity,
+        instance_did: &str,
+        revocation: &Revocation,
+    ) -> Result<(), String> {
+        self.client
+            .revoke_key(master, instance_did, revocation, false)
+            .await
+            .map_err(|e| e.to_string())
     }
 }

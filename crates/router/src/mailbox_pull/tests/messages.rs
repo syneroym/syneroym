@@ -1,6 +1,10 @@
 use std::{sync::atomic::Ordering, time::Duration};
 
-use syneroym_core::{local_registry::SubstrateEndpoint, util};
+use syneroym_core::{
+    dht_registry::{RevocationReason, RevokedKey},
+    local_registry::SubstrateEndpoint,
+    util,
+};
 use syneroym_identity::DelegationCertificate;
 use syneroym_mailbox_format::{
     DepositId, MAX_CLOCK_SKEW_SECS, MailboxSecretKey, MessageContent, Receipt, ReceiptError,
@@ -192,7 +196,15 @@ async fn a_revoked_sender_is_rejected_signed() {
     node.pass().await;
     let sender = SenderMember::new();
     let sent = node.deposit(&sender, &greet()).await;
-    node.anchors.revoked.lock().unwrap().push(sender.cert.temporary_did.clone());
+    node.anchors.revoked.lock().unwrap().push(
+        RevokedKey::new(
+            sender.cert.temporary_did.clone(),
+            9_999_999_999,
+            9_999_999_999,
+            RevocationReason::Retired,
+        )
+        .unwrap(),
+    );
 
     node.pass().await;
 

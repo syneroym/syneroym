@@ -1,10 +1,13 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use bytes::Bytes;
 use pkarr::{Client, PublicKey, ResolvePolicy, SignedPacket, dns::rdata::RData};
 use reqwest::Client as ReqwestClient;
 use syneroym_identity::{Identity, substrate};
+use syneroym_signed_record::RevokedKey;
 
 use super::{
-    master_anchor::{MASTER_ANCHOR_SCHEMA_V1, MasterAnchorPayload, SignedMasterAnchor},
+    master_anchor::{MASTER_ANCHOR_SCHEMA_V1, MasterAnchorPayload, Revocation, SignedMasterAnchor},
     types::{EndpointInfo, EndpointType, PKARR_DNS_NAME, SignedEndpointInfo},
 };
 use crate::registry_http;
@@ -309,6 +312,16 @@ impl RegistryClient {
         master_id: &str,
         cached_timestamp: Option<u64>,
     ) -> Result<MasterAnchorPayload, anyhow::Error> {
+        self.resolve_master_anchor_with_freshness(master_id, cached_timestamp, Freshness::Fresh24h)
+            .await
+    }
+
+    async fn resolve_master_anchor_with_freshness(
+        &self,
+        master_id: &str,
+        cached_timestamp: Option<u64>,
+        freshness: Freshness,
+    ) -> Result<MasterAnchorPayload, anyhow::Error> {
         let mut result = None;
 
         // Try HTTP registry first
@@ -330,7 +343,11 @@ impl RegistryClient {
                     ));
                 }
 
-                if let Err(e) = signed_anchor.verify() {
+                let verified = match freshness {
+                    Freshness::Fresh24h => signed_anchor.verify(),
+                    Freshness::AnySignedAge => signed_anchor.verify_signature(),
+                };
+                if let Err(e) = verified {
                     return Err(anyhow::anyhow!(
                         "Registry returned invalid Master Anchor for {master_id}: {e}"
                     ));
@@ -391,7 +408,7 @@ impl RegistryClient {
     pub async fn publish_master_anchor(
         &self,
         master_id: &str,
-        revoked_keys: Vec<String>,
+        revoked_keys: Vec<RevokedKey>,
         revoke_list_registry: Option<String>,
         identity: &Identity,
         sync_dht: bool,
@@ -554,27 +571,37 @@ impl RegistryClient {
         &self,
         master: &Identity,
         key_did: &str,
+        revocation: &Revocation,
         sync_dht: bool,
     ) -> anyhow::Result<()> {
-        self.republish_with(master, Some(key_did), sync_dht).await
+        self.republish_with(master, Some((key_did, revocation)), sync_dht).await
     }
 
     async fn republish_with(
         &self,
         master: &Identity,
-        extra_revoked: Option<&str>,
+        extra_revoked: Option<(&str, &Revocation)>,
         sync_dht: bool,
     ) -> anyhow::Result<()> {
+        let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
         let master_did = substrate::derive_did_key(&master.public_key());
         let (mut revoked_keys, revoke_list_registry) = self
             .fetch_own_master_anchor(&master_did)
             .await?
             .map(|prev| (prev.revoked_keys, prev.revoke_list_registry))
             .unwrap_or_default();
-        if let Some(did) = extra_revoked
-            && !revoked_keys.iter().any(|k| k == did)
-        {
-            revoked_keys.push(did.to_string());
+        // Repair any entry another writer left with an effective time after
+        // the time it was written, so a bad entry never blocks a refresh.
+        for entry in &mut revoked_keys {
+            entry.effective_from_secs = entry.effective_from();
+        }
+        if let Some((key_did, revocation)) = extra_revoked {
+            let payload = MasterAnchorPayload {
+                revoked_keys,
+                revoke_list_registry: revoke_list_registry.clone(),
+                ..Default::default()
+            };
+            revoked_keys = payload.with_revocation(key_did, revocation, now_secs)?.revoked_keys;
         }
         self.publish_master_anchor(
             &master_did,
@@ -587,12 +614,31 @@ impl RegistryClient {
     }
 }
 
+/// Which freshness bound an anchor read applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Freshness {
+    /// The 24-hour bound. A key in use now is refused against a stale anchor.
+    Fresh24h,
+    /// Any anchor whose signature verifies. For a record verifier, whose only
+    /// wrong answer from an old anchor is "not listed".
+    AnySignedAge,
+}
+
 #[async_trait::async_trait]
 pub trait MasterAnchorResolver: std::fmt::Debug + Send + Sync {
     async fn resolve_master_anchor(
         &self,
         master_id: &str,
     ) -> Result<MasterAnchorPayload, anyhow::Error>;
+
+    /// For record verification only: an anchor whose signature verifies,
+    /// whatever its age. Live-key checks must use `resolve_master_anchor`.
+    async fn resolve_master_anchor_any_age(
+        &self,
+        master_id: &str,
+    ) -> Result<MasterAnchorPayload, anyhow::Error> {
+        self.resolve_master_anchor(master_id).await
+    }
 }
 
 #[async_trait::async_trait]
@@ -602,5 +648,12 @@ impl MasterAnchorResolver for RegistryClient {
         master_id: &str,
     ) -> Result<MasterAnchorPayload, anyhow::Error> {
         self.resolve_master_anchor(master_id, None).await
+    }
+
+    async fn resolve_master_anchor_any_age(
+        &self,
+        master_id: &str,
+    ) -> Result<MasterAnchorPayload, anyhow::Error> {
+        self.resolve_master_anchor_with_freshness(master_id, None, Freshness::AnySignedAge).await
     }
 }

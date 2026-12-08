@@ -25,15 +25,15 @@ use syneroym_wit_interfaces::{
     invocation::syneroym::invocation::invocation as inv,
     messaging::syneroym::messaging::host_api as msg,
     proxy::syneroym::proxy::proxy as px,
-    signing::syneroym::signing::signing as sgn,
+    signing::syneroym::signing::{revocations as rv, signing as sgn},
     translation::syneroym::translation::translation as tr,
     vault::syneroym::vault::vault as vlt,
 };
 
 use crate::{
     AppAppConfig, AppBlobReader, AppBlobStore, AppBlobWriter, AppConversation, AppDataLayer,
-    AppEvents, AppInvocation, AppMessaging, AppProxy, AppSigning, AppTranslation, AppVault,
-    AppWebSocket,
+    AppEvents, AppInvocation, AppMessaging, AppProxy, AppRevocations, AppSigning, AppTranslation,
+    AppVault, AppWebSocket,
     types::{
         app_config::ConfigError,
         blob_store::BlobError,
@@ -44,6 +44,7 @@ use crate::{
         invocation::CallerOrigin,
         messaging::MessagingError,
         proxy::{CallOptions, CallRequest, CallTarget, ProxyError},
+        revocations::{AnchorRevocations, RevocationReadError},
         signing::{Principal, RecordDraft, SigningError, SigningIdentity},
         translation::{Detected, Translated, TranslationError},
         vault::VaultError,
@@ -443,6 +444,12 @@ impl AppSigning for GuestHost {
 
     async fn signing_identity(&self) -> Result<SigningIdentity, SigningError> {
         sgn::identity()
+    }
+}
+
+impl AppRevocations for GuestHost {
+    async fn revoked_keys(&self, master: String) -> Result<AnchorRevocations, RevocationReadError> {
+        rv::revoked_keys(&master)
     }
 }
 
