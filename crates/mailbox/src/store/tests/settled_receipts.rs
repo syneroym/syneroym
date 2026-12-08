@@ -5,7 +5,9 @@ use crate::{
     limits::Limits,
     record::CheckedRecord,
     store::MailboxStore,
-    test_support::{Member, record, sealed_deposit, small_limits, store_with},
+    test_support::{
+        Member, assert_stored_at, record, sealed_deposit, small_limits, store_with, test_key,
+    },
 };
 
 const NODE_DID: &str = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
@@ -130,7 +132,7 @@ fn a_receipt_of_a_held_message_is_never_dropped() {
     let at = f.now + 3;
     assert_eq!(f.receipt(ids[0], at), Receipt::Unknown);
     assert!(matches!(f.receipt(ids[1], at), Receipt::Rejected { .. }));
-    assert_eq!(f.receipt(ids[2], at), Receipt::Stored { at_secs: f.now, proof: None });
+    assert_stored_at(&f.receipt(ids[2], at), f.now);
 }
 
 #[test]
@@ -145,7 +147,7 @@ fn deposits_are_accepted_when_the_settled_receipts_are_at_the_cap() {
     let third = sealed_deposit(&f.sender, &f.receiver, 3600, f.now + 4);
     let out = f.store.deposit(&f.sender.service_id(), &third.deposit, f.now + 4).unwrap();
 
-    assert_eq!(out.receipt, Receipt::Stored { at_secs: f.now + 4, proof: None });
+    assert_stored_at(&out.receipt, f.now + 4);
     assert_eq!(f.store.totals().unwrap().messages, 1);
 }
 
@@ -161,7 +163,7 @@ fn an_identical_retry_after_its_receipt_was_dropped_is_stored_again() {
 
     let retry = f.store.deposit(&f.sender.service_id(), &first.deposit, f.now + 3).unwrap();
 
-    assert_eq!(retry.receipt, Receipt::Stored { at_secs: f.now + 3, proof: None });
+    assert_stored_at(&retry.receipt, f.now + 3);
     assert_eq!(f.store.totals().unwrap().messages, 1);
 }
 
@@ -191,7 +193,7 @@ fn the_settled_count_follows_settles_drops_and_sweeps() {
 fn the_settled_count_is_counted_again_at_open() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mailbox.db");
-    let f = fixture_on(MailboxStore::open(&path, limits_with_cap(10), None).unwrap());
+    let f = fixture_on(MailboxStore::open(&path, limits_with_cap(10), None, test_key()).unwrap());
     let ids: Vec<_> = (0..2).map(|_| f.deposit(f.now).deposit.deposit_id).collect();
     f.settle(ids[0], f.now + 1);
     f.settle(ids[1], f.now + 2);
@@ -203,7 +205,7 @@ fn the_settled_count_is_counted_again_at_open() {
         .execute("UPDATE mailbox_stats SET settled_receipts = 999 WHERE id = 1", [])
         .unwrap();
 
-    let reopened = MailboxStore::open(&path, limits_with_cap(10), None).unwrap();
+    let reopened = MailboxStore::open(&path, limits_with_cap(10), None, test_key()).unwrap();
 
     assert_eq!(reopened.totals().unwrap().settled_receipts, 2);
 }

@@ -2,7 +2,7 @@
 
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 use syneroym_core::mailbox::{MAX_STATUS_BATCH, QueueLimits, StatusEntry};
-use syneroym_mailbox_format::{Deposit, DepositError, DepositId, Receipt};
+use syneroym_mailbox_format::{Deposit, DepositError, DepositId, Receipt, StoredFacts};
 use tracing::warn;
 
 use crate::{
@@ -50,19 +50,6 @@ impl MailboxStore {
         let sealed_text = String::from(deposit.sealed.clone());
         let content_hash = compute_content_hash(&deposit.destination, &sealed_text);
 
-        if let Some(existing) = check_existing_message(&tx, sender, &id)? {
-            if existing.destination == deposit.destination
-                && existing.sealed == sealed_text
-                && existing.ttl_secs == deposit.ttl_secs
-            {
-                return Ok(DepositOutcome {
-                    receipt: Receipt::Stored { at_secs: existing.at, proof: None },
-                    evicted: 0,
-                });
-            }
-            return Err(MailboxError::DuplicateDeposit(id));
-        }
-
         if let Some(receipt_row) = check_existing_receipt(&tx, sender, &id)? {
             if receipt_row.destination == deposit.destination
                 && receipt_row.content_hash == content_hash
@@ -80,6 +67,13 @@ impl MailboxStore {
         if from_sql(total).saturating_add(size as u64) > self.limits.max_total_bytes {
             return Err(MailboxError::MailboxFull);
         }
+
+        let receipt = Receipt::sign_stored(
+            &self.signer,
+            &StoredFacts::for_deposit(&self.mailbox_did, sender, deposit),
+            now,
+        )
+        .map_err(|e| MailboxError::Internal(format!("failed to sign stored receipt: {e}")))?;
 
         let expires = now.saturating_add(deposit.ttl_secs);
         tx.execute(
@@ -112,13 +106,13 @@ impl MailboxStore {
                 content_hash: &content_hash,
                 deposited_at: now,
                 ttl_secs: deposit.ttl_secs,
-                receipt: &Receipt::Stored { at_secs: now, proof: None },
+                receipt: &receipt,
                 expires_at: expires.saturating_add(self.limits.receipt_keep_secs),
             },
         )?;
 
         tx.commit()?;
-        Ok(DepositOutcome { receipt: Receipt::Stored { at_secs: now, proof: None }, evicted })
+        Ok(DepositOutcome { receipt, evicted })
     }
 
     /// Reads back delivery receipts for previously deposited messages.
@@ -162,35 +156,6 @@ impl MailboxStore {
     }
 }
 
-struct ExistingMessage {
-    destination: String,
-    sealed: String,
-    ttl_secs: u64,
-    at: u64,
-}
-
-fn check_existing_message(
-    tx: &Transaction,
-    sender: &str,
-    deposit_id: &str,
-) -> Result<Option<ExistingMessage>, MailboxError> {
-    let mut stmt = tx.prepare(
-        "SELECT service_id, sealed, deposited_at, expires_at FROM messages WHERE sender = ?1 AND \
-         deposit_id = ?2",
-    )?;
-    let mut rows = stmt.query(rusqlite::params![sender, deposit_id])?;
-    if let Some(r) = rows.next()? {
-        let dest: String = r.get(0)?;
-        let sealed: String = r.get(1)?;
-        let at: i64 = r.get(2)?;
-        let exp: i64 = r.get(3)?;
-        let ttl_secs = from_sql(exp).saturating_sub(from_sql(at));
-        Ok(Some(ExistingMessage { destination: dest, sealed, ttl_secs, at: from_sql(at) }))
-    } else {
-        Ok(None)
-    }
-}
-
 struct ExistingReceipt {
     destination: String,
     content_hash: String,
@@ -198,6 +163,8 @@ struct ExistingReceipt {
     receipt: Receipt,
 }
 
+/// Every stored message has a receipt row, written in the same transaction,
+/// so this one branch answers every repeat.
 fn check_existing_receipt(
     tx: &Transaction,
     sender: &str,

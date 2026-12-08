@@ -85,7 +85,8 @@ fn open_service(
     operator: &Operator,
     anchors: &Arc<Anchors>,
 ) -> MailboxService {
-    MailboxService::open(role, dir.path(), &operator.host, anchors.clone()).unwrap()
+    MailboxService::open(role, dir.path(), &operator.host, operator.node.clone(), anchors.clone())
+        .unwrap()
 }
 
 fn custom_error(res: RpcResult<NativeResponse>) -> (i32, serde_json::Value) {

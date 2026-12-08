@@ -25,16 +25,21 @@ use crate::{
     test_support::{Anchors, Member, record, sealed_deposit},
 };
 
-static HOST: LazyLock<HostIdentity> = LazyLock::new(HostIdentity::random_unowned);
+static NODE_KEY: LazyLock<Identity> = LazyLock::new(|| Identity::generate().unwrap());
+static NODE_DID: LazyLock<String> =
+    LazyLock::new(|| substrate::derive_did_key(&NODE_KEY.public_key()));
+static HOST: LazyLock<HostIdentity> = LazyLock::new(|| HostIdentity::unowned(NODE_DID.clone()));
 
 fn node_did() -> &'static str {
-    &HOST.node_did
+    &NODE_DID
 }
 
 fn test_service(role: MailboxRole) -> (tempfile::TempDir, MailboxService, Arc<Anchors>) {
     let dir = tempdir().unwrap();
     let anchors = Arc::new(Anchors::new());
-    let service = MailboxService::open(&role, dir.path(), &HOST, anchors.clone()).unwrap();
+    let node_key = Arc::new(Identity::from_bytes(&NODE_KEY.to_bytes()));
+    let service =
+        MailboxService::open(&role, dir.path(), &HOST, node_key, anchors.clone()).unwrap();
     (dir, service, anchors)
 }
 
@@ -48,6 +53,7 @@ fn invocation(method: &str, params: serde_json::Value, caller: CallerContext) ->
 }
 
 mod passport;
+mod stored;
 
 #[tokio::test]
 async fn an_unknown_method_is_method_not_found() {

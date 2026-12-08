@@ -5,7 +5,7 @@ use tempfile::tempdir;
 use crate::{
     record::CheckedRecord,
     store::MailboxStore,
-    test_support::{Member, record, sealed_deposit, small_limits},
+    test_support::{Member, record, sealed_deposit, small_limits, test_key},
 };
 
 const NODE_DID: &str = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
@@ -20,7 +20,7 @@ fn the_store_holds_no_message_content_in_clear() {
     let now = receiver.cert.issued_at_secs + 10;
 
     {
-        let store = MailboxStore::open(&db_path, small_limits(), None).unwrap();
+        let store = MailboxStore::open(&db_path, small_limits(), None, test_key()).unwrap();
         let rec = record(&receiver, NODE_DID);
         let checked = CheckedRecord::check(&rec, &receiver.instance(), NODE_DID, now).unwrap();
         store.register(&receiver.instance(), &checked, now).unwrap();

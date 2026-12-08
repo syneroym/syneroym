@@ -23,6 +23,7 @@ use syneroym_core::{
         UnregisterAnswer,
     },
 };
+use syneroym_identity::{Identity, substrate};
 use syneroym_mailbox_format::{
     Deposit, DepositId, MAX_SEALED_BYTES, SealedBytes, SealedBytesParseError,
 };
@@ -78,14 +79,22 @@ impl MailboxService {
         role: &MailboxRole,
         db_dir: &Path,
         host: &HostIdentity,
+        node_key: Arc<Identity>,
         anchors: Arc<dyn MasterAnchorResolver>,
     ) -> anyhow::Result<Self> {
+        if substrate::derive_did_key(&node_key.public_key()) != host.node_did {
+            anyhow::bail!("the mailbox node key is not the key of node DID {}", host.node_did);
+        }
         let limits = Limits::from_role(role)?;
         let db_path = db_dir.join(&role.db_name);
         let passports =
             MailboxPassports::open(db_dir, host, anchors.clone(), syneroym_passport::now_secs())?;
-        let store =
-            Arc::new(MailboxStore::open(&db_path, limits, Some(passports.leases().clone()))?);
+        let store = Arc::new(MailboxStore::open(
+            &db_path,
+            limits,
+            Some(passports.leases().clone()),
+            node_key,
+        )?);
         let per_sender = RequestLimiter::new(role.deposits_per_minute_per_sender, 10_000);
         let total = RequestLimiter::new(role.deposits_per_minute_total, 1);
         let per_master_register = RequestLimiter::new(role.register_per_minute_per_master, 10_000);

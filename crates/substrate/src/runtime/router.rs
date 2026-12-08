@@ -151,7 +151,14 @@ async fn setup_router(
     }
 
     let supervisor = register_supervisor(config, service_id, &endpoint_registry, &shared).await?;
-    let mailbox = init_mailbox(config, host, &shared, &endpoint_registry).await?;
+    let mailbox = init_mailbox(
+        config,
+        host,
+        Arc::new(Identity::from_bytes(&secret_key)),
+        &shared,
+        &endpoint_registry,
+    )
+    .await?;
     #[cfg(feature = "mailbox")]
     if let (Some(control_plane), Some(parts)) = (&control_plane, &mailbox) {
         control_plane.set_mailbox_passports(parts.leases.clone());

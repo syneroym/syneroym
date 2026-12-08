@@ -1,11 +1,11 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
 use syneroym_core::mailbox::{AckEntry, QueueLimits};
-use syneroym_mailbox_format::{DepositId, Receipt, SealedBytes, open};
+use syneroym_mailbox_format::{DepositId, Receipt, SealedBytes, StoredFacts, open};
 
 use crate::{
     error::MailboxError,
     record::CheckedRecord,
-    test_support::{Member, record, sealed_deposit, small_limits, store_with},
+    test_support::{Member, assert_stored_at, record, sealed_deposit, small_limits, store_with},
 };
 
 const NODE_DID: &str = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
@@ -36,12 +36,15 @@ fn a_deposit_is_stored_and_its_receipt_is_stored() {
     let dep = sealed_deposit(&sender, &receiver, 3600, now).deposit;
     let dep_id = dep.deposit_id;
     let outcome = store.deposit(&sender.service_id(), &dep, now).unwrap();
-    assert_eq!(outcome.receipt, Receipt::Stored { at_secs: now, proof: None });
+    assert_stored_at(&outcome.receipt, now);
     assert_eq!(outcome.evicted, 0);
+    let facts = StoredFacts::for_deposit(store.mailbox_did(), &sender.service_id(), &dep);
+    assert_eq!(outcome.receipt.verify_stored(&facts), Ok(now));
 
     let statuses = store.status(&sender.service_id(), &[dep_id], now).unwrap();
     assert_eq!(statuses.len(), 1);
-    assert_eq!(statuses[0].receipt, Receipt::Stored { at_secs: now, proof: None });
+    assert_stored_at(&statuses[0].receipt, now);
+    assert_eq!(statuses[0].receipt.verify_stored(&facts), Ok(now));
 }
 
 #[test]
@@ -59,8 +62,11 @@ fn the_same_deposit_twice_answers_the_first_time() {
     let out1 = store.deposit(&sender.service_id(), &dep, now).unwrap();
     let out2 = store.deposit(&sender.service_id(), &dep, now + 10).unwrap();
 
-    assert_eq!(out1.receipt, Receipt::Stored { at_secs: now, proof: None });
-    assert_eq!(out2.receipt, Receipt::Stored { at_secs: now, proof: None });
+    assert_stored_at(&out1.receipt, now);
+    assert_stored_at(&out2.receipt, now);
+    assert_eq!(out1.receipt, out2.receipt);
+    let facts = StoredFacts::for_deposit(store.mailbox_did(), &sender.service_id(), &dep);
+    assert_eq!(out2.receipt.verify_stored(&facts), Ok(now));
 }
 
 #[test]
@@ -294,7 +300,7 @@ fn the_mailbox_cap_refuses_and_evicts_nothing() {
     assert_eq!(res, Err(MailboxError::MailboxFull));
 
     let st = store.status(&s1.service_id(), &[d1.deposit_id], now + 20).unwrap();
-    assert_eq!(st[0].receipt, Receipt::Stored { at_secs: now, proof: None });
+    assert_stored_at(&st[0].receipt, now);
 }
 
 #[test]
@@ -357,7 +363,7 @@ fn unclaimed_messages_are_evicted_before_claimed_in_flight_messages() {
     // Unclaimed message d2 was evicted, while claimed in-flight message d1 was
     // preserved!
     let st_d1 = store.status(&s1.service_id(), &[d1.deposit_id], now + 4).unwrap();
-    assert_eq!(st_d1[0].receipt, Receipt::Stored { at_secs: now, proof: None });
+    assert_stored_at(&st_d1[0].receipt, now);
 
     let st_d2 = store.status(&s1.service_id(), &[d2.deposit_id], now + 4).unwrap();
     assert_eq!(st_d2[0].receipt, Receipt::Expired { at_secs: now + 3 });

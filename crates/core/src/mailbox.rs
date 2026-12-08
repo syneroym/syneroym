@@ -175,7 +175,7 @@ pub struct UnregisterAnswer {
 }
 
 // `deposit` takes a `syneroym_mailbox_format::Deposit` as its params and
-// answers a `Receipt::Stored`.
+// answers a `Receipt::Stored` signed by the mailbox's node key.
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClaimParams {

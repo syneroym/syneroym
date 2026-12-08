@@ -30,11 +30,6 @@ use crate::{
 pub(super) const SENDER: &str = "did:key:zMailboxSender";
 const OWNER: &str = "did:key:zOwner";
 
-/// A master DID with no key behind it that we ever use: any valid did:key.
-fn fresh_did() -> String {
-    substrate::derive_did_key(&Identity::generate().unwrap().public_key())
-}
-
 pub(super) struct SenderNode {
     pub(super) router: ProxyRouter,
     pub(super) outbox: Option<Arc<ProxyOutbox>>,
@@ -82,12 +77,14 @@ async fn build_sender_node(
     registry.set_instance_cert(SENDER.to_string(), sender_cert.clone()).await.unwrap();
 
     let dir = tempfile::tempdir().unwrap();
-    let mailbox_did = fresh_did();
+    let mailbox_identity = Identity::generate().unwrap();
+    let mailbox_did = substrate::derive_did_key(&mailbox_identity.public_key());
     let mailbox_anchors = Arc::new(TestAnchors::default());
     let service = MailboxService::open(
         &role,
         dir.path(),
         &HostIdentity::unowned(mailbox_did.clone()),
+        Arc::new(mailbox_identity),
         mailbox_anchors,
     )
     .unwrap();

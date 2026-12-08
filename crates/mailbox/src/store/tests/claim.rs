@@ -5,7 +5,7 @@ use syneroym_mailbox_format::{DepositId, Receipt, ReceiverProof, RejectCode, Sea
 use crate::{
     error::MailboxError,
     record::CheckedRecord,
-    test_support::{Member, record, sealed_deposit, small_limits, store_with},
+    test_support::{Member, assert_stored_at, record, sealed_deposit, small_limits, store_with},
 };
 
 const NODE_DID: &str = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
@@ -132,7 +132,7 @@ fn an_ack_during_the_fifth_visibility_window_succeeds() {
     // During the 5th visibility window (t + 5 < t + 10):
     // 1. A status check shows message is NOT closed with TooManyClaims
     let st_during = store.status(&sender.service_id(), &[dep_id], t + 5).unwrap();
-    assert_eq!(st_during[0].receipt, Receipt::Stored { at_secs: now, proof: None });
+    assert_stored_at(&st_during[0].receipt, now);
 
     // 2. An ack during this window succeeds
     let opened = open(
