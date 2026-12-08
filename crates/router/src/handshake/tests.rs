@@ -128,7 +128,7 @@ async fn test_handshake_passive_revocation() {
                 temp_did.to_string(),
                 9_999_999_999,
                 9_999_999_999,
-                RevocationReason::Compromised,
+                RevocationReason::Retired,
             )
             .unwrap(),
         );

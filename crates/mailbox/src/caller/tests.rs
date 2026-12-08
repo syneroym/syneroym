@@ -155,7 +155,7 @@ async fn revoked_instance_key_is_refused() {
             instance.instance_did.clone(),
             9_999_999_999,
             9_999_999_999,
-            RevocationReason::Compromised,
+            RevocationReason::Retired,
         )
         .unwrap(),
     );

@@ -201,7 +201,7 @@ async fn a_revoked_sender_is_rejected_signed() {
             sender.cert.temporary_did.clone(),
             9_999_999_999,
             9_999_999_999,
-            RevocationReason::Compromised,
+            RevocationReason::Retired,
         )
         .unwrap(),
     );

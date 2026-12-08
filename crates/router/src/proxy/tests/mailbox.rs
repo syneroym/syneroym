@@ -329,7 +329,7 @@ async fn poll_retries_when_the_receiver_key_is_revoked() {
             node.receiver.cert.temporary_did.clone(),
             9_999_999_999,
             9_999_999_999,
-            RevocationReason::Compromised,
+            RevocationReason::Retired,
         )
         .unwrap(),
     );

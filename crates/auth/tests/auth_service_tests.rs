@@ -133,7 +133,7 @@ async fn delegated_key_login_flow_and_refusals() {
                 temp_did.clone(),
                 9_999_999_999,
                 9_999_999_999,
-                RevocationReason::Compromised,
+                RevocationReason::Retired,
             )
             .unwrap(),
         ],
