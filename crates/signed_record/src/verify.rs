@@ -3,7 +3,9 @@ use syneroym_identity::{delegation::DelegationCertificate, substrate};
 
 use crate::{
     envelope::{ENVELOPE_VERSION, Envelope, RecordDraft},
-    revocation::{EmptyRevocations, RevocationCheck, RevocationSource},
+    revocation::{
+        Countersign, EmptyRevocations, RevocationCheck, RevocationSource, check_signing_key,
+    },
 };
 
 pub const DEFAULT_ACCEPTED_SCOPES: &[&str] = &[crate::SCOPE_RECORD_SIGNING];
@@ -13,6 +15,9 @@ pub struct VerifyOptions<'a> {
     pub expected_issuer: Option<&'a str>,
     pub accepted_scopes: &'a [&'a str],
     pub revoked: &'a dyn RevocationSource,
+    /// Records by other identities that may save a record signed with a
+    /// compromised key. Empty unless a caller opts in.
+    pub countersigns: &'a [Countersign],
     pub max_clock_skew_secs: u64,
     /// When true, an envelope past its own `expires-at-secs` still
     /// verifies. The signature, the issuer, the delegation window and
@@ -44,6 +49,7 @@ impl<'a> VerifyOptions<'a> {
             expected_issuer: None,
             accepted_scopes: DEFAULT_ACCEPTED_SCOPES,
             revoked: &EMPTY_REVOCATIONS,
+            countersigns: &[],
             max_clock_skew_secs: 300,
             allow_expired: false,
         }
@@ -56,6 +62,12 @@ impl<'a> VerifyOptions<'a> {
 
     pub fn with_revocations(mut self, src: &'a dyn RevocationSource) -> Self {
         self.revoked = src;
+        self
+    }
+
+    #[must_use]
+    pub fn with_countersigns(mut self, countersigns: &'a [Countersign]) -> Self {
+        self.countersigns = countersigns;
         self
     }
 
@@ -87,6 +99,9 @@ pub struct VerifiedRecord {
     pub expires_at_secs: Option<u64>,
     pub supersedes: Option<String>,
     pub revocation_status: RevocationStatus,
+    /// The record id of the countersign that saved this record after its
+    /// signing key was revoked as compromised.
+    pub countersigned_by: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -107,6 +122,13 @@ pub enum VerifyError {
     BadSignature(String),
     #[error("signing key '{0}' is revoked")]
     RevokedKey(String),
+    #[error("signing key '{key}' was retired from {effective_from_secs}")]
+    KeyRetired { key: String, effective_from_secs: u64 },
+    #[error(
+        "signing key '{key}' was revoked as compromised from {effective_from_secs}, and no \
+         countersign dated before that was given"
+    )]
+    KeyCompromised { key: String, effective_from_secs: u64 },
     #[error("record '{0}' is revoked")]
     RevokedRecord(String),
 }
@@ -185,19 +207,19 @@ pub fn verify(e: &Envelope, o: &VerifyOptions<'_>) -> Result<VerifiedRecord, Ver
         .map_err(|err| VerifyError::BadSignature(err.to_string()))?;
 
     let record_id = e.record_id().map_err(|err| VerifyError::Malformed(err.to_string()))?;
+    let (revocation_status, countersigned_by) = check_signing_key(
+        o.revoked,
+        o.countersigns,
+        &e.issuer,
+        &signer_did,
+        &record_id,
+        e.issued_at_secs,
+    )?;
+
     let record_check = o.revoked.check_record(&record_id);
     if record_check == RevocationCheck::Revoked {
         return Err(VerifyError::RevokedRecord(record_id));
     }
-
-    let revocation_status = if signer_check == RevocationCheck::Unknown
-        || issuer_check == RevocationCheck::Unknown
-        || record_check == RevocationCheck::Unknown
-    {
-        RevocationStatus::Unknown
-    } else {
-        RevocationStatus::Good
-    };
 
     Ok(VerifiedRecord {
         record_id,
@@ -211,6 +233,7 @@ pub fn verify(e: &Envelope, o: &VerifyOptions<'_>) -> Result<VerifiedRecord, Ver
         expires_at_secs: e.expires_at_secs,
         supersedes: e.supersedes.clone(),
         revocation_status,
+        countersigned_by,
     })
 }
 

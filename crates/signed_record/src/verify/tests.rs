@@ -6,7 +6,7 @@ use syneroym_identity::{
 };
 
 use super::*;
-use crate::revocation::RevocationSet;
+use crate::revocation::{KeyCheck, RevocationSet};
 
 fn sample_draft() -> RecordDraft {
     RecordDraft {
@@ -250,6 +250,13 @@ struct CleanRevocationSource {
 }
 
 impl RevocationSource for CleanRevocationSource {
+    fn check_key(&self, master: &str, key: &str) -> KeyCheck {
+        if self.clean_dids.contains(master) && self.clean_dids.contains(key) {
+            KeyCheck::NotListed
+        } else {
+            KeyCheck::Unknown
+        }
+    }
     fn check_did(&self, did: &str) -> RevocationCheck {
         if self.clean_dids.contains(did) { RevocationCheck::Good } else { RevocationCheck::Unknown }
     }
@@ -279,8 +286,7 @@ fn a_revoked_signing_key_is_a_hard_verify_error() {
     let issuer = substrate::derive_did_key(&key.public_key());
     let env = sign_env(&key, sample_draft(), issuer.clone(), None, 1000);
 
-    let mut rset = RevocationSet::default();
-    rset.revoked_dids.insert(issuer.clone());
+    let rset = RevocationSet::new(1000).with_revoked_did(issuer.clone());
 
     let opts = VerifyOptions::new(1000).with_revocations(&rset);
     assert!(matches!(
@@ -311,8 +317,7 @@ fn a_revoked_issuer_did_is_a_hard_verify_error() {
         cert.issued_at_secs + 10,
     );
 
-    let mut rset = RevocationSet::default();
-    rset.revoked_dids.insert(master_did.clone());
+    let rset = RevocationSet::new(cert.issued_at_secs + 10).with_revoked_did(master_did.clone());
 
     let opts = VerifyOptions::new(cert.issued_at_secs + 10).with_revocations(&rset);
     assert!(matches!(
@@ -328,8 +333,7 @@ fn a_revoked_record_id_is_a_hard_verify_error() {
     let env = sign_env(&key, sample_draft(), issuer, None, 1000);
     let rec_id = env.record_id().unwrap();
 
-    let mut rset = RevocationSet::default();
-    rset.revoked_records.insert(rec_id.clone());
+    let rset = RevocationSet::new(1000).with_revoked_record(rec_id.clone());
 
     let opts = VerifyOptions::new(1000).with_revocations(&rset);
     assert!(matches!(

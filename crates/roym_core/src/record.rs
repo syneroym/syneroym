@@ -2,8 +2,9 @@
 //! product reads it through.
 
 pub use syneroym_signed_record::{
-    DelegationCertificate, EmptyRevocations, Envelope, MAX_PAYLOAD_BYTES, RecordDraft,
-    RevocationCheck, RevocationSet, RevocationSource, RevocationStatus, SCOPE_RECORD_SIGNING,
+    ANCHOR_FRESH_SECS, AnchorRevocations, Countersign, DelegationCertificate, EmptyRevocations,
+    Envelope, KeyCheck, MAX_PAYLOAD_BYTES, RecordDraft, RevocationCheck, RevocationReason,
+    RevocationSet, RevocationSource, RevocationStatus, RevokedKey, SCOPE_RECORD_SIGNING,
     VerifiedRecord, VerifyError, VerifyOptions, content_digest, verify, verify_json,
 };
 

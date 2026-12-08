@@ -22,7 +22,10 @@ pub use envelope::{
     DraftError, ENVELOPE_VERSION, Envelope, EnvelopeError, MAX_PAYLOAD_BYTES, MAX_PAYLOAD_DEPTH,
     MAX_RECORD_TYPE_LEN, MAX_SUBJECT_LEN, RECORD_ID_PREFIX, RecordDraft, content_digest,
 };
-pub use revocation::{EmptyRevocations, RevocationCheck, RevocationSet, RevocationSource};
+pub use revocation::{
+    ANCHOR_FRESH_SECS, AnchorRevocations, Countersign, EmptyRevocations, KeyCheck, RevocationCheck,
+    RevocationReason, RevocationSet, RevocationSource, RevokedKey, RevokedKeyError,
+};
 /// The delegation certificate and the canonicalizer, re-exported so a
 /// component checks a certificate, and hashes a document, with the same
 /// code the host runs. Nothing here can produce a signature: `issue`
