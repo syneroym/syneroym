@@ -31,7 +31,7 @@ obligations doc's names, decisions and task list.
 **Size and PRs.** task.md sizes E0 as M. It is docs, plus the `Cargo.lock`
 commit above: about 150 changed
 lines in `change.md` (out of 1,364), about 25 in `task.md`, one row moved in
-`deferred-backlog.md`, and one new section in `review.md`. One PR, on the
+`deferred-backlog.md`, and two new sections in `review.md`. One PR, on the
 branch of this plan (`docs/m08e-e0-obligations-refresh`). The PR holds this
 plan, its review file, the doc changes and the confirm round.
 
@@ -792,16 +792,20 @@ the OB row's text has exactly one slice. A short script is fine; do not commit i
 
 ### 6.10 Step S10 — The confirm round (a different tool)
 
-A tool other than the one that did S1 to S9 adds "Doc review round 9 (E0
-confirm) — <tool>, <date>" to review.md. It:
+E0 changes only this change doc, so the confirm round is done as the slice's
+code review, in [slice-e0-review.md](slice-e0-review.md), with findings from
+R1. The reviewer there reads the E0 diff
+(`git diff c0aac765 -- docs/planning/changes/roym-obligations/change.md`) and
+this plan, and checks:
 
-- reads the E0 diff (`git diff c0aac765 -- docs/planning/changes/roym-obligations/change.md`)
-  and this plan;
-- checks each changed fact against the code at the branch base;
-- checks that the audit table of section 4 is complete: no design text changed
-  that the table does not list;
-- checks that OQ 20 to 22 say what the owner decided;
-- records findings from P49, each with a status.
+- each changed fact against the code at the branch base;
+- that the audit table of section 4 is complete: no design text changed that
+  the table does not list;
+- that OQ 20 to 22 say what the owner decided.
+
+`review.md` gains a short section "Doc review round 9 (E0 confirm) — <tool>,
+<date>". It points to that code review and holds no findings of its own,
+because the findings are in the slice review file.
 
 The E0 implementer fixes them in a fresh session (session strategy, "Fix rounds
 start fresh"), then the reviewer confirms. When every finding is closed, set
@@ -902,8 +906,9 @@ length. `review.md` grows by the E0 map and the confirm round.
 5. The Tasks list matches task.md section 3, and task.md and status.md are
    updated (D-E0-10).
 6. The backlog row is in "Recently resolved".
-7. review.md has the E0 map and a confirm round by a different tool, with every
-   finding closed.
+7. review.md has the E0 map and a short confirm-round section that points to
+   the slice's code review by a different tool, and every finding of that code
+   review is closed.
 8. `mise run verify` passes with no `--skip` (every gate, because of the
    `Cargo.lock` commit), or the owner records that CI verifies instead.
 
