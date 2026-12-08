@@ -1,8 +1,28 @@
+use hpke::rand_core::TryRng;
+use syneroym_identity::Identity;
+
 use super::*;
 use crate::{
-    crypto,
-    test_support::{CERT_LIFE_SECS, Member, seal_between},
+    DepositId, OpenPolicy, SealError, Sender, crypto,
+    message::seal_seeded_with,
+    open, seal_seeded,
+    test_support::{CERT_LIFE_SECS, Member, TTL_SECS, common_now, content, seal_between},
 };
+
+/// The HKDF expansion and the draw from it are part of the deposit-proof
+/// format. A failure here after a dependency upgrade means the new version
+/// may not be taken. Never update these values to make the test pass.
+#[test]
+fn the_seeded_generator_has_a_fixed_known_answer() {
+    const FIRST_64_HEX: &str = "e4cfa2a43045029b15946755c2cf610d55b158b2b66ad86f4d68adba62e3da344718057f6583e880f1d3dde47a066e0dadb6b785d98c159fc29463b29df43bc7";
+    let mut rng = SeedRng::new(&SealSeed::from_bytes([0u8; 32]));
+    let mut out = [0u8; 64];
+    rng.fill(&mut out);
+    assert_eq!(hex::encode(out), FIRST_64_HEX);
+
+    let mut rng = SeedRng::new(&SealSeed::from_bytes([0u8; 32]));
+    assert_eq!(rng.try_next_u64().unwrap(), 11_169_566_101_055_131_620);
+}
 
 #[test]
 fn a_plaintext_round_trips_through_its_text_form() {
@@ -51,4 +71,107 @@ fn a_sealed_messages_plaintext_parses() {
     let plaintext = Plaintext::from_bytes(bytes).unwrap();
     assert!(!plaintext.is_empty());
     assert_eq!(String::from(plaintext.clone()).parse::<Plaintext>().unwrap(), plaintext);
+}
+
+#[test]
+fn a_seal_seed_round_trips_and_takes_exactly_32_bytes() {
+    let seed = SealSeed::from_bytes([7u8; 32]);
+    let text = String::from(seed.clone());
+    assert!(!text.contains('='), "base64url has no padding");
+    assert_eq!(text.parse::<SealSeed>().unwrap(), seed);
+
+    for bytes in [31usize, 33] {
+        let text = URL_SAFE_NO_PAD.encode(vec![7u8; bytes]);
+        assert_eq!(text.parse::<SealSeed>(), Err(SealSeedParseError::WrongLength(bytes)));
+    }
+    assert_eq!("not base64url!".parse::<SealSeed>(), Err(SealSeedParseError::NotBase64));
+}
+
+#[test]
+fn a_seal_seed_never_shows_its_bytes_in_debug() {
+    let seed = SealSeed::from_bytes([0xab; 32]);
+    assert_eq!(format!("{seed:?}"), "SealSeed(..)");
+}
+
+#[test]
+fn a_seeded_seal_opens_and_reseals_to_the_same_bytes() {
+    let (sender, receiver) = (Member::new(CERT_LIFE_SECS), Member::new(CERT_LIFE_SECS));
+    let now = common_now(&[&sender, &receiver]);
+    let destination = receiver.service_id();
+    let content = content();
+    let seeded =
+        seal_seeded(&content, receiver.recipient(&destination), sender.sender(), TTL_SECS, now)
+            .unwrap();
+
+    let opened = open(
+        &receiver.mailbox,
+        &destination,
+        &seeded.sealed.deposit.deposit_id,
+        &seeded.sealed.deposit.sealed,
+        OpenPolicy::default(),
+        now,
+    )
+    .unwrap();
+    assert_eq!(opened.content, content);
+
+    let resealed = crypto::seal_to_seeded(
+        receiver.mailbox_public.as_bytes(),
+        seeded.plaintext.as_slice(),
+        &seeded.seal_seed,
+    )
+    .unwrap();
+    assert_eq!(resealed, seeded.sealed.deposit.sealed.as_slice());
+}
+
+#[test]
+fn a_fixed_seed_seal_opens() {
+    let (sender, receiver) = (Member::new(CERT_LIFE_SECS), Member::new(CERT_LIFE_SECS));
+    let now = common_now(&[&sender, &receiver]);
+    let destination = receiver.service_id();
+    let seed = SealSeed::from_bytes([3u8; 32]);
+    let seeded = seal_seeded_with(
+        &content(),
+        receiver.recipient(&destination),
+        sender.sender(),
+        DepositId::random().unwrap(),
+        seed.clone(),
+        TTL_SECS,
+        now,
+    )
+    .unwrap();
+    assert_eq!(seeded.seal_seed, seed);
+    let opened = open(
+        &receiver.mailbox,
+        &destination,
+        &seeded.sealed.deposit.deposit_id,
+        &seeded.sealed.deposit.sealed,
+        OpenPolicy::default(),
+        now,
+    )
+    .unwrap();
+    assert_eq!(opened.content, content());
+}
+
+#[test]
+fn a_seeded_seal_runs_the_same_sender_side_checks() {
+    let (sender, receiver) = (Member::new(CERT_LIFE_SECS), Member::new(CERT_LIFE_SECS));
+    let now = common_now(&[&sender, &receiver]);
+    let destination = receiver.service_id();
+    let zero = seal_seeded(&content(), receiver.recipient(&destination), sender.sender(), 0, now);
+    assert_eq!(zero.unwrap_err(), SealError::ZeroTtl);
+
+    let other = Identity::generate().unwrap();
+    let wrong = Sender { instance: &other, certificate: &sender.cert };
+    let result = seal_seeded(&content(), receiver.recipient(&destination), wrong, TTL_SECS, now);
+    assert_eq!(result.unwrap_err(), SealError::SignerMismatch);
+
+    let expired = sender.cert.expires_at_secs;
+    let result = seal_seeded(
+        &content(),
+        receiver.recipient(&destination),
+        sender.sender(),
+        TTL_SECS,
+        expired,
+    );
+    assert!(matches!(result, Err(SealError::BadCertificate(_))));
 }

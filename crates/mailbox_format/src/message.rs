@@ -19,7 +19,7 @@ use crate::{
     error::{OpenError, ReceiptError, SealError},
     keys::{MailboxPublicKey, MailboxSecretKey},
     receipt::{self, Receipt, RejectCode, SignedOutcome},
-    seed::Plaintext,
+    seed::{Plaintext, SealSeed},
 };
 
 /// The call a sender seals. Only the receiver reads it.
@@ -75,6 +75,15 @@ pub struct SentDeposit {
 pub struct Sealed {
     pub deposit: Deposit,
     pub sent: SentDeposit,
+}
+
+/// What a seeded seal gives: the deposit and what the sender keeps, as
+/// `seal` gives them, plus the seed and the plaintext for a deposit proof.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeededSeal {
+    pub sealed: Sealed,
+    pub seal_seed: SealSeed,
+    pub plaintext: Plaintext,
 }
 
 /// Limits the receiver applies to the send time.
@@ -283,6 +292,31 @@ pub fn seal(
     ttl_secs: u64,
     now_secs: u64,
 ) -> Result<Sealed, SealError> {
+    check_sender_side(recipient, sender, ttl_secs, now_secs)?;
+    let deposit_id = DepositId::random().map_err(|e| SealError::Random(e.to_string()))?;
+    seal_unchecked(content, recipient, sender, deposit_id, ttl_secs, now_secs)
+}
+
+/// `seal`, with a fresh random seal seed. The same checks as `seal`.
+pub fn seal_seeded(
+    content: &MessageContent,
+    recipient: Recipient<'_>,
+    sender: Sender<'_>,
+    ttl_secs: u64,
+    now_secs: u64,
+) -> Result<SeededSeal, SealError> {
+    check_sender_side(recipient, sender, ttl_secs, now_secs)?;
+    let deposit_id = DepositId::random().map_err(|e| SealError::Random(e.to_string()))?;
+    let seal_seed = SealSeed::random().map_err(|e| SealError::Random(e.to_string()))?;
+    seal_seeded_parts(content, recipient, sender, deposit_id, seal_seed, ttl_secs, now_secs)
+}
+
+fn check_sender_side(
+    recipient: Recipient<'_>,
+    sender: Sender<'_>,
+    ttl_secs: u64,
+    now_secs: u64,
+) -> Result<(), SealError> {
     if ttl_secs == 0 {
         return Err(SealError::ZeroTtl);
     }
@@ -296,9 +330,7 @@ pub fn seal(
     sender
         .certificate
         .verify_at(&sender.certificate.master_did, &[SCOPE_SERVICE_INSTANCE], now_secs)
-        .map_err(|e| SealError::BadCertificate(e.to_string()))?;
-    let deposit_id = DepositId::random().map_err(|e| SealError::Random(e.to_string()))?;
-    seal_unchecked(content, recipient, sender, deposit_id, ttl_secs, now_secs)
+        .map_err(|e| SealError::BadCertificate(e.to_string()))
 }
 
 /// Builds and seals without the sender-side checks, so tests can make
@@ -312,6 +344,70 @@ pub fn seal_unchecked(
     ttl_secs: u64,
     sent_at_secs: u64,
 ) -> Result<Sealed, SealError> {
+    let (plaintext, sent) = build_plaintext(content, recipient, sender, deposit_id, sent_at_secs)?;
+    let sealed = crypto::seal_to(recipient.mailbox_key.as_bytes(), &plaintext)
+        .map_err(|e| SealError::Crypto(e.to_string()))?;
+    Ok(Sealed {
+        deposit: Deposit {
+            destination: recipient.service_id.to_string(),
+            deposit_id,
+            ttl_secs,
+            sealed: SealedBytes::new(sealed),
+        },
+        sent,
+    })
+}
+
+fn seal_seeded_parts(
+    content: &MessageContent,
+    recipient: Recipient<'_>,
+    sender: Sender<'_>,
+    deposit_id: DepositId,
+    seal_seed: SealSeed,
+    ttl_secs: u64,
+    sent_at_secs: u64,
+) -> Result<SeededSeal, SealError> {
+    let (plaintext, sent) = build_plaintext(content, recipient, sender, deposit_id, sent_at_secs)?;
+    let sealed = crypto::seal_to_seeded(recipient.mailbox_key.as_bytes(), &plaintext, &seal_seed)
+        .map_err(|e| SealError::Crypto(e.to_string()))?;
+    Ok(SeededSeal {
+        sealed: Sealed {
+            deposit: Deposit {
+                destination: recipient.service_id.to_string(),
+                deposit_id,
+                ttl_secs,
+                sealed: SealedBytes::new(sealed),
+            },
+            sent,
+        },
+        seal_seed,
+        plaintext: Plaintext::from_built(plaintext),
+    })
+}
+
+/// A seeded seal with a fixed seed and no sender-side checks, for tests.
+#[cfg(test)]
+pub(crate) fn seal_seeded_with(
+    content: &MessageContent,
+    recipient: Recipient<'_>,
+    sender: Sender<'_>,
+    deposit_id: DepositId,
+    seal_seed: SealSeed,
+    ttl_secs: u64,
+    sent_at_secs: u64,
+) -> Result<SeededSeal, SealError> {
+    seal_seeded_parts(content, recipient, sender, deposit_id, seal_seed, ttl_secs, sent_at_secs)
+}
+
+/// The signed inner JSON and what the sender keeps. The size check is here,
+/// so both sealing paths refuse an oversized message before they seal it.
+fn build_plaintext(
+    content: &MessageContent,
+    recipient: Recipient<'_>,
+    sender: Sender<'_>,
+    deposit_id: DepositId,
+    sent_at_secs: u64,
+) -> Result<(Vec<u8>, SentDeposit), SealError> {
     let json_err = |e: serde_json::Error| SealError::Json(e.to_string());
     let p_hash =
         payload_hash(&content.interface, &content.method, &content.params).map_err(json_err)?;
@@ -340,23 +436,16 @@ pub fn seal_unchecked(
     if size > MAX_SEALED_BYTES {
         return Err(SealError::TooLarge { bytes: size, max: MAX_SEALED_BYTES });
     }
-    let sealed = crypto::seal_to(recipient.mailbox_key.as_bytes(), &plaintext)
-        .map_err(|e| SealError::Crypto(e.to_string()))?;
-    Ok(Sealed {
-        deposit: Deposit {
-            destination: recipient.service_id.to_string(),
-            deposit_id,
-            ttl_secs,
-            sealed: SealedBytes::new(sealed),
-        },
-        sent: SentDeposit {
+    Ok((
+        plaintext,
+        SentDeposit {
             deposit_id,
             receiver_service_id: recipient.service_id.to_string(),
             sender_master_did: sender.certificate.master_did.clone(),
             message_hash: m_hash,
             sent_at_secs,
         },
-    })
+    ))
 }
 
 /// Opens a sealed message and checks it.
