@@ -49,6 +49,9 @@ impl ProxyRouter {
             idempotency_key: key.to_string(),
             protocol: None,
             timeout_ms: req.timeout.map(|t| t.as_millis() as u64),
+            tracked: false,
+            deposit_first: false,
+            retry_until_ms: None,
         };
         if let Err(e) = outbox.record_dead_letter(&call, &error.to_string()).await {
             warn!(error = %e, "could not record a dead letter for a failed keyed call");
@@ -661,6 +664,19 @@ impl ServiceProxy for ProxyRouter {
         contexts: Vec<Vec<u8>>,
     ) -> Vec<DepositStatus> {
         self.poll_deposits_inner(sender_service_id, &contexts).await
+    }
+
+    async fn queued_status(
+        &self,
+        service_id: &str,
+        idempotency_key: &str,
+    ) -> Result<Option<QueuedStatus>, ProxyError> {
+        let Some(outbox) = &self.outbox else {
+            return Err(ProxyError::Internal(
+                "this node keeps no per-service storage, so it has no durable outbox".to_string(),
+            ));
+        };
+        outbox.queued_status(service_id, idempotency_key).await
     }
 
     async fn saga_begin(&self, req: SagaBegin) -> Result<String, ProxyError> {

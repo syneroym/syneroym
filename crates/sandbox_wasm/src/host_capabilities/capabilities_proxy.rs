@@ -318,6 +318,9 @@ impl proxy::Host for HostState {
                 idempotency_key,
                 protocol: options.protocol,
                 timeout_ms: options.timeout_ms.map(u64::from),
+                tracked: false,
+                deposit_first: false,
+                retry_until_ms: None,
             })
             .await
             .map_err(map_proxy_error)

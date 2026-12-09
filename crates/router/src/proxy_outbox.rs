@@ -37,13 +37,15 @@ use syneroym_core::{local_registry::EndpointRegistry, mailbox::MAILBOX_SENDER_MA
 use syneroym_data_db::StorageProvider;
 use syneroym_data_keystore::KeyStore;
 use syneroym_rpc::{
-    DeadLetterInfo, ProxyError, QueuedCall, QueuedCallInfo, QueuedTarget,
+    DeadLetterInfo, ProxyError, QueuedCall, QueuedCallInfo, QueuedStatus, QueuedTarget,
     SERVICE_NOT_FOUND_RPC_CODE,
 };
 use tokio::task;
 use tracing::warn;
 
 use crate::{call_dedup::ASYNC_DB_NAME, service_async_db::async_db_location};
+
+mod queued_status;
 
 /// Ceiling on one queued call's stored payload. The params are the
 /// guest's own data and travel on every attempt.
@@ -212,7 +214,9 @@ impl ProxyOutbox {
         let config = self.config.clone();
         let queue = task::spawn_blocking(move || -> anyhow::Result<Queue> {
             std::fs::create_dir_all(&dir)?;
-            Queue::open_encrypted(&dir, ASYNC_DB_NAME, dek.as_deref(), config)
+            let queue = Queue::open_encrypted(&dir, ASYNC_DB_NAME, dek.as_deref(), config)?;
+            queued_status::ensure_schema(&queue)?;
+            Ok(queue)
         })
         .await
         .map_err(|e| ProxyError::Internal(format!("outbox task failed: {e}")))?
@@ -305,17 +309,88 @@ impl ProxyOutbox {
                 call.caller_service_id, self.config.max_pending_rows
             )));
         }
+        let tracked = call.tracked;
+        let caller = call.caller_service_id.clone();
         let (group, key) = (group_key_of(call), call.idempotency_key.clone());
         let now = now_ms();
-        task::spawn_blocking(move || -> anyhow::Result<()> {
-            queue.enqueue_if_absent(&group, &key, &payload, now)?;
-            Ok(())
+        let written = task::spawn_blocking(move || -> anyhow::Result<()> {
+            if !tracked {
+                queue.enqueue_if_absent(&group, &key, &payload, now)?;
+                return Ok(());
+            }
+            // The queue row and its status row are one commit: the status
+            // never says more than the queue did.
+            queue.transaction(|tx, txq| {
+                if !txq.enqueue_if_absent(tx, &group, &key, &payload, now)? {
+                    return Ok(());
+                }
+                if !queued_status::start(tx, &key, now)? {
+                    return Err(anyhow::Error::new(ProxyError::UnsupportedTarget(format!(
+                        "service '{caller}' has reached its limit of {} tracked calls that have \
+                         not ended; refusing rather than accepting work that cannot be kept",
+                        queued_status::MAX_STATUS_ROWS_PER_SERVICE
+                    ))));
+                }
+                Ok(())
+            })
+        })
+        .await
+        .map_err(|e| ProxyError::Internal(format!("outbox task failed: {e}")))?;
+        written.map_err(|e| match e.downcast::<ProxyError>() {
+            Ok(error) => error,
+            Err(e) => ProxyError::Internal(format!("cannot write to the outbox: {e}")),
+        })?;
+        metrics::counter!("substrate.proxy.outbox.enqueued").increment(1);
+        Ok(())
+    }
+
+    /// Records a tracked call that the `enqueue` probe delivered directly.
+    /// The probe reads no record, so the status keeps the mailbox value it
+    /// has (`unknown` until an attempt learns one). A live row is never
+    /// changed: a second copy of a call still in the queue must not clobber
+    /// its own state or proofs.
+    pub async fn record_direct(&self, call: &QueuedCall) -> Result<(), ProxyError> {
+        let queue = self.queue_for(&call.caller_service_id).await?;
+        let key = call.idempotency_key.clone();
+        let now = now_ms();
+        let wrote = task::spawn_blocking(move || -> anyhow::Result<bool> {
+            queue.transaction(|tx, _| queued_status::record_direct(tx, &key, now))
         })
         .await
         .map_err(|e| ProxyError::Internal(format!("outbox task failed: {e}")))?
-        .map_err(|e| ProxyError::Internal(format!("cannot write to the outbox: {e}")))?;
-        metrics::counter!("substrate.proxy.outbox.enqueued").increment(1);
+        .map_err(|e| ProxyError::Internal(format!("cannot write the call status: {e}")))?;
+        if !wrote {
+            warn!(
+                idempotency_key = %call.idempotency_key,
+                "no room for a tracked call's status row; the call was delivered"
+            );
+        }
         Ok(())
+    }
+
+    /// One tracked call's status, or `None` when it has no row or no queue
+    /// file exists. A read never creates the file.
+    pub async fn queued_status(
+        &self,
+        service_id: &str,
+        idempotency_key: &str,
+    ) -> Result<Option<QueuedStatus>, ProxyError> {
+        let Some(queue) = self.existing_queue_for(service_id).await? else {
+            return Ok(None);
+        };
+        let key = idempotency_key.to_string();
+        task::spawn_blocking(move || queue.transaction(|tx, _| queued_status::read(tx, &key)))
+            .await
+            .map_err(|e| ProxyError::Internal(format!("outbox task failed: {e}")))?
+            .map_err(|e| ProxyError::Internal(format!("cannot read the call status: {e}")))
+    }
+
+    /// Removes the status rows of calls that ended more than 14 days ago,
+    /// at most 256 per service per worker tick.
+    pub(crate) async fn prune_queued_status(&self, queue: &Queue) {
+        let queue = queue.clone();
+        let now = now_ms();
+        let _ = task::spawn_blocking(move || queued_status::prune_queue(&queue, now)).await;
     }
 
     /// Records a call that failed for good straight into the dead-letter
@@ -500,6 +575,9 @@ mod tests {
             idempotency_key: "msg-7".to_string(),
             protocol: None,
             timeout_ms: None,
+            tracked: false,
+            deposit_first: false,
+            retry_until_ms: None,
         }
     }
 

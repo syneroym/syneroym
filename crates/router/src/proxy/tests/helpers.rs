@@ -325,6 +325,9 @@ pub(super) fn queued_call(target: QueuedTarget, key: &str) -> QueuedCall {
         idempotency_key: key.to_string(),
         protocol: None,
         timeout_ms: Some(500),
+        tracked: false,
+        deposit_first: false,
+        retry_until_ms: None,
     }
 }
 

@@ -83,6 +83,7 @@ impl ProxyRouter {
         let mut settled = 0;
         for service_id in services {
             let Ok(queue) = outbox.queue_for(&service_id).await else { continue };
+            outbox.prune_queued_status(&queue).await;
             // Nothing removes a service's data directory on undeploy, so
             // an outbox can outlive the service that wrote it. Its items
             // are completed silently: delivering would resurrect intent an

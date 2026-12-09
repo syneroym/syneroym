@@ -213,6 +213,17 @@ pub struct QueuedCall {
     /// depend on a Rust enum's shape.
     pub protocol: Option<String>,
     pub timeout_ms: Option<u64>,
+    /// Only a tracked call keeps a status row the caller can read later.
+    #[serde(default)]
+    pub tracked: bool,
+    /// Deposit at once when the receiver's record names a mailbox, without
+    /// the short direct attempt. Applies to the call's first deposit only.
+    #[serde(default)]
+    pub deposit_first: bool,
+    /// Keep retrying a receiver that cannot be reached past the attempt
+    /// budget until this time, in Unix ms. No new attempt starts after it.
+    #[serde(default)]
+    pub retry_until_ms: Option<i64>,
 }
 
 /// One queued call, as an operator listing shows it.
@@ -271,6 +282,36 @@ pub enum ReceiverMailbox {
     NoMailbox,
     /// No valid record was read.
     Unknown,
+}
+
+/// The state of one tracked queued call.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum QueuedState {
+    /// Waiting for its next attempt, or parked at the receiver's mailbox.
+    Pending,
+    /// A sealed copy waits at the receiver's mailbox.
+    Deposited,
+    /// The receiver ran the call.
+    Delivered,
+    /// The receiver answered an error, or its signed `rejected` receipt said
+    /// so.
+    Rejected {
+        code: String,
+        /// True only for a `rejected` receipt the receiver signed.
+        signed: bool,
+    },
+    /// The call ended without an answer.
+    GivenUp,
+}
+
+/// What one tracked queued call's status read answers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QueuedStatus {
+    pub state: QueuedState,
+    /// What the last attempt learned about the receiver's mailbox.
+    pub receiver_mailbox: ReceiverMailbox,
+    /// One `DepositProof` JSON text per kept deposit, oldest first.
+    pub deposit_proofs: Vec<String>,
 }
 
 /// One terminally failed queued call, as an operator listing shows it.
@@ -399,6 +440,22 @@ pub trait ServiceProxy: Send + Sync + Debug {
     /// a call the caller believes is durable.
     async fn enqueue(&self, call: QueuedCall) -> Result<(), ProxyError> {
         let _ = call;
+        Err(ProxyError::Internal("this proxy has no durable outbox behind it".to_string()))
+    }
+
+    /// The status of `service_id`'s tracked call with this idempotency key.
+    /// `None` when there is no such call, or its row was removed 14 days
+    /// after the call ended.
+    ///
+    /// The default body refuses, the same shape `enqueue` uses: a proxy with
+    /// no durable outbox behind it cannot answer, and `None` would read as
+    /// "no such call".
+    async fn queued_status(
+        &self,
+        service_id: &str,
+        idempotency_key: &str,
+    ) -> Result<Option<QueuedStatus>, ProxyError> {
+        let _ = (service_id, idempotency_key);
         Err(ProxyError::Internal("this proxy has no durable outbox behind it".to_string()))
     }
 
