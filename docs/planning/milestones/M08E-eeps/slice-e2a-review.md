@@ -114,7 +114,7 @@ Checkout: the main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktr
 CI at `111866b6`: every check passes (CI Pipeline, Lints, Playwright E2E, Test 1/6 to 6/6, CLA). Benchmarks and Code Coverage are skipped, as on every PR.
 This is code review round 1, so there are no earlier R items to re-check. The plan review items P1 to P10 were checked against the code (below).
 
-**Summary:** 0 blocker, 0 major, 8 minor (R1 to R8). All 8 are open. R6 to R8 come from a second reviewer's list that the owner passed on; see "Other findings considered" at the end of this section.
+**Summary:** 0 blocker, 0 major, 8 minor (R1 to R8). All 8 are fixed; each status line names its commit and proof. R6 to R8 come from a second reviewer's list that the owner passed on; see "Other findings considered" at the end of this section.
 
 ### What was checked and found correct
 
@@ -135,53 +135,53 @@ This is code review round 1, so there are no earlier R items to re-check. The pl
 
 ### Findings
 
-- [ ] **R1 — minor.** *Where:* [system-requirements-spec.md:1102](../../../system-requirements-spec.md#L1102) and [system-architecture.md:2127](../../../system-architecture.md#L2127) at `111866b6`.
+- [x] **R1 — minor.** *Where:* [system-requirements-spec.md:1102](../../../system-requirements-spec.md#L1102) and [system-architecture.md:2127](../../../system-architecture.md#L2127) at `111866b6`.
   *Problem:* The requirements line says the mailbox signs each `stored` receipt "so a sender can show a third party when its message was stored". Today no sender can do that: the router ignores the `deposit` answer and keeps neither the receipt nor the sealed bytes (plan point 1, point 4), so there is nothing to show. The architecture paragraph says this correctly ("Today no sender seals from a seed or keeps proofs"), but ends with "that is the next mailbox work", a forward-looking phrase that is false the day it is done and says nothing about the current system. The same paragraph uses "seal seed" and "seeded seal" with no definition; they are not in [TERMINOLOGY.md](../../../TERMINOLOGY.md).
   *Failure case:* A reader of the requirements spec believes the evidence path works and builds on it (or tells a user that a mailbox delivery can be proved). A reader of the architecture doc after E2b still reads "that is the next mailbox work".
   *Fix:* Requirements line: "The mailbox signs each `stored` receipt with its node key (the mailbox DID), over the destination, the sender, the deposit id, the hash of the sealed bytes and the time. Senders do not keep these receipts yet." Architecture paragraph: replace the last sentence with "Today the router ignores the `deposit` answer, and no sender seals from a seed or keeps a proof." Define the two terms where they first appear: "a seeded seal takes its HPKE ephemeral key from a random 32-byte seal seed, so the seed, the plaintext and the mailbox key rebuild the exact sealed bytes".
-  *Status:* Open.
+  *Status:* Fixed (d1e30145). The requirements line now says what the receipt covers and that senders do not keep it yet; the architecture paragraph defines a seeded seal and its seed, and says the router ignores the `deposit` answer today.
 
-- [ ] **R2 — minor.** *Where:* the OB-6 row of [roym-obligations/change.md:119](../../changes/roym-obligations/change.md#L119), test cell.
+- [x] **R2 — minor.** *Where:* the OB-6 row of [roym-obligations/change.md:119](../../changes/roym-obligations/change.md#L119), test cell.
   *Problem:* The row lists the refusals E2a builds: `TooOld` and `FromFuture`, another interface or method, another sender, and "a `delivered` receipt in the proof is checked against the rebuilt statement". The test cell names five tests that cover none of these. The tests exist: `an_old_or_future_send_time_is_refused_at_the_stored_time`, `another_call_or_another_sender_is_refused`, `a_stored_time_outside_the_bounds_is_refused`, `an_unsupported_version_and_an_unknown_json_field_are_refused`, `a_final_receipt_is_reported_and_a_bad_one_is_ignored`. The "Three-node" sentence does not say it is E4b's, although the Tasks line puts it there.
   *Failure case:* E5's audit of the OB rows reads the cell, finds no test for `TooOld`, `FromFuture` or "another interface or method", and either writes them again or marks the row as not met.
   *Fix:* Add the five test names to the cell, and write "Three-node (E4b): …".
-  *Status:* Open.
+  *Status:* Fixed (213e467b). The OB-6 test cell names the five tests and the E4b three-node test, and also names `proof/tests/stored_time.rs`, where three of them live now.
 
-- [ ] **R3 — minor.** *Where:* [proof/tests.rs:514-537](../../../../crates/mailbox_format/src/proof/tests.rs#L514) (`a_final_receipt_is_reported_and_a_bad_one_is_ignored`).
+- [x] **R3 — minor.** *Where:* [proof/tests.rs:514-537](../../../../crates/mailbox_format/src/proof/tests.rs#L514) (`a_final_receipt_is_reported_and_a_bad_one_is_ignored`).
   *Problem:* T7 asks for "a `delivered` receipt for another message hash" to give `None`. The test signs that receipt with **another receiver** (`other_receiver`), so `verify_signed` refuses it at `WrongReceiver` (the certificate's master is not the destination) before the message hash is compared. The case where the real receiver signed a receipt for a different message is not tested in the proof check.
   *Failure case:* A later change makes `check_final` build `SentDeposit` from the wrong fields, or compare only the certificate and the key status. A receipt by the real receiver for another of the sender's messages then counts as `Delivered` for this proof, and this test still passes because its receipt fails on the receiver check.
   *Fix:* Seal a second message from `f.sender` to `f.receiver` (`seal_between(&f.sender, &f.receiver)`), open it, sign `delivered` with `f.receiver.instance` and `f.receiver.cert`, put it in `f.with_final(...)`, and assert `final_outcome.is_none()`. Keep the other-receiver case as a second case.
-  *Status:* Open.
+  *Status:* Fixed (ce79371d). The test now includes a delivered receipt signed by the real receiver for a different message. Proof: forcing `check_final` to accept any delivered receipt made the test fail at `assert!(checked.final_outcome.is_none())`; the code was restored.
 
-- [ ] **R4 — minor.** *Where:* [proof.rs:86-89](../../../../crates/mailbox_format/src/proof.rs#L86) (`CheckedDeposit.final_outcome`).
+- [x] **R4 — minor.** *Where:* [proof.rs:86-89](../../../../crates/mailbox_format/src/proof.rs#L86) (`CheckedDeposit.final_outcome`).
   *Problem:* The doc comment says "`None` when there is one but it did not verify, or its key failed that rule". It leaves out the commonest case: no final receipt in the proof. The plan's text (D-E2a-7) has it: "`None` when there is none, or it did not verify, or its key failed that rule".
   *Failure case:* An E4b developer reads the public API and treats `None` as "a bad receipt was dropped" (for example shows a warning) for every proof that simply has no final receipt yet.
   *Fix:* "`None` when the proof has no final receipt, when it did not verify, or when its key failed the final-key rule."
-  *Status:* Open.
+  *Status:* Fixed (65e8e22d). The comment now names no final receipt as the first reason for `None`.
 
-- [ ] **R5 — minor.** *Where:* [proof/tests.rs](../../../../crates/mailbox_format/src/proof/tests.rs) (545 lines); [:335-349](../../../../crates/mailbox_format/src/proof/tests.rs#L335) and [:540-545](../../../../crates/mailbox_format/src/proof/tests.rs#L540).
+- [x] **R5 — minor.** *Where:* [proof/tests.rs](../../../../crates/mailbox_format/src/proof/tests.rs) (545 lines); [:335-349](../../../../crates/mailbox_format/src/proof/tests.rs#L335) and [:540-545](../../../../crates/mailbox_format/src/proof/tests.rs#L540).
   *Problem:* Two things. (1) T7 says the tests go to "`proof/tests/` sub-files if it grows past 400 lines". The file is 545 lines, and this is not recorded. (2) `a_future_stored_time_is_refused_even_by_the_skew` checks exactly the first case of `a_stored_time_outside_the_bounds_is_refused` again: `MAX_CLOCK_SKEW_SECS` is `24 * 3600` = `DAY`, so both call `check` with `now = stored_at - DAY - 1`. No test checks the edges that must pass: `now = stored_at - 24 h`, `T = not_after_secs`, and `signed_at_secs = T + 24 h`. An off-by-one (`>=` for `>`) in `check_stored_time` would pass every test.
   *Failure case:* A later edit turns a `>` into `>=` in `check_stored_time`. A proof stored at exactly `not_after_secs`, which the plan accepts, is then refused, and no test fails.
   *Fix:* Move the stored-time and open-check tests (`a_stored_time_outside_the_bounds_is_refused`, `the_open_check_runs_at_the_stored_time`, `an_old_or_future_send_time_is_refused_at_the_stored_time`, and their helpers `check_with`, `refused_code`) to a sibling `proof/tests/stored_time.rs`. Replace `a_future_stored_time_is_refused_even_by_the_skew` with one test of the three edges that pass.
-  *Status:* Open.
+  *Status:* Fixed (ce79371d). The stored-time and open-check tests and their helpers moved to `proof/tests/stored_time.rs`, and `a_stored_time_at_each_bound_still_passes` covers the three bounds. Proof: changing the `>` to `>=` in `check_stored_time` made the bound test fail with `StoredInFuture`; the code was restored.
 
-- [ ] **R6 — minor.** *Where:* [stored/tests.rs:63-77](../../../../crates/mailbox_format/src/stored/tests.rs#L63) (`an_unsigned_stored_receipt_and_other_states_are_refused`).
+- [x] **R6 — minor.** *Where:* [stored/tests.rs:63-77](../../../../crates/mailbox_format/src/stored/tests.rs#L63) (`an_unsigned_stored_receipt_and_other_states_are_refused`).
   *Problem:* T3 says "`delivered`, `expired` and `unknown` give `NotStored`" from `verify_stored`. The test checks `Expired`, `Unknown` and an unsigned `Rejected`, but not `Delivered`. `Delivered` is checked only through `DepositProof::check` in `proof/tests.rs`, so the unit test of `verify_stored` does not match its plan row.
   *Failure case:* A later change adds a `Delivered` arm to the `match` in `verify_stored` (for example to read `at_secs` from any signed receipt). The `stored/tests.rs` suite still passes, and the fault shows only as a proof-check failure, far from its cause.
   *Fix:* Add a signed `Receipt::Delivered` to the list in that test and assert `ReceiptError::NotStored`.
-  *Status:* Open.
+  *Status:* Fixed (615021c4). The test now includes a signed `Delivered` receipt. Proof: adding a `Delivered` arm to `verify_stored` made the test fail with `Ok(...)` instead of `Err(NotStored)`; the code was restored.
 
-- [ ] **R7 — minor.** *Where:* [seed.rs:206-218](../../../../crates/mailbox_format/src/seed.rs#L206) (`TryFrom<String> for Plaintext`) and [seed/tests.rs:36-48](../../../../crates/mailbox_format/src/seed/tests.rs#L36).
+- [x] **R7 — minor.** *Where:* [seed.rs:206-218](../../../../crates/mailbox_format/src/seed.rs#L206) (`TryFrom<String> for Plaintext`) and [seed/tests.rs:36-48](../../../../crates/mailbox_format/src/seed/tests.rs#L36).
   *Problem:* The comment says a text longer than `max_text` is refused "first", so "a huge body is never decoded". No test reaches that branch. `MAX_PLAINTEXT_BYTES` is 65,488 (64 KiB − `SEAL_OVERHEAD` 48), so `max_text` is `21,830 * 4` = 87,320 characters. The test's `too_long` text holds 65,489 bytes, which is 87,319 characters. It passes the length check, is decoded, and is refused by `from_bytes`. The result is the right error (`TooLarge`), so this is not a correctness bug: 87,320 characters decode to at most 65,490 bytes. Only the guard against decoding a huge body is untested.
   *Failure case:* A later edit removes or weakens the length check (for example compares bytes instead of characters). Every test still passes, and a proof with a multi-megabyte `plaintext` is fully decoded before it is refused.
   *Fix:* Add a case with a text of `max_text + 1` characters (any base64url letter, for example `"A".repeat(87_321)`) and assert `TooLarge`. To prove the text was not decoded, also use a text of that length that is not valid base64url (for example ending in `!`): it must give `TooLarge`, not `NotBase64`.
-  *Status:* Open.
+  *Status:* Fixed (615021c4). A new test passes a text of `max_text + 1` characters, and one of that length that ends in `!`, and expects `TooLarge` for both. Proof: widening the length check by 8 bytes made the test fail with `NotBase64`; the code was restored.
 
-- [ ] **R8 — minor.** *Where:* [proof.rs:11](../../../../crates/mailbox_format/src/proof.rs#L11) and [:141](../../../../crates/mailbox_format/src/proof.rs#L141); [store/tests/stored.rs:113](../../../../crates/mailbox/src/store/tests/stored.rs#L113).
+- [x] **R8 — minor.** *Where:* [proof.rs:11](../../../../crates/mailbox_format/src/proof.rs#L11) and [:141](../../../../crates/mailbox_format/src/proof.rs#L141); [store/tests/stored.rs:113](../../../../crates/mailbox/src/store/tests/stored.rs#L113).
   *Problem:* AGENTS.md's import rule: types come in through `use`, and functions are called through their parent module. (1) `proof.rs` imports the free function `message::verify_message` and calls it bare, although the same `use` already brings in `crypto` as a module and calls `crypto::…`. (2) `stored.rs` writes the type inline as `syneroym_mailbox_format::OpenPolicy { … }`, while its `use syneroym_mailbox_format::{…}` line 2 already imports other types from that crate. My first pass called the imports clean; that was wrong.
   *Failure case:* None at run time. The mandatory import pass is not met, and the next review or clippy-style sweep has to make the change.
   *Fix:* In `proof.rs`, import `message` with `crypto` and call `message::verify_message(…)`. In `stored.rs`, add `OpenPolicy` to the line 2 `use` and write `OpenPolicy { … }`.
-  *Status:* Open.
+  *Status:* Fixed (65e8e22d). `proof.rs` calls `message::verify_message`, and the store test imports and writes `OpenPolicy`.
 
 ### Other findings considered
 
