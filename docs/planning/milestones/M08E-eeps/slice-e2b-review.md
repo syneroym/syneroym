@@ -121,3 +121,38 @@ The plan author fixed P1 to P11 in `d8f1213a`; each is `Fixed` below.
   *Failure case:* The implementer creates a `capabilities_queued/` folder that nothing else in the crate uses, and `cargo xtask check-module-layout` or review asks for a move.
   *Fix:* T8: `crates/sandbox_wasm/src/host_capabilities/tests/tests_queued.rs` (new, listed in `tests.rs`). T10: a case in the existing `tests_services.rs`, which already builds `HostState` with a caller (it has a `CallerContext` literal that also needs `delivery: None`). Keep T14 as it is.
   *Status:* Fixed (d8f1213a). T8 names `tests/tests_queued.rs` (new, listed in `tests.rs`); T10 is a case in the existing `tests/tests_services.rs`; T14 stays.
+
+## Plan review round 2 — Claude Sonnet 5.5, 2026-12-09
+
+Plan reviewed: [slice-e2b-implementation-plan.md](slice-e2b-implementation-plan.md) after fix round 1 (`d8f1213a`) and its close (`0d8f1549`). This round checks each fix against the plan text and the code, and looks for what the fixes themselves broke.
+
+**Summary:** P1 to P11 are verified fixed. Two new findings: 1 major (P12), 1 minor (P13). Both are open.
+
+### Re-check of round 1
+
+- **P1.** I put the plan's `queued` interface into a copy of `proxy.wit`, with `import queued;` in the `proxy-import` world, and ran `wasm-tools component wit`. It exits 0. The record is `call-status`, the function `queued-status`. Fixed.
+- **P2.** D-E2b-2 adds `deposits`; D-E2b-3, D-E2b-5 and D-E2b-6 pass `deposit_first && deposits == 0`; `start` resets it. A row that returns after an unsigned `rejected(call_failed)` now makes the direct attempt first. T6 uses `deposit_first: true` for the case. Fixed.
+- **P3.** `record_direct` is in D-E2b-2, in the audit table and in T5/T7, with the `Ok`, `Delivered`, `Terminal` and `Retry` endings. Fixed (but see P13 for one gap).
+- **P4.** The eight copies are byte-identical to the shared file today, so a symlink changes no content. The fixture's `proxy` link is `../../../../../crates/wit_interfaces/wit/proxy/proxy.wit`; the plan says "same depth as its `proxy` link", which is right. Section 7.2 checks mode 120000. Fixed.
+- **P5.** `MAX_STATUS_ROWS_PER_SERVICE`, the sizes (87 KB, 1.4 MB), T5 and the backlog row are in. Fixed for `start`; `record_direct` has no cap (P12).
+- **P6.** `settle_tracked` keys on `item.queue_key`; the undeployed, too-old, claimed-too-often and unreadable-payload endings are in the D-E2b-5 table; `replay_dead_letter` reads the key first. Fixed.
+- **P7.** `COALESCE(?new, receiver_mailbox)` in D-E2b-2, the WIT doc comment and T3. Fixed.
+- **P8.** The probe is skipped only when `registry.lookup(&target, &interface)` finds no local endpoint. `deliver_resolved` makes the same call ([mailbox.rs:219](../../../../crates/router/src/proxy/mailbox.rs#L219)). Fixed.
+- **P9.** No old branch name or `11995779` is left in the plan; status.md has the real base. Fixed.
+- **P10.** "5. Messaging", 87 KB/1.4 MB, `:262` and "20 other" are in; no `64 KiB` or `21 other` is left. Fixed.
+- **P11.** T8 and T10 name the real test files. Fixed.
+- `cargo xtask check-change-docs` passes (15 valid).
+
+### Findings
+
+- [ ] **P12 — major.** *Where:* D-E2b-2 ("The per-service cap (P5)" and "Probe delivery (P3)"), section 4 row "A tracked call's status table is capped per service", T5.
+  *Problem:* The cap is applied only inside `start`. `record_direct` also inserts a row, and it does not check the cap or delete old settled rows. A tracked call that the probe delivers (the normal case for an online receiver without "deposit first") never reaches `start`.
+  *Failure case:* A guest loops `enqueue-tracked` with new keys, without `deposit_first`, to a receiver that is online. Every call is delivered by the probe, so every call calls `record_direct` and adds a row. The cap never applies, and `prune` removes only 256 rows per service per tick. At 20 calls per second that is about 24 million rows (several GB) after 14 days. The plan says "a loop of ended tracked calls cannot fill the disk", which is false for this path.
+  *Fix:* Apply the same cap in `record_direct`: when the service is at `MAX_STATUS_ROWS_PER_SERVICE`, delete the oldest settled rows first. When no settled row exists, still return `Ok` (the call was delivered) and write no row, and log it. Put the cap check in one private function that `start` and `record_direct` both call. Add a case to T5 (`record_direct` at the cap) and change the section 4 row to name both writes.
+  *Status:* Open
+
+- [ ] **P13 — minor.** *Where:* D-E2b-2 ("Probe delivery (P3)": "inserts (or resets) the row as `delivered` … `deposits = 0`").
+  *Problem:* The plan does not say what `record_direct` does to a row that is still live (`pending` or `deposited`) or that already has proofs. The probe runs before `store`'s dedup, so a second `enqueue-tracked` with a key whose first call is still queued can be delivered by the probe. A reset then sets `deposits = 0` and may drop or keep the proofs by accident, while the queue row is still pending or parked.
+  *Failure case:* E3's `drive` re-enqueues a key after a restart. The first call is parked with one proof. The probe now delivers the second copy, `record_direct` resets the row to `delivered` with `deposits = 0`; the next poll adds the receipt to the proof, or, if the reset dropped the proofs, the proof is lost.
+  *Fix:* `record_direct` inserts only when no row exists, or when the row has ended. It never changes a live row and never deletes proofs (the receipt of the live call settles it). State this in D-E2b-2 and add one case to T5.
+  *Status:* Open
