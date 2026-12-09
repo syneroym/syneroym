@@ -77,6 +77,7 @@ impl Member {
                 ..Default::default()
             }),
             on_behalf_did: None,
+            delivery: None,
         }
     }
 

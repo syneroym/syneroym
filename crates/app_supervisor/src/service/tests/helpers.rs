@@ -178,6 +178,7 @@ pub(super) fn unauthenticated_caller() -> CallerContext {
         auth: AuthLevel::Delegated,
         proof: None,
         on_behalf_did: None,
+        delivery: None,
     }
 }
 
@@ -1061,6 +1062,7 @@ pub(super) fn caller_with_no_capabilities(caller_did: &str) -> CallerContext {
         auth: AuthLevel::Delegated,
         proof: None,
         on_behalf_did: None,
+        delivery: None,
     }
 }
 

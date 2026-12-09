@@ -552,6 +552,7 @@ pub async fn build_delegated_proxy_request(
             auth: AuthLevel::Delegated,
             proof,
             on_behalf_did: None,
+            delivery: None,
         },
         origin: CallOrigin::Native { service_id: None },
         protocol: ProxyProtocol::JsonRpcV1,

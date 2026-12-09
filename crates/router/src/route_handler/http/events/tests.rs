@@ -163,6 +163,7 @@ impl TestFixture {
             session,
             proof: None,
             on_behalf_did: None,
+            delivery: None,
         }
     }
 }
@@ -393,6 +394,7 @@ async fn a_peer_without_a_gateway_session_gets_401() {
         session: SessionContext::default(),
         proof: None,
         on_behalf_did: None,
+        delivery: None,
     };
     let handler = fix.make_handler(Some(peer_caller), None);
     let resp = handler.handle_event_feed_parts(&sse_headers(), None).await.unwrap();

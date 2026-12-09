@@ -73,6 +73,7 @@ fn plain_caller(did: &str) -> CallerContext {
         auth: AuthLevel::Delegated,
         proof: None,
         on_behalf_did: None,
+        delivery: None,
     }
 }
 
@@ -108,6 +109,7 @@ fn app_grantee(did: &str, service_id: &str) -> CallerContext {
         auth: AuthLevel::Delegated,
         proof: None,
         on_behalf_did: None,
+        delivery: None,
     }
 }
 
@@ -399,6 +401,7 @@ fn owner_rooted_caller_from_real_token(
         auth: AuthLevel::Ucan,
         proof: None,
         on_behalf_did: None,
+        delivery: None,
     }
 }
 

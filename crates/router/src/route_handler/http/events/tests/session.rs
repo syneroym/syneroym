@@ -50,6 +50,7 @@ fn gateway_caller(fix: &TestFixture) -> CallerContext {
         session: SessionContext::default(),
         proof: None,
         on_behalf_did: None,
+        delivery: None,
     }
 }
 

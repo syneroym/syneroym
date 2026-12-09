@@ -65,6 +65,7 @@ fn plain_caller(did: &str) -> CallerContext {
         auth: AuthLevel::Delegated,
         proof: None,
         on_behalf_did: None,
+        delivery: None,
     }
 }
 
@@ -100,6 +101,7 @@ fn app_grantee(did: &str, service_id: &str) -> CallerContext {
         auth: AuthLevel::Delegated,
         proof: None,
         on_behalf_did: None,
+        delivery: None,
     }
 }
 
@@ -140,6 +142,7 @@ fn node_wide_caller(did: &str) -> CallerContext {
         auth: AuthLevel::Delegated,
         proof: None,
         on_behalf_did: None,
+        delivery: None,
     }
 }
 

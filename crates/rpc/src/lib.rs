@@ -34,8 +34,8 @@ pub use fdae_abac::{
 };
 pub use fdae_fetch::{FDAE_FETCH_TIMEOUT, FetchError, resolve_fetches};
 pub use native::{
-    AuthLevel, CallerContext, CallerProof, NativeInvocation, NativeResponse, NativeService,
-    OnBehalfProof, PreambleSignature,
+    AuthLevel, CallerContext, CallerProof, MailboxDelivery, NativeInvocation, NativeResponse,
+    NativeService, OnBehalfProof, PreambleSignature,
 };
 pub use native_http::{NativeHttpRegistry, NativeHttpService};
 pub use proxy::{

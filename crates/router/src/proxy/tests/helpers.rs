@@ -49,6 +49,7 @@ pub(super) fn test_caller(did: &str) -> CallerContext {
         auth: AuthLevel::Delegated,
         proof: None,
         on_behalf_did: None,
+        delivery: None,
     }
 }
 

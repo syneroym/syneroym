@@ -141,6 +141,7 @@ fn caller_context(auth: AuthLevel) -> CallerContext {
         auth,
         proof: None,
         on_behalf_did: None,
+        delivery: None,
     }
 }
 
