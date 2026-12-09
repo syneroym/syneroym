@@ -9,7 +9,9 @@ round 1 by Claude Sonnet 5.5 on 2026-12-09; plan fixes applied by DeepSeek V4.1
 Flash on 2026-12-09. The owner accepted every recommendation of section 2.1 on
 2026-12-09: Q1 (a), Q2 (a), Q3 (a), Q4 (a), Q5 (a). The owner then accepted the
 reviewer view on Q1 to Q5 with the conditions recorded under each question.
-Waiting for plan review round 2.**
+Plan review round 2 by Claude Sonnet 5.5 on 2026-12-09 found P12 and P13; plan
+fixes applied by DeepSeek V4.1 Flash on 2026-12-09. Waiting for plan review
+round 3.**
 
 **Base.** Every link was checked on `feat/m08e-e2b-send-path-stored-time` at
 `8c436f63`. That is `main` at `3fe3ee05` (the merge of E2a,
@@ -464,7 +466,7 @@ Everything not in this table stays as it is.
 | New WIT function `invocation.delivery()` | [invocation.wit](../../../../crates/wit_interfaces/wit/invocation/invocation.wit) | Guests that call it (none in E2b except the fixture) |
 | A tracked call writes a status row in the same transaction as its outbox row, and every outcome of a tracked row updates it in the same transaction as the queue change; `receiver_mailbox` keeps the last value that is not `unknown` | new `crates/router/src/proxy_outbox/queued_status.rs`; [outbox_forwarding.rs:120-181](../../../../crates/router/src/proxy/outbox_forwarding.rs#L120), [outbox_parked.rs:99-125](../../../../crates/router/src/proxy/outbox_parked.rs#L99) | The guest, through `queued-status` |
 | A tracked call that the `enqueue` probe delivers (an `Ok` answer or `Disposition::Delivered`) records `delivered` with `receiver_mailbox = unknown`; a `Terminal` probe answer leaves no status row | [router.rs:596-629](../../../../crates/router/src/proxy/router.rs#L596) | The guest, through `queued-status` (P3) |
-| A tracked call's status table is capped per service at 20,000 rows: `start` deletes the oldest settled rows for room, and refuses with `ProxyError::UnsupportedTarget` when only pending rows remain | new `crates/router/src/proxy_outbox/queued_status.rs` | The guest, through `enqueue-tracked` (P5) |
+| A tracked call's status table is capped per service at 20,000 rows: `start` and `record_direct` both call `make_room`, which deletes the oldest settled rows; `start` refuses with `ProxyError::UnsupportedTarget` when only pending rows remain, and `record_direct` writes no row and still returns `Ok` because the call was delivered | new `crates/router/src/proxy_outbox/queued_status.rs` | The guest, through `enqueue-tracked` (P5, P12) |
 | A tracked call with "deposit first" skips the `enqueue` probe for a remote target and is stored at once | [router.rs:596-628](../../../../crates/router/src/proxy/router.rs#L596) | The first attempt starts at the next worker tick (point 8); a same-node target keeps the probe (P8) |
 | A tracked call with "deposit first" skips the 5 s direct attempt when the receiver has a mailbox, but only until its first deposit; after a failed deposit it makes that attempt (Q2, P2) | [mailbox.rs:234-277](../../../../crates/router/src/proxy/mailbox.rs#L234) | The receiver gets the call from its mailbox, not directly |
 | A tracked call's deposit is sealed from a seed, and the router reads the `deposit` answer, checks it with `verify_stored`, and keeps a proof | [mailbox.rs:282-316](../../../../crates/router/src/proxy/mailbox.rs#L282) | The guest, through `queued-status`; counter `substrate.proxy.mailbox.stored_unverified` when the check fails |
@@ -650,14 +652,18 @@ CREATE TABLE IF NOT EXISTS queued_deposits (
   pending row, the status row is not touched.
 - **Probe delivery (P3).** `enqueue_call` delivers through its short probe
   before `store` runs. For a tracked call, an `Ok` answer or
-  `Disposition::Delivered` runs `record_direct(key)`, which inserts (or resets)
-  the row as `delivered`, `settled_at_ms = now`, `receiver_mailbox = NULL` and
-  `deposits = 0`. The probe reads no record for this value, so the guest sees
-  `unknown`. `record_direct` runs before `enqueue_call` returns; when it fails,
-  the router logs the error and still returns `Ok`, because the call was
-  delivered. A `Disposition::Terminal` probe answer returns the error to the
-  guest and writes no row. `Retry` or a probe timeout calls `store`, which
-  starts the row as `pending`.
+  `Disposition::Delivered` runs `record_direct(key)`, which inserts the row as
+  `delivered`, `settled_at_ms = now`, `receiver_mailbox = NULL` and
+  `deposits = 0`. It inserts only when no row exists or the existing row has
+  ended (`settled_at_ms` is set). It never changes a live row (`pending` or
+  `deposited`) and never deletes proofs (P13): the probe runs before `store`'s
+  dedup, so a second enqueue with a key whose first copy is still queued must
+  not clobber that call's state or proofs. The probe reads no record for this
+  value, so the guest sees `unknown`. `record_direct` runs before
+  `enqueue_call` returns; when it fails, the router logs the error and still
+  returns `Ok`, because the call was delivered. A `Disposition::Terminal`
+  probe answer returns the error to the guest and writes no row. `Retry` or a
+  probe timeout calls `store`, which starts the row as `pending`.
 - **Keep time.** `prune(now)` deletes the status row and its proofs where
   `settled_at_ms < now - 14 days`, at most 256 rows per service per tick
   (`WHERE idempotency_key IN (SELECT … LIMIT 256)`). `drain_outboxes_once`
@@ -666,13 +672,15 @@ CREATE TABLE IF NOT EXISTS queued_deposits (
   The 14 days are the mailbox's receipt keep time (change.md:602). A
   dead-lettered row also counts as ended.
 - **The per-service cap (P5).** `MAX_STATUS_ROWS_PER_SERVICE = 20_000`, twice
-  `max_pending_rows` (10,000). In `start`, when the service is at the cap, the
-  one transaction first deletes its oldest settled rows and their proofs, as
+  `max_pending_rows` (10,000). One private `make_room` function, called by
+  `start` and `record_direct`, checks it: when the service is at the cap, the
+  same transaction first deletes its oldest settled rows and their proofs, as
   many as needed to make room for one. When no settled row exists, `start`
   refuses with `ProxyError::UnsupportedTarget`, like `store` does for the
-  pending cap. So a busy service is never blocked by old rows, and a loop of
-  ended tracked calls cannot fill the disk. The cap is not configurable in
-  E2b; section 8 records it as an operator limit.
+  pending cap; `record_direct` writes no row and still returns `Ok`, because
+  the call was delivered, and logs it (P12). So no write path can pass the
+  cap, and a loop of ended tracked calls cannot fill the disk. The cap is not
+  configurable in E2b; section 8 records it as an operator limit.
 - **Read.** `ProxyOutbox::queued_status(service_id, key)` uses
   `existing_queue_for` ([proxy_outbox.rs:375](../../../../crates/router/src/proxy_outbox.rs#L375)),
   so a read never creates an `async.db`; no file gives `Ok(None)`.
@@ -1039,7 +1047,7 @@ status.md.
 | T2 | Deposit first: a tracked call with `deposit_first` to a receiver with a mailbox and a working address is deposited without a direct attempt (the receiver's direct handler counts 0 calls), its status is `deposited` with one proof, and `enqueue_call` stored it without a probe; with the mailbox down, the call is delivered directly (Q2 (a)) and the status is `delivered` with no proof; to a receiver with no mailbox, `deposit_first` has no effect and the call is delivered directly; a same-node target with `deposit_first` is delivered by the probe and reads `delivered` (P8); after an `expired` receipt the next attempt is direct first (the receiver's direct handler counts 1) and, when that fails, a second deposit adds a second proof (P2) | new `crates/router/src/proxy/tests/tracked.rs` | change.md:599 |
 | T3 | `receiver_mailbox`: a record with a mailbox gives `Mailbox(did)`; a record with no mailbox and a working substrate gives `NoMailbox`; a record with no mailbox whose substrate lookup fails gives `NoMailbox` and `ServiceNotFound` (D-E2b-4); a registry that fails (`test_support::dead_registry_url`) and no stored record give `Unknown`; a same-node receiver gives `Unknown`; a later `Unknown` attempt keeps an earlier `NoMailbox` (P7; the router keeps the last value that is not `unknown`) | `crates/router/src/proxy/tests/tracked.rs`, and `crates/router/src/net_iroh/tests.rs` for the `resolve_peer` case | OB-69 (router) |
 | T4 | Retry until, with `outbox_sender_node(max_attempts: 3)` and a receiver with no mailbox that is down: (a) without "retry until", the row dead-letters after 3 attempts and the status is `given-up`; (b) with "retry until" one hour ahead, after 3 failed attempts the row is deferred by the max backoff (not dead-lettered), `attempts` stays at 2, and the status is `pending`; then the receiver comes up and the next attempt delivers: `delivered`; (c) with "retry until" passed, the next due row ends `given-up` without an attempt (the receiver counts 0 calls); (d) a parked row whose "retry until" passes keeps waiting for its receipt and ends `delivered` when the receipt comes; (e) `claim_count` stays within the budget through several defers | `crates/router/src/proxy/tests/tracked_retry.rs` | OB-68 (router) |
-| T5 | Status store, with an in-memory queue: `start` makes `pending` with `deposits = 0`; `start` on an ended row resets it to `pending`, clears `settled_at_ms` and `deposits`, and keeps its proofs; `start` while a row is pending does not touch the status; `record_direct` makes `delivered` with `receiver_mailbox = NULL`; each settle of D-E2b-5's table writes the named state, and a park raises `deposits` by one with or without a proof; `add_proof` stops at 16 and the 17th is not kept; a final receipt is added to the proof with the same deposit id only; `prune` removes rows ended more than 14 days ago, at most 256 per service, and keeps a row that ended 13 days ago and every pending row; `start` at `MAX_STATUS_ROWS_PER_SERVICE` deletes the oldest settled row first, and refuses with `UnsupportedTarget` when no settled row exists; a status change and a queue change roll back together when the closure fails | `crates/router/src/proxy_outbox/queued_status/tests.rs` | OB-51 (unit) |
+| T5 | Status store, with an in-memory queue: `start` makes `pending` with `deposits = 0`; `start` on an ended row resets it to `pending`, clears `settled_at_ms` and `deposits`, and keeps its proofs; `start` while a row is pending does not touch the status; `record_direct` makes `delivered` with `receiver_mailbox = NULL`; it inserts only when no row exists or the row ended, so a live row keeps its state and proofs (P13); each settle of D-E2b-5's table writes the named state, and a park raises `deposits` by one with or without a proof; `add_proof` stops at 16 and the 17th is not kept; a final receipt is added to the proof with the same deposit id only; `prune` removes rows ended more than 14 days ago, at most 256 per service, and keeps a row that ended 13 days ago and every pending row; `start` at `MAX_STATUS_ROWS_PER_SERVICE` deletes the oldest settled row first, and refuses with `UnsupportedTarget` when no settled row exists; `record_direct` at the cap deletes the oldest settled row first, and writes no row and still succeeds when no settled row exists (P12); a status change and a queue change roll back together when the closure fails | `crates/router/src/proxy_outbox/queued_status/tests.rs` | OB-51 (unit) |
 | T6 | Proofs: a tracked deposit at a real mailbox store (the helpers' `SenderNode`) keeps a proof that `DepositProof::check` accepts with the receiver record's facts; a mailbox that answers an unsigned `stored` gives `deposited` with no proof and the counter grows; after the receiver acks `delivered`, the next poll adds the signed receipt to the proof and the state is `delivered`; an `expired` receipt is not added, the row goes back to direct attempts, the next attempt is direct first, and when that fails the next deposit adds a second proof with a new deposit id (oldest first); an unsigned `rejected(call_failed)` is added as the final receipt, and a call with `deposit_first: true` ends `rejected { call_failed, unsigned }` through the direct path (Q5, P2) | `crates/router/src/proxy/tests/tracked.rs` | OB-51 (router), change.md:602 |
 | T7 | `queued_status` through `ServiceProxy`: an unknown key gives `None`; a service with no `async.db` gives `None` and creates no file; a replayed dead letter reads `pending` again; a tracked call that the probe delivered with an `Ok` answer or `Disposition::Delivered` reads `delivered` with `receiver_mailbox = unknown`; a `Terminal` probe answer leaves no row; a `Retry` or timed-out probe reads `pending` | `crates/router/src/proxy/tests/tracked.rs` | OB-51 (P3) |
 | T8 | The sandbox host: `enqueue-tracked` refuses what `enqueue` refuses (no key, a key over the limit, a read-only instance); `queued-status` passes the component id and the key to the proxy and maps every state, `receiver_mailbox` value and `CallStatus` field | `crates/sandbox_wasm/src/host_capabilities/tests/tests_queued.rs` (new, listed in `tests.rs`) | OB-51 (host) |
@@ -1109,6 +1117,11 @@ No Playwright test and no demo story: nothing a viewer can see changes
 - **A delivered call with no status** (P3). The probe's `Ok` and `Delivered`
   endings write `delivered`, so a tracked call never answers `none` after it
   was delivered.
+- **A cap on only one write path** (P12). `start` and `record_direct` share
+  `make_room`, so both row-creating paths obey the per-service cap.
+- **A reset that clobbers a live call** (P13). `record_direct` inserts only
+  when no row exists or the row ended, so a second enqueue with a live key
+  leaves that call's state and proofs alone.
 
 ### 7.4 Size
 
