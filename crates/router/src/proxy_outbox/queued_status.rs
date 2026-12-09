@@ -10,12 +10,17 @@
 use anyhow::{Result, anyhow};
 use rusqlite::{Connection, OptionalExtension, params};
 use syneroym_async_queue::Queue;
+use syneroym_mailbox_format::{DepositProof, Receipt};
 use syneroym_rpc::{QueuedState, QueuedStatus, ReceiverMailbox};
 
 /// How many status rows one service may keep. Twice the pending-row bound,
 /// so a service with a full outbox still has room for the calls that have
 /// ended.
 pub(crate) const MAX_STATUS_ROWS_PER_SERVICE: u32 = 20_000;
+
+/// How many deposit proofs one call keeps. The earliest proofs carry the
+/// strongest stored time; a later one adds nothing a reader needs.
+pub(crate) const MAX_KEPT_PROOFS_PER_CALL: usize = 16;
 
 /// How long a status row of an ended call is kept, in milliseconds. The
 /// mailbox keeps a receipt for 14 days, so the proof would prove nothing
@@ -141,6 +146,157 @@ pub(super) fn record_direct(conn: &Connection, key: &str, now: i64) -> Result<bo
             Ok(true)
         }
     }
+}
+
+/// One status change a settle writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum StatusChange {
+    /// The call is still being tried.
+    Pending,
+    /// A deposit waits at the receiver's mailbox.
+    Deposited,
+    /// The receiver ran the call.
+    Delivered,
+    /// The receiver answered an error.
+    Rejected { code: String, signed: bool },
+    /// The call ended without an answer.
+    GivenUp,
+}
+
+impl StatusChange {
+    fn fields(&self) -> (&'static str, Option<&str>, Option<i64>) {
+        match self {
+            Self::Pending => ("pending", None, None),
+            Self::Deposited => ("deposited", None, None),
+            Self::Delivered => ("delivered", None, None),
+            Self::Rejected { code, signed } => {
+                ("rejected", Some(code.as_str()), Some(i64::from(*signed)))
+            }
+            Self::GivenUp => ("given-up", None, None),
+        }
+    }
+
+    fn ends_the_call(&self) -> bool {
+        matches!(self, Self::Delivered | Self::Rejected { .. } | Self::GivenUp)
+    }
+}
+
+/// Writes one settle's status change. A key with no status row (an untracked
+/// call) matches nothing and costs one cheap statement.
+pub(crate) fn apply(
+    conn: &Connection,
+    key: &str,
+    change: &StatusChange,
+    receiver_mailbox: Option<&ReceiverMailbox>,
+    raise_deposits: bool,
+    now: i64,
+) -> Result<()> {
+    let (state, reject_code, reject_signed) = change.fields();
+    let mailbox = match receiver_mailbox {
+        Some(ReceiverMailbox::Mailbox(did)) => Some(did.as_str()),
+        Some(ReceiverMailbox::NoMailbox) => Some("no-mailbox"),
+        Some(ReceiverMailbox::Unknown) | None => None,
+    };
+    let deposits = i64::from(raise_deposits);
+    conn.execute(
+        "UPDATE queued_status SET
+             state = ?1, reject_code = ?2, reject_signed = ?3,
+             receiver_mailbox = COALESCE(?4, receiver_mailbox),
+             deposits = deposits + ?5,
+             updated_at_ms = ?6,
+             settled_at_ms = CASE WHEN ?7 THEN ?6 ELSE settled_at_ms END
+         WHERE idempotency_key = ?8",
+        params![
+            state,
+            reject_code,
+            reject_signed,
+            mailbox,
+            deposits,
+            now,
+            change.ends_the_call(),
+            key
+        ],
+    )?;
+    Ok(())
+}
+
+/// How many deposits this call has made.
+pub(crate) fn deposits(conn: &Connection, key: &str) -> Result<u32> {
+    let count: Option<i64> = conn
+        .query_row(
+            "SELECT deposits FROM queued_status WHERE idempotency_key = ?1",
+            params![key],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(count.unwrap_or(0).try_into().unwrap_or(0))
+}
+
+/// `deposits` for one queue, for the worker before it makes an attempt.
+pub(crate) fn deposits_for(queue: &Queue, key: &str) -> Result<u32> {
+    queue.transaction(|tx, _| deposits(tx, key))
+}
+
+/// Keeps one deposit proof, oldest first, up to the per-call cap. Returns
+/// whether a row was written.
+pub(crate) fn add_proof(
+    conn: &Connection,
+    key: &str,
+    deposit_id: &str,
+    proof_json: &str,
+) -> Result<bool> {
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM queued_deposits WHERE idempotency_key = ?1",
+        params![key],
+        |row| row.get(0),
+    )?;
+    if count >= MAX_KEPT_PROOFS_PER_CALL as i64 {
+        return Ok(false);
+    }
+    let seq: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(seq), 0) + 1 FROM queued_deposits WHERE idempotency_key = ?1",
+        params![key],
+        |row| row.get(0),
+    )?;
+    conn.execute(
+        "INSERT OR IGNORE INTO queued_deposits
+             (idempotency_key, deposit_id, seq, proof_json)
+         VALUES (?1, ?2, ?3, ?4)",
+        params![key, deposit_id, seq, proof_json],
+    )?;
+    Ok(true)
+}
+
+/// Adds a final receipt to the proof of the same deposit. A deposit that has
+/// no kept proof changes nothing.
+pub(crate) fn add_final_receipt(
+    conn: &Connection,
+    key: &str,
+    deposit_id: &str,
+    receipt: &Receipt,
+) -> Result<bool> {
+    let proof_json: Option<String> = conn
+        .query_row(
+            "SELECT proof_json FROM queued_deposits
+             WHERE idempotency_key = ?1 AND deposit_id = ?2",
+            params![key, deposit_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(text) = proof_json else {
+        return Ok(false);
+    };
+    let mut proof: DepositProof = serde_json::from_str(&text)
+        .map_err(|e| anyhow!("a kept deposit proof does not parse: {e}"))?;
+    proof.final_receipt = Some(receipt.clone());
+    let updated = serde_json::to_string(&proof)
+        .map_err(|e| anyhow!("a deposit proof does not serialize: {e}"))?;
+    conn.execute(
+        "UPDATE queued_deposits SET proof_json = ?3
+         WHERE idempotency_key = ?1 AND deposit_id = ?2",
+        params![key, deposit_id, updated],
+    )?;
+    Ok(true)
 }
 
 /// One status row, as the read selects it.

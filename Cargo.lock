@@ -8131,6 +8131,7 @@ dependencies = [
  "syneroym-passport",
  "syneroym-rpc",
  "syneroym-sandbox-wasm",
+ "syneroym-signed-record",
  "syneroym-ucan",
  "syneroym-wit-interfaces",
  "tempfile",

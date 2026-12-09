@@ -53,6 +53,30 @@ fn peer_record(mailbox: Option<EndpointMailbox>) -> SignedEndpointInfo {
     .unwrap()
 }
 
+/// A substrate endpoint record that gives an Iroh address, signed by a fresh
+/// identity. A service record names its `service_id` as `substrate_id`.
+pub(crate) fn substrate_record(addr: &iroh::EndpointAddr) -> SignedEndpointInfo {
+    let master = Identity::generate().unwrap();
+    let not_after = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + 3600;
+    EndpointInfo {
+        service_id: did_of(&master),
+        substrate_id: did_of(&master),
+        endpoint_type: EndpointType::Substrate,
+        mechanisms: vec![syneroym_core::dht_registry::EndpointMechanism::Iroh {
+            endpoint_addr_bytes: serde_json::to_vec(addr).unwrap(),
+            relay_url: None,
+        }],
+        nickname: None,
+        is_private: false,
+        ttl: None,
+        not_after,
+        generation: 0,
+        mailbox: None,
+    }
+    .sign(&master)
+    .unwrap()
+}
+
 /// A registry URL nobody listens on: bind a port, then drop the socket.
 pub(crate) async fn dead_registry_url() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

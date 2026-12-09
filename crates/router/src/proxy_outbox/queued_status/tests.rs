@@ -389,3 +389,159 @@ fn a_failing_transaction_rolls_back_the_status_write() {
     assert!(result.is_err());
     assert!(with_conn(&queue, |conn| read(conn, "k")).is_none());
 }
+
+fn proof_text() -> String {
+    // A minimal `DepositProof`: the store only carries its text until a final
+    // receipt is added, so the seal and plaintext need only parse.
+    r#"{
+        "proof_version": 1,
+        "receiver_record": "{}",
+        "destination": "did:key:zReceiver",
+        "sender": "did:key:zSender",
+        "deposit_id": "00000000000000000000000000000000",
+        "ttl_secs": 60,
+        "seal_seed": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "plaintext": "e30",
+        "stored_receipt": { "state": "stored", "at_secs": 1000 }
+    }"#
+    .to_string()
+}
+
+fn rejection_text() -> String {
+    r#"{"state":"rejected","at_secs":2000,"code":"call_failed"}"#.to_string()
+}
+
+#[test]
+fn apply_writes_every_settle_state() {
+    let queue = queue();
+    with_conn(&queue, |conn| {
+        start(conn, "k", 1_000)?;
+        Ok(())
+    });
+    let cases = [
+        (StatusChange::Pending, "pending"),
+        (StatusChange::Deposited, "deposited"),
+        (StatusChange::Delivered, "delivered"),
+        (StatusChange::Rejected { code: "call_failed".to_string(), signed: false }, "rejected"),
+        (StatusChange::GivenUp, "given-up"),
+    ];
+    for (change, expected) in &cases {
+        with_conn(&queue, |conn| apply(conn, "k", change, None, false, 2_000));
+        with_conn(&queue, |conn| {
+            let (state, code, signed): (String, Option<String>, Option<i64>) = conn.query_row(
+                "SELECT state, reject_code, reject_signed FROM queued_status
+                 WHERE idempotency_key = 'k'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )?;
+            assert_eq!(&state, expected);
+            if *expected == "rejected" {
+                assert_eq!(code.as_deref(), Some("call_failed"));
+                assert_eq!(signed, Some(0));
+            } else {
+                assert_eq!(code, None);
+                assert_eq!(signed, None);
+            }
+            Ok(())
+        });
+    }
+}
+
+#[test]
+fn apply_raises_deposits_and_settles_only_a_final_state() {
+    let queue = queue();
+    with_conn(&queue, |conn| {
+        start(conn, "k", 1_000)?;
+        apply(conn, "k", &StatusChange::Deposited, None, true, 2_000)?;
+        Ok(())
+    });
+    with_conn(&queue, |conn| {
+        let (deposits, settled): (i64, Option<i64>) = conn.query_row(
+            "SELECT deposits, settled_at_ms FROM queued_status WHERE idempotency_key = 'k'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        assert_eq!(deposits, 1);
+        assert_eq!(settled, None);
+        Ok(())
+    });
+
+    with_conn(&queue, |conn| {
+        apply(conn, "k", &StatusChange::Delivered, None, false, 3_000)?;
+        Ok(())
+    });
+    with_conn(&queue, |conn| {
+        let settled: Option<i64> = conn.query_row(
+            "SELECT settled_at_ms FROM queued_status WHERE idempotency_key = 'k'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(settled, Some(3_000));
+        Ok(())
+    });
+}
+
+#[test]
+fn a_mailbox_value_replaces_an_earlier_one_but_unknown_does_not() {
+    let queue = queue();
+    with_conn(&queue, |conn| {
+        start(conn, "k", 1_000)?;
+        apply(conn, "k", &StatusChange::Pending, Some(&ReceiverMailbox::NoMailbox), false, 2_000)?;
+        apply(conn, "k", &StatusChange::Pending, Some(&ReceiverMailbox::Unknown), false, 3_000)?;
+        Ok(())
+    });
+    let status = with_conn(&queue, |conn| read(conn, "k")).unwrap();
+    assert_eq!(status.receiver_mailbox, ReceiverMailbox::NoMailbox);
+
+    with_conn(&queue, |conn| {
+        apply(
+            conn,
+            "k",
+            &StatusChange::Pending,
+            Some(&ReceiverMailbox::Mailbox("did:key:m".to_string())),
+            false,
+            4_000,
+        )?;
+        Ok(())
+    });
+    let status = with_conn(&queue, |conn| read(conn, "k")).unwrap();
+    assert_eq!(status.receiver_mailbox, ReceiverMailbox::Mailbox("did:key:m".to_string()));
+}
+
+#[test]
+fn add_proof_stops_at_the_per_call_cap() {
+    let queue = queue();
+    with_conn(&queue, |conn| {
+        start(conn, "k", 1_000)?;
+        for i in 0..MAX_KEPT_PROOFS_PER_CALL {
+            assert!(add_proof(conn, "k", &format!("dep-{i}"), &proof_text())?);
+        }
+        assert!(!add_proof(conn, "k", "dep-over", &proof_text())?);
+        Ok(())
+    });
+    let status = with_conn(&queue, |conn| read(conn, "k")).unwrap();
+    assert_eq!(status.deposit_proofs.len(), MAX_KEPT_PROOFS_PER_CALL);
+}
+
+#[test]
+fn a_final_receipt_goes_to_the_named_deposit_only() {
+    let queue = queue();
+    with_conn(&queue, |conn| {
+        start(conn, "k", 1_000)?;
+        add_proof(conn, "k", "dep-1", &proof_text())?;
+        let receipt: Receipt = serde_json::from_str(&rejection_text())?;
+        assert!(add_final_receipt(conn, "k", "dep-1", &receipt)?);
+        assert!(!add_final_receipt(conn, "k", "dep-2", &receipt)?);
+        Ok(())
+    });
+    with_conn(&queue, |conn| {
+        let text: String = conn.query_row(
+            "SELECT proof_json FROM queued_deposits WHERE idempotency_key = 'k'",
+            [],
+            |row| row.get(0),
+        )?;
+        let proof: DepositProof = serde_json::from_str(&text)?;
+        assert!(proof.final_receipt.is_some());
+        Ok(())
+    });
+}

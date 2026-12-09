@@ -6,6 +6,7 @@ use syneroym_core::{
     dht_registry::{RevocationReason, RevokedKey},
     mailbox::codes,
 };
+use syneroym_rpc::ServiceProxy;
 use tokio::time;
 
 use super::{helpers::*, mailbox_helpers::*};
@@ -73,6 +74,10 @@ async fn a_queued_call_to_an_unreachable_receiver_with_a_mailbox_is_parked_as_de
     let listed = node.outbox.as_ref().unwrap().queued_calls(SENDER).await.unwrap();
     assert_eq!(listed.len(), 1);
     assert!(listed[0].deposited);
+    assert!(
+        node.router.queued_status(SENDER, "k1").await.unwrap().is_none(),
+        "a plain enqueue keeps no status row"
+    );
 }
 
 #[tokio::test]

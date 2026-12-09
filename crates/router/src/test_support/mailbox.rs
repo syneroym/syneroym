@@ -268,6 +268,33 @@ impl Receiver {
         self.signed_record(None)
     }
 
+    /// A signed record that names `mailbox_did` and the substrate
+    /// `substrate_id`, so a sender reaches this receiver through that
+    /// substrate's Iroh address.
+    pub(crate) fn record_with_substrate(
+        &self,
+        mailbox_did: &str,
+        substrate_id: &str,
+    ) -> SignedEndpointInfo {
+        EndpointInfo {
+            service_id: self.service_id(),
+            substrate_id: substrate_id.to_string(),
+            endpoint_type: EndpointType::Service,
+            mechanisms: Vec::new(),
+            nickname: None,
+            is_private: false,
+            ttl: None,
+            not_after: now_secs() + 30 * 24 * 3600,
+            generation: 0,
+            mailbox: Some(EndpointMailbox {
+                service_id: mailbox_did.to_string(),
+                key: self.mailbox_key.public_key(),
+            }),
+        }
+        .sign(&self.master)
+        .unwrap()
+    }
+
     fn signed_record(&self, mailbox: Option<EndpointMailbox>) -> SignedEndpointInfo {
         EndpointInfo {
             service_id: self.service_id(),

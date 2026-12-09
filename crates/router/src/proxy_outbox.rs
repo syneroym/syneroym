@@ -45,7 +45,7 @@ use tracing::warn;
 
 use crate::{call_dedup::ASYNC_DB_NAME, service_async_db::async_db_location};
 
-mod queued_status;
+pub(crate) mod queued_status;
 
 /// Ceiling on one queued call's stored payload. The params are the
 /// guest's own data and travel on every attempt.
@@ -471,6 +471,18 @@ impl ProxyOutbox {
     pub fn is_still_deployed(registry: &EndpointRegistry, service_id: &str) -> bool {
         registry.owner_of(service_id).is_some() || registry.instance_cert(service_id).is_some()
     }
+}
+
+/// How many deposits one tracked call has made, for the first-deposit rule
+/// of "deposit first". A key with no status row answers zero.
+pub(crate) async fn deposits_of(queue: &Queue, key: &str) -> u32 {
+    let queue = queue.clone();
+    let key = key.to_string();
+    task::spawn_blocking(move || queued_status::deposits_for(&queue, &key))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or(0)
 }
 
 /// The operator's read-and-replay view of a service's queues.

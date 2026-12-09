@@ -2,6 +2,19 @@ use std::future::Future;
 
 use super::*;
 
+/// The probe delivered a tracked call directly, so its status ends
+/// `delivered` at once. The probe read no record, so the stored mailbox
+/// value stays `unknown`. A failure to write the row does not change the
+/// answer: the call was delivered.
+async fn record_probe_delivery(outbox: &ProxyOutbox, call: &QueuedCall) {
+    if !call.tracked {
+        return;
+    }
+    if let Err(error) = outbox.record_direct(call).await {
+        warn!(error = %error, "could not record a tracked call the probe delivered");
+    }
+}
+
 impl ProxyRouter {
     /// Writes a dead letter for a failed call that carried a fence.
     ///
@@ -532,6 +545,16 @@ impl ProxyRouter {
         }
     }
 
+    /// "Deposit first" skips the probe when the receiver is remote: the
+    /// probe would deliver directly and leave no third-party time. A
+    /// same-node receiver is always reachable and never deposits, so it
+    /// keeps the probe and is delivered at once.
+    pub(super) fn skip_probe(&self, call: &QueuedCall, target: &str) -> bool {
+        call.tracked
+            && call.deposit_first
+            && self.registry.lookup(target, &call.interface).is_none()
+    }
+
     /// Try-then-queue. A reachable target costs one call and zero queue
     /// writes; only a retryable failure puts the item on disk.
     ///
@@ -586,6 +609,10 @@ impl ProxyRouter {
             )));
         }
 
+        if self.skip_probe(&call, &target) {
+            return outbox.store(&call).await;
+        }
+
         // The immediate attempt is a *probe*, not a delivery, so it runs
         // under its own tight bound rather than the call's full budget.
         //
@@ -602,7 +629,10 @@ impl ProxyRouter {
         )
         .await;
         match probe {
-            Ok(Ok(_)) => Ok(()),
+            Ok(Ok(_)) => {
+                record_probe_delivery(outbox, &call).await;
+                Ok(())
+            }
             // The probe ran out of its own budget: nothing is known about
             // the target, which is exactly the retryable case.
             Err(_) => {
@@ -619,7 +649,10 @@ impl ProxyRouter {
                 // its result back. Reporting that to the guest as a
                 // failure would be the same confusion the queued path was
                 // fixed for, one layer up: the call succeeded.
-                Disposition::Delivered => Ok(()),
+                Disposition::Delivered => {
+                    record_probe_delivery(outbox, &call).await;
+                    Ok(())
+                }
                 Disposition::Retry => {
                     warn!(error = %e, "proxy enqueue could not deliver now; queueing");
                     outbox.store(&call).await

@@ -1,7 +1,11 @@
+use syneroym_rpc::ReceiverMailbox;
+
 use super::{
-    outbox_parked::{complete_row, delivered_row, fail_row, park_row},
+    mailbox::{Attempt, SendMode},
+    outbox_parked::{RowOp, Settle, settle_row},
     *,
 };
+use crate::proxy_outbox::queued_status::StatusChange;
 
 impl ProxyRouter {
     /// same cross-service call exactly -- `service_system(caller)` plus a
@@ -50,8 +54,9 @@ impl ProxyRouter {
         call: &QueuedCall,
         target: String,
         max_wait_secs: u64,
-    ) -> Result<Delivery, ProxyError> {
-        self.deliver_or_deposit_inner(&self.request_from(call, target), max_wait_secs).await
+        mode: SendMode,
+    ) -> Attempt {
+        self.send(&self.request_from(call, target), max_wait_secs, mode).await
     }
 
     /// [`Self::invoke_local`] under the receiver-side fence.
@@ -120,7 +125,8 @@ impl ProxyRouter {
     /// One claimed pending item: deliver it, deposit it, or end it.
     async fn settle_pending(&self, queue: &Queue, item: QueueItem, still_deployed: bool, now: i64) {
         if !still_deployed {
-            complete_row(queue, item.id).await;
+            // The service is gone; its intent goes with it.
+            settle_ended(queue, &item, now, RowOp::Complete).await;
             return;
         }
         // A claim that never resolves through `fail`/`complete` -- a
@@ -128,17 +134,27 @@ impl ProxyRouter {
         // by this rather than by the attempt count, which only `fail`
         // advances.
         if item.claim_count > u32::from(queue.max_attempts()) {
-            fail_row(queue, item.id, now, "claimed repeatedly without ever completing", true).await;
+            let op = RowOp::Fail {
+                message: "claimed repeatedly without ever completing".to_string(),
+                terminal: true,
+            };
+            settle_ended(queue, &item, now, op).await;
             return;
         }
         // Only a call to a receiver with a mailbox can be this old: deposit
         // and direct attempts take turns without using the attempt budget.
         if now - item.created_at > proxy_outbox::MAX_ROW_AGE_MS {
-            fail_row(queue, item.id, now, "the receiver never took this call", true).await;
+            let op = RowOp::Fail {
+                message: "the receiver never took this call".to_string(),
+                terminal: true,
+            };
+            settle_ended(queue, &item, now, op).await;
             return;
         }
         let Ok(call) = serde_json::from_slice::<QueuedCall>(&item.payload) else {
-            fail_row(queue, item.id, now, "queued payload is unreadable", true).await;
+            let op =
+                RowOp::Fail { message: "queued payload is unreadable".to_string(), terminal: true };
+            settle_ended(queue, &item, now, op).await;
             return;
         };
         // A name bound to nobody is terminal on its own terms: this is
@@ -148,15 +164,52 @@ impl ProxyRouter {
             Ok(target) => target,
             Err(e) => {
                 proxy_outbox::log_delivery_failure(&call.idempotency_key, &e);
-                fail_row(queue, item.id, now, &e.to_string(), true).await;
+                let op = RowOp::Fail { message: e.to_string(), terminal: true };
+                settle_ended(queue, &item, now, op).await;
                 return;
             }
         };
+        let deposits = if call.tracked {
+            proxy_outbox::deposits_of(queue, &call.idempotency_key).await
+        } else {
+            0
+        };
+        let mode = SendMode {
+            keep_proof: call.tracked,
+            deposit_first: call.deposit_first && deposits == 0,
+        };
         let max_wait_secs = proxy_outbox::max_wait_secs(item.created_at, now);
-        match self.deliver_queued(&call, target, max_wait_secs).await {
-            Ok(Delivery::Direct(_)) => delivered_row(queue, item.id).await,
-            Ok(Delivery::Deposited(ticket)) => park_row(queue, &item, now, &ticket).await,
-            Err(e) => self.settle_failed_delivery(queue, &item, &call, &e, now).await,
+        let attempt = self.deliver_queued(&call, target, max_wait_secs, mode).await;
+        match attempt.outcome {
+            Ok(Delivery::Direct(_)) => {
+                let settle = Settle {
+                    change: Some(StatusChange::Delivered),
+                    receiver: Some(attempt.receiver_mailbox),
+                    ..settle_of(&item, now)
+                };
+                settle_row(queue, Settle { op: RowOp::Delivered, ..settle }).await;
+            }
+            Ok(Delivery::Deposited(ticket)) => {
+                let proof = attempt.proof.as_ref().and_then(|proof| {
+                    serde_json::to_string(proof)
+                        .ok()
+                        .map(|json| (proof.deposit_id.to_string(), json))
+                });
+                let settle = Settle {
+                    change: Some(StatusChange::Deposited),
+                    receiver: Some(attempt.receiver_mailbox),
+                    ..settle_of(&item, now)
+                };
+                settle_row(
+                    queue,
+                    Settle { raise_deposits: true, proof, op: RowOp::Park { ticket }, ..settle },
+                )
+                .await;
+            }
+            Err(e) => {
+                self.settle_failed_delivery(queue, &item, &call, &e, attempt.receiver_mailbox, now)
+                    .await;
+            }
         }
     }
 
@@ -166,17 +219,38 @@ impl ProxyRouter {
         item: &QueueItem,
         call: &QueuedCall,
         error: &ProxyError,
+        receiver_mailbox: ReceiverMailbox,
         now: i64,
     ) {
         match proxy_outbox::disposition_of(error) {
             // The receiver already ran this item and could not hand back
             // its result. That is a delivery reported through the error
             // channel, so the item is done.
-            Disposition::Delivered => delivered_row(queue, item.id).await,
+            Disposition::Delivered => {
+                let settle = Settle {
+                    change: Some(StatusChange::Delivered),
+                    receiver: Some(receiver_mailbox),
+                    ..settle_of(item, now)
+                };
+                settle_row(queue, Settle { op: RowOp::Delivered, ..settle }).await;
+            }
             disposition => {
                 proxy_outbox::log_delivery_failure(&call.idempotency_key, error);
                 let terminal = disposition == Disposition::Terminal;
-                fail_row(queue, item.id, now, &error.to_string(), terminal).await;
+                let change = match (terminal, error) {
+                    (true, ProxyError::Callee { .. }) => {
+                        StatusChange::Rejected { code: "call_failed".to_string(), signed: false }
+                    }
+                    (true, _) => StatusChange::GivenUp,
+                    (false, _) => StatusChange::Pending,
+                };
+                let settle = Settle {
+                    change: Some(change),
+                    receiver: Some(receiver_mailbox),
+                    ..settle_of(item, now)
+                };
+                let op = RowOp::Fail { message: error.to_string(), terminal };
+                settle_row(queue, Settle { op, ..settle }).await;
             }
         }
     }
@@ -212,5 +286,28 @@ impl ProxyRouter {
                 }
             }
         }
+    }
+}
+
+/// Ends a row as `given-up` with `op`, keyed on its queue key.
+async fn settle_ended(queue: &Queue, item: &QueueItem, now: i64, op: RowOp) {
+    let settle = Settle { change: Some(StatusChange::GivenUp), op, ..settle_of(item, now) };
+    settle_row(queue, settle).await;
+}
+
+/// A settle that changes nothing until a caller names the queue change, the
+/// status, and what the attempt learned.
+fn settle_of(item: &QueueItem, now: i64) -> Settle {
+    Settle {
+        id: item.id,
+        key: item.queue_key.clone(),
+        created_at: item.created_at,
+        now,
+        change: None,
+        receiver: None,
+        raise_deposits: false,
+        proof: None,
+        final_receipt: None,
+        op: RowOp::Complete,
     }
 }

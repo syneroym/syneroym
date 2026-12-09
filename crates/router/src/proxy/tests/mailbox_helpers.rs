@@ -48,19 +48,39 @@ pub(super) struct SenderNode {
 }
 
 pub(super) async fn sender_node(role: MailboxRole, outcomes: Vec<MockOutcome>) -> SenderNode {
-    build_sender_node(role, outcomes, None).await
+    build_sender_node(role, outcomes, None, None).await
 }
 
 /// A sender node that also has a durable outbox and knows the receiver
 /// only from a stored record (so the receiver has a mailbox but no address).
 pub(super) async fn outbox_sender_node(max_attempts: u8) -> SenderNode {
-    build_sender_node(MailboxRole::default(), Vec::new(), Some(max_attempts)).await
+    build_sender_node(MailboxRole::default(), Vec::new(), Some(max_attempts), None).await
+}
+
+/// Like [`outbox_sender_node`], but the receiver's record names a substrate
+/// that the registry gives a working Iroh address, so a direct attempt can
+/// succeed.
+pub(super) async fn outbox_sender_node_with_address(max_attempts: u8) -> SenderNode {
+    let substrate = crate::test_support::substrate_record(&synthetic_peer().addr);
+    let url = crate::test_support::registry_serving_only(
+        &substrate,
+        crate::test_support::Substrate::Missing,
+    )
+    .await;
+    let address = Address { registry_url: url, substrate_id: substrate.info.service_id.clone() };
+    build_sender_node(MailboxRole::default(), Vec::new(), Some(max_attempts), Some(address)).await
+}
+
+pub(super) struct Address {
+    registry_url: String,
+    substrate_id: String,
 }
 
 async fn build_sender_node(
     role: MailboxRole,
     outcomes: Vec<MockOutcome>,
     outbox_attempts: Option<u8>,
+    address: Option<Address>,
 ) -> SenderNode {
     let registry = empty_registry();
     let node_identity = Arc::new(Identity::generate().unwrap());
@@ -102,9 +122,16 @@ async fn build_sender_node(
 
     let hop = Arc::new(MockHop::with_outcomes(outcomes));
     let router_anchors = Arc::new(TestAnchors::default());
+    let registry_client = match &address {
+        Some(address) => Arc::new(syneroym_core::dht_registry::RegistryClient::new(
+            false,
+            Some(address.registry_url.clone()),
+        )),
+        None => empty_registry_client(),
+    };
     let router = ProxyRouter::new(
         registry.clone(),
-        empty_registry_client(),
+        registry_client,
         Arc::downgrade(&native_dispatch),
         Weak::new(),
         hop.clone(),
@@ -121,8 +148,16 @@ async fn build_sender_node(
     let receiver = Receiver::new();
     let (router, outbox) = match outbox_attempts {
         Some(attempts) => {
-            let (router, outbox) =
-                with_outbox(router, &registry, dir.path(), attempts, &receiver, &mailbox_did).await;
+            let (router, outbox) = with_outbox(
+                router,
+                &registry,
+                dir.path(),
+                attempts,
+                &receiver,
+                &mailbox_did,
+                address.as_ref().map(|address| address.substrate_id.as_str()),
+            )
+            .await;
             (router, Some(outbox))
         }
         None => (router, None),
@@ -156,6 +191,7 @@ async fn with_outbox(
     max_attempts: u8,
     receiver: &Receiver,
     mailbox_did: &str,
+    substrate_id: Option<&str>,
 ) -> (ProxyRouter, Arc<ProxyOutbox>) {
     use syneroym_app_orchestration::{LogicalResolver, StaticInventory};
     use syneroym_async_queue::DEFAULT_MAX_PENDING_ROWS;
@@ -191,7 +227,11 @@ async fn with_outbox(
     let outbox = Arc::new(ProxyOutbox::new(provider, Arc::new(KeyStore::new()), resolver, config));
 
     let records = Arc::new(PeerRecordStore::open_in_memory().unwrap());
-    records.remember(&receiver.record(mailbox_did)).await.unwrap();
+    let record = match substrate_id {
+        Some(substrate_id) => receiver.record_with_substrate(mailbox_did, substrate_id),
+        None => receiver.record(mailbox_did),
+    };
+    records.remember(&record).await.unwrap();
     (router.with_outbox(outbox.clone()).with_peer_records(records), outbox)
 }
 
@@ -206,7 +246,7 @@ impl SenderNode {
         self.mailbox.dispatch(invocation).await.unwrap().payload
     }
 
-    async fn receiver_registers(&self) {
+    pub(super) async fn receiver_registers(&self) {
         let record = self.receiver.record(&self.mailbox_did);
         self.call_mailbox_as_receiver(METHOD_REGISTER, json!({ "record": record })).await;
     }
@@ -280,6 +320,11 @@ impl SenderNode {
             opened.sign_delivered(&receiver.instance, &receiver.cert, now_secs()).unwrap()
         })
         .await;
+    }
+
+    pub(super) async fn receiver_acks_call_failed(&self) {
+        self.receiver_acks(|_, _| Receipt::unsigned_rejection(RejectCode::CallFailed, now_secs()))
+            .await;
     }
 
     pub(super) async fn receiver_rejects_as_not_eligible(&self) {
