@@ -4,8 +4,9 @@
 this plan, and the project owner, who answers the questions in section 2.1. You
 do not have the planning conversation. This plan is meant to stand alone.*
 
-**Status: plan written 2026-12-09 by Claude Opus 5.5 (Claude Code). Waiting for
-the owner's answers to section 2.1 and for plan review.**
+**Status: plan written 2026-12-09 by Claude Opus 5.5 (Claude Code). The owner
+accepted every recommendation of section 2.1 on 2026-12-09: Q1 (a), Q2 (a),
+Q3 (a), Q4 (a), Q5 (a). Waiting for plan review.**
 
 **Base.** Every link was checked on `feat/m08e-e2a-signed-stored-receipt` at
 `11995779`. That is `main` at `25fc56af` ("revocations with a time and a
@@ -155,6 +156,8 @@ Rust code (Roym services, test components, sandbox tests).
 - **(c)** As (b), but the options are a new optional last parameter of
   `enqueue`.
 
+**Owner answer: (a), 2026-12-09.**
+
 **Recommendation: (a).** It changes no existing signature and no existing
 literal. The two options mean nothing for `call` and `call-all`, so (b) adds
 fields that two of three functions ignore. A separate interface follows the E1
@@ -176,6 +179,8 @@ the direct attempt, and the row tries again later
 - **(b)** No direct attempt. The row retries later, and the next attempt again
   deposits first.
 - **(c)** As (b) for the first N failed deposits, then (a).
+
+**Owner answer: (a), 2026-12-09.**
 
 **Recommendation: (a).** Delivery matters more than evidence. A demand that
 reaches the issuer directly is still handled; only its third-party time is
@@ -200,6 +205,8 @@ whole plaintext, so it can be up to about 64 KiB (E2a point 10).
 - **(b)** Keep every proof, no limit.
 - **(c)** Keep only the first and the last proof.
 
+**Owner answer: (a), 2026-12-09.**
+
 **Recommendation: (a).** The first proofs are the ones that matter: the
 earliest stored time is the strongest evidence for a demand. 16 covers a
 normal life of a call with a 7-day time-to-live (at most 5 deposits in 30
@@ -222,6 +229,8 @@ the guest's `HostState.caller`. The host answers `delivery()` from there.
   literals, 11 already use `..Default::default()`).
 - **(c)** A new parameter along `dispatch_deferred` → `dispatch_fenced` → the
   pipeline → the sandbox and native host factories.
+
+**Owner answer: (a), 2026-12-09.**
 
 **Recommendation: (a).** It says what it is: a fact about how this call
 reached the node, next to `on_behalf_did`, which was added the same way
@@ -248,6 +257,8 @@ directly.
 - **(b)** Every terminal end that is not a signed `rejected` receipt gives
   `given-up`.
 - **(c)** As (a), and add the last error text to the status.
+
+**Owner answer: (a), 2026-12-09.**
 
 **Recommendation: (a).** A reader can tell "the receiver ran it and said no"
 from "it never got there", and it reads the same whether the answer came
