@@ -155,6 +155,11 @@ blake3 = "1.8"
 ed25519-dalek = { version = "3.0", features = ["zeroize"] }
 hex = { version = "0.4", features = ["serde"] }
 base64 = "0.23"
+# The seeded random source and the way `hpke` draws from it are part of the
+# deposit-proof format: a later `hpke` release that draws differently makes
+# every kept proof stop verifying. A failing known-answer test after an
+# upgrade means the new version may not be taken, or the old draw must be
+# kept. Never update the pinned values to make the test pass.
 hpke = { version = "0.15", default-features = false, features = ["alloc", "x25519", "aes", "getrandom"] }
 chrono = "0.4"
 croner = "3.0"

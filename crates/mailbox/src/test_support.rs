@@ -1,6 +1,9 @@
 //! Shared test fixtures for the mailbox crate.
 
-use std::{collections::HashMap, sync::Mutex};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
 
 use anyhow::anyhow;
 use serde_json::{Map, Value};
@@ -19,7 +22,7 @@ use syneroym_identity::{
     substrate::{SubstrateIdentityState, SubstrateIdentityStatus},
 };
 use syneroym_mailbox_format::{
-    MailboxPublicKey, MailboxSecretKey, MessageContent, Recipient, Sealed, Sender, seal,
+    MailboxPublicKey, MailboxSecretKey, MessageContent, Receipt, Recipient, Sealed, Sender, seal,
 };
 use syneroym_passport::{
     CapabilityToken, Lease, LeaseStore, MAILBOX_USE, Proof, Registrar, SignerBinding, child_token,
@@ -191,18 +194,34 @@ pub(crate) fn store_with(limits: Limits) -> crate::store::MailboxStore {
     crate::store::MailboxStore::open_in_memory(limits).unwrap()
 }
 
-/// A mailbox host whose passport root is a key the test holds.
+/// A node key for a store opened on disk. Its DID is that store's mailbox DID.
+pub(crate) fn test_key() -> Arc<Identity> {
+    Arc::new(Identity::generate().unwrap())
+}
+
+/// A `stored` receipt at `at` that the mailbox signed.
+pub(crate) fn assert_stored_at(receipt: &Receipt, at: u64) {
+    match receipt {
+        Receipt::Stored { at_secs, proof: Some(_) } => assert_eq!(*at_secs, at),
+        other => panic!("expected a signed stored receipt at {at}, got {other:?}"),
+    }
+}
+
+/// A mailbox host whose passport root is a key the test holds. The node key
+/// signs every `stored` receipt, so it is kept next to the host.
 pub(crate) struct Operator {
     pub root: Identity,
     pub host: HostIdentity,
+    pub node: Arc<Identity>,
 }
 
 impl Operator {
     /// A host with no controller: the node key is the passport root.
     pub(crate) fn unowned() -> Self {
         let root = Identity::generate().unwrap();
+        let node = Arc::new(Identity::from_bytes(&root.to_bytes()));
         let host = HostIdentity::unowned(substrate::derive_did_key(&root.public_key()));
-        Self { root, host }
+        Self { root, host, node }
     }
 
     /// A host with a verified controller: the controller is the passport
@@ -215,7 +234,7 @@ impl Operator {
             status: SubstrateIdentityStatus::Verified,
             controller: Some(substrate::derive_did_key(&root.public_key())),
         };
-        Self { root, host: HostIdentity::new(&state) }
+        Self { root, host: HostIdentity::new(&state), node: Arc::new(node) }
     }
 
     /// A mailbox passport for `owner`, with the given facts.

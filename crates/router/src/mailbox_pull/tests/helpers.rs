@@ -310,6 +310,7 @@ pub(super) async fn pull_node_with(setup: Setup) -> PullNode {
         &setup.mailbox_role,
         dir.path(),
         &HostIdentity::unowned(mailbox_did.clone()),
+        Arc::new(Identity::from_bytes(&mailbox_identity.to_bytes())),
         mailbox_anchors,
     )
     .unwrap();

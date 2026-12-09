@@ -327,7 +327,7 @@ fn an_unknown_reject_code_is_kept_and_is_never_final() {
 fn stored_expired_unknown_and_unsigned_rejections_are_unsigned() {
     let x = exchange();
     let receipts = [
-        Receipt::Stored { at_secs: 5 },
+        Receipt::Stored { at_secs: 5, proof: None },
         Receipt::Expired { at_secs: 5 },
         Receipt::Unknown,
         Receipt::unsigned_rejection(RejectCode::Revoked, 5),
@@ -363,7 +363,10 @@ fn an_unknown_receipt_state_reads_as_unknown() {
 #[test]
 fn receipts_serialize_with_a_state_tag() {
     let json = |receipt: &Receipt| serde_json::to_string(receipt).unwrap();
-    assert_eq!(json(&Receipt::Stored { at_secs: 5 }), r#"{"state":"stored","at_secs":5}"#);
+    assert_eq!(
+        json(&Receipt::Stored { at_secs: 5, proof: None }),
+        r#"{"state":"stored","at_secs":5}"#
+    );
     assert_eq!(json(&Receipt::Expired { at_secs: 5 }), r#"{"state":"expired","at_secs":5}"#);
     assert_eq!(
         json(&Receipt::unsigned_rejection(RejectCode::TooOld, 5)),

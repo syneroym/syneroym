@@ -23,7 +23,7 @@ use syneroym_core::{
 use syneroym_identity::{DelegationCertificate, Identity, delegation::SCOPE_SERVICE_INSTANCE};
 use syneroym_mailbox_format::{
     DepositId, MailboxSecretKey, MessageContent, OpenPolicy, Receipt, Recipient, Sealed, Sender,
-    SignedOutcome, open, seal,
+    SignedOutcome, StoredFacts, open, seal,
 };
 use syneroym_sdk::SyneroymClient;
 use tokio::time;
@@ -251,6 +251,8 @@ async fn a_deposit_reaches_the_receiver_and_its_delivery_receipt_reaches_the_sen
     .unwrap();
     let deposit_receipt: Receipt = from_value(deposit_val).unwrap();
     assert!(matches!(deposit_receipt, Receipt::Stored { .. }));
+    let facts = StoredFacts::for_deposit(node.did(), &did_of(&sender.master), &sealed.deposit);
+    assert!(deposit_receipt.verify_stored(&facts).is_ok());
 
     let claim_val = call(&r_client, METHOD_CLAIM, json!({})).await.unwrap();
     let claim_ans: ClaimAnswer = from_value(claim_val).unwrap();
@@ -387,10 +389,13 @@ async fn refusals_have_their_own_codes() {
             "sealed": String::from(sealed1.deposit.sealed.clone()),
         }),
     )
-    .await;
-    assert!(ok_dep.is_ok());
+    .await
+    .unwrap();
+    let first_receipt: Receipt = from_value(ok_dep).unwrap();
+    let facts = StoredFacts::for_deposit(node.did(), &did_of(&sender.master), &sealed1.deposit);
+    assert!(first_receipt.verify_stored(&facts).is_ok());
 
-    // 4. Second identical deposit answers stored
+    // 4. Second identical deposit answers the same signed receipt
     let dup_dep = call(
         &s_client,
         METHOD_DEPOSIT,
@@ -404,7 +409,8 @@ async fn refusals_have_their_own_codes() {
     .await
     .unwrap();
     let dup_receipt: Receipt = from_value(dup_dep).unwrap();
-    assert!(matches!(dup_receipt, Receipt::Stored { .. }));
+    assert_eq!(dup_receipt, first_receipt);
+    assert!(dup_receipt.verify_stored(&facts).is_ok());
 
     // 5. Duplicate ID with changed content is rejected
     let content2 = MessageContent {

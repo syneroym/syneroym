@@ -45,7 +45,7 @@ fn wire_shapes_are_fixed() {
         acks: vec![AckEntry {
             sender: "did:key:z6Mksender".to_string(),
             deposit_id,
-            receipt: Receipt::Stored { at_secs: 100 },
+            receipt: Receipt::Stored { at_secs: 100, proof: None },
         }],
     };
     let ack_params_json = serde_json::to_value(&ack_params).unwrap();

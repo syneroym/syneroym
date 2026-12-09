@@ -5,4 +5,5 @@ mod plaintext;
 mod queue;
 mod settled_paths;
 mod settled_receipts;
+mod stored;
 mod sweep;

@@ -12,6 +12,7 @@ use syneroym_core::{
     local_registry::{EndpointRegistry, SubstrateEndpoint},
     mailbox::MAILBOX_INTERFACE,
 };
+use syneroym_identity::Identity;
 #[cfg(feature = "mailbox")]
 use syneroym_mailbox::MailboxService;
 #[cfg(feature = "mailbox")]
@@ -38,6 +39,7 @@ pub(super) struct MailboxParts;
 pub(super) async fn init_mailbox(
     config: &SubstrateConfig,
     host: &HostIdentity,
+    node_identity: Arc<Identity>,
     shared: &SharedNodeHandles,
     endpoint_registry: &EndpointRegistry,
 ) -> anyhow::Result<Option<MailboxParts>> {
@@ -59,6 +61,7 @@ pub(super) async fn init_mailbox(
             role,
             &config.storage.db_dir,
             host,
+            node_identity,
             client.clone() as Arc<dyn MasterAnchorResolver>,
         )?);
         endpoint_registry
@@ -79,7 +82,7 @@ pub(super) async fn init_mailbox(
 
     #[cfg(not(feature = "mailbox"))]
     {
-        let _ = shared;
+        let _ = (shared, node_identity);
         if config.roles.mailbox.is_some() {
             bail!(
                 "[roles.mailbox] is configured but this binary was built without the `mailbox` \

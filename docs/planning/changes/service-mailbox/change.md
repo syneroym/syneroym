@@ -9,6 +9,7 @@ living-docs-touched:
   - docs/roym-integrated-experience-spec.md
 demo:
   - none: before demo stories
+  - none: no screen, command or working path a viewer can see changes (the mailbox signs a receipt that no screen shows).
 ---
 # Service mailbox
 
@@ -411,6 +412,10 @@ See the alternatives in the ADR. Also rejected here: cumulative sequence windows
 - `D-C8-24`: `roymctl svc deploy --mailbox auto --mailbox-passport` is refused with a clear message, because the open list never holds a dedicated mailbox. `mailbox passport issue` warns when `--max-services` is missing (it stays optional, as `--max-nodes` is for a relay), and a limit of 0 is refused by the passport core ("at least 1"). The substrate names which write failed when a deploy cannot store the key or the passport. The `substrate.mailbox_receiver.blocked` counter counts the warnings of the puller, not only the blocked services (`record_expired` and `served_record_differs` never blocked either); it has the reasons `passport_refused`, `passport_unavailable` and `passport_unreadable` (a vault error while reading the child token).
 - `D-C8-25`: C8 is one commit and one pull request (322), not the two the plan advised. The plan's size advice was about review size; both halves passed one full `verify`, and a mailbox-side-only commit would not have run the owner's side end to end.
 - `D-C8-26`: two end-to-end failures had one cause, and it is not in the mailbox. When a node dials a peer whose relay is down (here the receiver or the sender, stopped together with its own relay), `iroh` 0.97 holds back every other relay datagram of the dialing node until the actor of the dead relay ends its wait to reconnect. Calls on other relay connections then stall for 40 to 56 s (in `max_services_admits_one_master` one call of the test client stalled, and once failed with `connection lost: timed out`), and the round-trip estimates of the relay paths grow. A node stop then took 14 to 39 s, because `Endpoint::close` waits for the closing period of every connection (three times the largest probe timeout of its paths), and failed the 20 s limit of `mailbox_lifecycle_e2e` about one run in four when four ran together. The product now bounds the shutdown: it waits at most 3 s for each Iroh endpoint it closes (`ENDPOINT_CLOSE_LIMIT`, `net_iroh::close_within`) and lets the close finish in the background. This applies to the connection router, the coordinator, the WebRTC bootstrap and `SyneroymClient::shutdown`. The gateway and the supervisor close their clients one after the other, so a node with many clients can wait 3 s for each; closing them together broke `reference_scenario_e2e` for a reason that was not found, so it was left out. The stall itself is in `iroh` and stays open (backlog row on a relay that is down). The mailbox test world uses the relay of the registry host for all nodes, so a stopped node takes no relay down. Details and measurements are in the backlog, and the shutdown rule is in the architecture doc ("Failure and Shutdown").
+
+## Changed after this change was done
+
+- The mailbox signs every `stored` receipt with its node key, and a sender may now seal from a seed (still a fresh random value for every message). The design and the reasons are in the obligations change document ([roym-obligations](../roym-obligations/change.md), "The signed `stored` receipt"). This document stays `done`.
 
 ## Close-out
 

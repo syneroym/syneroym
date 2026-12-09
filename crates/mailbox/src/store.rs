@@ -9,6 +9,7 @@ use std::{
 use blake3::Hasher;
 use rusqlite::{Connection, Transaction};
 use syneroym_core::mailbox::QueueLimits;
+use syneroym_identity::{Identity, substrate};
 use syneroym_mailbox_format::{DEDICATED_MAX_TTL_SECS, Receipt};
 use syneroym_passport::{Lease, LeaseStore, facts};
 use tokio::task;
@@ -29,6 +30,10 @@ pub(crate) struct MailboxStore {
     limits: Limits,
     /// The passport leases. Without them every queue has the open limits.
     leases: Option<LeaseStore>,
+    /// The node key: it signs every `stored` receipt, and its `did:key` is
+    /// the mailbox DID that a receiver's record names.
+    signer: Arc<Identity>,
+    mailbox_did: String,
 }
 
 impl MailboxStore {
@@ -36,6 +41,7 @@ impl MailboxStore {
         path: &Path,
         limits: Limits,
         leases: Option<LeaseStore>,
+        signer: Arc<Identity>,
     ) -> anyhow::Result<Self> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
@@ -45,7 +51,17 @@ impl MailboxStore {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         init_schema(&conn)?;
         settled::trim_at_open(&mut conn, limits.max_settled_receipts)?;
-        Ok(Self { conn: Mutex::new(conn), limits, leases })
+        Ok(Self::with_signer(Mutex::new(conn), limits, leases, signer))
+    }
+
+    fn with_signer(
+        conn: Mutex<Connection>,
+        limits: Limits,
+        leases: Option<LeaseStore>,
+        signer: Arc<Identity>,
+    ) -> Self {
+        let mailbox_did = substrate::derive_did_key(&signer.public_key());
+        Self { conn, limits, leases, signer, mailbox_did }
     }
 
     #[cfg(test)]
@@ -60,7 +76,13 @@ impl MailboxStore {
     ) -> anyhow::Result<Self> {
         let conn = Connection::open_in_memory()?;
         init_schema(&conn)?;
-        Ok(Self { conn: Mutex::new(conn), limits, leases })
+        let signer = Arc::new(Identity::generate()?);
+        Ok(Self::with_signer(Mutex::new(conn), limits, leases, signer))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn mailbox_did(&self) -> &str {
+        &self.mailbox_did
     }
 
     pub(crate) fn limits(&self) -> &Limits {

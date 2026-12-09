@@ -3,6 +3,8 @@ use syneroym_identity::delegation::SCOPE_ROUTING;
 use super::*;
 use crate::test_support::{CERT_LIFE_SECS, Member, TTL_SECS, common_now, content, seal_between};
 
+mod verify_message;
+
 const DAY: u64 = 24 * 3600;
 
 fn open_default(receiver: &Member, sealed: &Sealed, now: u64) -> Result<OpenedMessage, OpenError> {
