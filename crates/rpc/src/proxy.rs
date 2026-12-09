@@ -260,6 +260,19 @@ pub enum DepositStatus {
     Retry { reason: String },
 }
 
+/// What the last attempt of a queued call learned about the receiver's
+/// mailbox. Only a valid record answers the question; a failed lookup, an
+/// expired record or a receiver on this node learned nothing.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ReceiverMailbox {
+    /// A valid record named this mailbox (the mailbox node DID).
+    Mailbox(String),
+    /// A valid record named no mailbox.
+    NoMailbox,
+    /// No valid record was read.
+    Unknown,
+}
+
 /// One terminally failed queued call, as an operator listing shows it.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct DeadLetterInfo {

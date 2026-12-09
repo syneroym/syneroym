@@ -257,6 +257,18 @@ impl Receiver {
     }
 
     pub(crate) fn record(&self, mailbox_did: &str) -> SignedEndpointInfo {
+        self.signed_record(Some(EndpointMailbox {
+            service_id: mailbox_did.to_string(),
+            key: self.mailbox_key.public_key(),
+        }))
+    }
+
+    /// The same signed record, naming no mailbox.
+    pub(crate) fn record_without_mailbox(&self) -> SignedEndpointInfo {
+        self.signed_record(None)
+    }
+
+    fn signed_record(&self, mailbox: Option<EndpointMailbox>) -> SignedEndpointInfo {
         EndpointInfo {
             service_id: self.service_id(),
             substrate_id: self.service_id(),
@@ -267,10 +279,7 @@ impl Receiver {
             ttl: None,
             not_after: now_secs() + 30 * 24 * 3600,
             generation: 0,
-            mailbox: Some(EndpointMailbox {
-                service_id: mailbox_did.to_string(),
-                key: self.mailbox_key.public_key(),
-            }),
+            mailbox,
         }
         .sign(&self.master)
         .unwrap()

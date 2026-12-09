@@ -186,6 +186,9 @@ pub struct ResolvedPeer {
     /// The node key of the host the record names (`substrate_id`). A client
     /// that dials another node checks the handshake against it.
     pub host_key: Option<VerifyingKey>,
+    /// The signed record `record_of` answered. A deposit proof carries its
+    /// JSON text, so a third party can check which mailbox was named.
+    pub record: SignedEndpointInfo,
 }
 
 /// The Iroh address in `mechanisms`, if any. An Iroh entry that cannot be
@@ -250,17 +253,25 @@ async fn record_of(
 
 /// The mechanisms of the substrate that hosts `record`'s service. For a peer
 /// with a mailbox the lookup is bounded and a failure gives no mechanisms:
-/// the peer may be asleep, and the sender can still deposit.
+/// the peer may be asleep, and the sender can still deposit. For a peer
+/// without one a failure also gives no mechanisms: the record itself is
+/// valid, so the sender learns "no mailbox" rather than "no record".
 async fn substrate_mechanisms(
     registry_client: &RegistryClient,
-    record: SignedEndpointInfo,
+    record: &SignedEndpointInfo,
 ) -> anyhow::Result<Vec<EndpointMechanism>> {
     if record.info.endpoint_type == EndpointType::Substrate {
-        return Ok(record.info.mechanisms);
+        return Ok(record.info.mechanisms.clone());
     }
     let lookup = registry_client.lookup(&record.info.substrate_id, false);
     if record.info.mailbox.is_none() {
-        return Ok(lookup.await?.info.mechanisms);
+        return match lookup.await {
+            Ok(substrate) => Ok(substrate.info.mechanisms),
+            Err(e) => {
+                tracing::debug!("no substrate record for a peer without a mailbox: {e}");
+                Ok(Vec::new())
+            }
+        };
     }
     match time::timeout(MAILBOX_PEER_ADDR_LOOKUP_TIMEOUT, lookup).await {
         Ok(Ok(substrate)) => Ok(substrate.info.mechanisms),
@@ -287,8 +298,8 @@ pub async fn resolve_peer(
     let record = record_of(registry_client, peer_records, service_id).await?;
     let mailbox = record.info.mailbox.clone();
     let host_key = substrate::resolve_did_key(&record.info.substrate_id).ok();
-    let mechanisms = substrate_mechanisms(registry_client, record).await?;
-    Ok(ResolvedPeer { addr: iroh_addr_from_mechanisms(mechanisms)?, mailbox, host_key })
+    let mechanisms = substrate_mechanisms(registry_client, &record).await?;
+    Ok(ResolvedPeer { addr: iroh_addr_from_mechanisms(mechanisms)?, mailbox, host_key, record })
 }
 
 /// Resolves a service's Iroh `EndpointAddr` via the community registry / DHT.

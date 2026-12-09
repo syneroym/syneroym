@@ -232,11 +232,16 @@ impl SenderNode {
                 key: self.receiver.mailbox_key.public_key(),
             }),
             host_key: None,
+            record: self.receiver.record(&self.mailbox_did),
         }
     }
 
     pub(super) fn peer_without_mailbox(&self) -> ResolvedPeer {
-        ResolvedPeer { mailbox: None, ..self.peer(true) }
+        ResolvedPeer {
+            mailbox: None,
+            record: self.receiver.record_without_mailbox(),
+            ..self.peer(true)
+        }
     }
 
     /// The receiver claims everything that waits, opens each message and
