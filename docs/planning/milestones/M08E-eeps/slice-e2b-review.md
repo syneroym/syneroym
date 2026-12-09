@@ -41,6 +41,18 @@ The owner answered Q1 to Q5 on 2026-12-09. I do not change those answers. My vie
 - **Q4: (a).** Agreed. A fact about how a call arrived belongs next to `on_behalf_did`, and the 61 literal edits are mechanical. `CallerProof` is passed on in `on_behalf`, so (b) would carry the field too far.
 - **Q5: (a).** Agreed. A reader can tell "the receiver ran it and said no" from "it never got there", and it matches the unsigned `rejected(call_failed)` of `D-C6-3`. One point for E3: the status gives `call_failed` for every terminal `Callee` error code, so the real code is lost. That is the owner's choice (c was the alternative) and is fine, but E3 must not read it as the issuer's fault, as change.md says.
 
+### Owner decision on the reviewer views (2026-12-09)
+
+The owner accepted the reviewer view on Q1 to Q5. The answers stay (a) for all five, with these conditions that the plan author carries into the plan:
+
+- **Q1:** The record gets a name other than `queued-status` (P1).
+- **Q2:** "Deposit first" also needs the fix for the case where the service answered an error (P2).
+- **Q3:** The cap of 16 proofs per call stays. A cap per service is added (P5). The proof size is about 87 KB, so 16 proofs are about 1.4 MB.
+- **Q4:** No condition.
+- **Q5:** E3 must not read `call_failed` as the issuer's fault.
+
+This decision does not close any finding. P1 to P11 stay `Open` until the plan author fixes them.
+
 ### Findings
 
 - [ ] **P1 — blocker.** *Where:* [D-E2b-1](slice-e2b-implementation-plan.md#L453), the WIT of interface `queued` (the record `queued-status` and the function `queued-status`).
