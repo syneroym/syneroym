@@ -50,6 +50,7 @@ The owner accepted the reviewer view on Q1 to Q5. The answers stay (a) for all f
 - **Q3:** The cap of 16 proofs per call stays. A cap per service is added (P5). The proof size is about 87 KB, so 16 proofs are about 1.4 MB.
 - **Q4:** No condition.
 - **Q5:** E3 must not read `call_failed` as the issuer's fault.
+- **P4:** The owner chose symlinks. S7 replaces the eight vendored `invocation.wit` copies with symlinks to the shared file, and does not edit the copies.
 
 This decision does not close any finding. P1 to P11 stay `Open` until the plan author fixes them.
 
