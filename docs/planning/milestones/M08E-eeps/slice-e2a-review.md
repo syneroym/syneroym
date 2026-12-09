@@ -114,7 +114,7 @@ Checkout: the main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktr
 CI at `111866b6`: every check passes (CI Pipeline, Lints, Playwright E2E, Test 1/6 to 6/6, CLA). Benchmarks and Code Coverage are skipped, as on every PR.
 This is code review round 1, so there are no earlier R items to re-check. The plan review items P1 to P10 were checked against the code (below).
 
-**Summary:** 0 blocker, 0 major, 5 minor (R1 to R5). All 5 are open.
+**Summary:** 0 blocker, 0 major, 8 minor (R1 to R8). All 8 are open. R6 to R8 come from a second reviewer's list that the owner passed on; see "Other findings considered" at the end of this section.
 
 ### What was checked and found correct
 
@@ -131,7 +131,7 @@ This is code review round 1, so there are no earlier R items to re-check. The pl
 - **Both builds.** `cargo check -p syneroym-mailbox-format --target wasm32-wasip2 --offline` passes with the new `syneroym-signed-record` dependency, and `cargo tree -p syneroym-roym-web --target wasm32-wasip2 -e normal -i syneroym-mailbox-format` prints nothing, so no Roym component changes (point 7).
 - **Change docs.** The obligations doc has the seven Deviation rows of plan section 2.3 under "Different from the design (E2a)", the two Facts rows, the `MailboxProof { signature }` sketch, the `hpke::rand_core` text, OB-5 with the sender, the OB-5 and OB-56 test cells, the E2a `demo:` line, and OB-55, the record parts of OB-6 and the `Countersign` constructor on the E4b Tasks line. VX-49 names its test files. The service mailbox doc has the pointer row of Q4 (b) and stays `done`. Both draft docs stay `draft`. The decisions in each doc match the plan's numbers and meaning (24 h allowance, `proof_version` 1, the domain tags).
 - **Counts.** status.md's targeted counts match what the tests print: `syneroym-mailbox-format` 122, `syneroym-mailbox` 147, `syneroym-router` 545, `syneroym-core` 214 (router and core need the sandbox off, because they bind sockets).
-- **Rules.** `python3 .github/scripts/check-planning-refs.py` exits 0. No production file passes 800 lines (`message.rs` is 588). No function passes 100 lines; the match arms are short. The imports follow the crate's existing style (`verify_json_signature` is imported the same way in `receipt.rs`). No `TODO`/`FIXME` is added, and the plan's "no backlog row" holds: everything not built is planned work of E2b and E4b, written into task.md.
+- **Rules.** `python3 .github/scripts/check-planning-refs.py` exits 0. No production file passes 800 lines (`message.rs` is 588). No function passes 100 lines; the match arms are short. Two imports break the import rule (R8). No `TODO`/`FIXME` is added, and the plan's "no backlog row" holds: everything not built is planned work of E2b and E4b, written into task.md.
 
 ### Findings
 
@@ -164,3 +164,32 @@ This is code review round 1, so there are no earlier R items to re-check. The pl
   *Failure case:* A later edit turns a `>` into `>=` in `check_stored_time`. A proof stored at exactly `not_after_secs`, which the plan accepts, is then refused, and no test fails.
   *Fix:* Move the stored-time and open-check tests (`a_stored_time_outside_the_bounds_is_refused`, `the_open_check_runs_at_the_stored_time`, `an_old_or_future_send_time_is_refused_at_the_stored_time`, and their helpers `check_with`, `refused_code`) to a sibling `proof/tests/stored_time.rs`. Replace `a_future_stored_time_is_refused_even_by_the_skew` with one test of the three edges that pass.
   *Status:* Open.
+
+- [ ] **R6 — minor.** *Where:* [stored/tests.rs:63-77](../../../../crates/mailbox_format/src/stored/tests.rs#L63) (`an_unsigned_stored_receipt_and_other_states_are_refused`).
+  *Problem:* T3 says "`delivered`, `expired` and `unknown` give `NotStored`" from `verify_stored`. The test checks `Expired`, `Unknown` and an unsigned `Rejected`, but not `Delivered`. `Delivered` is checked only through `DepositProof::check` in `proof/tests.rs`, so the unit test of `verify_stored` does not match its plan row.
+  *Failure case:* A later change adds a `Delivered` arm to the `match` in `verify_stored` (for example to read `at_secs` from any signed receipt). The `stored/tests.rs` suite still passes, and the fault shows only as a proof-check failure, far from its cause.
+  *Fix:* Add a signed `Receipt::Delivered` to the list in that test and assert `ReceiptError::NotStored`.
+  *Status:* Open.
+
+- [ ] **R7 — minor.** *Where:* [seed.rs:206-218](../../../../crates/mailbox_format/src/seed.rs#L206) (`TryFrom<String> for Plaintext`) and [seed/tests.rs:36-48](../../../../crates/mailbox_format/src/seed/tests.rs#L36).
+  *Problem:* The comment says a text longer than `max_text` is refused "first", so "a huge body is never decoded". No test reaches that branch. `MAX_PLAINTEXT_BYTES` is 65,488 (64 KiB − `SEAL_OVERHEAD` 48), so `max_text` is `21,830 * 4` = 87,320 characters. The test's `too_long` text holds 65,489 bytes, which is 87,319 characters. It passes the length check, is decoded, and is refused by `from_bytes`. The result is the right error (`TooLarge`), so this is not a correctness bug: 87,320 characters decode to at most 65,490 bytes. Only the guard against decoding a huge body is untested.
+  *Failure case:* A later edit removes or weakens the length check (for example compares bytes instead of characters). Every test still passes, and a proof with a multi-megabyte `plaintext` is fully decoded before it is refused.
+  *Fix:* Add a case with a text of `max_text + 1` characters (any base64url letter, for example `"A".repeat(87_321)`) and assert `TooLarge`. To prove the text was not decoded, also use a text of that length that is not valid base64url (for example ending in `!`): it must give `TooLarge`, not `NotBase64`.
+  *Status:* Open.
+
+- [ ] **R8 — minor.** *Where:* [proof.rs:11](../../../../crates/mailbox_format/src/proof.rs#L11) and [:141](../../../../crates/mailbox_format/src/proof.rs#L141); [store/tests/stored.rs:113](../../../../crates/mailbox/src/store/tests/stored.rs#L113).
+  *Problem:* AGENTS.md's import rule: types come in through `use`, and functions are called through their parent module. (1) `proof.rs` imports the free function `message::verify_message` and calls it bare, although the same `use` already brings in `crypto` as a module and calls `crypto::…`. (2) `stored.rs` writes the type inline as `syneroym_mailbox_format::OpenPolicy { … }`, while its `use syneroym_mailbox_format::{…}` line 2 already imports other types from that crate. My first pass called the imports clean; that was wrong.
+  *Failure case:* None at run time. The mandatory import pass is not met, and the next review or clippy-style sweep has to make the change.
+  *Fix:* In `proof.rs`, import `message` with `crypto` and call `message::verify_message(…)`. In `stored.rs`, add `OpenPolicy` to the line 2 `use` and write `OpenPolicy { … }`.
+  *Status:* Open.
+
+### Other findings considered
+
+The owner passed on a list of six findings from another reviewer. Each was checked against the code at `111866b6`:
+
+1. **`final_outcome` doc comment.** Agreed. It is R4 above; no new item.
+2. **T3 does not test `Delivered` directly.** Agreed: R6.
+3. **The pre-decode length check is not tested.** Agreed, and the numbers were checked: R7.
+4. **Import style.** Agreed: R8.
+5. **More final-receipt cases in the proof tests** (`final_receipt: Some(Expired)`, and a `delivered` receipt dated in the future or before the send time). Not taken. `check_final` passes every error of `Receipt::verify_signed` through the same `.ok()?`, and the unsigned `rejected` case already proves that mapping. `verify_signed` itself already tests `Expired` → `Unsigned` ([receipt/tests.rs:331-338](../../../../crates/mailbox_format/src/receipt/tests.rs#L331)), `FromFuture` (:132) and `BeforeSend` (:422). The new wiring that is not yet tested is which message hash `check_final` passes, and R3 covers it.
+6. **Process close-out.** Not taken as a finding. The status row now says "Code reviewed", and this section is the code review section. The full `mise run verify` belongs to the slice close step, as for E1, and is not a code-review item. The obligations doc's design block still shows `proof: MailboxProof` and `binding` on purpose: the plan keeps the design text and records each difference under "Different from the design (E2a)". E4b and E5 own that text.
