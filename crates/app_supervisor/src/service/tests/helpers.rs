@@ -18,8 +18,10 @@ use syneroym_rpc::AuthLevel;
 use super::super::*;
 pub(super) use super::recording_anchor_writer::RecordingAnchorWriter;
 
+mod documents;
 mod scheduled_actor;
 mod started_actor;
+pub(super) use documents::decode_signed_document;
 pub(super) use scheduled_actor::ScheduledActor;
 pub(super) use started_actor::AssertsStartedBeforeCallActor;
 
@@ -1064,8 +1066,4 @@ pub(super) fn caller_with_no_capabilities(caller_did: &str) -> CallerContext {
         on_behalf_did: None,
         delivery: None,
     }
-}
-
-pub(super) fn decode_signed_document(payload: Value) -> SignedTopologyDocument {
-    serde_json::from_value(payload).unwrap()
 }

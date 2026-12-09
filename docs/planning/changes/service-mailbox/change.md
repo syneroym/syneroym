@@ -416,6 +416,7 @@ See the alternatives in the ADR. Also rejected here: cumulative sequence windows
 ## Changed after this change was done
 
 - The mailbox signs every `stored` receipt with its node key, and a sender may now seal from a seed (still a fresh random value for every message). The design and the reasons are in the obligations change document ([roym-obligations](../roym-obligations/change.md), "The signed `stored` receipt"). This document stays `done`.
+- A guest can queue a tracked call (`enqueue-tracked`): the router then seals from a seed, keeps a proof for each deposit, can deposit at once without a direct attempt, and keeps retrying a receiver with no mailbox until a given time. A delivered message tells the service the mailbox and the stored time (`invocation.delivery`). The design and the reasons are in the obligations change document ([roym-obligations](../roym-obligations/change.md), "The send path"). This document stays `done`.
 
 ## Close-out
 
