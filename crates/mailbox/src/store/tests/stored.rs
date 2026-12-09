@@ -1,5 +1,5 @@
 use syneroym_core::mailbox::AckEntry;
-use syneroym_mailbox_format::{Deposit, Receipt, StoredFacts, open};
+use syneroym_mailbox_format::{Deposit, OpenPolicy, Receipt, StoredFacts, open};
 
 use crate::{
     record::CheckedRecord,
@@ -110,7 +110,7 @@ fn a_repeat_after_ack_answers_the_final_receipt_as_before() {
         &receiver.service_id(),
         &claimed.messages[0].deposit_id,
         &claimed.messages[0].sealed,
-        syneroym_mailbox_format::OpenPolicy { max_ttl_secs: 86400, max_clock_skew_secs: 3600 },
+        OpenPolicy { max_ttl_secs: 86400, max_clock_skew_secs: 3600 },
         now,
     )
     .unwrap();

@@ -8,7 +8,7 @@ use syneroym_signed_record::{KeyCheck, RevocationReason, RevocationSource, Revoc
 use crate::{
     Deposit, DepositId, MAX_CLOCK_SKEW_SECS, MailboxPublicKey, MessageContent, OpenedMessage,
     Plaintext, Receipt, SealSeed, SealedBytes, SentDeposit, SignedOutcome, StoredFacts, crypto,
-    error::DepositProofError, message::verify_message,
+    error::DepositProofError, message,
 };
 
 pub const DEPOSIT_PROOF_VERSION: u32 = 1;
@@ -84,8 +84,9 @@ pub struct CheckedDeposit {
     /// `Unknown` when the sender master's anchor could not be read.
     pub sender_key_status: RevocationStatus,
     /// A `delivered` (or signed `rejected`) final receipt that verified and
-    /// whose signing key passed the final-key rule. `None` when there is one
-    /// but it did not verify, or its key failed that rule.
+    /// whose signing key passed the final-key rule. `None` when the proof has
+    /// no final receipt, when it did not verify, or when its key failed the
+    /// final-key rule.
     pub final_outcome: Option<CheckedFinal>,
 }
 
@@ -138,8 +139,13 @@ impl DepositProof {
     }
 
     fn open_at(&self, stored_at_secs: u64) -> Result<OpenedMessage, DepositProofError> {
-        verify_message(&self.plaintext, &self.destination, &self.deposit_id, stored_at_secs)
-            .map_err(DepositProofError::Message)
+        message::verify_message(
+            &self.plaintext,
+            &self.destination,
+            &self.deposit_id,
+            stored_at_secs,
+        )
+        .map_err(DepositProofError::Message)
     }
 
     fn check_final(
