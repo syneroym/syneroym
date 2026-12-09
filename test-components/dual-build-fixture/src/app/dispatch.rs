@@ -1,5 +1,7 @@
 use std::hint;
 
+use syneroym_app_host::types::queued::QueueOptions;
+
 use super::*;
 
 #[expect(clippy::too_many_lines, reason = "dispatch table matching all test-component RPC routes")]
@@ -544,6 +546,37 @@ pub(super) async fn dispatch<H: AppHost>(
                 CallerOrigin::Anonymous => json!({ "arm": "anonymous" }),
             };
             Ok(arm)
+        }
+        Request::Delivery => Ok(match AppInvocation::delivery(host).await {
+            Some(delivery) => json!({
+                "mailbox": delivery.mailbox,
+                "stored_at_secs": delivery.stored_at_secs,
+            }),
+            None => json!({ "delivery": null }),
+        }),
+        Request::TrackedCall { name, idempotency_key, deposit_first, retry_until_secs } => {
+            let queued = host
+                .enqueue_tracked(
+                    CallTarget::Service(name),
+                    "syneroym-test:dual-build-fixture/test-driver@0.1.0".to_string(),
+                    "run".to_string(),
+                    "{}".to_string(),
+                    Some(CallOptions {
+                        protocol: None,
+                        idempotent: false,
+                        timeout_ms: None,
+                        routing_key: None,
+                        idempotency_key: Some(idempotency_key.clone()),
+                    }),
+                    QueueOptions { deposit_first, retry_until_secs },
+                )
+                .await
+                .map_err(fmt_err);
+            let status = host.queued_status(idempotency_key).await.map_err(fmt_err)?;
+            Ok(json!({
+                "enqueued": queued.is_ok(),
+                "status": status,
+            }))
         }
         Request::TranslationTargets => Ok(json!({ "targets": host.supported_targets().await })),
         Request::DetectLanguage { text } => match host.detect_language(text).await {

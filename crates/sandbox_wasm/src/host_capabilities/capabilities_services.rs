@@ -109,6 +109,18 @@ impl invocation::Host for HostState {
             },
         }
     }
+
+    async fn delivery(&mut self) -> Option<invocation::DeliveryInfo> {
+        // A sibling a delivered guest forwards to is a local call, so the
+        // delivery fact belongs to the guest that the mailbox reached only.
+        if self.invocation_origin == InvocationOrigin::Local {
+            return None;
+        }
+        self.caller.delivery.as_ref().map(|delivery| invocation::DeliveryInfo {
+            mailbox: delivery.mailbox.clone(),
+            stored_at_secs: delivery.stored_at_secs,
+        })
+    }
 }
 
 fn caller_binding(caller: &CallerContext) -> CallerBinding<'_> {

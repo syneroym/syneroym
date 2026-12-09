@@ -20,6 +20,7 @@ world host-environment {
     import syneroym:messaging/host-api@0.1.0;
     import syneroym:proxy/proxy@0.1.0;
     import syneroym:proxy/saga@0.1.0;
+    import syneroym:proxy/queued@0.1.0;
     export app;
     export syneroym:messaging/stream-types@0.1.0;
     export syneroym:messaging/guest-api@0.1.0;

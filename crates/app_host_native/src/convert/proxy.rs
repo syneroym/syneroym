@@ -19,6 +19,10 @@ pub(crate) fn call_options_in(v: GuestCallOptions) -> HostCallOptions {
     }
 }
 
+pub(crate) fn queue_options_in(v: GuestQueueOptions) -> HostQueueOptions {
+    HostQueueOptions { deposit_first: v.deposit_first, retry_until_secs: v.retry_until_secs }
+}
+
 pub(crate) fn call_request_in(v: GuestCallRequest) -> HostCallRequest {
     HostCallRequest {
         target: call_target_in(v.target),
@@ -30,6 +34,34 @@ pub(crate) fn call_request_in(v: GuestCallRequest) -> HostCallRequest {
 }
 
 // ---- proxy: out (host -> guest) ----
+
+pub(crate) fn call_status_out(v: HostCallStatus) -> GuestCallStatus {
+    GuestCallStatus {
+        state: queued_state_out(v.state),
+        receiver_mailbox: receiver_mailbox_out(v.receiver_mailbox),
+        deposit_proofs: v.deposit_proofs,
+    }
+}
+
+fn queued_state_out(v: HostQueuedState) -> GuestQueuedState {
+    match v {
+        HostQueuedState::Pending => GuestQueuedState::Pending,
+        HostQueuedState::Deposited => GuestQueuedState::Deposited,
+        HostQueuedState::Delivered => GuestQueuedState::Delivered,
+        HostQueuedState::Rejected(r) => {
+            GuestQueuedState::Rejected(GuestRejection { code: r.code, signed: r.signed })
+        }
+        HostQueuedState::GivenUp => GuestQueuedState::GivenUp,
+    }
+}
+
+fn receiver_mailbox_out(v: HostReceiverMailbox) -> GuestReceiverMailbox {
+    match v {
+        HostReceiverMailbox::Mailbox(did) => GuestReceiverMailbox::Mailbox(did),
+        HostReceiverMailbox::NoMailbox => GuestReceiverMailbox::NoMailbox,
+        HostReceiverMailbox::Unknown => GuestReceiverMailbox::Unknown,
+    }
+}
 
 pub(crate) fn callee_error_out(v: HostCalleeError) -> GuestCalleeError {
     GuestCalleeError { code: v.code, message: v.message, data: v.data }

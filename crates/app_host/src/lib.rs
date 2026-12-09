@@ -29,9 +29,10 @@ use types::{
     data_layer::*,
     events::{EventsError, ReadResult},
     http::FrameKind,
-    invocation::CallerOrigin,
+    invocation::{CallerOrigin, DeliveryInfo},
     messaging::MessagingError,
     proxy::{CallOptions, CallRequest, CallTarget, ProxyError},
+    queued::{CallStatus, QueueOptions},
     revocations::{AnchorRevocations, RevocationReadError},
     signing::{Principal, RecordDraft, SigningError, SigningIdentity},
     translation::{Detected, Translated, TranslationError},
@@ -49,6 +50,7 @@ pub trait AppHost:
     + AppVault
     + AppSigning
     + AppRevocations
+    + AppQueued
     + AppInvocation
     + AppWebSocket
     + AppEvents
@@ -67,6 +69,7 @@ impl<T> AppHost for T where
         + AppVault
         + AppSigning
         + AppRevocations
+        + AppQueued
         + AppInvocation
         + AppWebSocket
         + AppEvents
@@ -151,6 +154,27 @@ pub trait AppRevocations {
 /// otherwise reach a component with the identical synthesized caller.
 pub trait AppInvocation {
     fn caller(&self) -> impl Future<Output = CallerOrigin> + Send;
+    /// Where and when a mailbox stored the message that carried this call,
+    /// or `None` for every other call.
+    fn delivery(&self) -> impl Future<Output = Option<DeliveryInfo>> + Send;
+}
+
+/// Mirrors `syneroym:proxy/queued@0.1.0`.
+pub trait AppQueued {
+    fn enqueue_tracked(
+        &self,
+        target: CallTarget,
+        interface: String,
+        method: String,
+        params: String,
+        options: Option<CallOptions>,
+        queue: QueueOptions,
+    ) -> impl Future<Output = Result<(), ProxyError>> + Send;
+
+    fn queued_status(
+        &self,
+        idempotency_key: String,
+    ) -> impl Future<Output = Result<Option<CallStatus>, ProxyError>> + Send;
 }
 
 /// Mirrors `syneroym:http/websocket@0.1.0` -- the *outbound* half of the

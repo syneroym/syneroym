@@ -53,6 +53,7 @@ mod bindings {
             "syneroym:messaging/stream-types@0.1.0": generate,
             "syneroym:conversation/conversation@0.1.0": syneroym_wit_interfaces::conversation::syneroym::conversation::conversation,
             "syneroym:proxy/proxy@0.1.0": syneroym_wit_interfaces::proxy::syneroym::proxy::proxy,
+            "syneroym:proxy/queued@0.1.0": syneroym_wit_interfaces::proxy::syneroym::proxy::queued,
             "syneroym:app-config/app-config@0.1.0": syneroym_wit_interfaces::app_config::syneroym::app_config::app_config,
             "syneroym:vault/vault@0.1.0": syneroym_wit_interfaces::vault::syneroym::vault::vault,
             "syneroym:signing/signing@0.1.0": syneroym_wit_interfaces::signing::syneroym::signing::signing,

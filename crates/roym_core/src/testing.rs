@@ -11,12 +11,13 @@ use std::{
 };
 
 use syneroym_app_host::{
-    AppInvocation, AppProxy, AppRevocations, AppSigning,
+    AppInvocation, AppProxy, AppQueued, AppRevocations, AppSigning,
     types::{
         data_layer::{DataLayerError, QueryOptions, QueryResult},
         events::{Event, EventsError, ReadResult},
-        invocation::CallerOrigin,
+        invocation::{CallerOrigin, DeliveryInfo},
         proxy::{CallOptions, CallRequest, CallTarget, ProxyError},
+        queued::{CallStatus, QueueOptions},
         revocations::{AnchorRevocations, RevocationReadError},
         signing::{Principal, RecordDraft, SigningError, SigningIdentity},
     },
@@ -30,6 +31,17 @@ pub mod stubs;
 mod tests;
 
 pub use stubs::{DummyReader, DummyWriter};
+
+/// One `enqueue_tracked` as the test host received it.
+#[derive(Debug, Clone)]
+pub struct RecordedTrackedCall {
+    pub target: CallTarget,
+    pub interface: String,
+    pub method: String,
+    pub params: String,
+    pub options: Option<CallOptions>,
+    pub queue: QueueOptions,
+}
 
 #[derive(Debug, Clone)]
 pub struct RecordedCall {
@@ -63,6 +75,9 @@ pub struct TestHostInner {
     pub(crate) storage: Mutex<HashMap<String, HashMap<String, Vec<u8>>>>,
     pub(crate) signing_id: Mutex<Option<SigningIdentity>>,
     pub(crate) caller_origin: Mutex<Option<CallerOrigin>>,
+    pub(crate) delivery: Mutex<Option<DeliveryInfo>>,
+    pub(crate) tracked_calls: Mutex<Vec<RecordedTrackedCall>>,
+    pub(crate) queued_statuses: Mutex<HashMap<String, Option<CallStatus>>>,
     pub(crate) query_pages: Mutex<VecDeque<QueryResult>>,
     pub(crate) queries: Mutex<Vec<(String, QueryOptions)>>,
     pub(crate) reads: Mutex<Vec<(String, String)>>,
@@ -120,6 +135,18 @@ impl TestHost {
 
     pub fn set_caller_origin(&self, origin: CallerOrigin) {
         *self.caller_origin.lock().unwrap() = Some(origin);
+    }
+
+    pub fn set_delivery(&self, delivery: Option<DeliveryInfo>) {
+        *self.delivery.lock().unwrap() = delivery;
+    }
+
+    pub fn tracked_calls(&self) -> Vec<RecordedTrackedCall> {
+        self.tracked_calls.lock().unwrap().clone()
+    }
+
+    pub fn set_queued_status(&self, key: impl Into<String>, status: Option<CallStatus>) {
+        self.queued_statuses.lock().unwrap().insert(key.into(), status);
     }
 
     pub fn push_query_page(&self, page: QueryResult) {
@@ -305,6 +332,39 @@ impl TestHost {
 impl AppInvocation for TestHost {
     async fn caller(&self) -> CallerOrigin {
         self.caller_origin.lock().unwrap().clone().unwrap_or(CallerOrigin::Internal)
+    }
+
+    async fn delivery(&self) -> Option<DeliveryInfo> {
+        self.delivery.lock().unwrap().clone()
+    }
+}
+
+impl AppQueued for TestHost {
+    async fn enqueue_tracked(
+        &self,
+        target: CallTarget,
+        interface: String,
+        method: String,
+        params: String,
+        options: Option<CallOptions>,
+        queue: QueueOptions,
+    ) -> Result<(), ProxyError> {
+        self.tracked_calls.lock().unwrap().push(RecordedTrackedCall {
+            target,
+            interface,
+            method,
+            params,
+            options,
+            queue,
+        });
+        Ok(())
+    }
+
+    async fn queued_status(
+        &self,
+        idempotency_key: String,
+    ) -> Result<Option<CallStatus>, ProxyError> {
+        Ok(self.queued_statuses.lock().unwrap().get(&idempotency_key).cloned().flatten())
     }
 }
 

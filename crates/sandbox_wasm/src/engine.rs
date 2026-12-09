@@ -50,7 +50,7 @@ use syneroym_wit_interfaces::{
         data_layer::store,
         host::context,
         messaging::host_api,
-        proxy::{proxy, saga},
+        proxy::{proxy, queued, saga},
         vault::vault,
     },
     http_host::syneroym::http::websocket,

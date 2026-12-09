@@ -266,6 +266,19 @@ pub enum Request {
     /// exercised is how the native build becomes second-class.
     CallerOrigin,
 
+    /// `syneroym:invocation`: the mailbox delivery this call came with, if
+    /// any, as JSON.
+    Delivery,
+
+    /// `syneroym:proxy/queued`: queue a tracked call, then read its status.
+    TrackedCall {
+        name: String,
+        idempotency_key: String,
+        #[serde(default)]
+        deposit_first: bool,
+        retry_until_secs: Option<u64>,
+    },
+
     /// `syneroym:translation`: the node's target languages.
     TranslationTargets,
     DetectLanguage {

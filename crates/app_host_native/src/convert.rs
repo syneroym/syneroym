@@ -28,6 +28,11 @@ use syneroym_app_host::types::{
         CallTarget as GuestCallTarget, CalleeError as GuestCalleeError,
         ProxyError as GuestProxyError,
     },
+    queued::{
+        CallStatus as GuestCallStatus, QueueOptions as GuestQueueOptions,
+        QueuedState as GuestQueuedState, ReceiverMailbox as GuestReceiverMailbox,
+        Rejection as GuestRejection,
+    },
     signing::{
         Principal as GuestPrincipal, RecordDraft as GuestRecordDraft,
         SigningError as GuestSigningError, SigningIdentity as GuestSigningIdentity,
@@ -59,10 +64,16 @@ use syneroym_wit_interfaces::{
             RecordWriteValue as HostRecordWriteValue, SqlValue as HostSqlValue,
         },
         messaging::host_api::MessagingError as HostMessagingError,
-        proxy::proxy::{
-            CallOptions as HostCallOptions, CallRequest as HostCallRequest,
-            CallTarget as HostCallTarget, CalleeError as HostCalleeError,
-            ProxyError as HostProxyError,
+        proxy::{
+            proxy::{
+                CallOptions as HostCallOptions, CallRequest as HostCallRequest,
+                CallTarget as HostCallTarget, CalleeError as HostCalleeError,
+                ProxyError as HostProxyError,
+            },
+            queued::{
+                CallStatus as HostCallStatus, QueueOptions as HostQueueOptions,
+                QueuedState as HostQueuedState, ReceiverMailbox as HostReceiverMailbox,
+            },
         },
         vault::vault::VaultError as HostVaultError,
     },
