@@ -48,6 +48,19 @@ fn the_largest_plaintext_parses_and_one_byte_more_is_refused() {
 }
 
 #[test]
+fn a_text_over_the_length_limit_is_refused_before_decoding() {
+    let max_text = MAX_PLAINTEXT_BYTES.div_ceil(3) * 4;
+    let too_long = "A".repeat(max_text + 1);
+    assert!(matches!(Plaintext::try_from(too_long), Err(PlaintextParseError::TooLarge { .. })));
+
+    // The length check runs before decoding, so invalid base64url of the same
+    // length gives `TooLarge`, not `NotBase64`.
+    let mut invalid = "A".repeat(max_text);
+    invalid.push('!');
+    assert!(matches!(Plaintext::try_from(invalid), Err(PlaintextParseError::TooLarge { .. })));
+}
+
+#[test]
 fn non_base64url_text_is_refused() {
     assert_eq!(
         Plaintext::try_from("not base64url!".to_string()),

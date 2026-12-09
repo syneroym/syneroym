@@ -2,7 +2,7 @@ use sha2::{Digest, Sha256};
 use syneroym_identity::{Identity, substrate};
 
 use crate::{
-    DepositId, Receipt, ReceiptError, RejectCode, StoredFacts,
+    DepositId, OpenPolicy, Receipt, ReceiptError, RejectCode, StoredFacts, open,
     test_support::{CERT_LIFE_SECS, Member, seal_between},
 };
 
@@ -66,10 +66,23 @@ fn an_unsigned_stored_receipt_and_other_states_are_refused() {
         Receipt::Stored { at_secs: f.at_secs, proof: None }.verify_stored(&f.facts),
         Err(ReceiptError::Unsigned)
     );
+    let (sender, receiver) = (Member::new(CERT_LIFE_SECS), Member::new(CERT_LIFE_SECS));
+    let (sealed, now) = seal_between(&sender, &receiver);
+    let opened = open(
+        &receiver.mailbox,
+        &receiver.service_id(),
+        &sealed.deposit.deposit_id,
+        &sealed.deposit.sealed,
+        OpenPolicy::default(),
+        now,
+    )
+    .unwrap();
+    let delivered = opened.sign_delivered(&receiver.instance, &receiver.cert, now).unwrap();
     for receipt in [
         Receipt::Expired { at_secs: f.at_secs },
         Receipt::Unknown,
         Receipt::unsigned_rejection(RejectCode::TooOld, f.at_secs),
+        delivered,
     ] {
         assert_eq!(receipt.verify_stored(&f.facts), Err(ReceiptError::NotStored));
     }
