@@ -577,3 +577,4 @@ fn dead_letters_lists_what_the_store_holds() {
 }
 
 mod parked;
+mod tx;

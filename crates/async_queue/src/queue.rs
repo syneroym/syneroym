@@ -5,10 +5,12 @@ use std::{
 
 use anyhow::{Result, anyhow};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
-use syneroym_core::{config::RetryPolicy, retry::calculate_jittered_backoff};
+use syneroym_core::config::RetryPolicy;
+use tx::{complete_on, defer_on, enqueue_if_absent_on, enqueue_on, fail_on};
 use zeroize::Zeroizing;
 
 mod parked;
+mod tx;
 pub mod types;
 
 pub use parked::MAX_PARK_CONTEXT_BYTES;
@@ -237,13 +239,7 @@ impl Queue {
         now: i64,
     ) -> Result<i64> {
         let conn = self.conn.lock().expect("queue connection lock poisoned");
-        conn.execute(
-            "INSERT INTO outbox (group_key, queue_key, payload, attempts, claim_count, \
-             visible_at, created_at)
-             VALUES (?1, ?2, ?3, 0, 0, ?4, ?4)",
-            params![group_key, queue_key, payload, now],
-        )?;
-        Ok(conn.last_insert_rowid())
+        enqueue_on(&conn, group_key, queue_key, payload, now)
     }
 
     /// Writes a dead letter directly, for an item that never waited in
@@ -290,7 +286,7 @@ impl Queue {
     ) -> Result<T> {
         let mut conn = self.conn.lock().expect("queue connection lock poisoned");
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let txq = TxQueue { _marker: std::marker::PhantomData };
+        let txq = TxQueue { config: &self.config };
         let result = f(&tx, &txq)?;
         tx.commit()?;
         Ok(result)
@@ -305,12 +301,7 @@ impl Queue {
     /// Has no effect on a parked item; re-park it with [`Self::park`] instead.
     pub fn defer(&self, id: i64, visible_at: i64) -> Result<()> {
         let conn = self.conn.lock().expect("queue connection lock poisoned");
-        conn.execute(
-            "UPDATE outbox SET visible_at = ?1, claim_count = MAX(claim_count - 1, 0) WHERE id = \
-             ?2 AND park_deadline IS NULL",
-            params![visible_at, id],
-        )?;
-        Ok(())
+        defer_on(&conn, id, visible_at)
     }
 
     /// This queue's configured attempt budget -- the same value
@@ -370,25 +361,9 @@ impl Queue {
     ) -> Result<bool> {
         let mut conn = self.conn.lock().expect("queue connection lock poisoned");
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let already: bool = tx
-            .query_row(
-                "SELECT 1 FROM outbox WHERE queue_key = ?1 LIMIT 1",
-                params![queue_key],
-                |_| Ok(()),
-            )
-            .optional()?
-            .is_some();
-        if already {
-            return Ok(false);
-        }
-        tx.execute(
-            "INSERT INTO outbox (group_key, queue_key, payload, attempts, claim_count, \
-             visible_at, created_at)
-             VALUES (?1, ?2, ?3, 0, 0, ?4, ?4)",
-            params![group_key, queue_key, payload, now],
-        )?;
+        let wrote = enqueue_if_absent_on(&tx, group_key, queue_key, payload, now)?;
         tx.commit()?;
-        Ok(true)
+        Ok(wrote)
     }
 
     /// Claims up to `limit` items due at or before `now` -- either freshly
@@ -437,8 +412,7 @@ impl Queue {
     /// worker reaches this call.
     pub fn complete(&self, id: i64) -> Result<()> {
         let conn = self.conn.lock().expect("queue connection lock poisoned");
-        conn.execute("DELETE FROM outbox WHERE id = ?1", params![id])?;
-        Ok(())
+        complete_on(&conn, id)
     }
 
     /// Records a failed delivery attempt.
@@ -459,43 +433,19 @@ impl Queue {
     /// is used up, the same as for a pending item.
     pub fn fail(&self, id: i64, now: i64, error: &str, terminal: bool) -> Result<FailOutcome> {
         let conn = self.conn.lock().expect("queue connection lock poisoned");
-        let (group_key, queue_key, payload, prior_attempts): (String, String, Vec<u8>, i64) = conn
-            .query_row(
-                "SELECT group_key, queue_key, payload, attempts FROM outbox WHERE id = ?1",
-                params![id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-            )
-            .optional()?
-            .ok_or_else(|| anyhow!("no outbox item with id {id}"))?;
-        let attempts = prior_attempts as u32 + 1;
-        if terminal || attempts >= u32::from(self.config.retry.max_attempts) {
-            let pruned_keys = Self::dead_letter(
-                &conn,
-                id,
-                &group_key,
-                &queue_key,
-                &payload,
-                attempts,
-                error,
-                now,
-                self.config.dlq_max_rows,
-            )?;
-            return Ok(FailOutcome::DeadLettered { pruned_keys });
-        }
-        let base = backoff_before_wait(&self.config.retry, attempts);
-        let jittered = calculate_jittered_backoff(base);
-        let next_attempt_at = now + jittered as i64;
-        conn.execute(
-            &format!(
-                "UPDATE outbox SET attempts = ?1, visible_at = ?2, {CLEAR_PARK} WHERE id = ?3"
-            ),
-            params![attempts, next_attempt_at, id],
-        )?;
-        Ok(FailOutcome::Retrying { next_attempt_at })
+        fail_on(&conn, id, now, error, terminal, &self.config)
+    }
+
+    /// This queue's configured backoff ceiling, exposed beside
+    /// [`Self::max_attempts`] so a caller that extends a retry past the
+    /// attempt budget can wait the same maximum the queue itself would.
+    #[must_use]
+    pub fn max_backoff_ms(&self) -> u64 {
+        self.config.retry.max_backoff_ms
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn dead_letter(
+    pub(super) fn dead_letter(
         conn: &Connection,
         outbox_id: i64,
         group_key: &str,
@@ -658,34 +608,13 @@ impl Queue {
 }
 
 /// The transaction-scoped half of [`Queue`], for use inside
-/// [`Queue::transaction`]. Same SQL as [`Queue::enqueue`], but written
+/// [`Queue::transaction`]. Same SQL as the [`Queue`] methods, but written
 /// through the caller's own `Transaction` instead of taking `Queue`'s own
 /// connection lock, so it composes with the caller's own writes into one
 /// atomic commit.
 #[derive(Debug)]
 pub struct TxQueue<'a> {
-    _marker: std::marker::PhantomData<&'a ()>,
-}
-
-impl TxQueue<'_> {
-    /// Same effect as [`Queue::enqueue`], through `tx` instead of a fresh
-    /// lock.
-    pub fn enqueue(
-        &self,
-        tx: &Transaction<'_>,
-        group_key: &str,
-        queue_key: &str,
-        payload: &[u8],
-        now: i64,
-    ) -> Result<i64> {
-        tx.execute(
-            "INSERT INTO outbox (group_key, queue_key, payload, attempts, claim_count, \
-             visible_at, created_at)
-             VALUES (?1, ?2, ?3, 0, 0, ?4, ?4)",
-            params![group_key, queue_key, payload, now],
-        )?;
-        Ok(tx.last_insert_rowid())
-    }
+    pub(super) config: &'a QueueConfig,
 }
 
 /// Opens (creating on first use) a WAL-mode SQLite connection at
