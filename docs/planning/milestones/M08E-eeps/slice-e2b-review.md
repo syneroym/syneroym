@@ -126,7 +126,7 @@ The plan author fixed P1 to P11 in `d8f1213a`; each is `Fixed` below.
 
 Plan reviewed: [slice-e2b-implementation-plan.md](slice-e2b-implementation-plan.md) after fix round 1 (`d8f1213a`) and its close (`0d8f1549`). This round checks each fix against the plan text and the code, and looks for what the fixes themselves broke.
 
-**Summary:** P1 to P11 are verified fixed. Two new findings: 1 major (P12), 1 minor (P13). Both are open.
+**Summary:** P1 to P11 are verified fixed. Two new findings: 1 major (P12), 1 minor (P13). Both were open after this round; fix round 2 (`2a0acc31`, DeepSeek V4.1 Flash) fixed both.
 
 ### Re-check of round 1
 
@@ -145,14 +145,14 @@ Plan reviewed: [slice-e2b-implementation-plan.md](slice-e2b-implementation-plan.
 
 ### Findings
 
-- [ ] **P12 — major.** *Where:* D-E2b-2 ("The per-service cap (P5)" and "Probe delivery (P3)"), section 4 row "A tracked call's status table is capped per service", T5.
+- [x] **P12 — major.** *Where:* D-E2b-2 ("The per-service cap (P5)" and "Probe delivery (P3)"), section 4 row "A tracked call's status table is capped per service", T5.
   *Problem:* The cap is applied only inside `start`. `record_direct` also inserts a row, and it does not check the cap or delete old settled rows. A tracked call that the probe delivers (the normal case for an online receiver without "deposit first") never reaches `start`.
   *Failure case:* A guest loops `enqueue-tracked` with new keys, without `deposit_first`, to a receiver that is online. Every call is delivered by the probe, so every call calls `record_direct` and adds a row. The cap never applies, and `prune` removes only 256 rows per service per tick. At 20 calls per second that is about 24 million rows (several GB) after 14 days. The plan says "a loop of ended tracked calls cannot fill the disk", which is false for this path.
   *Fix:* Apply the same cap in `record_direct`: when the service is at `MAX_STATUS_ROWS_PER_SERVICE`, delete the oldest settled rows first. When no settled row exists, still return `Ok` (the call was delivered) and write no row, and log it. Put the cap check in one private function that `start` and `record_direct` both call. Add a case to T5 (`record_direct` at the cap) and change the section 4 row to name both writes.
-  *Status:* Open
+  *Status:* Fixed (2a0acc31). `make_room` is one private function that `start` and `record_direct` both call. At the cap, `record_direct` deletes the oldest settled rows; when none exist, it writes no row and still returns `Ok`. T5 and the section 4 row name both writes.
 
-- [ ] **P13 — minor.** *Where:* D-E2b-2 ("Probe delivery (P3)": "inserts (or resets) the row as `delivered` … `deposits = 0`").
+- [x] **P13 — minor.** *Where:* D-E2b-2 ("Probe delivery (P3)": "inserts (or resets) the row as `delivered` … `deposits = 0`").
   *Problem:* The plan does not say what `record_direct` does to a row that is still live (`pending` or `deposited`) or that already has proofs. The probe runs before `store`'s dedup, so a second `enqueue-tracked` with a key whose first call is still queued can be delivered by the probe. A reset then sets `deposits = 0` and may drop or keep the proofs by accident, while the queue row is still pending or parked.
   *Failure case:* E3's `drive` re-enqueues a key after a restart. The first call is parked with one proof. The probe now delivers the second copy, `record_direct` resets the row to `delivered` with `deposits = 0`; the next poll adds the receipt to the proof, or, if the reset dropped the proofs, the proof is lost.
   *Fix:* `record_direct` inserts only when no row exists, or when the row has ended. It never changes a live row and never deletes proofs (the receipt of the live call settles it). State this in D-E2b-2 and add one case to T5.
-  *Status:* Open
+  *Status:* Fixed (2a0acc31). D-E2b-2 says `record_direct` inserts only when no row exists or the row ended and never changes a live row or its proofs; T5 carries the case.
