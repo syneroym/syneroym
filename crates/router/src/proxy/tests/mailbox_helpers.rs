@@ -7,7 +7,7 @@ use std::{fs, path::Path};
 use serde_json::json;
 use syneroym_core::{
     config::MailboxRole,
-    dht_registry::EndpointMailbox,
+    dht_registry::{EndpointMailbox, SignedEndpointInfo},
     host_identity::HostIdentity,
     mailbox::{
         AckAnswer, AckOutcome, ClaimAnswer, METHOD_ACK, METHOD_CLAIM, METHOD_REGISTER,
@@ -48,13 +48,19 @@ pub(super) struct SenderNode {
 }
 
 pub(super) async fn sender_node(role: MailboxRole, outcomes: Vec<MockOutcome>) -> SenderNode {
-    build_sender_node(role, outcomes, None, None).await
+    build_sender_node(role, outcomes, None, None, true).await
 }
 
 /// A sender node that also has a durable outbox and knows the receiver
 /// only from a stored record (so the receiver has a mailbox but no address).
 pub(super) async fn outbox_sender_node(max_attempts: u8) -> SenderNode {
-    build_sender_node(MailboxRole::default(), Vec::new(), Some(max_attempts), None).await
+    build_sender_node(MailboxRole::default(), Vec::new(), Some(max_attempts), None, true).await
+}
+
+/// A sender with a durable outbox whose receiver names no mailbox and has
+/// no address: every direct attempt fails with "not found".
+pub(super) async fn outbox_sender_node_without_mailbox(max_attempts: u8) -> SenderNode {
+    build_sender_node(MailboxRole::default(), Vec::new(), Some(max_attempts), None, false).await
 }
 
 /// Like [`outbox_sender_node`], but the receiver's record names a substrate
@@ -68,7 +74,8 @@ pub(super) async fn outbox_sender_node_with_address(max_attempts: u8) -> SenderN
     )
     .await;
     let address = Address { registry_url: url, substrate_id: substrate.info.service_id.clone() };
-    build_sender_node(MailboxRole::default(), Vec::new(), Some(max_attempts), Some(address)).await
+    build_sender_node(MailboxRole::default(), Vec::new(), Some(max_attempts), Some(address), true)
+        .await
 }
 
 pub(super) struct Address {
@@ -81,6 +88,7 @@ async fn build_sender_node(
     outcomes: Vec<MockOutcome>,
     outbox_attempts: Option<u8>,
     address: Option<Address>,
+    has_mailbox: bool,
 ) -> SenderNode {
     let registry = empty_registry();
     let node_identity = Arc::new(Identity::generate().unwrap());
@@ -146,18 +154,18 @@ async fn build_sender_node(
     .with_anchor_resolver(router_anchors.clone());
 
     let receiver = Receiver::new();
+    let record = match (&address, has_mailbox) {
+        (Some(address), true) => {
+            receiver.record_with_substrate(&mailbox_did, &address.substrate_id)
+        }
+        (Some(address), false) => receiver.record_reachable_without_mailbox(&address.substrate_id),
+        (None, true) => receiver.record(&mailbox_did),
+        (None, false) => receiver.record_without_mailbox(),
+    };
     let (router, outbox) = match outbox_attempts {
         Some(attempts) => {
-            let (router, outbox) = with_outbox(
-                router,
-                &registry,
-                dir.path(),
-                attempts,
-                &receiver,
-                &mailbox_did,
-                address.as_ref().map(|address| address.substrate_id.as_str()),
-            )
-            .await;
+            let (router, outbox) =
+                with_outbox(router, &registry, dir.path(), attempts, &record).await;
             (router, Some(outbox))
         }
         None => (router, None),
@@ -189,9 +197,7 @@ async fn with_outbox(
     registry: &EndpointRegistry,
     root: &Path,
     max_attempts: u8,
-    receiver: &Receiver,
-    mailbox_did: &str,
-    substrate_id: Option<&str>,
+    record: &SignedEndpointInfo,
 ) -> (ProxyRouter, Arc<ProxyOutbox>) {
     use syneroym_app_orchestration::{LogicalResolver, StaticInventory};
     use syneroym_async_queue::DEFAULT_MAX_PENDING_ROWS;
@@ -227,11 +233,7 @@ async fn with_outbox(
     let outbox = Arc::new(ProxyOutbox::new(provider, Arc::new(KeyStore::new()), resolver, config));
 
     let records = Arc::new(PeerRecordStore::open_in_memory().unwrap());
-    let record = match substrate_id {
-        Some(substrate_id) => receiver.record_with_substrate(mailbox_did, substrate_id),
-        None => receiver.record(mailbox_did),
-    };
-    records.remember(&record).await.unwrap();
+    records.remember(record).await.unwrap();
     (router.with_outbox(outbox.clone()).with_peer_records(records), outbox)
 }
 

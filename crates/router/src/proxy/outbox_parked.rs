@@ -18,6 +18,11 @@ pub(super) enum RowOp {
         message: String,
         terminal: bool,
     },
+    /// Push the row back without charging an attempt: it waits at the
+    /// backoff ceiling while "retry until" still allows attempts.
+    Defer {
+        visible_at: i64,
+    },
     Park {
         ticket: DepositTicket,
     },
@@ -80,6 +85,7 @@ pub(super) async fn settle_row(queue: &Queue, settle: Settle) {
                         metrics::counter!("substrate.proxy.outbox.dead_lettered").increment(1);
                     }
                 }
+                RowOp::Defer { visible_at } => txq.defer(tx, settle.id, *visible_at)?,
                 RowOp::Park { ticket } => {
                     park_on(tx, txq, &settle, ticket)?;
                 }

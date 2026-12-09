@@ -157,6 +157,16 @@ impl ProxyRouter {
             settle_ended(queue, &item, now, op).await;
             return;
         };
+        // "Retry until" bounds new attempts: after it, a call that still
+        // waits is not sent again.
+        if call.tracked && call.retry_until_ms.is_some_and(|until| now >= until) {
+            let op = RowOp::Fail {
+                message: "the retry time passed before the call got through".to_string(),
+                terminal: true,
+            };
+            settle_ended(queue, &item, now, op).await;
+            return;
+        }
         // A name bound to nobody is terminal on its own terms: this is
         // a failure to have a target at all, not a failed delivery, so
         // it does not go through the retry classification.
@@ -237,11 +247,31 @@ impl ProxyRouter {
             disposition => {
                 proxy_outbox::log_delivery_failure(&call.idempotency_key, error);
                 let terminal = disposition == Disposition::Terminal;
+                let budget_spent = item.attempts + 1 >= u32::from(queue.max_attempts());
+                // A "retry until" call that still has time keeps waiting at
+                // the backoff ceiling instead of ending at the budget.
+                if !terminal
+                    && budget_spent
+                    && let Some(until) = call.retry_until_ms
+                    && now < until
+                {
+                    metrics::counter!("substrate.proxy.outbox.retry_extended").increment(1);
+                    let max_backoff = i64::try_from(queue.max_backoff_ms()).unwrap_or(i64::MAX);
+                    let settle = Settle {
+                        change: Some(StatusChange::Pending),
+                        receiver: Some(receiver_mailbox),
+                        ..settle_of(item, now)
+                    };
+                    let op = RowOp::Defer { visible_at: now.saturating_add(max_backoff) };
+                    settle_row(queue, Settle { op, ..settle }).await;
+                    return;
+                }
                 let change = match (terminal, error) {
                     (true, ProxyError::Callee { .. }) => {
                         StatusChange::Rejected { code: "call_failed".to_string(), signed: false }
                     }
                     (true, _) => StatusChange::GivenUp,
+                    (false, _) if budget_spent => StatusChange::GivenUp,
                     (false, _) => StatusChange::Pending,
                 };
                 let settle = Settle {

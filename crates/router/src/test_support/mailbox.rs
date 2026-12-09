@@ -268,6 +268,28 @@ impl Receiver {
         self.signed_record(None)
     }
 
+    /// A signed record that names the substrate `substrate_id` and no
+    /// mailbox, so a sender reaches this receiver directly.
+    pub(crate) fn record_reachable_without_mailbox(
+        &self,
+        substrate_id: &str,
+    ) -> SignedEndpointInfo {
+        EndpointInfo {
+            service_id: self.service_id(),
+            substrate_id: substrate_id.to_string(),
+            endpoint_type: EndpointType::Service,
+            mechanisms: Vec::new(),
+            nickname: None,
+            is_private: false,
+            ttl: None,
+            not_after: now_secs() + 30 * 24 * 3600,
+            generation: 0,
+            mailbox: None,
+        }
+        .sign(&self.master)
+        .unwrap()
+    }
+
     /// A signed record that names `mailbox_did` and the substrate
     /// `substrate_id`, so a sender reaches this receiver through that
     /// substrate's Iroh address.
