@@ -132,6 +132,16 @@ pub async fn publish_endpoint(
 /// that holds no unexpired one, because every delivery attempt would
 /// otherwise present as anonymous and be refused by the receiver.
 pub async fn deploy_guest(node: &mut SubstrateNode, master: &Identity, wasm: Vec<u8>) -> String {
+    deploy_wasm_guest(node, master, wasm, test_constants::PROXY_TEST_DRIVER_INTERFACE).await
+}
+
+/// Deploys `wasm` as `master`'s own DID, exporting `interface`.
+pub async fn deploy_wasm_guest(
+    node: &mut SubstrateNode,
+    master: &Identity,
+    wasm: Vec<u8>,
+    interface: &str,
+) -> String {
     let service_id = substrate::derive_did_key(&master.public_key());
     // The client's connection may have sat idle through earlier setup long
     // enough for the peer to abandon it; one redial before the real call.
@@ -162,7 +172,7 @@ pub async fn deploy_guest(node: &mut SubstrateNode, master: &Identity, wasm: Vec
     node.substrate_client
         .deploy_svc_wasm(
             service_id.clone(),
-            vec![test_constants::PROXY_TEST_DRIVER_INTERFACE.to_string()],
+            vec![interface.to_string()],
             wasm,
             syneroym_sdk::Publication::Private,
             Some(cert),
@@ -218,6 +228,29 @@ pub async fn guest_enqueue(
                 "idempotency-key": idempotency_key,
             }),
         )
+        .await
+        .map(|r| r.result)
+        .map_err(|e| e.to_string());
+    client.shutdown().await.ok();
+    outcome
+}
+
+/// Drives a deployed guest's `run` export with one JSON request.
+pub async fn guest_run(
+    node: &SubstrateNode,
+    service_id: &str,
+    interface: &str,
+    request: &str,
+) -> Result<Value, String> {
+    let mut client = SyneroymClient::new_with_identity(
+        service_id.to_string(),
+        node.registry_url().to_string(),
+        Identity::generate().unwrap(),
+    )
+    .with_registry_dht(false);
+    client.connect().await.map_err(|e| format!("connect failed: {e}"))?;
+    let outcome = client
+        .request(interface, "run", json!([request]))
         .await
         .map(|r| r.result)
         .map_err(|e| e.to_string());

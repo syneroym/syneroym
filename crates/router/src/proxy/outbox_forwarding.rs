@@ -182,11 +182,13 @@ impl ProxyRouter {
         let deposits = if call.tracked {
             proxy_outbox::deposits_of(queue, &call.idempotency_key).await
         } else {
-            0
+            Some(0)
         };
         let mode = SendMode {
             keep_proof: call.tracked,
-            deposit_first: call.deposit_first && deposits == 0,
+            // An unreadable counter is not proof of a first deposit: the
+            // direct attempt is the safe order.
+            deposit_first: call.deposit_first && deposits == Some(0),
         };
         let max_wait_secs = proxy_outbox::max_wait_secs(item.created_at, now);
         let attempt = self.deliver_queued(&call, target, max_wait_secs, mode).await;

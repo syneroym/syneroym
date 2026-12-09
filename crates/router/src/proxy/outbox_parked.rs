@@ -47,14 +47,23 @@ pub(super) struct Settle {
     pub op: RowOp,
 }
 
+/// What a committed settle did, so its counters grow only after the commit.
+#[derive(Debug, Default)]
+struct SettleMetrics {
+    delivered: bool,
+    dead_lettered: bool,
+    proof_not_kept: bool,
+}
+
 /// Writes one settle in one transaction, so the status never says more than
 /// the queue did. A key with no status row (an untracked call) makes the
 /// status statement a no-op.
 pub(super) async fn settle_row(queue: &Queue, settle: Settle) {
     let id = settle.id;
     let queue = queue.clone();
-    let result = task::spawn_blocking(move || -> anyhow::Result<()> {
+    let result = task::spawn_blocking(move || -> anyhow::Result<SettleMetrics> {
         queue.transaction(|tx, txq| {
+            let mut metrics = SettleMetrics::default();
             if let Some(change) = &settle.change {
                 queued_status::apply(
                     tx,
@@ -68,7 +77,7 @@ pub(super) async fn settle_row(queue: &Queue, settle: Settle) {
             if let Some((deposit_id, proof_json)) = &settle.proof
                 && !queued_status::add_proof(tx, &settle.key, deposit_id, proof_json)?
             {
-                metrics::counter!("substrate.proxy.mailbox.proof_not_kept").increment(1);
+                metrics.proof_not_kept = true;
             }
             if let Some((deposit_id, receipt)) = &settle.final_receipt {
                 queued_status::add_final_receipt(tx, &settle.key, deposit_id, receipt)?;
@@ -77,13 +86,11 @@ pub(super) async fn settle_row(queue: &Queue, settle: Settle) {
                 RowOp::Complete => txq.complete(tx, settle.id)?,
                 RowOp::Delivered => {
                     txq.complete(tx, settle.id)?;
-                    metrics::counter!("substrate.proxy.outbox.delivered").increment(1);
+                    metrics.delivered = true;
                 }
                 RowOp::Fail { message, terminal } => {
                     let outcome = txq.fail(tx, settle.id, settle.now, message, *terminal)?;
-                    if matches!(outcome, FailOutcome::DeadLettered { .. }) {
-                        metrics::counter!("substrate.proxy.outbox.dead_lettered").increment(1);
-                    }
+                    metrics.dead_lettered = matches!(outcome, FailOutcome::DeadLettered { .. });
                 }
                 RowOp::Defer { visible_at } => txq.defer(tx, settle.id, *visible_at)?,
                 RowOp::Park { ticket } => {
@@ -91,15 +98,35 @@ pub(super) async fn settle_row(queue: &Queue, settle: Settle) {
                 }
                 RowOp::Unpark { visible_at } => txq.unpark(tx, settle.id, *visible_at)?,
             }
-            Ok(())
+            Ok(metrics)
         })
     })
     .await;
-    if !matches!(result, Ok(Ok(()))) {
-        warn!(id, "could not settle a queued call; it will come back");
+    match result {
+        Ok(Ok(metrics)) => {
+            if metrics.delivered {
+                metrics::counter!("substrate.proxy.outbox.delivered").increment(1);
+            }
+            if metrics.dead_lettered {
+                metrics::counter!("substrate.proxy.outbox.dead_lettered").increment(1);
+            }
+            if metrics.proof_not_kept {
+                metrics::counter!("substrate.proxy.mailbox.proof_not_kept").increment(1);
+            }
+        }
+        Ok(Err(error)) => {
+            warn!(id, error = %error, "could not settle a queued call; it will come back");
+        }
+        Err(error) => {
+            warn!(id, error = %error, "could not settle a queued call; it will come back");
+        }
     }
 }
 
+/// Parks a row for the deposit `ticket` describes. The deadline never goes
+/// past the row's age limit. When the row cannot be parked it stays claimed
+/// and comes back after the visibility timeout; a second deposit is safe,
+/// because the receiver fence runs the call once.
 fn park_on(
     tx: &rusqlite::Transaction<'_>,
     txq: &syneroym_async_queue::TxQueue<'_>,
@@ -152,7 +179,7 @@ impl ProxyRouter {
                         key: item.queue_key,
                         created_at: item.created_at,
                         now,
-                        change: None,
+                        change: Some(StatusChange::GivenUp),
                         receiver: None,
                         raise_deposits: false,
                         proof: None,

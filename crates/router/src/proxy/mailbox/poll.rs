@@ -115,8 +115,13 @@ impl ProxyRouter {
             // `rejected` one is kept even unsigned, so a proof can carry it.
             // `stored`, `expired` and `unknown` are not final.
             let final_receipt = match (&status, receipt) {
-                (DepositStatus::Delivered, Some(receipt)) => Some(receipt.clone()),
-                (_, Some(receipt @ Receipt::Rejected { .. })) => Some(receipt.clone()),
+                (DepositStatus::Delivered | DepositStatus::Rejected { .. }, Some(receipt)) => {
+                    Some(receipt.clone())
+                }
+                (
+                    DepositStatus::Retry { .. },
+                    Some(receipt @ Receipt::Rejected { proof: None, .. }),
+                ) => Some(receipt.clone()),
                 _ => None,
             };
             out[*i] = (status, final_receipt);

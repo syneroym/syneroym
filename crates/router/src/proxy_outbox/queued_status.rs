@@ -204,7 +204,7 @@ pub(crate) fn apply(
              receiver_mailbox = COALESCE(?4, receiver_mailbox),
              deposits = deposits + ?5,
              updated_at_ms = ?6,
-             settled_at_ms = CASE WHEN ?7 THEN ?6 ELSE settled_at_ms END
+             settled_at_ms = CASE WHEN ?7 THEN ?6 ELSE NULL END
          WHERE idempotency_key = ?8",
         params![
             state,

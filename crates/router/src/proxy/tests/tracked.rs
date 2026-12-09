@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use serde_json::json;
-use syneroym_async_queue::{DeadLetter, Queue, QueueItem};
+use syneroym_async_queue::{CALL_RESULT_NOT_RETAINED_RPC_CODE, DeadLetter, Queue, QueueItem};
 use syneroym_core::{config::MailboxRole, local_registry::SubstrateEndpoint};
 use syneroym_identity::substrate;
 use syneroym_mailbox_format::{
@@ -15,7 +15,11 @@ use syneroym_signed_record::EmptyRevocations;
 use tokio::time;
 
 use super::{helpers::*, mailbox::WEEK_SECS, mailbox_helpers::*};
-use crate::{handshake::now_secs, proxy::mailbox::SendMode, proxy_outbox::now_ms};
+use crate::{
+    handshake::now_secs,
+    proxy::mailbox::{SendMode, receiver_mailbox_of},
+    proxy_outbox::{MAX_ROW_AGE_MS, now_ms},
+};
 
 fn call_for(node: &SenderNode, key: &str, deposit_first: bool) -> QueuedCall {
     QueuedCall {
@@ -141,6 +145,48 @@ async fn a_receiver_without_a_mailbox_is_delivered_directly() {
 
     assert!(matches!(delivery, Delivery::Direct(_)));
     assert_eq!(node.mailbox.count("deposit"), 0, "deposit first has no effect");
+}
+
+#[tokio::test]
+async fn the_resolved_record_decides_the_receiver_mailbox_value() {
+    let node = sender_node(MailboxRole::default(), Vec::new()).await;
+
+    let with_mailbox = node.peer(true);
+    assert_eq!(
+        receiver_mailbox_of(&with_mailbox),
+        ReceiverMailbox::Mailbox(node.mailbox_did.clone())
+    );
+
+    let without = node.peer_without_mailbox();
+    assert_eq!(receiver_mailbox_of(&without), ReceiverMailbox::NoMailbox);
+}
+
+#[tokio::test]
+async fn a_failed_lookup_and_a_same_node_receiver_read_unknown() {
+    let node = sender_node(MailboxRole::default(), Vec::new()).await;
+
+    // No stored record and no registry: the lookup fails.
+    let failed = node
+        .router
+        .send(&node.request(), WEEK_SECS, SendMode { keep_proof: true, deposit_first: false })
+        .await;
+    assert_eq!(failed.receiver_mailbox, ReceiverMailbox::Unknown);
+
+    // A receiver on this node: no record is read.
+    let local = node.receiver.service_id();
+    node.registry
+        .register(
+            local.clone(),
+            "greeter".to_string(),
+            SubstrateEndpoint::NativeHostChannel { service_id: local },
+        )
+        .await
+        .unwrap();
+    let same_node = node
+        .router
+        .send(&node.request(), WEEK_SECS, SendMode { keep_proof: true, deposit_first: false })
+        .await;
+    assert_eq!(same_node.receiver_mailbox, ReceiverMailbox::Unknown);
 }
 
 #[tokio::test]
@@ -276,6 +322,98 @@ async fn an_unknown_key_and_a_missing_outbox_answer_none() {
     let other = "did:key:zNoQueue";
     assert!(node.router.queued_status(other, "k").await.unwrap().is_none());
     assert!(!node.outbox.as_ref().unwrap().queue_file_exists(other));
+}
+
+#[tokio::test]
+async fn an_unsigned_stored_receipt_keeps_no_proof() {
+    let node = outbox_sender_node_with_address(3).await;
+    node.mailbox.strip_stored_proof();
+
+    tracked_call(&node, "k1", true).await;
+
+    let status = read_status(&node, "k1").await.unwrap();
+    assert_eq!(status.state, QueuedState::Deposited);
+    assert!(status.deposit_proofs.is_empty(), "an unsigned receipt earns no proof");
+}
+
+#[tokio::test]
+async fn a_probe_that_ran_the_call_already_reads_delivered() {
+    let node = outbox_sender_node_with_address(3).await;
+    node.hop.outcomes.lock().unwrap().push_back(MockOutcome::Callee {
+        code: CALL_RESULT_NOT_RETAINED_RPC_CODE,
+        message: "already ran, result too large".to_string(),
+    });
+
+    node.router.enqueue(call_for(&node, "k1", false)).await.unwrap();
+
+    let status = read_status(&node, "k1").await.unwrap();
+    assert_eq!(status.state, QueuedState::Delivered);
+}
+
+async fn settled_at(node: &SenderNode, key: &str) -> Option<i64> {
+    let queue = queue_of(node).await;
+    queue
+        .transaction(|tx, _| {
+            Ok(tx
+                .query_row(
+                    "SELECT settled_at_ms FROM queued_status WHERE idempotency_key = ?1",
+                    [key],
+                    |row| row.get::<_, Option<i64>>(0),
+                )
+                .unwrap_or(None))
+        })
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_replayed_dead_letter_reads_pending_again() {
+    let node = outbox_sender_node_without_mailbox(2).await;
+    node.router.enqueue(call_for(&node, "k1", false)).await.unwrap();
+    for _ in 0..4 {
+        node.router.drain_outboxes_once().await;
+        time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(read_status(&node, "k1").await.unwrap().state, QueuedState::GivenUp);
+    assert!(settled_at(&node, "k1").await.is_some());
+
+    let id = dead_letters(&node).await[0].id as u64;
+    node.outbox.as_ref().unwrap().replay_dead_letter(SENDER, id).await.unwrap();
+
+    let status = read_status(&node, "k1").await.unwrap();
+    assert_eq!(status.state, QueuedState::Pending);
+    assert_eq!(settled_at(&node, "k1").await, None, "a live row has no end time");
+}
+
+#[tokio::test]
+async fn a_tracked_row_past_the_row_age_reads_given_up() {
+    let node = outbox_sender_node_without_mailbox(3).await;
+    node.router.enqueue(call_for(&node, "k1", false)).await.unwrap();
+    let queue = queue_of(&node).await;
+    queue
+        .transaction(|tx, _| {
+            tx.execute("UPDATE outbox SET created_at = ?1", [now_ms() - MAX_ROW_AGE_MS - 1])?;
+            Ok(())
+        })
+        .unwrap();
+
+    node.router.drain_outboxes_once().await;
+
+    assert_eq!(read_status(&node, "k1").await.unwrap().state, QueuedState::GivenUp);
+}
+
+#[tokio::test]
+async fn a_tracked_row_of_an_undeployed_service_reads_given_up() {
+    let node = outbox_sender_node(3).await;
+    tracked_call(&node, "k1", true).await;
+    assert_eq!(read_status(&node, "k1").await.unwrap().state, QueuedState::Deposited);
+
+    node.registry.remove(SENDER, "caller-iface").await.unwrap();
+    node.registry.remove_owner(SENDER).await.unwrap();
+    node.registry.remove_instance_cert(SENDER).await.unwrap();
+    make_parked_rows_due(&node).await;
+    node.router.drain_outboxes_once().await;
+
+    assert_eq!(read_status(&node, "k1").await.unwrap().state, QueuedState::GivenUp);
 }
 
 #[tokio::test]

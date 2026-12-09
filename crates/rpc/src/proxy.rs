@@ -271,23 +271,24 @@ pub enum DepositStatus {
     Retry { reason: String },
 }
 
-/// What the last attempt of a queued call learned about the receiver's
-/// mailbox. Only a valid record answers the question; a failed lookup, an
-/// expired record or a receiver on this node learned nothing.
+/// What the status read knows about the receiver's mailbox. The router
+/// keeps the last value an attempt learned, so [`Self::Unknown`] means no
+/// attempt has learned anything yet; a later failed lookup does not erase an
+/// earlier value.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ReceiverMailbox {
     /// A valid record named this mailbox (the mailbox node DID).
     Mailbox(String),
     /// A valid record named no mailbox.
     NoMailbox,
-    /// No valid record was read.
+    /// No attempt has learned anything yet.
     Unknown,
 }
 
 /// The state of one tracked queued call.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum QueuedState {
-    /// Waiting for its next attempt, or parked at the receiver's mailbox.
+    /// Waiting for its next attempt.
     Pending,
     /// A sealed copy waits at the receiver's mailbox.
     Deposited,
@@ -308,7 +309,8 @@ pub enum QueuedState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueuedStatus {
     pub state: QueuedState,
-    /// What the last attempt learned about the receiver's mailbox.
+    /// What the status read knows about the receiver's mailbox; see
+    /// [`ReceiverMailbox`].
     pub receiver_mailbox: ReceiverMailbox,
     /// One `DepositProof` JSON text per kept deposit, oldest first.
     pub deposit_proofs: Vec<String>,

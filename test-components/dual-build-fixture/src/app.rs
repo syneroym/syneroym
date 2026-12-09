@@ -279,6 +279,24 @@ pub enum Request {
         retry_until_secs: Option<u64>,
     },
 
+    /// `syneroym:proxy/queued`: queue a tracked call only.
+    TrackedEnqueue {
+        name: String,
+        interface: String,
+        method: String,
+        #[serde(default)]
+        params: String,
+        idempotency_key: String,
+        #[serde(default)]
+        deposit_first: bool,
+        retry_until_secs: Option<u64>,
+    },
+
+    /// `syneroym:proxy/queued`: read one tracked call's status.
+    TrackedStatus {
+        idempotency_key: String,
+    },
+
     /// `syneroym:translation`: the node's target languages.
     TranslationTargets,
     DetectLanguage {

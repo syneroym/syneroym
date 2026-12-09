@@ -230,6 +230,8 @@ impl RemoteHop for RecordingHop {
 }
 
 pub(super) struct PullNode {
+    /// The stored time the mailbox answered for the last deposit.
+    pub(super) last_stored_at: Mutex<Option<u64>>,
     pub(super) puller: Arc<MailboxPuller>,
     pub(super) hop: Arc<RecordingHop>,
     pub(super) registry: EndpointRegistry,
@@ -373,6 +375,7 @@ pub(super) async fn pull_node_with(setup: Setup) -> PullNode {
         registry.clone(),
     ));
     PullNode {
+        last_stored_at: Mutex::new(None),
         puller,
         hop,
         registry,
@@ -517,14 +520,26 @@ impl PullNode {
         let as_sender = Sender { instance: &sender.instance, certificate: &sender.cert };
         let sealed = seal(content, recipient, as_sender, WEEK_SECS, now_secs()).unwrap();
         let params = serde_json::to_value(&sealed.deposit).unwrap();
-        self.call_mailbox_as(sender, "deposit", params).await.unwrap();
+        let answer = self.call_mailbox_as(sender, "deposit", params).await.unwrap();
+        self.remember_stored_at(&answer);
         sealed.sent
     }
 
     /// Deposits an already sealed message as `depositor`.
     pub(super) async fn deposit_sealed(&self, depositor: &SenderMember, sealed: &Sealed) {
         let params = serde_json::to_value(&sealed.deposit).unwrap();
-        self.call_mailbox_as(depositor, "deposit", params).await.unwrap();
+        let answer = self.call_mailbox_as(depositor, "deposit", params).await.unwrap();
+        self.remember_stored_at(&answer);
+    }
+
+    fn remember_stored_at(&self, answer: &Value) {
+        if let Ok(Receipt::Stored { at_secs, .. }) = serde_json::from_value(answer.clone()) {
+            *self.last_stored_at.lock().unwrap() = Some(at_secs);
+        }
+    }
+
+    pub(super) fn stored_at(&self) -> u64 {
+        self.last_stored_at.lock().unwrap().expect("a stored receipt")
     }
 
     /// The receipt the mailbox holds for `sent`, as its sender reads it.

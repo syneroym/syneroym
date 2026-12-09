@@ -53,6 +53,14 @@ pub(super) struct DepositContext {
     pub(super) tracked: bool,
 }
 
+/// What a resolved receiver record says about its mailbox.
+pub(super) fn receiver_mailbox_of(peer: &ResolvedPeer) -> ReceiverMailbox {
+    match &peer.mailbox {
+        Some(mailbox) => ReceiverMailbox::Mailbox(mailbox.service_id.clone()),
+        None => ReceiverMailbox::NoMailbox,
+    }
+}
+
 /// How a queued call may use the receiver's mailbox.
 #[derive(Debug, Clone, Copy, Default)]
 pub(in crate::proxy) struct SendMode {
@@ -285,10 +293,7 @@ impl ProxyRouter {
                 );
             }
         };
-        let receiver_mailbox = match &peer.mailbox {
-            Some(mailbox) => ReceiverMailbox::Mailbox(mailbox.service_id.clone()),
-            None => ReceiverMailbox::NoMailbox,
-        };
+        let receiver_mailbox = receiver_mailbox_of(&peer);
         let (outcome, proof) = self.deliver_to_peer_inner(req, peer, max_wait_secs, mode).await;
         (outcome, receiver_mailbox, proof)
     }
@@ -437,7 +442,14 @@ impl ProxyRouter {
                 Ok(answer) => {
                     let proof = kept.and_then(|(seal_seed, plaintext)| {
                         let record = record_json?;
-                        let receipt: Receipt = serde_json::from_value(answer).ok()?;
+                        let receipt: Receipt = match serde_json::from_value(answer) {
+                            Ok(receipt) => receipt,
+                            Err(_) => {
+                                metrics::counter!("substrate.proxy.mailbox.stored_unverified")
+                                    .increment(1);
+                                return None;
+                            }
+                        };
                         let facts = StoredFacts::for_deposit(
                             &mailbox.service_id,
                             &sealed.sent.sender_master_did,

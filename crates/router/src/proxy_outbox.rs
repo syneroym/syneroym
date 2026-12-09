@@ -390,7 +390,11 @@ impl ProxyOutbox {
     pub(crate) async fn prune_queued_status(&self, queue: &Queue) {
         let queue = queue.clone();
         let now = now_ms();
-        let _ = task::spawn_blocking(move || queued_status::prune_queue(&queue, now)).await;
+        match task::spawn_blocking(move || queued_status::prune_queue(&queue, now)).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => warn!(error = %error, "cannot prune tracked-call status rows"),
+            Err(error) => warn!(error = %error, "cannot prune tracked-call status rows"),
+        }
     }
 
     /// Records a call that failed for good straight into the dead-letter
@@ -475,14 +479,24 @@ impl ProxyOutbox {
 
 /// How many deposits one tracked call has made, for the first-deposit rule
 /// of "deposit first". A key with no status row answers zero.
-pub(crate) async fn deposits_of(queue: &Queue, key: &str) -> u32 {
+pub(crate) async fn deposits_of(queue: &Queue, key: &str) -> Option<u32> {
     let queue = queue.clone();
-    let key = key.to_string();
-    task::spawn_blocking(move || queued_status::deposits_for(&queue, &key))
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .unwrap_or(0)
+    let owned = key.to_string();
+    let read = {
+        let owned = owned.clone();
+        task::spawn_blocking(move || queued_status::deposits_for(&queue, &owned)).await
+    };
+    match read {
+        Ok(Ok(count)) => Some(count),
+        Ok(Err(error)) => {
+            warn!(idempotency_key = %key, error = %error, "cannot read a tracked call's deposits");
+            None
+        }
+        Err(error) => {
+            warn!(idempotency_key = %key, error = %error, "cannot read a tracked call's deposits");
+            None
+        }
+    }
 }
 
 /// The operator's read-and-replay view of a service's queues.
@@ -544,10 +558,22 @@ impl ProxyOutbox {
             return Err(format!("service '{service_id}' has no durable proxy queue"));
         };
         let now = now_ms();
-        task::spawn_blocking(move || queue.replay(id as i64, now))
-            .await
-            .map_err(|e| e.to_string())?
-            .map_err(|e| e.to_string())
+        task::spawn_blocking(move || -> anyhow::Result<()> {
+            let key = queue
+                .dead_letters()?
+                .into_iter()
+                .find(|letter| letter.id == id as i64)
+                .map(|letter| letter.queue_key)
+                .ok_or_else(|| anyhow::anyhow!("no dead letter with id {id}"))?;
+            queue.replay(id as i64, now)?;
+            if !queue.transaction(|tx, _| queued_status::start(tx, &key, now))? {
+                warn!(idempotency_key = %key, "no room to restart a replayed call's status row");
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
     }
 }
 

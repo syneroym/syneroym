@@ -554,6 +554,38 @@ pub(super) async fn dispatch<H: AppHost>(
             }),
             None => json!({ "delivery": null }),
         }),
+        Request::TrackedEnqueue {
+            name,
+            interface,
+            method,
+            params,
+            idempotency_key,
+            deposit_first,
+            retry_until_secs,
+        } => {
+            let params = if params.trim().is_empty() { "{}".to_string() } else { params };
+            host.enqueue_tracked(
+                CallTarget::Service(name),
+                interface,
+                method,
+                params,
+                Some(CallOptions {
+                    protocol: None,
+                    idempotent: false,
+                    timeout_ms: None,
+                    routing_key: None,
+                    idempotency_key: Some(idempotency_key),
+                }),
+                QueueOptions { deposit_first, retry_until_secs },
+            )
+            .await
+            .map_err(fmt_err)?;
+            Ok(json!({ "enqueued": true }))
+        }
+        Request::TrackedStatus { idempotency_key } => {
+            let status = host.queued_status(idempotency_key).await.map_err(fmt_err)?;
+            Ok(json!({ "status": status }))
+        }
         Request::TrackedCall { name, idempotency_key, deposit_first, retry_until_secs } => {
             let queued = host
                 .enqueue_tracked(

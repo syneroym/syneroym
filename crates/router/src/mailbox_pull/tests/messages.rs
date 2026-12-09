@@ -47,8 +47,9 @@ async fn a_message_is_delivered_as_its_sender_and_acked_delivered() {
     assert!(call.caller.session.capabilities.is_empty());
     let delivery = call.caller.delivery.expect("a mailbox delivery");
     assert_eq!(delivery.mailbox, node.mailbox_did);
-    assert!(
-        delivery.stored_at_secs >= sent.sent_at_secs && delivery.stored_at_secs <= now_secs(),
+    assert_eq!(
+        delivery.stored_at_secs,
+        node.stored_at(),
         "the stored time is the mailbox's claim time"
     );
     let proof = call.caller.proof.expect("the sender's proof");

@@ -75,6 +75,8 @@ pub(crate) struct CountingMailbox {
     register_tokens: Mutex<Vec<bool>>,
     /// A `register` that carries a child token fails with this code.
     fail_token_register: Mutex<Option<(i32, Option<Value>)>>,
+    /// Answers every `deposit` with an unsigned `stored` receipt.
+    strip_stored_proof: Mutex<bool>,
 }
 
 /// The two ends of a held call.
@@ -98,6 +100,7 @@ impl CountingMailbox {
             ack_results: Mutex::new(None),
             register_tokens: Mutex::new(Vec::new()),
             fail_token_register: Mutex::new(None),
+            strip_stored_proof: Mutex::new(false),
         }
     }
 
@@ -162,6 +165,12 @@ impl CountingMailbox {
         {
             payload["results"] = serde_json::to_value(results).unwrap();
         }
+        if *self.strip_stored_proof.lock().unwrap()
+            && method == "deposit"
+            && let Some(answer) = payload.as_object_mut()
+        {
+            answer.remove("proof");
+        }
     }
 
     fn failure_of(&self, method: &str) -> Option<i32> {
@@ -172,6 +181,10 @@ impl CountingMailbox {
 impl CountingMailbox {
     pub(crate) fn refuse_deposits_with(&self, code: i32) {
         *self.refuse_deposits.lock().unwrap() = Some(code);
+    }
+
+    pub(crate) fn strip_stored_proof(&self) {
+        *self.strip_stored_proof.lock().unwrap() = true;
     }
 
     pub(crate) fn count(&self, method: &str) -> usize {
