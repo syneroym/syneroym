@@ -9,6 +9,7 @@ living-docs-touched:
   - docs/roym-integrated-experience-spec.md
 demo:
   - none: before demo stories
+  - none: no screen, command or working path a viewer can see changes (the mailbox signs a receipt that no screen shows).
 ---
 # Service mailbox
 

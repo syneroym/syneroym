@@ -119,7 +119,7 @@ Change docs: roym-obligations, roym-value-exchange (VX-22).
 
 Change docs: roym-obligations, roym-value-exchange (VX-49), service-mailbox (Deviations).
 
-**E2a result (2026-12-08):** implemented on `feat/m08e-e2a-signed-stored-receipt`. The mailbox signs every `stored` receipt with its node key, a seeded seal rebuilds the same sealed bytes, and `DepositProof::check` runs the re-seal, the stored receipt, the receiver's open check at the stored time, the call, the sender key and the final receipt's key. Tests: `syneroym-mailbox-format` 122, `syneroym-mailbox` 147, `syneroym-router` 545, `syneroym-core` 214, `mailbox_service_e2e` 7, all passed. The full `mise run verify` is left to CI and the slice close step. The details are in [status.md](status.md) and [slice-e2a-review.md](slice-e2a-review.md).
+**E2a result (2026-12-09):** done in [PR #424](https://github.com/syneroym/syneroym/pull/424) on `feat/m08e-e2a-signed-stored-receipt`, CI green at `fd6583d6`. The mailbox signs every `stored` receipt with its node key, a seeded seal rebuilds the same sealed bytes, and `DepositProof::check` runs the re-seal, the stored receipt, the receiver's open check at the stored time, the call, the sender key and the final receipt's key. Code review closed with 0 open. Targeted tests: `syneroym-mailbox-format` 123, `syneroym-mailbox` 147, `syneroym-router` 545, `syneroym-core` 214, `mailbox_service_e2e` 7. Every CI job passes. Details are in [status.md](status.md) and [slice-e2a-review.md](slice-e2a-review.md).
 
 ### E2b — Send path and stored time (L)
 

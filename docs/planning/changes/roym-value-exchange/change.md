@@ -12,6 +12,7 @@ demo:
   - crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts
   - crates/substrate/tests/e2e/demo/70-roym-shop.spec.ts
   - none: the revocation change adds a new option on `roymctl identity revoke-key`; no screen or demo story changes.
+  - none: no screen, command or working path a viewer can see changes (the mailbox signs a receipt that no screen shows).
 ---
 # Roym Value Exchange
 
