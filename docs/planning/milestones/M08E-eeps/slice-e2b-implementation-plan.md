@@ -309,6 +309,13 @@ into its own data; the operator already has the dead-letter table for it.
    call with "deposit first" is stored at once, and its first attempt waits for
    the next worker tick (`queue_tick_secs`, default 5 s,
    [services.rs:258](../../../../crates/substrate/src/runtime/services.rs#L258)).
+   The receiver then gets the call at its next mailbox pull, even when it is
+   online. The puller runs every 60 seconds (`PULL_INTERVAL`,
+   [mailbox_pull.rs:46](../../../../crates/router/src/mailbox_pull.rs#L46)).
+   So a "deposit first" call arrives up to about 65 seconds later than a direct
+   call. This is the cost that open question 7 accepted (change.md:1256).
+   The "Deposit first" bullet of "The send path" (change.md:599) now says it
+   too, and section 9 adds it to the architecture doc.
 9. **A natively linked Roym service never gets a mailbox delivery.** A native
    service is never published; only `roym.rs` and the parity tests call
    `host_for_wire` ([factory.rs:239](../../../../crates/app_host_native/src/factory.rs#L239)).
@@ -1034,7 +1041,9 @@ Q2 or Q3, the second row changes or goes.
   - "Service Mailbox", "Sender side" ([line 2111](../../../system-architecture.md#L2111)):
     add that a tracked call is sealed from a seed, that the sender checks the
     signed `stored` receipt and keeps a deposit proof for each deposit (at most
-    16), and that "deposit first" skips the direct attempt.
+    16), and that "deposit first" skips the direct attempt, so a receiver
+    that is online gets the call at its next pull, up to about 65 seconds
+    later than a direct call.
   - "Service Mailbox", the receiver side: add that a delivered call tells the
     service the mailbox and the stored time (`invocation.delivery`).
   - The limits table ([line 750](../../../system-architecture.md#L750)): one row
