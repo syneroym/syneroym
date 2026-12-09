@@ -5,10 +5,9 @@ use syneroym_signed_record::{EmptyRevocations, RevocationSource, RevocationStatu
 
 use crate::{
     CheckedDeposit, DEPOSIT_PROOF_VERSION, Deposit, DepositId, DepositProof, DepositProofError,
-    ExpectedCall, MAX_CLOCK_SKEW_SECS, MessageContent, OpenPolicy, OpenedMessage, Plaintext,
-    Receipt, ReceiptError, ReceiverMailbox, Recipient, RejectCode, SealSeed, SealedBytes, Sender,
-    SignedOutcome, StoredFacts, crypto,
-    error::OpenError,
+    ExpectedCall, MessageContent, OpenPolicy, OpenedMessage, Plaintext, Receipt, ReceiptError,
+    ReceiverMailbox, Recipient, RejectCode, SealSeed, SealedBytes, Sender, SignedOutcome,
+    StoredFacts, crypto,
     message::{seal_seeded_with, verify_message},
     open,
     seed::MAX_PLAINTEXT_BYTES,
@@ -16,6 +15,7 @@ use crate::{
 };
 
 mod revocation;
+mod stored_time;
 
 const DAY: u64 = 24 * 3600;
 
@@ -333,118 +333,6 @@ fn two_receipts_for_the_same_facts_with_different_times_each_verify() {
 }
 
 #[test]
-fn a_stored_time_outside_the_bounds_is_refused() {
-    let f = Fixture::new();
-
-    let result = f.check(&EmptyRevocations, f.stored_at - DAY - 1);
-    assert_eq!(result, Err(DepositProofError::StoredInFuture));
-
-    let receiver = f.receiver_mailbox_at(f.stored_at - 10, f.stored_at - 1);
-    let result = f.proof.check(receiver, f.call(), &EmptyRevocations, f.stored_at);
-    assert_eq!(result, Err(DepositProofError::OutsideRecord { at_secs: f.stored_at }));
-
-    let receiver = f.receiver_mailbox_at(f.stored_at + DAY + 1, f.stored_at + DAY);
-    let result = f.proof.check(receiver, f.call(), &EmptyRevocations, f.stored_at);
-    assert_eq!(result, Err(DepositProofError::OutsideRecord { at_secs: f.stored_at }));
-}
-
-#[test]
-fn the_open_check_runs_at_the_stored_time() {
-    // A certificate that is not valid at its send time.
-    let sender = Member::new(CERT_LIFE_SECS);
-    let receiver = Member::new(CERT_LIFE_SECS);
-    let mailbox = Identity::generate().unwrap();
-    let mailbox_did = substrate::derive_did_key(&mailbox.public_key());
-    let content = content();
-    let destination = receiver.service_id();
-    let sent_at = sender.cert.expires_at_secs;
-    let proof = build_proof(
-        &content,
-        receiver.recipient(&destination),
-        sender.sender(),
-        &sender.service_id(),
-        &mailbox,
-        &mailbox_did,
-        sent_at,
-        sent_at,
-    );
-    let result = check_with(&proof, &receiver, &mailbox_did, sent_at, sent_at, &EmptyRevocations);
-    let code = refused_code(result, sent_at);
-    assert_eq!(code, RejectCode::BadCertificate);
-}
-
-fn check_with(
-    proof: &DepositProof,
-    receiver: &Member,
-    mailbox_did: &str,
-    stored_at: u64,
-    now: u64,
-    revocations: &dyn RevocationSource,
-) -> Result<CheckedDeposit, DepositProofError> {
-    proof.check(
-        ReceiverMailbox {
-            destination: &proof.destination,
-            mailbox: mailbox_did,
-            key: &receiver.mailbox_public,
-            signed_at_secs: stored_at.saturating_sub(10),
-            not_after_secs: stored_at + DAY,
-        },
-        ExpectedCall { interface: "conversation", method: "deliver" },
-        revocations,
-        now,
-    )
-}
-
-fn refused_code(result: Result<CheckedDeposit, DepositProofError>, stored_at: u64) -> RejectCode {
-    match result {
-        Err(DepositProofError::Message(OpenError::Refused(refused))) => refused.code,
-        other => panic!("expected a refused message at {stored_at}, got {other:?}"),
-    }
-}
-
-#[test]
-fn an_old_or_future_send_time_is_refused_at_the_stored_time() {
-    let sender = Member::new(30 * DAY);
-    let receiver = Member::new(CERT_LIFE_SECS);
-    let mailbox = Identity::generate().unwrap();
-    let mailbox_did = substrate::derive_did_key(&mailbox.public_key());
-    let content = content();
-    let destination = receiver.service_id();
-    let sent_at = sender.cert.issued_at_secs + 10;
-
-    let stored_at = sent_at + 7 * DAY + DAY + 1;
-    let proof = build_proof(
-        &content,
-        receiver.recipient(&destination),
-        sender.sender(),
-        &sender.service_id(),
-        &mailbox,
-        &mailbox_did,
-        sent_at,
-        stored_at,
-    );
-    let result =
-        check_with(&proof, &receiver, &mailbox_did, stored_at, stored_at, &EmptyRevocations);
-    assert_eq!(refused_code(result, stored_at), RejectCode::TooOld);
-
-    let stored_at = sent_at + 10;
-    let future_sent = stored_at + DAY + 1;
-    let proof = build_proof(
-        &content,
-        receiver.recipient(&destination),
-        sender.sender(),
-        &sender.service_id(),
-        &mailbox,
-        &mailbox_did,
-        future_sent,
-        stored_at,
-    );
-    let result =
-        check_with(&proof, &receiver, &mailbox_did, stored_at, stored_at, &EmptyRevocations);
-    assert_eq!(refused_code(result, stored_at), RejectCode::FromFuture);
-}
-
-#[test]
 fn another_call_or_another_sender_is_refused() {
     let f = Fixture::new();
     for call in [
@@ -476,7 +364,7 @@ fn another_call_or_another_sender_is_refused() {
         f.sent_at,
         f.stored_at,
     );
-    let result = check_with(
+    let result = stored_time::check_with(
         &proof,
         &f.receiver,
         &f.mailbox_did,
@@ -511,8 +399,22 @@ fn a_final_receipt_is_reported_and_a_bad_one_is_ignored() {
         SignedOutcome::Rejected(RejectCode::Revoked)
     );
 
-    // A delivered receipt for another message, and an unsigned rejection,
-    // do not count; the proof itself still passes.
+    // A delivered receipt for a different message does not count, whether the
+    // real receiver or another one signed it; an unsigned rejection does not
+    // count either. The proof itself still passes.
+    let (real_sealed, real_at) = seal_between(&f.sender, &f.receiver);
+    let real_opened = open(
+        &f.receiver.mailbox,
+        &f.receiver.service_id(),
+        &real_sealed.deposit.deposit_id,
+        &real_sealed.deposit.sealed,
+        OpenPolicy::default(),
+        real_at,
+    )
+    .unwrap();
+    let other_message_from_real_receiver =
+        real_opened.sign_delivered(&f.receiver.instance, &f.receiver.cert, f.stored_at).unwrap();
+
     let (other_sender, other_receiver) = (Member::new(CERT_LIFE_SECS), Member::new(CERT_LIFE_SECS));
     let (other_sealed, _) = seal_between(&other_sender, &other_receiver);
     let other_opened = open(
@@ -528,18 +430,11 @@ fn a_final_receipt_is_reported_and_a_bad_one_is_ignored() {
         .sign_delivered(&other_receiver.instance, &other_receiver.cert, f.stored_at)
         .unwrap();
     let unsigned = Receipt::unsigned_rejection(RejectCode::CallFailed, f.stored_at);
-    for receipt in [wrong_message, unsigned] {
+    for receipt in [other_message_from_real_receiver, wrong_message, unsigned] {
         let checked = f
             .with_final(receipt)
             .check(f.receiver_mailbox(), f.call(), &EmptyRevocations, f.stored_at)
             .unwrap();
         assert!(checked.final_outcome.is_none());
     }
-}
-
-#[test]
-fn a_future_stored_time_is_refused_even_by_the_skew() {
-    let f = Fixture::new();
-    let now = f.stored_at - MAX_CLOCK_SKEW_SECS - 1;
-    assert_eq!(f.check(&EmptyRevocations, now), Err(DepositProofError::StoredInFuture));
 }
