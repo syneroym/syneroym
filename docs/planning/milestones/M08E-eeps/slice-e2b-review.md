@@ -156,3 +156,14 @@ Plan reviewed: [slice-e2b-implementation-plan.md](slice-e2b-implementation-plan.
   *Failure case:* E3's `drive` re-enqueues a key after a restart. The first call is parked with one proof. The probe now delivers the second copy, `record_direct` resets the row to `delivered` with `deposits = 0`; the next poll adds the receipt to the proof, or, if the reset dropped the proofs, the proof is lost.
   *Fix:* `record_direct` inserts only when no row exists, or when the row has ended. It never changes a live row and never deletes proofs (the receipt of the live call settles it). State this in D-E2b-2 and add one case to T5.
   *Status:* Fixed (2a0acc31). D-E2b-2 says `record_direct` inserts only when no row exists or the row ended and never changes a live row or its proofs; T5 carries the case.
+
+## Plan review round 3 — Claude Sonnet 5.5, 2026-12-09
+
+Plan reviewed after fix round 2 (`2a0acc31`, close `d1731345`). I re-read the changed text of the plan against P12 and P13 and looked for new problems in it.
+
+**Summary:** P12 and P13 are verified fixed. No new finding. **0 open.**
+
+- **P12.** D-E2b-2 has one private `make_room`, called by `start` and `record_direct`. At the cap, `record_direct` deletes the oldest settled rows. When none exist, it writes no row, logs, and still returns `Ok`, which is right because the call was delivered. The section 4 row, T5 and the risk list name both writes. No write path that creates a row can pass the cap now.
+- **P13.** `record_direct` inserts only when no row exists or the row has ended, and never changes a live row or deletes proofs. T5 has the case. This also fits the deposit flow of P2: a live parked row keeps its `deposits` counter.
+- No other text changed in the plan except the status line, and `cargo xtask check-change-docs` passes.
+
