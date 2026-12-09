@@ -8,7 +8,7 @@ use std::{
 pub(crate) mod mailbox;
 
 use syneroym_core::dht_registry::{
-    EndpointInfo, EndpointMailbox, EndpointType, SignedEndpointInfo,
+    EndpointInfo, EndpointMailbox, EndpointMechanism, EndpointType, SignedEndpointInfo,
 };
 use syneroym_identity::{Identity, substrate};
 use syneroym_mailbox_format::MailboxPublicKey;
@@ -62,7 +62,7 @@ pub(crate) fn substrate_record(addr: &iroh::EndpointAddr) -> SignedEndpointInfo 
         service_id: did_of(&master),
         substrate_id: did_of(&master),
         endpoint_type: EndpointType::Substrate,
-        mechanisms: vec![syneroym_core::dht_registry::EndpointMechanism::Iroh {
+        mechanisms: vec![EndpointMechanism::Iroh {
             endpoint_addr_bytes: serde_json::to_vec(addr).unwrap(),
             relay_url: None,
         }],

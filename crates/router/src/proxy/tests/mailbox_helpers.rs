@@ -7,7 +7,7 @@ use std::{fs, path::Path};
 use serde_json::json;
 use syneroym_core::{
     config::MailboxRole,
-    dht_registry::{EndpointMailbox, SignedEndpointInfo},
+    dht_registry::{EndpointMailbox, RegistryClient, SignedEndpointInfo},
     host_identity::HostIdentity,
     mailbox::{
         AckAnswer, AckOutcome, ClaimAnswer, METHOD_ACK, METHOD_CLAIM, METHOD_REGISTER,
@@ -131,10 +131,7 @@ async fn build_sender_node(
     let hop = Arc::new(MockHop::with_outcomes(outcomes));
     let router_anchors = Arc::new(TestAnchors::default());
     let registry_client = match &address {
-        Some(address) => Arc::new(syneroym_core::dht_registry::RegistryClient::new(
-            false,
-            Some(address.registry_url.clone()),
-        )),
+        Some(address) => Arc::new(RegistryClient::new(false, Some(address.registry_url.clone()))),
         None => empty_registry_client(),
     };
     let router = ProxyRouter::new(

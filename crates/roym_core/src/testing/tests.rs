@@ -81,7 +81,7 @@ async fn the_test_host_reports_the_delivery_it_was_given() {
     use syneroym_app_host::types::{
         invocation::{CallerOrigin, DeliveryInfo},
         proxy::CallTarget,
-        queued::{CallStatus, QueueOptions, QueuedState, ReceiverMailbox},
+        queued::{CallStatus, QueueOptions, QueuedState, ReceiverMailbox, Rejection},
     };
 
     let host = TestHost::default();
@@ -121,10 +121,7 @@ async fn the_test_host_reports_the_delivery_it_was_given() {
     assert_eq!(recorded[0].queue.retry_until_secs, Some(60));
 
     let status = CallStatus {
-        state: QueuedState::Rejected(syneroym_app_host::types::queued::Rejection {
-            code: "call_failed".to_string(),
-            signed: false,
-        }),
+        state: QueuedState::Rejected(Rejection { code: "call_failed".to_string(), signed: false }),
         receiver_mailbox: ReceiverMailbox::NoMailbox,
         deposit_proofs: vec!["{}".to_string()],
     };
