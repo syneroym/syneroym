@@ -87,6 +87,39 @@ function buildWindowSection(
   return { windowWrap, fromInput, toInput };
 }
 
+/// The life and transfer choice of an `eep-issue` line. A life is a count
+/// of months, not a date, and starts when the agreement forms.
+function buildEepSection(initial: Partial<CommitmentRowFields>, onChanged: () => void) {
+  const eepWrap = document.createElement("div");
+  eepWrap.className = "quote-row-eep-wrap";
+  const lifeLabel = document.createElement("label");
+  lifeLabel.className = "quote-row-eep-life-label";
+  lifeLabel.textContent = t("eep-life-label");
+  const lifeSelect = document.createElement("select");
+  lifeSelect.className = "quote-row-eep-life";
+  for (const months of [1, 3, 6, 12, 24, 60]) {
+    const option = document.createElement("option");
+    option.value = String(months);
+    option.textContent = t("eep-life-option", { count: months });
+    lifeSelect.appendChild(option);
+  }
+  lifeSelect.value = String(initial.eepLifeMonths ?? 12);
+  lifeSelect.onchange = onChanged;
+
+  const transferLabel = document.createElement("label");
+  transferLabel.className = "quote-row-eep-transferable-label";
+  const transferableInput = document.createElement("input");
+  transferableInput.type = "checkbox";
+  transferableInput.className = "quote-row-eep-transferable";
+  transferableInput.checked = initial.eepTransferable !== false;
+  transferableInput.onchange = onChanged;
+  transferLabel.append(transferableInput, " ", t("eep-transferable-label"));
+
+  lifeLabel.appendChild(lifeSelect);
+  eepWrap.append(lifeLabel, transferLabel);
+  return { eepWrap, lifeSelect, transferableInput };
+}
+
 function buildMoneySection(
   initial: Partial<CommitmentRowFields>,
   isFirstMoney: boolean,
@@ -172,10 +205,12 @@ function readRowData(
   payeeInput: HTMLInputElement,
   taxInput: HTMLInputElement,
   feesInput: HTMLInputElement,
+  lifeSelect: HTMLSelectElement,
+  transferableInput: HTMLInputElement,
   getCurrency: () => string,
 ): CommitmentRowFields {
   const giver = giverSelect.value as "quote-author" | "counterparty";
-  const kind = kindSelect.value as "service" | "goods" | "money";
+  const kind = kindSelect.value as "service" | "goods" | "money" | "eep";
   const exp = currencyMinorExponent(getCurrency()) ?? 2;
 
   let declaredValueMinor = 0;
@@ -205,6 +240,11 @@ function readRowData(
   if (win.error && !res.error) res.error = win.error;
   if (win.window) res.window = win.window;
 
+  if (kind === "eep") {
+    res.eepLifeMonths = Number(lifeSelect.value) || 12;
+    res.eepTransferable = transferableInput.checked;
+  }
+
   if (kind === "money") {
     res.payee = payeeInput.value.trim();
     if (taxInput.value.trim()) {
@@ -229,6 +269,7 @@ function readRowData(
 function buildSelectors(
   initial: Partial<CommitmentRowFields>,
   index: number,
+  offerEep: boolean,
 ) {
   const giverSelect = document.createElement("select");
   giverSelect.className = "quote-row-giver-select";
@@ -253,6 +294,12 @@ function buildSelectors(
   optMoney.value = "money";
   optMoney.textContent = t("deal-kind-money");
   kindSelect.append(optService, optGoods, optMoney);
+  if (offerEep) {
+    const optEep = document.createElement("option");
+    optEep.value = "eep";
+    optEep.textContent = t("deal-kind-eep");
+    kindSelect.appendChild(optEep);
+  }
   kindSelect.value = initial.kind || (index === 0 ? "service" : "money");
 
   return { giverSelect, kindSelect };
@@ -315,10 +362,12 @@ function applyRowVisibility(
   locationWrap: HTMLElement,
   windowWrap: HTMLElement,
   moneyWrap: HTMLElement,
+  eepWrap: HTMLElement,
   payeeInput: HTMLElement,
   whereSelect: HTMLElement,
   updateValueHint: () => void,
 ) {
+  eepWrap.style.display = kind === "eep" ? "block" : "none";
   if (kind === "money") {
     descInput.style.display = "none";
     valueHint.style.display = "none";
@@ -332,7 +381,7 @@ function applyRowVisibility(
     updateValueHint();
     moneyWrap.style.display = "none";
     payeeInput.classList.remove("quote-payee-input");
-    windowWrap.style.display = "flex";
+    windowWrap.style.display = kind === "eep" ? "none" : "flex";
     if (kind === "service" && giver === "quote-author") {
       if (!row.contains(locationWrap)) {
         row.insertBefore(locationWrap, windowWrap);
@@ -355,6 +404,7 @@ function wireRowEvents(
   locationWrap: HTMLElement,
   windowWrap: HTMLElement,
   moneyWrap: HTMLElement,
+  eepWrap: HTMLElement,
   payeeInput: HTMLInputElement,
   whereSelect: HTMLSelectElement,
   addressInput: HTMLInputElement,
@@ -371,6 +421,7 @@ function wireRowEvents(
       locationWrap,
       windowWrap,
       moneyWrap,
+      eepWrap,
       payeeInput,
       whereSelect,
       updateValueHint,
@@ -402,6 +453,8 @@ function makeRowReader(
   payeeInput: HTMLInputElement,
   taxInput: HTMLInputElement,
   feesInput: HTMLInputElement,
+  lifeSelect: HTMLSelectElement,
+  transferableInput: HTMLInputElement,
   getCurrency: () => string,
 ): () => CommitmentRowFields {
   return () =>
@@ -417,6 +470,8 @@ function makeRowReader(
       payeeInput,
       taxInput,
       feesInput,
+      lifeSelect,
+      transferableInput,
       getCurrency,
     );
 }
@@ -426,6 +481,7 @@ export function createCommitmentRow(
   initial: Partial<CommitmentRowFields>,
   isFirstAuthor: boolean,
   isFirstMoney: boolean,
+  offerEep: boolean,
   getCurrency: () => string,
   onChanged: () => void,
   onRemove: () => void,
@@ -435,7 +491,7 @@ export function createCommitmentRow(
   row.dataset.index = String(index);
 
   let userModifiedValue = false;
-  const { giverSelect, kindSelect } = buildSelectors(initial, index);
+  const { giverSelect, kindSelect } = buildSelectors(initial, index, offerEep);
   const { descInput, valueWrap, valueInput, valueHint, updateValueHint } = buildDescAndValueInputs(
     initial,
     isFirstAuthor,
@@ -449,6 +505,7 @@ export function createCommitmentRow(
 
   const { locationWrap, whereSelect, addressInput } = buildLocationSection(initial, onChanged);
   const { windowWrap, fromInput, toInput } = buildWindowSection(initial, onChanged);
+  const { eepWrap, lifeSelect, transferableInput } = buildEepSection(initial, onChanged);
   const { moneyWrap, payeeInput, taxInput, feesInput } = buildMoneySection(
     initial,
     isFirstMoney,
@@ -463,7 +520,16 @@ export function createCommitmentRow(
   removeBtn.textContent = t("deal-remove-line");
   removeBtn.onclick = onRemove;
 
-  row.append(giverSelect, kindSelect, descInput, valueWrap, windowWrap, moneyWrap, removeBtn);
+  row.append(
+    giverSelect,
+    kindSelect,
+    descInput,
+    valueWrap,
+    windowWrap,
+    moneyWrap,
+    eepWrap,
+    removeBtn,
+  );
 
   wireRowEvents(
     row,
@@ -474,6 +540,7 @@ export function createCommitmentRow(
     locationWrap,
     windowWrap,
     moneyWrap,
+    eepWrap,
     payeeInput,
     whereSelect,
     addressInput,
@@ -495,6 +562,8 @@ export function createCommitmentRow(
       payeeInput,
       taxInput,
       feesInput,
+      lifeSelect,
+      transferableInput,
       getCurrency,
     ),
     setDeclaredValue: (v: string) => {

@@ -180,6 +180,7 @@ async function renderTabs(container: HTMLElement, did: string) {
     synorg: renderSynOrg,
     safety: renderSafety,
     statement: renderStatement,
+    wallet: (host) => import("./screens/wallet").then((m) => m.renderWallet(host)),
     backup: renderBackup,
     components: (host) => renderHome(host, did),
   };
@@ -210,6 +211,7 @@ async function renderTabs(container: HTMLElement, did: string) {
     [t("tab-synorg"), "synorg"],
     [t("tab-safety"), "safety"],
     [t("tab-statement"), "statement"],
+    [t("tab-wallet"), "wallet"],
     [t("tab-backup"), "backup"],
     [t("tab-components"), "components"],
   ];

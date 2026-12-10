@@ -11,6 +11,9 @@ export interface FormValues {
   refund: string;
   dispute: string;
   quoteValidSecs: number;
+  /// Whether the request offers to pay with EEPs, so the form may add an
+  /// `eep-issue` line.
+  acceptsEep: boolean;
 }
 
 export interface ListingLike {
@@ -23,6 +26,10 @@ export interface ListingLike {
     kind?: string;
     payee?: string;
     methods?: string[];
+    [key: string]: unknown;
+  }>;
+  gives?: Array<{
+    kind?: string;
     [key: string]: unknown;
   }>;
   deal_terms?: {
@@ -116,6 +123,10 @@ export function fillQuoteForm(
     saved?.quote_valid_secs ||
     86400;
 
+  const acceptsEep =
+    (Array.isArray(listing?.accepts) && listing.accepts.some((entry) => entry.kind === "eep")) ||
+    (Array.isArray(listing?.gives) && listing.gives.some((entry) => entry.kind === "eep"));
+
   return {
     currency,
     amountMinor,
@@ -127,5 +138,6 @@ export function fillQuoteForm(
     refund,
     dispute,
     quoteValidSecs,
+    acceptsEep,
   };
 }

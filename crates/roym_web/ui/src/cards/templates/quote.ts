@@ -244,6 +244,31 @@ export function renderQuote(data?: QuoteData): HTMLElement {
           nodes.push(valP);
         }
 
+        if (c.kind === "eep-issue") {
+          const eep = (c.eep ?? {}) as { expires_in_secs?: number; transferable?: boolean };
+          const lifeP = document.createElement("p");
+          lifeP.className = `quote-eep-life quote-eep-life-${c.commitment_id ?? ""}`;
+          const months = eep.expires_in_secs
+            ? Math.max(1, Math.round(eep.expires_in_secs / (30 * 86400)))
+            : undefined;
+          lifeP.textContent = months
+            ? t("eep-life-months", { count: months })
+            : t("eep-unknown-version", { version: 1 });
+          nodes.push(lifeP);
+          if (eep.transferable === false) {
+            const transferP = document.createElement("p");
+            transferP.className = "quote-eep-not-transferable";
+            transferP.textContent = t("eep-not-transferable");
+            nodes.push(transferP);
+          }
+          if (!isViewer) {
+            const ruleP = document.createElement("p");
+            ruleP.className = "quote-eep-offering-not-checked";
+            ruleP.textContent = t("eep-offering-not-checked");
+            nodes.push(ruleP);
+          }
+        }
+
         // `details` has no author translations, so it is drawn with the
         // original language of the quote on every version.
         const detailsView = commitmentDetailsView(c, terms.currency, termsLang);

@@ -17,6 +17,9 @@ export interface CommitmentProgressData {
     | "claimed"
     | "fulfilled"
     | "acknowledged"
+    | "issued"
+    | "closed"
+    | "reinstated"
     | "ended-unconfirmed"
     | "failed"
     | "cancelled";
@@ -59,6 +62,9 @@ export const COMMITMENT_STATE_WORDS = new Map<string, string>([
   ["claimed", messageId("commitment-state-claimed")],
   ["fulfilled", messageId("commitment-state-fulfilled")],
   ["acknowledged", messageId("commitment-state-acknowledged")],
+  ["issued", messageId("commitment-state-issued")],
+  ["closed", messageId("commitment-state-closed")],
+  ["reinstated", messageId("commitment-state-reinstated")],
   ["ended-unconfirmed", messageId("commitment-state-ended-unconfirmed")],
   ["failed", messageId("commitment-state-failed")],
   ["cancelled", messageId("commitment-state-cancelled")],
@@ -67,6 +73,7 @@ export const COMMITMENT_STATE_WORDS = new Map<string, string>([
 export const COMMITMENT_REASON_WORDS = new Map<string, string>([
   ["reservation-lost", messageId("commitment-reason-reservation-lost")],
   ["other-commitment-failed", messageId("commitment-reason-other-commitment-failed")],
+  ["eep-claimed", messageId("commitment-reason-eep-claimed")],
 ]);
 
 const CONFLICT_SENTENCES = new Map<string, string>([
