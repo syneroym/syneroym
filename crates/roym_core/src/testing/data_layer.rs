@@ -194,6 +194,15 @@ impl AppDataLayer for TestHost {
         }
         let mut store = self.storage.lock().unwrap();
         let col = store.entry(collection).or_default();
+        // A repeated id inside one call is a conflict too, exactly as the
+        // real host refuses it: the whole write is one insert, and only one
+        // of two rows for an id can exist.
+        let mut seen = std::collections::HashSet::with_capacity(values.len());
+        for v in &values {
+            if !seen.insert(v.id.as_str()) {
+                return Ok(Some(v.id.clone()));
+            }
+        }
         for v in &values {
             if col.contains_key(&v.id) {
                 return Ok(Some(v.id.clone()));

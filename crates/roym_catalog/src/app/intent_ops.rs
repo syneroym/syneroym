@@ -1,4 +1,7 @@
-use std::{cmp::Reverse, collections::HashMap};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeSet, HashMap},
+};
 
 use serde_json::{Value, json};
 use syneroym_app_host::{
@@ -12,8 +15,9 @@ use syneroym_roym_core::{
     extension,
     intent::{self, IntentError, IntentKind, IntentPayload, IntentStatus, IntentVerdict},
     method::{
-        EnvelopeHistoryOutput, Reply, VerifyInput,
+        EnvelopeHistoryOutput, NoParams, Reply, VerifyInput,
         catalog::{IntentGetOutput, IntentKeyInput},
+        obligation::OfferedCurrenciesOutput,
         verify_with,
     },
     paging,
@@ -29,6 +33,8 @@ use super::{
 
 mod checks;
 mod input;
+#[cfg(test)]
+mod tests;
 
 pub use input::{
     IntentListInput, IntentListItem, IntentListOutput, IntentWriteOutput, SetIntentInput,
@@ -597,6 +603,39 @@ pub(crate) async fn list<H: AppHost>(host: &H, input: IntentListInput) -> Reply<
         })
         .collect();
     Ok(IntentListOutput { intents })
+}
+
+/// The currencies of this node's active offerings, and how many such
+/// offerings exist. One call lets `obligation.can-issue` decide both refusal
+/// codes without a second round trip.
+pub(crate) async fn offered_currencies<H: AppHost>(
+    host: &H,
+    _: NoParams,
+) -> Reply<OfferedCurrenciesOutput> {
+    if let Err(e) = ensure_intents(host).await {
+        return Err(Response::internal_error(e));
+    }
+    let filter = Some(json!({ "kind": "offer", "status": "active" }).to_string());
+    let rows: Vec<IntentRow> = match paging::query_all(host, INTENTS, filter).await {
+        Ok(rows) => rows,
+        Err(e) => return Err(Response::internal_error(e)),
+    };
+    let mut currencies = BTreeSet::new();
+    for row in &rows {
+        let Ok(envelope) = serde_json::from_str::<Envelope>(&row.envelope) else { continue };
+        // An offering with no price, or one priced only by quote, offers no
+        // currency.
+        let Some(currency) =
+            envelope.payload.get("price").and_then(|p| p.get("currency")).and_then(Value::as_str)
+        else {
+            continue;
+        };
+        currencies.insert(currency.to_string());
+    }
+    Ok(OfferedCurrenciesOutput {
+        currencies: currencies.into_iter().collect(),
+        active_offers: u32::try_from(rows.len()).unwrap_or(u32::MAX),
+    })
 }
 
 pub(crate) async fn history<H: AppHost>(

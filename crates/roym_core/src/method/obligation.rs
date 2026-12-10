@@ -1,0 +1,245 @@
+//! Wire and local types of the `obligation` service.
+//!
+//! The local methods are called by `transaction` and the Hub. The five wire
+//! methods are called by another node's `obligation`, through the queue, so
+//! their types must not use `deny_unknown_fields` at the top level: a later
+//! version may add a field a stranger's node sends.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{backup::Bundle, eep::EepPayload, verdict::RecordVerdict};
+
+/// `obligation.issue`: sign version 1 for one `eep-issue` commitment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IssueInput {
+    pub agreement: String,
+    pub commitment_id: String,
+    pub holder_did: String,
+    pub currency: String,
+    pub face_value_minor: i64,
+    pub expires_in_secs: u64,
+    pub transferable: bool,
+    /// The issuer's own `eep` card found in the conversation after a
+    /// restore. When it verifies against the input, it is stored and
+    /// nothing is signed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found_card: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IssueOutput {
+    pub envelope: String,
+}
+
+/// `obligation.receive`: store a version from a card and acknowledge it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReceiveInput {
+    pub envelope: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReceiveOutput {
+    pub verified: bool,
+    /// `good` or `unknown`: the revocation status the verification gave.
+    pub revocation: String,
+}
+
+/// `obligation.can-issue`: may this node's person give an EEP in a currency?
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CanIssueInput {
+    pub currency: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CanIssueOutput {
+    pub ok: bool,
+}
+
+/// `intent.offered-currencies`: the currencies of this node's active
+/// offerings, and how many there are. One call decides both refusal codes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OfferedCurrenciesOutput {
+    pub currencies: Vec<String>,
+    pub active_offers: u32,
+}
+
+/// `eep.get`: one EEP this node issued or holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EepGetInput {
+    pub eep_id: String,
+    /// The version wanted. Omitted means the latest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EepVersionView {
+    pub version: u32,
+    pub record_id: String,
+    pub status: String,
+    pub issued_at_secs: u64,
+    pub expires_at_secs: u64,
+    pub revocation: String,
+    /// Why `revocation` is not `good`, when the latest check failed. Absent
+    /// when the check passed or the version is only read from stored rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revocation_reason: Option<String>,
+    pub envelope: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EepGetOutput {
+    pub eep_id: String,
+    /// `issuer` when this node signed it, `holder` when it only holds it.
+    pub role: String,
+    /// `live`, `expired` or `closed`.
+    pub state: String,
+    pub latest: EepVersionView,
+    pub versions: Vec<EepVersionView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acknowledgement: Option<AcknowledgementView>,
+    /// The mailbox state learned from the issuer: `none` shows the
+    /// no-mailbox warning. Absent when no call has taught this node one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuer_mailbox: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AcknowledgementView {
+    /// `pending`, `deposited`, a final send state, or `received` on the
+    /// issuer's side.
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receiver_mailbox: Option<String>,
+    #[serde(default)]
+    pub proofs: Vec<String>,
+    /// The time the issuer stored the holder's acknowledgement. Absent on the
+    /// holder's own view, where the send state is the fact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub received_at_secs: Option<u64>,
+}
+
+/// `eep.list`: the wallet's two lists.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct EepListOutput {
+    #[serde(default)]
+    pub issued: Vec<EepListItem>,
+    #[serde(default)]
+    pub held: Vec<EepListItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EepListItem {
+    pub eep_id: String,
+    pub role: String,
+    pub version: u32,
+    pub state: String,
+    pub status: String,
+    pub issuer_did: String,
+    pub holder_did: String,
+    pub currency: String,
+    pub face_value_minor: i64,
+    pub expires_at_secs: u64,
+    pub transferable: bool,
+    pub record_id: String,
+    /// The revocation status stored with the row. Opening the wallet reads
+    /// no anchor, so this never costs a network lookup.
+    pub revocation: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuer_mailbox: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acknowledgement: Option<AcknowledgementView>,
+}
+
+/// `eep.verify`: verify any EEP version with the revocation rule.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EepVerifyInput {
+    pub envelope: String,
+}
+
+pub type EepVerifyOutput = RecordVerdict<EepPayload>;
+
+/// `obligation.drive`: one bounded pass of the outbox and the counters.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct DriveOutput {
+    pub sent: u32,
+    pub polled: u32,
+    pub deleted: u32,
+    /// True when a per-run bound stopped the pass early.
+    pub again: bool,
+}
+
+/// `obligation.acknowledge`: the holder's acknowledgements, with the
+/// versions they are about so a restored issuer can catch up.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AcknowledgeInput {
+    pub acknowledgements: Vec<String>,
+    #[serde(default)]
+    pub versions: Vec<String>,
+}
+
+/// `obligation.deliver`: records that answer a request this node sent, or
+/// extend a chain it holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeliverInput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<String>,
+    pub records: Vec<String>,
+}
+
+/// `obligation.demand`: a holder's demand and the latest version it holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DemandInput {
+    pub demand: String,
+    pub version: String,
+}
+
+/// `obligation.split`: a holder's split request and the version it names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SplitInput {
+    pub request: String,
+    pub version: String,
+}
+
+/// `obligation.holdings`: a holder asks for the versions it should hold.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HoldingsInput {
+    pub request: String,
+}
+
+/// The empty answer every wire method returns. A wire call is idempotent and
+/// its answer comes back as a separate `deliver` call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct WireOk {}
+
+/// `obligation.import` answers how many rows each section restored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ObligationImportOutput {
+    pub imported: BTreeMap<String, usize>,
+}
+
+/// `obligation.export` returns the signed bundle.
+pub type ExportOutput = Bundle;
+
+/// The state word a stored row carries, as the Hub sees it.
+#[must_use]
+pub fn state_word(status: &str, expires_at_secs: u64, now_secs: u64) -> &'static str {
+    if status == "closed" {
+        "closed"
+    } else if now_secs >= expires_at_secs {
+        "expired"
+    } else {
+        "live"
+    }
+}

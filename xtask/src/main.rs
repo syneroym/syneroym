@@ -161,6 +161,7 @@ fn check_roym_deps() -> Result<()> {
         "syneroym-roym-transaction",
         "syneroym-roym-scheduling",
         "syneroym-roym-directory",
+        "syneroym-roym-obligation",
     ];
 
     let workspace_root = get_workspace_root();
@@ -192,6 +193,7 @@ fn check_roym_deps() -> Result<()> {
             "serde_json",
             "serde_path_to_error",
             "sha2",
+            "hmac",
             "async-trait",
             "thiserror",
         ],

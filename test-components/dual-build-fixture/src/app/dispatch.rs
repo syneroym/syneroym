@@ -567,6 +567,10 @@ pub(super) async fn dispatch<H: AppHost>(
             .map_err(fmt_err)?;
             Ok(answer)
         }
+        Request::ServiceId => {
+            let service_id = AppInvocation::service_id(host).await;
+            Ok(json!({ "service_id": service_id }))
+        }
         Request::ReadDelivery => {
             ensure_collection(host, DELIVERY_LOG).await?;
             let found = AppDataLayer::get(host, DELIVERY_LOG.into(), "last".to_string())

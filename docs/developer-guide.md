@@ -515,7 +515,8 @@ supervisor pins `auto` itself at `submit`, from its own node's
 `substrate.registry_url`, and `roymctl supervisor status` shows the mailbox of
 each member. `mailbox_methods =
 ["<interface>#<method>", ...]` lists the guest methods that accept delivery
-from the mailbox (at most 64, only with a `mailbox`; see `--mailbox-method`
+from the mailbox (at most 64; `app deploy` accepts the list with no
+`mailbox` and warns, `svc deploy --mailbox-method` needs `--mailbox`; see
 above).
 
 ##### Declaring an FDAE Policy (Row/Column-Level Security)
@@ -725,6 +726,8 @@ When developing a Podman container service for Syneroym:
 4. **Debug:** Use standard tools (`podman ps`, `podman logs <container-id>`) on your host to inspect the container if it fails to bind or start via the orchestrator.
 
 #### Deploying a Multi-Substrate App (`roymctl app deploy`)
+
+The deploy warns for each public service that lists `mailbox_methods` and is deployed with no mailbox: "`<service>` has no mailbox; callers reach it only while it is online". The deploy still succeeds. Only a public service can have a mailbox, and without one the list has no effect.
 
 A `SynApp` manifest's services can each declare which substrate they run
 on, so one app can span more than one operator-controlled node (M05A Slice
@@ -1647,7 +1650,7 @@ alternatives for the same case.
 
 #### The Roym Hub
 
-Deploying the Roym product (`crates/roym_core/app/roym.toml`, seven services:
+Deploying the Roym product (`crates/roym_core/app/roym.toml`, eight services:
 `web`, `profile`, `conversation`, `catalog`, `transaction`, `scheduling`,
 `directory`)
 reaches the Hub UI through the gateway hostname scheme above, in either
@@ -1682,7 +1685,7 @@ ui_bundle_path = "/path/to/bundle.tar.gz"
 ```
 
 `roles.roym` also needs the `roym` Cargo feature enabled at build time
-(`crates/substrate/Cargo.toml`); it links the seven services in natively
+(`crates/substrate/Cargo.toml`); it links the eight services in natively
 rather than deploying them as separate WASM components. Never enable it
 alongside a WASM deploy of the same app on the same node — the router warns
 if it sees both.

@@ -1,7 +1,7 @@
 //! Method prefix routing table.
 
 use crate::services::{
-    CATALOG, CONVERSATION, DIRECTORY, PROFILE, SCHEDULING, Service, TRANSACTION,
+    CATALOG, CONVERSATION, DIRECTORY, OBLIGATION, PROFILE, SCHEDULING, Service, TRANSACTION,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +61,16 @@ pub(crate) const ROUTES: &[(&str, Service, MethodAuth)] = &[
     ("member.", DIRECTORY, MethodAuth::Owner),
     ("credential.", DIRECTORY, MethodAuth::Owner),
     ("revocation.", DIRECTORY, MethodAuth::Owner),
+    // Only the exact person-facing names route. A `("obligation.", …)` row
+    // would also route `issue`, `receive`, `can-issue` and `drive`, whose
+    // only callers are `transaction` and the wake, and `issue` signs a
+    // binding EEP with no person action.
+    ("obligation.ping", OBLIGATION, MethodAuth::Owner),
+    ("obligation.signing-status", OBLIGATION, MethodAuth::Owner),
+    ("obligation.install-signing-certificate", OBLIGATION, MethodAuth::Owner),
+    ("obligation.export", OBLIGATION, MethodAuth::Owner),
+    ("obligation.import", OBLIGATION, MethodAuth::Owner),
+    ("eep.", OBLIGATION, MethodAuth::Owner),
 ];
 
 /// Methods `web` answers itself, by prefix. They are not routed to a
@@ -286,12 +296,46 @@ mod tests {
     }
 
     #[test]
+    fn obligation_local_methods_are_not_routable_and_person_methods_are() {
+        // A Hub session must never reach a method whose only caller is
+        // `transaction` or the wake: `issue` signs a binding EEP with no
+        // person action.
+        for method in
+            ["obligation.issue", "obligation.receive", "obligation.can-issue", "obligation.drive"]
+        {
+            assert_eq!(route(method), None, "{method} must not be routable");
+            assert_eq!(method_auth(method), None, "{method} must not be routable");
+        }
+
+        for method in [
+            "obligation.ping",
+            "obligation.signing-status",
+            "obligation.install-signing-certificate",
+            "obligation.export",
+            "obligation.import",
+            "eep.get",
+            "eep.list",
+            "eep.verify",
+        ] {
+            assert_eq!(route(method), Some(OBLIGATION), "{method}");
+            assert_eq!(method_auth(method), Some(MethodAuth::Owner), "{method}");
+        }
+    }
+
+    #[test]
     fn every_certificate_mounted_service_routes_under_its_own_name() {
-        // The six services list their certificate verbs in their method
+        // The seven services list their certificate verbs in their method
         // tables; each must have a routable `<name>.signing-status`, or
         // `roym enrol-signing` cannot reach it.
-        let expected =
-            ["profile", "catalog", "conversation", "transaction", "scheduling", "directory"];
+        let expected = [
+            "profile",
+            "catalog",
+            "conversation",
+            "transaction",
+            "scheduling",
+            "directory",
+            "obligation",
+        ];
         for name in expected {
             let method = format!("{name}.signing-status");
             let service = route(&method).unwrap_or_else(|| panic!("{method} is not routable"));

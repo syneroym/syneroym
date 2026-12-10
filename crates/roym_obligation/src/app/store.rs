@@ -1,0 +1,250 @@
+//! Row ids and typed rows of the obligation service.
+//!
+//! Issuer-side rows live in `eeps`, holder-side rows in `held`, as the
+//! design says. The keys are the whole record: a fence row is never deleted
+//! while its EEP lives.
+
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use syneroym_app_host::{
+    AppDataLayer, AppHost,
+    types::data_layer::{CollectionSchema, IndexDefinition, IndexType, RecordWriteValue},
+};
+
+pub const EEPS: &str = "eeps";
+pub const HELD: &str = "held";
+pub const SETTINGS: &str = "settings";
+pub const COUNTERS: &str = "counters";
+
+pub const SALT_ID: &str = "salt";
+
+/// One signed version the issuer wrote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VersionRow {
+    pub envelope: String,
+    pub eep_id: String,
+    pub version: u32,
+    pub holder_did: String,
+    pub status: String,
+    pub expires_at_secs: u64,
+    pub issued_at_secs: u64,
+    /// `good` or `unknown`: the status the verification gave when the
+    /// version was admitted. Opening the wallet reads no anchor.
+    pub revocation: String,
+}
+
+/// One acknowledgement this issuer received and stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReceivedAckRow {
+    pub ack_envelope: String,
+    pub eep_id: String,
+    pub version: u32,
+    pub received_at_secs: u64,
+}
+
+/// The marker that the queue accepted an `out:` row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SentRow {
+    pub sent_at_secs: u64,
+}
+
+/// What the last status read taught this node about one issuer's mailbox.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MailboxOfRow {
+    /// `none` or a mailbox DID. `unknown` is never stored, so a failed
+    /// lookup never shows a false warning and never erases a known value.
+    pub value: String,
+    pub read_at_secs: u64,
+}
+
+/// One recorded restore of an old backup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreRow {
+    pub backup_at_secs: u64,
+    pub restored_at_secs: u64,
+}
+
+/// One version this node holds but did not issue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldRow {
+    pub envelope: String,
+    pub eep_id: String,
+    pub version: u32,
+    pub issuer_did: String,
+    pub issuer_address: String,
+    pub status: String,
+    pub expires_at_secs: u64,
+    pub revocation: String,
+}
+
+/// One acknowledgement this node signed and queued, and its send state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AckRow {
+    pub ack_envelope: String,
+    pub idempotency_key: String,
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receiver_mailbox: Option<String>,
+    pub last_read_at_secs: u64,
+    #[serde(default)]
+    pub proofs: Vec<String>,
+    /// True once the one read a final state gets has happened, so a finished
+    /// call is not polled for the life of the row.
+    #[serde(default)]
+    pub final_read: bool,
+}
+
+/// One record this node signed and still has to hand to the queue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutRow {
+    pub target: String,
+    pub method: String,
+    pub request: String,
+    pub retry_until_secs: u64,
+    pub deposit_first: bool,
+}
+
+/// One limit counter, for one key and one time bucket.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CounterRow {
+    pub n: u64,
+}
+
+/// The node salt the per-caller slot is keyed with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaltRow {
+    pub salt_hex: String,
+}
+
+#[must_use]
+pub fn version_key(eep_id: &str, version: u32) -> String {
+    format!("ver:{eep_id}:{version}")
+}
+
+#[must_use]
+pub fn received_ack_key(record_id: &str) -> String {
+    format!("ackin:{record_id}")
+}
+
+#[must_use]
+pub fn restore_key(n: u32) -> String {
+    format!("restore:{n}")
+}
+
+#[must_use]
+pub fn held_key(eep_id: &str, version: u32) -> String {
+    format!("held:{eep_id}:{version}")
+}
+
+#[must_use]
+pub fn sent_key(idempotency_key: &str) -> String {
+    format!("sent:{idempotency_key}")
+}
+
+#[must_use]
+pub fn mailbox_of_key(issuer_did: &str) -> String {
+    format!("mailbox_of:{issuer_did}")
+}
+
+#[must_use]
+pub fn ack_key(record_id: &str) -> String {
+    format!("ack:{record_id}")
+}
+
+#[must_use]
+pub fn out_key(idempotency_key: &str) -> String {
+    format!("out:{idempotency_key}")
+}
+
+pub(crate) fn index(field: &str, ty: IndexType) -> IndexDefinition {
+    IndexDefinition { field_name: field.to_string(), type_: ty }
+}
+
+async fn ensure<H: AppHost>(
+    host: &H,
+    name: &str,
+    indexes: &[IndexDefinition],
+) -> Result<(), String> {
+    AppDataLayer::create_collection(
+        host,
+        CollectionSchema { name: name.to_string(), indexes: indexes.to_vec(), text_fields: vec![] },
+    )
+    .await
+    .map_err(|e| e.to_string())
+}
+
+pub(crate) async fn ensure_eeps<H: AppHost>(host: &H) -> Result<(), String> {
+    ensure(
+        host,
+        EEPS,
+        &[index("eep_id", IndexType::String), index("holder_did", IndexType::String)],
+    )
+    .await
+}
+
+pub(crate) async fn ensure_held<H: AppHost>(host: &H) -> Result<(), String> {
+    ensure(
+        host,
+        HELD,
+        &[index("eep_id", IndexType::String), index("issuer_did", IndexType::String)],
+    )
+    .await
+}
+
+pub(crate) async fn ensure_settings<H: AppHost>(host: &H) -> Result<(), String> {
+    ensure(host, SETTINGS, &[]).await
+}
+
+pub(crate) async fn ensure_counters<H: AppHost>(host: &H) -> Result<(), String> {
+    ensure(host, COUNTERS, &[]).await
+}
+
+/// One row as its typed value, or `None` when it does not exist.
+pub(crate) async fn get_row<H: AppHost, T: DeserializeOwned>(
+    host: &H,
+    collection: &str,
+    id: &str,
+) -> Result<Option<T>, String> {
+    let row = AppDataLayer::get(host, collection.to_string(), id.to_string())
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(row) = row else { return Ok(None) };
+    serde_json::from_slice(&row.payload).map(Some).map_err(|e| e.to_string())
+}
+
+/// Writes rows all-or-nothing. `Ok(Some(id))` is the id of the row that
+/// already exists, so the caller lost a race and stores nothing.
+pub(crate) async fn create_rows<H: AppHost>(
+    host: &H,
+    collection: &str,
+    rows: Vec<(String, Vec<u8>)>,
+) -> Result<Option<String>, String> {
+    let values = rows.into_iter().map(|(id, payload)| RecordWriteValue { id, payload }).collect();
+    AppDataLayer::create(host, collection.to_string(), values).await.map_err(|e| e.to_string())
+}
+
+#[must_use]
+pub fn counter_key(key: &str, bucket: u64) -> String {
+    format!("count:{key}:{bucket}")
+}
+
+/// Overwrites one row.
+pub(crate) async fn put_row<H: AppHost, T: Serialize>(
+    host: &H,
+    collection: &str,
+    id: &str,
+    row: &T,
+) -> Result<(), String> {
+    let payload = serde_json::to_vec(row).map_err(|e| e.to_string())?;
+    AppDataLayer::put(
+        host,
+        collection.to_string(),
+        RecordWriteValue { id: id.to_string(), payload },
+    )
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Serialises one row for [`create_rows`].
+pub(crate) fn row_bytes<T: Serialize>(row: &T) -> Result<Vec<u8>, String> {
+    serde_json::to_vec(row).map_err(|e| e.to_string())
+}

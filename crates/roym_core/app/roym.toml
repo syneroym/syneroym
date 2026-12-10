@@ -10,7 +10,7 @@ description = "Roym"
 service_type = "wasm"
 source = "target/wasm32-wasip2/release/syneroym_roym_web.wasm"
 interfaces = ["syneroym-roym:web/api@0.1.0"]
-depends_on = ["conversation", "profile", "catalog", "transaction", "scheduling", "directory"]
+depends_on = ["conversation", "profile", "catalog", "transaction", "scheduling", "directory", "obligation"]
 visibility = "internal"
 # `/rpc` is public at the stream boundary so an unauthenticated request
 # can reach `web` at all -- the login screen and the policy statement are
@@ -118,3 +118,25 @@ depends_on = ["catalog"]
 [services.directory.health_check.rpc]
 interface = "syneroym-roym:directory/api@0.1.0"
 method = "status"
+
+[services.obligation]
+service_type = "wasm"
+source = "target/wasm32-wasip2/release/syneroym_roym_obligation.wasm"
+interfaces = ["syneroym-roym:obligation/api@0.1.0"]
+visibility = "public"
+# A deferred call can only reach a service through its one `invoke`, so the
+# admission table, not this list, decides which methods a mailbox may carry.
+mailbox_methods = ["syneroym-roym:obligation/api@0.1.0#invoke"]
+# `can-issue` reads the person's active offerings.
+depends_on = ["catalog"]
+
+[services.obligation.health_check.rpc]
+interface = "syneroym-roym:obligation/api@0.1.0"
+method = "status"
+
+[services.obligation.wake]
+interface = "syneroym-roym:obligation/api@0.1.0"
+method = "invoke"
+params = '[ "{\"method\":\"obligation.drive\",\"params\":{}}" ]'
+every_secs = 60
+timeout_ms = 10000

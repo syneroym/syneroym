@@ -96,6 +96,16 @@ async fn invocation_delivery_answers_only_for_a_wire_call() {
     assert!(invocation::Host::delivery(&mut local).await.is_none());
 }
 
+/// The service id is a fact of the node, so both origins answer the same
+/// id the state was built with.
+#[tokio::test]
+async fn invocation_service_id_answers_the_hosts_own_id() {
+    for origin in [InvocationOrigin::Wire, InvocationOrigin::Local] {
+        let mut state = delivery_host_state(origin, None);
+        assert_eq!(invocation::Host::service_id(&mut state).await, "delivery-test");
+    }
+}
+
 /// The origin rule: a local dispatch is `internal` whatever identity it
 /// carries; a wire dispatch reads the caller's auth, and a
 /// substrate-injected level is never `verified`.

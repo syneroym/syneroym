@@ -34,6 +34,8 @@ pub const RECORD_TYPES: &[(&str, u32)] = &[
     ("step", 1),
     ("commitment-failure", 1),
     ("message-origin", 1),
+    ("eep", 1),
+    ("eep-acknowledgement", 1),
 ];
 
 pub const RECORD_PROFILE: &str = "profile";
@@ -53,6 +55,8 @@ pub const RECORD_STEP: &str = "step";
 pub const RECORD_COMMITMENT_FAILURE: &str = "commitment-failure";
 pub const RECORD_BUNDLE_MANIFEST: &str = "bundle-manifest";
 pub const RECORD_MESSAGE_ORIGIN: &str = "message-origin";
+pub const RECORD_EEP: &str = "eep";
+pub const RECORD_EEP_ACKNOWLEDGEMENT: &str = "eep-acknowledgement";
 /// Signed by the quote author's transaction service, not by a person, and
 /// deliberately absent from `RECORD_TYPES`: it is derived state that
 /// names its writer, never evidence of anything.

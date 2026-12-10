@@ -121,6 +121,12 @@ impl invocation::Host for HostState {
             stored_at_secs: delivery.stored_at_secs,
         })
     }
+
+    async fn service_id(&mut self) -> String {
+        // The id the record signer and the registry already use for this
+        // service, so another node can call this guest's own address.
+        self.component_id.clone()
+    }
 }
 
 fn caller_binding(caller: &CallerContext) -> CallerBinding<'_> {

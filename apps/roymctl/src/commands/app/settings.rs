@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::Context;
 use syneroym_app_orchestration::{
     AppInstanceId, DeploymentJournal, DeploymentPlan, MailboxChoice, SynAppManifest,
-    models::{LogicalServiceRef, SubstrateAlias},
+    models::{LogicalServiceRef, SubstrateAlias, Visibility},
 };
 use syneroym_sdk::deploy::{self, MailboxDirectory, PinSource, PinSources};
 
@@ -66,6 +66,30 @@ pub(crate) fn refuse_reserved_mailbox_methods(plans: &[DeploymentPlan]) -> anyho
         }
     }
     Ok(())
+}
+
+/// Warns, once per public service, that its `mailbox_methods` list has no
+/// effect because the service is deployed with no mailbox. The deploy still
+/// succeeds: a mailbox is optional for a public service, and the list is
+/// carried only inside mailbox credentials. Returns the printed lines so a
+/// test can read them.
+pub(crate) fn warn_mailbox_methods_without_mailbox(plans: &[DeploymentPlan]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for service in plans.iter().flat_map(|plan| &plan.services) {
+        if service.mailbox.is_none()
+            && !service.mailbox_methods.is_empty()
+            && service.config.visibility == Visibility::Public
+        {
+            lines.push(format!(
+                "warning: '{}' has no mailbox; callers reach it only while it is online",
+                service.logical_ref.service_name
+            ));
+        }
+    }
+    for line in &lines {
+        eprintln!("{line}");
+    }
+    lines
 }
 
 /// Pins every `auto` mailbox of `plan` before the journal records it, so a

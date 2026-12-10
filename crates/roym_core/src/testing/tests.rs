@@ -6,6 +6,18 @@ use syneroym_app_host::{
 
 use super::{TestHost, data_layer::matches_filter};
 
+#[tokio::test]
+async fn create_refuses_a_row_id_repeated_inside_one_call() {
+    let host = TestHost::default();
+    let row = |id: &str| RecordWriteValue { id: id.to_string(), payload: b"{}".to_vec() };
+    let clash =
+        AppDataLayer::create(&host, "c".to_string(), vec![row("a"), row("a")]).await.unwrap();
+    assert_eq!(clash.as_deref(), Some("a"));
+
+    // Neither row was written, so the next single write of the same id wins.
+    assert!(AppDataLayer::create(&host, "c".to_string(), vec![row("a")]).await.unwrap().is_none());
+}
+
 #[test]
 fn matches_filter_supports_gte_and_lte() {
     let payload = serde_json::to_vec(&json!({
@@ -74,6 +86,15 @@ async fn test_host_records_reads_for_get_and_query() {
     assert_eq!(reads.len(), 2);
     assert_eq!(reads[0], ("records".to_string(), "rec_1".to_string()));
     assert_eq!(reads[1], ("records".to_string(), json!({"foo": "bar"}).to_string()));
+}
+
+#[tokio::test]
+async fn the_test_host_reports_the_service_id_it_was_given() {
+    let host = TestHost::default();
+    assert_eq!(crate::admit::service_id(&host).await, "");
+
+    host.set_service_id("did:key:zOwnService");
+    assert_eq!(crate::admit::service_id(&host).await, "did:key:zOwnService");
 }
 
 #[tokio::test]

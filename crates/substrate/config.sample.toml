@@ -293,7 +293,7 @@ http_port = 7960
 # Mark session cookies with `; Secure` (recommended in production HTTPS deployments).
 # secure_cookies = false
 
-# Roym product role: links the Roym SynApp's native build in as six
+# Roym product role: links the Roym SynApp's native build in as seven
 # services plus one inbound HTTP surface (requires the `roym` Cargo
 # feature; see crates/substrate/Cargo.toml). Never enable alongside a WASM
 # deploy of the same app on the same node -- the router warns if it sees

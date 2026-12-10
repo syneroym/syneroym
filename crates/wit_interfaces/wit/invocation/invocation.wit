@@ -40,6 +40,12 @@ interface invocation {
 
     /// None for a call that did not come from a mailbox.
     delivery: func() -> option<delivery-info>;
+
+    /// The member master DID of the service this guest runs as: the id this
+    /// node's router and registry use for the service, and the address
+    /// another node calls it at. It is a fact the node owns, not a choice
+    /// the person makes, so it is never read from stored data.
+    service-id: func() -> string;
 }
 
 /// This package declares no guest export, so one world serves the guest

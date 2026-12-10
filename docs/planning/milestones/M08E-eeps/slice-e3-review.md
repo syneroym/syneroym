@@ -1,0 +1,531 @@
+# M08E slice E3 — review
+
+*Reader: the developer who fixes the E3 plan and carries out E3, and the project owner. This file holds the review findings for slice E3 (The obligation service and issue). Plan review findings are P1, P2, …. Code review findings are R1, R2, …. Ids are never renumbered. Every item has a status: `Open`, `Fixed (<sha>)`, `Rejected: <reason>` or `Deferred: <backlog link>`.*
+
+## Plan review round 1 — Claude Opus 5.5 (Claude Code), 2026-12-10
+
+Plan reviewed: [slice-e3-implementation-plan.md](slice-e3-implementation-plan.md) (written by Claude Opus 5.5), on `feat/m08e-e3-obligation-issue` at `685f4759` (`main` at `e1dd5fc5` plus the plan commit). Main checkout, not a worktree. This is round 1, so there are no earlier items to re-check.
+
+**Note on the reviewer.** The prompt named the reviewer "Claude Sonnet 5.5". This round was run by Claude Opus 5.5, the same model as the plan author. The session strategy asks for a different tool. The owner may want a second round by another tool.
+
+**Change docs.** The prompt lists the four docs that [task.md](task.md) names for E3 (roym-obligations, roym-value-exchange, roym-agreements, service-mailbox). None is missing. The plan puts each criterion in the right doc: OB rows and every design difference in the obligations doc, VX-13/14/21/50 and AG-24/25 as Test-cell updates only, and `D-C6-5` as a pointer row in the mailbox doc.
+
+**Summary:** 1 blocker, 5 major, 9 minor (P1 to P15). All closed in the plan
+by `73137a46` on 2026-12-10; each item names its fix.
+
+### What was checked and found correct
+
+- **Links.** Every relative file link of the plan exists, and every `#L` line number is inside its file (script). Spot checks of the content match: `compiler.rs:169-185`, `deal.rs:359-365`, `check.rs:43-54`, `transition.rs:15-24`, `progress.rs:268-271`, `agreement_ops.rs:191-196`, `app.rs:582`, `progress_ops.rs:152`, `decide.rs:447`, `confirm.rs:52`, `sync.rs:160`, `statement.rs:87`, `presentation/validate.rs:198-205`, `rpc.ts:41-47`, `revocations.rs:13`, `backup.rs:749`, `runtime/tests.rs:111-114` (count 8), `roym-hub.spec.ts:357-363` (count 6), `20-roym-setup.sh:17-18`.
+- **Sizes.** `wc -l` matches section 7.4 (785, 772, 736, 667, 658, 501). Both parity `helpers.rs` files are exactly at their ratchet caps (1,177 and 824), so point 2.2.2 and the "new file" rule of S2 are needed.
+- **Q2 facts.** No WIT function gives a guest its own service id; `roymctl roym address` says so in a comment (`address.rs`). Both hosts know it (`component_id` in the sandbox, `factory.service_id()` natively). The physical service id is what other nodes call with `CallTarget::Service`.
+- **Q3 facts.** `hmac` 0.12 is a workspace dependency and is not on the `check_roym_deps` allowlist; `sha2` is.
+- **Q5 facts.** `RecordDraft` has no time field; the host stamps its own clock (`record_signer.rs:173-179`); `roym_core::clock` says the guest clock is not the signing clock.
+- **OB-67.** Only `check_mailbox_methods` refuses methods without a mailbox. The sdk mapper builds `MailboxCredentials` only when there is a mailbox key, so dropping the refusal has no other effect.
+- **Admission.** `admit::admit` with `WireRule::VerifiedOnly` exists; a mailbox delivery arrives as `Verified(<sender master>)` (`D-C6-6`), so the slot is per sender.
+- **Revocations.** `revocations::load` leaves a master out on a failed read, so `unknown` is reachable (OB-4).
+- **Error form.** `Response::invalid_params("<code>")` with optional `with_data` is the existing form.
+- **Wake.** `register_roym_wakes` reads the manifest; D-E3-2's wake block has the same shape as `transaction`'s.
+- **"How this is shown to an end user"** is present, plain, and says E3a shows nothing new.
+
+### Owner questions: reviewer view
+
+- **Q1: (a).** Agreed. The cut is clean and E3b's Hindi strings need a PR of their own.
+- **Q2: (a).** Agreed: the address is a fact of the node. But see P6: a restore gives the installation new addresses, so whichever option is chosen, old EEPs point at a dead address. That does not change the choice.
+- **Q3: (a).** Agreed.
+- **Q4: (a).** Agreed.
+- **Q5: (a) only with the fix of P1.** As written, (a) fails in the parity harness, which signs 240 s ahead of the wall clock.
+- **Q6: (a).** Agreed, with P13 (the story must wait for the warning).
+
+### Findings
+
+- [x] **P1 — blocker.** *Where:* Q5 (a), D-E3-8 steps 5-6, tests A12 and B9.
+  *Problem:* The roym_web parity harness pins the host signing clock at `wall_now + 240` (`dual_build_parity/helpers.rs:776`, `:935`). The guest writes `expires_at_secs` from its own wall clock. So `expires_at - issued_at = L - 240 + (seconds since the harness was built)`, outside the 60-second window of Q5 (a).
+  *Failure case:* Every `obligation.issue` in a parity scenario answers `issue-clock-gap`; A12 and B9 can never pass. After a scenario runs more than 240 s, the difference is above `L` and fails the upper bound too.
+  *Fix:* Do not take the life from the guest clock when it misses. Sign once; if the version is outside the window, sign again with `expires_at_secs = first.issued_at_secs + L` (payload and envelope expiry). The second stamp is at or after the first, so the difference is `L` minus the time between the two signatures (0 with a fixed clock). Only then answer `issue-clock-gap`. Keep the verify rule of Q5 (a). Add an A5 case with a signer clock 240 s ahead.
+  *Status:* Fixed (73137a46). Option (a) and D-E3-8 sign once more when the first
+  stamp is outside the window, with `expires_at_secs = first.issued_at_secs + L`
+  in the payload and the envelope expiry; A5 has the 240-second-ahead case. The
+  rule the holder enforces is unchanged.
+
+- [x] **P2 — major.** *Where:* D-E3-1, the `ROUTES` row `("obligation.", OBLIGATION, MethodAuth::Owner)`.
+  *Problem:* `route` matches the first prefix. The row makes every `obligation.*` method reachable from the Hub, including `obligation.issue`, `.receive`, `.can-issue` and `.drive`, whose only caller is `transaction` or the wake (change.md Methods table). `issue` signs a binding EEP as the person with no person action. The existing rule keeps such hooks unrouted (`reservation.*`, router.rs comment above `availability.`).
+  *Failure case:* Any script with the owner session calls `obligation.issue` with any agreement id, holder and face value and gets a signed version 1.
+  *Fix:* Route exact names only: `obligation.ping`, `.signing-status`, `.install-signing-certificate`, `.export`, `.import`, plus the `eep.` prefix. Add a router test that `obligation.issue`, `.receive`, `.can-issue`, `.drive` are not routable.
+  *Status:* Fixed (73137a46). D-E3-1 routes the five exact person names plus
+  `eep.`, with no `obligation.` prefix row (and says why), and A13 adds the
+  router test both ways: the person methods route, the four local ones do not.
+
+- [x] **P3 — major.** *Where:* D-E3-7 (junk counter), D-E3-9 (`acknowledge`, the drive), OB-15, OB-57.
+  *Problem:* A Roym `invoke` returns a JSON-RPC error inside `Ok(string)` (`dual_build::handle_invoke`), so the sender's outbox records the call as `delivered`. A refused acknowledgement is never retried by anyone, though change.md says "the sender retries later". Worse, D-E3-7 says that past 100 junk calls, `acknowledge` and `deliver` answer a rate-limit error "without reading the EEP", so they refuse honest calls too.
+  *Failure case:* A stranger sends 100 junk calls an hour; every honest acknowledgement in that hour is refused, the holder's drive sees `delivered`, and the issuer never stores it (OB-15 fails silently). A holder with more than 60 acknowledgements an hour to one issuer loses the rest the same way.
+  *Fix:* (1) Look up the named `ver:` row first (one read); count and refuse only calls that are junk; a known EEP is never refused by the junk limit. (2) The holder's drive paces its own enqueues to one issuer address under the slot limit (for example at most 30 an hour). (3) Write in section 2.3 that a refused wire call reads as `delivered` to the sender, and add a backlog row (E4b, where demands make it matter). (4) A8: an honest acknowledgement after 100 junk calls is stored.
+  *Status:* Fixed (73137a46). D-E3-7 looks the named row up first and counts
+  only a junk call; the drive paces its sends to 30 an hour per target address
+  (D-E3-7's send pacing, D-E3-9); section 2.3 and section 8 record the
+  delivered-reads-as-ok fact with an E4b row; A8 has the honest acknowledgement
+  after 100 junk calls.
+
+- [x] **P4 — major.** *Where:* D-E3-9, drive step 2 ("`None` (no row in the router yet) changes nothing").
+  *Problem:* `enqueue-tracked` creates the status row at once, so `None` after `sent:` never means "not yet". The WIT says it means "no such call, or its row was removed 14 days after the call ended" (`proxy.wit:285-288`). It also follows a restore of the substrate alone. The plan then polls that `ack:` row on every run forever, and the 50-per-run bound lets such rows starve newer ones.
+  *Failure case:* A node off for 15 days after an acknowledgement was delivered but before the drive read it: the row stays non-final forever; with 50 such rows no new acknowledgement is ever polled, so no proof is copied (OB-51) and `mailbox_of:` is never written (OB-69).
+  *Fix:* Treat `None` after `sent:` as final state `status-lost` (keep the copied proofs), and test it. Poll in order of the oldest last read, not row id.
+  *Status:* Fixed (73137a46). D-E3-9 treats `None` after `sent:` as the final
+  `status-lost` and keeps the copied proofs, and polls by the oldest
+  `last_read_at_secs`; D-E3-5 adds that field to the `ack:` row; A7 covers
+  both.
+
+- [x] **P5 — major.** *Where:* D-E3-12, the issue pass steps 4-5, and the filing arm.
+  *Problem:* The ledger row `eep-sent:` is written (step 4) before the writer applies `EepVersion(Issued)` (step 5), and later passes skip any agreement with that row. On the holder-writer, the filing arm applies the event while filing the card; a filed card is not dispatched again. This breaks "the row that ends a step is written last" (change.md:871).
+  *Failure case:* A crash between step 4 and 5 (or after `receive` and before the apply on the holder-writer) leaves the commitment `promised`; at the track end it ticks to `ended-unconfirmed` although a valid EEP exists.
+  *Fix:* Apply the event before the ledger row; and let the pass, for each formed agreement whose `eep-issue` is still `promised` on the writer, apply it from the stored own version or the filed card. Add a crash test (`TestHost::crash_on_write`) for both writers to B5.
+  *Status:* Fixed (73137a46). D-E3-12 applies `EepVersion(Issued)` before the
+  `eep-sent:` ledger row, which is written last, and the pass repairs a
+  commitment that still reads `promised` from the stored version or the filed
+  card; B5 adds the crash cases on both writers.
+  *Round 2:* Open again, partly fixed. The issuer side is right. The holder
+  side is not: see round 2. Closed in round 2's fix, `20710755`.
+
+- [x] **P6 — major.** *Where:* Q2, section 2.2, section 8.
+  *Problem:* A Roym restore gives the installation new service addresses (`RESTORE_DATA_SUCCESS_NOTICE`, `apps/roymctl/src/commands/roym/backup.rs`). Every version signed before the restore names the old `issuer_address`. The design's catch-up (change.md:811) assumes holders can still reach the issuer after a restore. The plan does not say this.
+  *Failure case:* After the issuer restores on a new device, holders' acknowledgements, demands (E4b) and the catch-up through `versions` go to a dead address until the issuer signs a new version for that EEP, which it may never do.
+  *Fix:* Add the fact to section 2.2 as input to E4b and to the owner, and a backlog row (target E4b or TBD): how a holder learns the issuer's new address (for example the issuer re-sends the latest version of each live EEP after a restore, or the address is stable per person). E3 code needs no change.
+  *Status:* Fixed (73137a46). Section 2.2 point 13 records that a restore gives
+  the installation new addresses and what that does to old versions, and
+  section 8 has the backlog row (target E4b with catch-up, or TBD). No code
+  change.
+
+- [x] **P7 — minor.** *Where:* D-E3-3 vs D-E3-12 ("At signing").
+  *Problem:* D-E3-3 puts the code in the error message (`invalid_params("<code>")`); D-E3-12 says `transaction` copies `data.code`, which is never set.
+  *Fix:* `transaction` maps a `SiblingError::Refused` with code `-32602` to `invalid_params(<its message>)` when the message is one of the two codes; anything else is an internal error. B4 checks the code the Hub sees.
+  *Status:* Fixed (73137a46). D-E3-12 maps `SiblingError::Refused` with code
+  `-32602` to `invalid_params` of its message (keeping `data`), and every other
+  refusal or transport error to an internal error, as `hooks.rs:307` does; B4
+  checks the code the Hub sees.
+
+- [x] **P8 — minor.** *Where:* D-E3-9 `receive`.
+  *Problem:* The verdict values and what each does are not fixed. Not said: whether a version whose signing key is revoked (`compromised`, effective before signing) is stored and acknowledged, which verdicts let the filing arm move the commitment, and what the loser of two racing `receive` calls returns.
+  *Fix:* Store and acknowledge only for `good` and `unknown`; any other verdict is an error with no row; the `create` loser reads and returns the stored row (its ack signature is dropped unsent). A5/A9 cases.
+  *Status:* Fixed (73137a46). D-E3-9 names the two accepted verdicts exactly
+  (`good` and `unknown`) and makes every other outcome an error with no row,
+  including a compromised key with no countersign (OB-28); the racing `create`
+  loser reads the stored row and drops its signed acknowledgement unsent. A5
+  now covers `receive`'s accepted and refused verdicts and the racing loser,
+  and A9 covers the `unknown` status.
+
+- [x] **P9 — minor.** *Where:* D-E3-12, the filing arm.
+  *Problem:* When the issuer is the writer, its `eep` card can be filed on the holder before the countersigned half is. The arm says "find the agreement", with no case for an agreement not yet formed. `sync` already has a deferral path (`stats.deferred`).
+  *Fix:* Defer the card while its agreement is not formed on this node; test the order "eep card, then half".
+  *Status:* Fixed (73137a46). D-E3-12's filing arm returns the deferred result
+  that `sync` already has while the agreement is not formed, and B5 tests the
+  order "`eep` card, then half".
+
+- [x] **P10 — minor.** *Where:* D-E3-16, `restore:<n>`.
+  *Problem:* The restore notice says repeated imports are safe, and each import makes a new `restore:` row with a later `restored_at_secs`. E4b's catch-up rule 3 uses the latest restore, so a re-import days later widens the catch-up window.
+  *Fix:* Do not create a new row when the latest `restore:` row has the same `backup_at_secs`; A10 case.
+  *Status:* Fixed (73137a46). D-E3-16 writes no new `restore:` row when the
+  latest row has the same `backup_at_secs`; A10 covers both the repeat and a
+  newer bundle.
+
+- [x] **P11 — minor.** *Where:* D-E3-1.
+  *Problem:* Two count texts are missing: the Playwright test title "shows the six service bundles" (`roym-hub.spec.ts:357`) and the comment "The six services" in `router.rs` (`every_certificate_mounted_service_routes_under_its_own_name`).
+  *Fix:* Add both to the U list and the S4 grep.
+  *Status:* Fixed (73137a46). D-E3-1 names the Playwright title at
+  `roym-hub.spec.ts:357` and the comment "The six services" at
+  `roym_core/src/router.rs:290`; section 7.2 adds a grep for the count words,
+  and the `expected` array of the router test gains `"obligation"`.
+
+- [x] **P12 — minor.** *Where:* A7, OB-69.
+  *Problem:* OB-69's test cell asks for a case "`none` then `unknown`" (the warning stays). A7 lists single values only.
+  *Fix:* Add the sequence case to A7.
+  *Status:* Fixed (73137a46). A7 adds the `none` then `unknown` sequence, and
+  says the warning stays.
+
+- [x] **P13 — minor.** *Where:* D-E3-15, step 6.
+  *Problem:* Bob's warning needs a drive run to enqueue (up to 60 s), an outbox attempt, and a second drive run to read the status (up to 60 s more). The story does not say how it waits.
+  *Fix:* Poll the wallet with a bounded wait (about 3 minutes), as other stories wait for a card; say so in the plan.
+  *Status:* Fixed (73137a46). D-E3-15 step 7 polls Bob's wallet with a bounded
+  wait of about 3 minutes and says why two drive runs and one outbox attempt
+  stand between the issue and the warning. Q6's answer records the wait.
+
+- [x] **P14 — minor.** *Where:* D-E3-13, OB-38 in section 3.1.
+  *Problem:* OB-38's test cell says "Service, on the receiving node"; the plan tests it only in the Hub (B8), and section 2.3 does not record the change of test type.
+  *Fix:* Either expose `offering_rule: "not-checked"` in the quote view of `transaction` and test it there, or add the test-type change to section 2.3.
+  *Status:* Fixed (73137a46). OB-38's row names the Hub on the receiving node,
+  D-E3-13 says why, and section 2.3 says T7 writes that test kind into the
+  cell.
+
+- [x] **P15 — minor.** *Where:* S8, `eep.list`.
+  *Problem:* `eep.list` returns a revocation status per EEP, which reads two anchors per EEP on every Hub load. An anchor read can be a network lookup. No bound is given.
+  *Fix:* `eep.list` shows the status stored at `receive`/`issue` time; only `eep.get` and `eep.verify` read anchors now. Say so in S8.
+  *Status:* Fixed (73137a46). D-E3-5 stores `revocation` on the `ver:` and
+  `held:` rows; S8 says `eep.list` reads no anchor and shows that stored status,
+  and only `eep.get` and `eep.verify` read the anchors now.
+
+### Fix round 1 — DeepSeek V4.1 Flash, 2026-12-10
+
+Every item is closed in the plan at `73137a46`; each status names what changed.
+The owner's six answers are recorded under their questions in section 2.1
+(Q1 (a), Q2 (a), Q3 (a), Q4 (a), Q5 (a) with P1's fix, Q6 (a) with P13's wait),
+and the steps follow them: D-E3-8 signs twice, D-E3-1 routes exact names, A13
+and A5 carry the new tests, and section 8 gains the two backlog rows. No code
+changed in this round. The reviewer's note that this round was run by the plan
+author's model is unchanged: the owner may want a second round by another tool.
+
+## Plan review round 2 — Claude Opus 5.5 (Claude Code), 2026-12-10
+
+Plan checked at `3112a565` (fix round in `73137a46`). Main checkout, not a worktree. As in round 1, the reviewer is the same model as the plan author.
+
+**Summary:** P1 to P4 and P6 to P15 are fixed as written. P5 was only partly fixed and was Open again. Two new minor items (P16, P17). **All three are closed** in the plan by `20710755` (P5, P16) and in this file by the same commit (P17).
+
+### What was checked
+
+- **P1.** D-E3-8 step 6 signs once more with `expires_at_secs = first.issued_at_secs + L`. The second stamp is at or after the first, so the difference is `L` minus the time between the two signatures: 0 with the parity harness's fixed clock, 0 or 1 s with the system clock. Both are inside `[L - 60, L]`. An EEP record has no `_sd`, so the second signature uses no seeded salt, and both builds take the same path. A5 has the 240-second case. Fixed.
+- **P2.** D-E3-1 has exact rows for the five person methods plus `eep.`, no `obligation.` row, and A13 tests both sides. `route` matches by prefix, so an exact name works as a row. `roymctl roym enrol-signing` and the backup screens use only the routed names. Fixed.
+- **P3.** D-E3-7 looks the row up before it counts junk, and the drive paces sends to 30 an hour per target, below the receiver's 60 per slot. A8, section 2.3 and section 8 have the rest. Fixed.
+- **P4.** `None` after `sent:` becomes `status-lost`, and the drive polls by the oldest `last_read_at_secs`. Fixed (but see P16).
+- **P6** to **P15.** Each is in the plan as its status says. New links resolve: `backup.rs:27`, `dual_build.rs:13`, `hooks.rs:307` (the `call_sibling` match), `sync.rs:140`, `roym-hub.spec.ts:357`.
+- **Owner answers.** Q1 to Q6 are recorded under each question and in status.md. Q5's answer carries P1's fix, and Q6's answer carries P13's wait.
+
+### Findings
+
+- [x] **P5 — major.** *Where:* D-E3-12, "After formation (the issue pass)".
+  *Problem:* The pass selects agreements "in which this node gives an `eep-issue` that has no ledger row". The holder does not give the `eep-issue`; it receives it. So the pass never runs on the holder-writer, although the crash note says it repairs "a crash between `receive` and the event on the holder-writer". In the filing arm, a card that is filed and stored is not dispatched again, so on the holder-writer nothing repairs that crash. The steps also do not say what happens when no version exists yet (the holder has no card yet, or `issue` answers `issue-clock-gap`). If step 4 still runs, the ledger row makes later passes skip the agreement for good.
+  *Failure case:* The holder is the writer. Its sync files the `eep` card and calls `receive`, then crashes before it applies `EepVersion(Issued)`. The card is already stored, so it is not filed again, and the pass skips the agreement because this node does not give the `eep-issue`. The commitment ticks to `ended-unconfirmed` at its track end, although a valid EEP is held.
+  *Fix:* Select agreements in which this node gives the `eep-issue`, or receives it and is the writer, and whose commitment has no ledger row. When no version is available yet, stop for that commitment and write no ledger row. B5's holder-writer crash case then tests this path.
+  *Status:* Fixed (20710755). D-E3-12 now selects the issuer (which gives the
+  `eep-issue`) and the holder when it is the quote author (the writer). Step 1
+  gets the version, step 2 stops with no ledger row when there is none yet
+  (no card, or `issue-clock-gap`), and the holder's step 4 calls `receive`
+  again, which is idempotent. B5 names the holder-writer repair and the
+  no-version-yet case.
+
+- [x] **P16 — minor.** *Where:* D-E3-9, drive step 2 (`status-lost`).
+  *Problem:* The router keeps a status row until 14 days after the call *ended*. So `None` after a non-final state (`pending` or `deposited`) cannot come from that 14-day rule. It means the router lost the row, for example after a restore of the substrate alone. Then the call itself is lost too, and the acknowledgement never reaches the issuer. The plan marks it `status-lost` and stops.
+  *Failure case:* The holder's substrate is restored before the acknowledgement was delivered. The drive reads `None` and marks the row `status-lost`. The issuer never stores the acknowledgement (OB-15), and nothing sends it again.
+  *Fix:* When `None` follows a non-final state, delete the `sent:` row, so that step 1 enqueues the same `out:` row again with the same idempotency key. The issuer's `ackin:` fence makes a repeat harmless. Keep `status-lost` only for `None` after a final state. Add an A7 case.
+  *Status:* Fixed (20710755). D-E3-9 now deletes `sent:` and re-enqueues the
+  same call when `None` follows a non-final state, and keeps `status-lost` for
+  `None` after a final state; A7 adds both cases.
+
+- [x] **P17 — minor.** *Where:* this file, the round 1 summary line.
+  *Problem:* It says the items were closed "by `6e9a1778`", but each item and the fix round section say `73137a46`. `6e9a1778` is not on any branch.
+  *Fix:* Write `73137a46` in the summary line.
+  *Status:* Fixed (20710755). The round 1 summary names `73137a46`.
+
+### Fix round 2 — DeepSeek V4.1 Flash, 2026-12-10
+
+P5, P16 and P17 are closed at `20710755`. P5: the issue pass selects the issuer
+and the holder when it is the writer, gets the version, stops with no ledger row
+when there is none yet, and calls `receive` again on the holder, which is
+idempotent; B5 tests the holder-writer repair. P16: a missing status row after a
+non-final state deletes `sent:` and re-enqueues the same call with the same key,
+while `status-lost` stays for a missing row after a final state; A7 has both
+cases and D-E3-9 says why only an ended row is pruned. P17: the round 1 summary
+names the real fix commit. No code changed. The reviewer is still the plan
+author's model, so the owner may want a round by another tool.
+
+## Plan review round 3 — Claude Opus 5.5 (Claude Code), 2026-12-10
+
+Plan checked at `a9dc11be` (fix round in `20710755`). Main checkout, not a worktree. The reviewer is still the plan author's model.
+
+**Summary:** P5, P16 and P17 are fixed as written. One new minor item (P18). **All closed** in the plan by `0e357521`.
+
+### What was checked
+
+- **P5.** D-E3-12 now selects the issuer and the holder that is the quote author (the writer, as the plan's terms define it). Step 2 stops with no ledger row while there is no version, the holder's step 4 calls `receive` again (idempotent), and the ledger row is still last. The holder-writer crash after the filing arm stored the card is now repaired by the pass. Fixed.
+- **P16.** `None` after a non-final state deletes `sent:`, so step 1 sends the same `out:` row again with the same key. I checked the router: `enqueue-tracked` does not refuse a `retry_until_secs` in the past (`capabilities_queued.rs:20-31`), and the drain ends such a call at once as a terminal failure (`outbox_forwarding.rs:162-168`), so the next poll reads a final state, as the plan says. The issuer's `ackin:` fence makes a repeat harmless. Fixed.
+- **P17.** The round 1 summary names `73137a46`. Fixed.
+
+### Findings
+
+- [x] **P18 — minor.** *Where:* D-E3-12, the issue pass selection ("whose commitment has no ledger row").
+  *Problem:* The selection does not look at the commitment's state on this node. A commitment that ended without a version (`cancelled`, `ended-unconfirmed`) never gets a ledger row, because step 2 stops before step 6. So the pass selects it on every sync and every drive, for the life of the agreement. On the issuer it calls `obligation.issue` again each time. If `issue` then succeeds, it signs and sends version 1 for a commitment that is already `cancelled` or `ended-unconfirmed` here. On the holder-writer, a card that `receive` refuses (for example a compromised key) is also selected again on every pass, and each `receive` reads two anchors.
+  *Failure case:* The writer cancels the agreement before the issuer's node issues, and the issuer's node has filed the cancel. Or `issue` answered `issue-clock-gap` until the track end ticked the commitment to `ended-unconfirmed`. In both cases a later pass signs an EEP that no live commitment backs. In the refused-card case, every sync makes two anchor reads for that commitment until the agreement is gone.
+  *Fix:* Select only commitments that still read `promised` on this node. When this node finds the commitment in a final state, or `receive` refuses the card, write the ledger row with the outcome (`ended` or `refused`) so later passes skip it. Add a B5 case for each.
+  *Status:* Fixed (0e357521). D-E3-12 step 1 reads the commitment's state from
+  the latest progress snapshot; a final commitment gets the ledger row with the
+  value `ended` and no signature, and only a `promised` commitment goes on. A
+  card that `receive` refuses gets the row `refused`. The row's value is now
+  `sent`, `ended` or `refused`, and none is deleted. B5 adds both cases.
+
+### Fix round 3 — DeepSeek V4.1 Flash, 2026-12-10
+
+P18 is closed at `0e357521`. The pass reads the commitment's state first, so an
+agreement that ends before a version exists is marked `ended` and never signed
+for, and a card that `receive` rejects is marked `refused` and not read again.
+B5 covers both. No code changed. The reviewer is still the plan author's model,
+so the owner may want a round by another tool.
+
+## Plan review round 4 — Claude Opus 5.5 (Claude Code), 2026-12-10
+
+Plan checked at `eef465c7` (fix round in `0e357521`). Main checkout, not a worktree. The reviewer is still the plan author's model.
+
+**Summary:** P18 is fixed. One new minor item (P19), a wrong label and a stale crash note that P18's fix brought in; the behaviour is right. **All closed** in the plan by `63b237c5`.
+
+### What was checked
+
+- **P18.** D-E3-12 step 1 reads the commitment's state first and writes `ended` for a final commitment, so no pass signs for a commitment that ended on this node. Step 5 writes `refused` for a card that `receive` refuses, so the card is not read again. B5 has both cases. The plan says openly that a cancel this node has not filed yet cannot stop the signing. That is the design's race, not this plan's. Fixed.
+
+### Findings
+
+- [x] **P19 — minor.** *Where:* D-E3-12, step 1 and the crash note after step 7.
+  *Problem:* `issued` is a final state too (`is_final`). After a crash between step 6 (the apply) and step 7 (the ledger row), the next pass stops at step 1 and writes `ended`. But step 1 says a final commitment "never gets a version", and this one has one. The crash note below step 7 still says the next pass sends the card again, calls `receive` again and applies the event again. With P18's step 1, it does none of these. The behaviour is right: the card was already sent and the commitment already reads `issued`. Only the text and the stored value are wrong, and E4c's event log may read the value later.
+  *Failure case:* An implementer follows the crash note and writes a B5 crash test that expects a second send or a second `receive`. Or a later reader of the ledger row sees `ended` for an EEP that was issued.
+  *Fix:* In step 1, write `sent` when the state is `issued`, and `ended` for every other final state. Change the crash note: a crash between steps 6 and 7 makes the next pass find `issued` at step 1, write `sent` and stop.
+  *Status:* Fixed (63b237c5). D-E3-12 step 1 writes `sent` when the state is
+  `issued` and `ended` for every other final state. The crash note says the
+  next pass finds `issued`, writes `sent` and stops, with no second send,
+  `receive` or apply, and B5's crash case expects exactly that.
+
+### Fix round 4 — DeepSeek V4.1 Flash, 2026-12-10
+
+P19 is closed at `63b237c5`. Step 1 tells `issued` (the version exists and was
+handled) from the states that ended before a version (`ended`), and the crash
+note after step 7 now matches: the next pass writes `sent` and stops. B5's
+crash case names that. No code changed. The reviewer is still the plan author's
+model, so the owner may want a round by another tool.
+
+## Plan review round 5 — fixes confirmed — Claude Opus 5.5 (Claude Code), 2026-12-10
+
+Plan checked at `63b237c5`. D-E3-12 step 1 now writes `sent` for an `issued` commitment and `ended` for every other final state. The crash note after step 7 says the next pass writes `sent` and stops, with no second send, `receive` or apply. B5's crash case expects exactly that. P19 is fixed, and no new item was found. **0 open.** P1 to P19 are all closed. The plan is ready for S0.
+
+The reviewer of all five rounds was Claude Opus 5.5, the same model as the plan author. The owner may still want one round by another tool.
+
+## Code review round 1 — Claude Opus 5.5 (Claude Code), 2026-12-10
+
+Code reviewed: `git diff origin/main...HEAD` of part E3a on `feat/m08e-e3-obligation-issue`, PR #426 head `3a2c91d1` (written by DeepSeek V4.1 Flash: `0c3ef08c` to `3a2c91d1`), against the plan after plan review round 5 and against AGENTS.md. `origin/main` is still `e1dd5fc5`, the merge base. Checkout: the main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktree. The local branch has one more commit, `6a2d8f17` (`chore: cargo update`, `Cargo.lock` only, by the owner, not pushed); the code is the same as at `3a2c91d1`. Line numbers below are at `3a2c91d1`. This is the first code review round, so there are no earlier R items to re-check.
+
+**CI.** Run [48530477402](https://github.com/syneroym/syneroym/actions/runs/48530477402) on `460ee242` passed: Lints/licenses/checks, Test 1/6 to 6/6, Playwright E2E and CI Pipeline (Benchmarks and Code Coverage skipped, as on every PR). `3a2c91d1` changes only status.md after it; its own run (48537565998) had Lints and CLA passed and the test jobs still pending when this round was written.
+
+**Targeted runs (this review).** `cargo nextest run -p syneroym-roym-obligation`: 44 run, 44 passed, 0 skipped (status.md says 43; see R8). A temporary test (added, run, then removed; the tree is clean) proved R1: an acknowledgement whose status reads `delivered` is polled on each of 5 drive runs, and when the status row is later gone its state becomes `status-lost`.
+
+**Summary:** 0 blocker, 2 major, 8 minor (R1 to R10). **10 open.**
+
+### What was checked and found correct
+
+- **Owner answers.** Q1 (a): only E3a is in the PR, with no deal, card or Hub screen change. Q2 (a): `invocation.service-id` is in the WIT, the sandbox host (`component_id`), the native host (`factory.service_id()`), `GuestHost`, `TestHost::set_service_id`, the dual-build fixture and a parity case; `roym_core::admit::service_id` reads it. Q3 (a): `hmac` is on the `roym_*` allowlist and only `roym_obligation` uses it. Q4 (a): `RECORD_TYPES` gains only `eep` and `eep-acknowledgement`. Q5 (a) with P1: `sign_and_check` signs once more from the first stamp and answers `issue-clock-gap` on a second miss; `life_is_inside` is `L - 60 <= actual <= L`, the plan's rule.
+- **Routing and admission (P2).** `ROUTES` has the five exact person names and `eep.`, with no `obligation.` prefix row. The router test checks both sides. `WIRE_REACHABLE` is exactly the five `VerifiedOnly` methods; the parity test shows `-32013` for `issue`, `receive`, `drive` from a verified stranger and for all five from an anonymous caller in both builds.
+- **The record (D-E3-4).** `EepPayload` and `Cause` are `deny_unknown_fields`; `transferred` and an unknown cause answer `cause-not-supported`; `eep_id` uses `content_digest("eep_", …)` over the issuer and the origin; `check_payload`, `check_issued_version`, `check_chain_step` (with `TransferableChanged`) and `check_ack` hold the plan's rules.
+- **Issue (D-E3-8).** Repeat returns the stored version; the `ver:` fence; a fence loser returns the winner's envelope; a found card is checked and stored with no signature; the life range and face value are checked before signing.
+- **Receive (D-E3-9).** The holder check, one `create` for `held:`, `ack:` and `out:`, a racing loser drops its signature, `deposit_first` and `retry_until` of 30 days, the idempotency key from `content_digest("ack_", …)`.
+- **Acknowledge and the junk counter (P3).** The version row is looked up before any verify, and only a failed lookup or check is counted as junk; the test with 100 junk calls then an honest acknowledgement passes. `too-many-records` over 16.
+- **Limits (D-E3-7).** Salt from `fresh_salts(2)` (32 bytes) with a fenced create; HMAC slot modulo 4,096; limits 60, 100 and the send pace 30; counter cleanup at most 500 a run.
+- **Backup (D-E3-16).** `export_started_at_secs` read first, the `meta` section, no salt and no counters, `backup-meta-missing`, schema check per section, the `restore:` row with no second row for the same backup.
+- **Platform (OB-67).** The compiler drops only the "has no mailbox" error; the supervisor test and the two `roymctl app deploy` warning tests exist; `svc deploy` is unchanged.
+- **Registration (D-E3-1).** `services::ALL` and `SIBLINGS`, the manifest, `ROYM_BINDINGS` (`obligation` → `catalog`), the owner loop, `mise.toml`, `check_roym_deps`, `roymctl` signing and backup lists, the Hub enrolment and backup screens (with the Hindi label), the e2e harness lists and the count words. The parity `helpers.rs` moved its native wiring out and its ratchet went down from 1,177 to 1,145.
+- **Rules.** No new `.rs` file is over 800 lines; no `mod.rs`; no slice or milestone id in a code comment (the plan's grep prints only `from_slice`); `cargo xtask` checks pass in CI. Component sizes are inside the limits.
+- **Change docs.** The E3a Deviations are in the obligations doc, the pointer row for `D-C6-5` is in the mailbox doc, the agreements and value-exchange docs are untouched, the six backlog rows of plan section 8 exist, and the `demo:` `none:` line is there.
+
+### Findings
+
+- [x] **R1 — major.** *Where:* [drive.rs:126](../../../../crates/roym_obligation/src/app/drive.rs#L126), [drive.rs:175-178](../../../../crates/roym_obligation/src/app/drive.rs#L175) (`apply_status`), [drive.rs:145-153](../../../../crates/roym_obligation/src/app/drive.rs#L145); the Deviations row "The `ack:` row carries one extra local field, `final_read`".
+  *Problem:* `final_read` is set to `true` only when a status read answers `None`. When a read answers a final state (`delivered`, `rejected`, `given-up`), `apply_status` leaves `final_read` at `false`. So the skip at line 126 never fires for a finished call: it is read again on every drive run, every 60 seconds, until the router prunes its status row (14 days after the call ended). Then the read answers `None`, and line 148 overwrites the real final state with `status-lost`. The Deviations row says the opposite ("a finished call is not polled for the life of the row"). The test `a_delivered_status_copies_its_proofs_and_the_no_mailbox_fact` stops after the second run, so it does not see this.
+  *Failure case:* A holder acknowledges 200 EEPs. Every one is `delivered`. For 14 days, every drive run spends its 50 polls on these finished rows (oldest read first), so a new pending acknowledgement waits about 4 runs for each read. After 14 days, every acknowledgement in `eep.list` shows `status-lost` instead of `delivered`, so the wallet tells the person that the issuer never got it. (Proved with a temporary test: 5 runs poll 5 times; the later `None` gives `status-lost`.)
+  *Fix:* In `apply_status`, set `row.final_read = true` when the row was already final before this read (this read is the one extra read), and `false` otherwise. Keep the `None` arm as it is: with the fix it is reached only on the one extra read. Extend the test: a third run polls 0, and the state stays `delivered`.
+  *Status:* Fixed (d0c1f0e6). `apply_status` marks the row final after the read
+  that already saw a final state, so a delivered call is polled once more and
+  then not again; the extended test's third run polls 0 and keeps `delivered`.
+  Proof: with the old `final_read` assignment restored, the third run fails
+  (`polled` 1, not 0).
+
+- [x] **R2 — major.** *Where:* [receive.rs:131-148](../../../../crates/roym_obligation/src/app/receive.rs#L131) (`deliver`), [receive.rs:159-186](../../../../crates/roym_obligation/src/app/receive.rs#L159) (`accept_delivery`); plan D-E3-7, D-E3-9 ("`deliver` is the same shape: it looks the chain row up first"), D-E3-10.
+  *Problem:* `deliver` is wire-reachable. For each record it first runs `records::verify_eep`, which reads the revocation anchors of the `issuer_did` and `holder_did` that the unverified payload names (`peek_parties`), and only then looks for a held prior, by reading every row of `held` (`query_all_with_ids`, all row kinds) and parsing each envelope. There is no limit on the number of records in one call (only the 48 KiB size). The junk counter is taken after all this work, once per call, so it never saves any work. This is the order the plan's P3 fix exists to avoid.
+  *Failure case:* A stranger with a verified identity sends `obligation.deliver` with 30 small records, each naming two new DIDs. The node makes up to 60 anchor reads (each a registry or DHT lookup for an unknown DID, and each one evicts the short anchor cache) and 30 full scans of `held`. Caller DIDs cost nothing, so the per-slot limit does not bound the total. The 101st junk call in the hour gets `rate-limited`, but only after the same work.
+  *Fix:* Refuse more than `MAX_RECORDS` records, as `acknowledge` does. For each record, parse the envelope and payload without verifying, then read `held:<eep_id>:<version - 1>` directly and compare its record id with `prior`; a missing row is junk (count it, no verify). Only then verify the record and run `check_chain_step`. Add a test that a delivery naming no held chain makes no anchor read (`TestHost` records anchor reads or counts `revoked_keys` calls).
+  *Status:* Fixed (232cfa3e). `deliver` refuses over `MAX_RECORDS`, and each
+  record is parsed and its `held:<eep_id>:<version-1>` row read before any
+  verify, so a record with no chain is junk with no anchor read. Proof: with an
+  early `verify_eep` put back, the no-chain test fails (2 anchor reads, not 0).
+
+- [x] **R3 — minor.** *Where:* [records.rs:44-56](../../../../crates/roym_obligation/src/app/records.rs#L44) (`verify_eep`), [eep.rs:252](../../../../crates/roym_core/src/eep.rs#L252) (`check_payload`), [eep.rs:351](../../../../crates/roym_core/src/eep.rs#L351) (`check_issued_version`).
+  *Problem:* No check compares the envelope's `record_type` with `eep` or its record `version` with 1. `check_ack` checks both for acknowledgements; the version checks do not. `receive`, `issue` (found card) and `eep.verify` therefore accept any signed record whose payload parses as `EepPayload`.
+  *Failure case:* A later build signs `eep` record version 2 with the same payload fields. This build stores it and shows the version-1 sentence for it, which the plan (D-E3-14, "a record of another version shows 'unknown EEP version'") forbids. Any other record type with a matching payload would also be stored as an EEP.
+  *Fix:* In `check_payload` (or `verify_eep`), refuse `env.record_type != RECORD_EEP` or `env.version != EEP_VERSION` with `eep-invalid`. Add one unit case for each.
+  *Status:* Fixed (dc0be2e3). `check_payload` refuses an envelope whose record
+  type or version is not this build's `eep` record, with `eep-invalid`. Proof:
+  with the check removed, both new unit cases fail (`Ok`, not `NotAnEep`).
+
+- [x] **R4 — minor.** *Where:* [eep.rs:396-398](../../../../crates/roym_core/src/eep.rs#L396) (doc comment of `life_is_inside`); [change.md:393](../../changes/roym-obligations/change.md#L393) ("What matches means"); the Deviations row "The life rule allows the issuer's clock 60 seconds" ([change.md:1521](../../changes/roym-obligations/change.md#L1521)).
+  *Problem:* All three say the life may be 60 seconds off "either side" of `expires_in_secs`. The code and the plan (Q5 (a)) allow only a shorter life: `L - 60 <= actual <= L`. A life longer than `L` is refused.
+  *Failure case:* An E3b or E4a implementer reads the change doc, writes a holder check that accepts `L + 30`, and the two checks disagree: one node moves the commitment and the other does not.
+  *Fix:* Say "at most 60 seconds shorter than `expires_in_secs`, never longer" in the comment, in "What matches means" and in the Deviations row.
+  *Status:* Fixed (5adb88d0). The comment, "What matches means" and the
+  Deviation now say the life may be at most 60 seconds shorter than
+  `expires_in_secs`, never longer.
+
+- [x] **R5 — minor.** *Where:* [views.rs:26-62](../../../../crates/roym_obligation/src/app/views.rs#L26) (`eep.get`); plan S8 ("`eep.get` and `eep.verify` read the anchors now, through `roym_core::revocations::load`"), A9; the OB-4 row.
+  *Problem:* `eep.get` shows the revocation status stored when the version was admitted, like `eep.list`. It reads no anchor. The plan reserves the stored status for `eep.list` only (P15). The OB-4 Test cell names `the_revocation_status_is_the_one_the_admission_stored`, which tests the stored status, not OB-4's "verifies against the current revocations". This difference is not in the Deviations.
+  *Failure case:* The issuer's key is revoked as compromised after the holder stored the version. Opening that one EEP (`eep.get`) still shows `good`, so the holder has no way to see the revocation until E4.
+  *Fix:* In `eep.get`, verify the latest version again with `records::verify_with_revocations` (issuer and holder masters) and show that status; keep `eep.list` as it is. Add the A9 case: `eep.get` shows `unknown` when the anchor read now fails, after an admission with `good`. Or, if the owner prefers the stored status, record it as a Deviation and change the OB-4 Test cell wording.
+  *Status:* Fixed (551b2282). `eep.get` verifies the latest version again with
+  both masters and shows that status; `eep.list` keeps the stored status and
+  reads no anchor. Proof: with the stored status used again, the new test fails
+  (`good`, not `unknown`).
+
+- [x] **R6 — minor.** *Where:* [views.rs:201](../../../../crates/roym_obligation/src/app/views.rs#L201), [views.rs:252-270](../../../../crates/roym_obligation/src/app/views.rs#L252) (`acknowledgement_of`); plan S8 ("`eep.list` … acknowledgement state").
+  *Problem:* `acknowledgement_of` reads only the holder's `ack:` rows in `held`. For an EEP this node issued, the holder's acknowledgement is an `ackin:` row in `eeps`, keyed by the acknowledgement's own record id, and no view reads it. So an issued EEP's item always has `acknowledgement: None`, even after the holder acknowledged it.
+  *Failure case:* E3b's wallet "EEPs I issued" can never show that the holder received the EEP; the only proof the issuer has (OB-15) is invisible to the person.
+  *Fix:* For the issuer role, find the `ackin:` row whose `eep_id` and `version` match (the `eeps` collection has an `eep_id` index; or key the row `ackin:<eep_id>:<version>:<ack record id>`), and show `state: "received"` with the time. Add a view test. If the owner wants no issuer-side state, say so in the `EepListItem` doc comment.
+  *Status:* Fixed (551b2282). An issuer's `eep.list`/`eep.get` item reads the
+  `ackin:` rows once and shows `state: "received"` with `received_at_secs`.
+  Proof: with the issuer branch answering `None`, the new view test fails (no
+  acknowledgement).
+
+- [x] **R7 — minor.** *Where:* [drive.rs:43-52](../../../../crates/roym_obligation/src/app/drive.rs#L43), [drive.rs:105-119](../../../../crates/roym_obligation/src/app/drive.rs#L105), [limits.rs:136](../../../../crates/roym_obligation/src/app/limits.rs#L136).
+  *Problem:* Each drive run reads the whole `held` collection four times (all `out:` candidates, all `sent:` ids, all `ack:` rows, all `sent:` ids again) and the whole `counters` collection once, and decodes every row as each type. `out:`, `sent:` and `ack:` rows are never deleted in E3 (backlog row for E4c), so this cost grows with every EEP the node has ever held, every 60 seconds, even when there is nothing to send. The `MAX_SENT` and `MAX_POLLED` bounds limit the writes, not the reads.
+  *Failure case:* A holder with 2,000 held versions has about 8,000 `held` rows: each idle drive run reads 32,000 rows across the guest boundary.
+  *Fix:* Read `held` once per run and split the rows by id prefix (`out:`, `sent:`, `ack:`) in memory; this cuts the reads by four with no data change. Better, add a `kind` field to these rows with an index and filter by it. Note the remaining growth in the existing `out:`/`sent:` backlog row.
+  *Status:* Fixed (d0c1f0e6). The drive reads `held` once per run and splits
+  `out:`, `sent:` and `ack:` rows in memory; the growth note stays in the
+  `out:`/`sent:` backlog row.
+
+- [x] **R8 — minor.** *Where:* the tests of plan section 7.1 and status.md.
+  *Problem:* Several cases the plan names are missing or weaker than their row claims:
+  (a) A7: no test that the drive polls the oldest read first; none for `ReceiverMailbox::Mailbox(did)`; none that `mailbox_of:` stays when the status row is gone (OB-69's Test cell says this case exists); the "re-enqueues the same key once" case checks only that `sent:` is deleted and does not run the drive again.
+  (b) A5: no case for a compromised key with no countersign (only `retired`).
+  (c) A8 / OB-65: `a_new_caller_is_accepted_after_every_slot_row_exists` seeds 4,096 rows by hand. It does not make 10,000 callers and does not count that at most 4,096 slot rows exist, which is what OB-65 says.
+  (d) A10: no "issue after the import with a found card signs nothing" case.
+  (e) A12: the parity file covers issue, ping, list, an empty acknowledge, the refusals and the export manifest. `receive`, an acknowledge that stores a row, and `import` are not run in both builds.
+  (f) status.md says `syneroym-roym-obligation` 43; the crate runs 44 at `3a2c91d1`.
+  *Failure case:* R1 is exactly the kind of bug (a), with one more drive run, would have caught. A build-specific break in `receive` (for example a host difference in `create`) passes every test today.
+  *Fix:* Add the cases above; for (c), call `take_slot` for 10,000 DIDs and assert the slot rows of the bucket are at most 4,096 and a new caller is accepted; for (e), add a parity scenario that issues in one build's harness, receives the envelope in both builds, and imports the exported bundle in both. Correct the count in status.md.
+  *Status:* Fixed (f0bd1e11, c5ce432a; the A7 cases in d0c1f0e6). (a) the drive
+  tests cover oldest-first (51 rows, 50 polled), a mailbox DID, the mailbox fact
+  when the status row is gone, and a second run that sends the same key once;
+  (b) a compromised key with no countersign is refused with no row; (c) 10,000
+  callers leave at most 4,096 slot rows and a new caller is accepted (proof:
+  with the slot keyed by the caller DID, the test fails with 10,000 rows);
+  (d) an issue after an import returns the restored row and signs nothing
+  (proof: with `load_version` answering `None`, it fails); (e) a parity scenario
+  imports one build's bundle into both, stores a peer acknowledgement and
+  receives a peer-signed version (6 parity tests pass); (f) status.md now
+  records 50.
+
+- [x] **R9 — minor.** *Where:* [developer-guide.md:516-519](../../../developer-guide.md#L516); `AGENTS.md` (the Roym paragraph: "in E3a only `acknowledge` and `deliver` are built"); plan section 9 (architecture "deploy section"); the backlog row "`obligation` has no method-shape fixtures".
+  *Problem:* (a) The developer guide still says `mailbox_methods` is allowed "only with a `mailbox`". The new paragraph at :729 says the opposite for `app deploy`, so the guide now contradicts itself. (b) `AGENTS.md` names a slice id ("in E3a"), which goes stale when E4b builds the other three. (c) The plan asks the architecture doc's deploy section to say that `mailbox_methods` with no mailbox is accepted with a warning; it does not. (d) The backlog row for the missing method-shape fixtures has target `TBD`, but E3b's wallet calls `eep.list` from the Hub, so the Hub contract will need the shape then.
+  *Failure case:* An operator reads :518, removes `mailbox_methods` from a manifest to deploy without a mailbox, and later adds a mailbox with the methods gone.
+  *Fix:* (a) Change :518 to "(at most 64; `app deploy` accepts the list with no `mailbox` and warns, `svc deploy --mailbox-method` needs `--mailbox`)". (b) Say "`demand`, `split` and `holdings` answer `not-built` until they are built". (c) Add the sentence to the architecture deploy section. (d) Set the backlog target to E3b.
+  *Status:* Fixed (5adb88d0). (a) the developer guide says `app deploy` accepts
+  the list with no mailbox and warns, while `svc deploy --mailbox-method` needs
+  `--mailbox`; (b) AGENTS.md says `demand`, `split` and `holdings` answer
+  `not-built` until built, with no slice id; (c) the architecture note says a
+  public service with `mailbox_methods` and no mailbox is accepted with a
+  warning; (d) the missing method-shape fixtures are due at E3b.
+
+- [x] **R10 — minor.** *Where:* several files of the crate.
+  *Problem:* Rules and small code faults:
+  (a) Imports: inline multi-segment paths in production code: `crate::app::refused` and `crate::app::not_built` (16 uses), `syneroym_app_host::AppDataLayer::delete` ([drive.rs:159](../../../../crates/roym_obligation/src/app/drive.rs#L159), [limits.rs:150](../../../../crates/roym_obligation/src/app/limits.rs#L150)), `syneroym_app_host::AppSigning::fresh_salts` ([limits.rs:37](../../../../crates/roym_obligation/src/app/limits.rs#L37)), `serde_json::Value::as_str` ([records.rs:38-39](../../../../crates/roym_obligation/src/app/records.rs#L38)), `crate::envelope::Response` ([eep.rs:231-232](../../../../crates/roym_core/src/eep.rs#L231)).
+  (b) Comments: "the redemption slice" ([wire.rs:64, :136, :142, :147](../../../../crates/roym_obligation/src/app/wire.rs#L136)) names a plan slice; the comment convention asks for the reason only ("not built yet; the method stays so a peer learns it exists"). Typo "reverations" ([records.rs:17](../../../../crates/roym_obligation/src/app/records.rs#L17)).
+  (c) Leftovers: `let _ = prior_row;` ([receive.rs:181](../../../../crates/roym_obligation/src/app/receive.rs#L181)) and `let _ = stub_catalog;` ([limits/tests.rs:105](../../../../crates/roym_obligation/src/app/limits/tests.rs#L105)).
+  (d) `EepError::code` has two arms with the same answer ([eep.rs:206-214](../../../../crates/roym_core/src/eep.rs#L206)).
+  (e) `issue` answers an unknown currency or `holder_did == issuer` as `EepError::FaceValue(..)` ([issue.rs:52-57](../../../../crates/roym_obligation/src/app/issue.rs#L52)): the code is right (`eep-invalid`), the variant and its message are wrong. A found card that does not verify answers `eep-invalid`, where D-E3-8 step 4 says `eep-terms-mismatch`.
+  (f) The parity comment at [obligation.rs:63-64](../../../../crates/roym_web/tests/dual_build_parity/obligation.rs#L63) says the record id differs between builds, and the next line asserts the two `eep.list` answers (record ids included) are equal.
+  *Failure case:* The next reader trusts a wrong comment, or a later fix to one `code()` arm misses the other.
+  *Fix:* Import `refused`/`not_built` (or `use crate::app;` and call `app::refused`), import the traits and `Value`; reword the four comments and fix the typo; remove the two leftovers; merge the `code()` arms; use `UnknownCurrency` and `SelfHeld` in `issue`, and map a found card's verify failure to `eep-terms-mismatch` as the plan says (or record the difference); fix the parity comment.
+  *Status:* Fixed (81b0435e, dc0be2e3). Host traits, `Value` and the service's
+  refusals are imported; the wire comments name the reason without a slice; the
+  typo, the two leftovers and the duplicate `code()` arm are gone; `issue` uses
+  `UnknownCurrency` and `SelfHeld`, and a found card that does not verify answers
+  `eep-terms-mismatch`; the parity comment now matches its assertion.
+
+### Fix round 1 — DeepSeek V4.1 Flash, 2026-12-10
+
+R1 to R10 are closed. Code: `d0c1f0e6` (drive reads and the finished poll),
+`232cfa3e` (delivery chain lookup), `dc0be2e3` (record type and version),
+`551b2282` (views), `81b0435e` (imports, comments and refusals). Tests:
+`f0bd1e11`, `c5ce432a`, plus the A7 cases in `d0c1f0e6`. Docs: `5adb88d0`.
+
+Targeted runs: `syneroym-roym-obligation` 50 passed, `syneroym-roym-core` 867
+passed (its `eep::` tests 20), `dual_build_parity obligation::` 6 passed,
+`method_contract` 186 passed; clippy with `-D warnings` clean; nightly fmt
+clean; `check-file-lengths`, `check-duplication` (6.68%) and `check-change-docs`
+pass. Proofs: R1, R2, R3, R5, R6 and R8's (c) and (d) cases each fail when the
+fixed behaviour is put back; each status names the result.
+
+## Code review round 2 — fixes checked — Claude Opus 5.5 (Claude Code), 2026-12-10
+
+Checked: the fix commits `d0c1f0e6` to `7e2a5c06` (`git diff 54866246..HEAD`) against R1 to R10, at `7e2a5c06`. Checkout: the main checkout, not a git worktree. Line numbers below are at `7e2a5c06`.
+
+**CI.** Run [48547639476](https://github.com/syneroym/syneroym/actions/runs/48547639476) on `7e2a5c06` passed: Lints/licenses/checks, Test 1/6 to 6/6, Playwright E2E and CI Pipeline; the CLA check passed (Benchmarks and Code Coverage skipped, as on every PR).
+
+**Targeted runs (this review).** `cargo nextest run -p syneroym-roym-obligation`: 50 run, 50 passed. `syneroym-roym-core eep::`: 20 run, 20 passed. A temporary test (added, run, then removed; the tree is clean) proved R11.
+
+**Summary:** R1 to R10 fixed as written. 0 blocker, 0 major, 2 minor new (R11, R12). **2 open.**
+
+### R1 to R10
+
+- **R1 fixed.** `apply_status` sets `final_read` to whether the row was final before this read ([drive.rs:190-195](../../../../crates/roym_obligation/src/app/drive.rs#L190)). A call read as `delivered` is read once more and then skipped; `status-lost` is now reached only when that one extra read finds no row. The extended test's third run polls 0.
+- **R2 fixed.** `deliver` refuses more than `MAX_RECORDS`, and `accept_delivery` reads `held:<eep_id>:<version-1>` and compares its record id with `prior` before `verify_eep` ([receive.rs:164-191](../../../../crates/roym_obligation/src/app/receive.rs#L164)). The verified payload then shadows the unverified one, and `check_chain_step` checks the id and version against the prior, so the unverified `eep_id` only picks the row. `TestHost::anchor_reads` proves a no-chain record makes no anchor read.
+- **R3 fixed.** `check_payload` refuses a record type other than `eep` or a record version other than `EEP_VERSION` with `NotAnEep` (`eep-invalid`) ([eep.rs:258](../../../../crates/roym_core/src/eep.rs#L258)), with two unit cases.
+- **R4 fixed.** The comment, "What matches means" and the Deviations row say "at most 60 seconds shorter, never longer".
+- **R5 fixed.** `eep.get` verifies the latest version again with both masters; `eep.list` keeps the stored status. See R11 for the one case this new read does not handle.
+- **R6 fixed.** An issuer's item shows `state: "received"` and `received_at_secs` from the `ackin:` row; `AcknowledgementView` documents the new field.
+- **R7 fixed.** `read_held` reads `held` once and splits it by prefix. The `counters` scan remains, and the backlog row keeps the growth note.
+- **R8 fixed.** All six parts: the A7 drive cases, the compromised-key case, 10,000 callers, issue after import, the new parity scenario, and the count (50, which this round's run confirms).
+- **R9 fixed.** The developer guide, AGENTS.md (no slice id), the architecture note and the backlog target (E3b).
+- **R10 fixed.** Imports, the wire comments, the typo, the two leftovers, the merged `code()` arm, `UnknownCurrency`/`SelfHeld`, the found card's `eep-terms-mismatch`, and the parity comment.
+
+### New findings
+
+- [x] **R11 — minor.** *Where:* [views.rs:52](../../../../crates/roym_obligation/src/app/views.rs#L52) and `current_revocation` ([views.rs:238-248](../../../../crates/roym_obligation/src/app/views.rs#L238)); `records::verify_with_revocations` ([records.rs:22-33](../../../../crates/roym_obligation/src/app/records.rs#L22)).
+  *Problem:* The R5 fix calls `verify_with_revocations` with `?`. That function answers every verify failure as an `eep-invalid` error. So when the issuer's key is revoked as compromised after the version was stored, with an effective time before the version's signing time, `eep.get` fails as a whole. It does not show the EEP with a status. `eep.list` still lists the same EEP with its stored status. OB-4 and A9 name only `good` and `unknown`, so no test covers this case.
+  *Failure case:* Bob holds an EEP from Alice. Alice later reports her service key as compromised from a time before the EEP was signed. Bob's wallet list still shows the EEP. When he opens it, `eep.get` answers `-32602 eep-invalid`, so the Hub (E3b) can only show an error page. It cannot show the EEP, its versions, or why it is no longer valid. (Proved with a temporary test: the issuer's `eep.get` answers `Err("eep-invalid")` after the compromise entry is set, while `eep.list` still answers the item.)
+  *Fix:* In `current_revocation`, turn a verify failure into a status word (for example `revoked`) and keep the reason. Do not return an error. Add the A9 case: after a later compromise entry, `eep.get` answers the EEP with that word. E3b's Hub label then has a value to show. If the owner wants the error, record it as a Deviation, and make E3b's plan handle the error on the EEP page.
+  *Status:* Fixed (c7161717). `current_revocation` answers the status `revoked`
+  and the reason when the fresh check fails, and `EepVersionView` carries the
+  reason in `revocation_reason`; `eep.get` returns the view, not `eep-invalid`.
+  Proof: with the error returned again, the new test fails with `eep-invalid`.
+
+- [x] **R12 — minor.** *Where:* [status.md](status.md) E3a row; [change.md:122](../../changes/roym-obligations/change.md#L122) (OB-4 Test cell); the new view tests ([views/tests.rs](../../../../crates/roym_obligation/src/app/views/tests.rs), `crate::app::tests::holder_did()`, and `crate::app::receive::receive` in the same file).
+  *Problem:* (a) The fix round replaced the whole Evidence cell of the E3a row. The implementation record is gone: the 12 commits, the targeted runs, the OB-48 sizes, the pointer to the component-size table and the CI run at `460ee242`. Every other row in status.md keeps its history and appends to it. (b) The OB-4 Test cell still names only `the_revocation_status_is_the_one_the_admission_stored`. The test that proves OB-4's "verifies against the current revocations" is now `eep_get_reads_the_anchor_again_while_the_list_keeps_the_stored_status`. (c) The new tests use inline multi-segment paths, which the import rule forbids.
+  *Failure case:* At slice close, the reader of status.md cannot find which commits made E3a or what OB-48 measured. The traceability row points at a test that does not prove its own claim.
+  *Fix:* (a) Restore the implementation text from `54866246` in the E3a row, and append the fix-round text after it. (b) Add the new test name to OB-4's Test cell. (c) Import `holder_did` and `receive` in the test module.
+  *Status:* Fixed (c7161717). (a) the E3a row keeps its implementation record
+  from `54866246` and adds the round 1 and round 2 notes; (b) OB-4's Test cell
+  names the two `eep.get` tests; (c) `holder_did` and `receive` are imported in
+  the view tests.
+
+### Fix round 2 — DeepSeek V4.1 Flash, 2026-12-10
+
+R11 and R12 are closed in `c7161717`. `eep.get` now shows a version whose fresh
+check fails with `revocation: "revoked"` and the reason in
+`revocation_reason`, instead of answering `eep-invalid`; the wallet can still
+open the EEP. OB-4's Test cell names both `eep.get` tests, the view tests import
+`holder_did` and `receive`, and the E3a status row keeps its implementation
+record with the round 1 and round 2 notes appended.
+
+Targeted runs: `syneroym-roym-obligation` 51 passed, `syneroym-roym-core eep::`
+20 passed, `dual_build_parity obligation::` 6 passed, `method_contract` 186
+passed; clippy with `-D warnings`, nightly fmt, `check-file-lengths`,
+`check-duplication` and `check-change-docs` pass. Proof for R11: with the old
+`Err(resp)` arm restored, the new test fails with `eep-invalid`.
+
+## Code review round 3 — fixes checked — Claude Opus 5.5 (Claude Code), 2026-12-10
+
+Checked: `c7161717` and `17d02c19` (`git diff bcaed4cf..HEAD`) against R11 and R12, at `17d02c19`. Checkout: the main checkout, not a git worktree.
+
+**CI.** Run [48569315411](https://github.com/syneroym/syneroym/actions/runs/48569315411) on `17d02c19`: Lints/licenses/checks and the CLA check passed. Test 1/6 to 6/6 and Playwright E2E were still pending when this round was written. `c7161717` was pushed together with `17d02c19`, so it has no run of its own. The last fully green run is [48561762188](https://github.com/syneroym/syneroym/actions/runs/48561762188) on `bcaed4cf`, before the R11 code change.
+
+**Targeted runs (this review).** `cargo nextest run -p syneroym-roym-obligation`: 51 run, 51 passed.
+
+**Summary:** R11 and R12 fixed as written. 0 blocker, 0 major, 1 minor new (R13). **1 open.**
+
+### R11 and R12
+
+- **R11 fixed.** `current_revocation` answers `("revoked", Some(reason))` when the fresh check fails, and `eep.get` returns the view ([views.rs:242-266](../../../../crates/roym_obligation/src/app/views.rs#L242)). A stored version passed the same check (with expiry allowed) when it was admitted, so a later failure can only come from the revocation set. The word `revoked` is therefore accurate. `EepVersionView.revocation_reason` is optional, is skipped when absent, and is `None` in the stored-row `versions` list. The new test sets a compromise entry from before the signing time. It checks `revoked` with a reason in `eep.get`, and `good` still in `eep.list`.
+- **R12 fixed.** (a) The E3a row in status.md has its implementation record back from `54866246`, and each round's notes follow it. (b) The OB-4 Test cell names all three view tests. (c) `holder_did` and `receive` are imported in the view tests. The two `crate::app::store::…` paths in `a_held_eep_lists_with_the_issuers_mailbox_fact_and_its_acknowledgement` were there before this branch's fix rounds, so they are not part of R12.
+
+### New findings
+
+- [x] **R13 — minor.** *Where:* the E3a Deviations of [change.md:1524](../../changes/roym-obligations/change.md#L1524) (the list that ends with "The issuer stores received acknowledgements as `ackin:` rows in `eeps`"); plan OB-4 row ([slice-e3-implementation-plan.md:518](slice-e3-implementation-plan.md#L518)).
+  *Problem:* The R11 fix adds a third revocation word, `revoked`, and a new response field, `revocation_reason`, to `eep.get`. The plan and the change doc know only `good` and `unknown`. OB-4 names one Hub label for E3b ("revocation not checked"). No Deviation records the new word or the field.
+  *Failure case:* The E3b implementer builds the EEP page from the plan. The page maps `good` and `unknown` and has no label for `revoked`. So the one case R11 exists for shows a raw word or nothing, and the reason is never shown.
+  *Fix:* Add one E3a Deviation: "`eep.get` checks the latest version again; when that check fails, it shows `revocation: revoked` with `revocation_reason`, not an error. `eep.list` keeps the stored status." In the plan's OB-4 row, name the E3b Hub label for `revoked` (with the reason) beside "revocation not checked".
+  *Status:* Fixed (233c56fe). The E3a Deviations of the obligations doc record the `revoked` word and the `revocation_reason` field, and say that `eep.list` keeps the stored status. The plan's OB-4 row names the E3b Hub label for `revoked` with the reason, beside "revocation not checked". Checked: `cargo xtask check-change-docs` passes.
+
+### Fix round 3 — DeepSeek V4.1 Flash, 2026-12-10
+
+R13 is closed at `233c56fe`. It is a docs-only finding: the code already
+answers `revoked` and `revocation_reason`, and E3b reads the plan. The
+change doc now owns the word and the field, and the OB-4 row tells the E3b
+implementer to label both cases. No code changed.

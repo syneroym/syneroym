@@ -169,7 +169,7 @@ async fn setup_router(
     // Only wire the Roym SynApp's native build when this node actually
     // runs the role. The `roym` feature can be compiled in (CI builds the
     // whole workspace with `--all-features`) without every substrate boot
-    // wanting six extra `NativeService`s registered against no deploy
+    // wanting seven extra `NativeService`s registered against no deploy
     // record.
     #[cfg(feature = "roym")]
     let roym_factories = if config.roles.roym.is_some() {

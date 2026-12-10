@@ -33,7 +33,7 @@ max-threads = 4
 max-threads = 2
 
 # `syneroym-roym-web::dual_build_parity` builds a full dual (WASM + native)
-# Roym stack per test -- six WASM component engines, a native App host, its
+# Roym stack per test -- seven WASM component engines, a native App host, its
 # own SQLite store, and an MQTT broker -- and, unlike the substrate e2e
 # suite above, had no concurrency cap: nextest's default thread count let
 # every one of its ~170 tests race for CPU at once. Under CI's shared

@@ -20,6 +20,7 @@ pub mod deal;
 pub mod directory;
 pub mod disclosure;
 pub mod dual_build;
+pub mod eep;
 pub mod envelope;
 pub mod eventlog;
 pub mod extension;

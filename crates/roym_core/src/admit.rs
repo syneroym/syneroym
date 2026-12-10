@@ -77,6 +77,13 @@ pub async fn delivery<H: AppHost>(host: &H) -> Option<Delivery> {
         .map(|info| Delivery { mailbox: info.mailbox, stored_at_secs: info.stored_at_secs })
 }
 
+/// The member master DID of the service this guest runs as: the address
+/// another node calls it at. The host owns this fact, so a guest reads it
+/// instead of storing it in its own data.
+pub async fn service_id<H: AppHost>(host: &H) -> String {
+    AppInvocation::service_id(host).await
+}
+
 /// `Ok(caller)` admits. `Err(response)` is the refusal to return unchanged,
 /// with the same code and the same wording `require_internal` uses -- a
 /// stranger learns only that this method is not theirs to call.

@@ -99,6 +99,7 @@ syneroym-roym-conversation = { path = "crates/roym_conversation" }
 syneroym-roym-profile = { path = "crates/roym_profile" }
 syneroym-roym-scheduling = { path = "crates/roym_scheduling" }
 syneroym-roym-catalog = { path = "crates/roym_catalog" }
+syneroym-roym-obligation = { path = "crates/roym_obligation" }
 syneroym-roym-transaction = { path = "crates/roym_transaction" }
 syneroym-roym-directory = { path = "crates/roym_directory" }
 syneroym-roym-federated-query = { path = "crates/roym_federated_query" }

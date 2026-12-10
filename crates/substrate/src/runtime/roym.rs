@@ -75,7 +75,7 @@ fn roym_http_routes() -> Vec<HttpRoute> {
     ]
 }
 
-/// Initialises all seven Roym services, wires HTTP and topology, and optionally
+/// Initialises all eight Roym services, wires HTTP and topology, and optionally
 /// loads the Hub UI bundle. Sequencing function — each phase is extracted
 /// into a named helper below.
 #[cfg(feature = "roym")]
@@ -96,6 +96,7 @@ pub(super) async fn init_roym(
     let factory_tx = init_roym_transaction(shared, endpoint_registry).await?;
     let factory_sched = init_roym_scheduling(shared, endpoint_registry).await?;
     let factory_dir = init_roym_directory(shared, endpoint_registry).await?;
+    let factory_obl = init_roym_obligation(shared, endpoint_registry).await?;
 
     let factories = vec![
         factory_web,
@@ -105,6 +106,7 @@ pub(super) async fn init_roym(
         factory_tx,
         factory_sched,
         factory_dir,
+        factory_obl,
     ];
 
     // 2. App context and dependency bindings.
@@ -129,6 +131,7 @@ pub(super) async fn init_roym(
             services::TRANSACTION.name,
             services::SCHEDULING.name,
             services::DIRECTORY.name,
+            services::OBLIGATION.name,
         ] {
             endpoint_registry.set_owner(roym_dispatch_id(name), owner_did.clone()).await?;
         }
@@ -141,7 +144,7 @@ pub(super) async fn init_roym(
 
 /// Builds the Roym `web` service factory, native instance, and wires its
 /// inbound HTTP/WebSocket adapter surfaces into `native_http`, `http_routes`,
-/// and `endpoint_registry`. `web` alone among the seven Roym services exposes
+/// and `endpoint_registry`. `web` alone among the eight Roym services exposes
 /// an HTTP surface.
 #[cfg(feature = "roym")]
 async fn init_roym_web(
@@ -485,6 +488,49 @@ async fn init_roym_directory(
     Ok(factory)
 }
 
+#[cfg(feature = "roym")]
+async fn init_roym_obligation(
+    shared: &SharedNodeHandles,
+    endpoint_registry: &EndpointRegistry,
+) -> anyhow::Result<Arc<NativeHostFactory>> {
+    use syneroym_core::local_registry::SubstrateEndpoint;
+    use syneroym_roym_core::services;
+    use syneroym_rpc::NativeService;
+
+    let factory = NativeHostFactory::new(
+        roym_dispatch_id(services::OBLIGATION.name),
+        shared.key_store().clone(),
+        shared.storage_provider().clone(),
+        shared.blob_provider().clone(),
+        shared.messaging_broker().clone(),
+        endpoint_registry.clone(),
+        shared.logical_resolver().clone(),
+        shared.conversation().clone(),
+        shared.websocket_senders().clone(),
+        false,
+    )
+    .with_call_all(shared.call_all().clone())
+    .with_event_bus(shared.event_bus().clone());
+    let f = factory.clone();
+    let obligation = Arc::new(syneroym_roym_obligation::native::NativeObligation::new(
+        roym_dispatch_id(services::OBLIGATION.name),
+        move |caller| f.host_for(caller),
+    ));
+    shared
+        .native_dispatch()
+        .insert(roym_dispatch_id(services::OBLIGATION.name), obligation as Arc<dyn NativeService>);
+    endpoint_registry
+        .register(
+            roym_dispatch_id(services::OBLIGATION.name),
+            services::OBLIGATION.interface.to_string(),
+            SubstrateEndpoint::NativeHostChannel {
+                service_id: roym_dispatch_id(services::OBLIGATION.name),
+            },
+        )
+        .await?;
+    Ok(factory)
+}
+
 // ── Topology and UI bundle wiring ────────────────────────────────────────────
 
 #[cfg(feature = "roym")]
@@ -517,6 +563,7 @@ pub(crate) const ROYM_BINDINGS: &[(&str, &str)] = &[
     (services::TRANSACTION.name, services::CONVERSATION.name),
     (services::TRANSACTION.name, services::SCHEDULING.name),
     (services::TRANSACTION.name, services::CATALOG.name),
+    (services::OBLIGATION.name, services::CATALOG.name),
 ];
 
 /// Registers the Roym app context for every service and persists all

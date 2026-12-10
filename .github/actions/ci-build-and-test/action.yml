@@ -29,7 +29,7 @@ runs:
       shell: bash
 
     # `dual_build_parity` reads pre-built `target/wasm32-wasip2/release/*.wasm`
-    # artifacts for all six Roym services directly off disk (see
+    # artifacts for all seven Roym services directly off disk (see
     # `crates/roym_web/tests/dual_build_parity.rs`'s `harness`) -- nothing in
     # `cargo nextest run` triggers a `cargo component build` for them.
     - name: Build Roym WASM Components

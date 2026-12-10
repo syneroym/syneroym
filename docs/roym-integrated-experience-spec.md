@@ -95,10 +95,11 @@ through shared database access.
 
 | Service | Runs on | Owns | Main API |
 |---|---|---|---|
-| **Web entrypoint** | Every participant's substrate | The UI bundle; nothing else | serves static assets; forwards JSON-RPC to the six services below |
+| **Web entrypoint** | Every participant's substrate | The UI bundle; nothing else | serves static assets; forwards JSON-RPC to the seven services below |
 | **Conversation** | Every participant's substrate | Conversations, messages, delivery state, outbox, group keys, message bodies, and the search index over them. Changes appear on the host event feed (`/_syneroym/events`, ADR-0027) | `open`, `send`, `history`, `conversations`, `delivery-status`, `outbox`, `retry`, `search`, `delete-message`, `transcript-digest`, `group.*`, `export`/`import` |
 | **Profile & Contacts** | Every participant's substrate | Own profile, contact list, favourites, block list, reports | `profile.get/set`, `contacts.*`, `block.*`, `report.*` |
 | **Catalog** | Listing owner's substrate | Listings, prices, service area | `intent.*` (incl. `verify`, `limits`/`set-limits`), `export`/`import` |
+| **Obligation** | Every participant's substrate | The EEPs this person issued and holds: the signed versions, the acknowledgements, and the queued records that carry them. The only writer of an EEP. | `obligation.issue`, `.receive`, `.can-issue`, `.drive`, `eep.get`, `.list`, `.verify`, `.export`, `.import`; five wire methods from another node (`demand`, `split`, `acknowledge`, `holdings`, `deliver`) |
 | **Scheduling** | The substrate of the party that gives a slot | Availability slots and the seat reservations on them. Only `transaction` calls the reservation hooks, and no other node can | `availability.*`, `export`/`import` (the hooks `reservation.prepare`, `.reserve`, `.confirm` and `.release` are local calls with no route from the Hub) |
 | **Transaction** | Quote author's substrate | Enquiries, quotes/offers, agreements, commitments, settlements, event log, statements. Changes appear on the host event feed (`/_syneroym/events`, ADR-0027) | `enquiry.*`, `quote.*`, `agreement.*`, `payment.*`, `fulfilment.*`, `step.*`, `eventlog.*`, `statement.*`, `deal.*` |
 | **Directory** | SynOrg's substrate, on every installation (deployed everywhere the SynApp is; the column names where the server half *matters*, not where the component lives) — and, on a searcher's own node, that person's list of directories | Member list, published listings, search index, stored 32 KB thumbnails, membership credentials, revocations | Server half: `directory.search`, `directory.browse`, `directory.info`, `directory.publish`, `directory.standing`, `directory.unpublish`, `member.*`, `credential.*`, `revocation.*`. Client half (local-only, one node's own list of directories and search runs): `directory.add-source`/`remove-source`/`sources`, `directory.find`, `directory.browse-source`, `directory.run-envelope` |
@@ -152,7 +153,7 @@ originally rested on two independent reasons. **Only the second survives**
    removes that entirely. This reason is untouched by M06A and still holds, so
    the entrypoint stays — as a WASM component.
 
-The entrypoint reaches the other six services by declared dependency, which is
+The entrypoint reaches the other seven services by declared dependency, which is
 intra-app and works today.
 
 - Every Roym capability the UI uses is a public JSON-RPC method. If the UI

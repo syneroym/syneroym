@@ -46,6 +46,7 @@ syneroym-roym-catalog = { workspace = true, optional = true }
 syneroym-roym-transaction = { workspace = true, optional = true }
 syneroym-roym-scheduling = { workspace = true, optional = true }
 syneroym-roym-directory = { workspace = true, optional = true }
+syneroym-roym-obligation = { workspace = true, optional = true }
 tracing.workspace = true
 rustls.workspace = true
 iroh.workspace = true
@@ -94,7 +95,7 @@ dual_build_fixture = [
     "dep:syneroym-app-host-native",
     "dep:syneroym-test-dual-build-fixture",
 ]
-# Links the Roym SynApp's native build in as six `NativeService`s plus one
+# Links the Roym SynApp's native build in as seven `NativeService`s plus one
 # inbound HTTP surface, proving the dual-build shim builds a real product
 # both ways from one source tree. Off by default. Unlike
 # `dual_build_fixture`, this is a real product feature, not test
@@ -111,6 +112,7 @@ roym = [
     "dep:syneroym-roym-transaction",
     "dep:syneroym-roym-scheduling",
     "dep:syneroym-roym-directory",
+    "dep:syneroym-roym-obligation",
 ]
 
 [dev-dependencies]

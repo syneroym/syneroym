@@ -1,0 +1,203 @@
+//! `obligation.receive` and `obligation.deliver` on the holder's node.
+
+use serde_json::json;
+use syneroym_app_host::AppHost;
+use syneroym_roym_core::{
+    clock,
+    eep::{self, AcknowledgedType, EepAcknowledgementPayload, EepPayload},
+    envelope::Response,
+    method::{
+        Reply,
+        obligation::{DeliverInput, ReceiveInput, ReceiveOutput, WireOk},
+    },
+    record, signing,
+};
+
+use super::{
+    limits, records,
+    store::{self, AckRow, HELD, HeldRow, OutRow, ack_key, held_key, out_key},
+    wire,
+};
+use crate::app::refused;
+
+/// The holder's node stores a version from an `eep` card, signs one
+/// acknowledgement, and queues it to the issuer with "deposit first" and
+/// "retry until".
+pub(crate) async fn receive<H: AppHost>(host: &H, input: ReceiveInput) -> Reply<ReceiveOutput> {
+    let now = clock::now_secs();
+    let person =
+        signing::owner_did(host).await.map_err(|e| Response::invalid_params(e.to_string()))?;
+    let (verified, payload) = records::verify_eep(host, &input.envelope, now).await?;
+    if payload.holder_did != person {
+        return Err(refused("not-holder"));
+    }
+    store::ensure_held(host).await.map_err(Response::internal_error)?;
+
+    let key = held_key(&payload.eep_id, payload.version);
+    if let Some(row) =
+        store::get_row::<H, HeldRow>(host, HELD, &key).await.map_err(Response::internal_error)?
+    {
+        // A repeat is a no-op: no new signature and the stored verdict.
+        return Ok(ReceiveOutput { verified: true, revocation: row.revocation });
+    }
+
+    let revocation = store_held_and_ack(host, &verified, &payload, &input.envelope, now).await?;
+    Ok(ReceiveOutput { verified: true, revocation })
+}
+
+/// Stores one held version and the acknowledgement it needs, all in one
+/// fence, and answers the stored verdict. A racing loser returns the
+/// winner's row and drops its own signed acknowledgement unsent.
+pub(crate) async fn store_held_and_ack<H: AppHost>(
+    host: &H,
+    verified: &record::VerifiedRecord,
+    payload: &EepPayload,
+    envelope: &str,
+    now: u64,
+) -> Reply<String> {
+    let key = held_key(&payload.eep_id, payload.version);
+    if let Some(row) =
+        store::get_row::<H, HeldRow>(host, HELD, &key).await.map_err(Response::internal_error)?
+    {
+        return Ok(row.revocation);
+    }
+
+    let verdict = records::revocation_word(verified.revocation_status);
+    let ack_payload = EepAcknowledgementPayload {
+        acknowledges: verified.record_id.clone(),
+        record_type: AcknowledgedType::Eep,
+        eep_id: payload.eep_id.clone(),
+        version: payload.version,
+        issuer_did: payload.issuer_did.clone(),
+        holder_did: payload.holder_did.clone(),
+    };
+    let ack_envelope = records::sign_acknowledgement(host, &ack_payload).await?;
+    let idempotency_key = record::content_digest("ack_", &json!({ "acks": [&verified.record_id] }))
+        .map_err(|e| Response::internal_error(e.to_string()))?;
+    let request = json!({
+        "method": "obligation.acknowledge",
+        "params": {
+            "acknowledgements": [ack_envelope],
+            "versions": [envelope],
+        },
+    })
+    .to_string();
+
+    let held = HeldRow {
+        envelope: envelope.to_string(),
+        eep_id: payload.eep_id.clone(),
+        version: payload.version,
+        issuer_did: payload.issuer_did.clone(),
+        issuer_address: payload.issuer_address.clone(),
+        status: payload.status.as_str().to_string(),
+        expires_at_secs: payload.expires_at_secs,
+        revocation: verdict.clone(),
+    };
+    let ack = AckRow {
+        ack_envelope,
+        idempotency_key: idempotency_key.clone(),
+        state: "pending".to_string(),
+        receiver_mailbox: None,
+        last_read_at_secs: 0,
+        proofs: vec![],
+        final_read: false,
+    };
+    let out = OutRow {
+        target: payload.issuer_address.clone(),
+        method: "obligation.acknowledge".to_string(),
+        request,
+        retry_until_secs: now.saturating_add(30 * 24 * 60 * 60),
+        deposit_first: true,
+    };
+
+    let rows = vec![
+        (key.clone(), store::row_bytes(&held).map_err(Response::internal_error)?),
+        (ack_key(&verified.record_id), store::row_bytes(&ack).map_err(Response::internal_error)?),
+        (out_key(&idempotency_key), store::row_bytes(&out).map_err(Response::internal_error)?),
+    ];
+    let clash = store::create_rows(host, HELD, rows).await.map_err(Response::internal_error)?;
+    if clash.is_some() {
+        // The other call stored all three rows. Its acknowledgement is the
+        // one in the outbox; this signature is dropped and never sent.
+        let row = store::get_row::<H, HeldRow>(host, HELD, &key)
+            .await
+            .map_err(Response::internal_error)?
+            .ok_or_else(|| Response::internal_error("the winning held row disappeared"))?;
+        return Ok(row.revocation);
+    }
+    Ok(verdict)
+}
+
+/// `obligation.deliver`: a record only answers a request this node sent or
+/// extends a chain it already holds. Everything else is dropped.
+pub(crate) async fn deliver<H: AppHost>(host: &H, input: DeliverInput) -> Reply<WireOk> {
+    if input.records.len() > wire::MAX_RECORDS {
+        return Err(refused("too-many-records"));
+    }
+    let now = clock::now_secs();
+    store::ensure_held(host).await.map_err(Response::internal_error)?;
+    let mut junk = false;
+    for text in &input.records {
+        match accept_delivery(host, text, now).await {
+            Ok(()) => {}
+            Err(DeliveryDrop::Invalid) => junk = true,
+            Err(DeliveryDrop::Internal(message)) => {
+                return Err(Response::internal_error(message));
+            }
+        }
+    }
+    if junk {
+        // A dropped record is counted but never answered; only the node-wide
+        // limit can turn this call away.
+        limits::take_junk(host, now).await?;
+    }
+    Ok(WireOk {})
+}
+
+enum DeliveryDrop {
+    /// The record does not extend a chain this node holds, or it does not
+    /// verify. It is dropped and counted.
+    Invalid,
+    Internal(String),
+}
+
+async fn accept_delivery<H: AppHost>(host: &H, text: &str, now: u64) -> Result<(), DeliveryDrop> {
+    let env = record::Envelope::from_json(text).map_err(|_| DeliveryDrop::Invalid)?;
+    if env.record_type != record::RECORD_EEP {
+        return Err(DeliveryDrop::Invalid);
+    }
+    let payload = eep::parse_payload(&env.payload).map_err(|_| DeliveryDrop::Invalid)?;
+    let Some(prior_record_id) = payload.prior.as_deref() else {
+        return Err(DeliveryDrop::Invalid);
+    };
+
+    // The chain row is named by the version before this one. A missing row is
+    // junk, found before any anchor read, so an unknown chain costs one read.
+    let Some(prior_version) = payload.version.checked_sub(1) else {
+        return Err(DeliveryDrop::Invalid);
+    };
+    let prior_row =
+        store::get_row::<H, HeldRow>(host, HELD, &held_key(&payload.eep_id, prior_version))
+            .await
+            .map_err(DeliveryDrop::Internal)?
+            .ok_or(DeliveryDrop::Invalid)?;
+    let prior =
+        record::Envelope::from_json(&prior_row.envelope).map_err(|_| DeliveryDrop::Invalid)?;
+    if prior.record_id().ok().as_deref() != Some(prior_record_id) {
+        return Err(DeliveryDrop::Invalid);
+    }
+
+    let (verified, payload) =
+        records::verify_eep(host, text, now).await.map_err(|_| DeliveryDrop::Invalid)?;
+    let prior_verified = {
+        let opts = record::VerifyOptions::new(now).allowing_expired();
+        record::verify(&prior, &opts)
+    }
+    .map_err(|_| DeliveryDrop::Invalid)?;
+    eep::check_chain_step(&prior_verified, &verified).map_err(|_| DeliveryDrop::Invalid)?;
+
+    store_held_and_ack(host, &verified, &payload, text, now)
+        .await
+        .map(|_| ())
+        .map_err(|resp| DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default()))
+}

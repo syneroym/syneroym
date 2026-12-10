@@ -275,6 +275,9 @@ pub enum Request {
     /// Reads what the last `delivery` op saw.
     ReadDelivery,
 
+    /// `syneroym:invocation`: the member master DID this guest runs as.
+    ServiceId,
+
     /// `syneroym:proxy/queued`: queue a tracked call, then read its status.
     TrackedCall {
         name: String,

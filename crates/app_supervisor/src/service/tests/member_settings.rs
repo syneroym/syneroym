@@ -56,6 +56,13 @@ async fn a_member_without_its_own_lifetime_is_renewed_at_the_node_default() {
 const MAILBOX_HOST: &str = "did:key:h7wy641jeaawpdosg7mwogqromgksnkk3rh7faa93ga5cntowi1duxwe";
 
 async fn submit_with_mailbox_methods(methods: serde_json::Value) -> RpcResult<NativeResponse> {
+    submit_with_mailbox_methods_and_mailbox(methods, Some(MAILBOX_HOST)).await
+}
+
+async fn submit_with_mailbox_methods_and_mailbox(
+    methods: serde_json::Value,
+    mailbox: Option<&str>,
+) -> RpcResult<NativeResponse> {
     let s = service();
     let plan_json = serde_json::json!({
         "app_instance_id": "inst-mailbox",
@@ -70,7 +77,7 @@ async fn submit_with_mailbox_methods(methods: serde_json::Value) -> RpcResult<Na
             "resolved_dependencies": {},
             "topology_mode": "singleton",
             "visibility": "public",
-            "mailbox": MAILBOX_HOST,
+            "mailbox": mailbox,
             "mailbox_methods": methods,
         }]
     })
@@ -106,5 +113,17 @@ async fn submit_does_not_refuse_a_guests_own_mailbox_methods_for_that_reason() {
 
     if let Err(err) = result {
         assert!(!err.to_string().contains("node or platform interface"), "{err}");
+    }
+}
+
+#[tokio::test]
+async fn submit_accepts_mailbox_methods_without_a_mailbox() {
+    // Without a mailbox the list has no effect, so it is not a refusal. The
+    // submit may still fail on placement, which is not what this checks.
+    let result =
+        submit_with_mailbox_methods_and_mailbox(serde_json::json!(["greeter#greet"]), None).await;
+
+    if let Err(err) = result {
+        assert!(!err.to_string().contains("has no mailbox"), "{err}");
     }
 }

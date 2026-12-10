@@ -429,3 +429,7 @@ Living docs to update:
 - [TERMINOLOGY.md](../../../TERMINOLOGY.md): add "mailbox", "queue lifetime", "sealed message".
 
 ADR-0013 and ADR-0026 are already written. The deferred items are added to [deferred-backlog.md](../../deferred-backlog.md) with this change.
+
+Added by M08E, slice E3a:
+
+- `D-C6-5` changed: the manifest compiler and the supervisor's plan check accept `mailbox_methods` on a service with no mailbox. The list has no effect there, because the methods reach the substrate only inside mailbox credentials. `roymctl app deploy` prints one warning for each public service that lists methods and is deployed with no mailbox; `roymctl svc deploy --mailbox-method` without `--mailbox` and an explicit `auto` that finds no mailbox still refuse. The design and the reason are in the [obligations change doc](../roym-obligations/change.md), "An issuer or holder with no mailbox".
