@@ -15,7 +15,7 @@ use syneroym_roym_core::{
 
 use super::{
     AGREEMENTS, AgreementRow, DRIVE_PENDING, DRIVE_STATE, as_listed_ops, decide, delete_row,
-    ensure_collections, get_row, put_row,
+    eep_issue, ensure_collections, get_row, put_row,
     sync::{SyncError, sync_direct},
 };
 
@@ -91,6 +91,9 @@ pub(crate) async fn drive_at<H: AppHost>(
         candidates.into_iter().take(MAX_DRIVE_CONVERSATIONS).collect();
 
     let synced_count = sync_batch(host, batch, now, &mut warnings).await?;
+    // The pass holds a whole issue step. Boxing its future keeps the
+    // drive's own future small enough for the call stack it runs on.
+    Box::pin(eep_issue::run_conversations(host, now)).await;
     as_listed_ops::answer_waiting(host, now, &mut warnings).await;
     as_listed_ops::accept_waiting(host, now, &mut warnings).await;
 

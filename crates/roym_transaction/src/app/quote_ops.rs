@@ -35,7 +35,7 @@ use syneroym_roym_core::{
 
 use super::{
     ENQUIRY_HISTORY, ListInput, QUOTE_HISTORY, QUOTES, RecordPointerRow, SendState,
-    conversation_mine_filter, count_mine, decline_ops, disclosures, ensure_collections,
+    conversation_mine_filter, count_mine, decline_ops, disclosures, eep_issue, ensure_collections,
     extension_rules, get_bytes, get_row, hooks, is_deal_ended, put_bytes, put_row,
     resolve_principal_and_owner,
 };
@@ -187,6 +187,7 @@ pub(crate) async fn set_at<H: AppHost>(
     };
 
     let terms = prepare_terms(host, &input.terms, expires_at_secs).await?;
+    eep_issue::require_can_issue(host, &terms, DealRole::QuoteAuthor).await?;
     issue_quote(
         host,
         IssueQuote {

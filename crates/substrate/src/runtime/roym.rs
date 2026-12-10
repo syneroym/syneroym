@@ -563,6 +563,7 @@ pub(crate) const ROYM_BINDINGS: &[(&str, &str)] = &[
     (services::TRANSACTION.name, services::CONVERSATION.name),
     (services::TRANSACTION.name, services::SCHEDULING.name),
     (services::TRANSACTION.name, services::CATALOG.name),
+    (services::TRANSACTION.name, services::OBLIGATION.name),
     (services::OBLIGATION.name, services::CATALOG.name),
 ];
 

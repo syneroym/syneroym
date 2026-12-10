@@ -3,6 +3,7 @@
 pub(crate) mod cards;
 pub(crate) mod confirm;
 pub(crate) mod decline;
+pub(crate) mod eep;
 pub(crate) mod failure;
 pub(crate) mod receipts;
 pub(crate) mod settle_receipts;
@@ -31,8 +32,8 @@ use syneroym_roym_core::{
 use self::cards::{file_enquiry_card, file_quote_card};
 use super::{
     AGREEMENTS, AgreementRow, CARDS, CardRow, LEDGER, SYNC_STATE, SyncStateRow, cards as app_cards,
-    decide, disclosures, ensure_collections, eventlog_ops, get_row, hooks::ExtensionHooks,
-    progress_ops, put_row,
+    decide, disclosures, eep_issue, ensure_collections, eventlog_ops, get_row,
+    hooks::ExtensionHooks, progress_ops, put_row,
 };
 
 #[derive(Debug, Deserialize)]
@@ -159,6 +160,7 @@ pub(crate) async fn sync_direct<H: AppHost>(
 
     let unsent_failures =
         confirm::confirm_own_reservations(host, &ExtensionHooks, conversation, &owner, now).await;
+    eep_issue::run(host, conversation, &owner, now).await;
     let _ = progress_ops::tick_conversation_at(host, conversation, now).await;
     let _ = eventlog_ops::derive_conversation(host, conversation, now).await;
 
@@ -434,6 +436,7 @@ async fn dispatch_later_card<H: AppHost>(
             )
             .await
         }
+        "eep" => eep::file_eep_card(host, row, &card.envelope, conversation, now, owner).await,
         "commitment-failure" => {
             failure::file_commitment_failure_card(
                 host,

@@ -18,6 +18,7 @@ pub mod decline;
 pub mod defaults;
 pub mod disclosure;
 pub mod drive;
+pub mod eep;
 pub mod eventlog;
 pub mod eventlog_reads;
 pub mod extension;

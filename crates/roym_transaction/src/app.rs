@@ -9,6 +9,7 @@ pub mod decline_ops;
 pub mod defaults_ops;
 pub mod disclosures;
 pub mod drive;
+pub(crate) mod eep_issue;
 pub mod enquiry_ops;
 pub mod eventlog_ops;
 mod extension_rules;
