@@ -97,6 +97,7 @@ pub struct TestHostInner {
     pub(crate) sent_cards: Mutex<Vec<String>>,
     pub(crate) salt_seed: Mutex<u64>,
     pub(crate) anchors: Mutex<HashMap<String, Result<AnchorRevocations, RevocationReadError>>>,
+    pub(crate) anchor_reads: AtomicU64,
     pub(crate) salt_counter: AtomicU64,
     pub(crate) events: Mutex<Vec<Event>>,
     pub(crate) read_events_override: Mutex<Option<Result<ReadResult, EventsError>>>,
@@ -202,6 +203,11 @@ impl TestHost {
         result: Result<AnchorRevocations, RevocationReadError>,
     ) {
         self.anchors.lock().unwrap().insert(master.into(), result);
+    }
+
+    /// How many times a service asked for a master's revocation anchor.
+    pub fn anchor_reads(&self) -> u64 {
+        self.anchor_reads.load(Ordering::SeqCst)
     }
 
     pub fn set_now(&self, secs: u64) {
@@ -412,6 +418,7 @@ impl AppQueued for TestHost {
 
 impl AppRevocations for TestHost {
     async fn revoked_keys(&self, master: String) -> Result<AnchorRevocations, RevocationReadError> {
+        self.anchor_reads.fetch_add(1, Ordering::SeqCst);
         self.anchors
             .lock()
             .unwrap()

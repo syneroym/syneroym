@@ -10,13 +10,15 @@ use syneroym_roym_core::{
         Reply,
         obligation::{DeliverInput, ReceiveInput, ReceiveOutput, WireOk},
     },
-    paging, record, signing,
+    record, signing,
 };
 
 use super::{
     limits, records,
     store::{self, AckRow, HELD, HeldRow, OutRow, ack_key, held_key, out_key},
+    wire,
 };
+use crate::app::refused;
 
 /// The holder's node stores a version from an `eep` card, signs one
 /// acknowledgement, and queues it to the issuer with "deposit first" and
@@ -27,7 +29,7 @@ pub(crate) async fn receive<H: AppHost>(host: &H, input: ReceiveInput) -> Reply<
         signing::owner_did(host).await.map_err(|e| Response::invalid_params(e.to_string()))?;
     let (verified, payload) = records::verify_eep(host, &input.envelope, now).await?;
     if payload.holder_did != person {
-        return Err(crate::app::refused("not-holder"));
+        return Err(refused("not-holder"));
     }
     store::ensure_held(host).await.map_err(Response::internal_error)?;
 
@@ -129,6 +131,9 @@ pub(crate) async fn store_held_and_ack<H: AppHost>(
 /// `obligation.deliver`: a record only answers a request this node sent or
 /// extends a chain it already holds. Everything else is dropped.
 pub(crate) async fn deliver<H: AppHost>(host: &H, input: DeliverInput) -> Reply<WireOk> {
+    if input.records.len() > wire::MAX_RECORDS {
+        return Err(refused("too-many-records"));
+    }
     let now = clock::now_secs();
     store::ensure_held(host).await.map_err(Response::internal_error)?;
     let mut junk = false;
@@ -165,21 +170,25 @@ async fn accept_delivery<H: AppHost>(host: &H, text: &str, now: u64) -> Result<(
     let Some(prior_record_id) = payload.prior.as_deref() else {
         return Err(DeliveryDrop::Invalid);
     };
-    let (verified, payload) =
-        records::verify_eep(host, text, now).await.map_err(|_| DeliveryDrop::Invalid)?;
 
-    // It must extend a version this node already holds.
-    let held = paging::query_all_with_ids::<H, HeldRow>(host, HELD, None)
-        .await
-        .map_err(DeliveryDrop::Internal)?;
-    let Some((prior, prior_row)) = held.into_iter().find_map(|(_, row)| {
-        let env = record::Envelope::from_json(&row.envelope).ok()?;
-        (env.record_id().ok().as_deref() == Some(prior_record_id)).then_some((env, row))
-    }) else {
+    // The chain row is named by the version before this one. A missing row is
+    // junk, found before any anchor read, so an unknown chain costs one read.
+    let Some(prior_version) = payload.version.checked_sub(1) else {
         return Err(DeliveryDrop::Invalid);
     };
-    let _ = prior_row;
+    let prior_row =
+        store::get_row::<H, HeldRow>(host, HELD, &held_key(&payload.eep_id, prior_version))
+            .await
+            .map_err(DeliveryDrop::Internal)?
+            .ok_or(DeliveryDrop::Invalid)?;
+    let prior =
+        record::Envelope::from_json(&prior_row.envelope).map_err(|_| DeliveryDrop::Invalid)?;
+    if prior.record_id().ok().as_deref() != Some(prior_record_id) {
+        return Err(DeliveryDrop::Invalid);
+    }
 
+    let (verified, payload) =
+        records::verify_eep(host, text, now).await.map_err(|_| DeliveryDrop::Invalid)?;
     let prior_verified = {
         let opts = record::VerifyOptions::new(now).allowing_expired();
         record::verify(&prior, &opts)

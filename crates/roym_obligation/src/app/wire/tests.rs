@@ -267,8 +267,10 @@ async fn deliver_stores_an_extension_of_a_held_chain() {
     let closed = sign(&alice, &next, at);
 
     bob.host.set_caller_origin(CallerOrigin::Verified("did:key:zCaller".to_string()));
+    let before = bob.host.anchor_reads();
     let out = call(&bob.host, "obligation.deliver", json!({ "records": [closed.clone()] })).await;
     assert!(out.error.is_none(), "{out:?}");
+    assert!(bob.host.anchor_reads() > before, "an accepted record reads the anchors");
     let held = held_ids(&bob.host);
     assert!(held.iter().any(|id| id.ends_with(":2")), "the extension is stored: {held:?}");
     assert_eq!(held.iter().filter(|id| id.starts_with("held:")).count(), 2);
@@ -280,14 +282,36 @@ async fn deliver_stores_an_extension_of_a_held_chain() {
 }
 
 #[tokio::test]
-async fn deliver_drops_a_record_with_no_held_chain() {
+async fn deliver_drops_a_record_with_no_held_chain_without_reading_an_anchor() {
     let alice = person();
     let bob = person();
     let card = issue_to(&alice, &bob.master_did).await.envelope;
+    let version = Envelope::from_json(&card).unwrap();
+    let mut next: EepPayload = serde_json::from_value(version.payload.clone()).unwrap();
+    next.version = 2;
+    next.prior = Some(version.record_id().unwrap());
+    next.status = EepStatus::Closed;
+    next.cause =
+        Cause::Returned { agreement: AGREEMENT.to_string(), commitment_id: COMMITMENT.to_string() };
+    let closed = sign(&alice, &next, version.issued_at_secs + 1);
+
+    // Nothing of this chain is held here, so the record is junk before any
+    // anchor is read.
     bob.host.set_caller_origin(CallerOrigin::Verified("did:key:zCaller".to_string()));
-    let out = call(&bob.host, "obligation.deliver", json!({ "records": [card] })).await;
+    let before = bob.host.anchor_reads();
+    let out = call(&bob.host, "obligation.deliver", json!({ "records": [closed] })).await;
     assert!(out.error.is_none(), "a dropped record is still a successful answer");
     assert!(held_ids(&bob.host).is_empty());
+    assert_eq!(bob.host.anchor_reads(), before, "a record with no held chain reads no anchor");
+}
+
+#[tokio::test]
+async fn too_many_delivered_records_are_refused() {
+    let alice = person();
+    alice.host.set_caller_origin(CallerOrigin::Verified("did:key:zMany".to_string()));
+    let many: Vec<String> = (0..17).map(|_| "{}".to_string()).collect();
+    let resp = call(&alice.host, "obligation.deliver", json!({ "records": many })).await;
+    assert_eq!(error_code(&resp), "too-many-records");
 }
 
 #[tokio::test]
