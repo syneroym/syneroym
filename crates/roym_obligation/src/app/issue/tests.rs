@@ -7,7 +7,7 @@ use syneroym_roym_core::{
     clock,
     eep::{IssueFacts, MAX_EEP_LIFE_SECS, MIN_EEP_LIFE_SECS, Origin},
     method::obligation::CanIssueInput,
-    record::VerifiedRecord,
+    record::{Envelope, VerifiedRecord},
 };
 
 use crate::app::{
@@ -198,7 +198,7 @@ async fn the_issue_carries_the_derived_id_and_the_cause() {
     let alice = person();
     let holder = holder_did();
     let out = issue_to(&alice, &holder).await;
-    let env = syneroym_roym_core::record::Envelope::from_json(&out.envelope).unwrap();
+    let env = Envelope::from_json(&out.envelope).unwrap();
     let expected = Origin::Issued { agreement: AGREEMENT, commitment_id: COMMITMENT };
     let expected = syneroym_roym_core::eep::eep_id(&alice.master_did, &expected).unwrap();
     assert_eq!(env.payload["eep_id"], expected);

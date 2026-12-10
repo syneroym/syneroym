@@ -3,7 +3,10 @@
 use syneroym_app_host::types::revocations::AnchorRevocations as WitAnchor;
 use syneroym_roym_core::{
     clock,
-    method::{NoParams, obligation::EepGetInput},
+    method::{
+        NoParams,
+        obligation::{EepGetInput, ReceiveInput},
+    },
 };
 
 use crate::app::{
@@ -44,12 +47,7 @@ async fn a_held_eep_lists_with_the_issuers_mailbox_fact_and_its_acknowledgement(
     let alice = person();
     let bob = person();
     let card = issue_to(&alice, &bob.master_did).await.envelope;
-    crate::app::receive::receive(
-        &bob.host,
-        syneroym_roym_core::method::obligation::ReceiveInput { envelope: card },
-    )
-    .await
-    .unwrap();
+    crate::app::receive::receive(&bob.host, ReceiveInput { envelope: card }).await.unwrap();
     bob.host.set_storage_row(
         crate::app::store::HELD,
         &crate::app::store::mailbox_of_key(&alice.master_did),

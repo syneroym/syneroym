@@ -7,6 +7,7 @@ use syneroym_app_host::{
     types::signing::{Principal, RecordDraft},
 };
 use syneroym_roym_core::{
+    clock,
     eep::{self, Cause, EepError, EepPayload, EepStatus, IssueFacts, parse_payload},
     envelope::Response,
     record::{self, RECORD_EEP, RECORD_EEP_ACKNOWLEDGEMENT, VerifiedRecord, VerifyOptions},
@@ -62,7 +63,7 @@ pub(crate) async fn sign_eep_version<H: AppHost>(
     issuer_address: &str,
     expires_at_secs: u64,
 ) -> Result<String, Response> {
-    let now = syneroym_roym_core::clock::now_secs();
+    let now = clock::now_secs();
     let (principal, _) = signing::person_principal(host, now)
         .await
         .map_err(|e| Response::invalid_params(e.to_string()))?;
@@ -99,7 +100,7 @@ pub(crate) async fn sign_acknowledgement<H: AppHost>(
     host: &H,
     payload: &eep::EepAcknowledgementPayload,
 ) -> Result<String, Response> {
-    let now = syneroym_roym_core::clock::now_secs();
+    let now = clock::now_secs();
     let (principal, _) = signing::person_principal(host, now)
         .await
         .map_err(|e| Response::invalid_params(e.to_string()))?;

@@ -3,8 +3,9 @@
 use serde_json::json;
 use syneroym_app_host::types::invocation::CallerOrigin;
 use syneroym_roym_core::{
-    eep::{Cause, EepAcknowledgementPayload, EepPayload, EepStatus},
-    envelope::Request,
+    eep::{AcknowledgedType, Cause, EepAcknowledgementPayload, EepPayload, EepStatus},
+    envelope::{Request, Response},
+    method::obligation::ReceiveInput,
     record::{Envelope, RecordDraft},
     testing::TestHost,
 };
@@ -16,11 +17,7 @@ use crate::app::{
     wire,
 };
 
-async fn call(
-    host: &TestHost,
-    method: &str,
-    params: serde_json::Value,
-) -> syneroym_roym_core::envelope::Response {
+async fn call(host: &TestHost, method: &str, params: serde_json::Value) -> Response {
     app::invoke(host, Request { method: method.to_string(), params }).await
 }
 
@@ -72,12 +69,7 @@ async fn an_acknowledgement_is_stored_once_and_a_repeat_is_a_no_op() {
     let alice = person();
     let bob = person();
     let card = issue_to(&alice, &bob.master_did).await.envelope;
-    crate::app::receive::receive(
-        &bob.host,
-        syneroym_roym_core::method::obligation::ReceiveInput { envelope: card },
-    )
-    .await
-    .unwrap();
+    crate::app::receive::receive(&bob.host, ReceiveInput { envelope: card }).await.unwrap();
     let ack = ack_of(&bob.host).await;
 
     alice.host.set_caller_origin(CallerOrigin::Verified("did:key:zCaller".to_string()));
@@ -114,12 +106,7 @@ async fn a_hundred_junk_calls_do_not_refuse_the_honest_acknowledgement_that_foll
     let alice = person();
     let bob = person();
     let card = issue_to(&alice, &bob.master_did).await.envelope;
-    crate::app::receive::receive(
-        &bob.host,
-        syneroym_roym_core::method::obligation::ReceiveInput { envelope: card },
-    )
-    .await
-    .unwrap();
+    crate::app::receive::receive(&bob.host, ReceiveInput { envelope: card }).await.unwrap();
     let ack = ack_of(&bob.host).await;
 
     // Every caller has its own 60-per-hour slot, so two callers in two
@@ -172,7 +159,7 @@ async fn an_acknowledgement_of_a_known_version_by_a_non_holder_is_not_holder() {
     let env = Envelope::from_json(&card).unwrap();
     let payload = EepAcknowledgementPayload {
         acknowledges: env.record_id().unwrap(),
-        record_type: syneroym_roym_core::eep::AcknowledgedType::Eep,
+        record_type: AcknowledgedType::Eep,
         eep_id: env.payload["eep_id"].as_str().unwrap().to_string(),
         version: 1,
         issuer_did: alice.master_did.clone(),
@@ -211,12 +198,7 @@ async fn one_version_and_one_full_acknowledge_call_fit_under_the_limit() {
     let alice = person();
     let bob = person();
     let card = issue_to(&alice, &bob.master_did).await.envelope;
-    crate::app::receive::receive(
-        &bob.host,
-        syneroym_roym_core::method::obligation::ReceiveInput { envelope: card.clone() },
-    )
-    .await
-    .unwrap();
+    crate::app::receive::receive(&bob.host, ReceiveInput { envelope: card.clone() }).await.unwrap();
     let ack = ack_of(&bob.host).await;
 
     let one = json!({
@@ -273,12 +255,7 @@ async fn deliver_stores_an_extension_of_a_held_chain() {
     let alice = person();
     let bob = person();
     let card = issue_to(&alice, &bob.master_did).await.envelope;
-    crate::app::receive::receive(
-        &bob.host,
-        syneroym_roym_core::method::obligation::ReceiveInput { envelope: card.clone() },
-    )
-    .await
-    .unwrap();
+    crate::app::receive::receive(&bob.host, ReceiveInput { envelope: card.clone() }).await.unwrap();
     let version = Envelope::from_json(&card).unwrap();
     let mut next: EepPayload = serde_json::from_value(version.payload.clone()).unwrap();
     next.version = 2;

@@ -3,7 +3,7 @@
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use syneroym_app_host::AppHost;
-use syneroym_roym_core::{envelope::Response, paging};
+use syneroym_roym_core::{backup, envelope::Response, paging};
 
 use super::store::{
     self, COUNTERS, CounterRow, SALT_ID, SaltRow, counter_key, ensure_counters, ensure_settings,
@@ -40,7 +40,7 @@ pub(crate) async fn salt<H: AppHost>(host: &H) -> Result<Vec<u8>, Response> {
         .into_iter()
         .flatten()
         .collect::<Vec<u8>>();
-    let row = SaltRow { salt_hex: syneroym_roym_core::backup::bytes_to_hex(&bytes) };
+    let row = SaltRow { salt_hex: backup::bytes_to_hex(&bytes) };
     let payload = store::row_bytes(&row).map_err(Response::internal_error)?;
     let clash = store::create_rows(host, store::SETTINGS, vec![(SALT_ID.to_string(), payload)])
         .await
@@ -56,7 +56,7 @@ pub(crate) async fn salt<H: AppHost>(host: &H) -> Result<Vec<u8>, Response> {
 }
 
 fn decode_salt(row: &SaltRow) -> Option<Vec<u8>> {
-    syneroym_roym_core::backup::bytes_from_hex(&row.salt_hex)
+    backup::bytes_from_hex(&row.salt_hex)
 }
 
 /// The first two bytes of HMAC-SHA256(salt, caller DID), modulo the slot

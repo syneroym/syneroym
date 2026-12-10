@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     clock,
-    eep::EepPayload,
+    eep::{self, EepPayload},
     envelope::Response,
     method::{
         NoParams, Reply,
@@ -226,7 +226,7 @@ fn payload_of(envelope: &str) -> EepPayload {
             eep_id: String::new(),
             version: 0,
             prior: None,
-            status: syneroym_roym_core::eep::EepStatus::Live,
+            status: eep::EepStatus::Live,
             issuer_did: String::new(),
             holder_did: String::new(),
             issuer_address: String::new(),
@@ -234,10 +234,7 @@ fn payload_of(envelope: &str) -> EepPayload {
             face_value_minor: 0,
             expires_at_secs: 0,
             transferable: false,
-            cause: syneroym_roym_core::eep::Cause::Issued {
-                agreement: String::new(),
-                commitment_id: String::new(),
-            },
+            cause: eep::Cause::Issued { agreement: String::new(), commitment_id: String::new() },
         })
 }
 

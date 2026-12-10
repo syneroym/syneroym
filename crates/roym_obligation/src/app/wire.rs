@@ -4,7 +4,7 @@
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     clock,
-    eep::EepAcknowledgementPayload,
+    eep::{self, EepAcknowledgementPayload},
     envelope::Response,
     method::{
         Reply,
@@ -87,7 +87,7 @@ async fn accept_acknowledgement<H: AppHost>(
     let Ok(stored_verified) = stored_verified else {
         return Err(Response::internal_error("the stored version does not verify"));
     };
-    if syneroym_roym_core::eep::check_ack(&ack, &stored_verified).is_err() {
+    if eep::check_ack(&ack, &stored_verified).is_err() {
         return junk(host, now, "not-holder").await;
     }
 

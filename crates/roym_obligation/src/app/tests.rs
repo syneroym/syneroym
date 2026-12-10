@@ -10,6 +10,7 @@ use syneroym_app_host::types::{
 use syneroym_identity::{Identity, substrate::derive_did_key};
 use syneroym_roym_core::{
     clock,
+    envelope::Response,
     method::obligation::{IssueInput, IssueOutput},
     record::{Envelope, RecordDraft as CoreRecordDraft},
     signing::{
@@ -201,7 +202,7 @@ pub(crate) fn stored_ids(host: &TestHost, collection: &str) -> Vec<String> {
     host.stored_rows(collection).into_iter().map(|(id, _)| id).collect()
 }
 
-pub(crate) fn error_code(resp: &syneroym_roym_core::envelope::Response) -> String {
+pub(crate) fn error_code(resp: &Response) -> String {
     resp.error.as_ref().map(|e| e.message.clone()).unwrap_or_default()
 }
 
