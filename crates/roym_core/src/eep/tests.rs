@@ -508,3 +508,16 @@ fn a_split_closing_version_checks_its_parts() {
     }
     assert!(matches!(check_payload(&wrong_sum, &version), Err(EepError::SplitParts(_))));
 }
+
+#[test]
+fn the_hub_catalog_holds_the_standard_sentence() {
+    use std::{fs, path::PathBuf};
+
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../roym_web/ui/src/i18n/en.ftl");
+    let content = fs::read_to_string(&path).expect("the Hub's English catalog");
+    let prefix = format!("{} = ", super::EEP_SENTENCE_V1_ID);
+    assert!(
+        content.lines().any(|line| line.starts_with(&prefix)),
+        "en.ftl must hold the `{prefix}` line"
+    );
+}
