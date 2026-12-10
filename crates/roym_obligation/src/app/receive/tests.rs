@@ -130,6 +130,30 @@ async fn a_version_signed_by_a_retired_key_is_refused_with_no_row() {
 }
 
 #[tokio::test]
+async fn a_version_signed_by_a_compromised_key_with_no_countersign_is_refused_with_no_row() {
+    let alice = person();
+    let bob = person();
+    let now = clock::now_secs();
+    let card = issue_to(&alice, &bob.master_did).await.envelope;
+    bob.host.set_anchor(
+        &alice.master_did,
+        Ok(WitAnchor {
+            entries: vec![RevokedKey {
+                key: alice.service_did.clone(),
+                revoked_at_secs: now - 120,
+                effective_from_secs: now - 60,
+                reason: RevocationReason::Compromised,
+            }],
+            signed_at_secs: now,
+        }),
+    );
+
+    let err = receive::receive(&bob.host, receive_input(&card)).await.unwrap_err();
+    assert_eq!(error_code(&err), "eep-invalid");
+    assert!(held_ids(&bob.host).is_empty());
+}
+
+#[tokio::test]
 async fn the_racing_loser_returns_the_stored_verdict_and_signs_nothing() {
     let alice = person();
     let bob = person();

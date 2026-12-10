@@ -3,10 +3,7 @@
 use syneroym_roym_core::{clock, testing::TestHost};
 
 use super::{self as limits, BUCKET_SECS, JUNK_LIMIT, SLOT_COUNT, SLOT_LIMIT};
-use crate::app::{
-    store::{COUNTERS, CounterRow, counter_key},
-    tests::stub_catalog,
-};
+use crate::app::store::COUNTERS;
 
 fn host() -> TestHost {
     let host = TestHost::default();
@@ -55,17 +52,19 @@ async fn two_callers_in_one_slot_share_the_sixty() {
 }
 
 #[tokio::test]
-async fn a_new_caller_is_accepted_after_every_slot_row_exists() {
+async fn ten_thousand_callers_keep_at_most_one_slot_row_each_and_a_new_one_is_accepted() {
     let host = host();
     let now = clock::now_secs();
-    let bucket = now / BUCKET_SECS;
-    for slot in 0..SLOT_COUNT {
-        host.set_storage_row(
-            COUNTERS,
-            &counter_key(&format!("slot:{slot}"), bucket),
-            &CounterRow { n: 1 },
-        );
+    for n in 0..10_000 {
+        let did = format!("did:key:zCaller{n}");
+        assert!(limits::take_slot(&host, &did, now).await.is_ok(), "caller {n}");
     }
+    let slot_rows = host
+        .stored_rows(COUNTERS)
+        .into_iter()
+        .filter(|(id, _)| id.starts_with("count:slot:"))
+        .count();
+    assert!(slot_rows <= SLOT_COUNT as usize, "{slot_rows} slot rows for {} slots", SLOT_COUNT);
     // Every row exists, but none is full, so a fresh caller in any slot is
     // still accepted.
     assert!(limits::take_slot(&host, "did:key:zNewCaller", now).await.is_ok());
@@ -102,5 +101,4 @@ async fn sends_to_one_target_are_capped_at_thirty_an_hour() {
     assert!(!limits::take_send(&host, "did:key:zIssuer", now).await.unwrap());
     // Another target has its own pace.
     assert!(limits::take_send(&host, "did:key:zOther", now).await.unwrap());
-    let _ = stub_catalog;
 }

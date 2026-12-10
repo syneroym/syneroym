@@ -6,8 +6,9 @@ use syneroym_roym_core::{backup::ImportInput, method::NoParams, testing::TestHos
 
 use crate::app::{
     backup::{self, SECTION_EEPS, SECTION_HELD, SECTION_META, SECTION_SETTINGS},
+    issue,
     store::{EEPS, RestoreRow, restore_key},
-    tests::{issue_to, person},
+    tests::{holder_did, issue_input, issue_to, person},
 };
 
 fn version_ids(host: &TestHost) -> Vec<String> {
@@ -54,6 +55,25 @@ async fn export_then_import_restores_the_rows_and_records_the_restore() {
     let backup_at = bundle.sections[SECTION_META][0]["export_started_at_secs"].as_u64().unwrap();
     assert_eq!(restore.backup_at_secs, backup_at);
     assert!(restore.restored_at_secs >= backup_at);
+}
+
+#[tokio::test]
+async fn issue_after_an_import_returns_the_restored_version_and_signs_nothing() {
+    let alice = person();
+    let holder = holder_did();
+    let card = issue_to(&alice, &holder).await.envelope;
+    let bundle = backup::export(&alice.host, NoParams {}).await.unwrap();
+    for id in version_ids(&alice.host) {
+        alice.host.remove_storage_row(EEPS, &id);
+    }
+    backup::import(&alice.host, ImportInput { bundle }).await.unwrap();
+
+    let before = alice.signs();
+    let mut input = issue_input(&holder);
+    input.found_card = Some(card.clone());
+    let out = issue::issue(&alice.host, input).await.unwrap();
+    assert_eq!(out.envelope, card, "the restored version is the answer");
+    assert_eq!(alice.signs(), before, "the restored row means nothing is signed");
 }
 
 #[tokio::test]
