@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    eep,
     extension::{self, ExtensionCheck, Registry},
     intent,
     lang::{LangTag, TranslationError, check_text, check_translation_langs},
@@ -90,6 +91,9 @@ pub enum ResourceKind {
     ServiceInSlot,
     GoodsOrService,
     Currency,
+    /// An earnest effort promise: a promise to accept a face value against
+    /// the issuer's own offerings later.
+    Eep,
 }
 
 /// Settlement behavior for a commitment.
@@ -98,6 +102,19 @@ pub enum ResourceKind {
 pub enum CommitmentKind {
     Fulfilment,
     Currency,
+    /// A promise to issue one EEP version 1 when the agreement forms.
+    EepIssue,
+    /// A promise to close or reinstate one EEP version the issuer already
+    /// signed.
+    EepReturn,
+}
+
+impl CommitmentKind {
+    /// Whether a commitment of this kind carries the `eep` field.
+    #[must_use]
+    pub const fn carries_eep(self) -> bool {
+        matches!(self, Self::EepIssue | Self::EepReturn)
+    }
 }
 
 /// Role of a party in a settlement record.
@@ -359,7 +376,9 @@ impl DealTerms {
 fn validate_commitment(c: &Commitment) -> Result<(), DealError> {
     extension::check_commitment_extension(extension::registry(), c)?;
     validate_commitment_values(c)?;
-    if c.eep.is_some() {
+    if c.kind.carries_eep() {
+        validate_eep_commitment(c)?;
+    } else if c.eep.is_some() {
         return Err(DealError::EepField);
     }
     if let Some(ref w) = c.window {
@@ -370,6 +389,34 @@ fn validate_commitment(c: &Commitment) -> Result<(), DealError> {
     }
     validate_local_text(&c.description, "description", MAX_COMMITMENT_DESCRIPTION_LEN)?;
     Ok(())
+}
+
+/// An EEP commitment names its terms only. Every field of another resource
+/// kind stays `null`, and the terms must meet the kind's own rules. A return
+/// has a table but no path from a quote yet.
+fn validate_eep_commitment(c: &Commitment) -> Result<(), DealError> {
+    let value = c.eep.as_ref().ok_or(DealError::EepField)?;
+    if c.extension.is_some()
+        || c.details.is_some()
+        || c.window.is_some()
+        || c.location.is_some()
+        || c.payee.is_some()
+        || c.payment_methods.is_some()
+        || c.tax_minor.is_some()
+        || c.fees_minor.is_some()
+    {
+        return Err(DealError::EepField);
+    }
+    match eep::parse_commitment_eep(c.kind, value).map_err(|_| DealError::EepField)? {
+        eep::CommitmentEep::Issue(terms) => {
+            eep::check_issue_terms(&terms, c.declared_value_minor).map_err(|_| DealError::EepField)
+        }
+        eep::CommitmentEep::Return(terms) => {
+            eep::check_return_terms(&terms, c.declared_value_minor)
+                .map_err(|_| DealError::EepField)?;
+            Err(DealError::CommitmentKindNotSupported("eep-return".to_string()))
+        }
+    }
 }
 
 fn validate_commitment_values(c: &Commitment) -> Result<(), DealError> {

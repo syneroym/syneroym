@@ -44,12 +44,10 @@ fn check_kind_pair(resource_kind: ResourceKind, kind: CommitmentKind) -> Result<
     match (resource_kind, kind) {
         (ResourceKind::ServiceInSlot, CommitmentKind::Fulfilment)
         | (ResourceKind::GoodsOrService, CommitmentKind::Fulfilment)
-        | (ResourceKind::Currency, CommitmentKind::Currency) => Ok(()),
-        (ResourceKind::ServiceInSlot, CommitmentKind::Currency)
-        | (ResourceKind::GoodsOrService, CommitmentKind::Currency)
-        | (ResourceKind::Currency, CommitmentKind::Fulfilment) => {
-            Err(DealError::KindMismatch(resource_kind, kind))
-        }
+        | (ResourceKind::Currency, CommitmentKind::Currency)
+        | (ResourceKind::Eep, CommitmentKind::EepIssue)
+        | (ResourceKind::Eep, CommitmentKind::EepReturn) => Ok(()),
+        _ => Err(DealError::KindMismatch(resource_kind, kind)),
     }
 }
 

@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use thiserror::Error;
 
 use crate::{
+    deal::CommitmentKind,
     envelope::Response,
     money,
     record::{self, RECORD_EEP, RECORD_EEP_ACKNOWLEDGEMENT, VerifiedRecord},
@@ -397,6 +398,107 @@ pub fn check_issued_version(env: &VerifiedRecord, expect: &IssueFacts) -> Result
     }
     if !life_is_inside(env.issued_at_secs, payload.expires_at_secs, expect.expires_in_secs) {
         return Err(EepError::LifeOutsideWindow);
+    }
+    Ok(())
+}
+
+/// What an `eep-issue` commitment promises. The life is counted from
+/// version 1's signing time, not named as a date: a quote can live up to 90
+/// days, so a date written here could already be past when the agreement
+/// forms.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EepIssueTerms {
+    pub face_value_minor: i64,
+    pub expires_in_secs: u64,
+    pub transferable: bool,
+}
+
+/// What an `eep-return` commitment names: the version it gives back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EepReturnTerms {
+    pub eep_id: String,
+    pub version: u32,
+    pub eep_record: String,
+    pub face_value_minor: i64,
+}
+
+/// The `eep` field of a commitment, in the shape its kind gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommitmentEep {
+    Issue(EepIssueTerms),
+    Return(EepReturnTerms),
+}
+
+/// Parses the `eep` field of a commitment of `kind`. The commitment's own
+/// `kind` picks the shape, so the field carries the terms alone and no
+/// second tag that could disagree with it.
+pub fn parse_commitment_eep(kind: CommitmentKind, value: &Value) -> Result<CommitmentEep, String> {
+    match kind {
+        CommitmentKind::EepIssue => serde_json::from_value(value.clone())
+            .map(CommitmentEep::Issue)
+            .map_err(|e| format!("eep-issue terms: {e}")),
+        CommitmentKind::EepReturn => serde_json::from_value(value.clone())
+            .map(CommitmentEep::Return)
+            .map_err(|e| format!("eep-return terms: {e}")),
+        CommitmentKind::Fulfilment | CommitmentKind::Currency => {
+            Err("this commitment kind carries no eep field".to_string())
+        }
+    }
+}
+
+/// The rules an `eep-issue` commitment must meet on every node: a face
+/// value from 1 to 10^15 that equals its declared value, and a life from 7
+/// days to 5 years.
+pub fn check_issue_terms(terms: &EepIssueTerms, declared_value_minor: i64) -> Result<(), String> {
+    check_terms_value(terms.face_value_minor, declared_value_minor)?;
+    check_issue_life(terms)
+}
+
+/// The rules an `eep-issue` commitment shows when its declared value is
+/// hidden: the face value range and the life. The equality with the
+/// declared value is checked wherever both are shown.
+pub fn check_issue_terms_shape(terms: &EepIssueTerms) -> Result<(), String> {
+    check_terms_range(terms.face_value_minor)?;
+    check_issue_life(terms)
+}
+
+fn check_issue_life(terms: &EepIssueTerms) -> Result<(), String> {
+    if !(MIN_EEP_LIFE_SECS..=MAX_EEP_LIFE_SECS).contains(&terms.expires_in_secs) {
+        return Err(format!(
+            "life {} is outside {MIN_EEP_LIFE_SECS}..={MAX_EEP_LIFE_SECS}",
+            terms.expires_in_secs
+        ));
+    }
+    Ok(())
+}
+
+/// The rules an `eep-return` commitment must meet: the version it names has
+/// a face value inside the range, and that value equals its declared value.
+pub fn check_return_terms(terms: &EepReturnTerms, declared_value_minor: i64) -> Result<(), String> {
+    check_terms_value(terms.face_value_minor, declared_value_minor)
+}
+
+/// The range alone, for a return whose declared value is hidden.
+pub fn check_return_terms_shape(terms: &EepReturnTerms) -> Result<(), String> {
+    check_terms_range(terms.face_value_minor)
+}
+
+fn check_terms_range(face_value_minor: i64) -> Result<(), String> {
+    if !(1..=MAX_FACE_VALUE_MINOR).contains(&face_value_minor) {
+        return Err(format!("face value {face_value_minor} is outside 1..={MAX_FACE_VALUE_MINOR}"));
+    }
+    Ok(())
+}
+
+fn check_terms_value(face_value_minor: i64, declared_value_minor: i64) -> Result<(), String> {
+    check_terms_range(face_value_minor)?;
+    if face_value_minor != declared_value_minor {
+        return Err(format!(
+            "face value {face_value_minor} does not equal the declared value \
+             {declared_value_minor}"
+        ));
     }
     Ok(())
 }

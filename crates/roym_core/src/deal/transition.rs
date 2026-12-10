@@ -18,9 +18,23 @@ pub enum CommitmentState {
     Claimed,
     Fulfilled,
     Acknowledged,
+    /// An `eep-issue` was settled by a version 1 that matches it.
+    Issued,
+    /// An `eep-return` was settled by the closing version.
+    Closed,
+    /// An `eep-return` was settled by a reinstated version.
+    Reinstated,
     EndedUnconfirmed,
     Failed,
     Cancelled,
+}
+
+/// What a version of the EEP did to its commitment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EepOutcome {
+    Issued,
+    Closed,
+    Reinstated,
 }
 
 /// Events that drive commitment transitions.
@@ -33,6 +47,8 @@ pub enum CommitmentEvent {
     Cancel,
     Failure,
     OtherFailed,
+    /// A version that matches the commitment reached its writer.
+    EepVersion(EepOutcome),
 }
 
 /// The result of applying an event to a commitment state.
@@ -49,6 +65,9 @@ pub fn is_final(state: CommitmentState) -> bool {
         state,
         CommitmentState::Fulfilled
             | CommitmentState::Acknowledged
+            | CommitmentState::Issued
+            | CommitmentState::Closed
+            | CommitmentState::Reinstated
             | CommitmentState::EndedUnconfirmed
             | CommitmentState::Failed
             | CommitmentState::Cancelled
@@ -68,6 +87,8 @@ pub fn step(kind: CommitmentKind, state: CommitmentState, event: CommitmentEvent
     match kind {
         CommitmentKind::Fulfilment => step_fulfilment(state, event),
         CommitmentKind::Currency => step_currency(state, event),
+        CommitmentKind::EepIssue => step_eep_issue(state, event),
+        CommitmentKind::EepReturn => step_eep_return(state, event),
     }
 }
 
@@ -88,9 +109,10 @@ fn step_fulfilment_final(event: CommitmentEvent) -> Step {
         | CommitmentEvent::ReceiverHalf
         | CommitmentEvent::Tick
         | CommitmentEvent::OtherFailed => Step::NoChange,
-        CommitmentEvent::Cancel | CommitmentEvent::Failure | CommitmentEvent::PaymentRequest => {
-            Step::Refused
-        }
+        CommitmentEvent::Cancel
+        | CommitmentEvent::Failure
+        | CommitmentEvent::PaymentRequest
+        | CommitmentEvent::EepVersion(_) => Step::Refused,
     }
 }
 
@@ -120,7 +142,7 @@ fn step_fulfilment_promised(event: CommitmentEvent) -> Step {
             reason: Some("other-commitment-failed"),
             claimed: None,
         },
-        CommitmentEvent::PaymentRequest => Step::Refused,
+        CommitmentEvent::PaymentRequest | CommitmentEvent::EepVersion(_) => Step::Refused,
     }
 }
 
@@ -133,9 +155,10 @@ fn step_fulfilment_claimed(event: CommitmentEvent) -> Step {
         CommitmentEvent::Tick => {
             Step::To { state: CommitmentState::EndedUnconfirmed, reason: None, claimed: Some(true) }
         }
-        CommitmentEvent::Cancel | CommitmentEvent::Failure | CommitmentEvent::PaymentRequest => {
-            Step::Refused
-        }
+        CommitmentEvent::Cancel
+        | CommitmentEvent::Failure
+        | CommitmentEvent::PaymentRequest
+        | CommitmentEvent::EepVersion(_) => Step::Refused,
     }
 }
 
@@ -158,7 +181,9 @@ fn step_currency_final(event: CommitmentEvent) -> Step {
         | CommitmentEvent::ReceiverHalf
         | CommitmentEvent::Tick
         | CommitmentEvent::OtherFailed => Step::NoChange,
-        CommitmentEvent::Cancel | CommitmentEvent::Failure => Step::Refused,
+        CommitmentEvent::Cancel | CommitmentEvent::Failure | CommitmentEvent::EepVersion(_) => {
+            Step::Refused
+        }
     }
 }
 
@@ -186,7 +211,7 @@ fn step_currency_promised(event: CommitmentEvent) -> Step {
             reason: Some("other-commitment-failed"),
             claimed: None,
         },
-        CommitmentEvent::Failure => Step::Refused,
+        CommitmentEvent::Failure | CommitmentEvent::EepVersion(_) => Step::Refused,
     }
 }
 
@@ -212,7 +237,7 @@ fn step_currency_payment_requested(event: CommitmentEvent) -> Step {
             reason: Some("other-commitment-failed"),
             claimed: None,
         },
-        CommitmentEvent::Failure => Step::Refused,
+        CommitmentEvent::Failure | CommitmentEvent::EepVersion(_) => Step::Refused,
     }
 }
 
@@ -227,6 +252,98 @@ fn step_currency_claimed(event: CommitmentEvent) -> Step {
         CommitmentEvent::Tick => {
             Step::To { state: CommitmentState::EndedUnconfirmed, reason: None, claimed: Some(true) }
         }
-        CommitmentEvent::Cancel | CommitmentEvent::Failure => Step::Refused,
+        CommitmentEvent::Cancel | CommitmentEvent::Failure | CommitmentEvent::EepVersion(_) => {
+            Step::Refused
+        }
+    }
+}
+
+/// One commitment kind's table, one small function per state, so the
+/// `match` reads as a table of contents.
+fn step_eep_issue(state: CommitmentState, event: CommitmentEvent) -> Step {
+    if is_final(state) {
+        return step_eep_final(event);
+    }
+    match state {
+        CommitmentState::Promised => step_eep_issue_promised(event),
+        _ => Step::Refused,
+    }
+}
+
+fn step_eep_issue_promised(event: CommitmentEvent) -> Step {
+    match event {
+        CommitmentEvent::EepVersion(EepOutcome::Issued) => {
+            Step::To { state: CommitmentState::Issued, reason: None, claimed: None }
+        }
+        CommitmentEvent::Tick => {
+            Step::To { state: CommitmentState::EndedUnconfirmed, reason: None, claimed: None }
+        }
+        CommitmentEvent::Cancel => {
+            Step::To { state: CommitmentState::Cancelled, reason: None, claimed: None }
+        }
+        CommitmentEvent::OtherFailed => Step::To {
+            state: CommitmentState::Cancelled,
+            reason: Some("other-commitment-failed"),
+            claimed: None,
+        },
+        CommitmentEvent::EepVersion(_)
+        | CommitmentEvent::GiverHalf
+        | CommitmentEvent::ReceiverHalf
+        | CommitmentEvent::PaymentRequest
+        | CommitmentEvent::Failure => Step::Refused,
+    }
+}
+
+fn step_eep_return(state: CommitmentState, event: CommitmentEvent) -> Step {
+    if is_final(state) {
+        return step_eep_final(event);
+    }
+    match state {
+        CommitmentState::Promised => step_eep_return_promised(event),
+        _ => Step::Refused,
+    }
+}
+
+fn step_eep_return_promised(event: CommitmentEvent) -> Step {
+    match event {
+        CommitmentEvent::EepVersion(EepOutcome::Closed) => {
+            Step::To { state: CommitmentState::Closed, reason: None, claimed: None }
+        }
+        CommitmentEvent::EepVersion(EepOutcome::Reinstated) => {
+            Step::To { state: CommitmentState::Reinstated, reason: None, claimed: None }
+        }
+        CommitmentEvent::Tick => {
+            Step::To { state: CommitmentState::EndedUnconfirmed, reason: None, claimed: None }
+        }
+        CommitmentEvent::Cancel => {
+            Step::To { state: CommitmentState::Cancelled, reason: None, claimed: None }
+        }
+        CommitmentEvent::Failure => {
+            Step::To { state: CommitmentState::Failed, reason: Some("eep-claimed"), claimed: None }
+        }
+        CommitmentEvent::OtherFailed => Step::To {
+            state: CommitmentState::Cancelled,
+            reason: Some("other-commitment-failed"),
+            claimed: None,
+        },
+        CommitmentEvent::EepVersion(_)
+        | CommitmentEvent::GiverHalf
+        | CommitmentEvent::ReceiverHalf
+        | CommitmentEvent::PaymentRequest => Step::Refused,
+    }
+}
+
+/// Both EEP kinds end the same way: a final commitment keeps the version as
+/// evidence, and every event that would move it is refused.
+fn step_eep_final(event: CommitmentEvent) -> Step {
+    match event {
+        CommitmentEvent::EepVersion(_) | CommitmentEvent::Tick | CommitmentEvent::OtherFailed => {
+            Step::NoChange
+        }
+        CommitmentEvent::GiverHalf
+        | CommitmentEvent::ReceiverHalf
+        | CommitmentEvent::PaymentRequest
+        | CommitmentEvent::Cancel
+        | CommitmentEvent::Failure => Step::Refused,
     }
 }

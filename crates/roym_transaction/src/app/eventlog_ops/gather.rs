@@ -53,7 +53,7 @@ pub(crate) async fn gather_and_derive<H: AppHost>(
         });
     }
 
-    let settling_items = load_settling_items(host, row).await?;
+    let settling_items = load_settling_items(host, row, &held_snapshots).await?;
     let settling_halves: Vec<SettlingHalf<'_>> = settling_items
         .iter()
         .map(|s| SettlingHalf {
@@ -110,6 +110,7 @@ async fn load_snapshots<H: AppHost>(
 async fn load_settling_items<H: AppHost>(
     host: &H,
     row: &AgreementRow,
+    snapshots: &[HeldSnapshot<'_>],
 ) -> Result<Vec<SettlingItem>, String> {
     let mut items = Vec::new();
     for comm in &row.terms.commitments {
@@ -127,6 +128,9 @@ async fn load_settling_items<H: AppHost>(
             CommitmentKind::Fulfilment => {
                 load_fulfilment_settling(host, row, comm, receiver_role).await?
             }
+            CommitmentKind::EepIssue | CommitmentKind::EepReturn => {
+                eep_settling(row, comm, progress, snapshots)
+            }
         };
 
         if let Some(item) = item {
@@ -134,6 +138,38 @@ async fn load_settling_items<H: AppHost>(
         }
     }
     Ok(items)
+}
+
+/// An EEP commitment settles on its version. The version's record ids are
+/// the ones the progress snapshot keeps in `halves`; the time is the first
+/// snapshot that shows the settled state, as for a failed commitment.
+fn eep_settling(
+    row: &AgreementRow,
+    comm: &Commitment,
+    progress: Option<&CommitmentProgress>,
+    snapshots: &[HeldSnapshot<'_>],
+) -> Option<SettlingItem> {
+    let progress = progress?;
+    if progress.halves.is_empty() {
+        return None;
+    }
+    let state = progress.state;
+    let settling_issued_at_secs = snapshots
+        .iter()
+        .filter(|snap| {
+            snap.commitments
+                .iter()
+                .any(|c| c.commitment_id == comm.commitment_id && c.state == state)
+        })
+        .min_by_key(|snap| snap.seq)
+        .map(|snap| snap.issued_at_secs)
+        .or(row.agreed_at_secs);
+    Some(SettlingItem {
+        commitment_id: comm.commitment_id.clone(),
+        records: progress.halves.clone(),
+        settling_issued_at_secs,
+        settlement_note: None,
+    })
 }
 
 async fn load_currency_settling<H: AppHost>(
