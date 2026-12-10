@@ -130,6 +130,8 @@ Change docs: roym-obligations, roym-value-exchange (VX-49), service-mailbox (Dev
 
 Change docs: roym-obligations, service-mailbox (Deviations).
 
+**E2b result (2026-12-10):** implemented in [PR #425](https://github.com/syneroym/syneroym/pull/425) on `feat/m08e-e2b-send-path-stored-time`. A guest can queue a tracked call (`enqueue-tracked`) with "deposit first" and "retry until", read its state, `receiver_mailbox` and kept deposit proofs (`queued-status`), and a call delivered from a mailbox tells the receiving service the mailbox and the stored time (`invocation.delivery`). Code review closed with 0 open. Components grew by at most +16 bytes, under the +40 KB limit. `mise run verify` passed on 2026-12-10 with all 16 gates (nextest 6,121 run, 6,121 passed, 6 skipped; doctests 2 passed; Playwright 17 passed); the doc-only close edits after it re-passed `check-change-docs` and `check-file-lengths`. Targeted tests: `syneroym-router` 594, `syneroym-async-queue` 111, `mailbox_tracked_e2e` 1, parity `dual_build_parity` 63. Details are in [status.md](status.md) and [slice-e2b-review.md](slice-e2b-review.md).
+
 ### E3 — The `obligation` service and issue (L)
 
 - W6 and W7. The `obligation` service, deployed `public`, with a mailbox when the operator gives one. `transaction` and `web` depend on it.
