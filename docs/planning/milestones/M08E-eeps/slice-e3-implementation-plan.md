@@ -1134,12 +1134,14 @@ and S10 writes the numbers into change.md:1055.
   receives one and is the quote author (it is the holder and the writer), and
   whose commitment has no ledger row:
   1. Read the commitment's state from the latest progress snapshot. A
-     commitment that is final there (`is_final`: `cancelled`,
-     `ended-unconfirmed`, and so on) never gets a version: create the ledger
-     row `eep-sent:<agreement>:<commitment_id>` with the value `ended`, sign
-     nothing, and stop (P18). The state is this node's own view of the
-     agreement; a cancel this node has not filed yet cannot stop the signing.
-     Only a commitment that still reads `promised` reaches step 2.
+     commitment that is final there never gets a new version. When it reads
+     `issued`, the version exists and was handled, so create the ledger row
+     `eep-sent:<agreement>:<commitment_id>` with the value `sent` and stop.
+     For every other final state (`cancelled`, `ended-unconfirmed`) create the
+     row with the value `ended` and stop. Either way, sign nothing (P18,
+     P19). The state is this node's own view of the agreement; a cancel this
+     node has not filed yet cannot stop the signing. Only a commitment that
+     still reads `promised` reaches step 2.
   2. Get the version. Issuer: its own `eep` card in the conversation when there
      is one, else `obligation.issue`. Holder-writer: the issuer's `eep` card in
      the conversation, which the filing arm stores before it applies anything.
@@ -1164,13 +1166,14 @@ and S10 writes the numbers into change.md:1055.
      value `sent` last, so later passes skip the agreement. The row ends the
      step, as the change doc's write order says (change.md:874, P5). On the
      holder it marks the card handled; nothing is sent from there.
-  A crash between steps 6 and 7 costs one more pass: the card send is
-  idempotent, `receive` returns the stored verdict, and applying
-  `EepVersion(Issued)` to a commitment that already reads `issued` is "no
-  change" in the table. A crash before step 6, including the gap between
-  `receive` and the apply in the filing arm, is repaired by the next pass
-  because the ledger row is written only in step 7 and the holder-writer is in
-  the pass's selection (P5). The value of the one ledger row is `sent`,
+  A crash between steps 6 and 7 costs nothing: the next pass finds the
+  commitment `issued` at step 1, writes the ledger row `sent` and stops, so
+  nothing is sent, received or applied a second time (P19). A crash before
+  step 6, including the gap between `receive` and the apply in the filing
+  arm, is repaired by the next pass because the ledger row is missing and the
+  commitment still reads `promised`; the card send is idempotent, `receive`
+  returns the stored verdict, and applying `EepVersion(Issued)` twice is "no
+  change" in the table (P5). The value of the one ledger row is `sent`,
   `ended` or `refused`; all three make later passes skip the commitment, and
   none of them is deleted. An agreement with no `eep-issue` this node gives or
   receives as the writer costs one ledger read.
@@ -1481,7 +1484,7 @@ status.md and task.md.
 | B2 | `eep_issue_table_covers_every_state_and_event`, `eep_return_table_covers_every_state_and_event`; old tables refuse `EepVersion`; progress applies `EepVersion` and closes when all final | `deal/transition/tests.rs`, `progress/tests.rs` | OB-16, AG-6 |
 | B3 | Card table has `eep` and matches `registry.ts` | `card.rs` tests | OB-36 |
 | B4 | `quote.set` and `agreement.accept` refuse with `no-active-offering` and `currency-not-offered` and sign nothing; pass with an offering | `roym_transaction/src/app/tests/eep_issue.rs` | OB-12, OB-13 |
-| B5 | Issue pass: issuer writer and issuer counterparty; the holder-writer (whose card is filed and not dispatched again) is repaired by the pass; repeat passes send one card; the writer moves to `issued` only on a matching version; a mismatching card is kept and moves nothing; a commitment that ends (`cancelled`, `ended-unconfirmed`) before a version exists writes the `ended` row, signs nothing and is not selected again; a card `receive` refuses writes the `refused` row and is not read again; a crash on either writer between the apply and the ledger row, and between `receive` and the apply, is repaired by the next pass (`TestHost::crash_on_write`); a pass that finds no version yet writes no ledger row; an `eep` card that arrives before the countersigned half is deferred, then filed | `eep_issue.rs` | OB-14 |
+| B5 | Issue pass: issuer writer and issuer counterparty; the holder-writer (whose card is filed and not dispatched again) is repaired by the pass; repeat passes send one card; the writer moves to `issued` only on a matching version; a mismatching card is kept and moves nothing; a commitment that ends (`cancelled`, `ended-unconfirmed`) before a version exists writes the `ended` row, signs nothing and is not selected again; a card `receive` refuses writes the `refused` row and is not read again; a crash on either writer between the apply and the ledger row is repaired by the next pass, which finds `issued` and writes `sent` without a second send or `receive`, and one between `receive` and the apply by the next pass too (`TestHost::crash_on_write`); a pass that finds no version yet writes no ledger row; an `eep` card that arrives before the countersigned half is deferred, then filed | `eep_issue.rs` | OB-14 |
 | B6 | After a restore of `transaction` and `obligation` from an old backup, the pass finds the own card and `obligation` signs nothing new | `eep_issue.rs` | OB-22 |
 | B8 | Hub: card renders sentence, value, expiry, "not transferable"; quote form row and terms; receiver sees "offering rule not checked"; wallet lists, states, warning, revocation label; Hindi blocks | `cards/templates/templates.test.ts`, `quote_form/quote_form.test.ts`, `screens/wallet.test.ts`, `i18n/hindi-screens.test.ts` | OB-7, OB-36, OB-38, OB-69, OB-71 |
 | B9 | Parity: a deal with an `eep-issue` forms and issues in both builds | `dual_build_parity/eep_issue.rs` | OB-14 |
