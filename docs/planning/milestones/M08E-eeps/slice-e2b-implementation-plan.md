@@ -5,13 +5,10 @@ this plan, and the project owner, who answers the questions in section 2.1. You
 do not have the planning conversation. This plan is meant to stand alone.*
 
 **Status: plan written 2026-12-09 by Claude Opus 5.5 (Claude Code). Plan review
-round 1 by Claude Sonnet 5.5 on 2026-12-09; plan fixes applied by DeepSeek V4.1
-Flash on 2026-12-09. The owner accepted every recommendation of section 2.1 on
-2026-12-09: Q1 (a), Q2 (a), Q3 (a), Q4 (a), Q5 (a). The owner then accepted the
-reviewer view on Q1 to Q5 with the conditions recorded under each question.
-Plan review round 2 by Claude Sonnet 5.5 on 2026-12-09 found P12 and P13; plan
-fixes applied by DeepSeek V4.1 Flash on 2026-12-09. Waiting for plan review
-round 3.**
+rounds 1 to 3 by Claude Sonnet 5.5 on 2026-12-09; every finding (P1 to P13) is
+closed in the plan by DeepSeek V4.1 Flash. The owner accepted every
+recommendation of section 2.1 on 2026-12-09: Q1 (a), Q2 (a), Q3 (a), Q4 (a),
+Q5 (a), with the conditions recorded under each question.**
 
 **Base.** Every link was checked on `feat/m08e-e2b-send-path-stored-time` at
 `8c436f63`. That is `main` at `3fe3ee05` (the merge of E2a,
