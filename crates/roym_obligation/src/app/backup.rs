@@ -94,6 +94,12 @@ pub(crate) async fn import<H: AppHost>(
         .and_then(|value| serde_json::from_value(value.clone()).ok())
         .ok_or_else(|| Response::invalid_params("backup-meta-missing"))?;
 
+    // A fresh node has no collections yet; a restore is often the first
+    // write on it.
+    ensure_eeps(host).await.map_err(Response::internal_error)?;
+    ensure_held(host).await.map_err(Response::internal_error)?;
+    ensure_settings(host).await.map_err(Response::internal_error)?;
+
     let mut imported = BTreeMap::new();
     for (section, collection) in
         [(SECTION_EEPS, EEPS), (SECTION_HELD, HELD), (SECTION_SETTINGS, SETTINGS)]
