@@ -77,6 +77,8 @@ pub(crate) struct CountingMailbox {
     fail_token_register: Mutex<Option<(i32, Option<Value>)>>,
     /// Answers every `deposit` with an unsigned `stored` receipt.
     strip_stored_proof: Mutex<bool>,
+    /// Corrupts the signature of every receipt in a `status` answer.
+    corrupt_status_signature: Mutex<bool>,
 }
 
 /// The two ends of a held call.
@@ -101,6 +103,7 @@ impl CountingMailbox {
             register_tokens: Mutex::new(Vec::new()),
             fail_token_register: Mutex::new(None),
             strip_stored_proof: Mutex::new(false),
+            corrupt_status_signature: Mutex::new(false),
         }
     }
 
@@ -171,6 +174,17 @@ impl CountingMailbox {
         {
             answer.remove("proof");
         }
+        if *self.corrupt_status_signature.lock().unwrap()
+            && method == "status"
+            && let Some(receipts) = payload["receipts"].as_array_mut()
+        {
+            for entry in receipts {
+                if let Some(signature) = entry["receipt"]["proof"]["signature"].as_str() {
+                    let _ = signature;
+                    entry["receipt"]["proof"]["signature"] = Value::String("A".repeat(64));
+                }
+            }
+        }
     }
 
     fn failure_of(&self, method: &str) -> Option<i32> {
@@ -181,6 +195,10 @@ impl CountingMailbox {
 impl CountingMailbox {
     pub(crate) fn refuse_deposits_with(&self, code: i32) {
         *self.refuse_deposits.lock().unwrap() = Some(code);
+    }
+
+    pub(crate) fn corrupt_status_signature(&self) {
+        *self.corrupt_status_signature.lock().unwrap() = true;
     }
 
     pub(crate) fn strip_stored_proof(&self) {

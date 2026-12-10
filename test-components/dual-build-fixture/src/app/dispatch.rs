@@ -547,13 +547,39 @@ pub(super) async fn dispatch<H: AppHost>(
             };
             Ok(arm)
         }
-        Request::Delivery => Ok(match AppInvocation::delivery(host).await {
-            Some(delivery) => json!({
-                "mailbox": delivery.mailbox,
-                "stored_at_secs": delivery.stored_at_secs,
-            }),
-            None => json!({ "delivery": null }),
-        }),
+        Request::Delivery => {
+            let answer = match AppInvocation::delivery(host).await {
+                Some(delivery) => json!({
+                    "mailbox": delivery.mailbox,
+                    "stored_at_secs": delivery.stored_at_secs,
+                }),
+                None => json!({ "delivery": null }),
+            };
+            ensure_collection(host, DELIVERY_LOG).await?;
+            host.put(
+                DELIVERY_LOG.into(),
+                RecordWriteValue {
+                    id: "last".to_string(),
+                    payload: answer.to_string().into_bytes(),
+                },
+            )
+            .await
+            .map_err(fmt_err)?;
+            Ok(answer)
+        }
+        Request::ReadDelivery => {
+            ensure_collection(host, DELIVERY_LOG).await?;
+            let found = AppDataLayer::get(host, DELIVERY_LOG.into(), "last".to_string())
+                .await
+                .map_err(fmt_err)?;
+            Ok(match found {
+                Some(record) => json!({
+                    "delivery": serde_json::from_slice::<serde_json::Value>(&record.payload)
+                        .unwrap_or_default(),
+                }),
+                None => json!({ "delivery": null }),
+            })
+        }
         Request::TrackedEnqueue {
             name,
             interface,

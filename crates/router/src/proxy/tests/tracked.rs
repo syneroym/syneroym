@@ -385,6 +385,43 @@ async fn a_replayed_dead_letter_reads_pending_again() {
 }
 
 #[tokio::test]
+async fn replaying_an_untracked_dead_letter_creates_no_status_row() {
+    let node = outbox_sender_node_without_mailbox(2).await;
+    let mut call = call_for(&node, "plain", false);
+    call.tracked = false;
+    node.router.enqueue(call).await.unwrap();
+    for _ in 0..4 {
+        node.router.drain_outboxes_once().await;
+        time::sleep(Duration::from_millis(20)).await;
+    }
+    let letters = dead_letters(&node).await;
+    assert_eq!(letters.len(), 1);
+
+    node.outbox.as_ref().unwrap().replay_dead_letter(SENDER, letters[0].id as u64).await.unwrap();
+
+    assert!(
+        read_status(&node, "plain").await.is_none(),
+        "a plain enqueue keeps no status row even after a replay"
+    );
+}
+
+#[tokio::test]
+async fn a_signed_rejection_that_does_not_verify_keeps_no_final_receipt() {
+    let node = outbox_sender_node_with_address(3).await;
+    tracked_call(&node, "k1", true).await;
+    node.receiver_rejects_as_not_eligible().await;
+    node.mailbox.corrupt_status_signature();
+    make_parked_rows_due(&node).await;
+
+    node.router.drain_outboxes_once().await;
+
+    let status = read_status(&node, "k1").await.unwrap();
+    assert_eq!(status.state, QueuedState::Pending, "a bad signature retries");
+    let proof = proof_of(&status);
+    assert!(proof.final_receipt.is_none(), "a receipt that does not verify never joins the proof");
+}
+
+#[tokio::test]
 async fn a_tracked_row_past_the_row_age_reads_given_up() {
     let node = outbox_sender_node_without_mailbox(3).await;
     node.router.enqueue(call_for(&node, "k1", false)).await.unwrap();

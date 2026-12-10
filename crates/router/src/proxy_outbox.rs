@@ -559,15 +559,22 @@ impl ProxyOutbox {
         };
         let now = now_ms();
         task::spawn_blocking(move || -> anyhow::Result<()> {
-            let key = queue
+            let letter = queue
                 .dead_letters()?
                 .into_iter()
                 .find(|letter| letter.id == id as i64)
-                .map(|letter| letter.queue_key)
                 .ok_or_else(|| anyhow::anyhow!("no dead letter with id {id}"))?;
+            let tracked = serde_json::from_slice::<QueuedCall>(&letter.payload)
+                .map(|call| call.tracked)
+                .unwrap_or(false);
             queue.replay(id as i64, now)?;
-            if !queue.transaction(|tx, _| queued_status::start(tx, &key, now))? {
-                warn!(idempotency_key = %key, "no room to restart a replayed call's status row");
+            if tracked
+                && !queue.transaction(|tx, _| queued_status::start(tx, &letter.queue_key, now))?
+            {
+                warn!(
+                    idempotency_key = %letter.queue_key,
+                    "no room to restart a replayed call's status row"
+                );
             }
             Ok(())
         })
