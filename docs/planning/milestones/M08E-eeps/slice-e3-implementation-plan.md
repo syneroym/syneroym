@@ -515,7 +515,7 @@ closes):
 
 | Row | Part | Where | Tests |
 | --- | --- | --- | --- |
-| OB-4 | The service test: `obligation` reads both masters' anchors; an unreadable anchor gives `unknown`, and `eep.get` shows "revocation not checked" | E3a; the Hub label in E3b | A9 |
+| OB-4 | The service test: `obligation` reads both masters' anchors; an unreadable anchor gives `unknown`, and `eep.get` shows "revocation not checked". When the fresh check finds a revoked signing key, `eep.get` answers `revocation: revoked` with `revocation_reason`, so E3b's Hub shows the reason beside "revocation not checked" instead of a raw word | E3a; the Hub labels in E3b (both "revocation not checked" and the revoked reason) | A9 |
 | OB-7 | Exact fields, no unknown field, no free text; the Hub shows the sentence of the record version | record: E3a; Hub: E3b | A3, B8 |
 | OB-8 | Derived id; issuing twice signs nothing new | E3a | A3, A5 |
 | OB-9 | Unique insert on `(eep_id, version)`; the loser's signed record is never sent | E3a | A5 |

@@ -1522,6 +1522,7 @@ Different from the design (E3a):
 - **A wire error is a successful answer on the wire.** `dual_build::handle_invoke` puts the JSON-RPC error inside `Ok(String)`, so a sender's outbox records a refused call as `delivered` and nobody retries it. The drive paces its own sends and looks the named row up before it counts a call as junk; the general fix is a backlog row for E4b, where demands make it matter.
 - **A repeated import of the same backup makes no second `restore:` row**, so a re-import cannot widen E4b's catch-up window.
 - **The issuer stores received acknowledgements as `ackin:` rows in `eeps`.** The design names no issuer-side row for them.
+- **`eep.get` checks the latest version again, and answers `revoked` when that check fails.** It reads the anchors now, as this design asks of `eep.get`, so a later revocation shows up. A failure answers `revocation: revoked` with `revocation_reason`, not an error, so the wallet still shows the EEP and the reason. `eep.list` keeps the status stored when the version was admitted. The Hub shows the reason beside "revocation not checked" (E3b).
 - **`can-issue` reads a new local `catalog` method, `intent.offered-currencies`.** One call answers both refusal codes.
 - **The junk counter is built in E3a** for `acknowledge` and `deliver`; OB-42's own test for demands stays E4b's.
 - **The node salt is two host salts (32 bytes) from `fresh_salts(2)`**, because a guest has no other secure random source.
