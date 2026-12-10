@@ -4,8 +4,9 @@
 this plan, and the project owner, who answers the questions in section 2.1. You
 do not have the planning conversation. This plan is meant to stand alone.*
 
-**Status: plan written 2026-12-10 by Claude Opus 5.5 (Claude Code). Not
-reviewed. The owner has not answered section 2.1 yet.**
+**Status: plan fixed after review round 1, 2026-12-10. The owner answered
+section 2.1 on 2026-12-10 (Q1 to Q6). Every finding of
+[slice-e3-review.md](slice-e3-review.md) is closed in this plan.**
 
 **Base.** Every link was checked on `feat/m08e-e3-obligation-issue` at
 `e1dd5fc5`, which is `main` after the merge of E2b
@@ -188,6 +189,11 @@ are per PR (task.md section 1: Hindi catalog +1 KB per PR), and E3b's Hindi
 strings are the largest Hub addition of the milestone, so E3b should carry
 nothing else.
 
+**Owner answer: (a), 2026-12-10.** Split E3 into E3a and E3b as above. E3a is
+[PR #426](https://github.com/syneroym/syneroym/pull/426) on this branch; E3b
+gets its own branch, cut from `main` after E3a merges. S0 replaces the E3
+bullet of task.md section 3 with two bullets and adds the second status.md row.
+
 #### Q2. Where the obligation address comes from
 
 Every EEP version carries `issuer_address`, the service id (member master DID)
@@ -221,6 +227,13 @@ wrong address sends every holder's acknowledgement and demand to the wrong
 service for the life of the EEP. (c) works only for `roymctl` deploys. (a) is
 also what E4b needs for `reply_to` on demands and split requests.
 
+**Owner answer: (a), 2026-12-10.** A new `service-id` function in the
+`syneroym:invocation` interface. The owner noted that P6 is true whichever
+option is chosen: a restore gives the installation new service addresses, so
+the old `issuer_address` in every version signed before it stops reaching the
+issuer. That is a fact about restores, not about this choice (section 2.2,
+point 13, and a backlog row in section 8).
+
 #### Q3. The keyed hash for the per-caller slot
 
 The slot is "the first 2 bytes of HMAC-SHA256(node salt, caller DID) modulo
@@ -242,6 +255,9 @@ Options:
 review for no gain. (c) is probably safe for a slot choice with a secret prefix
 of fixed length, but it departs from the design for no saving, and a reviewer
 would have to argue why.
+
+**Owner answer: (a), 2026-12-10.** `hmac` joins the allowed list of
+`check_roym_deps` for `roym_*` crates, and only `roym_obligation` uses it.
 
 #### Q4. Which record types E3 adds
 
@@ -265,6 +281,10 @@ rules). The `cause` variants that need E4 (`returned`, `reinstated`, `split`,
 them all and E3's checks refuse the ones it does not build (D-E3-4). task.md and
 the Tasks list are updated together in S0 when the owner answers.
 
+**Owner answer: (a), 2026-12-10.** E3a adds `eep` and `eep-acknowledgement`;
+E4b adds the other four with the code that signs and checks them. S0 changes
+task.md's W6 to say which record types E3 adds.
+
 #### Q5. The life of an EEP when the host stamps the signing time
 
 The design says version 1 matches its commitment only when
@@ -285,8 +305,10 @@ Options:
   expires_at_secs - issued_at_secs <= expires_in_secs`, with
   `MAX_ISSUE_CLOCK_GAP_SECS = 60`. The issuer writes
   `expires_at_secs = now + expires_in_secs` from its clock, signs, and checks
-  the stored version against the same rule before it stores it; a version
-  outside it is dropped unsent, and the next sync tries again.
+  the stored version against the same rule before it stores it; when the first
+  stamp is outside the window, it signs once more with
+  `expires_at_secs = first.issued_at_secs + expires_in_secs`, and a version
+  still outside it is dropped unsent, and the next sync tries again.
 - **(b)** `RecordDraft` gains an optional `issued_at_secs`; the host refuses a
   draft whose time is more than the verifier skew from its clock, and uses it.
   A change to the `signing` WIT, `signed_record` and both hosts.
@@ -297,6 +319,16 @@ the life by at most 60 seconds of a life of at least 7 days. (b) is a platform
 change for one rule, and (c) lets a buggy or hostile issuer write any expiry.
 The same rule then covers a reinstatement's moved expiry in E4a. The change doc
 records it as a Deviation (section 2.3).
+
+**Owner answer: (a), 2026-12-10, only with the fix of P1.** Option (a) as first
+written could never pass in the parity harness: the harness pins the host
+signing clock at `wall_now + 240`
+([helpers.rs:776](../../../../crates/roym_web/tests/dual_build_parity/helpers.rs#L776),
+[:935](../../../../crates/roym_web/tests/dual_build_parity/helpers.rs#L935)), and
+the guest writes `expires_at_secs` from its own wall clock, so the first stamp
+is 240 s short. D-E3-8 therefore signs again when the first stamp is outside
+the window, as option (a) now says. The rule that a holder enforces is
+unchanged.
 
 #### Q6. Demo story 80 and the mailbox
 
@@ -316,6 +348,10 @@ Options:
 warning is part of what E3 builds (OB-69, wallet part). A mailbox node in the
 demo is real work (a third node or an open mailbox role on S1), and only E4b's
 step needs it.
+
+**Owner answer: (a), 2026-12-10.** No mailbox in the demo. The story must wait
+for the warning to appear, about 3 minutes, because two drive runs and one
+outbox attempt stand between the issue and the warning (P13, D-E3-15).
 
 ### 2.2 Points found while reading
 
@@ -414,6 +450,16 @@ step needs it.
 12. **"Hub UI 28 passed" in status.md is not a real count.** The `hub-ui` gate
     runs 1,036 tests in 102 files (`target/gates/hub-ui.log`). E3's status
     lines quote the numbers from the log.
+13. **A restore gives the installation new service addresses (P6).** The
+    restore notice says it: "this installation has new addresses"
+    ([backup.rs:27-31](../../../../apps/roymctl/src/commands/roym/backup.rs#L27)).
+    So every EEP version signed before a restore names the old
+    `issuer_address`, and the holder's acknowledgements, demands (E4b) and
+    catch-up go to a dead address until the issuer signs a new version of that
+    EEP, which it may never do. The design's catch-up assumes holders can
+    still reach the issuer (change.md:811). E3 needs no code change: the
+    version record is correct, and the address is a fact of the node. It is an
+    input to E4b's catch-up, and a backlog row in section 8.
 
 ### 2.3 Deviations the implementer writes
 
@@ -423,11 +469,27 @@ under "Different from the design (E3)", each where it is built:
 - (Q1 (a)) E3 is two slices, E3a and E3b, and why. task.md and the Tasks list
   name the same OB rows (S0).
 - (Q2 (a)) The obligation address comes from a new `invocation.service-id`.
-- (Q3) The slot hash uses the `hmac` crate (or the chosen option).
+- (Q3 (a)) The slot hash uses the `hmac` crate, and `hmac` is on the
+  `roym_*` allowlist of `check_roym_deps`.
 - (Q4 (a)) E3 adds two record types; the other four come with E4b.
 - (Q5 (a)) The life rule allows the issuer's clock 60 seconds: OB-14's text
   and "What matches means" (change.md:388) change in place, with "(Changed in
-  E3)".
+  E3)". The issuer may sign a version twice to land inside that window
+  (D-E3-8); the holder's check is the same.
+- (P3) A wire call that answers an error is a successful answer on the wire.
+  `dual_build::handle_invoke` puts the JSON-RPC error inside `Ok(String)`
+  ([dual_build.rs:13-30](../../../../crates/roym_core/src/dual_build.rs#L13)),
+  so the sender's outbox records it `delivered` and no one retries it. The
+  design's "the sender retries later" (change.md:1056) holds only for a
+  transport fault. E3 does what it can on its own side (D-E3-7, D-E3-9's
+  pacing); demands are where it matters, so the backlog row targets E4b
+  (section 8).
+- (P10) A repeated `obligation.import` of the same backup makes no second
+  `restore:` row, so a re-import cannot widen E4b's catch-up window
+  (D-E3-16).
+- (P14) OB-38 is a Hub test on the receiving node in E3, not a service test:
+  the quote card is what shows "offering rule not checked". T7 writes that
+  into OB-38's Test cell.
 - (D-E3-5) The issuer stores received acknowledgements as `ackin:` rows in
   `eeps`; the doc names no issuer-side row.
 - (D-E3-6) `can-issue` reads a new local `catalog` method,
@@ -467,7 +529,7 @@ closes):
 | OB-31 | Exactly five wire methods, verified callers only; every other method `-32013` | E3a | A8, A12 |
 | OB-36 | The `eep` card in the card table; the Hub renders it | E3b | B3, B8 |
 | OB-37 | The validator's EEP value and life rules | E3b | B1 |
-| OB-38 | The receiving node shows the offering rule "not checked" | E3b | B8 |
+| OB-38 | The receiving node shows the offering rule "not checked" | E3b; the Hub, on the receiving node (P14) | B8 |
 | OB-43 | `deliver` stores only an answer to a request this node sent or an extension of a held chain | E3a | A8 |
 | OB-48 | No wire request string over 48 KiB; the measured size is written into the doc | E3a | A11 |
 | OB-51 | The service test: the drive copies each new proof into its own rows | E3a | A7 |
@@ -480,7 +542,13 @@ closes):
 | OB-71 | `transferable` from the commitment into version 1; the version rule; the Hub default and "not transferable" | record E3a; commitment and Hub E3b | A3, B1, B8 |
 
 The OB rows E3 does not meet stay with E4a, E4b and E4c as task.md says. OB-42's
-node-wide junk counter is built in E3a (D-E3-7), but its test row stays E4b's.
+node-wide junk counter is built in E3a (D-E3-7), but its test row stays E4b's:
+E3a's share is that an honest call is never refused by that counter (A8).
+
+Two rules outside the wire table also guard E3a: the Hub routes only the
+`obligation` methods a person may call (P2, D-E3-1, a router test in S4), and
+`eep.list` shows the revocation status stored with the row, so opening the
+wallet reads no anchor (P15, S8).
 
 **roym-value-exchange:** VX-13 (OB-12), VX-14 (OB-13), VX-21 (OB-10), VX-50
 (OB-7). Their Test cells name the OB rows' files at close.
@@ -520,7 +588,7 @@ Every wire or behaviour change is listed here. Everything else stays the same.
 | New WIT function `syneroym:invocation/invocation.service-id` (Q2 (a)) | guests | E3a |
 | New local `catalog` method `intent.offered-currencies` | `obligation` | E3a |
 | `roymctl roym enrol-signing`, `roymctl roym backup` and the Hub's enrolment and backup screens include `obligation` | the person | E3a |
-| The Hub routes `obligation.*`, `eep.*` to `obligation` | the Hub | E3a |
+| The Hub routes `obligation.ping`, `.signing-status`, `.install-signing-certificate`, `.export`, `.import` and `eep.*` to `obligation`; the four local methods route nowhere | the Hub | E3a |
 | `ResourceKind` gains `eep`; `CommitmentKind` gains `eep-issue` and `eep-return`; `CommitmentState` gains `issued`, `closed`, `reinstated` | every node that reads deals | E3b |
 | `quote.set` and `verify_quote` accept `eep-issue` with a typed `eep` field; they refuse `eep-return` with `commitment-kind-not-supported` until E4a | quote authors, receivers | E3b |
 | `quote.set` and `agreement.accept` refuse with `no-active-offering` or `currency-not-offered` when this node gives an `eep-issue` it cannot give | the person | E3b |
@@ -548,11 +616,21 @@ U = not guarded, S4's grep checks it):
   "syneroym-roym:obligation/api@0.1.0" }`; `ALL: [Service; 8]` in manifest
   order (after `directory`); `SIBLINGS: [Service; 7]` and its doc comment.
   [router.rs:24-64](../../../../crates/roym_core/src/router.rs#L24): `ROUTES`
-  rows `("obligation.", OBLIGATION, MethodAuth::Owner)` and
-  `("eep.", OBLIGATION, MethodAuth::Owner)` (E4 adds `demand.`, `split.`,
-  `holdings.`, `limit.`, `eeplog.` prefixes with their methods). The test at
+  rows for the exact names a person may call through the Hub:
+  `("obligation.ping", …)`, `("obligation.signing-status", …)`,
+  `("obligation.install-signing-certificate", …)`, `("obligation.export", …)`
+  and `("obligation.import", …)`, plus `("eep.", OBLIGATION,
+  MethodAuth::Owner)` for `eep.get`, `eep.list` and `eep.verify`. **No
+  `"obligation."` prefix row**: `route` matches the first prefix, so a prefix
+  row would make `obligation.issue`, `.receive`, `.can-issue` and `.drive`
+  reachable from a Hub session, and a local dispatch path is admitted
+  (`admit::admit` returns `Caller::Internal` for it). `issue` would then sign
+  a binding EEP on a script's word. (P2. E4 adds `demand.`, `split.`,
+  `holdings.`, `limit.`, `eeplog.` prefixes with their methods, which are
+  person methods.) The test at
   [router.rs:290-295](../../../../crates/roym_core/src/router.rs#L290) (U)
-  gains `"obligation"`.
+  gains `"obligation"`, and a new test asserts that `obligation.issue`,
+  `.receive`, `.can-issue` and `.drive` are not routable (S4).
   [method.rs:26-36](../../../../crates/roym_core/src/method.rs#L26): `pub mod
   obligation;` for the shared input and output types.
 - **Manifest** [roym.toml](../../../../crates/roym_core/app/roym.toml):
@@ -592,15 +670,21 @@ U = not guarded, S4's grep checks it):
 - **Hub.** [enrolment.ts:7-14](../../../../crates/roym_web/ui/src/session/enrolment.ts#L7)
   (G); [backup.ts:6-45](../../../../crates/roym_web/ui/src/screens/backup.ts#L6)
   (G), `backup.test.ts:24-41, :63-76` (U), the label `backup-bundle-obligation`
-  in `en.ftl:304-309` and `hi.ftl:293-298` (U); the Playwright count in
-  `tests/e2e/tests/roym-hub.spec.ts:357-363` (U, 6 → 7).
+  in `en.ftl:304-309` and `hi.ftl:293-298` (U); the Playwright test title
+  and count in
+  [roym-hub.spec.ts:357-363](../../../../crates/substrate/tests/e2e/tests/roym-hub.spec.ts#L357)
+  (U): the title says "shows the six service bundles" and must say seven, and
+  the count goes from 6 to 7 (P11).
 - **E2e harnesses.** `node-boot.ts:32-40` `ROYM_SERVICES` (G);
   `tests/common/roym.rs:38-39` `SIGNING_SERVICES` (G);
   `roym_restore_e2e.rs:31-36` (G) and `:64` (U); `roym_trust_e2e.rs:346-347`
   (G).
-- **Comments** that say six or seven: `.config/nextest.toml:36`,
+- **Comments and titles** that say six or seven: `.config/nextest.toml:36`,
   `.github/actions/ci-build-and-test/action.yml:32`, `node-boot.ts:66`,
-  `fixtures.rs:479`, `runtime/router.rs:172`, `config.sample.toml:296`.
+  `fixtures.rs:479`, `runtime/router.rs:172`, `config.sample.toml:296`, and
+  the comment "The six services" above the router test at
+  [router.rs:290](../../../../crates/roym_core/src/router.rs#L290) (P11). Each
+  becomes seven. S4's grep checks the count words too (section 7.2).
 
 ### D-E3-2. The manifest entry
 
@@ -756,11 +840,11 @@ All of `obligation`'s rows, by collection. Row ids use `:` as in the doc.
 
 | Collection | Row | Fields | Written by |
 | --- | --- | --- | --- |
-| `eeps` | `ver:<eep_id>:<version>` | `envelope`, `eep_id`, `version`, `holder_did`, `status`, `expires_at_secs`, `issued_at_secs` (indexed: `eep_id`, `holder_did`) | `issue` (fence) |
+| `eeps` | `ver:<eep_id>:<version>` | `envelope`, `eep_id`, `version`, `holder_did`, `status`, `expires_at_secs`, `issued_at_secs`, `revocation` (`good` or `unknown`, from the verification that admitted the version) (indexed: `eep_id`, `holder_did`) | `issue` (fence) |
 | `eeps` | `ackin:<acked record_id>` | `ack_envelope`, `eep_id`, `version`, `received_at_secs` | `acknowledge` (fence: a repeat is a no-op) |
 | `eeps` | `restore:<n>` | `backup_at_secs`, `restored_at_secs` | `import` (fence on the next `n`) |
-| `held` | `held:<eep_id>:<version>` | `envelope`, `eep_id`, `version`, `issuer_did`, `issuer_address`, `status`, `expires_at_secs` | `receive`, `deliver` (fence) |
-| `held` | `ack:<acked record_id>` | `ack_envelope`, `idempotency_key`, `state`, `receiver_mailbox`, `proofs: [string]` | `receive` (fence), the drive (updates) |
+| `held` | `held:<eep_id>:<version>` | `envelope`, `eep_id`, `version`, `issuer_did`, `issuer_address`, `status`, `expires_at_secs`, `revocation` | `receive`, `deliver` (fence) |
+| `held` | `ack:<acked record_id>` | `ack_envelope`, `idempotency_key`, `state`, `receiver_mailbox`, `last_read_at_secs`, `proofs: [string]` | `receive` (fence), the drive (updates) |
 | `held` | `out:<idempotency_key>` | `target`, `method`, `request`, `retry_until_secs`, `deposit_first` | in the same `create` as the record it sends |
 | `held` | `sent:<idempotency_key>` | `sent_at_secs` | the drive, after `enqueue-tracked` accepted |
 | `held` | `mailbox_of:<issuer_did>` | `value` (`none` or a mailbox DID), `read_at_secs` | the drive (overwritten) |
@@ -809,8 +893,18 @@ The `catalog` method count in the method contract changes by one.
 - **Slot.** `slot = u16::from_be_bytes(hmac_sha256(salt, did)[0..2]) % 4096`;
   key `slot:<n>`, bucket `floor(now / 3600)`, limit 60 (OB-57, OB-65).
 - **Junk counter.** Key `junk`, bucket per hour, limit 100 for the whole node.
-  `acknowledge` and `deliver` count a junk call there and answer an error only;
-  past 100 they answer a rate-limit error without reading the EEP (D-E3-11).
+  A wire method looks up the record its call names first, as it must anyway
+  to do any work (one read per record). A call that names a known row, from
+  the party that row expects, is never refused by this counter: only a call
+  that fails that lookup counts. Past 100 in the bucket, a *junk* call
+  answers a rate-limit error instead of `eep-unknown` or `not-holder`
+  (D-E3-3). Reading first is what keeps an hour of junk calls from refusing
+  honest acknowledgements (P3).
+- **Send pacing.** `count:send:<target>:<bucket>`, limit 30 an hour per target
+  address: the drive enqueues at most that many `out:` rows to one obligation
+  address (D-E3-9). The receiver's 60-per-slot limit counts the caller DID,
+  and one holder sends every acknowledgement as the same caller, so the
+  sender paces itself below that limit.
 - **Counter writes.** Read the row, then `put` `n + 1`. Two racing calls can
   both pass at the edge; the limits bound work, not exact rates
   (change.md:1054), so no fence is needed.
@@ -828,14 +922,23 @@ obligation.issue { agreement, commitment_id, holder_did, currency,
 2. id = eep::eep_id(issuer, Issued{agreement, commitment_id})
 3. if ver:<id>:1 exists: return its envelope                       // OB-8
 4. if found_card: verify it (allow expired, revocations), check_issued_version
-   against the input; ok -> create ver:<id>:1 from it, return it    // OB-22
+   against the input; ok -> create ver:<id>:1 from it (with the
+   verification's revocation status), return it                    // OB-22
                          bad -> error eep-terms-mismatch, store nothing
 5. sign version 1 as the person (Principal from signing::person_principal):
    expires_at = now + expires_in_secs; envelope expiry = expires_at
-6. check_issued_version(signed, input); out of the Q5 window -> error
-   issue-clock-gap, store nothing (the next sync tries again)
-7. create [ver:<id>:1]; Some(_) (a race) -> read and return the stored one,
-   and drop the new signature unsent                               // OB-9
+6. verify the signed version (allow expired, revocations of both masters),
+   check_payload, check_issued_version(signed, input). Keep the revocation
+   status it reports.
+   The gap rule (Q5, P1): the host stamps `issued_at` from its own clock, so
+   when `expires_at - issued_at` is outside the window, sign once more with
+   expires_at = signed.issued_at + expires_in_secs (payload and envelope
+   expiry), and verify again. A version still outside the window answers
+   issue-clock-gap and stores nothing (the next sync tries again). The
+   parity harness makes the first stamp 240 s short on every issue, so this
+   retry is the normal path there, and it costs one extra signature.
+7. create [ver:<id>:1] with the revocation status; Some(_) (a race) -> read
+   and return the stored one, and drop the new signature unsent     // OB-9
 8. return the envelope
 ```
 
@@ -845,10 +948,12 @@ rule is also checked here, because a local caller could skip the validator).
 ### D-E3-9. Receive, acknowledge and the send path, on the holder node
 
 ```text
-obligation.receive { envelope } -> { verdict, revocation: good|unknown|… }
-  1. verify (allow expired, revocations of issuer and holder masters);
-     check_payload; this node's person must be holder_did, else not-holder
-  2. if held:<id>:<v> exists: return the stored verdict (no new signature)
+obligation.receive { envelope } -> { verified: bool, revocation: good|unknown }
+  1. verify (allow expired, revocations of the issuer and holder masters);
+     a verify error answers `eep-invalid` with its reason and makes no row.
+     check_payload. This node's person must be holder_did, else `not-holder`
+     and no row.
+  2. if held:<id>:<v> exists: return its stored verdict (no new signature)
   3. create in `held`, one call:
        held:<id>:<v>, ack:<record_id>, out:<key>
      where the acknowledgement is signed first (auto, as the person),
@@ -856,8 +961,23 @@ obligation.receive { envelope } -> { verdict, revocation: good|unknown|… }
      request = obligation.acknowledge { acknowledgements: [ack], versions: [envelope] },
      target = Service(version.issuer_address), retry_until = ack time + 30 days,
      deposit_first = true
-  4. return the verdict
+  4. return the verdict (verified, and the revocation status of step 1)
 ```
+
+Only a version that verifies is stored and acknowledged, and the two accepted
+verdicts are exactly `verified: true` with `revocation: good` and with
+`revocation: unknown` (an unreadable anchor is not a refusal, OB-4). Every
+other outcome is an error with no row: a bad signature, a field rule of
+`check_payload`, a lifetime outside the window, or a signing key retired
+before the record's own time, or compromised with no countersign (OB-28). So
+a version whose key was revoked as compromised, with no countersign, is
+neither stored nor acknowledged; its card stays in the conversation as
+evidence and the commitment does not move (P8).
+
+The step-3 `create` is all-or-nothing. Of two racing `receive` calls for one
+version, one stores all three rows; the other's `create` is refused, so it
+reads `held:<id>:<v>` and returns that row's verdict. Its signed
+acknowledgement was never stored, so it is dropped and not sent (P8).
 
 `transaction` (E3b) calls `receive` when it files an `eep` card. `receive`
 does not check the agreement: `transaction` holds the commitment and runs
@@ -867,12 +987,17 @@ The wire method on the issuer:
 
 ```text
 obligation.acknowledge { acknowledgements: [env], versions: [env] } -> {}
-  for each ack: find ver:<id>:<v> the ack names in `eeps`
-     none -> junk (error eep-unknown, count junk, no row)          // catch-up is E4b's
+  for each ack: find ver:<id>:<v> the ack names in `eeps`   // one read, first
+     none -> junk (count it; error eep-unknown, or rate-limited past 100)  // catch-up is E4b's
      verify ack; check_ack against the stored version; signer is its holder
-     else -> junk (error not-holder)
+     else -> junk (count it; error not-holder, or rate-limited past 100)
      create ackin:<acked record_id>; Some(_) -> no-op               // OB-15
 ```
+
+A known version whose acknowledgement is honest is never turned away by the
+junk counter, because the counter is only reached after the lookup shows the
+call is junk (D-E3-7, P3). `deliver` is the same shape: it looks the chain row
+up first.
 
 `versions` is carried for E4b's catch-up; E3 reads only the stored version.
 A request with more than 16 acknowledgements is refused (`too-many-records`).
@@ -880,21 +1005,35 @@ A request with more than 16 acknowledgements is refused (`too-many-records`).
 **The drive** (`obligation.drive`, every 60 s), bounded per run like
 `transaction.drive`:
 
-1. For each `out:` row with no `sent:` row (at most 50 per run): call
+1. For each `out:` row with no `sent:` row (at most 50 per run, and at most
+   30 an hour to one target address, D-E3-7's send pacing): call
    `enqueue-tracked(Service(target), OBLIGATION.interface, "invoke",
    [request], CallOptions{ idempotency_key: key, .. }, QueueOptions{
    deposit_first, retry_until_secs })`. On `Ok`, create `sent:<key>`. On an
    error, leave it for the next run.
-2. For each `ack:` row whose state is not final (at most 50 per run): read
-   `queued-status(key)`. Store the state, copy every proof not yet in `proofs`
-   (OB-51), and when `receiver_mailbox` is `mailbox(did)` or `no-mailbox`,
-   overwrite `mailbox_of:<issuer>` with it and the time (OB-69). `unknown`
-   writes nothing. `None` (no row in the router yet) changes nothing.
+2. For each `ack:` row whose state is not final, oldest `last_read_at_secs`
+   first (at most 50 per run): read `queued-status(key)`. Store the state
+   with the read time, copy every proof not yet in `proofs` (OB-51), and when
+   `receiver_mailbox` is `mailbox(did)` or `no-mailbox`, overwrite
+   `mailbox_of:<issuer>` with it and the time (OB-69). `unknown` writes
+   nothing. `None` after a `sent:` row exists means the router's row is gone
+   (it keeps one 14 days after the call ended), so the state becomes
+   `status-lost`, a final state, and the copied proofs stay (P4). `None`
+   without a `sent:` row is not polled at all: step 1 still has the call.
 3. Delete counter rows of old buckets, at most 500 (OB-64).
 4. Return `{ sent, polled, deleted, again }`; `again` when a bound was hit.
 
-"Final" here is `delivered`, `rejected` or `given-up`; a `delivered` call
-still gets one more read, so a late final receipt is copied into the proof.
+"Final" here is `delivered`, `rejected`, `given-up` or `status-lost`; a
+`delivered` call still gets one more read, so a late final receipt is copied
+into the proof. Polling by the oldest read is what keeps 50 long-dead rows from
+starving newer ones (P4).
+
+Sending at most 30 calls an hour to one issuer address keeps this node under
+that receiver's 60-per-slot limit, which counts the caller DID: every
+acknowledgement from this holder reaches the issuer as the same caller. A
+holder that acknowledges more than 30 EEPs from one issuer in an hour waits a
+few more drive runs; nothing is lost, because the `out:` row stays until it is
+sent (P3).
 
 ### D-E3-10. `deliver` on the holder node (wire)
 
@@ -965,25 +1104,42 @@ and S10 writes the numbers into change.md:1055.
   gives, before they sign. In `accept_at` the call goes between the
   reservations and the signature
   ([agreement_ops.rs:193-195](../../../../crates/roym_transaction/src/app/agreement_ops.rs#L193)).
-  A refusal answers the same error code the person sees; `transaction` copies
-  `obligation`'s `data.code` (`no-active-offering`, `currency-not-offered`).
+  `obligation` answers a refusal as `invalid_params("<code>")`, so the code is
+  the error message and `data` is empty (`-32602`, D-E3-3). `transaction`
+  turns `SiblingError::Refused(e)` with code `-32602` into
+  `Response::invalid_params(e.message)` (keeping `data` when there is one),
+  and every other refusal or transport error into an internal error, as
+  [hooks.rs:307](../../../../crates/roym_transaction/src/app/hooks.rs#L307)
+  already does for `reservation.prepare`. The person then sees
+  `no-active-offering` or `currency-not-offered` unchanged (P7; B4 checks the
+  code the Hub sees).
 - **After formation (the issue pass).** A new module
   `roym_transaction/src/app/eep_issue.rs`, run from `transaction.sync` beside
   `confirm_own_reservations` and from `transaction.drive`. For each formed
   agreement (writer: decision `agreed`; counterparty: the countersigned half is
-  filed) in which this node gives an `eep-issue` whose card is not yet sent:
-  1. Look in the conversation for this node's own `eep` card for that
-     commitment (OB-22).
-  2. Call `obligation.issue` with the commitment's terms, the holder's DID,
-     and the found card, if any.
-  3. Send the returned envelope as an `eep` card with `send_card_and_file`
+  filed) in which this node gives an `eep-issue` that has no ledger row:
+  1. Get the version: this node's own `eep` card in the conversation when
+     there is one, or, as the issuer, `obligation.issue`; as the holder, the
+     issuer's filed card, or `obligation.receive` on it (OB-22). Both local
+     methods are idempotent and sign nothing new when a version exists.
+  2. As the issuer only, send the version as an `eep` card with
+     `send_card_and_file`
      ([app.rs:582-647](../../../../crates/roym_transaction/src/app.rs#L582)).
-  4. Create the ledger row `eep-sent:<agreement>:<commitment_id>`, so later
-     passes skip it.
-  5. If this node is the writer, apply `EepVersion(Issued)` with
+     A repeat send of the same record is a no-op in `conversation.send`.
+  3. If this node is the writer, run `check_issued_version` against the
+     commitment and, when it passes, apply `EepVersion(Issued)` with
      `progress_ops::transition_at`
      ([progress_ops.rs:152-216](../../../../crates/roym_transaction/src/app/progress_ops.rs#L152)).
-  An agreement with no `eep-issue` this node gives costs one ledger read.
+  4. Create the ledger row `eep-sent:<agreement>:<commitment_id>` last, so
+     later passes skip the agreement. The row ends the step, as the change
+     doc's write order says (change.md:874, P5).
+  A crash between steps 3 and 4 costs one more pass: the card send is
+  idempotent, and applying `EepVersion(Issued)` to a commitment that already
+  reads `issued` is "no change" in the table. A crash before step 3, and a
+  crash between `receive` and the event on the holder-writer, are repaired by
+  the next pass too, because the ledger row is written only in step 4 and the
+  pass also runs for a commitment that still reads `promised`. An agreement
+  with no `eep-issue` this node gives costs one ledger read.
 - **Filing an `eep` card.** A new arm in `dispatch_later_card`
   ([sync.rs:413-451](../../../../crates/roym_transaction/src/app/sync.rs#L413))
   calls `sync/eep.rs::file_eep_card`: parse; find the agreement and the
@@ -991,7 +1147,12 @@ and S10 writes the numbers into change.md:1055.
   `obligation.receive`; run `check_issued_version` against the commitment;
   store the card; if this node is the writer and both checks pass, apply
   `EepVersion(Issued)`. A version that fails the match is stored as evidence
-  and moves nothing (OB-14).
+  and moves nothing (OB-14). When the agreement it names is not formed on this
+  node yet (a card that arrives before the countersigned half), the arm
+  returns the deferred result that `sync` already has (`stats.deferred`,
+  [sync.rs:140](../../../../crates/roym_transaction/src/app/sync.rs#L140)), so
+  the card is filed on a later pass instead of being refused (P9). B5 tests
+  the order "`eep` card, then half".
 - **Backup.** `transaction`'s import verifies an `eep` card like the others
   ([backup.rs:749-765](../../../../crates/roym_transaction/src/app/backup.rs#L749)),
   and `rebuild_card_data` gets an arm. `backup.rs` is 785 lines: the arm goes
@@ -1003,7 +1164,10 @@ The receiving node never looks up the issuer's offerings in E3. The quote card
 shows "offering rule not checked" next to every `eep-issue` the other party
 gives. This meets OB-38 ("not checked unless it found…"), and AG-24's
 "receiving node" text. A lookup through the issuer's shop would need the
-issuer's shop address in the deal, which no record carries.
+issuer's shop address in the deal, which no record carries. OB-38's Test cell
+asks for a service test on the receiving node, but the only thing that node
+computes is the card text, so E3 tests it in the Hub and T7 writes the new test
+kind into the cell (P14).
 
 ### D-E3-14. The Hub (E3b)
 
@@ -1068,6 +1232,11 @@ mailbox):
 4. Alice accepts.
 5. Both conversations show the `eep` card with the sentence.
 6. Both wallets show the EEP; Bob's shows the no-mailbox warning.
+7. The story waits for the warning with a bounded poll of Bob's wallet (about
+   3 minutes), as the other stories wait for a card. The warning needs one
+   drive run to enqueue the acknowledgement (up to 60 s), one outbox attempt,
+   and a second drive run to read the status (up to 60 s more), so a fixed
+   sleep is too short and a tighter bound is flaky (P13, Q6 (a)).
 
 `hub-helpers.ts`: `fillAsListedSection` (:156) gains an "accepts EEPs" option
 and `addCommitment` (:566) the `eep` kind.
@@ -1081,11 +1250,12 @@ Each step builds, and its tests pass, before the next starts. Run
 
 #### 6.0 Step S0 — Start
 
-- Record the owner's answers in section 2.1. With Q1 (a): task.md section 3
-  replaces the E3 bullet with E3a and E3b (the criteria as in section 3.1),
-  section 4's order line becomes `E2b ─▶ E3a ─▶ E3b ─▶ E4a`, status.md gets two
-  rows; the obligations doc's Tasks list gets two lines that name the same OB
-  rows. With Q4 (a): task.md W6 says which record types E3 adds.
+- The owner's answers are recorded in section 2.1 (2026-12-10). Carry them
+  into task.md: with Q1 (a) section 3 replaces the E3 bullet with E3a and E3b
+  (the criteria as in section 3.1), section 4's order line becomes
+  `E2b ─▶ E3a ─▶ E3b ─▶ E4a`, status.md gets two rows, and the obligations
+  doc's Tasks list gets two lines that name the same OB rows. With Q4 (a):
+  task.md W6 says which record types E3 adds.
 - Re-run the greps of D-E3-1 and check that the line numbers still hold.
 - Build `mise run build:roym` and record the "before" sizes of section 7.4.
 
@@ -1165,10 +1335,13 @@ D-E3-9's drive. `TestHost::fail_enqueue(key)` (point 2.2.4). Test A7.
 
 `eep.get`, `eep.list` (issued and held, latest version per EEP, state `live`,
 `expired` or `closed`, acknowledgement state, `issuer_mailbox` for held ones,
-revocation status), and `eep.verify`. The revocation source:
+revocation status), and `eep.verify`. `eep.list` reads no anchor: it shows the
+`revocation` status that `issue`, `receive` or `deliver` stored with the row,
+so opening the wallet does no network lookup and has a fixed cost per EEP.
+`eep.get` and `eep.verify` read the anchors now, through
 `roym_core::revocations::load(host, &[issuer, holder], now)`
-([revocations.rs:13](../../../../crates/roym_core/src/revocations.rs#L13)). Test
-A9.
+([revocations.rs:13](../../../../crates/roym_core/src/revocations.rs#L13)).
+Test A9 (P15).
 
 #### 6.9 Step S9 — Backup and parity
 
@@ -1246,6 +1419,10 @@ status.md and task.md.
 - Import refuses a bundle with no `meta` section (`backup-meta-missing`).
 - `restore:<n>`: `n` is one more than the highest existing `restore:` row,
   created with `create`; on a race, retry with the next `n`.
+- A repeated import of the same backup makes no second row: when the latest
+  `restore:` row has the same `backup_at_secs`, the import writes no row. The
+  notice says repeated imports are safe, and E4b's catch-up uses the latest
+  restore, so a re-import days later must not widen its window (P10; A10).
 - E3 never reads the `restore:` rows. E4b's catch-up does.
 
 ## 7. Tests and checks
@@ -1257,20 +1434,20 @@ status.md and task.md.
 | A1 | Compiler accepts methods with no mailbox; supervisor accepts; `roymctl app deploy` warns once per such public service and not with a mailbox; `svc deploy` and explicit `auto` still refuse | `compiler/tests/member_settings.rs`, `app_supervisor/src/service/tests/member_settings.rs`, `roymctl/src/commands/app/tests/settings.rs` | OB-67 |
 | A2 | `service-id` answers the service's own id in both builds and in `TestHost` | `sandbox_wasm/.../tests_services.rs`, `app_host_native/tests/dual_build_parity/service_id.rs`, `roym_core/src/testing/tests.rs` | Q2 |
 | A3 | Payload: every field rule, unknown field, `transferred` and unknown cause (`cause-not-supported`), derived id stable and different per origin, `check_issued_version` (each field, the Q5 window at both edges), `check_chain_step` (including `transferable` changed), ack checks, a version signed inside an expired certificate verifies | `roym_core/src/eep/tests.rs` | OB-7, OB-8, OB-10, OB-71 |
-| A5 | `issue`: signs once; a repeat returns the stored version; two racing writes store one and the other is not returned; a found card that matches is stored unsigned; one that does not is refused; the clock-gap refusal | `roym_obligation/src/app/issue/tests.rs` | OB-8, OB-9, OB-14, OB-22 |
+| A5 | `issue` and `receive`: issue signs once; a repeat returns the stored version; two racing writes store one and the other is not returned; a found card that matches is stored unsigned; one that does not is refused; a first stamp outside the Q5 window signs once more and lands on `expires_in_secs` (a signer clock 240 s ahead); one that misses twice answers `issue-clock-gap`. Receive stores and acknowledges a version with status `good` and one with `unknown`, refuses a retired or compromised one with no row, and the racing loser returns the stored verdict with its acknowledgement dropped | `roym_obligation/src/app/issue/tests.rs`, `receive/tests.rs` | OB-8, OB-9, OB-14, OB-22 |
 | A6 | `can-issue`: no offering; an offering in another currency; an offering with no price; ok. `intent.offered-currencies` in `catalog` | `issue/tests.rs`, `roym_catalog/src/app/intent_ops/tests.rs` | OB-12, OB-13 |
-| A7 | Drive: enqueues each `out:` once, with deposit-first and retry-until; no `sent:` on an enqueue error; copies new proofs once; writes `mailbox_of:` for `mailbox` and `no-mailbox`, not for `unknown`, keeps it when the status row is gone; deletes old counter rows, at most 500 | `drive/tests.rs` | OB-51, OB-64, OB-69 |
-| A8 | Wire: the five methods admit only verified callers; others `-32013`; anonymous `-32013`; `not-built` for three; `acknowledge` stores once, junk for unknown EEP and non-holder; `deliver` stores an extension of a held chain and drops everything else; the 60-per-slot limit with two callers in one slot; 10,000 callers then a new one accepted; junk limit 100 | `wire/tests.rs`, `limits/tests.rs` | OB-31, OB-43, OB-57, OB-60, OB-65 |
+| A7 | Drive: enqueues each `out:` once, with deposit-first and retry-until; at most 30 an hour to one target; no `sent:` on an enqueue error; copies new proofs once; writes `mailbox_of:` for `mailbox` and `no-mailbox`, not for `unknown`, and keeps it through `none` then `unknown`; keeps it when the status row is gone; a `None` after `sent:` becomes `status-lost` and keeps the proofs; polls the oldest read first; deletes old counter rows, at most 500 | `drive/tests.rs` | OB-51, OB-64, OB-69 |
+| A8 | Wire: the five methods admit only verified callers; others `-32013`; anonymous `-32013`; `not-built` for three; `acknowledge` stores once, junk for unknown EEP and non-holder; an honest acknowledgement after 100 junk calls is stored; `deliver` stores an extension of a held chain and drops everything else; the 60-per-slot limit with two callers in one slot; 10,000 callers then a new one accepted; junk limit 100 | `wire/tests.rs`, `limits/tests.rs` | OB-31, OB-43, OB-57, OB-60, OB-65 |
 | A9 | Views: state `expired` after the time; revocation `unknown` when an anchor cannot be read (`TestHost::set_anchor`), `good` when read | `views/tests.rs` | OB-4, OB-11 |
-| A10 | Export then import: rows back; `restore:<1>` with the export's start time; `issue` after the import with a found card signs nothing | `backup/tests.rs` | OB-22 (obligation side) |
+| A10 | Export then import: rows back; `restore:<1>` with the export's start time; a second import of the same bundle makes no new `restore:` row and one of a newer bundle does; `issue` after the import with a found card signs nothing | `backup/tests.rs` | OB-22 (obligation side) |
 | A11 | Sizes: one version with certificate, one acknowledge call, the 16-record call, all under 48 KiB; a 48 KiB + 1 request refused | `wire/tests.rs` | OB-48 |
 | A12 | Parity: issue, receive, acknowledge, export/import and the wire refusal give the same answers in both builds | `roym_web/tests/dual_build_parity/obligation.rs` | OB-31 |
-| A13 | Method contract and shapes for `obligation` and the new `catalog` method | `method_contract/contract.rs`, `shapes_obligation.rs` | — |
+| A13 | Method contract and shapes for `obligation` and the new `catalog` method; the route table sends `obligation.issue`, `.receive`, `.can-issue` and `.drive` nowhere, and the five person methods plus `eep.*` somewhere | `method_contract/contract.rs`, `shapes_obligation.rs`, `roym_core/src/router/tests.rs` | — |
 | B1 | Validator: `eep-issue` value equals declared, range, life range, every forbidden field, `null` still required for old kinds, `eep-return` refused, `transferable` required; presentation check | `roym_core/src/deal/tests/eep.rs` | OB-37, OB-71, AG-2, AG-4 |
 | B2 | `eep_issue_table_covers_every_state_and_event`, `eep_return_table_covers_every_state_and_event`; old tables refuse `EepVersion`; progress applies `EepVersion` and closes when all final | `deal/transition/tests.rs`, `progress/tests.rs` | OB-16, AG-6 |
 | B3 | Card table has `eep` and matches `registry.ts` | `card.rs` tests | OB-36 |
 | B4 | `quote.set` and `agreement.accept` refuse with `no-active-offering` and `currency-not-offered` and sign nothing; pass with an offering | `roym_transaction/src/app/tests/eep_issue.rs` | OB-12, OB-13 |
-| B5 | Issue pass: issuer writer and issuer counterparty; repeat passes send one card; the writer moves to `issued` only on a matching version; a mismatching card is kept and moves nothing | `eep_issue.rs` | OB-14 |
+| B5 | Issue pass: issuer writer and issuer counterparty; repeat passes send one card; the writer moves to `issued` only on a matching version; a mismatching card is kept and moves nothing; a crash on either writer between the apply and the ledger row, and between `receive` and the apply, is repaired by the next pass (`TestHost::crash_on_write`); an `eep` card that arrives before the countersigned half is deferred, then filed | `eep_issue.rs` | OB-14 |
 | B6 | After a restore of `transaction` and `obligation` from an old backup, the pass finds the own card and `obligation` signs nothing new | `eep_issue.rs` | OB-22 |
 | B8 | Hub: card renders sentence, value, expiry, "not transferable"; quote form row and terms; receiver sees "offering rule not checked"; wallet lists, states, warning, revocation label; Hindi blocks | `cards/templates/templates.test.ts`, `quote_form/quote_form.test.ts`, `screens/wallet.test.ts`, `i18n/hindi-screens.test.ts` | OB-7, OB-36, OB-38, OB-69, OB-71 |
 | B9 | Parity: a deal with an `eep-issue` forms and issues in both builds | `dual_build_parity/eep_issue.rs` | OB-14 |
@@ -1282,6 +1459,9 @@ status.md and task.md.
 - `grep -rn "Service; 7\]\|Service; 6\]" crates` prints nothing after S4.
 - The unguarded places of D-E3-1: `grep -rn "\"directory\"" ` over each named
   file shows `obligation` beside it.
+- No count text still says six: `grep -rn "six service\|six services\|The six"`
+  over the files of D-E3-1's last bullet prints nothing after S4, and the
+  comment at `roym_core/src/router.rs:290` says seven.
 - `grep -n "lists mailbox_methods but has no mailbox" -r crates apps` prints
   nothing after S1.
 - `cargo xtask check-roym-deps`, `check-file-lengths`, `check-duplication`,
@@ -1301,8 +1481,9 @@ status.md and task.md.
 - **Units** (E2a P2). Every time is seconds; `retry_until_secs` and the
   buckets are seconds; the Q5 window is seconds.
 - **A rule with no test** (E2a P10). Each row of section 3.1 names a test.
-- **A weak default** (E1 P3). `queued-status` `None` changes nothing; it never
-  reads as "given up".
+- **A weak default** (E1 P3). `queued-status` `None` never means "keep
+  waiting": after `sent:` it is the final `status-lost` state (P4), and every
+  other default in E3's drive is an explicit value.
 - **A design change not written down** (E1 R11). Section 2.3 lists every
   difference; S10 and T7 write them.
 - **A handed-over job not recorded** (E2a P7). S0 updates task.md, the Tasks
@@ -1315,6 +1496,18 @@ status.md and task.md.
   `TestHost` gaps before tests rely on them.
 - **A cap on only one write path** (E2b P12). The slot limit is applied once,
   in `invoke`, for every wire method.
+- **A harness clock that differs from the guest's clock** (P1). Every rule
+  that compares a guest-written time with a host-written one is tested with a
+  signer clock that is 240 s ahead, which is what the parity harness does.
+- **A prefix route row that opens a local method** (P2). The route table is
+  checked from both sides: the person methods route, and the four local ones
+  do not.
+- **A wire error that reads as delivered** (P3). Every rule that expects the
+  sender to retry after a refusal is re-read against `handle_invoke`'s
+  `Ok(String)`, and a test proves an honest call is not refused by the junk
+  counter.
+- **A plan step whose ledger row is written before its effect** (P5). The
+  ledger row ends the step, and a crash test runs on both writers.
 
 ### 7.4 Size
 
@@ -1372,6 +1565,18 @@ New rows in [deferred-backlog.md](../../deferred-backlog.md):
   "not checked"). Target: TBD. Source: D-E3-13.
 - `out:`/`sent:` pairs are not deleted until E4c (OB-66). Target: E4c. Source:
   D-E3-5.
+- How a holder learns the issuer's new obligation address after the issuer
+  restores on a new device. Every version signed before the restore names the
+  old address, so acknowledgements, demands and catch-up reach nothing until
+  the issuer signs a new version of that EEP. Options: the issuer re-sends the
+  latest version of each live EEP after a restore, or the address becomes
+  stable per person. Target: E4b (with catch-up) or TBD. Source: section 2.2,
+  point 13.
+- A refused wire call reads as `delivered` to the sender:
+  `dual_build::handle_invoke` puts the JSON-RPC error inside `Ok(String)`, so
+  the outbox does not retry it. E3a paces its own sends and reads first
+  (D-E3-7, D-E3-9); the general fix (a status the sender can read as a
+  refusal) matters for demands. Target: E4b. Source: section 2.3 (P3).
 
 No `TODO` or `FIXME` marker is added.
 
