@@ -1,11 +1,11 @@
 //! The obligation service's dual-build parity.
 
 use serde_json::{Value, json};
-use syneroym_roym_core::{record::Envelope, services};
+use syneroym_roym_core::{eep, record::Envelope, services};
 use syneroym_rpc::AuthLevel;
 
 use super::{
-    fixtures::{both_rpc, enrol_signing, env, peer_did},
+    fixtures::{both_rpc, enrol_signing, env, peer_did, sign_as_peer, wall_now},
     helpers::harness,
 };
 
@@ -60,8 +60,9 @@ async fn both_builds_issue_the_same_payload_and_sign_nothing_on_a_repeat() {
     assert_eq!(wasm2, wasm, "a repeat returns the stored envelope");
     assert_eq!(native2, native, "a repeat returns the stored envelope");
 
-    // Both wallets now list one issued EEP, in the same state. The record
-    // id differs because each build signed with its own service key.
+    // Both wallets now list one issued EEP, in the same state. Each build
+    // signed with its own service key, so the envelopes differ in bytes; the
+    // listed item is the same because its record id is the row key.
     let (wasm, native) = both_rpc(&h, "eep.list", json!({})).await;
     assert_eq!(wasm, native);
     for build in [&wasm, &native] {
@@ -70,6 +71,86 @@ async fn both_builds_issue_the_same_payload_and_sign_nothing_on_a_repeat() {
         assert_eq!(build["result"]["issued"][0]["face_value_minor"], 20_000);
     }
     assert_eq!(wasm["result"]["issued"][0]["eep_id"], native["result"]["issued"][0]["eep_id"]);
+}
+
+#[tokio::test]
+async fn both_builds_receive_acknowledge_and_import_the_same_rows() {
+    let h = harness().await;
+    enrol_signing(&h, "obligation").await;
+    let holder = peer_did();
+
+    // Both builds issue their own copy for the peer, then one build's
+    // bundle is imported into both, so both stores hold the same version.
+    let params = issue_params(&holder);
+    let (wasm_issue, native_issue) =
+        h.local_invoke(services::OBLIGATION, &env("obligation.issue", params)).await;
+    let wasm_envelope = wasm_issue["result"]["envelope"].as_str().expect("wasm envelope");
+    assert!(native_issue["result"]["envelope"].is_string());
+    let (wasm_export, _) =
+        h.local_invoke(services::OBLIGATION, &env("obligation.export", json!({}))).await;
+    let bundle = wasm_export["result"].clone();
+
+    let import = env("obligation.import", json!({ "bundle": bundle }));
+    let (wasm_import, native_import) = h.local_invoke(services::OBLIGATION, &import).await;
+    assert_eq!(wasm_import, native_import, "import: {wasm_import} / {native_import}");
+
+    // The peer acknowledges the imported version; both issuer stores take it.
+    let version = Envelope::from_json(wasm_envelope).unwrap();
+    let record_id = version.record_id().unwrap();
+    let ack = sign_as_peer(
+        "eep-acknowledgement",
+        1,
+        &record_id,
+        json!({
+            "acknowledges": record_id,
+            "record_type": "eep",
+            "eep_id": version.payload["eep_id"],
+            "version": 1,
+            "issuer_did": h.owner_did,
+            "holder_did": holder,
+        }),
+        None,
+        wall_now(),
+    );
+    let acknowledge =
+        env("obligation.acknowledge", json!({ "acknowledgements": [ack], "versions": [] }));
+    let (wasm_ack, native_ack) = h.local_invoke(services::OBLIGATION, &acknowledge).await;
+    assert_eq!(wasm_ack, native_ack, "acknowledge: {wasm_ack} / {native_ack}");
+    assert_eq!(wasm_ack["result"], json!({}));
+
+    // A version this installation did not issue is received and queued in
+    // both builds. The peer is the issuer and this node's owner is holder.
+    let at = wall_now();
+    let agreement = "rec_parity_received";
+    let eep_id =
+        eep::eep_id(&holder, &eep::Origin::Issued { agreement, commitment_id: "c1" }).unwrap();
+    let expires_at = at + eep::MIN_EEP_LIFE_SECS;
+    let received = sign_as_peer(
+        "eep",
+        1,
+        &eep_id,
+        json!({
+            "eep_id": eep_id,
+            "version": 1,
+            "prior": null,
+            "status": "live",
+            "issuer_did": holder,
+            "holder_did": h.owner_did,
+            "issuer_address": "did:key:zPeerObligation",
+            "currency": "INR",
+            "face_value_minor": 20_000,
+            "expires_at_secs": expires_at,
+            "transferable": true,
+            "cause": { "kind": "issued", "agreement": agreement, "commitment_id": "c1" },
+        }),
+        Some(expires_at),
+        at,
+    );
+    let receive = env("obligation.receive", json!({ "envelope": received }));
+    let (wasm_receive, native_receive) = h.local_invoke(services::OBLIGATION, &receive).await;
+    assert_eq!(wasm_receive, native_receive, "receive: {wasm_receive} / {native_receive}");
+    assert_eq!(wasm_receive["result"]["verified"], true);
+    assert_eq!(wasm_receive["result"]["revocation"], "unknown");
 }
 
 #[tokio::test]
