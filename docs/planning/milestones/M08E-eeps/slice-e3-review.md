@@ -499,3 +499,26 @@ Targeted runs: `syneroym-roym-obligation` 51 passed, `syneroym-roym-core eep::`
 passed; clippy with `-D warnings`, nightly fmt, `check-file-lengths`,
 `check-duplication` and `check-change-docs` pass. Proof for R11: with the old
 `Err(resp)` arm restored, the new test fails with `eep-invalid`.
+
+## Code review round 3 — fixes checked — Claude Opus 5.5 (Claude Code), 2026-12-10
+
+Checked: `c7161717` and `17d02c19` (`git diff bcaed4cf..HEAD`) against R11 and R12, at `17d02c19`. Checkout: the main checkout, not a git worktree.
+
+**CI.** Run [48569315411](https://github.com/syneroym/syneroym/actions/runs/48569315411) on `17d02c19`: Lints/licenses/checks and the CLA check passed. Test 1/6 to 6/6 and Playwright E2E were still pending when this round was written. `c7161717` was pushed together with `17d02c19`, so it has no run of its own. The last fully green run is [48561762188](https://github.com/syneroym/syneroym/actions/runs/48561762188) on `bcaed4cf`, before the R11 code change.
+
+**Targeted runs (this review).** `cargo nextest run -p syneroym-roym-obligation`: 51 run, 51 passed.
+
+**Summary:** R11 and R12 fixed as written. 0 blocker, 0 major, 1 minor new (R13). **1 open.**
+
+### R11 and R12
+
+- **R11 fixed.** `current_revocation` answers `("revoked", Some(reason))` when the fresh check fails, and `eep.get` returns the view ([views.rs:242-266](../../../../crates/roym_obligation/src/app/views.rs#L242)). A stored version passed the same check (with expiry allowed) when it was admitted, so a later failure can only come from the revocation set. The word `revoked` is therefore accurate. `EepVersionView.revocation_reason` is optional, is skipped when absent, and is `None` in the stored-row `versions` list. The new test sets a compromise entry from before the signing time. It checks `revoked` with a reason in `eep.get`, and `good` still in `eep.list`.
+- **R12 fixed.** (a) The E3a row in status.md has its implementation record back from `54866246`, and each round's notes follow it. (b) The OB-4 Test cell names all three view tests. (c) `holder_did` and `receive` are imported in the view tests. The two `crate::app::store::…` paths in `a_held_eep_lists_with_the_issuers_mailbox_fact_and_its_acknowledgement` were there before this branch's fix rounds, so they are not part of R12.
+
+### New findings
+
+- [ ] **R13 — minor.** *Where:* the E3a Deviations of [change.md:1524](../../changes/roym-obligations/change.md#L1524) (the list that ends with "The issuer stores received acknowledgements as `ackin:` rows in `eeps`"); plan OB-4 row ([slice-e3-implementation-plan.md:518](slice-e3-implementation-plan.md#L518)).
+  *Problem:* The R11 fix adds a third revocation word, `revoked`, and a new response field, `revocation_reason`, to `eep.get`. The plan and the change doc know only `good` and `unknown`. OB-4 names one Hub label for E3b ("revocation not checked"). No Deviation records the new word or the field.
+  *Failure case:* The E3b implementer builds the EEP page from the plan. The page maps `good` and `unknown` and has no label for `revoked`. So the one case R11 exists for shows a raw word or nothing, and the reason is never shown.
+  *Fix:* Add one E3a Deviation: "`eep.get` checks the latest version again; when that check fails, it shows `revocation: revoked` with `revocation_reason`, not an error. `eep.list` keeps the stored status." In the plan's OB-4 row, name the E3b Hub label for `revoked` (with the reason) beside "revocation not checked".
+  *Status:* Open.
