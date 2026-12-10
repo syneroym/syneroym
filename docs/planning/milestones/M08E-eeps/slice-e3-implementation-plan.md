@@ -1012,14 +1012,27 @@ A request with more than 16 acknowledgements is refused (`too-many-records`).
    deposit_first, retry_until_secs })`. On `Ok`, create `sent:<key>`. On an
    error, leave it for the next run.
 2. For each `ack:` row whose state is not final, oldest `last_read_at_secs`
-   first (at most 50 per run): read `queued-status(key)`. Store the state
-   with the read time, copy every proof not yet in `proofs` (OB-51), and when
-   `receiver_mailbox` is `mailbox(did)` or `no-mailbox`, overwrite
-   `mailbox_of:<issuer>` with it and the time (OB-69). `unknown` writes
-   nothing. `None` after a `sent:` row exists means the router's row is gone
-   (it keeps one 14 days after the call ended), so the state becomes
-   `status-lost`, a final state, and the copied proofs stay (P4). `None`
-   without a `sent:` row is not polled at all: step 1 still has the call.
+   first (at most 50 per run): read `queued-status(key)`. Store the state and
+   the read time when the read returns one; copy every proof not yet in
+   `proofs` (OB-51); and when `receiver_mailbox` is `mailbox(did)` or
+   `no-mailbox`, overwrite `mailbox_of:<issuer>` with it and the time
+   (OB-69). `unknown` writes nothing.
+   - `None` after a *non-final* state, with a `sent:` row, means the router
+     lost the row before the call ended: a status row lives until 14 days
+     after the call ends, and only an ended row is pruned or evicted to make
+     room (`prune`, `make_room`). The call may never have been delivered, so
+     delete the `sent:` row and leave the `ack:` row as it is. Step 1 then
+     enqueues the same `out:` row again under the same idempotency key, and
+     the issuer's `ackin:` fence makes the repeat a no-op (P16). The
+     `retry_until_secs` on the `out:` row still bounds this: once it has
+     passed, the enqueued call ends `given-up` at once and the next poll
+     reads that final state.
+   - `None` after a *final* state happens on the one extra read a `delivered`
+     call gets. The state becomes `status-lost`, so no later run polls the
+     row again; the final state was already known and the copied proofs stay
+     (P4).
+   - `None` with no `sent:` row is not polled at all: step 1 still has the
+     call.
 3. Delete counter rows of old buckets, at most 500 (OB-64).
 4. Return `{ sent, polled, deleted, again }`; `again` when a bound was hit.
 
@@ -1115,31 +1128,40 @@ and S10 writes the numbers into change.md:1055.
   code the Hub sees).
 - **After formation (the issue pass).** A new module
   `roym_transaction/src/app/eep_issue.rs`, run from `transaction.sync` beside
-  `confirm_own_reservations` and from `transaction.drive`. For each formed
-  agreement (writer: decision `agreed`; counterparty: the countersigned half is
-  filed) in which this node gives an `eep-issue` that has no ledger row:
-  1. Get the version: this node's own `eep` card in the conversation when
-     there is one, or, as the issuer, `obligation.issue`; as the holder, the
-     issuer's filed card, or `obligation.receive` on it (OB-22). Both local
-     methods are idempotent and sign nothing new when a version exists.
-  2. As the issuer only, send the version as an `eep` card with
+  `confirm_own_reservations` and from `transaction.drive`. It looks at each
+  formed agreement (writer: decision `agreed`; counterparty: the countersigned
+  half is filed) in which this node gives an `eep-issue` (it is the issuer), or
+  receives one and is the quote author (it is the holder and the writer), and
+  whose commitment has no ledger row:
+  1. Get the version. Issuer: its own `eep` card in the conversation when there
+     is one, else `obligation.issue`. Holder-writer: the issuer's `eep` card in
+     the conversation, which the filing arm stores before it applies anything.
+  2. When there is no version yet (the holder has no card, or `issue` answered
+     `issue-clock-gap`), stop for this commitment and write no ledger row, so
+     the next pass tries again.
+  3. As the issuer only, send the version as an `eep` card with
      `send_card_and_file`
      ([app.rs:582-647](../../../../crates/roym_transaction/src/app.rs#L582)).
      A repeat send of the same record is a no-op in `conversation.send`.
-  3. If this node is the writer, run `check_issued_version` against the
-     commitment and, when it passes, apply `EepVersion(Issued)` with
+  4. As the holder, call `obligation.receive` on the card. It is idempotent:
+     when the version is already held it returns the stored verdict and signs
+     nothing.
+  5. As the writer, run `check_issued_version` against the commitment and, when
+     it passes, apply `EepVersion(Issued)` with
      `progress_ops::transition_at`
      ([progress_ops.rs:152-216](../../../../crates/roym_transaction/src/app/progress_ops.rs#L152)).
-  4. Create the ledger row `eep-sent:<agreement>:<commitment_id>` last, so
+  6. Create the ledger row `eep-sent:<agreement>:<commitment_id>` last, so
      later passes skip the agreement. The row ends the step, as the change
-     doc's write order says (change.md:874, P5).
-  A crash between steps 3 and 4 costs one more pass: the card send is
-  idempotent, and applying `EepVersion(Issued)` to a commitment that already
-  reads `issued` is "no change" in the table. A crash before step 3, and a
-  crash between `receive` and the event on the holder-writer, are repaired by
-  the next pass too, because the ledger row is written only in step 4 and the
-  pass also runs for a commitment that still reads `promised`. An agreement
-  with no `eep-issue` this node gives costs one ledger read.
+     doc's write order says (change.md:874, P5). On the holder it marks the
+     card handled; nothing is sent from there.
+  A crash between steps 5 and 6 costs one more pass: the card send is
+  idempotent, `receive` returns the stored verdict, and applying
+  `EepVersion(Issued)` to a commitment that already reads `issued` is "no
+  change" in the table. A crash before step 5, including the gap between
+  `receive` and the apply in the filing arm, is repaired by the next pass
+  because the ledger row is written only in step 6 and the holder-writer is in
+  the pass's selection (P5). An agreement with no `eep-issue` this node gives
+  or receives as the writer costs one ledger read.
 - **Filing an `eep` card.** A new arm in `dispatch_later_card`
   ([sync.rs:413-451](../../../../crates/roym_transaction/src/app/sync.rs#L413))
   calls `sync/eep.rs::file_eep_card`: parse; find the agreement and the
@@ -1436,7 +1458,7 @@ status.md and task.md.
 | A3 | Payload: every field rule, unknown field, `transferred` and unknown cause (`cause-not-supported`), derived id stable and different per origin, `check_issued_version` (each field, the Q5 window at both edges), `check_chain_step` (including `transferable` changed), ack checks, a version signed inside an expired certificate verifies | `roym_core/src/eep/tests.rs` | OB-7, OB-8, OB-10, OB-71 |
 | A5 | `issue` and `receive`: issue signs once; a repeat returns the stored version; two racing writes store one and the other is not returned; a found card that matches is stored unsigned; one that does not is refused; a first stamp outside the Q5 window signs once more and lands on `expires_in_secs` (a signer clock 240 s ahead); one that misses twice answers `issue-clock-gap`. Receive stores and acknowledges a version with status `good` and one with `unknown`, refuses a retired or compromised one with no row, and the racing loser returns the stored verdict with its acknowledgement dropped | `roym_obligation/src/app/issue/tests.rs`, `receive/tests.rs` | OB-8, OB-9, OB-14, OB-22 |
 | A6 | `can-issue`: no offering; an offering in another currency; an offering with no price; ok. `intent.offered-currencies` in `catalog` | `issue/tests.rs`, `roym_catalog/src/app/intent_ops/tests.rs` | OB-12, OB-13 |
-| A7 | Drive: enqueues each `out:` once, with deposit-first and retry-until; at most 30 an hour to one target; no `sent:` on an enqueue error; copies new proofs once; writes `mailbox_of:` for `mailbox` and `no-mailbox`, not for `unknown`, and keeps it through `none` then `unknown`; keeps it when the status row is gone; a `None` after `sent:` becomes `status-lost` and keeps the proofs; polls the oldest read first; deletes old counter rows, at most 500 | `drive/tests.rs` | OB-51, OB-64, OB-69 |
+| A7 | Drive: enqueues each `out:` once, with deposit-first and retry-until; at most 30 an hour to one target; no `sent:` on an enqueue error; copies new proofs once; writes `mailbox_of:` for `mailbox` and `no-mailbox`, not for `unknown`, and keeps it through `none` then `unknown`; keeps it when the status row is gone; a `None` after a non-final state deletes `sent:` and re-enqueues the same key once, while a `None` after a final state becomes `status-lost` and keeps the proofs; polls the oldest read first; deletes old counter rows, at most 500 | `drive/tests.rs` | OB-51, OB-64, OB-69 |
 | A8 | Wire: the five methods admit only verified callers; others `-32013`; anonymous `-32013`; `not-built` for three; `acknowledge` stores once, junk for unknown EEP and non-holder; an honest acknowledgement after 100 junk calls is stored; `deliver` stores an extension of a held chain and drops everything else; the 60-per-slot limit with two callers in one slot; 10,000 callers then a new one accepted; junk limit 100 | `wire/tests.rs`, `limits/tests.rs` | OB-31, OB-43, OB-57, OB-60, OB-65 |
 | A9 | Views: state `expired` after the time; revocation `unknown` when an anchor cannot be read (`TestHost::set_anchor`), `good` when read | `views/tests.rs` | OB-4, OB-11 |
 | A10 | Export then import: rows back; `restore:<1>` with the export's start time; a second import of the same bundle makes no new `restore:` row and one of a newer bundle does; `issue` after the import with a found card signs nothing | `backup/tests.rs` | OB-22 (obligation side) |
@@ -1447,7 +1469,7 @@ status.md and task.md.
 | B2 | `eep_issue_table_covers_every_state_and_event`, `eep_return_table_covers_every_state_and_event`; old tables refuse `EepVersion`; progress applies `EepVersion` and closes when all final | `deal/transition/tests.rs`, `progress/tests.rs` | OB-16, AG-6 |
 | B3 | Card table has `eep` and matches `registry.ts` | `card.rs` tests | OB-36 |
 | B4 | `quote.set` and `agreement.accept` refuse with `no-active-offering` and `currency-not-offered` and sign nothing; pass with an offering | `roym_transaction/src/app/tests/eep_issue.rs` | OB-12, OB-13 |
-| B5 | Issue pass: issuer writer and issuer counterparty; repeat passes send one card; the writer moves to `issued` only on a matching version; a mismatching card is kept and moves nothing; a crash on either writer between the apply and the ledger row, and between `receive` and the apply, is repaired by the next pass (`TestHost::crash_on_write`); an `eep` card that arrives before the countersigned half is deferred, then filed | `eep_issue.rs` | OB-14 |
+| B5 | Issue pass: issuer writer and issuer counterparty; the holder-writer (whose card is filed and not dispatched again) is repaired by the pass; repeat passes send one card; the writer moves to `issued` only on a matching version; a mismatching card is kept and moves nothing; a crash on either writer between the apply and the ledger row, and between `receive` and the apply, is repaired by the next pass (`TestHost::crash_on_write`); a pass that finds no version yet writes no ledger row; an `eep` card that arrives before the countersigned half is deferred, then filed | `eep_issue.rs` | OB-14 |
 | B6 | After a restore of `transaction` and `obligation` from an old backup, the pass finds the own card and `obligation` signs nothing new | `eep_issue.rs` | OB-22 |
 | B8 | Hub: card renders sentence, value, expiry, "not transferable"; quote form row and terms; receiver sees "offering rule not checked"; wallet lists, states, warning, revocation label; Hindi blocks | `cards/templates/templates.test.ts`, `quote_form/quote_form.test.ts`, `screens/wallet.test.ts`, `i18n/hindi-screens.test.ts` | OB-7, OB-36, OB-38, OB-69, OB-71 |
 | B9 | Parity: a deal with an `eep-issue` forms and issues in both builds | `dual_build_parity/eep_issue.rs` | OB-14 |
@@ -1507,7 +1529,10 @@ status.md and task.md.
   `Ok(String)`, and a test proves an honest call is not refused by the junk
   counter.
 - **A plan step whose ledger row is written before its effect** (P5). The
-  ledger row ends the step, and a crash test runs on both writers.
+  ledger row ends the step, and a crash test runs on both writers. The pass
+  also names the party on each side: the issuer (which gives the
+  `eep-issue`) and the holder when it is the writer, because a filed card is
+  not dispatched again.
 
 ### 7.4 Size
 

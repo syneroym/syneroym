@@ -11,7 +11,7 @@ Plan reviewed: [slice-e3-implementation-plan.md](slice-e3-implementation-plan.md
 **Change docs.** The prompt lists the four docs that [task.md](task.md) names for E3 (roym-obligations, roym-value-exchange, roym-agreements, service-mailbox). None is missing. The plan puts each criterion in the right doc: OB rows and every design difference in the obligations doc, VX-13/14/21/50 and AG-24/25 as Test-cell updates only, and `D-C6-5` as a pointer row in the mailbox doc.
 
 **Summary:** 1 blocker, 5 major, 9 minor (P1 to P15). All closed in the plan
-by `6e9a1778` on 2026-12-10; each item names its fix.
+by `73137a46` on 2026-12-10; each item names its fix.
 
 ### What was checked and found correct
 
