@@ -7,7 +7,9 @@ use syneroym_identity::{
 use syneroym_signed_record::{Envelope, RecordDraft};
 
 use super::*;
-use crate::record::{self, RECORD_EEP, RevocationStatus, VerifyOptions};
+use crate::record::{
+    self, RECORD_EEP, RECORD_EEP_ACKNOWLEDGEMENT, RevocationStatus, VerifyOptions,
+};
 
 /// A person's master key and the service key its records are signed with.
 struct Signer {
@@ -133,6 +135,42 @@ fn a_good_payload_passes_every_field_rule() {
     let payload = parse_payload(&version.payload).unwrap();
     assert!(check_payload(&payload, &version).is_ok());
     assert!(check_issued_version(&version, &facts(&s)).is_ok());
+}
+
+#[test]
+fn a_payload_in_another_record_type_is_not_an_eep() {
+    let s = signer();
+    let payload = base_payload(&s.master_did, now(&s));
+    let signed = s.sign_payload(
+        json!(payload),
+        s.master_did.clone(),
+        now(&s),
+        Some(payload.expires_at_secs),
+        RECORD_EEP_ACKNOWLEDGEMENT,
+    );
+    let version = s.verify(&signed, now(&s));
+    assert_eq!(check_payload(&payload, &version), Err(EepError::NotAnEep));
+}
+
+#[test]
+fn a_payload_in_another_record_version_is_not_an_eep() {
+    let s = signer();
+    let payload = base_payload(&s.master_did, now(&s));
+    let draft = RecordDraft {
+        version: EEP_VERSION + 1,
+        record_type: RECORD_EEP.to_string(),
+        subject: payload.eep_id.clone(),
+        payload: json!(payload),
+        expires_at_secs: Some(payload.expires_at_secs),
+        supersedes: None,
+    };
+    let (mut env, bytes) =
+        Envelope::unsigned(draft, s.master_did.clone(), Some(s.cert_json.clone()), now(&s))
+            .unwrap();
+    env.attach_signature(z32::encode(&s.service.sign(&bytes).to_bytes())).unwrap();
+    let signed = env.to_json().unwrap();
+    let version = s.verify(&signed, now(&s));
+    assert_eq!(check_payload(&payload, &version), Err(EepError::NotAnEep));
 }
 
 #[test]

@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use thiserror::Error;
 
 use crate::{
+    envelope::Response,
     money,
     record::{self, RECORD_EEP, RECORD_EEP_ACKNOWLEDGEMENT, VerifiedRecord},
 };
@@ -168,6 +169,8 @@ pub enum EepError {
     FaceValue(i64),
     #[error("the envelope expiry does not equal expires_at_secs")]
     EnvelopeExpiry,
+    #[error("the record is not an `eep` record at this build's version")]
+    NotAnEep,
     #[error("the eep_id is not the derived id for its cause")]
     DerivedId,
     #[error("split parts: {0}")]
@@ -210,8 +213,9 @@ impl EepError {
             | Self::FaceValueMismatch { .. }
             | Self::TransferableMismatch
             | Self::NotIssuedCause
-            | Self::LifeOutsideWindow => "eep-terms-mismatch",
-            Self::TransferableChanged | Self::ChainBroken => "eep-terms-mismatch",
+            | Self::LifeOutsideWindow
+            | Self::TransferableChanged
+            | Self::ChainBroken => "eep-terms-mismatch",
             Self::AckMismatch => "eep-invalid",
             Self::Malformed(_)
             | Self::PriorLink
@@ -221,6 +225,7 @@ impl EepError {
             | Self::UnknownCurrency(_)
             | Self::FaceValue(_)
             | Self::EnvelopeExpiry
+            | Self::NotAnEep
             | Self::DerivedId
             | Self::SplitParts(_) => "eep-invalid",
         }
@@ -228,8 +233,8 @@ impl EepError {
 
     /// This error as a `-32602` response, the form every Roym refusal takes.
     #[must_use]
-    pub fn into_response(self) -> crate::envelope::Response {
-        crate::envelope::Response::invalid_params(self.code())
+    pub fn into_response(self) -> Response {
+        Response::invalid_params(self.code())
     }
 }
 
@@ -250,6 +255,9 @@ pub fn parse_payload(value: &Value) -> Result<EepPayload, EepError> {
 /// status that agrees with its cause, the two parties, the currency, the
 /// face value, the envelope expiry and, for version 1, the derived id.
 pub fn check_payload(payload: &EepPayload, env: &VerifiedRecord) -> Result<(), EepError> {
+    if env.record_type != RECORD_EEP || env.version != EEP_VERSION {
+        return Err(EepError::NotAnEep);
+    }
     if payload.version == 0 {
         return Err(EepError::Malformed("version 0 does not exist".to_string()));
     }
@@ -394,8 +402,8 @@ pub fn check_issued_version(env: &VerifiedRecord, expect: &IssueFacts) -> Result
 }
 
 /// The issuer writes `expires_at_secs` from its own clock, and the host
-/// stamps the signing time from another. A life within the allowance on
-/// either side of the named life is accepted.
+/// stamps the signing time from another. A life at most the allowance shorter
+/// than the named life is accepted; a longer life is not.
 #[must_use]
 pub fn life_is_inside(issued_at_secs: u64, expires_at_secs: u64, life_secs: u64) -> bool {
     let actual = expires_at_secs.saturating_sub(issued_at_secs);
