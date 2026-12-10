@@ -441,3 +441,40 @@ passed (its `eep::` tests 20), `dual_build_parity obligation::` 6 passed,
 clean; `check-file-lengths`, `check-duplication` (6.68%) and `check-change-docs`
 pass. Proofs: R1, R2, R3, R5, R6 and R8's (c) and (d) cases each fail when the
 fixed behaviour is put back; each status names the result.
+
+## Code review round 2 — fixes checked — Claude Opus 5.5 (Claude Code), 2026-12-10
+
+Checked: the fix commits `d0c1f0e6` to `7e2a5c06` (`git diff 54866246..HEAD`) against R1 to R10, at `7e2a5c06`. Checkout: the main checkout, not a git worktree. Line numbers below are at `7e2a5c06`.
+
+**CI.** Run [48547639476](https://github.com/syneroym/syneroym/actions/runs/48547639476) on `7e2a5c06` passed: Lints/licenses/checks, Test 1/6 to 6/6, Playwright E2E and CI Pipeline; the CLA check passed (Benchmarks and Code Coverage skipped, as on every PR).
+
+**Targeted runs (this review).** `cargo nextest run -p syneroym-roym-obligation`: 50 run, 50 passed. `syneroym-roym-core eep::`: 20 run, 20 passed. A temporary test (added, run, then removed; the tree is clean) proved R11.
+
+**Summary:** R1 to R10 fixed as written. 0 blocker, 0 major, 2 minor new (R11, R12). **2 open.**
+
+### R1 to R10
+
+- **R1 fixed.** `apply_status` sets `final_read` to whether the row was final before this read ([drive.rs:190-195](../../../../crates/roym_obligation/src/app/drive.rs#L190)). A call read as `delivered` is read once more and then skipped; `status-lost` is now reached only when that one extra read finds no row. The extended test's third run polls 0.
+- **R2 fixed.** `deliver` refuses more than `MAX_RECORDS`, and `accept_delivery` reads `held:<eep_id>:<version-1>` and compares its record id with `prior` before `verify_eep` ([receive.rs:164-191](../../../../crates/roym_obligation/src/app/receive.rs#L164)). The verified payload then shadows the unverified one, and `check_chain_step` checks the id and version against the prior, so the unverified `eep_id` only picks the row. `TestHost::anchor_reads` proves a no-chain record makes no anchor read.
+- **R3 fixed.** `check_payload` refuses a record type other than `eep` or a record version other than `EEP_VERSION` with `NotAnEep` (`eep-invalid`) ([eep.rs:258](../../../../crates/roym_core/src/eep.rs#L258)), with two unit cases.
+- **R4 fixed.** The comment, "What matches means" and the Deviations row say "at most 60 seconds shorter, never longer".
+- **R5 fixed.** `eep.get` verifies the latest version again with both masters; `eep.list` keeps the stored status. See R11 for the one case this new read does not handle.
+- **R6 fixed.** An issuer's item shows `state: "received"` and `received_at_secs` from the `ackin:` row; `AcknowledgementView` documents the new field.
+- **R7 fixed.** `read_held` reads `held` once and splits it by prefix. The `counters` scan remains, and the backlog row keeps the growth note.
+- **R8 fixed.** All six parts: the A7 drive cases, the compromised-key case, 10,000 callers, issue after import, the new parity scenario, and the count (50, which this round's run confirms).
+- **R9 fixed.** The developer guide, AGENTS.md (no slice id), the architecture note and the backlog target (E3b).
+- **R10 fixed.** Imports, the wire comments, the typo, the two leftovers, the merged `code()` arm, `UnknownCurrency`/`SelfHeld`, the found card's `eep-terms-mismatch`, and the parity comment.
+
+### New findings
+
+- [ ] **R11 — minor.** *Where:* [views.rs:52](../../../../crates/roym_obligation/src/app/views.rs#L52) and `current_revocation` ([views.rs:238-248](../../../../crates/roym_obligation/src/app/views.rs#L238)); `records::verify_with_revocations` ([records.rs:22-33](../../../../crates/roym_obligation/src/app/records.rs#L22)).
+  *Problem:* The R5 fix calls `verify_with_revocations` with `?`. That function answers every verify failure as an `eep-invalid` error. So when the issuer's key is revoked as compromised after the version was stored, with an effective time before the version's signing time, `eep.get` fails as a whole. It does not show the EEP with a status. `eep.list` still lists the same EEP with its stored status. OB-4 and A9 name only `good` and `unknown`, so no test covers this case.
+  *Failure case:* Bob holds an EEP from Alice. Alice later reports her service key as compromised from a time before the EEP was signed. Bob's wallet list still shows the EEP. When he opens it, `eep.get` answers `-32602 eep-invalid`, so the Hub (E3b) can only show an error page. It cannot show the EEP, its versions, or why it is no longer valid. (Proved with a temporary test: the issuer's `eep.get` answers `Err("eep-invalid")` after the compromise entry is set, while `eep.list` still answers the item.)
+  *Fix:* In `current_revocation`, turn a verify failure into a status word (for example `revoked`) and keep the reason. Do not return an error. Add the A9 case: after a later compromise entry, `eep.get` answers the EEP with that word. E3b's Hub label then has a value to show. If the owner wants the error, record it as a Deviation, and make E3b's plan handle the error on the EEP page.
+  *Status:* Open.
+
+- [ ] **R12 — minor.** *Where:* [status.md](status.md) E3a row; [change.md:122](../../changes/roym-obligations/change.md#L122) (OB-4 Test cell); the new view tests ([views/tests.rs](../../../../crates/roym_obligation/src/app/views/tests.rs), `crate::app::tests::holder_did()`, and `crate::app::receive::receive` in the same file).
+  *Problem:* (a) The fix round replaced the whole Evidence cell of the E3a row. The implementation record is gone: the 12 commits, the targeted runs, the OB-48 sizes, the pointer to the component-size table and the CI run at `460ee242`. Every other row in status.md keeps its history and appends to it. (b) The OB-4 Test cell still names only `the_revocation_status_is_the_one_the_admission_stored`. The test that proves OB-4's "verifies against the current revocations" is now `eep_get_reads_the_anchor_again_while_the_list_keeps_the_stored_status`. (c) The new tests use inline multi-segment paths, which the import rule forbids.
+  *Failure case:* At slice close, the reader of status.md cannot find which commits made E3a or what OB-48 measured. The traceability row points at a test that does not prove its own claim.
+  *Fix:* (a) Restore the implementation text from `54866246` in the E3a row, and append the fix-round text after it. (b) Add the new test name to OB-4's Test cell. (c) Import `holder_did` and `receive` in the test module.
+  *Status:* Open.
