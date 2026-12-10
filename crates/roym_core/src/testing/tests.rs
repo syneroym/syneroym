@@ -6,6 +6,18 @@ use syneroym_app_host::{
 
 use super::{TestHost, data_layer::matches_filter};
 
+#[tokio::test]
+async fn create_refuses_a_row_id_repeated_inside_one_call() {
+    let host = TestHost::default();
+    let row = |id: &str| RecordWriteValue { id: id.to_string(), payload: b"{}".to_vec() };
+    let clash =
+        AppDataLayer::create(&host, "c".to_string(), vec![row("a"), row("a")]).await.unwrap();
+    assert_eq!(clash.as_deref(), Some("a"));
+
+    // Neither row was written, so the next single write of the same id wins.
+    assert!(AppDataLayer::create(&host, "c".to_string(), vec![row("a")]).await.unwrap().is_none());
+}
+
 #[test]
 fn matches_filter_supports_gte_and_lte() {
     let payload = serde_json::to_vec(&json!({

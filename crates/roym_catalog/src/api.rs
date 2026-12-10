@@ -10,6 +10,7 @@ use syneroym_roym_core::{
         EnvelopeHistoryOutput, MethodInfo, NoParams, PingOutput, PublicationLimitsInput, Reply,
         VerifyInput,
         catalog::{IntentGetOutput, IntentKeyInput},
+        obligation::OfferedCurrenciesOutput,
         shop::{
             ImagePartInput, ImagePartOutput, ImagePutInput, ImagePutOutput, ImageReadInput,
             ImageReadOutput, ResolveInput, ResolveOutput,
@@ -48,6 +49,7 @@ syneroym_roym_core::service_methods! {
     "intent.withdraw": intent_ops::withdraw [IntentKeyInput => intent_ops::IntentWriteOutput],
     "intent.get": intent_ops::get [IntentKeyInput => Option<IntentGetOutput>],
     "intent.list": intent_ops::list [intent_ops::IntentListInput => intent_ops::IntentListOutput],
+    "intent.offered-currencies": intent_ops::offered_currencies [NoParams => OfferedCurrenciesOutput],
     "intent.history": intent_ops::history [IntentKeyInput => EnvelopeHistoryOutput],
     "intent.verify": intent_ops::verify [VerifyInput => IntentVerdict],
     "intent.limits": limits::limits [NoParams => PublicationLimits],

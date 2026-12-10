@@ -92,6 +92,7 @@ pub struct TestHostInner {
     pub(crate) fail_prefix: Mutex<Option<(String, String)>>,
     pub(crate) failed_write_hit: Mutex<bool>,
     pub(crate) fail_read_prefix: Mutex<Option<(String, String)>>,
+    pub(crate) fail_enqueue_key: Mutex<Option<String>>,
     pub(crate) call_handlers: Mutex<HashMap<(String, String), CallHandler>>,
     pub(crate) sent_cards: Mutex<Vec<String>>,
     pub(crate) salt_seed: Mutex<u64>,
@@ -247,6 +248,12 @@ impl TestHost {
         *self.fail_read_prefix.lock().unwrap() = Some((collection.into(), key_prefix.into()));
     }
 
+    /// Makes `enqueue_tracked` refuse a call with this idempotency key once,
+    /// so a caller's "the queue said no" path can be tested.
+    pub fn fail_enqueue(&self, key: impl Into<String>) {
+        *self.fail_enqueue_key.lock().unwrap() = Some(key.into());
+    }
+
     pub fn was_failed_write_hit(&self) -> bool {
         *self.failed_write_hit.lock().unwrap()
     }
@@ -275,6 +282,25 @@ impl TestHost {
     pub fn set_salt_seed(&self, seed: u64) {
         *self.salt_seed.lock().unwrap() = seed;
         self.salt_counter.store(0, Ordering::Relaxed);
+    }
+
+    /// Removes one row, so a test can model a lost write or a restore.
+    pub fn remove_storage_row(&self, collection: &str, id: &str) {
+        if let Some(rows) = self.storage.lock().unwrap().get_mut(collection) {
+            rows.remove(id);
+        }
+    }
+
+    /// Every row of one collection as `(id, payload)`, sorted by id, so a
+    /// test can read what the service stored.
+    pub fn stored_rows(&self, collection: &str) -> Vec<(String, Vec<u8>)> {
+        let storage = self.storage.lock().unwrap();
+        let mut rows: Vec<(String, Vec<u8>)> = storage
+            .get(collection)
+            .map(|rows| rows.iter().map(|(id, payload)| (id.clone(), payload.clone())).collect())
+            .unwrap_or_default();
+        rows.sort_by(|a, b| a.0.cmp(&b.0));
+        rows
     }
 
     pub(crate) fn check_read_fault(
@@ -358,6 +384,13 @@ impl AppQueued for TestHost {
         options: Option<CallOptions>,
         queue: QueueOptions,
     ) -> Result<(), ProxyError> {
+        let fail_key = self.fail_enqueue_key.lock().unwrap().clone();
+        if let Some(key) = fail_key
+            && options.as_ref().and_then(|o| o.idempotency_key.as_deref()) == Some(key.as_str())
+        {
+            *self.fail_enqueue_key.lock().unwrap() = None;
+            return Err(ProxyError::Transport("injected enqueue failure".to_string()));
+        }
         self.tracked_calls.lock().unwrap().push(RecordedTrackedCall {
             target,
             interface,

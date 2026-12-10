@@ -19,8 +19,9 @@ use crate::{method::MethodInfo, router, services::Service};
 ///   allow them.
 /// - Every method listed in `wire` exists in the method table.
 /// - Service source files under `service_src_dir` do not have hand-written
-///   match arms, inspect `req.method` outside `Response::method_not_found` or
-///   the allowed `admit::admit` call, or mention unlisted method string
+///   match arms, inspect `req.method` outside `Response::method_not_found`, the
+///   allowed `admit::admit` call, or the one-line test of whether the method is
+///   in the service's `WIRE_REACHABLE` table, or mention unlisted method string
 ///   literals.
 ///
 /// # Limitations
@@ -218,7 +219,10 @@ fn check_file_lines(
             let is_allowed = is_app_rs
                 && req_method_count == 1
                 && (line.contains("Response::method_not_found(&req.method)")
-                    || line.contains("admit::admit(host, api::WIRE_REACHABLE, &req.method)"));
+                    || line.contains("admit::admit(host, api::WIRE_REACHABLE, &req.method)")
+                    || line.contains(
+                        "api::WIRE_REACHABLE.iter().any(|(name, _)| *name == req.method)",
+                    ));
             if !is_allowed {
                 problems.push(format!(
                     "{}:{}: req.method used outside allowed method_not_found or admit::admit: {}",
