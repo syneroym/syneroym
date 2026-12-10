@@ -228,7 +228,7 @@ author's model, so the owner may want a round by another tool.
 
 Plan checked at `a9dc11be` (fix round in `20710755`). Main checkout, not a worktree. The reviewer is still the plan author's model.
 
-**Summary:** P5, P16 and P17 are fixed as written. One new minor item (P18). **1 open:** 0 blocker, 0 major, 1 minor.
+**Summary:** P5, P16 and P17 are fixed as written. One new minor item (P18). **All closed** in the plan by `0e357521`.
 
 ### What was checked
 
@@ -238,8 +238,20 @@ Plan checked at `a9dc11be` (fix round in `20710755`). Main checkout, not a workt
 
 ### Findings
 
-- [ ] **P18 — minor.** *Where:* D-E3-12, the issue pass selection ("whose commitment has no ledger row").
+- [x] **P18 — minor.** *Where:* D-E3-12, the issue pass selection ("whose commitment has no ledger row").
   *Problem:* The selection does not look at the commitment's state on this node. A commitment that ended without a version (`cancelled`, `ended-unconfirmed`) never gets a ledger row, because step 2 stops before step 6. So the pass selects it on every sync and every drive, for the life of the agreement. On the issuer it calls `obligation.issue` again each time. If `issue` then succeeds, it signs and sends version 1 for a commitment that is already `cancelled` or `ended-unconfirmed` here. On the holder-writer, a card that `receive` refuses (for example a compromised key) is also selected again on every pass, and each `receive` reads two anchors.
   *Failure case:* The writer cancels the agreement before the issuer's node issues, and the issuer's node has filed the cancel. Or `issue` answered `issue-clock-gap` until the track end ticked the commitment to `ended-unconfirmed`. In both cases a later pass signs an EEP that no live commitment backs. In the refused-card case, every sync makes two anchor reads for that commitment until the agreement is gone.
   *Fix:* Select only commitments that still read `promised` on this node. When this node finds the commitment in a final state, or `receive` refuses the card, write the ledger row with the outcome (`ended` or `refused`) so later passes skip it. Add a B5 case for each.
-  *Status:* Open.
+  *Status:* Fixed (0e357521). D-E3-12 step 1 reads the commitment's state from
+  the latest progress snapshot; a final commitment gets the ledger row with the
+  value `ended` and no signature, and only a `promised` commitment goes on. A
+  card that `receive` refuses gets the row `refused`. The row's value is now
+  `sent`, `ended` or `refused`, and none is deleted. B5 adds both cases.
+
+### Fix round 3 — DeepSeek V4.1 Flash, 2026-12-10
+
+P18 is closed at `0e357521`. The pass reads the commitment's state first, so an
+agreement that ends before a version exists is marked `ended` and never signed
+for, and a card that `receive` rejects is marked `refused` and not read again.
+B5 covers both. No code changed. The reviewer is still the plan author's model,
+so the owner may want a round by another tool.
