@@ -74,7 +74,7 @@ by `6e9a1778` on 2026-12-10; each item names its fix.
   `last_read_at_secs`; D-E3-5 adds that field to the `ack:` row; A7 covers
   both.
 
-- [x] **P5 — major.** *Where:* D-E3-12, the issue pass steps 4-5, and the filing arm.
+- [ ] **P5 — major.** *Where:* D-E3-12, the issue pass steps 4-5, and the filing arm.
   *Problem:* The ledger row `eep-sent:` is written (step 4) before the writer applies `EepVersion(Issued)` (step 5), and later passes skip any agreement with that row. On the holder-writer, the filing arm applies the event while filing the card; a filed card is not dispatched again. This breaks "the row that ends a step is written last" (change.md:871).
   *Failure case:* A crash between step 4 and 5 (or after `receive` and before the apply on the holder-writer) leaves the commitment `promised`; at the track end it ticks to `ended-unconfirmed` although a valid EEP exists.
   *Fix:* Apply the event before the ledger row; and let the pass, for each formed agreement whose `eep-issue` is still `promised` on the writer, apply it from the stored own version or the filed card. Add a crash test (`TestHost::crash_on_write`) for both writers to B5.
@@ -82,6 +82,8 @@ by `6e9a1778` on 2026-12-10; each item names its fix.
   `eep-sent:` ledger row, which is written last, and the pass repairs a
   commitment that still reads `promised` from the stored version or the filed
   card; B5 adds the crash cases on both writers.
+  *Round 2:* Open again, partly fixed. The issuer side is right. The holder
+  side is not: see round 2.
 
 - [x] **P6 — major.** *Where:* Q2, section 2.2, section 8.
   *Problem:* A Roym restore gives the installation new service addresses (`RESTORE_DATA_SUCCESS_NOTICE`, `apps/roymctl/src/commands/roym/backup.rs`). Every version signed before the restore names the old `issuer_address`. The design's catch-up (change.md:811) assumes holders can still reach the issuer after a restore. The plan does not say this.
@@ -168,3 +170,37 @@ and the steps follow them: D-E3-8 signs twice, D-E3-1 routes exact names, A13
 and A5 carry the new tests, and section 8 gains the two backlog rows. No code
 changed in this round. The reviewer's note that this round was run by the plan
 author's model is unchanged: the owner may want a second round by another tool.
+
+## Plan review round 2 — Claude Opus 5.5 (Claude Code), 2026-12-10
+
+Plan checked at `3112a565` (fix round in `73137a46`). Main checkout, not a worktree. As in round 1, the reviewer is the same model as the plan author.
+
+**Summary:** P1 to P4 and P6 to P15 are fixed as written. P5 is only partly fixed and is Open again. Two new minor items (P16, P17). **3 open:** 0 blocker, 1 major (P5), 2 minor (P16, P17).
+
+### What was checked
+
+- **P1.** D-E3-8 step 6 signs once more with `expires_at_secs = first.issued_at_secs + L`. The second stamp is at or after the first, so the difference is `L` minus the time between the two signatures: 0 with the parity harness's fixed clock, 0 or 1 s with the system clock. Both are inside `[L - 60, L]`. An EEP record has no `_sd`, so the second signature uses no seeded salt, and both builds take the same path. A5 has the 240-second case. Fixed.
+- **P2.** D-E3-1 has exact rows for the five person methods plus `eep.`, no `obligation.` row, and A13 tests both sides. `route` matches by prefix, so an exact name works as a row. `roymctl roym enrol-signing` and the backup screens use only the routed names. Fixed.
+- **P3.** D-E3-7 looks the row up before it counts junk, and the drive paces sends to 30 an hour per target, below the receiver's 60 per slot. A8, section 2.3 and section 8 have the rest. Fixed.
+- **P4.** `None` after `sent:` becomes `status-lost`, and the drive polls by the oldest `last_read_at_secs`. Fixed (but see P16).
+- **P6** to **P15.** Each is in the plan as its status says. New links resolve: `backup.rs:27`, `dual_build.rs:13`, `hooks.rs:307` (the `call_sibling` match), `sync.rs:140`, `roym-hub.spec.ts:357`.
+- **Owner answers.** Q1 to Q6 are recorded under each question and in status.md. Q5's answer carries P1's fix, and Q6's answer carries P13's wait.
+
+### Findings
+
+- **P5 — major, Open again.** *Where:* D-E3-12, "After formation (the issue pass)".
+  *Problem:* The pass selects agreements "in which this node gives an `eep-issue` that has no ledger row". The holder does not give the `eep-issue`; it receives it. So the pass never runs on the holder-writer, although the crash note says it repairs "a crash between `receive` and the event on the holder-writer". In the filing arm, a card that is filed and stored is not dispatched again, so on the holder-writer nothing repairs that crash. The steps also do not say what happens when no version exists yet (the holder has no card yet, or `issue` answers `issue-clock-gap`). If step 4 still runs, the ledger row makes later passes skip the agreement for good.
+  *Failure case:* The holder is the writer. Its sync files the `eep` card and calls `receive`, then crashes before it applies `EepVersion(Issued)`. The card is already stored, so it is not filed again, and the pass skips the agreement because this node does not give the `eep-issue`. The commitment ticks to `ended-unconfirmed` at its track end, although a valid EEP is held.
+  *Fix:* Select agreements in which this node gives the `eep-issue`, or receives it and is the writer, and whose commitment has no ledger row. When no version is available yet, stop for that commitment and write no ledger row. B5's holder-writer crash case then tests this path.
+  *Status:* Open.
+
+- [ ] **P16 — minor.** *Where:* D-E3-9, drive step 2 (`status-lost`).
+  *Problem:* The router keeps a status row until 14 days after the call *ended*. So `None` after a non-final state (`pending` or `deposited`) cannot come from that 14-day rule. It means the router lost the row, for example after a restore of the substrate alone. Then the call itself is lost too, and the acknowledgement never reaches the issuer. The plan marks it `status-lost` and stops.
+  *Failure case:* The holder's substrate is restored before the acknowledgement was delivered. The drive reads `None` and marks the row `status-lost`. The issuer never stores the acknowledgement (OB-15), and nothing sends it again.
+  *Fix:* When `None` follows a non-final state, delete the `sent:` row, so that step 1 enqueues the same `out:` row again with the same idempotency key. The issuer's `ackin:` fence makes a repeat harmless. Keep `status-lost` only for `None` after a final state. Add an A7 case.
+  *Status:* Open.
+
+- [ ] **P17 — minor.** *Where:* this file, the round 1 summary line.
+  *Problem:* It says the items were closed "by `6e9a1778`", but each item and the fix round section say `73137a46`. `6e9a1778` is not on any branch.
+  *Fix:* Write `73137a46` in the summary line.
+  *Status:* Open.
