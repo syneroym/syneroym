@@ -353,7 +353,7 @@ Target notation: `M05`, `M07`, `M10+`, `Phase 6` = a sequenced milestone/phase; 
 | **`out:`/`sent:` pairs are not deleted** | E3a deletes no `out:`/`sent:` pair; they grow by one pair per acknowledgement, bounded by the EEPs a node holds. | E4c (OB-66) | Obligations change doc, D-E3-5 |
 | **How a holder learns the issuer's new obligation address after a restore** | A restore gives the installation new service addresses, so every version signed before it names the old `issuer_address`. Acknowledgements, demands and catch-up reach nothing until the issuer signs a new version of that EEP. Options: the issuer re-sends the latest version of each live EEP after a restore, or the address becomes stable per person. | E4b (with catch-up) or TBD | Obligations change doc, point 2.2.13 of the E3 plan |
 | **A refused wire call reads as `delivered` to the sender** | `dual_build::handle_invoke` puts the JSON-RPC error inside `Ok(String)`, so the outbox does not retry a refused call. `obligation` paces its own sends and reads the named row before it counts junk; the general fix (a status the sender can read as a refusal) matters for demands and declines. | E4b | Obligations change doc, section 2.3 (P3) of the E3 plan |
-| **`obligation` has no method-shape fixtures** | Its response shapes are covered by service tests and dual-build parity scenarios; `tests/method_shapes/` has no `obligation_*` files. | TBD | M08E E3a plan, A13 |
+| **`obligation` has no method-shape fixtures** | Its response shapes are covered by service tests and dual-build parity scenarios; `tests/method_shapes/` has no `obligation_*` files. | E3b | M08E E3a plan, A13 |
 
 ## 7. Gateway & networking
 

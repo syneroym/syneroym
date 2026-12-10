@@ -1153,7 +1153,7 @@ Roym is the SynApp built so far. A deal between two people is a chain of signed 
 
 #### Component Architecture
 
-The manifest of Roym declares eight services: `web`, `profile`, `conversation`, `catalog`, `transaction`, `scheduling`, `directory`, and `obligation`. `obligation` is deployed `public` with an optional mailbox, and it wakes every 60 seconds to send queued EEP records and to clean its limit counters.
+The manifest of Roym declares eight services: `web`, `profile`, `conversation`, `catalog`, `transaction`, `scheduling`, `directory`, and `obligation`. `obligation` is deployed `public` with an optional mailbox, and it wakes every 60 seconds to send queued EEP records and to clean its limit counters. A public service that lists `mailbox_methods` with no mailbox is still accepted; `roymctl app deploy` warns, and the list has no effect without a mailbox.
 
 | Service | What it does | Declared dependencies |
 |---|---|---|

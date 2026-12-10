@@ -515,7 +515,8 @@ supervisor pins `auto` itself at `submit`, from its own node's
 `substrate.registry_url`, and `roymctl supervisor status` shows the mailbox of
 each member. `mailbox_methods =
 ["<interface>#<method>", ...]` lists the guest methods that accept delivery
-from the mailbox (at most 64, only with a `mailbox`; see `--mailbox-method`
+from the mailbox (at most 64; `app deploy` accepts the list with no
+`mailbox` and warns, `svc deploy --mailbox-method` needs `--mailbox`; see
 above).
 
 ##### Declaring an FDAE Policy (Row/Column-Level Security)
