@@ -1,7 +1,7 @@
 //! Signing and verifying EEP records: the one place the revocation source
 //! and the "allow expired" rule are applied.
 
-use serde_json::json;
+use serde_json::{Value, json};
 use syneroym_app_host::{
     AppHost, AppSigning,
     types::signing::{Principal, RecordDraft},
@@ -14,7 +14,9 @@ use syneroym_roym_core::{
     revocations, signing,
 };
 
-/// Verifies one envelope with the issuer's and the holder's reverations and
+use crate::app::refused;
+
+/// Verifies one envelope with the issuer's and the holder's revocations and
 /// the EEP expiry rule: an expired version is still a valid record, so the
 /// expiry stops being fatal and the caller applies the EEP's own rule.
 pub(crate) async fn verify_with_revocations<H: AppHost>(
@@ -35,8 +37,8 @@ pub(crate) async fn verify_with_revocations<H: AppHost>(
 /// costs at most one extra anchor read and changes nothing else.
 fn peek_parties(text: &str) -> Option<(String, String)> {
     let env = record::Envelope::from_json(text).ok()?;
-    let issuer = env.payload.get("issuer_did").and_then(serde_json::Value::as_str)?.to_string();
-    let holder = env.payload.get("holder_did").and_then(serde_json::Value::as_str)?.to_string();
+    let issuer = env.payload.get("issuer_did").and_then(Value::as_str)?.to_string();
+    let holder = env.payload.get("holder_did").and_then(Value::as_str)?.to_string();
     Some((issuer, holder))
 }
 
@@ -47,7 +49,7 @@ pub(crate) async fn verify_eep<H: AppHost>(
     now: u64,
 ) -> Result<(VerifiedRecord, EepPayload), Response> {
     let Some((issuer, holder)) = peek_parties(text) else {
-        return Err(crate::app::refused("eep-invalid"));
+        return Err(refused("eep-invalid"));
     };
     let verified = verify_with_revocations(host, text, now, &[&issuer, &holder]).await?;
     let payload = parse_payload(&verified.payload).map_err(EepError::into_response)?;

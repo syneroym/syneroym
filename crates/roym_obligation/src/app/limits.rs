@@ -2,12 +2,13 @@
 
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
-use syneroym_app_host::AppHost;
+use syneroym_app_host::{AppDataLayer, AppHost, AppSigning};
 use syneroym_roym_core::{backup, envelope::Response, paging};
 
 use super::store::{
     self, COUNTERS, CounterRow, SALT_ID, SaltRow, counter_key, ensure_counters, ensure_settings,
 };
+use crate::app::refused;
 
 /// Calls an hour one slot allows.
 pub(crate) const SLOT_LIMIT: u64 = 60;
@@ -34,7 +35,7 @@ pub(crate) async fn salt<H: AppHost>(host: &H) -> Result<Vec<u8>, Response> {
         return decode_salt(&row)
             .ok_or_else(|| Response::internal_error("the salt row is corrupt"));
     }
-    let bytes = syneroym_app_host::AppSigning::fresh_salts(host, 2)
+    let bytes = AppSigning::fresh_salts(host, 2)
         .await
         .map_err(|e| Response::internal_error(e.to_string()))?
         .into_iter()
@@ -118,7 +119,7 @@ async fn bump<H: AppHost>(host: &H, key: &str, now: u64, limit: u64) -> Result<(
         .map_err(Response::internal_error)?
         .map_or(0, |row| row.n);
     if current >= limit {
-        return Err(crate::app::refused("rate-limited"));
+        return Err(refused("rate-limited"));
     }
     let row = CounterRow { n: current.saturating_add(1) };
     store::put_row(host, COUNTERS, &row_id, &row).await.map_err(Response::internal_error)
@@ -147,7 +148,7 @@ pub(crate) async fn delete_old_counters<H: AppHost>(
         if old_bucket >= bucket {
             continue;
         }
-        syneroym_app_host::AppDataLayer::delete(host, COUNTERS.to_string(), id)
+        AppDataLayer::delete(host, COUNTERS.to_string(), id)
             .await
             .map_err(|e| Response::internal_error(e.to_string()))?;
         deleted += 1;

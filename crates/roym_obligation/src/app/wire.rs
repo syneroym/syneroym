@@ -17,6 +17,7 @@ use super::{
     limits, records,
     store::{self, EEPS, ReceivedAckRow, VersionRow, received_ack_key, version_key},
 };
+use crate::app::{not_built, refused};
 
 /// The largest request string a wire call may carry, measured as sent. A
 /// larger set of records goes as several calls, each with its own
@@ -29,14 +30,14 @@ pub(crate) const MAX_RECORDS: usize = 16;
 /// does work.
 pub(crate) fn check_request_size(request: &str) -> Result<(), Response> {
     if request.len() > MAX_REQUEST_BYTES {
-        return Err(crate::app::refused("request-too-large"));
+        return Err(refused("request-too-large"));
     }
     Ok(())
 }
 
 pub(crate) async fn acknowledge<H: AppHost>(host: &H, input: AcknowledgeInput) -> Reply<WireOk> {
     if input.acknowledgements.len() > MAX_RECORDS || input.versions.len() > MAX_RECORDS {
-        return Err(crate::app::refused("too-many-records"));
+        return Err(refused("too-many-records"));
     }
     let now = clock::now_secs();
     store::ensure_eeps(host).await.map_err(Response::internal_error)?;
@@ -61,8 +62,8 @@ async fn accept_acknowledgement<H: AppHost>(
         .await
         .map_err(Response::internal_error)?
     else {
-        // Catch-up is the redemption slice's; until then an unknown EEP is
-        // an error only, with no row.
+        // Catch-up is not built yet: an unknown EEP is an error only, with
+        // no row.
         return junk(host, now, "eep-unknown").await;
     };
 
@@ -130,23 +131,23 @@ fn peek_ack(text: &str) -> Option<EepAcknowledgementPayload> {
 /// node-wide counter is full.
 async fn junk<H: AppHost>(host: &H, now: u64, code: &str) -> Result<(), Response> {
     limits::take_junk(host, now).await?;
-    Err(crate::app::refused(code))
+    Err(refused(code))
 }
 
-/// Demands are built with the redemption slice. The method stays in the
-/// table, so an older peer learns that this node cannot answer it.
+/// Not built yet. The method stays in the table, so an older peer learns
+/// that this node cannot answer it.
 pub(crate) async fn demand<H: AppHost>(_host: &H, _input: DemandInput) -> Reply<WireOk> {
-    Err(crate::app::not_built())
+    Err(not_built())
 }
 
-/// Splits are built with the redemption slice.
+/// Not built yet. The method stays in the table, so a peer learns it exists.
 pub(crate) async fn split<H: AppHost>(_host: &H, _input: SplitInput) -> Reply<WireOk> {
-    Err(crate::app::not_built())
+    Err(not_built())
 }
 
-/// Holdings requests are built with the redemption slice.
+/// Not built yet. The method stays in the table, so a peer learns it exists.
 pub(crate) async fn holdings<H: AppHost>(_host: &H, _input: HoldingsInput) -> Reply<WireOk> {
-    Err(crate::app::not_built())
+    Err(not_built())
 }
 
 #[cfg(test)]

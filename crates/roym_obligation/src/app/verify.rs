@@ -1,5 +1,6 @@
 //! `eep.verify`: a version from anyone, checked with the revocation rule.
 
+use serde_json::Value;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     clock,
@@ -40,7 +41,7 @@ fn reason_of(resp: &Response) -> String {
         .as_ref()
         .and_then(|e| e.data.as_ref())
         .and_then(|data| data.get("reason"))
-        .and_then(serde_json::Value::as_str)
+        .and_then(Value::as_str)
         .unwrap_or("");
     if detail.is_empty() { code } else { format!("{code}: {detail}") }
 }

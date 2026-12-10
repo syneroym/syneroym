@@ -23,6 +23,7 @@ use super::{
     records,
     store::{self, EEPS, VersionRow, version_key},
 };
+use crate::app::refused;
 
 /// `obligation.can-issue`: may this node's person give an EEP in a currency?
 /// An offering with no price offers no currency.
@@ -33,10 +34,10 @@ pub(crate) async fn can_issue<H: AppHost>(host: &H, input: CanIssueInput) -> Rep
             .await
             .map_err(|e| Response::internal_error(e.to_string()))?;
     if offer.active_offers == 0 {
-        return Err(crate::app::refused("no-active-offering"));
+        return Err(refused("no-active-offering"));
     }
     if !offer.currencies.contains(&input.currency) {
-        return Err(crate::app::refused("currency-not-offered"));
+        return Err(refused("currency-not-offered"));
     }
     Ok(CanIssueOutput { ok: true })
 }
@@ -47,13 +48,16 @@ pub(crate) async fn issue<H: AppHost>(host: &H, input: IssueInput) -> Reply<Issu
         signing::owner_did(host).await.map_err(|e| Response::invalid_params(e.to_string()))?;
     let issuer_address = admit::service_id(host).await;
     if !(MIN_EEP_LIFE_SECS..=MAX_EEP_LIFE_SECS).contains(&input.expires_in_secs) {
-        return Err(crate::app::refused("eep-life-range"));
+        return Err(refused("eep-life-range"));
     }
-    if !(1..=MAX_FACE_VALUE_MINOR).contains(&input.face_value_minor)
-        || money::currency_minor_exponent(&input.currency).is_none()
-        || input.holder_did == issuer
-    {
+    if !(1..=MAX_FACE_VALUE_MINOR).contains(&input.face_value_minor) {
         return Err(EepError::FaceValue(input.face_value_minor).into_response());
+    }
+    if money::currency_minor_exponent(&input.currency).is_none() {
+        return Err(EepError::UnknownCurrency(input.currency.clone()).into_response());
+    }
+    if input.holder_did == issuer {
+        return Err(EepError::SelfHeld.into_response());
     }
     store::ensure_eeps(host).await.map_err(Response::internal_error)?;
 
@@ -79,9 +83,10 @@ pub(crate) async fn issue<H: AppHost>(host: &H, input: IssueInput) -> Reply<Issu
     }
 
     let (envelope, verified) = if let Some(card) = input.found_card {
-        let (verified, _payload) = records::verify_eep(host, &card, now).await?;
-        check_issued_version(&verified, &facts)
-            .map_err(|_| crate::app::refused("eep-terms-mismatch"))?;
+        let (verified, _payload) = records::verify_eep(host, &card, now)
+            .await
+            .map_err(|_| refused("eep-terms-mismatch"))?;
+        check_issued_version(&verified, &facts).map_err(|_| refused("eep-terms-mismatch"))?;
         (card, verified)
     } else {
         sign_and_check(host, &facts, &issuer_address, now).await?
@@ -154,7 +159,7 @@ async fn sign_and_check<H: AppHost>(
     let (verified, payload) = records::verify_eep(host, &second, now).await?;
     if !eep::life_is_inside(verified.issued_at_secs, payload.expires_at_secs, facts.expires_in_secs)
     {
-        return Err(crate::app::refused("issue-clock-gap"));
+        return Err(refused("issue-clock-gap"));
     }
     check_issued_version(&verified, facts).map_err(EepError::into_response)?;
     Ok((second, verified))
