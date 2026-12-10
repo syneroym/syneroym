@@ -1,7 +1,7 @@
 //! `obligation.drive`: one bounded pass over the outbox and the counters.
 
 use syneroym_app_host::{
-    AppHost, AppQueued,
+    AppDataLayer, AppHost, AppQueued,
     types::{
         proxy::{CallOptions, CallTarget},
         queued::{CallStatus, QueueOptions, QueuedState, ReceiverMailbox},
@@ -32,31 +32,55 @@ const MAX_DELETED: usize = 500;
 
 pub(crate) async fn drive<H: AppHost>(host: &H, _: NoParams) -> Reply<DriveOutput> {
     let now = clock::now_secs();
-    let (sent, sent_more) = send_outbox(host, now).await?;
-    let (polled, polled_more) = poll_acks(host, now).await?;
+    store::ensure_held(host).await.map_err(Response::internal_error)?;
+    let held = read_held(host).await?;
+    let (sent, sent_more) = send_outbox(host, now, &held.out, &held.sent).await?;
+    let (polled, polled_more) = poll_acks(host, now, &held.acks, &held.sent).await?;
     let deleted = limits::delete_old_counters(host, now, MAX_DELETED).await?;
     Ok(DriveOutput { sent, polled, deleted, again: sent_more || polled_more })
 }
 
+/// The rows of `held` one run needs, read once and split by id prefix.
+#[derive(Default)]
+struct HeldRows {
+    out: Vec<(String, OutRow)>,
+    sent: Vec<String>,
+    acks: Vec<(String, AckRow)>,
+}
+
+async fn read_held<H: AppHost>(host: &H) -> Reply<HeldRows> {
+    let rows = paging::filter_map(host, HELD, None, |row| Some((row.id, row.payload)))
+        .await
+        .map_err(Response::internal_error)?;
+    let mut held = HeldRows::default();
+    for (id, payload) in rows {
+        if id.starts_with("out:") {
+            if let Ok(row) = serde_json::from_slice::<OutRow>(&payload) {
+                held.out.push((id, row));
+            }
+        } else if id.starts_with("sent:") {
+            held.sent.push(id);
+        } else if id.starts_with("ack:")
+            && let Ok(row) = serde_json::from_slice::<AckRow>(&payload)
+        {
+            held.acks.push((id, row));
+        }
+    }
+    held.acks.sort_by_key(|(_, row)| row.last_read_at_secs);
+    Ok(held)
+}
+
 /// Hands each `out:` row that has no `sent:` row to the queue. A full hourly
 /// pace to one target leaves the row for a later run.
-async fn send_outbox<H: AppHost>(host: &H, now: u64) -> Reply<(u32, bool)> {
-    store::ensure_held(host).await.map_err(Response::internal_error)?;
-    let rows: Vec<(String, OutRow)> =
-        paging::query_all_with_ids(host, HELD, None).await.map_err(Response::internal_error)?;
-    let sent_rows: Vec<String> = paging::query_all_with_ids::<H, SentRow>(host, HELD, None)
-        .await
-        .map_err(Response::internal_error)?
-        .into_iter()
-        .map(|(id, _)| id)
-        .collect();
-
+async fn send_outbox<H: AppHost>(
+    host: &H,
+    now: u64,
+    rows: &[(String, OutRow)],
+    sent_rows: &[String],
+) -> Reply<(u32, bool)> {
     let mut sent = 0u32;
     let mut more = false;
     for (row_id, out) in rows {
-        if !row_id.starts_with("out:") {
-            continue;
-        }
         if sent as usize >= MAX_SENT {
             more = true;
             break;
@@ -102,25 +126,16 @@ async fn send_outbox<H: AppHost>(host: &H, now: u64) -> Reply<(u32, bool)> {
 
 /// Reads the status of each acknowledgement that is not final, oldest read
 /// first, and copies each new proof and the issuer's mailbox state.
-async fn poll_acks<H: AppHost>(host: &H, now: u64) -> Reply<(u32, bool)> {
-    let mut rows: Vec<(String, AckRow)> = paging::query_all_with_ids(host, HELD, None)
-        .await
-        .map_err(Response::internal_error)?
-        .into_iter()
-        .filter(|(id, _)| id.starts_with("ack:"))
-        .collect();
-    rows.sort_by_key(|(_, row)| row.last_read_at_secs);
-
-    let sent_ids: Vec<String> = paging::query_all_with_ids::<H, SentRow>(host, HELD, None)
-        .await
-        .map_err(Response::internal_error)?
-        .into_iter()
-        .map(|(id, _)| id)
-        .collect();
-
+async fn poll_acks<H: AppHost>(
+    host: &H,
+    now: u64,
+    rows: &[(String, AckRow)],
+    sent_ids: &[String],
+) -> Reply<(u32, bool)> {
     let mut polled = 0u32;
     let mut more = false;
-    for (ack_id, mut row) in rows {
+    for (ack_id, row) in rows {
+        let mut row = row.clone();
         // A final call gets one more read, so a late final receipt is still
         // copied; after that its row costs nothing.
         if is_final(&row.state) && row.final_read {
@@ -141,13 +156,13 @@ async fn poll_acks<H: AppHost>(host: &H, now: u64) -> Reply<(u32, bool)> {
         };
         polled += 1;
         match status {
-            Some(status) => apply_status(host, &ack_id, &mut row, &status, now).await?,
+            Some(status) => apply_status(host, ack_id.as_str(), &mut row, &status, now).await?,
             None if is_final(&row.state) => {
                 // The extra read after a delivered call found no row. Keep
                 // the final state and the proofs.
                 row.state = "status-lost".to_string();
                 row.final_read = true;
-                store::put_row(host, HELD, &ack_id, &row)
+                store::put_row(host, HELD, ack_id.as_str(), &row)
                     .await
                     .map_err(Response::internal_error)?;
             }
@@ -156,7 +171,7 @@ async fn poll_acks<H: AppHost>(host: &H, now: u64) -> Reply<(u32, bool)> {
                 // missing row after a non-final state means the router lost
                 // it. Send the same call again under the same key; the
                 // issuer's fence makes the repeat a no-op.
-                syneroym_app_host::AppDataLayer::delete(host, HELD.to_string(), sent_id)
+                AppDataLayer::delete(host, HELD.to_string(), sent_id)
                     .await
                     .map_err(|e| Response::internal_error(e.to_string()))?;
             }
@@ -172,11 +187,12 @@ async fn apply_status<H: AppHost>(
     status: &CallStatus,
     now: u64,
 ) -> Reply<()> {
+    // A read that already saw a final state is the one extra read that call
+    // gets; after it, the row costs nothing.
+    let was_final = is_final(&row.state);
     row.state = state_word(&status.state);
     row.last_read_at_secs = now;
-    if !is_final(&row.state) {
-        row.final_read = false;
-    }
+    row.final_read = was_final;
     for proof in &status.deposit_proofs {
         if !row.proofs.contains(proof) {
             row.proofs.push(proof.clone());

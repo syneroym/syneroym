@@ -172,11 +172,18 @@ async fn a_delivered_status_copies_its_proofs_and_the_no_mailbox_fact() {
     let mailbox: MailboxOfRow = row(&host, &crate::app::store::mailbox_of_key("did:key:zIssuer"));
     assert_eq!(mailbox.value, "none");
 
-    // A later read copies nothing twice.
+    // A later read copies nothing twice. The read that already saw the
+    // final state is the one extra read; after it the row is not polled.
     let again = drive::drive(&host, NoParams {}).await.unwrap();
     assert_eq!(again.polled, 1, "a delivered call still gets one more read");
     let stored: AckRow = row(&host, &ack_id);
     assert_eq!(stored.proofs.len(), 2);
+
+    let third = drive::drive(&host, NoParams {}).await.unwrap();
+    assert_eq!(third.polled, 0, "a finished call is not polled again");
+    let stored: AckRow = row(&host, &ack_id);
+    assert_eq!(stored.state, "delivered", "the final state is never overwritten");
+    assert!(stored.final_read);
 }
 
 #[tokio::test]
@@ -209,6 +216,66 @@ async fn an_unknown_mailbox_writes_nothing_and_keeps_the_older_fact() {
 }
 
 #[tokio::test]
+async fn a_mailbox_status_writes_the_issuers_mailbox_did() {
+    let host = TestHost::default();
+    host.set_now(now());
+    let (ack_id, ack) = ack_row("k1");
+    put(&host, HELD, &ack_id, &ack);
+    put(&host, HELD, "held:eep_x:1", &held_row());
+    put(&host, HELD, &sent_key("k1"), &crate::app::store::SentRow { sent_at_secs: now() });
+    host.set_queued_status(
+        "k1",
+        Some(CallStatus {
+            state: QueuedState::Pending,
+            receiver_mailbox: ReceiverMailbox::Mailbox("did:key:zMailbox".to_string()),
+            deposit_proofs: vec![],
+        }),
+    );
+
+    drive::drive(&host, NoParams {}).await.unwrap();
+    let mailbox: MailboxOfRow = row(&host, &crate::app::store::mailbox_of_key("did:key:zIssuer"));
+    assert_eq!(mailbox.value, "did:key:zMailbox");
+}
+
+#[tokio::test]
+async fn the_drive_polls_the_oldest_read_first() {
+    let host = TestHost::default();
+    let at = now();
+    host.set_now(at);
+    for n in 0..51u64 {
+        let (id, mut ack) = ack_row(&format!("k{n}"));
+        ack.last_read_at_secs = n;
+        put(&host, HELD, &id, &ack);
+        put(
+            &host,
+            HELD,
+            &sent_key(&format!("k{n}")),
+            &crate::app::store::SentRow { sent_at_secs: at },
+        );
+        host.set_queued_status(
+            format!("k{n}"),
+            Some(CallStatus {
+                state: QueuedState::Pending,
+                receiver_mailbox: ReceiverMailbox::Unknown,
+                deposit_proofs: vec![],
+            }),
+        );
+    }
+
+    let out = drive::drive(&host, NoParams {}).await.unwrap();
+    assert_eq!(out.polled, 50);
+    assert!(out.again, "the run bound stopped it");
+    for n in 0..50u64 {
+        let (id, _) = ack_row(&format!("k{n}"));
+        let row: AckRow = row(&host, &id);
+        assert_eq!(row.last_read_at_secs, at, "the oldest rows are polled first");
+    }
+    let (newest, _) = ack_row("k50");
+    let row: AckRow = row(&host, &newest);
+    assert_eq!(row.last_read_at_secs, 50, "the newest row waits for the next run");
+}
+
+#[tokio::test]
 async fn a_missing_status_after_a_non_final_state_re_enqueues_the_same_call() {
     let host = TestHost::default();
     host.set_now(now());
@@ -225,6 +292,26 @@ async fn a_missing_status_after_a_non_final_state_re_enqueues_the_same_call() {
     assert!(rows.iter().any(|id| id == &ack_id), "the ack row is kept");
     let row: AckRow = row(&host, &ack_id);
     assert_eq!(row.state, "pending");
+
+    // The next run sends the same call again under the same key, once.
+    host.set_queued_status(
+        "k1",
+        Some(CallStatus {
+            state: QueuedState::Pending,
+            receiver_mailbox: ReceiverMailbox::Unknown,
+            deposit_proofs: vec![],
+        }),
+    );
+    let second = drive::drive(&host, NoParams {}).await.unwrap();
+    assert_eq!(second.sent, 1);
+    assert!(stored_rows_of(&host, HELD).iter().any(|id| id == &sent_key("k1")));
+    let third = drive::drive(&host, NoParams {}).await.unwrap();
+    assert_eq!(third.sent, 0, "the same call is not sent twice");
+    assert_eq!(host.tracked_calls().len(), 1);
+    assert_eq!(
+        host.tracked_calls()[0].options.as_ref().unwrap().idempotency_key.as_deref(),
+        Some("k1")
+    );
 }
 
 #[tokio::test]
@@ -236,12 +323,21 @@ async fn a_missing_status_after_a_final_state_is_status_lost_and_keeps_its_proof
     ack.proofs = vec!["proof-1".to_string()];
     put(&host, HELD, &ack_id, &ack);
     put(&host, HELD, &sent_key("k1"), &crate::app::store::SentRow { sent_at_secs: now() });
+    let mailbox_id = crate::app::store::mailbox_of_key("did:key:zIssuer");
+    put(
+        &host,
+        HELD,
+        &mailbox_id,
+        &MailboxOfRow { value: "none".to_string(), read_at_secs: now() - 10 },
+    );
     host.set_queued_status("k1", None);
 
     drive::drive(&host, NoParams {}).await.unwrap();
-    let row: AckRow = row(&host, &ack_id);
-    assert_eq!(row.state, "status-lost");
-    assert_eq!(row.proofs, ["proof-1"]);
+    let ack: AckRow = row(&host, &ack_id);
+    assert_eq!(ack.state, "status-lost");
+    assert_eq!(ack.proofs, ["proof-1"]);
+    let mailbox: MailboxOfRow = row(&host, &mailbox_id);
+    assert_eq!(mailbox.value, "none", "the mailbox fact outlives the status row");
 }
 
 #[tokio::test]
