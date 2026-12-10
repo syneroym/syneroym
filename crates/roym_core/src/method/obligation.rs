@@ -112,11 +112,17 @@ pub struct EepGetOutput {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AcknowledgementView {
+    /// `pending`, `deposited`, a final send state, or `received` on the
+    /// issuer's side.
     pub state: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receiver_mailbox: Option<String>,
     #[serde(default)]
     pub proofs: Vec<String>,
+    /// The time the issuer stored the holder's acknowledgement. Absent on the
+    /// holder's own view, where the send state is the fact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub received_at_secs: Option<u64>,
 }
 
 /// `eep.list`: the wallet's two lists.

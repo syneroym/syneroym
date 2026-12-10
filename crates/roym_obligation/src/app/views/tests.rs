@@ -1,17 +1,18 @@
 //! `eep.get` and `eep.list`.
 
-use syneroym_app_host::types::revocations::AnchorRevocations as WitAnchor;
+use syneroym_app_host::types::revocations::{AnchorRevocations as WitAnchor, RevocationReadError};
 use syneroym_roym_core::{
     clock,
     method::{
         NoParams,
-        obligation::{EepGetInput, ReceiveInput},
+        obligation::{AcknowledgeInput, EepGetInput, ReceiveInput},
     },
 };
 
 use crate::app::{
+    store::{AckRow, HELD},
     tests::{issue_to, person},
-    views,
+    views, wire,
 };
 
 #[tokio::test]
@@ -111,6 +112,55 @@ async fn the_revocation_status_is_the_one_the_admission_stored() {
     issue_to(&carol, &holder).await;
     let list = views::list(&carol.host, NoParams {}).await.unwrap();
     assert_eq!(list.issued[0].revocation, "unknown");
+}
+
+#[tokio::test]
+async fn eep_get_reads_the_anchor_again_while_the_list_keeps_the_stored_status() {
+    let alice = person();
+    let holder = crate::app::tests::holder_did();
+    let now = clock::now_secs();
+    for master in [&alice.master_did, &holder] {
+        alice.host.set_anchor(master, Ok(WitAnchor { entries: vec![], signed_at_secs: now }));
+    }
+    issue_to(&alice, &holder).await;
+    let list = views::list(&alice.host, NoParams {}).await.unwrap();
+    let eep_id = list.issued[0].eep_id.clone();
+    assert_eq!(list.issued[0].revocation, "good");
+
+    // The anchor read now fails: opening the one EEP shows `unknown`, while
+    // the wallet list still shows the status its admission stored.
+    alice.host.set_anchor(&alice.master_did, Err(RevocationReadError::Unavailable));
+    let got = views::get(&alice.host, EepGetInput { eep_id, version: None }).await.unwrap();
+    assert_eq!(got.latest.revocation, "unknown");
+    let list = views::list(&alice.host, NoParams {}).await.unwrap();
+    assert_eq!(list.issued[0].revocation, "good");
+}
+
+#[tokio::test]
+async fn an_issued_eep_shows_the_acknowledgement_its_issuer_stored() {
+    let alice = person();
+    let bob = person();
+    let card = issue_to(&alice, &bob.master_did).await.envelope;
+    crate::app::receive::receive(&bob.host, ReceiveInput { envelope: card }).await.unwrap();
+    let ack: AckRow = bob
+        .host
+        .stored_rows(HELD)
+        .into_iter()
+        .find(|(id, _)| id.starts_with("ack:"))
+        .map(|(_, payload)| serde_json::from_slice(&payload).unwrap())
+        .expect("the holder's ack row");
+    wire::acknowledge(
+        &alice.host,
+        AcknowledgeInput { acknowledgements: vec![ack.ack_envelope], versions: vec![] },
+    )
+    .await
+    .unwrap();
+
+    let list = views::list(&alice.host, NoParams {}).await.unwrap();
+    let received =
+        list.issued[0].acknowledgement.as_ref().expect("the issuer stored the acknowledgement");
+    assert_eq!(received.state, "received");
+    assert!(received.received_at_secs.is_some());
 }
 
 #[tokio::test]

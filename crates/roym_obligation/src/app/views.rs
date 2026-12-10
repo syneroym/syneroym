@@ -21,7 +21,13 @@ use syneroym_roym_core::{
     paging, record,
 };
 
-use super::store::{self, AckRow, HELD, HeldRow, MailboxOfRow, VersionRow, mailbox_of_key};
+use super::{
+    records,
+    store::{
+        self, AckRow, HELD, HeldRow, MailboxOfRow, ReceivedAckRow, VersionRow, mailbox_of_key,
+    },
+};
+use crate::app::refused;
 
 pub(crate) async fn get<H: AppHost>(host: &H, input: EepGetInput) -> Reply<EepGetOutput> {
     let now = clock::now_secs();
@@ -31,7 +37,7 @@ pub(crate) async fn get<H: AppHost>(host: &H, input: EepGetInput) -> Reply<EepGe
     let issued = versions_of(host, &input.eep_id).await?;
     let held = held_versions_of(host, &input.eep_id).await?;
     if issued.is_empty() && held.is_empty() {
-        return Err(crate::app::refused("eep-unknown"));
+        return Err(refused("eep-unknown"));
     }
     let role = if issued.is_empty() { "holder" } else { "issuer" };
     let rows: Vec<&(String, VersionView)> =
@@ -40,8 +46,10 @@ pub(crate) async fn get<H: AppHost>(host: &H, input: EepGetInput) -> Reply<EepGe
         Some(version) => rows.iter().find(|(_, row)| row.version == version),
         None => rows.iter().max_by_key(|(_, row)| row.version),
     }
-    .ok_or_else(|| crate::app::refused("eep-unknown"))?;
-    let item = item_of(host, &latest.1, role, now).await?;
+    .ok_or_else(|| refused("eep-unknown"))?;
+    let received_acks = received_acks(host).await?;
+    let item = item_of(host, &latest.1, role, now, &received_acks).await?;
+    let revocation = current_revocation(host, &latest.1, now).await?;
     Ok(EepGetOutput {
         eep_id: input.eep_id,
         role: role.to_string(),
@@ -52,7 +60,7 @@ pub(crate) async fn get<H: AppHost>(host: &H, input: EepGetInput) -> Reply<EepGe
             status: latest.1.status.clone(),
             issued_at_secs: latest.1.issued_at_secs,
             expires_at_secs: latest.1.expires_at_secs,
-            revocation: latest.1.revocation.clone(),
+            revocation,
             envelope: latest.1.envelope.clone(),
         },
         versions: rows.iter().map(|(id, row)| version_view(id, row)).collect(),
@@ -76,24 +84,29 @@ pub(crate) async fn list<H: AppHost>(host: &H, _: NoParams) -> Reply<EepListOutp
     }
 
     let mut out = EepListOutput::default();
+    let received_acks = received_acks(host).await?;
     for (_, mut rows) in issued {
         rows.sort_by_key(|(_, row)| row.version);
         if let Some((id, row)) = rows.last() {
-            out.issued.push(item_of(host, row, "issuer", now).await.map(|mut item| {
-                item.record_id = id.clone();
-                item.version = row.version;
-                item
-            })?);
+            out.issued.push(item_of(host, row, "issuer", now, &received_acks).await.map(
+                |mut item| {
+                    item.record_id = id.clone();
+                    item.version = row.version;
+                    item
+                },
+            )?);
         }
     }
     for (_, mut rows) in held {
         rows.sort_by_key(|(_, row)| row.version);
         if let Some((id, row)) = rows.last() {
-            out.held.push(item_of(host, row, "holder", now).await.map(|mut item| {
-                item.record_id = id.clone();
-                item.version = row.version;
-                item
-            })?);
+            out.held.push(item_of(host, row, "holder", now, &received_acks).await.map(
+                |mut item| {
+                    item.record_id = id.clone();
+                    item.version = row.version;
+                    item
+                },
+            )?);
         }
     }
     out.issued.sort_by(|a, b| a.eep_id.cmp(&b.eep_id));
@@ -194,11 +207,12 @@ async fn item_of<H: AppHost>(
     row: &VersionView,
     role: &str,
     now: u64,
+    received_acks: &[ReceivedAckRow],
 ) -> Reply<EepListItem> {
     let payload = payload_of(&row.envelope);
     let issuer_mailbox =
         if role == "holder" { mailbox_of(host, &payload.issuer_did).await? } else { None };
-    let acknowledgement = acknowledgement_of(host, row).await?;
+    let acknowledgement = acknowledgement_of(host, row, role, received_acks).await?;
     Ok(EepListItem {
         eep_id: row.eep_id.clone(),
         role: role.to_string(),
@@ -216,6 +230,21 @@ async fn item_of<H: AppHost>(
         issuer_mailbox,
         acknowledgement,
     })
+}
+
+/// The revocation status of one stored version now, read from the anchors.
+/// `eep.get` is the one read that pays for a fresh check; `eep.list` keeps
+/// the status the admission stored.
+async fn current_revocation<H: AppHost>(host: &H, row: &VersionView, now: u64) -> Reply<String> {
+    let payload = payload_of(&row.envelope);
+    let verified = records::verify_with_revocations(
+        host,
+        &row.envelope,
+        now,
+        &[&payload.issuer_did, &payload.holder_did],
+    )
+    .await?;
+    Ok(records::revocation_word(verified.revocation_status))
 }
 
 fn payload_of(envelope: &str) -> EepPayload {
@@ -248,11 +277,17 @@ async fn mailbox_of<H: AppHost>(host: &H, issuer_did: &str) -> Reply<Option<Stri
     Ok(row.map(|row| row.value))
 }
 
-/// The holder's acknowledgement of this version, when this node signed one.
+/// The holder's acknowledgement of this version: this node's `ack:` row when
+/// it holds the version, or the `ackin:` row the issuer stored.
 async fn acknowledgement_of<H: AppHost>(
     host: &H,
     row: &VersionView,
+    role: &str,
+    received_acks: &[ReceivedAckRow],
 ) -> Reply<Option<AcknowledgementView>> {
+    if role == "issuer" {
+        return Ok(stored_acknowledgement(row, received_acks));
+    }
     let record_id = match record::Envelope::from_json(&row.envelope) {
         Ok(env) => env.record_id().unwrap_or_default(),
         Err(_) => return Ok(None),
@@ -264,7 +299,31 @@ async fn acknowledgement_of<H: AppHost>(
         state: ack.state,
         receiver_mailbox: ack.receiver_mailbox,
         proofs: ack.proofs,
+        received_at_secs: None,
     }))
+}
+
+/// Every acknowledgement the issuer stored, read once per wallet load.
+async fn received_acks<H: AppHost>(host: &H) -> Reply<Vec<ReceivedAckRow>> {
+    let rows: Vec<(String, ReceivedAckRow)> = paging::query_all_with_ids(host, store::EEPS, None)
+        .await
+        .map_err(Response::internal_error)?;
+    Ok(rows.into_iter().filter(|(id, _)| id.starts_with("ackin:")).map(|(_, row)| row).collect())
+}
+
+/// The acknowledgement the issuer stored for one version.
+fn stored_acknowledgement(
+    row: &VersionView,
+    received_acks: &[ReceivedAckRow],
+) -> Option<AcknowledgementView> {
+    received_acks.iter().find(|ack| ack.eep_id == row.eep_id && ack.version == row.version).map(
+        |ack| AcknowledgementView {
+            state: "received".to_string(),
+            receiver_mailbox: None,
+            proofs: vec![],
+            received_at_secs: Some(ack.received_at_secs),
+        },
+    )
 }
 
 #[cfg(test)]
