@@ -1491,6 +1491,7 @@ This appendix defines envisioned extensions to substrate and application contrac
 ### [APP-ESC] Escrow, System Coins, and Mutual Credit
 
 - **Payment Records:** The system records payments through signed out-of-band payment requests and acknowledgements (`crates/roym_core/src/payment.rs`).
+- **Earnest effort promises (EEPs):** A person may give a signed promise, with a face value and an expiry, to make an earnest effort to accept it against their own offerings later. An EEP is a commitment of resource kind `eep` in an agreement (`eep-issue`), and the issuer's Obligation service signs version 1 when the agreement forms. The holder acknowledges each version. The Hub shows every EEP a person issued or holds on a wallet screen, with the standard sentence from the string catalog. A person may not promise an EEP in a currency that none of their active offerings is priced in (`crates/roym_core/src/eep.rs`, `crates/roym_obligation`, `crates/roym_transaction/src/app/eep_issue.rs`).
 - **Escrow:**
 
 > **Envisioned.** Not built yet. External or out-of-band settlement is the only payment mechanism today. No escrow custody or dispute hold exists.
