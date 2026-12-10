@@ -517,8 +517,15 @@ Checked: `c7161717` and `17d02c19` (`git diff bcaed4cf..HEAD`) against R11 and R
 
 ### New findings
 
-- [ ] **R13 — minor.** *Where:* the E3a Deviations of [change.md:1524](../../changes/roym-obligations/change.md#L1524) (the list that ends with "The issuer stores received acknowledgements as `ackin:` rows in `eeps`"); plan OB-4 row ([slice-e3-implementation-plan.md:518](slice-e3-implementation-plan.md#L518)).
+- [x] **R13 — minor.** *Where:* the E3a Deviations of [change.md:1524](../../changes/roym-obligations/change.md#L1524) (the list that ends with "The issuer stores received acknowledgements as `ackin:` rows in `eeps`"); plan OB-4 row ([slice-e3-implementation-plan.md:518](slice-e3-implementation-plan.md#L518)).
   *Problem:* The R11 fix adds a third revocation word, `revoked`, and a new response field, `revocation_reason`, to `eep.get`. The plan and the change doc know only `good` and `unknown`. OB-4 names one Hub label for E3b ("revocation not checked"). No Deviation records the new word or the field.
   *Failure case:* The E3b implementer builds the EEP page from the plan. The page maps `good` and `unknown` and has no label for `revoked`. So the one case R11 exists for shows a raw word or nothing, and the reason is never shown.
   *Fix:* Add one E3a Deviation: "`eep.get` checks the latest version again; when that check fails, it shows `revocation: revoked` with `revocation_reason`, not an error. `eep.list` keeps the stored status." In the plan's OB-4 row, name the E3b Hub label for `revoked` (with the reason) beside "revocation not checked".
-  *Status:* Open.
+  *Status:* Fixed (233c56fe). The E3a Deviations of the obligations doc record the `revoked` word and the `revocation_reason` field, and say that `eep.list` keeps the stored status. The plan's OB-4 row names the E3b Hub label for `revoked` with the reason, beside "revocation not checked". Checked: `cargo xtask check-change-docs` passes.
+
+### Fix round 3 — DeepSeek V4.1 Flash, 2026-12-10
+
+R13 is closed at `233c56fe`. It is a docs-only finding: the code already
+answers `revoked` and `revocation_reason`, and E3b reads the plan. The
+change doc now owns the word and the field, and the OB-4 row tells the E3b
+implementer to label both cases. No code changed.
