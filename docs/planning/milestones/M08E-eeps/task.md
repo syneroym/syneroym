@@ -138,10 +138,10 @@ Change docs: roym-obligations, service-mailbox (Deviations).
 - Issue: `can-issue`, `issue`, `receive`, the `eep-issue` kind in `quote.set` and `verify_quote`, the `eep` card, the holder's acknowledgement.
 - The wire table with all five entries. `acknowledge` and `deliver` are built. `demand`, `split` and `holdings` answer `not-built` until E4b (OB-60). The per-caller slot limit and the counter cleanup.
 - `obligation.export` and `.import` with the backup section, `export_started_at_secs` and the `restore:` row.
-- The Hub: the wallet screen (EEPs issued and held, the standard sentence in English and Hindi, face value, expiry, state, the no-mailbox warning) and the `eep` card in the conversation. The quote form can add an `eep-issue` line.
+- The Hub: the wallet screen (EEPs issued and held, the standard sentence in English and Hindi, face value, expiry, state, the no-mailbox warning) and the `eep` card in the conversation. The quote form can add an `eep-issue` line, with a "transferable" choice that is on by default; the quote card and the wallet show "not transferable" when it is off (OB-71).
 - The plan checks the size first. If it finds a clean cut, it splits E3 into E3a (the service and its wire methods) and E3b (issue in `transaction`, the card and the Hub), and records why.
 - The plan checks how a guest verifies a service record (a host function, or pkarr's packet check built for `wasm32-wasip2`), as input to E4b.
-- Criteria: OB-4 (service test), OB-7 to OB-10, OB-11 (the record shows `expired`), OB-12 to OB-16, the version-1 case of OB-22, with a restore of an old backup, OB-31, OB-36 to OB-38, OB-43, OB-48, OB-51 (service test), OB-57, OB-60, OB-64, OB-65, OB-67, the wallet part of OB-69; VX-13, VX-14, VX-21, VX-50; AG-24, AG-25.
+- Criteria: OB-4 (service test), OB-7 to OB-10, OB-11 (the record shows `expired`), OB-12 to OB-16, the version-1 case of OB-22, with a restore of an old backup, OB-31, OB-36 to OB-38, OB-43, OB-48, OB-51 (service test), OB-57, OB-60, OB-64, OB-65, OB-67, the wallet part of OB-69, OB-71; VX-13, VX-14, VX-21, VX-50; AG-24, AG-25.
 - Demo: story 80 starts (Alice pays part with an EEP she issues; both wallets show it).
 
 Change docs: roym-obligations, roym-value-exchange, roym-agreements (AG-24, AG-25), service-mailbox (`D-C6-5` deviation).

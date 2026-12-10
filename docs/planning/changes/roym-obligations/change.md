@@ -196,6 +196,7 @@ Kinds of test, as in the agreements document:
 | OB-68 | A demand to an issuer whose record names no mailbox is retried by the holder's outbox until its `answer_by_secs`, past the attempt budget, and is handled when it gets through. One that never gets through ends `unanswered` with the level "could not reach the issuer". (Changed in E0: slice names.) | E2b: `crates/router/src/proxy/tests/tracked_retry.rs`. E4b: two-node, with the issuer offline longer than the attempt budget and back before `answer_by_secs`, and once not back. |
 | OB-69 | When the last call to an issuer that read a record got `receiver_mailbox` = `none`, the holder's Hub shows the no-mailbox warning on that issuer's EEPs and on the demand screen. A later call with `unknown` leaves the shown state as it was; with only `unknown` values, no warning shows. The state is the row `mailbox_of:<issuer>`, so the warning stays when the holder has made no call to the issuer for longer than the router keeps its status rows. (Changed in review round 6, P47, and round 7, P48; slice names in E0.) | Service with a fake deposit status read, one case per value, one for `none` then `unknown`, and one where the status rows are gone and the warning stays; Hub. E2b: `crates/router/src/proxy/tests/tracked.rs` (`the_resolved_record_decides_the_receiver_mailbox_value`, `a_failed_lookup_and_a_same_node_receiver_read_unknown`) and `crates/router/src/net_iroh/tests.rs` (`a_peer_without_a_mailbox_and_no_substrate_record_learns_no_mailbox`). |
 | OB-70 | After the issuer redeploys without its mailbox, a deposit proof made while its record named the mailbox still verifies, and the next call to the issuer goes direct. A demand that was waiting in the dropped mailbox gets an `expired` receipt, is retried directly until `answer_by_secs`, and when it gets through reads "received by the issuer's node, no proof". When it does not, it reads "stored, never collected". (Changed in review round 6, P46.) | Unit for the proof and for the order of levels; three-node: deposit, drop the mailbox, bring both nodes online, check the level; and once with the issuer kept offline. |
+| OB-71 | An EEP's version 1 carries `transferable` from its `eep-issue` commitment. The Hub's quote form sets it to `true` unless the issuer clears it. A split part copies its parent's value, and every other version keeps it: in M08E a version with another value than its prior is refused. The quote card and the wallet show "not transferable" when it is `false`. (New, open question 23.) | Unit (`quote.set` and `verify_quote` with and without the field; the version rule); service test of issue and split; Hub. |
 
 ## Design
 
@@ -297,6 +298,7 @@ EepPayload {
   currency:          string         // ISO 4217, a code money::currency_minor_exponent knows
   face_value_minor:  i64            // 1 to 10^15
   expires_at_secs:   u64            // the issuer's duty ends at this time
+  transferable:      bool           // whether the issuer accepts a transfer to another holder
   cause:             Cause          // why this version exists
 }
 
@@ -323,6 +325,7 @@ Field rules:
 | `issuer_address` | The issuer's current obligation address. Every version repeats it, so the latest version a holder has always says where to call. |
 | `currency`, `face_value_minor` | The same in every version of one EEP. A split makes new EEPs; it never changes a face value. |
 | `expires_at_secs` | Version 1's `issued_at_secs` plus the life the agreement names (`expires_in_secs`, from 7 days to 5 years; the Hub's default is 12 months, open question 1). A split part copies its parent's. The same in every version, except that a reinstatement may move it later (see [Resolving a return](#resolving-a-return)). The envelope expiry equals it. |
+| `transferable` | Version 1 copies it from the `eep-issue` commitment (`EepIssueTerms.transferable`). A split part copies its parent's. In M08E every version of one EEP has the same value, and a version that changes it is refused. From M08H it may change only from `false` to `true`, in a new version the issuer signs after the holder asks ([Left for M08H](#left-for-m08h)). It never changes from `true` to `false`. M08E builds no transfer, so the field has no effect yet; the Hub shows "not transferable" when it is `false` (open question 23). |
 | `cause` | Version 1 has `issued` or `split-part`. A later version has `returned`, `reinstated` or `split`. |
 | `split.parts` | 2 to 16 entries. Each `face_value_minor` is at least 1. The sum equals the closing version's `face_value_minor`. In M08E every `holder_did` equals the closing version's `holder_did`. Each `eep_id` is the derived id of that part. |
 
@@ -345,7 +348,8 @@ A derived id means a crash, a repeat or a restore can never make two EEPs for on
 The agreements document reserves a hidden `eep` field on every commitment. This document fixes it.
 
 ```text
-for eep-issue:   EepIssueTerms  { face_value_minor: i64, expires_in_secs: u64 }   // a life, not a date
+for eep-issue:   EepIssueTerms  { face_value_minor: i64, expires_in_secs: u64,     // a life, not a date
+                                  transferable: bool }
 for eep-return:  EepReturnTerms { eep_id: "eep_…", version: u32, eep_record: "rec_…",
                                   face_value_minor: i64 }
 for eep-transfer: reserved for M08H
@@ -357,6 +361,7 @@ Validator rules, on every node (`quote.set`, `verify_quote`):
 - `face_value_minor` equals the commitment's `declared_value_minor`. An EEP's value in the unit of account is its face value. A discount shows in the other side's values, not in a second value here.
 - The EEP's currency is the agreement's `terms.currency`. So "one currency per agreement" holds, and the open point of the agreements document is closed (open question 4).
 - `window`, `location`, `details`, `extension` and every currency-only field are `null`.
+- For `eep-issue`: `transferable` is present. The Hub's quote form sets it to `true` unless the issuer clears it, and the quote card shows "not transferable" when it is `false`, so the holder sees it before accepting.
 - For `eep-issue`: `expires_in_secs` is from 7 days to 5 years. It is a life, counted from version 1's signing time, not a date. A quote can live up to 90 days, so a date written in the quote could already be near or past when the agreement forms.
 - For `eep-return`: the giver is the holder and the receiver is the issuer. The validator cannot check this from the quote alone. The issuer's node checks it when it claims (see [Redemption](#redemption)), and the holder's node checks it holds that live version before it signs.
 
@@ -1188,6 +1193,8 @@ M08H's slice H0 extends this document with the transfer flows. This document lea
 | Requests from strangers, while the issuer is offline | The wire-reachable methods, the mailbox path and the deposit proof. |
 | An `eep-transfer` commitment | Its kind is reserved by the agreements document. Its `eep` field is reserved here. |
 | A refused EEP in a bundle | Not needed in M08E. Decided in H0 (open question 2). |
+| Making an EEP transferable on the holder's request | Every version has `transferable`. H0 adds the holder's request record and a cause such as `{ kind: "made-transferable", request: "rec_…" }`: a new version with the same holder and `transferable: true`. M08E refuses that cause as it refuses every unbuilt cause (`cause-not-supported`). |
+| Refusing a transfer of a non-transferable EEP | The issuer may refuse a reissue of a version with `transferable: false`, as a fourth reason beside the three of VX-27. For `true`, only the three. H0 names the refusal code. |
 
 **Partial transfer is M08H's transfer, built on M08E's split.** A partial transfer to a third person is one issuer step that closes the version and makes two EEPs: one for the new holder, one back to the old holder. That is the split's write, with a new holder on one part. What makes it a transfer is the endorsement, the double-spend rules and the refusal, and those are M08H's. The same payment to the issuer itself needs neither: it is a partial redemption with a change EEP (see [Partial redemption](#partial-redemption)), which M08E builds. So M08E builds the mechanism (the split's single write with a holder per part), and M08H builds the flow that names another holder.
 
@@ -1345,13 +1352,19 @@ Each has a recommendation and a reason. The owner decided every question: OQ 3, 
     Reason: "exactly one fulfilment" is the shape that "agree as listed" builds, so the common redemption is checked, and a quote with two lines reads "price not checked" instead of a false warning. The new field costs one string in a record that no code has built yet. B teaches the holder to ignore the warning, and C leaves OB-19 with nothing to test.
     **Decided 2026-12-07, owner:** as recommended. See [List price is a maximum](#list-price-is-a-maximum).
 
+23. **A `transferable` flag on an EEP.** (New, from the owner, 2026-12-10.)
+    The overview rejected a non-transferable flag, because the issuer confirms every transfer anyway. But then a holder learns only at transfer time whether the issuer will reissue, and a refusal says nothing about the issuer, because no rule was promised.
+    Recommendation: a field `transferable: bool` in every EEP version. The issuer chooses it in the `eep-issue` commitment, so the holder agrees to it with the quote; the Hub's default is `true`. It may change only from `false` to `true`: the holder asks, and the issuer signs a new version. It never changes from `true` to `false`, because that would take a right the holder already has. M08E adds the field and its rules (E3). The holder's request and the new cause come with transfer in M08H.
+    Reason: with `true`, the issuer has promised to reissue, and may refuse only for the reasons of VX-27, so a refusal for another reason is evidence against it. With `false`, the holder knew it before accepting, and a market can price it. The field goes in now because E3 fixes the record format; adding it later would need `eep` version 2.
+    **Decided 2026-12-10, owner:** as recommended. See [The EEP record](#the-eep-record) and [Left for M08H](#left-for-m08h).
+
 ## Tasks
 
 - [x] E0: refresh of this document; every open question decided.
 - [x] E1: revocations with a time and a reason, and the anchor read host function (OB-1 to OB-3, OB-50, OB-61; the host function part of OB-4; VX-22, rule only).
 - [x] E2a: the signed `stored` receipt, sealing from a seed, the deposit proof and `verify_message` (OB-5; the transport unit part of OB-6; OB-56; VX-49).
 - [x] E2b: the "deposit first" and "retry until" `enqueue` options, the deposit status read with `receiver_mailbox`, and `invocation.delivery()` (the WIT, the puller, the dual-build shim's `AppInvocation`, `roym_core::admit::delivery`, and a setter on the shared `TestHost` so that Roym service tests can fake it) (OB-63; the host-function test of OB-51; the router tests of OB-68 and OB-69).
-- [ ] E3: the `obligation` service and issue, and `obligation.export` and `.import` with the backup section, `export_started_at_secs` and the `restore:` row (the service test of OB-4; OB-7 to OB-10; OB-11, the record shows `expired`; OB-12 to OB-16; the version-1 case of OB-22, with a restore of an old backup; OB-31; OB-36 to OB-38; OB-43; OB-48; the service test of OB-51; OB-57; OB-60; OB-64; OB-65; OB-67; the wallet part of OB-69).
+- [ ] E3: the `obligation` service and issue, and `obligation.export` and `.import` with the backup section, `export_started_at_secs` and the `restore:` row (the service test of OB-4; OB-7 to OB-10; OB-11, the record shows `expired`; OB-12 to OB-16; the version-1 case of OB-22, with a restore of an old backup; OB-31; OB-36 to OB-38; OB-43; OB-48; the service test of OB-51; OB-57; OB-60; OB-64; OB-65; OB-67; the wallet part of OB-69; OB-71).
 - [ ] E4a: redemption inside an agreement (OB-11, a claim of an expired EEP is refused, and a claim taken before the expiry still resolves after it; OB-20 to OB-22, without the version-1 case of OB-22; OB-24; OB-39 to OB-41; OB-45; OB-46; OB-52; OB-62).
 - [ ] E4b: requests over the wire, and catch-up after a known restore, which reads the `restore:` rows of E3 (the three-node test of OB-6, and the record, binding, version and 24-hour parts of OB-6; OB-11, split refused and demand declined; OB-17 to OB-19; OB-23; OB-25; OB-28 to OB-30; OB-32; OB-33; OB-42; OB-44; OB-47; OB-49; OB-53; OB-54; OB-55; OB-58; OB-59; the two-node test of OB-68; the demand-screen part of OB-69; OB-70; the `Countersign` constructor for a checked deposit proof, which must live in `signed_record` because the fields are private, with the component sizes reported).
 - [ ] E4c: limits, totals, event log and statement (OB-26; OB-27; OB-34; OB-35; OB-66).
@@ -1424,6 +1437,10 @@ Added by the owner's decisions, 2026-11-26:
 Added in review round 6:
 
 - **Service mailbox change, `D-C6-5`: `mailbox_methods` is allowed only with a mailbox.** The manifest compiler and the supervisor's plan check accept the list with no mailbox, where it has no effect, and `roymctl app deploy` warns. `roymctl svc deploy` keeps its refusal of `--mailbox-method` without `--mailbox`.
+
+Added by the owner's decision, 2026-12-10:
+
+- **Overview, the EEP rules and Rejected options: "There is no non-transferable flag".** Reversed by the owner (open question 23). Every EEP version has `transferable`, chosen by the issuer in the `eep-issue` commitment, `true` by default in the Hub. It may change only from `false` to `true`, on the holder's request (M08H). With `true`, the issuer may refuse a transfer only for the reasons of VX-27.
 
 Different from the plan (E0):
 
