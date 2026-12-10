@@ -39,7 +39,7 @@ The obligations doc is the module doc for this sub-milestone. E0 refreshes it an
 | W3 | **Signed `stored` receipt and deposit proof.** `StoredStatement`, `MailboxProof`, the seeded random source for `hpke` (through `hpke::rand_core`), `DepositProof`, and `verify_message` in `mailbox_format`. The generic proof has no `binding` field; the caller verifies the receiver record and passes its facts. | Acknowledgements (E3), demands and their evidence (E4b) | E2a |
 | W4 | **Send path for queued calls.** The "deposit first" and "retry until" `enqueue` options, and the deposit status read with `receiver_mailbox`. | `obligation.drive` (E3 on) | E2b |
 | W5 | **Stored time for the receiver.** `invocation.delivery()`: the mailbox and the stored time of a call delivered from a mailbox. | The demand checks `eep-expired` and `demand-late` (E4b) | E2b |
-| W6 | **EEP types in `roym_core`.** `EepPayload` and its `Cause`, the derived EEP id, the five other record types, the `eep` card, the EEP resource and commitment kinds with their transition tables. | E3 to E4c | E3 (record, `eep-issue`, both tables); E4a (`eep-return` on the deal path) |
+| W6 | **EEP types in `roym_core`.** `EepPayload` and its `Cause`, the derived EEP id, the record types, the `eep` card, the EEP resource and commitment kinds with their transition tables. | E3 to E4c | E3 (the `eep` and `eep-acknowledgement` records, `eep-issue` and both tables); E4b (the other four record types: `eep-demand`, `eep-decline`, `eep-split-request`, `eep-holdings-request`); E4a (`eep-return` on the deal path) |
 | W7 | **The `obligation` service.** A new crate `crates/roym_obligation` (package `syneroym-roym-obligation`), deployed `public`, with the wire table of five methods and `obligation.drive` on a 60-second wake. | E3 to E4c | E3 |
 
 **Component size limit.** The M08B rule stays (see [M08B task.md](../M08B-language-and-structure/task.md), section 1). Each slice that changes a `roym_*` crate reports the size of every Roym component for `wasm32-wasip2`, before and after, from one build folder. A component with no new record code may grow by at most 40 KB. A component with new record code may grow by at most 15%. Over a limit, stop and tell the owner. The start values are the "after" column of M08D's D5a table (for example `transaction` 2,976,146 bytes, `catalog` 1,629,282 bytes). `obligation` is a new component: E3 measures and reports it, and from then on the 15% and 40 KB rules apply to it. The main risk is `transaction`, which gains the EEP kinds in E3 and E4a.
@@ -132,21 +132,33 @@ Change docs: roym-obligations, service-mailbox (Deviations).
 
 **E2b result (2026-12-10):** implemented in [PR #425](https://github.com/syneroym/syneroym/pull/425) on `feat/m08e-e2b-send-path-stored-time`. A guest can queue a tracked call (`enqueue-tracked`) with "deposit first" and "retry until", read its state, `receiver_mailbox` and kept deposit proofs (`queued-status`), and a call delivered from a mailbox tells the receiving service the mailbox and the stored time (`invocation.delivery`). Code review closed with 0 open. Components grew by at most +16 bytes, under the +40 KB limit. `mise run verify` passed on 2026-12-10 with all 16 gates (nextest 6,121 run, 6,121 passed, 6 skipped; doctests 2 passed; Playwright 17 passed); the doc-only close edits after it re-passed `check-change-docs` and `check-file-lengths`. Targeted tests: `syneroym-router` 594, `syneroym-async-queue` 111, `mailbox_tracked_e2e` 1, parity `dual_build_parity` 63. Details are in [status.md](status.md) and [slice-e2b-review.md](slice-e2b-review.md).
 
-### E3 — The `obligation` service and issue (L)
+### E3a — The `obligation` service and issue (L)
 
-- W6 and W7. The `obligation` service, deployed `public`, with a mailbox when the operator gives one. `transaction` and `web` depend on it.
+- The eighth Roym service, deployed `public`, with a mailbox when the operator gives one. `web` depends on it.
 - The compiler and the supervisor's plan check accept `mailbox_methods` with no mailbox, and `roymctl app deploy` warns (OB-67).
-- The EEP record and its derived id, the unique insert on `(eep_id, version)`, expiry, the revocation source from W2.
-- Issue: `can-issue`, `issue`, `receive`, the `eep-issue` kind in `quote.set` and `verify_quote`, the `eep` card, the holder's acknowledgement.
-- The wire table with all five entries. `acknowledge` and `deliver` are built. `demand`, `split` and `holdings` answer `not-built` until E4b (OB-60). The per-caller slot limit and the counter cleanup.
-- `obligation.export` and `.import` with the backup section, `export_started_at_secs` and the `restore:` row.
-- The Hub: the wallet screen (EEPs issued and held, the standard sentence in English and Hindi, face value, expiry, state, the no-mailbox warning) and the `eep` card in the conversation. The quote form can add an `eep-issue` line, with a "transferable" choice that is on by default; the quote card and the wallet show "not transferable" when it is off (OB-71).
-- The plan checks the size first. If it finds a clean cut, it splits E3 into E3a (the service and its wire methods) and E3b (issue in `transaction`, the card and the Hub), and records why.
-- The plan checks how a guest verifies a service record (a host function, or pkarr's packet check built for `wasm32-wasip2`), as input to E4b.
-- Criteria: OB-4 (service test), OB-7 to OB-10, OB-11 (the record shows `expired`), OB-12 to OB-16, the version-1 case of OB-22, with a restore of an old backup, OB-31, OB-36 to OB-38, OB-43, OB-48, OB-51 (service test), OB-57, OB-60, OB-64, OB-65, OB-67, the wallet part of OB-69, OB-71; VX-13, VX-14, VX-21, VX-50; AG-24, AG-25.
-- Demo: story 80 starts (Alice pays part with an EEP she issues; both wallets show it).
+- `invocation.service-id`, the host function that tells a guest its own service id, which every EEP version's `issuer_address` needs.
+- The EEP record (`eep` and `eep-acknowledgement`) and its derived id, the unique insert on `(eep_id, version)`, expiry, the revocation source from W2.
+- Issue as local methods: `can-issue`, `issue`, `receive`, the holder's acknowledgement, and the local `catalog` method `intent.offered-currencies`.
+- The wire table with all five entries. `acknowledge` and `deliver` are built. `demand`, `split` and `holdings` answer `not-built` until E4b (OB-60). The per-caller slot limit, the junk counter and the counter cleanup.
+- `obligation.drive`, `eep.get`, `eep.list`, `eep.verify`, and `obligation.export` and `.import` with the backup section, `export_started_at_secs` and the `restore:` row.
+- Criteria: OB-4 (service test), OB-7 to OB-11 (the record shows `expired`), OB-12 and OB-13 (the service part), OB-14 (the service part), OB-15 (the service part), OB-22 (the obligation side of the version-1 case), OB-31, OB-43, OB-48, OB-51 (service test), OB-57, OB-60, OB-64, OB-65, OB-67, the wallet-row part of OB-69, OB-71 (the record part); VX-13, VX-14, VX-21, VX-50 (the record part); AG-24, AG-25 (the issuer-side service part).
+- Demo: none. E3a adds the service and its methods; story 80 comes with E3b.
 
 Change docs: roym-obligations, roym-value-exchange, roym-agreements (AG-24, AG-25), service-mailbox (`D-C6-5` deviation).
+
+**E3a result:** see [status.md](status.md).
+
+### E3b — Issue in a deal, the card and the Hub (L)
+
+- `ResourceKind::Eep`, `CommitmentKind::EepIssue` and `EepReturn` with their tables, the `eep` commitment field and the validator, the `eep` card, and the presentation check.
+- `transaction`'s calls to `obligation.can-issue`, `issue` and `receive`, the idempotent issue pass, the filing arm, and the `eep-version` event.
+- The Hub: the wallet screen, the `eep` card, the EEP line in the quote form with the "transferable" choice, and the state words.
+- Criteria: OB-14 (the deal part), OB-15 (two-node), OB-16, OB-22 (the transaction side), OB-36, OB-37, OB-38, OB-69 (the Hub part), OB-71 (the commitment and Hub parts); VX-13, VX-14, VX-21, VX-50 (the Hub parts); the EEP kinds of AG-2, AG-4 and AG-6.
+- Demo: story 80 starts (Alice pays part with an EEP she issues; both wallets show it).
+
+Change docs: roym-obligations, roym-value-exchange, roym-agreements.
+
+**E3b result:** see [status.md](status.md).
 
 ### E4a — Redemption inside an agreement (L)
 
@@ -193,7 +205,7 @@ Change docs: all four.
 ## 4. Order and parallel work
 
 ```text
-E0 ─▶ E1 ─▶ E2a ─▶ E2b ─▶ E3 ─▶ E4a ─▶ E4b ─▶ E4c ─▶ E5
+E0 ─▶ E1 ─▶ E2a ─▶ E2b ─▶ E3a ─▶ E3b ─▶ E4a ─▶ E4b ─▶ E4c ─▶ E5
 E2a may run beside E1 when both plans show no shared file
 ```
 
