@@ -207,6 +207,41 @@ async fn a_request_over_the_limit_is_refused_and_the_boundary_is_exact() {
 }
 
 #[tokio::test]
+async fn one_version_and_one_full_acknowledge_call_fit_under_the_limit() {
+    let alice = person();
+    let bob = person();
+    let card = issue_to(&alice, &bob.master_did).await.envelope;
+    crate::app::receive::receive(
+        &bob.host,
+        syneroym_roym_core::method::obligation::ReceiveInput { envelope: card.clone() },
+    )
+    .await
+    .unwrap();
+    let ack = ack_of(&bob.host).await;
+
+    let one = json!({
+        "method": "obligation.acknowledge",
+        "params": { "acknowledgements": [ack.ack_envelope], "versions": [card] },
+    })
+    .to_string();
+    let full = json!({
+        "method": "obligation.acknowledge",
+        "params": {
+            "acknowledgements": vec![ack.ack_envelope.clone(); 16],
+            "versions": vec![card.clone(); 16],
+        },
+    })
+    .to_string();
+    println!("one version: {} bytes", card.len());
+    println!("one acknowledge call: {} bytes", one.len());
+    println!("16-record acknowledge call: {} bytes", full.len());
+    assert!(card.len() < wire::MAX_REQUEST_BYTES);
+    assert!(one.len() < wire::MAX_REQUEST_BYTES);
+    assert!(full.len() < wire::MAX_REQUEST_BYTES);
+    assert!(wire::check_request_size(&full).is_ok());
+}
+
+#[tokio::test]
 async fn too_many_acknowledgements_are_refused() {
     let alice = person();
     alice.host.set_caller_origin(CallerOrigin::Verified("did:key:zMany".to_string()));
