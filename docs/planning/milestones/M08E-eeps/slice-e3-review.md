@@ -467,14 +467,35 @@ Checked: the fix commits `d0c1f0e6` to `7e2a5c06` (`git diff 54866246..HEAD`) ag
 
 ### New findings
 
-- [ ] **R11 — minor.** *Where:* [views.rs:52](../../../../crates/roym_obligation/src/app/views.rs#L52) and `current_revocation` ([views.rs:238-248](../../../../crates/roym_obligation/src/app/views.rs#L238)); `records::verify_with_revocations` ([records.rs:22-33](../../../../crates/roym_obligation/src/app/records.rs#L22)).
+- [x] **R11 — minor.** *Where:* [views.rs:52](../../../../crates/roym_obligation/src/app/views.rs#L52) and `current_revocation` ([views.rs:238-248](../../../../crates/roym_obligation/src/app/views.rs#L238)); `records::verify_with_revocations` ([records.rs:22-33](../../../../crates/roym_obligation/src/app/records.rs#L22)).
   *Problem:* The R5 fix calls `verify_with_revocations` with `?`. That function answers every verify failure as an `eep-invalid` error. So when the issuer's key is revoked as compromised after the version was stored, with an effective time before the version's signing time, `eep.get` fails as a whole. It does not show the EEP with a status. `eep.list` still lists the same EEP with its stored status. OB-4 and A9 name only `good` and `unknown`, so no test covers this case.
   *Failure case:* Bob holds an EEP from Alice. Alice later reports her service key as compromised from a time before the EEP was signed. Bob's wallet list still shows the EEP. When he opens it, `eep.get` answers `-32602 eep-invalid`, so the Hub (E3b) can only show an error page. It cannot show the EEP, its versions, or why it is no longer valid. (Proved with a temporary test: the issuer's `eep.get` answers `Err("eep-invalid")` after the compromise entry is set, while `eep.list` still answers the item.)
   *Fix:* In `current_revocation`, turn a verify failure into a status word (for example `revoked`) and keep the reason. Do not return an error. Add the A9 case: after a later compromise entry, `eep.get` answers the EEP with that word. E3b's Hub label then has a value to show. If the owner wants the error, record it as a Deviation, and make E3b's plan handle the error on the EEP page.
-  *Status:* Open.
+  *Status:* Fixed (c7161717). `current_revocation` answers the status `revoked`
+  and the reason when the fresh check fails, and `EepVersionView` carries the
+  reason in `revocation_reason`; `eep.get` returns the view, not `eep-invalid`.
+  Proof: with the error returned again, the new test fails with `eep-invalid`.
 
-- [ ] **R12 — minor.** *Where:* [status.md](status.md) E3a row; [change.md:122](../../changes/roym-obligations/change.md#L122) (OB-4 Test cell); the new view tests ([views/tests.rs](../../../../crates/roym_obligation/src/app/views/tests.rs), `crate::app::tests::holder_did()`, and `crate::app::receive::receive` in the same file).
+- [x] **R12 — minor.** *Where:* [status.md](status.md) E3a row; [change.md:122](../../changes/roym-obligations/change.md#L122) (OB-4 Test cell); the new view tests ([views/tests.rs](../../../../crates/roym_obligation/src/app/views/tests.rs), `crate::app::tests::holder_did()`, and `crate::app::receive::receive` in the same file).
   *Problem:* (a) The fix round replaced the whole Evidence cell of the E3a row. The implementation record is gone: the 12 commits, the targeted runs, the OB-48 sizes, the pointer to the component-size table and the CI run at `460ee242`. Every other row in status.md keeps its history and appends to it. (b) The OB-4 Test cell still names only `the_revocation_status_is_the_one_the_admission_stored`. The test that proves OB-4's "verifies against the current revocations" is now `eep_get_reads_the_anchor_again_while_the_list_keeps_the_stored_status`. (c) The new tests use inline multi-segment paths, which the import rule forbids.
   *Failure case:* At slice close, the reader of status.md cannot find which commits made E3a or what OB-48 measured. The traceability row points at a test that does not prove its own claim.
   *Fix:* (a) Restore the implementation text from `54866246` in the E3a row, and append the fix-round text after it. (b) Add the new test name to OB-4's Test cell. (c) Import `holder_did` and `receive` in the test module.
-  *Status:* Open.
+  *Status:* Fixed (c7161717). (a) the E3a row keeps its implementation record
+  from `54866246` and adds the round 1 and round 2 notes; (b) OB-4's Test cell
+  names the two `eep.get` tests; (c) `holder_did` and `receive` are imported in
+  the view tests.
+
+### Fix round 2 — DeepSeek V4.1 Flash, 2026-12-10
+
+R11 and R12 are closed in `c7161717`. `eep.get` now shows a version whose fresh
+check fails with `revocation: "revoked"` and the reason in
+`revocation_reason`, instead of answering `eep-invalid`; the wallet can still
+open the EEP. OB-4's Test cell names both `eep.get` tests, the view tests import
+`holder_did` and `receive`, and the E3a status row keeps its implementation
+record with the round 1 and round 2 notes appended.
+
+Targeted runs: `syneroym-roym-obligation` 51 passed, `syneroym-roym-core eep::`
+20 passed, `dual_build_parity obligation::` 6 passed, `method_contract` 186
+passed; clippy with `-D warnings`, nightly fmt, `check-file-lengths`,
+`check-duplication` and `check-change-docs` pass. Proof for R11: with the old
+`Err(resp)` arm restored, the new test fails with `eep-invalid`.
