@@ -260,7 +260,7 @@ so the owner may want a round by another tool.
 
 Plan checked at `eef465c7` (fix round in `0e357521`). Main checkout, not a worktree. The reviewer is still the plan author's model.
 
-**Summary:** P18 is fixed. One new minor item (P19), a wrong label and a stale crash note that P18's fix brought in; the behaviour is right. **1 open:** 0 blocker, 0 major, 1 minor.
+**Summary:** P18 is fixed. One new minor item (P19), a wrong label and a stale crash note that P18's fix brought in; the behaviour is right. **All closed** in the plan by `63b237c5`.
 
 ### What was checked
 
@@ -268,8 +268,25 @@ Plan checked at `eef465c7` (fix round in `0e357521`). Main checkout, not a workt
 
 ### Findings
 
-- [ ] **P19 — minor.** *Where:* D-E3-12, step 1 and the crash note after step 7.
+- [x] **P19 — minor.** *Where:* D-E3-12, step 1 and the crash note after step 7.
   *Problem:* `issued` is a final state too (`is_final`). After a crash between step 6 (the apply) and step 7 (the ledger row), the next pass stops at step 1 and writes `ended`. But step 1 says a final commitment "never gets a version", and this one has one. The crash note below step 7 still says the next pass sends the card again, calls `receive` again and applies the event again. With P18's step 1, it does none of these. The behaviour is right: the card was already sent and the commitment already reads `issued`. Only the text and the stored value are wrong, and E4c's event log may read the value later.
   *Failure case:* An implementer follows the crash note and writes a B5 crash test that expects a second send or a second `receive`. Or a later reader of the ledger row sees `ended` for an EEP that was issued.
   *Fix:* In step 1, write `sent` when the state is `issued`, and `ended` for every other final state. Change the crash note: a crash between steps 6 and 7 makes the next pass find `issued` at step 1, write `sent` and stop.
-  *Status:* Open.
+  *Status:* Fixed (63b237c5). D-E3-12 step 1 writes `sent` when the state is
+  `issued` and `ended` for every other final state. The crash note says the
+  next pass finds `issued`, writes `sent` and stops, with no second send,
+  `receive` or apply, and B5's crash case expects exactly that.
+
+### Fix round 4 — DeepSeek V4.1 Flash, 2026-12-10
+
+P19 is closed at `63b237c5`. Step 1 tells `issued` (the version exists and was
+handled) from the states that ended before a version (`ended`), and the crash
+note after step 7 now matches: the next pass writes `sent` and stops. B5's
+crash case names that. No code changed. The reviewer is still the plan author's
+model, so the owner may want a round by another tool.
+
+## Plan review round 5 — fixes confirmed — Claude Opus 5.5 (Claude Code), 2026-12-10
+
+Plan checked at `63b237c5`. D-E3-12 step 1 now writes `sent` for an `issued` commitment and `ended` for every other final state. The crash note after step 7 says the next pass writes `sent` and stops, with no second send, `receive` or apply. B5's crash case expects exactly that. P19 is fixed, and no new item was found. **0 open.** P1 to P19 are all closed. The plan is ready for S0.
+
+The reviewer of all five rounds was Claude Opus 5.5, the same model as the plan author. The owner may still want one round by another tool.
