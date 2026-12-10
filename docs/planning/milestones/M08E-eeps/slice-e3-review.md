@@ -255,3 +255,21 @@ agreement that ends before a version exists is marked `ended` and never signed
 for, and a card that `receive` rejects is marked `refused` and not read again.
 B5 covers both. No code changed. The reviewer is still the plan author's model,
 so the owner may want a round by another tool.
+
+## Plan review round 4 — Claude Opus 5.5 (Claude Code), 2026-12-10
+
+Plan checked at `eef465c7` (fix round in `0e357521`). Main checkout, not a worktree. The reviewer is still the plan author's model.
+
+**Summary:** P18 is fixed. One new minor item (P19), a wrong label and a stale crash note that P18's fix brought in; the behaviour is right. **1 open:** 0 blocker, 0 major, 1 minor.
+
+### What was checked
+
+- **P18.** D-E3-12 step 1 reads the commitment's state first and writes `ended` for a final commitment, so no pass signs for a commitment that ended on this node. Step 5 writes `refused` for a card that `receive` refuses, so the card is not read again. B5 has both cases. The plan says openly that a cancel this node has not filed yet cannot stop the signing. That is the design's race, not this plan's. Fixed.
+
+### Findings
+
+- [ ] **P19 — minor.** *Where:* D-E3-12, step 1 and the crash note after step 7.
+  *Problem:* `issued` is a final state too (`is_final`). After a crash between step 6 (the apply) and step 7 (the ledger row), the next pass stops at step 1 and writes `ended`. But step 1 says a final commitment "never gets a version", and this one has one. The crash note below step 7 still says the next pass sends the card again, calls `receive` again and applies the event again. With P18's step 1, it does none of these. The behaviour is right: the card was already sent and the commitment already reads `issued`. Only the text and the stored value are wrong, and E4c's event log may read the value later.
+  *Failure case:* An implementer follows the crash note and writes a B5 crash test that expects a second send or a second `receive`. Or a later reader of the ledger row sees `ended` for an EEP that was issued.
+  *Fix:* In step 1, write `sent` when the state is `issued`, and `ended` for every other final state. Change the crash note: a crash between steps 6 and 7 makes the next pass find `issued` at step 1, write `sent` and stop.
+  *Status:* Open.
