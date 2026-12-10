@@ -55,6 +55,7 @@ fn method_names() -> Vec<String> {
         syneroym_roym_transaction::api::method_table(),
         syneroym_roym_scheduling::api::method_table(),
         syneroym_roym_directory::api::method_table(),
+        syneroym_roym_obligation::api::method_table(),
     ];
     tables.into_iter().flat_map(|rows| rows.into_iter().map(|row| row.name)).collect()
 }
@@ -62,7 +63,7 @@ fn method_names() -> Vec<String> {
 #[test]
 fn no_method_name_holds_the_old_word() {
     let names = method_names();
-    assert!(names.len() > 40, "the seven method tables must be read");
+    assert!(names.len() > 40, "the eight method tables must be read");
     for name in names {
         assert_no_old_word("method table", &name);
     }

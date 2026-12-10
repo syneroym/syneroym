@@ -39,6 +39,7 @@ use syneroym_roym_catalog::native::NativeCatalog;
 use syneroym_roym_conversation::native::NativeConversation;
 use syneroym_roym_core::services;
 use syneroym_roym_directory::native::NativeDirectory;
+use syneroym_roym_obligation::native::NativeObligation;
 use syneroym_roym_profile::native::NativeProfile;
 use syneroym_roym_scheduling::native::NativeScheduling;
 use syneroym_roym_transaction::native::NativeTransaction;
@@ -52,6 +53,9 @@ use syneroym_sandbox_wasm::{AppSandboxEngine, GuestHttpOutcome};
 use syneroym_wit_interfaces::control_plane::exports::syneroym::control_plane::orchestrator::{
     ArtifactSource, DeployManifest, ServiceConfig, ServiceType, WasmManifest,
 };
+
+#[path = "native_wiring.rs"]
+mod native_wiring;
 
 use super::{fixtures::*, trust_fixtures, trust_harness};
 
@@ -284,6 +288,7 @@ pub(crate) struct NativeDriver {
     pub(crate) catalog: Arc<NativeCatalog<NativeAppHost>>,
     pub(crate) transaction: Arc<NativeTransaction<NativeAppHost>>,
     pub(crate) scheduling: Arc<NativeScheduling<NativeAppHost>>,
+    pub(crate) obligation: Arc<NativeObligation<NativeAppHost>>,
     pub(crate) directory: Arc<NativeDirectory<NativeAppHost>>,
 }
 
@@ -310,6 +315,7 @@ impl Driver for NativeDriver {
             "catalog" => self.catalog.clone(),
             "transaction" => self.transaction.clone(),
             "scheduling" => self.scheduling.clone(),
+            "obligation" => self.obligation.clone(),
             "directory" => self.directory.clone(),
             _ => panic!("unknown service {service_name}"),
         };
@@ -531,6 +537,7 @@ impl Harness {
             "catalog" => self.native.catalog.clone(),
             "transaction" => self.native.transaction.clone(),
             "scheduling" => self.native.scheduling.clone(),
+            "obligation" => self.native.obligation.clone(),
             "directory" => self.native.directory.clone(),
             other => panic!("unknown service {other}"),
         };
@@ -789,6 +796,7 @@ async fn harness_with_unbound_offset(
         ("transaction", test_constants::roym_transaction_wasm_path()),
         ("scheduling", test_constants::roym_scheduling_wasm_path()),
         ("directory", test_constants::roym_directory_wasm_path()),
+        ("obligation", test_constants::roym_obligation_wasm_path()),
     ];
 
     let mut wasm_binaries = Vec::new();
@@ -989,78 +997,34 @@ async fn harness_with_unbound_offset(
     let f_catalog = make_factory("catalog");
     let f_transaction = make_factory("transaction");
     let f_scheduling = make_factory("scheduling");
+    let f_obligation = make_factory("obligation");
     let f_directory = make_factory("directory");
     let f_directory2 = make_factory("directory2");
 
-    let f_web_cl = f_web.clone();
-    let f_web_http = f_web.clone();
-    let native_web = Arc::new(NativeWeb::new(
-        did_for_service("web"),
-        move |caller| f_web_cl.host_for(caller),
-        move |caller| f_web_http.host_for_wire(caller),
-    ));
-
-    let f_prof_cl = f_profile.clone();
-    let native_profile = Arc::new(NativeProfile::new(did_for_service("profile"), move |caller| {
-        f_prof_cl.host_for(caller)
-    }));
-
-    let f_conv_cl = f_conversation.clone();
-    let native_conversation_svc =
-        Arc::new(NativeConversation::new(did_for_service("conversation"), move |caller| {
-            f_conv_cl.host_for(caller)
-        }));
-
-    let f_cat_cl = f_catalog.clone();
-    let native_catalog = Arc::new(NativeCatalog::new(did_for_service("catalog"), move |caller| {
-        f_cat_cl.host_for(caller)
-    }));
-
-    let f_sched_cl = f_scheduling.clone();
-    let native_scheduling =
-        Arc::new(NativeScheduling::new(did_for_service("scheduling"), move |caller| {
-            f_sched_cl.host_for(caller)
-        }));
-
-    let f_tx_cl = f_transaction.clone();
-    let native_transaction =
-        Arc::new(NativeTransaction::new(did_for_service("transaction"), move |caller| {
-            f_tx_cl.host_for(caller)
-        }));
-
-    let f_dir_cl = f_directory.clone();
-    let native_directory =
-        Arc::new(NativeDirectory::new(did_for_service("directory"), move |caller| {
-            f_dir_cl.host_for(caller)
-        }));
-
-    // The second directory instance. A local `host_for` build is used for
-    // test setup (writing its `settings`, publishing directly into its
-    // store) because `directory.set-settings` is local-only and cannot be
-    // reached over the wire; the fan-out path reaches it through a
-    // `host_for_wire` build held by the proxies.
-    let f_dir2_cl = f_directory2.clone();
-    let native_directory2 =
-        Arc::new(NativeDirectory::new(did_for_service("directory2"), move |caller| {
-            f_dir2_cl.host_for(caller)
-        }));
-    let f_dir2_wire = f_directory2.clone();
-    let native_directory2_wire: Arc<dyn NativeService> =
-        Arc::new(NativeDirectory::new(did_for_service("directory2"), move |caller| {
-            f_dir2_wire.host_for_wire(caller)
-        }));
-    let f_dir_wire = f_directory.clone();
-    let native_directory_wire: Arc<dyn NativeService> =
-        Arc::new(NativeDirectory::new(did_for_service("directory"), move |caller| {
-            f_dir_wire.host_for_wire(caller)
-        }));
-    // A foreign shop call from another node reaches this build's `catalog`
-    // over a genuine wire round trip, as the directory targets do.
-    let f_catalog_wire = f_catalog.clone();
-    let native_catalog_wire: Arc<dyn NativeService> =
-        Arc::new(NativeCatalog::new(did_for_service("catalog"), move |caller| {
-            f_catalog_wire.host_for_wire(caller)
-        }));
+    let native_wiring::NativeServices {
+        web: native_web,
+        profile: native_profile,
+        conversation: native_conversation_svc,
+        catalog: native_catalog,
+        transaction: native_transaction,
+        scheduling: native_scheduling,
+        obligation: native_obligation,
+        directory: native_directory,
+        directory2: native_directory2,
+        directory_wire: native_directory_wire,
+        directory2_wire: native_directory2_wire,
+        catalog_wire: native_catalog_wire,
+    } = native_wiring::build(native_wiring::Factories {
+        web: f_web.clone(),
+        profile: f_profile.clone(),
+        conversation: f_conversation.clone(),
+        catalog: f_catalog.clone(),
+        transaction: f_transaction.clone(),
+        scheduling: f_scheduling.clone(),
+        obligation: f_obligation.clone(),
+        directory: f_directory.clone(),
+        directory2: f_directory2.clone(),
+    });
 
     // The native inbox sink: `NativeHostFactory::new` already registered the
     // factory as this service's `ConversationNotifier`, so this is the one
@@ -1094,6 +1058,7 @@ async fn harness_with_unbound_offset(
             wire!("catalog", NativeCatalog, f_catalog),
             wire!("transaction", NativeTransaction, f_transaction),
             wire!("scheduling", NativeScheduling, f_scheduling),
+            wire!("obligation", NativeObligation, f_obligation),
             wire!("directory", NativeDirectory, f_directory),
         ]
     };
@@ -1105,6 +1070,7 @@ async fn harness_with_unbound_offset(
         catalog: native_catalog.clone(),
         transaction: native_transaction.clone(),
         scheduling: native_scheduling.clone(),
+        obligation: native_obligation.clone(),
         directory: native_directory.clone(),
         directory_wire: native_directory_wire.clone(),
         directory2_wire: native_directory2_wire.clone(),
@@ -1119,6 +1085,7 @@ async fn harness_with_unbound_offset(
         f_catalog.clone(),
         f_transaction.clone(),
         f_scheduling.clone(),
+        f_obligation.clone(),
         f_directory.clone(),
         f_directory2.clone(),
     ];
@@ -1150,6 +1117,7 @@ async fn harness_with_unbound_offset(
             catalog: native_catalog.clone(),
             transaction: native_transaction.clone(),
             scheduling: native_scheduling.clone(),
+            obligation: native_obligation.clone(),
             directory: native_directory.clone(),
         },
         wasm_http: WasmHttpDriver { engine: wasm_engine.clone() },

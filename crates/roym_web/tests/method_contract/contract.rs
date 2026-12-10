@@ -12,6 +12,7 @@ use syneroym_roym_core::{
     router, services,
 };
 use syneroym_roym_directory::api as directory_api;
+use syneroym_roym_obligation::api as obligation_api;
 use syneroym_roym_profile::api as profile_api;
 use syneroym_roym_scheduling::api as scheduling_api;
 use syneroym_roym_transaction::api as transaction_api;
@@ -50,7 +51,7 @@ fn every_conversation_method_has_typed_input_and_output() {
 #[test]
 fn every_catalog_method_has_typed_input_and_output() {
     let table = catalog_api::method_table();
-    assert_eq!(table.len(), 22);
+    assert_eq!(table.len(), 23);
     // `shop.image`, `shop.resolve` and `shop.browse` are read by another
     // node, never by the Hub, so they have no route row. Every other method
     // is the owner's own.
@@ -61,6 +62,34 @@ fn every_catalog_method_has_typed_input_and_output() {
         &wire,
         &wire,
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../roym_catalog/src"),
+    );
+}
+
+#[test]
+fn every_obligation_method_has_typed_input_and_output() {
+    let table = obligation_api::method_table();
+    assert_eq!(table.len(), 17);
+    let wire: Vec<&str> = obligation_api::WIRE_REACHABLE.iter().map(|(n, _)| *n).collect();
+    // Only `transaction` and the wake call the local methods, and the five
+    // wire methods are reached over the wire, not from the Hub, so no route
+    // row carries any of them: `issue` signs a binding EEP with no person
+    // action.
+    assert_service_table_with_unrouted(
+        services::OBLIGATION,
+        &table,
+        &wire,
+        &[
+            "obligation.issue",
+            "obligation.receive",
+            "obligation.can-issue",
+            "obligation.drive",
+            "obligation.demand",
+            "obligation.split",
+            "obligation.acknowledge",
+            "obligation.holdings",
+            "obligation.deliver",
+        ],
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../roym_obligation/src"),
     );
 }
 
@@ -166,6 +195,7 @@ async fn every_listed_method_is_dispatched() {
         (services::TRANSACTION, transaction_api::method_table()),
         (services::SCHEDULING, scheduling_api::method_table()),
         (services::DIRECTORY, directory_api::method_table()),
+        (services::OBLIGATION, obligation_api::method_table()),
     ];
     for (service, table) in tables {
         for row in table {
@@ -226,6 +256,7 @@ async fn every_method_answers_off_the_node_as_its_wire_rule_says() {
     let admitted = [
         (services::DIRECTORY, directory_api::method_table(), directory_api::WIRE_REACHABLE),
         (services::CATALOG, catalog_api::method_table(), catalog_api::WIRE_REACHABLE),
+        (services::OBLIGATION, obligation_api::method_table(), obligation_api::WIRE_REACHABLE),
     ];
     for (service, table, wire) in admitted {
         for row in &table {

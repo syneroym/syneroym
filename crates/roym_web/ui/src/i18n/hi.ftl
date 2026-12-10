@@ -296,6 +296,7 @@ backup-bundle-catalog = लिस्टिंग
 backup-bundle-scheduling = शेड्यूलिंग: उपलब्ध समय और बुक हुए स्लॉट
 backup-bundle-transaction = अनुरोध, प्रस्ताव और समझौते
 backup-bundle-directory = इस इंस्टॉलेशन की SynOrg डायरेक्टरी, अगर वह चलाता हो
+backup-bundle-obligation = आपके जारी किए और रखे हुए EEP
 backup-export = एक्सपोर्ट
 backup-import = इम्पोर्ट
 backup-reading = फ़ाइल पढ़ी जा रही है...

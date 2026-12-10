@@ -200,3 +200,8 @@ pub fn roym_directory_wasm_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/wasm32-wasip2/release/syneroym_roym_directory.wasm")
 }
+
+pub fn roym_obligation_wasm_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/wasm32-wasip2/release/syneroym_roym_obligation.wasm")
+}

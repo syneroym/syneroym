@@ -11,6 +11,7 @@ export const SIGNING_SERVICES = [
   "transaction",
   "scheduling",
   "directory",
+  "obligation",
 ] as const;
 
 /// The services still missing a certificate. Empty means the Hub is ready.

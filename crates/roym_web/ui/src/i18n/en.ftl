@@ -307,6 +307,7 @@ backup-bundle-catalog = Listings
 backup-bundle-scheduling = Scheduling: available times and booked slots
 backup-bundle-transaction = Requests, offers, and agreements
 backup-bundle-directory = This installation's SynOrg directory, if it runs one
+backup-bundle-obligation = EEPs you issued and hold
 backup-export = Export
 backup-import = Import
 backup-reading = Reading file...

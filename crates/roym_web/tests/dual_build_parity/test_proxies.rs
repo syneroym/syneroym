@@ -11,6 +11,7 @@ use syneroym_app_host_native::NativeAppHost;
 use syneroym_roym_catalog::native::NativeCatalog;
 use syneroym_roym_conversation::native::NativeConversation;
 use syneroym_roym_directory::native::NativeDirectory;
+use syneroym_roym_obligation::native::NativeObligation;
 use syneroym_roym_profile::native::NativeProfile;
 use syneroym_roym_scheduling::native::NativeScheduling;
 use syneroym_roym_transaction::native::NativeTransaction;
@@ -148,6 +149,7 @@ pub(crate) struct TestNativeServiceProxy {
     pub(crate) catalog: Arc<NativeCatalog<NativeAppHost>>,
     pub(crate) transaction: Arc<NativeTransaction<NativeAppHost>>,
     pub(crate) scheduling: Arc<NativeScheduling<NativeAppHost>>,
+    pub(crate) obligation: Arc<NativeObligation<NativeAppHost>>,
     pub(crate) directory: Arc<NativeDirectory<NativeAppHost>>,
     /// `host_for_wire`-built instances the foreign-wire targets route to,
     /// so a fan-out call is a real wire round trip on the native stack too.
@@ -210,6 +212,8 @@ impl ServiceProxy for TestNativeServiceProxy {
             self.transaction.clone()
         } else if target == did_for_service("scheduling") {
             self.scheduling.clone()
+        } else if target == did_for_service("obligation") {
+            self.obligation.clone()
         } else if target == did_for_service("directory") {
             self.directory.clone()
         } else if target == did_for_service("web") {

@@ -476,13 +476,13 @@ pub(crate) fn env(method: &str, params: Value) -> Value {
     json!({ "method": method, "params": params })
 }
 
-/// One representative verb each of the seven services owns. `require_internal`
+/// One representative verb each of the eight services owns. `require_internal`
 /// is the first statement of every `invoke`, so the verb only has to be a
 /// string the service would otherwise route -- the refusal happens before
 /// dispatch. Deleting `require_internal` from any one service's `invoke`
 /// fails here rather than staying green (scenario 71 only proves
 /// `api.status` is *not* refused).
-pub(crate) const WIRE_REFUSED_VERBS: [(services::Service, &str); 7] = [
+pub(crate) const WIRE_REFUSED_VERBS: [(services::Service, &str); 8] = [
     (services::WEB, "session.whoami"),
     (services::CONVERSATION, "conversation.history"),
     (services::PROFILE, "profile.get"),
@@ -490,6 +490,7 @@ pub(crate) const WIRE_REFUSED_VERBS: [(services::Service, &str); 7] = [
     (services::TRANSACTION, "enquiry.ping"),
     (services::SCHEDULING, "scheduling.ping"),
     (services::DIRECTORY, "directory.ping"),
+    (services::OBLIGATION, "obligation.ping"),
 ];
 
 /// `wire_invoke` with a caller other than the module's verified owner --

@@ -29,11 +29,11 @@ use common::{
 /// agreement, which only leaves one seat taken. The other order would archive
 /// an agreement whose seat is missing.
 const EXPORT_SERVICES: &[&str] =
-    &["profile", "catalog", "conversation", "transaction", "scheduling", "directory"];
+    &["profile", "catalog", "conversation", "transaction", "scheduling", "directory", "obligation"];
 /// Scheduling is imported before transaction, so the transaction import
 /// finds each agreed seat already held.
 const IMPORT_ORDER: &[&str] =
-    &["profile", "catalog", "conversation", "scheduling", "transaction", "directory"];
+    &["profile", "catalog", "conversation", "scheduling", "transaction", "directory", "obligation"];
 
 async fn export_bundles(node: &Node) -> serde_json::Map<String, Value> {
     let mut bundles = serde_json::Map::new();
@@ -61,7 +61,15 @@ async fn import_transaction_before_scheduling(
     bundles: &serde_json::Map<String, Value>,
 ) -> Value {
     let mut transaction_reply = Value::Null;
-    for svc in ["profile", "catalog", "conversation", "transaction", "scheduling", "directory"] {
+    for svc in [
+        "profile",
+        "catalog",
+        "conversation",
+        "transaction",
+        "scheduling",
+        "directory",
+        "obligation",
+    ] {
         if let Some(bundle) = bundles.get(svc) {
             let reply = node.rpc_ok(&format!("{svc}.import"), json!({ "bundle": bundle })).await;
             if svc == "transaction" {
