@@ -712,14 +712,14 @@ pub(crate) fn test_conversation_service(
 }
 
 pub(crate) async fn harness() -> Harness {
-    harness_with_unbound(None).await
+    // Keep the large builder future off the test's own stack.
+    Box::pin(harness_with_unbound(None)).await
 }
-
 /// A harness whose signing clock follows real time, so a short-lived record
 /// can expire inside a test.
 #[allow(dead_code)]
 pub(crate) async fn harness_with_system_clock() -> Harness {
-    harness_with_unbound_offset(None, None).await
+    Box::pin(harness_with_unbound_offset(None, None)).await
 }
 
 fn populate_inventory(
