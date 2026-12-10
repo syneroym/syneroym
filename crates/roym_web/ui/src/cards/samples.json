@@ -163,6 +163,24 @@
     }
   },
   {
+    "type": "eep",
+    "version": 1,
+    "data": {
+      "eep_id": "eep_sample",
+      "version": 1,
+      "prior": null,
+      "status": "live",
+      "issuer_did": "did:key:zIssuerSample",
+      "holder_did": "did:key:zHolderSample",
+      "issuer_address": "did:key:zIssuerServiceSample",
+      "currency": "INR",
+      "face_value_minor": 20000,
+      "expires_at_secs": 1900000000,
+      "transferable": false,
+      "cause": { "kind": "issued", "agreement": "rec_agreement_sample", "commitment_id": "c2" }
+    }
+  },
+  {
     "type": "not-a-real-type",
     "version": 1,
     "data": {}
