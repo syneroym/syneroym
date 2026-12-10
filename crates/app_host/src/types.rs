@@ -31,6 +31,12 @@ pub mod proxy {
     };
 }
 
+pub mod queued {
+    pub use syneroym_wit_interfaces::proxy::syneroym::proxy::queued::{
+        CallStatus, QueueOptions, QueuedState, ReceiverMailbox, Rejection,
+    };
+}
+
 pub mod signing {
     pub use syneroym_wit_interfaces::signing::syneroym::signing::signing::{
         Principal, RecordDraft, SigningError, SigningIdentity,
@@ -48,7 +54,9 @@ pub mod app_config {
 }
 
 pub mod invocation {
-    pub use syneroym_wit_interfaces::invocation::syneroym::invocation::invocation::CallerOrigin;
+    pub use syneroym_wit_interfaces::invocation::syneroym::invocation::invocation::{
+        CallerOrigin, DeliveryInfo,
+    };
 }
 
 pub mod translation {

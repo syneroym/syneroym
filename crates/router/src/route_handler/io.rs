@@ -246,6 +246,7 @@ pub(super) async fn build_caller(
         auth,
         proof: preamble.caller_proof(),
         on_behalf_did: None,
+        delivery: None,
     }
 }
 

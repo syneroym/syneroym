@@ -219,6 +219,75 @@ interface saga {
     status: func(saga: string) -> result<saga-status, proxy-error>;
 }
 
+/// Queued calls whose outcome the calling service reads later. The same
+/// delivery as `proxy.enqueue`, plus a status row that the host keeps until
+/// 14 days after the call ends.
+interface queued {
+    use proxy.{call-target, call-options, proxy-error};
+
+    record queue-options {
+        /// When the receiver's signed record names a mailbox, deposit there
+        /// at once, without a direct attempt. No effect otherwise.
+        deposit-first: bool,
+        /// Unix seconds. Keep retrying a receiver that cannot be reached
+        /// past the attempt budget, at the backoff ceiling, until this time.
+        /// No new attempt starts after it. The outbox's 30-day row age still
+        /// applies.
+        retry-until-secs: option<u64>,
+    }
+
+    /// What the status read knows about the receiver's mailbox. The host
+    /// keeps the last value an attempt learned, so `unknown` means no
+    /// attempt has learned anything yet: a later failed lookup does not
+    /// erase an earlier `mailbox` or `no-mailbox`.
+    variant receiver-mailbox {
+        /// A valid record named this mailbox (the mailbox node DID).
+        mailbox(string),
+        /// A valid record named no mailbox.
+        no-mailbox,
+        /// No attempt has learned anything yet: every lookup failed, every
+        /// record had expired, or the receiver is on this node.
+        unknown,
+    }
+
+    record rejection {
+        code: string,
+        /// True only for a `rejected` receipt the receiver signed.
+        signed: bool,
+    }
+
+    variant queued-state {
+        pending,
+        deposited,
+        delivered,
+        rejected(rejection),
+        given-up,
+    }
+
+    record call-status {
+        state: queued-state,
+        receiver-mailbox: receiver-mailbox,
+        /// One `DepositProof` JSON text per kept deposit, oldest first. A
+        /// proof gains its final receipt when the receipt comes.
+        deposit-proofs: list<string>,
+    }
+
+    /// `proxy.enqueue`, with a status row. The same checks and refusals.
+    enqueue-tracked: func(
+        target: call-target,
+        %interface: string,
+        method: string,
+        params: string,
+        options: option<call-options>,
+        queue: queue-options,
+    ) -> result<_, proxy-error>;
+
+    /// The status of this service's tracked call with this idempotency key.
+    /// None when there is no such call, or its row was removed 14 days after
+    /// the call ended.
+    queued-status: func(idempotency-key: string) -> result<option<call-status>, proxy-error>;
+}
+
 /// Import-only view of `proxy`, with no `saga` requirement. For bindgen
 /// consumers that only need to *call* `proxy` (`syneroym-app-host`'s
 /// shared guest bindings, reused by every component's own world) rather
@@ -226,4 +295,5 @@ interface saga {
 /// `messaging-import` and `conversation-import`.
 world proxy-import {
     import proxy;
+    import queued;
 }

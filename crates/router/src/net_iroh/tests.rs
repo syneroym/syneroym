@@ -59,7 +59,10 @@ mod resolve_peer {
     use super::super::*;
     use crate::{
         peer_records::PeerRecordStore,
-        test_support::{Substrate, dead_registry_url, registry_serving_only, sleeping_peer_record},
+        test_support::{
+            Substrate, dead_registry_url, registry_serving_only, sleeping_peer_record,
+            sleeping_peer_record_without_mailbox,
+        },
     };
 
     #[tokio::test]
@@ -99,6 +102,20 @@ mod resolve_peer {
         // The registry never answers the substrate lookup, and the HTTP
         // client waits 10 s; only the bound makes this fast.
         assert!(started.elapsed() < Duration::from_secs(6), "{:?}", started.elapsed());
+    }
+
+    #[tokio::test]
+    async fn a_peer_without_a_mailbox_and_no_substrate_record_learns_no_mailbox() {
+        let record = sleeping_peer_record_without_mailbox();
+        let url = registry_serving_only(&record, Substrate::Missing).await;
+        let client = RegistryClient::new(false, Some(url));
+
+        let peer = resolve_peer(&client, None, &record.info.service_id).await.unwrap();
+
+        assert!(peer.mailbox.is_none());
+        assert!(peer.addr.is_none());
+        assert_eq!(peer.record.info.service_id, record.info.service_id);
+        assert!(resolve_iroh_addr(&client, &record.info.service_id).await.is_err());
     }
 
     #[tokio::test]

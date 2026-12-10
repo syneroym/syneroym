@@ -1,7 +1,7 @@
 #![allow(clippy::cognitive_complexity)]
 
 use syneroym_data_db::SqliteStorageProvider;
-use syneroym_rpc::SessionContext;
+use syneroym_rpc::{MailboxDelivery, SessionContext};
 
 use super::*;
 
@@ -20,6 +20,7 @@ fn origin_host_state(
         auth,
         proof: None,
         on_behalf_did: None,
+        delivery: None,
     };
     HostState::new(
         "origin-test".to_string(),
@@ -39,6 +40,60 @@ fn origin_host_state(
         syneroym_app_orchestration::empty_resolver(),
     )
     .with_invocation_origin(origin)
+}
+
+fn delivery_host_state(origin: InvocationOrigin, delivery: Option<MailboxDelivery>) -> HostState {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let storage: Arc<dyn StorageProvider> =
+        Arc::new(SqliteStorageProvider::new(temp_dir.path(), false).unwrap());
+    let caller = CallerContext {
+        caller_did: "did:key:zWireCaller".to_string(),
+        app_instance: None,
+        session: SessionContext {
+            subject_did: "did:key:zWireCaller".to_string(),
+            ..Default::default()
+        },
+        auth: AuthLevel::Delegated,
+        proof: None,
+        on_behalf_did: None,
+        delivery,
+    };
+    HostState::new(
+        "delivery-test".to_string(),
+        None,
+        Arc::new(KeyStore::new()),
+        storage,
+        test_blob_provider(),
+        caller,
+        0,
+        test_messaging_context(),
+        test_streaming_context(),
+        test_service_proxy(),
+        None,
+        false,
+        syneroym_rpc::empty_row_authorizer(),
+        None,
+        syneroym_app_orchestration::empty_resolver(),
+    )
+    .with_invocation_origin(origin)
+}
+
+/// The delivery fact: a wire call carries what the puller learned, a local
+/// call has none even when its caller context does.
+#[tokio::test]
+async fn invocation_delivery_answers_only_for_a_wire_call() {
+    let delivery =
+        MailboxDelivery { mailbox: "did:key:zMailbox".to_string(), stored_at_secs: 1_700 };
+    let mut wire = delivery_host_state(InvocationOrigin::Wire, Some(delivery.clone()));
+    let answered = invocation::Host::delivery(&mut wire).await.expect("a delivery");
+    assert_eq!(answered.mailbox, delivery.mailbox);
+    assert_eq!(answered.stored_at_secs, delivery.stored_at_secs);
+
+    let mut wire_without = delivery_host_state(InvocationOrigin::Wire, None);
+    assert!(invocation::Host::delivery(&mut wire_without).await.is_none());
+
+    let mut local = delivery_host_state(InvocationOrigin::Local, Some(delivery));
+    assert!(invocation::Host::delivery(&mut local).await.is_none());
 }
 
 /// The origin rule: a local dispatch is `internal` whatever identity it

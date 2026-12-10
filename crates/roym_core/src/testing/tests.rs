@@ -75,3 +75,63 @@ async fn test_host_records_reads_for_get_and_query() {
     assert_eq!(reads[0], ("records".to_string(), "rec_1".to_string()));
     assert_eq!(reads[1], ("records".to_string(), json!({"foo": "bar"}).to_string()));
 }
+
+#[tokio::test]
+async fn the_test_host_reports_the_delivery_it_was_given() {
+    use syneroym_app_host::types::{
+        invocation::{CallerOrigin, DeliveryInfo},
+        proxy::CallTarget,
+        queued::{CallStatus, QueueOptions, QueuedState, ReceiverMailbox, Rejection},
+    };
+
+    let host = TestHost::default();
+    assert!(crate::admit::delivery(&host).await.is_none());
+
+    host.set_delivery(Some(DeliveryInfo {
+        mailbox: "did:key:zMailbox".to_string(),
+        stored_at_secs: 1_700_000_000,
+    }));
+    let delivery = crate::admit::delivery(&host).await.expect("the set delivery");
+    assert_eq!(delivery.mailbox, "did:key:zMailbox");
+    assert_eq!(delivery.stored_at_secs, 1_700_000_000);
+
+    host.set_caller_origin(CallerOrigin::Internal);
+    assert_eq!(
+        crate::admit::caller(&host).await,
+        crate::admit::Caller::Internal,
+        "the delivery fact does not change the caller"
+    );
+
+    {
+        use syneroym_app_host::AppQueued;
+        host.enqueue_tracked(
+            CallTarget::Service("did:key:zIssuer".to_string()),
+            "obligation".to_string(),
+            "demand".to_string(),
+            "{}".to_string(),
+            None,
+            QueueOptions { deposit_first: true, retry_until_secs: Some(60) },
+        )
+        .await
+        .unwrap();
+    }
+    let recorded = host.tracked_calls();
+    assert_eq!(recorded.len(), 1);
+    assert!(recorded[0].queue.deposit_first);
+    assert_eq!(recorded[0].queue.retry_until_secs, Some(60));
+
+    let status = CallStatus {
+        state: QueuedState::Rejected(Rejection { code: "call_failed".to_string(), signed: false }),
+        receiver_mailbox: ReceiverMailbox::NoMailbox,
+        deposit_proofs: vec!["{}".to_string()],
+    };
+    host.set_queued_status("key-1", Some(status));
+    {
+        use syneroym_app_host::AppQueued;
+        let read = host.queued_status("key-1".to_string()).await.unwrap().unwrap();
+        assert!(matches!(read.state, QueuedState::Rejected(r) if r.code == "call_failed"));
+        assert!(matches!(read.receiver_mailbox, ReceiverMailbox::NoMailbox));
+        assert_eq!(read.deposit_proofs, vec!["{}".to_string()]);
+        assert!(host.queued_status("key-2".to_string()).await.unwrap().is_none());
+    }
+}

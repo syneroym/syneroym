@@ -404,6 +404,7 @@ impl AppSandboxEngine {
         blob_store::add_to_linker::<_, HasSelf<HostState>>(&mut linker, |state| state)?;
         host_api::add_to_linker::<_, HasSelf<HostState>>(&mut linker, |state| state)?;
         proxy::add_to_linker::<_, HasSelf<HostState>>(&mut linker, |state| state)?;
+        queued::add_to_linker::<_, HasSelf<HostState>>(&mut linker, |state| state)?;
         saga::add_to_linker::<_, HasSelf<HostState>>(&mut linker, |state| state)?;
         websocket::add_to_linker::<_, HasSelf<HostState>>(&mut linker, |state| state)?;
         conversation::add_to_linker::<_, HasSelf<HostState>>(&mut linker, |state| state)?;

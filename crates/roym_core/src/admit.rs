@@ -60,6 +60,23 @@ pub async fn caller<H: AppHost>(host: &H) -> Caller {
     }
 }
 
+/// Where and when a mailbox stored the message that carried this call, or
+/// `None` for every other call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Delivery {
+    /// The mailbox node DID the message came from.
+    pub mailbox: String,
+    /// When the mailbox stored it, in Unix seconds.
+    pub stored_at_secs: u64,
+}
+
+/// The mailbox delivery of this call, beside [`caller`].
+pub async fn delivery<H: AppHost>(host: &H) -> Option<Delivery> {
+    AppInvocation::delivery(host)
+        .await
+        .map(|info| Delivery { mailbox: info.mailbox, stored_at_secs: info.stored_at_secs })
+}
+
 /// `Ok(caller)` admits. `Err(response)` is the refusal to return unchanged,
 /// with the same code and the same wording `require_internal` uses -- a
 /// stranger learns only that this method is not theirs to call.

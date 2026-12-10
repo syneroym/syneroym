@@ -30,6 +30,16 @@ interface invocation {
 
     /// Never fails: a call being handled always arrived somehow.
     caller: func() -> caller-origin;
+
+    record delivery-info {
+        /// The mailbox node DID the message came from.
+        mailbox: string,
+        /// When the mailbox stored the message (its `claim` answer).
+        stored-at-secs: u64,
+    }
+
+    /// None for a call that did not come from a mailbox.
+    delivery: func() -> option<delivery-info>;
 }
 
 /// This package declares no guest export, so one world serves the guest

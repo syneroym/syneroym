@@ -42,7 +42,8 @@ use syneroym_mqtt_broker::{
 use syneroym_rpc::{
     AbacError, Ability, AuthLevel, CallOrigin, CallerContext, CandidateRow,
     ConversationError as RpcConversationError, ProxyError as RpcProxyError, ProxyProtocol,
-    ProxyRequest, QueuedCall, QueuedTarget, ResourceUri, RowAuthorizer, SagaBegin,
+    ProxyRequest, QueuedCall, QueuedState as RpcQueuedState, QueuedStatus as RpcQueuedStatus,
+    QueuedTarget, ReceiverMailbox as RpcReceiverMailbox, ResourceUri, RowAuthorizer, SagaBegin,
     SagaState as RpcSagaState, SagaStepRequest, ServiceProxy, WebSocketSenders, apply_stage4,
     union_masked_fields,
 };
@@ -61,6 +62,11 @@ use syneroym_wit_interfaces::{
         messaging::host_api::{self, MessagingError},
         proxy::{
             proxy::{self, CallOptions, CallRequest, CallTarget, CalleeError},
+            queued::{
+                self, CallStatus as WitCallStatus, QueueOptions as WitQueueOptions,
+                QueuedState as WitQueuedState, ReceiverMailbox as WitReceiverMailbox,
+                Rejection as WitRejection,
+            },
             saga::{self, SagaState as WitSagaState, SagaStatus},
         },
         vault::vault::{self, VaultError},
@@ -657,6 +663,7 @@ pub(crate) use capabilities_call_all::WaitCredit;
 mod capabilities_events;
 mod capabilities_messaging;
 mod capabilities_proxy;
+mod capabilities_queued;
 mod capabilities_revocations;
 #[cfg(test)]
 use capabilities_proxy::MAX_IDEMPOTENCY_KEY_BYTES;

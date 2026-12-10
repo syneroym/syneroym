@@ -10,6 +10,7 @@ use syneroym_mailbox_format::{
     DepositId, MAX_CLOCK_SKEW_SECS, MailboxSecretKey, MessageContent, Receipt, ReceiptError,
     Recipient, RejectCode, Sender, SentDeposit, SignedOutcome, seal, seal_unchecked,
 };
+use syneroym_rpc::{AuthLevel, CallerContext};
 use tokio::time;
 
 use super::helpers::*;
@@ -44,6 +45,13 @@ async fn a_message_is_delivered_as_its_sender_and_acked_delivered() {
     assert_eq!((call.interface.as_str(), call.method.as_str()), ("greeter", "greet"));
     assert_eq!(call.caller.caller_did, sender.did());
     assert!(call.caller.session.capabilities.is_empty());
+    let delivery = call.caller.delivery.expect("a mailbox delivery");
+    assert_eq!(delivery.mailbox, node.mailbox_did);
+    assert_eq!(
+        delivery.stored_at_secs,
+        node.stored_at(),
+        "the stored time is the mailbox's claim time"
+    );
     let proof = call.caller.proof.expect("the sender's proof");
     assert_eq!(proof.pubkey_hex, hex::encode(sender.instance.public_key().to_bytes()));
     let cert: DelegationCertificate =
@@ -51,6 +59,12 @@ async fn a_message_is_delivered_as_its_sender_and_acked_delivered() {
     assert_eq!(cert, sender.cert);
     assert!(proof.signed.is_none(), "an unsigned proof cannot be passed on");
     assert!(proof.on_behalf.is_none());
+}
+
+#[test]
+fn a_caller_that_did_not_come_from_a_mailbox_has_no_delivery() {
+    let caller = CallerContext::verified("did:key:zDirect", AuthLevel::Delegated, Vec::new());
+    assert!(caller.delivery.is_none());
 }
 
 #[tokio::test]

@@ -24,7 +24,7 @@ use syneroym_wit_interfaces::{
     http_guest::syneroym::http::{websocket as ws, websocket_types as wst},
     invocation::syneroym::invocation::invocation as inv,
     messaging::syneroym::messaging::host_api as msg,
-    proxy::syneroym::proxy::proxy as px,
+    proxy::syneroym::proxy::{proxy as px, queued as qd},
     signing::syneroym::signing::{revocations as rv, signing as sgn},
     translation::syneroym::translation::translation as tr,
     vault::syneroym::vault::vault as vlt,
@@ -32,8 +32,8 @@ use syneroym_wit_interfaces::{
 
 use crate::{
     AppAppConfig, AppBlobReader, AppBlobStore, AppBlobWriter, AppConversation, AppDataLayer,
-    AppEvents, AppInvocation, AppMessaging, AppProxy, AppRevocations, AppSigning, AppTranslation,
-    AppVault, AppWebSocket,
+    AppEvents, AppInvocation, AppMessaging, AppProxy, AppQueued, AppRevocations, AppSigning,
+    AppTranslation, AppVault, AppWebSocket,
     types::{
         app_config::ConfigError,
         blob_store::BlobError,
@@ -41,9 +41,10 @@ use crate::{
         data_layer::*,
         events::{EventsError, ReadResult},
         http::FrameKind,
-        invocation::CallerOrigin,
+        invocation::{CallerOrigin, DeliveryInfo},
         messaging::MessagingError,
         proxy::{CallOptions, CallRequest, CallTarget, ProxyError},
+        queued::{CallStatus, QueueOptions},
         revocations::{AnchorRevocations, RevocationReadError},
         signing::{Principal, RecordDraft, SigningError, SigningIdentity},
         translation::{Detected, Translated, TranslationError},
@@ -426,6 +427,31 @@ impl AppVault for GuestHost {
 impl AppInvocation for GuestHost {
     async fn caller(&self) -> CallerOrigin {
         inv::caller()
+    }
+
+    async fn delivery(&self) -> Option<DeliveryInfo> {
+        inv::delivery()
+    }
+}
+
+impl AppQueued for GuestHost {
+    async fn enqueue_tracked(
+        &self,
+        target: CallTarget,
+        interface: String,
+        method: String,
+        params: String,
+        options: Option<CallOptions>,
+        queue: QueueOptions,
+    ) -> Result<(), ProxyError> {
+        qd::enqueue_tracked(&target, &interface, &method, &params, options.as_ref(), queue)
+    }
+
+    async fn queued_status(
+        &self,
+        idempotency_key: String,
+    ) -> Result<Option<CallStatus>, ProxyError> {
+        qd::queued_status(&idempotency_key)
     }
 }
 

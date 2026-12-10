@@ -45,6 +45,19 @@ pub struct CallerContext {
     /// the anchor, and a service the person called must not read or write
     /// the person's rows with this proof.
     pub on_behalf_did: Option<String>,
+    /// Where and when a mailbox stored the message that carried this call.
+    /// Set only by the mailbox puller; `None` for every other call.
+    pub delivery: Option<MailboxDelivery>,
+}
+
+/// A mailbox delivery, as the receiver's puller learned it from the
+/// mailbox's `claim` answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MailboxDelivery {
+    /// The mailbox node DID the message came from.
+    pub mailbox: String,
+    /// When the mailbox stored the message, in Unix seconds.
+    pub stored_at_secs: u64,
 }
 
 /// See [`CallerContext::proof`].
@@ -197,6 +210,7 @@ impl CallerContext {
             auth: AuthLevel::LocalElevated,
             proof: None,
             on_behalf_did: None,
+            delivery: None,
         }
     }
 
@@ -215,6 +229,7 @@ impl CallerContext {
             auth: AuthLevel::System,
             proof: None,
             on_behalf_did: None,
+            delivery: None,
         }
     }
 
@@ -234,6 +249,7 @@ impl CallerContext {
             auth: AuthLevel::LocalReadOnly,
             proof: None,
             on_behalf_did: None,
+            delivery: None,
         }
     }
 
@@ -253,6 +269,7 @@ impl CallerContext {
             auth,
             proof: None,
             on_behalf_did: None,
+            delivery: None,
         }
     }
 
@@ -324,6 +341,7 @@ mod tests {
             auth,
             proof: None,
             on_behalf_did: None,
+            delivery: None,
         }
     }
 

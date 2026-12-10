@@ -1,5 +1,7 @@
 use std::hint;
 
+use syneroym_app_host::types::queued::QueueOptions;
+
 use super::*;
 
 #[expect(clippy::too_many_lines, reason = "dispatch table matching all test-component RPC routes")]
@@ -544,6 +546,95 @@ pub(super) async fn dispatch<H: AppHost>(
                 CallerOrigin::Anonymous => json!({ "arm": "anonymous" }),
             };
             Ok(arm)
+        }
+        Request::Delivery => {
+            let answer = match AppInvocation::delivery(host).await {
+                Some(delivery) => json!({
+                    "mailbox": delivery.mailbox,
+                    "stored_at_secs": delivery.stored_at_secs,
+                }),
+                None => json!({ "delivery": null }),
+            };
+            ensure_collection(host, DELIVERY_LOG).await?;
+            host.put(
+                DELIVERY_LOG.into(),
+                RecordWriteValue {
+                    id: "last".to_string(),
+                    payload: answer.to_string().into_bytes(),
+                },
+            )
+            .await
+            .map_err(fmt_err)?;
+            Ok(answer)
+        }
+        Request::ReadDelivery => {
+            ensure_collection(host, DELIVERY_LOG).await?;
+            let found = AppDataLayer::get(host, DELIVERY_LOG.into(), "last".to_string())
+                .await
+                .map_err(fmt_err)?;
+            Ok(match found {
+                Some(record) => json!({
+                    "delivery": serde_json::from_slice::<serde_json::Value>(&record.payload)
+                        .unwrap_or_default(),
+                }),
+                None => json!({ "delivery": null }),
+            })
+        }
+        Request::TrackedEnqueue {
+            name,
+            interface,
+            method,
+            params,
+            idempotency_key,
+            deposit_first,
+            retry_until_secs,
+        } => {
+            let params = if params.trim().is_empty() { "{}".to_string() } else { params };
+            host.enqueue_tracked(
+                CallTarget::Service(name),
+                interface,
+                method,
+                params,
+                Some(CallOptions {
+                    protocol: None,
+                    idempotent: false,
+                    timeout_ms: None,
+                    routing_key: None,
+                    idempotency_key: Some(idempotency_key),
+                }),
+                QueueOptions { deposit_first, retry_until_secs },
+            )
+            .await
+            .map_err(fmt_err)?;
+            Ok(json!({ "enqueued": true }))
+        }
+        Request::TrackedStatus { idempotency_key } => {
+            let status = host.queued_status(idempotency_key).await.map_err(fmt_err)?;
+            Ok(json!({ "status": status }))
+        }
+        Request::TrackedCall { name, idempotency_key, deposit_first, retry_until_secs } => {
+            let queued = host
+                .enqueue_tracked(
+                    CallTarget::Service(name),
+                    "syneroym-test:dual-build-fixture/test-driver@0.1.0".to_string(),
+                    "run".to_string(),
+                    "{}".to_string(),
+                    Some(CallOptions {
+                        protocol: None,
+                        idempotent: false,
+                        timeout_ms: None,
+                        routing_key: None,
+                        idempotency_key: Some(idempotency_key.clone()),
+                    }),
+                    QueueOptions { deposit_first, retry_until_secs },
+                )
+                .await
+                .map_err(fmt_err);
+            let status = host.queued_status(idempotency_key).await.map_err(fmt_err)?;
+            Ok(json!({
+                "enqueued": queued.is_ok(),
+                "status": status,
+            }))
         }
         Request::TranslationTargets => Ok(json!({ "targets": host.supported_targets().await })),
         Request::DetectLanguage { text } => match host.detect_language(text).await {

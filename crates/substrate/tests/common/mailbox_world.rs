@@ -260,6 +260,10 @@ pub async fn world(options: Options) -> World {
 }
 
 impl World {
+    pub fn sender_mut(&mut self) -> &mut SubstrateNode {
+        self.sender_node.as_mut().expect("the sender node is running")
+    }
+
     pub fn sender(&self) -> &SubstrateNode {
         self.sender_node.as_ref().expect("the sender node is running")
     }

@@ -49,6 +49,7 @@ pub(super) fn test_caller(did: &str) -> CallerContext {
         auth: AuthLevel::Delegated,
         proof: None,
         on_behalf_did: None,
+        delivery: None,
     }
 }
 
@@ -325,6 +326,9 @@ pub(super) fn queued_call(target: QueuedTarget, key: &str) -> QueuedCall {
         idempotency_key: key.to_string(),
         protocol: None,
         timeout_ms: Some(500),
+        tracked: false,
+        deposit_first: false,
+        retry_until_ms: None,
     }
 }
 

@@ -20,7 +20,7 @@ use syneroym_app_host::{
         },
         events::{EventsError, ReadResult},
         http::FrameKind,
-        invocation::CallerOrigin,
+        invocation::{CallerOrigin, DeliveryInfo},
         messaging::MessagingError,
         proxy::{CallOptions, CallRequest, CallTarget, ProxyError},
         signing::{Principal, RecordDraft, SigningError, SigningIdentity},
@@ -48,6 +48,7 @@ use wasmtime::component::Resource;
 
 use crate::{convert, factory::NativeHostFactory};
 
+mod queued;
 mod revocations;
 mod translation;
 
@@ -703,6 +704,19 @@ impl AppWebSocket for NativeAppHost {
 }
 
 impl AppInvocation for NativeAppHost {
+    async fn delivery(&self) -> Option<DeliveryInfo> {
+        // The same answers as `HostState`'s `invocation::Host::delivery`: a
+        // local call has none, and a wire call carries what the mailbox
+        // puller learned.
+        if self.0.invocation_origin == InvocationOrigin::Local {
+            return None;
+        }
+        self.0.caller.delivery.as_ref().map(|delivery| DeliveryInfo {
+            mailbox: delivery.mailbox.clone(),
+            stored_at_secs: delivery.stored_at_secs,
+        })
+    }
+
     async fn caller(&self) -> CallerOrigin {
         // Mirrors `HostState`'s `invocation::Host::caller`: a local call is
         // `internal` whatever identity it carries, so the two builds

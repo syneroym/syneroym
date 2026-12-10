@@ -130,6 +130,8 @@ Change docs: roym-obligations, roym-value-exchange (VX-49), service-mailbox (Dev
 
 Change docs: roym-obligations, service-mailbox (Deviations).
 
+**E2b result (2026-12-10):** implemented in [PR #425](https://github.com/syneroym/syneroym/pull/425) on `feat/m08e-e2b-send-path-stored-time`. A guest can queue a tracked call (`enqueue-tracked`) with "deposit first" and "retry until", read its state, `receiver_mailbox` and kept deposit proofs (`queued-status`), and a call delivered from a mailbox tells the receiving service the mailbox and the stored time (`invocation.delivery`). Code review closed with 0 open. Components grew by at most +16 bytes, under the +40 KB limit. `mise run verify` passed on 2026-12-10 with all 16 gates (nextest 6,121 run, 6,121 passed, 6 skipped; doctests 2 passed; Playwright 17 passed); the doc-only close edits after it re-passed `check-change-docs` and `check-file-lengths`. Targeted tests: `syneroym-router` 594, `syneroym-async-queue` 111, `mailbox_tracked_e2e` 1, parity `dual_build_parity` 63. Details are in [status.md](status.md) and [slice-e2b-review.md](slice-e2b-review.md).
+
 ### E3 — The `obligation` service and issue (L)
 
 - W6 and W7. The `obligation` service, deployed `public`, with a mailbox when the operator gives one. `transaction` and `web` depend on it.
@@ -138,10 +140,10 @@ Change docs: roym-obligations, service-mailbox (Deviations).
 - Issue: `can-issue`, `issue`, `receive`, the `eep-issue` kind in `quote.set` and `verify_quote`, the `eep` card, the holder's acknowledgement.
 - The wire table with all five entries. `acknowledge` and `deliver` are built. `demand`, `split` and `holdings` answer `not-built` until E4b (OB-60). The per-caller slot limit and the counter cleanup.
 - `obligation.export` and `.import` with the backup section, `export_started_at_secs` and the `restore:` row.
-- The Hub: the wallet screen (EEPs issued and held, the standard sentence in English and Hindi, face value, expiry, state, the no-mailbox warning) and the `eep` card in the conversation. The quote form can add an `eep-issue` line.
+- The Hub: the wallet screen (EEPs issued and held, the standard sentence in English and Hindi, face value, expiry, state, the no-mailbox warning) and the `eep` card in the conversation. The quote form can add an `eep-issue` line, with a "transferable" choice that is on by default; the quote card and the wallet show "not transferable" when it is off (OB-71).
 - The plan checks the size first. If it finds a clean cut, it splits E3 into E3a (the service and its wire methods) and E3b (issue in `transaction`, the card and the Hub), and records why.
 - The plan checks how a guest verifies a service record (a host function, or pkarr's packet check built for `wasm32-wasip2`), as input to E4b.
-- Criteria: OB-4 (service test), OB-7 to OB-10, OB-11 (the record shows `expired`), OB-12 to OB-16, the version-1 case of OB-22, with a restore of an old backup, OB-31, OB-36 to OB-38, OB-43, OB-48, OB-51 (service test), OB-57, OB-60, OB-64, OB-65, OB-67, the wallet part of OB-69; VX-13, VX-14, VX-21, VX-50; AG-24, AG-25.
+- Criteria: OB-4 (service test), OB-7 to OB-10, OB-11 (the record shows `expired`), OB-12 to OB-16, the version-1 case of OB-22, with a restore of an old backup, OB-31, OB-36 to OB-38, OB-43, OB-48, OB-51 (service test), OB-57, OB-60, OB-64, OB-65, OB-67, the wallet part of OB-69, OB-71; VX-13, VX-14, VX-21, VX-50; AG-24, AG-25.
 - Demo: story 80 starts (Alice pays part with an EEP she issues; both wallets show it).
 
 Change docs: roym-obligations, roym-value-exchange, roym-agreements (AG-24, AG-25), service-mailbox (`D-C6-5` deviation).

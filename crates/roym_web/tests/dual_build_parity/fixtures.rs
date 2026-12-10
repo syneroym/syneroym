@@ -509,6 +509,7 @@ pub(crate) async fn wire_invoke_as(
         auth,
         proof: None,
         on_behalf_did: None,
+        delivery: None,
     };
     wire_invoke_with(h, svc, envelope, anon_caller).await
 }

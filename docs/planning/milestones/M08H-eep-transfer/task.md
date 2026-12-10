@@ -27,3 +27,4 @@ A holder can pass an EEP to someone else, and the issuer reissues it to the new 
 ## Open before planning
 
 - A refused EEP in a bundle: one payment commitment per EEP, or one payment with a refund rule (Value Exchange, open question).
+- Making a non-transferable EEP transferable: the holder asks, and the issuer may agree by signing a new version with `transferable: true`. Until the issuer agrees, it may refuse a transfer of that EEP. An EEP never goes from transferable back to non-transferable. M08E adds the `transferable` field to every EEP version; the request, its cause and the refusal code are H0's (obligations module, open question 23).

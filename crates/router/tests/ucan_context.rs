@@ -164,6 +164,7 @@ fn caller_from_verified_chain(
         auth: AuthLevel::Ucan,
         proof: None,
         on_behalf_did: None,
+        delivery: None,
     }
 }
 

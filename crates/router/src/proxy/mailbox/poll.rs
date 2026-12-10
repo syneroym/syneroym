@@ -37,7 +37,21 @@ impl ProxyRouter {
         sender_service_id: &str,
         contexts: &[Vec<u8>],
     ) -> Vec<DepositStatus> {
-        let mut out = vec![DepositStatus::Waiting; contexts.len()];
+        self.poll_receipts(sender_service_id, contexts)
+            .await
+            .into_iter()
+            .map(|(status, _)| status)
+            .collect()
+    }
+
+    /// One status and, when the mailbox gave a final one, the receipt, for
+    /// each stored deposit context, in the same order.
+    pub(in crate::proxy) async fn poll_receipts(
+        &self,
+        sender_service_id: &str,
+        contexts: &[Vec<u8>],
+    ) -> Vec<(DepositStatus, Option<Receipt>)> {
+        let mut out = vec![(DepositStatus::Waiting, None); contexts.len()];
         let mut anchors = AnchorCache::new();
         // A sender with no valid certificate cannot ask now. The supervisor
         // renews it, and the deadline bounds the wait.
@@ -47,7 +61,7 @@ impl ProxyRouter {
         for (i, bytes) in contexts.iter().enumerate() {
             match serde_json::from_slice::<DepositContext>(bytes) {
                 Ok(ctx) => by_mailbox.entry(ctx.mailbox).or_default().push((i, ctx.sent)),
-                Err(_) => out[i] = retry("the stored deposit context is unreadable"),
+                Err(_) => out[i].0 = retry("the stored deposit context is unreadable"),
             }
         }
         for (mailbox, entries) in by_mailbox {
@@ -55,7 +69,7 @@ impl ProxyRouter {
                 self.poll_chunk(&sender, &mailbox, chunk, &mut anchors, &mut out).await;
             }
         }
-        for status in &out {
+        for (status, _) in &out {
             count_polled(match status {
                 DepositStatus::Waiting => "waiting",
                 DepositStatus::Delivered => "delivered",
@@ -72,7 +86,7 @@ impl ProxyRouter {
         mailbox: &str,
         chunk: &[(usize, SentDeposit)],
         anchors: &mut AnchorCache,
-        out: &mut [DepositStatus],
+        out: &mut [(DepositStatus, Option<Receipt>)],
     ) {
         let params =
             StatusParams { deposit_ids: chunk.iter().map(|(_, s)| s.deposit_id).collect() };
@@ -87,7 +101,7 @@ impl ProxyRouter {
         };
         let Ok(answer) = serde_json::from_value::<StatusAnswer>(answer) else {
             for (i, _) in chunk {
-                out[*i] = retry("the mailbox status answer does not parse");
+                out[*i].0 = retry("the mailbox status answer does not parse");
             }
             return;
         };
@@ -95,7 +109,22 @@ impl ProxyRouter {
             answer.receipts.into_iter().map(|e| (e.deposit_id, e.receipt)).collect();
         let now = now_secs();
         for (i, sent) in chunk {
-            out[*i] = self.judge(receipts.get(&sent.deposit_id), sent, now, anchors).await;
+            let receipt = receipts.get(&sent.deposit_id);
+            let status = self.judge(receipt, sent, now, anchors).await;
+            // A `delivered` receipt that passed `judge` is final, and a
+            // `rejected` one is kept even unsigned, so a proof can carry it.
+            // `stored`, `expired` and `unknown` are not final.
+            let final_receipt = match (&status, receipt) {
+                (DepositStatus::Delivered | DepositStatus::Rejected { .. }, Some(receipt)) => {
+                    Some(receipt.clone())
+                }
+                (
+                    DepositStatus::Retry { .. },
+                    Some(receipt @ Receipt::Rejected { proof: None, .. }),
+                ) => Some(receipt.clone()),
+                _ => None,
+            };
+            out[*i] = (status, final_receipt);
         }
     }
 

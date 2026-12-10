@@ -6,7 +6,9 @@ use syneroym_identity::{DelegationCertificate, Identity, substrate};
 use syneroym_mailbox_format::{
     OpenError, OpenPolicy, OpenedMessage, Receipt, ReceiptError, RejectCode, open,
 };
-use syneroym_rpc::{AuthLevel, CallerContext, CallerProof, DEFAULT_PROXY_CALL_TIMEOUT};
+use syneroym_rpc::{
+    AuthLevel, CallerContext, CallerProof, DEFAULT_PROXY_CALL_TIMEOUT, MailboxDelivery,
+};
 use tokio::time;
 use tracing::{debug, warn};
 
@@ -24,6 +26,12 @@ pub(super) enum Count {
     Rejected,
 }
 
+/// Where the message came from: the mailbox and when it stored the message.
+struct DeliveryFact<'a> {
+    mailbox: &'a str,
+    stored_at_secs: u64,
+}
+
 /// What to do about one message.
 enum Handled {
     Ack(Receipt, Count),
@@ -34,7 +42,12 @@ enum Handled {
 /// The caller a delivered call presents: the sender's master, with the
 /// instance key and certificate as proof. No capabilities, and no stream
 /// signature, so a receiving service cannot pass the proof on.
-fn delivery_caller(opened: &OpenedMessage, now: u64) -> anyhow::Result<CallerContext> {
+fn delivery_caller(
+    opened: &OpenedMessage,
+    mailbox: &str,
+    stored_at_secs: u64,
+    now: u64,
+) -> anyhow::Result<CallerContext> {
     let certificate: &DelegationCertificate = &opened.sender_certificate;
     let key = substrate::resolve_did_key(&certificate.temporary_did)?;
     let mut caller =
@@ -46,6 +59,7 @@ fn delivery_caller(opened: &OpenedMessage, now: u64) -> anyhow::Result<CallerCon
         signed: None,
         on_behalf: None,
     });
+    caller.delivery = Some(MailboxDelivery { mailbox: mailbox.to_string(), stored_at_secs });
     Ok(caller)
 }
 
@@ -136,7 +150,9 @@ impl MailboxPuller {
         if let Some(handled) = self.screen(pass, &opened, me, certificate, now).await {
             return handled;
         }
-        self.deliver(pass, &opened, me, certificate, now).await
+        let mailbox = pass.fact.mailbox.clone();
+        let fact = DeliveryFact { mailbox: &mailbox, stored_at_secs: claimed.deposited_at_secs };
+        self.deliver(pass, &opened, me, certificate, now, fact).await
     }
 
     /// The checks before delivery. `Some` ends the handling of the message.
@@ -183,11 +199,12 @@ impl MailboxPuller {
         me: &Identity,
         certificate: &DelegationCertificate,
         now: u64,
+        fact: DeliveryFact<'_>,
     ) -> Handled {
         let Some(interface) = self.canonical_interface(pass, opened) else {
             return reject(opened, me, certificate, RejectCode::NotEligible, now);
         };
-        let Ok(caller) = delivery_caller(opened, now) else {
+        let Ok(caller) = delivery_caller(opened, fact.mailbox, fact.stored_at_secs, now) else {
             return Handled::NoAck("the sender key does not resolve".into());
         };
         // A task of its own, so a timeout here stops only the wait. The call

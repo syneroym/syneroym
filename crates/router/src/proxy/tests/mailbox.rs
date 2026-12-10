@@ -11,16 +11,23 @@ use syneroym_rpc::{
 };
 
 use super::{helpers::*, mailbox_helpers::*};
-use crate::{handshake::now_secs, proxy::mailbox::poll::AnchorCache};
+use crate::{
+    handshake::now_secs,
+    proxy::mailbox::{SendMode, poll::AnchorCache},
+};
 
-const WEEK_SECS: u64 = OPEN_MAX_TTL_SECS;
+pub(super) const WEEK_SECS: u64 = OPEN_MAX_TTL_SECS;
 
 async fn node(outcomes: Vec<MockOutcome>) -> SenderNode {
     sender_node(MailboxRole::default(), outcomes).await
 }
 
 async fn deposited(node: &SenderNode) -> DepositTicket {
-    match node.router.deliver_to_peer(&node.request(), node.peer(true), WEEK_SECS).await {
+    match node
+        .router
+        .deliver_to_peer(&node.request(), node.peer(true), WEEK_SECS, SendMode::default())
+        .await
+    {
         Ok(Delivery::Deposited(ticket)) => ticket,
         other => panic!("expected a deposit, got {other:?}"),
     }
@@ -44,7 +51,10 @@ fn is_retry(status: &DepositStatus) -> bool {
 async fn a_receiver_that_answers_directly_is_never_deposited() {
     let node = node(vec![MockOutcome::Success(json!("hello"))]).await;
 
-    let delivery = node.router.deliver_to_peer(&node.request(), node.peer(true), WEEK_SECS).await;
+    let delivery = node
+        .router
+        .deliver_to_peer(&node.request(), node.peer(true), WEEK_SECS, SendMode::default())
+        .await;
 
     assert!(matches!(delivery, Ok(Delivery::Direct(v)) if v == json!("hello")));
     assert_eq!(node.mailbox.count("deposit"), 0);
@@ -65,7 +75,10 @@ async fn an_unreachable_receiver_is_deposited_once_with_one_direct_attempt() {
 async fn a_receiver_with_no_address_is_deposited_without_a_direct_attempt() {
     let node = node(vec![]).await;
 
-    let delivery = node.router.deliver_to_peer(&node.request(), node.peer(false), WEEK_SECS).await;
+    let delivery = node
+        .router
+        .deliver_to_peer(&node.request(), node.peer(false), WEEK_SECS, SendMode::default())
+        .await;
 
     assert!(matches!(delivery, Ok(Delivery::Deposited(_))), "{delivery:?}");
     assert_eq!(node.hop.call_count(), 0);
@@ -82,8 +95,10 @@ async fn a_refusal_before_dispatch_is_deposited_after_one_attempt() {
     for refusal in refusals {
         let node = node(vec![refusal.clone()]).await;
 
-        let delivery =
-            node.router.deliver_to_peer(&node.request(), node.peer(true), WEEK_SECS).await;
+        let delivery = node
+            .router
+            .deliver_to_peer(&node.request(), node.peer(true), WEEK_SECS, SendMode::default())
+            .await;
 
         assert!(matches!(delivery, Ok(Delivery::Deposited(_))), "{refusal:?}: {delivery:?}");
         assert_eq!(node.hop.call_count(), 1, "{refusal:?}: no retry and no re-homing");
@@ -94,7 +109,10 @@ async fn a_refusal_before_dispatch_is_deposited_after_one_attempt() {
 async fn a_callee_answer_is_returned_and_not_deposited() {
     let node = node(vec![MockOutcome::Callee { code: -32010, message: "no".into() }]).await;
 
-    let delivery = node.router.deliver_to_peer(&node.request(), node.peer(true), WEEK_SECS).await;
+    let delivery = node
+        .router
+        .deliver_to_peer(&node.request(), node.peer(true), WEEK_SECS, SendMode::default())
+        .await;
 
     assert!(matches!(delivery, Err(ProxyError::Callee { code: -32010, .. })), "{delivery:?}");
     assert_eq!(node.mailbox.count("deposit"), 0);
@@ -130,7 +148,8 @@ async fn a_call_with_a_caller_proof_is_never_deposited() {
         on_behalf: None,
     });
 
-    let delivery = node.router.deliver_to_peer(&req, node.peer(true), WEEK_SECS).await;
+    let delivery =
+        node.router.deliver_to_peer(&req, node.peer(true), WEEK_SECS, SendMode::default()).await;
 
     assert!(matches!(delivery, Err(ProxyError::Transport(_))), "{delivery:?}");
     assert_eq!(node.mailbox.count("deposit"), 0);
@@ -146,7 +165,8 @@ async fn a_call_without_a_key_is_never_deposited() {
     req.idempotency_key = None;
     req.idempotent = false;
 
-    let delivery = node.router.deliver_to_peer(&req, node.peer(true), WEEK_SECS).await;
+    let delivery =
+        node.router.deliver_to_peer(&req, node.peer(true), WEEK_SECS, SendMode::default()).await;
 
     assert!(matches!(delivery, Err(ProxyError::Transport(_))), "{delivery:?}");
     assert_eq!(node.mailbox.count("deposit"), 0);
@@ -164,7 +184,10 @@ async fn a_sender_with_an_expired_certificate_is_never_deposited() {
     .unwrap();
     node.registry.set_instance_cert(SENDER.to_string(), expired).await.unwrap();
 
-    let delivery = node.router.deliver_to_peer(&node.request(), node.peer(true), WEEK_SECS).await;
+    let delivery = node
+        .router
+        .deliver_to_peer(&node.request(), node.peer(true), WEEK_SECS, SendMode::default())
+        .await;
 
     assert!(matches!(delivery, Err(ProxyError::Transport(_))), "{delivery:?}");
     assert_eq!(node.mailbox.count("deposit"), 0);
@@ -174,8 +197,15 @@ async fn a_sender_with_an_expired_certificate_is_never_deposited() {
 async fn a_receiver_without_a_mailbox_keeps_todays_path() {
     let node = node(vec![MockOutcome::Transport; 3]).await;
 
-    let delivery =
-        node.router.deliver_to_peer(&node.request(), node.peer_without_mailbox(), WEEK_SECS).await;
+    let delivery = node
+        .router
+        .deliver_to_peer(
+            &node.request(),
+            node.peer_without_mailbox(),
+            WEEK_SECS,
+            SendMode::default(),
+        )
+        .await;
 
     assert!(matches!(delivery, Err(ProxyError::Transport(_))), "{delivery:?}");
     assert_eq!(node.hop.call_count(), 3, "the retry loop runs");
@@ -188,8 +218,15 @@ async fn a_receiver_without_a_mailbox_is_looked_up_again_on_not_hosted_here() {
         node(vec![MockOutcome::Callee { code: NOT_HOSTED_HERE_RPC_CODE, message: "moved".into() }])
             .await;
 
-    let delivery =
-        node.router.deliver_to_peer(&node.request(), node.peer_without_mailbox(), WEEK_SECS).await;
+    let delivery = node
+        .router
+        .deliver_to_peer(
+            &node.request(),
+            node.peer_without_mailbox(),
+            WEEK_SECS,
+            SendMode::default(),
+        )
+        .await;
 
     // No registry answers the second lookup, so the call ends as not found.
     assert!(matches!(delivery, Err(ProxyError::ServiceNotFound(_))), "{delivery:?}");
@@ -223,7 +260,8 @@ async fn a_message_too_large_to_seal_stays_on_direct_delivery() {
     let mut req = node.request();
     req.params = json!({ "blob": "x".repeat(70 * 1024) });
 
-    let delivery = node.router.deliver_to_peer(&req, node.peer(true), WEEK_SECS).await;
+    let delivery =
+        node.router.deliver_to_peer(&req, node.peer(true), WEEK_SECS, SendMode::default()).await;
 
     assert!(matches!(delivery, Err(ProxyError::Transport(_))), "{delivery:?}");
     assert_eq!(node.mailbox.count("deposit"), 0);
@@ -248,7 +286,8 @@ async fn a_mailbox_that_cannot_be_reached_returns_the_direct_error() {
     let mut peer = node.peer(true);
     peer.mailbox.as_mut().unwrap().service_id = "did:key:zNobodyHostsThis".to_string();
 
-    let delivery = node.router.deliver_to_peer(&node.request(), peer, WEEK_SECS).await;
+    let delivery =
+        node.router.deliver_to_peer(&node.request(), peer, WEEK_SECS, SendMode::default()).await;
 
     assert!(matches!(delivery, Err(ProxyError::Transport(_))), "{delivery:?}");
 }
@@ -451,7 +490,10 @@ async fn a_mailbox_that_is_a_local_guest_is_never_used() {
         .unwrap();
     node.hop.outcomes.lock().unwrap().push_back(MockOutcome::Transport);
 
-    let delivery = node.router.deliver_to_peer(&node.request(), node.peer(true), WEEK_SECS).await;
+    let delivery = node
+        .router
+        .deliver_to_peer(&node.request(), node.peer(true), WEEK_SECS, SendMode::default())
+        .await;
 
     assert!(matches!(delivery, Err(ProxyError::Transport(_))), "{delivery:?}");
     assert_eq!(node.mailbox.count("deposit"), 1, "only the first, native one");
@@ -474,8 +516,10 @@ async fn a_mailbox_refusal_leaves_the_call_on_direct_delivery() {
         let node = node(vec![MockOutcome::Transport]).await;
         node.mailbox.refuse_deposits_with(code);
 
-        let delivery =
-            node.router.deliver_to_peer(&node.request(), node.peer(true), WEEK_SECS).await;
+        let delivery = node
+            .router
+            .deliver_to_peer(&node.request(), node.peer(true), WEEK_SECS, SendMode::default())
+            .await;
 
         // The caller gets what the direct attempt said, not the mailbox's code.
         assert!(matches!(delivery, Err(ProxyError::Transport(_))), "{code}: {delivery:?}");

@@ -131,5 +131,6 @@ pub(super) fn resolve_effective_session_caller(
         session,
         proof: None,
         on_behalf_did: None,
+        delivery: None,
     })
 }

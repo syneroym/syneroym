@@ -16,12 +16,16 @@ mod call_all_deadline;
 mod conversation;
 #[path = "dual_build_parity/data_layer.rs"]
 mod data_layer;
+#[path = "dual_build_parity/delivery.rs"]
+mod delivery;
 #[path = "dual_build_parity/host_services.rs"]
 mod host_services;
 #[path = "dual_build_parity/http.rs"]
 mod http;
 #[path = "dual_build_parity/permitted_differences.rs"]
 mod permitted_differences;
+#[path = "dual_build_parity/queued.rs"]
+mod queued;
 #[path = "dual_build_parity/revocations.rs"]
 mod revocations;
 #[path = "dual_build_parity/signing.rs"]

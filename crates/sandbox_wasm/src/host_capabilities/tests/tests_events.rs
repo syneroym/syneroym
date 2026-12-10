@@ -25,6 +25,7 @@ pub(super) fn test_host_state(
         auth: AuthLevel::Ucan,
         proof: None,
         on_behalf_did: None,
+        delivery: None,
     };
     HostState::new(
         component_id.to_string(),

@@ -8,7 +8,7 @@ use std::{
 pub(crate) mod mailbox;
 
 use syneroym_core::dht_registry::{
-    EndpointInfo, EndpointMailbox, EndpointType, SignedEndpointInfo,
+    EndpointInfo, EndpointMailbox, EndpointMechanism, EndpointType, SignedEndpointInfo,
 };
 use syneroym_identity::{Identity, substrate};
 use syneroym_mailbox_format::MailboxPublicKey;
@@ -23,6 +23,18 @@ fn did_of(master: &Identity) -> String {
 
 /// A service record with a mailbox, whose substrate has no record.
 pub(crate) fn sleeping_peer_record() -> SignedEndpointInfo {
+    peer_record(Some(EndpointMailbox {
+        service_id: did_of(&Identity::generate().unwrap()),
+        key: MailboxPublicKey::from_bytes([3; 32]),
+    }))
+}
+
+/// A service record that names no mailbox, whose substrate has no record.
+pub(crate) fn sleeping_peer_record_without_mailbox() -> SignedEndpointInfo {
+    peer_record(None)
+}
+
+fn peer_record(mailbox: Option<EndpointMailbox>) -> SignedEndpointInfo {
     let master = Identity::generate().unwrap();
     let not_after = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + 3600;
     EndpointInfo {
@@ -35,10 +47,31 @@ pub(crate) fn sleeping_peer_record() -> SignedEndpointInfo {
         ttl: None,
         not_after,
         generation: 0,
-        mailbox: Some(EndpointMailbox {
-            service_id: did_of(&Identity::generate().unwrap()),
-            key: MailboxPublicKey::from_bytes([3; 32]),
-        }),
+        mailbox,
+    }
+    .sign(&master)
+    .unwrap()
+}
+
+/// A substrate endpoint record that gives an Iroh address, signed by a fresh
+/// identity. A service record names its `service_id` as `substrate_id`.
+pub(crate) fn substrate_record(addr: &iroh::EndpointAddr) -> SignedEndpointInfo {
+    let master = Identity::generate().unwrap();
+    let not_after = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + 3600;
+    EndpointInfo {
+        service_id: did_of(&master),
+        substrate_id: did_of(&master),
+        endpoint_type: EndpointType::Substrate,
+        mechanisms: vec![EndpointMechanism::Iroh {
+            endpoint_addr_bytes: serde_json::to_vec(addr).unwrap(),
+            relay_url: None,
+        }],
+        nickname: None,
+        is_private: false,
+        ttl: None,
+        not_after,
+        generation: 0,
+        mailbox: None,
     }
     .sign(&master)
     .unwrap()

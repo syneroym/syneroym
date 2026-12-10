@@ -41,6 +41,7 @@ pub(crate) fn anon_wire_caller() -> CallerContext {
         auth: AuthLevel::System,
         proof: None,
         on_behalf_did: None,
+        delivery: None,
     }
 }
 

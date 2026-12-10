@@ -99,6 +99,7 @@ fn routing_scope_is_not_an_instance() {
             ..Default::default()
         }),
         on_behalf_did: None,
+        delivery: None,
     };
     assert!(matches!(
         instance_of(&caller, cert.issued_at_secs + 10).unwrap_err(),

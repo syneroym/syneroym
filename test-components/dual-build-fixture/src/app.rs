@@ -42,6 +42,8 @@ const CONV_STATE_LOG: &str = "conv_state_log";
 const SCRATCH: &str = "scratch";
 const WS_LOG: &str = "ws_log";
 const HTTP_STORE: &str = "http_store";
+/// What the `delivery` op saw, so a second call can read it back.
+const DELIVERY_LOG: &str = "delivery_log";
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(tag = "op", rename_all = "kebab-case")]
@@ -265,6 +267,40 @@ pub enum Request {
     /// rule is that a trait with only one of its two implementations
     /// exercised is how the native build becomes second-class.
     CallerOrigin,
+
+    /// `syneroym:invocation`: the mailbox delivery this call came with, if
+    /// any, as JSON. Also keeps it in `DELIVERY_LOG` for `read-delivery`.
+    Delivery,
+
+    /// Reads what the last `delivery` op saw.
+    ReadDelivery,
+
+    /// `syneroym:proxy/queued`: queue a tracked call, then read its status.
+    TrackedCall {
+        name: String,
+        idempotency_key: String,
+        #[serde(default)]
+        deposit_first: bool,
+        retry_until_secs: Option<u64>,
+    },
+
+    /// `syneroym:proxy/queued`: queue a tracked call only.
+    TrackedEnqueue {
+        name: String,
+        interface: String,
+        method: String,
+        #[serde(default)]
+        params: String,
+        idempotency_key: String,
+        #[serde(default)]
+        deposit_first: bool,
+        retry_until_secs: Option<u64>,
+    },
+
+    /// `syneroym:proxy/queued`: read one tracked call's status.
+    TrackedStatus {
+        idempotency_key: String,
+    },
 
     /// `syneroym:translation`: the node's target languages.
     TranslationTargets,

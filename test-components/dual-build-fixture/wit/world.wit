@@ -16,6 +16,7 @@ world dual-build-fixture {
     import syneroym:messaging/host-api@0.1.0;
     import syneroym:conversation/conversation@0.1.0;
     import syneroym:proxy/proxy@0.1.0;
+    import syneroym:proxy/queued@0.1.0;
     import syneroym:app-config/app-config@0.1.0;
     import syneroym:vault/vault@0.1.0;
     import syneroym:http/websocket@0.1.0;

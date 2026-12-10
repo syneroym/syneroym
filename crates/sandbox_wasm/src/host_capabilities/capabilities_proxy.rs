@@ -222,16 +222,63 @@ impl proxy::Host for HostState {
         params: String,
         options: Option<CallOptions>,
     ) -> Result<(), proxy::ProxyError> {
+        let service_proxy = self.outbox_proxy()?;
+        let call = self.queued_call(QueuedCallParts {
+            target,
+            interface,
+            method,
+            params,
+            options,
+            tracked: false,
+            deposit_first: false,
+            retry_until_ms: None,
+        })?;
+        service_proxy.enqueue(call).await.map_err(map_proxy_error)
+    }
+}
+
+/// What `enqueue` and `enqueue-tracked` share: the parts one `QueuedCall`
+/// is built from.
+pub(crate) struct QueuedCallParts {
+    pub(crate) target: CallTarget,
+    pub(crate) interface: String,
+    pub(crate) method: String,
+    pub(crate) params: String,
+    pub(crate) options: Option<CallOptions>,
+    pub(crate) tracked: bool,
+    pub(crate) deposit_first: bool,
+    pub(crate) retry_until_ms: Option<i64>,
+}
+
+impl HostState {
+    /// The proxy that owns this service's durable outbox. A read-only
+    /// instance may not originate a call at all.
+    pub(crate) fn outbox_proxy(&self) -> Result<Arc<dyn ServiceProxy>, proxy::ProxyError> {
         if self.read_only {
             return Err(proxy::ProxyError::Internal(
                 "stage-4 after-step instances may not originate proxy calls".to_string(),
             ));
         }
-        let service_proxy = self
-            .service_proxy
+        self.service_proxy
             .upgrade()
-            .ok_or_else(|| proxy::ProxyError::Internal("proxy unavailable".to_string()))?;
+            .ok_or_else(|| proxy::ProxyError::Internal("proxy unavailable".to_string()))
+    }
 
+    /// Checks and builds the one `QueuedCall` both enqueue paths use.
+    pub(crate) fn queued_call(
+        &self,
+        parts: QueuedCallParts,
+    ) -> Result<QueuedCall, proxy::ProxyError> {
+        let QueuedCallParts {
+            target,
+            interface,
+            method,
+            params,
+            options,
+            tracked,
+            deposit_first,
+            retry_until_ms,
+        } = parts;
         let params: Value = if params.trim().is_empty() {
             Value::Null
         } else {
@@ -306,21 +353,21 @@ impl proxy::Host for HostState {
             }
         };
 
-        service_proxy
-            .enqueue(QueuedCall {
-                app_instance_id: self.app_instance_id.clone(),
-                caller_service_id: self.component_id.clone(),
-                target,
-                routing_key: options.routing_key,
-                interface,
-                method,
-                params,
-                idempotency_key,
-                protocol: options.protocol,
-                timeout_ms: options.timeout_ms.map(u64::from),
-            })
-            .await
-            .map_err(map_proxy_error)
+        Ok(QueuedCall {
+            app_instance_id: self.app_instance_id.clone(),
+            caller_service_id: self.component_id.clone(),
+            target,
+            routing_key: options.routing_key,
+            interface,
+            method,
+            params,
+            idempotency_key,
+            protocol: options.protocol,
+            timeout_ms: options.timeout_ms.map(u64::from),
+            tracked,
+            deposit_first,
+            retry_until_ms,
+        })
     }
 }
 
