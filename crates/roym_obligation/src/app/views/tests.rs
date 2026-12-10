@@ -1,6 +1,8 @@
 //! `eep.get` and `eep.list`.
 
-use syneroym_app_host::types::revocations::{AnchorRevocations as WitAnchor, RevocationReadError};
+use syneroym_app_host::types::revocations::{
+    AnchorRevocations as WitAnchor, RevocationReadError, RevocationReason, RevokedKey,
+};
 use syneroym_roym_core::{
     clock,
     method::{
@@ -10,15 +12,16 @@ use syneroym_roym_core::{
 };
 
 use crate::app::{
+    receive::receive,
     store::{AckRow, HELD},
-    tests::{issue_to, person},
+    tests::{holder_did, issue_to, person},
     views, wire,
 };
 
 #[tokio::test]
 async fn the_wallet_lists_the_issued_eep_and_shows_it_live() {
     let alice = person();
-    let holder = crate::app::tests::holder_did();
+    let holder = holder_did();
     issue_to(&alice, &holder).await;
 
     let list = views::list(&alice.host, NoParams {}).await.unwrap();
@@ -48,7 +51,7 @@ async fn a_held_eep_lists_with_the_issuers_mailbox_fact_and_its_acknowledgement(
     let alice = person();
     let bob = person();
     let card = issue_to(&alice, &bob.master_did).await.envelope;
-    crate::app::receive::receive(&bob.host, ReceiveInput { envelope: card }).await.unwrap();
+    receive(&bob.host, ReceiveInput { envelope: card }).await.unwrap();
     bob.host.set_storage_row(
         crate::app::store::HELD,
         &crate::app::store::mailbox_of_key(&alice.master_did),
@@ -71,7 +74,7 @@ async fn a_held_eep_lists_with_the_issuers_mailbox_fact_and_its_acknowledgement(
 #[tokio::test]
 async fn an_expired_eep_shows_expired() {
     let alice = person();
-    let holder = crate::app::tests::holder_did();
+    let holder = holder_did();
     issue_to(&alice, &holder).await;
 
     // The stored version is now past its expiry; the record itself still
@@ -96,7 +99,7 @@ async fn an_expired_eep_shows_expired() {
 #[tokio::test]
 async fn the_revocation_status_is_the_one_the_admission_stored() {
     let alice = person();
-    let holder = crate::app::tests::holder_did();
+    let holder = holder_did();
     let now = clock::now_secs();
     // A fresh anchor that lists nothing gives `good`.
     for master in [&alice.master_did, &holder] {
@@ -117,7 +120,7 @@ async fn the_revocation_status_is_the_one_the_admission_stored() {
 #[tokio::test]
 async fn eep_get_reads_the_anchor_again_while_the_list_keeps_the_stored_status() {
     let alice = person();
-    let holder = crate::app::tests::holder_did();
+    let holder = holder_did();
     let now = clock::now_secs();
     for master in [&alice.master_did, &holder] {
         alice.host.set_anchor(master, Ok(WitAnchor { entries: vec![], signed_at_secs: now }));
@@ -137,11 +140,45 @@ async fn eep_get_reads_the_anchor_again_while_the_list_keeps_the_stored_status()
 }
 
 #[tokio::test]
+async fn eep_get_shows_a_revoked_version_instead_of_failing() {
+    let alice = person();
+    let holder = holder_did();
+    let now = clock::now_secs();
+    for master in [&alice.master_did, &holder] {
+        alice.host.set_anchor(master, Ok(WitAnchor { entries: vec![], signed_at_secs: now }));
+    }
+    issue_to(&alice, &holder).await;
+    let list = views::list(&alice.host, NoParams {}).await.unwrap();
+    let eep_id = list.issued[0].eep_id.clone();
+
+    // The issuing key is reported compromised from before the version was
+    // signed, so the stored version no longer verifies.
+    alice.host.set_anchor(
+        &alice.master_did,
+        Ok(WitAnchor {
+            entries: vec![RevokedKey {
+                key: alice.service_did.clone(),
+                revoked_at_secs: now,
+                effective_from_secs: now - 60,
+                reason: RevocationReason::Compromised,
+            }],
+            signed_at_secs: now,
+        }),
+    );
+
+    let got = views::get(&alice.host, EepGetInput { eep_id, version: None }).await.unwrap();
+    assert_eq!(got.latest.revocation, "revoked");
+    assert!(got.latest.revocation_reason.is_some());
+    let list = views::list(&alice.host, NoParams {}).await.unwrap();
+    assert_eq!(list.issued[0].revocation, "good", "the list keeps the stored status");
+}
+
+#[tokio::test]
 async fn an_issued_eep_shows_the_acknowledgement_its_issuer_stored() {
     let alice = person();
     let bob = person();
     let card = issue_to(&alice, &bob.master_did).await.envelope;
-    crate::app::receive::receive(&bob.host, ReceiveInput { envelope: card }).await.unwrap();
+    receive(&bob.host, ReceiveInput { envelope: card }).await.unwrap();
     let ack: AckRow = bob
         .host
         .stored_rows(HELD)

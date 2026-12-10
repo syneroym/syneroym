@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use serde_json::Value;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     clock,
@@ -49,7 +50,7 @@ pub(crate) async fn get<H: AppHost>(host: &H, input: EepGetInput) -> Reply<EepGe
     .ok_or_else(|| refused("eep-unknown"))?;
     let received_acks = received_acks(host).await?;
     let item = item_of(host, &latest.1, role, now, &received_acks).await?;
-    let revocation = current_revocation(host, &latest.1, now).await?;
+    let (revocation, revocation_reason) = current_revocation(host, &latest.1, now).await?;
     Ok(EepGetOutput {
         eep_id: input.eep_id,
         role: role.to_string(),
@@ -61,6 +62,7 @@ pub(crate) async fn get<H: AppHost>(host: &H, input: EepGetInput) -> Reply<EepGe
             issued_at_secs: latest.1.issued_at_secs,
             expires_at_secs: latest.1.expires_at_secs,
             revocation,
+            revocation_reason,
             envelope: latest.1.envelope.clone(),
         },
         versions: rows.iter().map(|(id, row)| version_view(id, row)).collect(),
@@ -134,6 +136,7 @@ fn version_view(id: &str, row: &VersionView) -> EepVersionView {
         issued_at_secs: row.issued_at_secs,
         expires_at_secs: row.expires_at_secs,
         revocation: row.revocation.clone(),
+        revocation_reason: None,
         envelope: row.envelope.clone(),
     }
 }
@@ -234,17 +237,32 @@ async fn item_of<H: AppHost>(
 
 /// The revocation status of one stored version now, read from the anchors.
 /// `eep.get` is the one read that pays for a fresh check; `eep.list` keeps
-/// the status the admission stored.
-async fn current_revocation<H: AppHost>(host: &H, row: &VersionView, now: u64) -> Reply<String> {
+/// the status the admission stored. A failed check answers the status
+/// `revoked` and the reason, so the wallet can still show the EEP.
+async fn current_revocation<H: AppHost>(
+    host: &H,
+    row: &VersionView,
+    now: u64,
+) -> Reply<(String, Option<String>)> {
     let payload = payload_of(&row.envelope);
-    let verified = records::verify_with_revocations(
+    match records::verify_with_revocations(
         host,
         &row.envelope,
         now,
         &[&payload.issuer_did, &payload.holder_did],
     )
-    .await?;
-    Ok(records::revocation_word(verified.revocation_status))
+    .await
+    {
+        Ok(verified) => Ok((records::revocation_word(verified.revocation_status), None)),
+        Err(resp) => Ok(("revoked".to_string(), Some(refusal_reason(&resp)))),
+    }
+}
+
+/// The code and detail of a refusal, as the wallet shows them.
+fn refusal_reason(resp: &Response) -> String {
+    let Some(error) = resp.error.as_ref() else { return String::new() };
+    let detail = error.data.as_ref().and_then(|data| data.get("reason")).and_then(Value::as_str);
+    detail.map_or_else(|| error.message.clone(), |reason| format!("{}: {reason}", error.message))
 }
 
 fn payload_of(envelope: &str) -> EepPayload {

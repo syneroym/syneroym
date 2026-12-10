@@ -90,6 +90,10 @@ pub struct EepVersionView {
     pub issued_at_secs: u64,
     pub expires_at_secs: u64,
     pub revocation: String,
+    /// Why `revocation` is not `good`, when the latest check failed. Absent
+    /// when the check passed or the version is only read from stored rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revocation_reason: Option<String>,
     pub envelope: String,
 }
 
