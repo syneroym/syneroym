@@ -223,3 +223,23 @@ while `status-lost` stays for a missing row after a final state; A7 has both
 cases and D-E3-9 says why only an ended row is pruned. P17: the round 1 summary
 names the real fix commit. No code changed. The reviewer is still the plan
 author's model, so the owner may want a round by another tool.
+
+## Plan review round 3 — Claude Opus 5.5 (Claude Code), 2026-12-10
+
+Plan checked at `a9dc11be` (fix round in `20710755`). Main checkout, not a worktree. The reviewer is still the plan author's model.
+
+**Summary:** P5, P16 and P17 are fixed as written. One new minor item (P18). **1 open:** 0 blocker, 0 major, 1 minor.
+
+### What was checked
+
+- **P5.** D-E3-12 now selects the issuer and the holder that is the quote author (the writer, as the plan's terms define it). Step 2 stops with no ledger row while there is no version, the holder's step 4 calls `receive` again (idempotent), and the ledger row is still last. The holder-writer crash after the filing arm stored the card is now repaired by the pass. Fixed.
+- **P16.** `None` after a non-final state deletes `sent:`, so step 1 sends the same `out:` row again with the same key. I checked the router: `enqueue-tracked` does not refuse a `retry_until_secs` in the past (`capabilities_queued.rs:20-31`), and the drain ends such a call at once as a terminal failure (`outbox_forwarding.rs:162-168`), so the next poll reads a final state, as the plan says. The issuer's `ackin:` fence makes a repeat harmless. Fixed.
+- **P17.** The round 1 summary names `73137a46`. Fixed.
+
+### Findings
+
+- [ ] **P18 — minor.** *Where:* D-E3-12, the issue pass selection ("whose commitment has no ledger row").
+  *Problem:* The selection does not look at the commitment's state on this node. A commitment that ended without a version (`cancelled`, `ended-unconfirmed`) never gets a ledger row, because step 2 stops before step 6. So the pass selects it on every sync and every drive, for the life of the agreement. On the issuer it calls `obligation.issue` again each time. If `issue` then succeeds, it signs and sends version 1 for a commitment that is already `cancelled` or `ended-unconfirmed` here. On the holder-writer, a card that `receive` refuses (for example a compromised key) is also selected again on every pass, and each `receive` reads two anchors.
+  *Failure case:* The writer cancels the agreement before the issuer's node issues, and the issuer's node has filed the cancel. Or `issue` answered `issue-clock-gap` until the track end ticked the commitment to `ended-unconfirmed`. In both cases a later pass signs an EEP that no live commitment backs. In the refused-card case, every sync makes two anchor reads for that commitment until the agreement is gone.
+  *Fix:* Select only commitments that still read `promised` on this node. When this node finds the commitment in a final state, or `receive` refuses the card, write the ledger row with the outcome (`ended` or `refused`) so later passes skip it. Add a B5 case for each.
+  *Status:* Open.
