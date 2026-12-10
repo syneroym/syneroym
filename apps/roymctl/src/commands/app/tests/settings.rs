@@ -11,7 +11,7 @@ use tokio::runtime::Builder;
 
 use crate::commands::app::settings::{
     apply_mailbox_overrides, pin_auto_mailboxes, refuse_reserved_mailbox_methods,
-    refuse_settings_without_masters,
+    refuse_settings_without_masters, warn_mailbox_methods_without_mailbox,
 };
 
 const HOST: &str = "did:key:h7wy641jeaawpdosg7mwogqromgksnkk3rh7faa93ga5cntowi1duxwe";
@@ -135,6 +135,26 @@ fn a_manifest_that_lists_a_node_interface_as_a_mailbox_method_is_refused() {
     let err = refuse_reserved_mailbox_methods(&plans_of(&bad, &catalog)).unwrap_err().to_string();
     assert!(err.contains("security#inject-kek"), "{err}");
     assert!(err.contains("node or platform interface"), "{err}");
+}
+
+/// A deploy with no mailbox for a public service that lists `mailbox_methods`
+/// still succeeds, and the operator gets one warning for it.
+#[test]
+fn a_public_service_with_mailbox_methods_and_no_mailbox_warns_once() {
+    let compiled = plans(&manifest("mailbox_methods = [\"greeter#greet\"]"));
+    let lines = warn_mailbox_methods_without_mailbox(&compiled);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("warning: "), "{lines:?}");
+    assert!(lines[0].contains("'web' has no mailbox"), "{lines:?}");
+}
+
+/// A service with a mailbox gets no warning, and a private one does not
+/// either, because only a public service can have a mailbox.
+#[test]
+fn a_service_with_a_mailbox_gets_no_warning() {
+    let compiled =
+        plans(&manifest(&format!("mailbox = \"{HOST}\"\nmailbox_methods = [\"greeter#greet\"]")));
+    assert!(warn_mailbox_methods_without_mailbox(&compiled).is_empty());
 }
 
 const DID_A: &str = "did:key:h7wy1f7qpqh89eo5km8ugxk4rptd9m4h5mnqo6zt1mb59ooj4t9hx4sy";

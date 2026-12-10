@@ -164,17 +164,16 @@ pub fn validate_plan_member_settings(plan: &DeploymentPlan) -> Result<(), Vec<St
 /// that crate, so the value is repeated here.
 const MAX_MAILBOX_METHODS: usize = 64;
 
-/// A service lists `mailbox_methods` only with a mailbox, at most
-/// `MAX_MAILBOX_METHODS`, each once.
+/// A service may list `mailbox_methods` with or without a mailbox, at most
+/// `MAX_MAILBOX_METHODS`, each once. Without a mailbox the list has no
+/// effect: the methods reach the substrate only inside the mailbox
+/// credentials, and a deploy that gives none simply drops it.
 fn check_mailbox_methods(service: &PlannedService, errors: &mut Vec<String>) {
     let methods = &service.mailbox_methods;
     if methods.is_empty() {
         return;
     }
     let name = &service.logical_ref.service_name;
-    if service.mailbox.is_none() {
-        errors.push(format!("'{name}' lists mailbox_methods but has no mailbox"));
-    }
     if methods.len() > MAX_MAILBOX_METHODS {
         errors.push(format!(
             "'{name}' lists {} mailbox_methods; the most allowed is {MAX_MAILBOX_METHODS}",

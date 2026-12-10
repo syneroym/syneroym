@@ -647,6 +647,7 @@ pub(super) async fn handle_deploy(
     let plans = compile_plans(&instance_id, &manifest, &manifest_path).await?;
     settings::refuse_settings_without_masters(&plans, mint_masters)?;
     settings::refuse_reserved_mailbox_methods(&plans)?;
+    settings::warn_mailbox_methods_without_mailbox(&plans);
     let mut target_plan = plans.last().cloned().context("Compiled deployment contains no plans")?;
 
     // `app deploy` has no supervisor behind it, and

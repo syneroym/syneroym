@@ -135,10 +135,10 @@ async fn mailbox_methods_reach_every_member() {
 }
 
 #[tokio::test]
-async fn mailbox_methods_without_a_mailbox_are_refused() {
-    let err =
-        compile_service("mailbox_methods = [\"greeter#greet\"]").await.unwrap_err().to_string();
-    assert!(err.contains("lists mailbox_methods but has no mailbox"), "{err}");
+async fn mailbox_methods_without_a_mailbox_compile() {
+    let compiled = compile_service("mailbox_methods = [\"greeter#greet\"]").await.unwrap();
+    assert_eq!(compiled.plans[0].services[0].mailbox_methods.len(), 1);
+    assert!(compiled.plans[0].services[0].mailbox.is_none());
 }
 
 #[tokio::test]
