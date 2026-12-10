@@ -77,6 +77,15 @@ async fn test_host_records_reads_for_get_and_query() {
 }
 
 #[tokio::test]
+async fn the_test_host_reports_the_service_id_it_was_given() {
+    let host = TestHost::default();
+    assert_eq!(crate::admit::service_id(&host).await, "");
+
+    host.set_service_id("did:key:zOwnService");
+    assert_eq!(crate::admit::service_id(&host).await, "did:key:zOwnService");
+}
+
+#[tokio::test]
 async fn the_test_host_reports_the_delivery_it_was_given() {
     use syneroym_app_host::types::{
         invocation::{CallerOrigin, DeliveryInfo},

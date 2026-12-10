@@ -432,6 +432,10 @@ impl AppInvocation for GuestHost {
     async fn delivery(&self) -> Option<DeliveryInfo> {
         inv::delivery()
     }
+
+    async fn service_id(&self) -> String {
+        inv::service_id()
+    }
 }
 
 impl AppQueued for GuestHost {

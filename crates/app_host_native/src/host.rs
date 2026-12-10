@@ -733,6 +733,11 @@ impl AppInvocation for NativeAppHost {
             },
         }
     }
+
+    async fn service_id(&self) -> String {
+        // The same id `HostState::service_id` answers.
+        self.0.factory.service_id().to_string()
+    }
 }
 
 impl AppEvents for NativeAppHost {

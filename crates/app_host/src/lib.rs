@@ -157,6 +157,9 @@ pub trait AppInvocation {
     /// Where and when a mailbox stored the message that carried this call,
     /// or `None` for every other call.
     fn delivery(&self) -> impl Future<Output = Option<DeliveryInfo>> + Send;
+    /// The member master DID of the service this guest runs as. A fact the
+    /// node owns, so a guest can name its own address without storing it.
+    fn service_id(&self) -> impl Future<Output = String> + Send;
 }
 
 /// Mirrors `syneroym:proxy/queued@0.1.0`.

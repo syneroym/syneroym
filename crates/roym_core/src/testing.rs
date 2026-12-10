@@ -75,6 +75,7 @@ pub struct TestHostInner {
     pub(crate) storage: Mutex<HashMap<String, HashMap<String, Vec<u8>>>>,
     pub(crate) signing_id: Mutex<Option<SigningIdentity>>,
     pub(crate) caller_origin: Mutex<Option<CallerOrigin>>,
+    pub(crate) service_id: Mutex<Option<String>>,
     pub(crate) delivery: Mutex<Option<DeliveryInfo>>,
     pub(crate) tracked_calls: Mutex<Vec<RecordedTrackedCall>>,
     pub(crate) queued_statuses: Mutex<HashMap<String, Option<CallStatus>>>,
@@ -135,6 +136,10 @@ impl TestHost {
 
     pub fn set_caller_origin(&self, origin: CallerOrigin) {
         *self.caller_origin.lock().unwrap() = Some(origin);
+    }
+
+    pub fn set_service_id(&self, service_id: impl Into<String>) {
+        *self.service_id.lock().unwrap() = Some(service_id.into());
     }
 
     pub fn set_delivery(&self, delivery: Option<DeliveryInfo>) {
@@ -336,6 +341,10 @@ impl AppInvocation for TestHost {
 
     async fn delivery(&self) -> Option<DeliveryInfo> {
         self.delivery.lock().unwrap().clone()
+    }
+
+    async fn service_id(&self) -> String {
+        self.service_id.lock().unwrap().clone().unwrap_or_default()
     }
 }
 

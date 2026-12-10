@@ -28,6 +28,8 @@ mod permitted_differences;
 mod queued;
 #[path = "dual_build_parity/revocations.rs"]
 mod revocations;
+#[path = "dual_build_parity/service_id.rs"]
+mod service_id;
 #[path = "dual_build_parity/signing.rs"]
 mod signing;
 #[path = "dual_build_parity/translation.rs"]
