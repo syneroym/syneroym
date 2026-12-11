@@ -1,14 +1,18 @@
 import { expect, test } from '@playwright/test';
 import { readDemoEnv } from '../demo-nodes';
 import {
-  addCommitment, askFromHit, ensureOwnSynOrg, findListingHit, loginWithDelegatedKey,
-  openConversation, openMessages, publishListing, sendRequestFromForm, threadMessage,
+  askFromHit, ensureOwnSynOrg, findListingHit, loginWithDelegatedKey, openConversation,
+  openMessages, publishListing, sendRequestFromForm, threadMessage,
 } from '../hub-helpers';
 import { DELIVERY_WAIT_MS, newSession, requireEnv, step } from './steps';
 
 const SCRIPT = '20-roym-setup.sh';
 
 test.describe.configure({ mode: 'serial' });
+
+// The no-mailbox warning waits for two drive runs and one outbox attempt, so
+// the story needs more time than a single card does.
+test.setTimeout(300_000);
 
 test('Roym EEP story: Alice pays part of a deal with an EEP and both wallets show it', async ({ browser, page }, testInfo) => {
   const env = readDemoEnv();
@@ -57,6 +61,7 @@ test('Roym EEP story: Alice pays part of a deal with an EEP and both wallets sho
 
     let bobListingId = '';
     await step(bobPage, "Bob's screen: publish an offering that accepts EEPs", async () => {
+      await ensureOwnSynOrg(bobPage, bob.directoryDid, 'language-lessons', 'en');
       bobListingId = await publishListing(
         bobPage, bobTitle, 'language-lessons', bob.directoryDid, 'en', undefined, bob.addr,
         {
@@ -103,8 +108,8 @@ test('Roym EEP story: Alice pays part of a deal with an EEP and both wallets sho
       });
       await eepRow.locator('.quote-row-value-input').fill('200');
       await eepRow.locator('.quote-row-eep-life').selectOption('12');
-      // Alice pays the rest in money.
-      await addCommitment(bobPage, { giver: 'them', kind: 'money', value: '100' });
+      // Alice pays the rest in money on the line the form already has.
+      await form.locator('.quote-amount-input').fill('100');
       await form.locator('.quote-payee-input').fill(bob.did);
       await expect(form.locator('.quote-size-line')).toBeVisible();
       await form.locator('.submit-quote-button').click();
@@ -149,7 +154,7 @@ test('Roym EEP story: Alice pays part of a deal with an EEP and both wallets sho
       // Two drive runs and one outbox attempt stand between the issue and the
       // warning, so the story waits for it with a bounded poll.
       await expect(bobPage.locator('.wallet-eep-no-mailbox').first()).toBeVisible({
-        timeout: 180_000,
+        timeout: 240_000,
       });
     });
   } finally {
