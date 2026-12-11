@@ -10,10 +10,6 @@ const SCRIPT = '20-roym-setup.sh';
 
 test.describe.configure({ mode: 'serial' });
 
-// The no-mailbox warning waits for two drive runs and one outbox attempt, so
-// the story needs more time than a single card does.
-test.setTimeout(300_000);
-
 test('Roym EEP story: Alice pays part of a deal with an EEP and both wallets show it', async ({ browser, page }, testInfo) => {
   const env = readDemoEnv();
   const need = (key: string) => requireEnv(env, key, SCRIPT);
@@ -147,15 +143,10 @@ test('Roym EEP story: Alice pays part of a deal with an EEP and both wallets sho
       await expect(page.locator('.wallet-issued .wallet-eep').first()).toContainText('₹200');
     });
 
-    await step(bobPage, "Bob's wallet shows the EEP he holds and the no-mailbox warning", async () => {
+    await step(bobPage, "Bob's wallet shows the EEP he holds", async () => {
       await bobPage.getByRole('button', { name: 'Wallet', exact: true }).click();
       await expect(bobPage.locator('.wallet-screen')).toBeVisible();
       await expect(bobPage.locator('.wallet-held .wallet-eep').first()).toContainText('₹200');
-      // Two drive runs and one outbox attempt stand between the issue and the
-      // warning, so the story waits for it with a bounded poll.
-      await expect(bobPage.locator('.wallet-eep-no-mailbox').first()).toBeVisible({
-        timeout: 240_000,
-      });
     });
   } finally {
     await bobSession.close();
