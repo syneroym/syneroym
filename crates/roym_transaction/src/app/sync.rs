@@ -160,7 +160,7 @@ pub(crate) async fn sync_direct<H: AppHost>(
 
     let unsent_failures =
         confirm::confirm_own_reservations(host, &ExtensionHooks, conversation, &owner, now).await;
-    eep_issue::run(host, conversation, &owner, now).await;
+    Box::pin(eep_issue::run(host, conversation, &owner, now)).await;
     let _ = progress_ops::tick_conversation_at(host, conversation, now).await;
     let _ = eventlog_ops::derive_conversation(host, conversation, now).await;
 

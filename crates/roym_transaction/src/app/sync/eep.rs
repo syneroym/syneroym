@@ -1,10 +1,9 @@
 //! Filing the `eep` card: a version the issuer sent in the conversation of
 //! the agreement that made it.
 //!
-//! The card is stored before anything moves, so a refused or mismatching
-//! version stays in the conversation as evidence. The holder calls
-//! `obligation.receive`; the writer applies `eep-version` only when the
-//! version matches the commitment.
+//! The card is stored as evidence, and the holder calls `obligation.receive`.
+//! Only an accepted version moves the commitment. A fault leaves no row, so
+//! the next sync files the card again.
 
 use serde_json::Value;
 use syneroym_app_host::AppHost;
@@ -23,14 +22,15 @@ use syneroym_roym_core::{
 
 use super::{FileCardResult, refuse_card};
 use crate::app::{
-    AGREEMENTS, AgreementRow, CardRow, cards as app_cards, eep_issue, get_row, progress_ops,
+    AGREEMENTS, AgreementRow, CardRow, EEP_HISTORY, cards as app_cards, eep_issue, get_row,
+    progress_ops, put_bytes,
 };
 
 pub(super) async fn file_eep_card<H: AppHost>(
     host: &H,
     mut row: CardRow,
     envelope: &str,
-    _conversation: &str,
+    conversation: &str,
     now: u64,
     owner: &str,
 ) -> Result<FileCardResult, String> {
@@ -55,10 +55,21 @@ pub(super) async fn file_eep_card<H: AppHost>(
     let Some(agr) = get_row::<AgreementRow, _>(host, AGREEMENTS, agreement).await? else {
         return Ok(deferred());
     };
+    if agr.conversation != conversation {
+        return refuse_card(host, row, "the card came in another conversation").await;
+    }
     let Some(commitment) = agr.terms.commitments.iter().find(|c| c.commitment_id == commitment_id)
     else {
         return refuse_card(host, row, "the card names no commitment of this agreement").await;
     };
+    let Some(facts) = eep_issue::issue_facts_for(&agr, commitment) else {
+        return refuse_card(host, row, "the commitment is not an eep-issue").await;
+    };
+    // Only the issuer signs a version. A card the other party signed about
+    // this agreement is evidence, but not the issuer's version.
+    if verified.issuer != facts.issuer_did {
+        return refuse_card(host, row, "the card is not signed by the issuer").await;
+    }
     if agr.state.is_none() {
         return Ok(deferred());
     }
@@ -67,20 +78,42 @@ pub(super) async fn file_eep_card<H: AppHost>(
     row.data = Some(serde_json::to_value(&payload).unwrap_or(Value::Null));
     row.issuer = verified.issuer.clone().into();
     row.record_id = Some(verified.record_id.clone());
-    app_cards::store_verified_card(host, &row).await?;
-    if row.direction == Direction::Incoming && eep_issue::owner_is_holder(&agr, commitment, owner) {
-        let _ = receive(host, envelope).await;
+    let _ = put_bytes(host, EEP_HISTORY, &verified.record_id, envelope.as_bytes()).await;
+
+    let holder =
+        row.direction == Direction::Incoming && eep_issue::owner_is_holder(&agr, commitment, owner);
+    if holder {
+        match receive(host, envelope).await {
+            // A fault stores nothing, so the next sync files the card again.
+            Err(SiblingError::Transport(_) | SiblingError::BadReply(_)) => {
+                return Err("obligation.receive did not answer".to_string());
+            }
+            Err(SiblingError::Refused(_)) | Ok(false) => {
+                app_cards::store_verified_card(host, &row).await?;
+                if eep_issue::owner_is_writer(&agr, owner) {
+                    eep_issue::write_outcome(host, agreement, commitment_id, "refused", now)
+                        .await?;
+                }
+                return Ok(filed());
+            }
+            Ok(true) => {}
+        }
     }
+    app_cards::store_verified_card(host, &row).await?;
     if eep_issue::owner_is_writer(&agr, owner) {
         apply_issued(host, &agr, commitment, &verified, now).await;
     }
-    Ok(FileCardResult {
+    Ok(filed())
+}
+
+fn filed() -> FileCardResult {
+    FileCardResult {
         filed: true,
         refused: false,
         unknown: false,
         countersigned: false,
         deferred: false,
-    })
+    }
 }
 
 fn deferred() -> FileCardResult {
@@ -93,7 +126,7 @@ fn deferred() -> FileCardResult {
     }
 }
 
-/// The holder's `receive`. A refusal is not a fault: the pass records it.
+/// The holder's `receive`. A refusal is not a fault: the caller records it.
 async fn receive<H: AppHost>(host: &H, envelope: &str) -> Result<bool, SiblingError> {
     let input = ReceiveInput { envelope: envelope.to_string() };
     call_sibling::<_, ReceiveInput, ReceiveOutput>(
@@ -116,7 +149,7 @@ async fn apply_issued<H: AppHost>(
     verified: &VerifiedRecord,
     now: u64,
 ) {
-    let Some(facts) = eep_issue::issue_facts_for(agr, commitment, &agr.quote_author_did) else {
+    let Some(facts) = eep_issue::issue_facts_for(agr, commitment) else {
         return;
     };
     if eep::check_issued_version(verified, &facts).is_err() {

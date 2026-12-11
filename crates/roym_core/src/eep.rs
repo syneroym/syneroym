@@ -42,6 +42,12 @@ pub const MAX_FACE_VALUE_MINOR: i64 = 1_000_000_000_000_000;
 /// another version has no sentence this build can show.
 pub const EEP_SENTENCE_V1_ID: &str = "eep-sentence-v1";
 
+/// The standard sentence of record version 1, word for word as the Hub's
+/// English catalog holds it and as the value-exchange document writes it.
+pub const EEP_SENTENCE_V1_TEXT: &str = "I will make an earnest effort to accept this promise \
+                                        against what I offer when it is redeemed, at my listed \
+                                        prices, as far as my circumstances then allow.";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum EepStatus {

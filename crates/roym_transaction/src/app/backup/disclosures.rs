@@ -346,6 +346,15 @@ pub(crate) fn rebuild_card_data(
                 }
             }
         }
+        "eep" => {
+            if let Ok(record) = syneroym_roym_core::record::verify_json(
+                env_str,
+                &syneroym_roym_core::record::VerifyOptions::new(now).allowing_expired(),
+            ) && let Ok(payload) = syneroym_roym_core::eep::parse_payload(&record.payload)
+            {
+                row.data = Some(serde_json::to_value(&payload).unwrap_or(serde_json::Value::Null));
+            }
+        }
         "fulfilment-receipt" => {
             let v = fulfilment::verify_fulfilment_receipt(env_str, now);
             if let Some(ref p) = v.payload

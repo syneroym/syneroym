@@ -47,7 +47,21 @@ fn check_kind_pair(resource_kind: ResourceKind, kind: CommitmentKind) -> Result<
         | (ResourceKind::Currency, CommitmentKind::Currency)
         | (ResourceKind::Eep, CommitmentKind::EepIssue)
         | (ResourceKind::Eep, CommitmentKind::EepReturn) => Ok(()),
-        _ => Err(DealError::KindMismatch(resource_kind, kind)),
+        // Every other pair is refused, listed so a new kind asks for a
+        // decision here.
+        (ResourceKind::ServiceInSlot, CommitmentKind::Currency)
+        | (ResourceKind::ServiceInSlot, CommitmentKind::EepIssue)
+        | (ResourceKind::ServiceInSlot, CommitmentKind::EepReturn)
+        | (ResourceKind::GoodsOrService, CommitmentKind::Currency)
+        | (ResourceKind::GoodsOrService, CommitmentKind::EepIssue)
+        | (ResourceKind::GoodsOrService, CommitmentKind::EepReturn)
+        | (ResourceKind::Currency, CommitmentKind::Fulfilment)
+        | (ResourceKind::Currency, CommitmentKind::EepIssue)
+        | (ResourceKind::Currency, CommitmentKind::EepReturn)
+        | (ResourceKind::Eep, CommitmentKind::Fulfilment)
+        | (ResourceKind::Eep, CommitmentKind::Currency) => {
+            Err(DealError::KindMismatch(resource_kind, kind))
+        }
     }
 }
 

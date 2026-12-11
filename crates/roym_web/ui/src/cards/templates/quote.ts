@@ -246,15 +246,15 @@ export function renderQuote(data?: QuoteData): HTMLElement {
 
         if (c.kind === "eep-issue") {
           const eep = (c.eep ?? {}) as { expires_in_secs?: number; transferable?: boolean };
-          const lifeP = document.createElement("p");
-          lifeP.className = `quote-eep-life quote-eep-life-${c.commitment_id ?? ""}`;
           const months = eep.expires_in_secs
             ? Math.max(1, Math.round(eep.expires_in_secs / (30 * 86400)))
             : undefined;
-          lifeP.textContent = months
-            ? t("eep-life-months", { count: months })
-            : t("eep-unknown-version", { version: 1 });
-          nodes.push(lifeP);
+          if (months) {
+            const lifeP = document.createElement("p");
+            lifeP.className = `quote-eep-life quote-eep-life-${c.commitment_id ?? ""}`;
+            lifeP.textContent = t("eep-life-months", { count: months });
+            nodes.push(lifeP);
+          }
           if (eep.transferable === false) {
             const transferP = document.createElement("p");
             transferP.className = "quote-eep-not-transferable";

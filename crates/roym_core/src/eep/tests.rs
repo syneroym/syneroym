@@ -515,9 +515,9 @@ fn the_hub_catalog_holds_the_standard_sentence() {
 
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../roym_web/ui/src/i18n/en.ftl");
     let content = fs::read_to_string(&path).expect("the Hub's English catalog");
-    let prefix = format!("{} = ", super::EEP_SENTENCE_V1_ID);
+    let expected = format!("{} = {}", super::EEP_SENTENCE_V1_ID, super::EEP_SENTENCE_V1_TEXT);
     assert!(
-        content.lines().any(|line| line.starts_with(&prefix)),
-        "en.ftl must hold the `{prefix}` line"
+        content.lines().any(|line| line == expected),
+        "en.ftl must hold the whole line `{expected}`"
     );
 }

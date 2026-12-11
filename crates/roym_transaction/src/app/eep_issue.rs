@@ -5,8 +5,6 @@
 //! ledger row `eep-sent:<agreement>:<commitment>` is written last, so a crash
 //! anywhere before it is repaired by the next pass.
 
-use std::collections::HashSet;
-
 use serde_json::{Value, json};
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
@@ -28,7 +26,7 @@ use syneroym_roym_core::{
     paging,
     progress::{AgreementEvent, AgreementState},
     record::{self, Envelope, RECORD_EEP, VerifiedRecord, VerifyOptions},
-    services, signing,
+    services,
     transaction::DealRole,
 };
 
@@ -137,24 +135,6 @@ pub(crate) fn targets<'a>(row: &'a AgreementRow, owner: &str) -> Vec<IssueTarget
         .collect()
 }
 
-/// Runs the pass once for each conversation that holds a formed agreement.
-/// A drive uses this after it syncs; the sync path already runs the pass.
-pub(crate) async fn run_conversations<H: AppHost>(host: &H, now: u64) {
-    let Ok(rows) = paging::query_all::<_, AgreementRow>(host, AGREEMENTS, None).await else {
-        return;
-    };
-    let owner = signing::owner_did(host).await.unwrap_or_default();
-    let mut seen = HashSet::new();
-    // Only a formed agreement with an `eep-issue` this node settles needs
-    // the pass; every other agreement costs one in-memory check.
-    for row in rows.iter().filter(|r| r.state == Some(AgreementState::Agreed)) {
-        if targets(row, &owner).is_empty() || !seen.insert(row.conversation.clone()) {
-            continue;
-        }
-        run(host, &row.conversation, &owner, now).await;
-    }
-}
-
 /// Runs the issue pass over every agreement of `conversation`.
 pub(crate) async fn run<H: AppHost>(host: &H, conversation: &str, owner: &str, now: u64) {
     let filter = json!({ "conversation": conversation }).to_string();
@@ -164,7 +144,9 @@ pub(crate) async fn run<H: AppHost>(host: &H, conversation: &str, owner: &str, n
     };
     for row in rows.iter().filter(|r| r.state == Some(AgreementState::Agreed)) {
         for target in targets(row, owner) {
-            let _ = issue_one(host, &target, now).await;
+            // Boxed: the issue step's future is large, and the sync that runs
+            // the pass is already deep.
+            let _ = Box::pin(issue_one(host, &target, now)).await;
         }
     }
 }
@@ -187,7 +169,7 @@ async fn issue_one<H: AppHost>(host: &H, target: &IssueTarget<'_>, now: u64) -> 
         .map(|p| p.state);
     let Some(state) = state else { return Ok(()) };
     if let Some(value) = final_ledger_value(state) {
-        return write_ledger(host, agreement, commitment_id, value, now).await;
+        return write_outcome(host, agreement, commitment_id, value, now).await;
     }
     if state != CommitmentState::Promised {
         return Ok(());
@@ -197,21 +179,23 @@ async fn issue_one<H: AppHost>(host: &H, target: &IssueTarget<'_>, now: u64) -> 
         return Ok(());
     };
 
-    if target.gives() {
-        send_version_card(host, target.agreement, &envelope, now).await;
-    } else {
+    if target.gives() && !send_version_card(host, target.agreement, &envelope, now).await {
+        // No card, no ledger row and no move: the next pass sends again.
+        return Ok(());
+    }
+    if !target.gives() {
         match receive_version(host, &envelope).await {
             Ok(()) => {}
             Err(ReceiveFailure::Fault) => return Ok(()),
             Err(ReceiveFailure::Refused) => {
-                return write_ledger(host, agreement, commitment_id, "refused", now).await;
+                return write_outcome(host, agreement, commitment_id, "refused", now).await;
             }
         }
     }
 
     let facts = target.facts();
     if verify_issue_version(&envelope, &facts, now).is_err() {
-        return write_ledger(host, agreement, commitment_id, "refused", now).await;
+        return write_outcome(host, agreement, commitment_id, "refused", now).await;
     }
 
     if target.role == DealRole::QuoteAuthor
@@ -231,7 +215,7 @@ async fn issue_one<H: AppHost>(host: &H, target: &IssueTarget<'_>, now: u64) -> 
         return Ok(());
     }
 
-    write_ledger(host, agreement, commitment_id, "sent", now).await
+    write_outcome(host, agreement, commitment_id, "sent", now).await
 }
 
 /// The ledger value a commitment in a final state takes. `issued` means the
@@ -243,7 +227,7 @@ fn final_ledger_value(state: CommitmentState) -> Option<&'static str> {
     Some(if state == CommitmentState::Issued { "sent" } else { "ended" })
 }
 
-async fn write_ledger<H: AppHost>(
+pub(crate) async fn write_outcome<H: AppHost>(
     host: &H,
     agreement: &str,
     commitment_id: &str,
@@ -282,6 +266,7 @@ async fn obtain_version<H: AppHost>(
         &target.agreement.conversation,
         &target.agreement.quote_record_id,
         &target.commitment.commitment_id,
+        &target.issuer_did(),
     )
     .await?;
     if target.gives() {
@@ -340,7 +325,12 @@ async fn receive_version<H: AppHost>(host: &H, envelope: &str) -> Result<(), Rec
 /// Sends the version as an `eep` card. A repeat of the same record is a
 /// no-op in `conversation.send`, and a send that fails leaves the next pass
 /// to try again.
-async fn send_version_card<H: AppHost>(host: &H, row: &AgreementRow, envelope: &str, now: u64) {
+async fn send_version_card<H: AppHost>(
+    host: &H,
+    row: &AgreementRow,
+    envelope: &str,
+    now: u64,
+) -> bool {
     let card = OutgoingCard {
         card_type: RECORD_EEP,
         version: eep::EEP_VERSION,
@@ -348,7 +338,9 @@ async fn send_version_card<H: AppHost>(host: &H, row: &AgreementRow, envelope: &
         send: &[],
         view: &[],
     };
-    let _ = send_card_and_file(host, &row.conversation, &card, now, None).await;
+    let (message_id, _, error) =
+        send_card_and_file(host, &row.conversation, &card, now, None).await;
+    !message_id.is_empty() && error.is_none()
 }
 
 /// Verifies a version and checks it against the commitment. The revocation
@@ -376,12 +368,15 @@ async fn find_card_envelope<H: AppHost>(
     conversation: &str,
     agreement: &str,
     commitment_id: &str,
+    issuer_did: &str,
 ) -> Result<Option<String>, String> {
     let filter = json!({ "conversation": conversation }).to_string();
     let cards: Vec<CardRow> =
         paging::query_all(host, CARDS, Some(filter)).await.map_err(|e| format!("cards: {e}"))?;
     let Some(card) = cards.into_iter().find(|c| {
-        c.card_type == RECORD_EEP && c.verified && card_is_for(&c.data, agreement, commitment_id)
+        c.card_type == RECORD_EEP
+            && c.verified
+            && card_is_for(&c.data, agreement, commitment_id, issuer_did)
     }) else {
         return Ok(None);
     };
@@ -393,9 +388,15 @@ async fn find_card_envelope<H: AppHost>(
 
 /// True when the card's payload is version 1 with an `issued` cause that
 /// names this agreement and commitment.
-fn card_is_for(data: &Option<Value>, agreement: &str, commitment_id: &str) -> bool {
+fn card_is_for(
+    data: &Option<Value>,
+    agreement: &str,
+    commitment_id: &str,
+    issuer_did: &str,
+) -> bool {
     let Some(payload) = data else { return false };
     payload.get("version").and_then(Value::as_u64) == Some(1)
+        && payload.get("issuer_did").and_then(Value::as_str) == Some(issuer_did)
         && payload.pointer("/cause/agreement").and_then(Value::as_str) == Some(agreement)
         && payload.pointer("/cause/commitment_id").and_then(Value::as_str) == Some(commitment_id)
 }
@@ -479,15 +480,10 @@ pub(crate) async fn require_can_issue<H: AppHost>(
 
 /// Reads a commitment's `eep-issue` terms from a stored agreement. Used by
 /// the filing arm to check a card without trusting its payload.
-pub(crate) fn issue_facts_for(
-    row: &AgreementRow,
-    commitment: &Commitment,
-    owner: &str,
-) -> Option<IssueFacts> {
+pub(crate) fn issue_facts_for(row: &AgreementRow, commitment: &Commitment) -> Option<IssueFacts> {
     if commitment.kind != CommitmentKind::EepIssue {
         return None;
     }
-    let role = role_of(row, owner)?;
     let terms = match eep::parse_commitment_eep(commitment.kind, commitment.eep.as_ref()?) {
         Ok(CommitmentEep::Issue(t)) => t,
         _ => return None,
@@ -497,7 +493,6 @@ pub(crate) fn issue_facts_for(
     if row.terms.currency.is_empty() {
         return None;
     }
-    let _ = role;
     Some(IssueFacts {
         agreement: row.quote_record_id.clone(),
         commitment_id: commitment.commitment_id.clone(),

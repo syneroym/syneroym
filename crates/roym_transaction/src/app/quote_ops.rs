@@ -187,7 +187,7 @@ pub(crate) async fn set_at<H: AppHost>(
     };
 
     let terms = prepare_terms(host, &input.terms, expires_at_secs).await?;
-    eep_issue::require_can_issue(host, &terms, DealRole::QuoteAuthor).await?;
+    Box::pin(eep_issue::require_can_issue(host, &terms, DealRole::QuoteAuthor)).await?;
     issue_quote(
         host,
         IssueQuote {

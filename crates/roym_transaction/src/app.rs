@@ -72,6 +72,7 @@ pub(crate) const ENQUIRIES: &str = "enquiries";
 pub(crate) const ENQUIRY_HISTORY: &str = "enquiry_history";
 pub(crate) const QUOTES: &str = "quotes";
 pub(crate) const QUOTE_HISTORY: &str = "quote_history";
+pub(crate) const EEP_HISTORY: &str = "eep_history";
 pub(crate) const AGREEMENTS: &str = "agreements";
 pub(crate) const CARDS: &str = "cards";
 pub(crate) const CARD_CLAIMS: &str = "card_claims";
@@ -359,6 +360,7 @@ pub(crate) async fn ensure_collections<H: AppHost>(host: &H) -> Result<(), Strin
     )
     .await?;
     ensure_coll(host, QUOTE_HISTORY, &[]).await?;
+    ensure_coll(host, EEP_HISTORY, &[]).await?;
     ensure_coll(host, disclosures::DISCLOSURES, &[]).await?;
     ensure_coll(
         host,
@@ -541,7 +543,7 @@ pub(crate) async fn file_own_card<H: AppHost>(
         repeat: is_repeat,
         reason: None,
         issuer: Some(envelope.issuer),
-        record_id: Some(record_id),
+        record_id: Some(record_id.clone()),
         revocation_status: Some("not-revoked".to_string()),
         data: Some(plain_data),
         stored_at_secs: now,
@@ -551,6 +553,10 @@ pub(crate) async fn file_own_card<H: AppHost>(
         agreement_payment_methods: Vec::new(),
         version_count,
     };
+    if card.card_type == syneroym_roym_core::record::RECORD_EEP {
+        // The import verifies an eep card from this copy of its envelope.
+        let _ = put_bytes(host, EEP_HISTORY, &record_id, card.envelope.as_bytes()).await;
+    }
     cards::store_verified_card(host, &card_row).await
 }
 

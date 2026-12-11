@@ -34,6 +34,9 @@ pub const SECTION_ENQUIRIES: &str = "enquiries";
 pub const SECTION_ENQUIRY_HISTORY: &str = "enquiry_history";
 pub const SECTION_QUOTES: &str = "quotes";
 pub const SECTION_QUOTE_HISTORY: &str = "quote_history";
+/// The envelope of every `eep` card this node filed, own and incoming, so an
+/// import can verify the card without a second service's data.
+pub const SECTION_EEP_HISTORY: &str = "eep_history";
 pub const SECTION_AGREEMENTS: &str = "agreements";
 pub const SECTION_CARDS: &str = "cards";
 pub const SECTION_LEDGER: &str = "ledger";
@@ -463,6 +466,7 @@ mod tests {
             SECTION_CARDS,
             SECTION_ENQUIRY_HISTORY,
             SECTION_QUOTE_HISTORY,
+            SECTION_EEP_HISTORY,
             SECTION_LEDGER,
             SECTION_AGREEMENT_PROGRESS,
             SECTION_PAYMENTS,

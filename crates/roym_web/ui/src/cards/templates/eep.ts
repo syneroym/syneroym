@@ -54,15 +54,12 @@ export function renderEep(data?: EepData): HTMLElement {
   title.textContent = t("eep-card-title");
   card.appendChild(title);
 
-  // The sentence belongs to record version 1. A later version keeps its own
-  // promise text this build cannot show.
+  // This template is chosen for record version 1, so the standard sentence
+  // belongs here. `data.version` is the chain version of the EEP, not the
+  // record version.
   const promise = document.createElement("p");
   promise.className = "eep-sentence";
-  if (data?.version === 1 || data?.version === undefined) {
-    promise.textContent = t("eep-sentence-v1");
-  } else {
-    promise.textContent = t("eep-unknown-version", { version: data.version });
-  }
+  promise.textContent = t("eep-sentence-v1");
   card.appendChild(promise);
 
   if (typeof data?.face_value_minor === "number") {

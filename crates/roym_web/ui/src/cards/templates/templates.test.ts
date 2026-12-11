@@ -954,9 +954,10 @@ describe("renderEep", () => {
     ).toBeNull();
   });
 
-  it("shows a version this build cannot read as such", () => {
+  it("shows the sentence for every chain version of the record", () => {
     const card = renderEep({ ...data, version: 2 });
-    expect(card.querySelector(".eep-sentence")?.textContent).toContain("record version 2");
+    expect(card.querySelector(".eep-sentence")?.textContent).toBe(t("eep-sentence-v1"));
+    expect(card.querySelector(".eep-version")?.textContent).toBe("Version 2");
   });
 });
 
