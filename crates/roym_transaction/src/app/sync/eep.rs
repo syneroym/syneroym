@@ -18,6 +18,7 @@ use syneroym_roym_core::{
     progress::AgreementEvent,
     record::{self, VerifiedRecord, VerifyOptions},
     services,
+    transaction::{PairState, pair_state},
 };
 
 use super::{FileCardResult, refuse_card};
@@ -70,7 +71,7 @@ pub(super) async fn file_eep_card<H: AppHost>(
     if verified.issuer != facts.issuer_did {
         return refuse_card(host, row, "the card is not signed by the issuer").await;
     }
-    if agr.state.is_none() {
+    if pair_state(agr.counterparty.as_ref(), agr.quote_author.as_ref()) != PairState::Complete {
         return Ok(deferred());
     }
 

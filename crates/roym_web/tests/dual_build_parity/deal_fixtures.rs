@@ -294,8 +294,53 @@ pub(crate) fn peer_signed_quote_with(
         Some(exp) => (issued_at, exp),
         None => (now, now + 3600),
     };
+    peer_signed_quote_from(
+        conv,
+        seq,
+        req_record_id,
+        counterparty_did,
+        issued_at,
+        exp_secs,
+        supersedes,
+        sample_quote_terms(),
+    )
+}
+
+/// A peer-signed quote with the caller's terms, so a scenario can send the
+/// holder an offer the standard sample does not carry.
+pub(crate) fn peer_signed_quote_with_terms(
+    conv: &str,
+    seq: u32,
+    req_record_id: &str,
+    counterparty_did: &str,
+    issued_at: u64,
+    terms_val: Value,
+) -> (String, String, Vec<String>) {
+    let exp_secs = wall_now() + 3600;
+    peer_signed_quote_from(
+        conv,
+        seq,
+        req_record_id,
+        counterparty_did,
+        issued_at,
+        exp_secs,
+        None,
+        terms_val,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn peer_signed_quote_from(
+    conv: &str,
+    seq: u32,
+    req_record_id: &str,
+    counterparty_did: &str,
+    issued_at: u64,
+    exp_secs: u64,
+    supersedes: Option<String>,
+    mut terms_val: Value,
+) -> (String, String, Vec<String>) {
     let quote_id = transaction::derive_quote_id(conv, &peer_did(), seq).unwrap();
-    let mut terms_val = sample_quote_terms();
     terms_val["quote_expires_at_secs"] = json!(exp_secs);
     if let Some(arr) = terms_val["commitments"].as_array_mut() {
         for (i, c) in arr.iter_mut().enumerate() {
