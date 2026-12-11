@@ -306,14 +306,14 @@ async fn issue_version<H: AppHost>(
         transferable: facts.transferable,
         found_card,
     };
-    match call_sibling::<_, IssueInput, IssueOutput>(
+    let outcome = call_sibling::<_, IssueInput, IssueOutput>(
         host,
         services::OBLIGATION,
         "obligation.issue",
         &input,
     )
-    .await
-    {
+    .await;
+    match outcome {
         Ok(out) => Ok(Some(out.envelope)),
         // No version yet: the next pass tries again.
         Err(SiblingError::Refused(_))
