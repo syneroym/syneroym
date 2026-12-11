@@ -1,6 +1,7 @@
 //! Transaction data backup: export and import.
 
 pub(crate) mod as_listed;
+pub(crate) mod cards;
 pub(crate) mod defaults;
 pub(crate) mod disclosures;
 pub(crate) mod failure;
@@ -282,23 +283,7 @@ pub(crate) async fn import_history_section<H: AppHost>(
                 let v = transaction::verify_quote(env_str, now);
                 (v.verified, v.reason, v.record_id)
             }
-            "eep" => {
-                let v = syneroym_roym_core::record::verify_json(
-                    env_str,
-                    &syneroym_roym_core::record::VerifyOptions::new(now).allowing_expired(),
-                );
-                match v {
-                    Ok(record) => {
-                        let ok = record.record_type == syneroym_roym_core::record::RECORD_EEP
-                            && record.version == syneroym_roym_core::eep::EEP_VERSION
-                            && syneroym_roym_core::eep::parse_payload(&record.payload)
-                                .and_then(|p| syneroym_roym_core::eep::check_payload(&p, &record))
-                                .is_ok();
-                        (ok, None, Some(record.record_id))
-                    }
-                    Err(e) => (false, Some(e.to_string()), None),
-                }
-            }
+            "eep" => cards::history_verdict(env_str, now),
             _ => (false, Some("unknown kind".to_string()), None),
         };
 
@@ -784,11 +769,7 @@ pub(crate) async fn write_imported_cards<H: AppHost>(
                     "commitment-failure" => {
                         commitment_failure::verify_commitment_failure(env, now).verified
                     }
-                    "eep" => syneroym_roym_core::record::verify_json(
-                        env,
-                        &syneroym_roym_core::record::VerifyOptions::new(now).allowing_expired(),
-                    )
-                    .is_ok(),
+                    "eep" => cards::card_is_verified(env, now),
                     _ => false,
                 };
                 row.verified = is_verified;
