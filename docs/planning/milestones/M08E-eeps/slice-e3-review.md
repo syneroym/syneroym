@@ -723,8 +723,9 @@ Reviewed `git diff 2894a940..8ccc2419`: the fix commits `4e53d5e9`,
 - **The no-mailbox warning.** Story 80 no longer shows it. The obligations doc
   and a backlog row (target E4b) explain why: on two online nodes, the probe
   delivers the acknowledgement directly and learns nothing about the
-  receiver's mailbox. The reason is correct. But this drops a visible part of
-  OB-69 from the slice, so it needs the owner's OK. It is not a finding.
+  receiver's mailbox. The reason is correct. This drops a visible part of
+  OB-69 from the slice. The owner accepted the move to E4b on 2026-12-11. It
+  is not a finding.
 
 ### Findings
 
