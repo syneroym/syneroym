@@ -563,11 +563,11 @@ Code reviewed: `git diff origin/main...HEAD` of part E3b on `feat/m08e-e3b-oblig
   *Fix:* Give Bob's step what Alice's has: `ensureOwnSynOrg(bobPage, bob.directoryDid, 'language-lessons', 'en')` before `publishListing`, or publish Bob's offering in a category his membership covers and search for it there. Then run `mise run demo` (or the one spec) to the end, and record that run in status.md.
   *Status:* Fixed (4e53d5e9, 788ad5ce). Bob's step calls `ensureOwnSynOrg` before it publishes, and the full Playwright gate passed 18 stories, story 80 included.
 
-- [x] **R15 — blocker.** *Where:* `crates/roym_web/tests/dual_build_parity/as_listed.rs`, test `scenario_254_quote_from_offering_answers_a_confirm_first_tap_parity`; CI job Test 1/6 of run 48710669723; [drive.rs:94-96](../../../../crates/roym_transaction/src/app/drive.rs#L94); [agreement_ops.rs:194](../../../../crates/roym_transaction/src/app/agreement_ops.rs#L194).
+- [ ] **R15 — blocker.** *Where:* `crates/roym_web/tests/dual_build_parity/as_listed.rs`, test `scenario_254_quote_from_offering_answers_a_confirm_first_tap_parity`; CI job Test 1/6 of run 48710669723; [drive.rs:94-96](../../../../crates/roym_transaction/src/app/drive.rs#L94); [agreement_ops.rs:194](../../../../crates/roym_transaction/src/app/agreement_ops.rs#L194).
   *Problem:* The test aborts with "has overflowed its stack" on try 1 and on both retries. It passes on `main` at the merge base (run 48592134755), so this branch made a future too large for a test thread's stack on Linux. The Deviation "Its future holds a whole issue step, so `drive` boxes it (it overflowed a test thread's stack when inline)" shows the same kind of fault was found once and fixed in one place only. The as-listed tap runs inside the drive and reaches `accept_at`, which now also awaits `require_can_issue`. status.md says "dual-build parity 550 (1 skipped)" passed, but CI shows that this test does not pass there.
   *Failure case:* Test 1/6 fails on every run, so the PR cannot merge. In the native build, the same deep future runs on a runtime worker thread, so a production node may also overflow its stack on the as-listed path.
   *Fix:* Find which future grew (for example with `-Z print-type-sizes`, or by boxing each new await one at a time) and box the new await at its source: `require_can_issue` in `accept_at` and `set_at`, and `eep_issue::run` in `sync_direct`. Do not raise the stack size. Run the test on Linux (CI) until it passes three times, and record the real parity count.
-  *Status:* Fixed (34a29942). `require_can_issue` is boxed in `set_at` and `accept_at`, `eep_issue::run` in `sync_direct`, and `issue_one` inside the pass. The local macOS parity suite passes; CI must confirm on Linux. No stack size was raised.
+  *Status:* Fixed (34a29942). `require_can_issue` is boxed in `set_at` and `accept_at`, `eep_issue::run` in `sync_direct`, and `issue_one` inside the pass. The local macOS parity suite passes; CI must confirm on Linux. No stack size was raised. Reopened in code review round 2: CI Test 6/6 of run 48755744526 at `8ccc2419` still aborts with "has overflowed its stack" on all three tries. See round 2. *Status:* Open.
 
 - [x] **R16 — blocker.** *Where:* [sections.rs:500-568](../../../../crates/roym_transaction/src/app/backup/sections.rs#L500) (`validate_ledger_entry`); [backup.rs:748-767](../../../../crates/roym_transaction/src/app/backup.rs#L748) (the card arms); [eep_issue.rs:383-385](../../../../crates/roym_transaction/src/app/eep_issue.rs#L383) (`find_card_envelope` reads only `verified` cards); plan D-E3-12 "Backup" and B6.
   *Problem:* The plan's backup arms were not built, and no Deviation says so. (a) The export writes the whole `ledger` collection ([backup.rs:71](../../../../crates/roym_transaction/src/app/backup.rs#L71)), and that now holds `eep-sent:<agreement>:<commitment>` rows. `validate_ledger_entry` has no arm for them, so `transaction.import` refuses the whole bundle with "ledger 'eep-sent:…': unknown ledger kind" (proved with a temporary test). (b) The card import verifies a card only against a record in `imported_history`, and no `transaction` history holds an `eep` record, so every `eep` card row comes back with `verified: false` and "referenced record history not present in import". After a restore, `find_card_envelope` skips unverified cards, so the issuer's pass cannot take its own card: it calls `obligation.issue` with no `found_card`. When `obligation` was restored from an older backup, `issue` signs a second, different version 1, which is what OB-22 forbids. The B6 test (`after_a_restore_the_pass_takes_the_stored_card_and_signs_nothing`) writes a verified card row directly and never runs the import, so it cannot see either fault.
@@ -587,11 +587,11 @@ Code reviewed: `git diff origin/main...HEAD` of part E3b on `feat/m08e-e3b-oblig
   *Fix:* Return the `send_card_and_file` result. When it reports an error and no message id, return from `issue_one` with no ledger row and no apply, so the next pass sends again (`issue` returns the stored version, and a repeat send is a no-op). Add a test: a send that fails, then succeeds on the second pass, sends one card and only then writes `sent`.
   *Status:* Fixed (34a29942). `send_version_card` returns the send result; a failed send leaves no ledger row and no move. `a_send_failure_writes_no_ledger_row_and_the_next_pass_sends` proves one card after the retry.
 
-- [x] **R19 — minor.** *Where:* [eep_issue.rs:396-401](../../../../crates/roym_transaction/src/app/eep_issue.rs#L396) (`card_is_for`); [eep_issue.rs:316-321](../../../../crates/roym_transaction/src/app/eep_issue.rs#L316) (`issue_version` maps every refusal to "no version yet"); [sync/eep.rs:51-70](../../../../crates/roym_transaction/src/app/sync/eep.rs#L51).
+- [ ] **R19 — minor.** *Where:* [eep_issue.rs:396-401](../../../../crates/roym_transaction/src/app/eep_issue.rs#L396) (`card_is_for`); [eep_issue.rs:316-321](../../../../crates/roym_transaction/src/app/eep_issue.rs#L316) (`issue_version` maps every refusal to "no version yet"); [sync/eep.rs:51-70](../../../../crates/roym_transaction/src/app/sync/eep.rs#L51).
   *Problem:* The filing arm stores any well-signed `eep` card whose cause names an agreement on this node as `verified`. It does not check that the signer is the commitment's giver. `card_is_for` matches only the version, the agreement and the commitment id, not the issuer. So a card that the other party signs about this agreement (its own `issuer_did`, which `check_payload` allows) can be taken as the issuer's "own" card. `obligation.issue` then refuses it with `eep-terms-mismatch`, `issue_version` treats the refusal as "no version yet", and every later pass does the same.
   *Failure case:* Bob (the holder) sends Alice a card that he signed himself and that names their agreement. On Alice's node, the pass picks Bob's card, `issue` refuses it on every pass, and Alice never signs. The commitment ends `ended-unconfirmed` at its track end, which counts as evidence against Alice as the issuer.
   *Fix:* In `file_eep_card`, refuse a card whose signer is not the giver of the named commitment (`refuse_card`). In `card_is_for`, also compare `/issuer_did` with `target.issuer_did()`. Add one test for each.
-  *Status:* Fixed (34a29942). `file_eep_card` refuses a signer that is not the commitment's giver, and `card_is_for` compares the payload's `issuer_did`.
+  *Status:* Fixed (34a29942). `file_eep_card` refuses a signer that is not the commitment's giver, and `card_is_for` compares the payload's `issuer_did`. Reopened in code review round 2: the code is fixed, but the two tests the fix asked for are missing. See round 2. *Status:* Open.
 
 - [x] **R20 — minor.** *Where:* [tests/eep/filing.rs](../../../../crates/roym_transaction/src/app/tests/eep/filing.rs), [dual_build_parity/eep_issue.rs](../../../../crates/roym_web/tests/dual_build_parity/eep_issue.rs), [eep/tests.rs:513-523](../../../../crates/roym_core/src/eep/tests.rs#L513); plan B4, B5, B9 and D-E3-14.
   *Problem:* Several cases that the plan names are missing or weaker than their claim: (a) B4: no `agreement.accept` case, and no `currency-not-offered` case (only `quote.set` with `no-active-offering`). (b) B5: no mismatching card on a writer (kept, nothing moves); no crash test with `TestHost::crash_on_write` (the test `a_version_the_writer_already_holds_writes_sent_and_sends_nothing` starts from `issued`, which is not a crash between the apply and the ledger row); no crash between `receive` and the apply; no service case for an issuer that is the counterparty; and the deferred-card test does not file the card later ("then filed"). (c) B9: the parity scenario runs only the issuer-writer, so the holder's filing arm and `receive` never run in both builds. (d) The `en.ftl` test checks only that the line `eep-sentence-v1 = ` exists, not the word-for-word text D-E3-14 asks for. (e) status.md says `syneroym-roym-transaction` 320; the crate lists 321 at `f6d3fd38`.
@@ -641,3 +641,124 @@ Targeted runs: `syneroym-roym-transaction` 326 passed, `dual_build_parity`
 `syneroym-roym-core eep::` 33 passed; clippy with `-D warnings` clean; nightly
 fmt clean; `check-file-lengths`, `check-duplication` (6.66%) and
 `check-change-docs` pass.
+
+## Code review round 2 (E3b) — Claude Opus 5.5 (Claude Code), 2026-12-11
+
+Reviewed `git diff 2894a940..8ccc2419`: the fix commits `4e53d5e9`,
+`788ad5ce`, `34a29942`, `867eb52a`, `f440c3ce`, `6fa1b296`, `b782ca4b` and
+`8ccc2419`. This round confirms R14 to R24 and checks the new code.
+
+**CI.** Run 48755744526 at `8ccc2419` is red. Playwright E2E, Test 1/6, 3/6,
+4/6 and 5/6 and the CLA check pass. Three jobs fail:
+
+- *Lints, licenses & checks*: the Hub test `catalog.test.ts` "has no message
+  that nothing uses" finds `eep-unknown-version` (R26).
+- *Test 2/6*: `method_contract shapes_transaction::sync_backup_shapes` fails
+  with "shape mismatch for case 'transaction_export'" on all three tries
+  (R25).
+- *Test 6/6*: `dual_build_parity as_listed::scenario_254_…` aborts with "has
+  overflowed its stack" on all three tries (R15).
+
+**Targeted runs** (after `mise run build:roym`; nothing skipped):
+
+- `syneroym-roym-transaction`: 326 passed.
+- `dual_build_parity eep_issue`: 2 passed.
+- `syneroym-roym-core eep::`: 33 passed.
+- `method_contract shapes_transaction::sync_backup_shapes`: fails locally the
+  same way as in CI. The new `eep_history` section is in the export, but not
+  in `transaction_export.json`.
+- Hub `src/i18n/catalog.test.ts`: fails locally the same way as in CI.
+- `scenario_254` passes on macOS at the default 2 MiB test stack. With a
+  smaller `RUST_MIN_STACK` (1.625, 1.75 and 1.875 MiB) it overflows on this
+  branch **and on `main` at 347f26e0**. So on `main` this test already had
+  very little stack left. On Linux, the branch uses more than is left.
+- Two temporary changes did not move the overflow on macOS at 1.5 MiB: boxing
+  the `eep` arm of the card `match` in `sync.rs`, and boxing `sync_batch`,
+  `answer_waiting` and `accept_waiting` in `drive_at`. So the deep frame is not
+  on those paths. Both changes were reverted.
+
+### Summary
+
+- Confirmed fixed: R14, R16, R17, R18, R20, R21, R22, R23 and R24.
+- Reopened: R15 (blocker) and R19 (minor).
+- New: R25 and R26 (blocker), R27 (major), R28 and R29 (minor).
+- Open now: 3 blocker, 1 major, 3 minor. **7 open.**
+
+### What was checked and found correct
+
+- **R14.** Bob's step calls `ensureOwnSynOrg`. Story 80 passes in CI
+  (Playwright E2E, run 48755744526). The money line uses the form's own
+  amount field.
+- **R16.** `validate_eep_issue_entry` checks the id form, the row kind, the
+  agreement, the commitment, the outcome (`sent`, `ended` or `refused`) and
+  that the commitment is an `eep-issue`. `eep_history` is exported and
+  imported. `backup/cards.rs` verifies the signature, the record type and
+  version, and `check_payload`. `rebuild_card_data` has its `eep` arm. The
+  test covers both halves.
+- **R17.** A refusal stores the card as evidence, writes `refused` on a
+  writer, and does not move the commitment. A fault stores no card. Both
+  tests pass. (R27 is a new problem in how the fault is returned.)
+- **R18.** `send_version_card` returns whether the send worked. A failed send
+  writes no ledger row and moves nothing. The test sees one card after the
+  retry.
+- **R19 code.** `file_eep_card` refuses a card that the giver did not sign.
+  `card_is_for` compares `issuer_did`. The tests are missing (see R19).
+- **R20.** (a) `accept_refuses_when_can_issue_refuses`, (b) the refusal,
+  fault and send-failure tests, (c) `a_holder_receives_a_peer_eep_card_in_both_builds`,
+  (d) `EEP_SENTENCE_V1_TEXT` and the catalog comparison, (e) 326 in
+  status.md. All pass. The filing arm now waits for both receipt halves
+  (`pair_state == Complete`). This is right for a holder that did not write
+  the quote.
+- **R21.** `run_conversations` is gone. The pass runs only from
+  `sync_direct`. The Deviation says so.
+- **R22.** status.md has the E3b size table and the Hub numbers. The
+  obligations doc has the `eep_history` row. The backlog row now targets E4a
+  and gives its reason.
+- **R23.** The `eep` template always shows the version 1 sentence, and the
+  chain version on its own line. The quote card leaves out the life line when
+  the terms have none. The template test covers chain version 2.
+- **R24.** `issue_facts_for` has no unused role. The filing arm checks the
+  conversation. `check_kind_pair` lists every refused pair. (R29 is about
+  new code with the same import problem.)
+- **The no-mailbox warning.** Story 80 no longer shows it. The obligations doc
+  and a backlog row (target E4b) explain why: on two online nodes, the probe
+  delivers the acknowledgement directly and learns nothing about the
+  receiver's mailbox. The reason is correct. But this drops a visible part of
+  OB-69 from the slice, so it needs the owner's OK. It is not a finding.
+
+### Findings
+
+- [ ] **R25 — blocker.** *Where:* [backup.rs:87-91](../../../../crates/roym_transaction/src/app/backup.rs#L87) (export adds `SECTION_EEP_HISTORY`); `crates/roym_web/tests/method_shapes/transaction_export.json`; CI job Test 2/6 of run 48755744526.
+  *Problem:* The export now has an `eep_history` section. The stored shape `transaction_export.json` does not have it. So `method_contract shapes_transaction::sync_backup_shapes` fails.
+  *Failure case:* CI Test 2/6 fails on all three tries with "shape mismatch for case 'transaction_export'". It fails locally the same way.
+  *Fix:* Run the test once with `UPDATE_METHOD_SHAPES=1`. Check that the only change in `transaction_export.json` is the new `eep_history` section, and commit that file.
+  *Status:* Open.
+
+- [ ] **R26 — blocker.** *Where:* [en.ftl:172](../../../../crates/roym_web/ui/src/i18n/en.ftl#L172) and [hi.ftl:165](../../../../crates/roym_web/ui/src/i18n/hi.ftl#L165) (`eep-unknown-version`); CI job Lints, licenses & checks of run 48755744526.
+  *Problem:* The R23 fix removed the last two uses of `eep-unknown-version` (in `eep.ts` and `quote.ts`). The message is still in both catalogs, and no code uses it.
+  *Failure case:* `catalog.test.ts` "has no message that nothing uses" fails with `expected [ 'eep-unknown-version' ] to deeply equal []`, so the lint job is red. It fails locally the same way.
+  *Fix:* Delete `eep-unknown-version` from `en.ftl` and `hi.ftl`. Run the Hub tests (`npx vitest run` in `crates/roym_web/ui`).
+  *Status:* Open.
+
+- [ ] **R27 — major.** *Where:* [sync/eep.rs:91-93](../../../../crates/roym_transaction/src/app/sync/eep.rs#L91) (a receive fault returns `Err`); [sync.rs:147](../../../../crates/roym_transaction/src/app/sync.rs#L147) (`Err(e) => return Err(SyncError::Internal(e))`); [sync.rs:154-163](../../../../crates/roym_transaction/src/app/sync.rs#L154).
+  *Problem:* When `obligation.receive` gives a transport fault or a bad reply, `file_eep_card` returns `Err`. The sync loop then returns `SyncError::Internal` at once. It does not save the cursor. It does not look at the later messages of the conversation. It does not run `confirm_own_reservations`, the issue pass, the progress tick or the event-log step. A failed sibling call for one card should hold back only that card. The loop already has an outcome for this: `Deferred` keeps the cursor before the card and still files the later ones.
+  *Failure case:* `obligation` is restarting, or answers in a shape this build cannot read (`BadReply`, which does not go away by itself). Every `transaction.sync` of that conversation now fails with an internal error. No later card is filed: a fulfilment receipt, a payment card, a second EEP. The Hub's sync of the conversation shows an error, and the drive adds a warning each run. With a lasting `BadReply`, the conversation stays stuck.
+  *Fix:* In `file_eep_card`, answer a transport fault or bad reply with `Ok(deferred())` before the card is stored, not with `Err`. Then the cursor stays before this card, the next sync tries it again, and the other messages are still filed. Change `a_receive_fault_leaves_no_card_and_the_next_sync_files_it` to go through `sync_direct`, with one more card after the `eep` card. Assert that the second card is filed in the first sync, and the `eep` card in the second.
+  *Status:* Open.
+
+- [ ] **R28 — minor.** *Where:* [app.rs:556-559](../../../../crates/roym_transaction/src/app.rs#L556) and [sync/eep.rs:84](../../../../crates/roym_transaction/src/app/sync/eep.rs#L84) (`let _ = put_bytes(host, EEP_HISTORY, …)`).
+  *Problem:* The R16 fix depends on the `eep_history` row: without it, an imported `eep` card comes back unverified. Both writes drop their error. If the write fails and the card row is stored, the card is filed but the backup cannot verify it.
+  *Failure case:* The `eep_history` write fails once (for example, a full disk), and the card write after it succeeds. Export and import on a new node: the card is unverified, `find_card_envelope` skips it, and the issuer's pass may sign a new version 1. This is the OB-22 case that R16 was about.
+  *Fix:* Return the error with `?` in both places, before the card row is stored. Then a failed write files nothing, and the next sync or pass tries again.
+  *Status:* Open.
+
+- [ ] **R29 — minor.** *Where:* [app.rs:556](../../../../crates/roym_transaction/src/app.rs#L556) (`syneroym_roym_core::record::RECORD_EEP`); [disclosures.rs:349-357](../../../../crates/roym_transaction/src/app/backup/disclosures.rs#L349) (the new `eep` arm of `rebuild_card_data`); [tests/eep/filing.rs:263-305](../../../../crates/roym_transaction/src/app/tests/eep/filing.rs#L263) (`std::collections::HashMap::new()`, `crate::app::backup::sections::validate_eep_issue_entry`, `crate::app::backup::import_history_section`, `crate::app::get_bytes`, `syneroym_roym_core::paging::query_all`).
+  *Problem:* The new code uses inline fully qualified paths. AGENTS.md (Mandatory Import Cleanup) asks for `use` imports. The R24 status says "the new test code imports its types", but this test does not.
+  *Failure case:* None at run time. The code breaks the import rule in a file that R24 already cleaned up.
+  *Fix:* Import `RECORD_EEP` in `app.rs`, and `record::{self, VerifyOptions}` and `eep` in `disclosures.rs`. Import `HashMap`, the backup functions, `get_bytes`, `EEP_HISTORY` and `paging` at the top of `filing.rs`.
+  *Status:* Open.
+
+R15 and R19 are reopened. Their new details:
+
+- **R15.** Boxing `require_can_issue`, `eep_issue::run` and `issue_one` did not fix the overflow on Linux. On macOS the test overflows below 2 MiB on `main` too, so the problem is a deep frame that `main` already had, and this branch adds a little to it. *Fix:* find the deep path. Do not raise the stack size. Two ways to find it: run the test on Linux with `RUST_MIN_STACK` near 2 MiB under a debugger and read the backtrace; or build the native test with `-Zprint-type-sizes` and box the largest futures on the `transaction.drive` path. The native sibling-call dispatch is one candidate, because the paths in `transaction` that I boxed as a test did not change anything. Then show the test passing in CI.
+- **R19.** Add the two tests the fix asked for. First: an incoming `eep` card that the holder signed about this agreement is refused ("the card is not signed by the issuer"), and the commitment does not move. Second: `card_is_for`, or the pass, does not take a stored card whose `issuer_did` is not the giver.
