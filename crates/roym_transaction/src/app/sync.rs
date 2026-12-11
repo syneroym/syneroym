@@ -31,8 +31,8 @@ use syneroym_roym_core::{
 
 use self::cards::{file_enquiry_card, file_quote_card};
 use super::{
-    AGREEMENTS, AgreementRow, CARDS, CardRow, LEDGER, SYNC_STATE, SyncStateRow, cards as app_cards,
-    decide, disclosures, eep_issue, ensure_collections, eventlog_ops, get_row,
+    AGREEMENTS, AgreementRow, CARDS, CardRow, LEDGER, SYNC_STATE, SyncStateRow, as_listed_ops,
+    cards as app_cards, decide, disclosures, eep_issue, ensure_collections, eventlog_ops, get_row,
     hooks::ExtensionHooks, progress_ops, put_row,
 };
 
@@ -88,6 +88,9 @@ pub(crate) async fn sync_at<H: AppHost>(host: &H, input: SyncInput, now: u64) ->
         }
         Err(SyncError::Internal(e)) => return Err(Response::internal_error(e)),
     };
+    // The answer chain is deeper than the card loop; run it after the loop so
+    // a tap's filing frames are gone before the answer starts.
+    as_listed_ops::answer_waiting_in(host, &input.conversation, now).await;
     let _ = decide::recover_deciding_rows(host, now).await;
     Ok(out)
 }

@@ -64,7 +64,14 @@ struct ConversationListResult {
 }
 
 pub(crate) async fn drive<H: AppHost>(host: &H, input: DriveInput) -> Reply<DriveOutput> {
-    drive_at(host, input, clock::now_secs()).await
+    // The drive future is the deepest chain on the service's stack; keep its
+    // state on the heap so a test thread with the usual stack can poll it.
+    let mut out = Box::pin(drive_at(host, input, clock::now_secs())).await?;
+    // The as-listed answer chain is deep; run it after the drive's own future
+    // has returned, so the two chains are not on the stack at the same time.
+    as_listed_ops::answer_waiting(host, clock::now_secs(), &mut out.warnings).await;
+    as_listed_ops::accept_waiting(host, clock::now_secs(), &mut out.warnings).await;
+    Ok(out)
 }
 
 pub(crate) async fn drive_at<H: AppHost>(
@@ -91,8 +98,6 @@ pub(crate) async fn drive_at<H: AppHost>(
         candidates.into_iter().take(MAX_DRIVE_CONVERSATIONS).collect();
 
     let synced_count = sync_batch(host, batch, now, &mut warnings).await?;
-    as_listed_ops::answer_waiting(host, now, &mut warnings).await;
-    as_listed_ops::accept_waiting(host, now, &mut warnings).await;
 
     let pending_count =
         paging::count(host, DRIVE_PENDING, None).await.map_err(Response::internal_error)? as u32;
