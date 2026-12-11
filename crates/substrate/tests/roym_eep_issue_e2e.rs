@@ -3,8 +3,7 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    dead_code,
-    clippy::too_many_lines
+    dead_code
 )]
 //! EEP issue across two independent substrate nodes: the issuer is the
 //! counterparty once, and the writer once.
