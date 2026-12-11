@@ -842,14 +842,28 @@ as E1's close did for the same race in `variants.rs`.
 
 ### Findings
 
-- [ ] **R30 — major.** *Where:* [sync/eep.rs:56-58](../../../../crates/roym_transaction/src/app/sync/eep.rs#L56) (agreement missing), [:75-78](../../../../crates/roym_transaction/src/app/sync/eep.rs#L75) (receipt pair not complete), [:92-95](../../../../crates/roym_transaction/src/app/sync/eep.rs#L92) (`receive` fault); compare [receipts.rs:23-41](../../../../crates/roym_transaction/src/app/sync/receipts.rs#L23) (`defer_or_refuse`, which stops after `MAX_DEFER_SECS`).
+- [x] **R30 — major.** *Where:* [sync/eep.rs:56-58](../../../../crates/roym_transaction/src/app/sync/eep.rs#L56) (agreement missing), [:75-78](../../../../crates/roym_transaction/src/app/sync/eep.rs#L75) (receipt pair not complete), [:92-95](../../../../crates/roym_transaction/src/app/sync/eep.rs#L92) (`receive` fault); compare [receipts.rs:23-41](../../../../crates/roym_transaction/src/app/sync/receipts.rs#L23) (`defer_or_refuse`, which stops after `MAX_DEFER_SECS`).
   *Problem:* The `eep` arm defers a card in three cases, and none of them has a time limit. A deferred card holds the sync cursor just before it. So every later sync reads again from that card, and reads at most `SYNC_WINDOW` (500) messages. The receipt arms limit a deferral to `MAX_DEFER_SECS` (7 days) and then refuse the card. The `eep` arm does not. The first case can be caused by the other party: any well-signed version 1 `eep` record whose cause names an agreement id this node does not hold is deferred for ever. (I missed this case in round 1. The third case comes from my own R27 fix text, which did not give a limit.)
   *Failure case:* The peer sends one `eep` card that names a made-up agreement id. It stays deferred for ever: a temporary test saw it still deferred 30 days after it was signed. Each sync of the conversation reads again from that card. After 500 more messages, the window never reaches the newer ones, so no newer card in that conversation is ever filed: no quote, receipt, payment or EEP. The same happens without a bad peer if `obligation.receive` keeps answering a bad reply.
   *Fix:* For the first two cases, use `receipts::defer_or_refuse` with the envelope's `issued_at_secs`, so the card is refused after `MAX_DEFER_SECS`. For a `receive` fault, do not defer at all: store the card as verified evidence and do not move the commitment. The holder's issue pass already finds a stored verified card and calls `receive` again (`issue_one`, the path where the owner does not give). On success it moves the commitment when the owner is the writer. Add a test for each case: a card naming an unknown agreement is refused after `MAX_DEFER_SECS`, and after a `receive` fault the next `eep_issue::run` calls `receive` again and moves the commitment.
-  *Status:* Open.
+  *Status:* Fixed (f1a031cc). The missing-agreement and not-yet-formed cases use `receipts::defer_or_refuse` with the envelope's `issued_at_secs`, so the card is refused after `MAX_DEFER_SECS`. A `receive` fault stores the card as verified evidence and does not move the commitment; the holder's issue pass finds it, calls `receive` again and moves the commitment on success. `an_eep_card_for_an_unknown_agreement_is_refused_after_the_deferral_window` and `a_receive_fault_stores_the_card_and_the_next_pass_moves_the_commitment` prove both. The R27 case now expects the card stored, not deferred.
 
-- [ ] **R31 — minor.** *Where:* [system-architecture.md:1170](../../../system-architecture.md#L1170) (the list of `transaction`'s collections).
+- [x] **R31 — minor.** *Where:* [system-architecture.md:1170](../../../system-architecture.md#L1170) (the list of `transaction`'s collections).
   *Problem:* The architecture doc lists every collection that `transaction` keeps, but not the new `eep_history`. So the living doc is incomplete after this change (AGENTS.md, Mandatory Living-Docs Close-out).
   *Failure case:* A developer reading the doc does not learn that a backup carries the `eep` card envelopes, or why an imported `eep` card is verified.
   *Fix:* Add `eep_history` to the list, with one short clause: the envelope of every `eep` card the node filed, which an import uses to verify the card. Add the file to the obligations change doc's `living-docs-touched` list.
-  *Status:* Open.
+  *Status:* Fixed (35937a05). The `transaction` state list names `eep_history`, with one clause on what its rows carry. `docs/system-architecture.md` is already in the obligations change doc's `living-docs-touched` list.
+
+## Fix round 4 (E3b) — DeepSeek V4.1 Flash, 2026-12-11
+
+R30 and R31 are closed. `f1a031cc` bounds the two structural deferrals with
+`receipts::defer_or_refuse`, so a card that names no agreement or an
+agreement not yet formed is refused after `MAX_DEFER_SECS`. A `receive`
+fault now stores the card as verified evidence; the holder's issue pass
+calls `receive` again and moves the commitment on success. `35937a05`
+names `eep_history` in the architecture doc's transaction state list.
+
+Targeted runs: `syneroym-roym-transaction` 330 passed (the two new cases
+included); `dual_build_parity` 359 passed (1 skipped); clippy
+`-D warnings`, nightly fmt, `check-file-lengths`, `check-duplication`
+(6.66%) and `check-change-docs` pass.
