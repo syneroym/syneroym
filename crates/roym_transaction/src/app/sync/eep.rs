@@ -81,15 +81,17 @@ pub(super) async fn file_eep_card<H: AppHost>(
     row.data = Some(serde_json::to_value(&payload).unwrap_or(Value::Null));
     row.issuer = verified.issuer.clone().into();
     row.record_id = Some(verified.record_id.clone());
-    let _ = put_bytes(host, EEP_HISTORY, &verified.record_id, envelope.as_bytes()).await;
+    put_bytes(host, EEP_HISTORY, &verified.record_id, envelope.as_bytes()).await?;
 
     let holder =
         row.direction == Direction::Incoming && eep_issue::owner_is_holder(&agr, commitment, owner);
     if holder {
         match receive(host, envelope).await {
-            // A fault stores nothing, so the next sync files the card again.
+            // A fault stores nothing and holds the cursor before this card,
+            // so the next sync tries it again and still files the later
+            // messages of the conversation.
             Err(SiblingError::Transport(_) | SiblingError::BadReply(_)) => {
-                return Err("obligation.receive did not answer".to_string());
+                return Ok(deferred());
             }
             Err(SiblingError::Refused(_)) | Ok(false) => {
                 app_cards::store_verified_card(host, &row).await?;

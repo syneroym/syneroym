@@ -50,7 +50,7 @@ use syneroym_roym_core::{
     },
     paging,
     progress::{AgreementState, CancelReason, CommitmentProgress, FormedAs},
-    record::Envelope,
+    record::{Envelope, RECORD_EEP},
     services,
     transaction::{DealRole, EVENT_CARD, EVENT_PROGRESS, ReceiptHalf},
 };
@@ -553,9 +553,9 @@ pub(crate) async fn file_own_card<H: AppHost>(
         agreement_payment_methods: Vec::new(),
         version_count,
     };
-    if card.card_type == syneroym_roym_core::record::RECORD_EEP {
+    if card.card_type == RECORD_EEP {
         // The import verifies an eep card from this copy of its envelope.
-        let _ = put_bytes(host, EEP_HISTORY, &record_id, card.envelope.as_bytes()).await;
+        put_bytes(host, EEP_HISTORY, &record_id, card.envelope.as_bytes()).await?;
     }
     cards::store_verified_card(host, &card_row).await
 }
