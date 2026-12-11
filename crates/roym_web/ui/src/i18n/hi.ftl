@@ -162,7 +162,6 @@ commitment-reason-eep-claimed = यह वादा पहले ही कि�
 
 eep-card-title = प्रयास का वादा
 eep-sentence-v1 = जब यह वादा भुनाया जाएगा, तब मैं अपनी उस समय की परिस्थितियों के अनुसार, अपने बताए दामों पर, अपनी पेशकश के बदले इसे स्वीकार करने का ईमानदार प्रयास करूँगा।
-eep-unknown-version = प्रयास का वादा, रिकॉर्ड संस्करण { $version }, जिसे यह हब नहीं पढ़ सकता
 eep-face-value = अंकित मूल्य: { $amount }
 eep-expiry-label = कब तक मान्य:
 eep-version-line = संस्करण { $version }

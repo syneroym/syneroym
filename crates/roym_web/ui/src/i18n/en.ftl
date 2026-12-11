@@ -169,7 +169,6 @@ commitment-reason-eep-claimed = Another deal already claimed this promise
 
 eep-card-title = Earnest effort promise
 eep-sentence-v1 = I will make an earnest effort to accept this promise against what I offer when it is redeemed, at my listed prices, as far as my circumstances then allow.
-eep-unknown-version = Earnest effort promise, record version { $version }, which this Hub cannot read
 eep-face-value = Face value: { $amount }
 eep-expiry-label = Valid until:
 eep-version-line = Version { $version }
