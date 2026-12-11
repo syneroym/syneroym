@@ -32,6 +32,11 @@
         "record_count": "number",
         "schema_version": "number"
       },
+      "eep_history": {
+        "digest": "string",
+        "record_count": "number",
+        "schema_version": "number"
+      },
       "enquiries": {
         "digest": "string",
         "record_count": "number",
@@ -647,6 +652,7 @@
         }
       }
     ],
+    "eep_history": [],
     "enquiries": [
       {
         "id": "string",
