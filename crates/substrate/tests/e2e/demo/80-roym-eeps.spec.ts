@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { readDemoEnv } from '../demo-nodes';
 import {
-  addCommitment, askFromHit, findListingHit, loginWithDelegatedKey, openConversation, openMessages,
-  publishListing, sendRequestFromForm, threadMessage,
+  addCommitment, askFromHit, ensureOwnSynOrg, findListingHit, loginWithDelegatedKey,
+  openConversation, openMessages, publishListing, sendRequestFromForm, threadMessage,
 } from '../hub-helpers';
 import { DELIVERY_WAIT_MS, newSession, requireEnv, step } from './steps';
 
@@ -15,7 +15,7 @@ test('Roym EEP story: Alice pays part of a deal with an EEP and both wallets sho
   const need = (key: string) => requireEnv(env, key, SCRIPT);
   const alice = {
     hub: need('ALICE_HUB_URL'), key: need('ALICE_KEY'), did: need('ALICE_DID'), addr: need('ALICE_ADDR'),
-    shopAddr: need('ALICE_SHOP_ADDR'),
+    shopAddr: need('ALICE_SHOP_ADDR'), directoryDid: need('ALICE_DIRECTORY_DID'),
   };
   const bob = {
     hub: need('BOB_HUB_URL'), key: need('BOB_KEY'), did: need('BOB_DID'), addr: need('BOB_ADDR'),
@@ -46,9 +46,12 @@ test('Roym EEP story: Alice pays part of a deal with an EEP and both wallets sho
     });
 
     await step(page, "Alice's screen: publish an active offering, so she may issue an EEP", async () => {
+      // Alice publishes to her own directory: only a member may publish into
+      // another person's.
+      await ensureOwnSynOrg(page, alice.directoryDid, 'language-lessons', 'en');
       await publishListing(
-        page, aliceTitle, 'language-lessons', bob.directoryDid, 'en', undefined, alice.addr, undefined,
-        alice.shopAddr,
+        page, aliceTitle, 'language-lessons', alice.directoryDid, 'en', undefined, alice.addr,
+        undefined, alice.shopAddr,
       );
     });
 
