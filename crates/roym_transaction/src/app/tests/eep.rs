@@ -23,7 +23,7 @@ use syneroym_roym_core::{
 
 use super::{fixture, refuse::helpers::build_and_sign_enquiry};
 use crate::app::{
-    AGREEMENT_PROGRESS, AGREEMENTS, AgreementRow, ENQUIRY_HISTORY, LEDGER,
+    AGREEMENT_PROGRESS, AGREEMENTS, AgreementRow, CARDS, ENQUIRY_HISTORY, LEDGER,
     decide::{SnapshotRow, snapshot_id},
     eep_issue, ensure_collections, get_row,
     ledger::LedgerRow,
@@ -43,6 +43,7 @@ struct ObligationState {
     receive_calls: u32,
     receive_refused: bool,
     issued: Option<String>,
+    found_card: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -91,6 +92,12 @@ impl FakeObligation {
                 .to_string();
         }
         let input: Value = serde_json::from_str(params).unwrap_or(Value::Null);
+        if let Some(card) = input.get("found_card").and_then(Value::as_str) {
+            // After a restore, the stored card is the version; nothing is
+            // signed again.
+            state.found_card = Some(card.to_string());
+            return json!({ "envelope": card }).to_string();
+        }
         let text =
             |key: &str| input.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
         let agreement = text("agreement");
@@ -151,6 +158,10 @@ impl FakeObligation {
 
     fn refuse_receive(&self) {
         self.state.lock().unwrap().receive_refused = true;
+    }
+
+    fn found_card(&self) -> Option<String> {
+        self.state.lock().unwrap().found_card.clone()
     }
 }
 
@@ -478,6 +489,40 @@ fn issue_envelope(
     obligation.state.lock().unwrap().issued.clone().expect("an eep envelope")
 }
 
+/// Stores this node's own eep card, as `conversation.send` files it: no
+/// dispatch happens, so the pass is the only thing that moves the
+/// commitment, exactly as after a restore of `obligation` alone.
+async fn store_own_card(host: &TestHost, envelope: &str, now: u64) {
+    let outer = Envelope::from_json(envelope).expect("envelope");
+    let payload = eep::parse_payload(&outer.payload).expect("eep payload");
+    ensure_collections(host).await.expect("collections");
+    let row = crate::app::CardRow {
+        message_id: "msg_own_eep".to_string(),
+        conversation: "conv_1".to_string(),
+        direction: syneroym_roym_core::conversation::Direction::Outgoing,
+        sender_timestamp_ms: (now * 1000) as i64,
+        card_type: RECORD_EEP.to_string(),
+        version: 1,
+        known: true,
+        verified: true,
+        expired: false,
+        repeat: false,
+        reason: None,
+        issuer: Some(payload.issuer_did.clone()),
+        record_id: Some(outer.record_id().expect("record id")),
+        revocation_status: None,
+        data: Some(serde_json::to_value(&payload).expect("payload json")),
+        stored_at_secs: now,
+        declined: None,
+        deal_state: None,
+        version_count: None,
+        agreement_payee: None,
+        agreement_payment_methods: Vec::new(),
+    };
+    put_row(host, CARDS, "msg_own_eep", &row).await.expect("store own card");
+    install_conversation_message(host, "msg_own_eep", envelope);
+}
+
 async fn store_card(host: &TestHost, envelope: &str, now: u64) {
     let body = card::card_body(RECORD_EEP, 1, envelope, &[]).expect("card body");
     let msg = json!({
@@ -489,13 +534,18 @@ async fn store_card(host: &TestHost, envelope: &str, now: u64) {
     let res =
         sync::file_incoming_card(host, &msg, "conv_1", now, "did:key:zNobody").await.expect("file");
     assert!(res.filed, "the card is stored before the pass");
-    // The pass reads the envelope from the conversation message the card row
-    // names, so the node answers that read.
+    install_conversation_message(host, "msg_eep_1", envelope);
+}
+
+/// The pass reads the envelope from the conversation message the card row
+/// names, so the node answers that read.
+fn install_conversation_message(host: &TestHost, message_id: &str, envelope: &str) {
+    let message_id = message_id.to_string();
     let read_body = card::card_body(RECORD_EEP, 1, envelope, &[]).expect("card body");
     host.on_call("conversation", "conversation.changes", move |_params| {
         Ok(json!({
             "messages": [{
-                "id": "msg_eep_1",
+                "id": message_id.clone(),
                 "conversation": "conv_1",
                 "author": "did:key:zIssuer",
                 "direction": "incoming",
@@ -515,6 +565,30 @@ async fn store_card(host: &TestHost, envelope: &str, now: u64) {
         })
         .to_string())
     });
+}
+
+#[tokio::test]
+async fn after_a_restore_the_pass_takes_the_stored_card_and_signs_nothing() {
+    let f = fixture();
+    let now = f.host.now();
+    let cp = other_did();
+    store_row(
+        &f.host,
+        &agreed_row(&f.master_did, &cp, DealRole::QuoteAuthor, CommitmentState::Promised),
+        &f.master,
+        now,
+    )
+    .await;
+    let obligation =
+        FakeObligation::install(&f.host, Arc::clone(&f.master), f.master_did.clone(), now);
+    let envelope = issue_envelope(&f.master, &f.master_did, &obligation, &cp);
+    store_own_card(&f.host, &envelope, now).await;
+
+    eep_issue::run(&f.host, "conv_1", &f.master_did, now).await;
+
+    assert_eq!(obligation.found_card().as_deref(), Some(envelope.as_str()));
+    assert_eq!(commitment_state(&f.host).await, CommitmentState::Issued);
+    assert_eq!(ledger_state(&f.host).await.as_deref(), Some("sent"));
 }
 
 #[tokio::test]
