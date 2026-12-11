@@ -2,8 +2,8 @@
 //! the agreement that made it.
 //!
 //! The card is stored as evidence, and the holder calls `obligation.receive`.
-//! Only an accepted version moves the commitment. A fault leaves no row, so
-//! the next sync files the card again.
+//! Only an accepted version moves the commitment. A fault stores the card as
+//! evidence; the holder's issue pass calls `receive` again.
 
 use serde_json::Value;
 use syneroym_app_host::AppHost;
@@ -21,7 +21,7 @@ use syneroym_roym_core::{
     transaction::{self, PairState},
 };
 
-use super::{FileCardResult, refuse_card};
+use super::{FileCardResult, receipts::defer_or_refuse, refuse_card};
 use crate::app::{
     AGREEMENTS, AgreementRow, CardRow, EEP_HISTORY, cards as app_cards, eep_issue, get_row,
     progress_ops, put_bytes,
@@ -54,7 +54,14 @@ pub(super) async fn file_eep_card<H: AppHost>(
         return refuse_card(host, row, "not a version 1 issued in a deal").await;
     };
     let Some(agr) = get_row::<AgreementRow, _>(host, AGREEMENTS, agreement).await? else {
-        return Ok(deferred());
+        return defer_or_refuse(
+            host,
+            row,
+            envelope,
+            now,
+            "names an agreement this node does not hold",
+        )
+        .await;
     };
     if agr.conversation != conversation {
         return refuse_card(host, row, "the card came in another conversation").await;
@@ -74,7 +81,14 @@ pub(super) async fn file_eep_card<H: AppHost>(
     if transaction::pair_state(agr.counterparty.as_ref(), agr.quote_author.as_ref())
         != PairState::Complete
     {
-        return Ok(deferred());
+        return defer_or_refuse(
+            host,
+            row,
+            envelope,
+            now,
+            "the agreement is not formed on this node",
+        )
+        .await;
     }
 
     row.verified = true;
@@ -87,11 +101,11 @@ pub(super) async fn file_eep_card<H: AppHost>(
         row.direction == Direction::Incoming && eep_issue::owner_is_holder(&agr, commitment, owner);
     if holder {
         match receive(host, envelope).await {
-            // A fault stores nothing and holds the cursor before this card,
-            // so the next sync tries it again and still files the later
-            // messages of the conversation.
+            // Keep the card as evidence; the holder's issue pass calls
+            // `receive` again and moves the commitment on success.
             Err(SiblingError::Transport(_) | SiblingError::BadReply(_)) => {
-                return Ok(deferred());
+                app_cards::store_verified_card(host, &row).await?;
+                return Ok(filed());
             }
             Err(SiblingError::Refused(_)) | Ok(false) => {
                 app_cards::store_verified_card(host, &row).await?;
@@ -118,16 +132,6 @@ fn filed() -> FileCardResult {
         unknown: false,
         countersigned: false,
         deferred: false,
-    }
-}
-
-fn deferred() -> FileCardResult {
-    FileCardResult {
-        filed: false,
-        refused: false,
-        unknown: false,
-        countersigned: false,
-        deferred: true,
     }
 }
 

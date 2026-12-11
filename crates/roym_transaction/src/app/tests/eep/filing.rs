@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use syneroym_roym_core::{paging, transaction};
+use syneroym_roym_core::{paging, progress::MAX_DEFER_SECS, transaction};
 
 use super::*;
 use crate::app::{
@@ -199,7 +199,7 @@ fn install_sync_messages(host: &TestHost, messages: Vec<Value>) {
 }
 
 #[tokio::test]
-async fn a_receive_fault_holds_its_card_and_still_files_the_later_one() {
+async fn a_receive_fault_stores_its_card_and_still_files_the_later_one() {
     let f = fixture();
     let now = f.host.now();
     let issuer = Arc::new(Identity::generate().expect("generate issuer"));
@@ -226,13 +226,9 @@ async fn a_receive_fault_holds_its_card_and_still_files_the_later_one() {
     );
 
     let first = sync::sync_direct(&f.host, "conv_1", false, now).await.expect("the first sync");
-    assert_eq!(first.deferred, 1, "the eep card is held back");
-    assert_eq!(first.filed, 1, "the later card is still filed");
-
-    obligation.allow_receive();
-    let second = sync::sync_direct(&f.host, "conv_1", false, now).await.expect("the second sync");
-    assert_eq!(second.filed, 1, "the next sync files the eep card");
-    assert_eq!(obligation.receive_calls(), 2);
+    assert_eq!(first.deferred, 0, "a receive fault stores the card as evidence");
+    assert_eq!(first.filed, 2, "the eep card and the later card are both filed");
+    assert_eq!(obligation.receive_calls(), 1);
     assert_eq!(commitment_state(&f.host).await, CommitmentState::Promised);
 }
 
@@ -415,4 +411,75 @@ async fn an_import_accepts_an_eep_sent_row_and_verifies_the_card() {
         get_row(&target.host, "cards", &card.message_id).await.unwrap().unwrap();
     assert!(restored.verified, "the imported eep card is verified");
     assert!(restored.data.is_some(), "the imported eep card keeps its payload");
+}
+
+#[tokio::test]
+async fn an_eep_card_for_an_unknown_agreement_is_refused_after_the_deferral_window() {
+    let f = fixture();
+    let now = f.host.now();
+    let issuer = Arc::new(Identity::generate().expect("generate issuer"));
+    let issuer_did = substrate::derive_did_key(&issuer.public_key());
+    let obligation = FakeObligation::install(&f.host, Arc::clone(&issuer), issuer_did.clone(), now);
+    let envelope = issue_envelope(&issuer, &issuer_did, &obligation, &f.master_did);
+    let body = card::card_body(RECORD_EEP, 1, &envelope, &[]).expect("card body");
+    let msg = json!({
+        "id": "msg_eep_unknown_agreement",
+        "body": body,
+        "sender_timestamp_ms": (now * 1000) as i64,
+        "direction": "incoming",
+    });
+
+    let first = sync::file_incoming_card(&f.host, &msg, "conv_1", now, &f.master_did)
+        .await
+        .expect("the card is deferred");
+    assert!(first.deferred, "a card for an unknown agreement is deferred at first");
+
+    let later = now + MAX_DEFER_SECS + 1;
+    let second = sync::file_incoming_card(&f.host, &msg, "conv_1", later, &f.master_did)
+        .await
+        .expect("the card is refused");
+    assert!(second.refused, "the card is refused after the deferral window");
+    let row: CardRow = get_row(&f.host, CARDS, "msg_eep_unknown_agreement").await.unwrap().unwrap();
+    assert_eq!(row.reason.as_deref(), Some("names an agreement this node does not hold"));
+}
+
+#[tokio::test]
+async fn a_receive_fault_stores_the_card_and_the_next_pass_moves_the_commitment() {
+    let f = fixture();
+    let now = f.host.now();
+    let issuer = Arc::new(Identity::generate().expect("generate issuer"));
+    let issuer_did = substrate::derive_did_key(&issuer.public_key());
+    store_row(
+        &f.host,
+        &agreed_row(&f.master_did, &issuer_did, DealRole::Counterparty, CommitmentState::Promised),
+        &f.master,
+        now,
+    )
+    .await;
+    let obligation = FakeObligation::install(&f.host, Arc::clone(&issuer), issuer_did.clone(), now);
+    obligation.fault_receive();
+    let envelope = issue_envelope(&issuer, &issuer_did, &obligation, &f.master_did);
+    let body = card::card_body(RECORD_EEP, 1, &envelope, &[]).expect("card body");
+    let msg = json!({
+        "id": "msg_eep_fault_retry",
+        "body": body,
+        "sender_timestamp_ms": (now * 1000) as i64,
+        "direction": "incoming",
+    });
+
+    let filed = sync::file_incoming_card(&f.host, &msg, "conv_1", now, &f.master_did)
+        .await
+        .expect("the card is stored as evidence");
+    assert!(filed.filed, "a receive fault stores the card");
+    assert_eq!(commitment_state(&f.host).await, CommitmentState::Promised);
+    let row: CardRow = get_row(&f.host, CARDS, "msg_eep_fault_retry").await.unwrap().unwrap();
+    assert!(row.verified);
+    install_conversation_message(&f.host, "msg_eep_fault_retry", &envelope);
+
+    obligation.allow_receive();
+    eep_issue::run(&f.host, "conv_1", &f.master_did, now).await;
+
+    assert_eq!(obligation.receive_calls(), 2, "the pass asks receive again");
+    assert_eq!(commitment_state(&f.host).await, CommitmentState::Issued);
+    assert_eq!(ledger_state(&f.host).await.as_deref(), Some("sent"));
 }
