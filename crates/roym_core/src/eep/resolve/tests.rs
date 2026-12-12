@@ -1,9 +1,9 @@
 use crate::{
     deal::{
         Commitment, CommitmentKind, DealTerms, LocalText, ResourceKind,
-        transition::{CommitmentState, is_final},
+        transition::{self, CommitmentState},
     },
-    eep::resolve::{Resolution, resolve},
+    eep::{self, resolve::Resolution},
     lang::LangTag,
     progress::CommitmentProgress,
     transaction::DealRole,
@@ -83,7 +83,7 @@ fn expected(
         if matches!(state, CommitmentState::Failed | CommitmentState::Cancelled) {
             return Resolution::NotReached;
         }
-        let final_now = is_final(*state);
+        let final_now = transition::is_final(*state);
         not_final |= !final_now;
         let unconfirmed =
             *state == CommitmentState::EndedUnconfirmed || (last_resort && !final_now);
@@ -134,7 +134,13 @@ fn resolve_follows_the_rule_for_each_combination_of_states() {
                     let own = |_: &str| claimed == Some(true);
                     let items = [(kind, state, claimed)];
                     assert_eq!(
-                        resolve(&terms, DealRole::QuoteAuthor, &progress, last_resort, own),
+                        eep::resolve::resolve(
+                            &terms,
+                            DealRole::QuoteAuthor,
+                            &progress,
+                            last_resort,
+                            own
+                        ),
                         expected(&items, last_resort, own),
                         "{kind:?} {state:?} claimed={claimed:?} last_resort={last_resort}"
                     );
@@ -164,7 +170,13 @@ fn resolve_reads_every_pair_and_triple_of_issuer_given_commitments() {
                 let items = [(a_kind, a_state, Some(false)), (b_kind, b_state, Some(false))];
                 let own = |_: &str| false;
                 assert_eq!(
-                    resolve(&terms, DealRole::QuoteAuthor, &progress, last_resort, own),
+                    eep::resolve::resolve(
+                        &terms,
+                        DealRole::QuoteAuthor,
+                        &progress,
+                        last_resort,
+                        own
+                    ),
                     expected(&items, last_resort, own),
                     "{a_kind:?} {a_state:?} + {b_kind:?} {b_state:?} last_resort={last_resort}"
                 );
@@ -190,11 +202,11 @@ fn resolve_reads_every_pair_and_triple_of_issuer_given_commitments() {
     ];
     let own = |_: &str| false;
     assert_eq!(
-        resolve(&terms, DealRole::QuoteAuthor, &progress, false, own),
+        eep::resolve::resolve(&terms, DealRole::QuoteAuthor, &progress, false, own),
         expected(&items, false, own)
     );
     assert_eq!(
-        resolve(&terms, DealRole::QuoteAuthor, &progress, true, own),
+        eep::resolve::resolve(&terms, DealRole::QuoteAuthor, &progress, true, own),
         expected(&items, true, own)
     );
 }
@@ -212,6 +224,12 @@ fn resolve_ignores_returns_and_the_other_partys_commitments() {
 #[test]
 fn resolve_closes_a_pure_set_off() {
     let terms = deal(vec![commitment("c0", CommitmentKind::EepReturn)]);
-    assert_eq!(resolve(&terms, DealRole::QuoteAuthor, &[], false, |_| false), Resolution::Close);
-    assert_eq!(resolve(&terms, DealRole::QuoteAuthor, &[], true, |_| false), Resolution::Close);
+    assert_eq!(
+        eep::resolve::resolve(&terms, DealRole::QuoteAuthor, &[], false, |_| false),
+        Resolution::Close
+    );
+    assert_eq!(
+        eep::resolve::resolve(&terms, DealRole::QuoteAuthor, &[], true, |_| false),
+        Resolution::Close
+    );
 }

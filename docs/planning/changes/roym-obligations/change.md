@@ -1562,6 +1562,8 @@ Different from the design (E4a):
 - **The issuer's wallet gets no `claimed` word.** The conversation already shows the open deal, and E4c reads the same claim rows for the stated total. A backlog row names it.
 - **The Hub starts a redemption from the quote form.** Its "EEP back" line lists the live EEPs for the chosen giver, both directions, and the change suggestion adds an `eep-issue` line when the goods cost less than the face value. A "Redeem" button on a held EEP is a backlog row for E4b.
 - **A transaction-visible size difference.** The pass that resolves a return runs after the issue pass and is boxed, as the issue pass is, so the parity stack stays small.
+- **An `ended-unconfirmed` issuer writes `ended` on any refusal.** The plan names `claim-not-held` as the case that writes `ended`. A `version-superseded` refusal means a later version already exists, so the pass also stops with `ended` there rather than retrying on every sync.
+- **A plain holder has no pass that retries a faulted `receive`.** The resolve pass targets the issuer and the holder-writer, as the plan says. A `receive` fault on a holder that is not the writer leaves the card as evidence and a later sync files it again only if the card is new. A backlog row names it.
 
 ## Close-out
 

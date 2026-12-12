@@ -3,7 +3,7 @@
 use crate::{
     deal::{
         CommitmentKind, DealTerms,
-        transition::{CommitmentState, is_final},
+        transition::{self, CommitmentState},
     },
     progress::CommitmentProgress,
     transaction::DealRole,
@@ -50,7 +50,7 @@ pub fn resolve(
         {
             return Resolution::NotReached;
         }
-        let final_now = state.is_some_and(is_final);
+        let final_now = state.is_some_and(transition::is_final);
         if !final_now {
             not_final = true;
         }
