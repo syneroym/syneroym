@@ -43,6 +43,7 @@ type ValidatedProgress = (Vec<(String, SnapshotRow)>, Vec<HistoryEntry>);
 #[serde(untagged)]
 pub(crate) enum ValidatedLedgerRow {
     EepIssue(LedgerRow),
+    EepReturn(LedgerRow),
     Decision(DecisionRow),
     Countersign(CountersignRow),
     Fence(LedgerRow),

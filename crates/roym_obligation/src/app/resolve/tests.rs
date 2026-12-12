@@ -57,7 +57,7 @@ async fn resolve_return_signs_once_and_repeats_the_stored_version() {
     assert_eq!(p2.status, EepStatus::Closed);
     assert_eq!(p2.prior.as_deref(), Some(v1.record_id().unwrap().as_str()));
     assert_eq!(p2.cause, returned(COMMITMENT));
-    assert!(p2.expires_at_secs >= started + eep::CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS);
+    assert!(p2.expires_at_secs >= started + eep::RESOLVED_VERSION_MIN_LIFE_SECS);
 
     let again = resolve::resolve_return(&alice.host, resolve_input(ReturnOutcome::Close, None))
         .await
@@ -90,7 +90,7 @@ async fn resolve_return_uses_the_later_expiry_for_a_close_and_a_reinstatement() 
         assert_eq!(p2.version, 2);
         assert_eq!(
             p2.expires_at_secs,
-            after + eep::CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS,
+            after + eep::RESOLVED_VERSION_MIN_LIFE_SECS,
             "the expiry is max(original, now + 30 days)"
         );
         assert!(
@@ -169,7 +169,7 @@ async fn resolve_return_accepts_a_found_card_of_either_outcome() {
             agreement: AGREEMENT.to_string(),
             commitment_id: COMMITMENT.to_string(),
         },
-        p1.expires_at_secs + eep::CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS,
+        p1.expires_at_secs + eep::RESOLVED_VERSION_MIN_LIFE_SECS,
     )
     .await
     .unwrap();

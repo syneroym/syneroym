@@ -37,6 +37,8 @@ pub const MAX_ISSUE_CLOCK_GAP_SECS: u64 = 60;
 /// How long an unconfirmed claim waits past the quote's expiry before
 /// the counterparty issuer or the drive's safety net releases it.
 pub const CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS: u64 = 30 * 24 * 60 * 60;
+/// Minimum life from signing for a closing or reinstated EEP version.
+pub const RESOLVED_VERSION_MIN_LIFE_SECS: u64 = 30 * 24 * 60 * 60;
 
 /// The largest face value, in minor units. A value outside `1..=this`
 /// cannot be written.

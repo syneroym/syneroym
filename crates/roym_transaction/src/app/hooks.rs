@@ -407,6 +407,11 @@ pub(crate) fn released_id(agreement: &str) -> String {
 /// Releases the reservations that this node took as the counterparty, once
 /// the quote has expired with no countersigned half.
 ///
+/// `agreement.get` and the sync tick both run this on every call after the
+/// expiry. So after every release has worked, a marker row records it and the
+/// later calls make no hook call. A lost marker costs one more release, which
+/// the extension answers idempotently.
+///
 /// Seats release once the quote expires, guarded by `released:<agreement>`.
 /// `eep-return` claims stay held for `CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS`
 /// beyond the quote expiry so a late countersigned half can still land, and

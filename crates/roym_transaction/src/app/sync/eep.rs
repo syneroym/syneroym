@@ -97,7 +97,7 @@ pub(super) async fn file_eep_card<H: AppHost>(
         && eep_issue::owner_is_holder_for(cause, &agr, commitment, owner);
     if holder {
         match receive(host, envelope).await {
-            // Keep the card as evidence; the holder's pass calls `receive`
+            // Keep the card as evidence; the writer's pass calls `receive`
             // again and moves the commitment on success.
             Err(SiblingError::Transport(_) | SiblingError::BadReply(_)) => {
                 app_cards::store_verified_card(host, &row).await?;

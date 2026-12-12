@@ -97,7 +97,8 @@ pub(super) fn validate_confirmed_entry(
 }
 
 /// A `failure:` row. The record verifies, it is the one the row says, and its
-/// issuer is the giver of that commitment of a quote in the same bundle.
+/// issuer is the hold owner of that commitment (`failure_rule`) of a quote in
+/// the same bundle.
 pub(crate) fn validate_failure_entry(
     id: &str,
     rest: &str,

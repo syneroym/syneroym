@@ -101,7 +101,7 @@ pub(crate) fn validate_eep_return_entry(
             "ledger '{id}': names no eep-return commitment of the agreement"
         )));
     }
-    Ok(ValidatedLedgerRow::EepIssue(row))
+    Ok(ValidatedLedgerRow::EepReturn(row))
 }
 
 fn ledger_row(id: &str, payload: Value) -> Result<LedgerRow, Response> {

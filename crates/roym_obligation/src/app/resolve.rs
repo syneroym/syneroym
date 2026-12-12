@@ -103,9 +103,8 @@ pub(crate) async fn resolve_return_at<H: AppHost>(
         return Ok(ResolveReturnOutput { envelope: stored });
     }
 
-    let expires_at_secs = prior_payload
-        .expires_at_secs
-        .max(now.saturating_add(eep::CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS));
+    let expires_at_secs =
+        prior_payload.expires_at_secs.max(now.saturating_add(eep::RESOLVED_VERSION_MIN_LIFE_SECS));
     let envelope = records::sign_next_version(
         host,
         &prior_payload,
