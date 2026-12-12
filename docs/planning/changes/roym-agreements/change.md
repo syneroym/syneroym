@@ -1562,6 +1562,14 @@ The owner's answers to the D3a plan's questions (recorded 2026-12-02): Q1 (a), Q
 
 - **AG-44: the variant tap has a Hub screen.** The offering page and each browse result now choose a kind, show the offering title and the chosen label as two scope lines, and send `as_listed.variant`. Story 70 agrees on size M at 1,200. The row above that said the Hub says "Ask" on a variant offering until D5 no longer holds.
 
+**Written while building M08E E4a (redemption inside an agreement).**
+
+- **Who reserves: the receiver owns an `eep-return` hold.** [Who reserves](#who-reserves) says a receiver-owned reservation is not in v1. For an `eep-return` the receiver (the EEP issuer) owns the claim. The commitment kind fixes the owner, so no `reserved_by` field is added.
+- **Commitment failure: an `eep-return` failure is signed by its receiver.** The record's signer must be the commitment's hold owner, so an `eep-return` failure is signed by its receiver with reason `eep-claimed`. Every other failure keeps the giver and `reservation-lost`. The writer and the backup import check the signer and the reason by kind.
+- **`agreement.cancel` also refuses `eep-return-to-counterparty`.** It refuses when the counterparty receives an `eep-return` and gives no commitment other than `eep-return` commitments. A two-way set-off is included. When the counterparty gives another kind, the cancel is allowed while every commitment is `promised`, and the claim is released.
+- **The hold calls carry the deal's terms and parties.** `Reservations::reserve`, `.confirm` and `.release` take a small `HoldDeal` value instead of the agreement id, because `agreement.accept` may not have stored the row yet. A release also carries `ReleaseWhy` (`deal-ended` or `commitment-cancelled`), which the seat path ignores.
+- **The signing gates run before the holds in `agreement.accept`.** `can-issue` and `held-check` run before the counterparty's holds, so a refused gate never leaves a seat or a claim behind. `quote.set` uses the same order.
+
 ## Close-out
 
 Before merge, update the living docs (requirements, architecture, integrated spec, developer guide, terminology) so they describe the result. Then set `status: done` and fill in `living-docs-touched` and `demo`. Record anything you postponed in [deferred-backlog.md](../../deferred-backlog.md).
