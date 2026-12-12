@@ -198,30 +198,53 @@ test('Roym EEP story: Alice pays part of a deal with an EEP and both wallets sho
       await page.bringToFront();
       await openMessages(page);
       await openConversation(page, bob.addr);
-      await closeEverything(page, 'giver');
+      // The conversation holds the first EEP deal too, so close the redemption
+      // panel by its "EEP back" line rather than the last panel on the page.
+      const redemption = page.locator('.agreement-panel', { hasText: 'EEP back' }).last();
+      await closeEverything(redemption, 'giver');
     });
 
     await step(bobPage, "Bob's screen: he receives the lesson and closes the deal", async () => {
       await openMessages(bobPage);
       await openConversation(bobPage, alice.addr);
-      await closeEverything(bobPage, 'receiver');
+      const redemption = bobPage.locator('.agreement-panel', { hasText: 'EEP back' }).last();
+      await closeEverything(redemption, 'receiver');
     });
 
     await step(page, "Both conversations show the promise returned", async () => {
+      // Reopening the conversation syncs Bob's receiver half, so the issuer's
+      // resolve pass can sign and send the closing version.
+      await page.bringToFront();
+      await openMessages(page);
+      await openConversation(page, bob.addr);
       const card = page.locator('.thread-messages .card-eep').last();
       await expect(card).toBeVisible({ timeout: DELIVERY_WAIT_MS });
-      await expect(card).toContainText('Returned');
+      await expect(card).toContainText('Returned', { timeout: DELIVERY_WAIT_MS });
+
+      await bobPage.bringToFront();
+      await openMessages(bobPage);
+      await openConversation(bobPage, alice.addr);
+      const bobCard = bobPage.locator('.thread-messages .card-eep').last();
+      await expect(bobCard).toBeVisible({ timeout: DELIVERY_WAIT_MS });
+      await expect(bobCard).toContainText('Returned', { timeout: DELIVERY_WAIT_MS });
     });
 
     await step(page, "Both wallets show the promise closed", async () => {
+      await page.bringToFront();
       await page.getByRole('button', { name: 'Wallet', exact: true }).click();
-      await expect(page.locator('.wallet-issued .wallet-eep').first()).toContainText('Closed');
+      await expect(page.locator('.wallet-issued .wallet-eep').first()).toContainText('Closed', {
+        timeout: DELIVERY_WAIT_MS,
+      });
       await expect(page.locator('.wallet-issued .wallet-eep').first()).toContainText(
         'Returned in a deal',
+        { timeout: DELIVERY_WAIT_MS },
       );
 
+      await bobPage.bringToFront();
       await bobPage.getByRole('button', { name: 'Wallet', exact: true }).click();
-      await expect(bobPage.locator('.wallet-held .wallet-eep').first()).toContainText('Closed');
+      await expect(bobPage.locator('.wallet-held .wallet-eep').first()).toContainText('Closed', {
+        timeout: DELIVERY_WAIT_MS,
+      });
     });
   } finally {
     await bobSession.close();
