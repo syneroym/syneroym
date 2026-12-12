@@ -236,3 +236,34 @@ This is the first code review round. The plan review items P1 to P18 were all cl
   *Failure case:* A reader trusts a comment that is not true, or tunes one constant and changes an unrelated rule.
   *Fix:* (a) Put the two sentences back for the seat marker. (b) Say "the hold owner of that commitment (`failure_rule`)". (c) Add `ValidatedLedgerRow::EepReturn` or rename the variant `Eep`. (d) Add `eep::RESOLVED_VERSION_MIN_LIFE_SECS` (30 days) and use it. (e) Say "the writer's pass".
   *Status:* Fixed (db4c5c91). Applied all five fixes across `hooks.rs`, `backup/failure.rs`, `backup/sections.rs` + `backup/eep.rs` (`ValidatedLedgerRow::EepReturn`), `roym_core/src/eep.rs` + `resolve.rs` + `resolve/tests.rs` (`RESOLVED_VERSION_MIN_LIFE_SECS`), and `sync/eep.rs`.
+
+## Code review round 2 — Claude Opus 5.5, 2026-12-12
+
+Code reviewed: the round 1 fixes, `git diff bf9909a8..76da9435` on `feat/m08e-e4a-redemption-in-agreement` (9 commits, 29 files), [PR #431](https://github.com/syneroym/syneroym/pull/431) (draft). The fixes were written by DeepSeek V4.1 Flash.
+Checkout: the main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktree. `git pull` said "Already up to date".
+
+**CI.** `gh pr checks 431`: run [48970146912](https://github.com/syneroym/syneroym/actions/runs/48970146912) at `76da9435` is green (lints, Playwright E2E, Test 1/6 to 6/6, CLA). Benchmarks and coverage are skipped.
+
+**Targeted runs.** `cargo nextest run -p syneroym-roym-obligation -p syneroym-roym-transaction`: 422 run, 422 passed (70 + 352, as status.md says). `cargo xtask check-module-layout`: passes, 1,506 files. Vitest `quote_form.test.ts` and `wallet.test.ts`: 19 passed.
+
+**Summary:** R1 to R9 confirmed fixed. 1 new minor (R10). **1 open.**
+
+### Round 1 items, checked
+
+- **R1.** `receive.rs` declares `mod tests;`, and the file compiles and runs (`held_check_verifies_latest_live_version_record_and_issuer` is in the 70). The new xtask check flags any `src/**/tests.rs` that its parent module does not declare. It does not cover a `foo/tests/<topic>.rs` that `foo/tests.rs` does not declare; that is fine for this finding.
+- **R2.** `run` visits `agreed` and `closed` agreements. The ledger row stops repeat work, and the `promised` arms still need `agreed`. Both new tests reach `closed` through the real tick or a filed snapshot, not a hand-built state.
+- **R3.** Issued EEPs are kept when `holder_did` is the conversation peer, held EEPs when `issuer_did` is. Every row also filters on the quote currency, and a currency edit refreshes the lists (the currency input calls `onRowChange`). `peer_person_did` is the person DID that `eep.list` returns.
+- **R4.** The found card is answered whatever its outcome, with a comment that says why. The pass writes the ledger word from the checked outcome.
+- **R5.** The E4a size table is in status.md: `obligation` +14.0% (limit +15%), `transaction` +1.9%, the others +0.
+- **R6.** The wallet test covers all three cause lines.
+- **R7.** `held_check_at` reads two rows by key. This is correct because `receive` stores a version above 1 only when it extends the prior one, so a gap cannot hide a newer version. `lapse_claims` reads a new `open_claims` index instead of `eeps`. The scans are gone, but the index has gaps: see R10.
+- **R8.** One `resolve_as_issuer` and one `take_issuer_card`, each with an `ended` flag. `DealRole::other()` and `HoldDeal::party_did` replace the copies. `check_against_agreement` has one signer check with the message "signer is not the hold owner". The behavior is the same as before, because `failure_rule` gives the giver as the signer for every non-return commitment.
+- **R9.** All five parts are fixed. `RESOLVED_VERSION_MIN_LIFE_SECS` is now separate from the claim hold.
+
+### Findings
+
+- [ ] **R10 — minor.** *Where:* [claim.rs:164 to 182](../../../../crates/roym_obligation/src/app/claim.rs#L164) (`claim_at`), [claim.rs:127 to 136](../../../../crates/roym_obligation/src/app/claim.rs#L127) (the repeat path), [backup.rs:127](../../../../crates/roym_obligation/src/app/backup.rs#L127) (`rebuild_open_claims`), [drive/tests.rs:378 to 440](../../../../crates/roym_obligation/src/app/drive/tests.rs#L378), and the obligations change doc's storage table ([change.md:851, 860 to 867](../../changes/roym-obligations/change.md#L851)).
+  *Problem:* The R7 fix adds an `open_claims` index, with three gaps. (a) `claim_at` writes the `claim:` and `key:` rows in one `create_rows` on `eeps`, then writes the index row in a second write on `open_claims`. If the second write fails, `claim_at` answers an internal error, but the claim already exists. When `transaction` repeats the call, the repeat path at line 135 answers the held round at once and never writes the index row. Before the fix, `lapse_claims` read every `claim:` row in `eeps`, so it could not miss a claim. (b) No test shows that `claim_at` writes the index, that `claim_confirm` and `claim_release` delete it, or that `import` rebuilds it. The drive test writes the index rows by hand. I removed the `put_row` from `claim_at` for one run and then restored the file: all 422 obligation and transaction tests still pass. (c) The obligations doc says "All the issuer's rows are in one collection, `eeps`", and its storage table does not list `open_claims`. There is no Deviation row for the new collection.
+  *Failure case:* (a) A storage fault after the claim rows are written leaves a claim with no index row. If the deal never forms and the holder's node never sends `claim-release`, the drive's 30-day safety net never frees the claim. The EEP then answers `eep-claimed` to every later redemption, the same result as R2. (b) A later change drops the index write or the rebuild, and CI stays green while the safety net stops working.
+  *Fix:* (a) Write the index row before the `claim:` rows. In `lapse_claims`, delete an index row whose `claim:` row does not exist. Or also put the index row in the repeat path, because a put is idempotent. (b) In `claim/tests.rs`, assert the index row after `claim`, and its removal after `claim-confirm` and after `claim-release`. In `backup/tests.rs`, import a bundle with one open claim and one freed claim, and assert that only the open one is in `open_claims`. (c) Add `open_claims` to the storage table (who writes it, its bound, and when it is deleted), and add a Deviation row to the obligations doc.
+  *Status:* Open.
