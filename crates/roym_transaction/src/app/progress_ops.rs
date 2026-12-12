@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::RecordWriteValue};
 use syneroym_roym_core::{
     clock,
-    deal::{DealTerms, transition::track_end},
+    deal::{self, DealTerms, transition::commitment_track_end},
     envelope::Response,
     method::Reply,
     paging,
@@ -240,6 +240,9 @@ pub(crate) async fn cancel_at<H: AppHost>(
     if owner != agr.quote_author_did {
         return Err(Response::invalid_params("quote-author-only"));
     }
+    if deal::counterparty_closes_at_once(&agr.terms) {
+        return Err(Response::invalid_params("eep-return-to-counterparty"));
+    }
 
     let updated =
         transition_at(host, &input.agreement, AgreementEvent::Cancel { reason: input.reason }, now)
@@ -308,7 +311,7 @@ pub(crate) async fn tick_agreement_at<H: AppHost>(
         None => return Ok(()),
     };
     let needs_tick = row.terms.commitments.iter().any(|c| {
-        let end = track_end(c.window.as_ref(), agreed_at);
+        let end = commitment_track_end(&row.terms, c, agreed_at);
         now >= end
     });
     if needs_tick {

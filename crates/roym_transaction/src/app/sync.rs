@@ -32,8 +32,8 @@ use syneroym_roym_core::{
 use self::cards::{file_enquiry_card, file_quote_card};
 use super::{
     AGREEMENTS, AgreementRow, CARDS, CardRow, LEDGER, SYNC_STATE, SyncStateRow, as_listed_ops,
-    cards as app_cards, decide, disclosures, eep_issue, ensure_collections, eventlog_ops, get_row,
-    hooks::ExtensionHooks, progress_ops, put_row,
+    cards as app_cards, decide, disclosures, eep_issue, eep_return, ensure_collections,
+    eventlog_ops, get_row, hooks::ExtensionHooks, progress_ops, put_row,
 };
 
 #[derive(Debug, Deserialize)]
@@ -164,6 +164,7 @@ pub(crate) async fn sync_direct<H: AppHost>(
     let unsent_failures =
         confirm::confirm_own_reservations(host, &ExtensionHooks, conversation, &owner, now).await;
     Box::pin(eep_issue::run(host, conversation, &owner, now)).await;
+    Box::pin(eep_return::run(host, conversation, &owner, now)).await;
     let _ = progress_ops::tick_conversation_at(host, conversation, now).await;
     let _ = eventlog_ops::derive_conversation(host, conversation, now).await;
 

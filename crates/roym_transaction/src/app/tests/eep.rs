@@ -1,7 +1,11 @@
 //! Issue inside a deal: the signing refusal, the issue pass and the card.
+mod claim;
 mod filing;
 
-use std::sync::{Arc, Mutex};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
 
 use serde_json::{Value, json};
 use syneroym_app_host::types::proxy::ProxyError;
@@ -14,6 +18,7 @@ use syneroym_roym_core::{
     },
     eep::{self, Cause, EepPayload, EepStatus, Origin},
     lang::LangTag,
+    method::obligation::{ClaimInput, ClaimReleaseInput, ReleaseWhy},
     progress::{
         self, AGREEMENT_PROGRESS_VERSION, AgreementState, CommitmentProgress, FormedAs,
         RECORD_AGREEMENT_PROGRESS,
@@ -47,6 +52,14 @@ struct ObligationState {
     receive_fault: bool,
     issued: Option<String>,
     found_card: Option<String>,
+    claims: HashMap<(String, u32), (String, String, u32, bool)>,
+    next_round: HashMap<(String, u32), u32>,
+    claim_keys: HashMap<(String, String), (String, u32, u32)>,
+    claim_calls: Vec<(String, String, String)>,
+    release_whys: Vec<(String, String, ReleaseWhy)>,
+    refuse_next: Option<(String, String)>,
+    fault_method: Option<String>,
+    held_check_refusal: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -58,6 +71,10 @@ struct FakeObligation {
 fn refusal_result(code: &str) -> Result<String, ProxyError> {
     Ok(json!({ "error": { "code": -32602, "message": code, "data": { "code": code } } })
         .to_string())
+}
+
+fn claim_refusal_result(code: &str) -> Result<String, ProxyError> {
+    Ok(json!({ "error": { "code": -32602, "message": code } }).to_string())
 }
 
 impl FakeObligation {
@@ -86,6 +103,24 @@ impl FakeObligation {
                 return refusal_result("eep-invalid");
             }
             Ok(json!({ "verified": true, "revocation": "good" }).to_string())
+        });
+        let claim = fake.clone();
+        host.on_call("obligation", "obligation.claim", move |params| claim.on_claim(&params));
+        let confirm = fake.clone();
+        host.on_call("obligation", "obligation.claim-confirm", move |params| {
+            confirm.on_claim_confirm(&params)
+        });
+        let release = fake.clone();
+        host.on_call("obligation", "obligation.claim-release", move |params| {
+            release.on_claim_release(&params)
+        });
+        let held = fake.clone();
+        host.on_call("obligation", "obligation.held-check", move |_params| {
+            let state = held.state.lock().unwrap();
+            match &state.held_check_refusal {
+                Some(code) => claim_refusal_result(code),
+                None => Ok(json!({ "held": true }).to_string()),
+            }
         });
         fake
     }
@@ -176,6 +211,128 @@ impl FakeObligation {
 
     fn found_card(&self) -> Option<String> {
         self.state.lock().unwrap().found_card.clone()
+    }
+
+    fn on_claim(&self, params: &str) -> Result<String, ProxyError> {
+        let input: ClaimInput = serde_json::from_str(params).unwrap();
+        let mut state = self.state.lock().unwrap();
+        state.claim_calls.push((
+            "obligation.claim".to_string(),
+            input.agreement.clone(),
+            input.commitment_id.clone(),
+        ));
+        if state.fault_method.as_deref() == Some("obligation.claim") {
+            return Err(ProxyError::Transport("injected claim fault".to_string()));
+        }
+        if let Some((method, code)) = &state.refuse_next
+            && method == "obligation.claim"
+        {
+            let code = code.clone();
+            state.refuse_next = None;
+            return claim_refusal_result(&code);
+        }
+        Ok(state.claim_inner(&input))
+    }
+
+    fn on_claim_confirm(&self, params: &str) -> Result<String, ProxyError> {
+        let input: ClaimInput = serde_json::from_str(params).unwrap();
+        let mut state = self.state.lock().unwrap();
+        state.claim_calls.push((
+            "obligation.claim-confirm".to_string(),
+            input.agreement.clone(),
+            input.commitment_id.clone(),
+        ));
+        if state.fault_method.as_deref() == Some("obligation.claim-confirm") {
+            return Err(ProxyError::Transport("injected confirm fault".to_string()));
+        }
+        if let Some((method, code)) = &state.refuse_next
+            && method == "obligation.claim-confirm"
+        {
+            let code = code.clone();
+            state.refuse_next = None;
+            return claim_refusal_result(&code);
+        }
+        let key = (input.agreement.clone(), input.commitment_id.clone());
+        let held = state.claim_keys.get(&key).cloned().filter(|(eep, ver, r)| {
+            state.claims.get(&(eep.clone(), *ver)).is_some_and(|c| c.2 == *r)
+        });
+        let round = match held {
+            Some((eep, ver, r)) => {
+                if let Some(c) = state.claims.get_mut(&(eep, ver)) {
+                    c.3 = true;
+                }
+                return Ok(json!({ "round": r }).to_string());
+            }
+            None => {
+                let res = state.claim_inner(&input);
+                let parsed: Value = serde_json::from_str(&res).unwrap();
+                if parsed.get("error").is_some() {
+                    return Ok(res);
+                }
+                parsed["round"].as_u64().unwrap() as u32
+            }
+        };
+        if let Some(c) = state.claims.get_mut(&(input.eep_id, input.version)) {
+            c.3 = true;
+        }
+        Ok(json!({ "round": round }).to_string())
+    }
+
+    fn on_claim_release(&self, params: &str) -> Result<String, ProxyError> {
+        let input: ClaimReleaseInput = serde_json::from_str(params).unwrap();
+        let mut state = self.state.lock().unwrap();
+        state.claim_calls.push((
+            "obligation.claim-release".to_string(),
+            input.agreement.clone(),
+            input.commitment_id.clone(),
+        ));
+        state.release_whys.push((input.agreement.clone(), input.commitment_id.clone(), input.why));
+        if state.fault_method.as_deref() == Some("obligation.claim-release") {
+            return Err(ProxyError::Transport("injected release fault".to_string()));
+        }
+        let key = (input.agreement, input.commitment_id);
+        if let Some((eep, ver, round)) = state.claim_keys.get(&key).cloned()
+            && state.claims.get(&(eep.clone(), ver)).is_some_and(|c| c.2 == round)
+        {
+            state.claims.remove(&(eep, ver));
+        }
+        Ok(json!({}).to_string())
+    }
+
+    fn is_claimed(&self, eep_id: &str, version: u32) -> Option<(String, u32, bool)> {
+        self.state
+            .lock()
+            .unwrap()
+            .claims
+            .get(&(eep_id.to_string(), version))
+            .map(|(a, _, r, conf)| (a.clone(), *r, *conf))
+    }
+
+    fn release_whys(&self) -> Vec<(String, String, ReleaseWhy)> {
+        self.state.lock().unwrap().release_whys.clone()
+    }
+}
+
+impl ObligationState {
+    fn claim_inner(&mut self, input: &ClaimInput) -> String {
+        let key = (input.agreement.clone(), input.commitment_id.clone());
+        let ver_key = (input.eep_id.clone(), input.version);
+        if let Some((eep, ver, r)) = self.claim_keys.get(&key).cloned()
+            && (eep, ver) == ver_key
+            && self.claims.get(&ver_key).is_some_and(|c| c.2 == r)
+        {
+            return json!({ "round": r }).to_string();
+        }
+        if self.claims.contains_key(&ver_key) {
+            return json!({ "error": { "code": -32602, "message": "eep-claimed" } }).to_string();
+        }
+        let next = self.next_round.entry(ver_key.clone()).or_insert(0);
+        *next += 1;
+        let round = *next;
+        self.claims
+            .insert(ver_key, (input.agreement.clone(), input.commitment_id.clone(), round, false));
+        self.claim_keys.insert(key, (input.eep_id.clone(), input.version, round));
+        json!({ "round": round }).to_string()
     }
 }
 

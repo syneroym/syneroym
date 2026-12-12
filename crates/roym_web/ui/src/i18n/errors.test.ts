@@ -34,6 +34,20 @@ describe("errText in English", () => {
     expect(errText(rpc(-32013))).toBe("this installation refused a request that did not come from you");
   });
 
+  it("words the EEP refusals, including a reserve-failed reason", () => {
+    expect(errText(new RpcError(-32602, "eep-not-held", "Other"))).toBe(
+      "You do not hold this promise as live.",
+    );
+    expect(
+      errText(new RpcError(-32602, "eep-return-to-counterparty", "Other")),
+    ).toBe(
+      "The other person would close this promise at once, so this deal cannot be cancelled.",
+    );
+    expect(
+      errText(new RpcError(-32602, "reserve-failed", "Other", { reason: "eep-claimed" })),
+    ).toBe("Another deal already claimed this promise.");
+  });
+
   it("words an HTTP failure from its status, without digit grouping", () => {
     expect(errText(new RpcError(503, "", "Other"))).toBe("HTTP error 503");
     expect(errText(new RpcError(1503, "", "Other"))).toBe("HTTP error 1503");

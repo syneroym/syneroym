@@ -3,6 +3,7 @@
 use syneroym_app_host::types::queued::{CallStatus, QueuedState, ReceiverMailbox};
 use syneroym_roym_core::{
     clock,
+    eep::CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS,
     method::NoParams,
     record::{Envelope, RecordDraft},
     testing::TestHost,
@@ -10,7 +11,11 @@ use syneroym_roym_core::{
 
 use crate::app::{
     drive,
-    store::{AckRow, COUNTERS, CounterRow, HELD, HeldRow, MailboxOfRow, OutRow, sent_key},
+    store::{
+        AckRow, COUNTERS, ClaimRow, ConfirmedRow, CounterRow, EEPS, FreeRow, FreeWhy, HELD,
+        HeldRow, MailboxOfRow, OPEN_CLAIMS, OpenClaimRow, OutRow, claim_key, confirmed_key,
+        free_key, sent_key,
+    },
     tests::stored_rows_of,
 };
 
@@ -360,6 +365,90 @@ async fn the_drive_deletes_old_counter_rows_and_stops_at_five_hundred() {
     let second = drive::drive(&host, NoParams {}).await.unwrap();
     assert_eq!(second.deleted, 20);
     assert_eq!(stored_rows_of(&host, COUNTERS), vec![current]);
+}
+
+#[tokio::test]
+async fn drive_frees_unconfirmed_claims_after_quote_expiry_plus_thirty_days() {
+    let host = TestHost::default();
+    let base = now();
+    let not_yet_due = base - CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS + 60;
+    let due = base - CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS;
+
+    // Claim 1: unconfirmed, not yet past 30 days.
+    put(
+        &host,
+        EEPS,
+        &claim_key("eep_1", 1, 1),
+        &ClaimRow {
+            agreement: "rec_1".to_string(),
+            commitment_id: "c1".to_string(),
+            quote_expires_at_secs: not_yet_due,
+            created_at_secs: not_yet_due - 1_000,
+        },
+    );
+    put(
+        &host,
+        OPEN_CLAIMS,
+        &claim_key("eep_1", 1, 1),
+        &OpenClaimRow { quote_expires_at_secs: not_yet_due },
+    );
+    // Claim 2: unconfirmed and past 30 days.
+    put(
+        &host,
+        EEPS,
+        &claim_key("eep_2", 1, 1),
+        &ClaimRow {
+            agreement: "rec_2".to_string(),
+            commitment_id: "c1".to_string(),
+            quote_expires_at_secs: due,
+            created_at_secs: due - 1_000,
+        },
+    );
+    put(
+        &host,
+        OPEN_CLAIMS,
+        &claim_key("eep_2", 1, 1),
+        &OpenClaimRow { quote_expires_at_secs: due },
+    );
+    // Claim 3: confirmed and past 30 days (must never be freed by drive, and
+    // its stale index entry is cleaned up).
+    put(
+        &host,
+        EEPS,
+        &claim_key("eep_3", 1, 1),
+        &ClaimRow {
+            agreement: "rec_3".to_string(),
+            commitment_id: "c1".to_string(),
+            quote_expires_at_secs: due,
+            created_at_secs: due - 1_000,
+        },
+    );
+    put(
+        &host,
+        OPEN_CLAIMS,
+        &claim_key("eep_3", 1, 1),
+        &OpenClaimRow { quote_expires_at_secs: due },
+    );
+    put(&host, EEPS, &confirmed_key("eep_3", 1, 1), &ConfirmedRow { at_secs: due });
+
+    drive::drive(&host, NoParams {}).await.unwrap();
+    assert!(!stored_rows_of(&host, EEPS).contains(&free_key("eep_1", 1, 1)));
+    let free2: FreeRow = row_in(&host, EEPS, &free_key("eep_2", 1, 1));
+    assert_eq!(free2.why, FreeWhy::Lapsed);
+    assert!(!stored_rows_of(&host, EEPS).contains(&free_key("eep_3", 1, 1)));
+    assert_eq!(stored_rows_of(&host, OPEN_CLAIMS), vec![claim_key("eep_1", 1, 1)]);
+    assert!(
+        !host.queries().iter().any(|(col, _)| col == EEPS),
+        "lapse_claims reads open_claims, not eeps"
+    );
+}
+
+fn row_in<T: serde::de::DeserializeOwned>(host: &TestHost, collection: &str, id: &str) -> T {
+    host.stored_rows(collection)
+        .into_iter()
+        .find(|(row_id, _)| row_id == id)
+        .map(|(_, payload)| serde_json::from_slice(&payload).unwrap())
+        .expect("row exists")
 }
 
 fn row<T: serde::de::DeserializeOwned>(host: &TestHost, id: &str) -> T {

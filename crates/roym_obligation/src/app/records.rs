@@ -97,6 +97,38 @@ pub(crate) async fn sign_eep_version<H: AppHost>(
         .await
 }
 
+/// Signs version `prior.version + 1` of an EEP: a close or a reinstatement
+/// of the version the commitment returned.
+pub(crate) async fn sign_next_version<H: AppHost>(
+    host: &H,
+    prior: &EepPayload,
+    prior_record_id: &str,
+    status: EepStatus,
+    cause: Cause,
+    expires_at_secs: u64,
+) -> Result<String, Response> {
+    let now = clock::now_secs();
+    let (principal, _) = signing::person_principal(host, now)
+        .await
+        .map_err(|e| Response::invalid_params(e.to_string()))?;
+    let payload = EepPayload {
+        eep_id: prior.eep_id.clone(),
+        version: prior.version.saturating_add(1),
+        prior: Some(prior_record_id.to_string()),
+        status,
+        issuer_did: prior.issuer_did.clone(),
+        holder_did: prior.holder_did.clone(),
+        issuer_address: prior.issuer_address.clone(),
+        currency: prior.currency.clone(),
+        face_value_minor: prior.face_value_minor,
+        expires_at_secs,
+        transferable: prior.transferable,
+        cause,
+    };
+    sign_draft(host, principal, RECORD_EEP, &payload.eep_id, json!(payload), Some(expires_at_secs))
+        .await
+}
+
 /// Signs an acknowledgement of one record as the person.
 pub(crate) async fn sign_acknowledgement<H: AppHost>(
     host: &H,

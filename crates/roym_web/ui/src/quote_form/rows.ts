@@ -5,10 +5,26 @@ import { currencyMinorExponent, minorToDecimal, MoneyInputError, toMinorUnits } 
 import { parseDateInput, toDateInputValue } from "../screens/statement";
 import type { CommitmentRowFields } from "../screens/quote_terms";
 
+/// One live EEP the form may offer as an "EEP back" line.
+export interface EepReturnOption {
+  eep_id: string;
+  version: number;
+  eep_record: string;
+  face_value_minor: number;
+  expires_at_secs: number;
+  /// "quote-author" when this node holds it, "counterparty" when the other
+  /// person does.
+  giver: "quote-author" | "counterparty";
+  currency: string;
+  label: string;
+}
+
 export interface RowHandles {
   element: HTMLElement;
   read: () => CommitmentRowFields | undefined;
   setDeclaredValue: (val: string) => void;
+  setEepReturns: (options: EepReturnOption[]) => void;
+  refreshEepReturns: () => void;
   isFirstAuthorService: boolean;
   isFirstMoney: boolean;
   userModifiedValue: boolean;
@@ -120,6 +136,19 @@ function buildEepSection(initial: Partial<CommitmentRowFields>, onChanged: () =>
   return { eepWrap, lifeSelect, transferableInput };
 }
 
+/// The EEP an "EEP back" line gives. The face value fills the declared value
+/// and cannot be edited.
+function buildEepReturnSection(onChanged: () => void) {
+  const eepReturnWrap = document.createElement("div");
+  eepReturnWrap.className = "quote-row-eep-return-wrap";
+  eepReturnWrap.style.display = "none";
+  const select = document.createElement("select");
+  select.className = "quote-row-eep-return-select";
+  select.onchange = onChanged;
+  eepReturnWrap.appendChild(select);
+  return { eepReturnWrap, eepReturnSelect: select };
+}
+
 function buildMoneySection(
   initial: Partial<CommitmentRowFields>,
   isFirstMoney: boolean,
@@ -207,10 +236,12 @@ function readRowData(
   feesInput: HTMLInputElement,
   lifeSelect: HTMLSelectElement,
   transferableInput: HTMLInputElement,
+  eepReturnSelect: HTMLSelectElement,
+  eepOptions: () => EepReturnOption[],
   getCurrency: () => string,
 ): CommitmentRowFields {
   const giver = giverSelect.value as "quote-author" | "counterparty";
-  const kind = kindSelect.value as "service" | "goods" | "money" | "eep";
+  const kind = kindSelect.value as "service" | "goods" | "money" | "eep" | "eep-return";
   const exp = currencyMinorExponent(getCurrency()) ?? 2;
 
   let declaredValueMinor = 0;
@@ -243,6 +274,29 @@ function readRowData(
   if (kind === "eep") {
     res.eepLifeMonths = Number(lifeSelect.value) || 12;
     res.eepTransferable = transferableInput.checked;
+  }
+
+  if (kind === "eep-return") {
+    const selected = eepReturnSelect.selectedOptions[0]?.value;
+    const currency = getCurrency().trim().toUpperCase();
+    const option = eepOptions().find(
+      (o) =>
+        `${o.eep_id}:${o.version}:${o.eep_record}` === selected &&
+        o.giver === giver &&
+        o.currency.toUpperCase() === currency,
+    );
+    if (option) {
+      res.eepReturn = {
+        eep_id: option.eep_id,
+        version: option.version,
+        eep_record: option.eep_record,
+        face_value_minor: option.face_value_minor,
+      };
+      res.declaredValueMinor = option.face_value_minor;
+      res.description = option.label;
+    } else if (!res.error) {
+      res.error = t("quote-eep-return-required");
+    }
   }
 
   if (kind === "money") {
@@ -359,15 +413,28 @@ function applyRowVisibility(
   giver: string,
   descInput: HTMLElement,
   valueHint: HTMLElement,
+  valueWrap: HTMLElement,
   locationWrap: HTMLElement,
   windowWrap: HTMLElement,
   moneyWrap: HTMLElement,
   eepWrap: HTMLElement,
+  eepReturnWrap: HTMLElement,
   payeeInput: HTMLElement,
   whereSelect: HTMLElement,
   updateValueHint: () => void,
 ) {
   eepWrap.style.display = kind === "eep" ? "block" : "none";
+  eepReturnWrap.style.display = kind === "eep-return" ? "block" : "none";
+  if (kind === "eep-return") {
+    descInput.style.display = "none";
+    valueHint.style.display = "none";
+    valueWrap.style.display = "block";
+    moneyWrap.style.display = "none";
+    locationWrap.remove();
+    windowWrap.style.display = "none";
+    payeeInput.classList.remove("quote-payee-input");
+    return;
+  }
   if (kind === "money") {
     descInput.style.display = "none";
     valueHint.style.display = "none";
@@ -401,16 +468,18 @@ function wireRowEvents(
   giverSelect: HTMLSelectElement,
   descInput: HTMLInputElement,
   valueHint: HTMLElement,
+  valueWrap: HTMLElement,
   locationWrap: HTMLElement,
   windowWrap: HTMLElement,
   moneyWrap: HTMLElement,
   eepWrap: HTMLElement,
+  eepReturnWrap: HTMLElement,
   payeeInput: HTMLInputElement,
   whereSelect: HTMLSelectElement,
   addressInput: HTMLInputElement,
   updateValueHint: () => void,
   onChanged: () => void,
-) {
+): () => void {
   const updateVisibility = () => {
     applyRowVisibility(
       row,
@@ -418,10 +487,12 @@ function wireRowEvents(
       giverSelect.value,
       descInput,
       valueHint,
+      valueWrap,
       locationWrap,
       windowWrap,
       moneyWrap,
       eepWrap,
+      eepReturnWrap,
       payeeInput,
       whereSelect,
       updateValueHint,
@@ -439,6 +510,7 @@ function wireRowEvents(
   descInput.oninput = onChanged;
   addressInput.oninput = onChanged;
   updateVisibility();
+  return updateVisibility;
 }
 
 function makeRowReader(
@@ -455,6 +527,8 @@ function makeRowReader(
   feesInput: HTMLInputElement,
   lifeSelect: HTMLSelectElement,
   transferableInput: HTMLInputElement,
+  eepReturnSelect: HTMLSelectElement,
+  eepOptions: () => EepReturnOption[],
   getCurrency: () => string,
 ): () => CommitmentRowFields {
   return () =>
@@ -472,6 +546,8 @@ function makeRowReader(
       feesInput,
       lifeSelect,
       transferableInput,
+      eepReturnSelect,
+      eepOptions,
       getCurrency,
     );
 }
@@ -482,6 +558,7 @@ export function createCommitmentRow(
   isFirstAuthor: boolean,
   isFirstMoney: boolean,
   offerEep: boolean,
+  eepReturns: EepReturnOption[],
   getCurrency: () => string,
   onChanged: () => void,
   onRemove: () => void,
@@ -491,6 +568,7 @@ export function createCommitmentRow(
   row.dataset.index = String(index);
 
   let userModifiedValue = false;
+  let eepOptions = eepReturns;
   const { giverSelect, kindSelect } = buildSelectors(initial, index, offerEep);
   const { descInput, valueWrap, valueInput, valueHint, updateValueHint } = buildDescAndValueInputs(
     initial,
@@ -506,6 +584,7 @@ export function createCommitmentRow(
   const { locationWrap, whereSelect, addressInput } = buildLocationSection(initial, onChanged);
   const { windowWrap, fromInput, toInput } = buildWindowSection(initial, onChanged);
   const { eepWrap, lifeSelect, transferableInput } = buildEepSection(initial, onChanged);
+  const { eepReturnWrap, eepReturnSelect } = buildEepReturnSection(onChanged);
   const { moneyWrap, payeeInput, taxInput, feesInput } = buildMoneySection(
     initial,
     isFirstMoney,
@@ -513,6 +592,58 @@ export function createCommitmentRow(
     onChanged,
     updateValueHint,
   );
+
+  const selectedEepReturn = () => {
+    const value = eepReturnSelect.selectedOptions[0]?.value;
+    const currency = getCurrency().trim().toUpperCase();
+    return eepOptions.find(
+      (o) =>
+        `${o.eep_id}:${o.version}:${o.eep_record}` === value &&
+        o.giver === giverSelect.value &&
+        o.currency.toUpperCase() === currency,
+    );
+  };
+
+  const syncEepReturnValue = () => {
+    if (kindSelect.value !== "eep-return") return;
+    const option = selectedEepReturn();
+    if (!option) return;
+    const exp = currencyMinorExponent(getCurrency()) ?? 2;
+    valueInput.value = minorToDecimal(option.face_value_minor, exp);
+    valueInput.readOnly = true;
+  };
+
+  const fillEepReturnOptions = () => {
+    const previous = eepReturnSelect.value;
+    const currency = getCurrency().trim().toUpperCase();
+    const forGiver = eepOptions.filter(
+      (o) => o.giver === giverSelect.value && o.currency.toUpperCase() === currency,
+    );
+    eepReturnSelect.replaceChildren();
+    for (const option of forGiver) {
+      const el = document.createElement("option");
+      el.value = `${option.eep_id}:${option.version}:${option.eep_record}`;
+      el.textContent = option.label;
+      eepReturnSelect.appendChild(el);
+    }
+    if (
+      previous &&
+      forGiver.some((o) => `${o.eep_id}:${o.version}:${o.eep_record}` === previous)
+    ) {
+      eepReturnSelect.value = previous;
+    }
+    const existing = kindSelect.querySelector<HTMLOptionElement>('option[value="eep-return"]');
+    if (forGiver.length > 0 && !existing) {
+      const el = document.createElement("option");
+      el.value = "eep-return";
+      el.textContent = t("deal-kind-eep-back");
+      kindSelect.appendChild(el);
+    } else if (forGiver.length === 0 && existing) {
+      existing.remove();
+      if (kindSelect.value === "eep-return") kindSelect.value = "goods";
+    }
+    syncEepReturnValue();
+  };
 
   const removeBtn = document.createElement("button");
   removeBtn.type = "button";
@@ -528,25 +659,38 @@ export function createCommitmentRow(
     windowWrap,
     moneyWrap,
     eepWrap,
+    eepReturnWrap,
     removeBtn,
   );
 
-  wireRowEvents(
+  const updateVisibility = wireRowEvents(
     row,
     kindSelect,
     giverSelect,
     descInput,
     valueHint,
+    valueWrap,
     locationWrap,
     windowWrap,
     moneyWrap,
     eepWrap,
+    eepReturnWrap,
     payeeInput,
     whereSelect,
     addressInput,
     updateValueHint,
     onChanged,
   );
+  fillEepReturnOptions();
+  giverSelect.addEventListener("change", () => {
+    fillEepReturnOptions();
+    updateVisibility();
+  });
+  kindSelect.addEventListener("change", () => {
+    valueInput.readOnly = kindSelect.value === "eep-return";
+    syncEepReturnValue();
+  });
+  eepReturnSelect.addEventListener("change", syncEepReturnValue);
 
   return {
     element: row,
@@ -564,10 +708,21 @@ export function createCommitmentRow(
       feesInput,
       lifeSelect,
       transferableInput,
+      eepReturnSelect,
+      () => eepOptions,
       getCurrency,
     ),
     setDeclaredValue: (v: string) => {
       valueInput.value = v;
+    },
+    setEepReturns: (options: EepReturnOption[]) => {
+      eepOptions = options;
+      fillEepReturnOptions();
+      updateVisibility();
+    },
+    refreshEepReturns: () => {
+      fillEepReturnOptions();
+      updateVisibility();
     },
     isFirstAuthorService: isFirstAuthor,
     isFirstMoney,

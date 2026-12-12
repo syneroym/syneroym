@@ -509,6 +509,145 @@ fn a_split_closing_version_checks_its_parts() {
     assert!(matches!(check_payload(&wrong_sum, &version), Err(EepError::SplitParts(_))));
 }
 
+fn return_version(
+    s: &Signer,
+    prior: &VerifiedRecord,
+    node: Cause,
+    status: EepStatus,
+    version: u32,
+    expires_at_secs: u64,
+) -> VerifiedRecord {
+    let mut payload = parse_payload(&prior.payload).unwrap();
+    payload.version = version;
+    payload.prior = Some(prior.record_id.clone());
+    payload.cause = node;
+    payload.status = status;
+    payload.expires_at_secs = expires_at_secs;
+    let signed = s.sign(&payload, now(s) + 20, Some(payload.expires_at_secs));
+    s.verify(&signed, now(s) + 20)
+}
+
+fn return_facts(prior: &VerifiedRecord, version: u32) -> ReturnFacts {
+    ReturnFacts {
+        agreement: "rec_agreement_1".to_string(),
+        commitment_id: "c1".to_string(),
+        eep_id: prior.payload["eep_id"].as_str().unwrap().to_string(),
+        prior: prior.record_id.clone(),
+        version,
+        issuer_did: prior.payload["issuer_did"].as_str().unwrap().to_string(),
+        holder_did: prior.payload["holder_did"].as_str().unwrap().to_string(),
+    }
+}
+
+#[test]
+fn a_return_version_answers_its_outcome() {
+    let s = signer();
+    let prior = matched_version(&s);
+
+    let closed = return_version(
+        &s,
+        &prior,
+        Cause::Returned {
+            agreement: "rec_agreement_1".to_string(),
+            commitment_id: "c1".to_string(),
+        },
+        EepStatus::Closed,
+        2,
+        prior.expires_at_secs.unwrap(),
+    );
+    assert_eq!(
+        check_return_version(&closed, &return_facts(&prior, 2)),
+        Ok(crate::deal::transition::EepOutcome::Closed)
+    );
+
+    let reinstated = return_version(
+        &s,
+        &prior,
+        Cause::Reinstated {
+            agreement: "rec_agreement_1".to_string(),
+            commitment_id: "c1".to_string(),
+        },
+        EepStatus::Live,
+        2,
+        prior.expires_at_secs.unwrap() + 30 * 24 * 60 * 60,
+    );
+    assert_eq!(
+        check_return_version(&reinstated, &return_facts(&prior, 2)),
+        Ok(crate::deal::transition::EepOutcome::Reinstated)
+    );
+}
+
+#[test]
+fn a_return_version_refuses_each_wrong_fact() {
+    let s = signer();
+    let prior = matched_version(&s);
+    let cause = Cause::Returned {
+        agreement: "rec_agreement_1".to_string(),
+        commitment_id: "c1".to_string(),
+    };
+    let version =
+        return_version(&s, &prior, cause, EepStatus::Closed, 2, prior.expires_at_secs.unwrap());
+    let mut expect = return_facts(&prior, 2);
+
+    expect.prior = "rec_other".to_string();
+    assert_eq!(check_return_version(&version, &expect), Err(EepError::ChainBroken));
+
+    let mut expect = return_facts(&prior, 2);
+    expect.version = 3;
+    assert_eq!(check_return_version(&version, &expect), Err(EepError::ChainBroken));
+
+    let mut expect = return_facts(&prior, 2);
+    expect.eep_id = "eep_other".to_string();
+    assert!(matches!(check_return_version(&version, &expect), Err(EepError::EepIdMismatch { .. })));
+
+    let mut expect = return_facts(&prior, 2);
+    expect.issuer_did = "did:key:zOther".to_string();
+    assert!(matches!(check_return_version(&version, &expect), Err(EepError::IssuerMismatch(_))));
+
+    let mut expect = return_facts(&prior, 2);
+    expect.holder_did = "did:key:zOther".to_string();
+    assert!(matches!(check_return_version(&version, &expect), Err(EepError::HolderMismatch(_))));
+
+    let mut expect = return_facts(&prior, 2);
+    expect.commitment_id = "c2".to_string();
+    assert_eq!(check_return_version(&version, &expect), Err(EepError::NotReturnCause));
+
+    // A close or a reinstatement must not repeat another cause.
+    let issued = return_version(
+        &s,
+        &prior,
+        Cause::Issued { agreement: "rec_agreement_1".to_string(), commitment_id: "c1".to_string() },
+        EepStatus::Live,
+        2,
+        prior.expires_at_secs.unwrap(),
+    );
+    assert!(matches!(
+        check_return_version(&issued, &return_facts(&prior, 2)),
+        Err(EepError::PriorLink | EepError::StatusCause { .. } | EepError::NotReturnCause)
+    ));
+}
+
+#[test]
+fn a_return_version_refuses_a_status_that_disagrees_with_its_cause() {
+    let s = signer();
+    let prior = matched_version(&s);
+    let version = return_version(
+        &s,
+        &prior,
+        Cause::Returned {
+            agreement: "rec_agreement_1".to_string(),
+            commitment_id: "c1".to_string(),
+        },
+        EepStatus::Live,
+        2,
+        prior.expires_at_secs.unwrap(),
+    );
+    assert!(matches!(
+        check_return_version(&version, &return_facts(&prior, 2)),
+        Err(EepError::StatusCause { .. })
+    ));
+}
+
 #[test]
 fn the_hub_catalog_holds_the_standard_sentence() {
     use std::{fs, path::PathBuf};

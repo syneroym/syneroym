@@ -63,6 +63,100 @@ pub struct CanIssueOutput {
     pub ok: bool,
 }
 
+/// Why a claim is released.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReleaseWhy {
+    DealEnded,
+    CommitmentCancelled,
+}
+
+impl ReleaseWhy {
+    /// The wire word for this release reason.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::DealEnded => "deal-ended",
+            Self::CommitmentCancelled => "commitment-cancelled",
+        }
+    }
+}
+
+/// `obligation.claim` and `obligation.claim-confirm`: lock a returned EEP
+/// version for an agreement commitment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClaimInput {
+    pub agreement: String,
+    pub commitment_id: String,
+    pub eep_id: String,
+    pub version: u32,
+    pub eep_record: String,
+    pub face_value_minor: i64,
+    pub currency: String,
+    pub holder_did: String,
+    pub quote_expires_at_secs: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClaimOutput {
+    pub round: u32,
+}
+
+/// `obligation.claim-release`: release the active claim round for one
+/// commitment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClaimReleaseInput {
+    pub agreement: String,
+    pub commitment_id: String,
+    pub why: ReleaseWhy,
+}
+
+/// `obligation.held-check`: verify this node holds the returned version live
+/// from the named issuer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HeldCheckInput {
+    pub eep_id: String,
+    pub version: u32,
+    pub eep_record: String,
+    pub issuer_did: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HeldCheckOutput {
+    pub held: bool,
+}
+
+/// What a returned version becomes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReturnOutcome {
+    Close,
+    Reinstate,
+}
+
+/// `obligation.resolve-return`: sign version v+1 of a claimed return, or take
+/// the issuer's own card from the conversation after a restore.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResolveReturnInput {
+    pub agreement: String,
+    pub commitment_id: String,
+    pub outcome: ReturnOutcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found_card: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResolveReturnOutput {
+    pub envelope: String,
+}
+
 /// `intent.offered-currencies`: the currencies of this node's active
 /// offerings, and how many there are. One call decides both refusal codes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,6 +245,9 @@ pub struct EepListItem {
     pub face_value_minor: i64,
     pub expires_at_secs: u64,
     pub transferable: bool,
+    /// The latest version's cause kind (`issued`, `returned`, `reinstated`,
+    /// `split`, `split-part`).
+    pub cause: String,
     pub record_id: String,
     /// The revocation status stored with the row. Opening the wallet reads
     /// no anchor, so this never costs a network lookup.

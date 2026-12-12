@@ -23,8 +23,8 @@ use syneroym_roym_core::{
 
 use super::{FileCardResult, receipts::defer_or_refuse, refuse_card};
 use crate::app::{
-    AGREEMENTS, AgreementRow, CardRow, EEP_HISTORY, cards as app_cards, eep_issue, get_row,
-    progress_ops, put_bytes,
+    AGREEMENTS, AgreementRow, CardRow, EEP_HISTORY, cards as app_cards, eep_issue, eep_return,
+    get_row, progress_ops, put_bytes,
 };
 
 pub(super) async fn file_eep_card<H: AppHost>(
@@ -50,8 +50,9 @@ pub(super) async fn file_eep_card<H: AppHost>(
     if let Err(e) = eep::check_payload(&payload, &verified) {
         return refuse_card(host, row, e.code().to_string()).await;
     }
-    let Some((agreement, commitment_id)) = eep_issue::issued_cause(&payload) else {
-        return refuse_card(host, row, "not a version 1 issued in a deal").await;
+    let Some((cause, agreement, commitment_id)) = eep_issue::deal_cause(&payload) else {
+        return refuse_card(host, row, "not a version issued, returned or reinstated in a deal")
+            .await;
     };
     let Some(agr) = get_row::<AgreementRow, _>(host, AGREEMENTS, agreement).await? else {
         return defer_or_refuse(
@@ -70,13 +71,8 @@ pub(super) async fn file_eep_card<H: AppHost>(
     else {
         return refuse_card(host, row, "the card names no commitment of this agreement").await;
     };
-    let Some(facts) = eep_issue::issue_facts_for(&agr, commitment) else {
-        return refuse_card(host, row, "the commitment is not an eep-issue").await;
-    };
-    // Only the issuer signs a version. A card the other party signed about
-    // this agreement is evidence, but not the issuer's version.
-    if verified.issuer != facts.issuer_did {
-        return refuse_card(host, row, "the card is not signed by the issuer").await;
+    if let Err(reason) = right_kind_and_signer(cause, &agr, commitment, &verified) {
+        return refuse_card(host, row, reason).await;
     }
     if transaction::pair_state(agr.counterparty.as_ref(), agr.quote_author.as_ref())
         != PairState::Complete
@@ -97,12 +93,12 @@ pub(super) async fn file_eep_card<H: AppHost>(
     row.record_id = Some(verified.record_id.clone());
     put_bytes(host, EEP_HISTORY, &verified.record_id, envelope.as_bytes()).await?;
 
-    let holder =
-        row.direction == Direction::Incoming && eep_issue::owner_is_holder(&agr, commitment, owner);
+    let holder = row.direction == Direction::Incoming
+        && eep_issue::owner_is_holder_for(cause, &agr, commitment, owner);
     if holder {
         match receive(host, envelope).await {
-            // Keep the card as evidence; the holder's issue pass calls
-            // `receive` again and moves the commitment on success.
+            // Keep the card as evidence; the writer's pass calls `receive`
+            // again and moves the commitment on success.
             Err(SiblingError::Transport(_) | SiblingError::BadReply(_)) => {
                 app_cards::store_verified_card(host, &row).await?;
                 return Ok(filed());
@@ -110,8 +106,7 @@ pub(super) async fn file_eep_card<H: AppHost>(
             Err(SiblingError::Refused(_)) | Ok(false) => {
                 app_cards::store_verified_card(host, &row).await?;
                 if eep_issue::owner_is_writer(&agr, owner) {
-                    eep_issue::write_outcome(host, agreement, commitment_id, "refused", now)
-                        .await?;
+                    write_refused(host, cause, agreement, commitment_id, now).await?;
                 }
                 return Ok(filed());
             }
@@ -120,9 +115,71 @@ pub(super) async fn file_eep_card<H: AppHost>(
     }
     app_cards::store_verified_card(host, &row).await?;
     if eep_issue::owner_is_writer(&agr, owner) {
-        apply_issued(host, &agr, commitment, &verified, now).await;
+        apply_version(host, cause, &agr, commitment, &verified, now).await;
     }
     Ok(filed())
+}
+
+/// The commitment kind and the signer both follow the cause: an `issued`
+/// version comes from the commitment's giver, a return from its receiver.
+fn right_kind_and_signer(
+    cause: eep_issue::DealCause,
+    agr: &AgreementRow,
+    commitment: &Commitment,
+    verified: &VerifiedRecord,
+) -> Result<(), &'static str> {
+    match cause {
+        eep_issue::DealCause::Issued => {
+            let Some(facts) = eep_issue::issue_facts_for(agr, commitment) else {
+                return Err("the commitment is not an eep-issue");
+            };
+            if verified.issuer != facts.issuer_did {
+                return Err("the card is not signed by the issuer");
+            }
+        }
+        eep_issue::DealCause::Returned | eep_issue::DealCause::Reinstated => {
+            let Some(facts) = eep_issue::return_facts_for(agr, commitment) else {
+                return Err("the commitment is not an eep-return");
+            };
+            if verified.issuer != facts.issuer_did {
+                return Err("the card is not signed by the receiver");
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn write_refused<H: AppHost>(
+    host: &H,
+    cause: eep_issue::DealCause,
+    agreement: &str,
+    commitment_id: &str,
+    now: u64,
+) -> Result<(), String> {
+    match cause {
+        eep_issue::DealCause::Issued => {
+            eep_issue::write_outcome(host, agreement, commitment_id, "refused", now).await
+        }
+        eep_issue::DealCause::Returned | eep_issue::DealCause::Reinstated => {
+            eep_return::write_outcome(host, agreement, commitment_id, "refused", now).await
+        }
+    }
+}
+
+async fn apply_version<H: AppHost>(
+    host: &H,
+    cause: eep_issue::DealCause,
+    agr: &AgreementRow,
+    commitment: &Commitment,
+    verified: &VerifiedRecord,
+    now: u64,
+) {
+    match cause {
+        eep_issue::DealCause::Issued => apply_issued(host, agr, commitment, verified, now).await,
+        eep_issue::DealCause::Returned | eep_issue::DealCause::Reinstated => {
+            apply_return(host, agr, commitment, verified, now).await;
+        }
+    }
 }
 
 fn filed() -> FileCardResult {
@@ -170,6 +227,35 @@ async fn apply_issued<H: AppHost>(
         AgreementEvent::EepVersion {
             commitment_id: commitment.commitment_id.clone(),
             outcome: EepOutcome::Issued,
+            record_id: verified.record_id.clone(),
+        },
+        now,
+    )
+    .await;
+}
+
+/// A close or a reinstatement the writer files. The checked outcome moves the
+/// commitment; a final commitment keeps its state and the version as
+/// evidence.
+async fn apply_return<H: AppHost>(
+    host: &H,
+    agr: &AgreementRow,
+    commitment: &Commitment,
+    verified: &VerifiedRecord,
+    now: u64,
+) {
+    let Some(facts) = eep_issue::return_facts_for(agr, commitment) else {
+        return;
+    };
+    let Ok(outcome) = eep::check_return_version(verified, &facts) else {
+        return;
+    };
+    let _ = progress_ops::transition_at(
+        host,
+        &agr.quote_record_id,
+        AgreementEvent::EepVersion {
+            commitment_id: commitment.commitment_id.clone(),
+            outcome,
             record_id: verified.record_id.clone(),
         },
         now,

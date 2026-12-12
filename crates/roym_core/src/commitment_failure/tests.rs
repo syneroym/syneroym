@@ -62,6 +62,17 @@ fn the_reason_is_written_in_kebab_case() {
     let json = serde_json::to_value(sample()).unwrap();
     assert_eq!(json["reason"], "reservation-lost");
     assert_eq!(FailureReason::ReservationLost.as_str(), "reservation-lost");
+
+    let mut claimed = sample();
+    claimed.reason = FailureReason::EepClaimed;
+    let claimed_json = serde_json::to_value(&claimed).unwrap();
+    assert_eq!(claimed_json["reason"], "eep-claimed");
+    assert_eq!(FailureReason::EepClaimed.as_str(), "eep-claimed");
+
+    let env = sign(&claimed_json, "rec_quote_1", RECORD_COMMITMENT_FAILURE, None);
+    let verdict = verify_commitment_failure(&env, 1000);
+    assert!(verdict.verified, "{:?}", verdict.reason);
+    assert_eq!(verdict.payload.unwrap().reason, FailureReason::EepClaimed);
 }
 
 #[test]

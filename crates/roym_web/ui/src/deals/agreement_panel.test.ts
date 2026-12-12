@@ -479,4 +479,49 @@ describe("agreement panel", () => {
     const panel = host.querySelector(".agreement-panel-rec_agr_1");
     expect(panel).not.toBeNull();
   });
+
+  it("shows final EEP states and gives EEP commitments no action button", () => {
+    const view: AgreementView = {
+      ...baseView,
+      terms: {
+        ...baseView.terms,
+        commitments: [
+          {
+            commitment_id: "c1",
+            giver: "quote-author",
+            kind: "eep-issue",
+            resource_kind: "eep",
+            description: "Change EEP",
+            declared_value_minor: 500,
+          },
+          {
+            commitment_id: "c2",
+            giver: "counterparty",
+            kind: "eep-return",
+            resource_kind: "eep",
+            description: "EEP back",
+            declared_value_minor: 500,
+          },
+        ],
+      },
+      commitments: [
+        { commitment_id: "c1", state: "issued" },
+        { commitment_id: "c2", state: "promised" },
+      ],
+    };
+    const el = renderAgreementPanelView(
+      view,
+      "did:key:alice_author",
+      async () => {},
+      async () => {},
+    );
+    const c1 = el.querySelector(".agreement-commitment-c1");
+    expect(c1?.querySelector(".agreement-commitment-state")?.textContent).toBe("Issued");
+    expect(c1?.querySelector(".deal-action-delivered-button")).toBeNull();
+    expect(c1?.querySelector(".deal-action-received-button")).toBeNull();
+    const c2 = el.querySelector(".agreement-commitment-c2");
+    expect(c2?.querySelector(".agreement-commitment-state")?.textContent).toBe("Promised");
+    expect(c2?.querySelector(".deal-action-delivered-button")).toBeNull();
+    expect(c2?.querySelector(".deal-action-received-button")).toBeNull();
+  });
 });

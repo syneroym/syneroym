@@ -7,7 +7,7 @@ use crate::{
     deal::{
         Answers, Commitment, CommitmentKind, DealTerms, Details, DetailsExtra, ExtensionRef,
         LocalText, MAX_COMMITMENTS, MAX_DECLARED_VALUE_MINOR, ResourceKind, TextTranslation,
-        commitment_id,
+        commitment_id, counterparty_closes_at_once,
     },
     extension::{SCHEDULING_EXTENSION, SCHEDULING_SLOT_SCHEMA},
     intent,
@@ -463,4 +463,61 @@ fn quote_for_an_enquiry_and_for_a_want_give_equal_receipts() {
     let mut snap_want_matching = snap_want.clone();
     snap_want_matching.agreement = snap_enq.agreement.clone();
     assert_eq!(snap_enq, snap_want_matching);
+}
+
+fn sample_eep_return_commitment(id: &str, giver: DealRole, value: i64) -> Commitment {
+    Commitment {
+        commitment_id: id.to_string(),
+        giver,
+        resource_kind: ResourceKind::Eep,
+        kind: CommitmentKind::EepReturn,
+        extension: None,
+        after: Vec::new(),
+        description: sample_local_text("Return EEP"),
+        declared_value_minor: value,
+        details: None,
+        window: None,
+        location: None,
+        payee: None,
+        payment_methods: None,
+        tax_minor: None,
+        fees_minor: None,
+        eep: Some(json!({
+            "eep_id": "eep_1",
+            "version": 1,
+            "eep_record": "rec_1",
+            "face_value_minor": value,
+        })),
+    }
+}
+
+#[test]
+fn counterparty_closes_at_once_covers_the_cancel_cases() {
+    // One-way set-off: author returns counterparty's EEP and counterparty gives
+    // nothing else.
+    let one_way =
+        sample_deal_terms(vec![sample_eep_return_commitment("c1", DealRole::QuoteAuthor, 100)]);
+    assert!(counterparty_closes_at_once(&one_way));
+
+    // Two-way set-off: both sides give only an eep-return.
+    let two_way = sample_deal_terms(vec![
+        sample_eep_return_commitment("c1", DealRole::QuoteAuthor, 100),
+        sample_eep_return_commitment("c2", DealRole::Counterparty, 100),
+    ]);
+    assert!(counterparty_closes_at_once(&two_way));
+
+    // Non-empty G: counterparty also gives a fulfilment commitment.
+    let with_goods = sample_deal_terms(vec![
+        sample_eep_return_commitment("c1", DealRole::QuoteAuthor, 100),
+        sample_service_commitment("c2", DealRole::Counterparty, 100),
+    ]);
+    assert!(!counterparty_closes_at_once(&with_goods));
+
+    // Issuer is the writer: counterparty gives the eep-return and writer gives
+    // goods.
+    let writer_issuer = sample_deal_terms(vec![
+        sample_eep_return_commitment("c1", DealRole::Counterparty, 100),
+        sample_service_commitment("c2", DealRole::QuoteAuthor, 100),
+    ]);
+    assert!(!counterparty_closes_at_once(&writer_issuer));
 }

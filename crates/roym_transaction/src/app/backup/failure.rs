@@ -5,11 +5,15 @@ use std::fmt;
 
 use serde_json::Value;
 use syneroym_roym_core::{
-    commitment_failure::verify_commitment_failure, envelope::Response, transaction::DealRole,
+    commitment_failure::verify_commitment_failure, deal::SignedCommitment, envelope::Response,
+    transaction::DealRole,
 };
 
 use super::{
-    super::ledger::{FailureRow, LedgerKind, LedgerRow, confirmed_id, failure_id},
+    super::{
+        hooks::failure_rule_parts,
+        ledger::{FailureRow, LedgerKind, LedgerRow, confirmed_id, failure_id},
+    },
     ImportedQuote, QuotesByRecordId,
     sections::ValidatedLedgerRow,
 };
@@ -30,7 +34,7 @@ fn held_commitment<'a>(
     quotes: &'a QuotesByRecordId,
     agreement: &str,
     commitment_id: &str,
-) -> Result<(&'a ImportedQuote, DealRole), Response> {
+) -> Result<(&'a ImportedQuote, &'a SignedCommitment), Response> {
     let quote = quotes
         .get(agreement)
         .ok_or_else(|| invalid(id, format!("names unheld agreement '{agreement}'")))?;
@@ -41,7 +45,7 @@ fn held_commitment<'a>(
         .iter()
         .find(|c| c.commitment_id == commitment_id)
         .ok_or_else(|| invalid(id, format!("unknown commitment id '{commitment_id}'")))?;
-    Ok((quote, commitment.giver))
+    Ok((quote, commitment))
 }
 
 /// A `released:<agreement>` row, or the per-commitment
@@ -93,8 +97,9 @@ pub(super) fn validate_confirmed_entry(
 }
 
 /// A `failure:` row. The record verifies, it is the one the row says, and its
-/// issuer is the giver of that commitment of a quote in the same bundle.
-pub(super) fn validate_failure_entry(
+/// issuer is the hold owner of that commitment (`failure_rule`) of a quote in
+/// the same bundle.
+pub(crate) fn validate_failure_entry(
     id: &str,
     rest: &str,
     payload: Value,
@@ -111,7 +116,10 @@ pub(super) fn validate_failure_entry(
     {
         return Err(invalid(id, "row does not match its id"));
     }
-    let (quote, giver) = held_commitment(id, quotes, agreement, cid)?;
+    let (quote, commitment) = held_commitment(id, quotes, agreement, cid)?;
+    let (signer_role, expected_reason) =
+        failure_rule_parts(commitment.kind, commitment.giver, commitment.extension.as_ref())
+            .ok_or_else(|| invalid(id, "the commitment has no hold"))?;
     let verdict = verify_commitment_failure(&row.envelope, now);
     let Some(payload) = verdict.payload.as_ref().filter(|_| verdict.verified) else {
         return Err(invalid(id, format!("failure does not verify: {:?}", verdict.reason)));
@@ -126,12 +134,15 @@ pub(super) fn validate_failure_entry(
     if verdict.record_id.as_deref() != Some(row.record_id.as_str()) {
         return Err(invalid(id, "record id mismatch with envelope"));
     }
-    let expected = match giver {
+    let expected = match signer_role {
         DealRole::QuoteAuthor => &quote.quote_author_did,
         DealRole::Counterparty => &quote.payload.counterparty_did,
     };
     if verdict.issuer.as_deref() != Some(expected.as_str()) {
-        return Err(invalid(id, "issuer is not the giver of the commitment"));
+        return Err(invalid(id, "issuer is not the giver or holder of the commitment"));
+    }
+    if payload.reason != expected_reason {
+        return Err(invalid(id, "wrong failure reason for this commitment"));
     }
     Ok(ValidatedLedgerRow::Failure(row))
 }

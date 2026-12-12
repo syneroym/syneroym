@@ -9,10 +9,12 @@ use syneroym_app_host::{
 };
 use syneroym_roym_core::{
     clock,
-    deal::{DealTerms, SignedTerms, transition::track_end},
+    deal::{DealTerms, SignedTerms, transition::commitment_track_end},
     envelope::Response,
     lang::LangTag,
-    method::{self, DisclosedVerdict, DisclosedVerifyInput, ParamError, Reply},
+    method::{
+        self, DisclosedVerdict, DisclosedVerifyInput, ParamError, Reply, obligation::ReleaseWhy,
+    },
     paging,
     progress::{AgreementState, CancelReason, CommitmentProgress, FormedAs},
     record::{Envelope, RECORD_AGREEMENT_RECEIPT},
@@ -26,7 +28,7 @@ use syneroym_roym_core::{
 use super::{
     AGREEMENTS, AgreementRow, OutgoingCard, QUOTES, RecordPointerRow, SendState,
     default_list_limit_u64, disclosures, eep_issue, ensure_collections, extension_rules, get_row,
-    hooks::{self, ExtensionHooks},
+    hooks::{self, ExtensionHooks, HoldDeal},
     is_deal_ended, progress_ops, put_row, resolve_principal_and_owner, send_card_and_file,
 };
 
@@ -105,7 +107,11 @@ impl From<AgreementRow> for AgreementView {
         let pair = pair_state(r.counterparty.as_ref(), r.quote_author.as_ref());
         let formed_as = r.formed_as();
         let track_ends = if let Some(agreed_at) = r.agreed_at_secs {
-            r.terms.commitments.iter().map(|c| track_end(c.window.as_ref(), agreed_at)).collect()
+            r.terms
+                .commitments
+                .iter()
+                .map(|c| commitment_track_end(&r.terms, c, agreed_at))
+                .collect()
         } else {
             Vec::new()
         };
@@ -190,8 +196,15 @@ pub(crate) async fn accept_at<H: AppHost>(
 
     extension_rules::require_known_extensions_given_by(&row.terms, role)?;
 
-    reserve_counterparty_slots(host, &input.quote_record_id, &row.terms).await?;
-    Box::pin(eep_issue::require_can_issue(host, &row.terms, role)).await?;
+    Box::pin(eep_issue::require_eep_gates(
+        host,
+        &row.terms,
+        role,
+        &row.quote_author_did,
+        &row.counterparty_did,
+    ))
+    .await?;
+    reserve_counterparty_slots(host, &row).await?;
 
     let half = sign_agreement_receipt(
         host,
@@ -274,20 +287,20 @@ async fn check_quote_acceptance_eligibility<H: AppHost>(
 
 async fn reserve_counterparty_slots<H: AppHost>(
     host: &H,
-    quote_record_id: &str,
-    terms: &DealTerms,
+    row: &AgreementRow,
 ) -> Result<(), Response> {
     let hooks = ExtensionHooks;
+    let deal = HoldDeal::of(row);
     let reserved = hooks::reserve_each(
         host,
         &hooks,
-        quote_record_id,
-        hooks::reserved_by(terms, DealRole::Counterparty),
+        &deal,
+        hooks::reserved_by(&row.terms, DealRole::Counterparty),
     )
     .await;
     let Some(stop) = reserved.stopped else { return Ok(()) };
     // Nothing is signed, so nothing may stay held, after a fault too.
-    hooks::release_each(host, &hooks, quote_record_id, &reserved.held).await;
+    hooks::release_each(host, &hooks, &deal, &reserved.held, ReleaseWhy::DealEnded).await;
     match stop {
         hooks::Stop::Refused(reason) => Err(Response::invalid_params("reserve-failed")
             .with_data(serde_json::json!({ "reason": reason }))),

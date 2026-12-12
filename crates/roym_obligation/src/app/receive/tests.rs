@@ -5,13 +5,16 @@ use syneroym_app_host::types::revocations::{
     AnchorRevocations as WitAnchor, RevocationReason, RevokedKey,
 };
 use syneroym_roym_core::{
-    clock, method::obligation::ReceiveInput, record::Envelope, testing::TestHost,
+    clock, eep,
+    method::obligation::{HeldCheckInput, ReceiveInput},
+    record::Envelope,
+    testing::TestHost,
 };
 
 use crate::app::{
     receive,
     store::{AckRow, HELD, HeldRow, OutRow, held_key},
-    tests::{error_code, held_ids, issue_to, last_ack_state, person, stored_versions},
+    tests::{LIFE, error_code, held_ids, issue_to, last_ack_state, person, stored_versions},
 };
 
 fn rows_of(host: &TestHost) -> Vec<(String, Vec<u8>)> {
@@ -205,4 +208,91 @@ async fn a_version_whose_acknowledgement_already_exists_is_not_acknowledged_twic
         .unwrap();
     assert_eq!(first, second);
     assert_eq!(bob.signs(), 1);
+}
+
+#[tokio::test]
+async fn held_check_verifies_latest_live_version_record_and_issuer() {
+    let alice = person();
+    let bob = person();
+    let carol = person();
+    let now = clock::now_secs();
+    let card = issue_to(&alice, &bob.master_did).await.envelope;
+    receive::receive(&bob.host, receive_input(&card)).await.unwrap();
+
+    let env = Envelope::from_json(&card).unwrap();
+    let payload = eep::parse_payload(&env.payload).unwrap();
+    let rec_id = env.record_id().unwrap();
+
+    let good = HeldCheckInput {
+        eep_id: payload.eep_id.clone(),
+        version: 1,
+        eep_record: rec_id.clone(),
+        issuer_did: alice.master_did.clone(),
+    };
+    let before_queries = bob.host.queries().len();
+    assert!(receive::held_check(&bob.host, good.clone()).await.unwrap().held);
+    assert_eq!(bob.host.queries().len(), before_queries, "held_check uses get_row, not a query");
+
+    // Other record id -> eep-not-held.
+    let mut bad_rec = good.clone();
+    bad_rec.eep_record = "rec_other".to_string();
+    assert_eq!(
+        error_code(&receive::held_check(&bob.host, bad_rec).await.unwrap_err()),
+        "eep-not-held"
+    );
+
+    // Other issuer -> eep-terms-mismatch.
+    let mut bad_issuer = good.clone();
+    bad_issuer.issuer_did = carol.master_did.clone();
+    assert_eq!(
+        error_code(&receive::held_check(&bob.host, bad_issuer).await.unwrap_err()),
+        "eep-terms-mismatch"
+    );
+
+    // Expired -> eep-not-held.
+    assert_eq!(
+        error_code(
+            &receive::held_check_at(&bob.host, good.clone(), now + LIFE + 10).await.unwrap_err()
+        ),
+        "eep-not-held"
+    );
+
+    // Older version (when version 2 exists) -> eep-not-held.
+    bob.host.set_storage_row(
+        HELD,
+        &held_key(&payload.eep_id, 2),
+        &HeldRow {
+            envelope: card.clone(),
+            eep_id: payload.eep_id.clone(),
+            version: 2,
+            issuer_did: alice.master_did.clone(),
+            issuer_address: alice.address(),
+            status: "live".to_string(),
+            expires_at_secs: now + LIFE,
+            revocation: "unknown".to_string(),
+        },
+    );
+    assert_eq!(
+        error_code(&receive::held_check(&bob.host, good.clone()).await.unwrap_err()),
+        "eep-not-held"
+    );
+
+    // Latest version closed -> eep-not-held.
+    bob.host.set_storage_row(
+        HELD,
+        &held_key(&payload.eep_id, 2),
+        &HeldRow {
+            envelope: card,
+            eep_id: payload.eep_id,
+            version: 2,
+            issuer_did: alice.master_did.clone(),
+            issuer_address: alice.address(),
+            status: "closed".to_string(),
+            expires_at_secs: now + LIFE,
+            revocation: "unknown".to_string(),
+        },
+    );
+    let mut v2 = good;
+    v2.version = 2;
+    assert_eq!(error_code(&receive::held_check(&bob.host, v2).await.unwrap_err()), "eep-not-held");
 }

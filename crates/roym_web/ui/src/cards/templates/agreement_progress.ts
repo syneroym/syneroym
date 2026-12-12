@@ -82,6 +82,13 @@ const CONFLICT_SENTENCES = new Map<string, string>([
   ["quote-superseded", messageId("quote-superseded")],
   ["quote-expired", messageId("quote-expired")],
   ["progress-fork", messageId("progress-fork")],
+  ["eep-claimed", messageId("progress-conflict-eep-claimed")],
+  ["eep-expired", messageId("progress-conflict-eep-expired")],
+  ["eep-closed", messageId("progress-conflict-eep-closed")],
+  ["version-superseded", messageId("progress-conflict-version-superseded")],
+  ["eep-terms-mismatch", messageId("progress-conflict-eep-terms-mismatch")],
+  ["not-holder", messageId("progress-conflict-not-holder")],
+  ["eep-unknown", messageId("progress-conflict-eep-unknown")],
 ]);
 
 function trackSentence(track: string | undefined, claimed: string, acknowledged: string): string | undefined {

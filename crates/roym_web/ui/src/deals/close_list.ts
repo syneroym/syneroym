@@ -40,6 +40,9 @@ export interface CloseListItem {
 const FINAL_STATES = new Set([
   "fulfilled",
   "acknowledged",
+  "issued",
+  "closed",
+  "reinstated",
   "ended-unconfirmed",
   "failed",
   "cancelled",
@@ -75,6 +78,9 @@ export function closeList(
   const result: CloseListItem[] = [];
 
   for (const comm of view.terms?.commitments || []) {
+    // EEP commitments settle through `obligation`, never `agreement.close`.
+    if (comm.kind === "eep-issue" || comm.kind === "eep-return") continue;
+
     // Check if commitment belongs to requested side
     if (isGivingSide) {
       if (comm.giver !== myRole) continue;

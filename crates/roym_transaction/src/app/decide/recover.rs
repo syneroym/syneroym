@@ -6,6 +6,7 @@ use syneroym_roym_core::{
     method::{
         call_sibling,
         conversation::{ChangesInput, ChangesOutput},
+        obligation::ReleaseWhy,
     },
     paging,
     progress::{self as core_progress, AgreementState},
@@ -21,7 +22,7 @@ use super::{
 };
 use crate::app::{
     disclosures::{self, LoadQuoteError},
-    hooks::{self, ExtensionHooks, Reservations},
+    hooks::{self, ExtensionHooks, HoldDeal, Reservations},
 };
 
 pub(crate) async fn release_all_author_holds<H: AppHost, R: Reservations>(
@@ -29,8 +30,14 @@ pub(crate) async fn release_all_author_holds<H: AppHost, R: Reservations>(
     row: &AgreementRow,
     reservations: &R,
 ) {
-    hooks::release_own(host, reservations, &row.quote_record_id, &row.terms, DealRole::QuoteAuthor)
-        .await;
+    hooks::release_own(
+        host,
+        reservations,
+        &HoldDeal::of(row),
+        DealRole::QuoteAuthor,
+        ReleaseWhy::DealEnded,
+    )
+    .await;
 }
 
 pub(crate) async fn repeat_not_formed<H: AppHost, R: Reservations>(
@@ -178,7 +185,7 @@ pub(crate) async fn finish_deciding_row_with_reservations<H: AppHost, R: Reserva
     }
 
     if let Some(reason) =
-        hooks::confirm_each(host, &reservations, &row.quote_record_id, &reserved).await?
+        hooks::confirm_each(host, &reservations, &HoldDeal::of(&row), &reserved).await?
     {
         return handle_not_formed(host, &mut row, &reservations, &reserved, &reason, now).await;
     }

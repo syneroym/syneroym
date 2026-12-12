@@ -4,6 +4,7 @@ pub(crate) mod as_listed;
 pub(crate) mod cards;
 pub(crate) mod defaults;
 pub(crate) mod disclosures;
+pub(crate) mod eep;
 pub(crate) mod failure;
 pub(crate) mod header;
 pub(crate) mod reservations;
