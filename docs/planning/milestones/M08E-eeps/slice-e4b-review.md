@@ -262,3 +262,70 @@ I give a view only. The owner decides.
 *Fix:* Pick one code (I suggest `decline-cap`, because it says why), remove the question, and list it with the Hub sentences.
 
 *Status:* Fixed (957f4749)
+
+## Plan review round 2 — Claude Opus 5.5 (Claude Code), 2026-12-12
+
+Plan checked: [slice-e4b-implementation-plan.md](slice-e4b-implementation-plan.md) at `440058b6` (the fixes are in `957f4749`, written by Gemini 4 Hydrogen). Main checkout, branch `feat/m08e-e4b-wire-requests`; `git pull` said "Already up to date".
+
+**Summary:** all 18 round 1 items are fixed as described; none goes back to Open. The fixes add 1 major and 2 minor new items (P19 to P21). **3 open.**
+
+### Round 1 fixes, checked
+
+- **P1.** Fixed. Part 1 keeps `rate-limited` final for its key (T3, the backlog row, section 11 say so). S13 adds `CALL_RETRY_LATER_RPC_CODE`: `settle` releases it, `disposition_of` reads it as `Retry`, and T46 has a router test that the same key runs again. D-E4b-14 rule 4 now relies on it. Two details are left open; see P20.
+- **P2.** Fixed. D-E4b-2 gives the real shape of both builds (`-32603`, different text, no `error.data`), `wire_invoke_with` gets an `Err` arm, and T8 compares the code and the refusal code. Keeping the `error!` log level is a stated choice with a reason (the slot and junk limits bound the rate). The Deviations say the holder never sees the refusal code.
+- **P3.** Fixed. The decline's `create` writes `declrec:<decline record id>`, and `accept_acknowledgement` branches on `record_type` (D-E4b-5, T2 in the audit, T26). I checked that `AcknowledgedType::EepDecline` already exists (`eep.rs:620`) and that `ReceivedAckRow` carries `eep_id`, so the `ackin:` row works for both types.
+- **P4.** Fixed. `DeclineRow` has a `SendState`; `outbox` gets `poll:` entries; the drive polls them in the same `MAX_POLLED` budget; import rebuilds them; T18 covers a decline; "Requests to answer" shows the send state. The write order of `poll:` is in P21.
+- **P5.** Fixed. `restore:latest` in `settings` replaces the `eeps` scan, a missing key ends catch-up with no `eeps` read, and a refused unknown EEP counts as junk. T46 checks "no `eeps` scan".
+- **P6.** Fixed. `demand.get` answers `evidence` at any time; T36 and T38 assert the evidence; the levels stay in T5 and T19; the OB-68 and OB-70 rows name which test proves which part.
+- **P7.** Fixed. `quote_record_id` is in the input, stored in `answer.record_id`, linked from "My requests", and in the Deviations.
+- **P8.** Fixed. The demand arm runs both directions, the holder checks `counterparty_did == owner`, and T28 covers both.
+- **P9.** Fixed. `quote_ops/issue.rs:52` and `resolve_quote_sequence` are in the table, and the Hub revise path sends `demand` (D-E4b-11, T27, T42).
+- **P10.** Fixed. `QuoteDemandRef` has only `record_id`; `quote.set` opens `demand.conversation_address` itself; point 2.2-10 names the third-party case.
+- **P11.** Fixed. The host code is in `crates/sandbox_wasm` with a new `syneroym-mailbox-format` dependency; up to two anchors are read first into an in-memory source; the WIT comment says so.
+- **P12.** Fixed. `from_deposit` takes `witness_key_good` and returns `Option`; `evidence.verify` uses the `stored` time with the mailbox as witness; T13 has the `None` case.
+- **P13.** Fixed as asked: verification now runs before the EEP lookup and before catch-up, as the obligations doc says. But this order makes a stranger's call read anchors before any cheap check; see P19.
+- **P14.** Fixed. Countersigns are built only after a `compromised` failure; the decline and acknowledgement cases have a builder and T33 tests all three. `ack:<version record id>` matches `store::ack_key(&verified.record_id)` (`receive.rs:197`).
+- **P15.** Fixed. The mailbox option goes in `common/roym_mailbox.rs`; `roym.rs` is in the 7.4 table.
+- **P16.** Fixed. Q4 (b) now uses 902,276 and 4,903 bytes, and the recommendation says E4a used a per-slice base.
+- **P17.** Fixed. Section 8 extends the existing row.
+- **P18.** Fixed. One code, `decline-cap`, with no junk count, a Hub sentence and a test (T43).
+
+The owner answers are written under each question in section 2.1 and in the status line. They match round 1's record.
+
+### New findings
+
+#### P19 — major — The new step 3 reads anchors a stranger chooses before any cheap check
+
+*Where:* D-E4b-4 step 3 (the fix of P13), D-E4b-13 step 1 (`admit_request`).
+
+*Problem:* `records::verify_with_revocations` calls `revocations::load(host, masters, now)` before it checks any signature (`crates/roym_obligation/src/app/records.rs:28`), and `load` reads each master's anchor through the host (`crates/roym_core/src/revocations.rs:20`). Step 3 now runs that for the carried version and the demand (both masters) before the keyed `ver:` read of step 4. The only check before it is `issuer_did == me`, which the caller writes. The holder DID is the caller's choice too, and a fresh DID costs nothing, so the per-caller slot does not bound it. `take_junk` counts only after the work is done (`limits.rs:88`), so a full junk counter does not stop the reads either. Before the fix, the keyed `ver:` read came first, as the `acknowledge` path still does (`wire.rs:58`), so only a known EEP id led to anchor reads. This is the E0 R3 / E3 R2 kind of finding that section 7.3 says the plan avoids.
+
+*Failure case:* A stranger sends demands with an unsigned or badly signed "version" that names this issuer and a new random holder DID each time. Each call makes the issuer read a new anchor (a registry or DHT read with its timeout) before the call is refused as junk.
+
+*Fix:* Split step 3 in two. Step 3a: verify both signatures and the signer and shape rules with no revocation set (`record::verify_json` with `allowing_expired()` only, pure crypto), so a forged or mismatched pair is junk with no read. Step 4: the keyed `ver:` read, or catch-up for a candidate. Only then step 3b: verify again with `verify_with_revocations` (the anchors of this issuer and a holder the issuer knows, or of the catch-up candidate). The order still matches the doc, because the doc's "verifies both together" is the signature and signer check. Add a case to T20: a demand with a bad signature and an unknown holder DID reads no anchor (a `TestHost` counter on `revoked_keys`). Apply the same split in `admit_request`.
+
+*Status:* Open
+
+#### P20 — minor — The retry-later code is not fully designed for the WASM build or the mailbox path
+
+*Where:* D-E4b-2 "Part 1 vs part 2 for the call fence", S13.
+
+*Problem:* Two parts are left as choices for the implementer. (1) On the WASM path, `dispatch.rs:302` answers every guest `Err` with `-32603`, so a guest cannot choose a code today. The plan says "WASM dispatch maps a tagged error prefix or code", which is two different designs. (The native shim can already use `RpcError::Custom(code, …)`, `crates/rpc/src/lib.rs:75`.) (2) On the mailbox path, `answer_receipt` turns every `DeferredOutcome::Failed` into an unsigned `rejected(call_failed)` and acks it (`crates/router/src/mailbox_pull/message.rs:238`). So the message leaves the mailbox, and the retry can only happen by a direct call, which needs both nodes online. For an issuer that is mostly offline, that is the case the mailbox was meant to cover.
+
+*Failure case:* (1) The two builds answer `retry-later` with different codes, and only the native one retries. (2) An offline issuer collects a catch-up acknowledgement from its mailbox while its anchor is unreadable. The message is removed, and the holder's retries fail until both are online together.
+
+*Fix:* (1) Pick one rule: `dispatch.rs` parses the guest's error text as the JSON-RPC response that `handle_wire_invoke` wrote, and uses its `code` only when it is `CALL_RETRY_LATER_RPC_CODE`; every other guest error stays `-32603`. Add a WASM case to T46 or T8. (2) In `answer_receipt`, answer `Handled::NoAck` for that code, so the message stays in the mailbox and the next pull runs it again (the fence released it). Add a mailbox-pull test.
+
+*Status:* Open
+
+#### P21 — minor — `poll:` is written after the fence, so a fault can leave a sent decline that is never polled
+
+*Where:* D-E4b-9 "Drive", D-E4b-13 step 4, D-E4b-16.
+
+*Problem:* The drive writes the `sent:` marker, then `poll:<key>`, then deletes `pending:<key>`. If the run stops after `sent:` and before `poll:`, nothing points at the decline any more: `send_outbox` skips it (it has `sent:`), and only an import rebuilds `poll:`. E4a R10 and R11 were this kind of finding: an index row written after the row it points to. Also, D-E4b-13 step 4 leaves a choice open for the split answer: "`send: Vec<SendState>` or one `SendState` per `out:` row", while each `poll:` entry names one answer row and the split has two `out:` rows.
+
+*Failure case:* A crash or a host fault between the `sent:` write and the `poll:` write. The decline goes out, but its deposit proof is never copied (the gap P4 closed).
+
+*Fix:* Write `poll:<key>` before `sent:` (a `put`; a repeat is harmless), then `sent:`, then delete `pending:`. A `poll:` row whose call has no status yet is just polled again later. Or write `poll:` together with `pending:` at the start. For the split, pick one: one tracking row per `out:` row (for example `reqsend:<request>:<n>`), so each `poll:` entry names one `SendState`. Add the fault case to T15.
+
+*Status:* Open
