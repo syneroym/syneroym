@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    eep,
+    eep::{self, CommitmentEep},
     extension::{self, ExtensionCheck, Registry},
     intent,
     lang::{LangTag, TranslationError, check_text, check_translation_langs},
@@ -408,10 +408,10 @@ fn validate_eep_commitment(c: &Commitment) -> Result<(), DealError> {
         return Err(DealError::EepField);
     }
     match eep::parse_commitment_eep(c.kind, value).map_err(|_| DealError::EepField)? {
-        eep::CommitmentEep::Issue(terms) => {
+        CommitmentEep::Issue(terms) => {
             eep::check_issue_terms(&terms, c.declared_value_minor).map_err(|_| DealError::EepField)
         }
-        eep::CommitmentEep::Return(terms) => {
+        CommitmentEep::Return(terms) => {
             eep::check_return_terms(&terms, c.declared_value_minor)
                 .map_err(|_| DealError::EepField)?;
             Err(DealError::CommitmentKindNotSupported("eep-return".to_string()))

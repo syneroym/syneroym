@@ -8,6 +8,7 @@ use syneroym_app_host::types::proxy::ProxyError;
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     card,
+    conversation::Direction,
     deal::{
         Commitment, CommitmentKind, DealTerms, LocalText, ResourceKind, transition::CommitmentState,
     },
@@ -519,10 +520,10 @@ async fn store_own_card(host: &TestHost, envelope: &str, now: u64) {
     let outer = Envelope::from_json(envelope).expect("envelope");
     let payload = eep::parse_payload(&outer.payload).expect("eep payload");
     ensure_collections(host).await.expect("collections");
-    let row = crate::app::CardRow {
+    let row = CardRow {
         message_id: "msg_own_eep".to_string(),
         conversation: "conv_1".to_string(),
-        direction: syneroym_roym_core::conversation::Direction::Outgoing,
+        direction: Direction::Outgoing,
         sender_timestamp_ms: (now * 1000) as i64,
         card_type: RECORD_EEP.to_string(),
         version: 1,

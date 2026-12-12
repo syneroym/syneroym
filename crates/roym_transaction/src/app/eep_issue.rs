@@ -14,7 +14,7 @@ use syneroym_roym_core::{
         Commitment, CommitmentKind, DealTerms,
         transition::{CommitmentState, EepOutcome, is_final},
     },
-    eep::{self, CommitmentEep, EepIssueTerms, IssueFacts},
+    eep::{self, Cause, CommitmentEep, EepError, EepIssueTerms, EepPayload, IssueFacts},
     envelope::Response,
     method::{
         SiblingError, call_sibling,
@@ -349,9 +349,9 @@ pub(crate) fn verify_issue_version(
     envelope: &str,
     facts: &IssueFacts,
     now: u64,
-) -> Result<VerifiedRecord, eep::EepError> {
+) -> Result<VerifiedRecord, EepError> {
     let verified = record::verify_json(envelope, &VerifyOptions::new(now).allowing_expired())
-        .map_err(|e| eep::EepError::Malformed(e.to_string()))?;
+        .map_err(|e| EepError::Malformed(e.to_string()))?;
     eep::check_issued_version(&verified, facts)?;
     Ok(verified)
 }
@@ -516,9 +516,9 @@ pub(crate) fn owner_is_writer(row: &AgreementRow, owner: &str) -> bool {
 }
 
 /// The agreement of a card's `issued` cause.
-pub(crate) fn issued_cause(payload: &eep::EepPayload) -> Option<(&str, &str)> {
+pub(crate) fn issued_cause(payload: &EepPayload) -> Option<(&str, &str)> {
     match &payload.cause {
-        eep::Cause::Issued { agreement, commitment_id } => {
+        Cause::Issued { agreement, commitment_id } => {
             Some((agreement.as_str(), commitment_id.as_str()))
         }
         _ => None,

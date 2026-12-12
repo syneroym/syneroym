@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 use syneroym_roym_core::{
-    eep,
+    eep::{self, Origin},
     record::{Envelope, RECORD_EEP},
     transaction,
 };
@@ -201,7 +201,7 @@ async fn form_an_agreement_as_holder(
 fn peer_eep_version(quote_record_id: &str, at: u64) -> String {
     let eep_id = eep::eep_id(
         &peer_did(),
-        &eep::Origin::Issued { agreement: quote_record_id, commitment_id: "c1" },
+        &Origin::Issued { agreement: quote_record_id, commitment_id: "c1" },
     )
     .unwrap();
     let expires_at = at + 365 * 24 * 60 * 60;

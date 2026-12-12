@@ -7,7 +7,7 @@ use crate::{
         },
     },
     lang::LangTag,
-    progress::{AgreementEvent, AgreementState, CancelReason, FormedAs, TransitionError},
+    progress::{self, AgreementEvent, AgreementState, CancelReason, FormedAs, TransitionError},
     transaction::TimeWindow,
 };
 
@@ -310,7 +310,7 @@ fn sample_terms_two_commitments() -> DealTerms {
 #[test]
 fn progress_apply_closes_only_when_every_commitment_is_final() {
     let terms = sample_terms_two_commitments();
-    let snap0 = crate::progress::open(
+    let snap0 = progress::open(
         "agr_1".to_string(),
         "conv_1".to_string(),
         "did:key:cp".to_string(),
@@ -321,7 +321,7 @@ fn progress_apply_closes_only_when_every_commitment_is_final() {
     );
     assert_eq!(snap0.state, AgreementState::Agreed);
 
-    let snap1 = crate::progress::apply(
+    let snap1 = progress::apply(
         &snap0,
         &terms,
         1000,
@@ -335,7 +335,7 @@ fn progress_apply_closes_only_when_every_commitment_is_final() {
     .unwrap();
     assert_eq!(snap1.state, AgreementState::Agreed);
 
-    let snap2 = crate::progress::apply(
+    let snap2 = progress::apply(
         &snap1,
         &terms,
         1000,
@@ -395,7 +395,7 @@ fn progress_apply_closes_only_when_every_commitment_is_final() {
 #[test]
 fn a_failed_commitment_cancels_the_open_ones() {
     let terms = sample_terms_two_commitments();
-    let snap0 = crate::progress::open(
+    let snap0 = progress::open(
         "agr_1".to_string(),
         "conv_1".to_string(),
         "did:key:cp".to_string(),
@@ -407,7 +407,7 @@ fn a_failed_commitment_cancels_the_open_ones() {
     assert_eq!(snap0.commitments[0].state, CommitmentState::Promised);
     assert_eq!(snap0.commitments[1].state, CommitmentState::Promised);
 
-    let snap1 = crate::progress::apply(
+    let snap1 = progress::apply(
         &snap0,
         &terms,
         1000,
@@ -428,7 +428,7 @@ fn a_failed_commitment_cancels_the_open_ones() {
 #[test]
 fn cancel_needs_every_commitment_open() {
     let terms = sample_terms_two_commitments();
-    let snap0 = crate::progress::open(
+    let snap0 = progress::open(
         "agr_1".to_string(),
         "conv_1".to_string(),
         "did:key:cp".to_string(),
@@ -646,7 +646,7 @@ fn sample_terms_with_an_eep_issue() -> DealTerms {
 #[test]
 fn progress_applies_an_eep_version_and_closes_when_every_commitment_is_final() {
     let terms = sample_terms_with_an_eep_issue();
-    let snap0 = crate::progress::open(
+    let snap0 = progress::open(
         "agr_1".to_string(),
         "conv_1".to_string(),
         "did:key:cp".to_string(),
@@ -655,7 +655,7 @@ fn progress_applies_an_eep_version_and_closes_when_every_commitment_is_final() {
         FormedAs::Quote,
         None,
     );
-    let snap1 = crate::progress::apply(
+    let snap1 = progress::apply(
         &snap0,
         &terms,
         1000,
@@ -672,7 +672,7 @@ fn progress_applies_an_eep_version_and_closes_when_every_commitment_is_final() {
     // The currency commitment still holds the agreement open.
     assert_eq!(snap1.state, AgreementState::Agreed);
 
-    let snap2 = crate::progress::apply(
+    let snap2 = progress::apply(
         &snap1,
         &terms,
         1000,

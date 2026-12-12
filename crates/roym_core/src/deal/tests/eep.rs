@@ -1,25 +1,23 @@
 //! The `eep` commitment field and its validator rules.
 
-use serde_json::json;
+use serde_json::{Map, Value, json};
 
 use crate::{
     deal::{
-        Commitment, CommitmentKind, DealError, DealRole, DealTerms, LocalText, ResourceKind,
-        sd::SignedCommitment,
+        Commitment, CommitmentKind, DealError, DealRole, DealTerms, ExtensionRef, LocalText,
+        ResourceKind, sd::SignedCommitment,
     },
     eep::{MAX_EEP_LIFE_SECS, MIN_EEP_LIFE_SECS},
     lang::LangTag,
+    presentation::validate,
+    transaction::TimeWindow,
 };
 
 fn lang() -> LangTag {
     LangTag::parse("en").expect("a valid tag")
 }
 
-fn commitment(
-    kind: CommitmentKind,
-    resource_kind: ResourceKind,
-    eep: serde_json::Value,
-) -> Commitment {
+fn commitment(kind: CommitmentKind, resource_kind: ResourceKind, eep: Value) -> Commitment {
     Commitment {
         commitment_id: "c1".to_string(),
         giver: DealRole::QuoteAuthor,
@@ -54,11 +52,11 @@ fn terms(c: Commitment) -> DealTerms {
     }
 }
 
-fn issue_terms(value: serde_json::Value) -> Commitment {
+fn issue_terms(value: Value) -> Commitment {
     commitment(CommitmentKind::EepIssue, ResourceKind::Eep, value)
 }
 
-fn good_issue() -> serde_json::Value {
+fn good_issue() -> Value {
     json!({
         "face_value_minor": 20_000,
         "expires_in_secs": 365 * 24 * 60 * 60,
@@ -115,8 +113,7 @@ fn the_life_is_seven_days_to_five_years() {
 #[test]
 fn every_other_resource_field_stays_null() {
     let mut base = terms(issue_terms(good_issue()));
-    base.commitments[0].window =
-        Some(crate::transaction::TimeWindow { earliest_secs: 1_000, latest_secs: 2_000 });
+    base.commitments[0].window = Some(TimeWindow { earliest_secs: 1_000, latest_secs: 2_000 });
     assert_eq!(code_of(base.validate().unwrap_err()), "eep-field");
 
     let mut base = terms(issue_terms(good_issue()));
@@ -128,8 +125,7 @@ fn every_other_resource_field_stays_null() {
     assert!(base.validate().is_err());
 
     let mut base = terms(issue_terms(good_issue()));
-    base.commitments[0].extension =
-        Some(crate::deal::ExtensionRef { id: "scheduling".to_string(), version: 1 });
+    base.commitments[0].extension = Some(ExtensionRef { id: "scheduling".to_string(), version: 1 });
     assert!(terms_match_eep_field(&base));
 }
 
@@ -156,11 +152,7 @@ fn an_eep_issue_refuses_an_unknown_term_field() {
 
 #[test]
 fn an_old_kind_still_needs_a_null_eep_field() {
-    let mut c = commitment(
-        CommitmentKind::Fulfilment,
-        ResourceKind::GoodsOrService,
-        serde_json::Value::Null,
-    );
+    let mut c = commitment(CommitmentKind::Fulfilment, ResourceKind::GoodsOrService, Value::Null);
     c.eep = Some(json!({ "anything": true }));
     assert_eq!(code_of(terms(c).validate().unwrap_err()), "eep-field");
 }
@@ -198,11 +190,8 @@ fn signed(kind: CommitmentKind) -> SignedCommitment {
     }
 }
 
-fn shown(
-    eep: serde_json::Value,
-    declared: Option<i64>,
-) -> serde_json::Map<String, serde_json::Value> {
-    let mut map = serde_json::Map::new();
+fn shown(eep: Value, declared: Option<i64>) -> Map<String, Value> {
+    let mut map = Map::new();
     map.insert("eep".to_string(), eep);
     if let Some(value) = declared {
         map.insert("declared_value_minor".to_string(), json!(value));
@@ -212,16 +201,15 @@ fn shown(
 
 #[test]
 fn a_presentation_checks_the_shown_eep_terms() {
-    use crate::presentation::validate::validate_eep_field_partial;
-
     let c = signed(CommitmentKind::EepIssue);
-    validate_eep_field_partial(&shown(good_issue(), Some(20_000)), &c).expect("valid terms");
+    validate::validate_eep_field_partial(&shown(good_issue(), Some(20_000)), &c)
+        .expect("valid terms");
     assert!(
-        validate_eep_field_partial(&shown(good_issue(), Some(19_999)), &c).is_err(),
+        validate::validate_eep_field_partial(&shown(good_issue(), Some(19_999)), &c).is_err(),
         "a shown declared value must equal the face value"
     );
     assert!(
-        validate_eep_field_partial(
+        validate::validate_eep_field_partial(
             &shown(
                 json!({ "face_value_minor": 20_000, "expires_in_secs": 60, "transferable": true }),
                 None
@@ -232,18 +220,16 @@ fn a_presentation_checks_the_shown_eep_terms() {
         "the life rule holds with no declared value"
     );
     assert!(
-        validate_eep_field_partial(&shown(serde_json::Value::Null, None), &c).is_err(),
+        validate::validate_eep_field_partial(&shown(Value::Null, None), &c).is_err(),
         "an eep commitment needs its terms"
     );
 }
 
 #[test]
 fn a_presentation_refuses_eep_terms_on_an_old_kind() {
-    use crate::presentation::validate::validate_eep_field_partial;
-
     let mut c = signed(CommitmentKind::Fulfilment);
     c.resource_kind = ResourceKind::GoodsOrService;
-    assert!(validate_eep_field_partial(&shown(good_issue(), Some(20_000)), &c).is_err());
-    validate_eep_field_partial(&shown(serde_json::Value::Null, Some(20_000)), &c)
+    assert!(validate::validate_eep_field_partial(&shown(good_issue(), Some(20_000)), &c).is_err());
+    validate::validate_eep_field_partial(&shown(Value::Null, Some(20_000)), &c)
         .expect("a null field is right for an old kind");
 }

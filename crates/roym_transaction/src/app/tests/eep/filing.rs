@@ -8,7 +8,8 @@ use super::*;
 use crate::app::{
     EEP_HISTORY,
     agreement_ops::{self, AgreementAcceptInput},
-    backup, disclosures as app_disclosures, get_bytes,
+    backup::{self, sections},
+    disclosures as app_disclosures, get_bytes,
     tests::{accept, fixture_with_master},
 };
 
@@ -357,7 +358,7 @@ async fn an_import_accepts_an_eep_sent_row_and_verifies_the_card() {
     let mut agreements = HashMap::new();
     let row: AgreementRow = get_row(&f.host, AGREEMENTS, AGREEMENT).await.unwrap().unwrap();
     agreements.insert(AGREEMENT.to_string(), row);
-    let validated = backup::sections::validate_eep_issue_entry(
+    let validated = sections::validate_eep_issue_entry(
         &eep_issue::eep_sent_id(AGREEMENT, "c1"),
         &format!("{AGREEMENT}:c1"),
         serde_json::to_value(&ledger).unwrap(),
@@ -383,7 +384,7 @@ async fn an_import_accepts_an_eep_sent_row_and_verifies_the_card() {
             .unwrap()
             .expect("the eep history row");
         json!([{ "id": record_id, "payload": { "envelope": String::from_utf8(raw).unwrap() } }])
-            as serde_json::Value
+            as Value
     };
     let target = fixture_with_master(Arc::clone(&f.master));
     let mut imported = HashMap::new();

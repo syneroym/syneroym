@@ -11,6 +11,7 @@ living-docs-touched:
 demo:
   - crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts
   - crates/substrate/tests/e2e/demo/70-roym-shop.spec.ts
+  - crates/substrate/tests/e2e/demo/80-roym-eeps.spec.ts
   - none: the revocation change adds a new option on `roymctl identity revoke-key`; no screen or demo story changes.
   - none: no screen, command or working path a viewer can see changes (the mailbox signs a receipt that no screen shows).
 ---
@@ -164,7 +165,7 @@ These are overview criteria. Each module change document refines them into tests
 | VX-12 | Reputation shows which party failed which commitment, not only that a deal failed. | Through AG-7, AG-8. |
 | VX-55 | Each party can settle, in one action, every commitment of an agreement that it gives (a claim) or receives (a confirmation). Closing is optional. A commitment that nobody confirms ends `ended-unconfirmed` at the end of its track, and the agreement still counts as a recorded deal. Evidence shows that commitment as unconfirmed, not as failed. | Through AG-46. Service: `crates/roym_transaction/src/app/tests/close.rs`; Parity: `crates/roym_web/tests/dual_build_parity/statement.rs` (scenarios 271-273); Substrate: `crates/substrate/tests/roym_statement_e2e.rs`. |
 | **EEPs between two parties** | | |
-| VX-13 | A participant with no published offering cannot issue an EEP. | Service, on the issuer's node: `crates/roym_obligation/src/app/issue/tests.rs` (`can_issue_refuses_no_offering_then_another_currency_then_allows`); the signing refusal: `crates/roym_transaction/src/app/tests/eep.rs` (`quote_set_refuses_with_the_issue_code_and_signs_nothing`). |
+| VX-13 | A participant with no published offering cannot issue an EEP. | Service, on the issuer's node: `crates/roym_obligation/src/app/issue/tests.rs` (`can_issue_refuses_no_offering_then_another_currency_then_allows`); the signing refusal: `crates/roym_transaction/src/app/tests/eep/filing.rs` (`quote_set_refuses_with_the_issue_code_and_signs_nothing`). |
 | VX-14 | An EEP's face value is in a currency that appears in the issuer's own offerings, in integer minor units. | Service: `crates/roym_obligation/src/app/issue/tests.rs` (`an_offering_with_no_price_offers_no_currency`); unit: `crates/roym_core/src/deal/tests/eep.rs` (`the_face_value_is_one_to_ten_to_the_fifteen`). |
 | VX-15 | A holder who never talked to the issuer can send it a redemption demand through the obligation service, also when the issuer is offline and the demand waits in its mailbox. | |
 | VX-16 | A holder redeems an EEP at no more than the issuer's signed list price at that moment. A decline is recorded with the issuer's optional reason. | |

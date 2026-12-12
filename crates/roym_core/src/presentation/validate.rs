@@ -12,7 +12,7 @@ use crate::{
         MAX_TERMS_TEXT_LEN,
         sd::{PartialTerms, SignedCommitment, SignedTerms},
     },
-    eep,
+    eep::{self, CommitmentEep},
     extension::{self, PartialCheck},
     intent::{self, MAX_PAYMENT_METHOD_LEN},
     transaction::{AgreementReceiptPayload, QuoteLocation, RecordVerdict, TimeWindow},
@@ -234,11 +234,11 @@ pub(crate) fn validate_eep_field_partial(
         .map_err(|e| PresentationError::FieldInvalid(field.clone(), e))?;
     let declared = shown_declared_value(c_map);
     let checked = match terms {
-        eep::CommitmentEep::Issue(t) => match declared {
+        CommitmentEep::Issue(t) => match declared {
             Some(value) => eep::check_issue_terms(&t, value),
             None => eep::check_issue_terms_shape(&t),
         },
-        eep::CommitmentEep::Return(t) => match declared {
+        CommitmentEep::Return(t) => match declared {
             Some(value) => eep::check_return_terms(&t, value),
             None => eep::check_return_terms_shape(&t),
         },
