@@ -1,6 +1,19 @@
 //! The resolve pass closes, reinstates and takes the issuer's card.
 
+use syneroym_app_host::{
+    AppSigning,
+    types::signing::{Principal, RecordDraft as HostDraft},
+};
+use syneroym_roym_core::{
+    deal::transition::commitment_track_end,
+    record::RECORD_QUOTE,
+    transaction::{QUOTE_VERSION, derive_quote_id},
+};
+
 use super::*;
+use crate::app::{
+    QUOTE_HISTORY, disclosures, hooks, ledger, progress_ops, put_bytes, sync, tests::TestFixture,
+};
 
 #[tokio::test]
 async fn resolve_closes_after_the_fulfilment_and_writes_the_ledger_last() {
@@ -92,9 +105,16 @@ async fn an_ended_unconfirmed_writer_issuer_still_signs_and_writes_ended() {
     let now = f.host.now();
     let cp = Identity::generate().unwrap();
     let cp_did = substrate::derive_did_key(&cp.public_key());
-    let mut row = writer_issuer(&f, &cp, now);
-    row.commitments[0] = progress("r1", CommitmentState::EndedUnconfirmed, None);
+    let row = writer_issuer(&f, &cp, now);
     store_agreement(&f.host, &row, &f.master, now).await;
+
+    let tick = commitment_track_end(&row.terms, &row.terms.commitments[0], now) + 1;
+    progress_ops::tick_conversation_at(&f.host, "conv_1", tick).await.expect("tick");
+    let ticked: AgreementRow =
+        get_row(&f.host, AGREEMENTS, "rec_agreement_1").await.unwrap().unwrap();
+    assert_eq!(ticked.state, Some(AgreementState::Closed));
+    assert_eq!(r1_state(&f.host).await, CommitmentState::EndedUnconfirmed);
+
     let calls = install_resolve_return(
         &f.host,
         Arc::clone(&f.master),
@@ -102,16 +122,151 @@ async fn an_ended_unconfirmed_writer_issuer_still_signs_and_writes_ended() {
         &cp_did,
         "rec_agreement_1",
         "r1",
-        now,
+        tick,
     );
 
-    let later = now + 10 * 24 * 60 * 60;
-    eep_return::run(&f.host, "conv_1", &f.master_did, later).await;
+    eep_return::run(&f.host, "conv_1", &f.master_did, tick).await;
 
     assert_eq!(calls.lock().unwrap().len(), 1, "the version is still signed");
     assert_eq!(eep_cards(&f.host), 1);
     assert_eq!(r1_state(&f.host).await, CommitmentState::EndedUnconfirmed);
     assert_eq!(ledger_value(&f.host).await.as_deref(), Some("ended"));
+}
+
+async fn seed_quote_on_counterparty(
+    writer: &TestFixture,
+    cp_host: &TestHost,
+    cp_did: &str,
+    row: &mut AgreementRow,
+    now: u64,
+) {
+    let quote_id = derive_quote_id(&row.conversation, &writer.master_did, 1).expect("quote id");
+    let plain = PlainQuote {
+        quote_id: quote_id.clone(),
+        conversation: row.conversation.clone(),
+        sequence: 1,
+        answers: Answers::Enquiry { record_id: "rec_enq_1".to_string() },
+        counterparty_did: cp_did.to_string(),
+        terms: row.terms.clone(),
+    };
+    let (payload, disclosures) = conceal_quote(plain, 1);
+    let draft = HostDraft {
+        version: QUOTE_VERSION,
+        record_type: RECORD_QUOTE.to_string(),
+        subject: quote_id.clone(),
+        payload: serde_json::to_string(&payload).unwrap(),
+        expires_at_secs: Some(row.terms.quote_expires_at_secs),
+        supersedes: None,
+    };
+    let envelope = AppSigning::sign_record(
+        &writer.host,
+        draft,
+        Principal::Delegated(writer.cert_json.clone()),
+    )
+    .await
+    .expect("sign quote");
+    let rec_id = Envelope::from_json(&envelope).unwrap().record_id().unwrap();
+    row.quote_record_id = rec_id.clone();
+    row.quote_id = quote_id;
+    ensure_collections(cp_host).await.unwrap();
+    put_bytes(cp_host, QUOTE_HISTORY, &rec_id, envelope.as_bytes()).await.unwrap();
+    disclosures::store(cp_host, &rec_id, RECORD_QUOTE, &disclosures, now).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_ended_unconfirmed_counterparty_issuer_still_signs_after_filing_closed_snapshot() {
+    let writer = fixture();
+    let now = writer.host.now();
+    let cp = fixture();
+    let mut c1 = return_commitment(DealRole::QuoteAuthor, "eep_1");
+    c1.commitment_id = "c1".to_string();
+    let mut c2 = service_commitment(DealRole::Counterparty);
+    c2.commitment_id = "c2".to_string();
+    let mut row = agreement_row(
+        &writer.master_did,
+        &cp.master_did,
+        vec![c1, c2],
+        vec![
+            progress("c1", CommitmentState::Promised, None),
+            progress("c2", CommitmentState::Fulfilled, None),
+        ],
+        now,
+    );
+    seed_quote_on_counterparty(&writer, &cp.host, &cp.master_did, &mut row, now).await;
+    let agr_id = row.quote_record_id.clone();
+    store_agreement(&writer.host, &row, &writer.master, now).await;
+    store_agreement(&cp.host, &row, &writer.master, now).await;
+    put_row(
+        &cp.host,
+        LEDGER,
+        &ledger::confirmed_id(&agr_id, "c1"),
+        &LedgerRow {
+            kind: LedgerKind::Confirmed,
+            agreement: agr_id.clone(),
+            state: None,
+            quote_id: None,
+            commitment_id: Some("c1".to_string()),
+            reason: None,
+            half: None,
+            created_at_secs: now,
+        },
+    )
+    .await
+    .expect("confirmed row");
+
+    // The writer ticks the agreement past the eep-return's track end -> Closed.
+    let tick = commitment_track_end(&row.terms, &row.terms.commitments[0], now) + 1;
+    writer.host.set_now(tick);
+    progress_ops::tick_conversation_at(&writer.host, "conv_1", tick).await.expect("tick");
+    let snap: SnapshotRow = get_row(&writer.host, AGREEMENT_PROGRESS, &snapshot_id(&agr_id, 2))
+        .await
+        .unwrap()
+        .expect("closed snapshot");
+    assert_eq!(snap.snapshot.state, AgreementState::Closed);
+
+    // The counterparty comes online and files the writer's closed snapshot.
+    let body = card::card_body(RECORD_AGREEMENT_PROGRESS, 1, &snap.envelope, &[]).unwrap();
+    let msg = json!({
+        "id": "msg_snap_2",
+        "body": body,
+        "sender_timestamp_ms": (tick * 1000) as i64,
+        "direction": "incoming",
+    });
+    let filed = sync::file_incoming_card(&cp.host, &msg, "conv_1", tick, &cp.master_did)
+        .await
+        .expect("file snapshot");
+    assert!(filed.filed && !filed.refused, "{filed:?}");
+    let cp_agr: AgreementRow = get_row(&cp.host, AGREEMENTS, &agr_id).await.unwrap().unwrap();
+    assert_eq!(cp_agr.state, Some(AgreementState::Closed));
+    let cp_c1 = cp_agr.commitments.iter().find(|p| p.commitment_id == "c1").unwrap().state;
+    assert_eq!(cp_c1, CommitmentState::EndedUnconfirmed);
+
+    let calls = install_resolve_return(
+        &cp.host,
+        Arc::clone(&cp.master),
+        &cp.master_did,
+        &writer.master_did,
+        &agr_id,
+        "c1",
+        tick,
+    );
+
+    eep_return::run(&cp.host, "conv_1", &cp.master_did, tick).await;
+
+    assert_eq!(calls.lock().unwrap().len(), 1);
+    assert_eq!(calls.lock().unwrap()[0].0, ReturnOutcome::Close);
+    assert_eq!(eep_cards(&cp.host), 1);
+    let cp_agr_after: AgreementRow = get_row(&cp.host, AGREEMENTS, &agr_id).await.unwrap().unwrap();
+    let cp_c1_after =
+        cp_agr_after.commitments.iter().find(|p| p.commitment_id == "c1").unwrap().state;
+    assert_eq!(cp_c1_after, CommitmentState::EndedUnconfirmed);
+    let ledger: Option<LedgerRow> =
+        get_row(&cp.host, LEDGER, &eep_return::eep_resolved_id(&agr_id, "c1")).await.unwrap();
+    assert_eq!(ledger.and_then(|r| r.state).as_deref(), Some("ended"));
+    // The version ends the claim; no release_ended marker is written.
+    let released: Option<LedgerRow> =
+        get_row(&cp.host, LEDGER, &hooks::released_commitment_id(&agr_id, "c1")).await.unwrap();
+    assert!(released.is_none());
 }
 
 #[tokio::test]

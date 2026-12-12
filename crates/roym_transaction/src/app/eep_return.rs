@@ -63,7 +63,10 @@ pub(crate) async fn run<H: AppHost>(host: &H, conversation: &str, owner: &str, n
     else {
         return;
     };
-    for row in rows.iter().filter(|r| r.state == Some(AgreementState::Agreed)) {
+    for row in rows
+        .iter()
+        .filter(|r| matches!(r.state, Some(AgreementState::Agreed | AgreementState::Closed)))
+    {
         for target in targets(row, owner) {
             // Boxed: the resolve step's future is large, and the sync that
             // runs the pass is already deep.
@@ -135,6 +138,9 @@ async fn resolve_one<H: AppHost>(
             return resolve_ended_unconfirmed(host, target, now).await;
         }
         _ => {}
+    }
+    if target.agreement.state != Some(AgreementState::Agreed) {
+        return Ok(());
     }
     if target.issuer {
         resolve_issuer(host, target, now).await
