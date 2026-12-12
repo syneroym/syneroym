@@ -19,6 +19,23 @@ The plan and the slice order are in [task.md](task.md). This file records what i
 | E4c | Not started | — | — | — | — | — |
 | E5 | Not started | — | — | — | — | — |
 
+### E4a component sizes
+
+Release `wasm32-wasip2`, one `target/` folder, measured 2026-12-12. The "before" column is built at the branch's merge base (`main` at `db420bb1`, the merge of E3b). `obligation` gains `claim`, `claim-confirm`, `claim-release`, `held-check`, `resolve-return`, `open_claims` and `receive::receive` chain checks (+14.0% against its +15% limit); `transaction` gains `HoldDeal`, the claim hooks, the resolve pass and the return filing/backup arms (+1.9% against its +15% limit). Every other component stays unchanged (+0 bytes, under +40 KB).
+
+| Component | Before (bytes) | After (bytes) | Change (bytes) | Limit |
+| --- | --- | --- | --- | --- |
+| `catalog` | 1,639,546 | 1,639,546 | 0 | +40 KB |
+| `conversation` | 1,075,892 | 1,075,892 | 0 | +40 KB |
+| `directory` | 1,991,245 | 1,991,245 | 0 | +40 KB |
+| `obligation` | 902,276 | 1,028,961 | +126,685 | +15% (135,341) |
+| `profile` | 792,725 | 792,725 | 0 | +40 KB |
+| `scheduling` | 722,953 | 722,953 | 0 | +40 KB |
+| `transaction` | 3,124,172 | 3,182,393 | +58,221 | +15% (468,625) |
+| `web` | 317,182 | 317,182 | 0 | +40 KB |
+
+**Hub.** Main script 89,953 bytes (`gzip -9`, +1,918 from 88,035), Hindi catalog 23,358 (+391 from 22,967), wallet chunk 983 (+72 from 911). Both are inside the +5 KB and +1 KB limits.
+
 ### E1 component sizes
 
 Release `wasm32-wasip2`, one `target/` folder, measured 2026-12-08. The "before" column is built at the branch's merge base, `main` at `a762e06f`. E1 adds no record type, so every component keeps the +40 KB limit.
