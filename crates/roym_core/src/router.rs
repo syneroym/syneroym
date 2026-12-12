@@ -300,9 +300,16 @@ mod tests {
         // A Hub session must never reach a method whose only caller is
         // `transaction` or the wake: `issue` signs a binding EEP with no
         // person action.
-        for method in
-            ["obligation.issue", "obligation.receive", "obligation.can-issue", "obligation.drive"]
-        {
+        for method in [
+            "obligation.issue",
+            "obligation.receive",
+            "obligation.can-issue",
+            "obligation.claim",
+            "obligation.claim-confirm",
+            "obligation.claim-release",
+            "obligation.held-check",
+            "obligation.drive",
+        ] {
             assert_eq!(route(method), None, "{method} must not be routable");
             assert_eq!(method_auth(method), None, "{method} must not be routable");
         }

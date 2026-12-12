@@ -8,9 +8,11 @@ use syneroym_roym_core::{
     envelope::Response,
     method::{
         Reply,
-        obligation::{DeliverInput, ReceiveInput, ReceiveOutput, WireOk},
+        obligation::{
+            DeliverInput, HeldCheckInput, HeldCheckOutput, ReceiveInput, ReceiveOutput, WireOk,
+        },
     },
-    record, signing,
+    paging, record, signing,
 };
 
 use super::{
@@ -19,6 +21,48 @@ use super::{
     wire,
 };
 use crate::app::refused;
+
+/// `obligation.held-check`: checks that this node holds the named version
+/// live from the commitment's issuer.
+pub(crate) async fn held_check<H: AppHost>(
+    host: &H,
+    input: HeldCheckInput,
+) -> Reply<HeldCheckOutput> {
+    held_check_at(host, input, clock::now_secs()).await
+}
+
+pub(crate) async fn held_check_at<H: AppHost>(
+    host: &H,
+    input: HeldCheckInput,
+    now: u64,
+) -> Reply<HeldCheckOutput> {
+    store::ensure_held(host).await.map_err(Response::internal_error)?;
+    let prefix = format!("held:{}:", input.eep_id);
+    let rows = paging::filter_map(host, HELD, None, |row| {
+        if !row.id.starts_with(&prefix) {
+            return None;
+        }
+        serde_json::from_slice::<HeldRow>(&row.payload).ok()
+    })
+    .await
+    .map_err(Response::internal_error)?;
+    let Some(latest) = rows.into_iter().max_by_key(|row| row.version) else {
+        return Err(refused("eep-not-held"));
+    };
+    if latest.version != input.version || latest.status != "live" || now >= latest.expires_at_secs {
+        return Err(refused("eep-not-held"));
+    }
+    let env = record::Envelope::from_json(&latest.envelope)
+        .map_err(|e| Response::internal_error(e.to_string()))?;
+    let record_id = env.record_id().map_err(|e| Response::internal_error(e.to_string()))?;
+    if record_id != input.eep_record {
+        return Err(refused("eep-not-held"));
+    }
+    if latest.issuer_did != input.issuer_did {
+        return Err(refused("eep-terms-mismatch"));
+    }
+    Ok(HeldCheckOutput { held: true })
+}
 
 /// The holder's node stores a version from an `eep` card, signs one
 /// acknowledgement, and queues it to the issuer with "deposit first" and

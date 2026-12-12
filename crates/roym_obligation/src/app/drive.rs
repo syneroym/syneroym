@@ -1,5 +1,7 @@
 //! `obligation.drive`: one bounded pass over the outbox and the counters.
 
+use std::collections::HashSet;
+
 use syneroym_app_host::{
     AppDataLayer, AppHost, AppQueued,
     types::{
@@ -9,7 +11,7 @@ use syneroym_app_host::{
 };
 use syneroym_roym_core::{
     clock,
-    eep::EepAcknowledgementPayload,
+    eep::{CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS, EepAcknowledgementPayload},
     envelope::Response,
     method::{NoParams, Reply, obligation::DriveOutput},
     paging, record, services,
@@ -18,8 +20,8 @@ use syneroym_roym_core::{
 use super::{
     limits,
     store::{
-        self, AckRow, HELD, HeldRow, MailboxOfRow, OutRow, SentRow, held_key, mailbox_of_key,
-        sent_key,
+        self, AckRow, ClaimRow, EEPS, FreeRow, FreeWhy, HELD, HeldRow, MailboxOfRow, OutRow,
+        SentRow, free_key, held_key, mailbox_of_key, sent_key,
     },
 };
 
@@ -29,15 +31,19 @@ const MAX_SENT: usize = 50;
 const MAX_POLLED: usize = 50;
 /// The most counter rows it deletes in one run.
 const MAX_DELETED: usize = 500;
+/// The most lapsed unconfirmed claims it frees in one run.
+const MAX_LAPSED: usize = 100;
 
 pub(crate) async fn drive<H: AppHost>(host: &H, _: NoParams) -> Reply<DriveOutput> {
     let now = clock::now_secs();
+    store::ensure_eeps(host).await.map_err(Response::internal_error)?;
     store::ensure_held(host).await.map_err(Response::internal_error)?;
     let held = read_held(host).await?;
     let (sent, sent_more) = send_outbox(host, now, &held.out, &held.sent).await?;
     let (polled, polled_more) = poll_acks(host, now, &held.acks, &held.sent).await?;
     let deleted = limits::delete_old_counters(host, now, MAX_DELETED).await?;
-    Ok(DriveOutput { sent, polled, deleted, again: sent_more || polled_more })
+    let lapsed_more = lapse_claims(host, now).await?;
+    Ok(DriveOutput { sent, polled, deleted, again: sent_more || polled_more || lapsed_more })
 }
 
 /// The rows of `held` one run needs, read once and split by id prefix.
@@ -245,6 +251,59 @@ pub(crate) fn state_word(state: &QueuedState) -> String {
 #[must_use]
 pub(crate) fn is_final(state: &str) -> bool {
     matches!(state, "delivered" | "rejected" | "given-up" | "status-lost")
+}
+
+/// Frees unconfirmed claims whose quote expiry plus 30 days has passed.
+async fn lapse_claims<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
+    let rows = paging::filter_map(host, EEPS, None, |row| Some((row.id, row.payload)))
+        .await
+        .map_err(Response::internal_error)?;
+    let mut claims: Vec<(String, ClaimRow)> = Vec::new();
+    let mut freed = HashSet::new();
+    let mut confirmed = HashSet::new();
+    for (id, payload) in rows {
+        if let Some(suffix) = id.strip_prefix("claim:") {
+            if let Ok(row) = serde_json::from_slice::<ClaimRow>(&payload) {
+                claims.push((suffix.to_string(), row));
+            }
+        } else if let Some(suffix) = id.strip_prefix("free:") {
+            freed.insert(suffix.to_string());
+        } else if let Some(suffix) = id.strip_prefix("confirmed:") {
+            confirmed.insert(suffix.to_string());
+        }
+    }
+
+    let mut lapsed = 0usize;
+    let mut more = false;
+    for (suffix, claim_row) in claims {
+        if freed.contains(&suffix) || confirmed.contains(&suffix) {
+            continue;
+        }
+        if now < claim_row.quote_expires_at_secs.saturating_add(CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS)
+        {
+            continue;
+        }
+        let Some((eep_id, version, round)) = parse_claim_suffix(&suffix) else { continue };
+        if lapsed >= MAX_LAPSED {
+            more = true;
+            break;
+        }
+        let free = FreeRow { why: FreeWhy::Lapsed, at_secs: now };
+        let bytes = store::row_bytes(&free).map_err(Response::internal_error)?;
+        let _ = store::create_rows(host, EEPS, vec![(free_key(eep_id, version, round), bytes)])
+            .await
+            .map_err(Response::internal_error)?;
+        lapsed += 1;
+    }
+    Ok(more)
+}
+
+fn parse_claim_suffix(suffix: &str) -> Option<(&str, u32, u32)> {
+    let (rest, round_str) = suffix.rsplit_once(':')?;
+    let (eep_id, version_str) = rest.rsplit_once(':')?;
+    let version = version_str.parse::<u32>().ok()?;
+    let round = round_str.parse::<u32>().ok()?;
+    Some((eep_id, version, round))
 }
 
 #[cfg(test)]
