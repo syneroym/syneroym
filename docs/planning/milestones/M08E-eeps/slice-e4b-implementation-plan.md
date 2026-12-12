@@ -4,7 +4,7 @@
 this plan, and the project owner, who answers the questions in section 2.1. You
 do not have the planning conversation. This plan is meant to stand alone.*
 
-**Status: plan written 2026-12-12. Plan review round 1 done (18 items open,
+**Status: plan written 2026-12-12. Plan review round 1 closed (18 items fixed,
 [slice-e4b-review.md](slice-e4b-review.md)). The owner answered section 2.1 on
 2026-12-12 by accepting the reviewer's view of each question: Q1 (a), two PRs;
 Q2 (a), with the fixes of P11; Q3 (a) for part 1, and in E4b2 a reserved router
@@ -26,13 +26,13 @@ both on this base.
 
 **Change docs.** The prompt named two: roym-obligations and
 roym-value-exchange. task.md names the same two for E4b. No other change doc
-is involved. The service mailbox change doc gets no new row from E4b; if Q3 or
-Q7 is answered (a), the obligations doc records the router change in its
+is involved. The service mailbox change doc gets no new row from E4b; with Q3
+(a) and Q7 (a) answered, the obligations doc records the router changes in its
 Deviations, as E2b did.
 
 **Size and PRs.** task.md sizes E4b as L, and it is the largest slice of
-M08E. This plan recommends two PRs (section 2.1, Q1). The steps come in two
-parts in either case, in this order:
+M08E. Under Q1 (a), E4b is split into two PRs: E4b1 (part 1, steps S1 to S11)
+and E4b2 (part 2, steps S12 to S17), in that order:
 
 - **Part 1 — the demand** (steps S1 to S11). The four new record types, the
   refusal path a sender can read, the deposit proof check for records, the
@@ -189,6 +189,8 @@ part 2 reads only rows that part 1 or E3a store (versions, acknowledgements,
 `restore:` rows), and it reuses part 1's decline path. Two reviews of a
 coherent half each find more than one review of the whole.
 
+**Owner answer: (a), 2026-12-12.** Two PRs: E4b1 (part 1, steps S1 to S11) and E4b2 (part 2, steps S12 to S17).
+
 **Q2. Where does a deposit proof get checked?**
 
 Steps 2, 3, 4 and 7 of the check exist in `mailbox_format`
@@ -224,6 +226,8 @@ backlog row's "verify" half. (b) costs about the whole size budget of
 `obligation` (Q4) and a crate split. The cost of (a) is one more WIT
 function in both builds of the host and in `TestHost`, the same shape of work
 E1 and E2b did.
+
+**Owner answer: (a), 2026-12-12.** Use the host function in `crates/sandbox_wasm` (with `syneroym-mailbox-format`) and pre-read up to two anchors into an in-memory `RevocationSource` (P11).
 
 **Q3. How does a refused wire call reach its sender?**
 
@@ -265,22 +269,28 @@ the receiver's slot limit (`SEND_LIMIT` 30 an hour,
 send the demand again. (b) adds a router code and a rule for one rare case.
 It can come later with no format change.
 
+**Owner answer: (a), 2026-12-12.** Use (a) for part 1. In E4b2, add one reserved router RPC code (`CALL_RETRY_LATER_RPC_CODE`) that `CallDedupGuard::settle` releases (does not record) and `disposition_of` reads as `Retry`, mapped from `retry-later` and `rate-limited` (P1).
+
 **Q4. How is the size limit for `obligation` read?**
 
 task.md, section 1 says: "Each slice ... reports the size of every Roym
 component ... before and after ... A component with new record code may grow
-by at most 15%." The E4a code review read it as a total since E3a, and wrote
-that "E4b has under 5 KB left"
+by at most 15%." The E4a code review read its own +15% budget as a cumulative
+cap for the rest of M08E, and wrote that "E4b has under 5 KB left"
 ([slice-e4a-review.md:314](slice-e4a-review.md)).
 
 - (a) Per slice, as task.md says: the base is E4a's "after" (1,032,714
   bytes), so E4b1 may add 154,907 bytes, and E4b2 15% of E4b1's "after".
-- (b) A total since E3a's first measure (899,039 bytes): E4b has about 4,900
-  bytes, which no plan for E4b can meet.
+- (b) A total since E3b's "after" (902,276 bytes, the base E4a already used):
+  E4b has 135,341 − 130,438 = 4,903 bytes left, which no plan for E4b can
+  meet.
 
-**Recommendation: (a).** It is what task.md says, and the growth of each
-slice is still checked. Under (a) and Q2 (a), the expected growth is about
-+70 to +110 KB for part 1 and +50 to +80 KB for part 2 (section 7.4).
+**Recommendation: (a).** It is what task.md says, E4a already used a per-slice
+base (`902,276` to `1,032,714`), and the growth of each slice is still
+checked. Under (a) and Q2 (a), the expected growth is about +70 to +110 KB for
+part 1 and +50 to +80 KB for part 2 (section 7.4).
+
+**Owner answer: (a), 2026-12-12.** Per slice, with no extra ceiling.
 
 **Q5. Where does a holder start a demand?**
 
@@ -303,6 +313,8 @@ keeps no shop address (backlog row "A Redeem button on a held EEP",
 **Recommendation: (a).** It reuses the offering page, which already holds the
 verified envelope, the owner and the variant choice. It adds no record field.
 
+**Owner answer: (a), 2026-12-12.** Start a demand from the offering page.
+
 **Q6. The demo step.**
 
 task.md says story 80 grows with "Bob sends a demand while Alice is offline;
@@ -321,6 +333,8 @@ node.
 **Recommendation: (a).** The demo shows working paths to a viewer. A viewer
 cannot see "offline" in a browser story, and (b) adds harness work that no
 test needs. task.md's line changes; the E4b Deviations record it.
+
+**Owner answer: (a), 2026-12-12.** Both nodes stay online in demo story 80 (recorded in [task.md](task.md) section 6).
 
 **Q7. The probe that learns nothing about the receiver's mailbox.**
 
@@ -341,6 +355,8 @@ OB doc:1552). OB-69 asks for the no-mailbox warning on the demand screen too.
 test, and without it the warning that OB-69 asks for almost never shows
 between two online phones. The owner moved it to E4b on 2026-12-11.
 
+**Owner answer: (a), 2026-12-12.** Record the resolved mailbox fact on delivery in the probe.
+
 **Q8. The issuer's new obligation address after a restore.**
 
 A restore onto a new installation gives the issuer's services new addresses,
@@ -359,6 +375,8 @@ holdings request need the holder to reach the issuer.
 version per EEP for a case no M08E test can set up (the harness restores into
 the same installation). A stable address per person is the better fix, and it
 belongs with the identity work.
+
+**Owner answer: (a), 2026-12-12.** Keep the backlog row at TBD; E4b catch-up covers same-installation restores.
 
 ### 2.2 Points found while reading
 
@@ -421,7 +439,9 @@ belongs with the identity work.
     does not call `profile`. The Hub passes the address with `demand.send`, as
     the listing editor fills it
     ([load.ts:236](../../../../crates/roym_web/ui/src/listings/load.ts#L236)).
-    A wrong value only hurts the holder: the issuer's quote cannot reach it.
+    A wrong value only hurts the holder: the issuer's quote cannot reach it,
+    or can go to someone else if the holder names another address, which is
+    the holder's own choice.
 11. **`obligation` method count.** `contract.rs` asserts 22 methods and lists
     the unrouted ones
     ([contract.rs:71](../../../../crates/roym_web/tests/method_contract/contract.rs#L71)).
@@ -445,16 +465,22 @@ doc**, in a block "Different from the design (E4b)":
   (`syneroym:signing/deposit-proofs`), and the record parts run in
   `roym_core::eep::evidence`.
 - The answer to Q3: an error answer of a wire method reaches the sender as a
-  callee error, and the demand reads `call-failed`. A demand in `call-failed`
-  or `undeliverable` is not open (OB-47).
+  callee error, and the demand reads `call-failed`. The holder sees only "the
+  issuer's service answered with an error", never the issuer's refusal code
+  (`eep-unknown`, `decline-cap`, `rate-limited`). A demand in `call-failed`
+  or `undeliverable` is not open (OB-47). In E4b2, a reserved RPC code
+  (`CALL_RETRY_LATER_RPC_CODE`) lets `retry-later` and `rate-limited` bypass
+  the router's call fence and retry.
 - The answer to Q5 (the offering page starts a demand), Q6 (the demo) and Q7
   (the probe).
 - `check_ack` takes the acknowledged record's issuer from its envelope (point
   3).
-- `demand.answered` takes the quote's issuer too (D-E4b-6), so the holder's
-  node checks that the quote comes from the demand's issuer.
-- `quote.set` takes `demand_record_id` and `conversation_id` in place of
-  `enquiry_record_id` for a quote that answers a demand (D-E4b-6).
+- `demand.answered` takes `quote_record_id` and the quote's issuer too
+  (D-E4b-6), so `demand.get` links the quote and the holder's node checks that
+  the quote comes from the demand's issuer.
+- `quote.set` takes `demand: { record_id }` in place of `enquiry_record_id`
+  for a quote that answers a demand (D-E4b-6), and opens the conversation at
+  `demand.conversation_address` itself.
 - Counters have a kind (hour or day), and the cleanup uses each kind's bucket
   (point 1).
 - The issuer-side outbox has an `outbox` index collection (point 2).
@@ -497,9 +523,9 @@ no mailbox is already a row (VX doc and OB doc:1440).
 | OB-55 | one deposit proof check for every record type of the countersign table | `eep::evidence` | 1 |
 | OB-58 | one holdings answer per holder per hour | `obligation.holdings` | 2 |
 | OB-59 | one coded decline per demand; at most 5 per (EEP, version) per day | `obligation.demand` | 1 |
-| OB-68 | two-node: the issuer with no mailbox is offline past the attempt budget and back before `answer_by_secs`; and once not back | `roym_eep_demand_e2e.rs` | 1 |
+| OB-68 | two-node: the issuer with no mailbox is offline past the attempt budget and back before `answer_by_secs`; and once not back (evidence `never_through = true`; level `CouldNotReach` proven in T5 and T19) | `roym_eep_demand_e2e.rs`, `eep/requests/tests.rs`, `demand/tests/send.rs` | 1 |
 | OB-69 | the demand-screen warning | Hub, `demand.get` | 1 |
-| OB-70 | the issuer drops its mailbox; the proof still verifies; the levels | three-node; `no_answer_level` | 1 |
+| OB-70 | the issuer drops its mailbox; the proof still verifies; the levels (substrate proves stored proof, `expired` receipt and direct delivery; T5 and T19 prove the levels) | three-node; `no_answer_level`, `demand/tests/send.rs` | 1 |
 
 **Value exchange doc:**
 
@@ -532,21 +558,21 @@ Every wire or behaviour change. Everything not listed stays the same.
 | # | Change | Who sees it | Part |
 | --- | --- | --- | --- |
 | T1 | Four record types join `RECORD_TYPES` | every node that verifies records | 1 |
-| T2 | `check_ack` takes the acknowledged record's issuer from its envelope; it accepts an acknowledgement of an `eep-decline` | the issuer | 1 |
-| T3 | A wire method of `obligation` that answers an error answers it as a callee error (Q3). The sender's queued call ends `rejected { call_failed, unsigned }` (direct) or gets an unsigned `rejected(call_failed)` (mailbox), not `delivered`. This also covers `acknowledge` and `deliver` refusals. | the sender's outbox and status read | 1 |
+| T2 | `check_ack` takes the acknowledged record's issuer from its envelope; `obligation.acknowledge` branches on `record_type` and reads `declrec:<decline record id>` -> `decline:<demand record id>` to verify and store `ackin:` for an `eep-decline` | the issuer | 1 |
+| T3 | A wire method of `obligation` that answers an error answers it as a callee error (`-32603`, Q3). The sender's queued call ends `rejected { call_failed, unsigned }` (direct) or gets an unsigned `rejected(call_failed)` (mailbox), not `delivered`. In E4b1 this covers `acknowledge`, `deliver` and `demand` refusals (including `rate-limited`, which is final for that key until E4b2). | the sender's outbox and status read | 1 |
 | T4 | New host function `syneroym:signing/deposit-proofs.check` in both builds and `TestHost`; `obligation`'s world imports it | `obligation` | 1 |
 | T5 | `Countersign::from_deposit` in `signed_record` | `obligation` | 1 |
 | T6 | `obligation.demand` is built (it answered `not-built`) | the issuer | 1 |
 | T7 | New local methods: `demand.send`, `.get`, `.list`, `.decline`, `.answered`, `evidence.verify` | the Hub, `transaction` | 1 |
 | T8 | `obligation.deliver` also accepts an `eep-decline` that answers a demand this node sent, and acknowledges it | the holder | 1 |
-| T9 | The drive also sends issuer-side `out:` rows (through the `outbox` index) and polls demand rows | both | 1 |
+| T9 | The drive also sends issuer-side `out:` rows (through the `outbox` index) and polls demand and decline rows | both | 1 |
 | T10 | Counter rows have a kind; the day counter `decline:<eep_id>:<version>` exists | the issuer | 1 |
-| T11 | `Answers::Demand { record_id }` in `quote`; `quote.set` takes `demand_record_id` and `conversation_id`; filing a quote that answers a demand calls `obligation.demand.answered` and keeps its price answer | both | 1 |
+| T11 | `Answers::Demand { record_id }` in `quote`; `IssueQuote` takes `answers: Answers`; `quote.set` takes `demand: { record_id }` and opens `demand.conversation_address`; `file_quote_card` handles `Answers::Demand` in both directions (issuer marks `quoted`; holder checks `counterparty_did`, calls `obligation.demand.answered`, and keeps `price_check`) | both | 1 |
 | T12 | `records::verify_eep` passes stored acknowledgements as countersigns | both | 1 |
 | T13 | The probe of a tracked call records the resolved record's mailbox fact on delivery (Q7 (a)) | every tracked call's status | 1 |
 | T14 | Hub: "Redeem with <issuer>'s promise" on the offering page; the demand form; "Requests to answer" and "My requests" in the wallet; quote from a demand; decline with a reason; the price warning on the quote card; the "no answer" levels; the no-mailbox warning on the demand screen | end user | 1 |
 | T15 | Demo story 80 gets the demand steps | demo | 1 |
-| T16 | `obligation.split` and `obligation.holdings` are built; new local `split.request`, `holdings.request`, `eep.fork-proof` | both | 2 |
+| T16 | `obligation.split` and `obligation.holdings` are built; new local `split.request`, `holdings.request`, `eep.fork-proof`; router adds `CALL_RETRY_LATER_RPC_CODE` so `retry-later` and `rate-limited` release the call fence and retry | both | 2 |
 | T17 | `obligation.acknowledge`, `.demand` and `.split` run catch-up after a known restore before the `eep-unknown` and `not-holder` checks | the issuer | 2 |
 | T18 | `receive` and `deliver` compare the record id of a stored version, and record a fork | both | 2 |
 | T19 | Hub: "Ask to split", "Ask for my promises again", the fork warning, the split part words | end user | 2 |
@@ -702,20 +728,45 @@ It parses the request once, reads `method`, calls `f`, and when
 returns `Err(serde_json::to_string(&response))`. `obligation`'s
 `guest.rs` and `native.rs` call it with `api::WIRE_REACHABLE`.
 
+**Real wire error shape (P2).** On the WASM path, `execute_wasm_json_from_wire`
+turns a guest `Err(s)` into `anyhow!("component returned error: {}", val_to_json(err))`
+([conversions.rs:463](../../../../crates/sandbox_wasm/src/conversions.rs#L463)),
+and `dispatch.rs:299` answers JSON-RPC code `-32603` with that text, logs at
+`error!`, and counts `substrate.request.errors`. Keep `dispatch.rs:300`'s
+`error!` level unchanged in E4b1 (the 60/hr slot limit and 100/hr junk limit
+bound the log rate). The native shim answers `RpcError::InternalError(e)`,
+also `-32603` with the raw string
+([native.rs:46](../../../../crates/roym_obligation/src/native.rs#L46)). No
+structured `error.data` crosses the wire on either build, and the holder's
+status read records only `rejected { call_failed, unsigned }`.
+
+**Part 1 vs part 2 for the call fence (P1).** In part 1, `CallDedupGuard::settle`
+([call_dedup.rs:125](../../../../crates/router/src/call_dedup.rs#L125)) records
+every `ProxyError::Callee` as `FirstOutcome::CalleeError` under the
+idempotency key, so `rate-limited` is final for that key. In E4b2 (S13), add
+one reserved RPC code `CALL_RETRY_LATER_RPC_CODE` (in `syneroym-rpc`):
+`settle` releases the claim for it (as for `precedes_execution`),
+`disposition_of` ([proxy_outbox.rs:116](../../../../crates/router/src/proxy_outbox.rs#L116))
+reads it as `Retry`, and `handle_wire_invoke` maps `retry-later` and
+`rate-limited` to that code (native shim returns a dedicated `RpcError` or
+mapped code; WASM dispatch maps a tagged error prefix or code).
+
 **S0 check before writing code.** Find what code the wasm sandbox and the
 native host give the `Err` arm of `invoke` on the wire (grep the export call
 in `crates/sandbox_wasm/src` and `crates/app_host_native/src`). It must be a
 `ProxyError::Callee` that `disposition_of` reads as `Terminal`. If it is a
 code that `disposition_of` reads as `Retry` (for example "service not
-found"), stop and tell the owner: Q3 then needs (b).
+found"), stop and tell the owner: Q3 then needs (b). *(Checked in review
+round 1: both answer `-32603`, which `disposition_of` reads as `Terminal`.)*
 
 Tests: a unit test of `handle_wire_invoke` (a wire method's error is `Err`,
-a local method's error is `Ok`, a wire success is `Ok`); the parity scenario
-`both_builds_refuse_the_same_off_node_calls`
+a local method's error is `Ok`, a wire success is `Ok`); `wire_invoke_with` in
+[fixtures.rs:542](../../../../crates/roym_web/tests/dual_build_parity/fixtures.rs#L542)
+gets an `Err` arm instead of `.expect`; `both_builds_refuse_the_same_off_node_calls`
 ([obligation.rs:163](../../../../crates/roym_web/tests/dual_build_parity/obligation.rs#L163))
-changes its expectation for wire methods; one router-level test in the
-three-node file: a demand for an unknown EEP ends `rejected(call_failed)` on
-the holder.
+compares `-32603` and the refusal code parsed from the message (normalizing the
+WASM wrapper text); one router-level test in the three-node file: a demand for
+an unknown EEP ends `rejected(call_failed)` on the holder.
 
 ### D-E4b-3. The demand on the holder's node
 
@@ -824,9 +875,13 @@ holds this, with a table test.
 the derived state, the EEP id and version, the offering title (read from the
 kept envelope on the holder side; the issuer side reads it from
 `catalog.intent.get`, or shows the id when the intent is gone), `answer_by_secs`,
-and, on the holder side, `level` (D-E4b-7) once `unanswered`, and
-`issuer_mailbox` (`mailbox_of:<issuer>`). `get { record_id }` adds the
-envelopes, the proofs and the decline.
+on the holder side `evidence` (`DemandEvidence` booleans) at any time, `level`
+(D-E4b-7) once `unanswered`, and `issuer_mailbox` (`mailbox_of:<issuer>`),
+and on the issuer side `decline_send_state` (`DeclineRow.send.state`) when
+declined. `get { record_id }` adds the envelopes, the proofs, the decline
+(on holder side, checked with OB-49's `ack:` countersign when the issuer key
+was revoked as `compromised`), and the decline's `send` state on the issuer
+side.
 
 ### D-E4b-4. The demand on the issuer's node
 
@@ -843,20 +898,27 @@ its answer:
 2. **Repeat.** If `dmd:<demand record_id>` exists, answer `{}`. If
    `decline:<demand record_id>` exists, answer `{}` (the decline is already
    queued).
-3. **Known EEP.** Read `ver:<eep_id>:<n>` rows for this EEP (the `eeps`
-   index on `eep_id`). None: in part 2, catch-up runs here (D-E4b-14); in
-   part 1, **junk** `eep-unknown`.
-4. **Verify both** with `records::verify_with_revocations` (both masters).
-   The carried version must be byte-equal to the stored
-   `ver:<eep_id>:<version>` envelope when that row exists. The demand's
-   signer must equal the carried version's `holder_did`, and the demand's
-   `eep_record` its record id, and `issuer_did` this node's person. Run
-   `check_demand`. Any failure: **junk** `not-holder` (signer mismatch) or
-   `eep-invalid` (the rest). This is where OB-42's "signed by someone who is
-   not the holder" lands.
-5. **Reached time.** `reached_at = admit::delivery(host).await
-   .map_or(now, |d| d.stored_at_secs)`
-   ([admit.rs:74](../../../../crates/roym_core/src/admit.rs#L74)).
+3. **Verify both** (no `eeps` version read yet, P13). Check `issuer_did == me`
+   first (cheap before anchor reads). Verify both envelopes with
+   `records::verify_with_revocations` (both masters; for the carried version,
+   use lazy countersigns only on `compromised` failure, D-E4b-8). Check that
+   the carried version's `issuer_did` is this node's person, the demand's
+   `eep_record` equals the carried version's record id, `eep_id` and
+   `version` match, the demand's signer equals the carried version's
+   `holder_did`, and `check_demand` passes. Any failure: **junk**
+   `not-holder` (signer mismatch) or `eep-invalid` (the rest). This refuses
+   a demand signed by someone who is not the carried version's holder before
+   catch-up runs (OB doc:450).
+4. **Known EEP.** Read `ver:<eep_id>:<n>` rows for this EEP (the `eeps`
+   index on `eep_id`). None: in part 2, catch-up runs here (D-E4b-14; if
+   catch-up refuses an unknown EEP, count `take_junk` and answer
+   `eep-unknown`); in part 1, **junk** `eep-unknown`.
+5. **Compare stored version and `reached_at`.** When `ver:<eep_id>:<version>`
+   exists, the carried version must be byte-equal to the stored envelope
+   (else **junk** `eep-invalid`). In part 2, if `version` is newer than the
+   latest stored, run catch-up before step 6's `version-unknown` check. Then
+   read `reached_at = admit::delivery(host).await.map_or(now, |d|
+   d.stored_at_secs)` ([admit.rs:74](../../../../crates/roym_core/src/admit.rs#L74)).
 6. **Coded checks**, in the order of OB doc:454 to 464 after the two error-only
    rows:
    - `version-unknown`: the demand names a version newer than the latest
@@ -874,8 +936,8 @@ its answer:
 
    A failed coded check goes to the **coded decline path**: take the day
    counter `decline:<eep_id>:<version>` (limit 5, D-E4b-10). Full: **error
-   only** `decline-cap` (counted as junk? No: it is a known holder of a known
-   version; answer `rate-limited` without a junk count). Else sign an
+   only** `decline-cap`, without a junk count (it is a known holder of a known
+   version). Else sign an
    `eep-decline { answers: demand record_id, code, reason: None }` and store
    it (D-E4b-5). Answer `{}`.
 7. **Open demand.** If an issuer demand row for this `(eep_id, version)` is
@@ -923,13 +985,28 @@ demand_payload, code: Option<DeclineCode>, reason: Option<LocalText>)`:
 2. Sign the decline (no envelope expiry).
 3. Write the `outbox` index entry `pending:<key>` (D-E4b-9), then one
    `create` in `eeps`: `decline:<demand record_id>` (`DeclineRow { envelope,
-   coded: bool, answer_by_secs }`) and `out:<key>` (`OutRow { target:
+   coded: bool, answer_by_secs, #[serde(flatten)] send: SendState }`,
+   initial `send.state = "sent"`), `declrec:<decline record id>` →
+   `{ demand_record_id }` (so `obligation.acknowledge` finds the decline by
+   its own record id, P3), and `out:<key>` (`OutRow { target:
    demand.reply_to, method: "obligation.deliver", request: { answers:
    demand record_id, records: [decline] }, retry_until_secs: now + 30 days,
    deposit_first: true }`). The key is the demand's record id plus
    `:decline` (the `deliver` idempotency rule, OB doc:1059).
 4. A person's decline also writes the demand row's state `declined` (a
    `put` of `dmd:`), after the create.
+
+`drive.rs` polls `DeclineRow`s via `outbox`'s `poll:` entries in the same
+`MAX_POLLED` budget as acks and demands, copying proofs and updating
+`send.state` and `final_read` (without writing `mailbox_of:` in `held`, P4).
+
+**Issuer `acknowledge` handler (`wire.rs:52`, P3).** `accept_acknowledgement`
+branches on `payload.record_type`: for `AcknowledgedType::Eep` it reads
+`ver:<eep_id>:<version>` as today; for `AcknowledgedType::EepDecline` it
+reads `declrec:<acknowledges>` then `decline:<demand record id>` in `eeps`
+(missing -> junk `eep-unknown`), verifies the stored decline
+(`record::verify` allowing expired), runs `check_ack(&ack, &stored_decline)`,
+and stores `ackin:<ack record id>` in `eeps`.
 
 `demand.decline { record_id, reason }` (routed) calls it with `code: None`.
 It refuses a demand that is not `received` (`demand-answered`), and one past
@@ -960,6 +1037,8 @@ accepts it with the `rec_` rule. Every match on `Answers` handles it:
 | Place | Today | With `Demand` |
 | --- | --- | --- |
 | `transaction.rs:325` (`validate`) | `Want` refused | `Demand` checked like `Enquiry` |
+| `quote_ops/issue.rs:52` (`IssueQuote`) | takes `enquiry_record_id`, builds `Answers::Enquiry` | takes `answers: Answers` |
+| `quote_ops.rs:360` (`resolve_quote_sequence`) | checks `prior.request_record_id` against `enquiry_record_id` | checks against `enquiry_record_id` or `demand.record_id` |
 | `quote_ops.rs:489` (`build_quote_pointer`) | `Enquiry` → `request_record_id` | `Demand` → `request_record_id` too |
 | `quote_ops.rs:650` (`store_received_quote`) | same | same |
 | `backup.rs:426` | `Enquiry` → `Some` | `Demand` → `Some` |
@@ -980,29 +1059,38 @@ pub struct QuoteSetInput {
     pub demand: Option<QuoteDemandRef>,
     ...
 }
-pub struct QuoteDemandRef { pub record_id: String, pub conversation_id: String }
+pub struct QuoteDemandRef { pub record_id: String }
 ```
 
 Exactly one of the two is set (else `-32602 answers-missing`). For a demand,
 `set_at` calls `obligation.demand.get { record_id }` on its sibling instead
 of `load_verified_enquiry`. The demand must be a `received` (or
-`unanswered`) issuer row. The counterparty is the demand's holder; the
-conversation is `conversation_id`, and its peer must be the holder
-(`conversation` already answers the peer of a conversation id; read it the
-way `load_verified_enquiry` reads `req_payload.conversation`). Then the
-normal path: sequence, `require_eep_gates`, `issue_quote` with
-`answers: Answers::Demand`. After the quote is stored and sent, call
-`obligation.demand.answered { demand, issuer_did: me, intent_id, currency,
-issuer_given }` and ignore its price answer (the issuer's always
-`not-checked`). A transport fault there is retried by the next `quote.set`
-repeat or the next sync (the issuer's demand row stays `received` until
-then; the quote is the evidence).
+`unanswered`) issuer row. The counterparty is the demand's holder; `quote.set`
+calls `conversation.open { address: demand.conversation_address }` on the
+`conversation` sibling itself and uses the `conversation_id` it answers (P10).
+Then the normal path: sequence, `require_eep_gates`, `issue_quote` with
+`answers: Answers::Demand { record_id }`. After the quote is stored and sent,
+call `obligation.demand.answered { demand, quote_record_id, issuer_did: me,
+intent_id, currency, issuer_given }` and ignore its price answer (the
+issuer's always `not-checked`). A transport fault there is retried by the
+next `quote.set` repeat or the next outgoing card sync (the issuer's demand
+row stays `received` until then; the quote is the evidence).
 
-**Filing on the holder.** `cards.rs` gets a demand arm in a new file
-`sync/cards/demand.rs`, so the arm in `cards.rs` stays one call: call
-`obligation.demand.answered { demand, issuer_did: quote envelope issuer,
-intent_id: terms.intent_id, currency: terms.currency, issuer_given }`. A
-refusal (`demand-unknown`, `not-issuer`) refuses the card. A transport fault
+**Filing a demand quote card (`sync/cards/demand.rs`, P8).** `cards.rs` gets
+a demand arm in a new file `sync/cards/demand.rs`, so the arm in `cards.rs`
+stays one call. It runs for both directions:
+
+- **Outgoing (the issuer):** calls `obligation.demand.answered { demand,
+  quote_record_id: rid, issuer_did: owner, intent_id: terms.intent_id,
+  currency: terms.currency, issuer_given }`, which marks the issuer's demand
+  row `quoted` (this is the retry path if `quote.set`'s call faulted).
+- **Incoming (the holder):** checks `payload.counterparty_did == owner`
+  (replacing the enquiry check `req_v.issuer == payload.counterparty_did`),
+  then calls `obligation.demand.answered { demand, quote_record_id: rid,
+  issuer_did: quote envelope issuer, intent_id: terms.intent_id, currency:
+  terms.currency, issuer_given }`.
+
+A refusal (`demand-unknown`, `not-issuer`) refuses the card. A transport fault
 defers it with `receipts::defer_or_refuse` (E3 R30). Success stores the quote
 as today, with the answer kept on the quote row:
 
@@ -1013,14 +1101,14 @@ pub price_check: Option<PriceCheck>,
 
 and the Hub reads it from the quote view.
 
-**`demand.answered`** (local, unrouted). Input `{ demand, issuer_did,
-intent_id, currency, issuer_given: [{ kind, declared_value_minor }] }`.
+**`demand.answered`** (local, unrouted). Input `{ demand, quote_record_id,
+issuer_did, intent_id, currency, issuer_given: [{ kind, declared_value_minor }] }`.
 
 - On the holder: the demand row must exist and name `issuer_did`
-  (`not-issuer` else). Write `answer = { kind: "quote", record_id: demand,
-  at_secs: now }` (keep the first one), run `requests::price_check(intent
-  payload from the kept envelope, variant_id, demand intent_id, input)`, store
-  it on the row, answer it.
+  (`not-issuer` else). Write `answer = { kind: "quote", record_id:
+  quote_record_id, at_secs: now }` (keep the first one, P7), run
+  `requests::price_check(intent payload from the kept envelope, variant_id,
+  demand intent_id, input)`, store it on the row, answer it.
 - On the issuer: the issuer row's state becomes `quoted`; answer
   `not-checked`.
 
@@ -1101,9 +1189,10 @@ interface deposit-proofs {
         sender-key-status: key-status,
         final-receipt: option<checked-final>,
     }
-    /// Checks one deposit proof with no network but the revocation reader:
-    /// the receiver record's signature, then `DepositProof::check` for the
-    /// interface given and method `invoke`. The error is a short code.
+    /// Checks one deposit proof with no network beyond up to two anchor reads
+    /// through the revocation reader: the receiver record's signature, then
+    /// `DepositProof::check` for the interface given and method `invoke`.
+    /// The error is a short code.
     check: func(proof: string, interface-name: string) -> result<checked-deposit, string>;
 }
 ```
@@ -1112,20 +1201,25 @@ Run `wasm-tools component wit` on the package before writing Rust (E2b P1).
 `obligation`'s world imports `syneroym:signing/deposit-proofs@0.1.0`, beside
 `revocations` ([world.wit:18](../../../../crates/roym_obligation/wit/world.wit#L18)).
 
-**Host (both builds).** One shared function in a host-side crate that
-already links `syneroym-core` and `mailbox_format` (the sandbox's signing
-capability, where `revocations` is served; the native host calls the same
-function):
+**Host (both builds, P11).** One shared function in `crates/sandbox_wasm`,
+beside `capabilities_revocations.rs` (add `syneroym-mailbox-format` to
+`crates/sandbox_wasm/Cargo.toml`; its crypto is already in the tree through
+`syneroym-core`). `crates/app_host_native` calls the same `HostState`
+helper, as it does for `revocations`:
 
 1. Parse `DepositProof`; parse `receiver_record` as `SignedEndpointInfo`;
    `verify_signature()` (not `verify()`: the record may have expired since);
    `signed_at_secs = timestamp_micros / 1_000_000`.
 2. `info.service_id` is `proof.destination`, and `info.mailbox` is `Some`.
    Else `no-mailbox-record`.
-3. `proof.check(ReceiverMailbox { destination, mailbox, key, signed_at_secs,
-   not_after_secs: info.not_after }, ExpectedCall { interface, method:
-   "invoke" }, &revocations, now)`.
-4. Read the request: `extract_request_param(&message.content.params)`
+3. Read up to two anchors asynchronously through `reader.read(&master).await`
+   (`proof.destination` and, when different, `proof.sender`) and place any
+   readable anchor in an in-memory `RevocationSource` (an unreadable anchor
+   gives `KeyCheck::Unknown`).
+4. Run `proof.check(ReceiverMailbox { destination, mailbox, key,
+   signed_at_secs, not_after_secs: info.not_after }, ExpectedCall { interface,
+   method: "invoke" }, &revocations, now)`.
+5. Read the request: `extract_request_param(&message.content.params)`
    ([dual_build.rs:35](../../../../crates/roym_core/src/dual_build.rs#L35)
    has the same shape rule; the host uses its own copy or a shared one in
    `syneroym-rpc`, not `roym_core`).
@@ -1181,8 +1275,15 @@ take the field, compare the string).
 /// A countersign from a third party's time: a mailbox's signed `stored`
 /// receipt or the receiver's signed `delivered` receipt, carried by a
 /// deposit proof that the caller checked in full. `witness` is the DID
-/// that signed that time, never the record's own master.
-pub fn from_deposit(names_record_id: &str, witness: &str, at_secs: u64, proof_id: &str) -> Self
+/// that signed that time, never the record's own master. Returns `None`
+/// when `witness_key_good` is false, so it fails closed like `from_verified`.
+pub fn from_deposit(
+    names_record_id: &str,
+    witness: &str,
+    at_secs: u64,
+    proof_id: &str,
+    witness_key_good: bool,
+) -> Option<Self>
 ```
 
 `proof_id` fills the private `record_id` (the SHA-256 hex of the proof
@@ -1190,17 +1291,21 @@ text), so a verified record reports which proof saved it. Only
 `obligation::evidence` calls it, after `check_record` passed. The doc
 comment says so. A unit test in `signed_record`: a `compromised` signer
 with a deposit countersign dated before `effective_from_secs` verifies, one
-dated at or after it does not, and a witness equal to the record's master
-does not (`check_signing_key` already refuses the same issuer,
+dated at or after it does not, `witness_key_good == false` returns `None`,
+and a witness equal to the record's master does not (`check_signing_key`
+already refuses the same issuer,
 [revocation.rs](../../../../crates/signed_record/src/revocation.rs)).
 
 **`evidence.verify`** (routed, new file `app/evidence.rs`). Input `{ row,
 record, proof, binding }`. Calls the host check with `obligation`'s
 interface, maps to `CheckedDepositFacts`, verifies `binding` and `record`
-(allowing expired; with revocations; the record also with a
-`from_deposit` countersign built from the stored time, so a `compromised`
-signer key is saved when the stored time is before its effective time),
-runs `check_record`, and answers:
+(allowing expired; with revocations; for `record`, always builds the
+`from_deposit` countersign from the mailbox's `stored` time with
+`witness = facts.mailbox` and `witness_key_good = true`, so a `compromised`
+signer key is saved when the stored time is before its effective time — if
+a `delivered` receipt's time is ever used later, it must pass
+`witness_key_good = (final_key_status == Good)`, P12), runs `check_record`,
+and answers:
 
 ```rust
 pub struct EvidenceVerifyOutput {
@@ -1217,33 +1322,56 @@ An error answers the step's code (`proof-invalid`, `binding-mismatch`,
 `signed-with-compromised-key`). The holder's demand view offers "Check" on
 each kept proof; the Hub shows the answer.
 
-**OB-28 and OB-49 in everyday verification.** `records::verify_eep`
+**OB-28 and OB-49 in everyday verification (P14).** `records::verify_eep`
 ([records.rs:46](../../../../crates/roym_obligation/src/app/records.rs#L46))
-and `verify_with_revocations` take an extra `&[Countersign]`. The callers
-build it from the acknowledgement rows this node has for that version:
-the holder's own `ack:` row, the issuer's `ackin:` rows
-(`Countersign::from_verified(ack, version record id)`). A record that still
-fails with a compromised key answers `eep-invalid` with `data.reason`, and
-`eep.get` / `demand.get` show "signed with a key revoked as compromised".
-Keep the countersign list small: at most the acknowledgements of that one
-version.
+and `verify_with_revocations` verify with `&[]` (no countersigns) first so
+the hot path costs zero extra reads. Only when verification fails with a
+`Compromised` signing key do they load stored acknowledgements for that
+version (`ack:<version record id>` in `held` by keyed read, and `ackin:`
+rows in `eeps` via the `eep_id` index), verify each acknowledgement with
+`Good` revocation status, build `Countersign::from_verified(ack, version
+record id)`, and re-verify. A record that still fails with a compromised key
+answers `eep-invalid` with `data.reason`, and `eep.get` / `demand.get` show
+"signed with a key revoked as compromised". Keep the countersign list small:
+at most the acknowledgements of that one version.
 
-### D-E4b-9. The issuer-side outbox (point 2.2-2)
+OB-49's decline and acknowledgement parts use the same rule:
+- **Decline (holder's `demand.get`):** verify the decline envelope with
+  revocations; on a `Compromised` failure, read `ack:<decline record id>` in
+  `held`, verify it with `Good` revocation status, build
+  `Countersign::from_verified(ack, decline record id)`, and re-verify. A
+  saved decline still counts; without a valid countersign, `demand.get`
+  shows "signed with a key revoked as compromised".
+- **Acknowledgement (holder or third party):** `evidence.verify` with
+  `EvidenceRow::Acknowledgement`, `record = ack_envelope`, `binding =
+  version_envelope`, and `proof = kept deposit proof` saves an
+  acknowledgement whose signer key was later compromised using
+  `Countersign::from_deposit`.
+
+### D-E4b-9. The issuer-side outbox (point 2.2-2, P4)
 
 New collection `outbox` (`store::OUTBOX`), no indexes, like `open_claims`.
-Its rows are `pending:<idempotency key>` → `{ collection: "eeps",
-created_at_secs }`.
+It holds two prefixes:
+- `pending:<idempotency key>` → `{ collection: "eeps", answer_row_id, created_at_secs }` (unsent `out:` rows).
+- `poll:<idempotency key>` → `{ answer_row_id }` (sent issuer answer rows such as `decline:<demand record id>`, and part 2 split/holdings answer rows, whose `send.final_read` is false).
 
 - **Write order.** Write the `pending:` row first (a `put`), then the
-  `create` in `eeps` that holds the `out:` row with its fence rows. A fault
-  between them leaves an orphan `pending:` row (E4a R10).
+  `create` in `eeps` that holds the `out:` row, the answer row (`DeclineRow`),
+  and its fence rows. A fault between them leaves an orphan `pending:` row
+  (E4a R10).
 - **Drive.** `send_outbox` reads `out:` rows from `held` as today, plus the
-  rows that `outbox` points to (`get_row` in `eeps` by key). A sent row gets
-  its `sent:` marker in the same collection as its `out:` row, and the
-  `pending:` row is deleted. A `pending:` row with no `out:` row is deleted
-  only when it is older than 1 day.
-- **Import.** `obligation.import` rebuilds `outbox` from the `out:` rows in
-  `eeps` that have no `sent:` row, as it rebuilds `open_claims`
+  rows that `outbox`'s `pending:` entries point to (`get_row` in `eeps` by
+  key). A sent row gets its `sent:` marker in the same collection as its
+  `out:` row, writes `poll:<key>` into `outbox`, and then deletes
+  `pending:<key>`. A `pending:` row with no `out:` row is deleted only when
+  it is older than 1 day. `poll_issuer_sends` reads `poll:` rows from
+  `outbox` inside the same `MAX_POLLED` budget as acks and holder demands,
+  calls `queued_status`, updates the answer row's `send` (`proofs`, `state`,
+  `final_read`) without writing `mailbox_of:` in `held`, and deletes `poll:<key>`
+  once `send.final_read` is true.
+- **Import.** `obligation.import` rebuilds `outbox` from `eeps`: `pending:`
+  for `out:` rows without a `sent:` row, and `poll:` for `DeclineRow`s (and
+  part 2 answer rows) with `!send.final_read`, as it rebuilds `open_claims`
   ([backup.rs:127](../../../../crates/roym_obligation/src/app/backup.rs#L127)).
 - The deletion of old `out:`/`sent:` pairs stays E4c (OB-66).
 
@@ -1284,25 +1412,29 @@ the quote-card price line (main chunk).
 - **Wallet, "My requests"** (holder): each row shows the offering title, the
   EEP's face value, the derived state, `answer_by` date, the level once
   `unanswered`, the decline reason or code sentence, "answered late", the
-  no-mailbox warning when `issuer_mailbox == "none"` (OB-69), and "Check
+  no-mailbox warning when `issuer_mailbox == "none"` (OB-69), a link to open
+  the quote using `answer.record_id` (`quote_record_id`, P7), and "Check
   proof" (calls `evidence.verify`, shows the stored time and the mailbox).
   The held EEP row shows the hint of Q5 (a).
-- **Wallet, "Requests to answer"** (issuer): received and unanswered demands,
-  each with "Answer with a quote" and "Decline". "Answer with a quote" calls
+- **Wallet, "Requests to answer"** (issuer): received and unanswered demands
+  (plus declined rows showing their `decline_send_state`, P4), each open one
+  with "Answer with a quote" and "Decline". "Answer with a quote" calls
   `conversation.open { address: conversation_address }`, then opens the quote
   form in that conversation with a prefill: an `eep-return` line from them
   (the demanded version, through the E4a "EEP back" line), one `fulfilment`
   line from me at the demanded offering's current amount (or the variant's),
   `terms.intent_id` = the demand's `intent_id`. The form submits `quote.set`
-  with `demand: { record_id, conversation_id }`
-  ([form.ts:303](../../../../crates/roym_web/ui/src/quote_form/form.ts#L303)).
+  with `demand: { record_id }` (no `conversation_id`, P10). When revising a
+  quote whose `answers.kind === "demand"` in `form.ts:290`, the quote form
+  also sends `demand: { record_id }` instead of `enquiry_record_id` (P9).
   "Decline" asks for an optional reason and calls `demand.decline`.
 - **Quote card** (holder): "above the listed price: listed ₹X, quoted ₹Y" or
   "price not checked", from the quote view's `price_check`, before Accept.
   "Answers your request" names the demand.
 - **Sentences** for every new refusal code the Hub can show: `eep-not-held`
   (existing), `offering-invalid`, `variant-unknown`, `demand-open`,
-  `demand-answered`, `answers-missing`, and each decline code.
+  `demand-answered`, `answers-missing`, `decline-cap` (P18), and each decline
+  code (map `decline-cap` in `dom.ts` error mapping and `en.ftl`/`hi.ftl`).
 - Each new string has an English and a Hindi entry, a test that renders it,
   and is used (E3 R26). Measure the main script and the Hindi catalog with
   `gzip -9` before and after.
@@ -1331,10 +1463,10 @@ change doc's `demo:`.
 `obligation.split { request, version }` in `app/split.rs`:
 
 1. Shape, repeat (`req:<request record id>` exists → re-queue nothing,
-   answer `{}`), known EEP (catch-up, D-E4b-14), verify both, signer is the
-   holder — in the same order and with the same error-only answers as a
-   demand. Shared code: the steps 1 to 4 of D-E4b-4 go into one function
-   `wire_request::admit_request(host, kind, request, version)` used by
+   answer `{}`), verify both and signer rule, known EEP (catch-up, D-E4b-14),
+   compare stored version — in the same order and with the same error-only
+   answers as a demand (P13). Shared code: steps 1 and 3 to 5 of D-E4b-4 go
+   into `wire_request::admit_request(host, kind, request, version)` used by
    both.
 2. Coded checks: `version-superseded`, `eep-closed`, `eep-expired` (OB-11),
    `eep-claimed`, then `check_split_against` (sum, 2 to 16, each at least 1:
@@ -1351,11 +1483,12 @@ change doc's `demo:`.
 4. `pending:` index rows, then one `create` in `eeps`: a claim round owned
    by the request (`claim:<id>:<v>:<r>` with `ClaimRow { agreement: request
    record id, commitment_id: "split", .. }`, `confirmed:` for the same round),
-   `ver:<id>:<v+1>`, `ver:<part>:1` for each part, `req:<request>`, and the
-   `out:` rows. At most 16 parts plus 1 closing version fit two `deliver`
-   calls of at most 16 records each (`MAX_RECORDS`), so the `out:` rows are
-   two: `<request>:1` and `<request>:2`. Total rows at most 1 + 1 + 1 + 16 +
-   1 + 2 = 22, under the 200 limit.
+   `ver:<id>:<v+1>`, `ver:<part>:1` for each part, `req:<request>` (carrying
+   `send: Vec<SendState>` or one `SendState` per `out:` row for `poll:`
+   tracking, P4), and the `out:` rows. At most 16 parts plus 1 closing version
+   fit two `deliver` calls of at most 16 records each (`MAX_RECORDS`), so the
+   `out:` rows are two: `<request>:1` and `<request>:2`. Total rows at most
+   1 + 1 + 1 + 16 + 1 + 2 = 22, under the 200 limit.
 5. A clash (another claim or version won) drops the signed records and
    declines `eep-claimed` or `version-superseded`.
 
@@ -1376,8 +1509,17 @@ pub(crate) enum CatchUp { Accepted, NotNewer, Refused(DeclineCode), RetryLater }
 pub(crate) async fn try_catch_up<H: AppHost>(host: &H, w: &str, now: u64) -> Reply<CatchUp>
 ```
 
-Rules 1 to 5 of OB doc:817 to 823, against the latest `restore:` row
-(`latest_restore`, [backup.rs:201](../../../../crates/roym_obligation/src/app/backup.rs#L201)):
+**No `eeps` scan (P5).** `record_restore` writes `restore:latest` in
+`settings` beside `restore:<n>` in `eeps`
+([backup.rs:201](../../../../crates/roym_obligation/src/app/backup.rs#L201)).
+`latest_restore` reads only that one fixed key `restore:latest` in `settings`
+(never scanning `eeps`). When `restore:latest` is absent, `try_catch_up`
+returns `NotNewer` at once with no `eeps` read. When catch-up refuses an
+unknown EEP (`NotNewer` or `Refused(..)`), the caller counts the call as
+junk (`take_junk`), so the 100-an-hour limit bounds rule 1's signature check
+and rule 4's anchor read.
+
+Rules 1 to 5 of OB doc:817 to 823, against `restore:latest`:
 
 1. `w` verifies, `issuer_did` is this node's person.
 2. `w.issued_at_secs > backup_at_secs`.
@@ -1385,11 +1527,13 @@ Rules 1 to 5 of OB doc:817 to 823, against the latest `restore:` row
 4. The issuer's own anchor read now (`revocations::load` with a known
    answer): no entry for `w`'s key with `effective_from_secs <=
    w.issued_at_secs`. An `unknown` anchor → `RetryLater`: the call answers
-   an error only (`retry-later`), stores nothing, and the holder's node sends
-   again by its own retry (the demand's outbox row; an acknowledgement's
-   outbox row). This differs from the doc's "keeps the request and runs the
-   check again on the next drive" (Deviation): keeping a stranger's request
-   would be a row a stranger can make.
+   an error only (`retry-later`), stores nothing, and in E4b2
+   `handle_wire_invoke` maps `retry-later` (and `rate-limited`) to
+   `CALL_RETRY_LATER_RPC_CODE`, which `CallDedupGuard::settle` releases and
+   `disposition_of` reads as `Retry`, so the holder's outbox sends again
+   under the same idempotency key (P1). This differs from the doc's "keeps
+   the request and runs the check again on the next drive" (Deviation):
+   keeping a stranger's request would be a row a stranger can make.
 5. No `ver:<id>:<n>` row with `n > ` the old latest and `issued_at_secs >
    restored_at_secs` exists. If one exists, it is a fork (D-E4b-15).
 
@@ -1420,7 +1564,8 @@ version is `version-unknown` (for an unknown EEP: error only
 least one live latest `ver:` row of this issuer (`holder_did` index) — else
 error only (OB doc:859, no row); the hour counter `holdings:<holder>`
 (limit 1, OB-58; over the limit: error only `rate-limited`); then `pending:`
-rows and one `create` of `out:` rows with the latest live versions, at most
+rows and one `create` of an answer tracking row (with `send: SendState` for
+`poll:` tracking, P4) and `out:` rows with the latest live versions, at most
 16 per `deliver` call, key `<request record id>:<n>`. `holdings.request
 { issuer_address, issuer_did }` (routed) signs and queues it. `deliver` on
 the holder accepts a version 1 that answers a holdings request this node
@@ -1431,13 +1576,13 @@ issuer from the held rows (and from `mailbox_of:` rows).
 
 ### D-E4b-17. Backup
 
-- New `eeps` rows (`dmd:`, `decline:`, `req:`, `fork:`, `out:`/`sent:`) and
-  `held` rows (`demand:`, `split:`, `holdings:`, `fork:`) go in the existing
-  sections. `section_rows` imports every row as it is
+- New `eeps` rows (`dmd:`, `decline:`, `declrec:`, `req:`, `fork:`, `out:`/`sent:`)
+  and `held` rows (`demand:`, `split:`, `holdings:`, `fork:`) go in the
+  existing sections. `section_rows` imports every row as it is
   ([backup.rs:158](../../../../crates/roym_obligation/src/app/backup.rs#L158)).
-- `outbox` is rebuilt on import (D-E4b-9). The export shape fixture in
-  `crates/roym_web/tests/method_shapes/` is updated if the bundle shape
-  changes (E3 R25).
+- `outbox` (`pending:` and `poll:`) is rebuilt on import (D-E4b-9). The export
+  shape fixture in `crates/roym_web/tests/method_shapes/` is updated if the
+  bundle shape changes (E3 R25).
 - A round-trip test: export with one open holder demand, one issuer demand
   and one queued decline; import into a fresh host; the drive sends the
   decline once.
@@ -1479,16 +1624,18 @@ OB doc:1504): pass the resolved record's mailbox fact. Test: T9.
 D-E4b-8 (WIT, both hosts, `TestHost`, the parity test, the `signed_record`
 constructor). Tests: T10 to T13.
 
-**S5. `obligation`: counters and the outbox index.** D-E4b-10, D-E4b-9,
-including the import rebuild. Tests: T14, T15.
+**S5. `obligation`: counters and the outbox index.** D-E4b-10, D-E4b-9
+(`pending:` and `poll:` in `outbox`), including the import rebuild. Tests:
+T14, T15.
 
 **S6. `obligation`: the holder's demand.** D-E4b-3: `demand.send`,
 `SendState`, `poll_demands`, `demand.get`, `demand.list` (holder side).
 Tests: T16 to T19.
 
-**S7. `obligation`: the issuer's demand and declines.** D-E4b-4, D-E4b-5,
-`demand.decline`, the decline arm of `deliver`, the issuer side of the views.
-Tests: T20 to T26.
+**S7. `obligation`: the issuer's demand and declines.** D-E4b-4, D-E4b-5
+(including `declrec:`, `accept_acknowledgement`'s decline branch, and
+`DeclineRow.send` polling), `demand.decline`, the decline arm of `deliver`,
+the issuer side of the views. Tests: T20 to T26.
 
 **S8. `transaction`: a quote that answers a demand.** D-E4b-6 on both sides,
 and `demand.answered` in `obligation`. Grow `FakeObligation` with
@@ -1497,9 +1644,10 @@ and `demand.answered` in `obligation`. Grow `FakeObligation` with
 **S9. `obligation`: `evidence.verify` and countersigns.** D-E4b-8 (service
 part), OB-28 and OB-49 in `verify_eep`. Tests: T31 to T33.
 
-**S10. Substrate tests and parity.** Extend `RoymNode` with a mailbox option
-for `obligation` (reuse `mailbox_world.rs`'s mailbox node builder; do not
-write a second one). `roym_eep_demand_e2e.rs` and
+**S10. Substrate tests and parity.** Put the mailbox option for `RoymNode`
+in a new sibling `crates/substrate/tests/common/roym_mailbox.rs` (reuse
+`mailbox_world.rs`'s mailbox node builder; do not expand `common/roym.rs`
+past 800 lines, P15). `roym_eep_demand_e2e.rs` and
 `roym_eep_demand_mailbox_e2e.rs`; parity `dual_build_parity/demand.rs`.
 Tests: T34 to T39.
 
@@ -1517,8 +1665,12 @@ is the end of E4b1: status.md gets an E4b1 row; push; open the PR.
 **S12. `roym_core`: split rules.** `check_split_against`, the split limit
 function (pure, by currency exponent). Tests: T44, T45.
 
-**S13. `obligation`: catch-up.** D-E4b-14, used by `acknowledge` first (its
-`versions`), then `demand`. Tests: T46 to T48.
+**S13. `obligation`: catch-up and router retry code.** D-E4b-14 (`restore:latest`
+in `settings`, P5), used by `acknowledge` first (its `versions`), then
+`demand`. Also add the router retry-later change (P1):
+`CALL_RETRY_LATER_RPC_CODE`, `CallDedupGuard::settle` release,
+`disposition_of` -> `Retry`, `handle_wire_invoke` mapping `retry-later` and
+`rate-limited`. Tests: T46 to T48.
 
 **S14. `obligation`: split.** D-E4b-13, `admit_request` shared with
 `demand`. Tests: T49 to T52.
@@ -1535,7 +1687,8 @@ catch-up after an issuer import of an older bundle. Parity
 **S17. Hub, docs, close.** "Ask to split", "Ask for my promises again", the
 fork warning, the split-part cause words; Test cells of the part 2 rows; the
 E4b Tasks box; Deviations; living docs; sizes; gates; `mise run verify`.
-Tests: T61, T62.
+Under Q1 (a), this is the end of E4b2: `status.md` gets an E4b2 row; push;
+open the PR. Tests: T61, T62.
 
 ## 7. Tests and checks
 
@@ -1553,45 +1706,45 @@ commit message ("Proof:"), as every M08E slice since E1 has done.
 | T5 | `no_answer_level` over every combination, and the OB-70 order | same | OB-23, OB-70 |
 | T6 | `check_record`: one valid and one changed case per row (record, binding, method, place, signer, 24 hours, after `answer_by`) | `crates/roym_core/src/eep/evidence/tests.rs` (new) | OB-6, OB-55 |
 | T7 | `handle_wire_invoke`: wire error → `Err`, local error → `Ok`, wire success → `Ok` | `crates/roym_core/src/dual_build` tests | — |
-| T8 | parity: an off-node refusal of a wire method is the same `Err` in both builds | `crates/roym_web/tests/dual_build_parity/obligation.rs` | OB-31 |
+| T8 | parity: `wire_invoke_with` handles `Err`; an off-node refusal of a wire method answers `-32603` and the same refusal code parsed from the message in both builds | `crates/roym_web/tests/dual_build_parity/obligation.rs` | OB-31 |
 | T9 | router: a tracked call delivered by the probe records `no-mailbox` for a record with none, and the mailbox DID for one with a mailbox | `crates/router/src/proxy/tests/tracked.rs` | OB-69 |
 | T10 | host check: a valid proof, a wrong interface, a record with no mailbox, a record whose signature fails, a micro-second time read as seconds | the sandbox and native host tests, beside the `revocations` tests | OB-6 |
 | T11 | parity: one proof through both builds gives the same facts | `crates/roym_web/tests/dual_build_parity/deposit_proofs.rs` (new) | OB-6 |
 | T12 | `TestHost` returns what it was given | `crates/roym_core/src/testing/tests.rs` | — |
-| T13 | `Countersign::from_deposit`: before, at and after `effective_from_secs`; witness equal to the master | `crates/signed_record/src/revocation/tests.rs` | OB-49 |
+| T13 | `Countersign::from_deposit`: before, at and after `effective_from_secs`; `witness_key_good == false` returns `None`; witness equal to the master | `crates/signed_record/src/revocation/tests.rs` | OB-49 |
 | T14 | a day counter survives an hour's cleanup and goes after a day; hour counters unchanged | `crates/roym_obligation/src/app/limits/tests.rs` | OB-59, OB-64 |
 | T15 | the outbox index: written before the fence; an orphan kept a day, then deleted; rebuilt on import; a sent row deletes its index entry | `crates/roym_obligation/src/app/drive/tests.rs`, `backup/tests.rs` | — |
 | T16 | `demand.send`: not held, older version, closed, expired, offering of another owner, a want, unknown variant, `demand-open`; a `call-failed` demand lets a new one through | `crates/roym_obligation/src/app/demand/tests/send.rs` (new) | OB-47 |
 | T17 | the queued call: deposit first, retry until `answer_by_secs`, key = record id | same | OB-17, OB-68 |
-| T18 | polling a demand copies proofs and the mailbox fact; `rejected(call_failed, unsigned)` → `call-failed`; a signed rejection → `undeliverable` | `drive/tests.rs` | OB-23, OB-69 |
+| T18 | polling a demand or a decline copies proofs (and for demands, the mailbox fact); `rejected(call_failed, unsigned)` → `call-failed`; a signed rejection → `undeliverable` | `drive/tests.rs` | OB-23, OB-51, OB-69 |
 | T19 | the holder's derived states at, before and after `answer_by_secs`; `answered-late` | `demand/tests/send.rs` | OB-23 |
-| T20 | the issuer's order: junk shape, repeat, unknown EEP (error only, junk counted, no row), not the holder (error only), the carried version differs from the stored one | `crates/roym_obligation/src/app/demand/tests/issuer.rs` (new) | OB-42 |
+| T20 | the issuer's order: junk shape, repeat, verify-both and signer rule before EEP lookup (carried version signed by non-holder → error only), unknown EEP (error only, junk counted, no row), the carried version differs from the stored one | `crates/roym_obligation/src/app/demand/tests/issuer.rs` (new) | OB-42 |
 | T21 | each coded decline: `version-superseded`, `eep-closed`, `eep-expired`, `eep-claimed`, `demand-late`, `offering-withdrawn`; each signs one decline naming its demand and queues it to `reply_to`, not the caller | same | OB-11, OB-18, OB-32 |
 | T22 | stored time: a demand stored before the expiry and collected after it is stored, not declined; the same for `answer_by_secs` | same | OB-54 |
 | T23 | the decline cap: the sixth in a day is an error only; after the day edge a new one is signed | same | OB-59 |
 | T24 | 101 junk calls in an hour from 101 caller DIDs: the 101st is `rate-limited` | same | OB-42 |
 | T25 | a second demand while one is open stores nothing | same | OB-18 |
-| T26 | `demand.decline` signs once with a reason and no code; a repeat signs nothing; the holder's `deliver` stores it only when it answers its own demand, and acknowledges it once | `demand/tests/issuer.rs`, `receive/tests.rs` | OB-18, OB-43 |
-| T27 | `quote.set` with `demand`: the counterparty and conversation come from the demand; a conversation with another peer is refused; neither or both of `enquiry_record_id` and `demand` is refused | `crates/roym_transaction/src/app/tests/eep/demand.rs` (new) | OB-18 |
-| T28 | filing a demand quote calls `demand.answered` and keeps `price_check`; a refusal refuses the card; a fault defers it | same | OB-19 |
+| T26 | `demand.decline` signs once with a reason and no code; a repeat signs nothing; the holder's `deliver` stores it only when it answers its own demand, and acknowledges it once; the issuer's `acknowledge` stores the decline's acknowledgement (`ackin:`) with no junk count | `demand/tests/issuer.rs`, `receive/tests.rs`, `wire/tests.rs` | OB-18, OB-43, OB-49 |
+| T27 | `quote.set` with `demand`: opens `demand.conversation_address` and sets counterparty from the demand; neither or both of `enquiry_record_id` and `demand` is refused; revising a demand quote (`quote_id` given, sequence 2) checks `prior.request_record_id` and `prior.conversation` | `crates/roym_transaction/src/app/tests/eep/demand.rs` (new) | OB-18 |
+| T28 | filing a demand quote in both directions: outgoing on issuer marks `quoted`; incoming on holder checks `counterparty_did == owner`, refuses mismatch, calls `demand.answered`, and keeps `price_check`; a refusal refuses the card; a fault defers it | same | OB-19 |
 | T29 | a demand quote is never accepted on its own (the as-listed path ignores it) | same | OB-19 |
 | T30 | backup: a quote row with `price_check` round trips | same | — |
 | T31 | `evidence.verify` through `TestHost`: valid, each error code | `crates/roym_obligation/src/app/evidence/tests.rs` (new) | OB-6, OB-55 |
 | T32 | a version signed with a compromised key verifies with an acknowledgement dated before the effective time, not after | `crates/roym_obligation/src/app/receive/tests.rs` | OB-28 |
-| T33 | a demand signed with a compromised key counts with a deposit countersign; without it, `demand.get` shows it | `evidence/tests.rs` | OB-49 |
+| T33 | OB-49 for all three record types: a demand signed with a compromised key counts with a deposit countersign (without it, `demand.get` shows it); a decline signed with a compromised key counts with the holder's `ack:` row in `demand.get`; an acknowledgement signed with a compromised key counts with its deposit proof in `evidence.verify` | `evidence/tests.rs`, `demand/tests/send.rs` | OB-49 |
 | T34 | two nodes: demand, quote that answers it, holder files it with the price check | `crates/substrate/tests/roym_eep_demand_e2e.rs` (new) | OB-18, OB-19, VX-16 |
 | T35 | two nodes: a person's decline with a reason reaches the holder and is acknowledged | same | OB-18 |
-| T36 | two nodes, no mailbox: the issuer is offline longer than the attempt budget (shorten the budget in the node config) and back before `answer_by_secs`; the demand arrives; once not back, it ends "could not reach the issuer" | same | OB-68, VX-15 |
+| T36 | two nodes, no mailbox: the issuer is offline longer than the attempt budget (shorten the budget in the node config) and back before `answer_by_secs`; the demand arrives; once not back after the attempt budget, the demand stays pending with nothing delivered and `evidence.never_through = true` (`CouldNotReach` level proven in T5 and T19) | same | OB-68, VX-15 |
 | T37 | three nodes: the issuer is offline behind its mailbox; the demand waits and is handled; a fourth identity's `evidence.verify` accepts the proof | `crates/substrate/tests/roym_eep_demand_mailbox_e2e.rs` (new) | OB-6, OB-17, VX-15 |
-| T38 | three nodes: the issuer redeploys without its mailbox; the proof still verifies; the demand is delivered directly and reads `ReceivedNoProof`; once with the issuer kept offline, `StoredNeverCollected` | same | OB-70 |
+| T38 | three nodes: the issuer redeploys without its mailbox; the proof still verifies; the demand is delivered directly and reads `ReceivedNoProof`; once with the issuer kept offline, `demand.get` holds a stored proof, `evidence.stored_proof = true`, and no final or direct delivery (`StoredNeverCollected` level proven in T5 and T19) | same | OB-70 |
 | T39 | parity: send, the issuer's handling and a coded decline in both builds | `crates/roym_web/tests/dual_build_parity/demand.rs` (new) | — |
 | T40 | Hub: the offering page button shows only with a live EEP of that owner; the demand form sends the right input | `crates/roym_web/ui/src/shop/offering_page.test.ts` | — |
 | T41 | Hub: "My requests" states, levels, reasons, no-mailbox warning, "Check proof" | `crates/roym_web/ui/src/screens/wallet.test.ts` | OB-23, OB-69 |
-| T42 | Hub: "Requests to answer"; the quote prefill sets `terms.intent_id`, one fulfilment at the demanded amount, the EEP back line; decline with a reason | `wallet.test.ts`, `quote_form/quote_form.test.ts` | OB-19 |
-| T43 | Hub: quote card price line; Hindi screens and catalog | `cards/templates/templates.test.ts`, `i18n/hindi-screens.test.ts`, `catalog.test.ts` | OB-19 |
+| T42 | Hub: "Requests to answer"; the quote prefill sets `terms.intent_id`, one fulfilment at the demanded amount, the EEP back line; revising a demand quote sends `demand: { record_id }`; decline with a reason | `wallet.test.ts`, `quote_form/quote_form.test.ts` | OB-19 |
+| T43 | Hub: quote card price line; `decline-cap` sentence in `errors.test.ts`; Hindi screens and catalog | `cards/templates/templates.test.ts`, `i18n/errors.test.ts`, `i18n/hindi-screens.test.ts`, `catalog.test.ts` | OB-19 |
 | T44 | `check_split_against`: sum, 2 and 16, 17, a part of 0 | `eep/requests/tests.rs` | OB-25 |
 | T45 | split limits per exponent 0, 2, 3; the 64-EEP limit | same | OB-44 |
-| T46 | catch-up rules 1 to 5, one case each; no restore row → `version-unknown`; `unknown` anchor → `retry-later` and no row | `crates/roym_obligation/src/app/catch_up/tests.rs` (new) | OB-29, VX-23 |
+| T46 | catch-up rules 1 to 5, one case each; no restore row → `version-unknown` reading only `restore:latest` in `settings` (no `eeps` scan); `unknown` anchor → `retry-later` and no row; router: same idempotency key runs again after `CALL_RETRY_LATER_RPC_CODE` | `crates/roym_obligation/src/app/catch_up/tests.rs` (new), `crates/router/src/call_dedup/tests.rs` | OB-29, VX-23 |
 | T47 | catch-up through `acknowledge`'s `versions` and through a demand, before `eep-unknown` and `not-holder` | same | OB-53 |
 | T48 | a version dated before the backup → `version-unknown`; after the restore → refused | same | OB-29 |
 | T49 | split: one write; a repeat returns the same parts; a non-holder → error only; an expired EEP → `eep-expired` | `crates/roym_obligation/src/app/split/tests.rs` (new) | OB-11, OB-25 |
@@ -1682,6 +1835,7 @@ explanations into one shared sentence with a parameter.
 | `crates/roym_web/ui/src/quote_form/form.ts` | 835 | the demand prefill in `quote_form/demand.ts` |
 | `crates/roym_web/ui/src/i18n/en.ftl`, `hi.ftl` | 1,302, 1,272 | not Rust; no line cap |
 | `crates/roym_web/tests/dual_build_parity/obligation.rs` | 221 | new scenarios in new files |
+| `crates/substrate/tests/common/roym.rs` | 776 | keep unchanged; put the mailbox option in `common/roym_mailbox.rs` (P15) |
 
 ## 8. Deferred backlog
 
@@ -1694,17 +1848,20 @@ Rows to add or change in [deferred-backlog.md](../../deferred-backlog.md):
   Redeem button on a held EEP" (Q5 (a)).
 - Move to "Recently resolved" when E4b2 merges: "A restored holder that
   lacks version v" (the holdings request), "`receive` of v+1 compares only
-  the held key" (forks).
+  the held key" (forks), and the E4b1 "A rate-limited wire call is not
+  retried" row (closed by `CALL_RETRY_LATER_RPC_CODE`, P1).
 - Keep, with a note: "How a holder learns the issuer's new obligation
   address after a restore" — target TBD (Q8 (a)).
-- New, if Q3 (a): "A rate-limited wire call is not retried" — the holder may
-  send again; a retry code in the router (Q3 (b)) — target TBD.
+- New (Q3 (a), E4b1 only): "A rate-limited wire call is not retried" — the
+  router's call fence (`CallDedupGuard::settle`) records `CalleeError` under
+  the idempotency key, so the refusal is final for that key; the holder may
+  send a new demand; closed in E4b2 by `CALL_RETRY_LATER_RPC_CODE` (P1).
 - New: "A catch-up with an unreadable anchor is not kept" (D-E4b-14) — the
   holder's own retry sends it again; target TBD, only if seen.
-- New, if Q6 (a): "Demo story 80 shows no offline demand" — target TBD.
-- New: "The issuer's quote for a demand does not check the held version
-  against the demand at `quote.set`" — the deal fails at the decision as in
-  E4a; target TBD.
+- New (Q6 (a)): "Demo story 80 shows no offline demand" — target TBD.
+- Keep and extend the existing row "The issuer-writer does not check the
+  counterparty's hold at `quote.set`" with "also a quote that answers a
+  demand" (P17).
 
 ## 9. Living docs and the change docs at close-out
 
@@ -1754,5 +1911,6 @@ For each PR (E4b1, then E4b2):
   warning before an `eep-issue` and on the issuer's own wallet stay in the
   backlog).
 - No stable obligation address across installations (Q8).
-- No retry code for a rate-limited wire call (Q3 (b)).
+- In part 1, no retry code for a rate-limited wire call (Q3 (a); E4b2 adds
+  `CALL_RETRY_LATER_RPC_CODE` for `retry-later` and `rate-limited`, P1).
 - No change to the issue, claim, resolve or cancel paths of E3 and E4a.
