@@ -293,3 +293,22 @@ Checkout: the main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktr
   *Failure case:* (a) Alice's node gets two redemptions of one EEP close together. Agreement 1 (quote valid 7 days) wins the round. Agreement 2 (quote valid 1 hour) loses, and its put comes last. If agreement 1's half never arrives and no `claim-release` comes, the drive frees the claim about 7 days earlier than the 30-day hold after agreement 1's quote expiry. (b) The drive runs every 60 seconds, so it rarely meets a claim in progress. When it does, the claim never lapses.
   *Fix:* In `lapse_claims`, take the expiry from the `ClaimRow` it already reads, and keep the index row only as a pointer. Delete an orphan index row only when it is overdue by its own expiry. By then any `claim_at` that wrote it has long finished. Add a test that removes the index row and then repeats `claim`, and assert that the row is back.
   *Status:* Fixed (068832be). In `drive.rs` (`lapse_claims`), when `ClaimRow` exists the lapse check reads `claim.quote_expires_at_secs` rather than `open_row.quote_expires_at_secs`, and when `ClaimRow` is absent an orphan `open_claims` entry is deleted only once `now >= open_row.quote_expires_at_secs + CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS`. Added `drive_uses_claim_row_expiry_and_keeps_fresh_orphan_pointers` in `drive/tests.rs` and `repeat_restores_missing_open_claim_index` in `claim/tests.rs`, and updated the `open_claims` note in `roym-obligations/change.md`. Proofs: (A) using `open_row.quote_expires_at_secs` in `lapse_claims` fails `drive_uses_claim_row_expiry_and_keeps_fresh_orphan_pointers` (`!stored_rows_of(&host, EEPS).contains(&free_key("eep_5", 1, 1))`); (B) deleting missing claims without the overdue guard fails `drive_uses_claim_row_expiry_and_keeps_fresh_orphan_pointers` (`left: ["claim:eep_5:1:1"], right: ["claim:eep_5:1:1", "claim:eep_7:1:1"]`); (C) removing the `OPEN_CLAIMS` `put_row` on the repeat path in `claim.rs` fails `repeat_restores_missing_open_claim_index` (`left: []`).
+
+## Code review round 4 — Claude Opus 5.5, 2026-12-12
+
+Code reviewed: the R11 fix, `git diff e02b75b3..c002f12e` on `feat/m08e-e4a-redemption-in-agreement` (`068832be` for the code, `c002f12e` for the docs), [PR #431](https://github.com/syneroym/syneroym/pull/431) (draft). The fix was written by DeepSeek V4.1 Flash.
+Checkout: the main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktree. While I checked the staged fix, another session committed it as `068832be`. I confirmed the commit holds exactly the code I tested.
+
+**CI.** Run 48994407583 at `c002f12e` was pending when I wrote this; only the CLA check had passed. The run at `58180e92` was cancelled, and the run at `e02b75b3` was still in progress. So the last full green run is still [48970146912](https://github.com/syneroym/syneroym/actions/runs/48970146912) at `76da9435`, before the R10 and R11 code.
+
+**Targeted runs.** `cargo nextest run -p syneroym-roym-obligation -p syneroym-roym-transaction`: 425 run, 425 passed (73 + 352). Nightly fmt `--check` and `cargo clippy -p syneroym-roym-obligation --all-targets --all-features -- -D warnings` are clean. I ran three mutation checks and restored the file after each one. Each mutation made one test fail: (1) `lapse_claims` reads the expiry from the index row again: `drive_uses_claim_row_expiry_and_keeps_fresh_orphan_pointers` fails. (2) An orphan index row is deleted at once: the same test fails. (3) The repeat-path index write is removed: `repeat_restores_missing_open_claim_index` fails.
+
+**Summary:** R11 confirmed fixed. No new item. **0 open.**
+
+### R11, checked
+
+- (a) `lapse_claims` decides on the claim's expiry from the `claim:` row, so a race loser's index row cannot move the winner's lapse. The test puts the two expiries the other way round and proves both directions.
+- (b) An index row with no `claim:` row is deleted only after its own expiry plus the 30-day hold. By then any `claim_at` that wrote it has long finished. The test keeps a fresh orphan and drops an overdue one.
+- (c) The repeat path writes the index row again, and a test removes the row and proves the repeat puts it back, but not after `claim-confirm`.
+- The obligations doc's storage table and the Deviation row say the same.
+- `obligation` is now +14.5% of its +15% limit (130,438 of 135,341 bytes). E4b has under 5 KB left before it needs a size decision.
