@@ -7,7 +7,7 @@ import { attachSizeLine } from "../screens/quote_size";
 import { buildDealTerms, type CommitmentRowFields } from "../screens/quote_terms";
 import { dealTotals, updateDealTotalsElements } from "../deals/deal_totals";
 import { fillQuoteForm, type FormValues, type ListingLike, type SavedDefaultsLike } from "./defaults";
-import { createCommitmentRow, type RowHandles } from "./rows";
+import { createCommitmentRow, type EepReturnOption, type RowHandles } from "./rows";
 
 const formRowHandles = new WeakMap<HTMLElement, RowHandles[]>();
 
@@ -467,9 +467,18 @@ function setupRowList(
   currency: string,
   onRowChange: () => void,
   addRowBtn: HTMLButtonElement,
+  eepReturns: EepReturnOption[],
   preFill?: { terms?: Record<string, unknown> },
   initialValues?: FormValues,
-): { addEepRow: (terms: Partial<CommitmentRowFields>) => void } {
+): { addEepRow: (terms: Partial<CommitmentRowFields>) => void; suggestionEl: HTMLElement } {
+  const suggestionEl = document.createElement("div");
+  suggestionEl.className = "quote-eep-change-suggestion";
+  suggestionEl.style.display = "none";
+  const suggestionBtn = document.createElement("button");
+  suggestionBtn.type = "button";
+  suggestionBtn.className = "button quote-eep-change-button";
+  suggestionEl.appendChild(suggestionBtn);
+
   const renderRow = (
     initialData: Partial<CommitmentRowFields>,
     isFirstAuthor: boolean,
@@ -483,8 +492,9 @@ function setupRowList(
       isFirstAuthor,
       isFirstMoney,
       offerEep,
+      eepReturns,
       () => form.querySelector<HTMLInputElement>(".quote-currency-input")?.value.trim() || currency || "INR",
-      onRowChange,
+      rowChanged,
       () => {
         if (rowHandles.length <= 1) return;
         const removeIdx = rowHandles.indexOf(handle);
@@ -492,7 +502,7 @@ function setupRowList(
           rowHandles.splice(removeIdx, 1);
           handle.element.remove();
           addRowBtn.disabled = rowHandles.length >= 16;
-          onRowChange();
+          rowChanged();
         }
       },
     );
@@ -501,16 +511,50 @@ function setupRowList(
     addRowBtn.disabled = rowHandles.length >= 16;
   };
 
-  addRowBtn.onclick = () => {
-    if (rowHandles.length >= 16) return;
-    renderRow({ giver: "quote-author", kind: "service" }, false, false);
-    onRowChange();
-  };
-
   const addEepRow = (terms: Partial<CommitmentRowFields>) => {
     if (rowHandles.length >= 16) return;
     renderRow({ giver: "counterparty", kind: "eep", ...terms }, false, false, true);
+    rowChanged();
+  };
+
+  const updateSuggestion = () => {
+    const rows = rowHandles
+      .map((h) => h.read())
+      .filter((r): r is CommitmentRowFields => !!r && !r.error);
+    const returning = rows.find((r) => r.kind === "eep-return" && r.eepReturn);
+    if (!returning || !returning.eepReturn) {
+      suggestionEl.style.display = "none";
+      return;
+    }
+    const face = returning.eepReturn.face_value_minor;
+    const give = rows
+      .filter((r) => r.giver === "quote-author" && r.kind !== "eep-return" && r.kind !== "eep")
+      .reduce((sum, r) => sum + r.declaredValueMinor, 0);
+    const diff = face - give;
+    if (diff <= 0 || rows.some((r) => r.giver === "quote-author" && r.kind === "eep" && r.declaredValueMinor === diff)) {
+      suggestionEl.style.display = "none";
+      return;
+    }
+    const curr = (form.querySelector<HTMLInputElement>(".quote-currency-input")?.value.trim() || currency || "INR").toUpperCase();
+    const exp = currencyMinorExponent(curr) ?? 2;
+    suggestionBtn.textContent = t("quote-eep-change-suggest", {
+      amount: `${curr} ${minorToDecimal(diff, exp)}`,
+    });
+    suggestionBtn.onclick = () => {
+      addEepRow({ giver: "quote-author", kind: "eep", declaredValueMinor: diff });
+    };
+    suggestionEl.style.display = "block";
+  };
+
+  const rowChanged = () => {
     onRowChange();
+    updateSuggestion();
+  };
+
+  addRowBtn.onclick = () => {
+    if (rowHandles.length >= 16) return;
+    renderRow({ giver: "quote-author", kind: "service" }, false, false);
+    rowChanged();
   };
 
   const preCommitments = preFill?.terms?.commitments as Array<Record<string, unknown>> | undefined;
@@ -520,7 +564,11 @@ function setupRowList(
     for (const c of preCommitments) {
       const isAuthor = c.giver === "quote-author";
       const isMoney = c.kind === "currency" || c.resource_kind === "currency";
-      const isEep = c.kind === "eep-issue" || c.resource_kind === "eep";
+      const isEepReturn = c.kind === "eep-return";
+      const isEep = !isEepReturn && (c.kind === "eep-issue" || c.resource_kind === "eep");
+      const eepTerms = c.eep as
+        | { eep_id?: string; version?: number; eep_record?: string; face_value_minor?: number }
+        | undefined;
       const isFirstAuthor = isAuthor && !seenAuthor;
       const isFirstMoney = isMoney && !seenMoney;
       if (isFirstAuthor) seenAuthor = true;
@@ -538,7 +586,15 @@ function setupRowList(
       renderRow(
         {
           giver: isAuthor ? "quote-author" : "counterparty",
-          kind: isEep ? "eep" : isMoney ? "money" : (c.resource_kind === "goods" ? "goods" : "service"),
+          kind: isEepReturn
+            ? "eep-return"
+            : isEep
+              ? "eep"
+              : isMoney
+                ? "money"
+                : c.resource_kind === "goods"
+                  ? "goods"
+                  : "service",
           description: desc,
           declaredValueMinor: Number(c.declared_value_minor ?? 0),
           where: loc?.where,
@@ -555,6 +611,15 @@ function setupRowList(
             return eep?.expires_in_secs ? Math.round(eep.expires_in_secs / (30 * 86400)) : undefined;
           })(),
           eepTransferable: (c.eep as { transferable?: boolean } | undefined)?.transferable,
+          eepReturn:
+            isEepReturn && eepTerms?.eep_id && eepTerms.eep_record
+              ? {
+                  eep_id: eepTerms.eep_id,
+                  version: eepTerms.version ?? 1,
+                  eep_record: eepTerms.eep_record,
+                  face_value_minor: eepTerms.face_value_minor ?? Number(c.declared_value_minor ?? 0),
+                }
+              : undefined,
         },
         isFirstAuthor,
         isFirstMoney,
@@ -566,7 +631,7 @@ function setupRowList(
     renderRow({ giver: "counterparty", kind: "money", payee: initialValues?.payee }, false, true);
   }
 
-  return { addEepRow };
+  return { addEepRow, suggestionEl };
 }
 
 function buildScopeInput(preFill?: { terms?: Record<string, unknown> }): HTMLInputElement {
@@ -606,6 +671,51 @@ function buildFormActions(
     submitQuote(form, reqCard, hoursInput, submitBtn, errP, detachSizeLine, refresh);
 
   return { submitBtn, cancelBtn, errP };
+}
+
+interface EepListItemLike {
+  eep_id: string;
+  version: number;
+  record_id: string;
+  state: string;
+  currency: string;
+  face_value_minor: number;
+  expires_at_secs: number;
+}
+
+/// Loads the wallet once and offers each live EEP on the matching giver's
+/// "EEP back" line: the ones this node issued to the counterparty, and the
+/// ones it holds from the other person.
+async function loadEepReturns(rowHandles: RowHandles[], eepReturns: EepReturnOption[]) {
+  try {
+    const list = await call<{ issued?: EepListItemLike[]; held?: EepListItemLike[] }>("eep.list", {});
+    const toOption = (
+      item: EepListItemLike,
+      giver: "quote-author" | "counterparty",
+    ): EepReturnOption => {
+      const exp = currencyMinorExponent(item.currency) ?? 2;
+      return {
+        eep_id: item.eep_id,
+        version: item.version,
+        eep_record: item.record_id,
+        face_value_minor: item.face_value_minor,
+        expires_at_secs: item.expires_at_secs,
+        giver,
+        label: `${item.currency} ${minorToDecimal(item.face_value_minor, exp)} · ${new Date(
+          item.expires_at_secs * 1000,
+        ).toLocaleDateString()}`,
+      };
+    };
+    for (const item of list.issued ?? []) {
+      if (item.state === "live") eepReturns.push(toOption(item, "counterparty"));
+    }
+    for (const item of list.held ?? []) {
+      if (item.state === "live") eepReturns.push(toOption(item, "quote-author"));
+    }
+    for (const handle of rowHandles) handle.setEepReturns([...eepReturns]);
+  } catch {
+    // A wallet that cannot be read offers no "EEP back" line.
+  }
 }
 
 export function openQuoteForm(
@@ -652,16 +762,19 @@ export function openQuoteForm(
   addRowBtn.className = "button quote-add-row-button deal-add-line";
   addRowBtn.textContent = t("deal-add-line");
 
-  const { addEepRow } = setupRowList(
+  const eepReturns: EepReturnOption[] = [];
+  const { addEepRow, suggestionEl } = setupRowList(
     form,
     rowsContainer,
     rowHandles,
     initialValues.currency,
     onRowChange,
     addRowBtn,
+    eepReturns,
     preFill,
     initialValues,
   );
+  void loadEepReturns(rowHandles, eepReturns);
 
   const { moreTerms, cancInput, refInput, dispInput, hoursInput } = buildMoreTermsSection(initialValues, quoteLang);
   const { submitBtn, cancelBtn, errP } = buildFormActions(form, reqCard, hoursInput, refresh);
@@ -670,6 +783,7 @@ export function openQuoteForm(
     field(t("quote-text-language"), quoteLang),
     scopeInput,
     rowsContainer,
+    suggestionEl,
     addRowBtn,
     moreTerms,
     totalsBlock,

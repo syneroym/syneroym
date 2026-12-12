@@ -423,3 +423,118 @@ describe("quote form with an offering that accepts EEPs", () => {
     expect(kinds.some((select) => select.value === "eep")).toBe(false);
   });
 });
+
+function eepListItem(overrides: Record<string, unknown>): Record<string, unknown> {
+  return {
+    eep_id: "eep_h",
+    role: "holder",
+    version: 1,
+    state: "live",
+    status: "live",
+    issuer_did: "did:key:alice",
+    holder_did: "me",
+    currency: "INR",
+    face_value_minor: 20000,
+    expires_at_secs: 2_000_000_000,
+    transferable: true,
+    record_id: "rec_h",
+    revocation: "good",
+    ...overrides,
+  };
+}
+
+describe("quote form with a live EEP wallet", () => {
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await activate("en");
+  });
+
+  it("offers an EEP back line from the matching wallet list and builds the return", async () => {
+    stubRpc({
+      "eep.list": () => ({
+        issued: [
+          eepListItem({
+            eep_id: "eep_i",
+            role: "issuer",
+            holder_did: "did:key:alice",
+            record_id: "rec_i",
+          }),
+        ],
+        held: [eepListItem({})],
+      }),
+    });
+    const anchor = document.createElement("div");
+    openQuoteForm(anchor, { record_id: "rec_req" }, "conv1", async () => {});
+    const form = anchor.querySelector<HTMLElement>(".quote-form")!;
+    const rows = form.querySelectorAll<HTMLElement>(".quote-commitment-row");
+    const authorRow = rows[0];
+
+    await vi.waitFor(() => {
+      expect(authorRow.querySelector('option[value="eep-return"]')).not.toBeNull();
+    });
+    const kind = authorRow.querySelector<HTMLSelectElement>(".quote-row-kind-select")!;
+    kind.value = "eep-return";
+    kind.dispatchEvent(new Event("change"));
+
+    const ret = authorRow.querySelector<HTMLSelectElement>(".quote-row-eep-return-select")!;
+    expect(ret.selectedOptions[0].value).toBe("eep_h:1:rec_h");
+    const valueInput = authorRow.querySelector<HTMLInputElement>(".quote-row-value-input")!;
+    expect(valueInput.value).toBe("200.00");
+    expect(valueInput.readOnly).toBe(true);
+    form.querySelector<HTMLInputElement>(".quote-scope-input")!.value = "Redeem";
+    form.querySelector<HTMLInputElement>(".quote-amount-input")!.value = "200";
+    form.querySelector<HTMLInputElement>(".quote-payee-input")!.value = "did:key:alice";
+
+    const parsed = readQuoteForm(form);
+    expect("terms" in parsed).toBe(true);
+    if ("terms" in parsed) {
+      const c = (parsed.terms.commitments as Array<Record<string, unknown>>)[0];
+      expect(c.kind).toBe("eep-return");
+      const eep = c.eep as Record<string, unknown>;
+      expect(eep.eep_id).toBe("eep_h");
+      expect(eep.eep_record).toBe("rec_h");
+      expect(eep.face_value_minor).toBe(20000);
+    }
+
+    // The counterparty's row offers the EEP this node issued to them.
+    const counterpartyRow = rows[1];
+    kind.value = "service";
+    kind.dispatchEvent(new Event("change"));
+    const cpKind = counterpartyRow.querySelector<HTMLSelectElement>(".quote-row-kind-select")!;
+    expect(cpKind.querySelector('option[value="eep-return"]')).not.toBeNull();
+    cpKind.value = "eep-return";
+    cpKind.dispatchEvent(new Event("change"));
+    const cpRet = counterpartyRow.querySelector<HTMLSelectElement>(".quote-row-eep-return-select")!;
+    expect(cpRet.selectedOptions[0].value).toBe("eep_i:1:rec_i");
+  });
+
+  it("suggests a change EEP when the lines this node gives cost less than the back EEP", async () => {
+    stubRpc({
+      "eep.list": () => ({ issued: [], held: [eepListItem({})] }),
+    });
+    const anchor = document.createElement("div");
+    openQuoteForm(anchor, { record_id: "rec_req" }, "conv1", async () => {});
+    const form = anchor.querySelector<HTMLElement>(".quote-form")!;
+    const authorRow = form.querySelector<HTMLElement>(".quote-commitment-row")!;
+
+    await vi.waitFor(() => {
+      expect(authorRow.querySelector('option[value="eep-return"]')).not.toBeNull();
+    });
+    const kind = authorRow.querySelector<HTMLSelectElement>(".quote-row-kind-select")!;
+    kind.value = "eep-return";
+    kind.dispatchEvent(new Event("change"));
+
+    const suggestion = form.querySelector<HTMLElement>(".quote-eep-change-suggestion")!;
+    await vi.waitFor(() => expect(suggestion.style.display).toBe("block"));
+    const button = form.querySelector<HTMLButtonElement>(".quote-eep-change-button")!;
+    expect(button.textContent).toContain("200.00");
+
+    button.click();
+    const rows = form.querySelectorAll<HTMLElement>(".quote-commitment-row");
+    expect(rows.length).toBe(3);
+    const changeKind = rows[2].querySelector<HTMLSelectElement>(".quote-row-kind-select")!;
+    expect(changeKind.value).toBe("eep");
+    const changeValue = rows[2].querySelector<HTMLInputElement>(".quote-row-value-input")!;
+    expect(changeValue.value).toBe("200.00");
+  });
+});

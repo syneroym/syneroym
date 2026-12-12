@@ -20,6 +20,7 @@ export interface CommitmentFailureData {
 
 const REASON_SENTENCES = new Map<string, string>([
   ["reservation-lost", messageId("commitment-failure-reservation-lost")],
+  ["eep-claimed", messageId("commitment-failure-eep-claimed")],
 ]);
 
 export function renderCommitmentFailure(data?: CommitmentFailureData): HTMLElement {

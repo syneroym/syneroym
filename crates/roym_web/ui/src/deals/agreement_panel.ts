@@ -100,7 +100,12 @@ function renderCommitmentRow(
   const desc = commitmentDescription(c, currency);
   const p = view.commitments?.find((item) => item.commitment_id === c.commitment_id);
   const state = p?.state ?? "promised";
-  const isFinal = ["fulfilled", "acknowledged", "ended-unconfirmed", "failed", "cancelled"].includes(state);
+  const isEep = c.kind === "eep-issue" || c.kind === "eep-return";
+  const isFinal =
+    isEep ||
+    ["fulfilled", "acknowledged", "issued", "closed", "reinstated", "ended-unconfirmed", "failed", "cancelled"].includes(
+      state,
+    );
 
   const giverSpan = document.createElement("span");
   giverSpan.className = "agreement-commitment-giver";
