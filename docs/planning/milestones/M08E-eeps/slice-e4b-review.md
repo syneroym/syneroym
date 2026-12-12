@@ -11,7 +11,7 @@ This is round 1, so there are no earlier items to re-check.
 
 **Change docs.** The prompt lists `roym-obligations` and `roym-value-exchange`. [task.md](task.md), E4b, names the same two. Nothing is missing. The split in the plan is right: every OB row and every design change (Deviations) belongs to the obligations doc; VX-15, VX-16, VX-18, VX-23 and VX-24 only get Test cells in the value exchange doc. `Answers::Demand` is an agreements-doc term, but the obligations doc already records it in its Deviations (OB doc:1401), so the agreements doc needs no row.
 
-**Summary:** 0 blocker, 5 major, 13 minor (P1 to P18). All 18 are open.
+**Summary:** 0 blocker, 5 major, 13 minor (P1 to P18). All 18 fixed in `957f4749` by Gemini 4 Hydrogen on 2026-12-12 (**0 open**).
 
 ### What was checked and found correct
 
@@ -57,7 +57,7 @@ I give a view only. The owner decides.
 
 *Fix:* Decide this before E4b2, and write it in the plan. My suggestion: in E4b2, add one reserved RPC code (for example `CALL_RETRY_LATER_RPC_CODE`). `settle` releases the claim for it (as for `precedes_execution`), and `disposition_of` reads it as `Retry`. `handle_wire_invoke` maps `retry-later` and `rate-limited` to that code. Add a router test: the same key runs again after a "retry later" answer. Until then, D-E4b-14 must not say that the holder's own retry sends it again. In part 1 only `rate-limited` is affected; keep the section 8 row for it, and say there that the fence makes the refusal final for that key.
 
-*Status:* Open
+*Status:* Fixed (957f4749)
 
 #### P2 — minor — The two builds do not answer a wire refusal with the same error
 
@@ -69,7 +69,7 @@ I give a view only. The owner decides.
 
 *Fix:* In D-E4b-2, write the real shape: both builds answer code `-32603`; T8 compares the code and the refusal code parsed from the message, not the whole message (or the WASM wrapper text is normalised in the test); `wire_invoke_with` gets an `Err` arm. Decide whether a guest refusal should log at `error!`; if not, say where the level changes. Write in the Deviations that the holder sees only "the issuer's service answered with an error", never the refusal code.
 
-*Status:* Open
+*Status:* Fixed (957f4749)
 
 #### P3 — major — The issuer refuses the holder's acknowledgement of a decline as junk
 
@@ -81,7 +81,7 @@ I give a view only. The owner decides.
 
 *Fix:* In D-E4b-5, store one more row in the decline's `create`: `declrec:<decline record id>` → the demand record id (or key the decline row by its own record id and keep a `decline:<demand id>` pointer). In `accept_acknowledgement`, branch on the acknowledgement's `record_type` before the version lookup: for `eep-decline`, read the decline through that row, verify the stored decline, run `check_ack` against it, and store `ackin:` as today. Add to T26: the issuer stores the decline's acknowledgement, with no junk count. Add the handler change to the behaviour-change audit (T2 or a new row).
 
-*Status:* Open
+*Status:* Fixed (957f4749)
 
 #### P4 — major — Nothing polls the issuer's own sends, so the issuer keeps no proof of its declines
 
@@ -93,7 +93,7 @@ I give a view only. The owner decides.
 
 *Fix:* Give `DeclineRow` (and the part 2 answer rows) a `send: SendState`, as the plan does for demands. Poll them in the same bounded pass as acks and demands, through the `outbox` index or a `decline:` read. Add a case to T18: polling a decline copies its proof. Show the decline's delivery state on "Requests to answer". If the owner prefers to defer this, add a backlog row and a Deviation against OB-51.
 
-*Status:* Open
+*Status:* Fixed (957f4749)
 
 #### P5 — major — Catch-up scans all of `eeps` for any stranger's call
 
@@ -105,7 +105,7 @@ I give a view only. The owner decides.
 
 *Fix:* Keep the latest restore in one fixed key, for example `restore:latest` in `settings`, written by `record_restore` beside `restore:<n>`. Catch-up then costs one keyed read when there is no known restore. When catch-up refuses an unknown EEP, count the call as junk, so the 100-an-hour limit bounds the rest (rule 1's signature check and rule 4's anchor read). Add a test: an unknown EEP with no restore row reads no row but the fixed key.
 
-*Status:* Open
+*Status:* Fixed (957f4749)
 
 #### P6 — major — Substrate tests cannot reach `answer_by_secs`, so T36 and T38 cannot be written as planned
 
@@ -117,7 +117,7 @@ I give a view only. The owner decides.
 
 *Fix:* Let `demand.get` answer the evidence it holds at any time (the `DemandEvidence` fields, or a `level_so_far`), and show the level only after `answer_by_secs`. The substrate tests assert that evidence: for OB-68 "still pending, nothing delivered" after the attempt budget; for OB-70 "a stored proof, an `expired` receipt, then a direct delivery". The level itself stays covered by T5 (unit) and T19 (service, fixed clock). Write in the OB-68 and OB-70 Test cells which part each test proves.
 
-*Status:* Open
+*Status:* Fixed (957f4749)
 
 #### P7 — minor — `demand.answered` writes the demand's id where the quote's id belongs
 
@@ -129,7 +129,7 @@ I give a view only. The owner decides.
 
 *Fix:* Add `quote_record_id` to the input (both callers have it: `issue_quote`'s result and the card's `record_id`), and store it in `answer.record_id`. Record the extra field in the Deviations with `issuer_did`.
 
-*Status:* Open
+*Status:* Fixed (957f4749)
 
 #### P8 — minor — The issuer's own quote card goes through the same filing, and the holder does not check `counterparty_did`
 
@@ -141,7 +141,7 @@ I give a view only. The owner decides.
 
 *Fix:* In D-E4b-6, write the demand arm for both directions: outgoing on the issuer (it calls `demand.answered`, which marks the issuer row `quoted`; this is the retry path), incoming on the holder (checks `counterparty_did` == this node's person, then `demand.answered`). Add both to T28.
 
-*Status:* Open
+*Status:* Fixed (957f4749)
 
 #### P9 — minor — Two more places build `Answers::Enquiry`, and the Hub's revise path sends a demand id as an enquiry id
 
@@ -153,7 +153,7 @@ I give a view only. The owner decides.
 
 *Fix:* Add `quote_ops/issue.rs:52` (`IssueQuote` takes `answers: Answers`) and `resolve_quote_sequence` to the table. In D-E4b-11, the quote form sends `demand: { record_id, conversation_id }` when the prior quote's `answers.kind` is `demand`. Add a revise case to T27 and T42.
 
-*Status:* Open
+*Status:* Fixed (957f4749)
 
 #### P10 — minor — `quote.set` cannot check "the conversation's peer is the holder" as written
 
@@ -165,7 +165,7 @@ I give a view only. The owner decides.
 
 *Fix:* Drop `conversation_id` from `QuoteDemandRef`. `quote.set` calls `conversation.open { address: demand.conversation_address }` itself and uses the `conversation_id` it answers. Then the quote always goes to the address the holder signed. Write in point 2.2-10 that a wrong address can also send the issuer's quote to someone else, and that this is the holder's own choice.
 
-*Status:* Open
+*Status:* Fixed (957f4749)
 
 #### P11 — minor — No host crate links `mailbox_format`, and the revocation reader is async
 
@@ -177,7 +177,7 @@ I give a view only. The owner decides.
 
 *Fix:* Name the crate: `sandbox_wasm`, beside `capabilities_revocations.rs`, with a new dependency on `syneroym-mailbox-format` (its crypto is already in the tree through `syneroym-core`). The native host calls the same `HostState`, as it does for `revocations`. Before `check`, read both anchors and put them in an in-memory `RevocationSource`; an unreadable anchor gives `KeyCheck::Unknown`. The WIT doc comment says "up to two anchor reads".
 
-*Status:* Open
+*Status:* Fixed (957f4749)
 
 #### P12 — minor — `Countersign::from_deposit` does not fail closed, and its witness is not fixed
 
@@ -189,7 +189,7 @@ I give a view only. The owner decides.
 
 *Fix:* Say in D-E4b-8 that `evidence.verify` uses the `stored` time with the mailbox DID as the witness. If the `delivered` time is ever used, it needs `key-status: good`. Give `from_deposit` a `witness_key_good: bool` (or take the checked facts) and return `None` when it is false, as `from_verified` does. Add that case to T13.
 
-*Status:* Open
+*Status:* Fixed (957f4749)
 
 #### P13 — minor — The plan runs catch-up before the demand is verified; the obligations doc runs it after
 
@@ -201,7 +201,7 @@ I give a view only. The owner decides.
 
 *Fix:* Split step 4: verify both records and the signer rule first (no stored row needed), then look up the EEP or run catch-up, then compare the carried version byte for byte with the stored one. Or keep the plan's order and write it as a Deviation with the reason.
 
-*Status:* Open
+*Status:* Fixed (957f4749)
 
 #### P14 — minor — Countersigns in `verify_eep` cost reads on every call, and OB-49's decline and acknowledgement parts have no builder
 
@@ -213,7 +213,7 @@ I give a view only. The owner decides.
 
 *Fix:* Verify first with no countersigns, and build the list only when the result is a `compromised` refusal. Add the decline case (the holder's own `ack:` of the decline, in `demand.get`) and the acknowledgement case (its kept deposit proof, through `evidence.verify`) to the plan and to T33.
 
-*Status:* Open
+*Status:* Fixed (957f4749)
 
 #### P15 — minor — The `RoymNode` mailbox option does not fit in `common/roym.rs`
 
@@ -225,7 +225,7 @@ I give a view only. The owner decides.
 
 *Fix:* Add the file to the 7.4 table, and put the mailbox option in a new sibling `common/roym_mailbox.rs` that reuses `mailbox_world.rs`'s builders.
 
-*Status:* Open
+*Status:* Fixed (957f4749)
 
 #### P16 — minor — Q4 quotes the wrong base for reading (b)
 
@@ -237,7 +237,7 @@ I give a view only. The owner decides.
 
 *Fix:* Correct (b)'s base and its bytes. Add that E4a used a per-slice base too, which supports (a).
 
-*Status:* Open
+*Status:* Fixed (957f4749)
 
 #### P17 — minor — A new backlog row repeats an existing one
 
@@ -249,7 +249,7 @@ I give a view only. The owner decides.
 
 *Fix:* Extend the existing row with "also a quote that answers a demand" instead of adding a new one.
 
-*Status:* Open
+*Status:* Fixed (957f4749)
 
 #### P18 — minor — The decline cap answers two different codes
 
@@ -261,4 +261,4 @@ I give a view only. The owner decides.
 
 *Fix:* Pick one code (I suggest `decline-cap`, because it says why), remove the question, and list it with the Hub sentences.
 
-*Status:* Open
+*Status:* Fixed (957f4749)
