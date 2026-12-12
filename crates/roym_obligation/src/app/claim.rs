@@ -179,7 +179,8 @@ pub(crate) async fn claim_at<H: AppHost>(
     ];
     // Write the index row before the fence so a fault never leaves an open
     // claim that `obligation.drive` cannot see. If `create_rows` fails or
-    // loses a race, `lapse_claims` drops an index entry with no `claim:` row.
+    // loses a race, `lapse_claims` uses the winner's `claim:` row expiry and
+    // drops an orphan index entry once overdue.
     store::put_row(
         host,
         OPEN_CLAIMS,

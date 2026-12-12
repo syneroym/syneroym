@@ -10,7 +10,7 @@ use syneroym_roym_core::{
 use crate::app::{
     claim,
     store::{
-        ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, OPEN_CLAIMS, VersionRow, claim_key,
+        self, ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, OPEN_CLAIMS, VersionRow, claim_key,
         confirmed_key, free_key, version_key,
     },
     tests::{
@@ -324,4 +324,29 @@ async fn claim_release_never_frees_another_key_or_after_next_version() {
         .find(|(id, _)| id == &claim_key(&first.eep_id, 1, 2))
         .map(|(_, b)| serde_json::from_slice::<ClaimRow>(&b).unwrap())
         .expect("claim row stays");
+}
+
+#[tokio::test]
+async fn repeat_restores_missing_open_claim_index() {
+    let alice = person();
+    let bob = holder_did();
+    let now = clock::now_secs();
+    let issued = issue_to(&alice, &bob).await;
+    let first = claim_input_for("rec_agr_1", "c1", &issued.envelope, now + 1_000);
+    let key = claim_key(&first.eep_id, 1, 1);
+
+    assert_eq!(claim::claim(&alice.host, first.clone()).await.unwrap().round, 1);
+    assert_eq!(stored_ids(&alice.host, OPEN_CLAIMS), vec![key.clone()]);
+
+    store::delete_row(&alice.host, OPEN_CLAIMS, &key).await.unwrap();
+    assert!(stored_ids(&alice.host, OPEN_CLAIMS).is_empty());
+
+    assert_eq!(claim::claim(&alice.host, first.clone()).await.unwrap().round, 1);
+    assert_eq!(stored_ids(&alice.host, OPEN_CLAIMS), vec![key]);
+
+    assert_eq!(claim::claim_confirm(&alice.host, first.clone()).await.unwrap().round, 1);
+    assert!(stored_ids(&alice.host, OPEN_CLAIMS).is_empty());
+
+    assert_eq!(claim::claim(&alice.host, first).await.unwrap().round, 1);
+    assert!(stored_ids(&alice.host, OPEN_CLAIMS).is_empty());
 }

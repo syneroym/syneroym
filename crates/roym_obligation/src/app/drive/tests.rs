@@ -430,7 +430,7 @@ async fn drive_frees_unconfirmed_claims_after_quote_expiry_plus_thirty_days() {
         &OpenClaimRow { quote_expires_at_secs: due },
     );
     put(&host, EEPS, &confirmed_key("eep_3", 1, 1), &ConfirmedRow { at_secs: due });
-    // Claim 4: orphaned index entry with no `claim:` row in `eeps`.
+    // Claim 4: orphaned index entry with no `claim:` row in `eeps`, overdue.
     put(
         &host,
         OPEN_CLAIMS,
@@ -447,6 +447,70 @@ async fn drive_frees_unconfirmed_claims_after_quote_expiry_plus_thirty_days() {
     assert!(
         !host.queries().iter().any(|(col, _)| col == EEPS),
         "lapse_claims reads open_claims, not eeps"
+    );
+}
+
+#[tokio::test]
+async fn drive_uses_claim_row_expiry_and_keeps_fresh_orphan_pointers() {
+    let host = TestHost::default();
+    let base = now();
+    let not_yet_due = base - CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS + 60;
+    let due = base - CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS;
+
+    // Live claim not yet due whose index pointer holds a racing loser's
+    // earlier expiry (must follow ClaimRow, not OpenClaimRow).
+    put(
+        &host,
+        EEPS,
+        &claim_key("eep_5", 1, 1),
+        &ClaimRow {
+            agreement: "rec_5".to_string(),
+            commitment_id: "c1".to_string(),
+            quote_expires_at_secs: not_yet_due,
+            created_at_secs: not_yet_due - 1_000,
+        },
+    );
+    put(
+        &host,
+        OPEN_CLAIMS,
+        &claim_key("eep_5", 1, 1),
+        &OpenClaimRow { quote_expires_at_secs: due },
+    );
+    // Live claim already due whose index pointer holds a later expiry
+    // (must follow ClaimRow and lapse).
+    put(
+        &host,
+        EEPS,
+        &claim_key("eep_6", 1, 1),
+        &ClaimRow {
+            agreement: "rec_6".to_string(),
+            commitment_id: "c1".to_string(),
+            quote_expires_at_secs: due,
+            created_at_secs: due - 1_000,
+        },
+    );
+    put(
+        &host,
+        OPEN_CLAIMS,
+        &claim_key("eep_6", 1, 1),
+        &OpenClaimRow { quote_expires_at_secs: not_yet_due },
+    );
+    // Orphaned index entry not yet overdue (kept in case `claim_at`
+    // is still between the index write and creating the `claim:` row).
+    put(
+        &host,
+        OPEN_CLAIMS,
+        &claim_key("eep_7", 1, 1),
+        &OpenClaimRow { quote_expires_at_secs: not_yet_due },
+    );
+
+    drive::drive(&host, NoParams {}).await.unwrap();
+    assert!(!stored_rows_of(&host, EEPS).contains(&free_key("eep_5", 1, 1)));
+    let free6: FreeRow = row_in(&host, EEPS, &free_key("eep_6", 1, 1));
+    assert_eq!(free6.why, FreeWhy::Lapsed);
+    assert_eq!(
+        stored_rows_of(&host, OPEN_CLAIMS),
+        vec![claim_key("eep_5", 1, 1), claim_key("eep_7", 1, 1)]
     );
 }
 

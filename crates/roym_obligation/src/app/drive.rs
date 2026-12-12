@@ -267,28 +267,43 @@ async fn lapse_claims<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
     for (id, open_row) in open {
         let Some(suffix) = id.strip_prefix("claim:") else { continue };
         let Some((eep_id, version, round)) = parse_claim_suffix(suffix) else { continue };
-        let missing_claim = store::get_row::<H, ClaimRow>(host, EEPS, &id)
+        let Some(claim) = store::get_row::<H, ClaimRow>(host, EEPS, &id)
             .await
             .map_err(Response::internal_error)?
-            .is_none();
-        let already_done = missing_claim
-            || store::get_row::<H, FreeRow>(host, EEPS, &free_key(eep_id, version, round))
+        else {
+            // Delete an orphan pointer only once its own expiry plus 30 days
+            // has passed, so a drive run overlapping `claim_at` cannot drop
+            // a pointer before `claim_at` creates its `claim:` row.
+            if now
+                >= open_row.quote_expires_at_secs.saturating_add(CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS)
+            {
+                store::delete_row(host, OPEN_CLAIMS, &id)
+                    .await
+                    .map_err(Response::internal_error)?;
+            }
+            continue;
+        };
+        let already_done =
+            store::get_row::<H, FreeRow>(host, EEPS, &free_key(eep_id, version, round))
                 .await
                 .map_err(Response::internal_error)?
                 .is_some()
-            || store::get_row::<H, ConfirmedRow>(
-                host,
-                EEPS,
-                &confirmed_key(eep_id, version, round),
-            )
-            .await
-            .map_err(Response::internal_error)?
-            .is_some();
+                || store::get_row::<H, ConfirmedRow>(
+                    host,
+                    EEPS,
+                    &confirmed_key(eep_id, version, round),
+                )
+                .await
+                .map_err(Response::internal_error)?
+                .is_some();
         if already_done {
             store::delete_row(host, OPEN_CLAIMS, &id).await.map_err(Response::internal_error)?;
             continue;
         }
-        if now < open_row.quote_expires_at_secs.saturating_add(CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS) {
+        // Read the expiry from the `claim:` fence row rather than `open_row`
+        // so a racing loser overwriting the pointer cannot shorten or extend
+        // the winner's hold.
+        if now < claim.quote_expires_at_secs.saturating_add(CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS) {
             continue;
         }
         if lapsed >= MAX_LAPSED {
