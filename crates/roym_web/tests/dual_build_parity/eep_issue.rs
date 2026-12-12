@@ -49,29 +49,29 @@ async fn seed_an_active_offering(h: &Harness) {
     assert!(n["result"]["intent_id"].is_string(), "offering native: {n}");
 }
 
-#[tokio::test]
-async fn a_deal_with_an_eep_issue_issues_in_both_builds() {
-    let h = harness().await;
-    enrol_signing(&h, "transaction").await;
-    enrol_signing(&h, "obligation").await;
-    seed_an_active_offering(&h).await;
+/// Forms an `eep-issue` deal where the owner is the issuer. Answers
+/// `(conversation, quote record id, eep id, version 1 record id)`.
+pub(super) async fn issued_eep_deal(h: &Harness) -> (String, String, String, String) {
+    enrol_signing(h, "transaction").await;
+    enrol_signing(h, "obligation").await;
+    seed_an_active_offering(h).await;
 
-    let conv = open_conv(&h, &peer_did()).await;
-    let (req_rec_id, _) = setup_peer_request(&h, &conv).await;
+    let conv = open_conv(h, &peer_did()).await;
+    let (req_rec_id, _) = setup_peer_request(h, &conv).await;
 
     let q_params = json!({
         "enquiry_record_id": req_rec_id,
         "expires_in_secs": 3600,
         "terms": eep_quote_terms(),
     });
-    let (qw, qn) = both_rpc(&h, "quote.set", q_params).await;
+    let (qw, qn) = both_rpc(h, "quote.set", q_params).await;
     assert!(qw["result"]["record_id"].is_string(), "wasm quote.set: {qw}");
     assert!(qn["result"]["record_id"].is_string(), "native quote.set: {qn}");
     assert_eq!(qw["result"]["record_id"], qn["result"]["record_id"]);
     let quote_rec_id = qw["result"]["record_id"].as_str().unwrap().to_string();
     let quote_id = qw["result"]["quote_id"].as_str().unwrap().to_string();
 
-    let (get_q, _) = both_rpc(&h, "quote.get", json!({ "quote_id": quote_id })).await;
+    let (get_q, _) = both_rpc(h, "quote.get", json!({ "quote_id": quote_id })).await;
     let quote_env = Envelope::from_json(get_q["result"]["envelope"].as_str().unwrap()).unwrap();
     let terms = quote_env.payload["terms"].clone();
     let (agr_id, agr_env) = peer_counterparty_receipt(
@@ -83,7 +83,7 @@ async fn a_deal_with_an_eep_issue_issues_in_both_builds() {
         1_001_000,
     );
     deliver_peer_card(
-        &h,
+        h,
         &format!("m-agr-{agr_id}"),
         &conv,
         &peer_did(),
@@ -93,16 +93,11 @@ async fn a_deal_with_an_eep_issue_issues_in_both_builds() {
     )
     .await;
     let (sync_w, sync_n) =
-        both_rpc(&h, "transaction.sync", json!({ "conversation": conv, "full": true })).await;
+        both_rpc(h, "transaction.sync", json!({ "conversation": conv, "full": true })).await;
     assert!(sync_w["result"].is_object(), "wasm sync: {sync_w}");
     assert!(sync_n["result"].is_object(), "native sync: {sync_n}");
 
-    let (aw, an) = both_rpc(&h, "agreement.get", json!({ "quote_record_id": quote_rec_id })).await;
-    for build in [&aw, &an] {
-        assert_eq!(build["result"]["commitments"][0]["state"], "issued", "{build}");
-    }
-
-    let (w, n) = both_rpc(&h, "eep.list", json!({})).await;
+    let (w, n) = both_rpc(h, "eep.list", json!({})).await;
     for build in [&w, &n] {
         let item = &build["result"]["issued"][0];
         assert_eq!(item["state"], "live", "{build}");
@@ -112,6 +107,22 @@ async fn a_deal_with_an_eep_issue_issues_in_both_builds() {
     // Each build signs with its own service key, so the record ids differ;
     // the derived EEP id is the same.
     assert_eq!(w["result"]["issued"][0]["eep_id"], n["result"]["issued"][0]["eep_id"]);
+    (
+        conv,
+        quote_rec_id,
+        w["result"]["issued"][0]["eep_id"].as_str().unwrap().to_string(),
+        w["result"]["issued"][0]["record_id"].as_str().unwrap().to_string(),
+    )
+}
+
+#[tokio::test]
+async fn a_deal_with_an_eep_issue_issues_in_both_builds() {
+    let h = harness().await;
+    let (_conv, quote_rec_id, _eep_id, _record_id) = issued_eep_deal(&h).await;
+    let (aw, an) = both_rpc(&h, "agreement.get", json!({ "quote_record_id": quote_rec_id })).await;
+    for build in [&aw, &an] {
+        assert_eq!(build["result"]["commitments"][0]["state"], "issued", "{build}");
+    }
 }
 
 /// The peer authors a quote that gives an EEP, so the owner is the holder.
