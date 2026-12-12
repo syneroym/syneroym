@@ -10,7 +10,7 @@ This is round 1, so there are no earlier items to re-check.
 
 **Change docs.** The prompt lists `roym-obligations`, `roym-value-exchange` and `roym-agreements`. [task.md](task.md) names the same three for E4a ("Change docs: roym-obligations, roym-value-exchange, roym-agreements (Deviations)"). Nothing is missing. The split in the plan is right: the OB rows and the design (claim, resolve, set-off, cancel rule) belong to the obligations doc; VX-17 and VX-20 only get Test cells in the value exchange doc; the agreements doc gets Deviations rows only (hold owner, failure signer, `eep-return-to-counterparty`, `HoldDeal`, gate order).
 
-**Summary:** 1 blocker, 2 major, 9 minor (P1 to P12). All 12 are open after this round.
+**Summary:** 1 blocker, 2 major, 9 minor (P1 to P12) in my own review. A second reviewer's list was checked afterwards and gave 6 more items (P13 to P18); see the section "Second reviewer's findings, checked" below. Together: 1 blocker, 4 major, 13 minor (18). All 18 are open after this round.
 
 ### What was checked and found correct
 
@@ -65,6 +65,7 @@ The owner answered Q1 to Q5 on 2026-12-12. I do not change those answers. My vie
 
 - [ ] **P4 — minor.** *Where:* S2, S8, S6 (the checkpoint run list) and section 7.2.
   *Problem:* Four methods in S2 and one in S8 are added to the obligation `service_methods!` table. The method contract test fixes the table size and lists every unrouted method: `assert_eq!(table.len(), 17)` and the `assert_service_table_with_unrouted` list ([contract.rs:70 to 92](../../../../crates/roym_web/tests/method_contract/contract.rs#L70)). The router test also lists the local obligation methods that must not route ([router.rs:299 to 305](../../../../crates/roym_core/src/router.rs#L299)). The plan names neither. The S6 checkpoint runs only three crates, so a red `syneroym-roym-web` test would show up first at S12.
+  *Also found independently by the second reviewer (their P6); no new id.*
   *Fix:* S2 changes `table.len()` to 21 and adds the four names to the unrouted list; S8 makes it 22 and adds `obligation.resolve-return`. Both also extend the router test. Add `-p syneroym-roym-web --test method_contract` to S6's run list and say the same for S8.
   *Status:* Open
 
@@ -107,4 +108,50 @@ The owner answered Q1 to Q5 on 2026-12-12. I do not change those answers. My vie
 - [ ] **P12 — minor.** *Where:* section 8 (backlog rows) and the test table.
   *Problem:* The plan defers or accepts four things that have no row. (a) A holder that restored from an old backup and lacks version v gets a v+1 card that `receive` now refuses (`chain-broken`, T14/T23). Its wallet then shows v as live while the issuer has closed or reinstated it, until the catch-up of E4b. (b) A re-claim after a restore past the expiry is refused (P6). (c) The issuer-writer does not check at `quote.set` that the counterparty holds the version it quotes for; the deal fails at the decision with `eep-claimed` or `not-holder`. (d) `receive` of a v+1 compares only the held key, so a different v+1 for the same version (a fork) is answered as a repeat; forks are E4b. Each is a deliberate limit. Without a row, E5 cannot find them.
   *Fix:* Add the four rows, with targets E4b for (a), (d), TBD for (b), (c). Add one test case for (a): `receive` of v+1 with no held v answers the refusal and stores nothing.
+  *Status:* Open
+
+### Second reviewer's findings, checked — Claude Sonnet 5.5, 2026-12-12
+
+A second reviewer (tool not recorded) wrote a list of 7 items into this file by mistake. A write of mine replaced their text before it was committed, so I could not compare the file. The owner pasted the list again. I wrote my own review (P1 to P12) before I read it. Then I checked each of their items against the code. I agree with all 7. One is the same as my P4, so it gets no new id. The other six are new items below. Their ids are kept in brackets, so the two lists can be matched.
+
+| Their item | Result |
+| --- | --- |
+| P1 (backup import of a failure row) | Agreed, new: P13 |
+| P2 (Hub final states) | Agreed, new: P14 |
+| P3 (claim refusal read as a fault) | Agreed, new: P15 |
+| P4 (`chain-broken` code) | Agreed, new: P16 |
+| P5 (`owner_is_holder` and the filing arm) | Agreed, new: P17 |
+| P6 (method contract table) | Same as my P4 |
+| P7 (accept error reads `reserve-failed` only) | Agreed, new: P18 |
+
+- [ ] **P13 — major** *(second reviewer's P1).* *Where:* [backup/failure.rs:129 to 135](../../../../crates/roym_transaction/src/app/backup/failure.rs#L129) and plan D-E4a-6 / D-E4a-11.
+  *Problem:* `validate_failure_entry` takes the giver of the commitment from the quote and requires the failure's issuer to be that giver. It also never reads `payload.reason`. For an `eep-return`, the failure is signed by the receiver, not the giver (D-E4a-6 changes `check_against_agreement` for this, but D-E4a-11 does not touch the import check).
+  *Failure case:* A counterparty issuer signs `eep-claimed` for an `eep-return` that the writer gave. Its backup holds that `failure:` row. On import the check finds the issuer is not the giver and refuses the row, so the whole import fails. This is the same kind of fault as E3 R16 (a row kind that cannot be imported).
+  *Fix:* Use the same rule as the filing check: one shared function (in `hooks` or `roym_core`) says who may sign a failure for a commitment (`hold_owner`) and which reason it may carry (`eep-claimed` for an `eep-return`, `reservation-lost` otherwise). Both `check_against_agreement` and `validate_failure_entry` call it. Add D-E4a-11 to the plan, and a backup test (T29) with an `eep-claimed` row, one with a wrong signer and one with a wrong reason.
+  *Status:* Open
+
+- [ ] **P14 — minor** *(second reviewer's P2).* *Where:* [deals/agreement_panel.ts:103](../../../../crates/roym_web/ui/src/deals/agreement_panel.ts#L103), [deals/close_list.ts:38 to 44](../../../../crates/roym_web/ui/src/deals/close_list.ts#L38), and D-E4a-12.
+  *Problem:* Both files list the final states as `fulfilled`, `acknowledged`, `ended-unconfirmed`, `failed`, `cancelled`. `issued`, `closed` and `reinstated` are missing, and neither file skips the EEP kinds. So an `eep-return` that is `closed` still shows its action buttons, and still counts as an open item in the close list. The backend skips EEP kinds in `close` ([close_ops.rs:191](../../../../crates/roym_transaction/src/app/close_ops.rs#L191)), so a tap does nothing useful. The gap exists for `issued` since E3b; E4a makes it visible on every redemption, and demo story 80 uses `closeEverything` on this panel.
+  *Fix:* Add the three states to both lists, and skip commitments of kind `eep-issue` and `eep-return` in `closeList` and in the action buttons. Add Vitest cases (T37). Add both files to D-E4a-12.
+  *Status:* Open
+
+- [ ] **P15 — major** *(second reviewer's P3).* *Where:* D-E4a-1 (the claim branch of `ExtensionHooks`) and D-E4a-3. Code: [hooks.rs:120 to 126](../../../../crates/roym_transaction/src/app/hooks.rs#L120) and [obligation/src/app.rs:66](../../../../crates/roym_obligation/src/app.rs#L66).
+  *Problem:* `refusal_reason` reads the reason code from `error.data.code` and treats an error with no valid code there as a fault. `obligation`'s `refused(code)` puts the code in `error.message` and sets no data (`Response::invalid_params(code)`). The scheduling service does the opposite (`with_data({"code": …})`, [scheduling app.rs:82](../../../../crates/roym_scheduling/src/app.rs#L82)). `can_issue` also reads the message ([eep_issue.rs:444](../../../../crates/roym_transaction/src/app/eep_issue.rs#L444)). The plan says a refused claim ends the deal `not-formed` or answers `reserve-failed`, but if the claim branch reuses `refusal_reason` as it is, every claim refusal is a fault.
+  *Failure case:* A second agreement claims a version that is already claimed. `obligation.claim` answers `eep-claimed` in the message. `refusal_reason` finds no `data.code` and returns `Err`. The writer's decision treats it as a fault, retries on every sync and never ends `not-formed`; `agreement.accept` answers an internal error and not `reserve-failed`. OB-20, OB-39, OB-52 and OB-62 would all fail. A test with the `FakeObligation` of E3b would not show it if the fake builds its refusals with data.
+  *Fix:* Decide one shape and write it in D-E4a-1: for a claim, `hooks/claim.rs` reads the code from `error.message` when `error.code == -32602` (as `can_issue` does) and checks it with `is_reason_code`; or `refused()` also sets `data.code` for every obligation refusal. The first is smaller. Make the `FakeObligation` and one real `obligation` call (parity, T34) use the same shape, and add a test that a refusal with the code in the message becomes `ReserveOutcome::Refused`.
+  *Status:* Open
+
+- [ ] **P16 — minor** *(second reviewer's P4).* *Where:* T14, T23 and D-E4a-10 ("otherwise `chain-broken`").
+  *Problem:* No code `chain-broken` exists. `EepError::ChainBroken` answers `eep-terms-mismatch` ([eep.rs `code()`](../../../../crates/roym_core/src/eep.rs)), and `accept_delivery` drops a bad chain as junk with no code. The plan names a code that nothing produces, and a test that expects it will fail or force a new code.
+  *Fix:* Choose one. Either `receive` answers `eep-terms-mismatch` for a broken chain (no new code, nothing to translate), and T23 says so; or `receive` maps `EepError::ChainBroken` to a new `chain-broken` code, and the Hub gets a sentence only if a screen shows it. Say which in D-E4a-10.
+  *Status:* Open
+
+- [ ] **P17 — minor** *(second reviewer's P5).* *Where:* D-E4a-10, the filing arm ([sync/eep.rs:99 to 126](../../../../crates/roym_transaction/src/app/sync/eep.rs#L99)) and [eep_issue.rs:509 to 516](../../../../crates/roym_transaction/src/app/eep_issue.rs#L509).
+  *Problem:* The arm reuses helpers that assume an `eep-issue`. `owner_is_holder` answers "the party other than the commitment's giver". For an `eep-issue` the giver is the issuer, so the other party is the holder. For an `eep-return` the giver is the holder, so the same helper would call the issuer the holder. The arm also writes the refusal through `write_outcome`, which writes the `eep-sent:` ledger row; the plan's new row is `eep-resolved:`. The plan says "the holder (the giver) calls `receive`" but not that these helpers must change.
+  *Fix:* In D-E4a-10, name the change: the holder of an `eep-return` is the commitment's giver, so the arm takes the holder from the cause (`issued`: the other party; `returned` and `reinstated`: the giver). `write_outcome` takes the ledger kind or id as a parameter. Add a test (T27) where the owner is the issuer and the card is its own: it must not call `receive`.
+  *Status:* Open
+
+- [ ] **P18 — minor** *(second reviewer's P7).* *Where:* D-E4a-12 ("`reserve-failed` with a claim code: the accept error shows the code's sentence"), [dom.ts:35 to 56](../../../../crates/roym_web/ui/src/dom.ts#L35) and [messages.ts:1054 to 1062](../../../../crates/roym_web/ui/src/screens/messages.ts#L1054).
+  *Problem:* `agreement.accept` answers `reserve-failed` with the claim code in `data.reason` ([agreement_ops.rs:285 to 297](../../../../crates/roym_transaction/src/app/agreement_ops.rs#L285)). `rpcErrorText` looks only at `err.message`, so the person sees the generic "not accepted" text. The plan says the Hub shows the sentence but does not say how the Hub reads `data.reason`. My P8 (the failure card) is a different place.
+  *Fix:* Say in D-E4a-12 that `rpcErrorText` (or the accept handler) reads `data.reason` when the message is `reserve-failed` and looks it up in the same sentence table. Add it to T37 with a Hindi string.
   *Status:* Open
