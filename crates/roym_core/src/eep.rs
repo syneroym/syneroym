@@ -11,8 +11,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use thiserror::Error;
 
+pub mod resolve;
+
 use crate::{
-    deal::CommitmentKind,
+    deal::{CommitmentKind, transition::EepOutcome},
     envelope::Response,
     money,
     record::{self, RECORD_EEP, RECORD_EEP_ACKNOWLEDGEMENT, VerifiedRecord},
@@ -199,6 +201,8 @@ pub enum EepError {
     TransferableMismatch,
     #[error("the version is not a live version 1 issued for this commitment")]
     NotIssuedCause,
+    #[error("the version is not a close or reinstatement of this commitment")]
+    NotReturnCause,
     #[error("the life is outside the expected window")]
     LifeOutsideWindow,
     #[error("a later version changed transferable")]
@@ -223,6 +227,7 @@ impl EepError {
             | Self::FaceValueMismatch { .. }
             | Self::TransferableMismatch
             | Self::NotIssuedCause
+            | Self::NotReturnCause
             | Self::LifeOutsideWindow
             | Self::TransferableChanged
             | Self::ChainBroken => "eep-terms-mismatch",
@@ -409,6 +414,64 @@ pub fn check_issued_version(env: &VerifiedRecord, expect: &IssueFacts) -> Result
         return Err(EepError::LifeOutsideWindow);
     }
     Ok(())
+}
+
+/// What a closing or reinstated version must name: the commitment it ends,
+/// and the version it continues.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReturnFacts {
+    pub agreement: String,
+    pub commitment_id: String,
+    pub eep_id: String,
+    /// The record id of the version the commitment returns.
+    pub prior: String,
+    /// The returned version's number plus one.
+    pub version: u32,
+    /// The commitment's receiver, which signs the version.
+    pub issuer_did: String,
+    /// The commitment's giver.
+    pub holder_did: String,
+}
+
+/// The one rule for version v+1 of a returned EEP: it extends the version the
+/// commitment names, repeats the EEP's id, parties, currency and face value,
+/// names this agreement and commitment with the close or reinstatement cause
+/// its status agrees with, and answers the outcome.
+///
+/// It does not compare expiries: a close or a reinstatement may be signed
+/// after the returned version's expiry.
+pub fn check_return_version(
+    env: &VerifiedRecord,
+    expect: &ReturnFacts,
+) -> Result<EepOutcome, EepError> {
+    let payload = parse_payload(&env.payload)?;
+    check_payload(&payload, env)?;
+    if payload.version != expect.version || payload.prior.as_deref() != Some(expect.prior.as_str())
+    {
+        return Err(EepError::ChainBroken);
+    }
+    if payload.eep_id != expect.eep_id {
+        return Err(EepError::EepIdMismatch { found: payload.eep_id.clone() });
+    }
+    if payload.issuer_did != expect.issuer_did {
+        return Err(EepError::IssuerMismatch(expect.issuer_did.clone()));
+    }
+    if payload.holder_did != expect.holder_did {
+        return Err(EepError::HolderMismatch(expect.holder_did.clone()));
+    }
+    let (agreement, commitment_id, outcome) = match &payload.cause {
+        Cause::Returned { agreement, commitment_id } => {
+            (agreement, commitment_id, EepOutcome::Closed)
+        }
+        Cause::Reinstated { agreement, commitment_id } => {
+            (agreement, commitment_id, EepOutcome::Reinstated)
+        }
+        _ => return Err(EepError::NotReturnCause),
+    };
+    if agreement != &expect.agreement || commitment_id != &expect.commitment_id {
+        return Err(EepError::NotReturnCause);
+    }
+    Ok(outcome)
 }
 
 /// What an `eep-issue` commitment promises. The life is counted from
