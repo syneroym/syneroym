@@ -867,3 +867,50 @@ Targeted runs: `syneroym-roym-transaction` 330 passed (the two new cases
 included); `dual_build_parity` 359 passed (1 skipped); clippy
 `-D warnings`, nightly fmt, `check-file-lengths`, `check-duplication`
 (6.66%) and `check-change-docs` pass.
+
+## Code review round 4 (E3b) — Claude Opus 5.5 (Claude Code), 2026-12-12
+
+Reviewed `git diff f710aea1..1a842700`: the fix commits `f1a031cc`,
+`35937a05` and `1a842700`. This round confirms R30 and R31.
+
+**CI.** Run 48831617099 at `1a842700` is green: Lints, Playwright E2E, Test
+1/6 to 6/6 and the CLA check pass. No test needed a retry in this run.
+
+**Targeted runs** (after `mise run build:roym`; nothing skipped):
+`syneroym-roym-transaction` 330 passed; `dual_build_parity eep_issue` 2
+passed; `cargo clippy -p syneroym-roym-transaction --all-targets -- -D
+warnings` is clean.
+
+### Summary
+
+- Confirmed fixed: R30 and R31.
+- New: none.
+- Open now: 0 blocker, 0 major, 0 minor. **0 open.**
+
+### What was checked and found correct
+
+- **R30.** A card that names an agreement this node does not hold, and a card
+  for an agreement that is not yet formed here, now go through
+  `receipts::defer_or_refuse`. It uses the envelope's `issued_at_secs`, so the
+  card is refused after `MAX_DEFER_SECS`, the same limit as the receipt
+  arms. A `receive` fault no longer defers. It stores the card as verified
+  evidence and does not move the commitment. The holder's issue pass then
+  finds the stored card, calls `receive` again, and moves the commitment
+  when the owner is the writer. The `eep` arm has no deferral left without a
+  limit. The tests cover each case: refusal after the window, with its
+  reason; the fault stores the card and the later card is filed in the same
+  sync; the next pass calls `receive` again and moves the commitment to
+  `issued`, with ledger value `sent`.
+- **The 7-day limit for an agreement that is not formed here.** The `eep` card
+  comes after the receipt cards in the conversation. So a holder that was
+  offline files the receipts first, in the same sync, and the pair is
+  complete before the `eep` card is reached. The limit refuses a card only
+  when the receipts themselves never arrive. That is the same rule the
+  receipt arms use.
+- **R31.** The architecture doc lists `eep_history` and says what its rows
+  carry. `docs/system-architecture.md` is already in the obligations change
+  doc's `living-docs-touched` list.
+
+Still for the slice close: the flaky `intent::scenario_296` from round 3
+(a race on the wall clock in a test this branch does not touch) did not
+repeat in this run. It still needs a fix or a backlog row.
