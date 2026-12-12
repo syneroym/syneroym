@@ -20,7 +20,7 @@ use super::{
 };
 use crate::app::{
     AGREEMENTS, AgreementRow, LEDGER, get_row,
-    hooks::{ExtensionHooks, Reservations},
+    hooks::{ExtensionHooks, HoldDeal, Reservations},
     ledger::{FailureRow, LedgerKind, LedgerRow, confirmed_id, failure_id},
     put_row,
     sync::confirm::confirm_own_reservations,
@@ -32,7 +32,7 @@ use crate::app::{
 async fn counterparty_deal() -> StepDeal {
     let deal = unreserved_counterparty_deal().await;
     let row = agreement(&deal).await;
-    let held = ExtensionHooks.reserve(&deal.fix.host, &deal.agreement, &slot(&row)).await;
+    let held = ExtensionHooks.reserve(&deal.fix.host, &HoldDeal::of(&row), &slot(&row)).await;
     held.expect("the node reserves its own seat");
     deal
 }

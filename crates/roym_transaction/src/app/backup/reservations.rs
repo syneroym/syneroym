@@ -17,7 +17,7 @@ use syneroym_roym_core::{
 
 use crate::app::{
     AgreementRow,
-    hooks::{self, ConfirmOutcome, ExtensionHooks, Reservations, ReserveOutcome},
+    hooks::{self, ConfirmOutcome, ExtensionHooks, HoldDeal, Reservations, ReserveOutcome},
 };
 
 /// One reservation that an import could not take again.
@@ -85,13 +85,14 @@ pub(crate) async fn reserve_again<H: AppHost>(
         if !holds_reservations(row, role, now) {
             continue;
         }
+        let deal = HoldDeal::of(row);
         for c in open_commitments(row, role) {
             let failed = |reason: String| ReservationFailure {
                 agreement: row.quote_record_id.clone(),
                 commitment_id: c.commitment_id.clone(),
                 reason,
             };
-            let reserved = match hooks.reserve(host, &row.quote_record_id, c).await {
+            let reserved = match hooks.reserve(host, &deal, c).await {
                 Ok(ReserveOutcome::Held) => true,
                 Ok(ReserveOutcome::Refused { reason }) | Err(reason) => {
                     out.failed.push(failed(reason));
@@ -102,7 +103,7 @@ pub(crate) async fn reserve_again<H: AppHost>(
                 continue;
             }
             if row.quote_author.is_some() {
-                match hooks.confirm(host, &row.quote_record_id, c).await {
+                match hooks.confirm(host, &deal, c).await {
                     Ok(ConfirmOutcome::Confirmed) => {}
                     Ok(ConfirmOutcome::Refused { reason }) | Err(reason) => {
                         out.failed.push(failed(reason));

@@ -22,7 +22,7 @@ use super::{
 };
 use crate::app::{
     AGREEMENT_PROGRESS, AGREEMENTS, AgreementRow, CARDS, CardRow, LEDGER, get_row,
-    hooks::{self, ExtensionHooks, Reservations},
+    hooks::{self, ExtensionHooks, HoldDeal, Reservations},
     ledger::{FailureRow, failure_id},
     progress_ops, put_row,
     sync::{FileCardResult, failure::file_commitment_failure_card},
@@ -297,8 +297,9 @@ async fn each_giver_releases_the_reservations_of_ended_commitments() {
     writer_slot.details = row.terms.commitments[0].details.clone();
     row.terms.commitments[1] = writer_slot.clone();
     put_row(&deal.fix.host, AGREEMENTS, &deal.agreement, &row).await.unwrap();
-    ExtensionHooks.reserve(&deal.fix.host, &deal.agreement, &writer_slot).await.unwrap();
-    ExtensionHooks.confirm(&deal.fix.host, &deal.agreement, &writer_slot).await.unwrap();
+    let deal_info = HoldDeal::of(&row);
+    ExtensionHooks.reserve(&deal.fix.host, &deal_info, &writer_slot).await.unwrap();
+    ExtensionHooks.confirm(&deal.fix.host, &deal_info, &writer_slot).await.unwrap();
     assert!(deal.fix.scheduling.is_confirmed(&deal.agreement, "c2"));
 
     file(&deal, "msg_f1", &counterparty_failure(&deal, "c1"), &[]).await;
@@ -320,7 +321,7 @@ async fn a_failed_release_of_an_ended_commitment_is_tried_again_by_the_next_sync
     writer_slot.details = row.terms.commitments[0].details.clone();
     row.terms.commitments[1] = writer_slot.clone();
     put_row(&deal.fix.host, AGREEMENTS, &deal.agreement, &row).await.unwrap();
-    ExtensionHooks.reserve(&deal.fix.host, &deal.agreement, &writer_slot).await.unwrap();
+    ExtensionHooks.reserve(&deal.fix.host, &HoldDeal::of(&row), &writer_slot).await.unwrap();
 
     deal.fix.scheduling.fail_call("reservation.release", 0);
     file(&deal, "msg_f1", &counterparty_failure(&deal, "c1"), &[]).await;
@@ -352,7 +353,7 @@ async fn a_commitment_with_a_half_is_never_released() {
     let ended = hooks::Ended { state: AgreementState::Agreed, commitments: &with_half };
     let mut as_giver = row.clone();
     as_giver.terms.commitments[0].giver = DealRole::QuoteAuthor;
-    ExtensionHooks.reserve(&deal.fix.host, &deal.agreement, &c1).await.unwrap();
+    ExtensionHooks.reserve(&deal.fix.host, &HoldDeal::of(&as_giver), &c1).await.unwrap();
     hooks::release_ended(
         &deal.fix.host,
         &ExtensionHooks,

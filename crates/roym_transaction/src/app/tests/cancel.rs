@@ -24,7 +24,7 @@ use crate::app::{
     disclosures, ensure_collections,
     fulfilment_ops::{self, FulfilmentSignInput},
     get_row,
-    hooks::{ExtensionHooks, Reservations},
+    hooks::{ExtensionHooks, HoldDeal, Reservations},
     progress,
     progress_ops::{self, AgreementCancelInput},
     put_row,
@@ -334,8 +334,10 @@ async fn cancel_releases_writer_seat_holds() {
     let commitment = &terms.commitments[0];
 
     // Reserve seat & confirm hold for the writer
-    ExtensionHooks.reserve(&fix.host, &agreement, commitment).await.expect("reserve seat");
-    ExtensionHooks.confirm(&fix.host, &agreement, commitment).await.expect("confirm seat");
+    let row: AgreementRow = get_row(&fix.host, AGREEMENTS, &agreement).await.unwrap().unwrap();
+    let deal_info = HoldDeal::of(&row);
+    ExtensionHooks.reserve(&fix.host, &deal_info, commitment).await.expect("reserve seat");
+    ExtensionHooks.confirm(&fix.host, &deal_info, commitment).await.expect("confirm seat");
     assert!(fix.scheduling.is_confirmed(&agreement, "c1"));
     assert_eq!(fix.scheduling.held_seats(&slot_id), 1);
 

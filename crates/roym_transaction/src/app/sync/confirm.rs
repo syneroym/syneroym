@@ -22,7 +22,7 @@ use syneroym_roym_core::{
 
 use super::super::{
     AGREEMENTS, AgreementRow, LEDGER, OutgoingCard, get_row,
-    hooks::{self, ConfirmOutcome, Reservations, ReserveOutcome},
+    hooks::{self, ConfirmOutcome, HoldDeal, Reservations, ReserveOutcome},
     ledger::{FailureRow, LedgerKind, LedgerRow, confirmed_id, failure_id},
     put_row, resolve_principal_and_owner, send_card_and_file,
 };
@@ -88,7 +88,7 @@ async fn confirm_one<H: AppHost, R: Reservations>(
     {
         return send_failure(host, stored, now).await;
     }
-    match confirm_or_retake(host, hooks, agreement, c).await {
+    match confirm_or_retake(host, hooks, &HoldDeal::of(row), c).await {
         Ok(ConfirmOutcome::Confirmed) => {
             let marker = LedgerRow {
                 kind: LedgerKind::Confirmed,
@@ -119,13 +119,13 @@ async fn confirm_one<H: AppHost, R: Reservations>(
 async fn confirm_or_retake<H: AppHost, R: Reservations>(
     host: &H,
     hooks: &R,
-    agreement: &str,
+    deal: &HoldDeal<'_>,
     c: &Commitment,
 ) -> Result<ConfirmOutcome, String> {
-    match hooks.confirm(host, agreement, c).await? {
+    match hooks.confirm(host, deal, c).await? {
         ConfirmOutcome::Refused { reason } if reason == code::RESERVATION_UNKNOWN => {
-            match hooks.reserve(host, agreement, c).await? {
-                ReserveOutcome::Held => hooks.confirm(host, agreement, c).await,
+            match hooks.reserve(host, deal, c).await? {
+                ReserveOutcome::Held => hooks.confirm(host, deal, c).await,
                 ReserveOutcome::Refused { reason } => Ok(ConfirmOutcome::Refused { reason }),
             }
         }
