@@ -309,6 +309,6 @@ Checkout: the main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktr
 
 - (a) `lapse_claims` decides on the claim's expiry from the `claim:` row, so a race loser's index row cannot move the winner's lapse. The test puts the two expiries the other way round and proves both directions.
 - (b) An index row with no `claim:` row is deleted only after its own expiry plus the 30-day hold. By then any `claim_at` that wrote it has long finished. The test keeps a fresh orphan and drops an overdue one.
-- (c) The repeat path writes the index row again, and a test removes the row and proves the repeat puts it back, but not after `claim-confirm`.
+- (c) The repeat path writes the index row again. A test removes the row and proves that the repeat puts it back. The same test proves that a repeat after `claim-confirm` does not write it.
 - The obligations doc's storage table and the Deviation row say the same.
 - `obligation` is now +14.5% of its +15% limit (130,438 of 135,341 bytes). E4b has under 5 KB left before it needs a size decision.
