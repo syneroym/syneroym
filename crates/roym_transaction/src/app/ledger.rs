@@ -23,6 +23,8 @@ pub(crate) enum LedgerKind {
     AutoAccept,
     /// The issue pass has finished with one `eep-issue` commitment.
     EepIssue,
+    /// The resolve pass has finished with one `eep-return` commitment.
+    EepReturn,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -244,6 +244,20 @@ export function renderQuote(data?: QuoteData): HTMLElement {
           nodes.push(valP);
         }
 
+        if (c.kind === "eep-return") {
+          const eep = (c.eep ?? {}) as { version?: number };
+          const returnP = document.createElement("p");
+          returnP.className = `quote-eep-return quote-eep-return-${c.commitment_id ?? ""}`;
+          returnP.textContent = t("quote-eep-return-line", {
+            amount: formatMinor(
+              typeof c.declared_value_minor === "number" ? c.declared_value_minor : 0,
+              terms.currency ?? "",
+            ),
+            version: eep.version ?? 1,
+          });
+          nodes.push(returnP);
+        }
+
         if (c.kind === "eep-issue") {
           const eep = (c.eep ?? {}) as { expires_in_secs?: number; transferable?: boolean };
           const months = eep.expires_in_secs

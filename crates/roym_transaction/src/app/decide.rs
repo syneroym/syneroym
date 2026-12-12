@@ -3,6 +3,7 @@
 use syneroym_app_host::{AppDataLayer, AppHost, AppSigning, types::data_layer::RecordWriteValue};
 use syneroym_roym_core::{
     deal::{Commitment, SignedTerms},
+    method::obligation::ReleaseWhy,
     progress::{
         self as core_progress, AGREEMENT_PROGRESS_VERSION, AgreementState, CommitmentProgress,
         RECORD_AGREEMENT_PROGRESS,
@@ -19,7 +20,7 @@ use super::{
     RecordPointerRow,
     disclosures::HeldQuote,
     get_row,
-    hooks::{self, ExtensionHooks, Reservations},
+    hooks::{self, ExtensionHooks, HoldDeal, Reservations},
     progress, put_row, send_card_and_file,
 };
 
@@ -129,7 +130,7 @@ pub(crate) async fn run_with_reservations<H: AppHost, R: Reservations>(
 
     // 4. Confirm holds
     if let Some(reason) =
-        hooks::confirm_each(host, &reservations, &row.quote_record_id, &reserved).await?
+        hooks::confirm_each(host, &reservations, &HoldDeal::of(row), &reserved).await?
     {
         return handle_not_formed(host, row, &reservations, &reserved, &reason, now).await;
     }
@@ -430,10 +431,11 @@ pub(crate) async fn reserve_author_holds<H: AppHost, R: Reservations>(
     row: &AgreementRow,
     reservations: &R,
 ) -> Result<(Vec<Commitment>, Option<String>), String> {
+    let deal = HoldDeal::of(row);
     let reserved = hooks::reserve_each(
         host,
         reservations,
-        &row.quote_record_id,
+        &deal,
         hooks::reserved_by(&row.terms, DealRole::QuoteAuthor),
     )
     .await;
@@ -581,7 +583,7 @@ pub(crate) async fn repeat_fresh<H: AppHost, R: Reservations>(
     }
 
     if let Some(reason) =
-        hooks::confirm_each(host, reservations, &row.quote_record_id, &reserved).await?
+        hooks::confirm_each(host, reservations, &HoldDeal::of(row), &reserved).await?
     {
         return handle_not_formed(host, row, reservations, &reserved, &reason, now).await;
     }
@@ -651,7 +653,14 @@ pub(crate) async fn handle_not_formed<H: AppHost, R: Reservations>(
     };
     put_row(host, AGREEMENT_PROGRESS, &snap_key, &snap_row).await?;
 
-    hooks::release_each(host, reservations, &row.quote_record_id, reserved_to_release).await;
+    hooks::release_each(
+        host,
+        reservations,
+        &HoldDeal::of(row),
+        reserved_to_release,
+        ReleaseWhy::DealEnded,
+    )
+    .await;
 
     if !ensure_snapshot_sent(host, &row.conversation, &mut snap_row, now).await? {
         return Ok(false);

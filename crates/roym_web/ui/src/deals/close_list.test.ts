@@ -100,4 +100,25 @@ describe("closeList", () => {
     expect(list).toHaveLength(1);
     expect(list[0].commitment_id).toBe("c2");
   });
+
+  it("treats every final EEP state as final and skips EEP commitments", () => {
+    const view: AgreementViewForClose = {
+      role: "quote-author",
+      terms: {
+        commitments: [
+          { commitment_id: "c1", giver: "quote-author", kind: "fulfilment", declared_value_minor: 500 },
+          { commitment_id: "c2", giver: "quote-author", kind: "eep-issue", declared_value_minor: 500 },
+          { commitment_id: "c3", giver: "quote-author", kind: "eep-return", declared_value_minor: 500 },
+        ],
+      },
+      commitments: [
+        { commitment_id: "c1", state: "issued" },
+        { commitment_id: "c2", state: "promised" },
+        { commitment_id: "c3", state: "promised" },
+      ],
+    };
+
+    const list = closeList(view, "giver", now);
+    expect(list).toHaveLength(0);
+  });
 });

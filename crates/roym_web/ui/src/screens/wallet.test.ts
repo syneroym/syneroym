@@ -97,4 +97,51 @@ describe("renderWallet", () => {
       );
     });
   });
+
+  it("shows the cause line for returned and reinstated EEPs by role", async () => {
+    stubRpc({
+      "eep.list": () =>
+        ({
+          held: [
+            {
+              ...HOLD_ITEM[0],
+              eep_id: "eep_h_reinstated",
+              role: "holder",
+              version: 2,
+              cause: "reinstated",
+            },
+          ],
+          issued: [
+            {
+              ...HOLD_ITEM[0],
+              eep_id: "eep_i_returned",
+              role: "issuer",
+              version: 2,
+              state: "closed",
+              status: "closed",
+              cause: "returned",
+            },
+            {
+              ...HOLD_ITEM[0],
+              eep_id: "eep_i_reinstated",
+              role: "issuer",
+              version: 2,
+              cause: "reinstated",
+            },
+          ],
+        }) satisfies EepList,
+    });
+    const host = document.createElement("div");
+    await renderWallet(host);
+
+    expect(host.querySelector(".wallet-eep-eep_h_reinstated .wallet-eep-cause")?.textContent).toBe(
+      "Given back to you",
+    );
+    expect(host.querySelector(".wallet-eep-eep_i_returned .wallet-eep-cause")?.textContent).toBe(
+      "Returned in a deal",
+    );
+    expect(host.querySelector(".wallet-eep-eep_i_reinstated .wallet-eep-cause")?.textContent).toBe(
+      "Given back",
+    );
+  });
 });

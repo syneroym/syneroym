@@ -4,9 +4,16 @@ import { t } from "../i18n/i18n";
 
 import { SCHEDULING_EXTENSION, SCHEDULING_SLOT_SCHEMA } from "../extensions/registry";
 
+export interface EepReturnTerms {
+  eep_id: string;
+  version: number;
+  eep_record: string;
+  face_value_minor: number;
+}
+
 export interface CommitmentRowFields {
   giver: "quote-author" | "counterparty";
-  kind: "service" | "goods" | "money" | "eep";
+  kind: "service" | "goods" | "money" | "eep" | "eep-return";
   description?: string;
   declaredValueMinor: number;
   window?: {
@@ -24,6 +31,8 @@ export interface CommitmentRowFields {
   eepLifeMonths?: number;
   /// Whether the issuer accepts a later transfer. The default is `true`.
   eepTransferable?: boolean;
+  /// The version an `eep-return` line gives back.
+  eepReturn?: EepReturnTerms;
   error?: string;
 }
 
@@ -72,6 +81,24 @@ export function buildDealTerms(fields: QuoteFormFields, lang: string): Record<st
     });
 
     commitments = fields.rows.map((r) => {
+      if (r.kind === "eep-return") {
+        const terms = r.eepReturn;
+        return {
+          giver: r.giver,
+          resource_kind: "eep",
+          kind: "eep-return",
+          after: [],
+          description: { lang, text: t("deal-kind-eep-back") },
+          declared_value_minor: terms?.face_value_minor ?? r.declaredValueMinor,
+          eep: {
+            eep_id: terms?.eep_id ?? "",
+            version: terms?.version ?? 1,
+            eep_record: terms?.eep_record ?? "",
+            face_value_minor: terms?.face_value_minor ?? r.declaredValueMinor,
+          },
+        };
+      }
+
       if (r.kind === "eep") {
         const months = r.eepLifeMonths ?? 12;
         return {

@@ -57,7 +57,7 @@ pub(crate) async fn get<H: AppHost>(host: &H, input: EepGetInput) -> Reply<EepGe
         state: item.state,
         latest: EepVersionView {
             version: latest.1.version,
-            record_id: latest.0.clone(),
+            record_id: record_id_of(&latest.1.envelope),
             status: latest.1.status.clone(),
             issued_at_secs: latest.1.issued_at_secs,
             expires_at_secs: latest.1.expires_at_secs,
@@ -65,7 +65,7 @@ pub(crate) async fn get<H: AppHost>(host: &H, input: EepGetInput) -> Reply<EepGe
             revocation_reason,
             envelope: latest.1.envelope.clone(),
         },
-        versions: rows.iter().map(|(id, row)| version_view(id, row)).collect(),
+        versions: rows.iter().map(|(_, row)| version_view(row)).collect(),
         acknowledgement: item.acknowledgement,
         issuer_mailbox: item.issuer_mailbox,
     })
@@ -89,26 +89,14 @@ pub(crate) async fn list<H: AppHost>(host: &H, _: NoParams) -> Reply<EepListOutp
     let received_acks = received_acks(host).await?;
     for (_, mut rows) in issued {
         rows.sort_by_key(|(_, row)| row.version);
-        if let Some((id, row)) = rows.last() {
-            out.issued.push(item_of(host, row, "issuer", now, &received_acks).await.map(
-                |mut item| {
-                    item.record_id = id.clone();
-                    item.version = row.version;
-                    item
-                },
-            )?);
+        if let Some((_, row)) = rows.last() {
+            out.issued.push(item_of(host, row, "issuer", now, &received_acks).await?);
         }
     }
     for (_, mut rows) in held {
         rows.sort_by_key(|(_, row)| row.version);
-        if let Some((id, row)) = rows.last() {
-            out.held.push(item_of(host, row, "holder", now, &received_acks).await.map(
-                |mut item| {
-                    item.record_id = id.clone();
-                    item.version = row.version;
-                    item
-                },
-            )?);
+        if let Some((_, row)) = rows.last() {
+            out.held.push(item_of(host, row, "holder", now, &received_acks).await?);
         }
     }
     out.issued.sort_by(|a, b| a.eep_id.cmp(&b.eep_id));
@@ -128,10 +116,10 @@ pub(crate) struct VersionView {
     pub(crate) eep_id: String,
 }
 
-fn version_view(id: &str, row: &VersionView) -> EepVersionView {
+fn version_view(row: &VersionView) -> EepVersionView {
     EepVersionView {
         version: row.version,
-        record_id: id.to_string(),
+        record_id: record_id_of(&row.envelope),
         status: row.status.clone(),
         issued_at_secs: row.issued_at_secs,
         expires_at_secs: row.expires_at_secs,
@@ -189,6 +177,13 @@ fn issued_at_of(envelope: &str) -> u64 {
     record::Envelope::from_json(envelope).map(|env| env.issued_at_secs).unwrap_or(0)
 }
 
+fn record_id_of(envelope: &str) -> String {
+    record::Envelope::from_json(envelope)
+        .ok()
+        .and_then(|env| env.record_id().ok())
+        .unwrap_or_default()
+}
+
 async fn versions_of<H: AppHost>(host: &H, eep_id: &str) -> Reply<Vec<(String, VersionView)>> {
     let mut rows: Vec<(String, VersionView)> =
         version_rows(host).await?.into_iter().filter(|(_, row)| row.eep_id == eep_id).collect();
@@ -228,7 +223,8 @@ async fn item_of<H: AppHost>(
         face_value_minor: payload.face_value_minor,
         expires_at_secs: row.expires_at_secs,
         transferable: payload.transferable,
-        record_id: String::new(),
+        cause: payload.cause.kind().to_string(),
+        record_id: record_id_of(&row.envelope),
         revocation: row.revocation.clone(),
         issuer_mailbox,
         acknowledgement,

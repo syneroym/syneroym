@@ -19,6 +19,7 @@ export interface EepListItem {
   expires_at_secs: number;
   transferable: boolean;
   record_id: string;
+  cause?: string;
   revocation: string;
   issuer_mailbox?: string;
 }
@@ -96,6 +97,20 @@ function renderItem(item: EepListItem): HTMLElement {
   row.appendChild(expiry);
 
   row.appendChild(text("p", codeWord(STATE_WORDS, item.state), "wallet-eep-state"));
+
+  if (item.cause === "reinstated") {
+    row.appendChild(
+      text(
+        "p",
+        item.role === "holder"
+          ? t("wallet-eep-cause-given-back-to-you")
+          : t("wallet-eep-cause-given-back"),
+        "wallet-eep-cause",
+      ),
+    );
+  } else if (item.cause === "returned") {
+    row.appendChild(text("p", t("wallet-eep-cause-returned"), "wallet-eep-cause"));
+  }
 
   if (!item.transferable) {
     row.appendChild(text("p", t("eep-not-transferable"), "wallet-eep-not-transferable"));

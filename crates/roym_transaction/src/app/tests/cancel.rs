@@ -24,7 +24,7 @@ use crate::app::{
     disclosures, ensure_collections,
     fulfilment_ops::{self, FulfilmentSignInput},
     get_row,
-    hooks::{ExtensionHooks, Reservations},
+    hooks::{ExtensionHooks, HoldDeal, Reservations},
     progress,
     progress_ops::{self, AgreementCancelInput},
     put_row,
@@ -334,8 +334,10 @@ async fn cancel_releases_writer_seat_holds() {
     let commitment = &terms.commitments[0];
 
     // Reserve seat & confirm hold for the writer
-    ExtensionHooks.reserve(&fix.host, &agreement, commitment).await.expect("reserve seat");
-    ExtensionHooks.confirm(&fix.host, &agreement, commitment).await.expect("confirm seat");
+    let row: AgreementRow = get_row(&fix.host, AGREEMENTS, &agreement).await.unwrap().unwrap();
+    let deal_info = HoldDeal::of(&row);
+    ExtensionHooks.reserve(&fix.host, &deal_info, commitment).await.expect("reserve seat");
+    ExtensionHooks.confirm(&fix.host, &deal_info, commitment).await.expect("confirm seat");
     assert!(fix.scheduling.is_confirmed(&agreement, "c1"));
     assert_eq!(fix.scheduling.held_seats(&slot_id), 1);
 
@@ -353,4 +355,127 @@ async fn cancel_releases_writer_seat_holds() {
     // Holds and seats must be released
     assert!(fix.scheduling.is_released(&agreement, "c1"), "hold must be released on cancel");
     assert_eq!(fix.scheduling.held_seats(&slot_id), 0, "seat must be freed on cancel");
+}
+
+fn make_eep_return_commitment(id: &str, giver: DealRole) -> Commitment {
+    Commitment {
+        commitment_id: id.to_string(),
+        giver,
+        resource_kind: ResourceKind::Eep,
+        kind: CommitmentKind::EepReturn,
+        extension: None,
+        after: vec![],
+        description: LocalText::plain(LangTag::parse_canonical("en").unwrap(), "Return EEP"),
+        declared_value_minor: 5000,
+        details: None,
+        window: None,
+        location: None,
+        payee: None,
+        payment_methods: None,
+        tax_minor: None,
+        fees_minor: None,
+        eep: Some(json!({
+            "eep_id": "eep_cancel_1",
+            "version": 1,
+            "eep_record": "rec_eep_1",
+            "face_value_minor": 5000,
+        })),
+    }
+}
+
+#[tokio::test]
+async fn cancel_refuses_setoff_eep_return_and_allows_mixed_or_writer_issuer() {
+    let agreed_at = clock::now_secs();
+    // 1. One-way set-off (writer gives eep-return to counterparty, counterparty
+    //    gives nothing else) -> refused.
+    let fix1 = fixture();
+    let cp1 = Identity::generate().unwrap();
+    let (agr1, _) = setup_agreed_deal(
+        &fix1,
+        &cp1,
+        vec![make_eep_return_commitment("c1", DealRole::QuoteAuthor)],
+        agreed_at,
+    )
+    .await;
+    let err1 = progress_ops::cancel_at(
+        &fix1.host,
+        AgreementCancelInput { agreement: agr1.clone(), reason: CancelReason::CannotDeliver },
+        agreed_at + 10,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err1.error.unwrap().message, "eep-return-to-counterparty");
+    assert_eq!(
+        get_row::<AgreementRow, _>(&fix1.host, AGREEMENTS, &agr1).await.unwrap().unwrap().state,
+        Some(AgreementState::Agreed)
+    );
+
+    // 2. Two-way set-off (writer gives eep-return, counterparty also gives only
+    //    eep-return) -> refused.
+    let fix2 = fixture();
+    let cp2 = Identity::generate().unwrap();
+    let (agr2, _) = setup_agreed_deal(
+        &fix2,
+        &cp2,
+        vec![
+            make_eep_return_commitment("c1", DealRole::QuoteAuthor),
+            make_eep_return_commitment("c2", DealRole::Counterparty),
+        ],
+        agreed_at,
+    )
+    .await;
+    let err2 = progress_ops::cancel_at(
+        &fix2.host,
+        AgreementCancelInput { agreement: agr2.clone(), reason: CancelReason::CannotDeliver },
+        agreed_at + 10,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err2.error.unwrap().message, "eep-return-to-counterparty");
+
+    // 3. Counterparty also gives a non-return commitment (goods/service or payment)
+    //    -> allowed, and releases writer's holds.
+    let fix3 = fixture();
+    let cp3 = Identity::generate().unwrap();
+    let mut cp_service = make_service_commitment("c2");
+    cp_service.giver = DealRole::Counterparty;
+    let (agr3, _) = setup_agreed_deal(
+        &fix3,
+        &cp3,
+        vec![make_eep_return_commitment("c1", DealRole::QuoteAuthor), cp_service],
+        agreed_at,
+    )
+    .await;
+    let updated3 = progress_ops::cancel_at(
+        &fix3.host,
+        AgreementCancelInput { agreement: agr3, reason: CancelReason::CannotDeliver },
+        agreed_at + 10,
+    )
+    .await
+    .expect("mixed deal can cancel");
+    assert_eq!(updated3.state, Some(AgreementState::Cancelled));
+
+    // 4. Writer is issuer (counterparty gives eep-return, writer gives service) ->
+    //    allowed, and releases the writer's claim hold.
+    let fix4 = fixture();
+    fix4.host.on_call("obligation", "obligation.claim-release", |_| Ok("{}".to_string()));
+    let cp4 = Identity::generate().unwrap();
+    let (agr4, _) = setup_agreed_deal(
+        &fix4,
+        &cp4,
+        vec![
+            make_service_commitment("c1"),
+            make_eep_return_commitment("c2", DealRole::Counterparty),
+        ],
+        agreed_at,
+    )
+    .await;
+    let updated4 = progress_ops::cancel_at(
+        &fix4.host,
+        AgreementCancelInput { agreement: agr4, reason: CancelReason::CannotDeliver },
+        agreed_at + 10,
+    )
+    .await
+    .expect("writer issuer mixed deal can cancel");
+    assert_eq!(updated4.state, Some(AgreementState::Cancelled));
 }

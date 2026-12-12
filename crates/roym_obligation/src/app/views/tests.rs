@@ -36,6 +36,8 @@ async fn the_wallet_lists_the_issued_eep_and_shows_it_live() {
     assert_eq!(item.currency, "INR");
     assert!(item.transferable);
     assert_eq!(item.holder_did, holder);
+    assert_eq!(item.cause, "issued");
+    assert!(item.record_id.starts_with("rec_"), "the wallet row carries the envelope id");
 
     let got = views::get(&alice.host, EepGetInput { eep_id: item.eep_id.clone(), version: None })
         .await
@@ -44,6 +46,8 @@ async fn the_wallet_lists_the_issued_eep_and_shows_it_live() {
     assert_eq!(got.state, "live");
     assert_eq!(got.versions.len(), 1);
     assert_eq!(got.latest.version, 1);
+    assert_eq!(got.latest.record_id, item.record_id);
+    assert_eq!(got.versions[0].record_id, item.record_id);
 }
 
 #[tokio::test]

@@ -60,15 +60,21 @@ async fn both_builds_issue_the_same_payload_and_sign_nothing_on_a_repeat() {
     assert_eq!(wasm2, wasm, "a repeat returns the stored envelope");
     assert_eq!(native2, native, "a repeat returns the stored envelope");
 
-    // Both wallets now list one issued EEP, in the same state. Each build
-    // signed with its own service key, so the envelopes differ in bytes; the
-    // listed item is the same because its record id is the row key.
+    // Both wallets now list one issued EEP, in the same state. The item
+    // carries the envelope's record id and its cause kind, so the two lists
+    // are the same only when the two builds signed the same payload.
     let (wasm, native) = both_rpc(&h, "eep.list", json!({})).await;
     assert_eq!(wasm, native);
     for build in [&wasm, &native] {
         assert_eq!(build["result"]["issued"][0]["state"], "live");
         assert_eq!(build["result"]["issued"][0]["revocation"], "unknown");
         assert_eq!(build["result"]["issued"][0]["face_value_minor"], 20_000);
+        assert_eq!(build["result"]["issued"][0]["cause"], "issued");
+        assert!(
+            build["result"]["issued"][0]["record_id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("rec_"))
+        );
     }
     assert_eq!(wasm["result"]["issued"][0]["eep_id"], native["result"]["issued"][0]["eep_id"]);
 }

@@ -5,13 +5,20 @@
 //! the extension's manifest names. A commitment whose extension has no
 //! reserve hook is never reserved.
 
+mod claim;
+
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
-    deal::{Commitment, DealTerms, Details, ExtensionRef, transition::CommitmentState},
+    commitment_failure::FailureReason,
+    deal::{
+        Commitment, CommitmentKind, DealTerms, Details, ExtensionRef, transition::CommitmentState,
+    },
+    eep,
     envelope::{Response, RpcError},
     extension::{self, Manifest},
     method::{
         SiblingError, call_sibling,
+        obligation::ReleaseWhy,
         scheduling::{
             PrepareInput, PrepareOutput, ReleaseOutput, ReservationKey, ReservationView,
             ReserveInput,
@@ -37,14 +44,77 @@ fn manifest_of(extension: Option<&ExtensionRef>) -> Option<&'static Manifest> {
     extension.and_then(|e| extension::registry().workflow(e))
 }
 
-/// Whether the deal core must reserve this commitment's resource.
-pub(crate) fn needs_reservation(c: &Commitment) -> bool {
-    manifest_of(c.extension.as_ref()).is_some_and(Manifest::has_reserve_hook)
+fn hold_owner_parts(
+    kind: CommitmentKind,
+    giver: DealRole,
+    extension: Option<&ExtensionRef>,
+) -> Option<DealRole> {
+    if kind == CommitmentKind::EepReturn {
+        Some(giver.other())
+    } else if manifest_of(extension).is_some_and(Manifest::has_reserve_hook) {
+        Some(giver)
+    } else {
+        None
+    }
 }
 
-/// The commitments of `terms` that `role` gives and that must be reserved.
+/// The party whose node takes, confirms and releases the hold of `c`:
+/// the giver for an extension with a reserve hook, the receiver (the
+/// issuer) for an `eep-return`, and nobody for every other commitment.
+pub(crate) fn hold_owner(c: &Commitment) -> Option<DealRole> {
+    hold_owner_parts(c.kind, c.giver, c.extension.as_ref())
+}
+
+/// Who may sign a commitment failure for a commitment, and with what reason.
+pub(crate) fn failure_rule_parts(
+    kind: CommitmentKind,
+    giver: DealRole,
+    extension: Option<&ExtensionRef>,
+) -> Option<(DealRole, FailureReason)> {
+    let signer = hold_owner_parts(kind, giver, extension)?;
+    let reason = if kind == CommitmentKind::EepReturn {
+        FailureReason::EepClaimed
+    } else {
+        FailureReason::ReservationLost
+    };
+    Some((signer, reason))
+}
+
+/// Who may sign a commitment failure for `c`, and with what reason.
+pub(crate) fn failure_rule(c: &Commitment) -> Option<(DealRole, FailureReason)> {
+    failure_rule_parts(c.kind, c.giver, c.extension.as_ref())
+}
+
+/// The commitments of `terms` whose hold `role` owns.
 pub(crate) fn reserved_by(terms: &DealTerms, role: DealRole) -> impl Iterator<Item = &Commitment> {
-    terms.commitments.iter().filter(move |c| c.giver == role && needs_reservation(c))
+    terms.commitments.iter().filter(move |c| hold_owner(c) == Some(role))
+}
+
+/// What a hold call needs to know about the deal.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct HoldDeal<'a> {
+    pub(crate) agreement: &'a str,
+    pub(crate) terms: &'a DealTerms,
+    pub(crate) quote_author_did: &'a str,
+    pub(crate) counterparty_did: &'a str,
+}
+
+impl<'a> HoldDeal<'a> {
+    pub(crate) fn of(row: &'a AgreementRow) -> Self {
+        Self {
+            agreement: &row.quote_record_id,
+            terms: &row.terms,
+            quote_author_did: &row.quote_author_did,
+            counterparty_did: &row.counterparty_did,
+        }
+    }
+
+    pub(crate) fn party_did(&self, role: DealRole) -> &'a str {
+        match role {
+            DealRole::QuoteAuthor => self.quote_author_did,
+            DealRole::Counterparty => self.counterparty_did,
+        }
+    }
 }
 
 /// Whether the extension of a commitment that the quote author gives has the
@@ -71,35 +141,36 @@ pub enum ConfirmOutcome {
     },
 }
 
-/// The one place where the deal core meets an extension that holds a
-/// resource. An `Err` is a fault (a transport error, or an answer that is
-/// not a refusal): the caller retries later and does not end the deal.
+/// The one place where the deal core meets an extension or `obligation` hold.
+/// An `Err` is a fault (a transport error, or an answer that is not a
+/// refusal): the caller retries later and does not end the deal.
 #[allow(async_fn_in_trait)]
-pub trait Reservations {
+pub(crate) trait Reservations {
     async fn reserve<H: AppHost>(
         &self,
         host: &H,
-        agreement: &str,
+        deal: &HoldDeal<'_>,
         commitment: &Commitment,
     ) -> Result<ReserveOutcome, String>;
 
     async fn confirm<H: AppHost>(
         &self,
         host: &H,
-        agreement: &str,
+        deal: &HoldDeal<'_>,
         commitment: &Commitment,
     ) -> Result<ConfirmOutcome, String>;
 
     async fn release<H: AppHost>(
         &self,
         host: &H,
-        agreement: &str,
+        deal: &HoldDeal<'_>,
         commitment: &Commitment,
+        why: ReleaseWhy,
     ) -> Result<(), String>;
 }
 
 /// Calls `reservation.<hook>` on the service that the extension's manifest
-/// names.
+/// names, or `obligation.claim*` for an `eep-return` commitment.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ExtensionHooks;
 
@@ -133,15 +204,18 @@ impl Reservations for ExtensionHooks {
     async fn reserve<H: AppHost>(
         &self,
         host: &H,
-        agreement: &str,
+        deal: &HoldDeal<'_>,
         commitment: &Commitment,
     ) -> Result<ReserveOutcome, String> {
+        if commitment.kind == CommitmentKind::EepReturn {
+            return claim::reserve(host, deal, commitment).await;
+        }
         let service = hook_service(commitment)?;
         let details = commitment.details.clone().ok_or_else(|| {
             format!("commitment '{}' has no details to reserve", commitment.commitment_id)
         })?;
         let input = ReserveInput {
-            agreement: agreement.to_string(),
+            agreement: deal.agreement.to_string(),
             commitment_id: commitment.commitment_id.clone(),
             details,
         };
@@ -159,11 +233,14 @@ impl Reservations for ExtensionHooks {
     async fn confirm<H: AppHost>(
         &self,
         host: &H,
-        agreement: &str,
+        deal: &HoldDeal<'_>,
         commitment: &Commitment,
     ) -> Result<ConfirmOutcome, String> {
+        if commitment.kind == CommitmentKind::EepReturn {
+            return claim::confirm(host, deal, commitment).await;
+        }
         let service = hook_service(commitment)?;
-        let key = key_of(agreement, commitment);
+        let key = key_of(deal.agreement, commitment);
         match call_sibling::<_, _, ReservationView>(host, service, "reservation.confirm", &key)
             .await
         {
@@ -178,11 +255,15 @@ impl Reservations for ExtensionHooks {
     async fn release<H: AppHost>(
         &self,
         host: &H,
-        agreement: &str,
+        deal: &HoldDeal<'_>,
         commitment: &Commitment,
+        why: ReleaseWhy,
     ) -> Result<(), String> {
+        if commitment.kind == CommitmentKind::EepReturn {
+            return claim::release(host, deal, commitment, why).await;
+        }
         let service = hook_service(commitment)?;
-        let key = key_of(agreement, commitment);
+        let key = key_of(deal.agreement, commitment);
         call_sibling::<_, _, ReleaseOutput>(host, service, "reservation.release", &key)
             .await
             .map(|_| ())
@@ -212,12 +293,12 @@ pub(crate) struct Reserved {
 pub(crate) async fn reserve_each<'a, H: AppHost, R: Reservations>(
     host: &H,
     hooks: &R,
-    agreement: &str,
+    deal: &HoldDeal<'_>,
     commitments: impl IntoIterator<Item = &'a Commitment>,
 ) -> Reserved {
     let mut out = Reserved::default();
     for c in commitments {
-        match hooks.reserve(host, agreement, c).await {
+        match hooks.reserve(host, deal, c).await {
             Ok(ReserveOutcome::Held) => out.held.push(c.clone()),
             Ok(ReserveOutcome::Refused { reason }) => {
                 out.stopped = Some(Stop::Refused(reason));
@@ -236,11 +317,11 @@ pub(crate) async fn reserve_each<'a, H: AppHost, R: Reservations>(
 pub(crate) async fn confirm_each<H: AppHost, R: Reservations>(
     host: &H,
     hooks: &R,
-    agreement: &str,
+    deal: &HoldDeal<'_>,
     held: &[Commitment],
 ) -> Result<Option<String>, String> {
     for c in held {
-        if let ConfirmOutcome::Refused { reason } = hooks.confirm(host, agreement, c).await? {
+        if let ConfirmOutcome::Refused { reason } = hooks.confirm(host, deal, c).await? {
             return Ok(Some(reason));
         }
     }
@@ -254,25 +335,26 @@ pub(crate) async fn confirm_each<H: AppHost, R: Reservations>(
 pub(crate) async fn release_each<'a, H: AppHost, R: Reservations>(
     host: &H,
     hooks: &R,
-    agreement: &str,
+    deal: &HoldDeal<'_>,
     commitments: impl IntoIterator<Item = &'a Commitment>,
+    why: ReleaseWhy,
 ) -> bool {
     let mut all = true;
     for c in commitments {
-        all &= hooks.release(host, agreement, c).await.is_ok();
+        all &= hooks.release(host, deal, c, why).await.is_ok();
     }
     all
 }
 
-/// Releases what `role` holds in `terms`. See [`release_each`].
+/// Releases what `role` holds in `deal`. See [`release_each`].
 pub(crate) async fn release_own<H: AppHost, R: Reservations>(
     host: &H,
     hooks: &R,
-    agreement: &str,
-    terms: &DealTerms,
+    deal: &HoldDeal<'_>,
     role: DealRole,
+    why: ReleaseWhy,
 ) -> bool {
-    release_each(host, hooks, agreement, reserved_by(terms, role)).await
+    release_each(host, hooks, deal, reserved_by(deal.terms, role), why).await
 }
 
 /// What `quote.set` and `quote.measure` do for a commitment whose extension has
@@ -329,28 +411,38 @@ pub(crate) fn released_id(agreement: &str) -> String {
 /// expiry. So after every release has worked, a marker row records it and the
 /// later calls make no hook call. A lost marker costs one more release, which
 /// the extension answers idempotently.
+///
+/// Seats release once the quote expires, guarded by `released:<agreement>`.
+/// `eep-return` claims stay held for `CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS`
+/// beyond the quote expiry so a late countersigned half can still land, and
+/// are guarded per commitment by `released:<agreement>:<commitment>`.
 pub(crate) async fn release_after_quote_expiry<H: AppHost, R: Reservations>(
     host: &H,
     hooks: &R,
     agreement: &AgreementRow,
     now: u64,
 ) {
-    if reserved_by(&agreement.terms, DealRole::Counterparty).next().is_none() {
+    release_seats_after_quote_expiry(host, hooks, agreement, now).await;
+    release_claims_after_quote_expiry(host, hooks, agreement, now).await;
+}
+
+async fn release_seats_after_quote_expiry<H: AppHost, R: Reservations>(
+    host: &H,
+    hooks: &R,
+    agreement: &AgreementRow,
+    now: u64,
+) {
+    let seats: Vec<&Commitment> = reserved_by(&agreement.terms, DealRole::Counterparty)
+        .filter(|c| c.kind != CommitmentKind::EepReturn)
+        .collect();
+    if seats.is_empty() {
         return;
     }
     let id = released_id(&agreement.quote_record_id);
     if matches!(get_row::<LedgerRow, _>(host, LEDGER, &id).await, Ok(Some(_))) {
         return;
     }
-    let released = release_own(
-        host,
-        hooks,
-        &agreement.quote_record_id,
-        &agreement.terms,
-        DealRole::Counterparty,
-    )
-    .await;
-    if !released {
+    if !release_each(host, hooks, &HoldDeal::of(agreement), seats, ReleaseWhy::DealEnded).await {
         return;
     }
     let marker = LedgerRow {
@@ -365,6 +457,26 @@ pub(crate) async fn release_after_quote_expiry<H: AppHost, R: Reservations>(
     };
     // A marker that is not stored only means the next call releases again.
     let _ = put_row(host, LEDGER, &id, &marker).await;
+}
+
+async fn release_claims_after_quote_expiry<H: AppHost, R: Reservations>(
+    host: &H,
+    hooks: &R,
+    agreement: &AgreementRow,
+    now: u64,
+) {
+    let deadline = agreement
+        .terms
+        .quote_expires_at_secs
+        .saturating_add(eep::CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS);
+    if now < deadline {
+        return;
+    }
+    for c in reserved_by(&agreement.terms, DealRole::Counterparty)
+        .filter(|c| c.kind == CommitmentKind::EepReturn)
+    {
+        let _ = release_marked(host, hooks, agreement, c, ReleaseWhy::DealEnded, now).await;
+    }
 }
 
 /// The ledger row that says this node released its reservation of one
@@ -397,6 +509,7 @@ pub(crate) async fn release_ended<H: AppHost, R: Reservations>(
     now: u64,
 ) -> bool {
     let all = matches!(ended.state, AgreementState::NotFormed | AgreementState::Cancelled);
+    let why = if all { ReleaseWhy::DealEnded } else { ReleaseWhy::CommitmentCancelled };
     let mut done = true;
     for c in reserved_by(&agreement.terms, role) {
         let progress = ended.commitments.iter().find(|p| p.commitment_id == c.commitment_id);
@@ -408,7 +521,7 @@ pub(crate) async fn release_ended<H: AppHost, R: Reservations>(
                 matches!(p.state, CommitmentState::Failed | CommitmentState::Cancelled)
             });
         if over {
-            done &= release_marked(host, hooks, agreement, c, now).await;
+            done &= release_marked(host, hooks, agreement, c, why, now).await;
         }
     }
     done
@@ -419,13 +532,15 @@ async fn release_marked<H: AppHost, R: Reservations>(
     hooks: &R,
     agreement: &AgreementRow,
     c: &Commitment,
+    why: ReleaseWhy,
     now: u64,
 ) -> bool {
     let id = released_commitment_id(&agreement.quote_record_id, &c.commitment_id);
     if matches!(get_row::<LedgerRow, _>(host, LEDGER, &id).await, Ok(Some(_))) {
         return true;
     }
-    if hooks.release(host, &agreement.quote_record_id, c).await.is_err() {
+    let deal = HoldDeal::of(agreement);
+    if hooks.release(host, &deal, c, why).await.is_err() {
         return false;
     }
     let marker = LedgerRow {

@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { readDemoEnv } from '../demo-nodes';
 import {
-  askFromHit, ensureOwnSynOrg, findListingHit, loginWithDelegatedKey, openConversation,
-  openMessages, publishListing, sendRequestFromForm, threadMessage,
+  askFromHit, closeEverything, ensureOwnSynOrg, findListingHit, loginWithDelegatedKey,
+  openConversation, openMessages, publishListing, sendRequestFromForm, threadMessage,
 } from '../hub-helpers';
 import { DELIVERY_WAIT_MS, newSession, requireEnv, step } from './steps';
 
@@ -27,6 +27,8 @@ test('Roym EEP story: Alice pays part of a deal with an EEP and both wallets sho
   const bobTitle = `Hindi lesson with EEP (${runTag})`;
   const enquiryText = `Hindi lesson, part with an EEP (${runTag})`;
   const quoteScope = `Hindi lesson (${runTag})`;
+  const redemptionEnquiry = `I want your lesson, and I pay with your promise (${runTag})`;
+  const redemptionScope = `Redemption lesson (${runTag})`;
   const eepSentence = 'I will make an earnest effort to accept this promise';
 
   const bobSession = await newSession(browser, testInfo);
@@ -45,11 +47,12 @@ test('Roym EEP story: Alice pays part of a deal with an EEP and both wallets sho
       await loginWithDelegatedKey(bobPage, bob.key);
     });
 
+    let aliceListingId = '';
     await step(page, "Alice's screen: publish an active offering, so she may issue an EEP", async () => {
       // Alice publishes to her own directory: only a member may publish into
       // another person's.
       await ensureOwnSynOrg(page, alice.directoryDid, 'language-lessons', 'en');
-      await publishListing(
+      aliceListingId = await publishListing(
         page, aliceTitle, 'language-lessons', alice.directoryDid, 'en', undefined, alice.addr,
         undefined, alice.shopAddr,
       );
@@ -147,6 +150,101 @@ test('Roym EEP story: Alice pays part of a deal with an EEP and both wallets sho
       await bobPage.getByRole('button', { name: 'Wallet', exact: true }).click();
       await expect(bobPage.locator('.wallet-screen')).toBeVisible();
       await expect(bobPage.locator('.wallet-held .wallet-eep').first()).toContainText('₹200');
+    });
+
+    await step(bobPage, "Bob's screen: send Alice a normal enquiry to redeem her promise", async () => {
+      await bobPage.getByRole('button', { name: 'Messages', exact: true }).click();
+      const hit = await findListingHit(
+        bobPage, alice.directoryDid, 'language-lessons', aliceListingId, aliceTitle, 'en',
+      );
+      await askFromHit(bobPage, hit, aliceListingId, 'language-lessons');
+      await sendRequestFromForm(bobPage, redemptionEnquiry);
+    });
+
+    await step(page, "Alice's screen: the quote form adds an EEP back line from Bob", async () => {
+      await page.bringToFront();
+      await openMessages(page);
+      await openConversation(page, bob.addr);
+      const request = threadMessage(page, redemptionEnquiry).first();
+      await expect(request).toBeVisible({ timeout: DELIVERY_WAIT_MS });
+      await request.locator('.quote-request-button').click();
+      const form = page.locator('.quote-form');
+      await expect(form).toBeVisible();
+      await form.locator('.quote-scope-input').fill(redemptionScope);
+      await form.locator('.quote-give-input').fill('One guitar lesson');
+      await form.locator('.quote-row-value-input').first().fill('200');
+      const returnRow = form.locator('.quote-commitment-row').nth(1);
+      const kind = returnRow.locator('.quote-row-kind-select');
+      await expect(kind.locator('option[value="eep-return"]')).toHaveCount(1, {
+        timeout: 15_000,
+      });
+      await kind.selectOption('eep-return');
+      await expect(returnRow.locator('.quote-row-eep-return-select')).toBeVisible();
+      await expect(returnRow.locator('.quote-row-value-input')).toHaveValue('200.00');
+      await form.locator('.submit-quote-button').click();
+      await expect(form).toHaveCount(0, { timeout: 15_000 });
+    });
+
+    await step(bobPage, "Bob's screen: the quote says he gives the promise back and he accepts", async () => {
+      await bobPage.bringToFront();
+      const quote = threadMessage(bobPage, redemptionScope);
+      await expect(quote).toBeVisible({ timeout: DELIVERY_WAIT_MS });
+      await expect(quote).toContainText('Gives back an EEP');
+      await quote.locator('.accept-quote-button').click();
+      await expect(bobPage.locator('.accept-mt-box')).toHaveCount(0);
+    });
+
+    await step(page, "Alice's screen: she gives the lesson and closes the deal", async () => {
+      await page.bringToFront();
+      await openMessages(page);
+      await openConversation(page, bob.addr);
+      // The conversation holds the first EEP deal too, so close the redemption
+      // panel by its "EEP back" line rather than the last panel on the page.
+      const redemption = page.locator('.agreement-panel', { hasText: 'EEP back' }).last();
+      await closeEverything(redemption, 'giver');
+    });
+
+    await step(bobPage, "Bob's screen: he receives the lesson and closes the deal", async () => {
+      await openMessages(bobPage);
+      await openConversation(bobPage, alice.addr);
+      const redemption = bobPage.locator('.agreement-panel', { hasText: 'EEP back' }).last();
+      await closeEverything(redemption, 'receiver');
+    });
+
+    await step(page, "Both conversations show the promise returned", async () => {
+      // Reopening the conversation syncs Bob's receiver half, so the issuer's
+      // resolve pass can sign and send the closing version.
+      await page.bringToFront();
+      await openMessages(page);
+      await openConversation(page, bob.addr);
+      const card = page.locator('.thread-messages .card-eep').last();
+      await expect(card).toBeVisible({ timeout: DELIVERY_WAIT_MS });
+      await expect(card).toContainText('Returned', { timeout: DELIVERY_WAIT_MS });
+
+      await bobPage.bringToFront();
+      await openMessages(bobPage);
+      await openConversation(bobPage, alice.addr);
+      const bobCard = bobPage.locator('.thread-messages .card-eep').last();
+      await expect(bobCard).toBeVisible({ timeout: DELIVERY_WAIT_MS });
+      await expect(bobCard).toContainText('Returned', { timeout: DELIVERY_WAIT_MS });
+    });
+
+    await step(page, "Both wallets show the promise closed", async () => {
+      await page.bringToFront();
+      await page.getByRole('button', { name: 'Wallet', exact: true }).click();
+      await expect(page.locator('.wallet-issued .wallet-eep').first()).toContainText('Closed', {
+        timeout: DELIVERY_WAIT_MS,
+      });
+      await expect(page.locator('.wallet-issued .wallet-eep').first()).toContainText(
+        'Returned in a deal',
+        { timeout: DELIVERY_WAIT_MS },
+      );
+
+      await bobPage.bringToFront();
+      await bobPage.getByRole('button', { name: 'Wallet', exact: true }).click();
+      await expect(bobPage.locator('.wallet-held .wallet-eep').first()).toContainText('Closed', {
+        timeout: DELIVERY_WAIT_MS,
+      });
     });
   } finally {
     await bobSession.close();

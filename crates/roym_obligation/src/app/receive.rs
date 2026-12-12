@@ -8,7 +8,9 @@ use syneroym_roym_core::{
     envelope::Response,
     method::{
         Reply,
-        obligation::{DeliverInput, ReceiveInput, ReceiveOutput, WireOk},
+        obligation::{
+            DeliverInput, HeldCheckInput, HeldCheckOutput, ReceiveInput, ReceiveOutput, WireOk,
+        },
     },
     record, signing,
 };
@@ -19,6 +21,54 @@ use super::{
     wire,
 };
 use crate::app::refused;
+
+/// `obligation.held-check`: checks that this node holds the named version
+/// live from the commitment's issuer.
+pub(crate) async fn held_check<H: AppHost>(
+    host: &H,
+    input: HeldCheckInput,
+) -> Reply<HeldCheckOutput> {
+    held_check_at(host, input, clock::now_secs()).await
+}
+
+pub(crate) async fn held_check_at<H: AppHost>(
+    host: &H,
+    input: HeldCheckInput,
+    now: u64,
+) -> Reply<HeldCheckOutput> {
+    store::ensure_held(host).await.map_err(Response::internal_error)?;
+    if input.version == 0 {
+        return Err(refused("eep-not-held"));
+    }
+    let Some(latest) =
+        store::get_row::<H, HeldRow>(host, HELD, &held_key(&input.eep_id, input.version))
+            .await
+            .map_err(Response::internal_error)?
+    else {
+        return Err(refused("eep-not-held"));
+    };
+    if let Some(next_v) = input.version.checked_add(1)
+        && store::get_row::<H, HeldRow>(host, HELD, &held_key(&input.eep_id, next_v))
+            .await
+            .map_err(Response::internal_error)?
+            .is_some()
+    {
+        return Err(refused("eep-not-held"));
+    }
+    if latest.status != "live" || now >= latest.expires_at_secs {
+        return Err(refused("eep-not-held"));
+    }
+    let env = record::Envelope::from_json(&latest.envelope)
+        .map_err(|e| Response::internal_error(e.to_string()))?;
+    let record_id = env.record_id().map_err(|e| Response::internal_error(e.to_string()))?;
+    if record_id != input.eep_record {
+        return Err(refused("eep-not-held"));
+    }
+    if latest.issuer_did != input.issuer_did {
+        return Err(refused("eep-terms-mismatch"));
+    }
+    Ok(HeldCheckOutput { held: true })
+}
 
 /// The holder's node stores a version from an `eep` card, signs one
 /// acknowledgement, and queues it to the issuer with "deposit first" and
@@ -41,8 +91,40 @@ pub(crate) async fn receive<H: AppHost>(host: &H, input: ReceiveInput) -> Reply<
         return Ok(ReceiveOutput { verified: true, revocation: row.revocation });
     }
 
+    if payload.version > 1 {
+        check_held_chain(host, &verified, &payload, now).await?;
+    }
+
     let revocation = store_held_and_ack(host, &verified, &payload, &input.envelope, now).await?;
     Ok(ReceiveOutput { verified: true, revocation })
+}
+
+/// A version above 1 must extend the version this node already holds: the
+/// held prior row must exist, link to this one, and pass the chain rule.
+async fn check_held_chain<H: AppHost>(
+    host: &H,
+    verified: &record::VerifiedRecord,
+    payload: &EepPayload,
+    now: u64,
+) -> Reply<()> {
+    let Some(prior_version) = payload.version.checked_sub(1) else {
+        return Err(refused("eep-terms-mismatch"));
+    };
+    let prior_row =
+        store::get_row::<H, HeldRow>(host, HELD, &held_key(&payload.eep_id, prior_version))
+            .await
+            .map_err(Response::internal_error)?
+            .ok_or_else(|| refused("eep-terms-mismatch"))?;
+    let prior = record::Envelope::from_json(&prior_row.envelope)
+        .map_err(|_| refused("eep-terms-mismatch"))?;
+    if prior.record_id().ok().as_deref() != payload.prior.as_deref() {
+        return Err(refused("eep-terms-mismatch"));
+    }
+    let opts = record::VerifyOptions::new(now).allowing_expired();
+    let prior_verified =
+        record::verify(&prior, &opts).map_err(|_| refused("eep-terms-mismatch"))?;
+    eep::check_chain_step(&prior_verified, verified).map_err(|_| refused("eep-terms-mismatch"))?;
+    Ok(())
 }
 
 /// Stores one held version and the acknowledgement it needs, all in one
@@ -201,3 +283,6 @@ async fn accept_delivery<H: AppHost>(host: &H, text: &str, now: u64) -> Result<(
         .map(|_| ())
         .map_err(|resp| DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default()))
 }
+
+#[cfg(test)]
+mod tests;

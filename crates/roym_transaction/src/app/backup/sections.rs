@@ -25,11 +25,11 @@ use super::{
         decide::{CountersignRow, DecisionRow, DecisionState, RefusedRow, SnapshotRow},
         decline_ops::DeclineRow,
         enquiry_ops::as_listed::AsListedRow,
-        ledger::{FailureRow, LedgerKind, LedgerRow},
+        ledger::{FailureRow, LedgerRow},
         put_row,
         step_ops::StepRow,
     },
-    ImportedQuote, QuotesByRecordId, as_listed, failure,
+    ImportedQuote, QuotesByRecordId, as_listed, eep, failure,
     steps::{self, ValidatedSteps},
 };
 
@@ -43,6 +43,7 @@ type ValidatedProgress = (Vec<(String, SnapshotRow)>, Vec<HistoryEntry>);
 #[serde(untagged)]
 pub(crate) enum ValidatedLedgerRow {
     EepIssue(LedgerRow),
+    EepReturn(LedgerRow),
     Decision(DecisionRow),
     Countersign(CountersignRow),
     Fence(LedgerRow),
@@ -555,7 +556,9 @@ fn validate_ledger_entry(
         )
         .map(Some)
     } else if let Some(rest) = id.strip_prefix("eep-sent:") {
-        validate_eep_issue_entry(id, rest, payload, agreements_map).map(Some)
+        eep::validate_eep_issue_entry(id, rest, payload, agreements_map).map(Some)
+    } else if let Some(rest) = id.strip_prefix("eep-resolved:") {
+        eep::validate_eep_return_entry(id, rest, payload, agreements_map).map(Some)
     } else if id.starts_with("refused:") {
         validate_refused_entry(id, payload, quotes_by_record_id, agreements_map).map(Some)
     } else if id.starts_with("payreq:") || id.starts_with("ack:") || id.starts_with("fulfil:") {
@@ -569,53 +572,6 @@ fn validate_ledger_entry(
     } else {
         Err(Response::invalid_params(format!("ledger '{id}': unknown ledger kind")))
     }
-}
-
-/// The ledger row that ends the issue pass for one `eep-issue` commitment.
-/// The bundle must hold the agreement, the commitment and a known outcome.
-pub(crate) fn validate_eep_issue_entry(
-    id: &str,
-    rest: &str,
-    payload: Value,
-    agreements_map: &HashMap<String, AgreementRow>,
-) -> Result<ValidatedLedgerRow, Response> {
-    let Some((agreement, commitment_id)) = rest.rsplit_once(':') else {
-        return Err(Response::invalid_params(format!(
-            "ledger '{id}': expected eep-sent:<agreement>:<commitment>"
-        )));
-    };
-    let row: LedgerRow = serde_json::from_value(payload)
-        .map_err(|e| Response::invalid_params(format!("ledger '{id}': invalid row: {e}")))?;
-    if row.kind != LedgerKind::EepIssue
-        || row.agreement != agreement
-        || row.commitment_id.as_deref() != Some(commitment_id)
-    {
-        return Err(Response::invalid_params(format!(
-            "ledger '{id}': the row does not name this agreement and commitment"
-        )));
-    }
-    if !matches!(row.state.as_deref(), Some("sent" | "ended" | "refused")) {
-        return Err(Response::invalid_params(format!(
-            "ledger '{id}': unknown outcome '{}'",
-            row.state.unwrap_or_default()
-        )));
-    }
-    let Some(agr) = agreements_map.get(agreement) else {
-        return Err(Response::invalid_params(format!(
-            "ledger '{id}': names unheld agreement '{agreement}'"
-        )));
-    };
-    if !agr
-        .terms
-        .commitments
-        .iter()
-        .any(|c| c.commitment_id == commitment_id && c.kind == CommitmentKind::EepIssue)
-    {
-        return Err(Response::invalid_params(format!(
-            "ledger '{id}': names no eep-issue commitment of the agreement"
-        )));
-    }
-    Ok(ValidatedLedgerRow::EepIssue(row))
 }
 
 pub(crate) fn validate_ledger(

@@ -9,9 +9,11 @@ use syneroym_app_host::{
     AppDataLayer, AppHost,
     types::data_layer::{CollectionSchema, IndexDefinition, IndexType, RecordWriteValue},
 };
+use syneroym_roym_core::method::obligation::ReleaseWhy;
 
 pub const EEPS: &str = "eeps";
 pub const HELD: &str = "held";
+pub const OPEN_CLAIMS: &str = "open_claims";
 pub const SETTINGS: &str = "settings";
 pub const COUNTERS: &str = "counters";
 
@@ -115,6 +117,61 @@ pub struct SaltRow {
     pub salt_hex: String,
 }
 
+/// One claim round on a live EEP version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaimRow {
+    pub agreement: String,
+    pub commitment_id: String,
+    pub quote_expires_at_secs: u64,
+    pub created_at_secs: u64,
+}
+
+/// Why a claim round was freed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FreeWhy {
+    DealEnded,
+    CommitmentCancelled,
+    Lapsed,
+}
+
+impl From<ReleaseWhy> for FreeWhy {
+    fn from(why: ReleaseWhy) -> Self {
+        match why {
+            ReleaseWhy::DealEnded => Self::DealEnded,
+            ReleaseWhy::CommitmentCancelled => Self::CommitmentCancelled,
+        }
+    }
+}
+
+/// Marker that a claim round is no longer held.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FreeRow {
+    pub why: FreeWhy,
+    pub at_secs: u64,
+}
+
+/// Marker that a claim round belongs to a formed agreement.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfirmedRow {
+    pub at_secs: u64,
+}
+
+/// Links one `(agreement, commitment_id)` generation to its claim round.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyRow {
+    pub eep_id: String,
+    pub version: u32,
+    pub round: u32,
+}
+
+/// Index entry for an open unconfirmed claim, deleted when confirmed or freed
+/// so `obligation.drive` never scans `eeps`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenClaimRow {
+    pub quote_expires_at_secs: u64,
+}
+
 #[must_use]
 pub fn version_key(eep_id: &str, version: u32) -> String {
     format!("ver:{eep_id}:{version}")
@@ -153,6 +210,26 @@ pub fn ack_key(record_id: &str) -> String {
 #[must_use]
 pub fn out_key(idempotency_key: &str) -> String {
     format!("out:{idempotency_key}")
+}
+
+#[must_use]
+pub fn claim_key(eep_id: &str, version: u32, round: u32) -> String {
+    format!("claim:{eep_id}:{version}:{round}")
+}
+
+#[must_use]
+pub fn free_key(eep_id: &str, version: u32, round: u32) -> String {
+    format!("free:{eep_id}:{version}:{round}")
+}
+
+#[must_use]
+pub fn confirmed_key(eep_id: &str, version: u32, round: u32) -> String {
+    format!("confirmed:{eep_id}:{version}:{round}")
+}
+
+#[must_use]
+pub fn claim_link_key(agreement: &str, commitment_id: &str, generation: u32) -> String {
+    format!("key:{agreement}:{commitment_id}:{generation}")
 }
 
 pub(crate) fn index(field: &str, ty: IndexType) -> IndexDefinition {
@@ -196,6 +273,20 @@ pub(crate) async fn ensure_settings<H: AppHost>(host: &H) -> Result<(), String> 
 
 pub(crate) async fn ensure_counters<H: AppHost>(host: &H) -> Result<(), String> {
     ensure(host, COUNTERS, &[]).await
+}
+
+pub(crate) async fn ensure_open_claims<H: AppHost>(host: &H) -> Result<(), String> {
+    ensure(host, OPEN_CLAIMS, &[]).await
+}
+
+pub(crate) async fn delete_row<H: AppHost>(
+    host: &H,
+    collection: &str,
+    id: &str,
+) -> Result<(), String> {
+    AppDataLayer::delete(host, collection.to_string(), id.to_string())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// One row as its typed value, or `None` when it does not exist.

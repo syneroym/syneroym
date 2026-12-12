@@ -140,6 +140,26 @@ describe("Card templates", () => {
       );
     });
 
+    it("says an EEP back line gives the promise back", () => {
+      const el = renderQuote({
+        terms: {
+          currency: "INR",
+          commitments: [
+            {
+              commitment_id: "c1",
+              giver: "counterparty",
+              kind: "eep-return",
+              declared_value_minor: 20000,
+              eep: { version: 1 },
+            },
+          ],
+        },
+      });
+      expect(el.querySelector(".quote-eep-return")?.textContent).toBe(
+        "Gives back an EEP of ₹200.00 (version 1)",
+      );
+    });
+
     it("draws a time that ends the expiry row as a time element, and one in a sentence as text", () => {
       const future = Math.floor(Date.now() / 1000) + 1_000_000;
       const open = renderQuote({ quote_expires_at_secs: future });
@@ -614,6 +634,13 @@ describe("Card templates", () => {
       );
     });
 
+    it("says a claim failure in words", () => {
+      const el = renderCommitmentFailure({ commitment_id: "c1", reason: "eep-claimed" });
+      expect(el.querySelector(".failure-reason")?.textContent).toBe(
+        "The other deal already claimed this promise.",
+      );
+    });
+
     it("shows a reason it does not know as it came, and nothing for a missing field", () => {
       for (const reason of ["out-of-stock", "constructor", "__proto__"]) {
         const el = renderCommitmentFailure({ commitment_id: "c1", reason });
@@ -761,6 +788,13 @@ describe("Card templates", () => {
       expect(line("c1")).toBe("c1: Failed (The slot was given to someone else)");
       expect(line("c2")).toBe("c2: Cancelled (Another part of the deal failed)");
       expect(line("c3")).toBe("c3: Claimed");
+    });
+
+    it("words an EEP claim in a not-formed line", () => {
+      const el = renderAgreementProgress({ state: "not-formed", state_reason: "eep-claimed" });
+      expect(el.querySelector(".progress-conflict")?.textContent).toBe(
+        "Another deal already claimed this promise.",
+      );
     });
 
     it("shows a commitment state or reason it does not know as it came", () => {

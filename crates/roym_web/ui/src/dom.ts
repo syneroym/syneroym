@@ -36,6 +36,14 @@ const EEP_REFUSALS = new Map<string, string>([
   ["no-active-offering", messageId("eep-error-no-active-offering")],
   ["currency-not-offered", messageId("eep-error-currency-not-offered")],
   ["eep-terms-mismatch", messageId("eep-error-terms-mismatch")],
+  ["eep-not-held", messageId("eep-error-not-held")],
+  ["eep-return-to-counterparty", messageId("eep-error-return-to-counterparty")],
+  ["eep-claimed", messageId("eep-error-claimed")],
+  ["eep-expired", messageId("eep-error-expired")],
+  ["eep-closed", messageId("eep-error-closed")],
+  ["version-superseded", messageId("eep-error-version-superseded")],
+  ["not-holder", messageId("eep-error-not-holder")],
+  ["eep-unknown", messageId("eep-error-unknown")],
 ]);
 
 function rpcErrorText(err: RpcError): string {
@@ -44,6 +52,14 @@ function rpcErrorText(err: RpcError): string {
   if (err.code > 0) return t("error-http", args);
   if (err.code === 0) return t("error-network", args);
   if (err.code === -32602) {
+    if (err.message === "reserve-failed") {
+      const reason =
+        typeof err.data === "object" && err.data !== null && "reason" in err.data
+          ? String(err.data.reason)
+          : "";
+      const known = lookupText(EEP_REFUSALS, reason, args);
+      if (known !== undefined) return known;
+    }
     const known = lookupText(EEP_REFUSALS, err.message, args);
     if (known !== undefined) return known;
   }
