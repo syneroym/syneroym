@@ -470,13 +470,16 @@ fn an_agreement_and_its_receipts_say_no_old_word() {
 
 #[test]
 fn the_commitment_failure_record_says_no_old_word() {
-    let failure = CommitmentFailurePayload {
-        agreement: "rec_agreement".to_string(),
-        conversation: "conv_1".to_string(),
-        commitment_id: "c1".to_string(),
-        reason: every!(FailureReason, [FailureReason::ReservationLost])[0],
-    };
-    assert_no_old_words("commitment-failure", &failure);
+    for reason in every!(FailureReason, [FailureReason::ReservationLost, FailureReason::EepClaimed])
+    {
+        let failure = CommitmentFailurePayload {
+            agreement: "rec_agreement".to_string(),
+            conversation: "conv_1".to_string(),
+            commitment_id: "c1".to_string(),
+            reason,
+        };
+        assert_no_old_words("commitment-failure", &failure);
+    }
 }
 
 #[test]

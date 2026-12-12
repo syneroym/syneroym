@@ -2,12 +2,17 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{deal::CommitmentKind, transaction::TimeWindow};
+use crate::{
+    deal::{Commitment, CommitmentKind, DealTerms},
+    transaction::TimeWindow,
+};
 
 #[cfg(test)]
 mod tests;
 
 pub const TRACK_WINDOW_SECS: u64 = 30 * 24 * 60 * 60; // 30 days
+pub const RESOLUTION_WINDOW_SECS: u64 = 7 * 24 * 60 * 60;
+pub const ISSUER_TICK_GRACE_SECS: u64 = 7 * 24 * 60 * 60;
 
 /// States a commitment can take in the deal core.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,6 +84,25 @@ pub fn track_end(window: Option<&TimeWindow>, agreed_at_secs: u64) -> u64 {
     window
         .map_or(agreed_at_secs, |w| w.latest_secs.max(agreed_at_secs))
         .saturating_add(TRACK_WINDOW_SECS)
+}
+
+/// The track end of one commitment of `terms`. An `eep-return` waits for
+/// the issuer's other commitments to end, and then for the issuer to
+/// resolve.
+#[must_use]
+pub fn commitment_track_end(terms: &DealTerms, c: &Commitment, agreed_at_secs: u64) -> u64 {
+    if c.kind != CommitmentKind::EepReturn {
+        return track_end(c.window.as_ref(), agreed_at_secs);
+    }
+    let issuer = c.giver.other();
+    let base_end = terms
+        .commitments
+        .iter()
+        .filter(|other| other.giver == issuer && other.kind != CommitmentKind::EepReturn)
+        .map(|other| track_end(other.window.as_ref(), agreed_at_secs))
+        .max()
+        .unwrap_or_else(|| agreed_at_secs.saturating_add(TRACK_WINDOW_SECS));
+    base_end.saturating_add(RESOLUTION_WINDOW_SECS)
 }
 
 /// Applies an event to a commitment's state according to the kind's transition

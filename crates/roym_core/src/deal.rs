@@ -303,6 +303,23 @@ impl DealError {
     }
 }
 
+/// True when the counterparty, as issuer, would close a returned EEP at
+/// the first snapshot: it receives an `eep-return` and gives nothing else
+/// that could still be open.
+#[must_use]
+pub fn counterparty_closes_at_once(terms: &DealTerms) -> bool {
+    let receives_return = terms
+        .commitments
+        .iter()
+        .any(|c| c.kind == CommitmentKind::EepReturn && c.giver == DealRole::QuoteAuthor);
+    let gives_only_returns = terms
+        .commitments
+        .iter()
+        .filter(|c| c.giver == DealRole::Counterparty)
+        .all(|c| c.kind == CommitmentKind::EepReturn);
+    receives_return && gives_only_returns
+}
+
 /// Returns the commitment id for a 0-based position (`c1`..`c16`).
 pub fn commitment_id(position: usize) -> String {
     format!("c{}", position + 1)
@@ -392,8 +409,7 @@ fn validate_commitment(c: &Commitment) -> Result<(), DealError> {
 }
 
 /// An EEP commitment names its terms only. Every field of another resource
-/// kind stays `null`, and the terms must meet the kind's own rules. A return
-/// has a table but no path from a quote yet.
+/// kind stays `null`, and the terms must meet the kind's own rules.
 fn validate_eep_commitment(c: &Commitment) -> Result<(), DealError> {
     let value = c.eep.as_ref().ok_or(DealError::EepField)?;
     if c.extension.is_some()
@@ -412,9 +428,7 @@ fn validate_eep_commitment(c: &Commitment) -> Result<(), DealError> {
             eep::check_issue_terms(&terms, c.declared_value_minor).map_err(|_| DealError::EepField)
         }
         CommitmentEep::Return(terms) => {
-            eep::check_return_terms(&terms, c.declared_value_minor)
-                .map_err(|_| DealError::EepField)?;
-            Err(DealError::CommitmentKindNotSupported("eep-return".to_string()))
+            eep::check_return_terms(&terms, c.declared_value_minor).map_err(|_| DealError::EepField)
         }
     }
 }

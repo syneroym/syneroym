@@ -416,3 +416,68 @@ fn formed_as_is_kept_by_every_apply() {
     assert_eq!(not_formed.state, AgreementState::NotFormed);
     assert_eq!(not_formed.formed_as, FormedAs::AsListedInstant);
 }
+
+#[test]
+fn apply_tick_leaves_eep_return_promised_before_its_own_track_end() {
+    let mut terms = sample_terms();
+    terms.commitments[1] = Commitment {
+        commitment_id: "c2".to_string(),
+        giver: DealRole::Counterparty,
+        resource_kind: ResourceKind::Eep,
+        kind: CommitmentKind::EepReturn,
+        extension: None,
+        after: Vec::new(),
+        description: LocalText::plain(LangTag::parse("en").unwrap(), "Return EEP"),
+        declared_value_minor: 100,
+        details: None,
+        window: None,
+        location: None,
+        payee: None,
+        payment_methods: None,
+        tax_minor: None,
+        fees_minor: None,
+        eep: Some(serde_json::json!({
+            "eep_id": "eep_1",
+            "version": 1,
+            "eep_record": "rec_1",
+            "face_value_minor": 100,
+        })),
+    };
+    let agreed_at = 1_000;
+    let p = open(
+        "rec_quote123".to_string(),
+        "conv_123".to_string(),
+        "did:key:zCounterparty".to_string(),
+        "did:key:zQuoteAuthor".to_string(),
+        &terms,
+        FormedAs::Quote,
+        None,
+    );
+
+    let g_end = commitment_track_end(&terms, &terms.commitments[0], agreed_at);
+    let return_end = commitment_track_end(&terms, &terms.commitments[1], agreed_at);
+    assert!(return_end > g_end);
+
+    // At the fulfilment's track end, c1 expires while the eep-return stays
+    // promised.
+    let after_g =
+        apply(&p, &terms, agreed_at, &AgreementEvent::Tick { now_secs: g_end }).unwrap().unwrap();
+    assert_eq!(after_g.commitments[0].state, CommitmentState::EndedUnconfirmed);
+    assert_eq!(after_g.commitments[1].state, CommitmentState::Promised);
+    assert_eq!(after_g.state, AgreementState::Agreed);
+
+    // Before the eep-return's track end, another tick makes no change.
+    assert!(
+        apply(&after_g, &terms, agreed_at, &AgreementEvent::Tick { now_secs: return_end - 1 })
+            .unwrap()
+            .is_none()
+    );
+
+    // At the eep-return's own track end, it ticks to ended-unconfirmed and closes.
+    let after_return =
+        apply(&after_g, &terms, agreed_at, &AgreementEvent::Tick { now_secs: return_end })
+            .unwrap()
+            .unwrap();
+    assert_eq!(after_return.commitments[1].state, CommitmentState::EndedUnconfirmed);
+    assert_eq!(after_return.state, AgreementState::Closed);
+}

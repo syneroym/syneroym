@@ -104,6 +104,15 @@ impl DealRole {
             Self::Counterparty => "counterparty",
         }
     }
+
+    /// The other party in the deal.
+    #[must_use]
+    pub const fn other(self) -> Self {
+        match self {
+            Self::QuoteAuthor => Self::Counterparty,
+            Self::Counterparty => Self::QuoteAuthor,
+        }
+    }
 }
 
 /// A window in unix seconds. `latest_secs` is inclusive and must not be

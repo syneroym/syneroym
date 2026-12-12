@@ -157,19 +157,33 @@ fn an_old_kind_still_needs_a_null_eep_field() {
     assert_eq!(code_of(terms(c).validate().unwrap_err()), "eep-field");
 }
 
+fn return_terms() -> Value {
+    json!({
+        "eep_id": "eep_1",
+        "version": 1,
+        "eep_record": "rec_1",
+        "face_value_minor": 20_000,
+    })
+}
+
 #[test]
-fn an_eep_return_is_not_supported_yet() {
-    let c = commitment(
+fn an_eep_return_passes_validation_and_eep_transfer_is_refused() {
+    let c = commitment(CommitmentKind::EepReturn, ResourceKind::Eep, return_terms());
+    terms(c).validate().expect("a valid eep-return commitment");
+
+    let mut bad_value = return_terms();
+    bad_value["face_value_minor"] = json!(19_999);
+    let c_bad = commitment(CommitmentKind::EepReturn, ResourceKind::Eep, bad_value);
+    assert_eq!(code_of(terms(c_bad).validate().unwrap_err()), "eep-field");
+
+    let mut transfer_json = serde_json::to_value(commitment(
         CommitmentKind::EepReturn,
         ResourceKind::Eep,
-        json!({
-            "eep_id": "eep_1",
-            "version": 1,
-            "eep_record": "rec_1",
-            "face_value_minor": 20_000,
-        }),
-    );
-    assert_eq!(code_of(terms(c).validate().unwrap_err()), "commitment-kind-not-supported");
+        return_terms(),
+    ))
+    .expect("serialize commitment");
+    transfer_json["kind"] = json!("eep-transfer");
+    assert!(serde_json::from_value::<Commitment>(transfer_json).is_err());
 }
 
 #[test]

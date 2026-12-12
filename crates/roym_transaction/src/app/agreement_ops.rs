@@ -9,7 +9,7 @@ use syneroym_app_host::{
 };
 use syneroym_roym_core::{
     clock,
-    deal::{DealTerms, SignedTerms, transition::track_end},
+    deal::{DealTerms, SignedTerms, transition::commitment_track_end},
     envelope::Response,
     lang::LangTag,
     method::{self, DisclosedVerdict, DisclosedVerifyInput, ParamError, Reply},
@@ -105,7 +105,11 @@ impl From<AgreementRow> for AgreementView {
         let pair = pair_state(r.counterparty.as_ref(), r.quote_author.as_ref());
         let formed_as = r.formed_as();
         let track_ends = if let Some(agreed_at) = r.agreed_at_secs {
-            r.terms.commitments.iter().map(|c| track_end(c.window.as_ref(), agreed_at)).collect()
+            r.terms
+                .commitments
+                .iter()
+                .map(|c| commitment_track_end(&r.terms, c, agreed_at))
+                .collect()
         } else {
             Vec::new()
         };

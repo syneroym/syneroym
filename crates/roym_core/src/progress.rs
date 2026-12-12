@@ -8,7 +8,8 @@ use crate::{
     deal::{
         CommitmentKind, DealTerms, SettlementRole,
         transition::{
-            CommitmentEvent, CommitmentState, EepOutcome, Step, is_final, step, track_end,
+            CommitmentEvent, CommitmentState, EepOutcome, Step, commitment_track_end, is_final,
+            step,
         },
     },
     intent, person,
@@ -430,7 +431,7 @@ fn apply_tick(
             .iter()
             .find(|t| t.commitment_id == c.commitment_id)
             .ok_or_else(|| TransitionError::CommitmentNotFound(c.commitment_id.clone()))?;
-        let end = track_end(term.window.as_ref(), agreed_at_secs);
+        let end = commitment_track_end(terms, term, agreed_at_secs);
         if now_secs >= end {
             let kind = term.kind;
             if let Step::To { state, reason, claimed } = step(kind, c.state, CommitmentEvent::Tick)

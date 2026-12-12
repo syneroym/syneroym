@@ -1,12 +1,14 @@
 //! Signed commitment-failure records.
 //!
-//! The giver of one commitment signs it when its node cannot keep the
-//! reservation it took for that commitment. The writer of the agreement
-//! files it, marks that commitment `failed`, and cancels the others.
+//! The party whose node owns a commitment's hold signs it when its node
+//! cannot keep the hold it took for that commitment (the giver for an
+//! extension reservation, the receiver for an `eep-return` claim). The writer
+//! of the agreement files it, marks that commitment `failed`, and cancels
+//! the others.
 //!
 //! The record names no party DID. Who may sign it is a rule of the writer: the
-//! signer must be the giver of that commitment, which the agreement it
-//! already holds shows.
+//! signer must be the commitment's hold owner, which the agreement it already
+//! holds shows.
 
 use serde::{Deserialize, Serialize};
 use syneroym_signed_record::VerifyOptions;
@@ -30,13 +32,18 @@ pub enum CommitmentFailureError {
     CommitmentIdEmpty,
 }
 
-/// Why a commitment failed. One value is known today.
+/// Why a commitment failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum FailureReason {
     /// The giver's reservation was taken by another booking before the giver
-    /// confirmed it, or the giver had already released it.
+    /// confirmed it, or the giver had already released it. Signed by the
+    /// commitment's giver.
     ReservationLost,
+    /// The receiver's claim on a returned EEP version was taken by another
+    /// agreement before the receiver confirmed it. Signed by the commitment's
+    /// receiver (the EEP issuer).
+    EepClaimed,
 }
 
 impl FailureReason {
@@ -45,6 +52,7 @@ impl FailureReason {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::ReservationLost => "reservation-lost",
+            Self::EepClaimed => "eep-claimed",
         }
     }
 }
