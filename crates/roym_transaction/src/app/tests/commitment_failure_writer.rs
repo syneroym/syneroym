@@ -227,7 +227,7 @@ async fn the_writer_refuses_a_failure_from_the_wrong_signer() {
     let stranger = Identity::generate().unwrap();
     let envelope = failure_envelope(&deal, "c1", &stranger);
     let reason = refused_reason(&deal, "msg_f1", &envelope, &[]).await;
-    assert!(reason.contains("only the giver"), "{reason}");
+    assert!(reason.contains("hold owner"), "{reason}");
     assert_eq!(agreement(&deal).await.state, Some(AgreementState::Agreed));
 }
 
@@ -240,9 +240,20 @@ async fn the_writer_refuses_a_failure_for_a_commitment_with_no_reserve_hook() {
 
 #[tokio::test]
 async fn the_writer_refuses_a_failure_for_a_commitment_the_writer_gives() {
-    let deal = three_part_deal().await;
-    let reason = refused_reason(&deal, "msg_f1", &counterparty_failure(&deal, "c2"), &[]).await;
-    assert!(reason.contains("only the giver"), "{reason}");
+    let fix = fixture();
+    let counterparty = Identity::generate().expect("generate counterparty");
+    let agreed_at = clock::now_secs();
+    let (mut writer_slot, _) =
+        slot_commitment("c1", "intent_1", agreed_at + 1000, agreed_at + 4600);
+    writer_slot.giver = DealRole::QuoteAuthor;
+    let payment = make_currency_commitment("c2", &fix.master_did);
+    let (agreement, _) =
+        setup_agreed_deal(&fix, &counterparty, vec![writer_slot, payment], agreed_at).await;
+    let cp_did = substrate::derive_did_key(&counterparty.public_key());
+    let deal = StepDeal { fix, counterparty, cp_did, agreement, agreed_at };
+
+    let reason = refused_reason(&deal, "msg_f1", &counterparty_failure(&deal, "c1"), &[]).await;
+    assert!(reason.contains("hold owner"), "{reason}");
 }
 
 #[tokio::test]
@@ -526,7 +537,7 @@ async fn writer_files_eep_return_failure_only_from_receiver_with_eep_claimed() {
         FailureReason::EepClaimed,
     );
     let reason2 = refused_reason(&deal2, "msg_giver", &giver_signed, &[]).await;
-    assert!(reason2.contains("only the giver"), "{reason2}");
+    assert!(reason2.contains("hold owner"), "{reason2}");
 
     // Seat failure with eep-claimed -> refused.
     let deal3 = three_part_deal().await;

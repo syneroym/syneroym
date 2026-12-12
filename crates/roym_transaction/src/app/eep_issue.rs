@@ -32,6 +32,7 @@ use syneroym_roym_core::{
 
 use super::{
     AGREEMENTS, AgreementRow, LEDGER, OutgoingCard, eep_cards, get_row,
+    hooks::HoldDeal,
     ledger::{LedgerKind, LedgerRow},
     progress_ops, put_row, send_card_and_file,
 };
@@ -58,11 +59,11 @@ impl IssueTarget<'_> {
     }
 
     pub(crate) fn issuer_did(&self) -> String {
-        party_did(self.agreement, self.commitment.giver)
+        HoldDeal::of(self.agreement).party_did(self.commitment.giver).to_string()
     }
 
     pub(crate) fn holder_did(&self) -> String {
-        party_did(self.agreement, other_role(self.commitment.giver))
+        HoldDeal::of(self.agreement).party_did(self.commitment.giver.other()).to_string()
     }
 
     pub(crate) fn facts(&self) -> IssueFacts {
@@ -76,20 +77,6 @@ impl IssueTarget<'_> {
             expires_in_secs: self.terms.expires_in_secs,
             transferable: self.terms.transferable,
         }
-    }
-}
-
-pub(crate) fn other_role(role: DealRole) -> DealRole {
-    match role {
-        DealRole::QuoteAuthor => DealRole::Counterparty,
-        DealRole::Counterparty => DealRole::QuoteAuthor,
-    }
-}
-
-pub(crate) fn party_did(row: &AgreementRow, role: DealRole) -> String {
-    match role {
-        DealRole::QuoteAuthor => row.quote_author_did.clone(),
-        DealRole::Counterparty => row.counterparty_did.clone(),
     }
 }
 
@@ -495,8 +482,9 @@ pub(crate) fn issue_facts_for(row: &AgreementRow, commitment: &Commitment) -> Op
         Ok(CommitmentEep::Issue(t)) => t,
         _ => return None,
     };
-    let issuer_did = party_did(row, commitment.giver);
-    let holder_did = party_did(row, other_role(commitment.giver));
+    let deal = HoldDeal::of(row);
+    let issuer_did = deal.party_did(commitment.giver).to_string();
+    let holder_did = deal.party_did(commitment.giver.other()).to_string();
     if row.terms.currency.is_empty() {
         return None;
     }
@@ -523,14 +511,15 @@ pub(crate) fn return_facts_for(row: &AgreementRow, commitment: &Commitment) -> O
         Ok(CommitmentEep::Return(t)) => t,
         _ => return None,
     };
+    let deal = HoldDeal::of(row);
     Some(ReturnFacts {
         agreement: row.quote_record_id.clone(),
         commitment_id: commitment.commitment_id.clone(),
         eep_id: terms.eep_id,
         prior: terms.eep_record,
         version: terms.version.checked_add(1)?,
-        issuer_did: party_did(row, other_role(commitment.giver)),
-        holder_did: party_did(row, commitment.giver),
+        issuer_did: deal.party_did(commitment.giver.other()).to_string(),
+        holder_did: deal.party_did(commitment.giver).to_string(),
     })
 }
 
@@ -567,10 +556,10 @@ pub(crate) fn owner_is_holder_for(
     owner: &str,
 ) -> bool {
     let holder = match cause {
-        DealCause::Issued => other_role(commitment.giver),
+        DealCause::Issued => commitment.giver.other(),
         DealCause::Returned | DealCause::Reinstated => commitment.giver,
     };
-    party_did(row, holder) == owner
+    HoldDeal::of(row).party_did(holder) == owner
 }
 
 /// True when the owner is the quote author (the only writer).

@@ -135,7 +135,10 @@ async fn resolve_one<H: AppHost>(
             return write_outcome(host, agreement, commitment_id, "ended", now).await;
         }
         CommitmentState::EndedUnconfirmed => {
-            return resolve_ended_unconfirmed(host, target, now).await;
+            if target.issuer {
+                return resolve_as_issuer(host, target, now, true).await;
+            }
+            return take_issuer_card(host, target, now, true).await;
         }
         _ => {}
     }
@@ -143,20 +146,22 @@ async fn resolve_one<H: AppHost>(
         return Ok(());
     }
     if target.issuer {
-        resolve_issuer(host, target, now).await
+        resolve_as_issuer(host, target, now, false).await
     } else {
-        resolve_holder_writer(host, target, now).await
+        take_issuer_card(host, target, now, false).await
     }
 }
 
-/// The issuer resolves a return while the commitment is still open.
-async fn resolve_issuer<H: AppHost>(
+/// The issuer resolves a return. For an open commitment, a counterparty issuer
+/// waits until its claim is confirmed; an already-ended commitment keeps
+/// `ended-unconfirmed` and writes `ended` to the ledger.
+async fn resolve_as_issuer<H: AppHost>(
     host: &H,
     target: &ReturnTarget<'_>,
     now: u64,
+    ended: bool,
 ) -> Result<(), String> {
-    // The counterparty issuer resolves only after it confirmed its claim.
-    if !target.writer() && !claim_confirmed(host, target).await? {
+    if !ended && !target.writer() && !claim_confirmed(host, target).await? {
         return Ok(());
     }
     let (last_resort, signed) = issuer_view(host, target, now).await?;
@@ -168,29 +173,7 @@ async fn resolve_issuer<H: AppHost>(
         |id| signed.contains(id),
     );
     let Some(outcome) = outcome_of(resolution) else { return Ok(()) };
-    sign_and_send(host, target, outcome, now, false).await
-}
-
-/// A commitment that already ended `ended-unconfirmed` still gets its
-/// version when the issuer holds the claim. The ledger value stays `ended`.
-async fn resolve_ended_unconfirmed<H: AppHost>(
-    host: &H,
-    target: &ReturnTarget<'_>,
-    now: u64,
-) -> Result<(), String> {
-    if !target.issuer {
-        return receive_ended(host, target, now).await;
-    }
-    let (last_resort, signed) = issuer_view(host, target, now).await?;
-    let resolution = eep::resolve::resolve(
-        &target.agreement.terms,
-        target.role,
-        &target.agreement.commitments,
-        last_resort,
-        |id| signed.contains(id),
-    );
-    let Some(outcome) = outcome_of(resolution) else { return Ok(()) };
-    sign_and_send(host, target, outcome, now, true).await
+    sign_and_send(host, target, outcome, now, ended).await
 }
 
 async fn claim_confirmed<H: AppHost>(host: &H, target: &ReturnTarget<'_>) -> Result<bool, String> {
@@ -288,10 +271,12 @@ async fn sign_and_send<H: AppHost>(
 }
 
 /// The holder-writer takes the issuer's card, receives it, and applies it.
-async fn resolve_holder_writer<H: AppHost>(
+/// An already-ended commitment writes `ended` to the ledger.
+async fn take_issuer_card<H: AppHost>(
     host: &H,
     target: &ReturnTarget<'_>,
     now: u64,
+    ended: bool,
 ) -> Result<(), String> {
     let Some(envelope) = find_return_card(host, target).await? else {
         return Ok(());
@@ -306,42 +291,13 @@ async fn resolve_holder_writer<H: AppHost>(
                 host,
                 &target.agreement.quote_record_id,
                 &target.commitment.commitment_id,
-                "refused",
+                if ended { "ended" } else { "refused" },
                 now,
             )
             .await;
         }
     };
-    receive_and_apply(host, target, &envelope, outcome, &verified.record_id, now, false).await
-}
-
-/// A holder-writer whose commitment already ended `ended-unconfirmed` still
-/// receives the issuer's card. The ledger value stays `ended`.
-async fn receive_ended<H: AppHost>(
-    host: &H,
-    target: &ReturnTarget<'_>,
-    now: u64,
-) -> Result<(), String> {
-    let Some(envelope) = find_return_card(host, target).await? else {
-        return Ok(());
-    };
-    let Some(facts) = eep_issue::return_facts_for(target.agreement, target.commitment) else {
-        return Ok(());
-    };
-    let (verified, outcome) = match eep_issue::verify_return_version(&envelope, &facts, now) {
-        Ok(checked) => checked,
-        Err(_) => {
-            return write_outcome(
-                host,
-                &target.agreement.quote_record_id,
-                &target.commitment.commitment_id,
-                "ended",
-                now,
-            )
-            .await;
-        }
-    };
-    receive_and_apply(host, target, &envelope, outcome, &verified.record_id, now, true).await
+    receive_and_apply(host, target, &envelope, outcome, &verified.record_id, now, ended).await
 }
 
 async fn receive_and_apply<H: AppHost>(

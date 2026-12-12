@@ -44,9 +44,6 @@ fn manifest_of(extension: Option<&ExtensionRef>) -> Option<&'static Manifest> {
     extension.and_then(|e| extension::registry().workflow(e))
 }
 
-/// The party whose node takes, confirms and releases the hold of a commitment:
-/// the giver for an extension with a reserve hook, the receiver (the issuer)
-/// for an `eep-return`, and nobody for every other commitment.
 fn hold_owner_parts(
     kind: CommitmentKind,
     giver: DealRole,
