@@ -9,4 +9,5 @@ export const CARD_TYPES: [string, number][] = [
   ["deal-decline", 1],
   ["step", 1],
   ["commitment-failure", 1],
+  ["eep", 1],
 ];

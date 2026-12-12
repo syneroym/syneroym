@@ -2,11 +2,12 @@ use crate::{
     deal::{
         Commitment, CommitmentKind, DealRole, DealTerms, LocalText, ResourceKind, SettlementRole,
         transition::{
-            CommitmentEvent, CommitmentState, Step, TRACK_WINDOW_SECS, is_final, step, track_end,
+            CommitmentEvent, CommitmentState, EepOutcome, Step, TRACK_WINDOW_SECS, is_final, step,
+            track_end,
         },
     },
     lang::LangTag,
-    progress::{AgreementEvent, AgreementState, CancelReason, FormedAs, TransitionError},
+    progress::{self, AgreementEvent, AgreementState, CancelReason, FormedAs, TransitionError},
     transaction::TimeWindow,
 };
 
@@ -309,7 +310,7 @@ fn sample_terms_two_commitments() -> DealTerms {
 #[test]
 fn progress_apply_closes_only_when_every_commitment_is_final() {
     let terms = sample_terms_two_commitments();
-    let snap0 = crate::progress::open(
+    let snap0 = progress::open(
         "agr_1".to_string(),
         "conv_1".to_string(),
         "did:key:cp".to_string(),
@@ -320,7 +321,7 @@ fn progress_apply_closes_only_when_every_commitment_is_final() {
     );
     assert_eq!(snap0.state, AgreementState::Agreed);
 
-    let snap1 = crate::progress::apply(
+    let snap1 = progress::apply(
         &snap0,
         &terms,
         1000,
@@ -334,7 +335,7 @@ fn progress_apply_closes_only_when_every_commitment_is_final() {
     .unwrap();
     assert_eq!(snap1.state, AgreementState::Agreed);
 
-    let snap2 = crate::progress::apply(
+    let snap2 = progress::apply(
         &snap1,
         &terms,
         1000,
@@ -394,7 +395,7 @@ fn progress_apply_closes_only_when_every_commitment_is_final() {
 #[test]
 fn a_failed_commitment_cancels_the_open_ones() {
     let terms = sample_terms_two_commitments();
-    let snap0 = crate::progress::open(
+    let snap0 = progress::open(
         "agr_1".to_string(),
         "conv_1".to_string(),
         "did:key:cp".to_string(),
@@ -406,7 +407,7 @@ fn a_failed_commitment_cancels_the_open_ones() {
     assert_eq!(snap0.commitments[0].state, CommitmentState::Promised);
     assert_eq!(snap0.commitments[1].state, CommitmentState::Promised);
 
-    let snap1 = crate::progress::apply(
+    let snap1 = progress::apply(
         &snap0,
         &terms,
         1000,
@@ -427,7 +428,7 @@ fn a_failed_commitment_cancels_the_open_ones() {
 #[test]
 fn cancel_needs_every_commitment_open() {
     let terms = sample_terms_two_commitments();
-    let snap0 = crate::progress::open(
+    let snap0 = progress::open(
         "agr_1".to_string(),
         "conv_1".to_string(),
         "did:key:cp".to_string(),
@@ -471,4 +472,217 @@ fn cancel_needs_every_commitment_open() {
     )
     .unwrap_err();
     assert!(matches!(err, TransitionError::CannotCancel));
+}
+
+/// Every state and every event, so a new variant cannot land without a
+/// decision in both EEP tables.
+fn every_state() -> [CommitmentState; 11] {
+    [
+        CommitmentState::Promised,
+        CommitmentState::PaymentRequested,
+        CommitmentState::Claimed,
+        CommitmentState::Fulfilled,
+        CommitmentState::Acknowledged,
+        CommitmentState::Issued,
+        CommitmentState::Closed,
+        CommitmentState::Reinstated,
+        CommitmentState::EndedUnconfirmed,
+        CommitmentState::Failed,
+        CommitmentState::Cancelled,
+    ]
+}
+
+fn every_event() -> [CommitmentEvent; 10] {
+    [
+        CommitmentEvent::GiverHalf,
+        CommitmentEvent::ReceiverHalf,
+        CommitmentEvent::PaymentRequest,
+        CommitmentEvent::Tick,
+        CommitmentEvent::Cancel,
+        CommitmentEvent::Failure,
+        CommitmentEvent::OtherFailed,
+        CommitmentEvent::EepVersion(EepOutcome::Issued),
+        CommitmentEvent::EepVersion(EepOutcome::Closed),
+        CommitmentEvent::EepVersion(EepOutcome::Reinstated),
+    ]
+}
+
+#[test]
+fn eep_issue_table_covers_every_state_and_event() {
+    let k = CommitmentKind::EepIssue;
+    let p = CommitmentState::Promised;
+    assert_eq!(
+        step(k, p, CommitmentEvent::EepVersion(EepOutcome::Issued)),
+        Step::To { state: CommitmentState::Issued, reason: None, claimed: None }
+    );
+    assert!(is_final(CommitmentState::Issued));
+    assert_eq!(
+        step(k, p, CommitmentEvent::Tick),
+        Step::To { state: CommitmentState::EndedUnconfirmed, reason: None, claimed: None }
+    );
+    assert_eq!(
+        step(k, p, CommitmentEvent::Cancel),
+        Step::To { state: CommitmentState::Cancelled, reason: None, claimed: None }
+    );
+    assert_eq!(
+        step(k, p, CommitmentEvent::OtherFailed),
+        Step::To {
+            state: CommitmentState::Cancelled,
+            reason: Some("other-commitment-failed"),
+            claimed: None,
+        }
+    );
+    for refused in [
+        CommitmentEvent::GiverHalf,
+        CommitmentEvent::ReceiverHalf,
+        CommitmentEvent::PaymentRequest,
+        CommitmentEvent::Failure,
+        CommitmentEvent::EepVersion(EepOutcome::Closed),
+        CommitmentEvent::EepVersion(EepOutcome::Reinstated),
+    ] {
+        assert_eq!(step(k, p, refused), Step::Refused, "{refused:?}");
+    }
+    for state in every_state() {
+        if state == p {
+            continue;
+        }
+        for event in every_event() {
+            let expected = match (is_final(state), event) {
+                (true, CommitmentEvent::EepVersion(_))
+                | (true, CommitmentEvent::Tick)
+                | (true, CommitmentEvent::OtherFailed) => Step::NoChange,
+                _ => Step::Refused,
+            };
+            assert_eq!(step(k, state, event), expected, "{state:?} {event:?}");
+        }
+    }
+}
+
+#[test]
+fn eep_return_table_covers_every_state_and_event() {
+    let k = CommitmentKind::EepReturn;
+    let p = CommitmentState::Promised;
+    assert_eq!(
+        step(k, p, CommitmentEvent::EepVersion(EepOutcome::Closed)),
+        Step::To { state: CommitmentState::Closed, reason: None, claimed: None }
+    );
+    assert_eq!(
+        step(k, p, CommitmentEvent::EepVersion(EepOutcome::Reinstated)),
+        Step::To { state: CommitmentState::Reinstated, reason: None, claimed: None }
+    );
+    assert!(is_final(CommitmentState::Closed));
+    assert!(is_final(CommitmentState::Reinstated));
+    assert_eq!(
+        step(k, p, CommitmentEvent::Tick),
+        Step::To { state: CommitmentState::EndedUnconfirmed, reason: None, claimed: None }
+    );
+    assert_eq!(
+        step(k, p, CommitmentEvent::Cancel),
+        Step::To { state: CommitmentState::Cancelled, reason: None, claimed: None }
+    );
+    assert_eq!(
+        step(k, p, CommitmentEvent::Failure),
+        Step::To { state: CommitmentState::Failed, reason: Some("eep-claimed"), claimed: None }
+    );
+    assert_eq!(
+        step(k, p, CommitmentEvent::OtherFailed),
+        Step::To {
+            state: CommitmentState::Cancelled,
+            reason: Some("other-commitment-failed"),
+            claimed: None,
+        }
+    );
+    for refused in [
+        CommitmentEvent::GiverHalf,
+        CommitmentEvent::ReceiverHalf,
+        CommitmentEvent::PaymentRequest,
+        CommitmentEvent::EepVersion(EepOutcome::Issued),
+    ] {
+        assert_eq!(step(k, p, refused), Step::Refused, "{refused:?}");
+    }
+    for state in every_state() {
+        if state == p {
+            continue;
+        }
+        for event in every_event() {
+            let expected = match (is_final(state), event) {
+                (true, CommitmentEvent::EepVersion(_))
+                | (true, CommitmentEvent::Tick)
+                | (true, CommitmentEvent::OtherFailed) => Step::NoChange,
+                _ => Step::Refused,
+            };
+            assert_eq!(step(k, state, event), expected, "{state:?} {event:?}");
+        }
+    }
+}
+
+#[test]
+fn the_old_tables_refuse_an_eep_version() {
+    for kind in [CommitmentKind::Fulfilment, CommitmentKind::Currency] {
+        for state in every_state() {
+            for outcome in [EepOutcome::Issued, EepOutcome::Closed, EepOutcome::Reinstated] {
+                assert_eq!(
+                    step(kind, state, CommitmentEvent::EepVersion(outcome)),
+                    Step::Refused,
+                    "{kind:?} {state:?} {outcome:?}"
+                );
+            }
+        }
+    }
+}
+
+fn sample_terms_with_an_eep_issue() -> DealTerms {
+    let mut terms = sample_terms_two_commitments();
+    terms.commitments[0].resource_kind = ResourceKind::Eep;
+    terms.commitments[0].kind = CommitmentKind::EepIssue;
+    terms.commitments[0].eep = Some(serde_json::json!({
+        "face_value_minor": 5000,
+        "expires_in_secs": 7 * 24 * 60 * 60,
+        "transferable": true,
+    }));
+    terms
+}
+
+#[test]
+fn progress_applies_an_eep_version_and_closes_when_every_commitment_is_final() {
+    let terms = sample_terms_with_an_eep_issue();
+    let snap0 = progress::open(
+        "agr_1".to_string(),
+        "conv_1".to_string(),
+        "did:key:cp".to_string(),
+        "did:key:author".to_string(),
+        &terms,
+        FormedAs::Quote,
+        None,
+    );
+    let snap1 = progress::apply(
+        &snap0,
+        &terms,
+        1000,
+        &AgreementEvent::EepVersion {
+            commitment_id: "c1".to_string(),
+            outcome: EepOutcome::Issued,
+            record_id: "rec_eep".to_string(),
+        },
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(snap1.commitments[0].state, CommitmentState::Issued);
+    assert_eq!(snap1.commitments[0].halves, vec!["rec_eep".to_string()]);
+    // The currency commitment still holds the agreement open.
+    assert_eq!(snap1.state, AgreementState::Agreed);
+
+    let snap2 = progress::apply(
+        &snap1,
+        &terms,
+        1000,
+        &AgreementEvent::Half {
+            commitment_id: "c2".to_string(),
+            role: SettlementRole::Receiver,
+            record_id: "rec_pay".to_string(),
+        },
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(snap2.state, AgreementState::Closed);
 }

@@ -1,11 +1,12 @@
 import type { ServiceLocationKind } from "../listings/editor";
 import { currencyMinorExponent, minorToDecimal } from "../money";
+import { t } from "../i18n/i18n";
 
 import { SCHEDULING_EXTENSION, SCHEDULING_SLOT_SCHEMA } from "../extensions/registry";
 
 export interface CommitmentRowFields {
   giver: "quote-author" | "counterparty";
-  kind: "service" | "goods" | "money";
+  kind: "service" | "goods" | "money" | "eep";
   description?: string;
   declaredValueMinor: number;
   window?: {
@@ -19,6 +20,10 @@ export interface CommitmentRowFields {
   feesMinor?: number;
   slotId?: string;
   listingId?: string;
+  /// The life of an `eep-issue` line, in months. A life, not a date.
+  eepLifeMonths?: number;
+  /// Whether the issuer accepts a later transfer. The default is `true`.
+  eepTransferable?: boolean;
   error?: string;
 }
 
@@ -67,6 +72,26 @@ export function buildDealTerms(fields: QuoteFormFields, lang: string): Record<st
     });
 
     commitments = fields.rows.map((r) => {
+      if (r.kind === "eep") {
+        const months = r.eepLifeMonths ?? 12;
+        return {
+          giver: r.giver,
+          resource_kind: "eep",
+          kind: "eep-issue",
+          after: [],
+          description: {
+            lang,
+            text: t("deal-kind-eep"),
+          },
+          declared_value_minor: r.declaredValueMinor,
+          eep: {
+            face_value_minor: r.declaredValueMinor,
+            expires_in_secs: months * 30 * 86400,
+            transferable: r.eepTransferable !== false,
+          },
+        };
+      }
+
       if (r.kind === "money") {
         const formattedAmount = minorToDecimal(r.declaredValueMinor, exp);
         return {

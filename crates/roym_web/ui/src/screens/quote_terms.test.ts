@@ -181,3 +181,53 @@ describe("buildDealTerms", () => {
     expect(comms[3].after).toEqual([]); // goods c4
   });
 });
+
+describe("buildDealTerms with an EEP line", () => {
+  it("writes an eep-issue commitment whose face value is the declared value", () => {
+    const deal = buildDealTerms(
+      {
+        scope: "Lesson",
+        currency: "INR",
+        timing: "after-work",
+        rows: [
+          { giver: "quote-author", kind: "service", description: "Lesson", declaredValueMinor: 30000 },
+          { giver: "counterparty", kind: "eep", declaredValueMinor: 20000, eepLifeMonths: 12 },
+        ],
+      },
+      "en",
+    );
+    const comms = deal.commitments as Array<Record<string, unknown>>;
+    const eep = comms[1];
+    expect(eep.resource_kind).toBe("eep");
+    expect(eep.kind).toBe("eep-issue");
+    expect(eep.declared_value_minor).toBe(20000);
+    expect(eep.eep).toEqual({
+      face_value_minor: 20000,
+      expires_in_secs: 12 * 30 * 86400,
+      transferable: true,
+    });
+  });
+
+  it("carries a cleared transferable box", () => {
+    const deal = buildDealTerms(
+      {
+        scope: "Lesson",
+        currency: "INR",
+        timing: "after-work",
+        rows: [
+          {
+            giver: "counterparty",
+            kind: "eep",
+            declaredValueMinor: 20000,
+            eepLifeMonths: 1,
+            eepTransferable: false,
+          },
+        ],
+      },
+      "en",
+    );
+    const comms = deal.commitments as Array<Record<string, unknown>>;
+    expect((comms[0].eep as Record<string, unknown>).transferable).toBe(false);
+    expect((comms[0].eep as Record<string, unknown>).expires_in_secs).toBe(30 * 86400);
+  });
+});

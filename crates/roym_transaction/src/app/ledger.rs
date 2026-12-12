@@ -21,6 +21,8 @@ pub(crate) enum LedgerKind {
     /// The counterparty's automatic acceptance: the fence that keeps one tap
     /// to at most one acceptance.
     AutoAccept,
+    /// The issue pass has finished with one `eep-issue` commitment.
+    EepIssue,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

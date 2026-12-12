@@ -803,7 +803,7 @@ unknown card type renders it safely and never executes sender-supplied code.
 service) and the participant (the Hub) are built in different slices, and a rule
 decided inside either one gets decided twice, differently.
 
-The first release has **ten card types**, and no others:
+The first release has **eleven card types**, and no others:
 
 | Type | Signed by | Appears at |
 |---|---|---|
@@ -817,9 +817,16 @@ The first release has **ten card types**, and no others:
 | `deal-decline` | Decliner | Counterparty declines a quote or withdraws its own enquiry; quote author declines an enquiry |
 | `step` | The party the extension's manifest allows | One work step of an extension for one commitment of a formed agreement, for example that the giver started the work |
 | `commitment-failure` | The giver of one commitment | The giver's node could not keep the reservation it took for that commitment, so that part of the deal cannot go ahead. The writer marks the commitment failed and cancels the open ones |
+| `eep` | The issuer's Obligation service | One earnest effort promise version, sent in the conversation of the agreement that made it: the standard sentence, the face value, the expiry, the version and the cause |
+
+### Earnest effort promises in the Hub
+
+- **The quote form.** When an offering accepts EEPs from its buyers, or a want offers to pay with EEPs, the form offers an extra line "EEP from the buyer" with a face value (the declared value), a life in months (12 by default) and a "transferable" box (ticked by default). The quote card shows the life and "not transferable" when the box was cleared, and the receiving node shows "offering rule not checked".
+- **The card.** An `eep` card shows the standard earnest-effort sentence of record version 1, the face value and currency, the expiry, the version and the cause ("issued in this deal"). A version this Hub cannot read shows "unknown EEP version" and no sentence.
+- **The wallet.** A Wallet tab lists "EEPs I hold" and "EEPs I issued". Each row shows the sentence, the face value, the expiry, the state (`live`, `expired`, `closed`), "not transferable" when it applies, and "revocation not checked" for a status other than `good`. Opening one EEP checks its revocation again and shows a revocation with its reason. A held EEP whose issuer has no mailbox shows a warning: a demand reaches that issuer only while both people are online, and others cannot check when the EEP was acknowledged.
 
 Each renders through a **fixed template chosen by `(type, version)`**. The Hub
-ships ten templates plus one fallback; it is not a general interpreter.
+ships eleven templates plus one fallback; it is not a general interpreter.
 For quotes and settlement cards, the card wrapper carries RFC 9901 `disclosures`
 that reveal concealed fields to the filing node. The card row stores and draws
 the verified plain form. One `payment-request` and one `payment-acknowledgement`

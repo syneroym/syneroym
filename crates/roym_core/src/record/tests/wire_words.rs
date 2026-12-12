@@ -143,7 +143,7 @@ fn every_cancel_reason() -> [CancelReason; 4] {
     )
 }
 
-fn every_commitment_state() -> [CommitmentState; 8] {
+fn every_commitment_state() -> [CommitmentState; 11] {
     every!(
         CommitmentState,
         [
@@ -152,6 +152,9 @@ fn every_commitment_state() -> [CommitmentState; 8] {
             CommitmentState::Claimed,
             CommitmentState::Fulfilled,
             CommitmentState::Acknowledged,
+            CommitmentState::Issued,
+            CommitmentState::Closed,
+            CommitmentState::Reinstated,
             CommitmentState::EndedUnconfirmed,
             CommitmentState::Failed,
             CommitmentState::Cancelled,

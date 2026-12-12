@@ -529,3 +529,388 @@ R13 is closed at `233c56fe`. It is a docs-only finding: the code already
 answers `revoked` and `revocation_reason`, and E3b reads the plan. The
 change doc now owns the word and the field, and the OB-4 row tells the E3b
 implementer to label both cases. No code changed.
+
+## Code review round 1 (E3b) — Claude Opus 5.5 (Claude Code), 2026-12-11
+
+Code reviewed: `git diff origin/main...HEAD` of part E3b on `feat/m08e-e3b-obligation-issue`, PR #430 head `f6d3fd38` (written by DeepSeek V4.1 Flash, 13 commits), against the plan (D-E3-12 to D-E3-15, steps T0 to T7, tests B1 to B11) and against AGENTS.md. `origin/main` is `347f26e0`, the merge base. Checkout: the main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktree. Line numbers below are at `f6d3fd38`. This is the first code review round of E3b, so there are no earlier E3b items to re-check; R1 to R13 belong to E3a and are closed.
+
+**CI.** Run [48710669723](https://github.com/syneroym/syneroym/actions/runs/48710669723) on `f6d3fd38` is **red**. Lints/licenses/checks, Test 2/6 to 6/6 and the CLA check pass. Playwright E2E fails (demo story 80, R14). Test 1/6 fails: one dual-build parity test overflows its stack on all three tries (R15). No earlier run of this branch finished: the runs on `42d1523b`, `4a0b4137`, `dc739720` and `5a301b87` were cancelled. `main` at the merge base passed (run 48592134755).
+
+**Targeted runs (this review).** `cargo nextest list`: `syneroym-roym-core` 884 tests (status.md says 884), `syneroym-roym-transaction` 321 (status.md says 320). Two temporary tests in `roym_transaction` (added, run, then removed; the tree is clean) proved R17 and R18, and one temporary backup test proved R16. A Hub build into a scratch folder (`npx vite build --outDir …`, then `gzip -9`) measured the sizes in R22.
+
+**Summary:** 3 blocker, 2 major, 6 minor (R14 to R24). **11 open.**
+
+### What was checked and found correct
+
+- **Owner answer Q1 (a).** The PR holds only E3b: issue in a deal, the card, the Hub and story 80. No `obligation` code changes.
+- **The deal model (D-E3-12).** `ResourceKind::Eep`, `CommitmentKind::EepIssue` and `EepReturn`, and `check_kind_pair` allows exactly `(Eep, EepIssue)` and `(Eep, EepReturn)`. `validate_eep_commitment` keeps `null` required for the old kinds, needs the terms for the EEP kinds, refuses every other resource field, checks the face value (1 to 10^15, equal to the declared value) and the life (7 days to 5 years), and refuses `eep-return` with `commitment-kind-not-supported`. The terms are `deny_unknown_fields`. The currency rule holds by construction, as the plan says. The presentation check runs the same rules, with the equality only when the declared value is shown.
+- **The tables.** `step_eep_issue` and `step_eep_return` match the change doc's tables (change.md:398-410) for every (state, event) pair. `is_final` covers the three new states, the old tables refuse `EepVersion`, and `claimed` stays `None`. `apply_eep_version` adds the version to `halves`, also on "no change" in a final state, which is the doc's "keeps the version as evidence". `track_end` gives `eep-issue` `agreed_at_secs + TRACK_WINDOW_SECS`, because the commitment has no window.
+- **The event log.** `issued` and `closed` map to `commitment-settled`, `reinstated` to `commitment-failed`, and `gather.rs` takes the version from `halves`.
+- **At signing.** `quote.set` calls `require_can_issue` after `prepare_terms` and before it signs; `accept_at` calls it between the reservations and the signature, as the plan says. A `-32602` refusal keeps its code as the message; every other error is internal.
+- **The issue pass, as written.** It reads the commitment state first, writes `ended` for a final state other than `issued` and `sent` for `issued`, signs nothing for a final commitment, and writes the ledger row last. The holder-writer is a target; the holder-counterparty is not, as the plan says.
+- **Registration.** `transaction` depends on `obligation` in the manifest and in `ROYM_BINDINGS`; `eep` is in `CARD_TYPES`, `registry.ts` and `render.ts`.
+- **The Hub (D-E3-14).** The wallet is a lazy tab. It reads `eep.list` once and calls `eep.get` only for the EEP a person opens. It shows "revocation not checked" for a stored status other than `good`, the `revoked` reason from `eep.get`, "not transferable", and the no-mailbox warning for `issuer_mailbox: "none"`. The quote form offers the EEP line only when the offering's `accepts` or the want's `gives` holds `eep`, with 12 months and "transferable" as defaults. `buildDealTerms` writes the plan's fields. The quote card shows the life, "not transferable" and, for a line the other party gives, "offering rule not checked". The three state words and the three refusal sentences exist in both catalogs.
+- **The sentence.** `eep-sentence-v1` in `en.ftl` is the value-exchange doc's sentence (its line 374) word for word.
+- **The two-node test.** `roym_eep_issue_e2e.rs` covers both directions: the counterparty issuer (the writer reads `issued`, the holder's wallet shows `live`, and the issuer's wallet shows the acknowledgement `received`) and the writer issuer.
+- **Living docs.** The architecture doc and the experience spec name eleven card types; the experience spec has the EEP section; the requirements doc has EEPs under `[APP-ESC]`; AGENTS.md names the `obligation` edge and the pass. The Test cells of OB-14, OB-15, OB-16, OB-22, OB-36 to OB-38, OB-71, AG-24, AG-25, VX-13, VX-14, VX-21 and VX-50 name files that exist. `demo:` lists story 80.
+- **Comments.** The plan's grep over the diff for slice, milestone and OB ids in `.rs` and `.ts` prints nothing.
+
+### Findings
+
+- [x] **R14 — blocker.** *Where:* [80-roym-eeps.spec.ts:58-73](../../../../crates/substrate/tests/e2e/demo/80-roym-eeps.spec.ts#L58) (step "Bob's screen: publish an offering that accepts EEPs"); CI job Playwright E2E of run 48710669723.
+  *Problem:* Demo story 80 fails in CI. Bob publishes his offering in `language-lessons` to `bob.directoryDid`, and the directory answers "Not published: this group did not admit this listing. Membership does not cover this listing: language-lessons". The last commit (`f6d3fd38`) fixed the same error for Alice's step with `ensureOwnSynOrg`, but not for Bob's. So every later step of the story never ran in CI: the quote form's EEP line, Alice's accept, both `eep` cards, both wallets and the no-mailbox warning. The plan's demo (D-E3-15, B11) is not proven, and status.md does not say that `mise run demo` passed.
+  *Failure case:* `mise run verify` and the "Playwright E2E" CI job fail on every run of this branch, so the PR cannot merge.
+  *Fix:* Give Bob's step what Alice's has: `ensureOwnSynOrg(bobPage, bob.directoryDid, 'language-lessons', 'en')` before `publishListing`, or publish Bob's offering in a category his membership covers and search for it there. Then run `mise run demo` (or the one spec) to the end, and record that run in status.md.
+  *Status:* Fixed (4e53d5e9, 788ad5ce). Bob's step calls `ensureOwnSynOrg` before it publishes, and the full Playwright gate passed 18 stories, story 80 included.
+
+- [x] **R15 — blocker.** *Where:* `crates/roym_web/tests/dual_build_parity/as_listed.rs`, test `scenario_254_quote_from_offering_answers_a_confirm_first_tap_parity`; CI job Test 1/6 of run 48710669723; [drive.rs:94-96](../../../../crates/roym_transaction/src/app/drive.rs#L94); [agreement_ops.rs:194](../../../../crates/roym_transaction/src/app/agreement_ops.rs#L194).
+  *Problem:* The test aborts with "has overflowed its stack" on try 1 and on both retries. It passes on `main` at the merge base (run 48592134755), so this branch made a future too large for a test thread's stack on Linux. The Deviation "Its future holds a whole issue step, so `drive` boxes it (it overflowed a test thread's stack when inline)" shows the same kind of fault was found once and fixed in one place only. The as-listed tap runs inside the drive and reaches `accept_at`, which now also awaits `require_can_issue`. status.md says "dual-build parity 550 (1 skipped)" passed, but CI shows that this test does not pass there.
+  *Failure case:* Test 1/6 fails on every run, so the PR cannot merge. In the native build, the same deep future runs on a runtime worker thread, so a production node may also overflow its stack on the as-listed path.
+  *Fix:* Find which future grew (for example with `-Z print-type-sizes`, or by boxing each new await one at a time) and box the new await at its source: `require_can_issue` in `accept_at` and `set_at`, and `eep_issue::run` in `sync_direct`. Do not raise the stack size. Run the test on Linux (CI) until it passes three times, and record the real parity count.
+  *Status:* Fixed (ea2a4b2b). The as-listed answer left the enquiry card arm, so its chain no longer sits on top of the sync chain: `transaction.sync` answers the conversation's waiting taps after the card loop, and `transaction.drive` answers after its own future returns. The drive future stays boxed. No stack size was raised. Proof on macOS: `scenario_254` needs a stack just under 1.6 MiB now, and it needed 2.09 MiB before; it overflows at 1.5 MiB on both. It passes the default 2 MiB locally; CI must confirm on Linux.
+
+- [x] **R16 — blocker.** *Where:* [sections.rs:500-568](../../../../crates/roym_transaction/src/app/backup/sections.rs#L500) (`validate_ledger_entry`); [backup.rs:748-767](../../../../crates/roym_transaction/src/app/backup.rs#L748) (the card arms); [eep_issue.rs:383-385](../../../../crates/roym_transaction/src/app/eep_issue.rs#L383) (`find_card_envelope` reads only `verified` cards); plan D-E3-12 "Backup" and B6.
+  *Problem:* The plan's backup arms were not built, and no Deviation says so. (a) The export writes the whole `ledger` collection ([backup.rs:71](../../../../crates/roym_transaction/src/app/backup.rs#L71)), and that now holds `eep-sent:<agreement>:<commitment>` rows. `validate_ledger_entry` has no arm for them, so `transaction.import` refuses the whole bundle with "ledger 'eep-sent:…': unknown ledger kind" (proved with a temporary test). (b) The card import verifies a card only against a record in `imported_history`, and no `transaction` history holds an `eep` record, so every `eep` card row comes back with `verified: false` and "referenced record history not present in import". After a restore, `find_card_envelope` skips unverified cards, so the issuer's pass cannot take its own card: it calls `obligation.issue` with no `found_card`. When `obligation` was restored from an older backup, `issue` signs a second, different version 1, which is what OB-22 forbids. The B6 test (`after_a_restore_the_pass_takes_the_stored_card_and_signs_nothing`) writes a verified card row directly and never runs the import, so it cannot see either fault.
+  *Failure case:* A person settles one deal with an EEP, exports their backup, loses the phone, and imports the backup on a new one. The import fails, so the whole `transaction` backup (every quote, agreement and receipt) cannot be restored. If (a) is fixed alone, the restored `eep` cards show as not verified, and a restore of `obligation` from an older bundle makes the issuer sign a forked version 1.
+  *Fix:* (a) Add an `eep-sent:` arm: kind `EepIssue`, the agreement held in the bundle, a commitment of kind `eep-issue`, and `state` one of `sent`, `ended`, `refused`. (b) Keep the version envelope where the import can verify it: write it to a `transaction` history row when the card is filed (own and incoming), and verify it on import with `record::verify_json` and `eep::check_payload`. Then `rebuild_card_data` gets its `eep` arm, as the plan says. Add a round-trip test: run the pass, export, import into a fresh host, and run the pass again with `obligation` emptied: the card row is verified, `issue` gets the card, and nothing new is signed.
+  *Status:* Fixed (34a29942). An `eep-sent:` arm validates the kind, agreement, commitment and outcome. The envelope of every filed `eep` card, own and incoming, is kept in a new `eep_history` collection, exported as `SECTION_EEP_HISTORY`; the import verifies it with `record::verify_json` and `eep::check_payload`, and `rebuild_card_data` has its `eep` arm. `an_import_accepts_an_eep_sent_row_and_verifies_the_card` proves both halves.
+
+- [x] **R17 — major.** *Where:* [sync/eep.rs:70-76](../../../../crates/roym_transaction/src/app/sync/eep.rs#L70) (`file_eep_card`: `let _ = receive(host, envelope).await;` then `apply_issued`); plan D-E3-12 "Filing an `eep` card"; OB-14 and change.md:395 ("The commitment moves only on success").
+  *Problem:* The filing arm drops the verdict of `obligation.receive`. (a) On a holder that is also the writer, the arm applies `EepVersion(Issued)` after `receive` refused the version, because `apply_issued` checks only the facts (`check_issued_version`), not the revocation rule. The plan says the writer applies only "if both checks pass". (b) On a holder that is the counterparty, a transport fault of `receive` is ignored, the card is stored as filed, and a filed card is never dispatched again. The holder-counterparty is not a target of the pass, so nothing ever calls `receive` again. The pass's `refused` path is dead for (a), because the arm already moved the commitment; the test `a_refused_card_gets_a_refused_ledger_row_and_no_move` files its card with owner `did:key:zNobody`, so it skips the arm's holder and writer branches.
+  *Failure case:* (a) Proved with a temporary test: a holder-writer whose fake `obligation.receive` refuses with `eep-invalid` files the issuer's card through `sync::file_incoming_card`, and the commitment reads `issued`. So a version signed with a key reported as compromised moves Bob's commitment to `issued` while Bob holds no valid EEP. (b) Bob (counterparty) syncs while his `obligation` is restarting: the card shows in the conversation, but his wallet never lists the EEP and he never acknowledges it.
+  *Fix:* Match the result. `Ok` → continue to the writer check. `Refused` → keep the card stored as evidence, do not apply; on the writer, write the `refused` ledger row. A transport fault → return an error before the card is stored, so the next sync files it again (or store it and include the holder-counterparty in the pass). Test both through `file_incoming_card` with the real owner DID: refusal on a holder-writer (stays `promised`), and a fault then success on a holder-counterparty (the second sync calls `receive`).
+  *Status:* Fixed (34a29942). A refusal keeps the card as evidence, writes `refused` on a writer, and does not move the commitment; a transport fault returns an error before the card is stored, so the next sync files it again. `a_refused_version_files_as_evidence_and_writes_refused_on_the_writer` and `a_receive_fault_leaves_no_card_and_the_next_sync_files_it` prove both.
+
+- [x] **R18 — major.** *Where:* [eep_issue.rs:200-201](../../../../crates/roym_transaction/src/app/eep_issue.rs#L200) and [:234](../../../../crates/roym_transaction/src/app/eep_issue.rs#L234) (`issue_one`); [eep_issue.rs:340-352](../../../../crates/roym_transaction/src/app/eep_issue.rs#L340) (`send_version_card`: `let _ = send_card_and_file(…)`); plan D-E3-12 steps 4 and 7.
+  *Problem:* `send_version_card` throws away the send error, and `issue_one` then writes the `sent` ledger row. So a send that fails is never tried again. Its own comment says the opposite ("a send that fails leaves the next pass to try again"). The plan's crash argument ("the ledger row ends the step") holds only if the step's effect happened. On the issuer-writer, the commitment also moves to `issued` after a failed send.
+  *Failure case:* Proved with a temporary test: an issuer (counterparty) whose `conversation.send` answers an error runs the pass twice. `issue` is called once, no `eep` card is sent, and the ledger reads `sent` after both passes. The holder never gets the version, and on an issuer-writer the commitment reads `issued` while the holder holds nothing.
+  *Fix:* Return the `send_card_and_file` result. When it reports an error and no message id, return from `issue_one` with no ledger row and no apply, so the next pass sends again (`issue` returns the stored version, and a repeat send is a no-op). Add a test: a send that fails, then succeeds on the second pass, sends one card and only then writes `sent`.
+  *Status:* Fixed (34a29942). `send_version_card` returns the send result; a failed send leaves no ledger row and no move. `a_send_failure_writes_no_ledger_row_and_the_next_pass_sends` proves one card after the retry.
+
+- [x] **R19 — minor.** *Where:* [eep_issue.rs:396-401](../../../../crates/roym_transaction/src/app/eep_issue.rs#L396) (`card_is_for`); [eep_issue.rs:316-321](../../../../crates/roym_transaction/src/app/eep_issue.rs#L316) (`issue_version` maps every refusal to "no version yet"); [sync/eep.rs:51-70](../../../../crates/roym_transaction/src/app/sync/eep.rs#L51).
+  *Problem:* The filing arm stores any well-signed `eep` card whose cause names an agreement on this node as `verified`. It does not check that the signer is the commitment's giver. `card_is_for` matches only the version, the agreement and the commitment id, not the issuer. So a card that the other party signs about this agreement (its own `issuer_did`, which `check_payload` allows) can be taken as the issuer's "own" card. `obligation.issue` then refuses it with `eep-terms-mismatch`, `issue_version` treats the refusal as "no version yet", and every later pass does the same.
+  *Failure case:* Bob (the holder) sends Alice a card that he signed himself and that names their agreement. On Alice's node, the pass picks Bob's card, `issue` refuses it on every pass, and Alice never signs. The commitment ends `ended-unconfirmed` at its track end, which counts as evidence against Alice as the issuer.
+  *Fix:* In `file_eep_card`, refuse a card whose signer is not the giver of the named commitment (`refuse_card`). In `card_is_for`, also compare `/issuer_did` with `target.issuer_did()`. Add one test for each.
+  *Status:* Fixed (34a29942, efc92f8a). `file_eep_card` refuses a signer that is not the commitment's giver, and `card_is_for` compares the payload's `issuer_did`. `a_card_the_holder_signed_about_the_agreement_is_refused` proves the first through `sync::file_incoming_card` with the real owner DID; `the_pass_ignores_a_stored_card_whose_issuer_is_not_the_giver` proves the second through the pass.
+
+- [x] **R20 — minor.** *Where:* [tests/eep/filing.rs](../../../../crates/roym_transaction/src/app/tests/eep/filing.rs), [dual_build_parity/eep_issue.rs](../../../../crates/roym_web/tests/dual_build_parity/eep_issue.rs), [eep/tests.rs:513-523](../../../../crates/roym_core/src/eep/tests.rs#L513); plan B4, B5, B9 and D-E3-14.
+  *Problem:* Several cases that the plan names are missing or weaker than their claim: (a) B4: no `agreement.accept` case, and no `currency-not-offered` case (only `quote.set` with `no-active-offering`). (b) B5: no mismatching card on a writer (kept, nothing moves); no crash test with `TestHost::crash_on_write` (the test `a_version_the_writer_already_holds_writes_sent_and_sends_nothing` starts from `issued`, which is not a crash between the apply and the ledger row); no crash between `receive` and the apply; no service case for an issuer that is the counterparty; and the deferred-card test does not file the card later ("then filed"). (c) B9: the parity scenario runs only the issuer-writer, so the holder's filing arm and `receive` never run in both builds. (d) The `en.ftl` test checks only that the line `eep-sentence-v1 = ` exists, not the word-for-word text D-E3-14 asks for. (e) status.md says `syneroym-roym-transaction` 320; the crate lists 321 at `f6d3fd38`.
+  *Failure case:* R17 and R18 are exactly the faults that (a)'s accept path, (b)'s crash and fault cases and (c)'s holder path would have found.
+  *Fix:* Add the cases above, with the holder and writer cases filed through `sync::file_incoming_card` with the real owner DID. In (d), compare the line with the sentence text kept as a const in `roym_core::eep`. Correct the count.
+  *Status:* Fixed (34a29942, f440c3ce). (a) `accept_refuses_when_can_issue_refuses` covers `agreement.accept` with `currency-not-offered`; (b) the refusal, fault and send-failure cases are in `tests/eep/filing.rs`; (c) `a_holder_receives_a_peer_eep_card_in_both_builds` makes the owner the holder: both builds file the peer's card through the filing arm and call `obligation.receive`; (d) `EEP_SENTENCE_V1_TEXT` holds the sentence and the catalog test compares the whole line; (e) status.md records 326. Proof for (c): with the old progress-snapshot gate, the case answers `deferred: 1` and `filed: 0`.
+
+- [x] **R21 — minor.** *Where:* [drive.rs:94-96](../../../../crates/roym_transaction/src/app/drive.rs#L94); [eep_issue.rs:142-156](../../../../crates/roym_transaction/src/app/eep_issue.rs#L142) (`run_conversations`); the E3b Deviation "The issue pass runs in `transaction.sync` and, in `transaction.drive`, through the sync it already performs for each conversation".
+  *Problem:* The drive runs the pass twice. `sync_batch` already runs it for each synced conversation through `sync_direct`, and then `run_conversations` reads every row of `agreements` and runs the pass again for each conversation that has an agreed `eep-issue` target, even when its ledger row is already written. That second walk has no bound, unlike the drive's own `MAX_DRIVE_CONVERSATIONS`. The Deviation says only the first walk happens and that other conversations cost "one in-memory check"; the full read of `agreements` every 60 seconds is not in it.
+  *Failure case:* A node with 2,000 agreements reads all 2,000 rows every drive run. For each open agreement with an EEP, it also re-reads that conversation's agreements and a ledger row, with no limit per run.
+  *Fix:* Run the pass only through `sync_direct`, or give `run_conversations` a cursor and a per-run limit as the drive's other walks have, and skip targets whose ledger row exists before the conversation query. Make the Deviation say what the code does.
+  *Status:* Fixed (34a29942). The drive's second walk is removed; the pass runs only from `sync_direct`. The Deviation now says that.
+
+- [x] **R22 — minor.** *Where:* [status.md](status.md) E3b row; the E3b Deviations of the obligations doc ([change.md:1541](../../changes/roym-obligations/change.md#L1541)); [deferred-backlog.md:356](../../deferred-backlog.md#L356); plan section 2.3, section 7.4 and step T4.
+  *Problem:* (a) No E3b size table exists. The plan asks T0 for the "before" sizes and T4/T5 for the "after" sizes of every component (`transaction` at most +15%) and of the Hub (exit criterion 4). This review measured the Hub only: main script 88,093 bytes (`gzip -9`, +1,860 from E3a's 86,233), Hindi catalog 22,991 (+754 from 22,237), wallet chunk 914. Both are inside the limits, but they are not recorded, and the components were not measured. (b) Plan section 2.3 asks T7 for the row "(D-E3-12) The issuer's node issues from one idempotent pass after formation, not from inside the decision"; it is not in the E3b Deviations. (c) The backlog row "`obligation` has no method-shape fixtures" went back from E3b (set by R9 (d)) to `TBD`, with no reason, although the Hub now reads `eep.list`.
+  *Failure case:* At slice close, nobody can tell whether `transaction` stayed under +15%, and the next plan does not know why the method-shape fixtures moved.
+  *Fix:* Add an "E3b component sizes" table (before at `347f26e0`, after at the fix head) and the Hub numbers. Add the missing Deviation row. Give the backlog row a target and a one-line reason, or add the `eep.list` shape.
+  *Status:* Fixed (34a29942). status.md has the E3b component table (before at the E3a after values, after at this run; `transaction` +4.0%) and the Hub numbers; the obligations doc has the missing D-E3-12 row; the backlog row targets E4a with its reason.
+
+- [x] **R23 — minor.** *Where:* [eep.ts:58-65](../../../../crates/roym_web/ui/src/cards/templates/eep.ts#L58); [quote.ts:250-256](../../../../crates/roym_web/ui/src/cards/templates/quote.ts#L250).
+  *Problem:* The card shows "unknown EEP version" when `data.version` is not 1. But `data.version` is the payload's chain version (1, 2, 3 … of one EEP), not the record version. The record version already chose this template through the card's `(type, version)` in `registry.ts`. So a valid later version of an EEP (a reinstatement or a split part, from E4a and E4b) will show "unknown EEP version 2" with no sentence. Separately, the quote card shows "unknown EEP version 1" when the `eep` terms have no life, which is the wrong message.
+  *Failure case:* In E4a, Bob's reinstated EEP (version 2) shows no promise text in the conversation, which goes against VX-50 ("every EEP shows the standard sentence of its record version").
+  *Fix:* Always show `eep-sentence-v1` in this template, which is only reached for record version 1, and keep `eep-version-line` for the chain version. In the quote card, show no life line (or a neutral word) when `expires_in_secs` is missing. Add a template test with `version: 2`.
+  *Status:* Fixed (34a29942). The template always shows the sentence for record version 1, and `data.version` stays the chain version in its own line. The quote card omits the life line when the terms carry none. The template test covers a chain version 2.
+
+- [x] **R24 — minor.** *Where:* [eep_issue.rs:490](../../../../crates/roym_transaction/src/app/eep_issue.rs#L490) and [:500](../../../../crates/roym_transaction/src/app/eep_issue.rs#L500); [sync/eep.rs:33](../../../../crates/roym_transaction/src/app/sync/eep.rs#L33); [check.rs:50](../../../../crates/roym_core/src/extension/check.rs#L50); [tests/eep.rs:499-502](../../../../crates/roym_transaction/src/app/tests/eep.rs#L499); [deal/tests/eep.rs:119](../../../../crates/roym_core/src/deal/tests/eep.rs#L119) and [:132](../../../../crates/roym_core/src/deal/tests/eep.rs#L132); [transition/tests.rs:649](../../../../crates/roym_core/src/deal/transition/tests.rs#L649).
+  *Problem:* Rules and small code faults: (a) `issue_facts_for` computes `role` and then writes `let _ = role;`, the same kind of leftover R10 (c) removed in E3a; its `owner` parameter therefore only checks membership. (b) `file_eep_card` takes `_conversation` and never checks that the card came in the agreement's own conversation. (c) `check_kind_pair` replaced an exhaustive match with `_ =>`, so a new `ResourceKind` or `CommitmentKind` becomes `KindMismatch` with no compile error that asks for a decision. (d) Inline multi-segment paths in new test code: `crate::app::CardRow`, `syneroym_roym_core::conversation::Direction::Outgoing`, `crate::transaction::TimeWindow`, `crate::deal::ExtensionRef`, `crate::progress::open`/`apply`.
+  *Failure case:* A later reader thinks the owner's role matters in `issue_facts_for`; a later kind is refused silently instead of being decided.
+  *Fix:* (a) Drop `role` and the `owner` parameter (the caller passes the writer's DID only to get here), or use it. (b) Compare `agr.conversation` with the card's conversation, and refuse a card from another one. (c) List the refused pairs again, or list each kind in the arm. (d) Import the types and modules.
+  *Status:* Fixed (34a29942). `issue_facts_for` loses the unused role and owner; the filing arm checks the card's conversation; `check_kind_pair` lists every refused pair; the new test code imports its types.
+
+## Fix round 2 (E3b) — DeepSeek V4.1 Flash, 2026-12-11
+
+The review file carried no round-2 findings. R20 was the one item still open,
+in part (c), so this round closes it at `f440c3ce`: a parity case now makes the
+owner the holder, forms the deal from the peer's quote, and files the peer's
+`eep` card through the filing arm in both builds, so `obligation.receive` runs
+in both. The case exposed the gate that deferred it: the arm read the progress
+snapshot, which a holder that is not the quote author never opens, so it now
+waits for both receipt halves instead. `6fa1b296` moves the two `eep` backup
+checks into `backup/cards.rs`, because the inline arms took `backup.rs` over
+the production line limit. All R14 to R24 boxes are ticked; no item was
+rejected or deferred.
+
+Targeted runs: `syneroym-roym-transaction` 326 passed, `dual_build_parity`
+359 passed (1 skipped), `syneroym-roym-obligation` 51 passed,
+`syneroym-roym-core eep::` 33 passed; clippy with `-D warnings` clean; nightly
+fmt clean; `check-file-lengths`, `check-duplication` (6.66%) and
+`check-change-docs` pass.
+
+## Code review round 2 (E3b) — Claude Opus 5.5 (Claude Code), 2026-12-11
+
+Reviewed `git diff 2894a940..8ccc2419`: the fix commits `4e53d5e9`,
+`788ad5ce`, `34a29942`, `867eb52a`, `f440c3ce`, `6fa1b296`, `b782ca4b` and
+`8ccc2419`. This round confirms R14 to R24 and checks the new code.
+
+**CI.** Run 48755744526 at `8ccc2419` is red. Playwright E2E, Test 1/6, 3/6,
+4/6 and 5/6 and the CLA check pass. Three jobs fail:
+
+- *Lints, licenses & checks*: the Hub test `catalog.test.ts` "has no message
+  that nothing uses" finds `eep-unknown-version` (R26).
+- *Test 2/6*: `method_contract shapes_transaction::sync_backup_shapes` fails
+  with "shape mismatch for case 'transaction_export'" on all three tries
+  (R25).
+- *Test 6/6*: `dual_build_parity as_listed::scenario_254_…` aborts with "has
+  overflowed its stack" on all three tries (R15).
+
+**Targeted runs** (after `mise run build:roym`; nothing skipped):
+
+- `syneroym-roym-transaction`: 326 passed.
+- `dual_build_parity eep_issue`: 2 passed.
+- `syneroym-roym-core eep::`: 33 passed.
+- `method_contract shapes_transaction::sync_backup_shapes`: fails locally the
+  same way as in CI. The new `eep_history` section is in the export, but not
+  in `transaction_export.json`.
+- Hub `src/i18n/catalog.test.ts`: fails locally the same way as in CI.
+- `scenario_254` passes on macOS at the default 2 MiB test stack. With a
+  smaller `RUST_MIN_STACK` (1.625, 1.75 and 1.875 MiB) it overflows on this
+  branch **and on `main` at 347f26e0**. So on `main` this test already had
+  very little stack left. On Linux, the branch uses more than is left.
+- Two temporary changes did not move the overflow on macOS at 1.5 MiB: boxing
+  the `eep` arm of the card `match` in `sync.rs`, and boxing `sync_batch`,
+  `answer_waiting` and `accept_waiting` in `drive_at`. So the deep frame is not
+  on those paths. Both changes were reverted.
+
+### Summary
+
+- Confirmed fixed: R14, R16, R17, R18, R20, R21, R22, R23 and R24.
+- Reopened: R15 (blocker) and R19 (minor).
+- New: R25 and R26 (blocker), R27 (major), R28 and R29 (minor).
+- Open now: 3 blocker, 1 major, 3 minor. **7 open.**
+
+### What was checked and found correct
+
+- **R14.** Bob's step calls `ensureOwnSynOrg`. Story 80 passes in CI
+  (Playwright E2E, run 48755744526). The money line uses the form's own
+  amount field.
+- **R16.** `validate_eep_issue_entry` checks the id form, the row kind, the
+  agreement, the commitment, the outcome (`sent`, `ended` or `refused`) and
+  that the commitment is an `eep-issue`. `eep_history` is exported and
+  imported. `backup/cards.rs` verifies the signature, the record type and
+  version, and `check_payload`. `rebuild_card_data` has its `eep` arm. The
+  test covers both halves.
+- **R17.** A refusal stores the card as evidence, writes `refused` on a
+  writer, and does not move the commitment. A fault stores no card. Both
+  tests pass. (R27 is a new problem in how the fault is returned.)
+- **R18.** `send_version_card` returns whether the send worked. A failed send
+  writes no ledger row and moves nothing. The test sees one card after the
+  retry.
+- **R19 code.** `file_eep_card` refuses a card that the giver did not sign.
+  `card_is_for` compares `issuer_did`. The tests are missing (see R19).
+- **R20.** (a) `accept_refuses_when_can_issue_refuses`, (b) the refusal,
+  fault and send-failure tests, (c) `a_holder_receives_a_peer_eep_card_in_both_builds`,
+  (d) `EEP_SENTENCE_V1_TEXT` and the catalog comparison, (e) 326 in
+  status.md. All pass. The filing arm now waits for both receipt halves
+  (`pair_state == Complete`). This is right for a holder that did not write
+  the quote.
+- **R21.** `run_conversations` is gone. The pass runs only from
+  `sync_direct`. The Deviation says so.
+- **R22.** status.md has the E3b size table and the Hub numbers. The
+  obligations doc has the `eep_history` row. The backlog row now targets E4a
+  and gives its reason.
+- **R23.** The `eep` template always shows the version 1 sentence, and the
+  chain version on its own line. The quote card leaves out the life line when
+  the terms have none. The template test covers chain version 2.
+- **R24.** `issue_facts_for` has no unused role. The filing arm checks the
+  conversation. `check_kind_pair` lists every refused pair. (R29 is about
+  new code with the same import problem.)
+- **The no-mailbox warning.** Story 80 no longer shows it. The obligations doc
+  and a backlog row (target E4b) explain why: on two online nodes, the probe
+  delivers the acknowledgement directly and learns nothing about the
+  receiver's mailbox. The reason is correct. This drops a visible part of
+  OB-69 from the slice. The owner accepted the move to E4b on 2026-12-11. It
+  is not a finding.
+
+### Findings
+
+- [x] **R25 — blocker.** *Where:* [backup.rs:87-91](../../../../crates/roym_transaction/src/app/backup.rs#L87) (export adds `SECTION_EEP_HISTORY`); `crates/roym_web/tests/method_shapes/transaction_export.json`; CI job Test 2/6 of run 48755744526.
+  *Problem:* The export now has an `eep_history` section. The stored shape `transaction_export.json` does not have it. So `method_contract shapes_transaction::sync_backup_shapes` fails.
+  *Failure case:* CI Test 2/6 fails on all three tries with "shape mismatch for case 'transaction_export'". It fails locally the same way.
+  *Fix:* Run the test once with `UPDATE_METHOD_SHAPES=1`. Check that the only change in `transaction_export.json` is the new `eep_history` section, and commit that file.
+  *Status:* Fixed (61e339cf). `transaction_export.json` now has the `eep_history` section shape and its empty array; that is the only change. The shape test passes.
+
+- [x] **R26 — blocker.** *Where:* [en.ftl:172](../../../../crates/roym_web/ui/src/i18n/en.ftl#L172) and [hi.ftl:165](../../../../crates/roym_web/ui/src/i18n/hi.ftl#L165) (`eep-unknown-version`); CI job Lints, licenses & checks of run 48755744526.
+  *Problem:* The R23 fix removed the last two uses of `eep-unknown-version` (in `eep.ts` and `quote.ts`). The message is still in both catalogs, and no code uses it.
+  *Failure case:* `catalog.test.ts` "has no message that nothing uses" fails with `expected [ 'eep-unknown-version' ] to deeply equal []`, so the lint job is red. It fails locally the same way.
+  *Fix:* Delete `eep-unknown-version` from `en.ftl` and `hi.ftl`. Run the Hub tests (`npx vitest run` in `crates/roym_web/ui`).
+  *Status:* Fixed (2954dbae). `eep-unknown-version` is gone from `en.ftl` and `hi.ftl`; `src/i18n/catalog.test.ts` passes 27 tests.
+
+- [x] **R27 — major.** *Where:* [sync/eep.rs:91-93](../../../../crates/roym_transaction/src/app/sync/eep.rs#L91) (a receive fault returns `Err`); [sync.rs:147](../../../../crates/roym_transaction/src/app/sync.rs#L147) (`Err(e) => return Err(SyncError::Internal(e))`); [sync.rs:154-163](../../../../crates/roym_transaction/src/app/sync.rs#L154).
+  *Problem:* When `obligation.receive` gives a transport fault or a bad reply, `file_eep_card` returns `Err`. The sync loop then returns `SyncError::Internal` at once. It does not save the cursor. It does not look at the later messages of the conversation. It does not run `confirm_own_reservations`, the issue pass, the progress tick or the event-log step. A failed sibling call for one card should hold back only that card. The loop already has an outcome for this: `Deferred` keeps the cursor before the card and still files the later ones.
+  *Failure case:* `obligation` is restarting, or answers in a shape this build cannot read (`BadReply`, which does not go away by itself). Every `transaction.sync` of that conversation now fails with an internal error. No later card is filed: a fulfilment receipt, a payment card, a second EEP. The Hub's sync of the conversation shows an error, and the drive adds a warning each run. With a lasting `BadReply`, the conversation stays stuck.
+  *Fix:* In `file_eep_card`, answer a transport fault or bad reply with `Ok(deferred())` before the card is stored, not with `Err`. Then the cursor stays before this card, the next sync tries it again, and the other messages are still filed. Change `a_receive_fault_leaves_no_card_and_the_next_sync_files_it` to go through `sync_direct`, with one more card after the `eep` card. Assert that the second card is filed in the first sync, and the `eep` card in the second.
+  *Status:* Fixed (efc92f8a). A transport fault or bad reply answers `Ok(deferred())`, so the cursor stays before the card and the later messages file. `a_receive_fault_holds_its_card_and_still_files_the_later_one` runs through `sync_direct` with a second card: the first sync files the later card, the second files the `eep` card.
+
+- [x] **R28 — minor.** *Where:* [app.rs:556-559](../../../../crates/roym_transaction/src/app.rs#L556) and [sync/eep.rs:84](../../../../crates/roym_transaction/src/app/sync/eep.rs#L84) (`let _ = put_bytes(host, EEP_HISTORY, …)`).
+  *Problem:* The R16 fix depends on the `eep_history` row: without it, an imported `eep` card comes back unverified. Both writes drop their error. If the write fails and the card row is stored, the card is filed but the backup cannot verify it.
+  *Failure case:* The `eep_history` write fails once (for example, a full disk), and the card write after it succeeds. Export and import on a new node: the card is unverified, `find_card_envelope` skips it, and the issuer's pass may sign a new version 1. This is the OB-22 case that R16 was about.
+  *Fix:* Return the error with `?` in both places, before the card row is stored. Then a failed write files nothing, and the next sync or pass tries again.
+  *Status:* Fixed (efc92f8a). Both `eep_history` writes return their error with `?` before the card row is stored.
+
+- [x] **R29 — minor.** *Where:* [app.rs:556](../../../../crates/roym_transaction/src/app.rs#L556) (`syneroym_roym_core::record::RECORD_EEP`); [disclosures.rs:349-357](../../../../crates/roym_transaction/src/app/backup/disclosures.rs#L349) (the new `eep` arm of `rebuild_card_data`); [tests/eep/filing.rs:263-305](../../../../crates/roym_transaction/src/app/tests/eep/filing.rs#L263) (`std::collections::HashMap::new()`, `crate::app::backup::sections::validate_eep_issue_entry`, `crate::app::backup::import_history_section`, `crate::app::get_bytes`, `syneroym_roym_core::paging::query_all`).
+  *Problem:* The new code uses inline fully qualified paths. AGENTS.md (Mandatory Import Cleanup) asks for `use` imports. The R24 status says "the new test code imports its types", but this test does not.
+  *Failure case:* None at run time. The code breaks the import rule in a file that R24 already cleaned up.
+  *Fix:* Import `RECORD_EEP` in `app.rs`, and `record::{self, VerifyOptions}` and `eep` in `disclosures.rs`. Import `HashMap`, the backup functions, `get_bytes`, `EEP_HISTORY` and `paging` at the top of `filing.rs`.
+  *Status:* Fixed (efc92f8a). `app.rs` imports `RECORD_EEP`; `disclosures.rs` imports `eep` and `record::{self, VerifyOptions}`; the filing tests import `HashMap`, the backup helpers, `get_bytes`, `EEP_HISTORY` and `paging`.
+
+R15 and R19 are reopened. Their new details:
+
+- **R15.** Boxing `require_can_issue`, `eep_issue::run` and `issue_one` did not fix the overflow on Linux. On macOS the test overflows below 2 MiB on `main` too, so the problem is a deep frame that `main` already had, and this branch adds a little to it. *Fix:* find the deep path. Do not raise the stack size. Two ways to find it: run the test on Linux with `RUST_MIN_STACK` near 2 MiB under a debugger and read the backtrace; or build the native test with `-Zprint-type-sizes` and box the largest futures on the `transaction.drive` path. The native sibling-call dispatch is one candidate, because the paths in `transaction` that I boxed as a test did not change anything. Then show the test passing in CI.
+- **R19.** Add the two tests the fix asked for. First: an incoming `eep` card that the holder signed about this agreement is refused ("the card is not signed by the issuer"), and the commitment does not move. Second: `card_is_for`, or the pass, does not take a stored card whose `issuer_did` is not the giver.
+
+## Fix round 3 (E3b) — DeepSeek V4.1 Flash, 2026-12-11
+
+R15, R19 and R25 to R29 are closed. `ea2a4b2b` moves the as-listed answer
+out of the enquiry card arm and out of `drive_at`, so the card chain and the
+answer chain are never on the stack together; the parity case now passes at
+1.6 MiB on macOS. `efc92f8a` defers a card whose `receive` faults, returns
+both `eep_history` write errors, imports the new helpers and adds the two R19
+tests. `61e339cf` records the `eep_history` export shape and `2954dbae`
+removes the unused `eep-unknown-version` message.
+
+Targeted runs: `syneroym-roym-transaction` 328 passed; `dual_build_parity`
+359 passed (1 skipped); `method_contract shapes_transaction::sync_backup_shapes`
+1 passed; Hub `catalog.test.ts` 27 passed; clippy `-D warnings`, nightly fmt,
+`check-file-lengths`, `check-duplication` (6.66%) and `check-change-docs`
+pass.
+
+## Code review round 3 (E3b) — Claude Opus 5.5 (Claude Code), 2026-12-11
+
+Reviewed `git diff ca71c0b3..ff5932b7`: the fix commits `ea2a4b2b`,
+`efc92f8a`, `61e339cf`, `2954dbae` and `ff5932b7`. This round confirms R15,
+R19 and R25 to R29, and checks the new code.
+
+**CI.** Run 48813729111 at `ff5932b7` is green: Lints, Playwright E2E, Test
+1/6 to 6/6 and the CLA check pass. `scenario_254` ran and passed in Test 3/6.
+One test was flaky in Test 2/6: `intent::scenario_296_quote_from_offering_holds_only_the_currency_commitment`
+failed once and passed on the retry. The two builds gave `expires_at_secs`
+one second apart, so it is a race on the wall clock. This branch does not
+change `intent.rs` or `as_listed.rs`, so it is not this slice's fault. It
+is not a finding here. The slice close should fix it or add a backlog row,
+as E1's close did for the same race in `variants.rs`.
+
+**Targeted runs** (after `mise run build:roym`; nothing skipped):
+
+- `syneroym-roym-transaction`: 328 passed.
+- `method_contract shapes_transaction`: 4 passed.
+- `dual_build_parity`: 359 passed, 1 skipped (the same as the fix round).
+- `scenario_254` with `RUST_MIN_STACK`: passes at 2 MiB and 1.5 MiB, and
+  overflows at 1 MiB. In round 2 it overflowed at 1.875 MiB. So it now has
+  about 0.5 MiB of headroom.
+- Hub: `TZ=UTC vitest run` (the package's `test` script) passes 1,049 tests
+  in 103 files. Without `TZ=UTC`, 9 tests fail on a machine in another time
+  zone. That is the test setup, not this branch.
+- A temporary test (reverted) proves R30: an `eep` card that names an
+  agreement this node does not hold is still deferred 30 days after it was
+  signed.
+
+### Summary
+
+- Confirmed fixed: R15, R19, R25, R26, R27, R28 and R29.
+- New: R30 (major) and R31 (minor).
+- Open now: 0 blocker, 1 major, 1 minor. **2 open.**
+
+### What was checked and found correct
+
+- **R15.** The as-listed answer no longer runs inside the enquiry card arm.
+  `transaction.sync` answers the conversation's waiting taps after its card
+  loop (`answer_waiting_in`). `transaction.drive` answers and accepts after
+  its boxed `drive_at` has returned. Both callers of `sync_direct` (the
+  `sync` method and the drive) answer afterwards, so no tap is left
+  unanswered. The test passes in CI and locally with smaller stacks. No
+  stack size was raised.
+- **R19.** `a_card_the_holder_signed_about_the_agreement_is_refused` goes
+  through `file_incoming_card` and checks the refusal reason.
+  `the_pass_ignores_a_stored_card_whose_issuer_is_not_the_giver` checks that
+  the pass signs its own version.
+- **R25.** The only change in `transaction_export.json` is the `eep_history`
+  section and its empty array.
+- **R26.** `eep-unknown-version` is gone from both catalogs, and no code uses
+  it.
+- **R27.** A transport fault or bad reply now answers `deferred`. The test
+  goes through `sync_direct` with a later card, and the later card is filed
+  in the first sync. (R30 is about how long the deferral lasts.)
+- **R28.** Both `eep_history` writes return their error before the card row
+  is written.
+- **R29.** `app.rs`, `disclosures.rs` and `tests/eep/filing.rs` use imports.
+
+### Findings
+
+- [x] **R30 — major.** *Where:* [sync/eep.rs:56-58](../../../../crates/roym_transaction/src/app/sync/eep.rs#L56) (agreement missing), [:75-78](../../../../crates/roym_transaction/src/app/sync/eep.rs#L75) (receipt pair not complete), [:92-95](../../../../crates/roym_transaction/src/app/sync/eep.rs#L92) (`receive` fault); compare [receipts.rs:23-41](../../../../crates/roym_transaction/src/app/sync/receipts.rs#L23) (`defer_or_refuse`, which stops after `MAX_DEFER_SECS`).
+  *Problem:* The `eep` arm defers a card in three cases, and none of them has a time limit. A deferred card holds the sync cursor just before it. So every later sync reads again from that card, and reads at most `SYNC_WINDOW` (500) messages. The receipt arms limit a deferral to `MAX_DEFER_SECS` (7 days) and then refuse the card. The `eep` arm does not. The first case can be caused by the other party: any well-signed version 1 `eep` record whose cause names an agreement id this node does not hold is deferred for ever. (I missed this case in round 1. The third case comes from my own R27 fix text, which did not give a limit.)
+  *Failure case:* The peer sends one `eep` card that names a made-up agreement id. It stays deferred for ever: a temporary test saw it still deferred 30 days after it was signed. Each sync of the conversation reads again from that card. After 500 more messages, the window never reaches the newer ones, so no newer card in that conversation is ever filed: no quote, receipt, payment or EEP. The same happens without a bad peer if `obligation.receive` keeps answering a bad reply.
+  *Fix:* For the first two cases, use `receipts::defer_or_refuse` with the envelope's `issued_at_secs`, so the card is refused after `MAX_DEFER_SECS`. For a `receive` fault, do not defer at all: store the card as verified evidence and do not move the commitment. The holder's issue pass already finds a stored verified card and calls `receive` again (`issue_one`, the path where the owner does not give). On success it moves the commitment when the owner is the writer. Add a test for each case: a card naming an unknown agreement is refused after `MAX_DEFER_SECS`, and after a `receive` fault the next `eep_issue::run` calls `receive` again and moves the commitment.
+  *Status:* Fixed (f1a031cc). The missing-agreement and not-yet-formed cases use `receipts::defer_or_refuse` with the envelope's `issued_at_secs`, so the card is refused after `MAX_DEFER_SECS`. A `receive` fault stores the card as verified evidence and does not move the commitment; the holder's issue pass finds it, calls `receive` again and moves the commitment on success. `an_eep_card_for_an_unknown_agreement_is_refused_after_the_deferral_window` and `a_receive_fault_stores_the_card_and_the_next_pass_moves_the_commitment` prove both. The R27 case now expects the card stored, not deferred.
+
+- [x] **R31 — minor.** *Where:* [system-architecture.md:1170](../../../system-architecture.md#L1170) (the list of `transaction`'s collections).
+  *Problem:* The architecture doc lists every collection that `transaction` keeps, but not the new `eep_history`. So the living doc is incomplete after this change (AGENTS.md, Mandatory Living-Docs Close-out).
+  *Failure case:* A developer reading the doc does not learn that a backup carries the `eep` card envelopes, or why an imported `eep` card is verified.
+  *Fix:* Add `eep_history` to the list, with one short clause: the envelope of every `eep` card the node filed, which an import uses to verify the card. Add the file to the obligations change doc's `living-docs-touched` list.
+  *Status:* Fixed (35937a05). The `transaction` state list names `eep_history`, with one clause on what its rows carry. `docs/system-architecture.md` is already in the obligations change doc's `living-docs-touched` list.
+
+## Fix round 4 (E3b) — DeepSeek V4.1 Flash, 2026-12-11
+
+R30 and R31 are closed. `f1a031cc` bounds the two structural deferrals with
+`receipts::defer_or_refuse`, so a card that names no agreement or an
+agreement not yet formed is refused after `MAX_DEFER_SECS`. A `receive`
+fault now stores the card as verified evidence; the holder's issue pass
+calls `receive` again and moves the commitment on success. `35937a05`
+names `eep_history` in the architecture doc's transaction state list.
+
+Targeted runs: `syneroym-roym-transaction` 330 passed (the two new cases
+included); `dual_build_parity` 359 passed (1 skipped); clippy
+`-D warnings`, nightly fmt, `check-file-lengths`, `check-duplication`
+(6.66%) and `check-change-docs` pass.
+
+## Code review round 4 (E3b) — Claude Opus 5.5 (Claude Code), 2026-12-12
+
+Reviewed `git diff f710aea1..1a842700`: the fix commits `f1a031cc`,
+`35937a05` and `1a842700`. This round confirms R30 and R31.
+
+**CI.** Run 48831617099 at `1a842700` is green: Lints, Playwright E2E, Test
+1/6 to 6/6 and the CLA check pass. No test needed a retry in this run.
+
+**Targeted runs** (after `mise run build:roym`; nothing skipped):
+`syneroym-roym-transaction` 330 passed; `dual_build_parity eep_issue` 2
+passed; `cargo clippy -p syneroym-roym-transaction --all-targets -- -D
+warnings` is clean.
+
+### Summary
+
+- Confirmed fixed: R30 and R31.
+- New: none.
+- Open now: 0 blocker, 0 major, 0 minor. **0 open.**
+
+### What was checked and found correct
+
+- **R30.** A card that names an agreement this node does not hold, and a card
+  for an agreement that is not yet formed here, now go through
+  `receipts::defer_or_refuse`. It uses the envelope's `issued_at_secs`, so the
+  card is refused after `MAX_DEFER_SECS`, the same limit as the receipt
+  arms. A `receive` fault no longer defers. It stores the card as verified
+  evidence and does not move the commitment. The holder's issue pass then
+  finds the stored card, calls `receive` again, and moves the commitment
+  when the owner is the writer. The `eep` arm has no deferral left without a
+  limit. The tests cover each case: refusal after the window, with its
+  reason; the fault stores the card and the later card is filed in the same
+  sync; the next pass calls `receive` again and moves the commitment to
+  `issued`, with ledger value `sent`.
+- **The 7-day limit for an agreement that is not formed here.** The `eep` card
+  comes after the receipt cards in the conversation. So a holder that was
+  offline files the receipts first, in the same sync, and the pair is
+  complete before the `eep` card is reached. The limit refuses a card only
+  when the receipts themselves never arrive. That is the same rule the
+  receipt arms use.
+- **R31.** The architecture doc lists `eep_history` and says what its rows
+  carry. `docs/system-architecture.md` is already in the obligations change
+  doc's `living-docs-touched` list.
+
+Still for the slice close: the flaky `intent::scenario_296` from round 3
+(a race on the wall clock in a test this branch does not touch) did not
+repeat in this run. It still needs a fix or a backlog row.

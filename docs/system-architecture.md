@@ -1157,17 +1157,18 @@ The manifest of Roym declares eight services: `web`, `profile`, `conversation`, 
 
 | Service | What it does | Declared dependencies |
 |---|---|---|
-| `web` | Serves the Hub UI and `POST /rpc`. It forwards each method to the service that owns the method prefix. Every method that it forwards, except `profile.policy`, needs a session of the node owner. It answers `session.whoami`, `translation.targets` and `translation.translate` itself. `session.whoami` is answered without a session. The two translation methods need the node owner. | `conversation`, `profile`, `catalog`, `transaction`, `scheduling`, `directory` |
+| `web` | Serves the Hub UI and `POST /rpc`. It forwards each method to the service that owns the method prefix. Every method that it forwards, except `profile.policy`, needs a session of the node owner. It answers `session.whoami`, `translation.targets` and `translation.translate` itself. `session.whoami` is answered without a session. The two translation methods need the node owner. | `conversation`, `profile`, `catalog`, `transaction`, `scheduling`, `directory`, `obligation` |
 | `profile` | The person's own profile, contacts, block list, and reports. | none |
 | `conversation` | One-to-one messages and private groups. It uses the conversation interface of the substrate for encryption, the outbox and delivery. | `profile` |
 | `catalog` | The listing owner's listings. | `profile` |
-| `transaction` | Enquiries, quotes, agreements, progress, payments, fulfilments, event log derivation and statement exports. Agreement logic, settlement records, saved deal terms, and closing routines are code inside this service. A quote that names a slot, and each reservation of a slot, goes through the reserve hooks of the extension that the commitment names. For the scheduling extension that is the `scheduling` service. | `conversation`, `scheduling` |
+| `transaction` | Enquiries, quotes, agreements (including `eep-issue` commitments; `eep-return` is reserved), progress, payments, fulfilments, event log derivation and statement exports. Agreement logic, settlement records, saved deal terms, and closing routines are code inside this service. A quote that names a slot, and each reservation of a slot, goes through the reserve hooks of the extension that the commitment names. For the scheduling extension that is the `scheduling` service. | `conversation`, `scheduling`, `obligation` |
 | `scheduling` | The scheduling extension's service. It holds the availability slots and the seat reservations. A reservation is a unique insert on the resource owner's own node, and no row of a seat is ever deleted. An unconfirmed reservation lapses after 15 minutes, when another booking needs its seat. It holds a signed backup bundle of its own. | none |
 | `directory` | A SynOrg's member list, published listings, search index, and membership credentials. On every installation it also keeps that node's own list of directories and its search runs. | `catalog` |
+| `obligation` | Keeps issued and held earnest effort promises (`eep` and `eep-acknowledgement` records), verifies against revocations, handles wire acknowledgements and deliveries (`demand`, `split`, `holdings` answer `not-built`), and runs a 60-second drive. Deployed `public` with an optional mailbox. | `catalog` |
 
-A call to the `invoke` export of a service that does not come from inside the installation is answered with error `-32013`, except for five `directory` methods. `directory.search`, `directory.browse`, `directory.info` and `directory.standing` accept any caller. `directory.publish` accepts a caller whose identity the router verified. These five methods ignore unknown fields, so a newer node can call an older one. So `transaction` cannot be called by another node. `catalog` answers only its three `shop.*` reads to another node (`shop.image`, `shop.resolve` and `shop.browse`); every other `catalog` method answers `-32013` off the node. The `status` export stays open on every service, so health checks work. Two nodes talk in two ways. They use the conversation transport of the substrate, which carries the cards (the `prekey-bundle` and `deliver` calls). They also use the five `directory` methods. Inside the installation, `web` checks the session before it forwards a call.
+A call to the `invoke` export of a service that does not come from inside the installation is answered with error `-32013`, except for five `directory` methods, three `catalog` methods, and five `obligation` methods. `directory.search`, `directory.browse`, `directory.info` and `directory.standing` accept any caller, and `directory.publish` accepts a caller whose identity the router verified; these five methods ignore unknown fields, so a newer node can call an older one. `catalog` answers only its three `shop.*` reads to another node (`shop.image`, `shop.resolve` and `shop.browse`); every other `catalog` method answers `-32013` off the node. `obligation` admits `obligation.demand`, `.split`, `.acknowledge`, `.holdings` and `.deliver` from verified callers only (`-32013` otherwise). So `transaction` cannot be called by another node. The `status` export stays open on every service, so health checks work. Two nodes talk in three ways: the conversation transport of the substrate (which carries deal cards), the five `directory` methods and `shop.*` reads, and `obligation`'s five wire methods. Inside the installation, `web` checks the session before it forwards a call.
 
-`transaction` keeps its state in `enquiries`, `enquiry_history`, `quotes`, `quote_history`, `agreements`, `cards`, `card_claims`, `sync_state`, `ledger`, `agreement_progress`, `payments`, `fulfilments`, `steps`, `disclosures`, `event_log`, `event_log_state`, `deal_defaults`, `drive_state`, `drive_pending` and `as_listed`. Agreement events live in its `event_log`; `statement.export` reads it.
+`transaction` keeps its state in `enquiries`, `enquiry_history`, `quotes`, `quote_history`, `eep_history`, `agreements`, `cards`, `card_claims`, `sync_state`, `ledger`, `agreement_progress`, `payments`, `fulfilments`, `steps`, `disclosures`, `event_log`, `event_log_state`, `deal_defaults`, `drive_state`, `drive_pending` and `as_listed`. The `eep_history` rows hold the envelope of every `eep` card the node filed, which an import uses to verify the card. Agreement events live in its `event_log`; `statement.export` reads it.
 
 Every Roym service has a method table in its `api.rs`; `web` lists its own three methods (`session.whoami`, `translation.targets`, `translation.translate`) and forwards every other method, with its `params` unchanged, to the service that owns it. Each method table maps RPC method names to typed input and output structs in Rust. Admission and caller permission checks run first, before the method input is parsed. If the caller is not admitted, the service refuses the call immediately (for example with `-32013` for off-node callers). Once admitted, the parameters are parsed against the method's input struct. A missing field, an invalid type, or an unknown field (on local-only methods) answers with JSON-RPC error code `-32602` and points to the offending field in `data.field`.
 
@@ -1186,6 +1187,7 @@ flowchart TD
         TXN[transaction]
         SCHED[scheduling]
         DIR[directory]
+        OBLIGATION[obligation]
 
         subgraph SUBSTRATE["Substrate"]
             MSG[Conversation host: encryption, outbox, delivery]
@@ -1199,14 +1201,17 @@ flowchart TD
 
     HUB -->|"JSON-RPC 2.0, HTTP POST /rpc"| GW
     GW --> WEB
-    WEB -->|"forwards by method prefix"| PROFILE & CONV & CATALOG & TXN & SCHED & DIR
+    WEB -->|"forwards by method prefix"| PROFILE & CONV & CATALOG & TXN & SCHED & DIR & OBLIGATION
     CONV -->|"depends on"| PROFILE
     CATALOG -->|"depends on"| PROFILE
     TXN -->|"depends on"| CONV
     TXN -->|"reserve hooks"| SCHED
+    TXN -->|"depends on"| OBLIGATION
+    OBLIGATION -->|"depends on"| CATALOG
     DIR -->|"depends on"| CATALOG
     CONV --> MSG
     MSG -->|"end-to-end encrypted messages that carry cards"| PEER
+    OBLIGATION <-->|"verified wire methods (mailbox optional)"| PEER
     DIR -->|"directory.search, directory.browse, directory.info, directory.publish, directory.standing"| SYNORG
 
     style BROWSER fill:#D6E4F0,stroke:#2E75B6
@@ -3143,12 +3148,12 @@ Syneroym has no central coordinator. To execute distributed sagas across indepen
 **Design Approach:** 
 Action Cards are typed JSON documents, rather than arbitrary portable WASM components. This prevents malicious UI execution on the client device. A card carries a signed record and nothing derived from it. The client template for the card type and version decides the layout and the buttons. When a user taps a button, the Hub calls a Roym JSON-RPC method, for example `agreement.accept` on a quote.
 
-Roym has ten card types: `enquiry`, `quote`, `agreement-receipt`, `agreement-progress`, `payment-request`, `payment-acknowledgement`, `fulfilment-receipt`, `deal-decline`, `step`, and `commitment-failure`. The list is fixed. A card of an unlisted type or version shows as a neutral "unknown" block. See [Cards](roym-integrated-experience-spec.md#cards). (Chat widgets and widget answers are chat messages of content types `application/vnd.roym.widget+json` and `application/vnd.roym.widget-answer+json`, not deal cards, and do not change the card types.)
+Roym has eleven card types: `enquiry`, `quote`, `agreement-receipt`, `agreement-progress`, `payment-request`, `payment-acknowledgement`, `fulfilment-receipt`, `deal-decline`, `step`, `commitment-failure`, and `eep`. The list is fixed. A card of an unlisted type or version shows as a neutral "unknown" block. See [Cards](roym-integrated-experience-spec.md#cards). (Chat widgets and widget answers are chat messages of content types `application/vnd.roym.widget+json` and `application/vnd.roym.widget-answer+json`, not deal cards, and do not change the card types.)
 
 ### 3. Flexible Payment Integration
 *Addresses integrating external gateways (Stripe/UPI) alongside the internal Mutual Credit ledger.*
 
-**Built today.** Roym does not process payments or hold money. It does not check that money moved. It records what each side says. It checks only that a payment record uses the agreed amount, currency and method, and it refuses a record that does not. The agreed terms in a quote list the accepted payment methods, the amount, and the currency. The listing owner sends a `payment-request` card (currency, amount, and an optional note). Either party can send a `payment-acknowledgement` card that says a payment happened, with an optional method and a reference as text. The Hub shows a notice that Roym does not see the money move.
+**Built today.** Roym does not process payments or hold money. It does not check that money moved. It records what each side says. It checks only that a payment record uses the agreed amount, currency and method, and it refuses a record that does not. The agreed terms in a quote list the accepted payment methods, the amount, and the currency. The listing owner sends a `payment-request` card (currency, amount, and an optional note). Either party can send a `payment-acknowledgement` card that says a payment happened, with an optional method and a reference as text. The Hub shows a notice that Roym does not see the money move. For earnest effort promises, `ResourceKind::Eep` and `CommitmentKind::EepIssue` let a participant promise an EEP in an agreement (`CommitmentKind::EepReturn` and its table are reserved until redemption is wired): the issuer's `obligation` service signs version 1, `transaction` sends it as an `eep` card, and the holder acknowledges it.
 
 > **Envisioned.** Not built yet. No `PaymentIntent` interface, no payment gateway code and no Dynamic Ledger Network (DLN, the mutual credit ledger) exists.
 

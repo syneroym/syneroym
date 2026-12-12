@@ -687,31 +687,54 @@ pub(crate) async fn answer_waiting<H: AppHost>(host: &H, now: u64, warnings: &mu
         }
     };
     for row in rows {
-        if row.mine || row.declined_at_secs.is_some() {
-            continue;
-        }
-        match get_row::<AnswerRow, _>(host, LEDGER, &answer_id(&row.record_id)).await {
-            Ok(Some(answered)) if answered.state != AnswerState::Answering => continue,
-            Ok(_) => {}
-            Err(_) => continue,
-        }
-        let Some(bytes) = get_bytes(host, ENQUIRY_HISTORY, &row.record_id).await.ok().flatten()
-        else {
-            continue;
-        };
-        let Ok(envelope) = String::from_utf8(bytes) else { continue };
-        if !holds_as_listed_tap(&envelope) {
-            continue;
-        }
-        let verdict = transaction::verify_enquiry(&envelope, now);
-        if verdict.payload.is_none() {
-            continue;
-        }
-        if let Err(e) = answer_as_listed(host, &row.record_id, Trigger::Driver, now).await {
-            let message = e.error.map(|error| error.message).unwrap_or_default();
-            warnings.push(format!("as-listed answer failed for '{}': {message}", row.record_id));
+        match answer_one_waiting(host, &row, now).await {
+            Ok(()) => {}
+            Err(message) => warnings.push(message),
         }
     }
+}
+
+/// Answers the waiting taps of one conversation. `transaction.sync` runs this
+/// after its card loop, so the tap's filing frames are gone before the answer
+/// chain starts.
+pub(crate) async fn answer_waiting_in<H: AppHost>(host: &H, conversation: &str, now: u64) {
+    let filter = json!({ "conversation": conversation }).to_string();
+    let Ok(rows) = paging::query_all::<_, RecordPointerRow>(host, ENQUIRIES, Some(filter)).await
+    else {
+        return;
+    };
+    for row in rows {
+        let _ = answer_one_waiting(host, &row, now).await;
+    }
+}
+
+async fn answer_one_waiting<H: AppHost>(
+    host: &H,
+    row: &RecordPointerRow,
+    now: u64,
+) -> Result<(), String> {
+    if row.mine || row.declined_at_secs.is_some() {
+        return Ok(());
+    }
+    match get_row::<AnswerRow, _>(host, LEDGER, &answer_id(&row.record_id)).await {
+        Ok(Some(answered)) if answered.state != AnswerState::Answering => return Ok(()),
+        Ok(_) => {}
+        Err(_) => return Ok(()),
+    }
+    let Some(bytes) = get_bytes(host, ENQUIRY_HISTORY, &row.record_id).await.ok().flatten() else {
+        return Ok(());
+    };
+    let Ok(envelope) = String::from_utf8(bytes) else { return Ok(()) };
+    if !holds_as_listed_tap(&envelope) {
+        return Ok(());
+    }
+    if transaction::verify_enquiry(&envelope, now).payload.is_none() {
+        return Ok(());
+    }
+    answer_as_listed(host, &row.record_id, Trigger::Driver, now).await.map(|_| ()).map_err(|e| {
+        let message = e.error.map(|error| error.message).unwrap_or_default();
+        format!("as-listed answer failed for '{}': {message}", row.record_id)
+    })
 }
 
 /// A cheap look at the stored enquiry before its signature is verified: only

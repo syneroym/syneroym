@@ -11,9 +11,8 @@ use syneroym_roym_core::{
 
 use super::{FileCardResult, refuse_card};
 use crate::app::{
-    AS_LISTED, CardRow, ENQUIRY_HISTORY, QUOTE_HISTORY, as_listed_ops,
-    as_listed_ops::Trigger,
-    cards as app_cards, disclosures,
+    AS_LISTED, CardRow, ENQUIRY_HISTORY, QUOTE_HISTORY, as_listed_ops, cards as app_cards,
+    disclosures,
     enquiry_ops::{
         as_listed::{AsListedRow, AsListedState},
         store_received_enquiry,
@@ -70,12 +69,6 @@ pub(super) async fn file_enquiry_card<H: AppHost>(
     row.record_id = v.record_id.clone();
     row.revocation_status = v.revocation_status;
     app_cards::store_verified_card(host, &row).await?;
-    if payload.as_listed.is_some()
-        && let Some(record_id) = &v.record_id
-    {
-        // A failed answer leaves the tap waiting; the drive pass tries again.
-        let _ = as_listed_ops::answer_as_listed(host, record_id, Trigger::Driver, now).await;
-    }
     Ok(FileCardResult {
         filed: true,
         refused: false,

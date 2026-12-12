@@ -32,6 +32,7 @@ export interface TabStateMap {
   synorg: void;
   safety: void;
   statement: void;
+  wallet: void;
   backup: void;
   components: void;
 }

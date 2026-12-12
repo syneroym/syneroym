@@ -7,7 +7,9 @@ use thiserror::Error;
 use crate::{
     deal::{
         CommitmentKind, DealTerms, SettlementRole,
-        transition::{CommitmentEvent, CommitmentState, Step, is_final, step, track_end},
+        transition::{
+            CommitmentEvent, CommitmentState, EepOutcome, Step, is_final, step, track_end,
+        },
     },
     intent, person,
     record::{self, VerifyOptions},
@@ -174,11 +176,30 @@ impl AgreementProgressPayload {
 /// What the writer is asked to apply to an agreement.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgreementEvent {
-    Cancel { reason: CancelReason },
-    Half { commitment_id: String, role: SettlementRole, record_id: String },
-    PaymentRequest { commitment_id: String },
-    Tick { now_secs: u64 },
-    Failure { commitment_id: String, reason: String },
+    Cancel {
+        reason: CancelReason,
+    },
+    Half {
+        commitment_id: String,
+        role: SettlementRole,
+        record_id: String,
+    },
+    PaymentRequest {
+        commitment_id: String,
+    },
+    Tick {
+        now_secs: u64,
+    },
+    Failure {
+        commitment_id: String,
+        reason: String,
+    },
+    /// A version signed by the issuer that matches the commitment.
+    EepVersion {
+        commitment_id: String,
+        outcome: EepOutcome,
+        record_id: String,
+    },
 }
 
 /// The first snapshot, seq 1: `agreed`, or `not-formed` with its reason.
@@ -252,6 +273,9 @@ pub fn apply(
         AgreementEvent::Tick { now_secs } => {
             apply_tick(&mut n, terms, agreed_at_secs, *now_secs)?;
         }
+        AgreementEvent::EepVersion { commitment_id, outcome, record_id } => {
+            apply_eep_version(&mut n, terms, commitment_id, *outcome, record_id)?;
+        }
     }
     if n.state == AgreementState::Agreed && n.commitments.iter().all(|c| is_final(c.state)) {
         n.state = AgreementState::Closed;
@@ -319,6 +343,32 @@ fn apply_half(
         SettlementRole::Receiver => CommitmentEvent::ReceiverHalf,
     };
     match step(kind, c.state, half_ev) {
+        Step::To { state, reason, claimed } => {
+            c.state = state;
+            c.reason = reason.map(ToString::to_string);
+            c.claimed = claimed;
+        }
+        Step::NoChange => {}
+        Step::Refused => return Err(TransitionError::Refused(commitment_id.to_string())),
+    }
+    if !c.halves.iter().any(|h| h == record_id) {
+        c.halves.push(record_id.to_string());
+    }
+    Ok(())
+}
+
+/// Applies a matching EEP version like a settlement half: the commitment
+/// moves by its kind's table and the version record joins `halves`.
+fn apply_eep_version(
+    n: &mut AgreementProgressPayload,
+    terms: &DealTerms,
+    commitment_id: &str,
+    outcome: EepOutcome,
+    record_id: &str,
+) -> Result<(), TransitionError> {
+    let c = find_progress_mut(&mut n.commitments, commitment_id)?;
+    let kind = find_kind(terms, commitment_id)?;
+    match step(kind, c.state, CommitmentEvent::EepVersion(outcome)) {
         Step::To { state, reason, claimed } => {
             c.state = state;
             c.reason = reason.map(ToString::to_string);

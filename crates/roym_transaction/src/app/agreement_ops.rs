@@ -25,7 +25,7 @@ use syneroym_roym_core::{
 
 use super::{
     AGREEMENTS, AgreementRow, OutgoingCard, QUOTES, RecordPointerRow, SendState,
-    default_list_limit_u64, disclosures, ensure_collections, extension_rules, get_row,
+    default_list_limit_u64, disclosures, eep_issue, ensure_collections, extension_rules, get_row,
     hooks::{self, ExtensionHooks},
     is_deal_ended, progress_ops, put_row, resolve_principal_and_owner, send_card_and_file,
 };
@@ -191,6 +191,7 @@ pub(crate) async fn accept_at<H: AppHost>(
     extension_rules::require_known_extensions_given_by(&row.terms, role)?;
 
     reserve_counterparty_slots(host, &input.quote_record_id, &row.terms).await?;
+    Box::pin(eep_issue::require_can_issue(host, &row.terms, role)).await?;
 
     let half = sign_agreement_receipt(
         host,

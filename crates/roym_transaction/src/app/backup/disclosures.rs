@@ -10,9 +10,11 @@ use syneroym_roym_core::{
         FULFILMENT_SET, PAYMENT_ACK_SET, PAYMENT_REQUEST_SET, STEP_SET, decode_base64url,
         decode_disclosure, reveal_hidden_strict,
     },
+    eep,
     envelope::Response,
     fulfilment::{self, FulfilmentHidden},
     payment::{self, PaymentAckHidden, PaymentRequestHidden},
+    record::{self, VerifyOptions},
     step::{self, StepHidden},
     transaction,
 };
@@ -344,6 +346,14 @@ pub(crate) fn rebuild_card_data(
                     row.verified = false;
                     row.reason = Some("disclosures missing".to_string());
                 }
+            }
+        }
+        "eep" => {
+            if let Ok(record) =
+                record::verify_json(env_str, &VerifyOptions::new(now).allowing_expired())
+                && let Ok(payload) = eep::parse_payload(&record.payload)
+            {
+                row.data = Some(serde_json::to_value(&payload).unwrap_or(Value::Null));
             }
         }
         "fulfilment-receipt" => {

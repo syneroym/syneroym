@@ -9,6 +9,7 @@ pub mod decline_ops;
 pub mod defaults_ops;
 pub mod disclosures;
 pub mod drive;
+pub(crate) mod eep_issue;
 pub mod enquiry_ops;
 pub mod eventlog_ops;
 mod extension_rules;
@@ -49,7 +50,7 @@ use syneroym_roym_core::{
     },
     paging,
     progress::{AgreementState, CancelReason, CommitmentProgress, FormedAs},
-    record::Envelope,
+    record::{Envelope, RECORD_EEP},
     services,
     transaction::{DealRole, EVENT_CARD, EVENT_PROGRESS, ReceiptHalf},
 };
@@ -71,6 +72,7 @@ pub(crate) const ENQUIRIES: &str = "enquiries";
 pub(crate) const ENQUIRY_HISTORY: &str = "enquiry_history";
 pub(crate) const QUOTES: &str = "quotes";
 pub(crate) const QUOTE_HISTORY: &str = "quote_history";
+pub(crate) const EEP_HISTORY: &str = "eep_history";
 pub(crate) const AGREEMENTS: &str = "agreements";
 pub(crate) const CARDS: &str = "cards";
 pub(crate) const CARD_CLAIMS: &str = "card_claims";
@@ -358,6 +360,7 @@ pub(crate) async fn ensure_collections<H: AppHost>(host: &H) -> Result<(), Strin
     )
     .await?;
     ensure_coll(host, QUOTE_HISTORY, &[]).await?;
+    ensure_coll(host, EEP_HISTORY, &[]).await?;
     ensure_coll(host, disclosures::DISCLOSURES, &[]).await?;
     ensure_coll(
         host,
@@ -540,7 +543,7 @@ pub(crate) async fn file_own_card<H: AppHost>(
         repeat: is_repeat,
         reason: None,
         issuer: Some(envelope.issuer),
-        record_id: Some(record_id),
+        record_id: Some(record_id.clone()),
         revocation_status: Some("not-revoked".to_string()),
         data: Some(plain_data),
         stored_at_secs: now,
@@ -550,6 +553,10 @@ pub(crate) async fn file_own_card<H: AppHost>(
         agreement_payment_methods: Vec::new(),
         version_count,
     };
+    if card.card_type == RECORD_EEP {
+        // The import verifies an eep card from this copy of its envelope.
+        put_bytes(host, EEP_HISTORY, &record_id, card.envelope.as_bytes()).await?;
+    }
     cards::store_verified_card(host, &card_row).await
 }
 

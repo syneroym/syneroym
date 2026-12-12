@@ -326,6 +326,7 @@ async function populateFromListingAndDefaults(
     hoursInput: HTMLInputElement;
     rowHandles: RowHandles[];
     onRowChange: () => void;
+    addEepRow: (terms: Partial<CommitmentRowFields>) => void;
   },
 ) {
   const listingId = (reqCard.data as Record<string, unknown> | undefined)?.intent_id as string | undefined;
@@ -386,6 +387,11 @@ async function populateFromListingAndDefaults(
     if (addressInput && addressInput.value.trim() === "" && filled.address) {
       addressInput.value = filled.address;
     }
+  }
+
+  const hasEepRow = elements.rowHandles.some((h) => h.read()?.kind === "eep");
+  if (filled.acceptsEep && !hasEepRow) {
+    elements.addEepRow({});
   }
 
   if (elements.cancInput.value.trim() === "" || elements.cancInput.value === builtIn.cancellation) {
@@ -463,14 +469,20 @@ function setupRowList(
   addRowBtn: HTMLButtonElement,
   preFill?: { terms?: Record<string, unknown> },
   initialValues?: FormValues,
-) {
-  const renderRow = (initialData: Partial<CommitmentRowFields>, isFirstAuthor: boolean, isFirstMoney: boolean) => {
+): { addEepRow: (terms: Partial<CommitmentRowFields>) => void } {
+  const renderRow = (
+    initialData: Partial<CommitmentRowFields>,
+    isFirstAuthor: boolean,
+    isFirstMoney: boolean,
+    offerEep = initialData.kind === "eep",
+  ) => {
     const idx = rowHandles.length;
     const handle = createCommitmentRow(
       idx,
       initialData,
       isFirstAuthor,
       isFirstMoney,
+      offerEep,
       () => form.querySelector<HTMLInputElement>(".quote-currency-input")?.value.trim() || currency || "INR",
       onRowChange,
       () => {
@@ -495,6 +507,12 @@ function setupRowList(
     onRowChange();
   };
 
+  const addEepRow = (terms: Partial<CommitmentRowFields>) => {
+    if (rowHandles.length >= 16) return;
+    renderRow({ giver: "counterparty", kind: "eep", ...terms }, false, false, true);
+    onRowChange();
+  };
+
   const preCommitments = preFill?.terms?.commitments as Array<Record<string, unknown>> | undefined;
   if (preCommitments && Array.isArray(preCommitments) && preCommitments.length > 0) {
     let seenAuthor = false;
@@ -502,6 +520,7 @@ function setupRowList(
     for (const c of preCommitments) {
       const isAuthor = c.giver === "quote-author";
       const isMoney = c.kind === "currency" || c.resource_kind === "currency";
+      const isEep = c.kind === "eep-issue" || c.resource_kind === "eep";
       const isFirstAuthor = isAuthor && !seenAuthor;
       const isFirstMoney = isMoney && !seenMoney;
       if (isFirstAuthor) seenAuthor = true;
@@ -519,7 +538,7 @@ function setupRowList(
       renderRow(
         {
           giver: isAuthor ? "quote-author" : "counterparty",
-          kind: isMoney ? "money" : (c.resource_kind === "goods" ? "goods" : "service"),
+          kind: isEep ? "eep" : isMoney ? "money" : (c.resource_kind === "goods" ? "goods" : "service"),
           description: desc,
           declaredValueMinor: Number(c.declared_value_minor ?? 0),
           where: loc?.where,
@@ -531,15 +550,23 @@ function setupRowList(
           payee: typeof c.payee === "string" ? c.payee : undefined,
           taxMinor: Number(c.tax_minor ?? 0),
           feesMinor: Number(c.fees_minor ?? 0),
+          eepLifeMonths: (() => {
+            const eep = c.eep as { expires_in_secs?: number } | undefined;
+            return eep?.expires_in_secs ? Math.round(eep.expires_in_secs / (30 * 86400)) : undefined;
+          })(),
+          eepTransferable: (c.eep as { transferable?: boolean } | undefined)?.transferable,
         },
         isFirstAuthor,
         isFirstMoney,
+        isEep,
       );
     }
   } else {
     renderRow({ giver: "quote-author", kind: "service" }, true, false);
     renderRow({ giver: "counterparty", kind: "money", payee: initialValues?.payee }, false, true);
   }
+
+  return { addEepRow };
 }
 
 function buildScopeInput(preFill?: { terms?: Record<string, unknown> }): HTMLInputElement {
@@ -625,7 +652,16 @@ export function openQuoteForm(
   addRowBtn.className = "button quote-add-row-button deal-add-line";
   addRowBtn.textContent = t("deal-add-line");
 
-  setupRowList(form, rowsContainer, rowHandles, initialValues.currency, onRowChange, addRowBtn, preFill, initialValues);
+  const { addEepRow } = setupRowList(
+    form,
+    rowsContainer,
+    rowHandles,
+    initialValues.currency,
+    onRowChange,
+    addRowBtn,
+    preFill,
+    initialValues,
+  );
 
   const { moreTerms, cancInput, refInput, dispInput, hoursInput } = buildMoreTermsSection(initialValues, quoteLang);
   const { submitBtn, cancelBtn, errP } = buildFormActions(form, reqCard, hoursInput, refresh);
@@ -653,5 +689,6 @@ export function openQuoteForm(
     hoursInput,
     rowHandles,
     onRowChange,
+    addEepRow,
   });
 }

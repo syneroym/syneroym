@@ -7,9 +7,11 @@ pub(crate) mod status;
 
 pub(crate) use accept::{AutoAcceptRow, accept_waiting, auto_accept};
 pub(crate) use answer::{
-    AnswerRow, AnswerState, FromOfferingInput, Trigger, answer_as_listed, answer_from_offering,
-    answer_waiting,
+    AnswerRow, AnswerState, FromOfferingInput, answer_from_offering, answer_waiting,
+    answer_waiting_in,
 };
+#[cfg(test)]
+pub(crate) use answer::{Trigger, answer_as_listed};
 pub(crate) use status::{AsListedStatusInput, AsListedStatusOutput, as_listed_status};
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{envelope::Response, paging, progress::FormedAs, transaction};

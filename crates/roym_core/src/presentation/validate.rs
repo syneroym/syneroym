@@ -12,6 +12,7 @@ use crate::{
         MAX_TERMS_TEXT_LEN,
         sd::{PartialTerms, SignedCommitment, SignedTerms},
     },
+    eep::{self, CommitmentEep},
     extension::{self, PartialCheck},
     intent::{self, MAX_PAYMENT_METHOD_LEN},
     transaction::{AgreementReceiptPayload, QuoteLocation, RecordVerdict, TimeWindow},
@@ -195,18 +196,60 @@ fn validate_single_commitment_partial(
         })?;
     }
 
-    if let Some(val) = c_map.get("eep")
-        && !val.is_null()
-    {
-        return Err(PresentationError::FieldInvalid(
-            format!("terms.commitments[{}].eep", c_orig.commitment_id),
-            "eep must be null in deal core".to_string(),
-        ));
-    }
+    validate_eep_field_partial(c_map, c_orig)?;
 
     validate_commitment_values_partial(c_map, c_orig, not_checked)?;
     validate_commitment_details_partial(c_map, c_orig, not_checked)?;
     Ok(())
+}
+
+/// The `eep` field, when it is shown: only an EEP commitment carries one,
+/// and it must meet its kind's rules. An absent field is hidden, so it is
+/// not checked.
+pub(crate) fn validate_eep_field_partial(
+    c_map: &Map<String, Value>,
+    c_orig: &SignedCommitment,
+) -> Result<(), PresentationError> {
+    let field = format!("terms.commitments[{}].eep", c_orig.commitment_id);
+    let Some(val) = c_map.get("eep") else {
+        return Ok(());
+    };
+    if val.is_null() {
+        return if c_orig.kind.carries_eep() {
+            Err(PresentationError::FieldInvalid(
+                field,
+                "an eep commitment needs its terms".to_string(),
+            ))
+        } else {
+            Ok(())
+        };
+    }
+    if !c_orig.kind.carries_eep() {
+        return Err(PresentationError::FieldInvalid(
+            field,
+            "only an eep commitment carries an eep field".to_string(),
+        ));
+    }
+    let terms = eep::parse_commitment_eep(c_orig.kind, val)
+        .map_err(|e| PresentationError::FieldInvalid(field.clone(), e))?;
+    let declared = shown_declared_value(c_map);
+    let checked = match terms {
+        CommitmentEep::Issue(t) => match declared {
+            Some(value) => eep::check_issue_terms(&t, value),
+            None => eep::check_issue_terms_shape(&t),
+        },
+        CommitmentEep::Return(t) => match declared {
+            Some(value) => eep::check_return_terms(&t, value),
+            None => eep::check_return_terms_shape(&t),
+        },
+    };
+    checked.map_err(|e| PresentationError::FieldInvalid(field.clone(), e))
+}
+
+/// The declared value when the presentation shows it. A hidden value is a
+/// digest, so no equality rule can run against it.
+fn shown_declared_value(c_map: &Map<String, Value>) -> Option<i64> {
+    c_map.get("declared_value_minor").and_then(Value::as_i64)
 }
 
 fn validate_declared_value_partial(

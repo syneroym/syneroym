@@ -148,6 +148,8 @@ export interface AsListedListing {
   cancellation: string;
   refund: string;
   dispute: string;
+  /// The offering says it accepts EEPs from its buyers.
+  acceptsEep?: boolean;
 }
 
 /// The fields that make an offering complete enough to agree as listed: a
@@ -164,6 +166,7 @@ export async function fillAsListedSection(
   await page.locator('.accepts-method-upi').check();
   await page.locator('.accepts-payee-input').fill('Bob');
   await page.locator('.block-accepts .accepts-goods-toggle').check();
+  if (asListed.acceptsEep) await page.locator('.accepts-eep-toggle').check();
   await pickCategory(page.locator('.accepts-categories'), 'groceries', lang);
   const block = page.locator('.block-as-listed');
   const instant = block.locator('.as-listed-acceptance option[value="instant"]');
@@ -567,10 +570,14 @@ export async function addCommitment(
   page: Page,
   commitment: {
     giver?: 'me' | 'them';
-    kind?: 'service' | 'goods' | 'money';
+    kind?: 'service' | 'goods' | 'money' | 'eep';
     description?: string;
     value?: string;
     location?: string;
+    /// The life of an EEP line, in the select's own words, for example "12".
+    life?: string;
+    /// Clears the "transferable" box of an EEP line.
+    notTransferable?: boolean;
   },
 ) {
   const form = page.locator('.quote-form');
@@ -589,6 +596,12 @@ export async function addCommitment(
   }
   if (commitment.value) {
     await row.locator('.quote-row-value-input').fill(commitment.value);
+  }
+  if (commitment.life) {
+    await row.locator('.quote-row-eep-life').selectOption(commitment.life);
+  }
+  if (commitment.notTransferable) {
+    await row.locator('.quote-row-eep-transferable').uncheck();
   }
   if (commitment.location) {
     await row.locator('.quote-where-select').selectOption(commitment.location);

@@ -146,7 +146,7 @@ Change docs: roym-obligations, service-mailbox (Deviations).
 
 Change docs: roym-obligations, roym-value-exchange, roym-agreements (AG-24, AG-25), service-mailbox (`D-C6-5` deviation).
 
-**E3a result:** see [status.md](status.md).
+**E3a result (2026-12-10):** merged in [PR #426](https://github.com/syneroym/syneroym/pull/426) as `347f26e0`. Adds the eighth Roym service `obligation` (deployed `public`, optional mailbox, 60-second wake), `invocation.service-id`, `eep` and `eep-acknowledgement` records, local `issue`/`receive`/`can-issue` (with `catalog.intent.offered-currencies`), five-method `VerifiedOnly` wire table (`acknowledge` and `deliver` built, three `not-built`), slot and junk limits, drive with proof copy and `mailbox_of:`, `eep.get`/`list`/`verify`, backup with `restore:` row, and `roymctl app deploy` warning without a mailbox. Details are in [status.md](status.md) and [slice-e3-review.md](slice-e3-review.md).
 
 ### E3b — Issue in a deal, the card and the Hub (L)
 
@@ -158,7 +158,7 @@ Change docs: roym-obligations, roym-value-exchange, roym-agreements (AG-24, AG-2
 
 Change docs: roym-obligations, roym-value-exchange, roym-agreements.
 
-**E3b result:** see [status.md](status.md).
+**E3b result (2026-12-12):** implemented in [PR #430](https://github.com/syneroym/syneroym/pull/430) on `feat/m08e-e3b-obligation-issue`. Adds `ResourceKind::Eep`, `CommitmentKind::EepIssue` and `EepReturn` with their transition tables, the `eep` field and validator, `transaction`'s `can-issue` signing gate, idempotent issue pass, filing arm and `eep_history` backup section, `eep-version` progress and event-log mapping, the Hub wallet, `eep` card and quote-form line with Hindi strings, and demo story 80 (no-mailbox warning on online nodes moved to E4b). Code review closed in 4 rounds with 0 open; CI green across all jobs (6,255 nextest, 1,049 Hub UI, 104 Playwright including story 80). Details are in [status.md](status.md) and [slice-e3-review.md](slice-e3-review.md).
 
 ### E4a — Redemption inside an agreement (L)
 

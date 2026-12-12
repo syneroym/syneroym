@@ -11,6 +11,7 @@ living-docs-touched:
 demo:
   - crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts
   - crates/substrate/tests/e2e/demo/70-roym-shop.spec.ts
+  - crates/substrate/tests/e2e/demo/80-roym-eeps.spec.ts
   - none: the revocation change adds a new option on `roymctl identity revoke-key`; no screen or demo story changes.
   - none: no screen, command or working path a viewer can see changes (the mailbox signs a receipt that no screen shows).
 ---
@@ -164,19 +165,19 @@ These are overview criteria. Each module change document refines them into tests
 | VX-12 | Reputation shows which party failed which commitment, not only that a deal failed. | Through AG-7, AG-8. |
 | VX-55 | Each party can settle, in one action, every commitment of an agreement that it gives (a claim) or receives (a confirmation). Closing is optional. A commitment that nobody confirms ends `ended-unconfirmed` at the end of its track, and the agreement still counts as a recorded deal. Evidence shows that commitment as unconfirmed, not as failed. | Through AG-46. Service: `crates/roym_transaction/src/app/tests/close.rs`; Parity: `crates/roym_web/tests/dual_build_parity/statement.rs` (scenarios 271-273); Substrate: `crates/substrate/tests/roym_statement_e2e.rs`. |
 | **EEPs between two parties** | | |
-| VX-13 | A participant with no published offering cannot issue an EEP. | |
-| VX-14 | An EEP's face value is in a currency that appears in the issuer's own offerings, in integer minor units. | |
+| VX-13 | A participant with no published offering cannot issue an EEP. | Service, on the issuer's node: `crates/roym_obligation/src/app/issue/tests.rs` (`can_issue_refuses_no_offering_then_another_currency_then_allows`); the signing refusal: `crates/roym_transaction/src/app/tests/eep/filing.rs` (`quote_set_refuses_with_the_issue_code_and_signs_nothing`). |
+| VX-14 | An EEP's face value is in a currency that appears in the issuer's own offerings, in integer minor units. | Service: `crates/roym_obligation/src/app/issue/tests.rs` (`an_offering_with_no_price_offers_no_currency`); unit: `crates/roym_core/src/deal/tests/eep.rs` (`the_face_value_is_one_to_ten_to_the_fifteen`). |
 | VX-15 | A holder who never talked to the issuer can send it a redemption demand through the obligation service, also when the issuer is offline and the demand waits in its mailbox. | |
 | VX-16 | A holder redeems an EEP at no more than the issuer's signed list price at that moment. A decline is recorded with the issuer's optional reason. | |
 | VX-17 | An EEP returned for redemption cannot be spent elsewhere. If the delivery then ends unconfirmed, the issuer reissues the EEP to the holder. | |
 | VX-18 | The issuer signs every split. The parts' face values add up exactly to the original. | |
 | VX-19 | A participant can set a private limit per issuer. A quote that would go over it shows a warning. It does not block. | |
 | VX-20 | Two parties who hold each other's EEPs in the same currency can cancel them against each other in one bilateral step. | |
-| VX-21 | An EEP still verifies after the delegated key that signed it has expired. | |
+| VX-21 | An EEP still verifies after the delegated key that signed it has expired. | Unit: `crates/roym_core/src/eep/tests.rs` (`a_version_signed_inside_an_expired_certificate_still_verifies`); the Hub shows the version: `crates/roym_web/ui/src/cards/templates/templates.test.ts` (`renderEep`). |
 | VX-22 | A record signed before a revocation's effective time stays valid. After a key compromise, it stays valid only when another party countersigned or acknowledged it before that time. | Rule built and unit-tested in `crates/signed_record/src/revocation/tests.rs` (a `retired` key keeps what it signed before its effective time; a `compromised` key needs a countersign by another identity dated before it). No Roym service passes a revocation source until `obligation`; the EEP records that use the rule are [roym-obligations](../roym-obligations/change.md) OB-4, OB-28 and OB-49. |
 | VX-23 | After a known restore, a holder's version that the issuer signed after the backup time brings the issuer up to date. A version dated before the backup time is not accepted this way. | |
 | VX-24 | If an issuer reissues from stale state, the two issuer-signed EEPs with the same id and version are proof against the issuer, and both holders keep a valid claim. | |
-| VX-50 | Every EEP shows the standard earnest-effort sentence of its record version. No EEP carries a text of its own that changes the promise. | |
+| VX-50 | Every EEP shows the standard earnest-effort sentence of its record version. No EEP carries a text of its own that changes the promise. | Unit: `crates/roym_core/src/eep/tests.rs` (`a_version_with_an_unknown_field_does_not_parse`); Hub: `crates/roym_web/ui/src/cards/templates/templates.test.ts` (`renderEep`, `a quote with an eep-issue commitment`); the sentence line in the catalog: `crates/roym_core/src/eep.rs` (`EEP_SENTENCE_V1_ID`). |
 | **EEP transfer** | | |
 | VX-25 | A holder passes an EEP to a new holder. The issuer reissues it to the new holder, also when the issuer was offline and the request waited in its mailbox. | |
 | VX-26 | If one EEP version is passed to two people, the issuer reissues only the first valid request it processes. The other receives a signed refusal plus the two signed endorsements as proof against the double spender. | |

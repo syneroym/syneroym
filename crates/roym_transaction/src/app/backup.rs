@@ -1,6 +1,7 @@
 //! Transaction data backup: export and import.
 
 pub(crate) mod as_listed;
+pub(crate) mod cards;
 pub(crate) mod defaults;
 pub(crate) mod disclosures;
 pub(crate) mod failure;
@@ -21,8 +22,8 @@ use syneroym_roym_core::{
     backup::{
         self, Bundle, ImportInput, SECTION_AGREEMENT_PROGRESS, SECTION_AGREEMENTS,
         SECTION_AS_LISTED, SECTION_CARDS, SECTION_DEAL_DEFAULTS, SECTION_DISCLOSURES,
-        SECTION_ENQUIRIES, SECTION_ENQUIRY_HISTORY, SECTION_FULFILMENTS, SECTION_LEDGER,
-        SECTION_PAYMENTS, SECTION_QUOTE_HISTORY, SECTION_QUOTES, SECTION_STEPS,
+        SECTION_EEP_HISTORY, SECTION_ENQUIRIES, SECTION_ENQUIRY_HISTORY, SECTION_FULFILMENTS,
+        SECTION_LEDGER, SECTION_PAYMENTS, SECTION_QUOTE_HISTORY, SECTION_QUOTES, SECTION_STEPS,
     },
     clock, commitment_failure,
     deal::DealTerms,
@@ -35,9 +36,9 @@ use syneroym_roym_core::{
 
 use super::{
     AGREEMENT_PROGRESS, AGREEMENTS, AS_LISTED, AgreementRow, CARDS, CardRow, DEAL_DEFAULTS,
-    DISCLOSURES, ENQUIRIES, ENQUIRY_HISTORY, FULFILMENTS, LEDGER, PAYMENTS, QUOTE_HISTORY, QUOTES,
-    RecordPointerRow, SCHEMA_VERSION, STEPS, ensure_collections, eventlog_ops, get_bytes,
-    put_bytes, put_row,
+    DISCLOSURES, EEP_HISTORY, ENQUIRIES, ENQUIRY_HISTORY, FULFILMENTS, LEDGER, PAYMENTS,
+    QUOTE_HISTORY, QUOTES, RecordPointerRow, SCHEMA_VERSION, STEPS, ensure_collections,
+    eventlog_ops, get_bytes, put_bytes, put_row,
 };
 
 #[derive(Debug, Serialize)]
@@ -83,9 +84,11 @@ pub(crate) async fn export<H: AppHost>(host: &H, _input: NoParams) -> Reply<Bund
         Ok(s) => s,
         Err(e) => return Err(Response::internal_error(e)),
     };
-    for (section, collection) in
-        [(SECTION_ENQUIRY_HISTORY, ENQUIRY_HISTORY), (SECTION_QUOTE_HISTORY, QUOTE_HISTORY)]
-    {
+    for (section, collection) in [
+        (SECTION_ENQUIRY_HISTORY, ENQUIRY_HISTORY),
+        (SECTION_QUOTE_HISTORY, QUOTE_HISTORY),
+        (SECTION_EEP_HISTORY, EEP_HISTORY),
+    ] {
         match collect_history(host, collection).await {
             Ok(rows) => {
                 sections.insert(section.to_string(), rows);
@@ -211,11 +214,13 @@ async fn import_negotiation_sections<H: AppHost>(
 ) -> Result<(), Response> {
     let req_hist_rows = sections.get(SECTION_ENQUIRY_HISTORY).cloned().unwrap_or_default();
     let quote_hist_rows = sections.get(SECTION_QUOTE_HISTORY).cloned().unwrap_or_default();
+    let eep_hist_rows = sections.get(SECTION_EEP_HISTORY).cloned().unwrap_or_default();
 
     import_history_section(host, ENQUIRY_HISTORY, "enquiry", req_hist_rows, imported_history, now)
         .await?;
     import_history_section(host, QUOTE_HISTORY, "quote", quote_hist_rows, imported_history, now)
         .await?;
+    import_history_section(host, EEP_HISTORY, "eep", eep_hist_rows, imported_history, now).await?;
     write_imported_pointers(
         host,
         ENQUIRIES,
@@ -249,7 +254,7 @@ async fn collect_history<H: AppHost>(host: &H, collection: &str) -> Result<Vec<V
     .await
 }
 
-async fn import_history_section<H: AppHost>(
+pub(crate) async fn import_history_section<H: AppHost>(
     host: &H,
     collection: &str,
     kind: &str,
@@ -278,6 +283,7 @@ async fn import_history_section<H: AppHost>(
                 let v = transaction::verify_quote(env_str, now);
                 (v.verified, v.reason, v.record_id)
             }
+            "eep" => cards::history_verdict(env_str, now),
             _ => (false, Some("unknown kind".to_string()), None),
         };
 
@@ -728,7 +734,7 @@ async fn write_imported_agreements<H: AppHost>(
     Ok(())
 }
 
-async fn write_imported_cards<H: AppHost>(
+pub(crate) async fn write_imported_cards<H: AppHost>(
     host: &H,
     card_rows: Vec<Value>,
     imported_history: &HashMap<String, (String, String)>,
@@ -763,6 +769,7 @@ async fn write_imported_cards<H: AppHost>(
                     "commitment-failure" => {
                         commitment_failure::verify_commitment_failure(env, now).verified
                     }
+                    "eep" => cards::card_is_verified(env, now),
                     _ => false,
                 };
                 row.verified = is_verified;

@@ -80,7 +80,9 @@ visibility = "public"
 # `transaction` calls those hooks as a sibling. So every such service
 # (today `scheduling`) must be in this list. `catalog` is here because the
 # as-listed answer reads the current offering version with `intent.get`.
-depends_on = ["conversation", "scheduling", "catalog"]
+# `obligation` is here because an `eep-issue` commitment calls `can-issue`
+# before signing, and the issue pass calls `issue` and `receive`.
+depends_on = ["conversation", "scheduling", "catalog", "obligation"]
 
 [services.transaction.health_check.rpc]
 interface = "syneroym-roym:transaction/api@0.1.0"

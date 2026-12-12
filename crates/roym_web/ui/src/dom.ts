@@ -29,11 +29,24 @@ const ERROR_MESSAGES = new Map<number, string>([
   [-32603, messageId("error-internal")],
 ]);
 
+/// A domain refusal of the EEP rules travels as the message of a
+/// `-32602` answer. The code is the whole answer, so each one gets a full
+/// sentence here.
+const EEP_REFUSALS = new Map<string, string>([
+  ["no-active-offering", messageId("eep-error-no-active-offering")],
+  ["currency-not-offered", messageId("eep-error-currency-not-offered")],
+  ["eep-terms-mismatch", messageId("eep-error-terms-mismatch")],
+]);
+
 function rpcErrorText(err: RpcError): string {
   // Codes go in as strings: a number argument would print as `-32,602`.
   const args = { detail: err.message, code: String(err.code) };
   if (err.code > 0) return t("error-http", args);
   if (err.code === 0) return t("error-network", args);
+  if (err.code === -32602) {
+    const known = lookupText(EEP_REFUSALS, err.message, args);
+    if (known !== undefined) return known;
+  }
   return lookupText(ERROR_MESSAGES, err.code, args) ?? t("error-service", args);
 }
 

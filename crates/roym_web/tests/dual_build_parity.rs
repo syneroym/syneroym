@@ -53,6 +53,8 @@ mod directory_extension;
 mod directory_find;
 #[path = "dual_build_parity/disclosure.rs"]
 mod disclosure;
+#[path = "dual_build_parity/eep_issue.rs"]
+mod eep_issue;
 #[path = "dual_build_parity/events.rs"]
 mod events;
 #[path = "dual_build_parity/forward.rs"]

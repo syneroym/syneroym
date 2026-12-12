@@ -6,6 +6,7 @@ import { EnquiryData, renderEnquiry } from "./templates/enquiry";
 import { FulfilmentReceiptData, renderFulfilmentReceipt } from "./templates/fulfilment_receipt";
 import { CommitmentFailureData, renderCommitmentFailure } from "./templates/commitment_failure";
 import { DealDeclineData, renderDealDecline } from "./templates/deal_decline";
+import { EepData, renderEep } from "./templates/eep";
 import { PaymentAcknowledgementData, renderPaymentAcknowledgement } from "./templates/payment_acknowledgement";
 import { PaymentRequestData, renderPaymentRequest } from "./templates/payment_request";
 import { QuoteData, renderQuote } from "./templates/quote";
@@ -52,6 +53,8 @@ export function renderCard(card: CardObject): HTMLElement {
       return renderStep(card.data as StepData | undefined);
     case "commitment-failure":
       return renderCommitmentFailure(card.data as CommitmentFailureData | undefined);
+    case "eep":
+      return renderEep(card.data as EepData | undefined);
     default:
       return renderUnknown(card.type, card.version);
   }

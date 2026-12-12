@@ -1,5 +1,6 @@
 use serde_json::json;
 
+mod eep;
 mod extension;
 
 use crate::{

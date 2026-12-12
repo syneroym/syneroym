@@ -15,6 +15,8 @@ import { renderPaymentRequest } from "./payment_request.js";
 import { renderQuote } from "./quote.js";
 import { renderEnquiry } from "./enquiry.js";
 import { renderStep } from "./step.js";
+import { renderEep } from "./eep.js";
+import { t } from "../../i18n/i18n.js";
 
 /// The `datetime` of every `<time>` element under `selector`.
 function datetimes(el: HTMLElement, selector: string): (string | null)[] {
@@ -915,5 +917,80 @@ describe("renderEnquiry with a variant", () => {
       as_listed: { record_id: "rec_1", variant: "size-l" },
     });
     expect(el.textContent).toContain("Agree as listed: int_1, kind size-l");
+  });
+});
+
+describe("renderEep", () => {
+  const data = {
+    eep_id: "eep_1",
+    version: 1,
+    status: "live",
+    issuer_did: "did:key:zAlice",
+    holder_did: "did:key:zBob",
+    currency: "INR",
+    face_value_minor: 20000,
+    expires_at_secs: 1_900_000_000,
+    transferable: false,
+    cause: { kind: "issued" },
+  };
+
+  it("shows the sentence, the face value, the expiry and the cause", () => {
+    const card = renderEep(data);
+    expect(card.querySelector(".eep-sentence")?.textContent).toBe(t("eep-sentence-v1"));
+    expect(card.querySelector(".eep-face-value")?.textContent).toContain(formatMinor(20000, "INR"));
+    expect(card.querySelector(".eep-expiry time")?.getAttribute("datetime")).toBe(
+      new Date(1_900_000_000 * 1000).toISOString(),
+    );
+    expect(card.querySelector(".eep-cause")?.textContent).toBe("Issued in this deal");
+    expect(card.querySelector(".eep-version")?.textContent).toBe("Version 1");
+  });
+
+  it("says when the promise is not transferable", () => {
+    expect(renderEep(data).querySelector(".eep-not-transferable")?.textContent).toBe(
+      "Not transferable",
+    );
+    expect(
+      renderEep({ ...data, transferable: true }).querySelector(".eep-not-transferable"),
+    ).toBeNull();
+  });
+
+  it("shows the sentence for every chain version of the record", () => {
+    const card = renderEep({ ...data, version: 2 });
+    expect(card.querySelector(".eep-sentence")?.textContent).toBe(t("eep-sentence-v1"));
+    expect(card.querySelector(".eep-version")?.textContent).toBe("Version 2");
+  });
+});
+
+describe("a quote with an eep-issue commitment", () => {
+  const terms = {
+    currency: "EUR",
+    commitments: [
+      {
+        commitment_id: "c1",
+        giver: "counterparty",
+        resource_kind: "eep",
+        kind: "eep-issue",
+        description: { lang: "en", text: "EEP" },
+        declared_value_minor: 20000,
+        eep: { face_value_minor: 20000, expires_in_secs: 12 * 30 * 86400, transferable: false },
+      },
+    ],
+    scope: "A lesson",
+    cancellation_terms: "24h",
+    refund_terms: "Full",
+    dispute_path: "Talk",
+    quote_expires_at_secs: 1_900_000_000,
+  };
+
+  it("shows the life and 'not transferable' on both sides", () => {
+    const receiver = renderQuote({ terms, role: "quote-author" });
+    expect(receiver.textContent).toContain("12 months");
+    expect(receiver.textContent).toContain("Not transferable");
+    expect(receiver.querySelector(".quote-eep-offering-not-checked")?.textContent).toBe(
+      "Offering rule not checked",
+    );
+
+    const giver = renderQuote({ terms, role: "counterparty" });
+    expect(giver.querySelector(".quote-eep-offering-not-checked")).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { renderAgreementProgress } from "../cards/templates/agreement_progress";
+import { renderEep } from "../cards/templates/eep";
 import { renderAgreementReceipt } from "../cards/templates/agreement_receipt";
 import { renderCommitmentFailure } from "../cards/templates/commitment_failure";
 import { renderFulfilmentReceipt } from "../cards/templates/fulfilment_receipt";
@@ -18,6 +19,7 @@ import { renderProfile } from "../screens/profile";
 import { renderSafety } from "../screens/safety";
 import { renderSetup } from "../screens/setup";
 import { renderStatement } from "../screens/statement";
+import { renderWallet } from "../screens/wallet";
 import { renderSynOrg } from "../screens/synorg";
 import { leftoverLatin } from "../testing/latin-words";
 import { messageText } from "../chat/message_text";
@@ -179,6 +181,36 @@ describe("the small screens, in Hindi", () => {
     searchBtn.click();
     await settle();
     expect(host.textContent).toContain(t("contacts-search-empty"));
+    expect(english(host)).toEqual([]);
+  });
+
+  it("draws the wallet with a held promise and its warning", async () => {
+    stubRpc({
+      "eep.list": () => ({
+        held: [
+          {
+            eep_id: "Zq-eep",
+            role: "holder",
+            version: 1,
+            state: "live",
+            status: "live",
+            issuer_did: "did:key:zZqIssuer",
+            holder_did: ME,
+            currency: "INR",
+            face_value_minor: 20000,
+            expires_at_secs: NOW + 86400,
+            transferable: false,
+            record_id: "Zq-rec",
+            revocation: "unknown",
+            issuer_mailbox: "none",
+          },
+        ],
+        issued: [],
+      }),
+    });
+    const host = document.createElement("div");
+    await renderWallet(host);
+    await settle();
     expect(english(host)).toEqual([]);
   });
 
@@ -647,6 +679,26 @@ describe("the cards, in Hindi", () => {
     });
     expect(unknown.querySelector(".field-view-not-checked")?.textContent).toMatch(/[ऀ-ॿ]/);
     expect(english(unknown)).toEqual([]);
+  });
+
+  it("draws the EEP card with its sentence and its cause", () => {
+    const card = renderEep({
+      eep_id: "Zq-eep",
+      version: 1,
+      status: "live",
+      issuer_did: "did:key:zZqIssuer",
+      holder_did: ME,
+      currency: "INR",
+      face_value_minor: 20000,
+      expires_at_secs: NOW + 86400,
+      transferable: false,
+      cause: { kind: "issued" },
+    });
+    expect(card.querySelector(".eep-cause")?.textContent).toBe("इस डील में जारी किया");
+    expect(card.querySelector(".eep-not-transferable")?.textContent).toBe(
+      "हस्तांतरित नहीं किया जा सकता",
+    );
+    expect(english(card)).toEqual([]);
   });
 
   it("draws a commitment-failure card and the progress words for its states in Hindi", () => {

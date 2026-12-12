@@ -361,3 +361,65 @@ describe("quote form", () => {
     }
   });
 });
+
+describe("quote form with an offering that accepts EEPs", () => {
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await activate("en");
+  });
+
+  it("adds an EEP line with a 12-month life and a checked transferable box", async () => {
+    const calls = stubRpc({
+      "intent.get": () => ({ envelope: "{}" }),
+      "intent.verify": () => ({
+        verified: true,
+        payload: {
+          intent_id: "int_1",
+          price: { currency: "INR", amount_minor: 30000 },
+          accepts: [{ kind: "currency" }, { kind: "eep" }],
+        },
+      }),
+      "deal.defaults-get": () => null,
+    });
+    const anchor = document.createElement("div");
+    await openQuoteForm(
+      anchor,
+      { record_id: "rec_req", data: { intent_id: "int_1" } },
+      "conv1",
+      async () => {},
+    );
+
+    const rows = anchor.querySelectorAll(".quote-commitment-row");
+    const eepRow = rows[rows.length - 1] as HTMLElement;
+    expect(eepRow.querySelector<HTMLSelectElement>(".quote-row-kind-select")?.value).toBe("eep");
+    expect(eepRow.querySelector<HTMLSelectElement>(".quote-row-eep-life")?.value).toBe("12");
+    expect(eepRow.querySelector<HTMLInputElement>(".quote-row-eep-transferable")?.checked).toBe(
+      true,
+    );
+    expect(calls.some((c) => c.method === "intent.get")).toBe(true);
+  });
+
+  it("adds no EEP line for an offering that does not accept EEPs", async () => {
+    stubRpc({
+      "intent.get": () => ({ envelope: "{}" }),
+      "intent.verify": () => ({
+        verified: true,
+        payload: {
+          intent_id: "int_1",
+          price: { currency: "INR", amount_minor: 30000 },
+          accepts: [{ kind: "currency" }],
+        },
+      }),
+      "deal.defaults-get": () => null,
+    });
+    const anchor = document.createElement("div");
+    await openQuoteForm(
+      anchor,
+      { record_id: "rec_req", data: { intent_id: "int_1" } },
+      "conv1",
+      async () => {},
+    );
+    const kinds = Array.from(anchor.querySelectorAll<HTMLSelectElement>(".quote-row-kind-select"));
+    expect(kinds.some((select) => select.value === "eep")).toBe(false);
+  });
+});
