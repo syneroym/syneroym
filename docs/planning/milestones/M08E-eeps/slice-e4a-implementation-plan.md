@@ -4,7 +4,7 @@
 this plan, and the project owner, who answers the questions in section 2.1. You
 do not have the planning conversation. This plan is meant to stand alone.*
 
-**Status: plan written 2026-12-12. Not reviewed yet. The owner answered
+**Status: plan reviewed 2026-12-12 (round 1 folded; 18 items closed). The owner answered
 section 2.1 on 2026-12-12: Q1 (b), one PR; Q2 to Q5 as recommended.**
 
 **Base.** Every link was checked on `feat/m08e-e4a-redemption-in-agreement` at
@@ -351,6 +351,18 @@ Deviations section, with the date:
   - A `ver:<id>:<v+1>` with another cause answers `version-superseded`; the
     log entry comes with the log in E4c (point 9).
   - Claim rows are not checked at import (point 10).
+  - A re-claim after an expiry is refused; the claim row comes back with the
+    `obligation` bundle.
+  - A closing version (`returned`) uses `expires_at_secs = max(original,
+    now + 30 days)`, the same rule as a reinstatement, because
+    `RecordDraft::validate` refuses an expiry in the past (the obligations doc
+    gives this rule for a reinstatement only, OB doc:555).
+  - `obligation.held-check` takes `{ eep_id, version, eep_record, issuer_did }`
+    and answers `{ held: true }` (or `eep-not-held` / `eep-terms-mismatch`).
+    `obligation.claim`, `.claim-confirm`, `.claim-release` and `.resolve-return`
+    use `ClaimInput` (with `eep_record`, `face_value_minor`, `currency`,
+    `holder_did`, `quote_expires_at_secs`), `ClaimOutput`, `ClaimReleaseInput`,
+    `ResolveReturnInput` and `ResolveReturnOutput`.
   - The Hub's "EEP back" line and change suggestion, as the owner answers Q2
     and Q3.
   - The answer to Q4.
@@ -375,7 +387,7 @@ Deviations section, with the date:
 
 | Id | Part E4a meets | Where | Step part |
 | --- | --- | --- | --- |
-| OB-11 | a claim of an expired EEP is refused (`eep-expired`); a claim taken before the expiry still resolves after it | `obligation` claim, resolve | part 1, part 2 |
+| OB-11 | a claim of an expired EEP is refused (`eep-expired`); a claim taken before the expiry still resolves (closes or reinstates) after it | `obligation` claim, resolve (`resolve-return`) | part 1, part 2 |
 | OB-20 | one version, two agreements: one forms, the other `not-formed` / `reserve-failed` with `eep-claimed`; re-claim after release | claim rounds; deal core holds | part 1 (service), part 2 (two-node) |
 | OB-21 | close or reinstate by `resolve(G)`; release on cancel or not-formed | `roym_core::eep::resolve`; resolve pass | part 2 (part 1 for the release part) |
 | OB-22 | a closing version or reinstatement after a restore is taken from the node's own card (no version-1 case: E3b did it) | resolve pass, `resolve-return` with `found_card` | part 2 |
@@ -428,11 +440,11 @@ Every wire or behaviour change. Everything not listed stays the same.
 | T11 | `agreement.cancel` refused with `eep-return-to-counterparty` when the counterparty receives an `eep-return` and gives only `eep-return` commitments | the writer's Hub | part 1 |
 | T12 | New local `obligation` methods: `claim`, `claim-confirm`, `claim-release`, `held-check` (part 1), `resolve-return` (part 2). The wire table (`WIRE_REACHABLE`) does not change. | `transaction` only | part 1, part 2 |
 | T13 | `obligation.drive` frees an unconfirmed claim whose quote expiry + 30 days has passed | the issuer | part 1 |
-| T14 | `obligation.receive` of a version above 1 needs the held prior version and the chain rule; otherwise `chain-broken` | the holder | part 2 |
+| T14 | `obligation.receive` of a version above 1 needs the held prior version and the chain rule; otherwise `eep-terms-mismatch` | the holder | part 2 |
 | T15 | `transaction.sync` and `drive` run a resolve pass after the issue pass; it signs v+1, sends an `eep` card, moves the commitment, writes `eep-resolved:<agreement>:<commitment>` | both parties; conversation | part 2 |
-| T16 | The `eep` filing arm accepts versions with cause `returned` or `reinstated` for an `eep-return` commitment | both parties | part 2 |
+| T16 | The `eep` filing arm accepts versions with cause `returned` or `reinstated` for an `eep-return` commitment (also after `ended-unconfirmed`) | both parties | part 2 |
 | T17 | New ledger row kind `eep-return` (`eep-resolved:` ids) in the `transaction` backup | backup import | part 2 |
-| T18 | `EepListItem` gains `cause` (the latest version's cause kind) | Hub wallet | part 2 |
+| T18 | `EepListItem` gains `cause` (the latest version's cause kind); `EepListItem.record_id` and `EepVersionView.record_id` return the envelope's `rec_…` record id instead of the row key | Hub wallet; quote form | part 2 |
 | T19 | Hub: "EEP back" line in the quote form, the change suggestion, the quote card line, new refusal and conflict sentences, the wallet cause line | end user | part 2 |
 | T20 | Demo story 80 gets new steps | demo | part 2 |
 
@@ -491,6 +503,14 @@ extension hooks otherwise. Its doc comment says so. Every caller and every
 test that uses `ExtensionHooks` keeps working with no change in behaviour for
 seats.
 
+For a claim or `claim-confirm` refusal, `obligation` puts the refusal code in
+`error.message` with no `data.code` (`Response::invalid_params(code)`), unlike
+the scheduling extension which puts it in `error.data.code`. So
+`hooks/claim.rs` reads the code from `error.message` when `error.code == -32602`
+(as `can_issue` does at `eep_issue.rs:456`) and checks it with
+`is_reason_code`, instead of calling `hooks::refusal_reason`. `FakeObligation`
+and the parity suite use that same shape.
+
 ### D-E4a-2. `HoldDeal` and `ReleaseWhy` (Q5 (a))
 
 ```rust
@@ -502,9 +522,12 @@ pub(crate) struct HoldDeal<'a> {
     pub(crate) counterparty_did: &'a str,
 }
 impl<'a> HoldDeal<'a> { pub(crate) fn of(row: &'a AgreementRow) -> Self }
-
-pub(crate) enum ReleaseWhy { DealEnded, CommitmentCancelled }
 ```
+
+`ReleaseWhy` (`DealEnded`, `CommitmentCancelled`, kebab-case on the wire) is
+defined once in `roym_core::method::obligation` and used directly by
+`hooks::Reservations::release` and `ClaimReleaseInput`, so `hooks` does not
+convert between two copies.
 
 - `Reservations::reserve(&self, host, deal: &HoldDeal<'_>, c)`, and the same
   for `confirm`. `release(&self, host, deal, c, why)`.
@@ -526,6 +549,10 @@ New file `crates/roym_obligation/src/app/claim.rs`, with `claim/tests.rs`.
 [method/obligation.rs](../../../../crates/roym_core/src/method/obligation.rs)):
 
 ```rust
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReleaseWhy { DealEnded, CommitmentCancelled }
+
 pub struct ClaimInput {
     pub agreement: String,          // rec_…
     pub commitment_id: String,
@@ -539,7 +566,12 @@ pub struct ClaimInput {
 }
 pub struct ClaimOutput { pub round: u32 }
 pub struct ClaimReleaseInput { pub agreement: String, pub commitment_id: String, pub why: ReleaseWhy }
-pub struct HeldCheckInput { pub eep_id: String, pub version: u32, pub eep_record: String }
+pub struct HeldCheckInput {
+    pub eep_id: String,
+    pub version: u32,
+    pub eep_record: String,
+    pub issuer_did: String,         // the commitment's receiver
+}
 pub struct HeldCheckOutput { pub held: bool }   // always true; a miss is a refusal
 ```
 
@@ -568,17 +600,18 @@ missing (point 2.2-3). A round "holds" when its `claim:` row exists and its
 ([app.rs](../../../../crates/roym_obligation/src/app.rs)):
 
 1. `eep-unknown`: no `ver:<eep_id>:1` on this node.
-2. `version-superseded`: a `ver:<eep_id>:<version+1>` exists.
-3. `eep-closed`: the version's status is `closed`.
-4. `not-holder`: its `holder_did` is not `input.holder_did`.
-5. `eep-terms-mismatch`: its record id is not `eep_record`, or its face value
-   or currency differs.
-6. `eep-expired`: now ≥ its `expires_at_secs` (OB-11).
-7. Then the round. If the newest key of (agreement, commitment) names a round
-   that holds, answer it (a repeat). Else, if the newest round of the version
-   holds, `eep-claimed`. Else create `claim:<…>:<r+1>` and
-   `key:<…>:<g+1>` in one `create_rows`. A clash means another claim won:
-   read again once, and answer the repeat or `eep-claimed`.
+2. Repeat check: if the newest key of `(agreement, commitment)` names a round
+   that holds, answer it (OB doc:508, 597). A held claim therefore still
+   answers success when repeated after the EEP's expiry.
+3. For a new round, check in order: `version-superseded` (a
+   `ver:<eep_id>:<version+1>` exists), `eep-closed` (the version's status is
+   `closed`), `not-holder` (its `holder_did` is not `input.holder_did`),
+   `eep-terms-mismatch` (its record id is not `eep_record`, or its face value
+   or currency differs), `eep-expired` (now ≥ its `expires_at_secs`, OB-11).
+4. Then take the round: if the newest round of the version holds, answer
+   `eep-claimed`. Else create `claim:<…>:<r+1>` and `key:<…>:<g+1>` in one
+   `create_rows`. A clash means another claim won: read again once, and answer
+   the repeat or `eep-claimed`.
 
 **`claim-confirm`.** If the newest key's round holds: create `confirmed:` if
 missing, answer success. If it was freed, run `claim` (a new round) and then
@@ -601,8 +634,9 @@ The 30 days is one constant, `eep::CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS`, in
 **`held-check`** (OB-46), in
 [receive.rs](../../../../crates/roym_obligation/src/app/receive.rs) beside
 `receive`: the latest `held:<eep_id>:*` row is `version`, its envelope's
-record id is `eep_record`, its status is `live`, and now < its expiry.
-Otherwise `refused("eep-not-held")`.
+record id is `eep_record`, its status is `live`, and now < its expiry;
+otherwise `refused("eep-not-held")`. Also check its `issuer_did` equals
+`input.issuer_did`; otherwise `refused("eep-terms-mismatch")`.
 
 All five methods are local-only rows in the `service_methods!` table
 ([api.rs](../../../../crates/roym_obligation/src/api.rs)); `WIRE_REACHABLE`
@@ -613,13 +647,21 @@ does not change.
 [hooks.rs:332](../../../../crates/roym_transaction/src/app/hooks.rs#L332)
 `release_after_quote_expiry` releases every counterparty hold once the quote
 expired with no countersigned half, and writes `released:<agreement>`. E4a
-splits it:
+splits it into two independent parts so the seat marker's early return never
+skips a claim in a mixed agreement that holds both a seat and an `eep-return`:
 
-- seats: as today, with the same marker;
+- seats (`c.kind != CommitmentKind::EepReturn`): as today, guarded by and
+  writing `released:<agreement>`;
 - `eep-return` claims: only when now ≥ `quote_expires_at_secs +
-  CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS`, each with the per-commitment marker
-  `released:<agreement>:<commitment>` (`released_commitment_id`, hooks.rs:372)
-  and `ReleaseWhy::DealEnded`.
+  CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS`, each released through `release_marked`
+  with the per-commitment marker `released:<agreement>:<commitment>`
+  (`released_commitment_id`, hooks.rs:372) and `ReleaseWhy::DealEnded`.
+
+When a late countersigned half arrives after an expiry+30-day release and
+`sync/confirm.rs` (`confirm_one`) confirms a new claim round, `confirm_one`
+deletes `released:<agreement>:<commitment>` (`delete_row`) before writing
+`confirmed:<agreement>:<commitment>`, so a later `release_ended` never skips
+releasing that new round.
 
 The caller,
 [progress_ops.rs:348](../../../../crates/roym_transaction/src/app/progress_ops.rs#L348),
@@ -629,12 +671,13 @@ releases at once through `release_ended` (no change).
 
 ### D-E4a-5. The holder's gate, and the gate order
 
-New `require_eep_gates(host, terms, role)` in `eep_issue.rs`, replacing
-`require_can_issue` at both call sites
+New `require_eep_gates(host, terms, role, quote_author_did, counterparty_did)`
+in `eep_issue.rs`, replacing `require_can_issue` at both call sites
 ([quote_ops.rs:190](../../../../crates/roym_transaction/src/app/quote_ops.rs#L190),
 [agreement_ops.rs:193](../../../../crates/roym_transaction/src/app/agreement_ops.rs#L193)):
 it runs `can_issue` when `role` gives an `eep-issue` (as today), then
-`held-check` for each `eep-return` that `role` gives. A refusal keeps its code
+`held-check` (passing the commitment's receiver DID as `issuer_did`) for each
+`eep-return` that `role` gives. A refusal keeps its code
 as the message of a `-32602` answer, as `can_issue` does
 ([eep_issue.rs:444](../../../../crates/roym_transaction/src/app/eep_issue.rs#L444)).
 It stays boxed (`Box::pin`), as E3b found it needed.
@@ -654,11 +697,16 @@ move the gates into a new `eep_gates.rs`.
 - **Core.** `FailureReason::EepClaimed` (`"eep-claimed"`) in
   [commitment_failure.rs:36](../../../../crates/roym_core/src/commitment_failure.rs#L36);
   its doc comment says who signs each.
-- **File** ([sync/failure.rs:30](../../../../crates/roym_transaction/src/app/sync/failure.rs#L30)).
-  `check_against_agreement` replaces lines 52 to 57 with one rule: the
-  commitment's `hold_owner` is `Counterparty`, the signer is the counterparty,
-  and `p.reason` is `EepClaimed` for an `eep-return` and `ReservationLost`
-  otherwise. The refusal texts stay short and say which rule failed.
+- **File and backup import.** Define one shared helper `failure_rule(c:
+  &Commitment) -> Option<(DealRole, FailureReason)>` (in `hooks.rs` or
+  `roym_core`) returning the allowed signer role (`hold_owner(c)`) and the
+  expected `FailureReason` (`EepClaimed` for an `eep-return`,
+  `ReservationLost` otherwise). `check_against_agreement`
+  ([sync/failure.rs:30](../../../../crates/roym_transaction/src/app/sync/failure.rs#L30),
+  replacing lines 52 to 57) checks that `failure_rule(commitment)` gives
+  `(Counterparty, expected_reason)`, the signer is the counterparty, and
+  `p.reason == expected_reason`. `backup/failure.rs` calls the same helper
+  (D-E4a-11). The refusal texts stay short and say which rule failed.
 - The writer's own claim never needs a failure: a refused confirm in the
   decision ends the deal `not-formed`, as for a seat (AG doc:536).
 
@@ -752,10 +800,15 @@ Option<String> }`, output `{ envelope }`.
    and answer it (OB-22).
 4. Else sign v+1 with a new `records::sign_next_version(prior, status,
    cause, expires_at_secs)` beside `sign_eep_version`
-   ([records.rs:62](../../../../crates/roym_obligation/src/app/records.rs#L62)):
-   close = `closed`, cause `returned`, same expiry; reinstate = `live`,
-   cause `reinstated`, expiry = max(original, now + 30 days)
-   (OB doc:555). Check it with `eep::check_chain_step`
+   ([records.rs:62](../../../../crates/roym_obligation/src/app/records.rs#L62)).
+   Both outcomes use `expires_at_secs = max(prior.expires_at_secs, now + 30
+   days)` from one helper: `RecordDraft::validate` refuses an expiry in the
+   past and `check_payload` requires the envelope expiry to equal
+   `expires_at_secs`. A closed version is final, so its expiry has no other
+   meaning; `check_chain_step` does not compare expiries and
+   `verify_with_revocations` allows expired records. Close = `closed`, cause
+   `returned`; reinstate = `live`, cause `reinstated` (OB doc:555). Check it
+   with `eep::check_chain_step`
    ([eep.rs:525](../../../../crates/roym_core/src/eep.rs#L525)) and store it
    under the fence. No `out:` row: it goes as a card.
 
@@ -770,10 +823,23 @@ ones it **gives while it is the writer** (the holder-writer takes the
 issuer's card). For each target with no `eep-resolved:<agreement>:<commitment>`
 ledger row:
 
-- Commitment final: write the ledger row `closed`, `reinstated` or `ended`
-  and stop.
-- **Issuer:** require the hold confirmed (the writer: the decision is
-  `agreed`; the counterparty: the `confirmed:` ledger row of
+- Commitment `closed` or `reinstated`: write the ledger row `closed` or
+  `reinstated` and stop.
+- Commitment `cancelled` or `failed`: write the ledger row `ended` and stop
+  (the claim is released by `release_ended`).
+- Commitment `ended-unconfirmed` (OB doc:413, 915):
+  - **Issuer:** if the node still holds a confirmed claim (and no v+1 exists
+    yet), still run `resolve` (with `last_resort` as below) and sign/send the
+    v+1 `eep` card (the commitment keeps `ended-unconfirmed`; the version ends
+    the EEP on both nodes). Write `eep-resolved: ended` only after v+1 is
+    obtained and sent, or when `resolve-return` answers `claim-not-held`.
+  - **Holder-writer:** if the issuer's card of v+1 is in the conversation,
+    call `receive`, check it, and write `ended` (if `receive` faults, stop
+    without writing the row so the next pass retries; the commitment stays
+    `ended-unconfirmed`). If no card is present yet, stop without blocking the
+    filing arm.
+- **Issuer (when `promised`):** require the hold confirmed (the writer: the
+  decision is `agreed`; the counterparty: the `confirmed:` ledger row of
   [ledger.rs](../../../../crates/roym_transaction/src/app/ledger.rs)). Run
   `resolve`, with `last_resort` true when this node is the counterparty and
   now ≥ `commitment_track_end + ISSUER_TICK_GRACE_SECS`.
@@ -783,9 +849,10 @@ ledger row:
   own card of v+1 (below), call `resolve-return`, send the `eep` card, and,
   when it is the writer, apply `eep-version` with the matching
   `EepOutcome`.
-- **Holder-writer:** take the issuer's card of v+1 from the conversation,
-  `receive` it, check it, and apply `eep-version`.
-- Write the ledger row last.
+- **Holder-writer (when `promised`):** take the issuer's card of v+1 from the
+  conversation, `receive` it, check it, and apply `eep-version`.
+- Write the ledger row last (`closed`, `reinstated`, or `ended` when the
+  commitment was already `ended-unconfirmed`).
 
 `find_card_envelope` and `card_is_for`
 ([eep_issue.rs:366, 391](../../../../crates/roym_transaction/src/app/eep_issue.rs#L366))
@@ -799,7 +866,8 @@ shared card helpers into `eep_cards.rs` if it grows past about 600 lines.
 commitment's `eep_record`, `version` is its version + 1, `eep_id` matches,
 `issuer_did` is the receiver, `holder_did` is the giver, the cause names this
 agreement and commitment, and status and cause agree (`closed`+`returned` →
-`EepOutcome::Closed`, `live`+`reinstated` → `EepOutcome::Reinstated`). It
+`EepOutcome::Closed`, `live`+`reinstated` → `EepOutcome::Reinstated`). It must
+not require `expires_at_secs` to equal the prior version's expiry. It
 answers the outcome. `return_facts_for(row, commitment)` sits beside
 `issue_facts_for` ([eep_issue.rs:483](../../../../crates/roym_transaction/src/app/eep_issue.rs#L483)).
 
@@ -807,15 +875,23 @@ answers the outcome. `return_facts_for(row, commitment)` sits beside
 `issued_cause` becomes `deal_cause(payload) -> Option<(kind, agreement,
 commitment)>` for `issued`, `returned` and `reinstated`. For the two new
 causes the commitment must be an `eep-return`, the signer its receiver, and
-the facts come from `return_facts_for`. The holder (the giver) calls
-`receive`; the writer applies `eep-version` with the checked outcome. Every
+the facts come from `return_facts_for`. Because the holder of an `eep-return`
+is the commitment's giver while the holder of an `eep-issue` is the other
+party, replace or parameterize `owner_is_holder` ([eep_issue.rs:509](../../../../crates/roym_transaction/src/app/eep_issue.rs#L509))
+by cause/kind so an issuer filing its own `returned`/`reinstated` card never
+calls `receive`. The holder calls `receive`; the writer applies `eep-version`
+with the checked outcome (which is a no-op when the commitment is already
+final, keeping the version as evidence). `write_outcome`
+([eep_issue.rs:230](../../../../crates/roym_transaction/src/app/eep_issue.rs#L230))
+takes the `LedgerKind` and row id (`eep-sent:` vs `eep-resolved:`). Every
 deferral uses `receipts::defer_or_refuse` (as E3b's R30 fix).
 
 **Receive above version 1** (point 2.2-5): `obligation.receive` reuses the
 chain part of `accept_delivery`
 ([receive.rs:164](../../../../crates/roym_obligation/src/app/receive.rs#L164))
 for `version > 1`: the prior held row must exist and match `prior`, and
-`check_chain_step` must pass. Then `store_held_and_ack` as today (the holder
+`check_chain_step` must pass (answering `EepError::ChainBroken` →
+`eep-terms-mismatch`). Then `store_held_and_ack` as today (the holder
 acknowledges a closing version too: it is the holder's evidence that it saw
 it).
 
@@ -831,7 +907,11 @@ it).
   the agreement is held, the commitment is an `eep-return`, the state is one
   of the four. `sections.rs` is 782 lines, so E4a moves
   `validate_eep_issue_entry` (line 577) and the new arm into a new
-  `backup/eep.rs`, and `sections.rs` shrinks. The `eep` cards of v+1 are in
+  `backup/eep.rs`, and `sections.rs` shrinks. Also update
+  `validate_failure_entry` ([backup/failure.rs:129 to 135](../../../../crates/roym_transaction/src/app/backup/failure.rs#L129))
+  to call the shared `failure_rule` helper (D-E4a-6) so an `eep-claimed`
+  failure signed by the `eep-return` commitment's receiver imports cleanly and
+  a wrong signer or wrong reason is refused. The `eep` cards of v+1 are in
   `eep_history`, which the import already checks
   (`backup/cards.rs`, E3b R16).
 - **`obligation`.** The claim rows are in the `eeps` section: no change
@@ -845,6 +925,12 @@ it).
 
 ### D-E4a-12. The Hub (part 2)
 
+- **Views (`eep.list` and `eep.get`).** In
+  [views.rs](../../../../crates/roym_obligation/src/app/views.rs), set
+  `record_id` on `EepListItem` and `EepVersionView` to the envelope's
+  `rec_…` record id (`Envelope::record_id()`), instead of the data-layer row
+  key (`ver:…` or `held:…`), so the quote form gets the `eep_record` that
+  `held-check` and `claim` check.
 - **Quote form** ([quote_form/rows.ts](../../../../crates/roym_web/ui/src/quote_form/rows.ts),
   [screens/quote_terms.ts](../../../../crates/roym_web/ui/src/screens/quote_terms.ts)):
   kind option `eep-return` ("EEP back") beside `eep`, shown only when the
@@ -852,15 +938,31 @@ it).
   `eep.list` once when it opens (one call, the wallet's). A select lists each
   EEP as face value and expiry. The row's value is the face value, read-only.
   `quote_terms.ts` builds `{ resource_kind: "eep", kind: "eep-return", eep:
-  { eep_id, version, eep_record, face_value_minor } }`. The change suggestion
-  of Q3 lives in [form.ts](../../../../crates/roym_web/ui/src/quote_form/form.ts)
+  { eep_id, version, eep_record: item.record_id, face_value_minor } }`. The
+  change suggestion of Q3 lives in
+  [form.ts](../../../../crates/roym_web/ui/src/quote_form/form.ts)
   beside `addEepRow` (line 392).
 - **Quote card** ([cards/templates/quote.ts:247](../../../../crates/roym_web/ui/src/cards/templates/quote.ts#L247)):
   an `eep-return` line says "gives back an EEP of ₹200 (version 1)".
+- **Agreement panel and close list**
+  ([deals/agreement_panel.ts:103](../../../../crates/roym_web/ui/src/deals/agreement_panel.ts#L103),
+  [deals/close_list.ts:40](../../../../crates/roym_web/ui/src/deals/close_list.ts#L40)):
+  add `issued`, `closed` and `reinstated` to the final-state lists in both
+  files, and skip commitments of kind `eep-issue` and `eep-return` in
+  `closeList` and in `agreement_panel.ts`'s action buttons (EEP commitments
+  settle through `obligation`, never `fulfilment.sign` or `agreement.close`).
 - **Errors** ([dom.ts:35](../../../../crates/roym_web/ui/src/dom.ts#L35)
-  `EEP_REFUSALS`): `eep-not-held`, `eep-return-to-counterparty`.
-  `reserve-failed` with a claim code: the accept error shows the code's
-  sentence. **Not-formed reasons**
+  `EEP_REFUSALS`): `eep-not-held`, `eep-return-to-counterparty`. For
+  `reserve-failed` (returned by `agreement.accept` with the claim code in
+  `err.data.reason`,
+  [agreement_ops.rs:292](../../../../crates/roym_transaction/src/app/agreement_ops.rs#L292)),
+  `rpcErrorText` reads `err.data?.reason` when `err.code === -32602` and
+  `err.message === "reserve-failed"` and looks it up in `EEP_REFUSALS`
+  (reusing the same message ids as `CONFLICT_SENTENCES` below for the claim
+  codes). **Commitment failure card**
+  ([cards/templates/commitment_failure.ts:21](../../../../crates/roym_web/ui/src/cards/templates/commitment_failure.ts#L21)
+  `REASON_SENTENCES`): add `eep-claimed` (`commitment-failure-eep-claimed`).
+  **Not-formed reasons**
   ([agreement_progress.ts](../../../../crates/roym_web/ui/src/cards/templates/agreement_progress.ts)
   `CONFLICT_SENTENCES`): `eep-claimed`, `eep-expired`, `eep-closed`,
   `version-superseded`, `eep-terms-mismatch`, `not-holder`, `eep-unknown`.
@@ -882,8 +984,11 @@ continues after "Bob's wallet shows the EEP he holds" (line 146):
    EEP; her lesson line is ₹200; send.
 3. Bob's screen: the quote shows "gives back an EEP"; Bob accepts.
 4. Both screens: close the deal with the existing helper `closeEverything`
-   ([steps.ts](../../../../crates/substrate/tests/e2e/demo/steps.ts), used by
-   story 50): Alice signs her giver half, Bob signs his receiver half.
+   ([hub-helpers.ts:631](../../../../crates/substrate/tests/e2e/hub-helpers.ts#L631),
+   used by story 50): Alice calls it with `'giver'` and Bob calls it with
+   `'receiver'`. This works because `close_ops` skips the EEP kinds
+   ([close_ops.rs:191](../../../../crates/roym_transaction/src/app/close_ops.rs#L191)),
+   so the close list holds only the lesson.
 5. Both conversations show the `eep` card "returned"; both wallets show the
    EEP closed.
 
@@ -896,48 +1001,60 @@ Each step builds, and its tests pass, before the next starts. Run
 
 ### Part 1 (the claim)
 
-**S1. `roym_core`: failure reason, validator, track end, cancel rule.**
+**S1. `roym_core` and track-end callers: failure reason, validator, track end, cancel rule.**
 `FailureReason::EepClaimed`; the validator accepts `eep-return`
 (D-E4a-7); `commitment_track_end` and the two constants (D-E4a-8), used by
-`apply_tick`; `counterparty_closes_at_once` (D-E4a-9);
-`eep::CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS`; the new method types (D-E4a-3).
-Tests: T1 to T4.
+`apply_tick` in `roym_core` and by both `transaction` callers
+(`progress_ops::tick_agreement_at` and `AgreementView::from`'s `track_ends`);
+`counterparty_closes_at_once` (D-E4a-9);
+`eep::CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS`; `ReleaseWhy` and the new method
+types (D-E4a-2, D-E4a-3). Tests: T1 to T4.
 
 **S2. `obligation`: claim rounds and `held-check`.** `claim.rs`, the rows,
-the five-step checks, confirm, release; `held-check`; the api rows; the
-drive's safety net. Tests: T5 to T9.
+the repeat-then-new checks, confirm, release; `held-check` (including
+`issuer_did`); the api rows; update `method_contract` (`contract.rs`,
+`table.len()` 17 → 21, add the four new unrouted methods) and `router.rs`
+(`obligation_local_methods_are_not_routable_and_person_methods_are`); the
+drive's safety net. Tests: T5 to T10.
 
 **S3. `transaction`: `HoldDeal`, `ReleaseWhy`, `hold_owner`.** The
-mechanical trait change (D-E4a-2) with no behaviour change; then
-`hold_owner`/`reserved_by` and the EEP branch in `hooks/claim.rs`
-(D-E4a-1). Every existing hook test passes unchanged in meaning. Tests: T10,
-T11.
+mechanical trait change (D-E4a-2, using `roym_core`'s `ReleaseWhy`) with no
+behaviour change; then `hold_owner`/`reserved_by` and the EEP branch in
+`hooks/claim.rs` (D-E4a-1, reading refusals from `error.message`). Every
+existing hook test passes unchanged in meaning. Tests: T11.
 
 **S4. `transaction`: gates and their order.** `require_eep_gates`; the move
 in `accept_at`; the `quote.set` call (D-E4a-5). Tests: T12, T13.
 
-**S5. `transaction`: confirm, failure, expiry release, cancel.** D-E4a-4,
-D-E4a-6, D-E4a-9; the tick and `track_ends` callers of D-E4a-8. Tests: T14
-to T18.
+**S5. `transaction`: confirm, failure, expiry release, cancel.** D-E4a-4
+(including deleting `released:` on confirm), D-E4a-6 (including the shared
+`failure_rule` helper), D-E4a-9. Tests: T14 to T18.
 
 **S6. Part 1 checkpoint.** Deviations (section 2.3) written as they
 happen; OB-20 (service part), OB-39, OB-41 (service), OB-46, OB-52, OB-62 and
 OB-11 (claim part) get their Test cells. Run `cargo nextest run -p
-syneroym-roym-core -p syneroym-roym-obligation -p syneroym-roym-transaction`,
-clippy with `-D warnings`, and `mise run build:roym` plus the parity suite.
-Part 2 starts only when these pass. No full `mise run verify` here: it runs
-once at the end (S12).
+syneroym-roym-core -p syneroym-roym-obligation -p syneroym-roym-transaction`
+and `-p syneroym-roym-web --test method_contract`, clippy with `-D warnings`,
+and `mise run build:roym` plus the parity suite. Push the part 1 commits and
+say so in `status.md` before starting S7, so a reviewer can review part 1
+first. No full `mise run verify` here: it runs once at the end (S12).
 
 ### Part 2 (resolving a return)
 
 **S7. `roym_core`: `resolve` and `check_return_version`.** D-E4a-10, core
 part. Tests: T19 (the OB-21 table), T20.
 
-**S8. `obligation`: `resolve-return` and receive above version 1.** Tests:
-T21 to T23.
+**S8. `obligation`: `resolve-return`, receive above version 1, and `views.rs` `record_id`.**
+D-E4a-10 (`resolve-return`, `receive` above version 1); D-E4a-12 (`views.rs`
+`record_id` = `Envelope::record_id()` for `eep.list` and `eep.get`); update
+`method_contract` (`contract.rs`, `table.len()` 21 → 22, add
+`obligation.resolve-return`), `router.rs`, and the parity tests that read
+`eep.list` (`dual_build_parity/obligation.rs:66`). Run `-p syneroym-roym-web
+--test method_contract`. Tests: T21 to T23.
 
 **S9. `transaction`: the resolve pass, the filing arm, the ledger row, the
-backup arm.** D-E4a-10, D-E4a-11. Tests: T24 to T29.
+backup arm.** D-E4a-10, D-E4a-11 (including `backup/failure.rs`). Tests: T24
+to T29.
 
 **S10. Two-node and parity.** `roym_eep_return_e2e.rs` and
 `dual_build_parity/eep_return.rs`. Tests: T30 to T34.
@@ -946,8 +1063,11 @@ backup arm.** D-E4a-10, D-E4a-11. Tests: T24 to T29.
 
 **S12. Demo, docs, close.** D-E4a-13; the remaining Test cells (OB-11
 resolve part, OB-20 two-node, OB-21, OB-22, OB-24, OB-40, OB-41 race, OB-45,
-VX-17, VX-20); the E4a Tasks box in the obligations doc; the living docs
-(section 9); sizes; `mise run verify`; `mise run demo`.
+VX-17, VX-20); the E4a Tasks box in the obligations doc; confirm
+`80-roym-eeps.spec.ts` is listed in the obligations doc's `demo:` list; the
+living docs (section 9); sizes; run `cargo xtask check-duplication`,
+`check-lint-suppressions` and `check-file-lengths` and lower any baseline in
+`xtask/` if a gate reports an improvement; `mise run verify`; `mise run demo`.
 
 ## 7. Tests and checks
 
@@ -959,39 +1079,39 @@ VX-17, VX-20); the E4a Tasks box in the obligations doc; the living docs
 | T2 | `commitment_track_end`: an `eep-return` after a windowed fulfilment, after none, two returns in a set-off | `crates/roym_core/src/deal/transition/tests/track_end.rs` (new) | OB-40 |
 | T3 | `apply_tick` leaves an `eep-return` `promised` before its own track end | `crates/roym_core/src/progress/tests.rs` | OB-21 |
 | T4 | `counterparty_closes_at_once`: one-way set-off, two-way set-off, a non-empty G, issuer is the writer | `crates/roym_core/src/deal/tests.rs` | OB-41 |
-| T5 | `claim` refusals in order: unknown, superseded, closed, not-holder, terms-mismatch, expired, claimed | `crates/roym_obligation/src/app/claim/tests.rs` (new) | OB-11, OB-20 |
-| T6 | repeat claim answers the same round; release then claim takes round 2; another agreement took it → `eep-claimed` | same | OB-20 |
+| T5 | new `claim` refusals in order: unknown, superseded, closed, not-holder, terms-mismatch, expired, claimed | `crates/roym_obligation/src/app/claim/tests.rs` (new) | OB-11, OB-20 |
+| T6 | repeat claim answers the same round (also after the EEP expired); freed round repeated after expiry → `eep-expired`; release then claim takes round 2; another agreement took it → `eep-claimed` | same | OB-11, OB-20 |
 | T7 | `claim-confirm` on a freed round takes a new round or answers `eep-claimed` | same | OB-39 |
 | T8 | `claim-release` never frees another key's round, nor after v+1 | same | OB-52 |
 | T9 | drive frees an unconfirmed claim only after quote expiry + 30 days; never a confirmed one | `crates/roym_obligation/src/app/drive/tests.rs` | OB-62 |
-| T10 | `held-check`: held live, older version, closed, expired, other record | `crates/roym_obligation/src/app/receive/tests.rs` | OB-46 |
-| T11 | the writer-issuer's decision claims, confirms and countersigns; a second agreement for the same version ends `not-formed` with `eep-claimed` | `crates/roym_transaction/src/app/tests/eep/claim.rs` (new) with the E3b `FakeObligation` grown | OB-20 |
+| T10 | `held-check`: held live, older version, closed, expired, other record, other issuer (`eep-terms-mismatch`) | `crates/roym_obligation/src/app/receive/tests.rs` | OB-46 |
+| T11 | the writer-issuer's decision claims, confirms and countersigns; a second agreement for the same version ends `not-formed` with `eep-claimed`; `-32602` with code in `error.message` (no `data.code`) maps to `Refused`, not a fault | `crates/roym_transaction/src/app/tests/eep/claim.rs` (new) with the E3b `FakeObligation` grown | OB-20 |
 | T12 | a refused confirm of another hold ends `not-formed` and releases the confirmed claim with `deal-ended`; the version can be claimed again | same | OB-52 |
 | T13 | `agreement.accept` by a holder of no live version → `eep-not-held`, nothing reserved; `quote.set` the same | same | OB-46 |
 | T14 | the counterparty issuer's accept claims; `reserve-failed` with `eep-claimed` when taken | same | OB-20 |
 | T15 | the counterparty's late countersign after the quote expiry: confirm holds; with a second claim in between: one failure `eep-claimed` is signed and sent | `crates/roym_transaction/src/app/tests/eep/claim.rs` | OB-39, OB-62 |
-| T16 | `release_after_quote_expiry`: seats at the expiry, the claim only after + 30 days; `not-formed` releases at once | same | OB-62 |
+| T16 | `release_after_quote_expiry`: seats at the expiry, the claim only after + 30 days (including an agreement with both a seat and an `eep-return` claim); late confirm after expiry+30d release deletes `released:` so a later cancel releases the new round; `not-formed` releases at once | same | OB-62 |
 | T17 | the writer files an `eep-return` failure only from its receiver with `eep-claimed`; refuses a giver-signed one and a wrong reason; a seat failure with `eep-claimed` is refused | `crates/roym_transaction/src/app/tests/commitment_failure_writer.rs` | OB-39, AG-16 |
 | T18 | `agreement.cancel`: the three cases of OB-41 | `crates/roym_transaction/src/app/tests/cancel.rs` | OB-41 |
 | T19 | `resolve` over every combination of states of up to three issuer-given commitments (fulfilment, currency, eep-issue), with and without `last_resort` | `crates/roym_core/src/eep/resolve/tests.rs` (new) | OB-21 |
 | T20 | `check_return_version`: close, reinstate, wrong prior, wrong issuer, wrong cause, status/cause mismatch | `crates/roym_core/src/eep/tests.rs` or a new `eep/tests/return_version.rs` | OB-21 |
-| T21 | `resolve-return`: needs a confirmed round; signs once; repeat answers the stored version; the other cause → `version-superseded`; reinstated expiry = max(original, now + 30 days) | `crates/roym_obligation/src/app/resolve/tests.rs` (new) | OB-21 |
+| T21 | `resolve-return`: needs a confirmed round; signs once; repeat answers the stored version; the other cause → `version-superseded`; close and reinstate after original expiry (and at the 60s signer offset) both use `max(original, now + 30 days)` and verify; `views::list` / `views::get` return `rec_…` `record_id` (`views/tests.rs` and `dual_build_parity/obligation.rs`) | `crates/roym_obligation/src/app/resolve/tests.rs` (new), `views/tests.rs` | OB-11, OB-21 |
 | T22 | `resolve-return` with a found card stores it and signs nothing | same | OB-22 |
-| T23 | `receive` of v+1 needs the held prior; a broken chain is refused | `crates/roym_obligation/src/app/receive/tests.rs` | OB-43 |
-| T24 | the pass closes after the fulfilment is final; reinstates when it ended unconfirmed and unclaimed; sends one card; moves the commitment; writes the ledger row last | `crates/roym_transaction/src/app/tests/eep/resolve.rs` (new) | OB-21 |
+| T23 | `receive` of v+1 needs the held prior; v+1 with no held prior or a broken chain answers `eep-terms-mismatch` and stores nothing | `crates/roym_obligation/src/app/receive/tests.rs` | OB-43 |
+| T24 | the pass closes after the fulfilment is final (and after the EEP expired, with a controllable clock); reinstates when it ended unconfirmed and unclaimed; still resolves and writes `eep-resolved: ended` only after v+1 when the `eep-return` is already `ended-unconfirmed` (both counterparty-issuer and writer-issuer); sends one card; moves the commitment; writes the ledger row last | `crates/roym_transaction/src/app/tests/eep/resolve.rs` (new) | OB-11, OB-21 |
 | T25 | the issuer counterparty resolves by its own tick at track end + 7 days when the writer stops | same | OB-40 |
 | T26 | after a restore, the pass takes its own card and signs nothing | same | OB-22 |
-| T27 | the filing arm: a closing card from the receiver moves the writer's commitment; a card signed by the giver is refused; an unknown agreement is deferred and then refused | `crates/roym_transaction/src/app/tests/eep/filing.rs` | OB-21 |
+| T27 | the filing arm: a closing card from the receiver moves the writer's commitment (and still calls `receive` when the commitment is already `ended-unconfirmed`); when the owner is the issuer and the card is its own, it does not call `receive`; a card signed by the giver is refused; an unknown agreement is deferred and then refused | `crates/roym_transaction/src/app/tests/eep/filing.rs` | OB-21 |
 | T28 | partial redemption: the change EEP is issued and the return closed | `crates/roym_transaction/src/app/tests/eep/resolve.rs` | OB-45 |
-| T29 | backup: an `eep-resolved:` row imports; a bad one is refused | `crates/roym_transaction/src/app/tests/eep/resolve.rs` (as E3b tests `eep-sent:` in `tests/eep/filing.rs`) | — |
+| T29 | backup: an `eep-resolved:` row imports and a bad one is refused; an `eep-claimed` `failure:` row signed by the receiver imports, while a giver-signed or wrong-reason (`reservation-lost`) row is refused | `crates/roym_transaction/src/app/tests/eep/resolve.rs` (as E3b tests `eep-sent:` in `tests/eep/filing.rs`) | — |
 | T30 | two nodes: redeem, close the fulfilment, the EEP is closed on both | `crates/substrate/tests/roym_eep_return_e2e.rs` (new) | OB-21, VX-17 |
 | T31 | two nodes: one-way and two-way set-off close at formation | same | OB-24, VX-20 |
 | T32 | two nodes: two agreements race for one version; one forms | same | OB-20 |
 | T33 | two nodes: one-way set-off and a cancel race; the cancel is refused | same | OB-41 |
 | T34 | parity: claim, resolve and the filing arm in both builds | `crates/roym_web/tests/dual_build_parity/eep_return.rs` (new) | — |
-| T35 | quote form: the "EEP back" option shows only with a list; builds the right commitment both ways | `crates/roym_web/ui/src/quote_form/quote_form.test.ts` | OB-24 |
+| T35 | quote form: the "EEP back" option shows only with a list; builds the right commitment both ways (using `rec_…` `record_id`) | `crates/roym_web/ui/src/quote_form/quote_form.test.ts` | OB-24 |
 | T36 | the change suggestion appears when goods are less than the face value, and adds an `eep-issue` row | same | OB-45 |
-| T37 | wallet cause line; quote card line; refusal and not-formed sentences | the wallet, quote and dom tests | — |
+| T37 | wallet cause line; quote card line; refusal, `reserve-failed` `data.reason` and not-formed sentences; `commitment-failure-eep-claimed`; `close_list` and `agreement_panel` final EEP states and skipped EEP kinds | the wallet, quote, close_list, agreement_panel and dom tests | — |
 | T38 | Hindi screens and catalog tests | `i18n/hindi-screens.test.ts`, `catalog.test.ts` | — |
 
 ### 7.2 Checks
@@ -1000,6 +1120,9 @@ VX-17, VX-20); the E4a Tasks box in the obligations doc; the living docs
   of the PR (S12).
 - `cargo dupes report` filtered to the changed files; reuse the issue pass
   helpers rather than copy them.
+- `cargo xtask check-duplication`, `cargo xtask check-lint-suppressions` and
+  `cargo xtask check-file-lengths`; lower any baseline in `xtask/` if a gate
+  reports an improvement.
 - `mise run build:roym` before any parity run.
 - Component sizes (section 7.4) recorded in status.md, before and after.
 - `mise run demo` for story 80 (part 2).
@@ -1064,6 +1187,17 @@ Rows to add to [deferred-backlog.md](../../deferred-backlog.md):
 - Import checks of `obligation` claim rows (point 2.2-10) — target TBD.
 - A filed but not yet received version can lose to the tick (point 2.2-11) —
   accepted by the obligations doc; target TBD, only if seen.
+- A holder that restored from an old backup and lacks version v gets a v+1
+  card that `receive` refuses (`eep-terms-mismatch`), leaving its wallet
+  showing v as live until catch-up — target E4b.
+- A re-claim after a restore past the EEP's expiry is refused (`eep-expired`),
+  while the claim row comes back with the `obligation` bundle — target TBD.
+- The issuer-writer does not check at `quote.set` that the counterparty holds
+  the version it quotes for; the deal fails at the decision with
+  `eep-claimed` or `not-holder` — target TBD.
+- `receive` of v+1 compares only the `held:<eep_id>:<version>` key, so a
+  different v+1 for the same version (a fork) is answered as a repeat — target
+  E4b (with forks).
 
 ## 9. Living docs and the change docs at close-out
 
