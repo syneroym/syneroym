@@ -5,8 +5,7 @@ use syneroym_app_host::types::revocations::{
     AnchorRevocations as WitAnchor, RevocationReason, RevokedKey,
 };
 use syneroym_roym_core::{
-    clock,
-    eep,
+    clock, eep,
     method::obligation::{HeldCheckInput, ReceiveInput},
     record::Envelope,
     testing::TestHost,
@@ -250,7 +249,9 @@ async fn held_check_verifies_latest_live_version_record_and_issuer() {
 
     // Expired -> eep-not-held.
     assert_eq!(
-        error_code(&receive::held_check_at(&bob.host, good.clone(), now + LIFE + 10).await.unwrap_err()),
+        error_code(
+            &receive::held_check_at(&bob.host, good.clone(), now + LIFE + 10).await.unwrap_err()
+        ),
         "eep-not-held"
     );
 
@@ -282,7 +283,7 @@ async fn held_check_verifies_latest_live_version_record_and_issuer() {
             envelope: card,
             eep_id: payload.eep_id,
             version: 2,
-            issuer_did: alice.master_did,
+            issuer_did: alice.master_did.clone(),
             issuer_address: alice.address(),
             status: "closed".to_string(),
             expires_at_secs: now + LIFE,

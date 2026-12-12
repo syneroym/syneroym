@@ -20,7 +20,7 @@ use syneroym_roym_core::{
     testing::TestHost,
 };
 
-use crate::app::store::{EEPS, HELD, VersionRow};
+use crate::app::store::{AckRow, EEPS, HELD, VersionRow};
 
 pub(crate) const AGREEMENT: &str = "rec_agreement_1";
 pub(crate) const COMMITMENT: &str = "c1";
@@ -231,4 +231,14 @@ pub(crate) fn error_code(resp: &Response) -> String {
 /// The row ids a held version makes, as a set.
 pub(crate) fn held_ids(host: &TestHost) -> Vec<String> {
     stored_ids(host, HELD)
+}
+
+/// The `state` of the latest stored `ack:` row, if any.
+pub(crate) fn last_ack_state(host: &TestHost) -> Option<String> {
+    host.stored_rows(HELD)
+        .into_iter()
+        .filter(|(id, _)| id.starts_with("ack:"))
+        .filter_map(|(_, payload)| serde_json::from_slice::<AckRow>(&payload).ok())
+        .map(|row| row.state)
+        .next_back()
 }

@@ -277,3 +277,6 @@ async fn accept_delivery<H: AppHost>(host: &H, text: &str, now: u64) -> Result<(
         .map(|_| ())
         .map_err(|resp| DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default()))
 }
+
+#[cfg(test)]
+mod tests;
