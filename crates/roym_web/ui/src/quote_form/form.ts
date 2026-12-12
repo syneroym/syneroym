@@ -453,6 +453,7 @@ function setupTotalsController(
   };
 
   const onRowChange = () => {
+    for (const h of rowHandles) h.refreshEepReturns();
     syncAmountToService();
     updateTotals();
   };
@@ -678,6 +679,8 @@ interface EepListItemLike {
   version: number;
   record_id: string;
   state: string;
+  issuer_did: string;
+  holder_did: string;
   currency: string;
   face_value_minor: number;
   expires_at_secs: number;
@@ -686,7 +689,12 @@ interface EepListItemLike {
 /// Loads the wallet once and offers each live EEP on the matching giver's
 /// "EEP back" line: the ones this node issued to the counterparty, and the
 /// ones it holds from the other person.
-async function loadEepReturns(rowHandles: RowHandles[], eepReturns: EepReturnOption[]) {
+async function loadEepReturns(
+  rowHandles: RowHandles[],
+  eepReturns: EepReturnOption[],
+  peerDid?: string,
+) {
+  if (!peerDid) return;
   try {
     const list = await call<{ issued?: EepListItemLike[]; held?: EepListItemLike[] }>("eep.list", {});
     const toOption = (
@@ -701,16 +709,21 @@ async function loadEepReturns(rowHandles: RowHandles[], eepReturns: EepReturnOpt
         face_value_minor: item.face_value_minor,
         expires_at_secs: item.expires_at_secs,
         giver,
+        currency: item.currency.toUpperCase(),
         label: `${item.currency} ${minorToDecimal(item.face_value_minor, exp)} · ${new Date(
           item.expires_at_secs * 1000,
         ).toLocaleDateString()}`,
       };
     };
     for (const item of list.issued ?? []) {
-      if (item.state === "live") eepReturns.push(toOption(item, "counterparty"));
+      if (item.state === "live" && item.holder_did === peerDid) {
+        eepReturns.push(toOption(item, "counterparty"));
+      }
     }
     for (const item of list.held ?? []) {
-      if (item.state === "live") eepReturns.push(toOption(item, "quote-author"));
+      if (item.state === "live" && item.issuer_did === peerDid) {
+        eepReturns.push(toOption(item, "quote-author"));
+      }
     }
     for (const handle of rowHandles) handle.setEepReturns([...eepReturns]);
   } catch {
@@ -720,11 +733,18 @@ async function loadEepReturns(rowHandles: RowHandles[], eepReturns: EepReturnOpt
 
 export function openQuoteForm(
   anchor: HTMLElement,
-  reqCard: { record_id?: string; card_type?: string; data?: Record<string, unknown> },
+  reqCard: {
+    record_id?: string;
+    card_type?: string;
+    direction?: string;
+    issuer?: string;
+    data?: Record<string, unknown>;
+  },
   convId: string,
   refresh: () => Promise<void>,
   preFill?: { terms?: Record<string, unknown> },
   myDid?: string,
+  peerDid?: string,
 ): Promise<void> {
   const existing = anchor.querySelector(".quote-form");
   if (existing) {
@@ -774,7 +794,14 @@ export function openQuoteForm(
     preFill,
     initialValues,
   );
-  void loadEepReturns(rowHandles, eepReturns);
+  const otherDid =
+    peerDid ||
+    (reqCard.card_type === "quote"
+      ? (reqCard.data?.counterparty_did as string | undefined)
+      : reqCard.direction === "incoming"
+        ? reqCard.issuer
+        : undefined);
+  void loadEepReturns(rowHandles, eepReturns, otherDid);
 
   const { moreTerms, cancInput, refInput, dispInput, hoursInput } = buildMoreTermsSection(initialValues, quoteLang);
   const { submitBtn, cancelBtn, errP } = buildFormActions(form, reqCard, hoursInput, refresh);

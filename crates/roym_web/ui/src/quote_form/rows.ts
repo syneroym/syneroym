@@ -15,6 +15,7 @@ export interface EepReturnOption {
   /// "quote-author" when this node holds it, "counterparty" when the other
   /// person does.
   giver: "quote-author" | "counterparty";
+  currency: string;
   label: string;
 }
 
@@ -23,6 +24,7 @@ export interface RowHandles {
   read: () => CommitmentRowFields | undefined;
   setDeclaredValue: (val: string) => void;
   setEepReturns: (options: EepReturnOption[]) => void;
+  refreshEepReturns: () => void;
   isFirstAuthorService: boolean;
   isFirstMoney: boolean;
   userModifiedValue: boolean;
@@ -276,8 +278,12 @@ function readRowData(
 
   if (kind === "eep-return") {
     const selected = eepReturnSelect.selectedOptions[0]?.value;
+    const currency = getCurrency().trim().toUpperCase();
     const option = eepOptions().find(
-      (o) => `${o.eep_id}:${o.version}:${o.eep_record}` === selected && o.giver === giver,
+      (o) =>
+        `${o.eep_id}:${o.version}:${o.eep_record}` === selected &&
+        o.giver === giver &&
+        o.currency.toUpperCase() === currency,
     );
     if (option) {
       res.eepReturn = {
@@ -589,9 +595,12 @@ export function createCommitmentRow(
 
   const selectedEepReturn = () => {
     const value = eepReturnSelect.selectedOptions[0]?.value;
+    const currency = getCurrency().trim().toUpperCase();
     return eepOptions.find(
       (o) =>
-        `${o.eep_id}:${o.version}:${o.eep_record}` === value && o.giver === giverSelect.value,
+        `${o.eep_id}:${o.version}:${o.eep_record}` === value &&
+        o.giver === giverSelect.value &&
+        o.currency.toUpperCase() === currency,
     );
   };
 
@@ -606,7 +615,10 @@ export function createCommitmentRow(
 
   const fillEepReturnOptions = () => {
     const previous = eepReturnSelect.value;
-    const forGiver = eepOptions.filter((o) => o.giver === giverSelect.value);
+    const currency = getCurrency().trim().toUpperCase();
+    const forGiver = eepOptions.filter(
+      (o) => o.giver === giverSelect.value && o.currency.toUpperCase() === currency,
+    );
     eepReturnSelect.replaceChildren();
     for (const option of forGiver) {
       const el = document.createElement("option");
@@ -705,6 +717,10 @@ export function createCommitmentRow(
     },
     setEepReturns: (options: EepReturnOption[]) => {
       eepOptions = options;
+      fillEepReturnOptions();
+      updateVisibility();
+    },
+    refreshEepReturns: () => {
       fillEepReturnOptions();
       updateVisibility();
     },

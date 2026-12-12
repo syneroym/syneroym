@@ -543,6 +543,7 @@ async function renderThread(
           newestAgreementCardMap,
           forwardContacts,
           recordForwardStatus,
+          conv.peer_person_did,
         ),
       );
     }
@@ -709,6 +710,7 @@ function renderCardMessage(
   refresh: () => Promise<void>,
   newestAgreementCardMap?: Map<string, string>,
   recordForwardStatus?: HTMLElement,
+  peerDid?: string,
 ): void {
   const cardRow = cardMap.get(m.id);
   if (isSkippedRepeatCard(cardRow, newestAgreementCardMap)) {
@@ -763,7 +765,7 @@ function renderCardMessage(
   }
 
   // Render contextual card action buttons
-  renderCardActions(wrap, cardRow, convId, myDid, refresh, newestQuoteMap);
+  renderCardActions(wrap, cardRow, convId, myDid, refresh, newestQuoteMap, peerDid);
 
   // Render agreement panel below newest card of agreement
   const agrId = cardAgreementId(cardRow);
@@ -848,6 +850,7 @@ export function messageElement(
   newestAgreementCardMap?: Map<string, string>,
   forwardContacts?: Map<string, string>,
   recordForwardStatus?: HTMLElement,
+  peerDid?: string,
 ): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = `message message-${m.direction}`;
@@ -871,6 +874,7 @@ export function messageElement(
       refresh,
       newestAgreementCardMap,
       recordForwardStatus,
+      peerDid,
     );
   } else if (m.content_type === RECORD_FORWARD_CONTENT_TYPE) {
     const body = parseRecordForward(m.body);
@@ -1015,12 +1019,13 @@ function renderEnquiryActions(
   convId: string,
   myDid: string,
   refresh: () => Promise<void>,
+  peerDid?: string,
 ) {
   const notIssuedByMe = card.direction === "incoming" || (myDid && card.issuer !== myDid);
   if (!notIssuedByMe) return;
 
   const quoteBtn = text("button", t("quote-request-button"), "button quote-request-button") as HTMLButtonElement;
-  quoteBtn.onclick = () => openQuoteForm(wrap, card, convId, refresh, undefined, myDid);
+  quoteBtn.onclick = () => openQuoteForm(wrap, card, convId, refresh, undefined, myDid, peerDid);
   wrap.appendChild(quoteBtn);
 
   const data = card.data as Record<string, unknown> | undefined;
@@ -1100,12 +1105,13 @@ function renderAuthorQuoteActions(
   convId: string,
   myDid: string,
   refresh: () => Promise<void>,
+  peerDid?: string,
 ) {
   const actionsDiv = document.createElement("div");
   actionsDiv.className = "quote-actions";
 
   const newVersionBtn = text("button", t("deal-send-new-version"), "button quote-new-version-button") as HTMLButtonElement;
-  newVersionBtn.onclick = () => openQuoteForm(wrap, card, convId, refresh, undefined, myDid);
+  newVersionBtn.onclick = () => openQuoteForm(wrap, card, convId, refresh, undefined, myDid, peerDid);
 
   actionsDiv.appendChild(newVersionBtn);
   wrap.appendChild(actionsDiv);
@@ -1118,6 +1124,7 @@ function renderQuoteActions(
   myDid: string,
   refresh: () => Promise<void>,
   newestQuoteMap?: Map<string, string>,
+  peerDid?: string,
 ) {
   const forMe = !!myDid && card.data?.counterparty_did === myDid;
   const isAuthor = !!myDid && (card.issuer === myDid || card.data?.quote_author_did === myDid);
@@ -1137,7 +1144,7 @@ function renderQuoteActions(
   if (forMe && isNewest && !isEndedOrAgreed) {
     renderCounterpartyQuoteActions(wrap, card, refresh);
   } else if (isAuthor && isNewest && !isEndedOrAgreed) {
-    renderAuthorQuoteActions(wrap, card, convId, myDid, refresh);
+    renderAuthorQuoteActions(wrap, card, convId, myDid, refresh, peerDid);
   }
 }
 
@@ -1148,12 +1155,13 @@ export function renderCardActions(
   myDid: string,
   refresh: () => Promise<void>,
   newestQuoteMap?: Map<string, string>,
+  peerDid?: string,
 ) {
   if (card.card_type === "enquiry" && card.verified) {
-    renderEnquiryActions(wrap, card, convId, myDid, refresh);
+    renderEnquiryActions(wrap, card, convId, myDid, refresh, peerDid);
   }
   if (card.card_type === "quote" && card.verified) {
-    renderQuoteActions(wrap, card, convId, myDid, refresh, newestQuoteMap);
+    renderQuoteActions(wrap, card, convId, myDid, refresh, newestQuoteMap, peerDid);
   }
 }
 

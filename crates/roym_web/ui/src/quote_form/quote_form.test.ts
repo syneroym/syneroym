@@ -464,7 +464,15 @@ describe("quote form with a live EEP wallet", () => {
       }),
     });
     const anchor = document.createElement("div");
-    openQuoteForm(anchor, { record_id: "rec_req" }, "conv1", async () => {});
+    openQuoteForm(
+      anchor,
+      { record_id: "rec_req" },
+      "conv1",
+      async () => {},
+      undefined,
+      "me",
+      "did:key:alice",
+    );
     const form = anchor.querySelector<HTMLElement>(".quote-form")!;
     const rows = form.querySelectorAll<HTMLElement>(".quote-commitment-row");
     const authorRow = rows[0];
@@ -513,7 +521,15 @@ describe("quote form with a live EEP wallet", () => {
       "eep.list": () => ({ issued: [], held: [eepListItem({})] }),
     });
     const anchor = document.createElement("div");
-    openQuoteForm(anchor, { record_id: "rec_req" }, "conv1", async () => {});
+    openQuoteForm(
+      anchor,
+      { record_id: "rec_req" },
+      "conv1",
+      async () => {},
+      undefined,
+      "me",
+      "did:key:alice",
+    );
     const form = anchor.querySelector<HTMLElement>(".quote-form")!;
     const authorRow = form.querySelector<HTMLElement>(".quote-commitment-row")!;
 
@@ -536,5 +552,101 @@ describe("quote form with a live EEP wallet", () => {
     expect(changeKind.value).toBe("eep");
     const changeValue = rows[2].querySelector<HTMLInputElement>(".quote-row-value-input")!;
     expect(changeValue.value).toBe("200.00");
+  });
+
+  it("offers only live EEPs of the conversation peer and the quote currency", async () => {
+    stubRpc({
+      "eep.list": () => ({
+        issued: [
+          eepListItem({
+            eep_id: "eep_i_alice_inr",
+            role: "issuer",
+            issuer_did: "me",
+            holder_did: "did:key:alice",
+            currency: "INR",
+            record_id: "rec_i_a_inr",
+          }),
+          eepListItem({
+            eep_id: "eep_i_carol_inr",
+            role: "issuer",
+            issuer_did: "me",
+            holder_did: "did:key:carol",
+            currency: "INR",
+            record_id: "rec_i_c_inr",
+          }),
+          eepListItem({
+            eep_id: "eep_i_alice_eur",
+            role: "issuer",
+            issuer_did: "me",
+            holder_did: "did:key:alice",
+            currency: "EUR",
+            record_id: "rec_i_a_eur",
+          }),
+        ],
+        held: [
+          eepListItem({
+            eep_id: "eep_h_alice_inr",
+            issuer_did: "did:key:alice",
+            currency: "INR",
+            record_id: "rec_h_a_inr",
+          }),
+          eepListItem({
+            eep_id: "eep_h_carol_inr",
+            issuer_did: "did:key:carol",
+            currency: "INR",
+            record_id: "rec_h_c_inr",
+          }),
+          eepListItem({
+            eep_id: "eep_h_alice_eur",
+            issuer_did: "did:key:alice",
+            currency: "EUR",
+            record_id: "rec_h_a_eur",
+          }),
+        ],
+      }),
+    });
+    const anchor = document.createElement("div");
+    openQuoteForm(
+      anchor,
+      { record_id: "rec_req" },
+      "conv1",
+      async () => {},
+      undefined,
+      "me",
+      "did:key:alice",
+    );
+    const form = anchor.querySelector<HTMLElement>(".quote-form")!;
+    const rows = form.querySelectorAll<HTMLElement>(".quote-commitment-row");
+    const authorRow = rows[0];
+    const cpRow = rows[1];
+
+    await vi.waitFor(() => {
+      expect(authorRow.querySelector('option[value="eep-return"]')).not.toBeNull();
+    });
+
+    const authorOpts = Array.from(
+      authorRow.querySelectorAll<HTMLOptionElement>(".quote-row-eep-return-select option"),
+    ).map((o) => o.value);
+    expect(authorOpts).toEqual(["eep_h_alice_inr:1:rec_h_a_inr"]);
+
+    const cpOpts = Array.from(
+      cpRow.querySelectorAll<HTMLOptionElement>(".quote-row-eep-return-select option"),
+    ).map((o) => o.value);
+    expect(cpOpts).toEqual(["eep_i_alice_inr:1:rec_i_a_inr"]);
+
+    // Changing the quote currency switches the offered EEPs to that currency.
+    const currInput = form.querySelector<HTMLInputElement>(".quote-currency-input")!;
+    currInput.value = "EUR";
+    currInput.dispatchEvent(new Event("input"));
+
+    const authorEurOpts = Array.from(
+      authorRow.querySelectorAll<HTMLOptionElement>(".quote-row-eep-return-select option"),
+    ).map((o) => o.value);
+    expect(authorEurOpts).toEqual(["eep_h_alice_eur:1:rec_h_a_eur"]);
+
+    const cpEurOpts = Array.from(
+      cpRow.querySelectorAll<HTMLOptionElement>(".quote-row-eep-return-select option"),
+    ).map((o) => o.value);
+    expect(cpEurOpts).toEqual(["eep_i_alice_eur:1:rec_i_a_eur"]);
   });
 });
