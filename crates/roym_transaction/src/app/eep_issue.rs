@@ -5,20 +5,19 @@
 //! ledger row `eep-sent:<agreement>:<commitment>` is written last, so a crash
 //! anywhere before it is repaired by the next pass.
 
-use serde_json::{Value, json};
+use serde_json::json;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
-    card,
-    conversation::MessageView,
     deal::{
         Commitment, CommitmentKind, DealTerms,
         transition::{CommitmentState, EepOutcome, is_final},
     },
-    eep::{self, Cause, CommitmentEep, EepError, EepIssueTerms, EepPayload, IssueFacts},
+    eep::{
+        self, Cause, CommitmentEep, EepError, EepIssueTerms, EepPayload, IssueFacts, ReturnFacts,
+    },
     envelope::Response,
     method::{
         SiblingError, call_sibling,
-        conversation::{ChangesInput, ChangesOutput},
         obligation::{
             CanIssueInput, CanIssueOutput, HeldCheckInput, HeldCheckOutput, IssueInput,
             IssueOutput, ReceiveInput, ReceiveOutput,
@@ -32,14 +31,10 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    AGREEMENTS, AgreementRow, CARDS, CardRow, LEDGER, OutgoingCard, get_row,
+    AGREEMENTS, AgreementRow, LEDGER, OutgoingCard, eep_cards, get_row,
     ledger::{LedgerKind, LedgerRow},
     progress_ops, put_row, send_card_and_file,
 };
-
-/// Requests a page of conversation changes; the pass walks pages only when
-/// it must look for a restored card.
-const CHANGES_PAGE: u32 = 200;
 
 /// The ledger row that ends the pass for one commitment. Its `state` is
 /// `sent`, `ended` or `refused`, and it is never deleted.
@@ -84,14 +79,14 @@ impl IssueTarget<'_> {
     }
 }
 
-fn other_role(role: DealRole) -> DealRole {
+pub(crate) fn other_role(role: DealRole) -> DealRole {
     match role {
         DealRole::QuoteAuthor => DealRole::Counterparty,
         DealRole::Counterparty => DealRole::QuoteAuthor,
     }
 }
 
-fn party_did(row: &AgreementRow, role: DealRole) -> String {
+pub(crate) fn party_did(row: &AgreementRow, role: DealRole) -> String {
     match role {
         DealRole::QuoteAuthor => row.quote_author_did.clone(),
         DealRole::Counterparty => row.counterparty_did.clone(),
@@ -235,8 +230,30 @@ pub(crate) async fn write_outcome<H: AppHost>(
     value: &str,
     now: u64,
 ) -> Result<(), String> {
+    write_ledger(
+        host,
+        LedgerKind::EepIssue,
+        &eep_sent_id(agreement, commitment_id),
+        agreement,
+        commitment_id,
+        value,
+        now,
+    )
+    .await
+}
+
+/// Writes the ledger row that ends a pass for one commitment.
+pub(crate) async fn write_ledger<H: AppHost>(
+    host: &H,
+    kind: LedgerKind,
+    id: &str,
+    agreement: &str,
+    commitment_id: &str,
+    value: &str,
+    now: u64,
+) -> Result<(), String> {
     let row = LedgerRow {
-        kind: LedgerKind::EepIssue,
+        kind,
         agreement: agreement.to_string(),
         state: Some(value.to_string()),
         quote_id: None,
@@ -245,7 +262,7 @@ pub(crate) async fn write_outcome<H: AppHost>(
         half: None,
         created_at_secs: now,
     };
-    put_row(host, LEDGER, &eep_sent_id(agreement, commitment_id), &row).await
+    put_row(host, LEDGER, id, &row).await
 }
 
 enum ReceiveFailure {
@@ -262,12 +279,16 @@ async fn obtain_version<H: AppHost>(
     host: &H,
     target: &IssueTarget<'_>,
 ) -> Result<Option<String>, String> {
-    let found_card = find_card_envelope(
+    let found_card = eep_cards::find_card_envelope(
         host,
         &target.agreement.conversation,
-        &target.agreement.quote_record_id,
-        &target.commitment.commitment_id,
-        &target.issuer_did(),
+        eep_cards::CardMatch {
+            agreement: &target.agreement.quote_record_id,
+            commitment_id: &target.commitment.commitment_id,
+            version: 1,
+            issuer_did: &target.issuer_did(),
+            causes: &["issued"],
+        },
     )
     .await?;
     if target.gives() {
@@ -326,7 +347,7 @@ async fn receive_version<H: AppHost>(host: &H, envelope: &str) -> Result<(), Rec
 /// Sends the version as an `eep` card. A repeat of the same record is a
 /// no-op in `conversation.send`, and a send that fails leaves the next pass
 /// to try again.
-async fn send_version_card<H: AppHost>(
+pub(crate) async fn send_version_card<H: AppHost>(
     host: &H,
     row: &AgreementRow,
     envelope: &str,
@@ -357,87 +378,20 @@ pub(crate) fn verify_issue_version(
     Ok(verified)
 }
 
+/// Verifies a close or reinstatement and checks it against the commitment.
+pub(crate) fn verify_return_version(
+    envelope: &str,
+    facts: &ReturnFacts,
+    now: u64,
+) -> Result<(VerifiedRecord, EepOutcome), EepError> {
+    let verified = record::verify_json(envelope, &VerifyOptions::new(now).allowing_expired())
+        .map_err(|e| EepError::Malformed(e.to_string()))?;
+    let outcome = eep::check_return_version(&verified, facts)?;
+    Ok((verified, outcome))
+}
+
 pub(crate) fn record_id_of(envelope: &str) -> Result<String, String> {
     Envelope::from_json(envelope).and_then(|e| e.record_id()).map_err(|e| e.to_string())
-}
-
-/// Looks for a filed `eep` card of this commitment in the conversation, and
-/// answers its envelope. A card row keeps no envelope, so the envelope comes
-/// from the conversation message the row names.
-async fn find_card_envelope<H: AppHost>(
-    host: &H,
-    conversation: &str,
-    agreement: &str,
-    commitment_id: &str,
-    issuer_did: &str,
-) -> Result<Option<String>, String> {
-    let filter = json!({ "conversation": conversation }).to_string();
-    let cards: Vec<CardRow> =
-        paging::query_all(host, CARDS, Some(filter)).await.map_err(|e| format!("cards: {e}"))?;
-    let Some(card) = cards.into_iter().find(|c| {
-        c.card_type == RECORD_EEP
-            && c.verified
-            && card_is_for(&c.data, agreement, commitment_id, issuer_did)
-    }) else {
-        return Ok(None);
-    };
-    if card.message_id.is_empty() {
-        return Ok(None);
-    }
-    find_message_envelope(host, conversation, &card.message_id).await
-}
-
-/// True when the card's payload is version 1 with an `issued` cause that
-/// names this agreement and commitment.
-fn card_is_for(
-    data: &Option<Value>,
-    agreement: &str,
-    commitment_id: &str,
-    issuer_did: &str,
-) -> bool {
-    let Some(payload) = data else { return false };
-    payload.get("version").and_then(Value::as_u64) == Some(1)
-        && payload.get("issuer_did").and_then(Value::as_str) == Some(issuer_did)
-        && payload.pointer("/cause/agreement").and_then(Value::as_str) == Some(agreement)
-        && payload.pointer("/cause/commitment_id").and_then(Value::as_str) == Some(commitment_id)
-}
-
-async fn find_message_envelope<H: AppHost>(
-    host: &H,
-    conversation: &str,
-    message_id: &str,
-) -> Result<Option<String>, String> {
-    let mut after = 0u64;
-    loop {
-        let out = match call_sibling::<_, ChangesInput, ChangesOutput>(
-            host,
-            services::CONVERSATION,
-            "conversation.changes",
-            &ChangesInput {
-                conversation: conversation.to_string(),
-                after_seq: Some(after),
-                limit: Some(CHANGES_PAGE),
-            },
-        )
-        .await
-        {
-            Ok(out) => out,
-            Err(e) => return Err(e.to_string()),
-        };
-        if let Some(found) = out.messages.iter().find(|m| m.id == message_id) {
-            return Ok(envelope_of(found));
-        }
-        if out.messages.len() < CHANGES_PAGE as usize || out.last_seq <= after {
-            return Ok(None);
-        }
-        after = out.last_seq;
-    }
-}
-
-fn envelope_of(message: &MessageView) -> Option<String> {
-    let body = message.body.as_deref()?;
-    let card = card::parse_card(body).ok()?;
-    Some(card.envelope)
 }
 
 fn map_refusal_error(err: SiblingError) -> Response {
@@ -558,22 +512,68 @@ pub(crate) fn issue_facts_for(row: &AgreementRow, commitment: &Commitment) -> Op
     })
 }
 
-/// True when the owner is the card's holder.
-pub(crate) fn owner_is_holder(row: &AgreementRow, commitment: &Commitment, owner: &str) -> bool {
-    party_did(row, other_role(commitment.giver)) == owner
+/// Reads a commitment's `eep-return` terms from a stored agreement. The
+/// prior version is the record id the commitment names, and v+1 is the
+/// version the issuer signs.
+pub(crate) fn return_facts_for(row: &AgreementRow, commitment: &Commitment) -> Option<ReturnFacts> {
+    if commitment.kind != CommitmentKind::EepReturn {
+        return None;
+    }
+    let terms = match eep::parse_commitment_eep(commitment.kind, commitment.eep.as_ref()?) {
+        Ok(CommitmentEep::Return(t)) => t,
+        _ => return None,
+    };
+    Some(ReturnFacts {
+        agreement: row.quote_record_id.clone(),
+        commitment_id: commitment.commitment_id.clone(),
+        eep_id: terms.eep_id,
+        prior: terms.eep_record,
+        version: terms.version.checked_add(1)?,
+        issuer_did: party_did(row, other_role(commitment.giver)),
+        holder_did: party_did(row, commitment.giver),
+    })
+}
+
+/// The three card causes that name a commitment of a formed agreement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DealCause {
+    Issued,
+    Returned,
+    Reinstated,
+}
+
+/// The agreement and commitment a card's cause names.
+pub(crate) fn deal_cause(payload: &EepPayload) -> Option<(DealCause, &str, &str)> {
+    match &payload.cause {
+        Cause::Issued { agreement, commitment_id } => {
+            Some((DealCause::Issued, agreement, commitment_id))
+        }
+        Cause::Returned { agreement, commitment_id } => {
+            Some((DealCause::Returned, agreement, commitment_id))
+        }
+        Cause::Reinstated { agreement, commitment_id } => {
+            Some((DealCause::Reinstated, agreement, commitment_id))
+        }
+        Cause::SplitPart { .. } | Cause::Split { .. } => None,
+    }
+}
+
+/// True when the owner is the card's holder for this cause. An `eep-issue`
+/// holder is the giver's other party; an `eep-return` holder is its giver.
+pub(crate) fn owner_is_holder_for(
+    cause: DealCause,
+    row: &AgreementRow,
+    commitment: &Commitment,
+    owner: &str,
+) -> bool {
+    let holder = match cause {
+        DealCause::Issued => other_role(commitment.giver),
+        DealCause::Returned | DealCause::Reinstated => commitment.giver,
+    };
+    party_did(row, holder) == owner
 }
 
 /// True when the owner is the quote author (the only writer).
 pub(crate) fn owner_is_writer(row: &AgreementRow, owner: &str) -> bool {
     row.quote_author_did == owner
-}
-
-/// The agreement of a card's `issued` cause.
-pub(crate) fn issued_cause(payload: &EepPayload) -> Option<(&str, &str)> {
-    match &payload.cause {
-        Cause::Issued { agreement, commitment_id } => {
-            Some((agreement.as_str(), commitment_id.as_str()))
-        }
-        _ => None,
-    }
 }
