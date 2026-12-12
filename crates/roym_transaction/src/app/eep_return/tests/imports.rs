@@ -1,6 +1,7 @@
 //! The `eep-resolved:` and `eep-claimed` rows at import.
 
 use super::*;
+use crate::app::ledger;
 
 #[test]
 fn an_eep_resolved_row_imports_and_a_bad_one_is_refused() {
@@ -88,7 +89,7 @@ fn a_failure_row_imports_only_from_the_holds_owner_with_the_right_reason() {
     )]);
 
     let good = failure_row(&receiver, &receiver_did, FailureReason::EepClaimed, now);
-    let id = crate::app::ledger::failure_id("rec_agreement_1", "r1");
+    let id = ledger::failure_id("rec_agreement_1", "r1");
     assert!(
         validate_failure_entry(
             &id,

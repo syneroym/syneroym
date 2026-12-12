@@ -18,7 +18,8 @@ use syneroym_roym_core::{
     lang::LangTag,
     method::obligation::{ResolveReturnInput, ReturnOutcome},
     progress::{
-        self, AGREEMENT_PROGRESS_VERSION, AgreementState, FormedAs, RECORD_AGREEMENT_PROGRESS,
+        self, AGREEMENT_PROGRESS_VERSION, AgreementState, CommitmentProgress, FormedAs,
+        RECORD_AGREEMENT_PROGRESS,
     },
     record::{Envelope, RECORD_COMMITMENT_FAILURE, RECORD_EEP, RecordDraft},
     testing::{
@@ -30,7 +31,7 @@ use syneroym_roym_core::{
 use z32;
 
 use crate::app::{
-    AGREEMENT_PROGRESS, AGREEMENTS, AgreementRow, LEDGER, backup,
+    AGREEMENT_PROGRESS, AGREEMENTS, AgreementRow, CardRow, LEDGER, backup,
     backup::failure::validate_failure_entry,
     card,
     decide::{SnapshotRow, snapshot_id},
@@ -134,8 +135,8 @@ fn progress(
     commitment_id: &str,
     state: CommitmentState,
     claimed: Option<bool>,
-) -> syneroym_roym_core::progress::CommitmentProgress {
-    syneroym_roym_core::progress::CommitmentProgress {
+) -> CommitmentProgress {
+    CommitmentProgress {
         commitment_id: commitment_id.to_string(),
         state,
         reason: None,
@@ -148,7 +149,7 @@ fn agreement_row(
     quote_author_did: &str,
     counterparty_did: &str,
     commitments: Vec<Commitment>,
-    progress: Vec<syneroym_roym_core::progress::CommitmentProgress>,
+    progress: Vec<CommitmentProgress>,
     agreed_at: u64,
 ) -> AgreementRow {
     AgreementRow {
@@ -371,7 +372,7 @@ async fn store_own_card(host: &TestHost, envelope: &str, now: u64) {
     let outer = Envelope::from_json(envelope).expect("envelope");
     let payload = eep::parse_payload(&outer.payload).expect("eep payload");
     ensure_collections(host).await.expect("collections");
-    let row = crate::app::CardRow {
+    let row = CardRow {
         message_id: "msg_own_return".to_string(),
         conversation: "conv_1".to_string(),
         direction: Direction::Outgoing,

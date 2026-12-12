@@ -7,8 +7,9 @@ use syneroym_identity::{
 use syneroym_signed_record::{Envelope, RecordDraft};
 
 use super::*;
-use crate::record::{
-    self, RECORD_EEP, RECORD_EEP_ACKNOWLEDGEMENT, RevocationStatus, VerifyOptions,
+use crate::{
+    deal::transition::EepOutcome,
+    record::{self, RECORD_EEP, RECORD_EEP_ACKNOWLEDGEMENT, RevocationStatus, VerifyOptions},
 };
 
 /// A person's master key and the service key its records are signed with.
@@ -555,10 +556,7 @@ fn a_return_version_answers_its_outcome() {
         2,
         prior.expires_at_secs.unwrap(),
     );
-    assert_eq!(
-        check_return_version(&closed, &return_facts(&prior, 2)),
-        Ok(crate::deal::transition::EepOutcome::Closed)
-    );
+    assert_eq!(check_return_version(&closed, &return_facts(&prior, 2)), Ok(EepOutcome::Closed));
 
     let reinstated = return_version(
         &s,
@@ -573,7 +571,7 @@ fn a_return_version_answers_its_outcome() {
     );
     assert_eq!(
         check_return_version(&reinstated, &return_facts(&prior, 2)),
-        Ok(crate::deal::transition::EepOutcome::Reinstated)
+        Ok(EepOutcome::Reinstated)
     );
 }
 

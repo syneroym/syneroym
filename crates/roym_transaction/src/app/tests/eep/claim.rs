@@ -5,15 +5,20 @@ use std::sync::Arc;
 use serde_json::json;
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
-    commitment_failure::FailureReason,
+    commitment_failure::{self, FailureReason},
     deal::{Commitment, CommitmentKind, DealTerms, Details, ExtensionRef, LocalText, ResourceKind},
     eep::CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS,
+    envelope::Response,
     intent::derive_slot_id,
     lang::LangTag,
     method::obligation::ReleaseWhy,
+    paging,
     progress::AgreementState,
     record::{Envelope, RECORD_COMMITMENT_FAILURE, RECORD_QUOTE, RecordDraft},
-    testing::sd::{PlainQuote, conceal_quote},
+    testing::{
+        TestHost,
+        sd::{PlainQuote, conceal_quote},
+    },
     transaction::{
         self, Answers, DealRole, QUOTE_VERSION, ReceiptHalf, TimeWindow, derive_quote_id,
     },
@@ -107,7 +112,7 @@ fn return_terms(giver: DealRole, eep_id: &str, expires_at: u64) -> DealTerms {
 }
 
 async fn setup_writer_decision_deal(
-    host: &syneroym_roym_core::testing::TestHost,
+    host: &TestHost,
     author: &Identity,
     author_did: &str,
     cp: &Identity,
@@ -383,7 +388,7 @@ async fn store_and_accept(
     commitments: Vec<Commitment>,
     expires_at: u64,
     now: u64,
-) -> Result<String, syneroym_roym_core::envelope::Response> {
+) -> Result<String, Response> {
     let (quote, quote_rec_id, quote_env) =
         accept::build_and_sign_quote(author, &f.master_did, commitments, expires_at, now);
     let verdict = transaction::verify_quote(&quote_env, now);
@@ -538,14 +543,10 @@ async fn counterparty_late_countersign_confirms_or_sends_eep_claimed_failure() {
         .await
         .unwrap()
         .expect("failure row stored");
-    let v = syneroym_roym_core::commitment_failure::verify_commitment_failure(
-        &stored.envelope,
-        after_hold + 2,
-    );
+    let v = commitment_failure::verify_commitment_failure(&stored.envelope, after_hold + 2);
     assert!(v.verified);
     assert_eq!(v.payload.unwrap().reason, FailureReason::EepClaimed);
-    let cards: Vec<CardRow> =
-        syneroym_roym_core::paging::query_all(&f2.host, CARDS, None).await.unwrap();
+    let cards: Vec<CardRow> = paging::query_all(&f2.host, CARDS, None).await.unwrap();
     assert_eq!(cards.iter().filter(|c| c.card_type == RECORD_COMMITMENT_FAILURE).count(), 1);
 }
 

@@ -23,8 +23,9 @@ use syneroym_roym_core::{
 
 use super::{FileCardResult, receipts::defer_or_refuse, refuse_card};
 use crate::app::{
-    AGREEMENTS, AgreementRow, CardRow, EEP_HISTORY, cards as app_cards, eep_issue, eep_return,
-    get_row, progress_ops, put_bytes,
+    AGREEMENTS, AgreementRow, CardRow, EEP_HISTORY, cards as app_cards,
+    eep_issue::{self, DealCause},
+    eep_return, get_row, progress_ops, put_bytes,
 };
 
 pub(super) async fn file_eep_card<H: AppHost>(
@@ -123,13 +124,13 @@ pub(super) async fn file_eep_card<H: AppHost>(
 /// The commitment kind and the signer both follow the cause: an `issued`
 /// version comes from the commitment's giver, a return from its receiver.
 fn right_kind_and_signer(
-    cause: eep_issue::DealCause,
+    cause: DealCause,
     agr: &AgreementRow,
     commitment: &Commitment,
     verified: &VerifiedRecord,
 ) -> Result<(), &'static str> {
     match cause {
-        eep_issue::DealCause::Issued => {
+        DealCause::Issued => {
             let Some(facts) = eep_issue::issue_facts_for(agr, commitment) else {
                 return Err("the commitment is not an eep-issue");
             };
@@ -137,7 +138,7 @@ fn right_kind_and_signer(
                 return Err("the card is not signed by the issuer");
             }
         }
-        eep_issue::DealCause::Returned | eep_issue::DealCause::Reinstated => {
+        DealCause::Returned | DealCause::Reinstated => {
             let Some(facts) = eep_issue::return_facts_for(agr, commitment) else {
                 return Err("the commitment is not an eep-return");
             };
@@ -151,16 +152,16 @@ fn right_kind_and_signer(
 
 async fn write_refused<H: AppHost>(
     host: &H,
-    cause: eep_issue::DealCause,
+    cause: DealCause,
     agreement: &str,
     commitment_id: &str,
     now: u64,
 ) -> Result<(), String> {
     match cause {
-        eep_issue::DealCause::Issued => {
+        DealCause::Issued => {
             eep_issue::write_outcome(host, agreement, commitment_id, "refused", now).await
         }
-        eep_issue::DealCause::Returned | eep_issue::DealCause::Reinstated => {
+        DealCause::Returned | DealCause::Reinstated => {
             eep_return::write_outcome(host, agreement, commitment_id, "refused", now).await
         }
     }
@@ -168,15 +169,15 @@ async fn write_refused<H: AppHost>(
 
 async fn apply_version<H: AppHost>(
     host: &H,
-    cause: eep_issue::DealCause,
+    cause: DealCause,
     agr: &AgreementRow,
     commitment: &Commitment,
     verified: &VerifiedRecord,
     now: u64,
 ) {
     match cause {
-        eep_issue::DealCause::Issued => apply_issued(host, agr, commitment, verified, now).await,
-        eep_issue::DealCause::Returned | eep_issue::DealCause::Reinstated => {
+        DealCause::Issued => apply_issued(host, agr, commitment, verified, now).await,
+        DealCause::Returned | DealCause::Reinstated => {
             apply_return(host, agr, commitment, verified, now).await;
         }
     }

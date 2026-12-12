@@ -14,7 +14,10 @@ use syneroym_roym_core::{
         Commitment, CommitmentKind,
         transition::{CommitmentState, EepOutcome, ISSUER_TICK_GRACE_SECS, commitment_track_end},
     },
-    eep::{self, CommitmentEep, EepReturnTerms, resolve::Resolution},
+    eep::{
+        self, CommitmentEep, EepReturnTerms,
+        resolve::{self, Resolution},
+    },
     method::{
         SiblingError, call_sibling,
         obligation::{
@@ -165,7 +168,7 @@ async fn resolve_as_issuer<H: AppHost>(
         return Ok(());
     }
     let (last_resort, signed) = issuer_view(host, target, now).await?;
-    let resolution = eep::resolve::resolve(
+    let resolution = resolve::resolve(
         &target.agreement.terms,
         target.role,
         &target.agreement.commitments,

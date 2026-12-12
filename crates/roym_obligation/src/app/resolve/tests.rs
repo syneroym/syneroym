@@ -8,7 +8,7 @@ use syneroym_roym_core::{
 };
 
 use crate::app::{
-    claim, receive, records, resolve,
+    claim, issue, receive, records, resolve,
     store::{self, EEPS, HELD, HeldRow, VersionRow, held_key, version_key},
     tests::{
         AGREEMENT, COMMITMENT, Person, claim_input_for, error_code, holder_did, issue_input,
@@ -204,7 +204,7 @@ async fn issue_to_commitment(alice: &Person, holder: &str, commitment_id: &str) 
     alice.use_service_id();
     let mut input = issue_input(holder);
     input.commitment_id = commitment_id.to_string();
-    crate::app::issue::issue(&alice.host, input).await.unwrap().envelope
+    issue::issue(&alice.host, input).await.unwrap().envelope
 }
 
 #[tokio::test]

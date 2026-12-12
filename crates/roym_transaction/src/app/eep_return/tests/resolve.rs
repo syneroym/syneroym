@@ -294,7 +294,7 @@ async fn a_counterparty_issuer_resolves_at_its_own_tick() {
     put_row(
         &f.host,
         LEDGER,
-        &crate::app::ledger::confirmed_id("rec_agreement_1", "r1"),
+        &ledger::confirmed_id("rec_agreement_1", "r1"),
         &LedgerRow {
             kind: LedgerKind::Confirmed,
             agreement: "rec_agreement_1".to_string(),

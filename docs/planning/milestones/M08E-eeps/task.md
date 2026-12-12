@@ -171,6 +171,8 @@ Change docs: roym-obligations, roym-value-exchange, roym-agreements.
 
 Change docs: roym-obligations, roym-value-exchange, roym-agreements (Deviations).
 
+**E4a result (2026-12-12):** implemented in [PR #431](https://github.com/syneroym/syneroym/pull/431) on `feat/m08e-e4a-redemption-in-agreement`. Adds claim rounds (`claim`, `claim-confirm`, `claim-release`, `open_claims` index), `held-check`, `eep-return` on the deal path (`HoldDeal`, `ReleaseWhy`, `hold_owner`, signing gates before holds, `commitment-failure` with `eep-claimed`, track end, narrow `agreement.cancel` rule), `resolve-return` and the resolve pass (close, reinstate under option A, last-resort tick, set-off, partial redemption with a change EEP), the Hub quote form's "EEP back" line and change suggestion, wallet cause words, and demo story 80's redemption steps. Code review closed in 4 rounds with 0 open. Details are in [status.md](status.md) and [slice-e4a-review.md](slice-e4a-review.md).
+
 ### E4b — Requests over the wire (L)
 
 - The handlers of `demand`, `split` and `holdings`. The automatic checks and coded declines, a person's decline, the quote that answers a demand (`Answers::Demand`), and the "no answer" levels from the deposit status read.
