@@ -5,28 +5,34 @@ use std::sync::Arc;
 use serde_json::json;
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
+    commitment_failure::FailureReason,
     deal::{Commitment, CommitmentKind, DealTerms, Details, ExtensionRef, LocalText, ResourceKind},
+    eep::CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS,
     intent::derive_slot_id,
     lang::LangTag,
     method::obligation::ReleaseWhy,
     progress::AgreementState,
-    record::{Envelope, RECORD_QUOTE, RecordDraft},
+    record::{Envelope, RECORD_COMMITMENT_FAILURE, RECORD_QUOTE, RecordDraft},
     testing::sd::{PlainQuote, conceal_quote},
-    transaction::{self, Answers, DealRole, QUOTE_VERSION, TimeWindow, derive_quote_id},
+    transaction::{
+        self, Answers, DealRole, QUOTE_VERSION, ReceiptHalf, TimeWindow, derive_quote_id,
+    },
 };
 use z32;
 
 use super::{FakeObligation, fixture};
 use crate::app::{
-    AGREEMENTS, AgreementRow, ENQUIRY_HISTORY, LEDGER,
+    AGREEMENTS, AgreementRow, CARDS, CardRow, ENQUIRY_HISTORY, LEDGER,
     agreement_ops::{self, AgreementAcceptInput},
     decide::{self, DecisionRow, DecisionState, decision_id},
     disclosures::{self, HeldQuote},
     ensure_collections, get_row,
-    hooks::{ExtensionHooks, HoldDeal, Reservations, ReserveOutcome},
+    hooks::{self, ExtensionHooks, HoldDeal, Reservations, ReserveOutcome},
+    ledger::{FailureRow, LedgerRow, confirmed_id, failure_id},
     put_bytes, put_row,
     quote_ops::{self, CommitmentInput, DealTermsInput, QuoteSetInput},
-    tests::{accept, decide as test_decide, refuse::helpers::build_and_sign_enquiry},
+    sync::confirm::confirm_own_reservations,
+    tests::{TestFixture, accept, decide as test_decide, refuse::helpers::build_and_sign_enquiry},
 };
 
 fn lang() -> LangTag {
@@ -369,4 +375,276 @@ async fn holder_refuses_to_sign_without_live_eep_and_reserves_nothing() {
     .unwrap_err();
     assert_eq!(set_err.error.unwrap().message, "eep-not-held");
     assert!(f.host.sent_cards().is_empty());
+}
+
+async fn store_and_accept(
+    f: &TestFixture,
+    author: &Identity,
+    commitments: Vec<Commitment>,
+    expires_at: u64,
+    now: u64,
+) -> Result<String, syneroym_roym_core::envelope::Response> {
+    let (quote, quote_rec_id, quote_env) =
+        accept::build_and_sign_quote(author, &f.master_did, commitments, expires_at, now);
+    let verdict = transaction::verify_quote(&quote_env, now);
+    assert!(verdict.verified, "{:?}", verdict.reason);
+    quote_ops::store_received_quote(
+        &f.host,
+        &quote_env,
+        &verdict,
+        &quote.signed,
+        now,
+        &f.master_did,
+    )
+    .await
+    .unwrap();
+    disclosures::store(&f.host, &quote_rec_id, RECORD_QUOTE, &quote.disclosures, now)
+        .await
+        .unwrap();
+    agreement_ops::accept_at(
+        &f.host,
+        AgreementAcceptInput {
+            quote_record_id: quote_rec_id.clone(),
+            viewed_lang: None,
+            viewed_via_mt: None,
+        },
+        now,
+    )
+    .await
+    .map(|_| quote_rec_id)
+}
+
+#[tokio::test]
+async fn counterparty_accept_claims_and_second_quote_gets_reserve_failed() {
+    let f = fixture();
+    let now = f.host.now();
+    let author = Identity::generate().unwrap();
+    let obligation =
+        FakeObligation::install(&f.host, Arc::clone(&f.master), f.master_did.clone(), now);
+
+    let agr1 = store_and_accept(
+        &f,
+        &author,
+        vec![eep_return_commitment("c1", DealRole::QuoteAuthor, "eep_1", 5_000)],
+        now + 3_600,
+        now,
+    )
+    .await
+    .expect("first accept claims");
+    assert_eq!(obligation.is_claimed("eep_1", 1), Some((agr1, 1, false)));
+
+    let err = store_and_accept(
+        &f,
+        &author,
+        vec![eep_return_commitment("c1", DealRole::QuoteAuthor, "eep_1", 5_000)],
+        now + 7_200,
+        now + 10,
+    )
+    .await
+    .unwrap_err();
+    let rpc = err.error.unwrap();
+    assert_eq!(rpc.message, "reserve-failed");
+    assert_eq!(rpc.data.as_ref().and_then(|d| d.get("reason")), Some(&json!("eep-claimed")));
+}
+
+#[tokio::test]
+async fn counterparty_late_countersign_confirms_or_sends_eep_claimed_failure() {
+    let f = fixture();
+    let now = f.host.now();
+    let author = Identity::generate().unwrap();
+    let obligation =
+        FakeObligation::install(&f.host, Arc::clone(&f.master), f.master_did.clone(), now);
+    let exp = now + 3_600;
+    let agr1 = store_and_accept(
+        &f,
+        &author,
+        vec![eep_return_commitment("c1", DealRole::QuoteAuthor, "eep_1", 5_000)],
+        exp,
+        now,
+    )
+    .await
+    .unwrap();
+
+    // Case 1: late countersign arrives past quote expiry (still within +30d hold):
+    // confirm_own_reservations confirms the existing round.
+    let mut row1: AgreementRow = get_row(&f.host, AGREEMENTS, &agr1).await.unwrap().unwrap();
+    row1.quote_author = Some(ReceiptHalf {
+        envelope: "{}".to_string(),
+        record_id: "rec_half_1".to_string(),
+        issuer: row1.quote_author_did.clone(),
+        issued_at_secs: exp + 60,
+    });
+    put_row(&f.host, AGREEMENTS, &agr1, &row1).await.unwrap();
+    assert_eq!(
+        confirm_own_reservations(&f.host, &ExtensionHooks, "conv_1", &f.master_did, exp + 60).await,
+        0
+    );
+    assert_eq!(obligation.is_claimed("eep_1", 1), Some((agr1.clone(), 1, true)));
+    assert!(
+        get_row::<LedgerRow, _>(&f.host, LEDGER, &confirmed_id(&agr1, "c1"))
+            .await
+            .unwrap()
+            .is_some()
+    );
+
+    // Case 2: claim was released after expiry+30d, another deal took round 2,
+    // and then a late countersign arrives -> one eep-claimed failure is sent.
+    let f2 = fixture();
+    let obligation2 =
+        FakeObligation::install(&f2.host, Arc::clone(&f2.master), f2.master_did.clone(), now);
+    let agr2 = store_and_accept(
+        &f2,
+        &author,
+        vec![eep_return_commitment("c1", DealRole::QuoteAuthor, "eep_2", 5_000)],
+        exp,
+        now,
+    )
+    .await
+    .unwrap();
+    let after_hold = exp + CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS;
+    let mut row2: AgreementRow = get_row(&f2.host, AGREEMENTS, &agr2).await.unwrap().unwrap();
+    hooks::release_after_quote_expiry(&f2.host, &ExtensionHooks, &row2, after_hold).await;
+    assert!(obligation2.is_claimed("eep_2", 1).is_none());
+
+    store_and_accept(
+        &f2,
+        &author,
+        vec![eep_return_commitment("c1", DealRole::QuoteAuthor, "eep_2", 5_000)],
+        after_hold + 3_600,
+        after_hold + 1,
+    )
+    .await
+    .unwrap();
+
+    row2.quote_author = Some(ReceiptHalf {
+        envelope: "{}".to_string(),
+        record_id: "rec_half_2".to_string(),
+        issuer: row2.quote_author_did.clone(),
+        issued_at_secs: after_hold + 2,
+    });
+    put_row(&f2.host, AGREEMENTS, &agr2, &row2).await.unwrap();
+    assert_eq!(
+        confirm_own_reservations(
+            &f2.host,
+            &ExtensionHooks,
+            "conv_1",
+            &f2.master_did,
+            after_hold + 2
+        )
+        .await,
+        0
+    );
+    let stored: FailureRow = get_row(&f2.host, LEDGER, &failure_id(&agr2, "c1"))
+        .await
+        .unwrap()
+        .expect("failure row stored");
+    let v = syneroym_roym_core::commitment_failure::verify_commitment_failure(
+        &stored.envelope,
+        after_hold + 2,
+    );
+    assert!(v.verified);
+    assert_eq!(v.payload.unwrap().reason, FailureReason::EepClaimed);
+    let cards: Vec<CardRow> =
+        syneroym_roym_core::paging::query_all(&f2.host, CARDS, None).await.unwrap();
+    assert_eq!(cards.iter().filter(|c| c.card_type == RECORD_COMMITMENT_FAILURE).count(), 1);
+}
+
+#[tokio::test]
+async fn release_after_quote_expiry_splits_seats_and_claims_and_late_confirm_clears_marker() {
+    let f = fixture();
+    let now = f.host.now();
+    let author = Identity::generate().unwrap();
+    let obligation =
+        FakeObligation::install(&f.host, Arc::clone(&f.master), f.master_did.clone(), now);
+    let exp = now + 3_600;
+    let agr = store_and_accept(
+        &f,
+        &author,
+        vec![
+            slot_commitment("c1", DealRole::Counterparty, 1_000_000, 1_003_600),
+            eep_return_commitment("c2", DealRole::QuoteAuthor, "eep_mix", 5_000),
+        ],
+        exp,
+        now,
+    )
+    .await
+    .unwrap();
+    let mut row: AgreementRow = get_row(&f.host, AGREEMENTS, &agr).await.unwrap().unwrap();
+
+    // At quote expiry: seat c1 is released with released:<agr>; claim c2 stays
+    // held.
+    hooks::release_after_quote_expiry(&f.host, &ExtensionHooks, &row, exp).await;
+    assert!(f.scheduling.is_released(&agr, "c1"));
+    assert!(
+        get_row::<LedgerRow, _>(&f.host, LEDGER, &hooks::released_id(&agr))
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(obligation.is_claimed("eep_mix", 1), Some((agr.clone(), 1, false)));
+
+    // One second before expiry + 30d: c2 is still held.
+    let before_deadline = exp + CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS - 1;
+    hooks::release_after_quote_expiry(&f.host, &ExtensionHooks, &row, before_deadline).await;
+    assert_eq!(obligation.is_claimed("eep_mix", 1), Some((agr.clone(), 1, false)));
+
+    // At expiry + 30d: c2 is released with DealEnded and per-commitment marker
+    // written.
+    let at_deadline = exp + CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS;
+    hooks::release_after_quote_expiry(&f.host, &ExtensionHooks, &row, at_deadline).await;
+    assert!(obligation.is_claimed("eep_mix", 1).is_none());
+    assert!(
+        get_row::<LedgerRow, _>(&f.host, LEDGER, &hooks::released_commitment_id(&agr, "c2"))
+            .await
+            .unwrap()
+            .is_some()
+    );
+
+    // Late countersign confirms round 2 and clears released:<agr>:c2 so cancel
+    // releases round 2.
+    row.quote_author = Some(ReceiptHalf {
+        envelope: "{}".to_string(),
+        record_id: "rec_half_late".to_string(),
+        issuer: row.quote_author_did.clone(),
+        issued_at_secs: at_deadline + 10,
+    });
+    put_row(&f.host, AGREEMENTS, &agr, &row).await.unwrap();
+    assert_eq!(
+        confirm_own_reservations(
+            &f.host,
+            &ExtensionHooks,
+            "conv_1",
+            &f.master_did,
+            at_deadline + 10
+        )
+        .await,
+        0
+    );
+    assert_eq!(obligation.is_claimed("eep_mix", 1), Some((agr.clone(), 2, true)));
+    assert!(
+        get_row::<LedgerRow, _>(&f.host, LEDGER, &hooks::released_commitment_id(&agr, "c2"))
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    row.state = Some(AgreementState::NotFormed);
+    hooks::release_ended_of_row(&f.host, &ExtensionHooks, &row, &f.master_did, at_deadline + 20)
+        .await;
+    assert!(obligation.is_claimed("eep_mix", 1).is_none());
+
+    // Not-formed snapshot before expiry+30d releases at once.
+    let agr_nf = store_and_accept(
+        &f,
+        &author,
+        vec![eep_return_commitment("c1", DealRole::QuoteAuthor, "eep_nf", 5_000)],
+        exp,
+        now + 5,
+    )
+    .await
+    .unwrap();
+    let mut row_nf: AgreementRow = get_row(&f.host, AGREEMENTS, &agr_nf).await.unwrap().unwrap();
+    row_nf.state = Some(AgreementState::NotFormed);
+    hooks::release_ended_of_row(&f.host, &ExtensionHooks, &row_nf, &f.master_did, now + 5).await;
+    assert!(obligation.is_claimed("eep_nf", 1).is_none());
 }

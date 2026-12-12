@@ -9,9 +9,11 @@ mod claim;
 
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
+    commitment_failure::FailureReason,
     deal::{
         Commitment, CommitmentKind, DealTerms, Details, ExtensionRef, transition::CommitmentState,
     },
+    eep,
     envelope::{Response, RpcError},
     extension::{self, Manifest},
     method::{
@@ -42,22 +44,48 @@ fn manifest_of(extension: Option<&ExtensionRef>) -> Option<&'static Manifest> {
     extension.and_then(|e| extension::registry().workflow(e))
 }
 
-/// Whether the deal core must reserve this commitment's resource.
-pub(crate) fn needs_reservation(c: &Commitment) -> bool {
-    manifest_of(c.extension.as_ref()).is_some_and(Manifest::has_reserve_hook)
+/// The party whose node takes, confirms and releases the hold of a commitment:
+/// the giver for an extension with a reserve hook, the receiver (the issuer)
+/// for an `eep-return`, and nobody for every other commitment.
+fn hold_owner_parts(
+    kind: CommitmentKind,
+    giver: DealRole,
+    extension: Option<&ExtensionRef>,
+) -> Option<DealRole> {
+    if kind == CommitmentKind::EepReturn {
+        Some(giver.other())
+    } else if manifest_of(extension).is_some_and(Manifest::has_reserve_hook) {
+        Some(giver)
+    } else {
+        None
+    }
 }
 
 /// The party whose node takes, confirms and releases the hold of `c`:
 /// the giver for an extension with a reserve hook, the receiver (the
 /// issuer) for an `eep-return`, and nobody for every other commitment.
 pub(crate) fn hold_owner(c: &Commitment) -> Option<DealRole> {
-    if c.kind == CommitmentKind::EepReturn {
-        Some(c.giver.other())
-    } else if needs_reservation(c) {
-        Some(c.giver)
+    hold_owner_parts(c.kind, c.giver, c.extension.as_ref())
+}
+
+/// Who may sign a commitment failure for a commitment, and with what reason.
+pub(crate) fn failure_rule_parts(
+    kind: CommitmentKind,
+    giver: DealRole,
+    extension: Option<&ExtensionRef>,
+) -> Option<(DealRole, FailureReason)> {
+    let signer = hold_owner_parts(kind, giver, extension)?;
+    let reason = if kind == CommitmentKind::EepReturn {
+        FailureReason::EepClaimed
     } else {
-        None
-    }
+        FailureReason::ReservationLost
+    };
+    Some((signer, reason))
+}
+
+/// Who may sign a commitment failure for `c`, and with what reason.
+pub(crate) fn failure_rule(c: &Commitment) -> Option<(DealRole, FailureReason)> {
+    failure_rule_parts(c.kind, c.giver, c.extension.as_ref())
 }
 
 /// The commitments of `terms` whose hold `role` owns.
@@ -382,27 +410,37 @@ pub(crate) fn released_id(agreement: &str) -> String {
 /// Releases the reservations that this node took as the counterparty, once
 /// the quote has expired with no countersigned half.
 ///
-/// `agreement.get` and the sync tick both run this on every call after the
-/// expiry. So after every release has worked, a marker row records it and the
-/// later calls make no hook call. A lost marker costs one more release, which
-/// the extension answers idempotently.
+/// Seats release once the quote expires, guarded by `released:<agreement>`.
+/// `eep-return` claims stay held for `CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS`
+/// beyond the quote expiry so a late countersigned half can still land, and
+/// are guarded per commitment by `released:<agreement>:<commitment>`.
 pub(crate) async fn release_after_quote_expiry<H: AppHost, R: Reservations>(
     host: &H,
     hooks: &R,
     agreement: &AgreementRow,
     now: u64,
 ) {
-    if reserved_by(&agreement.terms, DealRole::Counterparty).next().is_none() {
+    release_seats_after_quote_expiry(host, hooks, agreement, now).await;
+    release_claims_after_quote_expiry(host, hooks, agreement, now).await;
+}
+
+async fn release_seats_after_quote_expiry<H: AppHost, R: Reservations>(
+    host: &H,
+    hooks: &R,
+    agreement: &AgreementRow,
+    now: u64,
+) {
+    let seats: Vec<&Commitment> = reserved_by(&agreement.terms, DealRole::Counterparty)
+        .filter(|c| c.kind != CommitmentKind::EepReturn)
+        .collect();
+    if seats.is_empty() {
         return;
     }
     let id = released_id(&agreement.quote_record_id);
     if matches!(get_row::<LedgerRow, _>(host, LEDGER, &id).await, Ok(Some(_))) {
         return;
     }
-    let deal = HoldDeal::of(agreement);
-    let released =
-        release_own(host, hooks, &deal, DealRole::Counterparty, ReleaseWhy::DealEnded).await;
-    if !released {
+    if !release_each(host, hooks, &HoldDeal::of(agreement), seats, ReleaseWhy::DealEnded).await {
         return;
     }
     let marker = LedgerRow {
@@ -417,6 +455,26 @@ pub(crate) async fn release_after_quote_expiry<H: AppHost, R: Reservations>(
     };
     // A marker that is not stored only means the next call releases again.
     let _ = put_row(host, LEDGER, &id, &marker).await;
+}
+
+async fn release_claims_after_quote_expiry<H: AppHost, R: Reservations>(
+    host: &H,
+    hooks: &R,
+    agreement: &AgreementRow,
+    now: u64,
+) {
+    let deadline = agreement
+        .terms
+        .quote_expires_at_secs
+        .saturating_add(eep::CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS);
+    if now < deadline {
+        return;
+    }
+    for c in reserved_by(&agreement.terms, DealRole::Counterparty)
+        .filter(|c| c.kind == CommitmentKind::EepReturn)
+    {
+        let _ = release_marked(host, hooks, agreement, c, ReleaseWhy::DealEnded, now).await;
+    }
 }
 
 /// The ledger row that says this node released its reservation of one

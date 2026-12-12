@@ -5,7 +5,11 @@ use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     clock,
     commitment_failure::{COMMITMENT_FAILURE_VERSION, CommitmentFailurePayload, FailureReason},
-    deal::{SettlementRole, transition::CommitmentState},
+    deal::{
+        Commitment, CommitmentKind, LocalText, ResourceKind, SettlementRole,
+        transition::CommitmentState,
+    },
+    lang::LangTag,
     paging,
     progress::{AgreementEvent, AgreementState},
     record::{Envelope, RECORD_COMMITMENT_FAILURE, RecordDraft},
@@ -44,19 +48,21 @@ pub(super) async fn three_part_deal() -> StepDeal {
     StepDeal { fix, counterparty, cp_did, agreement, agreed_at }
 }
 
-/// A failure record of `commitment_id`, signed by `key` at `issued_at`.
-pub(super) fn failure_envelope_at(
+/// A failure record of `commitment_id` with `reason`, signed by `key` at
+/// `issued_at`.
+fn failure_envelope_with_reason(
     deal: &StepDeal,
     commitment_id: &str,
     key: &Identity,
     issued_at: u64,
+    reason: FailureReason,
 ) -> String {
     let did = substrate::derive_did_key(&key.public_key());
     let payload = CommitmentFailurePayload {
         agreement: deal.agreement.clone(),
         conversation: "conv_1".to_string(),
         commitment_id: commitment_id.to_string(),
-        reason: FailureReason::ReservationLost,
+        reason,
     };
     let draft = RecordDraft {
         version: COMMITMENT_FAILURE_VERSION,
@@ -69,6 +75,22 @@ pub(super) fn failure_envelope_at(
     let (mut env, bytes) = Envelope::unsigned(draft, did, None, issued_at).unwrap();
     env.attach_signature(z32::encode(&key.sign(&bytes).to_bytes())).unwrap();
     env.to_json().unwrap()
+}
+
+/// A failure record of `commitment_id`, signed by `key` at `issued_at`.
+pub(super) fn failure_envelope_at(
+    deal: &StepDeal,
+    commitment_id: &str,
+    key: &Identity,
+    issued_at: u64,
+) -> String {
+    failure_envelope_with_reason(
+        deal,
+        commitment_id,
+        key,
+        issued_at,
+        FailureReason::ReservationLost,
+    )
 }
 
 fn failure_envelope(deal: &StepDeal, commitment_id: &str, key: &Identity) -> String {
@@ -427,4 +449,94 @@ async fn a_refused_transition_leaves_no_failure_row() {
     let key = failure_id(&deal.agreement, "c1");
     let stored: Option<FailureRow> = get_row(&deal.fix.host, LEDGER, &key).await.unwrap();
     assert!(stored.is_none(), "a refused card leaves no row");
+}
+
+fn return_commitment(id: &str, giver: DealRole) -> Commitment {
+    let lang = LangTag::parse_canonical("en").expect("lang");
+    Commitment {
+        commitment_id: id.to_string(),
+        giver,
+        resource_kind: ResourceKind::Eep,
+        kind: CommitmentKind::EepReturn,
+        extension: None,
+        after: vec![],
+        description: LocalText::plain(lang, "Return EEP"),
+        declared_value_minor: 5_000,
+        details: None,
+        window: None,
+        location: None,
+        payee: None,
+        payment_methods: None,
+        tax_minor: None,
+        fees_minor: None,
+        eep: Some(serde_json::json!({
+            "eep_id": format!("eep_{id}"),
+            "version": 1,
+            "eep_record": "rec_eep_1",
+            "face_value_minor": 5_000,
+        })),
+    }
+}
+
+#[tokio::test]
+async fn writer_files_eep_return_failure_only_from_receiver_with_eep_claimed() {
+    let setup = |commitments: Vec<Commitment>| async move {
+        let fix = fixture();
+        let counterparty = Identity::generate().expect("generate counterparty");
+        let agreed_at = clock::now_secs();
+        let (agreement, _) = setup_agreed_deal(&fix, &counterparty, commitments, agreed_at).await;
+        let cp_did = substrate::derive_did_key(&counterparty.public_key());
+        StepDeal { fix, counterparty, cp_did, agreement, agreed_at }
+    };
+
+    // Wrong reason on an eep-return held by counterparty -> refused.
+    let deal = setup(vec![return_commitment("c1", DealRole::QuoteAuthor)]).await;
+    let bad_reason = failure_envelope_with_reason(
+        &deal,
+        "c1",
+        &deal.counterparty,
+        deal.agreed_at + 30,
+        FailureReason::ReservationLost,
+    );
+    let reason = refused_reason(&deal, "msg_bad_r", &bad_reason, &[]).await;
+    assert!(reason.contains("wrong failure reason"), "{reason}");
+
+    // Receiver signs with eep-claimed -> filed and moves commitment to failed.
+    let good = failure_envelope_with_reason(
+        &deal,
+        "c1",
+        &deal.counterparty,
+        deal.agreed_at + 31,
+        FailureReason::EepClaimed,
+    );
+    let res = file(&deal, "msg_good", &good, &[]).await;
+    assert!(res.filed && !res.refused, "{res:?}");
+    assert_eq!(
+        progress_of(&agreement(&deal).await, "c1"),
+        (&CommitmentState::Failed, Some("eep-claimed"))
+    );
+
+    // Giver of eep-return (counterparty) signing eep-claimed -> refused.
+    let deal2 = setup(vec![return_commitment("c1", DealRole::Counterparty)]).await;
+    let giver_signed = failure_envelope_with_reason(
+        &deal2,
+        "c1",
+        &deal2.counterparty,
+        deal2.agreed_at + 30,
+        FailureReason::EepClaimed,
+    );
+    let reason2 = refused_reason(&deal2, "msg_giver", &giver_signed, &[]).await;
+    assert!(reason2.contains("only the giver"), "{reason2}");
+
+    // Seat failure with eep-claimed -> refused.
+    let deal3 = three_part_deal().await;
+    let seat_eep = failure_envelope_with_reason(
+        &deal3,
+        "c1",
+        &deal3.counterparty,
+        deal3.agreed_at + 30,
+        FailureReason::EepClaimed,
+    );
+    let reason3 = refused_reason(&deal3, "msg_seat", &seat_eep, &[]).await;
+    assert!(reason3.contains("wrong failure reason"), "{reason3}");
 }

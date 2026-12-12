@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::RecordWriteValue};
 use syneroym_roym_core::{
     clock,
-    deal::{DealTerms, transition::commitment_track_end},
+    deal::{self, DealTerms, transition::commitment_track_end},
     envelope::Response,
     method::Reply,
     paging,
@@ -239,6 +239,9 @@ pub(crate) async fn cancel_at<H: AppHost>(
     };
     if owner != agr.quote_author_did {
         return Err(Response::invalid_params("quote-author-only"));
+    }
+    if deal::counterparty_closes_at_once(&agr.terms) {
+        return Err(Response::invalid_params("eep-return-to-counterparty"));
     }
 
     let updated =

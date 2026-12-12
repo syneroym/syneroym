@@ -10,7 +10,7 @@ use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::RecordWriteVal
 use syneroym_roym_core::{
     commitment_failure::{CommitmentFailurePayload, verify_commitment_failure},
     conversation::Direction,
-    deal::{Commitment, transition::CommitmentState},
+    deal::{Commitment, CommitmentKind, transition::CommitmentState},
     progress::{AgreementEvent, AgreementState},
     transaction::DealRole,
 };
@@ -18,7 +18,7 @@ use syneroym_roym_core::{
 use super::{
     super::{
         AGREEMENTS, AgreementRow, CardRow, LEDGER, cards as app_cards, get_row,
-        hooks::needs_reservation,
+        hooks::failure_rule,
         ledger::{FailureRow, LedgerKind, failure_id},
         progress_ops,
     },
@@ -49,11 +49,21 @@ fn check_against_agreement<'a>(
         .iter()
         .find(|c| c.commitment_id == p.commitment_id)
         .ok_or("no-such-commitment")?;
-    if commitment.giver != DealRole::Counterparty || issuer != agr.counterparty_did {
+    // A non-return commitment can only be failed by its giver. An `eep-return`
+    // is held by its receiver, which signs the failure instead.
+    if commitment.kind != CommitmentKind::EepReturn
+        && (commitment.giver != DealRole::Counterparty || issuer != agr.counterparty_did)
+    {
         return Err("only the giver of the commitment may fail it");
     }
-    if !needs_reservation(commitment) {
+    let Some((signer_role, expected_reason)) = failure_rule(commitment) else {
         return Err("the commitment has no reservation to lose");
+    };
+    if signer_role != DealRole::Counterparty || issuer != agr.counterparty_did {
+        return Err("only the giver or holder holding the commitment may fail it");
+    }
+    if p.reason != expected_reason {
+        return Err("wrong failure reason for this commitment");
     }
     let settled =
         agr.commitments.iter().any(|c| c.commitment_id == p.commitment_id && !c.halves.is_empty());

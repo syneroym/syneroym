@@ -21,7 +21,7 @@ use syneroym_roym_core::{
 };
 
 use super::super::{
-    AGREEMENTS, AgreementRow, LEDGER, OutgoingCard, get_row,
+    AGREEMENTS, AgreementRow, LEDGER, OutgoingCard, delete_row, get_row,
     hooks::{self, ConfirmOutcome, HoldDeal, Reservations, ReserveOutcome},
     ledger::{FailureRow, LedgerKind, LedgerRow, confirmed_id, failure_id},
     put_row, resolve_principal_and_owner, send_card_and_file,
@@ -90,6 +90,10 @@ async fn confirm_one<H: AppHost, R: Reservations>(
     }
     match confirm_or_retake(host, hooks, &HoldDeal::of(row), c).await {
         Ok(ConfirmOutcome::Confirmed) => {
+            // A late confirm after an expiry+30d release takes a new round; clear
+            // the earlier marker so a later ended-deal pass releases that new round.
+            let released = hooks::released_commitment_id(agreement, &c.commitment_id);
+            delete_row(host, LEDGER, &released).await?;
             let marker = LedgerRow {
                 kind: LedgerKind::Confirmed,
                 agreement: agreement.clone(),
@@ -141,11 +145,12 @@ async fn make_failure<H: AppHost>(
     c: &Commitment,
     now: u64,
 ) -> Result<u32, String> {
+    let reason = hooks::failure_rule(c).map_or(FailureReason::ReservationLost, |(_, r)| r);
     let payload = CommitmentFailurePayload {
         agreement: row.quote_record_id.clone(),
         conversation: row.conversation.clone(),
         commitment_id: c.commitment_id.clone(),
-        reason: FailureReason::ReservationLost,
+        reason,
     };
     let Ok((envelope, record_id)) = sign_failure(host, &payload, now).await else {
         return Ok(1);
