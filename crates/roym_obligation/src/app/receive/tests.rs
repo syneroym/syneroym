@@ -229,7 +229,9 @@ async fn held_check_verifies_latest_live_version_record_and_issuer() {
         eep_record: rec_id.clone(),
         issuer_did: alice.master_did.clone(),
     };
+    let before_queries = bob.host.queries().len();
     assert!(receive::held_check(&bob.host, good.clone()).await.unwrap().held);
+    assert_eq!(bob.host.queries().len(), before_queries, "held_check uses get_row, not a query");
 
     // Other record id -> eep-not-held.
     let mut bad_rec = good.clone();

@@ -12,7 +12,7 @@ use syneroym_roym_core::{
             DeliverInput, HeldCheckInput, HeldCheckOutput, ReceiveInput, ReceiveOutput, WireOk,
         },
     },
-    paging, record, signing,
+    record, signing,
 };
 
 use super::{
@@ -37,19 +37,25 @@ pub(crate) async fn held_check_at<H: AppHost>(
     now: u64,
 ) -> Reply<HeldCheckOutput> {
     store::ensure_held(host).await.map_err(Response::internal_error)?;
-    let prefix = format!("held:{}:", input.eep_id);
-    let rows = paging::filter_map(host, HELD, None, |row| {
-        if !row.id.starts_with(&prefix) {
-            return None;
-        }
-        serde_json::from_slice::<HeldRow>(&row.payload).ok()
-    })
-    .await
-    .map_err(Response::internal_error)?;
-    let Some(latest) = rows.into_iter().max_by_key(|row| row.version) else {
+    if input.version == 0 {
+        return Err(refused("eep-not-held"));
+    }
+    let Some(latest) =
+        store::get_row::<H, HeldRow>(host, HELD, &held_key(&input.eep_id, input.version))
+            .await
+            .map_err(Response::internal_error)?
+    else {
         return Err(refused("eep-not-held"));
     };
-    if latest.version != input.version || latest.status != "live" || now >= latest.expires_at_secs {
+    if let Some(next_v) = input.version.checked_add(1)
+        && store::get_row::<H, HeldRow>(host, HELD, &held_key(&input.eep_id, next_v))
+            .await
+            .map_err(Response::internal_error)?
+            .is_some()
+    {
+        return Err(refused("eep-not-held"));
+    }
+    if latest.status != "live" || now >= latest.expires_at_secs {
         return Err(refused("eep-not-held"));
     }
     let env = record::Envelope::from_json(&latest.envelope)

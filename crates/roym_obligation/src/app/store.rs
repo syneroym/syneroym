@@ -13,6 +13,7 @@ use syneroym_roym_core::method::obligation::ReleaseWhy;
 
 pub const EEPS: &str = "eeps";
 pub const HELD: &str = "held";
+pub const OPEN_CLAIMS: &str = "open_claims";
 pub const SETTINGS: &str = "settings";
 pub const COUNTERS: &str = "counters";
 
@@ -164,6 +165,13 @@ pub struct KeyRow {
     pub round: u32,
 }
 
+/// Index entry for an open unconfirmed claim, deleted when confirmed or freed
+/// so `obligation.drive` never scans `eeps`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenClaimRow {
+    pub quote_expires_at_secs: u64,
+}
+
 #[must_use]
 pub fn version_key(eep_id: &str, version: u32) -> String {
     format!("ver:{eep_id}:{version}")
@@ -265,6 +273,20 @@ pub(crate) async fn ensure_settings<H: AppHost>(host: &H) -> Result<(), String> 
 
 pub(crate) async fn ensure_counters<H: AppHost>(host: &H) -> Result<(), String> {
     ensure(host, COUNTERS, &[]).await
+}
+
+pub(crate) async fn ensure_open_claims<H: AppHost>(host: &H) -> Result<(), String> {
+    ensure(host, OPEN_CLAIMS, &[]).await
+}
+
+pub(crate) async fn delete_row<H: AppHost>(
+    host: &H,
+    collection: &str,
+    id: &str,
+) -> Result<(), String> {
+    AppDataLayer::delete(host, collection.to_string(), id.to_string())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// One row as its typed value, or `None` when it does not exist.

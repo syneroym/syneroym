@@ -1,7 +1,5 @@
 //! `obligation.drive`: one bounded pass over the outbox and the counters.
 
-use std::collections::HashSet;
-
 use syneroym_app_host::{
     AppDataLayer, AppHost, AppQueued,
     types::{
@@ -20,8 +18,9 @@ use syneroym_roym_core::{
 use super::{
     limits,
     store::{
-        self, AckRow, ClaimRow, EEPS, FreeRow, FreeWhy, HELD, HeldRow, MailboxOfRow, OutRow,
-        SentRow, free_key, held_key, mailbox_of_key, sent_key,
+        self, AckRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, HELD, HeldRow, MailboxOfRow,
+        OPEN_CLAIMS, OpenClaimRow, OutRow, SentRow, confirmed_key, free_key, held_key,
+        mailbox_of_key, sent_key,
     },
 };
 
@@ -38,6 +37,7 @@ pub(crate) async fn drive<H: AppHost>(host: &H, _: NoParams) -> Reply<DriveOutpu
     let now = clock::now_secs();
     store::ensure_eeps(host).await.map_err(Response::internal_error)?;
     store::ensure_held(host).await.map_err(Response::internal_error)?;
+    store::ensure_open_claims(host).await.map_err(Response::internal_error)?;
     let held = read_held(host).await?;
     let (sent, sent_more) = send_outbox(host, now, &held.out, &held.sent).await?;
     let (polled, polled_more) = poll_acks(host, now, &held.acks, &held.sent).await?;
@@ -255,35 +255,38 @@ pub(crate) fn is_final(state: &str) -> bool {
 
 /// Frees unconfirmed claims whose quote expiry plus 30 days has passed.
 async fn lapse_claims<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
-    let rows = paging::filter_map(host, EEPS, None, |row| Some((row.id, row.payload)))
-        .await
-        .map_err(Response::internal_error)?;
-    let mut claims: Vec<(String, ClaimRow)> = Vec::new();
-    let mut freed = HashSet::new();
-    let mut confirmed = HashSet::new();
-    for (id, payload) in rows {
-        if let Some(suffix) = id.strip_prefix("claim:") {
-            if let Ok(row) = serde_json::from_slice::<ClaimRow>(&payload) {
-                claims.push((suffix.to_string(), row));
-            }
-        } else if let Some(suffix) = id.strip_prefix("free:") {
-            freed.insert(suffix.to_string());
-        } else if let Some(suffix) = id.strip_prefix("confirmed:") {
-            confirmed.insert(suffix.to_string());
-        }
-    }
+    let open = paging::filter_map(host, OPEN_CLAIMS, None, |row| {
+        let parsed = serde_json::from_slice::<OpenClaimRow>(&row.payload).ok()?;
+        Some((row.id, parsed))
+    })
+    .await
+    .map_err(Response::internal_error)?;
 
     let mut lapsed = 0usize;
     let mut more = false;
-    for (suffix, claim_row) in claims {
-        if freed.contains(&suffix) || confirmed.contains(&suffix) {
+    for (id, open_row) in open {
+        let Some(suffix) = id.strip_prefix("claim:") else { continue };
+        let Some((eep_id, version, round)) = parse_claim_suffix(suffix) else { continue };
+        let already_done =
+            store::get_row::<H, FreeRow>(host, EEPS, &free_key(eep_id, version, round))
+                .await
+                .map_err(Response::internal_error)?
+                .is_some()
+                || store::get_row::<H, ConfirmedRow>(
+                    host,
+                    EEPS,
+                    &confirmed_key(eep_id, version, round),
+                )
+                .await
+                .map_err(Response::internal_error)?
+                .is_some();
+        if already_done {
+            store::delete_row(host, OPEN_CLAIMS, &id).await.map_err(Response::internal_error)?;
             continue;
         }
-        if now < claim_row.quote_expires_at_secs.saturating_add(CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS)
-        {
+        if now < open_row.quote_expires_at_secs.saturating_add(CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS) {
             continue;
         }
-        let Some((eep_id, version, round)) = parse_claim_suffix(&suffix) else { continue };
         if lapsed >= MAX_LAPSED {
             more = true;
             break;
@@ -293,6 +296,7 @@ async fn lapse_claims<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
         let _ = store::create_rows(host, EEPS, vec![(free_key(eep_id, version, round), bytes)])
             .await
             .map_err(Response::internal_error)?;
+        store::delete_row(host, OPEN_CLAIMS, &id).await.map_err(Response::internal_error)?;
         lapsed += 1;
     }
     Ok(more)

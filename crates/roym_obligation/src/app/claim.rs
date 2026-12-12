@@ -14,8 +14,8 @@ use syneroym_roym_core::{
 };
 
 use super::store::{
-    self, ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, KeyRow, VersionRow, claim_key,
-    claim_link_key, confirmed_key, free_key, version_key,
+    self, ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, KeyRow, OPEN_CLAIMS, OpenClaimRow,
+    VersionRow, claim_key, claim_link_key, confirmed_key, free_key, version_key,
 };
 use crate::app::refused;
 
@@ -31,6 +31,7 @@ pub(crate) async fn claim<H: AppHost>(host: &H, input: ClaimInput) -> Reply<Clai
 pub(crate) async fn claim_confirm<H: AppHost>(host: &H, input: ClaimInput) -> Reply<ClaimOutput> {
     let now = clock::now_secs();
     store::ensure_eeps(host).await.map_err(Response::internal_error)?;
+    store::ensure_open_claims(host).await.map_err(Response::internal_error)?;
     let round = match newest_key(host, &input.agreement, &input.commitment_id).await? {
         Some((_, key))
             if key.eep_id == input.eep_id
@@ -53,6 +54,9 @@ pub(crate) async fn claim_confirm<H: AppHost>(host: &H, input: ClaimInput) -> Re
             .await
             .map_err(Response::internal_error)?;
     }
+    store::delete_row(host, OPEN_CLAIMS, &claim_key(&input.eep_id, input.version, round))
+        .await
+        .map_err(Response::internal_error)?;
     Ok(ClaimOutput { round })
 }
 
@@ -61,6 +65,7 @@ pub(crate) async fn claim_confirm<H: AppHost>(host: &H, input: ClaimInput) -> Re
 pub(crate) async fn claim_release<H: AppHost>(host: &H, input: ClaimReleaseInput) -> Reply<WireOk> {
     let now = clock::now_secs();
     store::ensure_eeps(host).await.map_err(Response::internal_error)?;
+    store::ensure_open_claims(host).await.map_err(Response::internal_error)?;
     let Some((_, key)) = newest_key(host, &input.agreement, &input.commitment_id).await? else {
         return Ok(WireOk {});
     };
@@ -98,6 +103,9 @@ pub(crate) async fn claim_release<H: AppHost>(host: &H, input: ClaimReleaseInput
     )
     .await
     .map_err(Response::internal_error)?;
+    store::delete_row(host, OPEN_CLAIMS, &claim_key(&key.eep_id, key.version, key.round))
+        .await
+        .map_err(Response::internal_error)?;
     Ok(WireOk {})
 }
 
@@ -107,6 +115,7 @@ pub(crate) async fn claim_at<H: AppHost>(
     now: u64,
 ) -> Reply<ClaimOutput> {
     store::ensure_eeps(host).await.map_err(Response::internal_error)?;
+    store::ensure_open_claims(host).await.map_err(Response::internal_error)?;
     if store::get_row::<H, VersionRow>(host, EEPS, &version_key(&input.eep_id, 1))
         .await
         .map_err(Response::internal_error)?
@@ -163,6 +172,14 @@ pub(crate) async fn claim_at<H: AppHost>(
         }
         return Err(refused("eep-claimed"));
     }
+    store::put_row(
+        host,
+        OPEN_CLAIMS,
+        &claim_key(&input.eep_id, input.version, next_round),
+        &OpenClaimRow { quote_expires_at_secs: input.quote_expires_at_secs },
+    )
+    .await
+    .map_err(Response::internal_error)?;
     Ok(ClaimOutput { round: next_round })
 }
 

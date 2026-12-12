@@ -1,6 +1,6 @@
 //! `obligation.export` and `.import`, and the restore record.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -19,8 +19,8 @@ use syneroym_roym_core::{
 use super::{
     SCHEMA_VERSION,
     store::{
-        EEPS, HELD, RestoreRow, SALT_ID, SETTINGS, ensure_eeps, ensure_held, ensure_settings,
-        restore_key,
+        ClaimRow, EEPS, HELD, OPEN_CLAIMS, OpenClaimRow, RestoreRow, SALT_ID, SETTINGS,
+        ensure_eeps, ensure_held, ensure_open_claims, ensure_settings, restore_key, row_bytes,
     },
 };
 
@@ -98,6 +98,7 @@ pub(crate) async fn import<H: AppHost>(
     // write on it.
     ensure_eeps(host).await.map_err(Response::internal_error)?;
     ensure_held(host).await.map_err(Response::internal_error)?;
+    ensure_open_claims(host).await.map_err(Response::internal_error)?;
     ensure_settings(host).await.map_err(Response::internal_error)?;
 
     let mut imported = BTreeMap::new();
@@ -115,8 +116,43 @@ pub(crate) async fn import<H: AppHost>(
         imported.insert(collection.to_string(), count);
     }
 
+    if let Some(eeps_records) = bundle.sections.get(SECTION_EEPS) {
+        rebuild_open_claims(host, eeps_records).await?;
+    }
+
     record_restore(host, meta.export_started_at_secs, now).await?;
     Ok(ObligationImportOutput { imported })
+}
+
+async fn rebuild_open_claims<H: AppHost>(host: &H, records: &[Value]) -> Reply<()> {
+    let mut done_suffixes = HashSet::new();
+    let mut claims = Vec::new();
+    for record in records {
+        let Some(id) = record.get("id").and_then(Value::as_str) else { continue };
+        if let Some(suffix) = id.strip_prefix("free:").or_else(|| id.strip_prefix("confirmed:")) {
+            done_suffixes.insert(suffix.to_string());
+        } else if let Some(suffix) = id.strip_prefix("claim:")
+            && let Some(payload) = record.get("payload")
+            && let Ok(row) = serde_json::from_value::<ClaimRow>(payload.clone())
+        {
+            claims.push((id.to_string(), suffix.to_string(), row));
+        }
+    }
+    let mut writes = Vec::new();
+    for (id, suffix, row) in claims {
+        if done_suffixes.contains(&suffix) {
+            continue;
+        }
+        let open = OpenClaimRow { quote_expires_at_secs: row.quote_expires_at_secs };
+        let payload = row_bytes(&open).map_err(Response::internal_error)?;
+        writes.push(Mutation::Put(RecordWriteValue { id, payload }));
+    }
+    for chunk in writes.chunks(100) {
+        AppDataLayer::batch_mutate(host, OPEN_CLAIMS.to_string(), chunk.to_vec())
+            .await
+            .map_err(|e| Response::internal_error(e.to_string()))?;
+    }
+    Ok(())
 }
 
 fn section_rows(records: &[Value]) -> Result<Vec<Mutation>, Response> {
