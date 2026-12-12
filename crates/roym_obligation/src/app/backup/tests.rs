@@ -2,13 +2,22 @@
 
 use std::time::Duration;
 
-use syneroym_roym_core::{backup::ImportInput, method::NoParams, testing::TestHost};
+use syneroym_roym_core::{
+    backup::ImportInput,
+    clock,
+    method::{
+        NoParams,
+        obligation::{ClaimReleaseInput, ReleaseWhy},
+    },
+    signing,
+    testing::TestHost,
+};
 
 use crate::app::{
     backup::{self, SECTION_EEPS, SECTION_HELD, SECTION_META, SECTION_SETTINGS},
-    issue,
-    store::{EEPS, RestoreRow, restore_key},
-    tests::{holder_did, issue_input, issue_to, person},
+    claim, issue,
+    store::{EEPS, OPEN_CLAIMS, RestoreRow, claim_key, restore_key},
+    tests::{claim_input_for, error_code, holder_did, issue_input, issue_to, person, stored_ids},
 };
 
 fn version_ids(host: &TestHost) -> Vec<String> {
@@ -111,10 +120,60 @@ async fn a_bundle_with_no_meta_section_is_refused() {
     bundle.manifest.sections.remove(SECTION_META);
     // Re-sign the changed manifest so the signature check passes and the
     // meta check is what refuses it.
-    syneroym_roym_core::signing::sign_bundle(&alice.host, &mut bundle, alice.host.now())
-        .await
-        .unwrap();
+    signing::sign_bundle(&alice.host, &mut bundle, alice.host.now()).await.unwrap();
 
     let err = backup::import(&alice.host, ImportInput { bundle }).await.unwrap_err();
-    assert_eq!(crate::app::tests::error_code(&err), "backup-meta-missing");
+    assert_eq!(error_code(&err), "backup-meta-missing");
+}
+
+#[tokio::test]
+async fn import_rebuilds_open_claims_for_unconfirmed_claims_only() {
+    let alice = person();
+    let bob = holder_did();
+    let now = clock::now_secs();
+    alice.use_service_id();
+
+    let mut in1 = issue_input(&bob);
+    in1.agreement = "rec_agr_1".to_string();
+    let eep1 = issue::issue(&alice.host, in1).await.unwrap().envelope;
+
+    let mut in2 = issue_input(&bob);
+    in2.agreement = "rec_agr_2".to_string();
+    let eep2 = issue::issue(&alice.host, in2).await.unwrap().envelope;
+
+    let mut in3 = issue_input(&bob);
+    in3.agreement = "rec_agr_3".to_string();
+    let eep3 = issue::issue(&alice.host, in3).await.unwrap().envelope;
+
+    let c1 = claim_input_for("rec_ret_1", "c1", &eep1, now + 1_000);
+    let c2 = claim_input_for("rec_ret_2", "c1", &eep2, now + 1_000);
+    let c3 = claim_input_for("rec_ret_3", "c1", &eep3, now + 1_000);
+
+    claim::claim(&alice.host, c1.clone()).await.unwrap();
+    claim::claim(&alice.host, c2).await.unwrap();
+    claim::claim_release(
+        &alice.host,
+        ClaimReleaseInput {
+            agreement: "rec_ret_2".to_string(),
+            commitment_id: "c1".to_string(),
+            why: ReleaseWhy::DealEnded,
+        },
+    )
+    .await
+    .unwrap();
+    claim::claim(&alice.host, c3.clone()).await.unwrap();
+    claim::claim_confirm(&alice.host, c3).await.unwrap();
+
+    let bundle = backup::export(&alice.host, NoParams {}).await.unwrap();
+
+    for (id, _) in alice.host.stored_rows(EEPS) {
+        alice.host.remove_storage_row(EEPS, &id);
+    }
+    for (id, _) in alice.host.stored_rows(OPEN_CLAIMS) {
+        alice.host.remove_storage_row(OPEN_CLAIMS, &id);
+    }
+    assert!(stored_ids(&alice.host, OPEN_CLAIMS).is_empty());
+
+    backup::import(&alice.host, ImportInput { bundle }).await.unwrap();
+    assert_eq!(stored_ids(&alice.host, OPEN_CLAIMS), vec![claim_key(&c1.eep_id, 1, 1)]);
 }

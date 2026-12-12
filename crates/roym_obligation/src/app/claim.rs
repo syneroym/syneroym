@@ -132,6 +132,24 @@ pub(crate) async fn claim_at<H: AppHost>(
         && key.version == input.version
         && round_holds(host, &key.eep_id, key.version, key.round).await?
     {
+        if store::get_row::<H, ConfirmedRow>(
+            host,
+            EEPS,
+            &confirmed_key(&key.eep_id, key.version, key.round),
+        )
+        .await
+        .map_err(Response::internal_error)?
+        .is_none()
+        {
+            store::put_row(
+                host,
+                OPEN_CLAIMS,
+                &claim_key(&key.eep_id, key.version, key.round),
+                &OpenClaimRow { quote_expires_at_secs: input.quote_expires_at_secs },
+            )
+            .await
+            .map_err(Response::internal_error)?;
+        }
         return Ok(ClaimOutput { round: key.round });
     }
 
@@ -151,16 +169,25 @@ pub(crate) async fn claim_at<H: AppHost>(
     };
     let key_row =
         KeyRow { eep_id: input.eep_id.clone(), version: input.version, round: next_round };
+    let open_id = claim_key(&input.eep_id, input.version, next_round);
     let rows = vec![
-        (
-            claim_key(&input.eep_id, input.version, next_round),
-            store::row_bytes(&claim_row).map_err(Response::internal_error)?,
-        ),
+        (open_id.clone(), store::row_bytes(&claim_row).map_err(Response::internal_error)?),
         (
             claim_link_key(&input.agreement, &input.commitment_id, next_gen),
             store::row_bytes(&key_row).map_err(Response::internal_error)?,
         ),
     ];
+    // Write the index row before the fence so a fault never leaves an open
+    // claim that `obligation.drive` cannot see. If `create_rows` fails or
+    // loses a race, `lapse_claims` drops an index entry with no `claim:` row.
+    store::put_row(
+        host,
+        OPEN_CLAIMS,
+        &open_id,
+        &OpenClaimRow { quote_expires_at_secs: input.quote_expires_at_secs },
+    )
+    .await
+    .map_err(Response::internal_error)?;
     let clash = store::create_rows(host, EEPS, rows).await.map_err(Response::internal_error)?;
     if clash.is_some() {
         if let Some((_, key)) = newest_key(host, &input.agreement, &input.commitment_id).await?
@@ -172,14 +199,6 @@ pub(crate) async fn claim_at<H: AppHost>(
         }
         return Err(refused("eep-claimed"));
     }
-    store::put_row(
-        host,
-        OPEN_CLAIMS,
-        &claim_key(&input.eep_id, input.version, next_round),
-        &OpenClaimRow { quote_expires_at_secs: input.quote_expires_at_secs },
-    )
-    .await
-    .map_err(Response::internal_error)?;
     Ok(ClaimOutput { round: next_round })
 }
 

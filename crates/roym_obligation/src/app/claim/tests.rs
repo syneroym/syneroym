@@ -10,11 +10,12 @@ use syneroym_roym_core::{
 use crate::app::{
     claim,
     store::{
-        ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, VersionRow, claim_key, confirmed_key,
-        free_key, version_key,
+        ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, OPEN_CLAIMS, VersionRow, claim_key,
+        confirmed_key, free_key, version_key,
     },
     tests::{
         CURRENCY, FACE, LIFE, Person, claim_input_for, error_code, holder_did, issue_to, person,
+        stored_ids,
     },
 };
 
@@ -154,6 +155,7 @@ async fn repeat_release_and_reclaim_rounds_behave_as_specified() {
     let second = claim_input_for("rec_agr_2", "c1", &issued.envelope, now + 1_000);
 
     assert_eq!(claim::claim(&alice.host, first.clone()).await.unwrap().round, 1);
+    assert_eq!(stored_ids(&alice.host, OPEN_CLAIMS), vec![claim_key(&first.eep_id, 1, 1)]);
     // Repeat succeeds while held, even past the EEP's expiry.
     let past_expiry = now + LIFE + 10;
     assert_eq!(claim::claim_at(&alice.host, &first, past_expiry).await.unwrap().round, 1);
@@ -169,6 +171,7 @@ async fn repeat_release_and_reclaim_rounds_behave_as_specified() {
     )
     .await
     .unwrap();
+    assert!(stored_ids(&alice.host, OPEN_CLAIMS).is_empty());
     assert_eq!(
         error_code(&claim::claim_at(&alice.host, &first, past_expiry).await.unwrap_err()),
         "eep-expired"
@@ -176,6 +179,7 @@ async fn repeat_release_and_reclaim_rounds_behave_as_specified() {
 
     // Before expiry: releasing again is idempotent, and reclaiming takes round 2.
     assert_eq!(claim::claim_at(&alice.host, &first, now).await.unwrap().round, 2);
+    assert_eq!(stored_ids(&alice.host, OPEN_CLAIMS), vec![claim_key(&first.eep_id, 1, 2)]);
 
     // Release round 2, let agreement 2 take round 3, then agreement 1 gets
     // eep-claimed.
@@ -189,7 +193,9 @@ async fn repeat_release_and_reclaim_rounds_behave_as_specified() {
     )
     .await
     .unwrap();
+    assert!(stored_ids(&alice.host, OPEN_CLAIMS).is_empty());
     assert_eq!(claim::claim(&alice.host, second).await.unwrap().round, 3);
+    assert_eq!(stored_ids(&alice.host, OPEN_CLAIMS), vec![claim_key(&first.eep_id, 1, 3)]);
     assert_eq!(error_code(&claim::claim(&alice.host, first).await.unwrap_err()), "eep-claimed");
 }
 
@@ -203,6 +209,7 @@ async fn claim_confirm_confirms_or_takes_new_round_after_free() {
     let second = claim_input_for("rec_agr_2", "c1", &issued.envelope, now + 1_000);
 
     assert_eq!(claim::claim(&alice.host, first.clone()).await.unwrap().round, 1);
+    assert_eq!(stored_ids(&alice.host, OPEN_CLAIMS), vec![claim_key(&first.eep_id, 1, 1)]);
     // Free round 1 (as drive's safety net would).
     alice.host.set_storage_row(
         EEPS,
@@ -212,6 +219,7 @@ async fn claim_confirm_confirms_or_takes_new_round_after_free() {
     // Confirming while free takes round 2 and marks it confirmed.
     let confirmed = claim::claim_confirm(&alice.host, first.clone()).await.unwrap();
     assert_eq!(confirmed.round, 2);
+    assert!(!stored_ids(&alice.host, OPEN_CLAIMS).contains(&claim_key(&first.eep_id, 1, 2)));
     let conf_row: Option<ConfirmedRow> = alice
         .host
         .stored_rows(EEPS)

@@ -18,7 +18,7 @@ use syneroym_roym_core::{
 use super::{
     limits,
     store::{
-        self, AckRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, HELD, HeldRow, MailboxOfRow,
+        self, AckRow, ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, HELD, HeldRow, MailboxOfRow,
         OPEN_CLAIMS, OpenClaimRow, OutRow, SentRow, confirmed_key, free_key, held_key,
         mailbox_of_key, sent_key,
     },
@@ -267,19 +267,23 @@ async fn lapse_claims<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
     for (id, open_row) in open {
         let Some(suffix) = id.strip_prefix("claim:") else { continue };
         let Some((eep_id, version, round)) = parse_claim_suffix(suffix) else { continue };
-        let already_done =
-            store::get_row::<H, FreeRow>(host, EEPS, &free_key(eep_id, version, round))
+        let missing_claim = store::get_row::<H, ClaimRow>(host, EEPS, &id)
+            .await
+            .map_err(Response::internal_error)?
+            .is_none();
+        let already_done = missing_claim
+            || store::get_row::<H, FreeRow>(host, EEPS, &free_key(eep_id, version, round))
                 .await
                 .map_err(Response::internal_error)?
                 .is_some()
-                || store::get_row::<H, ConfirmedRow>(
-                    host,
-                    EEPS,
-                    &confirmed_key(eep_id, version, round),
-                )
-                .await
-                .map_err(Response::internal_error)?
-                .is_some();
+            || store::get_row::<H, ConfirmedRow>(
+                host,
+                EEPS,
+                &confirmed_key(eep_id, version, round),
+            )
+            .await
+            .map_err(Response::internal_error)?
+            .is_some();
         if already_done {
             store::delete_row(host, OPEN_CLAIMS, &id).await.map_err(Response::internal_error)?;
             continue;

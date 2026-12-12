@@ -430,6 +430,13 @@ async fn drive_frees_unconfirmed_claims_after_quote_expiry_plus_thirty_days() {
         &OpenClaimRow { quote_expires_at_secs: due },
     );
     put(&host, EEPS, &confirmed_key("eep_3", 1, 1), &ConfirmedRow { at_secs: due });
+    // Claim 4: orphaned index entry with no `claim:` row in `eeps`.
+    put(
+        &host,
+        OPEN_CLAIMS,
+        &claim_key("eep_4", 1, 1),
+        &OpenClaimRow { quote_expires_at_secs: due },
+    );
 
     drive::drive(&host, NoParams {}).await.unwrap();
     assert!(!stored_rows_of(&host, EEPS).contains(&free_key("eep_1", 1, 1)));
