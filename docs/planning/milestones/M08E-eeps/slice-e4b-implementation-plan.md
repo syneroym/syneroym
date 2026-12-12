@@ -4,8 +4,13 @@
 this plan, and the project owner, who answers the questions in section 2.1. You
 do not have the planning conversation. This plan is meant to stand alone.*
 
-**Status: plan written 2026-12-12. Not reviewed. The owner has not answered
-section 2.1 yet.**
+**Status: plan written 2026-12-12. Plan review round 1 done (18 items open,
+[slice-e4b-review.md](slice-e4b-review.md)). The owner answered section 2.1 on
+2026-12-12 by accepting the reviewer's view of each question: Q1 (a), two PRs;
+Q2 (a), with the fixes of P11; Q3 (a) for part 1, and in E4b2 a reserved router
+"retry later" code that the call fence does not store and `disposition_of`
+reads as `Retry` (P1); Q4 (a), per slice; Q5 (a); Q6 (a), recorded in task.md
+section 6; Q7 (a); Q8 (a).**
 
 **Base.** Every link was checked on `feat/m08e-e4b-wire-requests` at
 `ca4bfbf0`, which is `main` after the merge of E4a

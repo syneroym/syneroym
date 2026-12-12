@@ -15,7 +15,7 @@ Two platform changes come first, because EEP evidence needs them:
 
 Terms: **EEP**, **issuer**, **holder**, **version**, **claim**, **demand**, **decline**, **set-off**, **split** and **obligation address** are defined in the [obligations](../../changes/roym-obligations/change.md) change doc, section "Terms". **Mailbox**, **master DID** and **instance DID** are in [TERMINOLOGY.md](../../../TERMINOLOGY.md).
 
-**Demo** (owner confirmed, 2026-12-07, section 6, question 3)**:** a new story `demo/80-roym-eeps.spec.ts`. Alice has an active offering. She buys from Bob and pays part of the price with an EEP she issues. Both Hubs show the EEP in the wallet, with the standard sentence. Later Bob redeems it: first inside their conversation, then with a demand while Alice is offline. E3 starts the story, E4a and E4b extend it.
+**Demo** (owner confirmed, 2026-12-07, section 6, question 3; changed 2026-12-12)**:** a new story `demo/80-roym-eeps.spec.ts`. Alice has an active offering. She buys from Bob and pays part of the price with an EEP she issues. Both Hubs show the EEP in the wallet, with the standard sentence. Later Bob redeems it: first inside their conversation, then with a demand that Alice answers with a quote, with both nodes online (the offline path is proven by the substrate tests, not the demo). E3 starts the story, E4a and E4b extend it.
 
 ## Change docs
 
@@ -181,7 +181,7 @@ Change docs: roym-obligations, roym-value-exchange, roym-agreements (Deviations)
 - Under Q2 (a), this slice also builds OB-55, the record parts of OB-6's unit test (the record, binding, version and 24-hour rules), the guest route for step 1 of the deposit proof check, and the `Countersign` constructor for a checked deposit proof (it must live in `signed_record`, because the fields are private; report the component sizes). The pkarr timestamp is in microseconds: divide it by 1,000,000 before passing `signed_at_secs`.
 - The Hub: the demand screen and its states, the decline with an optional reason, and the split request.
 - Criteria: OB-6 (three-node), OB-11 (split refused, demand declined), OB-17 to OB-19, OB-23, OB-25, OB-28 to OB-30, OB-32, OB-33, OB-42, OB-44, OB-47, OB-49, OB-53, OB-54, OB-58, OB-59, OB-68 (two-node), the demand-screen part of OB-69, OB-70; VX-15, VX-16, VX-18, VX-23, VX-24.
-- Demo: story 80 grows (Bob sends a demand while Alice is offline; Alice answers with a quote).
+- Demo: story 80 grows (Bob sends a demand from Alice's offering page; Alice answers with a quote; both nodes stay online, section 6, question 3).
 
 Change docs: roym-obligations, roym-value-exchange.
 
@@ -236,7 +236,7 @@ All four were answered on 2026-12-07. The owner accepted each recommendation.
 
 1. **The open questions of the obligations doc that have no recorded decision.** You decided questions 3, 13, 16, 17 and 18 on 2026-11-26. Questions 1, 2, 4 to 12, 14, 15 and 19 still say only "Recommendation". Among them: a 12-month default life (7 days to 5 years), a 7-day redemption notice, "deposit first" for demands, version 1 signed with no person action, "active offering" for VX-13, revocation checks only in `obligation`. **Recommendation:** accept every remaining recommendation. E0 marks each "Decided". **Answer:** accepted.
 2. **The EEP flag in `accepts` and `gives`.** M08D left it as a yes-or-no flag and asked M08E to decide (backlog row, section 7). The flag says "I accept EEPs from my buyers" (an `eep-issue` by the buyer). It has nothing to do with redemption: an issuer's duty covers its own offerings whatever their flag says. **Recommendation:** keep the flag with no data in M08E. The quote form offers an `eep-issue` line when the offering accepts EEPs, and no node rule ties the flag to an EEP commitment, because the seller signs the quote anyway. Issuer lists or limits on the flag go to M08H (EEPs listed for trade). E0 writes this into the obligations doc. **Answer:** accepted.
-3. **The demo.** **Recommendation:** story 80 as in the Demo line above. E3 starts it with the issue, E4a adds the redemption in the conversation, E4b adds the demand to an offline issuer. **Answer:** accepted.
+3. **The demo.** **Recommendation:** story 80 as in the Demo line above. E3 starts it with the issue, E4a adds the redemption in the conversation, E4b adds the demand to an offline issuer. **Answer:** accepted. **Changed 2026-12-12** (the owner's answer to Q6 (a) of the [E4b plan](slice-e4b-implementation-plan.md)): E4b's demand step runs with both nodes online. The demo nodes have no mailbox role and the demo harness cannot stop one node. The substrate tests prove the demand to an offline issuer (OB-17, OB-68).
 4. **OB-61's Hub revoke action does not exist.** The Hub cannot revoke a key today. Building a key revoke screen is new work. **Recommendation:** E1 changes `RegistryClient::revoke_key` and `roymctl identity revoke-key` only. E0 removes the Hub from OB-61, and E1 adds a backlog row for a Hub key revoke screen (target TBD). **Answer:** accepted.
 
 ## 7. Deferred-backlog rows for M08E

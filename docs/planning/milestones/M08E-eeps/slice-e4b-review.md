@@ -43,6 +43,8 @@ I give a view only. The owner decides.
 - **Q7, the probe: (a).** Without it, OB-69's demand-screen warning almost never shows between two online nodes.
 - **Q8, a new issuer address after a restore: (a).** A version per live EEP with a new cause is too much for a case no M08E test can set up.
 
+**Owner answers (2026-12-12).** The owner accepted the view above for each question: Q1 (a); Q2 (a), with the fixes of P11; Q3 (a) for part 1, and in E4b2 a reserved "retry later" code that the fence releases and `disposition_of` reads as `Retry` (P1); Q4 (a), per slice, with no extra ceiling; Q5 (a); Q6 (a), also recorded in [task.md](task.md) section 6; Q7 (a); Q8 (a). The plan's status line records the same.
+
 ### Findings
 
 #### P1 — major — An error answer is final in the router's fence, so `retry-later` and `rate-limited` can never be retried
