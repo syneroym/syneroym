@@ -196,8 +196,15 @@ pub(crate) async fn accept_at<H: AppHost>(
 
     extension_rules::require_known_extensions_given_by(&row.terms, role)?;
 
+    Box::pin(eep_issue::require_eep_gates(
+        host,
+        &row.terms,
+        role,
+        &row.quote_author_did,
+        &row.counterparty_did,
+    ))
+    .await?;
     reserve_counterparty_slots(host, &row).await?;
-    Box::pin(eep_issue::require_can_issue(host, &row.terms, role)).await?;
 
     let half = sign_agreement_receipt(
         host,

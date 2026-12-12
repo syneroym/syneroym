@@ -18,7 +18,7 @@ use syneroym_roym_core::{
     },
     eep::{self, Cause, EepPayload, EepStatus, Origin},
     lang::LangTag,
-    method::obligation::{ClaimInput, ClaimReleaseInput},
+    method::obligation::{ClaimInput, ClaimReleaseInput, ReleaseWhy},
     progress::{
         self, AGREEMENT_PROGRESS_VERSION, AgreementState, CommitmentProgress, FormedAs,
         RECORD_AGREEMENT_PROGRESS,
@@ -56,6 +56,7 @@ struct ObligationState {
     next_round: HashMap<(String, u32), u32>,
     claim_keys: HashMap<(String, String), (String, u32, u32)>,
     claim_calls: Vec<(String, String, String)>,
+    release_whys: Vec<(String, String, ReleaseWhy)>,
     refuse_next: Option<(String, String)>,
     fault_method: Option<String>,
     held_check_refusal: Option<String>,
@@ -285,6 +286,7 @@ impl FakeObligation {
             input.agreement.clone(),
             input.commitment_id.clone(),
         ));
+        state.release_whys.push((input.agreement.clone(), input.commitment_id.clone(), input.why));
         if state.fault_method.as_deref() == Some("obligation.claim-release") {
             return Err(ProxyError::Transport("injected release fault".to_string()));
         }
@@ -304,6 +306,10 @@ impl FakeObligation {
             .claims
             .get(&(eep_id.to_string(), version))
             .map(|(a, _, r, conf)| (a.clone(), *r, *conf))
+    }
+
+    fn release_whys(&self) -> Vec<(String, String, ReleaseWhy)> {
+        self.state.lock().unwrap().release_whys.clone()
     }
 }
 
