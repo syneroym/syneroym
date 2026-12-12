@@ -218,7 +218,10 @@ fn resolve_ignores_returns_and_the_other_partys_commitments() {
         c.giver = DealRole::Counterparty;
         c
     }]);
-    assert_eq!(resolve(&terms, DealRole::QuoteAuthor, &[], false, |_| false), Resolution::Close);
+    assert_eq!(
+        eep::resolve::resolve(&terms, DealRole::QuoteAuthor, &[], false, |_| false),
+        Resolution::Close
+    );
 }
 
 #[test]
