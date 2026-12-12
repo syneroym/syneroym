@@ -3,7 +3,7 @@
 use syneroym_roym_core::{
     clock,
     eep::{self, EepPayload, EepStatus},
-    method::obligation::{ClaimInput, ClaimReleaseInput, ReleaseWhy},
+    method::obligation::{ClaimReleaseInput, ReleaseWhy},
     record::Envelope,
 };
 
@@ -13,29 +13,10 @@ use crate::app::{
         ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, VersionRow, claim_key, confirmed_key,
         free_key, version_key,
     },
-    tests::{CURRENCY, FACE, LIFE, Person, error_code, holder_did, issue_to, person},
+    tests::{
+        CURRENCY, FACE, LIFE, Person, claim_input_for, error_code, holder_did, issue_to, person,
+    },
 };
-
-fn claim_input_for(
-    agreement: &str,
-    commitment_id: &str,
-    envelope: &str,
-    quote_expires: u64,
-) -> ClaimInput {
-    let env = Envelope::from_json(envelope).unwrap();
-    let payload = eep::parse_payload(&env.payload).unwrap();
-    ClaimInput {
-        agreement: agreement.to_string(),
-        commitment_id: commitment_id.to_string(),
-        eep_id: payload.eep_id,
-        version: payload.version,
-        eep_record: env.record_id().unwrap(),
-        face_value_minor: payload.face_value_minor,
-        currency: payload.currency,
-        holder_did: payload.holder_did,
-        quote_expires_at_secs: quote_expires,
-    }
-}
 
 fn seed_version_row(
     alice: &Person,

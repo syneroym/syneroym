@@ -85,8 +85,40 @@ pub(crate) async fn receive<H: AppHost>(host: &H, input: ReceiveInput) -> Reply<
         return Ok(ReceiveOutput { verified: true, revocation: row.revocation });
     }
 
+    if payload.version > 1 {
+        check_held_chain(host, &verified, &payload, now).await?;
+    }
+
     let revocation = store_held_and_ack(host, &verified, &payload, &input.envelope, now).await?;
     Ok(ReceiveOutput { verified: true, revocation })
+}
+
+/// A version above 1 must extend the version this node already holds: the
+/// held prior row must exist, link to this one, and pass the chain rule.
+async fn check_held_chain<H: AppHost>(
+    host: &H,
+    verified: &record::VerifiedRecord,
+    payload: &EepPayload,
+    now: u64,
+) -> Reply<()> {
+    let Some(prior_version) = payload.version.checked_sub(1) else {
+        return Err(refused("eep-terms-mismatch"));
+    };
+    let prior_row =
+        store::get_row::<H, HeldRow>(host, HELD, &held_key(&payload.eep_id, prior_version))
+            .await
+            .map_err(Response::internal_error)?
+            .ok_or_else(|| refused("eep-terms-mismatch"))?;
+    let prior = record::Envelope::from_json(&prior_row.envelope)
+        .map_err(|_| refused("eep-terms-mismatch"))?;
+    if prior.record_id().ok().as_deref() != payload.prior.as_deref() {
+        return Err(refused("eep-terms-mismatch"));
+    }
+    let opts = record::VerifyOptions::new(now).allowing_expired();
+    let prior_verified =
+        record::verify(&prior, &opts).map_err(|_| refused("eep-terms-mismatch"))?;
+    eep::check_chain_step(&prior_verified, verified).map_err(|_| refused("eep-terms-mismatch"))?;
+    Ok(())
 }
 
 /// Stores one held version and the acknowledgement it needs, all in one

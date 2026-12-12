@@ -9,9 +9,9 @@ use syneroym_app_host::types::{
 };
 use syneroym_identity::{Identity, substrate::derive_did_key};
 use syneroym_roym_core::{
-    clock,
+    clock, eep,
     envelope::Response,
-    method::obligation::{IssueInput, IssueOutput},
+    method::obligation::{ClaimInput, IssueInput, IssueOutput},
     record::{Envelope, RecordDraft as CoreRecordDraft},
     signing::{
         CERTIFICATE_ID, CERTIFICATES, DelegationCertificate, MAX_CERTIFICATE_LIFETIME_SECS,
@@ -200,6 +200,28 @@ pub(crate) fn stored_rows_of(host: &TestHost, collection: &str) -> Vec<String> {
 
 pub(crate) fn stored_ids(host: &TestHost, collection: &str) -> Vec<String> {
     host.stored_rows(collection).into_iter().map(|(id, _)| id).collect()
+}
+
+/// The claim a `transaction` makes for a returned version.
+pub(crate) fn claim_input_for(
+    agreement: &str,
+    commitment_id: &str,
+    envelope: &str,
+    quote_expires: u64,
+) -> ClaimInput {
+    let env = Envelope::from_json(envelope).unwrap();
+    let payload = eep::parse_payload(&env.payload).unwrap();
+    ClaimInput {
+        agreement: agreement.to_string(),
+        commitment_id: commitment_id.to_string(),
+        eep_id: payload.eep_id,
+        version: payload.version,
+        eep_record: env.record_id().unwrap(),
+        face_value_minor: payload.face_value_minor,
+        currency: payload.currency,
+        holder_did: payload.holder_did,
+        quote_expires_at_secs: quote_expires,
+    }
 }
 
 pub(crate) fn error_code(resp: &Response) -> String {

@@ -131,6 +131,32 @@ pub struct HeldCheckOutput {
     pub held: bool,
 }
 
+/// What a returned version becomes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReturnOutcome {
+    Close,
+    Reinstate,
+}
+
+/// `obligation.resolve-return`: sign version v+1 of a claimed return, or take
+/// the issuer's own card from the conversation after a restore.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResolveReturnInput {
+    pub agreement: String,
+    pub commitment_id: String,
+    pub outcome: ReturnOutcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found_card: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResolveReturnOutput {
+    pub envelope: String,
+}
+
 /// `intent.offered-currencies`: the currencies of this node's active
 /// offerings, and how many there are. One call decides both refusal codes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -219,6 +245,9 @@ pub struct EepListItem {
     pub face_value_minor: i64,
     pub expires_at_secs: u64,
     pub transferable: bool,
+    /// The latest version's cause kind (`issued`, `returned`, `reinstated`,
+    /// `split`, `split-part`).
+    pub cause: String,
     pub record_id: String,
     /// The revocation status stored with the row. Opening the wallet reads
     /// no anchor, so this never costs a network lookup.

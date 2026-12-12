@@ -308,6 +308,7 @@ mod tests {
             "obligation.claim-confirm",
             "obligation.claim-release",
             "obligation.held-check",
+            "obligation.resolve-return",
             "obligation.drive",
         ] {
             assert_eq!(route(method), None, "{method} must not be routable");

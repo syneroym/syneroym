@@ -11,7 +11,7 @@ use syneroym_roym_core::{
             ClaimReleaseInput, DeliverInput, DemandInput, DriveOutput, EepGetInput, EepGetOutput,
             EepListOutput, EepVerifyInput, EepVerifyOutput, HeldCheckInput, HeldCheckOutput,
             HoldingsInput, IssueInput, IssueOutput, ObligationImportOutput, ReceiveInput,
-            ReceiveOutput, SplitInput, WireOk,
+            ReceiveOutput, ResolveReturnInput, ResolveReturnOutput, SplitInput, WireOk,
         },
     },
     services,
@@ -21,7 +21,7 @@ use syneroym_roym_core::{
     },
 };
 
-use crate::app::{backup, claim, drive, issue, receive, verify, views, wire};
+use crate::app::{backup, claim, drive, issue, receive, resolve, verify, views, wire};
 
 /// The methods another node may call. Every entry needs a verified caller,
 /// and every other method answers `-32013` from off this node.
@@ -46,6 +46,7 @@ syneroym_roym_core::service_methods! {
     "obligation.claim-confirm": claim::claim_confirm [ClaimInput => ClaimOutput],
     "obligation.claim-release": claim::claim_release [ClaimReleaseInput => WireOk],
     "obligation.held-check": receive::held_check [HeldCheckInput => HeldCheckOutput],
+    "obligation.resolve-return": resolve::resolve_return [ResolveReturnInput => ResolveReturnOutput],
     "obligation.drive": drive::drive [NoParams => DriveOutput],
     "obligation.acknowledge": wire::acknowledge [AcknowledgeInput => WireOk],
     "obligation.deliver": receive::deliver [DeliverInput => WireOk],

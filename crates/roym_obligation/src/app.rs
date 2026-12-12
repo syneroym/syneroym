@@ -80,6 +80,7 @@ pub(crate) mod issue;
 pub(crate) mod limits;
 pub(crate) mod receive;
 pub(crate) mod records;
+pub(crate) mod resolve;
 pub(crate) mod store;
 pub(crate) mod verify;
 pub(crate) mod views;
