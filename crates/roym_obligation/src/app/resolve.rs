@@ -91,6 +91,9 @@ pub(crate) async fn resolve_return_at<H: AppHost>(
         return Err(refused("version-superseded"));
     }
 
+    // A found card from the conversation is the issuer's own signed v+1 for
+    // this commitment. Store and answer it whatever its outcome, so no
+    // conflicting v+1 can ever be signed.
     if let Some(card) = input.found_card.as_deref()
         && let Ok((verified, _)) = records::verify_eep(host, card, now).await
         && eep::check_return_version(&verified, &facts).is_ok()

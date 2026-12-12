@@ -275,18 +275,16 @@ async fn sign_and_send<H: AppHost>(
         apply_version(host, target.agreement, commitment_id, checked, &verified.record_id, now)
             .await;
     }
-    if ended {
-        write_outcome(host, agreement, commitment_id, "ended", now).await
+    let ledger_state = if ended {
+        "ended"
     } else {
-        write_outcome(
-            host,
-            agreement,
-            commitment_id,
-            if outcome == ReturnOutcome::Close { "closed" } else { "reinstated" },
-            now,
-        )
-        .await
-    }
+        match checked {
+            EepOutcome::Closed => "closed",
+            EepOutcome::Reinstated => "reinstated",
+            EepOutcome::Issued => return Ok(()),
+        }
+    };
+    write_outcome(host, agreement, commitment_id, ledger_state, now).await
 }
 
 /// The holder-writer takes the issuer's card, receives it, and applies it.

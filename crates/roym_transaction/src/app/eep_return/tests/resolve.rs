@@ -366,6 +366,44 @@ async fn the_pass_takes_the_issuers_own_card_after_a_restore() {
 }
 
 #[tokio::test]
+async fn the_pass_writes_the_found_cards_outcome_to_the_ledger() {
+    let f = fixture();
+    let now = f.host.now();
+    let cp = Identity::generate().unwrap();
+    let cp_did = substrate::derive_did_key(&cp.public_key());
+    let row = writer_issuer(&f, &cp, now);
+    store_agreement(&f.host, &row, &f.master, now).await;
+    // The conversation already holds a reinstatement v+1 from the issuer, even
+    // though the current snapshot would resolve to Close.
+    let card_envelope = return_envelope(
+        &f.master,
+        &f.master_did,
+        &cp_did,
+        "rec_agreement_1",
+        "r1",
+        ReturnOutcome::Reinstate,
+        now,
+    );
+    store_own_card(&f.host, &card_envelope, now).await;
+    let calls = install_resolve_return(
+        &f.host,
+        Arc::clone(&f.master),
+        &f.master_did,
+        &cp_did,
+        "rec_agreement_1",
+        "r1",
+        now,
+    );
+
+    eep_return::run(&f.host, "conv_1", &f.master_did, now).await;
+
+    assert_eq!(calls.lock().unwrap()[0].0, ReturnOutcome::Close);
+    assert_eq!(calls.lock().unwrap()[0].1.as_deref(), Some(card_envelope.as_str()));
+    assert_eq!(r1_state(&f.host).await, CommitmentState::Reinstated);
+    assert_eq!(ledger_value(&f.host).await.as_deref(), Some("reinstated"));
+}
+
+#[tokio::test]
 async fn partial_redemption_issues_the_change_and_closes_the_return() {
     let f = fixture();
     let now = f.host.now();

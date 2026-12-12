@@ -152,6 +152,40 @@ async fn resolve_return_stores_a_found_card_and_signs_nothing() {
 }
 
 #[tokio::test]
+async fn resolve_return_accepts_a_found_card_of_either_outcome() {
+    let alice = person();
+    let bob = holder_did();
+    let issued = issue_to(&alice, &bob).await;
+    claim_and_confirm(&alice, &issued.envelope).await;
+
+    let v1 = Envelope::from_json(&issued.envelope).unwrap();
+    let p1 = eep::parse_payload(&v1.payload).unwrap();
+    let card = records::sign_next_version(
+        &alice.host,
+        &p1,
+        &v1.record_id().unwrap(),
+        EepStatus::Live,
+        Cause::Reinstated {
+            agreement: AGREEMENT.to_string(),
+            commitment_id: COMMITMENT.to_string(),
+        },
+        p1.expires_at_secs + eep::CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS,
+    )
+    .await
+    .unwrap();
+
+    let before = alice.signs();
+    let out = resolve::resolve_return(
+        &alice.host,
+        resolve_input(ReturnOutcome::Close, Some(card.clone())),
+    )
+    .await
+    .unwrap();
+    assert_eq!(alice.signs(), before);
+    assert_eq!(out.envelope, card);
+}
+
+#[tokio::test]
 async fn resolve_return_needs_a_confirmed_round() {
     let alice = person();
     let bob = holder_did();
