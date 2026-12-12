@@ -45,70 +45,70 @@ The owner answered Q1 to Q5 on 2026-12-12. I do not change those answers. My vie
 
 ### Findings
 
-- [ ] **P1 — blocker.** *Where:* [D-E4a-10](slice-e4a-implementation-plan.md#L740), `obligation.resolve-return` step 4 ("close = `closed`, cause `returned`, same expiry"), and test T21.
+- [x] **P1 — blocker.** *Where:* [D-E4a-10](slice-e4a-implementation-plan.md#L740), `obligation.resolve-return` step 4 ("close = `closed`, cause `returned`, same expiry"), and test T21.
   *Problem:* The host refuses to sign a record whose expiry is already past. `RecordDraft::validate` returns `ExpiryInPast` when `expires_at_secs <= now` ([envelope.rs:93](../../../../crates/signed_record/src/envelope.rs#L93)), and `Envelope::unsigned` calls it ([envelope.rs:163](../../../../crates/signed_record/src/envelope.rs#L163)). `check_payload` needs the envelope expiry to equal the payload expiry (`EepError::EnvelopeExpiry`, [eep.rs](../../../../crates/roym_core/src/eep.rs)), so signing with no expiry is not an answer either. So a closing version with "the same expiry" cannot be signed once the EEP has expired. The obligations doc says the opposite: "A claim taken before the expiry still resolves after it" (OB doc:597, OB-11). Only the reinstatement has a rule that works (`max(original, now + 30 days)`).
   *Failure case:* Alice issues an EEP with the shortest life, 7 days. Bob returns it for a lesson that Alice gives on day 10. Alice's pass runs `resolve` on day 11 and gets `Close`. `resolve-return` tries to sign v+1 with the original expiry (day 7). The host answers `ExpiryInPast`, on every pass, for ever. The EEP is never closed, the claim stays, and the `eep-return` ends `ended-unconfirmed` at its track end. T21 and T24 pass in a test with a fixed clock before the expiry, so nothing in the plan would catch it. Even a close a few seconds before the expiry can fail, because the host stamps `issued_at` on its own clock (the 60-second gap of `MAX_ISSUE_CLOCK_GAP_SECS`).
   *Fix:* Give the closing version the same expiry rule as the reinstatement: `expires_at_secs = max(original, now + 30 days)`, from one helper `sign_next_version` uses for both. A closed version is final, so its expiry has no other meaning; `check_chain_step` does not compare expiries, and `verify_eep` allows expired records. Say so in D-E4a-10 and in the Deviations (the obligations doc gives the expiry rule for a reinstatement only, OB doc:555, and says nothing for a close, so the plan's "same expiry" is the plan's own choice). `check_return_version` must not require an equal expiry. Add test cases: close after the original expiry (T21 and the OB-11 row of section 3.1), and a two-node close after the expiry (T30 or T31 with a short life).
-  *Status:* Open
+  *Status:* Fixed (94eeb11f)
 
-- [ ] **P2 — major.** *Where:* [D-E4a-10, "The pass in `transaction`"](slice-e4a-implementation-plan.md#L770): "Commitment final: write the ledger row `closed`, `reinstated` or `ended` and stop."
+- [x] **P2 — major.** *Where:* [D-E4a-10, "The pass in `transaction`"](slice-e4a-implementation-plan.md#L770): "Commitment final: write the ledger row `closed`, `reinstated` or `ended` and stop."
   *Problem:* The pass stops for every final `eep-return`, including `ended-unconfirmed`. But the obligations doc says "A close that arrives after the commitment ended `ended-unconfirmed` still ends the EEP on both nodes. Only the commitment's state stays" (OB doc:413), and "A claim always ends" (OB doc:915). Today nothing else ends a held claim in that state: `release_ended` releases only `failed` or `cancelled` commitments or a `not-formed` or `cancelled` agreement ([hooks.rs:399 to 413](../../../../crates/roym_transaction/src/app/hooks.rs#L399)), and `obligation.drive` frees only unconfirmed claims.
   *Failure case:* (a) The issuer is the counterparty and its node is offline for a few days. The writer (the holder) ticks the `eep-return` to `ended-unconfirmed` at its track end (G's end plus 7 days). The issuer comes back, sees the final state, writes `eep-resolved: ended` and stops. The claim is confirmed and never freed, so every later claim of the version answers `eep-claimed`. Bob's EEP is live in his wallet and can never be redeemed. (b) The same on the writer-issuer's node: `agreement.progress` and `agreement.get` tick the agreement ([progress_ops.rs:272](../../../../crates/roym_transaction/src/app/progress_ops.rs#L272)); one read after the track end makes the commitment final before the next sync's pass runs. The last-resort rule of OB-40 does not help: it is written for a writer that has stopped, not for one that has ticked.
   *Fix:* The pass must also run for an `eep-return` that is final by `tick` (`ended-unconfirmed`) while the node holds a confirmed claim and `ver:<id>:<v+1>` does not exist. It signs the close or the reinstatement as for `promised` (the commitment keeps its state, the version is evidence). Write `eep-resolved: ended` only after the version exists, or after the claim is freed (cancelled, failed). The filing arm must also accept the card for a final commitment: the holder still calls `receive` and the writer's `apply` answers no change. Add tests: the commitment is `ended-unconfirmed` and the card arrives later (T24 or T27), on both the counterparty issuer and the writer issuer.
-  *Status:* Open
+  *Status:* Fixed (94eeb11f)
 
-- [ ] **P3 — major.** *Where:* [D-E4a-12](slice-e4a-implementation-plan.md#L848) and Q2: the form "loads `eep.list`", and `quote_terms.ts` builds `eep: { eep_id, version, eep_record, face_value_minor }`.
+- [x] **P3 — major.** *Where:* [D-E4a-12](slice-e4a-implementation-plan.md#L848) and Q2: the form "loads `eep.list`", and `quote_terms.ts` builds `eep: { eep_id, version, eep_record, face_value_minor }`.
   *Problem:* `eep_record` must be the version's record id (`rec_…`), but `eep.list` does not give it. `EepListItem.record_id` is set from the data-layer row id: `item.record_id = id.clone()` in [views.rs `list`](../../../../crates/roym_obligation/src/app/views.rs#L98), where `id` comes from `version_rows` and is `ver:<eep_id>:<version>` (or `held:<eep_id>:<version>`; the rows are filtered on those prefixes). `item_of` itself sets `record_id: String::new()`. `eep.get` has the same value in `latest.record_id`. No test asserts the field, and the Hub's wallet only declares it ([wallet.ts:21](../../../../crates/roym_web/ui/src/screens/wallet.ts#L21)). So the plan's Hub step has no source for `eep_record`.
   *Failure case:* The form sends `eep_record: "ver:eep_…:1"`. The holder's `held-check` answers `eep-not-held` (the envelope's record id differs), and `claim` answers `eep-terms-mismatch`. Story 80 fails at the quote step. This would be found only in S11 or S12, late.
   *Fix:* Add to S8 (or S2) a small change in `views.rs`: `record_id` is the envelope's record id (`Envelope::record_id()`), for `list` and for `get`, with a test in `views/tests.rs` that checks the `rec_` prefix and that it equals the id `held-check` and `claim` compare against. Name this in the behaviour-change audit (it changes what `eep.list` answers) and in the parity cases that read `eep.list` ([dual_build_parity/obligation.rs:33, 66](../../../../crates/roym_web/tests/dual_build_parity/obligation.rs#L33) and `eep_issue.rs:105, 259`). Or add an `eep_record` field and leave `record_id` alone; either way, say which.
-  *Status:* Open
+  *Status:* Fixed (94eeb11f)
 
-- [ ] **P4 — minor.** *Where:* S2, S8, S6 (the checkpoint run list) and section 7.2.
+- [x] **P4 — minor.** *Where:* S2, S8, S6 (the checkpoint run list) and section 7.2.
   *Problem:* Four methods in S2 and one in S8 are added to the obligation `service_methods!` table. The method contract test fixes the table size and lists every unrouted method: `assert_eq!(table.len(), 17)` and the `assert_service_table_with_unrouted` list ([contract.rs:70 to 92](../../../../crates/roym_web/tests/method_contract/contract.rs#L70)). The router test also lists the local obligation methods that must not route ([router.rs:299 to 305](../../../../crates/roym_core/src/router.rs#L299)). The plan names neither. The S6 checkpoint runs only three crates, so a red `syneroym-roym-web` test would show up first at S12.
   *Also found independently by the second reviewer (their P6); no new id.*
   *Fix:* S2 changes `table.len()` to 21 and adds the four names to the unrouted list; S8 makes it 22 and adds `obligation.resolve-return`. Both also extend the router test. Add `-p syneroym-roym-web --test method_contract` to S6's run list and say the same for S8.
-  *Status:* Open
+  *Status:* Fixed (94eeb11f)
 
-- [ ] **P5 — minor.** *Where:* [D-E4a-4](slice-e4a-implementation-plan.md#L611): `release_after_quote_expiry` splits into "seats: same marker" and "claims: per-commitment marker".
+- [x] **P5 — minor.** *Where:* [D-E4a-4](slice-e4a-implementation-plan.md#L611): `release_after_quote_expiry` splits into "seats: same marker" and "claims: per-commitment marker".
   *Problem:* (a) The function starts with `reserved_by(...).next().is_none()` and with the marker check `released:<agreement>` ([hooks.rs:338 to 344](../../../../crates/roym_transaction/src/app/hooks.rs#L338)). A counterparty that gives a booked lesson (a seat) and receives an `eep-return` has both holds. After the seats are released at the expiry, the marker exists, and every later call returns at line 342, so the claim is never released by this path at expiry plus 30 days. Only the drive's safety net remains. T16 tests seats and a claim in separate agreements. (b) The per-commitment marker `released:<agreement>:<commitment>` is also what `release_marked` reads ([hooks.rs:425](../../../../crates/roym_transaction/src/app/hooks.rs#L425)). If the claim is released at expiry plus 30 days and a late half then makes `claim-confirm` take a new round, a later `release_ended` finds the old marker and skips the release. The new round then stays held until the version is resolved, which never happens if the deal ends `cancelled`.
   *Fix:* (a) Write the claim branch so the seat marker's early return does not skip it (for example check the seat marker only around the seat part), and add one test with a seat and a claim in one agreement. (b) Delete the commitment's `released:` marker when `claim-confirm` took a new round, or make `release_marked` ignore a marker that is older than the `confirmed:` row. State the choice in D-E4a-4.
-  *Status:* Open
+  *Status:* Fixed (94eeb11f)
 
-- [ ] **P6 — minor.** *Where:* [D-E4a-3, `claim` steps 1 to 7](slice-e4a-implementation-plan.md#L567).
+- [x] **P6 — minor.** *Where:* [D-E4a-3, `claim` steps 1 to 7](slice-e4a-implementation-plan.md#L567).
   *Problem:* The repeat check is step 7, after `version-superseded` (2), `eep-closed` (3) and `eep-expired` (6). The doc says "a repeat for the same (agreement, commitment) answers success only while its current round holds" (OB doc:508) and "a claim taken before the expiry still resolves after it" (OB doc:597). With the plan's order, a repeat of a held claim after the expiry answers `eep-expired`.
   *Failure case:* The writer's decision crashes after the claim, and the recovery run ([recover.rs:181](../../../../crates/roym_transaction/src/app/decide/recover.rs#L181)) repeats `reserve_each` after the EEP's expiry: the decision ends `not-formed` with `eep-expired`, though the claim is held. The same for the re-reserve after an import ([reservations.rs:75](../../../../crates/roym_transaction/src/app/backup/reservations.rs#L75)) of an agreement formed before the expiry: it is listed in `failed` and the claim row (if lost) is never retaken. This needs a crash or a restore at the edge of the expiry, so it is rare, but the fix is one reordering.
   *Fix:* Do the repeat check right after `eep-unknown`: if the newest key of (agreement, commitment) names a round that holds, answer it. Run checks 2 to 6 only for a new round. Add a case to T6: a held claim is repeated after the expiry and answers success; a freed one is refused with `eep-expired`. For the restore case, write one sentence in the Deviations ("a re-claim after an expiry is refused; the claim row comes back with the `obligation` bundle").
-  *Status:* Open
+  *Status:* Fixed (94eeb11f)
 
-- [ ] **P7 — minor.** *Where:* D-E4a-3 `HeldCheckInput`, D-E4a-5, and section 2.3 (Deviations).
+- [x] **P7 — minor.** *Where:* D-E4a-3 `HeldCheckInput`, D-E4a-5, and section 2.3 (Deviations).
   *Problem:* `held-check` takes `{ eep_id, version, eep_record }` and checks only that the holder holds that version live. It does not check that the EEP's issuer is the commitment's receiver. A holder can then sign a quote or an acceptance that returns an EEP issued by a third person to the counterparty. `claim` refuses it later (`eep-unknown`), so the deal ends `not-formed`/`reserve-failed`, but the holder's own gate, whose job is to refuse a return it cannot make good, passes it. Also the obligations doc says the input is "an EEP id and version" (OB doc:1079), and the Deviations list of section 2.3 does not name the added `eep_record`, the `HeldCheckOutput` and the `ClaimInput` fields.
   *Fix:* Add `issuer_did` (the receiver's DID, which `HoldDeal` has) to `HeldCheckInput` and refuse `eep-terms-mismatch` when the held version's issuer differs. Add the new input and output types to the obligations doc's Deviations list.
-  *Status:* Open
+  *Status:* Fixed (94eeb11f)
 
-- [ ] **P8 — minor.** *Where:* [D-E4a-12](slice-e4a-implementation-plan.md#L860), the Hub error words.
+- [x] **P8 — minor.** *Where:* [D-E4a-12](slice-e4a-implementation-plan.md#L860), the Hub error words.
   *Problem:* The plan adds sentences for the refusals and the not-formed reasons. A `commitment-failure` card with reason `eep-claimed` is a third place: [commitment_failure.ts:21](../../../../crates/roym_web/ui/src/cards/templates/commitment_failure.ts#L21) has one key (`reservation-lost`) and shows any other code as it came. So the counterparty issuer's failure card shows the raw text `eep-claimed` to both persons. The progress card already has `commitment-reason-eep-claimed` (E3b, [agreement_progress.ts:76](../../../../crates/roym_web/ui/src/cards/templates/agreement_progress.ts#L76)); this card has none.
   *Fix:* Add `commitment-failure-eep-claimed` to `REASON_SENTENCES`, with a Vitest case and a Hindi string. It is used by a screen and a test, so it meets the "no unused key" rule (E3 R26). Add the row to T37.
-  *Status:* Open
+  *Status:* Fixed (94eeb11f)
 
-- [ ] **P9 — minor.** *Where:* [D-E4a-13](slice-e4a-implementation-plan.md#L875), step 4: "the existing helper `closeEverything` ([steps.ts](…/demo/steps.ts), used by story 50)".
+- [x] **P9 — minor.** *Where:* [D-E4a-13](slice-e4a-implementation-plan.md#L875), step 4: "the existing helper `closeEverything` ([steps.ts](…/demo/steps.ts), used by story 50)".
   *Problem:* `closeEverything` is not in `demo/steps.ts`. It is in [hub-helpers.ts:631](../../../../crates/substrate/tests/e2e/hub-helpers.ts#L631) (story 50 imports it from there). The link is wrong, and an implementer who reads `steps.ts` will not find it.
   *Fix:* Change the link. Add that Alice calls it with `'giver'` and Bob with `'receiver'`, and that it works because `close_ops` skips the EEP kinds ([close_ops.rs:191](../../../../crates/roym_transaction/src/app/close_ops.rs#L191)), so the close list has only the lesson.
-  *Status:* Open
+  *Status:* Fixed (94eeb11f)
 
-- [ ] **P10 — minor.** *Where:* section 6 (S1 to S5) and section 7.1.
+- [x] **P10 — minor.** *Where:* section 6 (S1 to S5) and section 7.1.
   *Problem:* (a) S1 changes `apply_tick` to the new track end, but the tick check ([progress_ops.rs:311](../../../../crates/roym_transaction/src/app/progress_ops.rs#L311)) and `track_ends` ([agreement_ops.rs:108](../../../../crates/roym_transaction/src/app/agreement_ops.rs#L108)) change only in S5. For S1 to S4 the three disagree: `agreement.get` would show the old date while the core ticks at the new one. (b) S2 lists T5 to T9 but "claim rounds and `held-check`"; the `held-check` test is T10, which S3 lists ("Tests: T10, T11"). T10 is an `obligation` test and belongs to S2.
   *Fix:* Move the two `transaction` callers of `commitment_track_end` into S1, so one step changes all three. Move T10 to S2 and give S3 T11 only.
-  *Status:* Open
+  *Status:* Fixed (94eeb11f)
 
-- [ ] **P11 — minor.** *Where:* S12 and section 7.2.
+- [x] **P11 — minor.** *Where:* S12 and section 7.2.
   *Problem:* AGENTS.md has a "Mandatory Ratchet Update": the size and duplication gates fail when a number gets better and the baseline is not lowered in the same change. The plan splits oversized files and adds code, so the duplication percent and the `too_many_lines` suppression count can move. The plan does not name this step. It also does not name the `demo:` list of the obligations doc: story 80 is already listed from E3b, but S12 should say "check that it is still listed".
   *Fix:* Add to S12: run `cargo xtask check-duplication`, `check-lint-suppressions` and `check-file-lengths`, and record any lower baseline in the same commit; confirm story 80 is in the `demo:` list.
-  *Status:* Open
+  *Status:* Fixed (94eeb11f)
 
-- [ ] **P12 — minor.** *Where:* section 8 (backlog rows) and the test table.
+- [x] **P12 — minor.** *Where:* section 8 (backlog rows) and the test table.
   *Problem:* The plan defers or accepts four things that have no row. (a) A holder that restored from an old backup and lacks version v gets a v+1 card that `receive` now refuses (`chain-broken`, T14/T23). Its wallet then shows v as live while the issuer has closed or reinstated it, until the catch-up of E4b. (b) A re-claim after a restore past the expiry is refused (P6). (c) The issuer-writer does not check at `quote.set` that the counterparty holds the version it quotes for; the deal fails at the decision with `eep-claimed` or `not-holder`. (d) `receive` of a v+1 compares only the held key, so a different v+1 for the same version (a fork) is answered as a repeat; forks are E4b. Each is a deliberate limit. Without a row, E5 cannot find them.
   *Fix:* Add the four rows, with targets E4b for (a), (d), TBD for (b), (c). Add one test case for (a): `receive` of v+1 with no held v answers the refusal and stores nothing.
-  *Status:* Open
+  *Status:* Fixed (94eeb11f)
 
 ### Second reviewer's findings, checked — Claude Sonnet 5.5, 2026-12-12
 
@@ -124,34 +124,34 @@ A second reviewer (tool not recorded) wrote a list of 7 items into this file by 
 | P6 (method contract table) | Same as my P4 |
 | P7 (accept error reads `reserve-failed` only) | Agreed, new: P18 |
 
-- [ ] **P13 — major** *(second reviewer's P1).* *Where:* [backup/failure.rs:129 to 135](../../../../crates/roym_transaction/src/app/backup/failure.rs#L129) and plan D-E4a-6 / D-E4a-11.
+- [x] **P13 — major** *(second reviewer's P1).* *Where:* [backup/failure.rs:129 to 135](../../../../crates/roym_transaction/src/app/backup/failure.rs#L129) and plan D-E4a-6 / D-E4a-11.
   *Problem:* `validate_failure_entry` takes the giver of the commitment from the quote and requires the failure's issuer to be that giver. It also never reads `payload.reason`. For an `eep-return`, the failure is signed by the receiver, not the giver (D-E4a-6 changes `check_against_agreement` for this, but D-E4a-11 does not touch the import check).
   *Failure case:* A counterparty issuer signs `eep-claimed` for an `eep-return` that the writer gave. Its backup holds that `failure:` row. On import the check finds the issuer is not the giver and refuses the row, so the whole import fails. This is the same kind of fault as E3 R16 (a row kind that cannot be imported).
   *Fix:* Use the same rule as the filing check: one shared function (in `hooks` or `roym_core`) says who may sign a failure for a commitment (`hold_owner`) and which reason it may carry (`eep-claimed` for an `eep-return`, `reservation-lost` otherwise). Both `check_against_agreement` and `validate_failure_entry` call it. Add D-E4a-11 to the plan, and a backup test (T29) with an `eep-claimed` row, one with a wrong signer and one with a wrong reason.
-  *Status:* Open
+  *Status:* Fixed (94eeb11f)
 
-- [ ] **P14 — minor** *(second reviewer's P2).* *Where:* [deals/agreement_panel.ts:103](../../../../crates/roym_web/ui/src/deals/agreement_panel.ts#L103), [deals/close_list.ts:38 to 44](../../../../crates/roym_web/ui/src/deals/close_list.ts#L38), and D-E4a-12.
+- [x] **P14 — minor** *(second reviewer's P2).* *Where:* [deals/agreement_panel.ts:103](../../../../crates/roym_web/ui/src/deals/agreement_panel.ts#L103), [deals/close_list.ts:38 to 44](../../../../crates/roym_web/ui/src/deals/close_list.ts#L38), and D-E4a-12.
   *Problem:* Both files list the final states as `fulfilled`, `acknowledged`, `ended-unconfirmed`, `failed`, `cancelled`. `issued`, `closed` and `reinstated` are missing, and neither file skips the EEP kinds. So an `eep-return` that is `closed` still shows its action buttons, and still counts as an open item in the close list. The backend skips EEP kinds in `close` ([close_ops.rs:191](../../../../crates/roym_transaction/src/app/close_ops.rs#L191)), so a tap does nothing useful. The gap exists for `issued` since E3b; E4a makes it visible on every redemption, and demo story 80 uses `closeEverything` on this panel.
   *Fix:* Add the three states to both lists, and skip commitments of kind `eep-issue` and `eep-return` in `closeList` and in the action buttons. Add Vitest cases (T37). Add both files to D-E4a-12.
-  *Status:* Open
+  *Status:* Fixed (94eeb11f)
 
-- [ ] **P15 — major** *(second reviewer's P3).* *Where:* D-E4a-1 (the claim branch of `ExtensionHooks`) and D-E4a-3. Code: [hooks.rs:120 to 126](../../../../crates/roym_transaction/src/app/hooks.rs#L120) and [obligation/src/app.rs:66](../../../../crates/roym_obligation/src/app.rs#L66).
+- [x] **P15 — major** *(second reviewer's P3).* *Where:* D-E4a-1 (the claim branch of `ExtensionHooks`) and D-E4a-3. Code: [hooks.rs:120 to 126](../../../../crates/roym_transaction/src/app/hooks.rs#L120) and [obligation/src/app.rs:66](../../../../crates/roym_obligation/src/app.rs#L66).
   *Problem:* `refusal_reason` reads the reason code from `error.data.code` and treats an error with no valid code there as a fault. `obligation`'s `refused(code)` puts the code in `error.message` and sets no data (`Response::invalid_params(code)`). The scheduling service does the opposite (`with_data({"code": …})`, [scheduling app.rs:82](../../../../crates/roym_scheduling/src/app.rs#L82)). `can_issue` also reads the message ([eep_issue.rs:444](../../../../crates/roym_transaction/src/app/eep_issue.rs#L444)). The plan says a refused claim ends the deal `not-formed` or answers `reserve-failed`, but if the claim branch reuses `refusal_reason` as it is, every claim refusal is a fault.
   *Failure case:* A second agreement claims a version that is already claimed. `obligation.claim` answers `eep-claimed` in the message. `refusal_reason` finds no `data.code` and returns `Err`. The writer's decision treats it as a fault, retries on every sync and never ends `not-formed`; `agreement.accept` answers an internal error and not `reserve-failed`. OB-20, OB-39, OB-52 and OB-62 would all fail. A test with the `FakeObligation` of E3b would not show it if the fake builds its refusals with data.
   *Fix:* Decide one shape and write it in D-E4a-1: for a claim, `hooks/claim.rs` reads the code from `error.message` when `error.code == -32602` (as `can_issue` does) and checks it with `is_reason_code`; or `refused()` also sets `data.code` for every obligation refusal. The first is smaller. Make the `FakeObligation` and one real `obligation` call (parity, T34) use the same shape, and add a test that a refusal with the code in the message becomes `ReserveOutcome::Refused`.
-  *Status:* Open
+  *Status:* Fixed (94eeb11f)
 
-- [ ] **P16 — minor** *(second reviewer's P4).* *Where:* T14, T23 and D-E4a-10 ("otherwise `chain-broken`").
+- [x] **P16 — minor** *(second reviewer's P4).* *Where:* T14, T23 and D-E4a-10 ("otherwise `chain-broken`").
   *Problem:* No code `chain-broken` exists. `EepError::ChainBroken` answers `eep-terms-mismatch` ([eep.rs `code()`](../../../../crates/roym_core/src/eep.rs)), and `accept_delivery` drops a bad chain as junk with no code. The plan names a code that nothing produces, and a test that expects it will fail or force a new code.
   *Fix:* Choose one. Either `receive` answers `eep-terms-mismatch` for a broken chain (no new code, nothing to translate), and T23 says so; or `receive` maps `EepError::ChainBroken` to a new `chain-broken` code, and the Hub gets a sentence only if a screen shows it. Say which in D-E4a-10.
-  *Status:* Open
+  *Status:* Fixed (94eeb11f)
 
-- [ ] **P17 — minor** *(second reviewer's P5).* *Where:* D-E4a-10, the filing arm ([sync/eep.rs:99 to 126](../../../../crates/roym_transaction/src/app/sync/eep.rs#L99)) and [eep_issue.rs:509 to 516](../../../../crates/roym_transaction/src/app/eep_issue.rs#L509).
+- [x] **P17 — minor** *(second reviewer's P5).* *Where:* D-E4a-10, the filing arm ([sync/eep.rs:99 to 126](../../../../crates/roym_transaction/src/app/sync/eep.rs#L99)) and [eep_issue.rs:509 to 516](../../../../crates/roym_transaction/src/app/eep_issue.rs#L509).
   *Problem:* The arm reuses helpers that assume an `eep-issue`. `owner_is_holder` answers "the party other than the commitment's giver". For an `eep-issue` the giver is the issuer, so the other party is the holder. For an `eep-return` the giver is the holder, so the same helper would call the issuer the holder. The arm also writes the refusal through `write_outcome`, which writes the `eep-sent:` ledger row; the plan's new row is `eep-resolved:`. The plan says "the holder (the giver) calls `receive`" but not that these helpers must change.
   *Fix:* In D-E4a-10, name the change: the holder of an `eep-return` is the commitment's giver, so the arm takes the holder from the cause (`issued`: the other party; `returned` and `reinstated`: the giver). `write_outcome` takes the ledger kind or id as a parameter. Add a test (T27) where the owner is the issuer and the card is its own: it must not call `receive`.
-  *Status:* Open
+  *Status:* Fixed (94eeb11f)
 
-- [ ] **P18 — minor** *(second reviewer's P7).* *Where:* D-E4a-12 ("`reserve-failed` with a claim code: the accept error shows the code's sentence"), [dom.ts:35 to 56](../../../../crates/roym_web/ui/src/dom.ts#L35) and [messages.ts:1054 to 1062](../../../../crates/roym_web/ui/src/screens/messages.ts#L1054).
+- [x] **P18 — minor** *(second reviewer's P7).* *Where:* D-E4a-12 ("`reserve-failed` with a claim code: the accept error shows the code's sentence"), [dom.ts:35 to 56](../../../../crates/roym_web/ui/src/dom.ts#L35) and [messages.ts:1054 to 1062](../../../../crates/roym_web/ui/src/screens/messages.ts#L1054).
   *Problem:* `agreement.accept` answers `reserve-failed` with the claim code in `data.reason` ([agreement_ops.rs:285 to 297](../../../../crates/roym_transaction/src/app/agreement_ops.rs#L285)). `rpcErrorText` looks only at `err.message`, so the person sees the generic "not accepted" text. The plan says the Hub shows the sentence but does not say how the Hub reads `data.reason`. My P8 (the failure card) is a different place.
   *Fix:* Say in D-E4a-12 that `rpcErrorText` (or the accept handler) reads `data.reason` when the message is `reserve-failed` and looks it up in the same sentence table. Add it to T37 with a Hindi string.
-  *Status:* Open
+  *Status:* Fixed (94eeb11f)
