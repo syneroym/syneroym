@@ -4,8 +4,8 @@
 this plan, and the project owner, who answers the questions in section 2.1. You
 do not have the planning conversation. This plan is meant to stand alone.*
 
-**Status: plan written 2026-12-12. Plan review round 1 closed (18 items fixed,
-[slice-e4b-review.md](slice-e4b-review.md)). The owner answered section 2.1 on
+**Status: plan written 2026-12-12. Plan review rounds 1 and 2 closed (21 items
+fixed, [slice-e4b-review.md](slice-e4b-review.md)). The owner answered section 2.1 on
 2026-12-12 by accepting the reviewer's view of each question: Q1 (a), two PRs;
 Q2 (a), with the fixes of P11; Q3 (a) for part 1, and in E4b2 a reserved router
 "retry later" code that the call fence does not store and `disposition_of`
@@ -740,16 +740,34 @@ also `-32603` with the raw string
 structured `error.data` crosses the wire on either build, and the holder's
 status read records only `rejected { call_failed, unsigned }`.
 
-**Part 1 vs part 2 for the call fence (P1).** In part 1, `CallDedupGuard::settle`
+**Part 1 vs part 2 for the call fence (P1, P20).** In part 1, `CallDedupGuard::settle`
 ([call_dedup.rs:125](../../../../crates/router/src/call_dedup.rs#L125)) records
 every `ProxyError::Callee` as `FirstOutcome::CalleeError` under the
 idempotency key, so `rate-limited` is final for that key. In E4b2 (S13), add
 one reserved RPC code `CALL_RETRY_LATER_RPC_CODE` (in `syneroym-rpc`):
-`settle` releases the claim for it (as for `precedes_execution`),
-`disposition_of` ([proxy_outbox.rs:116](../../../../crates/router/src/proxy_outbox.rs#L116))
-reads it as `Retry`, and `handle_wire_invoke` maps `retry-later` and
-`rate-limited` to that code (native shim returns a dedicated `RpcError` or
-mapped code; WASM dispatch maps a tagged error prefix or code).
+- `CallDedupGuard::settle` releases the claim for it (as for
+  `precedes_execution`).
+- `disposition_of` ([proxy_outbox.rs:116](../../../../crates/router/src/proxy_outbox.rs#L116))
+  reads it as `Retry`.
+- `handle_wire_invoke` maps `retry-later` and `rate-limited` to that code in
+  its JSON-RPC error response.
+- **Native shim** ([native.rs:46](../../../../crates/roym_obligation/src/native.rs#L46)):
+  when the parsed `Err` JSON-RPC response carries `CALL_RETRY_LATER_RPC_CODE`,
+  return `Err(RpcError::Custom(CALL_RETRY_LATER_RPC_CODE, payload, None))`;
+  every other `Err` stays `RpcError::InternalError(e)` (`-32603`).
+- **WASM dispatch** ([dispatch.rs:299](../../../../crates/router/src/route_handler/dispatch.rs#L299)):
+  parse the guest's error text as the JSON-RPC response written by
+  `handle_wire_invoke` (unwrapping the `"component returned error: "` prefix
+  and JSON string from `conversions.rs:463`), and use `CALL_RETRY_LATER_RPC_CODE`
+  only when its `error.code == CALL_RETRY_LATER_RPC_CODE`; every other guest
+  error stays `-32603`.
+- **Mailbox pull** ([message.rs:238](../../../../crates/router/src/mailbox_pull/message.rs#L238)):
+  in `answer_receipt`, when `DeferredOutcome::Failed { code }` has
+  `code == CALL_RETRY_LATER_RPC_CODE`, return
+  `Handled::NoAck("service asked to retry later".into())`, so the message stays
+  in the mailbox and the next pull runs it again (the fence released it). Every
+  other `DeferredOutcome::Failed { code }` still acks
+  `Receipt::unsigned_rejection(RejectCode::CallFailed, now)`.
 
 **S0 check before writing code.** Find what code the wasm sandbox and the
 native host give the `Err` arm of `invoke` on the wire (grep the export call
@@ -898,21 +916,27 @@ its answer:
 2. **Repeat.** If `dmd:<demand record_id>` exists, answer `{}`. If
    `decline:<demand record_id>` exists, answer `{}` (the decline is already
    queued).
-3. **Verify both** (no `eeps` version read yet, P13). Check `issuer_did == me`
-   first (cheap before anchor reads). Verify both envelopes with
-   `records::verify_with_revocations` (both masters; for the carried version,
-   use lazy countersigns only on `compromised` failure, D-E4b-8). Check that
-   the carried version's `issuer_did` is this node's person, the demand's
-   `eep_record` equals the carried version's record id, `eep_id` and
-   `version` match, the demand's signer equals the carried version's
-   `holder_did`, and `check_demand` passes. Any failure: **junk**
-   `not-holder` (signer mismatch) or `eep-invalid` (the rest). This refuses
-   a demand signed by someone who is not the carried version's holder before
-   catch-up runs (OB doc:450).
+3a. **Verify signatures and shapes (no revocation reads, P19).** Check
+    `issuer_did == me` first. Verify both envelopes with pure crypto only:
+    `record::verify_json(text, &VerifyOptions::new(now).allowing_expired())`
+    (no anchor reads). Check that the carried version's `issuer_did` is this
+    node's person, the demand's `eep_record` equals the carried version's
+    record id, `eep_id` and `version` match, the demand's signer equals the
+    carried version's `holder_did`, and `check_demand` passes. Any failure:
+    **junk** `not-holder` (signer mismatch) or `eep-invalid` (the rest). This
+    refuses forged or mismatched records with zero anchor reads, and refuses
+    a non-holder of the carried version before catch-up (OB doc:450).
 4. **Known EEP.** Read `ver:<eep_id>:<n>` rows for this EEP (the `eeps`
-   index on `eep_id`). None: in part 2, catch-up runs here (D-E4b-14; if
-   catch-up refuses an unknown EEP, count `take_junk` and answer
-   `eep-unknown`); in part 1, **junk** `eep-unknown`.
+   index on `eep_id`). None: in part 2, catch-up runs here (D-E4b-14 — reads
+   `restore:latest` first; if absent, returns `NotNewer` with zero anchor
+   reads; if catch-up refuses an unknown EEP, count `take_junk` and answer
+   `eep-unknown`); in part 1, **junk** `eep-unknown` (still zero anchor
+   reads).
+3b. **Verify revocations (after known EEP or catch-up candidate, P19).** Now
+    that the EEP is known (or a catch-up candidate under a known restore),
+    verify both envelopes with `records::verify_with_revocations` (both
+    masters; for the carried version, use lazy countersigns only on
+    `compromised` failure, D-E4b-8). Any failure: **junk** `eep-invalid`.
 5. **Compare stored version and `reached_at`.** When `ver:<eep_id>:<version>`
    exists, the carried version must be byte-equal to the stored envelope
    (else **junk** `eep-invalid`). In part 2, if `version` is newer than the
@@ -1353,25 +1377,29 @@ OB-49's decline and acknowledgement parts use the same rule:
 New collection `outbox` (`store::OUTBOX`), no indexes, like `open_claims`.
 It holds two prefixes:
 - `pending:<idempotency key>` → `{ collection: "eeps", answer_row_id, created_at_secs }` (unsent `out:` rows).
-- `poll:<idempotency key>` → `{ answer_row_id }` (sent issuer answer rows such as `decline:<demand record id>`, and part 2 split/holdings answer rows, whose `send.final_read` is false).
+- `poll:<idempotency key>` → `{ answer_row_id }` (sent issuer answer rows such as `decline:<demand record id>`, `reqsend:<request>:<n>` for split, and `holdingsend:<request>:<n>` for holdings, each holding one `SendState` whose `final_read` is false).
 
 - **Write order.** Write the `pending:` row first (a `put`), then the
   `create` in `eeps` that holds the `out:` row, the answer row (`DeclineRow`),
   and its fence rows. A fault between them leaves an orphan `pending:` row
   (E4a R10).
-- **Drive.** `send_outbox` reads `out:` rows from `held` as today, plus the
-  rows that `outbox`'s `pending:` entries point to (`get_row` in `eeps` by
-  key). A sent row gets its `sent:` marker in the same collection as its
-  `out:` row, writes `poll:<key>` into `outbox`, and then deletes
-  `pending:<key>`. A `pending:` row with no `out:` row is deleted only when
-  it is older than 1 day. `poll_issuer_sends` reads `poll:` rows from
+- **Drive (P21).** `send_outbox` reads `out:` rows from `held` as today, plus
+  the rows that `outbox`'s `pending:` entries point to (`get_row` in `eeps`
+  by key). For a sent row, write `poll:<key>` into `outbox` (`put`, idempotent)
+  **before** writing `sent:` (`put`) in the same collection as its `out:` row,
+  and then delete `pending:<key>`. A `poll:` row whose call has no status yet
+  is polled again later; if a crash leaves `sent:` present with `pending:`
+  still present, the next run sees `sent:`, writes `poll:<key>` (`put`), and
+  deletes `pending:<key>`. A `pending:` row with no `out:` row is deleted only
+  when it is older than 1 day. `poll_issuer_sends` reads `poll:` rows from
   `outbox` inside the same `MAX_POLLED` budget as acks and holder demands,
   calls `queued_status`, updates the answer row's `send` (`proofs`, `state`,
   `final_read`) without writing `mailbox_of:` in `held`, and deletes `poll:<key>`
   once `send.final_read` is true.
 - **Import.** `obligation.import` rebuilds `outbox` from `eeps`: `pending:`
-  for `out:` rows without a `sent:` row, and `poll:` for `DeclineRow`s (and
-  part 2 answer rows) with `!send.final_read`, as it rebuilds `open_claims`
+  for `out:` rows without a `sent:` row, and `poll:` for `DeclineRow`s,
+  `reqsend:` rows, and `holdingsend:` rows with `!send.final_read`, as it
+  rebuilds `open_claims`
   ([backup.rs:127](../../../../crates/roym_obligation/src/app/backup.rs#L127)).
 - The deletion of old `out:`/`sent:` pairs stays E4c (OB-66).
 
@@ -1463,11 +1491,11 @@ change doc's `demo:`.
 `obligation.split { request, version }` in `app/split.rs`:
 
 1. Shape, repeat (`req:<request record id>` exists → re-queue nothing,
-   answer `{}`), verify both and signer rule, known EEP (catch-up, D-E4b-14),
-   compare stored version — in the same order and with the same error-only
-   answers as a demand (P13). Shared code: steps 1 and 3 to 5 of D-E4b-4 go
-   into `wire_request::admit_request(host, kind, request, version)` used by
-   both.
+   answer `{}`), 3a (pure crypto verify and signer rule, zero anchor reads),
+   4 (known EEP / catch-up), 3b (revocations), 5 (compare stored version) —
+   in the same order and with the same error-only answers as a demand (P13,
+   P19). Shared code: steps 1 and 3a to 5 of D-E4b-4 go into
+   `wire_request::admit_request(host, kind, request, version)` used by both.
 2. Coded checks: `version-superseded`, `eep-closed`, `eep-expired` (OB-11),
    `eep-claimed`, then `check_split_against` (sum, 2 to 16, each at least 1:
    `eep-invalid` error only, because a validator failure of the holder's own
@@ -1483,12 +1511,13 @@ change doc's `demo:`.
 4. `pending:` index rows, then one `create` in `eeps`: a claim round owned
    by the request (`claim:<id>:<v>:<r>` with `ClaimRow { agreement: request
    record id, commitment_id: "split", .. }`, `confirmed:` for the same round),
-   `ver:<id>:<v+1>`, `ver:<part>:1` for each part, `req:<request>` (carrying
-   `send: Vec<SendState>` or one `SendState` per `out:` row for `poll:`
-   tracking, P4), and the `out:` rows. At most 16 parts plus 1 closing version
-   fit two `deliver` calls of at most 16 records each (`MAX_RECORDS`), so the
-   `out:` rows are two: `<request>:1` and `<request>:2`. Total rows at most
-   1 + 1 + 1 + 16 + 1 + 2 = 22, under the 200 limit.
+   `ver:<id>:<v+1>`, `ver:<part>:1` for each part, `req:<request>`, one
+   tracking row `reqsend:<request>:<n>` (holding one `SendState` for `poll:`
+   tracking, P21) per `out:` row, and the `out:` rows. At most 16 parts plus
+   1 closing version fit two `deliver` calls of at most 16 records each
+   (`MAX_RECORDS`), so the `out:` and `reqsend:` rows are at most two each:
+   `<request>:1` and `<request>:2`. Total rows at most 1 + 1 + 1 + 16 + 1 + 2
+   + 2 = 24, under the 200 limit.
 5. A clash (another claim or version won) drops the signed records and
    declines `eep-claimed` or `version-superseded`.
 
@@ -1564,9 +1593,10 @@ version is `version-unknown` (for an unknown EEP: error only
 least one live latest `ver:` row of this issuer (`holder_did` index) — else
 error only (OB doc:859, no row); the hour counter `holdings:<holder>`
 (limit 1, OB-58; over the limit: error only `rate-limited`); then `pending:`
-rows and one `create` of an answer tracking row (with `send: SendState` for
-`poll:` tracking, P4) and `out:` rows with the latest live versions, at most
-16 per `deliver` call, key `<request record id>:<n>`. `holdings.request
+rows and one `create` of one tracking row `holdingsend:<request>:<n>`
+(with one `SendState` for `poll:` tracking, P21) per `out:` row and the
+`out:` rows with the latest live versions, at most 16 per `deliver` call,
+key `<request record id>:<n>`. `holdings.request
 { issuer_address, issuer_did }` (routed) signs and queues it. `deliver` on
 the holder accepts a version 1 that answers a holdings request this node
 sent (`holdings:<request>` row in `held`, naming the issuer), and any version
@@ -1576,9 +1606,10 @@ issuer from the held rows (and from `mailbox_of:` rows).
 
 ### D-E4b-17. Backup
 
-- New `eeps` rows (`dmd:`, `decline:`, `declrec:`, `req:`, `fork:`, `out:`/`sent:`)
-  and `held` rows (`demand:`, `split:`, `holdings:`, `fork:`) go in the
-  existing sections. `section_rows` imports every row as it is
+- New `eeps` rows (`dmd:`, `decline:`, `declrec:`, `req:`, `reqsend:`,
+  `holdingsend:`, `fork:`, `out:`/`sent:`) and `held` rows (`demand:`,
+  `split:`, `holdings:`, `fork:`) go in the existing sections. `section_rows`
+  imports every row as it is
   ([backup.rs:158](../../../../crates/roym_obligation/src/app/backup.rs#L158)).
 - `outbox` (`pending:` and `poll:`) is rebuilt on import (D-E4b-9). The export
   shape fixture in `crates/roym_web/tests/method_shapes/` is updated if the
@@ -1667,10 +1698,13 @@ function (pure, by currency exponent). Tests: T44, T45.
 
 **S13. `obligation`: catch-up and router retry code.** D-E4b-14 (`restore:latest`
 in `settings`, P5), used by `acknowledge` first (its `versions`), then
-`demand`. Also add the router retry-later change (P1):
+`demand`. Also add the router retry-later change (P1, P20):
 `CALL_RETRY_LATER_RPC_CODE`, `CallDedupGuard::settle` release,
 `disposition_of` -> `Retry`, `handle_wire_invoke` mapping `retry-later` and
-`rate-limited`. Tests: T46 to T48.
+`rate-limited`, `dispatch.rs:299` parsing the guest JSON-RPC code,
+`native.rs:46` returning `RpcError::Custom`, and `answer_receipt`
+(`mailbox_pull/message.rs:238`) returning `Handled::NoAck`. Tests: T46 to
+T48.
 
 **S14. `obligation`: split.** D-E4b-13, `admit_request` shared with
 `demand`. Tests: T49 to T52.
@@ -1713,12 +1747,12 @@ commit message ("Proof:"), as every M08E slice since E1 has done.
 | T12 | `TestHost` returns what it was given | `crates/roym_core/src/testing/tests.rs` | — |
 | T13 | `Countersign::from_deposit`: before, at and after `effective_from_secs`; `witness_key_good == false` returns `None`; witness equal to the master | `crates/signed_record/src/revocation/tests.rs` | OB-49 |
 | T14 | a day counter survives an hour's cleanup and goes after a day; hour counters unchanged | `crates/roym_obligation/src/app/limits/tests.rs` | OB-59, OB-64 |
-| T15 | the outbox index: written before the fence; an orphan kept a day, then deleted; rebuilt on import; a sent row deletes its index entry | `crates/roym_obligation/src/app/drive/tests.rs`, `backup/tests.rs` | — |
+| T15 | the outbox index: written before the fence; an orphan kept a day, then deleted; rebuilt on import; `poll:` written before `sent:` so a fault after `sent:` keeps polling and cleans `pending:`; a sent row deletes its `pending:` entry | `crates/roym_obligation/src/app/drive/tests.rs`, `backup/tests.rs` | — |
 | T16 | `demand.send`: not held, older version, closed, expired, offering of another owner, a want, unknown variant, `demand-open`; a `call-failed` demand lets a new one through | `crates/roym_obligation/src/app/demand/tests/send.rs` (new) | OB-47 |
 | T17 | the queued call: deposit first, retry until `answer_by_secs`, key = record id | same | OB-17, OB-68 |
 | T18 | polling a demand or a decline copies proofs (and for demands, the mailbox fact); `rejected(call_failed, unsigned)` → `call-failed`; a signed rejection → `undeliverable` | `drive/tests.rs` | OB-23, OB-51, OB-69 |
 | T19 | the holder's derived states at, before and after `answer_by_secs`; `answered-late` | `demand/tests/send.rs` | OB-23 |
-| T20 | the issuer's order: junk shape, repeat, verify-both and signer rule before EEP lookup (carried version signed by non-holder → error only), unknown EEP (error only, junk counted, no row), the carried version differs from the stored one | `crates/roym_obligation/src/app/demand/tests/issuer.rs` (new) | OB-42 |
+| T20 | the issuer's order: junk shape, repeat, pure-crypto verify-both and signer rule before EEP lookup (bad signature with unknown holder DID reads zero anchors on `TestHost` `revoked_keys`, P19; carried version signed by non-holder → error only), unknown EEP (error only, junk counted, no row, zero anchors), revocations after known EEP, the carried version differs from the stored one | `crates/roym_obligation/src/app/demand/tests/issuer.rs` (new) | OB-42 |
 | T21 | each coded decline: `version-superseded`, `eep-closed`, `eep-expired`, `eep-claimed`, `demand-late`, `offering-withdrawn`; each signs one decline naming its demand and queues it to `reply_to`, not the caller | same | OB-11, OB-18, OB-32 |
 | T22 | stored time: a demand stored before the expiry and collected after it is stored, not declined; the same for `answer_by_secs` | same | OB-54 |
 | T23 | the decline cap: the sixth in a day is an error only; after the day edge a new one is signed | same | OB-59 |
@@ -1744,7 +1778,7 @@ commit message ("Proof:"), as every M08E slice since E1 has done.
 | T43 | Hub: quote card price line; `decline-cap` sentence in `errors.test.ts`; Hindi screens and catalog | `cards/templates/templates.test.ts`, `i18n/errors.test.ts`, `i18n/hindi-screens.test.ts`, `catalog.test.ts` | OB-19 |
 | T44 | `check_split_against`: sum, 2 and 16, 17, a part of 0 | `eep/requests/tests.rs` | OB-25 |
 | T45 | split limits per exponent 0, 2, 3; the 64-EEP limit | same | OB-44 |
-| T46 | catch-up rules 1 to 5, one case each; no restore row → `version-unknown` reading only `restore:latest` in `settings` (no `eeps` scan); `unknown` anchor → `retry-later` and no row; router: same idempotency key runs again after `CALL_RETRY_LATER_RPC_CODE` | `crates/roym_obligation/src/app/catch_up/tests.rs` (new), `crates/router/src/call_dedup/tests.rs` | OB-29, VX-23 |
+| T46 | catch-up rules 1 to 5, one case each; no restore row → `version-unknown` reading only `restore:latest` in `settings` (no `eeps` scan); `unknown` anchor → `retry-later` and no row; router: same idempotency key runs again after `CALL_RETRY_LATER_RPC_CODE`, WASM guest `retry-later` returns `CALL_RETRY_LATER_RPC_CODE` and retries, and `answer_receipt` returns `Handled::NoAck` for it | `crates/roym_obligation/src/app/catch_up/tests.rs` (new), `crates/router/src/call_dedup/tests.rs`, `crates/router/src/mailbox_pull/tests/messages.rs`, `crates/roym_web/tests/dual_build_parity/obligation.rs` | OB-29, VX-23 |
 | T47 | catch-up through `acknowledge`'s `versions` and through a demand, before `eep-unknown` and `not-holder` | same | OB-53 |
 | T48 | a version dated before the backup → `version-unknown`; after the restore → refused | same | OB-29 |
 | T49 | split: one write; a repeat returns the same parts; a non-holder → error only; an expired EEP → `eep-expired` | `crates/roym_obligation/src/app/split/tests.rs` (new) | OB-11, OB-25 |
