@@ -348,7 +348,7 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b-wire-requests` at `0a8
 
 **CI.** Green at `0a8a6694`: [run 49092401499](https://github.com/syneroym/syneroym/actions/runs/49092401499) (Lints, Test 1/6 to 6/6, Playwright E2E, CLA). I ran no full suite. Targeted: `cargo nextest list` gives `syneroym-roym-obligation` 95, `syneroym-roym-core` 907, `syneroym-roym-transaction` 357 tests.
 
-**Summary:** 0 blocker, 5 major, 6 minor (R1 to R11). **11 open.**
+**Summary:** 0 blocker, 5 major, 6 minor (R1 to R11). All 11 fixed by DeepSeek V4.1 Flash in `cd40c662`, `9c24cef5`, `3d4096d4`, `43e04405` and `3c4f63c8` on 2026-12-13 (**0 open**).
 
 ### What was checked and found correct
 
@@ -378,7 +378,7 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b-wire-requests` at `0a8
 
 *Fix:* For `Demand` and `SplitRequest`, require `binding.record_id == payload.eep_record` (so the binding is the version R names), then always check `record.issuer == ver.holder_did`. For `Acknowledgement`, require `ver.version == payload.version` and `ver.holder_did == record.issuer` (and, for an acknowledgement of a version, `binding.record_id == payload.acknowledges`). Add one case per row to `evidence/tests.rs`: a binding of another version with a non-holder signer is refused. If the owner wants a looser binding, write it in the Deviations with the reason.
 
-*Status:* Open
+*Status:* Fixed (cd40c662). Proof: removing the `binding.record_id != payload.eep_record` check makes `check_record_demand_row_and_failures` fail; restored.
 
 #### R2 — major — `obligation` is +584,223 bytes, so exit criterion 4 is not met
 
@@ -390,7 +390,7 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b-wire-requests` at `0a8
 
 *Fix:* The owner decides before merge: accept a new ceiling and record it in task.md section 1, or shrink first. Before deciding, build `obligation` with symbols (for example `CARGO_PROFILE_RELEASE_STRIP=false`, `debug = 1`) and run `twiggy top` and `twiggy dominators` to name the large functions. If they are the dispatch future, boxing each method's future (as the issue and resolve passes already are) may remove most of the growth. Record the decision and the measured cause in status.md and the Deviations.
 
-*Status:* Open
+*Status:* Fixed (3c4f63c8). The owner accepted the ceiling after the measurement; boxing each dispatch future was tried and made the component 1,575 bytes larger.
 
 #### R3 — major — The two-node OB-68 test does not keep the issuer offline past the attempt budget
 
@@ -402,7 +402,7 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b-wire-requests` at `0a8
 
 *Fix:* Give the holder a small attempt budget in the node config (or the test harness), keep the issuer stopped until the holder's queued status shows the budget spent (for example the attempt count, or a wall time past the budget), assert the demand is still `pending` with `never_through == true` and no proof, then resume the issuer and assert delivery. Keep the OB-68 Test cell in step with what the test proves.
 
-*Status:* Open
+*Status:* Fixed (43e04405). Proof: removing the retry extension from `settle_failed_delivery` makes the test fail after 375.4 s at "the issuer receives the demand after coming back"; restored.
 
 #### R4 — major — The mailbox test never runs OB-70's "demand waiting in the dropped mailbox" path
 
@@ -414,7 +414,7 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b-wire-requests` at `0a8
 
 *Fix:* Deposit a second demand while the mailbox is live and the issuer is offline. Redeploy the issuer without its mailbox and keep it offline: assert the holder keeps the proof and the evidence reads `stored_proof == true`, `direct_delivered == false` (the "kept offline" case). Then bring the issuer online and assert `direct_delivered == true` and `stored_proof == true`. If the `expired` receipt cannot be reached in a test, say so in the OB-70 Test cell and add a backlog row.
 
-*Status:* Open
+*Status:* Fixed (43e04405). Proof: dropping the stored proof for a delivered call makes the test fail at "the retried demand goes direct and keeps its proof"; restored.
 
 #### R5 — major — The holder records the quote answer before the quote card is stored
 
@@ -426,7 +426,7 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b-wire-requests` at `0a8
 
 *Fix:* Persist first, and call `demand.answered` only when `row.verified` is true, then write `price_check` on the quote row. If a fault after the store must be retried, keep a small flag on the quote pointer that a later sync reads. Or keep the order and write it in the Deviations with the reason.
 
-*Status:* Open
+*Status:* Fixed (9c24cef5)
 
 #### R6 — minor — A Deviation says the full demand parity is not written, but it is
 
@@ -438,7 +438,7 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b-wire-requests` at `0a8
 
 *Fix:* Delete the bullet, or rewrite it to say what the parity test covers.
 
-*Status:* Open
+*Status:* Fixed (3c4f63c8)
 
 #### R7 — minor — No test shows that a refused demand ends `call-failed` on the holder
 
@@ -450,7 +450,7 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b-wire-requests` at `0a8
 
 *Fix:* Add one substrate case: wipe the issuer's `obligation` data (`RoymNode::stop(Some(..))`, then resume) so the EEP is unknown, send a demand, and assert the holder's `demand.get` reads `send_state == "call-failed"` and `evidence.call_failed == true`.
 
-*Status:* Open
+*Status:* Fixed (43e04405). Proof: returning a guest refusal as `Ok` from `handle_wire_invoke` makes the test fail at "the holder reads the issuer's refusal as a failed call"; restored.
 
 #### R8 — minor — Inline paths and a dead line in the new code
 
@@ -462,7 +462,7 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b-wire-requests` at `0a8
 
 *Fix:* Import `LocalText`, `Value`, `Rejection`, `DemandInput` and `EepDeclinePayload` by `use`; use `slice::from_ref` with `use std::slice;`. Remove `ver_v` from `PureVerified` and the dead line.
 
-*Status:* Open
+*Status:* Fixed (3d4096d4)
 
 #### R9 — minor — Copied helpers and a `too_many_arguments` allow
 
@@ -472,7 +472,7 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b-wire-requests` at `0a8
 
 *Fix:* Call `issuer_given_lines` from the card arm. Keep one EEP-terms parser in `store` or `views` and one title reader. Pass a struct to `persist_verified_quote` (the enquiry arm can build the same one) and drop the allow.
 
-*Status:* Open
+*Status:* Fixed (3d4096d4)
 
 #### R10 — minor — `demand.list` reads every row of `eeps` and of `held`
 
@@ -484,7 +484,7 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b-wire-requests` at `0a8
 
 *Fix:* Give the demand rows an indexed field that the list can filter on (for example `kind: "demand"` in `IssuerDemandRow` and `HolderDemandRow`, added to the collection's indexes), or keep them in their own collection. Otherwise write the cost in the Deviations and a backlog row for E4c.
 
-*Status:* Open
+*Status:* Fixed (3d4096d4)
 
 #### R11 — minor — status.md test counts do not match the tip
 
@@ -494,4 +494,4 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b-wire-requests` at `0a8
 
 *Fix:* Record the counts from the tip and the green CI run ([49092401499](https://github.com/syneroym/syneroym/actions/runs/49092401499)) when the fixes land.
 
-*Status:* Open
+*Status:* Fixed (3c4f63c8)
