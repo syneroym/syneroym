@@ -17,7 +17,7 @@ use crate::app::{
     tests::{Person, issue_to, person},
 };
 
-pub(super) fn sign_intent(
+pub(crate) fn sign_intent(
     owner: &Person,
     kind: IntentKind,
     slug: &str,
@@ -103,7 +103,7 @@ pub(super) fn sign_intent(
     env.to_json().unwrap()
 }
 
-pub(super) async fn setup_held_eep() -> (Person, Person, String, String) {
+pub(crate) async fn setup_held_eep() -> (Person, Person, String, String) {
     let alice = person();
     let bob = person();
     alice.use_service_id();

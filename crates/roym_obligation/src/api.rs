@@ -12,9 +12,10 @@ use syneroym_roym_core::{
             ClaimReleaseInput, DeliverInput, DemandAnsweredInput, DemandDeclineInput,
             DemandGetInput, DemandGetOutput, DemandInput, DemandListOutput, DemandSendInput,
             DemandSendOutput, DriveOutput, EepGetInput, EepGetOutput, EepListOutput,
-            EepVerifyInput, EepVerifyOutput, HeldCheckInput, HeldCheckOutput, HoldingsInput,
-            IssueInput, IssueOutput, ObligationImportOutput, ReceiveInput, ReceiveOutput,
-            ResolveReturnInput, ResolveReturnOutput, SplitInput, WireOk,
+            EepVerifyInput, EepVerifyOutput, EvidenceVerifyInput, EvidenceVerifyOutput,
+            HeldCheckInput, HeldCheckOutput, HoldingsInput, IssueInput, IssueOutput,
+            ObligationImportOutput, ReceiveInput, ReceiveOutput, ResolveReturnInput,
+            ResolveReturnOutput, SplitInput, WireOk,
         },
     },
     services,
@@ -24,7 +25,9 @@ use syneroym_roym_core::{
     },
 };
 
-use crate::app::{backup, claim, demand, drive, issue, receive, resolve, verify, views, wire};
+use crate::app::{
+    backup, claim, demand, drive, evidence, issue, receive, resolve, verify, views, wire,
+};
 
 /// The methods another node may call. Every entry needs a verified caller,
 /// and every other method answers `-32013` from off this node.
@@ -59,6 +62,7 @@ syneroym_roym_core::service_methods! {
     "eep.get": views::get [EepGetInput => EepGetOutput],
     "eep.list": views::list [NoParams => EepListOutput],
     "eep.verify": verify::verify [EepVerifyInput => EepVerifyOutput],
+    "evidence.verify": evidence::verify [EvidenceVerifyInput => EvidenceVerifyOutput],
     "demand.send": demand::send [DemandSendInput => DemandSendOutput],
     "demand.get": demand::get [DemandGetInput => DemandGetOutput],
     "demand.list": demand::list [NoParams => DemandListOutput],

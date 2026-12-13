@@ -13,6 +13,7 @@ use syneroym_roym_core::{
         requests::{EEP_DECLINE_VERSION, EEP_DEMAND_VERSION, EepDeclinePayload, EepDemandPayload},
     },
     envelope::Response,
+    paging,
     record::{
         self, RECORD_EEP, RECORD_EEP_ACKNOWLEDGEMENT, RECORD_EEP_DECLINE, RECORD_EEP_DEMAND,
         VerifiedRecord, VerifyOptions,
@@ -20,11 +21,18 @@ use syneroym_roym_core::{
     revocations, signing,
 };
 
-use crate::app::refused;
+use crate::app::{
+    refused,
+    store::{self, AckRow, EEPS, HELD, ReceivedAckRow, ack_key},
+};
 
 /// Verifies one envelope with the issuer's and the holder's revocations and
 /// the EEP expiry rule: an expired version is still a valid record, so the
 /// expiry stops being fatal and the caller applies the EEP's own rule.
+///
+/// A key revoked as `compromised` fails unless a countersign for this record
+/// predates the revocation. The countersigns are read only after that
+/// refusal, so the everyday path reads no extra row.
 pub(crate) async fn verify_with_revocations<H: AppHost>(
     host: &H,
     text: &str,
@@ -32,10 +40,108 @@ pub(crate) async fn verify_with_revocations<H: AppHost>(
     masters: &[&str],
 ) -> Result<VerifiedRecord, Response> {
     let set = revocations::load(host, masters, now).await;
-    let opts = VerifyOptions::new(now).allowing_expired().with_revocations(&set);
-    record::verify_json(text, &opts).map_err(|e| {
-        Response::invalid_params("eep-invalid").with_data(json!({ "reason": e.to_string() }))
+    let first = {
+        let opts = VerifyOptions::new(now).allowing_expired().with_revocations(&set);
+        record::verify_json(text, &opts)
+    };
+    match first {
+        Ok(verified) => Ok(verified),
+        Err(e @ record::VerifyError::KeyCompromised { .. }) => {
+            let countersigns = stored_countersigns(host, text, now, &set).await;
+            if countersigns.is_empty() {
+                return Err(invalid_eep(&e));
+            }
+            let opts = VerifyOptions::new(now)
+                .allowing_expired()
+                .with_revocations(&set)
+                .with_countersigns(&countersigns);
+            record::verify_json(text, &opts).map_err(|e| invalid_eep(&e))
+        }
+        Err(e) => Err(invalid_eep(&e)),
+    }
+}
+
+/// Every identity a record may be signed under: the envelope issuer and the
+/// payload's issuer and holder DIDs.
+pub(crate) fn masters_of(text: &str) -> Vec<String> {
+    let Ok(env) = record::Envelope::from_json(text) else {
+        return Vec::new();
+    };
+    let mut masters = vec![env.issuer.clone()];
+    for field in ["issuer_did", "holder_did"] {
+        if let Some(did) = env.payload.get(field).and_then(serde_json::Value::as_str) {
+            masters.push(did.to_string());
+        }
+    }
+    masters.sort();
+    masters.dedup();
+    masters
+}
+
+/// The one refusal shape a failed record verification answers: `eep-invalid`
+/// with the verifier's reason. The caller reports the reason, never a guess.
+fn invalid_eep(error: &record::VerifyError) -> Response {
+    Response::invalid_params("eep-invalid").with_data(json!({ "reason": error.to_string() }))
+}
+
+/// Countersigns that name the record inside `text`, read from the stored
+/// acknowledgements: this holder's own `ack:` row and the issuer's `ackin:`
+/// rows for the same EEP.
+async fn stored_countersigns<H: AppHost>(
+    host: &H,
+    text: &str,
+    now: u64,
+    set: &record::RevocationSet,
+) -> Vec<record::Countersign> {
+    let Ok(env) = record::Envelope::from_json(text) else {
+        return Vec::new();
+    };
+    let Ok(record_id) = env.record_id() else {
+        return Vec::new();
+    };
+    let eep_id = env.payload.get("eep_id").and_then(serde_json::Value::as_str);
+    let mut out = Vec::new();
+    if let Ok(Some(row)) = store::get_row::<H, AckRow>(host, HELD, &ack_key(&record_id)).await {
+        push_ack_counter(&row.ack_envelope, &record_id, now, set, &mut out).await;
+    }
+    if let Some(eep_id) = eep_id {
+        let filter = Some(json!({ "eep_id": eep_id }).to_string());
+        let rows = paging::filter_map(host, EEPS, filter, |row| {
+            if !row.id.starts_with("ackin:") {
+                return None;
+            }
+            serde_json::from_slice::<ReceivedAckRow>(&row.payload).ok()
+        })
+        .await
+        .unwrap_or_default();
+        for row in rows {
+            if acknowledges(&row.ack_envelope, &record_id) {
+                push_ack_counter(&row.ack_envelope, &record_id, now, set, &mut out).await;
+            }
+        }
+    }
+    out
+}
+
+fn acknowledges(ack_envelope: &str, record_id: &str) -> bool {
+    record::Envelope::from_json(ack_envelope).ok().is_some_and(|env| {
+        env.payload.get("acknowledges").and_then(serde_json::Value::as_str) == Some(record_id)
     })
+}
+
+async fn push_ack_counter(
+    ack_envelope: &str,
+    names_record_id: &str,
+    now: u64,
+    set: &record::RevocationSet,
+    out: &mut Vec<record::Countersign>,
+) {
+    let opts = VerifyOptions::new(now).allowing_expired().with_revocations(set);
+    if let Ok(ack) = record::verify_json(ack_envelope, &opts)
+        && let Some(counter) = record::Countersign::from_verified(&ack, names_record_id)
+    {
+        out.push(counter);
+    }
 }
 
 /// The issuer and holder a not-yet-verified version names. Reading them

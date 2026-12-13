@@ -6,7 +6,7 @@ use syneroym_app_host::types::revocations::{
 };
 use syneroym_roym_core::{
     clock, eep,
-    method::obligation::{HeldCheckInput, ReceiveInput},
+    method::obligation::{EepVerifyInput, HeldCheckInput, ReceiveInput},
     record::Envelope,
     testing::TestHost,
 };
@@ -15,6 +15,7 @@ use crate::app::{
     receive,
     store::{AckRow, HELD, HeldRow, OutRow, held_key},
     tests::{LIFE, error_code, held_ids, issue_to, last_ack_state, person, stored_versions},
+    verify,
 };
 
 fn rows_of(host: &TestHost) -> Vec<(String, Vec<u8>)> {
@@ -295,4 +296,44 @@ async fn held_check_verifies_latest_live_version_record_and_issuer() {
     let mut v2 = good;
     v2.version = 2;
     assert_eq!(error_code(&receive::held_check(&bob.host, v2).await.unwrap_err()), "eep-not-held");
+}
+
+#[tokio::test]
+async fn a_compromised_version_counts_only_with_an_acknowledgement_before_the_revocation() {
+    let alice = person();
+    let bob = person();
+    let now = bob.host.now();
+    let card = issue_to(&alice, &bob.master_did).await.envelope;
+    receive::receive(&bob.host, receive_input(&card)).await.unwrap();
+    // Both parties publish an anchor: the holder's acknowledgement must have a
+    // known-good key to serve as a countersign.
+    bob.host.set_anchor(&bob.master_did, Ok(WitAnchor { entries: vec![], signed_at_secs: now }));
+
+    let later = || WitAnchor {
+        entries: vec![RevokedKey {
+            key: alice.service_did.clone(),
+            revoked_at_secs: now + 60,
+            effective_from_secs: now + 60,
+            reason: RevocationReason::Compromised,
+        }],
+        signed_at_secs: now,
+    };
+    bob.host.set_anchor(&alice.master_did, Ok(later()));
+    let saved = verify::verify(&bob.host, EepVerifyInput { envelope: card.clone() }).await.unwrap();
+    assert!(saved.verified);
+    assert_eq!(saved.revocation_status.as_deref(), Some("good"));
+
+    let earlier = WitAnchor {
+        entries: vec![RevokedKey {
+            key: alice.service_did.clone(),
+            revoked_at_secs: now - 60,
+            effective_from_secs: now - 60,
+            reason: RevocationReason::Compromised,
+        }],
+        signed_at_secs: now,
+    };
+    bob.host.set_anchor(&alice.master_did, Ok(earlier));
+    let refused = verify::verify(&bob.host, EepVerifyInput { envelope: card }).await.unwrap();
+    assert!(!refused.verified);
+    assert!(refused.reason.unwrap().contains("compromised"));
 }

@@ -581,3 +581,62 @@ async fn person_decline_and_holder_deliver_round_trip_work() {
         .count();
     assert_eq!(ack_count, 2, "one for version, one for decline");
 }
+
+#[tokio::test]
+async fn a_decline_signed_by_a_later_compromised_key_counts_with_the_holders_ack() {
+    let (alice, bob, card, eep_id) = setup_held_eep().await;
+    let offering = sign_intent(&alice, IntentKind::Offer, "tea", None, None);
+    stub_catalog_intent(&alice.host, IntentKind::Offer, IntentStatus::Active, &offering);
+    let sent_id = send_and_deliver_demand(&alice, &bob, &card, &eep_id, &offering).await;
+
+    demand::decline::decline(
+        &alice.host,
+        DemandDeclineInput {
+            record_id: sent_id.clone(),
+            reason: LocalText::plain(LangTag::parse("en").unwrap(), "Out of stock").into(),
+        },
+    )
+    .await
+    .unwrap();
+    let decl_row: DeclineRow = serde_json::from_slice(
+        &alice
+            .host
+            .stored_rows(EEPS)
+            .into_iter()
+            .find(|(id, _)| id == &decline_key(&sent_id))
+            .unwrap()
+            .1,
+    )
+    .unwrap();
+    receive::deliver(
+        &bob.host,
+        DeliverInput { answers: Some(sent_id.clone()), records: vec![decl_row.envelope] },
+    )
+    .await
+    .unwrap();
+
+    let now = bob.host.now();
+    bob.host.set_anchor(
+        &bob.master_did,
+        Ok(AnchorRevocations { entries: vec![], signed_at_secs: now }),
+    );
+    let compromised = |effective_from_secs: u64| AnchorRevocations {
+        entries: vec![RevokedKey {
+            key: alice.service_did.clone(),
+            revoked_at_secs: effective_from_secs,
+            effective_from_secs,
+            reason: RevocationReason::Compromised,
+        }],
+        signed_at_secs: now,
+    };
+    bob.host.set_anchor(&alice.master_did, Ok(compromised(now + 60)));
+    let saved =
+        demand::get(&bob.host, DemandGetInput { record_id: sent_id.clone() }).await.unwrap();
+    assert_eq!(saved.answer.as_ref().unwrap().revocation.as_deref(), Some("good"));
+
+    bob.host.set_anchor(&alice.master_did, Ok(compromised(now - 60)));
+    let refused = demand::get(&bob.host, DemandGetInput { record_id: sent_id }).await.unwrap();
+    let answer = refused.answer.unwrap();
+    assert_eq!(answer.revocation.as_deref(), Some("revoked"));
+    assert!(answer.revocation_reason.unwrap().contains("compromised"));
+}

@@ -33,6 +33,7 @@ use super::{
         self, DemandAnswer, HELD, HeldRow, HolderDemandRow, MailboxOfRow, OutRow, SendState,
         demand_key, mailbox_of_key, out_key,
     },
+    views,
 };
 use crate::app::refused;
 
@@ -277,7 +278,11 @@ pub(crate) async fn get<H: AppHost>(host: &H, input: DemandGetInput) -> Reply<De
             .map_err(Response::internal_error)?
             .map(|m| m.value);
     let offering_title = offering_title_of(&row.intent_envelope, &demand_payload.intent_id);
-    let answer = row.answer.as_ref().map(answer_view_basic);
+    let answer = match row.answer.as_ref() {
+        Some(answer) => Some(answer_view(host, answer, now).await?),
+        None => None,
+    };
+    let (revocation, revocation_reason) = record_status(host, &row.envelope, now).await;
 
     Ok(DemandGetOutput {
         record_id: input.record_id,
@@ -297,6 +302,8 @@ pub(crate) async fn get<H: AppHost>(host: &H, input: DemandGetInput) -> Reply<De
         face_value_minor,
         demand_envelope: row.envelope,
         version_envelope,
+        revocation,
+        revocation_reason,
         intent_envelope: Some(row.intent_envelope),
         send_state: Some(row.send.state),
         proofs: row.send.proofs,
@@ -375,6 +382,10 @@ async fn holder_item<H: AppHost>(
     let evidence = demand_evidence(row);
     let state = derive_holder_state(row, now);
     let level = if state == "unanswered" { Some(no_answer_level(&evidence)) } else { None };
+    let answer = match row.answer.as_ref() {
+        Some(answer) => Some(answer_view(host, answer, now).await?),
+        None => None,
+    };
     Ok(HolderDemandItem {
         record_id: record_id.to_string(),
         eep_id: row.eep_id.clone(),
@@ -388,7 +399,7 @@ async fn holder_item<H: AppHost>(
         evidence: evidence_view(evidence),
         level,
         issuer_mailbox,
-        answer: row.answer.as_ref().map(answer_view_basic),
+        answer,
         price_check: row.price_check.clone(),
     })
 }
@@ -474,6 +485,39 @@ fn evidence_view(e: DemandEvidence) -> DemandEvidenceView {
         direct_delivered: e.direct_delivered,
         never_through: e.never_through,
     }
+}
+
+/// The current revocation word and reason of one stored record. A record
+/// saved by a countersign reads `good`; a still-refused one reads `revoked`
+/// and carries the verifier's reason.
+async fn record_status<H: AppHost>(
+    host: &H,
+    text: &str,
+    now: u64,
+) -> (Option<String>, Option<String>) {
+    if text.is_empty() {
+        return (None, None);
+    }
+    let masters = records::masters_of(text);
+    let refs: Vec<&str> = masters.iter().map(String::as_str).collect();
+    match records::verify_with_revocations(host, text, now, &refs).await {
+        Ok(verified) => (Some(records::revocation_word(verified.revocation_status)), None),
+        Err(resp) => (Some("revoked".to_string()), Some(views::refusal_reason(&resp))),
+    }
+}
+
+async fn answer_view<H: AppHost>(
+    host: &H,
+    answer: &DemandAnswer,
+    now: u64,
+) -> Reply<DemandAnswerView> {
+    let mut view = answer_view_basic(answer);
+    if let Some(text) = answer.envelope.as_deref() {
+        let (revocation, reason) = record_status(host, text, now).await;
+        view.revocation = revocation;
+        view.revocation_reason = reason;
+    }
+    Ok(view)
 }
 
 fn answer_view_basic(answer: &DemandAnswer) -> DemandAnswerView {

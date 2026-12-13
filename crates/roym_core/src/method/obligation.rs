@@ -14,6 +14,7 @@ use crate::{
     deal::LocalText,
     eep::{
         EepPayload,
+        evidence::EvidenceRow,
         requests::{IssuerGivenLine, NoAnswerLevel, PriceCheck},
     },
     verdict::RecordVerdict,
@@ -483,6 +484,10 @@ pub struct DemandGetOutput {
     pub demand_envelope: String,
     pub version_envelope: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revocation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revocation_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intent_envelope: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub send_state: Option<String>,
@@ -500,8 +505,30 @@ pub struct DemandGetOutput {
     pub price_check: Option<PriceCheck>,
 }
 
-/// The empty answer every wire method returns. A wire call is idempotent and
-/// its answer comes back as a separate `deliver` call.
+/// `evidence.verify`: check one kept deposit proof against the record it
+/// carried and the request it belongs to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EvidenceVerifyInput {
+    pub row: EvidenceRow,
+    pub record: String,
+    pub proof: String,
+    pub binding: String,
+}
+
+/// What a checked deposit proof shows a third party.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvidenceVerifyOutput {
+    pub stored_at_secs: u64,
+    pub mailbox: String,
+    /// `good` or `unknown`.
+    pub sender_key: String,
+    /// `good`, `unknown` or `saved-by-countersign`.
+    pub record_revocation: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub final_delivered_at_secs: Option<u64>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct WireOk {}
 

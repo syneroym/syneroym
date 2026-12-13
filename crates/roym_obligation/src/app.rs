@@ -77,6 +77,7 @@ pub(crate) mod backup;
 pub(crate) mod claim;
 pub(crate) mod demand;
 pub(crate) mod drive;
+pub(crate) mod evidence;
 pub(crate) mod issue;
 pub(crate) mod limits;
 pub(crate) mod receive;

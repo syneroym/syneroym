@@ -30,7 +30,8 @@ use super::{
     super::{
         claim, limits, records,
         store::{
-            self, DeclineRow, EEPS, IssuerDemandRow, VersionRow, decline_key, issuer_demand_key,
+            self, DeclineRow, DemandAnswer, EEPS, IssuerDemandRow, VersionRow, decline_key,
+            issuer_demand_key,
         },
         wire,
     },
@@ -381,7 +382,9 @@ pub(crate) async fn issuer_get<H: AppHost>(
     let offering_title = offering_title(host, &row.intent_id).await;
     let state =
         issuer_demand_state(&row.state, row.answered_at_secs, row.answer_by_secs, now).to_string();
-    let (send_state, proofs, answer) = issuer_answer_fields(&row, decline.as_ref());
+    let (send_state, proofs, answer) =
+        issuer_answer_fields(host, &row, decline.as_ref(), now).await?;
+    let (revocation, revocation_reason) = super::record_status(host, &row.envelope, now).await;
 
     Ok(DemandGetOutput {
         record_id: record_id.to_string(),
@@ -401,6 +404,8 @@ pub(crate) async fn issuer_get<H: AppHost>(
         face_value_minor,
         demand_envelope: row.envelope,
         version_envelope: row.version_envelope,
+        revocation,
+        revocation_reason,
         intent_envelope: None,
         send_state,
         proofs,
@@ -412,27 +417,29 @@ pub(crate) async fn issuer_get<H: AppHost>(
     })
 }
 
-fn issuer_answer_fields(
+async fn issuer_answer_fields<H: AppHost>(
+    host: &H,
     row: &IssuerDemandRow,
     decline: Option<&DeclineRow>,
-) -> (Option<String>, Vec<String>, Option<DemandAnswerView>) {
+    now: u64,
+) -> Reply<(Option<String>, Vec<String>, Option<DemandAnswerView>)> {
     if let Some(decl) = decline {
         let env = Envelope::from_json(&decl.envelope).ok();
         let rec_id = env.as_ref().and_then(|e| e.record_id().ok()).unwrap_or_default();
         let payload = env
             .as_ref()
             .and_then(|e| serde_json::from_value::<EepDeclinePayload>(e.payload.clone()).ok());
-        let answer = DemandAnswerView {
+        let answer = DemandAnswer {
             kind: "decline".to_string(),
             record_id: rec_id,
             at_secs: row.answered_at_secs.unwrap_or_else(|| env.map_or(0, |e| e.issued_at_secs)),
-            code: payload.as_ref().and_then(|p| p.code.map(|c| c.as_str().to_string())),
-            reason: payload.and_then(|p| p.reason),
             envelope: Some(decl.envelope.clone()),
-            revocation: None,
-            revocation_reason: None,
         };
-        return (Some(decl.send.state.clone()), decl.send.proofs.clone(), Some(answer));
+        let view = super::answer_view(host, &answer, now).await?;
+        let mut view = view;
+        view.code = payload.as_ref().and_then(|p| p.code.map(|c| c.as_str().to_string()));
+        view.reason = payload.and_then(|p| p.reason);
+        return Ok((Some(decl.send.state.clone()), decl.send.proofs.clone(), Some(view)));
     }
     if row.state == "quoted"
         && let Some(quote_id) = &row.quote_record_id
@@ -447,9 +454,9 @@ fn issuer_answer_fields(
             revocation: None,
             revocation_reason: None,
         };
-        return (None, vec![], Some(answer));
+        return Ok((None, vec![], Some(answer)));
     }
-    (None, vec![], None)
+    Ok((None, vec![], None))
 }
 
 async fn offering_title<H: AppHost>(host: &H, intent_id: &str) -> String {

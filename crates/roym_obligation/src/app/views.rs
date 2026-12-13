@@ -255,7 +255,7 @@ async fn current_revocation<H: AppHost>(
 }
 
 /// The code and detail of a refusal, as the wallet shows them.
-fn refusal_reason(resp: &Response) -> String {
+pub(crate) fn refusal_reason(resp: &Response) -> String {
     let Some(error) = resp.error.as_ref() else { return String::new() };
     let detail = error.data.as_ref().and_then(|data| data.get("reason")).and_then(Value::as_str);
     detail.map_or_else(|| error.message.clone(), |reason| format!("{}: {reason}", error.message))
