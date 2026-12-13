@@ -44,6 +44,12 @@ const EEP_REFUSALS = new Map<string, string>([
   ["version-superseded", messageId("eep-error-version-superseded")],
   ["not-holder", messageId("eep-error-not-holder")],
   ["eep-unknown", messageId("eep-error-unknown")],
+  ["demand-open", messageId("demand-error-open")],
+  ["demand-answered", messageId("demand-error-answered")],
+  ["offering-invalid", messageId("demand-error-offering-invalid")],
+  ["variant-unknown", messageId("demand-error-variant-unknown")],
+  ["answers-missing", messageId("demand-error-answers-missing")],
+  ["decline-cap", messageId("demand-error-decline-cap")],
 ]);
 
 function rpcErrorText(err: RpcError): string {

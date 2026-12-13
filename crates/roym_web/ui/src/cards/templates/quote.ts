@@ -13,7 +13,7 @@
 
 import type { ServiceLocationKind } from "../../listings/editor";
 import { serviceLocationCardLabel } from "../../listings/labels";
-import { labelled } from "../../dom";
+import { labelled, text } from "../../dom";
 import { timeElement, formatDateTime } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
 import { languageName } from "../../i18n/text_lang";
@@ -68,6 +68,12 @@ export interface QuoteData {
   sequence?: number;
   request_record_id?: string;
   intent_id?: string;
+  answers?: { kind?: string; record_id?: string };
+  price_check?: {
+    kind?: string;
+    listed_minor?: number;
+    declared_minor?: number;
+  };
   counterparty_did?: string;
   quote_author_did?: string;
   counterparty_name?: string;
@@ -112,6 +118,31 @@ export function renderQuote(data?: QuoteData): HTMLElement {
   verP.className = "quote-version";
   verP.textContent = t("deal-version", { n: String(versionNumber) });
   card.appendChild(verP);
+
+  if (data?.answers?.kind === "demand") {
+    card.appendChild(text("p", t("quote-answers-demand"), "quote-answers-demand"));
+  }
+
+  if (data?.price_check?.kind === "above") {
+    card.appendChild(
+      text(
+        "p",
+        t("quote-price-above", {
+          listed: formatMinor(data.price_check.listed_minor ?? 0, data.currency ?? ""),
+          quoted: formatMinor(data.price_check.declared_minor ?? 0, data.currency ?? ""),
+        }),
+        "quote-price-check quote-price-above",
+      ),
+    );
+  } else if (data?.price_check?.kind === "within") {
+    card.appendChild(
+      text("p", t("quote-price-within"), "quote-price-check quote-price-within"),
+    );
+  } else if (data?.price_check?.kind === "not-checked") {
+    card.appendChild(
+      text("p", t("quote-price-not-checked"), "quote-price-check quote-price-not-checked"),
+    );
+  }
 
   const terms: AgreedTermsData = {
     ...data?.terms,

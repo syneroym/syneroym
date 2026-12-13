@@ -249,6 +249,54 @@ describe("quote form", () => {
     expect(capturedParams!.quote_id).toBe("qid_123");
   });
 
+  it("revises a demand quote with the demand id, not an enquiry id", async () => {
+    let captured: Record<string, unknown> | null = null;
+    stubRpc({
+      "quote.set": (params) => {
+        captured = params as Record<string, unknown>;
+        return { quote_id: "q_new", record_id: "rec_q_new" };
+      },
+    });
+    const anchor = document.createElement("div");
+    const quoteCard = {
+      card_type: "quote",
+      record_id: "rec_quote_old",
+      data: {
+        quote_id: "qid_demand",
+        answers: { kind: "demand", record_id: "rec_demand" },
+        counterparty_did: "did:key:alice",
+        terms: {
+          currency: "INR",
+          intent_id: "int_1",
+          commitments: [
+            {
+              commitment_id: "c1",
+              giver: "quote-author",
+              kind: "service",
+              declared_value_minor: 50000,
+              description: { lang: "en", text: "Lesson" },
+            },
+            {
+              commitment_id: "c2",
+              giver: "counterparty",
+              kind: "currency",
+              declared_value_minor: 50000,
+              payee: "did:key:bob",
+            },
+          ],
+        },
+      },
+    };
+    openQuoteForm(anchor, quoteCard, "conv1", async () => {}, undefined, "did:key:bob");
+    const form = anchor.querySelector<HTMLElement>(".quote-form")!;
+    form.querySelector<HTMLInputElement>(".quote-scope-input")!.value = "Demand scope";
+    form.querySelector<HTMLButtonElement>(".submit-quote-button")!.click();
+    await vi.waitFor(() => expect(captured).not.toBeNull());
+    expect(captured!.demand).toEqual({ record_id: "rec_demand" });
+    expect(captured!.enquiry_record_id).toBeUndefined();
+    expect((captured!.terms as { intent_id?: string }).intent_id).toBe("int_1");
+  });
+
   it("populates from listing and defaults with payee defaulting to myDid", async () => {
     stubRpc({
       "intent.get": () => ({

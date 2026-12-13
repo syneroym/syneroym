@@ -59,6 +59,8 @@ mod shapes;
 mod shapes_catalog;
 #[path = "method_contract/shapes_directory.rs"]
 mod shapes_directory;
+#[path = "method_contract/shapes_obligation.rs"]
+mod shapes_obligation;
 #[path = "method_contract/shapes_scheduling.rs"]
 mod shapes_scheduling;
 #[path = "method_contract/shapes_transaction.rs"]

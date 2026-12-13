@@ -46,6 +46,9 @@ describe("errText in English", () => {
     expect(
       errText(new RpcError(-32602, "reserve-failed", "Other", { reason: "eep-claimed" })),
     ).toBe("Another deal already claimed this promise.");
+    expect(errText(new RpcError(-32602, "decline-cap", "Other"))).toBe(
+      "The issuer already declined this request too many times today.",
+    );
   });
 
   it("words an HTTP failure from its status, without digit grouping", () => {

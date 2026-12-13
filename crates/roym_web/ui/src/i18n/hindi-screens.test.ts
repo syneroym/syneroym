@@ -186,6 +186,7 @@ describe("the small screens, in Hindi", () => {
 
   it("draws the wallet with a held promise and its warning", async () => {
     stubRpc({
+      "demand.list": () => ({ sent: [], received: [] }),
       "eep.list": () => ({
         held: [
           {
