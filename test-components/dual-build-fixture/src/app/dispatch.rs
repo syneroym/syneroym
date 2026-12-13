@@ -524,6 +524,35 @@ pub(super) async fn dispatch<H: AppHost>(
             Ok(anchor) => Ok(json!({ "anchor": anchor })),
             Err(e) => Ok(json!({ "err": e })),
         },
+        Request::CheckDepositProof { proof, interface_name } => {
+            use syneroym_app_host::types::deposit_proofs::{FinalOutcome, KeyStatus};
+            let key_label = |status: KeyStatus| match status {
+                KeyStatus::Good => "good",
+                KeyStatus::Unknown => "unknown",
+            };
+            match host.check_deposit_proof(proof, interface_name).await {
+                Ok(checked) => Ok(json!({
+                    "checked": {
+                        "destination": checked.destination,
+                        "sender": checked.sender,
+                        "mailbox": checked.mailbox,
+                        "stored_at_secs": checked.stored_at_secs,
+                        "sent_at_secs": checked.sent_at_secs,
+                        "request": checked.request,
+                        "sender_key_status": key_label(checked.sender_key_status),
+                        "final_receipt": checked.final_receipt.map(|final_receipt| json!({
+                            "outcome": match final_receipt.outcome {
+                                FinalOutcome::Delivered => json!({ "delivered": true }),
+                                FinalOutcome::Rejected(code) => json!({ "rejected": code }),
+                            },
+                            "at_secs": final_receipt.at_secs,
+                            "key_status": key_label(final_receipt.key_status),
+                        })),
+                    }
+                })),
+                Err(code) => Ok(json!({ "err": code })),
+            }
+        }
         Request::VerifyRecord { signed_json, now_secs } => {
             let env: Envelope = serde_json::from_str(&signed_json).map_err(fmt_err)?;
             let check_now = now_secs.unwrap_or(env.issued_at_secs);

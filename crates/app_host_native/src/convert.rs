@@ -85,6 +85,7 @@ use syneroym_wit_interfaces::{
 
 mod conversation;
 mod data_layer;
+mod deposit_proofs;
 mod events;
 mod proxy;
 mod revocations;
@@ -94,6 +95,7 @@ mod translation;
 
 pub(crate) use conversation::*;
 pub(crate) use data_layer::*;
+pub(crate) use deposit_proofs::*;
 pub(crate) use events::*;
 pub(crate) use proxy::*;
 pub(crate) use revocations::*;

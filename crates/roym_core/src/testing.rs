@@ -11,9 +11,10 @@ use std::{
 };
 
 use syneroym_app_host::{
-    AppInvocation, AppProxy, AppQueued, AppRevocations, AppSigning,
+    AppDepositProofs, AppInvocation, AppProxy, AppQueued, AppRevocations, AppSigning,
     types::{
         data_layer::{DataLayerError, QueryOptions, QueryResult},
+        deposit_proofs::CheckedDeposit,
         events::{Event, EventsError, ReadResult},
         invocation::{CallerOrigin, DeliveryInfo},
         proxy::{CallOptions, CallRequest, CallTarget, ProxyError},
@@ -54,6 +55,7 @@ pub struct RecordedCall {
 
 type SignerFn =
     Box<dyn Fn(RecordDraft, Principal, u64) -> Result<String, SigningError> + Send + Sync>;
+type DepositProofCheckFn = Box<dyn Fn(&str, &str) -> Result<CheckedDeposit, String> + Send + Sync>;
 type CallHandler = Arc<dyn Fn(String) -> Result<String, ProxyError> + Send + Sync>;
 
 /// In-memory `AppHost` test implementation with storage and fault injection.
@@ -98,6 +100,7 @@ pub struct TestHostInner {
     pub(crate) salt_seed: Mutex<u64>,
     pub(crate) anchors: Mutex<HashMap<String, Result<AnchorRevocations, RevocationReadError>>>,
     pub(crate) anchor_reads: AtomicU64,
+    pub(crate) deposit_proof_check: Mutex<Option<DepositProofCheckFn>>,
     pub(crate) salt_counter: AtomicU64,
     pub(crate) events: Mutex<Vec<Event>>,
     pub(crate) read_events_override: Mutex<Option<Result<ReadResult, EventsError>>>,
@@ -208,6 +211,13 @@ impl TestHost {
     /// How many times a service asked for a master's revocation anchor.
     pub fn anchor_reads(&self) -> u64 {
         self.anchor_reads.load(Ordering::SeqCst)
+    }
+
+    pub fn set_deposit_proof_check<F>(&self, f: F)
+    where
+        F: Fn(&str, &str) -> Result<CheckedDeposit, String> + Send + Sync + 'static,
+    {
+        *self.deposit_proof_check.lock().unwrap() = Some(Box::new(f));
     }
 
     pub fn set_now(&self, secs: u64) {
@@ -425,6 +435,21 @@ impl AppRevocations for TestHost {
             .get(&master)
             .cloned()
             .unwrap_or(Err(RevocationReadError::Unavailable))
+    }
+}
+
+impl AppDepositProofs for TestHost {
+    async fn check_deposit_proof(
+        &self,
+        proof: String,
+        interface_name: String,
+    ) -> Result<CheckedDeposit, String> {
+        let checker = self.deposit_proof_check.lock().unwrap();
+        if let Some(ref f) = *checker {
+            f(&proof, &interface_name)
+        } else {
+            Err("proof-invalid".to_string())
+        }
     }
 }
 

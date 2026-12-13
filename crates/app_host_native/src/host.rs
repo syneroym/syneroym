@@ -48,6 +48,7 @@ use wasmtime::component::Resource;
 
 use crate::{convert, factory::NativeHostFactory};
 
+mod deposit_proofs;
 mod queued;
 mod revocations;
 mod translation;

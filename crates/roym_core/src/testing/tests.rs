@@ -156,3 +156,51 @@ async fn the_test_host_reports_the_delivery_it_was_given() {
         assert!(host.queued_status("key-2".to_string()).await.unwrap().is_none());
     }
 }
+
+#[tokio::test]
+async fn the_test_host_returns_the_deposit_proof_check_it_was_given() {
+    use syneroym_app_host::{
+        AppDepositProofs,
+        types::deposit_proofs::{CheckedDeposit, CheckedFinal, FinalOutcome, KeyStatus},
+    };
+
+    let host = TestHost::default();
+    assert_eq!(
+        host.check_deposit_proof("{}".to_string(), "obligation".to_string()).await.unwrap_err(),
+        "proof-invalid"
+    );
+
+    host.set_deposit_proof_check(|proof, iface| {
+        if proof == "good" && iface == "obligation" {
+            Ok(CheckedDeposit {
+                destination: "did:key:zDest".to_string(),
+                sender: "did:key:zSender".to_string(),
+                mailbox: "did:key:zMbox".to_string(),
+                stored_at_secs: 1_700_000_010,
+                sent_at_secs: 1_700_000_000,
+                request: "{}".to_string(),
+                sender_key_status: KeyStatus::Good,
+                final_receipt: Some(CheckedFinal {
+                    outcome: FinalOutcome::Delivered,
+                    at_secs: 1_700_000_020,
+                    key_status: KeyStatus::Good,
+                }),
+            })
+        } else {
+            Err("wrong-call".to_string())
+        }
+    });
+
+    let ok = host.check_deposit_proof("good".to_string(), "obligation".to_string()).await.unwrap();
+    assert_eq!(ok.destination, "did:key:zDest");
+    assert_eq!(ok.stored_at_secs, 1_700_000_010);
+    assert!(matches!(ok.sender_key_status, KeyStatus::Good));
+    assert!(matches!(
+        ok.final_receipt,
+        Some(CheckedFinal { outcome: FinalOutcome::Delivered, at_secs: 1_700_000_020, .. })
+    ));
+    assert_eq!(
+        host.check_deposit_proof("bad".to_string(), "obligation".to_string()).await.unwrap_err(),
+        "wrong-call"
+    );
+}

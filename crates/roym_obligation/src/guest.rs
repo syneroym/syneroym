@@ -31,6 +31,8 @@ mod bindings {
                 syneroym_wit_interfaces::signing::syneroym::signing::signing,
             "syneroym:signing/revocations@0.1.0":
                 syneroym_wit_interfaces::signing::syneroym::signing::revocations,
+            "syneroym:signing/deposit-proofs@0.1.0":
+                syneroym_wit_interfaces::signing::syneroym::signing::deposit_proofs,
             "syneroym:invocation/invocation@0.1.0":
                 syneroym_wit_interfaces::invocation::syneroym::invocation::invocation,
             "syneroym:events/events@0.1.0":

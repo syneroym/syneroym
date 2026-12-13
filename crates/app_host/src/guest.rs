@@ -25,20 +25,21 @@ use syneroym_wit_interfaces::{
     invocation::syneroym::invocation::invocation as inv,
     messaging::syneroym::messaging::host_api as msg,
     proxy::syneroym::proxy::{proxy as px, queued as qd},
-    signing::syneroym::signing::{revocations as rv, signing as sgn},
+    signing::syneroym::signing::{deposit_proofs as dp, revocations as rv, signing as sgn},
     translation::syneroym::translation::translation as tr,
     vault::syneroym::vault::vault as vlt,
 };
 
 use crate::{
     AppAppConfig, AppBlobReader, AppBlobStore, AppBlobWriter, AppConversation, AppDataLayer,
-    AppEvents, AppInvocation, AppMessaging, AppProxy, AppQueued, AppRevocations, AppSigning,
-    AppTranslation, AppVault, AppWebSocket,
+    AppDepositProofs, AppEvents, AppInvocation, AppMessaging, AppProxy, AppQueued, AppRevocations,
+    AppSigning, AppTranslation, AppVault, AppWebSocket,
     types::{
         app_config::ConfigError,
         blob_store::BlobError,
         conversation::{ChangePage, ConversationError, ExportChunk, Message, Transcript},
         data_layer::*,
+        deposit_proofs::CheckedDeposit,
         events::{EventsError, ReadResult},
         http::FrameKind,
         invocation::{CallerOrigin, DeliveryInfo},
@@ -480,6 +481,16 @@ impl AppSigning for GuestHost {
 impl AppRevocations for GuestHost {
     async fn revoked_keys(&self, master: String) -> Result<AnchorRevocations, RevocationReadError> {
         rv::revoked_keys(&master)
+    }
+}
+
+impl AppDepositProofs for GuestHost {
+    async fn check_deposit_proof(
+        &self,
+        proof: String,
+        interface_name: String,
+    ) -> Result<CheckedDeposit, String> {
+        dp::check(&proof, &interface_name)
     }
 }
 
