@@ -38,7 +38,7 @@ use syneroym_data_db::StorageProvider;
 use syneroym_data_keystore::KeyStore;
 use syneroym_rpc::{
     DeadLetterInfo, ProxyError, QueuedCall, QueuedCallInfo, QueuedStatus, QueuedTarget,
-    SERVICE_NOT_FOUND_RPC_CODE,
+    ReceiverMailbox, SERVICE_NOT_FOUND_RPC_CODE,
 };
 use tokio::task;
 use tracing::warn;
@@ -345,16 +345,20 @@ impl ProxyOutbox {
     }
 
     /// Records a tracked call that the `enqueue` probe delivered directly.
-    /// The probe reads no record, so the status keeps the mailbox value it
-    /// has (`unknown` until an attempt learns one). A live row is never
-    /// changed: a second copy of a call still in the queue must not clobber
-    /// its own state or proofs.
-    pub async fn record_direct(&self, call: &QueuedCall) -> Result<(), ProxyError> {
+    /// Keeps whatever mailbox fact the probe resolved (`unknown` when no
+    /// record was read). A live row is never changed: a second copy of a call
+    /// still in the queue must not clobber its own state or proofs.
+    pub async fn record_direct(
+        &self,
+        call: &QueuedCall,
+        receiver_mailbox: &ReceiverMailbox,
+    ) -> Result<(), ProxyError> {
         let queue = self.queue_for(&call.caller_service_id).await?;
         let key = call.idempotency_key.clone();
+        let mailbox = receiver_mailbox.clone();
         let now = now_ms();
         let wrote = task::spawn_blocking(move || -> anyhow::Result<bool> {
-            queue.transaction(|tx, _| queued_status::record_direct(tx, &key, now))
+            queue.transaction(|tx, _| queued_status::record_direct(tx, &key, &mailbox, now))
         })
         .await
         .map_err(|e| ProxyError::Internal(format!("outbox task failed: {e}")))?

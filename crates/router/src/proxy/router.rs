@@ -1,16 +1,18 @@
 use std::future::Future;
 
+use syneroym_rpc::ReceiverMailbox;
+
 use super::*;
 
 /// The probe delivered a tracked call directly, so its status ends
-/// `delivered` at once. The probe read no record, so the stored mailbox
-/// value stays `unknown`. A failure to write the row does not change the
-/// answer: the call was delivered.
-async fn record_probe_delivery(outbox: &ProxyOutbox, call: &QueuedCall) {
+/// `delivered` at once with whatever mailbox fact the probe resolved. A
+/// failure to write the row does not change the answer: the call was
+/// delivered.
+async fn record_probe_delivery(outbox: &ProxyOutbox, call: &QueuedCall, mailbox: &ReceiverMailbox) {
     if !call.tracked {
         return;
     }
-    if let Err(error) = outbox.record_direct(call).await {
+    if let Err(error) = outbox.record_direct(call, mailbox).await {
         warn!(error = %error, "could not record a tracked call the probe delivered");
     }
 }
@@ -315,18 +317,37 @@ impl ProxyRouter {
 
     /// Resolves `req.target_service`'s Iroh address via the community
     /// registry / DHT and dispatches the call over [`RemoteHop`].
+    #[cfg(test)]
     pub(super) async fn invoke_remote(&self, req: &ProxyRequest) -> Result<Value, ProxyError> {
-        self.invoke_rehoming(req, || self.resolve_peer_target(&req.target_service)).await
+        self.invoke_remote_with_mailbox(req).await.0
+    }
+
+    async fn invoke_remote_with_mailbox(
+        &self,
+        req: &ProxyRequest,
+    ) -> (Result<Value, ProxyError>, ReceiverMailbox) {
+        self.invoke_rehoming_with_mailbox(req, || {
+            self.resolve_peer_target_with_mailbox(&req.target_service)
+        })
+        .await
     }
 
     pub(super) async fn resolve_peer_target(&self, target: &str) -> Result<RemotePeer, ProxyError> {
+        self.resolve_peer_target_with_mailbox(target).await.map(|(peer, _)| peer)
+    }
+
+    async fn resolve_peer_target_with_mailbox(
+        &self,
+        target: &str,
+    ) -> Result<(RemotePeer, ReceiverMailbox), ProxyError> {
         let peer =
             net_iroh::resolve_peer(&self.registry_client, self.peer_records.as_deref(), target)
                 .await
                 .map_err(|_| ProxyError::ServiceNotFound(target.to_string()))?;
+        let mailbox = super::mailbox::receiver_mailbox_of(&peer);
         // A peer with a mailbox but no address cannot be called directly.
         let addr = peer.addr.ok_or_else(|| ProxyError::ServiceNotFound(target.to_string()))?;
-        Ok(RemotePeer { addr, host_key: peer.host_key })
+        Ok((RemotePeer { addr, host_key: peer.host_key }, mailbox))
     }
 
     /// Calls the resolved address; on `not_hosted_here` or `host_mismatch`,
@@ -341,28 +362,53 @@ impl ProxyRouter {
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<RemotePeer, ProxyError>>,
     {
-        let first = resolve().await?;
+        self.invoke_rehoming_with_mailbox(req, || {
+            let fut = resolve();
+            async move { fut.await.map(|p| (p, ReceiverMailbox::Unknown)) }
+        })
+        .await
+        .0
+    }
+
+    async fn invoke_rehoming_with_mailbox<F, Fut>(
+        &self,
+        req: &ProxyRequest,
+        mut resolve: F,
+    ) -> (Result<Value, ProxyError>, ReceiverMailbox)
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = Result<(RemotePeer, ReceiverMailbox), ProxyError>>,
+    {
+        let (first, mailbox) = match resolve().await {
+            Ok(pair) => pair,
+            Err(e) => return (Err(e), ReceiverMailbox::Unknown),
+        };
         match self.invoke_remote_at(&first, req).await {
             Err(e) if is_not_hosted_here(&e) || is_host_mismatch(&e) => {
-                let fresh = resolve().await?;
+                let (fresh, fresh_mailbox) = match resolve().await {
+                    Ok(pair) => pair,
+                    Err(e) => return (Err(e), ReceiverMailbox::Unknown),
+                };
                 let same = fresh.addr.id == first.addr.id && fresh.host_key == first.host_key;
                 if same {
                     // A node that is not the host is not "missing": keep the error.
-                    return Err(if is_not_hosted_here(&e) {
+                    let err = if is_not_hosted_here(&e) {
                         ProxyError::ServiceNotFound(req.target_service.clone())
                     } else {
                         e
-                    });
+                    };
+                    return (Err(err), fresh_mailbox);
                 }
-                self.invoke_remote_at(&fresh, req).await.map_err(|e| {
+                let res = self.invoke_remote_at(&fresh, req).await.map_err(|e| {
                     if is_not_hosted_here(&e) {
                         ProxyError::ServiceNotFound(req.target_service.clone())
                     } else {
                         e
                     }
-                })
+                });
+                (res, fresh_mailbox)
             }
-            other => other,
+            other => (other, mailbox),
         }
     }
 
@@ -514,34 +560,54 @@ impl ProxyRouter {
     /// either queues the item or hands the error back -- cannot also
     /// produce a second row through `record_failed_call`.
     pub(super) async fn invoke_inner(&self, req: &ProxyRequest) -> Result<Value, ProxyError> {
+        self.invoke_inner_with_mailbox(req).await.0
+    }
+
+    async fn invoke_inner_with_mailbox(
+        &self,
+        req: &ProxyRequest,
+    ) -> (Result<Value, ProxyError>, ReceiverMailbox) {
         // Protocol gate: the minimal `[LFC-VER]` behavior kept from the
         // deferred protocol-negotiation slice (A.7). `ProxyProtocol` has
         // exactly one variant today, so this is a no-op in practice; it
         // stays as the seam a future wRPC variant plugs into.
         if req.protocol != ProxyProtocol::JsonRpcV1 {
-            return Err(ProxyError::UnsupportedProtocol(format!("{:?}", req.protocol)));
+            return (
+                Err(ProxyError::UnsupportedProtocol(format!("{:?}", req.protocol))),
+                ReceiverMailbox::Unknown,
+            );
         }
 
         // Capability gate: a WASM guest must not reach another service's
         // native capabilities through the proxy.
-        self.check_native_capability_gate(req)?;
+        if let Err(e) = self.check_native_capability_gate(req) {
+            return (Err(e), ReceiverMailbox::Unknown);
+        }
 
         metrics::counter!("substrate.proxy.calls").increment(1);
         let started = Instant::now();
-        let outcome = self.dispatch_call(req).await;
+        let (outcome, mailbox) = self.dispatch_call_with_mailbox(req).await;
         record_call_outcome(started, &outcome);
-        outcome
+        (outcome, mailbox)
     }
 
     /// The dispatch of one call, with no gate and no metrics: local first,
     /// since the endpoint registry is authoritative for services hosted on
     /// this node (this is also the <5ms same-node path), else remote.
     pub(super) async fn dispatch_call(&self, req: &ProxyRequest) -> Result<Value, ProxyError> {
+        self.dispatch_call_with_mailbox(req).await.0
+    }
+
+    async fn dispatch_call_with_mailbox(
+        &self,
+        req: &ProxyRequest,
+    ) -> (Result<Value, ProxyError>, ReceiverMailbox) {
         match self.registry.lookup(&req.target_service, &req.interface) {
-            Some((endpoint, canonical_iface)) => {
-                self.invoke_local_guarded(req, endpoint, canonical_iface).await
-            }
-            None => self.invoke_remote(req).await,
+            Some((endpoint, canonical_iface)) => (
+                self.invoke_local_guarded(req, endpoint, canonical_iface).await,
+                ReceiverMailbox::Unknown,
+            ),
+            None => self.invoke_remote_with_mailbox(req).await,
         }
     }
 
@@ -625,12 +691,12 @@ impl ProxyRouter {
         // there is nothing to gain by waiting longer here.
         let probe = time::timeout(
             ENQUEUE_PROBE_BUDGET,
-            self.invoke_inner(&self.request_from(&call, target)),
+            self.invoke_inner_with_mailbox(&self.request_from(&call, target)),
         )
         .await;
         match probe {
-            Ok(Ok(_)) => {
-                record_probe_delivery(outbox, &call).await;
+            Ok((Ok(_), mailbox)) => {
+                record_probe_delivery(outbox, &call, &mailbox).await;
                 Ok(())
             }
             // The probe ran out of its own budget: nothing is known about
@@ -644,13 +710,13 @@ impl ProxyRouter {
             // here instead of silently falling through to "terminal" --
             // which is exactly how `Delivered` slipped past this arm when
             // it was added for the worker.
-            Ok(Err(e)) => match proxy_outbox::disposition_of(&e) {
+            Ok((Err(e), mailbox)) => match proxy_outbox::disposition_of(&e) {
                 // The receiver already ran this call and could not hand
                 // its result back. Reporting that to the guest as a
                 // failure would be the same confusion the queued path was
                 // fixed for, one layer up: the call succeeded.
                 Disposition::Delivered => {
-                    record_probe_delivery(outbox, &call).await;
+                    record_probe_delivery(outbox, &call, &mailbox).await;
                     Ok(())
                 }
                 Disposition::Retry => {

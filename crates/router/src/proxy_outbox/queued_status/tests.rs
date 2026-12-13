@@ -159,7 +159,7 @@ fn start_while_a_call_is_live_does_not_touch_it() {
 #[test]
 fn record_direct_makes_delivered_with_no_mailbox() {
     let queue = queue();
-    with_conn(&queue, |conn| record_direct(conn, "k", 7_000));
+    with_conn(&queue, |conn| record_direct(conn, "k", &ReceiverMailbox::Unknown, 7_000));
 
     with_conn(&queue, |conn| {
         let status = read(conn, "k")?.unwrap();
@@ -185,7 +185,7 @@ fn record_direct_never_changes_a_live_row_or_its_proofs() {
         Ok(())
     });
 
-    with_conn(&queue, |conn| record_direct(conn, "k", 7_000));
+    with_conn(&queue, |conn| record_direct(conn, "k", &ReceiverMailbox::Unknown, 7_000));
 
     with_conn(&queue, |conn| {
         let status = read(conn, "k")?.unwrap();
@@ -211,7 +211,7 @@ fn record_direct_resets_an_ended_row_and_keeps_its_proofs() {
         Ok(())
     });
 
-    with_conn(&queue, |conn| record_direct(conn, "k", 7_000));
+    with_conn(&queue, |conn| record_direct(conn, "k", &ReceiverMailbox::Unknown, 7_000));
 
     with_conn(&queue, |conn| {
         let status = read(conn, "k")?.unwrap();
@@ -348,7 +348,7 @@ fn record_direct_at_the_cap_deletes_the_oldest_ended_row() {
         Ok(())
     });
 
-    assert!(with_conn(&queue, |conn| record_direct(conn, "new", 1_000)));
+    assert!(with_conn(&queue, |conn| record_direct(conn, "new", &ReceiverMailbox::Unknown, 1_000)));
     with_conn(&queue, |conn| {
         assert_eq!(count(conn, "queued_status"), i64::from(MAX_STATUS_ROWS_PER_SERVICE));
         let state: String = conn.query_row(
@@ -371,7 +371,12 @@ fn record_direct_at_the_cap_with_no_ended_row_writes_no_row() {
 
     // The store reports that it wrote nothing; the call's own answer stays
     // delivered, and the host layer keeps it.
-    assert!(!with_conn(&queue, |conn| record_direct(conn, "new", 1_000)));
+    assert!(!with_conn(&queue, |conn| record_direct(
+        conn,
+        "new",
+        &ReceiverMailbox::Unknown,
+        1_000
+    )));
     with_conn(&queue, |conn| {
         assert_eq!(count(conn, "queued_status"), i64::from(MAX_STATUS_ROWS_PER_SERVICE));
         Ok(())

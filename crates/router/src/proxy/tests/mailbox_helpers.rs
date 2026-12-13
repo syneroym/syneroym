@@ -48,34 +48,70 @@ pub(super) struct SenderNode {
 }
 
 pub(super) async fn sender_node(role: MailboxRole, outcomes: Vec<MockOutcome>) -> SenderNode {
-    build_sender_node(role, outcomes, None, None, true).await
+    build_sender_node(Receiver::new(), role, outcomes, None, None, true).await
 }
 
 /// A sender node that also has a durable outbox and knows the receiver
 /// only from a stored record (so the receiver has a mailbox but no address).
 pub(super) async fn outbox_sender_node(max_attempts: u8) -> SenderNode {
-    build_sender_node(MailboxRole::default(), Vec::new(), Some(max_attempts), None, true).await
+    build_sender_node(
+        Receiver::new(),
+        MailboxRole::default(),
+        Vec::new(),
+        Some(max_attempts),
+        None,
+        true,
+    )
+    .await
 }
 
 /// A sender with a durable outbox whose receiver names no mailbox and has
 /// no address: every direct attempt fails with "not found".
 pub(super) async fn outbox_sender_node_without_mailbox(max_attempts: u8) -> SenderNode {
-    build_sender_node(MailboxRole::default(), Vec::new(), Some(max_attempts), None, false).await
+    build_sender_node(
+        Receiver::new(),
+        MailboxRole::default(),
+        Vec::new(),
+        Some(max_attempts),
+        None,
+        false,
+    )
+    .await
 }
 
 /// Like [`outbox_sender_node`], but the receiver's record names a substrate
 /// that the registry gives a working Iroh address, so a direct attempt can
 /// succeed.
 pub(super) async fn outbox_sender_node_with_address(max_attempts: u8) -> SenderNode {
+    outbox_sender_node_reachable(max_attempts, true).await
+}
+
+/// Like [`outbox_sender_node_with_address`], but the receiver's record names
+/// no mailbox.
+pub(super) async fn outbox_sender_node_with_address_no_mailbox(max_attempts: u8) -> SenderNode {
+    outbox_sender_node_reachable(max_attempts, false).await
+}
+
+async fn outbox_sender_node_reachable(max_attempts: u8, has_mailbox: bool) -> SenderNode {
+    let receiver = Receiver::new();
     let substrate = crate::test_support::substrate_record(&synthetic_peer().addr);
-    let url = crate::test_support::registry_serving_only(
-        &substrate,
-        crate::test_support::Substrate::Missing,
-    )
-    .await;
+    let mut served = vec![substrate.clone()];
+    if !has_mailbox {
+        served.push(receiver.record_reachable_without_mailbox(&substrate.info.service_id));
+    }
+    let url =
+        crate::test_support::registry_serving(served, crate::test_support::Substrate::Missing)
+            .await;
     let address = Address { registry_url: url, substrate_id: substrate.info.service_id.clone() };
-    build_sender_node(MailboxRole::default(), Vec::new(), Some(max_attempts), Some(address), true)
-        .await
+    build_sender_node(
+        receiver,
+        MailboxRole::default(),
+        Vec::new(),
+        Some(max_attempts),
+        Some(address),
+        has_mailbox,
+    )
+    .await
 }
 
 pub(super) struct Address {
@@ -84,6 +120,7 @@ pub(super) struct Address {
 }
 
 async fn build_sender_node(
+    receiver: Receiver,
     role: MailboxRole,
     outcomes: Vec<MockOutcome>,
     outbox_attempts: Option<u8>,
@@ -150,7 +187,6 @@ async fn build_sender_node(
     )
     .with_anchor_resolver(router_anchors.clone());
 
-    let receiver = Receiver::new();
     let record = match (&address, has_mailbox) {
         (Some(address), true) => {
             receiver.record_with_substrate(&mailbox_did, &address.substrate_id)
