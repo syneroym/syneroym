@@ -135,7 +135,7 @@ function answerBy(value: number): HTMLElement {
 function declineLine(answer: DemandAnswer): HTMLElement {
   const reason =
     answer.reason?.text ??
-    (answer.code ? codeWord(CODE_WORDS, answer.code) : t("demand-declined"));
+    (answer.code ? codeWord(CODE_WORDS, answer.code) : t("demand-state-declined"));
   return text("p", reason, "wallet-demand-decline");
 }
 
@@ -212,7 +212,7 @@ function renderSentItem(item: HolderDemandItem): HTMLElement {
     el.appendChild(declineLine(item.answer));
   }
   if (item.state === "answered-late") {
-    el.appendChild(text("p", t("demand-answered-late"), "wallet-demand-late"));
+    el.appendChild(text("p", t("demand-state-answered-late"), "wallet-demand-late"));
   }
   if (item.answer?.kind === "quote") {
     openQuoteFromAnswer(item, item.answer, el);
