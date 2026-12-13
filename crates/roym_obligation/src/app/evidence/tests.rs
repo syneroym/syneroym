@@ -47,7 +47,7 @@ async fn evidence_verify_accepts_a_stored_demand_and_refuses_other_rows() {
         final_receipt: None,
     };
     bob.host.set_deposit_proof_check(move |_, interface| {
-        assert_eq!(interface, "obligation");
+        assert_eq!(interface, "syneroym-roym:obligation/api@0.1.0");
         Ok(checked.clone())
     });
 

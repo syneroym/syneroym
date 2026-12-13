@@ -26,7 +26,7 @@ pub(crate) async fn verify<H: AppHost>(
 ) -> Reply<EvidenceVerifyOutput> {
     let now = clock::now_secs();
     let checked = host
-        .check_deposit_proof(input.proof.clone(), services::OBLIGATION.name.to_string())
+        .check_deposit_proof(input.proof.clone(), services::OBLIGATION.interface.to_string())
         .await
         .map_err(|code| refused(&code))?;
     let facts = CheckedDepositFacts {
