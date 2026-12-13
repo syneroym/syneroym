@@ -7,6 +7,7 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use syneroym_core::config::AppSandboxRole;
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::transaction::DEFAULT_DATA_USE_NOTICE;
 use syneroym_sdk::SyneroymClient;
@@ -448,8 +449,25 @@ pub struct MixedFixture {
     pub owner_y_did: String,
 }
 
+fn fast_queue_role(max_attempts: u8) -> AppSandboxRole {
+    AppSandboxRole {
+        queue_tick_secs: 1,
+        queue_max_attempts: max_attempts,
+        queue_max_backoff_secs: 1,
+        queue_visibility_timeout_secs: 0,
+        ..fast_conversation_role(3600)
+    }
+}
+
 pub async fn setup_mixed_fixture() -> MixedFixture {
-    let (fixture, _) = setup_mixed(false).await;
+    let (fixture, _) = setup_mixed(false, fast_conversation_role(3600), None).await;
+    fixture
+}
+
+/// The mixed fixture, with the holder's proxy outbox on a small attempt
+/// budget, so a test can watch the budget run out.
+pub async fn setup_mixed_fixture_with_holder_budget(max_attempts: u8) -> MixedFixture {
+    let (fixture, _) = setup_mixed(false, fast_queue_role(max_attempts), None).await;
     fixture
 }
 
@@ -457,11 +475,25 @@ pub async fn setup_mixed_fixture() -> MixedFixture {
 /// on a node of its own. The mailbox stays up for the test; the issuer may stop
 /// and start.
 pub async fn setup_mixed_fixture_with_issuer_mailbox() -> (MixedFixture, RoymMailbox) {
-    let (fixture, mailbox) = setup_mixed(true).await;
+    let (fixture, mailbox) = setup_mixed(true, fast_conversation_role(3600), None).await;
     (fixture, mailbox.expect("the issuer's mailbox node"))
 }
 
-async fn setup_mixed(issuer_mailbox: bool) -> (MixedFixture, Option<RoymMailbox>) {
+/// The same fixture with a mailbox whose deposits expire after
+/// `mailbox_max_ttl_secs`, so a test can watch one expire.
+pub async fn setup_mixed_fixture_with_short_mailbox(
+    mailbox_max_ttl_secs: u64,
+) -> (MixedFixture, RoymMailbox) {
+    let (fixture, mailbox) =
+        setup_mixed(true, fast_conversation_role(3600), Some(mailbox_max_ttl_secs)).await;
+    (fixture, mailbox.expect("the issuer's mailbox node"))
+}
+
+async fn setup_mixed(
+    issuer_mailbox: bool,
+    holder_role: AppSandboxRole,
+    mailbox_max_ttl_secs: Option<u64>,
+) -> (MixedFixture, Option<RoymMailbox>) {
     let dir_x = tempfile::tempdir().unwrap();
     let dir_y = tempfile::tempdir().unwrap();
     let owner_x = Identity::generate().unwrap();
@@ -473,7 +505,7 @@ async fn setup_mixed(issuer_mailbox: bool) -> (MixedFixture, Option<RoymMailbox>
         dir_x.path().to_path_buf(),
         None,
         Identity::from_bytes(&owner_x.to_bytes()),
-        fast_conversation_role(3600),
+        holder_role,
     )
     .await;
     let shared_registry = node_x.registry_url.clone();
@@ -481,7 +513,8 @@ async fn setup_mixed(issuer_mailbox: bool) -> (MixedFixture, Option<RoymMailbox>
 
     let mailbox = if issuer_mailbox {
         let relay = node_x.node.as_ref().unwrap().relay_url().to_string();
-        Some(super::roym_mailbox::boot(&shared_registry, &relay).await)
+        let max_ttl_secs = mailbox_max_ttl_secs.unwrap_or(7 * 24 * 3600);
+        Some(super::roym_mailbox::boot_with_ttl(&shared_registry, &relay, max_ttl_secs).await)
     } else {
         None
     };

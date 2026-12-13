@@ -12,6 +12,7 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use tokio::time;
 
 mod common;
 
@@ -19,9 +20,23 @@ use common::{
     roym::{RoymNode as Node, roym_artifacts_present, wait_until},
     roym_flow::{
         eep_fulfilment, eep_quote_terms, issue_eep_to_holder, offering_envelope, publish_offering,
-        send_demand, send_quote_with, setup_mixed_fixture, sync_direct_conversations,
+        send_demand, send_quote_with, setup_mixed_fixture, setup_mixed_fixture_with_holder_budget,
+        sync_direct_conversations,
     },
 };
+
+async fn outbox_entry(node: &Node, key: &str) -> Option<(u32, bool)> {
+    let service = node.dids["obligation"].clone();
+    node.node
+        .as_ref()?
+        .substrate_client
+        .proxy_outbox(service)
+        .await
+        .ok()?
+        .into_iter()
+        .find(|row| row.idempotency_key == key)
+        .map(|row| (row.attempts, row.deposited))
+}
 
 async fn sent_demand(node: &Node, record_id: &str) -> Value {
     let list = node.rpc_ok("demand.list", json!({})).await;
@@ -130,7 +145,7 @@ async fn an_issuer_declines_and_then_quotes_a_demand() {
 
 #[tokio::test]
 async fn a_demand_waits_for_an_offline_issuer_and_arrives_when_it_returns() {
-    let mut f = setup_mixed_fixture().await;
+    let mut f = setup_mixed_fixture_with_holder_budget(2).await;
     let intent_id = publish_offering(&f.node_y).await;
     let (eep_id, _) = issue_eep_to_holder(&f.node_y, &f.node_x, &f.req_x, &f.conv_x).await;
     let offering = offering_envelope(&f.node_y, &intent_id).await;
@@ -139,15 +154,25 @@ async fn a_demand_waits_for_an_offline_issuer_and_arrives_when_it_returns() {
     f.node_y.stop(None).await;
     let demand = send_demand(&f.node_x, &eep_id, &offering).await;
     let demand_id = demand["record_id"].as_str().unwrap().to_string();
+
+    // The holder reaches the issuer twice, which is its whole attempt budget.
+    // The second failure must defer the call past `answer_by_secs`, not end it.
     assert!(
-        wait_until(Duration::from_secs(60), || async {
-            let got = f.node_x.rpc_ok("demand.get", json!({ "record_id": demand_id })).await;
-            got["evidence"]["never_through"] == true
+        wait_until(Duration::from_secs(240), || async {
+            outbox_entry(&f.node_x, &demand_id).await.is_some_and(|(attempts, _)| attempts >= 1)
         })
         .await,
-        "the holder keeps the demand with no delivery"
+        "the holder's outbox makes its first attempt"
     );
+    // The proxy makes three call tries per outbox attempt, so wait out the
+    // second outbox attempt, which spends the budget.
+    time::sleep(Duration::from_secs(110)).await;
+    let entry = outbox_entry(&f.node_x, &demand_id).await;
+    assert!(entry.is_some(), "the demand stays queued after its attempt budget");
+    assert_eq!(entry.unwrap().0, 1, "the budget stops new attempt rows");
     let got = f.node_x.rpc_ok("demand.get", json!({ "record_id": demand_id })).await;
+    assert_ne!(got["state"], "given-up", "the budget must defer, not end, the demand: {got}");
+    assert_eq!(got["evidence"]["never_through"], true);
     assert!(got["proofs"].as_array().unwrap_or(&vec![]).is_empty());
 
     // The issuer comes back and receives it before the answer date.
@@ -162,4 +187,34 @@ async fn a_demand_waits_for_an_offline_issuer_and_arrives_when_it_returns() {
         .await,
         "the issuer receives the demand after coming back"
     );
+}
+
+#[tokio::test]
+async fn a_refused_demand_ends_call_failed_on_the_holder() {
+    if !roym_artifacts_present() {
+        eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
+        return;
+    }
+    let mut f = setup_mixed_fixture().await;
+    let intent_id = publish_offering(&f.node_y).await;
+    let (eep_id, _) = issue_eep_to_holder(&f.node_y, &f.node_x, &f.req_x, &f.conv_x).await;
+    let offering = offering_envelope(&f.node_y, &intent_id).await;
+
+    // The issuer loses its obligation data, so the edition the holder names is
+    // unknown there and the wire call answers an error.
+    f.node_y.stop(Some("obligation")).await;
+    f.node_y.resume(None).await;
+
+    let demand = send_demand(&f.node_x, &eep_id, &offering).await;
+    let demand_id = demand["record_id"].as_str().unwrap().to_string();
+    assert!(
+        wait_until(Duration::from_secs(180), || async {
+            f.node_x.rpc_ok("demand.get", json!({ "record_id": demand_id })).await["send_state"]
+                == "call-failed"
+        })
+        .await,
+        "the holder reads the issuer's refusal as a failed call"
+    );
+    let got = f.node_x.rpc_ok("demand.get", json!({ "record_id": demand_id })).await;
+    assert_eq!(got["evidence"]["call_failed"], true);
 }

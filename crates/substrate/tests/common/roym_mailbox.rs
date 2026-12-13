@@ -29,10 +29,16 @@ impl RoymMailbox {
 /// Boots a mailbox node on the registry and relay that `registry_url` and
 /// `relay_url` name. Short sweeps make a test notice an expired deposit fast.
 pub async fn boot(registry_url: &str, relay_url: &str) -> RoymMailbox {
+    boot_with_ttl(registry_url, relay_url, 7 * 24 * 3600).await
+}
+
+/// The same node with a chosen deposit lifetime, so a test can watch a
+/// message expire in the mailbox.
+pub async fn boot_with_ttl(registry_url: &str, relay_url: &str, max_ttl_secs: u64) -> RoymMailbox {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let dir = tempfile::tempdir().unwrap();
     let role = MailboxRole {
-        max_ttl_secs: 7 * 24 * 3600,
+        max_ttl_secs,
         visibility_secs: 2,
         sweep_interval_secs: 1,
         republish_interval_secs: 2,

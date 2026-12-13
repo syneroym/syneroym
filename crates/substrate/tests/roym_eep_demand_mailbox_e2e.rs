@@ -15,7 +15,7 @@ use common::{
     roym::{RoymNode as Node, fast_conversation_role, roym_artifacts_present, wait_until},
     roym_flow::{
         issue_eep_to_holder, offering_envelope, publish_offering, send_demand,
-        setup_mixed_fixture_with_issuer_mailbox,
+        setup_mixed_fixture_with_issuer_mailbox, setup_mixed_fixture_with_short_mailbox,
     },
 };
 use serde_json::{Value, json};
@@ -181,6 +181,63 @@ async fn a_demand_waits_in_the_mailbox_and_survives_the_issuer_dropping_it() {
     assert_eq!(direct["evidence"]["direct_delivered"], true);
     assert_eq!(direct["evidence"]["stored_proof"], false);
     assert_eq!(direct["evidence"]["delivered_receipt"], false);
+
+    mailbox.teardown().await;
+    f.node_x.teardown().await;
+    f.node_y.teardown().await;
+    verifier.teardown().await;
+}
+
+#[tokio::test]
+async fn a_demand_waiting_in_a_dropped_mailbox_is_retried_directly() {
+    if !roym_artifacts_present() {
+        eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
+        return;
+    }
+    const MAILBOX_TTL_SECS: u64 = 6;
+    let (mut f, mailbox) = setup_mixed_fixture_with_short_mailbox(MAILBOX_TTL_SECS).await;
+    let verifier = boot_verifier(&f.node_x.registry_url).await;
+    let intent_id = publish_offering(&f.node_y).await;
+    let (eep_id, _) = issue_eep_to_holder(&f.node_y, &f.node_x, &f.req_x, &f.conv_x).await;
+    let offering = offering_envelope(&f.node_y, &intent_id).await;
+    let mailbox_did = mailbox.did();
+
+    // The issuer is offline. The holder deposits the demand in its mailbox.
+    f.node_y.stop(None).await;
+    let demand = send_demand(&f.node_x, &eep_id, &offering).await;
+    let demand_id = demand["record_id"].as_str().unwrap().to_string();
+    let deposited = wait_for_deposit(&f.node_x, &demand_id).await;
+    assert_eq!(deposited["issuer_mailbox"], mailbox_did);
+    let proof = deposited["proofs"][0].as_str().unwrap().to_string();
+    let checked = check_proof(&verifier, &deposited, &proof).await;
+    assert_eq!(checked["mailbox"], mailbox_did);
+
+    // The issuer's record drops the mailbox while the node stays offline. The
+    // waiting deposit expires, and the holder keeps its proof.
+    f.node_y.mailbox_node_did = None;
+    f.node_y.republish_registry().await;
+    assert!(
+        wait_until(Duration::from_secs(MAILBOX_TTL_SECS * 6), || async {
+            let got = demand_get(&f.node_x, &demand_id).await;
+            got["evidence"]["stored_proof"] == true && got["evidence"]["direct_delivered"] == false
+        })
+        .await,
+        "the holder keeps the stored proof while the issuer stays away: {:?}",
+        demand_get(&f.node_x, &demand_id).await
+    );
+
+    // The issuer comes back without a mailbox, so the same demand arrives
+    // directly and still carries its stored proof.
+    f.node_y.resume(None).await;
+    assert!(
+        wait_until(Duration::from_secs(240), || async {
+            let got = demand_get(&f.node_x, &demand_id).await;
+            got["evidence"]["direct_delivered"] == true && got["evidence"]["stored_proof"] == true
+        })
+        .await,
+        "the retried demand goes direct and keeps its proof: {:?}",
+        demand_get(&f.node_x, &demand_id).await
+    );
 
     mailbox.teardown().await;
     f.node_x.teardown().await;
