@@ -507,10 +507,8 @@ impl Harness {
         (unwrap_payload(wasm), unwrap_payload(native.payload))
     }
 
-    /// Drives one service's `invoke` directly (not through `web`) as a
-    /// local call carrying the verified delegated owner caller -- exactly
-    /// what `WasmDriver`/`NativeDriver` already present, isolated here so a
-    /// scenario can prove a local origin is admitted on both builds.
+    /// Drives one service's `invoke` as a local owner call on both builds,
+    /// so a scenario can prove a local origin is admitted.
     pub(crate) async fn local_invoke(
         &self,
         svc: services::Service,
@@ -559,12 +557,8 @@ impl Harness {
         (wasm, native)
     }
 
-    /// Drives one verb against the **second** directory over a local
-    /// (`host_for` / `execute_wasm_json`) dispatch, on both builds. Used by
-    /// test setup to reach that directory's local-only verbs
-    /// (`directory.set-settings`) and to seed its store, since the wire
-    /// path -- the only one the fan-out uses -- refuses everything outside
-    /// `WIRE_REACHABLE`.
+    /// Drives one local verb on the **second** directory in both builds, to
+    /// seed its store through a local-only method such as `set-settings`.
     pub(crate) async fn dir2_local(&self, method: &str, params: Value) -> (Value, Value) {
         let env_str = env(method, params).to_string();
         let req = JsonRpcRequest {
