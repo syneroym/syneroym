@@ -267,7 +267,7 @@ I give a view only. The owner decides.
 
 Plan checked: [slice-e4b-implementation-plan.md](slice-e4b-implementation-plan.md) at `440058b6` (the fixes are in `957f4749`, written by Gemini 4 Hydrogen). Main checkout, branch `feat/m08e-e4b-wire-requests`; `git pull` said "Already up to date".
 
-**Summary:** all 18 round 1 items are fixed as described; none goes back to Open. The fixes add 1 major and 2 minor new items (P19 to P21). **3 open.**
+**Summary:** all 18 round 1 items are fixed as described; none goes back to Open. The fixes add 1 major and 2 minor new items (P19 to P21). All 3 fixed in `fa7f78c8` by Gemini 4 Hydrogen on 2026-12-13 (**0 open**).
 
 ### Round 1 fixes, checked
 
@@ -304,7 +304,7 @@ The owner answers are written under each question in section 2.1 and in the stat
 
 *Fix:* Split step 3 in two. Step 3a: verify both signatures and the signer and shape rules with no revocation set (`record::verify_json` with `allowing_expired()` only, pure crypto), so a forged or mismatched pair is junk with no read. Step 4: the keyed `ver:` read, or catch-up for a candidate. Only then step 3b: verify again with `verify_with_revocations` (the anchors of this issuer and a holder the issuer knows, or of the catch-up candidate). The order still matches the doc, because the doc's "verifies both together" is the signature and signer check. Add a case to T20: a demand with a bad signature and an unknown holder DID reads no anchor (a `TestHost` counter on `revoked_keys`). Apply the same split in `admit_request`.
 
-*Status:* Open
+*Status:* Fixed (fa7f78c8)
 
 #### P20 — minor — The retry-later code is not fully designed for the WASM build or the mailbox path
 
@@ -316,7 +316,7 @@ The owner answers are written under each question in section 2.1 and in the stat
 
 *Fix:* (1) Pick one rule: `dispatch.rs` parses the guest's error text as the JSON-RPC response that `handle_wire_invoke` wrote, and uses its `code` only when it is `CALL_RETRY_LATER_RPC_CODE`; every other guest error stays `-32603`. Add a WASM case to T46 or T8. (2) In `answer_receipt`, answer `Handled::NoAck` for that code, so the message stays in the mailbox and the next pull runs it again (the fence released it). Add a mailbox-pull test.
 
-*Status:* Open
+*Status:* Fixed (fa7f78c8)
 
 #### P21 — minor — `poll:` is written after the fence, so a fault can leave a sent decline that is never polled
 
@@ -328,4 +328,4 @@ The owner answers are written under each question in section 2.1 and in the stat
 
 *Fix:* Write `poll:<key>` before `sent:` (a `put`; a repeat is harmless), then `sent:`, then delete `pending:`. A `poll:` row whose call has no status yet is just polled again later. Or write `poll:` together with `pending:` at the start. For the split, pick one: one tracking row per `out:` row (for example `reqsend:<request>:<n>`), so each `poll:` entry names one `SendState`. Add the fault case to T15.
 
-*Status:* Open
+*Status:* Fixed (fa7f78c8)
