@@ -14,7 +14,7 @@ use crate::{
     deal::LocalText,
     eep::{
         EepPayload,
-        requests::{NoAnswerLevel, PriceCheck},
+        requests::{IssuerGivenLine, NoAnswerLevel, PriceCheck},
     },
     verdict::RecordVerdict,
 };
@@ -358,6 +358,20 @@ pub struct DemandDeclineInput {
     pub record_id: String,
     #[serde(default)]
     pub reason: Option<LocalText>,
+}
+
+/// `demand.answered`: record a quote answer against a holder or issuer demand.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemandAnsweredInput {
+    pub demand: String,
+    pub quote_record_id: String,
+    pub issuer_did: String,
+    #[serde(default)]
+    pub intent_id: Option<String>,
+    pub currency: String,
+    #[serde(default)]
+    pub issuer_given: Vec<IssuerGivenLine>,
 }
 
 /// Proof facts the holder's wallet carries for an open or unanswered demand.

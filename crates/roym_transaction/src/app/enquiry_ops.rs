@@ -271,6 +271,7 @@ fn build_enquiry_pointer(
         counterparty_did: None,
         declined_at_secs: None,
         decline_note: None,
+        price_check: None,
     }
 }
 
@@ -394,6 +395,7 @@ pub(crate) async fn store_received_enquiry<H: AppHost>(
         counterparty_did,
         declined_at_secs: None,
         decline_note: None,
+        price_check: None,
     };
     put_row(host, ENQUIRIES, &payload.enquiry_id, &pointer).await?;
     Ok(version_count)

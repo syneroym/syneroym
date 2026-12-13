@@ -26,7 +26,7 @@ use crate::app::{OutgoingCard, QUOTES, put_row, send_card_and_file};
 pub(crate) struct IssueQuote<'a> {
     pub(crate) principal: Principal,
     pub(crate) owner: &'a str,
-    pub(crate) enquiry_record_id: &'a str,
+    pub(crate) answers: Answers,
     pub(crate) quote_id: &'a str,
     pub(crate) conversation: &'a str,
     pub(crate) counterparty_did: &'a str,
@@ -49,7 +49,7 @@ pub(crate) async fn issue_quote<H: AppHost>(
         quote_id: quote.quote_id.to_string(),
         conversation: quote.conversation.to_string(),
         sequence: quote.sequence,
-        answers: Answers::Enquiry { record_id: quote.enquiry_record_id.to_string() },
+        answers: quote.answers,
         counterparty_did: quote.counterparty_did.to_string(),
         terms: concealed.signed,
     };

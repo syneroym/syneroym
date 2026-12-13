@@ -18,7 +18,7 @@ use syneroym_roym_core::{
     record::Envelope,
     services,
     signing::{self, CertificateError},
-    transaction::{self, EnquiryPayload, RECORD_QUOTE},
+    transaction::{self, Answers, EnquiryPayload, RECORD_QUOTE},
 };
 
 use super::{
@@ -203,7 +203,7 @@ pub(crate) async fn answer_as_listed<H: AppHost>(
         IssueQuote {
             principal,
             owner: &current.owner,
-            enquiry_record_id,
+            answers: Answers::Enquiry { record_id: enquiry_record_id.to_string() },
             quote_id: &quote_id,
             conversation: &conversation,
             counterparty_did: &counterparty,
@@ -245,7 +245,7 @@ async fn resume<H: AppHost>(
         IssueQuote {
             principal,
             owner: &current.owner,
-            enquiry_record_id: &answer.enquiry_record_id,
+            answers: Answers::Enquiry { record_id: answer.enquiry_record_id.clone() },
             quote_id: &answer.quote_id,
             conversation: &answer.conversation,
             counterparty_did: counterparty,

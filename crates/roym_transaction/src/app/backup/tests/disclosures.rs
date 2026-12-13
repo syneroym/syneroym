@@ -181,6 +181,7 @@ async fn export_import_keeps_disclosures() {
         counterparty_did: Some(cp_did.clone()),
         declined_at_secs: None,
         decline_note: None,
+        price_check: None,
     };
     put_row(&f1.host, QUOTES, &q_payload.quote_id, &q_ptr).await.unwrap();
 
@@ -232,6 +233,7 @@ async fn import_rebuilds_card_data_from_disclosures() {
         counterparty_did: Some(cp_did.clone()),
         declined_at_secs: None,
         decline_note: None,
+        price_check: None,
     };
     sections.insert(
         SECTION_QUOTES.to_string(),
@@ -323,6 +325,7 @@ async fn import_refuses_disclosures_that_match_no_digest() {
         counterparty_did: Some(cp_did.clone()),
         declined_at_secs: None,
         decline_note: None,
+        price_check: None,
     };
     sections.insert(
         SECTION_QUOTES.to_string(),
@@ -393,6 +396,7 @@ async fn import_refuses_agreement_terms_that_differ_from_the_quote() {
         counterparty_did: Some(cp_did.clone()),
         declined_at_secs: None,
         decline_note: None,
+        price_check: None,
     };
     sections.insert(
         SECTION_QUOTES.to_string(),
@@ -481,6 +485,7 @@ async fn import_refuses_a_quote_without_disclosures() {
         counterparty_did: Some(cp_did.clone()),
         declined_at_secs: None,
         decline_note: None,
+        price_check: None,
     };
     sections.insert(
         SECTION_QUOTES.to_string(),

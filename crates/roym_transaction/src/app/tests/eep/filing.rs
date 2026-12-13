@@ -27,7 +27,8 @@ async fn quote_set_refuses_with_the_issue_code_and_signs_nothing() {
     let res = quote_ops::set_at(
         &f.host,
         QuoteSetInput {
-            enquiry_record_id: enq_rec,
+            enquiry_record_id: Some(enq_rec),
+            demand: None,
             quote_id: None,
             expires_in_secs: 3600,
             terms: eep_terms_input(),
@@ -54,7 +55,8 @@ async fn quote_set_passes_when_can_issue_accepts() {
     quote_ops::set_at(
         &f.host,
         QuoteSetInput {
-            enquiry_record_id: enq_rec,
+            enquiry_record_id: Some(enq_rec),
+            demand: None,
             quote_id: None,
             expires_in_secs: 3600,
             terms: eep_terms_input(),

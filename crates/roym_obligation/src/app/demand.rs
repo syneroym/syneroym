@@ -9,8 +9,8 @@ use syneroym_roym_core::{
     eep::{
         EepError, EepPayload,
         requests::{
-            DemandEvidence, EepDeclinePayload, EepDemandPayload, REDEMPTION_NOTICE_SECS,
-            check_demand, holder_demand_state, no_answer_level,
+            self, DemandEvidence, EepDeclinePayload, EepDemandPayload, PriceCheck,
+            REDEMPTION_NOTICE_SECS, check_demand, holder_demand_state, no_answer_level,
         },
     },
     envelope::Response,
@@ -18,8 +18,8 @@ use syneroym_roym_core::{
     method::{
         NoParams, Reply,
         obligation::{
-            DemandAnswerView, DemandEvidenceView, DemandGetInput, DemandGetOutput,
-            DemandListOutput, DemandSendInput, DemandSendOutput, HolderDemandItem,
+            DemandAnswerView, DemandAnsweredInput, DemandEvidenceView, DemandGetInput,
+            DemandGetOutput, DemandListOutput, DemandSendInput, DemandSendOutput, HolderDemandItem,
         },
     },
     paging,
@@ -306,6 +306,57 @@ pub(crate) async fn get<H: AppHost>(host: &H, input: DemandGetInput) -> Reply<De
         answer,
         price_check: row.price_check,
     })
+}
+
+/// `demand.answered`: records a quote answer on a holder's or issuer's demand
+/// row and evaluates the list-price check when held on the holder side.
+pub(crate) async fn answered<H: AppHost>(
+    host: &H,
+    input: DemandAnsweredInput,
+) -> Reply<PriceCheck> {
+    let now = clock::now_secs();
+    store::ensure_held(host).await.map_err(Response::internal_error)?;
+    store::ensure_eeps(host).await.map_err(Response::internal_error)?;
+    let Some(mut row) =
+        store::get_row::<H, HolderDemandRow>(host, HELD, &demand_key(&input.demand))
+            .await
+            .map_err(Response::internal_error)?
+    else {
+        return issuer::mark_quoted(host, &input, now).await;
+    };
+    if row.issuer_did != input.issuer_did {
+        return Err(refused("not-issuer"));
+    }
+    let check = holder_price_check(&row, &input)?;
+    if row.answer.is_none() {
+        row.answer = Some(DemandAnswer {
+            kind: "quote".to_string(),
+            record_id: input.quote_record_id,
+            at_secs: now,
+            envelope: None,
+        });
+        row.price_check = Some(check.clone());
+        store::put_row(host, HELD, &demand_key(&input.demand), &row)
+            .await
+            .map_err(Response::internal_error)?;
+    }
+    Ok(check)
+}
+
+fn holder_price_check(row: &HolderDemandRow, input: &DemandAnsweredInput) -> Reply<PriceCheck> {
+    let demand_payload = parse_demand_payload(&row.envelope)?;
+    let intent_env = Envelope::from_json(&row.intent_envelope)
+        .map_err(|e| Response::internal_error(e.to_string()))?;
+    let intent: IntentPayload = serde_json::from_value(intent_env.payload)
+        .map_err(|e| Response::internal_error(e.to_string()))?;
+    Ok(requests::price_check(
+        &intent,
+        row.variant_id.as_deref(),
+        &demand_payload.intent_id,
+        input.intent_id.as_deref(),
+        &input.currency,
+        &input.issuer_given,
+    ))
 }
 
 async fn holder_item<H: AppHost>(

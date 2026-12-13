@@ -37,7 +37,8 @@ async fn a_half_whose_terms_differ_is_not_filed() {
     let quote_res = quote_ops::set_at(
         &author_fix.host,
         QuoteSetInput {
-            enquiry_record_id: enq_rec,
+            enquiry_record_id: Some(enq_rec),
+            demand: None,
             quote_id: None,
             expires_in_secs: 3600,
             terms: super::helpers::sample_terms_input("Service terms"),

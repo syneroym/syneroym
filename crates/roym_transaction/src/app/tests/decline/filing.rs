@@ -29,6 +29,7 @@ async fn setup_quote_for_decline_filing(
         counterparty_did: Some(cp_did),
         declined_at_secs: None,
         decline_note: None,
+        price_check: None,
     };
     put_row(&f.host, QUOTES, &quote.quote_id, &ptr).await.unwrap();
     (q_rec_id, quote, terms)

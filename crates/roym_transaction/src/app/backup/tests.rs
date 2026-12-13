@@ -639,6 +639,7 @@ async fn decline_of_older_quote_version_in_history_imports_successfully() {
         counterparty_did: Some(cp_did.clone()),
         declined_at_secs: None,
         decline_note: None,
+        price_check: None,
     };
 
     let decline_row = DeclineRow {

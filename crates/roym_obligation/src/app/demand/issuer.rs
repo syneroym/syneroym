@@ -7,7 +7,8 @@ use syneroym_roym_core::{
     eep::{
         self, EepPayload,
         requests::{
-            DeclineCode, EepDeclinePayload, EepDemandPayload, check_demand, issuer_demand_state,
+            DeclineCode, EepDeclinePayload, EepDemandPayload, PriceCheck, check_demand,
+            issuer_demand_state,
         },
     },
     envelope::Response,
@@ -15,7 +16,10 @@ use syneroym_roym_core::{
     method::{
         Reply, call_sibling,
         catalog::IntentGetOutput,
-        obligation::{DemandAnswerView, DemandGetOutput, DemandInput, IssuerDemandItem, WireOk},
+        obligation::{
+            DemandAnswerView, DemandAnsweredInput, DemandGetOutput, DemandInput, IssuerDemandItem,
+            WireOk,
+        },
     },
     paging,
     record::{self, Envelope, RECORD_EEP, RECORD_EEP_DEMAND, VerifyOptions},
@@ -459,6 +463,33 @@ async fn offering_title<H: AppHost>(host: &H, intent_id: &str) -> String {
         .ok()
         .and_then(|env| env.payload.get("title").and_then(Value::as_str).map(str::to_string))
         .unwrap_or_else(|| intent_id.to_string())
+}
+
+pub(crate) async fn mark_quoted<H: AppHost>(
+    host: &H,
+    input: &DemandAnsweredInput,
+    now: u64,
+) -> Reply<PriceCheck> {
+    let Some(mut row) =
+        store::get_row::<H, IssuerDemandRow>(host, EEPS, &issuer_demand_key(&input.demand))
+            .await
+            .map_err(Response::internal_error)?
+    else {
+        return Err(refused("demand-unknown"));
+    };
+    let (_, _, issuer_did) = version_terms(&row.version_envelope);
+    if issuer_did != input.issuer_did {
+        return Err(refused("not-issuer"));
+    }
+    if row.state == "received" {
+        row.state = "quoted".to_string();
+        row.answered_at_secs = Some(now);
+        row.quote_record_id = Some(input.quote_record_id.clone());
+        store::put_row(host, EEPS, &issuer_demand_key(&input.demand), &row)
+            .await
+            .map_err(Response::internal_error)?;
+    }
+    Ok(PriceCheck::NotChecked)
 }
 
 fn version_terms(envelope: &str) -> (String, i64, String) {

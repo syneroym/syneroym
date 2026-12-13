@@ -699,7 +699,8 @@ async fn two_quote_ids_for_one_enquiry_both_form() {
     let first = quote_ops::set_at(
         &f.host,
         QuoteSetInput {
-            enquiry_record_id: enq_rec.clone(),
+            enquiry_record_id: Some(enq_rec.clone()),
+            demand: None,
             quote_id: None,
             expires_in_secs: 3600,
             terms: sample_terms_input("First offer"),
@@ -711,7 +712,8 @@ async fn two_quote_ids_for_one_enquiry_both_form() {
     let second = quote_ops::set_at(
         &f.host,
         QuoteSetInput {
-            enquiry_record_id: enq_rec,
+            enquiry_record_id: Some(enq_rec),
+            demand: None,
             quote_id: None,
             expires_in_secs: 3600,
             terms: sample_terms_input("Second offer"),

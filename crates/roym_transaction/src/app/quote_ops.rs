@@ -1,5 +1,6 @@
 //! Quote record operations: set, get, list, history, decline, store.
 
+pub mod demand;
 pub mod input;
 pub(crate) mod issue;
 #[cfg(test)]
@@ -7,6 +8,7 @@ mod tests;
 
 use std::cmp::Reverse;
 
+pub use demand::QuoteDemandRef;
 pub use input::{CommitmentInput, DealTermsInput};
 pub(crate) use issue::{IssueQuote, issue_quote};
 use serde::{Deserialize, Serialize};
@@ -22,6 +24,7 @@ use syneroym_roym_core::{
         sd::{ConcealedTerms, reveal_terms_strict},
     },
     disclosure::{MAX_DETAILS_DISCLOSURE_BYTES, MAX_RECORD_DISCLOSURE_BYTES, Salt},
+    eep::requests::PriceCheck,
     envelope::Response,
     method::{self, DisclosedVerdict, DisclosedVerifyInput, Reply},
     paging,
@@ -33,6 +36,9 @@ use syneroym_roym_core::{
     },
 };
 
+use self::demand::{
+    DemandAnswerMeta, QuoteTarget, issuer_given_lines, load_verified_demand, notify_demand_answered,
+};
 use super::{
     ENQUIRY_HISTORY, ListInput, QUOTE_HISTORY, QUOTES, RecordPointerRow, SendState,
     conversation_mine_filter, count_mine, decline_ops, disclosures, eep_issue, ensure_collections,
@@ -43,8 +49,10 @@ use super::{
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QuoteSetInput {
-    #[serde(alias = "request_record_id")]
-    pub enquiry_record_id: String,
+    #[serde(alias = "request_record_id", default)]
+    pub enquiry_record_id: Option<String>,
+    #[serde(default)]
+    pub demand: Option<QuoteDemandRef>,
     #[serde(default)]
     pub quote_id: Option<String>,
     pub expires_in_secs: u64,
@@ -106,6 +114,8 @@ pub struct QuoteView {
     pub declined_at_secs: Option<u64>,
     pub decline_note: Option<String>,
     pub terms: DealTerms,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_check: Option<PriceCheck>,
 }
 
 #[derive(Debug, Serialize)]
@@ -120,6 +130,8 @@ pub struct QuoteListItem {
     pub request_record_id: Option<String>,
     pub counterparty_did: Option<String>,
     pub terms: DealTerms,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_check: Option<PriceCheck>,
 }
 
 #[derive(Debug, Serialize)]
@@ -170,9 +182,9 @@ pub(crate) async fn set_at<H: AppHost>(
 
     ensure_collections(host).await.map_err(Response::internal_error)?;
 
-    let (req_payload, counterparty_did) =
-        load_verified_enquiry(host, &input.enquiry_record_id, now, &owner).await?;
-    let conversation = req_payload.conversation;
+    let target = resolve_quote_target(host, &input, now, &owner).await?;
+    let conversation = target.conversation;
+    let counterparty_did = target.counterparty_did;
 
     let (sequence, supersedes, next_count) =
         resolve_quote_sequence(host, &input, &conversation, &owner, now).await?;
@@ -195,12 +207,17 @@ pub(crate) async fn set_at<H: AppHost>(
         &counterparty_did,
     ))
     .await?;
-    issue_quote(
+    let demand_meta = target.demand_record_id.as_ref().map(|_| DemandAnswerMeta {
+        intent_id: terms.intent_id.clone(),
+        currency: terms.currency.clone(),
+        issuer_given: issuer_given_lines(&terms),
+    });
+    let out = issue_quote(
         host,
         IssueQuote {
             principal,
             owner: &owner,
-            enquiry_record_id: &input.enquiry_record_id,
+            answers: target.answers,
             quote_id: &quote_id,
             conversation: &conversation,
             counterparty_did: &counterparty_did,
@@ -213,7 +230,36 @@ pub(crate) async fn set_at<H: AppHost>(
             now,
         },
     )
-    .await
+    .await?;
+    if let (Some(demand_id), Some(meta)) = (target.demand_record_id, demand_meta) {
+        notify_demand_answered(host, &demand_id, &out.record_id, &owner, meta).await;
+    }
+    Ok(out)
+}
+
+async fn resolve_quote_target<H: AppHost>(
+    host: &H,
+    input: &QuoteSetInput,
+    now: u64,
+    owner: &str,
+) -> Result<QuoteTarget, Response> {
+    match (&input.enquiry_record_id, &input.demand) {
+        (Some(eid), None) => {
+            let (req_payload, counterparty_did) =
+                load_verified_enquiry(host, eid, now, owner).await?;
+            Ok(QuoteTarget {
+                conversation: req_payload.conversation,
+                counterparty_did,
+                answers: Answers::Enquiry { record_id: eid.clone() },
+                demand_record_id: None,
+            })
+        }
+        (None, Some(demand)) => {
+            load_verified_demand(host, &demand.record_id, input.quote_id.is_some(), owner).await
+        }
+        _ => Err(Response::invalid_params("answers-missing")
+            .with_data(serde_json::json!({ "code": "answers-missing" }))),
+    }
 }
 
 pub(crate) async fn measure_at<H: AppHost>(
@@ -357,9 +403,13 @@ async fn resolve_quote_sequence<H: AppHost>(
         if prior.conversation != conversation {
             return Err(Response::invalid_params("quote belongs to another conversation"));
         }
-        if prior.request_record_id.as_deref() != Some(&params.enquiry_record_id) {
+        let target_record_id = params
+            .enquiry_record_id
+            .as_deref()
+            .or_else(|| params.demand.as_ref().map(|d| d.record_id.as_str()));
+        if prior.request_record_id.as_deref() != target_record_id {
             return Err(Response::invalid_params(
-                "a new version of a quote answers the same enquiry",
+                "a new version of a quote answers the same request",
             ));
         }
 
@@ -487,8 +537,8 @@ fn build_quote_pointer(
     formed_as: Option<FormedAs>,
 ) -> RecordPointerRow {
     let request_record_id = match &payload.answers {
-        Answers::Enquiry { record_id } => Some(record_id.clone()),
-        _ => None,
+        Answers::Enquiry { record_id } | Answers::Demand { record_id } => Some(record_id.clone()),
+        Answers::Want { .. } => None,
     };
     RecordPointerRow {
         formed_as,
@@ -506,6 +556,7 @@ fn build_quote_pointer(
         counterparty_did: Some(payload.counterparty_did.clone()),
         declined_at_secs: None,
         decline_note: None,
+        price_check: None,
     }
 }
 
@@ -549,6 +600,7 @@ pub(crate) async fn get<H: AppHost>(host: &H, input: QuoteKeyInput) -> Reply<Opt
         declined_at_secs: pointer.declined_at_secs,
         decline_note: pointer.decline_note,
         terms,
+        price_check: pointer.price_check,
     }))
 }
 
@@ -579,6 +631,7 @@ pub(crate) async fn list<H: AppHost>(host: &H, input: ListInput) -> Reply<QuoteL
             request_record_id: p.request_record_id,
             counterparty_did: p.counterparty_did,
             terms,
+            price_check: p.price_check,
         });
     }
     Ok(QuoteListOutput { quotes: page })
@@ -648,9 +701,10 @@ pub(crate) async fn store_received_quote<H: AppHost>(
     };
     let mine = !owner.is_empty() && v.issuer.as_deref() == Some(owner);
     let request_record_id = match &payload.answers {
-        Answers::Enquiry { record_id } => Some(record_id.clone()),
-        _ => None,
+        Answers::Enquiry { record_id } | Answers::Demand { record_id } => Some(record_id.clone()),
+        Answers::Want { .. } => None,
     };
+    let price_check = prior.as_ref().and_then(|e| e.price_check.clone());
     let pointer = RecordPointerRow {
         envelope: envelope.to_string(),
         formed_as: None,
@@ -667,6 +721,7 @@ pub(crate) async fn store_received_quote<H: AppHost>(
         counterparty_did: Some(payload.counterparty_did.clone()),
         declined_at_secs,
         decline_note,
+        price_check,
     };
     put_row(host, QUOTES, &payload.quote_id, &pointer).await?;
     Ok(version_count)
