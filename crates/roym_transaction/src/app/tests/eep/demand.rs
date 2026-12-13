@@ -99,6 +99,52 @@ fn demand_view_json(
     })
 }
 
+struct DemandQuoteStubs {
+    state: Arc<Mutex<(String, String)>>,
+    opened: Arc<Mutex<Vec<String>>>,
+    answered: Arc<Mutex<Vec<DemandAnsweredInput>>>,
+}
+
+fn demand_quote_stubs(f: &crate::app::tests::TestFixture) -> DemandQuoteStubs {
+    let holder = Identity::generate().unwrap();
+    let holder_did = substrate::derive_did_key(&holder.public_key());
+    let issuer_did = f.master_did.clone();
+    let state = Arc::new(Mutex::new(("issuer".to_string(), "received".to_string())));
+    let st = Arc::clone(&state);
+    f.host.on_call("obligation", "demand.get", move |params| {
+        let input: Value = serde_json::from_str(&params).unwrap();
+        let (role, state) = st.lock().unwrap().clone();
+        Ok(json!({
+            "result": demand_view_json(
+                input["record_id"].as_str().unwrap_or("rec_dmd_1"),
+                &role,
+                &state,
+                &issuer_did,
+                &holder_did,
+            )
+        })
+        .to_string())
+    });
+
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let oa = Arc::clone(&opened);
+    f.host.on_call("conversation", "conversation.open", move |params| {
+        let input: Value = serde_json::from_str(&params).unwrap();
+        oa.lock().unwrap().push(input["address"].as_str().unwrap().to_string());
+        Ok(json!({ "result": { "conversation_id": "conv_demand_1" } }).to_string())
+    });
+
+    let answered = Arc::new(Mutex::new(Vec::new()));
+    let ac = Arc::clone(&answered);
+    f.host.on_call("obligation", "demand.answered", move |params| {
+        let input: DemandAnsweredInput = serde_json::from_str(&params).unwrap();
+        ac.lock().unwrap().push(input);
+        Ok(json!({ "result": PriceCheck::NotChecked }).to_string())
+    });
+
+    DemandQuoteStubs { state, opened, answered }
+}
+
 fn sign_demand_quote(
     issuer: &Identity,
     issuer_did: &str,
@@ -216,50 +262,10 @@ fn mock_card(
 }
 
 #[tokio::test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one scenario table keeps the refusal order and the success fields in one place"
-)]
-async fn quote_set_answers_demand_and_refuses_invalid_targets() {
+async fn quote_set_refuses_invalid_demand_targets() {
     let f = fixture();
     let now = f.host.now();
-    let holder = Identity::generate().unwrap();
-    let holder_did = substrate::derive_did_key(&holder.public_key());
-    let holder_for_get = holder_did.clone();
-    let issuer_for_get = f.master_did.clone();
-    let demand_state = Arc::new(Mutex::new(("issuer".to_string(), "received".to_string())));
-
-    let st = Arc::clone(&demand_state);
-    f.host.on_call("obligation", "demand.get", move |params| {
-        let input: Value = serde_json::from_str(&params).unwrap();
-        let (role, state) = st.lock().unwrap().clone();
-        Ok(json!({
-            "result": demand_view_json(
-                input["record_id"].as_str().unwrap_or("rec_dmd_1"),
-                &role,
-                &state,
-                &issuer_for_get,
-                &holder_for_get,
-            )
-        })
-        .to_string())
-    });
-
-    let opened_addr = Arc::new(Mutex::new(Vec::new()));
-    let oa = Arc::clone(&opened_addr);
-    f.host.on_call("conversation", "conversation.open", move |params| {
-        let input: Value = serde_json::from_str(&params).unwrap();
-        oa.lock().unwrap().push(input["address"].as_str().unwrap().to_string());
-        Ok(json!({ "result": { "conversation_id": "conv_demand_1" } }).to_string())
-    });
-
-    let answered_calls: Arc<Mutex<Vec<DemandAnsweredInput>>> = Arc::new(Mutex::new(Vec::new()));
-    let ac = Arc::clone(&answered_calls);
-    f.host.on_call("obligation", "demand.answered", move |params| {
-        let input: DemandAnsweredInput = serde_json::from_str(&params).unwrap();
-        ac.lock().unwrap().push(input);
-        Ok(json!({ "result": PriceCheck::NotChecked }).to_string())
-    });
+    let stubs = demand_quote_stubs(&f);
 
     // Neither enquiry_record_id nor demand -> answers-missing.
     let err = quote_ops::set_at(
@@ -294,7 +300,7 @@ async fn quote_set_answers_demand_and_refuses_invalid_targets() {
     assert_eq!(err.error.as_ref().unwrap().message, "answers-missing");
 
     // Wrong role (holder instead of issuer) -> demand-not-issuer.
-    *demand_state.lock().unwrap() = ("holder".to_string(), "sent".to_string());
+    *stubs.state.lock().unwrap() = ("holder".to_string(), "sent".to_string());
     let err = quote_ops::set_at(
         &f.host,
         QuoteSetInput {
@@ -311,7 +317,7 @@ async fn quote_set_answers_demand_and_refuses_invalid_targets() {
     assert_eq!(err.error.as_ref().unwrap().message, "demand-not-issuer");
 
     // Closed demand (declined) -> demand-not-open.
-    *demand_state.lock().unwrap() = ("issuer".to_string(), "declined".to_string());
+    *stubs.state.lock().unwrap() = ("issuer".to_string(), "declined".to_string());
     let err = quote_ops::set_at(
         &f.host,
         QuoteSetInput {
@@ -326,10 +332,14 @@ async fn quote_set_answers_demand_and_refuses_invalid_targets() {
     .await
     .unwrap_err();
     assert_eq!(err.error.as_ref().unwrap().message, "demand-not-open");
+}
 
-    // Valid issuer received demand -> issues quote with Answers::Demand and marks
-    // answered.
-    *demand_state.lock().unwrap() = ("issuer".to_string(), "received".to_string());
+#[tokio::test]
+async fn quote_set_answers_a_demand_and_revises_it() {
+    let f = fixture();
+    let now = f.host.now();
+    let stubs = demand_quote_stubs(&f);
+
     let out = quote_ops::set_at(
         &f.host,
         QuoteSetInput {
@@ -344,7 +354,7 @@ async fn quote_set_answers_demand_and_refuses_invalid_targets() {
     .await
     .unwrap();
 
-    assert_eq!(opened_addr.lock().unwrap().as_slice(), ["did:key:zConvAddr1"]);
+    assert_eq!(stubs.opened.lock().unwrap().as_slice(), ["did:key:zConvAddr1"]);
     let view = quote_ops::get(&f.host, QuoteKeyInput { quote_id: out.quote_id.clone() })
         .await
         .unwrap()
@@ -355,7 +365,7 @@ async fn quote_set_answers_demand_and_refuses_invalid_targets() {
     assert_eq!(payload.answers, Answers::Demand { record_id: "rec_dmd_1".to_string() });
 
     {
-        let calls = answered_calls.lock().unwrap();
+        let calls = stubs.answered.lock().unwrap();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].demand, "rec_dmd_1");
         assert_eq!(calls[0].quote_record_id, out.record_id);
@@ -387,12 +397,29 @@ async fn quote_set_answers_demand_and_refuses_invalid_targets() {
     assert_eq!(revised_view.conversation, "conv_demand_1");
 }
 
+async fn assert_demand_quote_round_trips(
+    f2: &crate::app::tests::TestFixture,
+    live_now: u64,
+    q2_id: String,
+) {
+    // Remove the synthetic waiting AsListed row (backup validates AsListed
+    // against enquiries).
+    f2.host.delete(AS_LISTED.to_string(), "rec_dmd_1".to_string()).await.unwrap();
+    let bundle = backup::export(&f2.host, NoParams {}).await.unwrap();
+    let f3 = crate::app::tests::fixture_with_master(Arc::clone(&f2.master));
+    f3.host.set_now(live_now);
+    backup::import(&f3.host, ImportInput { bundle }).await.unwrap();
+    let restored =
+        quote_ops::get(&f3.host, QuoteKeyInput { quote_id: q2_id }).await.unwrap().unwrap();
+    assert_eq!(restored.request_record_id.as_deref(), Some("rec_dmd_1"));
+    assert_eq!(
+        restored.price_check,
+        Some(PriceCheck::Above { listed_minor: 5_000, declared_minor: 7_500 })
+    );
+}
+
 #[tokio::test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one scenario walks a refused card, a filed card, a kept price check and a round trip"
-)]
-async fn sync_demand_quote_card_verifies_parties_and_records_price_check() {
+async fn sync_demand_quote_card_refuses_a_foreign_issuer() {
     let f = fixture();
     let now = f.host.now();
     ensure_collections(&f.host).await.unwrap();
@@ -443,6 +470,12 @@ async fn sync_demand_quote_card_verifies_parties_and_records_price_check() {
             .unwrap()
             .is_none()
     );
+}
+
+#[tokio::test]
+async fn sync_demand_quote_card_files_the_price_check_and_round_trips() {
+    let alice = Identity::generate().unwrap();
+    let alice_did = substrate::derive_did_key(&alice.public_key());
 
     // Matching issuer + fresh host -> filed with PriceCheck::Above preserved across
     // backup.
@@ -527,21 +560,7 @@ async fn sync_demand_quote_card_verifies_parties_and_records_price_check() {
         get_row(&f2.host, AS_LISTED, "rec_dmd_1").await.unwrap().unwrap();
     assert_eq!(still_waiting.state, AsListedState::Waiting);
 
-    // Backup export/import preserves the demand quote and its price check.
-    // Remove the synthetic waiting AsListed row (backup validates AsListed
-    // against enquiries).
-    f2.host.delete(AS_LISTED.to_string(), "rec_dmd_1".to_string()).await.unwrap();
-    let bundle = backup::export(&f2.host, NoParams {}).await.unwrap();
-    let f3 = crate::app::tests::fixture_with_master(Arc::clone(&f2.master));
-    f3.host.set_now(live_now);
-    backup::import(&f3.host, ImportInput { bundle }).await.unwrap();
-    let restored =
-        quote_ops::get(&f3.host, QuoteKeyInput { quote_id: q2_id }).await.unwrap().unwrap();
-    assert_eq!(restored.request_record_id.as_deref(), Some("rec_dmd_1"));
-    assert_eq!(
-        restored.price_check,
-        Some(PriceCheck::Above { listed_minor: 5_000, declared_minor: 7_500 })
-    );
+    assert_demand_quote_round_trips(&f2, live_now, q2_id).await;
 }
 
 #[tokio::test]

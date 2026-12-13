@@ -16,19 +16,28 @@ use crate::app::{
     tests::{error_code, person},
 };
 
+fn answered(demand: &str, quote: &str, issuer: &str, amount: i64) -> DemandAnsweredInput {
+    DemandAnsweredInput {
+        demand: demand.to_string(),
+        quote_record_id: quote.to_string(),
+        issuer_did: issuer.to_string(),
+        intent_id: Some("int_tea".to_string()),
+        currency: "INR".to_string(),
+        issuer_given: vec![IssuerGivenLine {
+            kind: CommitmentKind::Fulfilment,
+            declared_value_minor: amount,
+        }],
+    }
+}
+
 #[tokio::test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one scenario keeps the holder and issuer answers and their first-answer rule \
-              together"
-)]
 async fn holder_demand_answered_checks_price_and_preserves_first_answer() {
-    let (alice, bob, card_v1, eep_id) = setup_held_eep().await;
+    let (alice, bob, _card_v1, eep_id) = setup_held_eep().await;
     let offering = sign_intent(&alice, IntentKind::Offer, "tea", Some("var-sm"), None);
     let sent = demand::send(
         &bob.host,
         DemandSendInput {
-            eep_id: eep_id.clone(),
+            eep_id,
             version: 1,
             intent_envelope: offering,
             variant_id: Some("var-sm".to_string()),
@@ -41,41 +50,17 @@ async fn holder_demand_answered_checks_price_and_preserves_first_answer() {
 
     // Wrong issuer is refused.
     let carol = person();
-    let err = demand::answered(
-        &bob.host,
-        DemandAnsweredInput {
-            demand: sent.record_id.clone(),
-            quote_record_id: "rec_q0".to_string(),
-            issuer_did: carol.master_did.clone(),
-            intent_id: Some("int_tea".to_string()),
-            currency: "INR".to_string(),
-            issuer_given: vec![IssuerGivenLine {
-                kind: CommitmentKind::Fulfilment,
-                declared_value_minor: 5_000,
-            }],
-        },
-    )
-    .await
-    .unwrap_err();
+    let err =
+        demand::answered(&bob.host, answered(&sent.record_id, "rec_q0", &carol.master_did, 5_000))
+            .await
+            .unwrap_err();
     assert_eq!(error_code(&err), "not-issuer");
 
     // First answer above variant price (10_000) records Above and "quoted".
-    let check = demand::answered(
-        &bob.host,
-        DemandAnsweredInput {
-            demand: sent.record_id.clone(),
-            quote_record_id: "rec_q1".to_string(),
-            issuer_did: alice.master_did.clone(),
-            intent_id: Some("int_tea".to_string()),
-            currency: "INR".to_string(),
-            issuer_given: vec![IssuerGivenLine {
-                kind: CommitmentKind::Fulfilment,
-                declared_value_minor: 12_000,
-            }],
-        },
-    )
-    .await
-    .unwrap();
+    let check =
+        demand::answered(&bob.host, answered(&sent.record_id, "rec_q1", &alice.master_did, 12_000))
+            .await
+            .unwrap();
     assert_eq!(check, PriceCheck::Above { listed_minor: 10_000, declared_minor: 12_000 });
 
     let view =
@@ -88,32 +73,41 @@ async fn holder_demand_answered_checks_price_and_preserves_first_answer() {
     );
 
     // A second answer preserves the first answer and price check on HELD.
-    let second = demand::answered(
-        &bob.host,
-        DemandAnsweredInput {
-            demand: sent.record_id.clone(),
-            quote_record_id: "rec_q2".to_string(),
-            issuer_did: alice.master_did.clone(),
-            intent_id: Some("int_tea".to_string()),
-            currency: "INR".to_string(),
-            issuer_given: vec![IssuerGivenLine {
-                kind: CommitmentKind::Fulfilment,
-                declared_value_minor: 10_000,
-            }],
-        },
-    )
-    .await
-    .unwrap();
+    let second =
+        demand::answered(&bob.host, answered(&sent.record_id, "rec_q2", &alice.master_did, 10_000))
+            .await
+            .unwrap();
     assert_eq!(second, PriceCheck::Within);
     let view_after =
-        demand::get(&bob.host, DemandGetInput { record_id: sent.record_id.clone() }).await.unwrap();
+        demand::get(&bob.host, DemandGetInput { record_id: sent.record_id }).await.unwrap();
     assert_eq!(view_after.answer.as_ref().map(|a| a.record_id.as_str()), Some("rec_q1"));
     assert_eq!(
         view_after.price_check,
         Some(PriceCheck::Above { listed_minor: 10_000, declared_minor: 12_000 })
     );
+    let list_bob = demand::list(&bob.host, NoParams {}).await.unwrap();
+    assert_eq!(list_bob.sent.len(), 1);
+}
 
-    // Issuer side marks received demand as quoted.
+#[tokio::test]
+async fn issuer_demand_answered_marks_quoted_and_refuses_an_unknown_demand() {
+    let (alice, bob, card_v1, eep_id) = setup_held_eep().await;
+    let offering = sign_intent(&alice, IntentKind::Offer, "tea", Some("var-sm"), None);
+    let sent = demand::send(
+        &bob.host,
+        DemandSendInput {
+            eep_id,
+            version: 1,
+            intent_envelope: offering,
+            variant_id: Some("var-sm".to_string()),
+            note: None,
+            conversation_address: "did:key:roym-conv-bob".to_string(),
+        },
+    )
+    .await
+    .unwrap();
+
+    // The issuer files the holder's demand, so its own answer has a row.
     let catalog_offering = sign_intent(&alice, IntentKind::Offer, "tea", Some("var-sm"), None);
     let catalog_rec = Envelope::from_json(&catalog_offering).unwrap().record_id().unwrap();
     alice.host.on_call("catalog", "intent.get", move |_| {
@@ -129,13 +123,12 @@ async fn holder_demand_answered_checks_price_and_preserves_first_answer() {
         })
         .to_string())
     });
-    let list_bob = demand::list(&bob.host, NoParams {}).await.unwrap();
-    assert_eq!(list_bob.sent.len(), 1);
-    let demand_env = view_after.demand_envelope;
+    let view =
+        demand::get(&bob.host, DemandGetInput { record_id: sent.record_id.clone() }).await.unwrap();
     crate::app::wire::demand(
         &alice.host,
         syneroym_roym_core::method::obligation::DemandInput {
-            demand: demand_env,
+            demand: view.demand_envelope,
             version: card_v1,
         },
     )
