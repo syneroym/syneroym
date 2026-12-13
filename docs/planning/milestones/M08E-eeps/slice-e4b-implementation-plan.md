@@ -502,37 +502,37 @@ no mailbox is already a row (VX doc and OB doc:1440).
 
 | Id | Part E4b meets | Where | Part |
 | --- | --- | --- | --- |
-| OB-6 | the record, binding, version and 24-hour parts; three-node: a demand to an offline issuer, then the proof verifies on a fourth identity's verifier | `deposit-proofs.check`, `eep::evidence`, `evidence.verify` | 1 |
-| OB-11 | a demand that reached the issuer after the expiry is declined `eep-expired`; a split of an expired EEP is refused | `obligation.demand`; `obligation.split` | 1; 2 |
-| OB-17 | a demand reaches an offline issuer through its mailbox, with no conversation | three-node | 1 |
-| OB-18 | quote or decline; a person's decline has a reason and no code; every coded decline | `obligation.demand`, `demand.decline` | 1 |
-| OB-19 | the list price check; never accepted on its own | `eep::requests::price_check`; `demand.answered` | 1 |
-| OB-23 | the "no answer" levels and `answered-late` | `eep::requests::no_answer_level`; `demand.get` | 1 |
+| OB-6 | the record, binding, version and 24-hour parts; three-node: a demand to an offline issuer, then the proof verifies on a fourth identity's verifier | `deposit-proofs.check`, `eep::evidence`, `evidence.verify` | 1 Tests: `eep/evidence/tests.rs`, `app/evidence/tests.rs`, `substrate/tests/roym_eep_demand_mailbox_e2e.rs`. |
+| OB-11 | a demand that reached the issuer after the expiry is declined `eep-expired`; a split of an expired EEP is refused | `obligation.demand`; `obligation.split` | 1; 2 Tests: `app/demand/tests/issuer.rs`. |
+| OB-17 | a demand reaches an offline issuer through its mailbox, with no conversation | three-node | 1 Tests: `substrate/tests/roym_eep_demand_mailbox_e2e.rs`. |
+| OB-18 | quote or decline; a person's decline has a reason and no code; every coded decline | `obligation.demand`, `demand.decline` | 1 Tests: `app/demand/tests/issuer.rs`, `app/tests/eep/demand.rs`, `substrate/tests/roym_eep_demand_e2e.rs`. |
+| OB-19 | the list price check; never accepted on its own | `eep::requests::price_check`; `demand.answered` | 1 Tests: `eep/requests/tests.rs`, `app/tests/eep/demand.rs`, `ui/src/screens/wallet.test.ts`, `ui/src/cards/templates/templates.test.ts`. |
+| OB-23 | the "no answer" levels and `answered-late` | `eep::requests::no_answer_level`; `demand.get` | 1 Tests: `eep/requests/tests.rs`, `app/demand/tests/send.rs`, `ui/src/screens/wallet.test.ts`. |
 | OB-25 | split validator, one write, repeat, `not-holder` | `obligation.split` | 2 |
-| OB-28 | a version signed with a key revoked `compromised` verifies with the holder's acknowledgement dated before the effective time | `records::verify_eep` with countersigns | 1 |
+| OB-28 | a version signed with a key revoked `compromised` verifies with the holder's acknowledgement dated before the effective time | `records::verify_eep` with countersigns | 1 Tests: `app/receive/tests.rs`, `signed_record/src/revocation/tests.rs`. |
 | OB-29 | catch-up rules after a known restore | `catch_up.rs` | 2 |
 | OB-30 | fork detection and `eep.fork-proof` | `fork.rs` | 2 |
-| OB-32 | any verified caller; the answer goes to `reply_to` | `obligation.demand` | 1 |
+| OB-32 | any verified caller; the answer goes to `reply_to` | `obligation.demand` | 1 Tests: `app/demand/tests/issuer.rs`. |
 | OB-33 | holdings request and answer | `obligation.holdings` | 2 |
-| OB-42 | error only for unknown EEP and non-holder; the node-wide 100 an hour (for demands) | `obligation.demand` (part 1), `.split`, `.holdings` (part 2) | 1, 2 |
+| OB-42 | error only for unknown EEP and non-holder; the node-wide 100 an hour (for demands) | `obligation.demand` (part 1), `.split`, `.holdings` (part 2) | 1, 2 Tests: `app/demand/tests/issuer.rs`. |
 | OB-44 | the split limits | `obligation.split` | 2 |
-| OB-47 | `answer_by_secs` rule; `demand-open` | `eep::requests`; `demand.send` | 1 |
-| OB-49 | a demand, decline or acknowledgement counts after a `compromised` revocation with a countersign; else "signed with a key revoked as compromised" | `evidence.verify`, `demand.get`, the Hub | 1 |
+| OB-47 | `answer_by_secs` rule; `demand-open` | `eep::requests`; `demand.send` | 1 Tests: `eep/requests/tests.rs`, `app/demand/tests/send.rs`. |
+| OB-49 | a demand, decline or acknowledgement counts after a `compromised` revocation with a countersign; else "signed with a key revoked as compromised" | `evidence.verify`, `demand.get`, the Hub | 1 Tests: `app/evidence/tests.rs`, `app/demand/tests/send.rs`. |
 | OB-53 | catch-up runs before `eep-unknown` and `not-holder` | `obligation.demand`, `.split` | 2 |
-| OB-54 | the stored time decides `eep-expired` and `demand-late` | `obligation.demand` | 1 |
-| OB-55 | one deposit proof check for every record type of the countersign table | `eep::evidence` | 1 |
+| OB-54 | the stored time decides `eep-expired` and `demand-late` | `obligation.demand` | 1 Tests: `app/demand/tests/issuer.rs`. |
+| OB-55 | one deposit proof check for every record type of the countersign table | `eep::evidence` | 1 Tests: `eep/evidence/tests.rs`, `app/evidence/tests.rs`. |
 | OB-58 | one holdings answer per holder per hour | `obligation.holdings` | 2 |
-| OB-59 | one coded decline per demand; at most 5 per (EEP, version) per day | `obligation.demand` | 1 |
-| OB-68 | two-node: the issuer with no mailbox is offline past the attempt budget and back before `answer_by_secs`; and once not back (evidence `never_through = true`; level `CouldNotReach` proven in T5 and T19) | `roym_eep_demand_e2e.rs`, `eep/requests/tests.rs`, `demand/tests/send.rs` | 1 |
-| OB-69 | the demand-screen warning | Hub, `demand.get` | 1 |
-| OB-70 | the issuer drops its mailbox; the proof still verifies; the levels (substrate proves stored proof, `expired` receipt and direct delivery; T5 and T19 prove the levels) | three-node; `no_answer_level`, `demand/tests/send.rs` | 1 |
+| OB-59 | one coded decline per demand; at most 5 per (EEP, version) per day | `obligation.demand` | 1 Tests: `app/demand/tests/issuer.rs`, `app/limits/tests.rs`. |
+| OB-68 | two-node: the issuer with no mailbox is offline past the attempt budget and back before `answer_by_secs`; and once not back (evidence `never_through = true`; level `CouldNotReach` proven in T5 and T19) | `roym_eep_demand_e2e.rs`, `eep/requests/tests.rs`, `demand/tests/send.rs` | 1 Tests: `substrate/tests/roym_eep_demand_e2e.rs`. |
+| OB-69 | the demand-screen warning | Hub, `demand.get` | 1 Tests: `router/src/proxy/tests/tracked.rs`, `ui/src/screens/wallet.test.ts`. |
+| OB-70 | the issuer drops its mailbox; the proof still verifies; the levels (substrate proves stored proof, `expired` receipt and direct delivery; T5 and T19 prove the levels) | three-node; `no_answer_level`, `demand/tests/send.rs` | 1 Tests: `substrate/tests/roym_eep_demand_mailbox_e2e.rs`. |
 
 **Value exchange doc:**
 
 | Id | Part E4b meets | Test | Part |
 | --- | --- | --- | --- |
-| VX-15 | a demand with no conversation, to an offline issuer with a mailbox (and, weaker, with none) | OB-17, OB-68 tests | 1 |
-| VX-16 | the list price is a maximum; a decline with a reason | OB-18, OB-19 tests | 1 |
+| VX-15 | a demand with no conversation, to an offline issuer with a mailbox (and, weaker, with none) | OB-17, OB-68 tests | 1 Tests: `substrate/tests/roym_eep_demand_mailbox_e2e.rs`. |
+| VX-16 | the list price is a maximum; a decline with a reason | OB-18, OB-19 tests | 1 Tests: `substrate/tests/roym_eep_demand_e2e.rs`, `ui/src/cards/templates/templates.test.ts`. |
 | VX-18 | the issuer signs every split; the parts add up | OB-25 test | 2 |
 | VX-23 | catch-up after a known restore | OB-29 test | 2 |
 | VX-24 | fork proof; both holders keep a claim (settling: M08H) | OB-30 test | 2 |
