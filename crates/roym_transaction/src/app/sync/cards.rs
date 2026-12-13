@@ -209,7 +209,7 @@ fn filed() -> FileCardResult {
 
 fn refused() -> FileCardResult {
     FileCardResult {
-        filed: false,
+        filed: true,
         refused: true,
         unknown: false,
         countersigned: false,
