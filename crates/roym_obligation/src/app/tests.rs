@@ -239,6 +239,6 @@ pub(crate) fn last_ack_state(host: &TestHost) -> Option<String> {
         .into_iter()
         .filter(|(id, _)| id.starts_with("ack:"))
         .filter_map(|(_, payload)| serde_json::from_slice::<AckRow>(&payload).ok())
-        .map(|row| row.state)
+        .map(|row| row.send.state)
         .next_back()
 }

@@ -310,9 +310,9 @@ async fn acknowledgement_of<H: AppHost>(
         .await
         .map_err(Response::internal_error)?;
     Ok(ack.map(|ack| AcknowledgementView {
-        state: ack.state,
-        receiver_mailbox: ack.receiver_mailbox,
-        proofs: ack.proofs,
+        state: ack.send.state,
+        receiver_mailbox: ack.send.receiver_mailbox,
+        proofs: ack.send.proofs,
         received_at_secs: None,
     }))
 }

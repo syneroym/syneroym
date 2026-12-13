@@ -19,10 +19,10 @@ use syneroym_roym_core::{
 use super::{
     limits,
     store::{
-        self, AckRow, ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, HELD, HeldRow, MailboxOfRow,
-        OPEN_CLAIMS, OUTBOX, OpenClaimRow, OutRow, PendingOutboxRow, PollOutboxRow, SendState,
-        SentRow, confirmed_key, free_key, held_key, mailbox_of_key, out_key, pending_outbox_key,
-        poll_outbox_key, sent_key,
+        self, AckRow, ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, HELD, HeldRow,
+        HolderDemandRow, MailboxOfRow, OPEN_CLAIMS, OUTBOX, OpenClaimRow, OutRow, PendingOutboxRow,
+        PollOutboxRow, SendState, SentRow, confirmed_key, free_key, held_key, mailbox_of_key,
+        out_key, pending_outbox_key, poll_outbox_key, sent_key,
     },
 };
 
@@ -50,16 +50,19 @@ pub(crate) async fn drive<H: AppHost>(host: &H, _: NoParams) -> Reply<DriveOutpu
     let (outbox_sent, outbox_more) =
         send_outbox_index(host, now, &outbox.pending, remaining_sent).await?;
     let (ack_polled, ack_more) = poll_acks(host, now, &held.acks, &held.sent).await?;
-    let remaining_polled = MAX_POLLED.saturating_sub(ack_polled as usize);
+    let remaining_after_acks = MAX_POLLED.saturating_sub(ack_polled as usize);
+    let (demand_polled, demand_more) =
+        poll_demands(host, now, &held.demands, &held.sent, remaining_after_acks).await?;
+    let remaining_polled = remaining_after_acks.saturating_sub(demand_polled as usize);
     let (issuer_polled, issuer_more) =
         poll_issuer_sends(host, now, &outbox.polls, remaining_polled).await?;
     let deleted = limits::delete_old_counters(host, now, MAX_DELETED).await?;
     let lapsed_more = lapse_claims(host, now).await?;
     Ok(DriveOutput {
         sent: held_sent + outbox_sent,
-        polled: ack_polled + issuer_polled,
+        polled: ack_polled + demand_polled + issuer_polled,
         deleted,
-        again: held_more || outbox_more || ack_more || issuer_more || lapsed_more,
+        again: held_more || outbox_more || ack_more || demand_more || issuer_more || lapsed_more,
     })
 }
 
@@ -69,6 +72,7 @@ struct HeldRows {
     out: Vec<(String, OutRow)>,
     sent: Vec<String>,
     acks: Vec<(String, AckRow)>,
+    demands: Vec<(String, HolderDemandRow)>,
 }
 
 async fn read_held<H: AppHost>(host: &H) -> Reply<HeldRows> {
@@ -83,13 +87,18 @@ async fn read_held<H: AppHost>(host: &H) -> Reply<HeldRows> {
             }
         } else if id.starts_with("sent:") {
             held.sent.push(id);
-        } else if id.starts_with("ack:")
-            && let Ok(row) = serde_json::from_slice::<AckRow>(&payload)
+        } else if id.starts_with("ack:") {
+            if let Ok(row) = serde_json::from_slice::<AckRow>(&payload) {
+                held.acks.push((id, row));
+            }
+        } else if id.starts_with("demand:")
+            && let Ok(row) = serde_json::from_slice::<HolderDemandRow>(&payload)
         {
-            held.acks.push((id, row));
+            held.demands.push((id, row));
         }
     }
-    held.acks.sort_by_key(|(_, row)| row.last_read_at_secs);
+    held.acks.sort_by_key(|(_, row)| row.send.last_read_at_secs);
+    held.demands.sort_by_key(|(_, row)| row.send.last_read_at_secs);
     Ok(held)
 }
 
@@ -318,14 +327,7 @@ async fn apply_issuer_poll_outcome<H: AppHost>(
 ) -> Reply<()> {
     match status {
         Some(status) => {
-            apply_send_status(
-                &mut send.state,
-                &mut send.last_read_at_secs,
-                &mut send.proofs,
-                &mut send.final_read,
-                &status,
-                now,
-            );
+            apply_send_status(send, &status, false, now);
             write_send_fields(host, EEPS, answer_row_id, value, send).await?;
         }
         None if is_final(&send.state) => {
@@ -372,20 +374,19 @@ async fn write_send_fields<H: AppHost>(
 }
 
 pub(crate) fn apply_send_status(
-    state: &mut String,
-    last_read_at_secs: &mut u64,
-    proofs: &mut Vec<String>,
-    final_read: &mut bool,
+    send: &mut SendState,
     status: &CallStatus,
+    demand_states: bool,
     now: u64,
 ) {
-    let was_final = is_final(state);
-    *state = state_word(&status.state);
-    *last_read_at_secs = now;
-    *final_read = was_final;
+    let was_final = is_final(&send.state);
+    send.state =
+        if demand_states { demand_state_word(&status.state) } else { state_word(&status.state) };
+    send.last_read_at_secs = now;
+    send.final_read = was_final;
     for proof in &status.deposit_proofs {
-        if !proofs.contains(proof) {
-            proofs.push(proof.clone());
+        if !send.proofs.contains(proof) {
+            send.proofs.push(proof.clone());
         }
     }
 }
@@ -402,79 +403,111 @@ async fn poll_acks<H: AppHost>(
     let mut more = false;
     for (ack_id, row) in rows {
         let mut row = row.clone();
-        // A final call gets one more read, so a late final receipt is still
-        // copied; after that its row costs nothing.
-        if is_final(&row.state) && row.final_read {
+        if is_final(&row.send.state) && row.send.final_read {
             continue;
         }
         if polled as usize >= MAX_POLLED {
             more = true;
             break;
         }
-        let sent_id = sent_key(&row.idempotency_key);
+        let sent_id = sent_key(&row.send.idempotency_key);
         if !sent_ids.iter().any(|id| id == &sent_id) {
-            // Not sent yet: step 1 still has the call.
             continue;
         }
-        let status = match AppQueued::queued_status(host, row.idempotency_key.clone()).await {
-            Ok(status) => status,
-            Err(e) => return Err(Response::internal_error(e.to_string())),
-        };
+        let status = AppQueued::queued_status(host, row.send.idempotency_key.clone())
+            .await
+            .map_err(|e| Response::internal_error(e.to_string()))?;
         polled += 1;
-        match status {
-            Some(status) => apply_status(host, ack_id.as_str(), &mut row, &status, now).await?,
-            None if is_final(&row.state) => {
-                // The extra read after a delivered call found no row. Keep
-                // the final state and the proofs.
-                row.state = "status-lost".to_string();
-                row.final_read = true;
-                store::put_row(host, HELD, ack_id.as_str(), &row)
-                    .await
-                    .map_err(Response::internal_error)?;
-            }
-            None => {
-                // A status row lives until 14 days after the call ends, so a
-                // missing row after a non-final state means the router lost
-                // it. Send the same call again under the same key; the
-                // issuer's fence makes the repeat a no-op.
-                AppDataLayer::delete(host, HELD.to_string(), sent_id)
-                    .await
-                    .map_err(|e| Response::internal_error(e.to_string()))?;
-            }
+        let issuer = ack_issuer(host, &row).await?;
+        if apply_send_outcome(host, &mut row.send, issuer.as_deref(), false, status, now).await? {
+            store::put_row(host, HELD, ack_id, &row).await.map_err(Response::internal_error)?;
         }
     }
     Ok((polled, more))
 }
 
-async fn apply_status<H: AppHost>(
+async fn poll_demands<H: AppHost>(
     host: &H,
-    ack_id: &str,
-    row: &mut AckRow,
-    status: &CallStatus,
     now: u64,
-) -> Reply<()> {
-    apply_send_status(
-        &mut row.state,
-        &mut row.last_read_at_secs,
-        &mut row.proofs,
-        &mut row.final_read,
-        status,
-        now,
-    );
-    if let Some(issuer) = ack_issuer(host, row).await? {
-        let value = match &status.receiver_mailbox {
-            ReceiverMailbox::Mailbox(did) => Some(did.clone()),
-            ReceiverMailbox::NoMailbox => Some("none".to_string()),
-            ReceiverMailbox::Unknown => None,
-        };
-        if let Some(value) = value {
-            let mailbox = MailboxOfRow { value, read_at_secs: now };
-            store::put_row(host, HELD, &mailbox_of_key(&issuer), &mailbox)
-                .await
-                .map_err(Response::internal_error)?;
+    rows: &[(String, HolderDemandRow)],
+    sent_ids: &[String],
+    max_polled: usize,
+) -> Reply<(u32, bool)> {
+    let mut polled = 0u32;
+    let mut more = false;
+    for (demand_id, row) in rows {
+        let mut row = row.clone();
+        if is_final(&row.send.state) && row.send.final_read {
+            continue;
+        }
+        if polled as usize >= max_polled {
+            more = true;
+            break;
+        }
+        let sent_id = sent_key(&row.send.idempotency_key);
+        if !sent_ids.iter().any(|id| id == &sent_id) {
+            continue;
+        }
+        let status = AppQueued::queued_status(host, row.send.idempotency_key.clone())
+            .await
+            .map_err(|e| Response::internal_error(e.to_string()))?;
+        polled += 1;
+        let issuer = row.issuer_did.clone();
+        if apply_send_outcome(host, &mut row.send, Some(&issuer), true, status, now).await? {
+            store::put_row(host, HELD, demand_id, &row).await.map_err(Response::internal_error)?;
         }
     }
-    store::put_row(host, HELD, ack_id, row).await.map_err(Response::internal_error)
+    Ok((polled, more))
+}
+
+async fn apply_send_outcome<H: AppHost>(
+    host: &H,
+    send: &mut SendState,
+    issuer_did: Option<&str>,
+    demand_states: bool,
+    status: Option<CallStatus>,
+    now: u64,
+) -> Reply<bool> {
+    match status {
+        Some(status) => {
+            apply_send_status(send, &status, demand_states, now);
+            if let Some(issuer) = issuer_did {
+                record_mailbox_fact(host, issuer, &status.receiver_mailbox, now).await?;
+            }
+            Ok(true)
+        }
+        None if is_final(&send.state) => {
+            send.state = "status-lost".to_string();
+            send.final_read = true;
+            Ok(true)
+        }
+        None => {
+            AppDataLayer::delete(host, HELD.to_string(), sent_key(&send.idempotency_key))
+                .await
+                .map_err(|e| Response::internal_error(e.to_string()))?;
+            Ok(false)
+        }
+    }
+}
+
+async fn record_mailbox_fact<H: AppHost>(
+    host: &H,
+    issuer: &str,
+    receiver_mailbox: &ReceiverMailbox,
+    now: u64,
+) -> Reply<()> {
+    let value = match receiver_mailbox {
+        ReceiverMailbox::Mailbox(did) => Some(did.clone()),
+        ReceiverMailbox::NoMailbox => Some("none".to_string()),
+        ReceiverMailbox::Unknown => None,
+    };
+    if let Some(value) = value {
+        let mailbox = MailboxOfRow { value, read_at_secs: now };
+        store::put_row(host, HELD, &mailbox_of_key(issuer), &mailbox)
+            .await
+            .map_err(Response::internal_error)?;
+    }
+    Ok(())
 }
 
 /// The issuer of the version an acknowledgement names, read from the held
@@ -504,10 +537,27 @@ pub(crate) fn state_word(state: &QueuedState) -> String {
     .to_string()
 }
 
+/// The wire word of a queued demand's state.
+#[must_use]
+pub(crate) fn demand_state_word(state: &QueuedState) -> String {
+    match state {
+        QueuedState::Pending => "pending",
+        QueuedState::Deposited => "deposited",
+        QueuedState::Delivered => "delivered",
+        QueuedState::Rejected(r) if !r.signed && r.code == "call_failed" => "call-failed",
+        QueuedState::Rejected(_) => "undeliverable",
+        QueuedState::GivenUp => "given-up",
+    }
+    .to_string()
+}
+
 /// A state that no later run polls again.
 #[must_use]
 pub(crate) fn is_final(state: &str) -> bool {
-    matches!(state, "delivered" | "rejected" | "given-up" | "status-lost")
+    matches!(
+        state,
+        "delivered" | "rejected" | "call-failed" | "undeliverable" | "given-up" | "status-lost"
+    )
 }
 
 /// Frees unconfirmed claims whose quote expiry plus 30 days has passed.

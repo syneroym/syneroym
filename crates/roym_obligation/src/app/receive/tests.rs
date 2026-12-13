@@ -48,8 +48,8 @@ async fn a_received_version_is_stored_and_acknowledged_once() {
     assert_eq!(held_row.revocation, "unknown");
 
     let ack: AckRow = row(&bob.host, &ack_id);
-    assert_eq!(ack.state, "pending");
-    assert_eq!(ack.proofs.len(), 0);
+    assert_eq!(ack.send.state, "pending");
+    assert_eq!(ack.send.proofs.len(), 0);
     let ack_env = Envelope::from_json(&ack.ack_envelope).unwrap();
     let version = stored_versions(&alice.host).remove(0);
     let version_env = Envelope::from_json(&version.envelope).unwrap();

@@ -9,7 +9,7 @@ use syneroym_app_host::{
     AppDataLayer, AppHost,
     types::data_layer::{CollectionSchema, IndexDefinition, IndexType, RecordWriteValue},
 };
-use syneroym_roym_core::method::obligation::ReleaseWhy;
+use syneroym_roym_core::{eep::requests::PriceCheck, method::obligation::ReleaseWhy};
 
 pub const EEPS: &str = "eeps";
 pub const HELD: &str = "held";
@@ -83,17 +83,36 @@ pub struct HeldRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AckRow {
     pub ack_envelope: String,
-    pub idempotency_key: String,
-    pub state: String,
+    #[serde(flatten)]
+    pub send: SendState,
+}
+
+/// One demand this node signed and queued against an offering, holder side.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HolderDemandRow {
+    pub envelope: String,
+    pub eep_id: String,
+    pub version: u32,
+    pub issuer_did: String,
+    pub intent_envelope: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub receiver_mailbox: Option<String>,
-    pub last_read_at_secs: u64,
+    pub variant_id: Option<String>,
+    pub answer_by_secs: u64,
+    pub send: SendState,
     #[serde(default)]
-    pub proofs: Vec<String>,
-    /// True once the one read a final state gets has happened, so a finished
-    /// call is not polled for the life of the row.
+    pub answer: Option<DemandAnswer>,
     #[serde(default)]
-    pub final_read: bool,
+    pub price_check: Option<PriceCheck>,
+}
+
+/// Answer recorded on a holder's demand row: a quote id or a signed decline.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DemandAnswer {
+    pub kind: String,
+    pub record_id: String,
+    pub at_secs: u64,
+    #[serde(default)]
+    pub envelope: Option<String>,
 }
 
 /// One record this node signed and still has to hand to the queue.
@@ -111,6 +130,8 @@ pub struct OutRow {
 pub struct SendState {
     pub idempotency_key: String,
     pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receiver_mailbox: Option<String>,
     #[serde(default)]
     pub last_read_at_secs: u64,
     #[serde(default)]
@@ -233,6 +254,11 @@ pub fn mailbox_of_key(issuer_did: &str) -> String {
 #[must_use]
 pub fn ack_key(record_id: &str) -> String {
     format!("ack:{record_id}")
+}
+
+#[must_use]
+pub fn demand_key(record_id: &str) -> String {
+    format!("demand:{record_id}")
 }
 
 #[must_use]

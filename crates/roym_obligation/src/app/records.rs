@@ -8,9 +8,15 @@ use syneroym_app_host::{
 };
 use syneroym_roym_core::{
     clock,
-    eep::{self, Cause, EepError, EepPayload, EepStatus, IssueFacts, parse_payload},
+    eep::{
+        self, Cause, EepError, EepPayload, EepStatus, IssueFacts, parse_payload,
+        requests::{EEP_DECLINE_VERSION, EEP_DEMAND_VERSION, EepDemandPayload},
+    },
     envelope::Response,
-    record::{self, RECORD_EEP, RECORD_EEP_ACKNOWLEDGEMENT, VerifiedRecord, VerifyOptions},
+    record::{
+        self, RECORD_EEP, RECORD_EEP_ACKNOWLEDGEMENT, RECORD_EEP_DECLINE, RECORD_EEP_DEMAND,
+        VerifiedRecord, VerifyOptions,
+    },
     revocations, signing,
 };
 
@@ -149,7 +155,27 @@ pub(crate) async fn sign_acknowledgement<H: AppHost>(
     .await
 }
 
-async fn sign_draft<H: AppHost>(
+/// Signs an `eep-demand` record as the holder.
+pub(crate) async fn sign_demand<H: AppHost>(
+    host: &H,
+    payload: &EepDemandPayload,
+) -> Result<String, Response> {
+    let now = clock::now_secs();
+    let (principal, _) = signing::person_principal(host, now)
+        .await
+        .map_err(|e| Response::invalid_params(e.to_string()))?;
+    sign_draft(
+        host,
+        principal,
+        RECORD_EEP_DEMAND,
+        &payload.eep_id,
+        json!(payload),
+        Some(payload.answer_by_secs),
+    )
+    .await
+}
+
+pub(crate) async fn sign_draft<H: AppHost>(
     host: &H,
     principal: Principal,
     record_type: &str,
@@ -157,12 +183,14 @@ async fn sign_draft<H: AppHost>(
     payload: serde_json::Value,
     expires_at_secs: Option<u64>,
 ) -> Result<String, Response> {
+    let version = match record_type {
+        RECORD_EEP_ACKNOWLEDGEMENT => eep::EEP_ACKNOWLEDGEMENT_VERSION,
+        RECORD_EEP_DEMAND => EEP_DEMAND_VERSION,
+        RECORD_EEP_DECLINE => EEP_DECLINE_VERSION,
+        _ => eep::EEP_VERSION,
+    };
     let draft = RecordDraft {
-        version: if record_type == RECORD_EEP_ACKNOWLEDGEMENT {
-            eep::EEP_ACKNOWLEDGEMENT_VERSION
-        } else {
-            eep::EEP_VERSION
-        },
+        version,
         record_type: record_type.to_string(),
         subject: subject.to_string(),
         payload: payload.to_string(),
