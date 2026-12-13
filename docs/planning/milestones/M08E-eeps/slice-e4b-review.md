@@ -495,3 +495,53 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b-wire-requests` at `0a8
 *Fix:* Record the counts from the tip and the green CI run ([49092401499](https://github.com/syneroym/syneroym/actions/runs/49092401499)) when the fixes land.
 
 *Status:* Fixed (3c4f63c8)
+
+## Code review round 2 — Claude Opus 5.5 (Claude Code), 2026-12-13
+
+Code reviewed: the round 1 fixes, `git diff 7e52858c..c9e65b95` on `feat/m08e-e4b-wire-requests` (7 commits, 21 files), [PR #432](https://github.com/syneroym/syneroym/pull/432) (draft). The fixes were written by DeepSeek V4.1 Flash. Main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktree; `git pull` said "Already up to date".
+
+**CI.** Run [49113741702](https://github.com/syneroym/syneroym/actions/runs/49113741702) at `c9e65b95` is **red**: Test 6/6 failed. Lints, Test 1/6 to 5/6, Playwright E2E and CLA pass. The one failing test is `roym_browse_e2e::shop_browse_of_the_read_limit_of_large_offerings_answers_inside_the_call_limit`. It failed on all three tries at `roym_browse_e2e.rs:317`, `elapsed <= 1 s`, with 1.0006 s, 1.013 s and 1.043 s. This PR changes no code on the `shop.browse` path (`roym_catalog`, `roym_directory` and that test are not in the diff), and the same test passed at `0a8a6694`. I read it as a slow runner against a tight time limit, not a fault of this PR. The run must be green before merge, so a re-run is needed. All five demand end-to-end tests passed in that run, the two new ones included.
+
+**Targeted runs.** `cargo nextest run -p syneroym-roym-core -p syneroym-roym-obligation -p syneroym-roym-transaction`: 1,360 run, 1,360 passed (908 + 95 + 357, as status.md says). One mutation check, then I restored the file, and `git status` was clean: without the `if !row.verified` return in `file_demand_quote`, all 357 transaction tests still pass (see R13).
+
+**Summary:** R1 to R11 confirmed fixed. 2 new minor (R12, R13). **2 open.**
+
+### Round 1 items, checked
+
+- **R1.** Fixed. `check_demand_evidence` and `check_split_evidence` now require `binding.record_id == payload.eep_record`, and then always check `record.issuer == ver.holder_did`. `check_ack_evidence` requires `ver.version == payload.version` and `ver.holder_did == record.issuer`, and for an acknowledgement of an EEP version also `binding.record_id == payload.acknowledges`. One test per row signs a version 2 whose holder is the non-holder signer and binds the record to it; each answers `BindingMismatch`. Without the new check, the signer check alone would pass these cases, so the tests prove the fix.
+- **R2.** Closed by the owner's decision. task.md section 1 records the one exception (1,652,342 bytes, +60%, 2026-12-13), and status.md and the Deviations give the measured cause (dispatch future +36 KB, `drive` +19 KB, about 300 KB of `serde_json` code) and the boxing trial (+1,575 bytes, not kept). The new size, 1,619,659 bytes, is under the ceiling. The ceiling for part 2 is still open, as the Deviation says.
+- **R3.** Fixed. The holder's outbox has a budget of 2 attempts. The router's `settle_failed_delivery` extends a call with `retry_until_ms` at the budget instead of giving it up. The test waits past the second attempt, checks that the demand is not `given-up` and still reads `never_through`, then brings the issuer back. `state` is the right field: before `answer_by_secs` and with no answer, `holder_demand_state` passes the send state through. The `attempts == 1` check cannot tell "second attempt not made" from "second attempt deferred", because a deferral does not raise the count. The mutation in the Fixed note still shows the test depends on the extension.
+- **R4.** Fixed. A mailbox with a 6-second deposit life holds the demand while the issuer is offline, the issuer's record drops the mailbox, the holder keeps `stored_proof == true` with `direct_delivered == false`, and after the issuer returns the same demand arrives direct with its proof kept.
+- **R5.** Fixed in code. `persist_verified_quote` runs first, and `demand.answered` runs only when the stored row is verified. A refusal of `demand.answered` now files the card without a price check, and the Deviation records it. No test covers the new order: see R13.
+- **R6.** Fixed. The Deviation now says what `dual_build_parity/demand.rs` covers.
+- **R7.** Fixed. `a_refused_demand_ends_call_failed_on_the_holder` wipes the issuer's `obligation` data and checks `send_state == "call-failed"` and `evidence.call_failed == true`. It passed in CI.
+- **R8.** Fixed. No inline `a::b::C` paths are left in the four files the finding named, and `ver_v` and the dead line are gone.
+- **R9.** Fixed. `issuer_given_lines` is shared, `store::eep_terms` is the one EEP-terms parser, `views::title_of` is the one title reader, and `persist_verified_quote` takes a `VerifiedQuote` struct with no `too_many_arguments` allow.
+- **R10.** Fixed. Both demand rows carry `kind: "demand"`, `eeps` and `held` index `kind`, and both lists filter on it. No other row in those collections has a top-level `kind` field (`DemandAnswer.kind` is nested).
+- **R11.** Fixed. The counts in status.md match `cargo nextest list` and the run above.
+
+### Findings
+
+#### R12 — minor — A moved doc comment and two small leftovers in the R9 and R10 fixes
+
+*Where:* `crates/roym_obligation/src/app/views.rs:257` to `:266` at `c9e65b95`; `crates/roym_obligation/src/app/store.rs:99` and `:195`; `crates/roym_transaction/src/app/sync/cards/demand.rs:73`.
+
+*Problem:* (a) `title_of` was put between `refusal_reason`'s doc comment and `refusal_reason`. Now `title_of` has two doc lines, the first of them about refusals, and `refusal_reason` has none. (b) `#[serde(default = "demand_kind")]` on both demand rows is a compatibility default for rows written before the field existed. The product is not released, and these rows are new in this same PR. The default also cannot help: a row without `kind` is not in the index, so the filtered list never reads it. (c) `cards/demand.rs` imports `persist_verified_quote` by `use` but names the type `super::VerifiedQuote` inline.
+
+*Failure case:* (a) `cargo doc` and an editor's hover show "The code and detail of a refusal" for `title_of`. (b) and (c) have no effect at run time.
+
+*Fix:* (a) Put `title_of` with its own doc line above the refusal doc comment, so the comment sits on `refusal_reason` again. (b) Remove the `serde(default)` and `demand_kind`. (c) Add `VerifiedQuote` to the `use super::{…}` line.
+
+*Status:* Open
+
+#### R13 — minor — No test proves the R5 order, and its Deviation names the wrong thing as stored
+
+*Where:* `crates/roym_transaction/src/app/sync/cards/demand.rs:71` to `:87` at `c9e65b95`; `crates/roym_transaction/src/app/tests/eep/demand.rs`; `docs/planning/changes/roym-obligations/change.md:1591`.
+
+*Problem:* (a) R5 was a major finding, and the fix has no test. Without the `if !row.verified` return, a refused quote calls `demand.answered` again and marks the demand quoted, and all 357 transaction tests still pass. (b) The Deviation says "The card is now stored before `demand.answered` runs". The code stores the quote record first (`persist_verified_quote`: `claim_card_record`, the disclosures and `store_received_quote`). The card row itself is written later, in `finish_quote_filing`.
+
+*Failure case:* (a) A later change moves the `demand.answered` call back above the store, and CI stays green while a dishonest issuer can again hide a missed answer. (b) A reader of the Deviation thinks a transport fault after the store leaves a stored card. It leaves a stored quote with no card, and the deferred card files on the next sync.
+
+*Fix:* (a) In `tests/eep/demand.rs`, file a demand quote card that `store_received_quote` refuses (for example the same `quote_id` with an older `issued_at`, as in R5's failure case), stub `demand.answered` to count its calls, and assert one refusal and zero `demand.answered` calls. (b) Say "The quote is now stored before `demand.answered` runs; the card row follows in `finish_quote_filing`".
+
+*Status:* Open
