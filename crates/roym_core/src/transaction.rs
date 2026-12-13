@@ -323,7 +323,7 @@ impl QuotePayload {
             return Err(TransactionError::InvalidSequence(self.sequence));
         }
         match &self.answers {
-            Answers::Enquiry { record_id } => {
+            Answers::Enquiry { record_id } | Answers::Demand { record_id } => {
                 if !record_id.starts_with("rec_") {
                     return Err(TransactionError::InvalidRecordId(record_id.clone()));
                 }

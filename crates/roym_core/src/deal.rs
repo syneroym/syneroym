@@ -208,12 +208,13 @@ pub struct DealTerms {
     pub dispute_path: LocalText,
 }
 
-/// What enquiry or want intent a quote answers.
+/// What enquiry, want intent, or EEP demand a quote answers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Answers {
     Enquiry { record_id: String },
     Want { intent_id: String, record_id: String },
+    Demand { record_id: String },
 }
 
 /// Errors returned when validating deal terms.
