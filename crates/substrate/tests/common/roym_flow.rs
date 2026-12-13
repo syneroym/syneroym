@@ -11,7 +11,10 @@ use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::transaction::DEFAULT_DATA_USE_NOTICE;
 use syneroym_sdk::SyneroymClient;
 
-use super::roym::{RoymNode as Node, fast_conversation_role, wait_delivered, wait_until};
+use super::{
+    roym::{RoymNode as Node, fast_conversation_role, wait_delivered, wait_until},
+    roym_mailbox::RoymMailbox,
+};
 
 pub const DIRECTORY_INTERFACE: &str = "syneroym-roym:directory/api@0.1.0";
 pub const CATALOG_INTERFACE: &str = "syneroym-roym:catalog/api@0.1.0";
@@ -446,6 +449,19 @@ pub struct MixedFixture {
 }
 
 pub async fn setup_mixed_fixture() -> MixedFixture {
+    let (fixture, _) = setup_mixed(false).await;
+    fixture
+}
+
+/// The mixed fixture, with the issuer's `obligation` service behind a mailbox
+/// on a node of its own. The mailbox stays up for the test; the issuer may stop
+/// and start.
+pub async fn setup_mixed_fixture_with_issuer_mailbox() -> (MixedFixture, RoymMailbox) {
+    let (fixture, mailbox) = setup_mixed(true).await;
+    (fixture, mailbox.expect("the issuer's mailbox node"))
+}
+
+async fn setup_mixed(issuer_mailbox: bool) -> (MixedFixture, Option<RoymMailbox>) {
     let dir_x = tempfile::tempdir().unwrap();
     let dir_y = tempfile::tempdir().unwrap();
     let owner_x = Identity::generate().unwrap();
@@ -463,6 +479,13 @@ pub async fn setup_mixed_fixture() -> MixedFixture {
     let shared_registry = node_x.registry_url.clone();
     node_x.full_bring_up().await;
 
+    let mailbox = if issuer_mailbox {
+        let relay = node_x.node.as_ref().unwrap().relay_url().to_string();
+        Some(super::roym_mailbox::boot(&shared_registry, &relay).await)
+    } else {
+        None
+    };
+
     let mut node_y = Node::boot(
         "node-y",
         dir_y.path().to_path_buf(),
@@ -471,7 +494,19 @@ pub async fn setup_mixed_fixture() -> MixedFixture {
         fast_conversation_role(3600),
     )
     .await;
+    node_y.mailbox_node_did = mailbox.as_ref().map(RoymMailbox::did);
     node_y.full_bring_up().await;
+    if mailbox.is_some() {
+        let summary = node_y
+            .node
+            .as_ref()
+            .unwrap()
+            .substrate_client
+            .mailbox_pull_now()
+            .await
+            .expect("security.mailbox-pull-now must answer");
+        assert_eq!(summary.registered, 1, "the issuer's queue must register: {summary:?}");
+    }
 
     let x_conv_did = node_x.dids["conversation"].clone();
     let y_conv_did = node_y.dids["conversation"].clone();
@@ -495,7 +530,7 @@ pub async fn setup_mixed_fixture() -> MixedFixture {
     let conv_y = quote_author_conv_for(&node_y, &x_conv_did).await;
     let req_x = request_record_on_quote_author(&node_y, &conv_y).await;
 
-    MixedFixture {
+    let fixture = MixedFixture {
         _dir_x: dir_x,
         _dir_y: dir_y,
         node_x,
@@ -504,7 +539,8 @@ pub async fn setup_mixed_fixture() -> MixedFixture {
         conv_y,
         req_x,
         owner_y_did,
-    }
+    };
+    (fixture, mailbox)
 }
 
 pub async fn exchange_mixed_fulfilments(
@@ -541,4 +577,127 @@ pub async fn exchange_mixed_fulfilments(
         .await;
     let y_f2_msg = y_f2_rc["message_id"].as_str().unwrap();
     assert!(wait_delivered(node_y, y_f2_msg).await, "Y c2 receiver half delivered");
+}
+
+/// How long an EEP issued by a demand test lives.
+pub const EEP_LIFE_SECS: u64 = 365 * 24 * 60 * 60;
+
+pub fn eep_issue_commitment(giver: &str, face_minor: i64) -> Value {
+    json!({
+        "giver": giver,
+        "resource_kind": "eep",
+        "kind": "eep-issue",
+        "after": [],
+        "description": { "lang": "en", "text": "EEP" },
+        "declared_value_minor": face_minor,
+        "eep": {
+            "face_value_minor": face_minor,
+            "expires_in_secs": EEP_LIFE_SECS,
+            "transferable": true,
+        }
+    })
+}
+
+pub fn eep_fulfilment(giver: &str, amount_minor: i64) -> Value {
+    json!({
+        "giver": giver,
+        "resource_kind": "goods-or-service",
+        "kind": "fulfilment",
+        "after": [],
+        "description": { "lang": "en", "text": "Guitar lesson" },
+        "declared_value_minor": amount_minor,
+    })
+}
+
+pub fn eep_quote_terms(first: Value, second: Value, intent_id: Option<&str>) -> Value {
+    json!({
+        "currency": "EUR",
+        "commitments": [first, second],
+        "intent_id": intent_id,
+        "scope": { "lang": "en", "text": "Lesson paid with an EEP" },
+        "cancellation_terms": { "lang": "en", "text": "Cancel 24h prior" },
+        "refund_terms": { "lang": "en", "text": "Full refund if unsatisfactory" },
+        "dispute_path": { "lang": "en", "text": "Talk first" }
+    })
+}
+
+/// Publishes one fixed-price offering and returns its intent id.
+pub async fn publish_offering(node: &Node) -> String {
+    let offering = node
+        .rpc_ok(
+            "intent.set",
+            json!({
+                "title": "Guitar lessons",
+                "summary": "Weekly lessons",
+                "lang": "en",
+                "categories": ["music"],
+                "shop_address": node.dids["catalog"],
+                "price": { "currency": "EUR", "model": "fixed", "amount_minor": 20000, "tax_included": true },
+                "accepts": [{ "kind": "currency", "payee": "Guitar teacher" }]
+            }),
+        )
+        .await;
+    offering["intent_id"].as_str().unwrap().to_string()
+}
+
+/// The issuer gives the holder an EEP in a deal, so the holder has a promise
+/// to redeem. `request_record_id` is the holder's request on the issuer and
+/// `holder_conversation` is that request's conversation on the holder.
+pub async fn issue_eep_to_holder(
+    issuer: &Node,
+    holder: &Node,
+    request_record_id: &str,
+    holder_conversation: &str,
+) -> (String, String) {
+    let terms = eep_quote_terms(
+        eep_issue_commitment("quote-author", 20000),
+        eep_fulfilment("counterparty", 20000),
+        None,
+    );
+    let quote = send_quote_with(
+        issuer,
+        json!({ "enquiry_record_id": request_record_id, "expires_in_secs": 3600, "terms": terms }),
+    )
+    .await;
+    accept_quote(holder, holder_conversation, &quote).await;
+    assert!(
+        wait_until(Duration::from_secs(120), || async {
+            let list = holder.rpc_ok("eep.list", json!({})).await;
+            !list["held"].as_array().unwrap_or(&vec![]).is_empty()
+        })
+        .await,
+        "the holder receives the version"
+    );
+    let list = holder.rpc_ok("eep.list", json!({})).await;
+    let eep_id = list["held"][0]["eep_id"].as_str().unwrap().to_string();
+    let record_id = list["held"][0]["record_id"].as_str().unwrap().to_string();
+    (eep_id, record_id)
+}
+
+/// `demand.send` from the holder for the issuer's offering.
+pub async fn send_demand(node: &Node, eep_id: &str, offering: &str) -> Value {
+    node.rpc_ok(
+        "demand.send",
+        json!({
+            "eep_id": eep_id,
+            "version": 1,
+            "intent_envelope": offering,
+            "variant_id": null,
+            "note": { "lang": "en", "text": "Can I redeem this?" },
+            "conversation_address": node.dids["conversation"],
+        }),
+    )
+    .await
+}
+
+/// Syncs every direct conversation, so incoming quote cards are filed.
+pub async fn sync_direct_conversations(node: &Node) {
+    let list = node.rpc_ok("conversation.list", json!({})).await;
+    for conv in list["conversations"].as_array().cloned().unwrap_or_default() {
+        if conv["kind"] != "direct" {
+            continue;
+        }
+        let id = conv["id"].as_str().unwrap_or_default();
+        let _ = node.rpc("transaction.sync", json!({ "conversation": id, "full": true })).await;
+    }
 }
