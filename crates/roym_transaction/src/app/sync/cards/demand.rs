@@ -3,18 +3,19 @@
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     deal::DealTerms,
-    eep::requests::{IssuerGivenLine, PriceCheck},
+    eep::requests::PriceCheck,
     method::{
         SiblingError, call_sibling,
         obligation::{DemandAnsweredInput, DemandGetInput, DemandGetOutput},
     },
     services,
-    transaction::{DealRole, QuotePayload, RecordVerdict},
+    transaction::{QuotePayload, RecordVerdict},
 };
 
 use super::persist_verified_quote;
 use crate::app::{
     CardRow, QUOTES, RecordPointerRow, get_row, put_row,
+    quote_ops::demand::issuer_given_lines,
     sync::{FileCardResult, receipts::defer_or_refuse, refuse_card},
 };
 
@@ -66,13 +67,25 @@ pub(super) async fn file_demand_quote<H: AppHost>(
     }
 
     let rid = card.v.record_id.as_deref().unwrap_or_default();
-    let issuer_given: Vec<IssuerGivenLine> = card
-        .plain_terms
-        .commitments
-        .iter()
-        .filter(|c| c.giver == DealRole::QuoteAuthor)
-        .map(|c| IssuerGivenLine { kind: c.kind, declared_value_minor: c.declared_value_minor })
-        .collect();
+    let issuer_given = issuer_given_lines(card.plain_terms);
+    let row = persist_verified_quote(
+        host,
+        super::VerifiedQuote {
+            row: card.row.clone(),
+            envelope: card.envelope,
+            v: card.v,
+            payload: card.payload,
+            effective_disclosures: card.effective_disclosures,
+            already_held: card.already_held,
+            now: card.now,
+            owner: card.owner,
+        },
+    )
+    .await?;
+    if !row.verified {
+        return super::finish_quote_filing(host, row, &card.payload.answers, card.now).await;
+    }
+
     let answered_input = DemandAnsweredInput {
         demand: card.demand_record_id.to_string(),
         quote_record_id: rid.to_string(),
@@ -89,8 +102,8 @@ pub(super) async fn file_demand_quote<H: AppHost>(
     )
     .await
     {
-        Ok(check) => check,
-        Err(SiblingError::Refused(e)) => return refuse_card(host, card.row, e.message).await,
+        Ok(check) => Some(check),
+        Err(SiblingError::Refused(_)) => None,
         Err(SiblingError::Transport(_) | SiblingError::BadReply(_)) => {
             return defer_or_refuse(
                 host,
@@ -103,23 +116,11 @@ pub(super) async fn file_demand_quote<H: AppHost>(
         }
     };
 
-    let row = persist_verified_quote(
-        host,
-        card.row,
-        card.envelope,
-        card.v,
-        card.payload,
-        card.effective_disclosures,
-        card.already_held,
-        card.now,
-        card.owner,
-    )
-    .await?;
-    if row.verified
+    if let Some(check) = price_check
         && let Some(mut ptr) =
             get_row::<RecordPointerRow, _>(host, QUOTES, &card.payload.quote_id).await?
     {
-        ptr.price_check = Some(price_check);
+        ptr.price_check = Some(check);
         put_row(host, QUOTES, &card.payload.quote_id, &ptr).await?;
     }
     super::finish_quote_filing(host, row, &card.payload.answers, card.now).await

@@ -160,14 +160,16 @@ pub(super) async fn file_quote_card<H: AppHost>(
 
     let row = persist_verified_quote(
         host,
-        row,
-        envelope,
-        &v,
-        payload,
-        &effective_disclosures,
-        already_held,
-        now,
-        owner,
+        VerifiedQuote {
+            row,
+            envelope,
+            v: &v,
+            payload,
+            effective_disclosures: &effective_disclosures,
+            already_held,
+            now,
+            owner,
+        },
     )
     .await?;
     finish_quote_filing(host, row, &payload.answers, now).await
@@ -236,18 +238,32 @@ async fn verify_enquiry_match<H: AppHost>(
     Ok(Ok(()))
 }
 
-#[allow(clippy::too_many_arguments)]
+/// One verified quote card to store, with the facts its store needs.
+pub(super) struct VerifiedQuote<'a> {
+    pub(super) row: CardRow,
+    pub(super) envelope: &'a str,
+    pub(super) v: &'a RecordVerdict<QuotePayload>,
+    pub(super) payload: &'a QuotePayload,
+    pub(super) effective_disclosures: &'a [String],
+    pub(super) already_held: bool,
+    pub(super) now: u64,
+    pub(super) owner: &'a str,
+}
+
 pub(super) async fn persist_verified_quote<H: AppHost>(
     host: &H,
-    mut row: CardRow,
-    envelope: &str,
-    v: &RecordVerdict<QuotePayload>,
-    payload: &QuotePayload,
-    effective_disclosures: &[String],
-    already_held: bool,
-    now: u64,
-    owner: &str,
+    quote: VerifiedQuote<'_>,
 ) -> Result<CardRow, String> {
+    let VerifiedQuote {
+        mut row,
+        envelope,
+        v,
+        payload,
+        effective_disclosures,
+        already_held,
+        now,
+        owner,
+    } = quote;
     let rid = v.record_id.as_deref().unwrap_or_default();
     let conversation = &payload.conversation;
     let is_repeat = app_cards::claim_card_record(
