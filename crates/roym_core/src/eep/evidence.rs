@@ -11,7 +11,7 @@ use thiserror::Error;
 
 use crate::{
     eep::{
-        self, EEP_VERSION, EepAcknowledgementPayload, EepPayload,
+        self, AcknowledgedType, EEP_VERSION, EepAcknowledgementPayload, EepPayload,
         requests::{
             self, EVIDENCE_MAX_AGE_SECS, EepDeclinePayload, EepDemandPayload,
             EepHoldingsRequestPayload, EepSplitRequestPayload,
@@ -125,9 +125,9 @@ fn check_holder_request_row(
 ) -> Result<Option<u64>, EvidenceError> {
     let ver = check_eep_binding(facts, binding)?;
     match row {
-        EvidenceRow::Demand => check_demand_evidence(&ver, req, record, record_envelope),
+        EvidenceRow::Demand => check_demand_evidence(&ver, binding, req, record, record_envelope),
         EvidenceRow::SplitRequest => {
-            check_split_evidence(&ver, req, record, record_envelope)?;
+            check_split_evidence(&ver, binding, req, record, record_envelope)?;
             Ok(None)
         }
         EvidenceRow::HoldingsRequest => {
@@ -135,7 +135,7 @@ fn check_holder_request_row(
             Ok(None)
         }
         EvidenceRow::Acknowledgement => {
-            check_ack_evidence(&ver, req, record, record_envelope)?;
+            check_ack_evidence(&ver, binding, req, record, record_envelope)?;
             Ok(None)
         }
         EvidenceRow::Decline => unreachable!("handled in check_decline_row"),
@@ -144,6 +144,7 @@ fn check_holder_request_row(
 
 fn check_demand_evidence(
     ver: &EepPayload,
+    binding: &VerifiedRecord,
     req: &Request,
     record: &VerifiedRecord,
     record_envelope: &str,
@@ -157,6 +158,11 @@ fn check_demand_evidence(
             "demand EEP does not match binding".to_string(),
         ));
     }
+    if binding.record_id != payload.eep_record {
+        return Err(EvidenceError::BindingMismatch(
+            "demand names another version than the binding".to_string(),
+        ));
+    }
     if req.method != "obligation.demand" {
         return Err(EvidenceError::RecordMismatch("wrong method for demand".to_string()));
     }
@@ -165,7 +171,7 @@ fn check_demand_evidence(
             "demand envelope missing or differs in request".to_string(),
         ));
     }
-    if ver.version == payload.version && record.issuer != ver.holder_did {
+    if record.issuer != ver.holder_did {
         return Err(EvidenceError::RecordMismatch("demand signer is not the holder".to_string()));
     }
     Ok(Some(payload.answer_by_secs))
@@ -173,6 +179,7 @@ fn check_demand_evidence(
 
 fn check_split_evidence(
     ver: &EepPayload,
+    binding: &VerifiedRecord,
     req: &Request,
     record: &VerifiedRecord,
     record_envelope: &str,
@@ -184,6 +191,11 @@ fn check_split_evidence(
     if ver.eep_id != payload.eep_id || ver.issuer_did != payload.issuer_did {
         return Err(EvidenceError::BindingMismatch("split EEP does not match binding".to_string()));
     }
+    if binding.record_id != payload.eep_record {
+        return Err(EvidenceError::BindingMismatch(
+            "split request names another version than the binding".to_string(),
+        ));
+    }
     if req.method != "obligation.split" {
         return Err(EvidenceError::RecordMismatch("wrong method for split request".to_string()));
     }
@@ -192,7 +204,7 @@ fn check_split_evidence(
             "split request missing or differs in request".to_string(),
         ));
     }
-    if ver.version == payload.version && record.issuer != ver.holder_did {
+    if record.issuer != ver.holder_did {
         return Err(EvidenceError::RecordMismatch("split signer is not the holder".to_string()));
     }
     Ok(())
@@ -226,6 +238,7 @@ fn check_holdings_evidence(
 
 fn check_ack_evidence(
     ver: &EepPayload,
+    binding: &VerifiedRecord,
     req: &Request,
     record: &VerifiedRecord,
     record_envelope: &str,
@@ -243,6 +256,16 @@ fn check_ack_evidence(
     if ver.eep_id != payload.eep_id || ver.issuer_did != payload.issuer_did {
         return Err(EvidenceError::BindingMismatch("ack EEP does not match binding".to_string()));
     }
+    if ver.version != payload.version || ver.holder_did != record.issuer {
+        return Err(EvidenceError::BindingMismatch(
+            "acknowledgement names another version or holder than the binding".to_string(),
+        ));
+    }
+    if payload.record_type == AcknowledgedType::Eep && binding.record_id != payload.acknowledges {
+        return Err(EvidenceError::BindingMismatch(
+            "acknowledgement names another version than the binding".to_string(),
+        ));
+    }
     if req.method != "obligation.acknowledge" {
         return Err(EvidenceError::RecordMismatch("wrong method for acknowledgement".to_string()));
     }
@@ -255,9 +278,6 @@ fn check_ack_evidence(
         return Err(EvidenceError::RecordMismatch(
             "acknowledgement missing or differs in request".to_string(),
         ));
-    }
-    if ver.version == payload.version && record.issuer != ver.holder_did {
-        return Err(EvidenceError::RecordMismatch("ack signer is not the holder".to_string()));
     }
     Ok(())
 }
