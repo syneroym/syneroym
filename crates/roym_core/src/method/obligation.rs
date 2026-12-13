@@ -351,6 +351,15 @@ pub struct DemandGetInput {
     pub record_id: String,
 }
 
+/// `demand.decline`: refuse a received demand as the issuer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemandDeclineInput {
+    pub record_id: String,
+    #[serde(default)]
+    pub reason: Option<LocalText>,
+}
+
 /// Proof facts the holder's wallet carries for an open or unanswered demand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DemandEvidenceView {

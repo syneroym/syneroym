@@ -10,7 +10,7 @@ use syneroym_roym_core::{
     clock,
     eep::{
         self, Cause, EepError, EepPayload, EepStatus, IssueFacts, parse_payload,
-        requests::{EEP_DECLINE_VERSION, EEP_DEMAND_VERSION, EepDemandPayload},
+        requests::{EEP_DECLINE_VERSION, EEP_DEMAND_VERSION, EepDeclinePayload, EepDemandPayload},
     },
     envelope::Response,
     record::{
@@ -173,6 +173,18 @@ pub(crate) async fn sign_demand<H: AppHost>(
         Some(payload.answer_by_secs),
     )
     .await
+}
+
+/// Signs an `eep-decline` record as the issuer. No envelope expiry.
+pub(crate) async fn sign_decline<H: AppHost>(
+    host: &H,
+    payload: &EepDeclinePayload,
+) -> Result<String, Response> {
+    let now = clock::now_secs();
+    let (principal, _) = signing::person_principal(host, now)
+        .await
+        .map_err(|e| Response::invalid_params(e.to_string()))?;
+    sign_draft(host, principal, RECORD_EEP_DECLINE, &payload.answers, json!(payload), None).await
 }
 
 pub(crate) async fn sign_draft<H: AppHost>(

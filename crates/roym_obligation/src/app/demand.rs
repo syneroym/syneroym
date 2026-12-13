@@ -9,8 +9,8 @@ use syneroym_roym_core::{
     eep::{
         EepError, EepPayload,
         requests::{
-            DemandEvidence, EepDemandPayload, REDEMPTION_NOTICE_SECS, check_demand,
-            holder_demand_state, no_answer_level,
+            DemandEvidence, EepDeclinePayload, EepDemandPayload, REDEMPTION_NOTICE_SECS,
+            check_demand, holder_demand_state, no_answer_level,
         },
     },
     envelope::Response,
@@ -35,6 +35,9 @@ use super::{
     },
 };
 use crate::app::refused;
+
+pub(crate) mod decline;
+pub(crate) mod issuer;
 
 /// `demand.send`: signs and queues a demand against one live held EEP version
 /// for an offering of the EEP's issuer.
@@ -244,18 +247,20 @@ pub(crate) async fn list<H: AppHost>(host: &H, _: NoParams) -> Reply<DemandListO
     sent.sort_by(|a, b| {
         b.answer_by_secs.cmp(&a.answer_by_secs).then_with(|| a.record_id.cmp(&b.record_id))
     });
-    Ok(DemandListOutput { sent, received: vec![] })
+    let received = issuer::issuer_list_items(host, now).await?;
+    Ok(DemandListOutput { sent, received })
 }
 
 /// `demand.get`: returns full details of one demand on holder or issuer side.
 pub(crate) async fn get<H: AppHost>(host: &H, input: DemandGetInput) -> Reply<DemandGetOutput> {
     let now = clock::now_secs();
     store::ensure_held(host).await.map_err(Response::internal_error)?;
+    store::ensure_eeps(host).await.map_err(Response::internal_error)?;
     let Some(row) = store::get_row::<H, HolderDemandRow>(host, HELD, &demand_key(&input.record_id))
         .await
         .map_err(Response::internal_error)?
     else {
-        return Err(refused("demand-unknown"));
+        return issuer::issuer_get(host, &input.record_id, now).await;
     };
     let held = store::get_row::<H, HeldRow>(host, HELD, &store::held_key(&row.eep_id, row.version))
         .await
@@ -421,12 +426,16 @@ fn evidence_view(e: DemandEvidence) -> DemandEvidenceView {
 }
 
 fn answer_view_basic(answer: &DemandAnswer) -> DemandAnswerView {
+    let decline_payload = answer.envelope.as_deref().and_then(|text| {
+        let env = Envelope::from_json(text).ok()?;
+        serde_json::from_value::<EepDeclinePayload>(env.payload).ok()
+    });
     DemandAnswerView {
         kind: answer.kind.clone(),
         record_id: answer.record_id.clone(),
         at_secs: answer.at_secs,
-        code: None,
-        reason: None,
+        code: decline_payload.as_ref().and_then(|p| p.code.map(|c| c.as_str().to_string())),
+        reason: decline_payload.and_then(|p| p.reason),
         envelope: answer.envelope.clone(),
         revocation: None,
         revocation_reason: None,

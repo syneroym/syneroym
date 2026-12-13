@@ -23,6 +23,8 @@ pub(crate) const SEND_LIMIT: u64 = 30;
 
 pub(crate) const BUCKET_SECS: u64 = 3_600;
 pub(crate) const DAY_BUCKET_SECS: u64 = 86_400;
+/// Maximum coded declines signed for one EEP version in a UTC day.
+pub(crate) const DECLINE_DAY_LIMIT: u64 = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Window {
@@ -103,6 +105,21 @@ pub(crate) async fn take_slot<H: AppHost>(
 /// Counts one junk call. Over the limit answers `rate-limited`.
 pub(crate) async fn take_junk<H: AppHost>(host: &H, now: u64) -> Result<(), Response> {
     bump(host, "junk", now, JUNK_LIMIT, Window::Hour).await
+}
+
+/// Counts one coded decline for one EEP version today. Over the limit
+/// answers `decline-cap`.
+pub(crate) async fn take_decline_day<H: AppHost>(
+    host: &H,
+    eep_id: &str,
+    version: u32,
+    now: u64,
+) -> Result<(), Response> {
+    let key = format!("day:decline:{eep_id}:{version}");
+    match bump(host, &key, now, DECLINE_DAY_LIMIT, Window::Day).await {
+        Err(resp) if is_rate_limited(&resp) => Err(refused("decline-cap")),
+        other => other,
+    }
 }
 
 /// Counts one send to one target address. `Ok(false)` means the hourly

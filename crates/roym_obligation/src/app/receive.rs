@@ -233,7 +233,7 @@ pub(crate) async fn deliver<H: AppHost>(host: &H, input: DeliverInput) -> Reply<
     store::ensure_held(host).await.map_err(Response::internal_error)?;
     let mut junk = false;
     for text in &input.records {
-        match accept_delivery(host, text, now).await {
+        match accept_delivery(host, input.answers.as_deref(), text, now).await {
             Ok(()) => {}
             Err(DeliveryDrop::Invalid) => junk = true,
             Err(DeliveryDrop::Internal(message)) => {
@@ -249,15 +249,23 @@ pub(crate) async fn deliver<H: AppHost>(host: &H, input: DeliverInput) -> Reply<
     Ok(WireOk {})
 }
 
-enum DeliveryDrop {
-    /// The record does not extend a chain this node holds, or it does not
-    /// verify. It is dropped and counted.
+pub(super) enum DeliveryDrop {
+    /// The record does not extend a chain or answer a request this node sent,
+    /// or it does not verify. It is dropped and counted.
     Invalid,
     Internal(String),
 }
 
-async fn accept_delivery<H: AppHost>(host: &H, text: &str, now: u64) -> Result<(), DeliveryDrop> {
+async fn accept_delivery<H: AppHost>(
+    host: &H,
+    answers: Option<&str>,
+    text: &str,
+    now: u64,
+) -> Result<(), DeliveryDrop> {
     let env = record::Envelope::from_json(text).map_err(|_| DeliveryDrop::Invalid)?;
+    if env.record_type == record::RECORD_EEP_DECLINE {
+        return decline::accept(host, answers, text, now).await;
+    }
     if env.record_type != record::RECORD_EEP {
         return Err(DeliveryDrop::Invalid);
     }
@@ -296,6 +304,8 @@ async fn accept_delivery<H: AppHost>(host: &H, text: &str, now: u64) -> Result<(
         .map(|_| ())
         .map_err(|resp| DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default()))
 }
+
+pub(crate) mod decline;
 
 #[cfg(test)]
 mod tests;

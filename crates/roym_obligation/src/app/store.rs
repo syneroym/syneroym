@@ -166,6 +166,46 @@ pub struct SaltRow {
     pub salt_hex: String,
 }
 
+/// One demand received on the issuer's side.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssuerDemandRow {
+    pub envelope: String,
+    pub version_envelope: String,
+    pub eep_id: String,
+    pub version: u32,
+    pub holder_did: String,
+    pub intent_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant_id: Option<String>,
+    pub reply_to: String,
+    pub conversation_address: String,
+    pub answer_by_secs: u64,
+    pub reached_at_secs: u64,
+    #[serde(default)]
+    pub via_mailbox: Option<String>,
+    pub state: String,
+    #[serde(default)]
+    pub answered_at_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote_record_id: Option<String>,
+}
+
+/// One decline the issuer signed and queued against a holder's request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclineRow {
+    pub envelope: String,
+    pub coded: bool,
+    pub answer_by_secs: u64,
+    #[serde(flatten)]
+    pub send: SendState,
+}
+
+/// Reverse lookup from a decline record id to the demand it answered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclRecRow {
+    pub demand_record_id: String,
+}
+
 /// One claim round on a live EEP version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClaimRow {
@@ -259,6 +299,21 @@ pub fn ack_key(record_id: &str) -> String {
 #[must_use]
 pub fn demand_key(record_id: &str) -> String {
     format!("demand:{record_id}")
+}
+
+#[must_use]
+pub fn issuer_demand_key(record_id: &str) -> String {
+    format!("dmd:{record_id}")
+}
+
+#[must_use]
+pub fn decline_key(demand_record_id: &str) -> String {
+    format!("decline:{demand_record_id}")
+}
+
+#[must_use]
+pub fn decline_rec_key(decline_record_id: &str) -> String {
+    format!("declrec:{decline_record_id}")
 }
 
 #[must_use]

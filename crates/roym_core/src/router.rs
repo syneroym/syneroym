@@ -74,6 +74,7 @@ pub(crate) const ROUTES: &[(&str, Service, MethodAuth)] = &[
     ("demand.send", OBLIGATION, MethodAuth::Owner),
     ("demand.get", OBLIGATION, MethodAuth::Owner),
     ("demand.list", OBLIGATION, MethodAuth::Owner),
+    ("demand.decline", OBLIGATION, MethodAuth::Owner),
 ];
 
 /// Methods `web` answers itself, by prefix. They are not routed to a
@@ -330,6 +331,7 @@ mod tests {
             "demand.send",
             "demand.get",
             "demand.list",
+            "demand.decline",
         ] {
             assert_eq!(route(method), Some(OBLIGATION), "{method}");
             assert_eq!(method_auth(method), Some(MethodAuth::Owner), "{method}");
