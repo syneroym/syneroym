@@ -36,7 +36,7 @@ impl Harness {
             id: None,
             idempotency_key: None,
         };
-        let wasm = self
+        let wasm = match self
             .wasm
             .engine
             .execute_wasm_json_from_wire(
@@ -46,7 +46,10 @@ impl Harness {
                 Some(who.clone()),
             )
             .await
-            .expect("wasm wire invoke");
+        {
+            Ok(v) => unwrap_payload(v),
+            Err(e) => json!({ "error": { "code": -32603, "message": e.to_string() } }),
+        };
         let native = self
             .wire_native
             .iter()
@@ -59,8 +62,11 @@ impl Harness {
                 params: json!([env_str]),
                 caller: who,
             })
-            .await
-            .expect("native wire invoke");
-        (unwrap_payload(wasm), unwrap_payload(native.payload))
+            .await;
+        let native = match native {
+            Ok(resp) => unwrap_payload(resp.payload),
+            Err(e) => json!({ "error": { "code": -32603, "message": e.to_string() } }),
+        };
+        (wasm, native)
     }
 }

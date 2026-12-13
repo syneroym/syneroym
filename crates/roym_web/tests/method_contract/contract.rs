@@ -278,11 +278,26 @@ async fn every_method_answers_off_the_node_as_its_wire_rule_says() {
                 );
                 for (build, res) in [("wasm", &wasm_res), ("native", &native_res)] {
                     if refused {
-                        assert_eq!(
-                            res["error"]["code"], -32013,
+                        // A wire method answers its refusal as a callee error, so
+                        // the refusal code is inside the wrapped JSON-RPC error.
+                        let code = res["error"]["code"].as_i64();
+                        let inner = res["error"]["message"]
+                            .as_str()
+                            .and_then(|m| {
+                                let rest = m
+                                    .strip_prefix("component returned error: ")
+                                    .or_else(|| m.strip_prefix("Internal error: "))?;
+                                let text = serde_json::from_str::<String>(rest)
+                                    .unwrap_or_else(|_| rest.to_string());
+                                serde_json::from_str::<Value>(&text).ok()
+                            })
+                            .and_then(|v| v["error"]["code"].as_i64());
+                        assert!(
+                            code == Some(-32013) || inner == Some(-32013),
                             "{} method {} {build} must refuse a {label} caller with -32013, got \
                              {res}",
-                            service.name, row.name
+                            service.name,
+                            row.name
                         );
                     } else {
                         assert_ne!(
