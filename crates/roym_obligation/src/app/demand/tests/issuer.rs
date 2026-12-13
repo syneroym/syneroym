@@ -27,7 +27,7 @@ use syneroym_roym_core::{
 
 use super::{setup_held_eep, sign_intent};
 use crate::app::{
-    self, claim, demand, issue, receive, resolve,
+    self, claim, demand, drive, issue, receive, resolve,
     store::{
         AckRow, COUNTERS, DeclineRow, EEPS, HELD, HolderDemandRow, OUTBOX, OutRow, VersionRow,
         decline_key, demand_key, issuer_demand_key, out_key, pending_outbox_key, version_key,
@@ -573,6 +573,7 @@ async fn person_decline_and_holder_deliver_round_trip_work() {
     assert_eq!(bob_got.answer.as_ref().unwrap().kind, "decline");
     assert_eq!(bob_got.answer.as_ref().unwrap().reason.as_ref().unwrap().text, "Out of stock");
 
+    drive::drive(&bob.host, NoParams {}).await.unwrap();
     let ack_count = bob
         .host
         .stored_rows(HELD)
@@ -614,6 +615,7 @@ async fn a_decline_signed_by_a_later_compromised_key_counts_with_the_holders_ack
     )
     .await
     .unwrap();
+    drive::drive(&bob.host, NoParams {}).await.unwrap();
 
     let now = bob.host.now();
     bob.host.set_anchor(

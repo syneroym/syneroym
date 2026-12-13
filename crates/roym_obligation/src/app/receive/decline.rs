@@ -1,19 +1,14 @@
-use serde_json::json;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
-    eep::{
-        AcknowledgedType, EepAcknowledgementPayload,
-        requests::{EepDeclinePayload, check_decline},
-    },
-    envelope::Response,
-    record, signing,
+    eep::requests::{EepDeclinePayload, check_decline},
+    signing,
 };
 
 use super::{
     DeliveryDrop, records,
     store::{
-        self, AckRow, DemandAnswer, HELD, HeldRow, HolderDemandRow, OutRow, SendState, ack_key,
-        demand_key, held_key, out_key,
+        self, AckRow, DemandAnswer, HELD, HeldRow, HolderDemandRow, PendingAckRow, ack_key,
+        demand_key, held_key, pending_ack_key,
     },
 };
 
@@ -60,20 +55,23 @@ pub(super) async fn accept<H: AppHost>(
         .ok_or(DeliveryDrop::Invalid)?;
 
     let a_key = ack_key(&verified.record_id);
-    if store::get_row::<H, AckRow>(host, HELD, &a_key)
+    let ack_exists = store::get_row::<H, AckRow>(host, HELD, &a_key)
         .await
         .map_err(DeliveryDrop::Internal)?
-        .is_none()
-    {
-        queue_decline_ack(
-            host,
-            &verified.record_id,
-            &demand.issuer_did,
-            &payload,
-            &held.issuer_address,
-            now,
-        )
-        .await?;
+        .is_some();
+    if !ack_exists {
+        let pending = PendingAckRow {
+            decline_record_id: verified.record_id.clone(),
+            eep_id: payload.eep_id.clone(),
+            version: payload.version,
+            issuer_did: demand.issuer_did.clone(),
+            holder_did: payload.holder_did.clone(),
+            issuer_address: held.issuer_address.clone(),
+        };
+        let key = pending_ack_key(&verified.record_id);
+        let bytes = store::row_bytes(&pending).map_err(DeliveryDrop::Internal)?;
+        // A repeat is a no-op: the drive signs exactly one acknowledgement.
+        store::create_rows(host, HELD, vec![(key, bytes)]).await.map_err(DeliveryDrop::Internal)?;
     }
     if demand.answer.is_none() {
         demand.answer = Some(DemandAnswer {
@@ -85,64 +83,4 @@ pub(super) async fn accept<H: AppHost>(
         store::put_row(host, HELD, &dmd_id, &demand).await.map_err(DeliveryDrop::Internal)?;
     }
     Ok(())
-}
-
-async fn queue_decline_ack<H: AppHost>(
-    host: &H,
-    decline_record_id: &str,
-    issuer_did: &str,
-    payload: &EepDeclinePayload,
-    issuer_address: &str,
-    now: u64,
-) -> Result<(), DeliveryDrop> {
-    let ack_payload = EepAcknowledgementPayload {
-        acknowledges: decline_record_id.to_string(),
-        record_type: AcknowledgedType::EepDecline,
-        eep_id: payload.eep_id.clone(),
-        version: payload.version,
-        issuer_did: issuer_did.to_string(),
-        holder_did: payload.holder_did.clone(),
-    };
-    let ack_envelope = records::sign_acknowledgement(host, &ack_payload)
-        .await
-        .map_err(|resp| DeliveryDrop::Internal(resp_msg(resp)))?;
-    let idempotency_key = record::content_digest("ack_", &json!({ "acks": [decline_record_id] }))
-        .map_err(|e| DeliveryDrop::Internal(e.to_string()))?;
-    let request = json!({
-        "method": "obligation.acknowledge",
-        "params": {
-            "acknowledgements": [ack_envelope],
-            "versions": [],
-        },
-    })
-    .to_string();
-
-    let ack = AckRow {
-        ack_envelope,
-        send: SendState {
-            idempotency_key: idempotency_key.clone(),
-            state: "pending".to_string(),
-            receiver_mailbox: None,
-            last_read_at_secs: 0,
-            proofs: vec![],
-            final_read: false,
-        },
-    };
-    let out = OutRow {
-        target: issuer_address.to_string(),
-        method: "obligation.acknowledge".to_string(),
-        request,
-        retry_until_secs: now.saturating_add(30 * 24 * 60 * 60),
-        deposit_first: true,
-    };
-    let rows = vec![
-        (ack_key(decline_record_id), store::row_bytes(&ack).map_err(DeliveryDrop::Internal)?),
-        (out_key(&idempotency_key), store::row_bytes(&out).map_err(DeliveryDrop::Internal)?),
-    ];
-    let _ = store::create_rows(host, HELD, rows).await.map_err(DeliveryDrop::Internal)?;
-    Ok(())
-}
-
-fn resp_msg(resp: Response) -> String {
-    resp.error.map(|e| e.message).unwrap_or_default()
 }

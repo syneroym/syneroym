@@ -10,19 +10,19 @@ use syneroym_app_host::{
 };
 use syneroym_roym_core::{
     clock,
-    eep::{CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS, EepAcknowledgementPayload},
+    eep::{AcknowledgedType, CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS, EepAcknowledgementPayload},
     envelope::Response,
     method::{NoParams, Reply, obligation::DriveOutput},
     paging, record, services,
 };
 
 use super::{
-    limits,
+    limits, records,
     store::{
         self, AckRow, ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, HELD, HeldRow,
-        HolderDemandRow, MailboxOfRow, OPEN_CLAIMS, OUTBOX, OpenClaimRow, OutRow, PendingOutboxRow,
-        PollOutboxRow, SendState, SentRow, confirmed_key, free_key, held_key, mailbox_of_key,
-        out_key, pending_outbox_key, poll_outbox_key, sent_key,
+        HolderDemandRow, MailboxOfRow, OPEN_CLAIMS, OUTBOX, OpenClaimRow, OutRow, PendingAckRow,
+        PendingOutboxRow, PollOutboxRow, SendState, SentRow, ack_key, confirmed_key, free_key,
+        held_key, mailbox_of_key, out_key, pending_outbox_key, poll_outbox_key, sent_key,
     },
 };
 
@@ -32,6 +32,8 @@ const MAX_SENT: usize = 50;
 const MAX_POLLED: usize = 50;
 /// The most counter rows it deletes in one run.
 const MAX_DELETED: usize = 500;
+/// The most acknowledgements it signs for wire calls in one run.
+const MAX_PENDING_ACKS: usize = 50;
 /// The most lapsed unconfirmed claims it frees in one run.
 const MAX_LAPSED: usize = 100;
 /// An orphaned `outbox` `pending:` row stays one day before cleanup.
@@ -44,6 +46,8 @@ pub(crate) async fn drive<H: AppHost>(host: &H, _: NoParams) -> Reply<DriveOutpu
     store::ensure_open_claims(host).await.map_err(Response::internal_error)?;
     store::ensure_outbox(host).await.map_err(Response::internal_error)?;
     let held = read_held(host).await?;
+    let (_queued_acks, queued_acks_more) =
+        queue_pending_acks(host, now, &held.pending_acks).await?;
     let outbox = read_outbox(host).await?;
     let (held_sent, held_more) = send_outbox(host, now, &held.out, &held.sent).await?;
     let remaining_sent = MAX_SENT.saturating_sub(held_sent as usize);
@@ -62,7 +66,13 @@ pub(crate) async fn drive<H: AppHost>(host: &H, _: NoParams) -> Reply<DriveOutpu
         sent: held_sent + outbox_sent,
         polled: ack_polled + demand_polled + issuer_polled,
         deleted,
-        again: held_more || outbox_more || ack_more || demand_more || issuer_more || lapsed_more,
+        again: queued_acks_more
+            || held_more
+            || outbox_more
+            || ack_more
+            || demand_more
+            || issuer_more
+            || lapsed_more,
     })
 }
 
@@ -73,6 +83,7 @@ struct HeldRows {
     sent: Vec<String>,
     acks: Vec<(String, AckRow)>,
     demands: Vec<(String, HolderDemandRow)>,
+    pending_acks: Vec<(String, PendingAckRow)>,
 }
 
 async fn read_held<H: AppHost>(host: &H) -> Reply<HeldRows> {
@@ -95,6 +106,10 @@ async fn read_held<H: AppHost>(host: &H) -> Reply<HeldRows> {
             && let Ok(row) = serde_json::from_slice::<HolderDemandRow>(&payload)
         {
             held.demands.push((id, row));
+        } else if id.starts_with("pendingack:")
+            && let Ok(row) = serde_json::from_slice::<PendingAckRow>(&payload)
+        {
+            held.pending_acks.push((id, row));
         }
     }
     held.acks.sort_by_key(|(_, row)| row.send.last_read_at_secs);
@@ -638,3 +653,64 @@ fn parse_claim_suffix(suffix: &str) -> Option<(&str, u32, u32)> {
 
 #[cfg(test)]
 mod tests;
+
+/// Signs the acknowledgements a wire `deliver` could not sign: that call ran
+/// under the sender's session, and this node signs only its own records.
+async fn queue_pending_acks<H: AppHost>(
+    host: &H,
+    now: u64,
+    rows: &[(String, PendingAckRow)],
+) -> Reply<(u32, bool)> {
+    let mut queued = 0u32;
+    for (key, pending) in rows.iter().take(MAX_PENDING_ACKS) {
+        let payload = EepAcknowledgementPayload {
+            acknowledges: pending.decline_record_id.clone(),
+            record_type: AcknowledgedType::EepDecline,
+            eep_id: pending.eep_id.clone(),
+            version: pending.version,
+            issuer_did: pending.issuer_did.clone(),
+            holder_did: pending.holder_did.clone(),
+        };
+        let ack_envelope = records::sign_acknowledgement(host, &payload).await?;
+        let idempotency_key =
+            record::content_digest("ack_", &json!({ "acks": [pending.decline_record_id] }))
+                .map_err(|e| Response::internal_error(e.to_string()))?;
+        let request = json!({
+            "method": "obligation.acknowledge",
+            "params": {
+                "acknowledgements": [ack_envelope.clone()],
+                "versions": [],
+            },
+        })
+        .to_string();
+        let ack = AckRow {
+            ack_envelope,
+            send: SendState {
+                idempotency_key: idempotency_key.clone(),
+                state: "pending".to_string(),
+                receiver_mailbox: None,
+                last_read_at_secs: 0,
+                proofs: vec![],
+                final_read: false,
+            },
+        };
+        let out = OutRow {
+            target: pending.issuer_address.clone(),
+            method: "obligation.acknowledge".to_string(),
+            request,
+            retry_until_secs: now.saturating_add(30 * 24 * 60 * 60),
+            deposit_first: true,
+        };
+        let rows = vec![
+            (
+                ack_key(&pending.decline_record_id),
+                store::row_bytes(&ack).map_err(Response::internal_error)?,
+            ),
+            (out_key(&idempotency_key), store::row_bytes(&out).map_err(Response::internal_error)?),
+        ];
+        let _ = store::create_rows(host, HELD, rows).await.map_err(Response::internal_error)?;
+        store::delete_row(host, HELD, key).await.map_err(Response::internal_error)?;
+        queued = queued.saturating_add(1);
+    }
+    Ok((queued, rows.len() > MAX_PENDING_ACKS))
+}

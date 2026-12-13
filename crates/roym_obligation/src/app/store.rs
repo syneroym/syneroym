@@ -125,6 +125,19 @@ pub struct OutRow {
     pub deposit_first: bool,
 }
 
+/// An acknowledgement a wire call could not sign: `deliver` runs under the
+/// sender's session, and this node signs only its own records. The drive
+/// signs it later, under this node's own session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingAckRow {
+    pub decline_record_id: String,
+    pub eep_id: String,
+    pub version: u32,
+    pub issuer_did: String,
+    pub holder_did: String,
+    pub issuer_address: String,
+}
+
 /// Shared queued-send status fields on outbound answer and request rows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SendState {
@@ -294,6 +307,11 @@ pub fn mailbox_of_key(issuer_did: &str) -> String {
 #[must_use]
 pub fn ack_key(record_id: &str) -> String {
     format!("ack:{record_id}")
+}
+
+#[must_use]
+pub fn pending_ack_key(record_id: &str) -> String {
+    format!("pendingack:{record_id}")
 }
 
 #[must_use]
