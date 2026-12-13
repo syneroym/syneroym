@@ -341,3 +341,157 @@ Plan checked: [slice-e4b-implementation-plan.md](slice-e4b-implementation-plan.m
 - **P19.** Fixed. D-E4b-4 now runs 3a (signatures, signer and shape rules with `record::verify_json` and `VerifyOptions::new(now).allowing_expired()`, no anchor reads), then 4 (keyed `ver:` read, or catch-up), then 3b (`verify_with_revocations`), then 5. The functions exist as named (`crates/signed_record/src/verify.rs:46`, `:77`, `:240`). An unknown EEP in part 1 and a missing `restore:latest` in part 2 reach no anchor read. `admit_request` (D-E4b-13) uses the same order. T20 counts `revoked_keys` calls on `TestHost`. On the catch-up path, catch-up can store the issuer's own version before 3b refuses the demand; that is harmless, because catch-up has its own anchor check (rule 4) and the version is the issuer's own record.
 - **P20.** Fixed. One rule for each build: the native shim returns `RpcError::Custom(CALL_RETRY_LATER_RPC_CODE, …)` (`Custom` carries its code to the wire, `crates/rpc/src/lib.rs:87`); WASM dispatch removes the `component returned error: ` prefix and the JSON string quoting (`crates/sandbox_wasm/src/conversions.rs:463`) and takes the code only when it is the retry code. On the mailbox path, the deferred dispatch goes through the same fence (`crates/router/src/route_handler/deferred.rs:77`), and a released `Callee` error still reaches `answer_receipt` as `Failed { code }` (`deferred.rs:116`), so `Handled::NoAck` works: the message comes back after its visibility time (`mailbox_pull/message.rs:38`), and it does not block later messages. T46 covers the router, WASM and mailbox cases. One note for the implementer, not a finding: in `settle`, the release arm must be a guarded `ProxyError::Callee { code, .. } if *code == CALL_RETRY_LATER_RPC_CODE` placed before the `Callee` record arm (`call_dedup.rs:125`), and the code's doc comment should say that a service may answer it only when it made no lasting change.
 - **P21.** Fixed. The drive writes `poll:` before `sent:`, then deletes `pending:`; the crash cases are described and T15 tests the fault after `sent:`. Split and holdings each have one `reqsend:`/`holdingsend:` row per `out:` row, so each `poll:` entry names one `SendState`. The split row count (24) is still far under 200. Import rebuilds all three kinds, and D-E4b-17 lists the new rows.
+
+## Code review round 1 — Claude Opus 5.5 (Claude Code), 2026-12-13
+
+Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b-wire-requests` at `0a8a6694` ([PR #432](https://github.com/syneroym/syneroym/pull/432)), part E4b1 only (steps S1 to S11). The code is by DeepSeek V4.1 Flash and Gemini 4 Hydrogen. Main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktree; `git pull` said "Already up to date". This is the first code review round, so there are no earlier R items to re-check.
+
+**CI.** Green at `0a8a6694`: [run 49092401499](https://github.com/syneroym/syneroym/actions/runs/49092401499) (Lints, Test 1/6 to 6/6, Playwright E2E, CLA). I ran no full suite. Targeted: `cargo nextest list` gives `syneroym-roym-obligation` 95, `syneroym-roym-core` 907, `syneroym-roym-transaction` 357 tests.
+
+**Summary:** 0 blocker, 5 major, 6 minor (R1 to R11). **11 open.**
+
+### What was checked and found correct
+
+- **The issuer's check order (D-E4b-4, P19).** `receive_demand` (`demand/issuer.rs:97`) runs: cheap parse, repeat (`dmd:` and `decline:`), pure-crypto verify of both records with `allowing_expired()` and the signer rule, the keyed `ver:` read through the `eep_id` index, then `verify_with_revocations` for both, the byte compare with the stored version, the stored time from `admit::delivery`, the coded checks in the plan's order, the open-demand check, and one `create`. A forged or mismatched pair and an unknown EEP are junk before any anchor read. The decline cap answers `decline-cap` with no junk count (`limits.rs`, `take_decline_day`). The decline goes to the demand's `reply_to`, never to the caller (OB-32).
+- **Wire refusal (D-E4b-2).** `handle_wire_invoke` (`dual_build.rs`) parses once, marks only methods in `WIRE_REACHABLE`, and returns `Err(body)` for a wire error only. Both `guest.rs` and `native.rs` call it. No Roym service calls a wire method of `obligation` as a sibling, so no local caller changes behaviour. The parity test compares `-32603` and the inner code (`obligation.rs:175`).
+- **Declines (D-E4b-5, P3, P4, P21).** `store_and_queue` writes `pending:` first, then one `create` of `decline:`, `declrec:` and `out:` in `eeps`; a clash deletes the orphan `pending:`. `accept_acknowledgement` branches on `record_type` and reads `declrec:` then `decline:`. The drive writes `poll:` before `sent:` and deletes `pending:` last (`drive.rs:258`); a missing status for a non-final row puts the row back to `pending:`. The holder's `deliver` arm checks `answers`, the signer, `holder_did`, `eep_id` and `version` against its own demand row, and the drive signs the acknowledgement (recorded in the Deviations).
+- **Counters (D-E4b-10).** Day keys are `count:day:…`; the cleanup reads the window from the key; hour keys keep their names.
+- **Router probe (S3, Q7 (a)).** The rehoming logic moved to `router/remote_call.rs` unchanged, and now carries the resolved record's mailbox fact; `record_direct` writes it with `COALESCE`, so `unknown` never overwrites a known value.
+- **Host check (D-E4b-8, P11).** `capabilities_deposit_proofs.rs` verifies the receiver record's signature only (not its expiry), divides the pkarr time by 1,000,000, reads at most two anchors into an in-memory `RevocationSet`, and maps every `DepositProofError`. The native host calls the same `HostState` code, as `revocations` does. `Countersign::from_deposit` returns `None` when the witness key is not good.
+- **Countersigns in verification (P14).** `verify_with_revocations` (`records.rs`) verifies with no countersigns first and reads stored acknowledgements only after a `KeyCompromised` refusal.
+- **The quote that answers a demand (D-E4b-6, P8, P9, P10).** `quote.set` takes exactly one of `enquiry_record_id` and `demand` (`answers-missing` else), reads `demand.get` on the sibling, refuses a holder row, opens `demand.conversation_address` itself, and `resolve_quote_sequence` compares the prior quote with either id. The card arm runs in both directions and checks the quote issuer against the demand's issuer and `counterparty_did` against the demand's holder. A transport fault defers the card with `defer_or_refuse`. Auto-accept still runs only for `Answers::Enquiry`.
+- **Access control.** The six new local methods are not in `WIRE_REACHABLE`; `demand.send`, `.get`, `.list`, `.decline` and `evidence.verify` are routed `MethodAuth::Owner`; `demand.answered` is unrouted. The wire table keeps its five rows.
+- **Both builds.** All service code is in shared crates; the new host function is in both hosts, `TestHost` and the guest bindings, with a parity test (`app_host_native/tests/dual_build_parity/deposit_proofs.rs`) and the demand parity scenario (`roym_web/tests/dual_build_parity/demand.rs:124`).
+- **Sizes and layout.** Every changed Rust file is under 800 lines (largest: `common/roym.rs` 795, `drive.rs` 716, `roym_flow.rs` 703). No `mod.rs`. No planning reference in code comments.
+- **Backlog and living docs.** The rows of plan section 8 are moved or added. `AGENTS.md`, `system-architecture.md`, `developer-guide.md`, `system-requirements-spec.md`, `roym-integrated-experience-spec.md` and `traceability-matrix.md` describe the demand without claiming part 2. The value exchange doc gets only Test cells, as the plan says.
+- **Not in scope.** `b71666cf` (`docs/ideas/`) is the owner's own commit; I did not review it.
+
+### Findings
+
+#### R1 — major — `evidence.verify` skips the signer rule when the binding is another version of the EEP
+
+*Where:* `crates/roym_core/src/eep/evidence.rs:168` (demand), `:195` (split request), `:240` and `:259` (acknowledgement), at `0a8a6694`.
+
+*Problem:* The OB doc's table (OB doc:681) says the signer of a demand, a split request and an acknowledgement is "the holder of the version R names". `check_record` takes any issuer-signed version of the same EEP as the binding. It checks the signer only `if ver.version == payload.version`. With a binding of another version, no signer check runs at all. It also never compares `binding.record_id` with the demand's `eep_record`. For an acknowledgement, the only signer check is `record.issuer == payload.holder_did`, a field the signer writes. The tests use only a binding of the same version (`evidence/tests.rs:177`), so nothing catches this.
+
+*Failure case:* Mallory holds a copy of version 1 of Alice's EEP (for example from an earlier deal). Mallory signs a demand that names version 2, deposits it in Alice's mailbox (Alice's node refuses it later, but the mailbox signs `stored`), and gives a third party the proof with version 1 as the binding. `evidence.verify` answers success: "a mailbox stored a demand for this EEP" for a demand that no holder signed.
+
+*Fix:* For `Demand` and `SplitRequest`, require `binding.record_id == payload.eep_record` (so the binding is the version R names), then always check `record.issuer == ver.holder_did`. For `Acknowledgement`, require `ver.version == payload.version` and `ver.holder_did == record.issuer` (and, for an acknowledgement of a version, `binding.record_id == payload.acknowledges`). Add one case per row to `evidence/tests.rs`: a binding of another version with a non-holder signer is refused. If the owner wants a looser binding, write it in the Deviations with the reason.
+
+*Status:* Open
+
+#### R2 — major — `obligation` is +584,223 bytes, so exit criterion 4 is not met
+
+*Where:* status.md, "E4b part 1 component sizes"; plan section 7.4 and exit criterion 4.
+
+*Problem:* The component grew from 1,032,714 to 1,616,937 bytes (+56.6%). The limit is +154,907 (+15%), and the plan's stop point is +120 KB. The PR records this and leaves it to the owner, but exit criterion 4 says the sizes are "inside their limits" for each PR. A first look at the cause: in the core module of `target/wasm32-wasip2/release/syneroym_roym_obligation.wasm` (extracted with `wasm-tools objdump` and `dd`), `twiggy top` shows one function of 137,249 bytes (8.6% of the module), and the next of 44,316. The build is stripped, so I could not name them. One very large function usually means many async method bodies inlined into one state machine (the `service_methods!` dispatch), not new logic. This is a guess I did not prove.
+
+*Failure case:* E4b1 merges 4.7 times over its size budget, and E4b2 starts from a larger base with the same per-slice rule.
+
+*Fix:* The owner decides before merge: accept a new ceiling and record it in task.md section 1, or shrink first. Before deciding, build `obligation` with symbols (for example `CARGO_PROFILE_RELEASE_STRIP=false`, `debug = 1`) and run `twiggy top` and `twiggy dominators` to name the large functions. If they are the dispatch future, boxing each method's future (as the issue and resolve passes already are) may remove most of the growth. Record the decision and the measured cause in status.md and the Deviations.
+
+*Status:* Open
+
+#### R3 — major — The two-node OB-68 test does not keep the issuer offline past the attempt budget
+
+*Where:* `crates/substrate/tests/roym_eep_demand_e2e.rs:132` to `:164`; plan T36; the OB-68 Test cell ("both cases").
+
+*Problem:* OB-68 is about a demand that the outbox retries *past the attempt budget* until `answer_by_secs`. The test does not shorten the budget (T36 says "shorten the budget in the node config") and does not wait for it to pass. Its first wait checks `evidence.never_through == true`, but a fresh demand already reads that: `demand_evidence` sets it for state `sent` with no proof (`crates/roym_obligation/src/app/demand.rs:470`). So the wait passes on its first read, and the issuer is resumed at once. The "once not back" case is the same trivial read, not a demand that is still `pending` after the budget is spent.
+
+*Failure case:* A change that makes the outbox give up after the attempt budget (`given-up`) for a demand still passes this test, because the issuer returns before the budget ends.
+
+*Fix:* Give the holder a small attempt budget in the node config (or the test harness), keep the issuer stopped until the holder's queued status shows the budget spent (for example the attempt count, or a wall time past the budget), assert the demand is still `pending` with `never_through == true` and no proof, then resume the issuer and assert delivery. Keep the OB-68 Test cell in step with what the test proves.
+
+*Status:* Open
+
+#### R4 — major — The mailbox test never runs OB-70's "demand waiting in the dropped mailbox" path
+
+*Where:* `crates/substrate/tests/roym_eep_demand_mailbox_e2e.rs:158` to `:183`; plan T38; the OB-70 Test cell.
+
+*Problem:* OB-70 says "a demand that was waiting in the dropped mailbox gets an `expired` receipt, is retried directly until `answer_by_secs`, and when it gets through reads 'received by the issuer's node, no proof'", and, once with the issuer kept offline, "stored, never collected". In the test, the first demand is collected and declined before the mailbox is dropped. The direct delivery is a *new* demand sent after the drop, which was never deposited (`stored_proof == false`, line 182). So the evidence `stored_proof && direct_delivered` (the case T5 orders as `ReceivedNoProof`) never happens end to end, and no demand is left in a dropped mailbox with the issuer offline.
+
+*Failure case:* A router change that drops the `expired` retry, or an `obligation` change that loses the kept proof when the call later goes direct, passes this test.
+
+*Fix:* Deposit a second demand while the mailbox is live and the issuer is offline. Redeploy the issuer without its mailbox and keep it offline: assert the holder keeps the proof and the evidence reads `stored_proof == true`, `direct_delivered == false` (the "kept offline" case). Then bring the issuer online and assert `direct_delivered == true` and `stored_proof == true`. If the `expired` receipt cannot be reached in a test, say so in the OB-70 Test cell and add a backlog row.
+
+*Status:* Open
+
+#### R5 — major — The holder records the quote answer before the quote card is stored
+
+*Where:* `crates/roym_transaction/src/app/sync/cards/demand.rs:84` to `:117`; plan section 7.3, row "Ledger row before the effect".
+
+*Problem:* The demand arm calls `obligation.demand.answered` (which writes the holder's `answer` and makes the demand not open) and only then `persist_verified_quote`. The plan says "the demand row's `answer` after the stored record". `store_received_quote` can still refuse a verified card, for example "a newer or equal version of this quote is already held here" (`quote_ops.rs:689`), and a store fault returns an error after the answer was written.
+
+*Failure case:* A dishonest issuer first sends any quote with `quote_id` X, then a signed quote card that answers Bob's demand with the same `quote_id` X and an older `issued_at_secs`. The card verifies, `demand.answered` writes `answer = quote` on Bob's demand, and then `store_received_quote` refuses the card. Bob's demand reads `quoted`, links to a quote his node does not hold, is no longer open, and never shows "no answer" with its evidence level. The issuer has hidden a missed answer.
+
+*Fix:* Persist first, and call `demand.answered` only when `row.verified` is true, then write `price_check` on the quote row. If a fault after the store must be retried, keep a small flag on the quote pointer that a later sync reads. Or keep the order and write it in the Deviations with the reason.
+
+*Status:* Open
+
+#### R6 — minor — A Deviation says the full demand parity is not written, but it is
+
+*Where:* `docs/planning/changes/roym-obligations/change.md:1577`.
+
+*Problem:* The bullet "The demand wire refusal is the only demand parity scenario for now … The full send, issuer handling and coded-decline parity is not written" is false at `0a8a6694`: `both_builds_send_and_handle_the_same_demand` (`crates/roym_web/tests/dual_build_parity/demand.rs:124`) runs `demand.send`, `demand.get`, the issuer's `obligation.demand` and a coded `offering-withdrawn` decline in both builds. status.md says the same ("the full demand parity").
+
+*Failure case:* A reader of the change doc thinks T39 is still owed.
+
+*Fix:* Delete the bullet, or rewrite it to say what the parity test covers.
+
+*Status:* Open
+
+#### R7 — minor — No test shows that a refused demand ends `call-failed` on the holder
+
+*Where:* plan D-E4b-2 ("one router-level test in the three-node file: a demand for an unknown EEP ends `rejected(call_failed)` on the holder"), T3, section 7.3 row 1; the backlog row "A refused wire call reads as `delivered`" moved to "Recently resolved".
+
+*Problem:* T7 (unit) and T8 (parity, `-32603`) prove the service side. Nothing runs the whole path: neither `roym_eep_demand_e2e.rs` nor `roym_eep_demand_mailbox_e2e.rs` asserts `send_state == "call-failed"` or `evidence.call_failed == true`, and the router tests added (`tracked.rs`) cover only the probe's mailbox fact.
+
+*Failure case:* A later change in `dispatch.rs` that turns a guest `Err` back into a result is not caught, and the resolved backlog row is open again unseen.
+
+*Fix:* Add one substrate case: wipe the issuer's `obligation` data (`RoymNode::stop(Some(..))`, then resume) so the EEP is unknown, send a demand, and assert the holder's `demand.get` reads `send_state == "call-failed"` and `evidence.call_failed == true`.
+
+*Status:* Open
+
+#### R8 — minor — Inline paths and a dead line in the new code
+
+*Where:* `crates/roym_obligation/src/app/demand.rs:129` (`syneroym_roym_core::deal::LocalText`); `crates/roym_obligation/src/app/records.rs:72`, `:102`, `:128` (`serde_json::Value::as_str`); `crates/roym_obligation/src/app/evidence.rs:104` (`std::slice::from_ref`); tests: `demand/tests/answered.rs:130`, `wire/tests.rs:260`, `drive/tests.rs:732`, `:743`. Dead code: `crates/roym_obligation/src/app/demand/issuer.rs:241` (`let _ = &pure.ver_v;`) and the unused field `ver_v` (`:65`).
+
+*Problem:* AGENTS.md's import rule (types by `use`, no lines with multiple `::`). This is the most common M08E finding, and the plan's section 0 asks for a grep before each commit. The `let _ = &pure.ver_v;` line only hides an unused field.
+
+*Failure case:* None at run time; the rule exists to keep the code readable.
+
+*Fix:* Import `LocalText`, `Value`, `Rejection`, `DemandInput` and `EepDeclinePayload` by `use`; use `slice::from_ref` with `use std::slice;`. Remove `ver_v` from `PureVerified` and the dead line.
+
+*Status:* Open
+
+#### R9 — minor — Copied helpers and a `too_many_arguments` allow
+
+*Where:* `crates/roym_transaction/src/app/sync/cards/demand.rs:69` to `:75` copies `issuer_given_lines` (`quote_ops/demand.rs:38`); `crates/roym_obligation/src/app/demand/issuer.rs:502` (`version_terms`) and `crates/roym_obligation/src/app/demand.rs:427` (`held_terms`) parse the same EEP terms; `issuer.rs:462` (`offering_title`) and `demand.rs:443` (`offering_title_of`) read the same `title` field; `crates/roym_transaction/src/app/sync/cards.rs:239` has `#[allow(clippy::too_many_arguments)]` on `persist_verified_quote`, while `DemandQuoteCard` already holds the same fields.
+
+*Problem:* AGENTS.md: "Look for an existing helper before writing a new one". Two copies of the issuer-given filter can drift, and then the issuer's and the holder's price checks read different lines.
+
+*Fix:* Call `issuer_given_lines` from the card arm. Keep one EEP-terms parser in `store` or `views` and one title reader. Pass a struct to `persist_verified_quote` (the enquiry arm can build the same one) and drop the allow.
+
+*Status:* Open
+
+#### R10 — minor — `demand.list` reads every row of `eeps` and of `held`
+
+*Where:* `crates/roym_obligation/src/app/demand/issuer.rs:310` (`paging::filter_map(host, EEPS, None, …)`), `crates/roym_obligation/src/app/demand.rs:234` (the same on `held`); then one `catalog.intent.get` per offering and one `decline:` read per row.
+
+*Problem:* `eeps` holds every version, claim, acknowledgement, demand, decline and outbox row of the issuer (the point of P5), and nothing deletes them until E4c. The wallet calls `demand.list` each time it opens. The plan avoids full scans on the drive; this read is not bounded either.
+
+*Failure case:* An issuer with a few thousand EEP rows waits on a full `eeps` read each time the wallet opens, to list a handful of demands.
+
+*Fix:* Give the demand rows an indexed field that the list can filter on (for example `kind: "demand"` in `IssuerDemandRow` and `HolderDemandRow`, added to the collection's indexes), or keep them in their own collection. Otherwise write the cost in the Deviations and a backlog row for E4c.
+
+*Status:* Open
+
+#### R11 — minor — status.md test counts do not match the tip
+
+*Where:* `docs/planning/milestones/M08E-eeps/status.md`, E4b row.
+
+*Problem:* The row says `syneroym-roym-obligation` 94 and `syneroym-roym-transaction` 355. `cargo nextest list` at `0a8a6694` gives 95 and 357; `b11e8113` split tests after the counts were taken. The row also names no CI run.
+
+*Fix:* Record the counts from the tip and the green CI run ([49092401499](https://github.com/syneroym/syneroym/actions/runs/49092401499)) when the fixes land.
+
+*Status:* Open
