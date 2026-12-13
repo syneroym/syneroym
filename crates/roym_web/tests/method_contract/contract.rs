@@ -94,7 +94,6 @@ fn every_obligation_method_has_typed_input_and_output() {
             "obligation.holdings",
             "obligation.deliver",
             "demand.answered",
-            "evidence.verify",
         ],
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../roym_obligation/src"),
     );

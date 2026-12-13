@@ -43,6 +43,8 @@ mod commitment_failure;
 mod conversation;
 #[path = "dual_build_parity/deal.rs"]
 mod deal;
+#[path = "dual_build_parity/demand.rs"]
+mod demand;
 #[path = "dual_build_parity/directory.rs"]
 mod directory;
 #[path = "dual_build_parity/directory_compat.rs"]
