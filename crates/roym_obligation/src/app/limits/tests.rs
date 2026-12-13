@@ -102,3 +102,41 @@ async fn sends_to_one_target_are_capped_at_thirty_an_hour() {
     // Another target has its own pace.
     assert!(limits::take_send(&host, "did:key:zOther", now).await.unwrap());
 }
+
+#[tokio::test]
+async fn day_counters_survive_an_hour_and_go_after_a_day() {
+    let host = host();
+    // Pick a time near the start of a UTC day so +1h stays in the same day.
+    let day_start = (clock::now_secs() / limits::DAY_BUCKET_SECS) * limits::DAY_BUCKET_SECS + 60;
+    for _ in 0..5 {
+        assert!(
+            limits::bump(&host, "day:decline:eep_1:1", day_start, 5, limits::Window::Day)
+                .await
+                .is_ok()
+        );
+    }
+    let refused = limits::bump(&host, "day:decline:eep_1:1", day_start, 5, limits::Window::Day)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.error.unwrap().message, "rate-limited");
+    // A second version on the same EEP has its own daily allowance.
+    assert!(
+        limits::bump(&host, "day:decline:eep_1:2", day_start, 5, limits::Window::Day).await.is_ok()
+    );
+
+    assert!(limits::take_junk(&host, day_start).await.is_ok());
+
+    // After one hour, the hour counter goes while the day counters stay.
+    let deleted_hour =
+        limits::delete_old_counters(&host, day_start + BUCKET_SECS, 100).await.unwrap();
+    assert_eq!(deleted_hour, 1);
+    assert!(
+        host.stored_rows(COUNTERS).into_iter().any(|(id, _)| id.starts_with("count:day:decline:"))
+    );
+
+    // After a full day, the day counters are removed too.
+    let deleted_day =
+        limits::delete_old_counters(&host, day_start + limits::DAY_BUCKET_SECS, 100).await.unwrap();
+    assert_eq!(deleted_day, 2);
+    assert!(host.stored_rows(COUNTERS).is_empty());
+}

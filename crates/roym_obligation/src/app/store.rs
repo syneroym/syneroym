@@ -14,6 +14,7 @@ use syneroym_roym_core::method::obligation::ReleaseWhy;
 pub const EEPS: &str = "eeps";
 pub const HELD: &str = "held";
 pub const OPEN_CLAIMS: &str = "open_claims";
+pub const OUTBOX: &str = "outbox";
 pub const SETTINGS: &str = "settings";
 pub const COUNTERS: &str = "counters";
 
@@ -103,6 +104,33 @@ pub struct OutRow {
     pub request: String,
     pub retry_until_secs: u64,
     pub deposit_first: bool,
+}
+
+/// Shared queued-send status fields on outbound answer and request rows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SendState {
+    pub idempotency_key: String,
+    pub state: String,
+    #[serde(default)]
+    pub last_read_at_secs: u64,
+    #[serde(default)]
+    pub proofs: Vec<String>,
+    #[serde(default)]
+    pub final_read: bool,
+}
+
+/// Index entry in `outbox` for an unsent `out:` row in `eeps`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingOutboxRow {
+    pub collection: String,
+    pub answer_row_id: String,
+    pub created_at_secs: u64,
+}
+
+/// Index entry in `outbox` for a sent issuer row awaiting final status.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PollOutboxRow {
+    pub answer_row_id: String,
 }
 
 /// One limit counter, for one key and one time bucket.
@@ -213,6 +241,16 @@ pub fn out_key(idempotency_key: &str) -> String {
 }
 
 #[must_use]
+pub fn pending_outbox_key(idempotency_key: &str) -> String {
+    format!("pending:{idempotency_key}")
+}
+
+#[must_use]
+pub fn poll_outbox_key(idempotency_key: &str) -> String {
+    format!("poll:{idempotency_key}")
+}
+
+#[must_use]
 pub fn claim_key(eep_id: &str, version: u32, round: u32) -> String {
     format!("claim:{eep_id}:{version}:{round}")
 }
@@ -277,6 +315,10 @@ pub(crate) async fn ensure_counters<H: AppHost>(host: &H) -> Result<(), String> 
 
 pub(crate) async fn ensure_open_claims<H: AppHost>(host: &H) -> Result<(), String> {
     ensure(host, OPEN_CLAIMS, &[]).await
+}
+
+pub(crate) async fn ensure_outbox<H: AppHost>(host: &H) -> Result<(), String> {
+    ensure(host, OUTBOX, &[]).await
 }
 
 pub(crate) async fn delete_row<H: AppHost>(

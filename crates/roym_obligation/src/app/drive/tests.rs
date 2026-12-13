@@ -13,8 +13,9 @@ use crate::app::{
     drive,
     store::{
         AckRow, COUNTERS, ClaimRow, ConfirmedRow, CounterRow, EEPS, FreeRow, FreeWhy, HELD,
-        HeldRow, MailboxOfRow, OPEN_CLAIMS, OpenClaimRow, OutRow, claim_key, confirmed_key,
-        free_key, sent_key,
+        HeldRow, MailboxOfRow, OPEN_CLAIMS, OUTBOX, OpenClaimRow, OutRow, PendingOutboxRow,
+        SendState, SentRow, claim_key, confirmed_key, free_key, out_key, pending_outbox_key,
+        poll_outbox_key, sent_key,
     },
     tests::stored_rows_of,
 };
@@ -512,6 +513,180 @@ async fn drive_uses_claim_row_expiry_and_keeps_fresh_orphan_pointers() {
         stored_rows_of(&host, OPEN_CLAIMS),
         vec![claim_key("eep_5", 1, 1), claim_key("eep_7", 1, 1)]
     );
+}
+
+#[tokio::test]
+async fn outbox_index_tracks_issuer_sends_and_keeps_fresh_orphans() {
+    let host = TestHost::default();
+    let base = now();
+    host.set_now(base);
+
+    // 1. Fresh orphan `pending:` stays before 1 day, and an expired orphan
+    // (`created_at_secs` 1 day old) leaves on the first drive.
+    put(
+        &host,
+        OUTBOX,
+        &pending_outbox_key("orphan_fresh"),
+        &PendingOutboxRow {
+            collection: EEPS.to_string(),
+            answer_row_id: "decline:rec_orphan_1".to_string(),
+            created_at_secs: base,
+        },
+    );
+    put(
+        &host,
+        OUTBOX,
+        &pending_outbox_key("orphan_old"),
+        &PendingOutboxRow {
+            collection: EEPS.to_string(),
+            answer_row_id: "decline:rec_orphan_2".to_string(),
+            created_at_secs: base - drive::OUTBOX_ORPHAN_TTL_SECS,
+        },
+    );
+
+    // 2. Real pending row writes `poll:` and `sent:`, and deletes `pending:`.
+    let key = "rec_d1:decline";
+    let answer_id = "decline:rec_d1".to_string();
+    put(
+        &host,
+        EEPS,
+        &answer_id,
+        &serde_json::json!({
+            "envelope": "{}",
+            "coded": false,
+            "answer_by_secs": base + 3_600,
+            "idempotency_key": key,
+            "state": "sent",
+            "last_read_at_secs": 0,
+            "proofs": [],
+            "final_read": false,
+        }),
+    );
+    put(
+        &host,
+        EEPS,
+        &out_key(key),
+        &OutRow {
+            target: "did:key:zHolder".to_string(),
+            method: "obligation.deliver".to_string(),
+            request: "{}".to_string(),
+            retry_until_secs: base + 86_400,
+            deposit_first: true,
+        },
+    );
+    put(
+        &host,
+        OUTBOX,
+        &pending_outbox_key(key),
+        &PendingOutboxRow {
+            collection: EEPS.to_string(),
+            answer_row_id: answer_id.clone(),
+            created_at_secs: base,
+        },
+    );
+
+    drive::drive(&host, NoParams {}).await.unwrap();
+    assert_eq!(host.tracked_calls().len(), 1);
+    assert!(stored_rows_of(&host, OUTBOX).contains(&pending_outbox_key("orphan_fresh")));
+    assert!(!stored_rows_of(&host, OUTBOX).contains(&pending_outbox_key("orphan_old")));
+    assert!(!stored_rows_of(&host, OUTBOX).contains(&pending_outbox_key(key)));
+    assert!(stored_rows_of(&host, OUTBOX).contains(&poll_outbox_key(key)));
+    assert!(stored_rows_of(&host, EEPS).contains(&sent_key(key)));
+
+    // 3. Poll copies proofs without writing `mailbox_of:` in `held`, then
+    // deletes `poll:` after the extra read once final.
+    host.set_queued_status(
+        key,
+        Some(CallStatus {
+            state: QueuedState::Delivered,
+            receiver_mailbox: ReceiverMailbox::NoMailbox,
+            deposit_proofs: vec!["proof-issuer".to_string()],
+        }),
+    );
+    drive::drive(&host, NoParams {}).await.unwrap();
+    let updated: SendState = row_in(&host, EEPS, &answer_id);
+    assert_eq!(updated.state, "delivered");
+    assert_eq!(updated.proofs, vec!["proof-issuer"]);
+    assert!(!updated.final_read);
+    assert!(stored_rows_of(&host, HELD).is_empty());
+
+    drive::drive(&host, NoParams {}).await.unwrap();
+    let finalized: SendState = row_in(&host, EEPS, &answer_id);
+    assert!(finalized.final_read);
+    assert!(!stored_rows_of(&host, OUTBOX).contains(&poll_outbox_key(key)));
+    assert!(stored_rows_of(&host, OUTBOX).contains(&pending_outbox_key("orphan_fresh")));
+}
+
+#[tokio::test]
+async fn outbox_writes_poll_before_sent_and_recovers_after_crash_post_sent() {
+    let host = TestHost::default();
+    let base = now();
+    host.set_now(base);
+    let key = "rec_d_crash:decline";
+    let answer_id = "decline:rec_d_crash".to_string();
+    put(
+        &host,
+        EEPS,
+        &answer_id,
+        &serde_json::json!({
+            "envelope": "{}",
+            "coded": true,
+            "answer_by_secs": base + 3_600,
+            "idempotency_key": key,
+            "state": "sent",
+            "last_read_at_secs": 0,
+            "proofs": [],
+            "final_read": false,
+        }),
+    );
+    put(
+        &host,
+        EEPS,
+        &out_key(key),
+        &OutRow {
+            target: "did:key:zHolder".to_string(),
+            method: "obligation.deliver".to_string(),
+            request: "{}".to_string(),
+            retry_until_secs: base + 86_400,
+            deposit_first: true,
+        },
+    );
+    put(
+        &host,
+        OUTBOX,
+        &pending_outbox_key(key),
+        &PendingOutboxRow {
+            collection: EEPS.to_string(),
+            answer_row_id: answer_id,
+            created_at_secs: base,
+        },
+    );
+
+    // Fault right on `sent:` after `poll:` was already written.
+    host.fail_write(EEPS, "sent:");
+    assert!(drive::drive(&host, NoParams {}).await.is_err());
+    assert!(stored_rows_of(&host, OUTBOX).contains(&poll_outbox_key(key)));
+    assert!(stored_rows_of(&host, OUTBOX).contains(&pending_outbox_key(key)));
+    assert!(!stored_rows_of(&host, EEPS).contains(&sent_key(key)));
+
+    // Simulate the case where `sent:` succeeded before a crash that left
+    // `pending:` in place: next drive cleans `pending:` without re-enqueuing,
+    // and keeps polling the router status.
+    let sent_calls_before = host.tracked_calls().len();
+    host.restart();
+    put(&host, EEPS, &sent_key(key), &SentRow { sent_at_secs: base });
+    host.set_queued_status(
+        key,
+        Some(CallStatus {
+            state: QueuedState::Pending,
+            receiver_mailbox: ReceiverMailbox::Unknown,
+            deposit_proofs: vec![],
+        }),
+    );
+    drive::drive(&host, NoParams {}).await.unwrap();
+    assert_eq!(host.tracked_calls().len(), sent_calls_before);
+    assert!(stored_rows_of(&host, OUTBOX).contains(&poll_outbox_key(key)));
+    assert!(!stored_rows_of(&host, OUTBOX).contains(&pending_outbox_key(key)));
 }
 
 fn row_in<T: serde::de::DeserializeOwned>(host: &TestHost, collection: &str, id: &str) -> T {

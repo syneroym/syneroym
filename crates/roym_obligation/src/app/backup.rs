@@ -19,8 +19,10 @@ use syneroym_roym_core::{
 use super::{
     SCHEMA_VERSION,
     store::{
-        ClaimRow, EEPS, HELD, OPEN_CLAIMS, OpenClaimRow, RestoreRow, SALT_ID, SETTINGS,
-        ensure_eeps, ensure_held, ensure_open_claims, ensure_settings, restore_key, row_bytes,
+        ClaimRow, EEPS, HELD, OPEN_CLAIMS, OUTBOX, OpenClaimRow, PendingOutboxRow, PollOutboxRow,
+        RestoreRow, SALT_ID, SETTINGS, SendState, ensure_eeps, ensure_held, ensure_open_claims,
+        ensure_outbox, ensure_settings, pending_outbox_key, poll_outbox_key, restore_key,
+        row_bytes,
     },
 };
 
@@ -99,6 +101,7 @@ pub(crate) async fn import<H: AppHost>(
     ensure_eeps(host).await.map_err(Response::internal_error)?;
     ensure_held(host).await.map_err(Response::internal_error)?;
     ensure_open_claims(host).await.map_err(Response::internal_error)?;
+    ensure_outbox(host).await.map_err(Response::internal_error)?;
     ensure_settings(host).await.map_err(Response::internal_error)?;
 
     let mut imported = BTreeMap::new();
@@ -118,6 +121,7 @@ pub(crate) async fn import<H: AppHost>(
 
     if let Some(eeps_records) = bundle.sections.get(SECTION_EEPS) {
         rebuild_open_claims(host, eeps_records).await?;
+        rebuild_outbox(host, eeps_records, now).await?;
     }
 
     record_restore(host, meta.export_started_at_secs, now).await?;
@@ -149,6 +153,59 @@ async fn rebuild_open_claims<H: AppHost>(host: &H, records: &[Value]) -> Reply<(
     }
     for chunk in writes.chunks(100) {
         AppDataLayer::batch_mutate(host, OPEN_CLAIMS.to_string(), chunk.to_vec())
+            .await
+            .map_err(|e| Response::internal_error(e.to_string()))?;
+    }
+    Ok(())
+}
+
+async fn rebuild_outbox<H: AppHost>(host: &H, records: &[Value], now: u64) -> Reply<()> {
+    let mut sent_keys = HashSet::new();
+    let mut out_keys = Vec::new();
+    let mut send_rows = Vec::new();
+    let mut key_to_answer_id = BTreeMap::new();
+
+    for record in records {
+        let Some(id) = record.get("id").and_then(Value::as_str) else { continue };
+        if let Some(key) = id.strip_prefix("sent:") {
+            sent_keys.insert(key.to_string());
+        } else if let Some(key) = id.strip_prefix("out:") {
+            out_keys.push(key.to_string());
+        } else if (id.starts_with("decline:")
+            || id.starts_with("reqsend:")
+            || id.starts_with("holdingsend:"))
+            && let Some(payload) = record.get("payload")
+            && let Ok(send) = serde_json::from_value::<SendState>(payload.clone())
+        {
+            key_to_answer_id.insert(send.idempotency_key.clone(), id.to_string());
+            send_rows.push((id.to_string(), send));
+        }
+    }
+
+    let mut writes = Vec::new();
+    for key in out_keys {
+        if sent_keys.contains(&key) {
+            continue;
+        }
+        let Some(answer_row_id) = key_to_answer_id.get(&key).cloned() else { continue };
+        let pending =
+            PendingOutboxRow { collection: EEPS.to_string(), answer_row_id, created_at_secs: now };
+        let payload = row_bytes(&pending).map_err(Response::internal_error)?;
+        writes.push(Mutation::Put(RecordWriteValue { id: pending_outbox_key(&key), payload }));
+    }
+    for (answer_row_id, send) in send_rows {
+        if !send.final_read && sent_keys.contains(&send.idempotency_key) {
+            let poll = PollOutboxRow { answer_row_id };
+            let payload = row_bytes(&poll).map_err(Response::internal_error)?;
+            writes.push(Mutation::Put(RecordWriteValue {
+                id: poll_outbox_key(&send.idempotency_key),
+                payload,
+            }));
+        }
+    }
+
+    for chunk in writes.chunks(100) {
+        AppDataLayer::batch_mutate(host, OUTBOX.to_string(), chunk.to_vec())
             .await
             .map_err(|e| Response::internal_error(e.to_string()))?;
     }

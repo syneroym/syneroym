@@ -16,7 +16,10 @@ use syneroym_roym_core::{
 use crate::app::{
     backup::{self, SECTION_EEPS, SECTION_HELD, SECTION_META, SECTION_SETTINGS},
     claim, issue,
-    store::{EEPS, OPEN_CLAIMS, RestoreRow, claim_key, restore_key},
+    store::{
+        EEPS, OPEN_CLAIMS, OUTBOX, OutRow, PollOutboxRow, RestoreRow, SentRow, claim_key, out_key,
+        pending_outbox_key, poll_outbox_key, restore_key, sent_key,
+    },
     tests::{claim_input_for, error_code, holder_did, issue_input, issue_to, person, stored_ids},
 };
 
@@ -176,4 +179,97 @@ async fn import_rebuilds_open_claims_for_unconfirmed_claims_only() {
 
     backup::import(&alice.host, ImportInput { bundle }).await.unwrap();
     assert_eq!(stored_ids(&alice.host, OPEN_CLAIMS), vec![claim_key(&c1.eep_id, 1, 1)]);
+}
+
+#[tokio::test]
+async fn import_rebuilds_outbox_pending_and_poll_from_eeps() {
+    let alice = person();
+    let bob = holder_did();
+    let now = clock::now_secs();
+    issue_to(&alice, &bob).await;
+
+    // 1. An unsent decline row must rebuild `pending:<key>`.
+    let k_unsent = "rec_d1:decline";
+    alice.host.set_storage_row(
+        EEPS,
+        "decline:rec_d1",
+        &serde_json::json!({
+            "envelope": "{}",
+            "coded": true,
+            "answer_by_secs": now + 3_600,
+            "idempotency_key": k_unsent,
+            "state": "sent",
+            "last_read_at_secs": 0,
+            "proofs": [],
+            "final_read": false,
+        }),
+    );
+    alice.host.set_storage_row(
+        EEPS,
+        &out_key(k_unsent),
+        &OutRow {
+            target: bob.clone(),
+            method: "obligation.deliver".to_string(),
+            request: "{}".to_string(),
+            retry_until_secs: now + 86_400,
+            deposit_first: true,
+        },
+    );
+
+    // 2. A sent decline row not yet final-read must rebuild `poll:<key>`.
+    let k_poll = "rec_d2:decline";
+    alice.host.set_storage_row(
+        EEPS,
+        "decline:rec_d2",
+        &serde_json::json!({
+            "envelope": "{}",
+            "coded": false,
+            "answer_by_secs": now + 3_600,
+            "idempotency_key": k_poll,
+            "state": "deposited",
+            "last_read_at_secs": now,
+            "proofs": [],
+            "final_read": false,
+        }),
+    );
+    alice.host.set_storage_row(EEPS, &sent_key(k_poll), &SentRow { sent_at_secs: now });
+
+    // 3. A sent decline row whose final read already happened needs neither.
+    let k_done = "rec_d3:decline";
+    alice.host.set_storage_row(
+        EEPS,
+        "decline:rec_d3",
+        &serde_json::json!({
+            "envelope": "{}",
+            "coded": false,
+            "answer_by_secs": now + 3_600,
+            "idempotency_key": k_done,
+            "state": "delivered",
+            "last_read_at_secs": now,
+            "proofs": ["proof"],
+            "final_read": true,
+        }),
+    );
+    alice.host.set_storage_row(EEPS, &sent_key(k_done), &SentRow { sent_at_secs: now });
+
+    let bundle = backup::export(&alice.host, NoParams {}).await.unwrap();
+    for col in [EEPS, OUTBOX] {
+        for (id, _) in alice.host.stored_rows(col) {
+            alice.host.remove_storage_row(col, &id);
+        }
+    }
+    assert!(stored_ids(&alice.host, OUTBOX).is_empty());
+
+    backup::import(&alice.host, ImportInput { bundle }).await.unwrap();
+    let ids = stored_ids(&alice.host, OUTBOX);
+    assert_eq!(ids, vec![pending_outbox_key(k_unsent), poll_outbox_key(k_poll)]);
+
+    let poll_row: PollOutboxRow = alice
+        .host
+        .stored_rows(OUTBOX)
+        .into_iter()
+        .find(|(id, _)| id == &poll_outbox_key(k_poll))
+        .map(|(_, p)| serde_json::from_slice(&p).unwrap())
+        .unwrap();
+    assert_eq!(poll_row.answer_row_id, "decline:rec_d2");
 }
