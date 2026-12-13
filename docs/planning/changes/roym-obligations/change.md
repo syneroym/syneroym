@@ -1567,6 +1567,14 @@ Different from the design (E4a):
 - **A plain holder has no pass that retries a faulted `receive`.** The resolve pass targets the issuer and the holder-writer, as the plan says. A `receive` fault on a holder that is not the writer leaves the card as evidence and a later sync files it again only if the card is new. A backlog row names it.
 - **`obligation` keeps an `open_claims` index collection outside `eeps`.** `obligation.claim` writes an entry per unconfirmed claim round before creating the `eeps` fence; `claim-confirm`, `claim-release` and `obligation.drive` delete it (reading expiry from `ClaimRow`, and dropping orphan index entries only when overdue), and `obligation.import` rebuilds it from `eeps`. This avoids scanning all of `eeps` on every drive run while keeping all fence writes atomic in `eeps`.
 
+Different from the plan (E4b), part 1:
+
+- **The holder signs a decline's acknowledgement in `obligation.drive`, not in `obligation.deliver`.** `deliver` runs under the sender's session, and a record signer refuses a delegation certificate whose master differs from the calling session's subject. `deliver` stores a `pendingack:` row in `held`; the drive signs the `eep-acknowledgement`, queues it through the `outbox`, and deletes the pending row. A repeat `deliver` is still a no-op, because the pending row's key is the decline record id.
+- **`eep::evidence::check_record` takes the record's envelope text as well as the verified record.** The record-level check compares the sealed call's string byte for byte with the record that arrived, and `VerifiedRecord` does not keep its own text.
+- **`demand.get` answers the current revocation of the demand and of a saved decline.** The output adds `revocation` and `revocation_reason`; the decline's reason comes from the same verification that builds `Countersign::from_verified`. The plan named only `answer.revocation`.
+- **`records::verify_with_revocations` reads stored acknowledgements only after a `compromised` refusal.** A version, decline or acknowledgement whose signer key was revoked as compromised is verified again with the holder's `ack:` row or the issuer's `ackin:` rows, and each acknowledgement must itself verify with a `good` key. This is the OB-28 and OB-49 rule in one place.
+- **The demand wire refusal is the only demand parity scenario for now.** `dual_build_parity/obligation.rs` compares the `-32603` refusal and its inner `eep-invalid` for a junk demand. The full send, issuer handling and coded-decline parity is not written.
+
 ## Close-out
 
 Before merge, update the living docs so they describe the result, then set `status: done` and fill in `living-docs-touched` and `demo`. Expected changes:
