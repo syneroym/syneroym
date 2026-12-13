@@ -5,7 +5,7 @@ use syneroym_roym_core::{
     intent::IntentKind,
     method::{
         NoParams,
-        obligation::{DemandAnsweredInput, DemandGetInput, DemandSendInput},
+        obligation::{DemandAnsweredInput, DemandGetInput, DemandInput, DemandSendInput},
     },
     record::Envelope,
 };
@@ -127,10 +127,7 @@ async fn issuer_demand_answered_marks_quoted_and_refuses_an_unknown_demand() {
         demand::get(&bob.host, DemandGetInput { record_id: sent.record_id.clone() }).await.unwrap();
     crate::app::wire::demand(
         &alice.host,
-        syneroym_roym_core::method::obligation::DemandInput {
-            demand: view.demand_envelope,
-            version: card_v1,
-        },
+        DemandInput { demand: view.demand_envelope, version: card_v1 },
     )
     .await
     .unwrap();

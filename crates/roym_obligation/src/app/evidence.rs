@@ -1,6 +1,8 @@
 //! `evidence.verify`: a third party checks one kept deposit proof against the
 //! record and the request it belongs to.
 
+use std::slice;
+
 use syneroym_app_host::{
     AppHost,
     types::deposit_proofs::{FinalOutcome, KeyStatus},
@@ -101,7 +103,7 @@ async fn verify_record<H: AppHost>(
     );
     let mut opts = VerifyOptions::new(now).allowing_expired().with_revocations(&set);
     if let Some(counter) = countersign.as_ref() {
-        opts = opts.with_countersigns(std::slice::from_ref(counter));
+        opts = opts.with_countersigns(slice::from_ref(counter));
     }
     record::verify_json(text, &opts).map_err(|e| {
         if matches!(e, record::VerifyError::KeyCompromised { .. }) {

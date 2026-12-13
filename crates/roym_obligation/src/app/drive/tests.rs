@@ -1,6 +1,6 @@
 //! `obligation.drive`: the outbox, the status reads and the cleanup.
 
-use syneroym_app_host::types::queued::{CallStatus, QueuedState, ReceiverMailbox};
+use syneroym_app_host::types::queued::{CallStatus, QueuedState, ReceiverMailbox, Rejection};
 use syneroym_roym_core::{
     clock,
     eep::CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS,
@@ -702,6 +702,7 @@ async fn polling_a_demand_maps_call_failed_and_undeliverable_and_copies_mailbox(
             HELD,
             &demand_key(id),
             &HolderDemandRow {
+                kind: "demand".to_string(),
                 envelope: "{}".to_string(),
                 eep_id: "eep_x".to_string(),
                 version: 1,
@@ -729,7 +730,7 @@ async fn polling_a_demand_maps_call_failed_and_undeliverable_and_copies_mailbox(
     host.set_queued_status(
         "rec_cf",
         Some(CallStatus {
-            state: QueuedState::Rejected(syneroym_app_host::types::queued::Rejection {
+            state: QueuedState::Rejected(Rejection {
                 code: "call_failed".to_string(),
                 signed: false,
             }),
@@ -740,7 +741,7 @@ async fn polling_a_demand_maps_call_failed_and_undeliverable_and_copies_mailbox(
     host.set_queued_status(
         "rec_signed_rej",
         Some(CallStatus {
-            state: QueuedState::Rejected(syneroym_app_host::types::queued::Rejection {
+            state: QueuedState::Rejected(Rejection {
                 code: "not_eligible".to_string(),
                 signed: true,
             }),

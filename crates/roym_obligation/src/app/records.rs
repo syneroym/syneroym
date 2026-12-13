@@ -69,7 +69,7 @@ pub(crate) fn masters_of(text: &str) -> Vec<String> {
     };
     let mut masters = vec![env.issuer.clone()];
     for field in ["issuer_did", "holder_did"] {
-        if let Some(did) = env.payload.get(field).and_then(serde_json::Value::as_str) {
+        if let Some(did) = env.payload.get(field).and_then(Value::as_str) {
             masters.push(did.to_string());
         }
     }
@@ -99,7 +99,7 @@ async fn stored_countersigns<H: AppHost>(
     let Ok(record_id) = env.record_id() else {
         return Vec::new();
     };
-    let eep_id = env.payload.get("eep_id").and_then(serde_json::Value::as_str);
+    let eep_id = env.payload.get("eep_id").and_then(Value::as_str);
     let mut out = Vec::new();
     if let Ok(Some(row)) = store::get_row::<H, AckRow>(host, HELD, &ack_key(&record_id)).await {
         push_ack_counter(&row.ack_envelope, &record_id, now, set, &mut out).await;
@@ -125,7 +125,7 @@ async fn stored_countersigns<H: AppHost>(
 
 fn acknowledges(ack_envelope: &str, record_id: &str) -> bool {
     record::Envelope::from_json(ack_envelope).ok().is_some_and(|env| {
-        env.payload.get("acknowledges").and_then(serde_json::Value::as_str) == Some(record_id)
+        env.payload.get("acknowledges").and_then(Value::as_str) == Some(record_id)
     })
 }
 
@@ -298,7 +298,7 @@ pub(crate) async fn sign_draft<H: AppHost>(
     principal: Principal,
     record_type: &str,
     subject: &str,
-    payload: serde_json::Value,
+    payload: Value,
     expires_at_secs: Option<u64>,
 ) -> Result<String, Response> {
     let version = match record_type {

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use serde_json::{Value, json};
+use serde_json::json;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     admit, clock,
@@ -37,7 +37,7 @@ use super::{
     },
     decline,
 };
-use crate::app::refused;
+use crate::app::{refused, views};
 
 struct ParsedDemand {
     demand_record_id: String,
@@ -62,7 +62,6 @@ fn peek_demand(input: &DemandInput) -> Option<ParsedDemand> {
 struct PureVerified {
     demand_v: record::VerifiedRecord,
     demand_payload: EepDemandPayload,
-    ver_v: record::VerifiedRecord,
     ver_payload: EepPayload,
 }
 
@@ -88,7 +87,7 @@ fn verify_pure(input: &DemandInput, me: &str, now: u64) -> Result<PureVerified, 
     if demand_v.issuer != ver_payload.holder_did {
         return Err("not-holder");
     }
-    Ok(PureVerified { demand_v, demand_payload, ver_v, ver_payload })
+    Ok(PureVerified { demand_v, demand_payload, ver_payload })
 }
 
 /// `obligation.demand`: receives a holder's demand on the issuer's node in the
@@ -217,6 +216,7 @@ async fn store_received_demand<H: AppHost>(
     via_mailbox: Option<String>,
 ) -> Reply<()> {
     let dmd = IssuerDemandRow {
+        kind: "demand".to_string(),
         envelope: input.demand,
         version_envelope: input.version,
         eep_id: pure.demand_payload.eep_id,
@@ -238,7 +238,6 @@ async fn store_received_demand<H: AppHost>(
         store::create_rows(host, EEPS, vec![(issuer_demand_key(&pure.demand_v.record_id), bytes)])
             .await
             .map_err(Response::internal_error)?;
-    let _ = &pure.ver_v;
     Ok(())
 }
 
@@ -307,7 +306,8 @@ pub(crate) async fn issuer_list_items<H: AppHost>(
     now: u64,
 ) -> Reply<Vec<IssuerDemandItem>> {
     store::ensure_eeps(host).await.map_err(Response::internal_error)?;
-    let rows: Vec<(String, IssuerDemandRow)> = paging::filter_map(host, EEPS, None, |row| {
+    let filter = Some(json!({ "kind": "demand" }).to_string());
+    let rows: Vec<(String, IssuerDemandRow)> = paging::filter_map(host, EEPS, filter, |row| {
         let record_id = row.id.strip_prefix("dmd:")?.to_string();
         let parsed = serde_json::from_slice::<IssuerDemandRow>(&row.payload).ok()?;
         Some((record_id, parsed))
@@ -466,10 +466,7 @@ async fn offering_title<H: AppHost>(host: &H, intent_id: &str) -> String {
     let Ok(Some(found)) = found else {
         return intent_id.to_string();
     };
-    Envelope::from_json(&found.envelope)
-        .ok()
-        .and_then(|env| env.payload.get("title").and_then(Value::as_str).map(str::to_string))
-        .unwrap_or_else(|| intent_id.to_string())
+    views::title_of(&found.envelope, intent_id)
 }
 
 pub(crate) async fn mark_quoted<H: AppHost>(
@@ -500,11 +497,7 @@ pub(crate) async fn mark_quoted<H: AppHost>(
 }
 
 fn version_terms(envelope: &str) -> (String, i64, String) {
-    let Ok(env) = Envelope::from_json(envelope) else {
-        return (String::new(), 0, String::new());
-    };
-    let Ok(payload) = serde_json::from_value::<EepPayload>(env.payload) else {
-        return (String::new(), 0, String::new());
-    };
-    (payload.currency, payload.face_value_minor, payload.issuer_did)
+    store::eep_terms(envelope)
+        .map(|terms| (terms.currency, terms.face_value_minor, terms.issuer_did))
+        .unwrap_or_else(|| (String::new(), 0, String::new()))
 }

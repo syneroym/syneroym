@@ -9,7 +9,11 @@ use syneroym_app_host::{
     AppDataLayer, AppHost,
     types::data_layer::{CollectionSchema, IndexDefinition, IndexType, RecordWriteValue},
 };
-use syneroym_roym_core::{eep::requests::PriceCheck, method::obligation::ReleaseWhy};
+use syneroym_roym_core::{
+    eep::{EepPayload, requests::PriceCheck},
+    method::obligation::ReleaseWhy,
+    record::Envelope,
+};
 
 pub const EEPS: &str = "eeps";
 pub const HELD: &str = "held";
@@ -90,6 +94,10 @@ pub struct AckRow {
 /// One demand this node signed and queued against an offering, holder side.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HolderDemandRow {
+    /// `demand`: the indexed field the list filters on, so it never scans
+    /// every row of `held`.
+    #[serde(default = "demand_kind")]
+    pub kind: String,
     pub envelope: String,
     pub eep_id: String,
     pub version: u32,
@@ -182,6 +190,10 @@ pub struct SaltRow {
 /// One demand received on the issuer's side.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IssuerDemandRow {
+    /// `demand`: the indexed field the list filters on, so it never scans
+    /// every row of `eeps`.
+    #[serde(default = "demand_kind")]
+    pub kind: String,
     pub envelope: String,
     pub version_envelope: String,
     pub eep_id: String,
@@ -272,6 +284,31 @@ pub struct KeyRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpenClaimRow {
     pub quote_expires_at_secs: u64,
+}
+
+fn demand_kind() -> String {
+    "demand".to_string()
+}
+
+/// The EEP fields a demand's or a version's view reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct EepTerms {
+    pub(crate) currency: String,
+    pub(crate) face_value_minor: i64,
+    pub(crate) issuer_did: String,
+    pub(crate) holder_did: String,
+}
+
+/// One EEP version's own terms, or `None` when the envelope is not one.
+pub(crate) fn eep_terms(envelope: &str) -> Option<EepTerms> {
+    let env = Envelope::from_json(envelope).ok()?;
+    let payload = serde_json::from_value::<EepPayload>(env.payload).ok()?;
+    Some(EepTerms {
+        currency: payload.currency,
+        face_value_minor: payload.face_value_minor,
+        issuer_did: payload.issuer_did,
+        holder_did: payload.holder_did,
+    })
 }
 
 #[must_use]
@@ -390,7 +427,11 @@ pub(crate) async fn ensure_eeps<H: AppHost>(host: &H) -> Result<(), String> {
     ensure(
         host,
         EEPS,
-        &[index("eep_id", IndexType::String), index("holder_did", IndexType::String)],
+        &[
+            index("eep_id", IndexType::String),
+            index("holder_did", IndexType::String),
+            index("kind", IndexType::String),
+        ],
     )
     .await
 }
@@ -399,7 +440,11 @@ pub(crate) async fn ensure_held<H: AppHost>(host: &H) -> Result<(), String> {
     ensure(
         host,
         HELD,
-        &[index("eep_id", IndexType::String), index("issuer_did", IndexType::String)],
+        &[
+            index("eep_id", IndexType::String),
+            index("issuer_did", IndexType::String),
+            index("kind", IndexType::String),
+        ],
     )
     .await
 }

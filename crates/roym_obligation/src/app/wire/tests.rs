@@ -1,9 +1,12 @@
 //! The wire table, the acknowledgement and the request-size limit.
 
-use serde_json::json;
+use serde_json::{Value, json};
 use syneroym_app_host::types::invocation::CallerOrigin;
 use syneroym_roym_core::{
-    eep::{AcknowledgedType, Cause, EepAcknowledgementPayload, EepPayload, EepStatus},
+    eep::{
+        AcknowledgedType, Cause, EepAcknowledgementPayload, EepPayload, EepStatus,
+        requests::EepDeclinePayload,
+    },
     envelope::{Request, Response},
     method::obligation::ReceiveInput,
     record::{Envelope, RecordDraft},
@@ -17,7 +20,7 @@ use crate::app::{
     wire,
 };
 
-async fn call(host: &TestHost, method: &str, params: serde_json::Value) -> Response {
+async fn call(host: &TestHost, method: &str, params: Value) -> Response {
     app::invoke(host, Request { method: method.to_string(), params }).await
 }
 
@@ -257,7 +260,7 @@ async fn acknowledge_accepts_decline_acknowledgement_once_and_rejects_bad_target
     let ver_env = Envelope::from_json(&card).unwrap();
     let eep_id = ver_env.payload["eep_id"].as_str().unwrap().to_string();
 
-    let decl_payload = syneroym_roym_core::eep::requests::EepDeclinePayload {
+    let decl_payload = EepDeclinePayload {
         answers: "rec_dem_1".to_string(),
         eep_id: eep_id.clone(),
         version: 1,

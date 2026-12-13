@@ -6,8 +6,9 @@ use serde_json::{Value, json};
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     admit, clock,
+    deal::LocalText,
     eep::{
-        EepError, EepPayload,
+        EepError,
         requests::{
             self, DemandEvidence, EepDeclinePayload, EepDemandPayload, PriceCheck,
             REDEMPTION_NOTICE_SECS, check_demand, holder_demand_state, no_answer_level,
@@ -82,6 +83,7 @@ pub(crate) async fn send<H: AppHost>(host: &H, input: DemandSendInput) -> Reply<
     })
     .to_string();
     let row = HolderDemandRow {
+        kind: "demand".to_string(),
         envelope: demand_envelope,
         eep_id: input.eep_id,
         version: input.version,
@@ -126,7 +128,7 @@ struct DemandDraftInput<'a> {
     intent_id: &'a str,
     intent_record: &'a str,
     variant_id: Option<String>,
-    note: Option<syneroym_roym_core::deal::LocalText>,
+    note: Option<LocalText>,
     conversation_address: &'a str,
     reply_to: &'a str,
 }
@@ -231,7 +233,8 @@ fn is_holder_demand_open(row: &HolderDemandRow, now: u64) -> bool {
 pub(crate) async fn list<H: AppHost>(host: &H, _: NoParams) -> Reply<DemandListOutput> {
     let now = clock::now_secs();
     store::ensure_held(host).await.map_err(Response::internal_error)?;
-    let rows: Vec<(String, HolderDemandRow)> = paging::filter_map(host, HELD, None, |row| {
+    let filter = Some(json!({ "kind": "demand" }).to_string());
+    let rows: Vec<(String, HolderDemandRow)> = paging::filter_map(host, HELD, filter, |row| {
         let record_id = row.id.strip_prefix("demand:")?.to_string();
         let parsed = serde_json::from_slice::<HolderDemandRow>(&row.payload).ok()?;
         Some((record_id, parsed))
@@ -277,7 +280,7 @@ pub(crate) async fn get<H: AppHost>(host: &H, input: DemandGetInput) -> Reply<De
             .await
             .map_err(Response::internal_error)?
             .map(|m| m.value);
-    let offering_title = offering_title_of(&row.intent_envelope, &demand_payload.intent_id);
+    let offering_title = views::title_of(&row.intent_envelope, &demand_payload.intent_id);
     let answer = match row.answer.as_ref() {
         Some(answer) => Some(answer_view(host, answer, now).await?),
         None => None,
@@ -378,7 +381,7 @@ async fn holder_item<H: AppHost>(
         .map_err(Response::internal_error)?;
     let (currency, face_value_minor, _) = held_terms(held.as_ref());
     let intent_id = parse_demand_payload(&row.envelope).map(|p| p.intent_id).unwrap_or_default();
-    let offering_title = offering_title_of(&row.intent_envelope, &intent_id);
+    let offering_title = views::title_of(&row.intent_envelope, &intent_id);
     let evidence = demand_evidence(row);
     let state = derive_holder_state(row, now);
     let level = if state == "unanswered" { Some(no_answer_level(&evidence)) } else { None };
@@ -425,26 +428,14 @@ async fn load_mailboxes<H: AppHost>(
 }
 
 fn held_terms(held: Option<&HeldRow>) -> (String, i64, String) {
-    let Some(held) = held else { return (String::new(), 0, String::new()) };
-    let Ok(env) = Envelope::from_json(&held.envelope) else {
-        return (String::new(), 0, String::new());
-    };
-    let Ok(payload) = serde_json::from_value::<EepPayload>(env.payload) else {
-        return (String::new(), 0, String::new());
-    };
-    (payload.currency, payload.face_value_minor, payload.holder_did)
+    held.and_then(|held| store::eep_terms(&held.envelope))
+        .map(|terms| (terms.currency, terms.face_value_minor, terms.holder_did))
+        .unwrap_or_else(|| (String::new(), 0, String::new()))
 }
 
 fn parse_demand_payload(envelope: &str) -> Reply<EepDemandPayload> {
     let env = Envelope::from_json(envelope).map_err(|e| Response::internal_error(e.to_string()))?;
     serde_json::from_value(env.payload).map_err(|e| Response::internal_error(e.to_string()))
-}
-
-fn offering_title_of(intent_envelope: &str, fallback_id: &str) -> String {
-    Envelope::from_json(intent_envelope)
-        .ok()
-        .and_then(|env| env.payload.get("title").and_then(Value::as_str).map(str::to_string))
-        .unwrap_or_else(|| fallback_id.to_string())
 }
 
 fn derive_holder_state(row: &HolderDemandRow, now: u64) -> String {
