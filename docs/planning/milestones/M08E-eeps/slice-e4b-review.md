@@ -686,3 +686,52 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b2-wire-requests` at `c4
 *Fix:* (a) Delete `_is_eep_record` and the import it keeps. (b) Pass the poll budget (`polled`, `max_polled`) and `sent_ids` as one struct. (c) Add `holdings` and `split` to the `use super::{…}` list and call `split::receive_split`. (d) Move the four test helpers to `app/tests.rs` and call `wire_request::load_versions` from `catch_up.rs`. (e) One helper that turns `(request id, envelopes, reply_to)` into the send and `out:` rows, used by both, and a `SendState::new(key)`.
 
 *Status:* Fixed (b701f894). `_is_eep_record` is gone, `PollBudget` replaces the argument allow, `wire.rs` imports `holdings` and `split`, the four fixtures live in `app/tests.rs`, `catch_up.rs` calls `wire_request::load_versions`, and `wire::deliver_chunks` plus `SendState::new` build the send and `out:` rows in one place.
+
+## Code review round 2 (part E4b2) — Claude Opus 5.5 (Claude Code), 2026-12-14
+
+Code reviewed: the R14 to R21 fixes, `git diff d98dca54..3afb6f90` on `feat/m08e-e4b2-wire-requests` (7 commits: `e7d6aa1b`, `7f15f571`, `e850c372`, `3a7df17f`, `b701f894`, `a39d885f`, `3afb6f90`), draft [PR #433](https://github.com/syneroym/syneroym/pull/433). The fixes are by DeepSeek V4.1 Flash. Main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktree; `git pull` said "Already up to date".
+
+**CI.** [Run 49229148129](https://github.com/syneroym/syneroym/actions/runs/49229148129) at `c48e384a` was cancelled when the fixes were pushed, so it proves nothing. [Run 49242152367](https://github.com/syneroym/syneroym/actions/runs/49242152367) at `3afb6f90`: CLA passes; Lints, Test 1/6 to 6/6 and Playwright E2E were still pending when I wrote this. CI does not yet prove the full suite.
+
+**Targeted runs.** `cargo nextest run -p syneroym-roym-obligation`: 110 run, 110 passed (107 plus the three new tests). `cargo nextest list -p syneroym-roym-core`: 910. `mise run build:roym` built every component; the `obligation` component (`target/wasm32-wasip1/release/syneroym_roym_obligation.wasm`, the file `cargo component build` writes) is 1,816,883 bytes, the same as the recorded ceiling. One probe test for R22, then I restored the file, and `git status` was clean: with the version's five coded declines for the day already taken, an expired `pendingsplit:` row makes `obligation.drive` answer `again: true` on three runs in a row, and the row stays.
+
+**Summary:** R14 to R21 confirmed fixed. 2 new: 1 minor (R22), 1 nit (R23). **2 open.**
+
+### R14 to R21, checked
+
+- **R14.** Fixed. `process_pending_split` checks `now >= expires_at_secs` before it signs, queues a coded `eep-expired` decline, writes the `free:` row (`FreeWhy::Lapsed`) and drops the pending row. `queue_pending_splits` and `queue_pending_declines` no longer end the drive on one row's error. The new test runs the round 1 probe's state: the drive answers `Ok`, frees the round, still sends an unrelated row in the same pass, and the next pass queues the decline. The way a failing row is retried is not right yet; see R22.
+- **R15.** Fixed. `check_issuer_version_envelope` now parses the payload, compares `issuer_did` with this node's DID, and loads the stored `ver:` row before `records::verify_eep`. Only a version of this node's own, at an `(eep_id, version)` it holds with another record id, reads anchors, and those are this node's own anchors. The new test sends 16 versions by unknown issuers and asserts no anchor read.
+- **R16.** Fixed. task.md section 1, the change doc, the backlog row and the status.md size table all give 1,816,883 bytes, the owner's part 2 ceiling of 2026-12-14. My build of `3afb6f90` gives the same number. The stale 1,856,934 is gone.
+- **R17.** Fixed. A pending decline and a pending split now live in `eeps` (`penddecl:`, `pendsplit:`), so a bundle carries them. `outbox` keeps a `PendingRowIndex`, `rebuild_outbox` rebuilds it on import, and `read_outbox` drops an index whose row is gone. The new round-trip test signs both after an import.
+- **R18.** Fixed. "Different from the plan (E4b), part 2" in the obligations change doc has both bullets: the `-32089` retry-later code with its fence, outbox and mailbox effects, and catch-up rule 4 answering `retry-later` with no stored row.
+- **R19.** Fixed. `ForkRow` has `existing_version`, and its doc comment says a rule 5 row pairs a stale holder version with the issuer's newer chain. The catch-up test asserts `version` 3 and `existing_version` 2.
+- **R20.** Fixed. `ForkRow` has `kind: "fork"`, `kind` is indexed in both `eeps` and `held`, and `forked_eeps` filters on it, then on `eep_id` in memory.
+- **R21.** Fixed. `_is_eep_record` and the `too_many_arguments` expect are gone (`PollBudget`), `wire.rs` imports `holdings` and `split`, the four test fixtures are in `app/tests.rs`, `catch_up.rs` calls `wire_request::load_versions`, and `wire::deliver_chunks` with `SendState::new` builds the send rows in one place. Two new inline paths came with R15's test; see R23.
+
+### Findings
+
+#### R22 — minor — A pending row that keeps failing makes the drive run again every second, and the decline cap can keep an expired split for a day
+
+*Where:* `queue_pending_splits` and `queue_pending_declines` in `crates/roym_obligation/src/app/drive/outbox.rs`, and the expiry branch of `process_pending_split` in `crates/roym_obligation/src/app/split.rs:364`, at `3afb6f90`.
+
+*Problem:* Two parts.
+(a) When a pending row's work fails, both functions set `more = true`, so `obligation.drive` answers `again: true`. The wake worker (`crates/substrate/src/runtime/wake.rs:268`) treats `again` as "work is waiting" and calls the drive again on its next 1-second tick. A row that fails on every pass therefore makes the drive run about once a second instead of once a minute, with no log, for as long as the failure lasts. `DriveOutput::again` is documented as "a per-run bound stopped the pass early", which is no longer true. My round 1 fix text for R14 asked for "set `again`"; that was wrong.
+(b) The expiry branch calls `send_coded_decline`, which takes the version's daily decline count (`DECLINE_DAY_LIMIT` = 5) and fails with `decline-cap` when it is full. The row then fails on every pass until the day window ends, and its claim round stays held.
+
+*Failure case:* The holder has had five coded declines on one version today (for example five split requests over the limits). A sixth, valid split request waits in the issuer's mailbox and is collected after the version expired. Every drive pass now fails that row and answers `again: true`. The probe shows `DriveOutput { again: true }` on three runs in a row with the `pendingsplit:` index still there. On a node, the drive runs every second for the rest of the day. A failure that does not end (for example a signing error) makes it run every second with no end.
+
+*Fix:* (a) Do not set `more` for a row that failed. Leave the row; the normal 60-second pass tries it again. Keep `again` only for the per-run bound, as its doc says. (b) In the expiry branch, when `send_coded_decline` answers `decline-cap`, still write the `free:` row and drop the pending row: the version is expired, and the holder has had its declines for the day. Test: the probe's state (cap full, expired pending split) gives `again: false`, a `free:` row and no `pendingsplit:` index after one pass.
+
+*Status:* Open
+
+#### R23 — nit — Two inline paths in the new acknowledge test
+
+*Where:* `crates/roym_obligation/src/app/wire/tests.rs:159` and `:174` at `3afb6f90`.
+
+*Problem:* `versions_by_unknown_issuers_are_checked_without_anchor_reads` writes `crate::app::tests::clock_now()` and `crate::app::tests::holder_did()`, while the file already imports from `tests::{…}` at line 19. AGENTS.md asks for `use` imports instead of inline paths.
+
+*Failure case:* None at run time; it breaks the import rule that R21 fixed elsewhere.
+
+*Fix:* Add `clock_now` and `holder_did` to the existing `tests::{…}` import and call them by name.
+
+*Status:* Open
