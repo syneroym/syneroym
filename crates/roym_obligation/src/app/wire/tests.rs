@@ -241,14 +241,15 @@ async fn too_many_acknowledgements_are_refused() {
 }
 
 #[tokio::test]
-async fn split_and_holdings_answer_not_built() {
+async fn malformed_split_and_holdings_refuse_eep_invalid() {
     let alice = person();
     alice.host.set_caller_origin(CallerOrigin::Verified("did:key:zCaller".to_string()));
-    assert_eq!(
-        error_code(&call(&alice.host, "obligation.holdings", json!({ "request": "{}" })).await),
-        "not-built",
-        "obligation.holdings"
-    );
+    for (method, params) in [
+        ("obligation.split", json!({ "request": "{}", "version": "{}" })),
+        ("obligation.holdings", json!({ "request": "{}" })),
+    ] {
+        assert_eq!(error_code(&call(&alice.host, method, params).await), "eep-invalid", "{method}");
+    }
 }
 
 #[tokio::test]

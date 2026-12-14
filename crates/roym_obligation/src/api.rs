@@ -13,7 +13,8 @@ use syneroym_roym_core::{
             DemandGetInput, DemandGetOutput, DemandInput, DemandListOutput, DemandSendInput,
             DemandSendOutput, DriveOutput, EepGetInput, EepGetOutput, EepListOutput,
             EepVerifyInput, EepVerifyOutput, EvidenceVerifyInput, EvidenceVerifyOutput,
-            HeldCheckInput, HeldCheckOutput, HoldingsInput, IssueInput, IssueOutput,
+            ForkProofInput, ForkProofOutput, HeldCheckInput, HeldCheckOutput, HoldingsInput,
+            HoldingsRequestInput, HoldingsRequestOutput, IssueInput, IssueOutput,
             ObligationImportOutput, ReceiveInput, ReceiveOutput, ResolveReturnInput,
             ResolveReturnOutput, SplitInput, SplitRequestInput, SplitRequestOutput, WireOk,
         },
@@ -26,7 +27,8 @@ use syneroym_roym_core::{
 };
 
 use crate::app::{
-    backup, claim, demand, drive, evidence, issue, receive, resolve, split, verify, views, wire,
+    backup, claim, demand, drive, evidence, fork, holdings, issue, receive, resolve, split, verify,
+    views, wire,
 };
 
 /// The methods another node may call. Every entry needs a verified caller,
@@ -62,6 +64,7 @@ syneroym_roym_core::service_methods! {
     "eep.get": views::get [EepGetInput => EepGetOutput],
     "eep.list": views::list [NoParams => EepListOutput],
     "eep.verify": verify::verify [EepVerifyInput => EepVerifyOutput],
+    "eep.fork-proof": fork::proof [ForkProofInput => ForkProofOutput],
     "evidence.verify": evidence::verify [EvidenceVerifyInput => EvidenceVerifyOutput],
     "demand.send": demand::send [DemandSendInput => DemandSendOutput],
     "demand.get": demand::get [DemandGetInput => DemandGetOutput],
@@ -69,6 +72,7 @@ syneroym_roym_core::service_methods! {
     "demand.decline": demand::decline::decline [DemandDeclineInput => WireOk],
     "demand.answered": demand::answered [DemandAnsweredInput => PriceCheck],
     "split.request": split::request [SplitRequestInput => SplitRequestOutput],
+    "holdings.request": holdings::request [HoldingsRequestInput => HoldingsRequestOutput],
     "obligation.export": backup::export [NoParams => Bundle],
     "obligation.import": backup::import [ImportInput => ObligationImportOutput],
     "obligation.signing-status": signing_status [NoParams => SigningStatusOutput],

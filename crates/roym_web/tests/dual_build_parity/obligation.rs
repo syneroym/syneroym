@@ -188,25 +188,12 @@ async fn both_builds_refuse_the_same_off_node_calls() {
         assert_eq!(wasm["error"]["code"], -32013, "{method}");
     }
 
-    let (wasm, native) = super::fixtures::wire_invoke_with(
-        &h,
-        services::OBLIGATION,
-        &env("obligation.holdings", json!({ "request": "r" })),
-        h.caller(),
-    )
-    .await;
-    assert_eq!(wasm["error"]["code"], -32603);
-    assert_eq!(native["error"]["code"], -32603);
-    let wasm_inner = parse_wire_refusal(&wasm);
-    let native_inner = parse_wire_refusal(&native);
-    assert_eq!(wasm_inner["error"]["code"], -32602);
-    assert_eq!(wasm_inner["error"]["message"], "not-built");
-    assert_eq!(wasm_inner, native_inner);
-
-    // Malformed demand and split requests are wire refusals in both builds.
+    // Malformed demand, split, and holdings requests are wire refusals in both
+    // builds.
     for (method, params) in [
         ("obligation.demand", json!({ "demand": "junk", "version": "junk" })),
         ("obligation.split", json!({ "request": "junk", "version": "junk" })),
+        ("obligation.holdings", json!({ "request": "junk" })),
     ] {
         let (wasm, native) = super::fixtures::wire_invoke_with(
             &h,

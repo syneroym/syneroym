@@ -20,9 +20,10 @@ use super::{
     limits, records,
     store::{
         self, AckRow, ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, HELD, HeldRow,
-        HolderDemandRow, HolderSplitRow, MailboxOfRow, OPEN_CLAIMS, OUTBOX, OpenClaimRow, OutRow,
-        PendingAckRow, PendingOutboxRow, PollOutboxRow, SendState, SentRow, ack_key, confirmed_key,
-        free_key, held_key, mailbox_of_key, out_key, pending_outbox_key, poll_outbox_key, sent_key,
+        HolderDemandRow, HolderHoldingsRow, HolderSplitRow, MailboxOfRow, OPEN_CLAIMS, OUTBOX,
+        OpenClaimRow, OutRow, PendingAckRow, PendingOutboxRow, PollOutboxRow, SendState, SentRow,
+        ack_key, confirmed_key, free_key, held_key, mailbox_of_key, out_key, pending_outbox_key,
+        poll_outbox_key, sent_key,
     },
 };
 
@@ -56,18 +57,23 @@ pub(crate) async fn drive<H: AppHost>(host: &H, _: NoParams) -> Reply<DriveOutpu
     let (ack_polled, ack_more) = poll_acks(host, now, &held.acks, &held.sent).await?;
     let remaining_after_acks = MAX_POLLED.saturating_sub(ack_polled as usize);
     let (demand_polled, demand_more) =
-        poll_demands(host, now, &held.demands, &held.sent, remaining_after_acks).await?;
+        poll_holder_rows(host, now, &held.demands, true, &held.sent, remaining_after_acks).await?;
     let remaining_after_demands = remaining_after_acks.saturating_sub(demand_polled as usize);
     let (split_polled, split_more) =
-        poll_splits(host, now, &held.splits, &held.sent, remaining_after_demands).await?;
-    let remaining_polled = remaining_after_demands.saturating_sub(split_polled as usize);
+        poll_holder_rows(host, now, &held.splits, false, &held.sent, remaining_after_demands)
+            .await?;
+    let remaining_after_splits = remaining_after_demands.saturating_sub(split_polled as usize);
+    let (holdings_polled, holdings_more) =
+        poll_holder_rows(host, now, &held.holdings, false, &held.sent, remaining_after_splits)
+            .await?;
+    let remaining_polled = remaining_after_splits.saturating_sub(holdings_polled as usize);
     let (issuer_polled, issuer_more) =
         poll_issuer_sends(host, now, &outbox.polls, remaining_polled).await?;
     let deleted = limits::delete_old_counters(host, now, MAX_DELETED).await?;
     let lapsed_more = lapse_claims(host, now).await?;
     Ok(DriveOutput {
         sent: held_sent + outbox_sent,
-        polled: ack_polled + demand_polled + split_polled + issuer_polled,
+        polled: ack_polled + demand_polled + split_polled + holdings_polled + issuer_polled,
         deleted,
         again: queued_acks_more
             || held_more
@@ -75,6 +81,7 @@ pub(crate) async fn drive<H: AppHost>(host: &H, _: NoParams) -> Reply<DriveOutpu
             || ack_more
             || demand_more
             || split_more
+            || holdings_more
             || issuer_more
             || lapsed_more,
     })
@@ -88,6 +95,7 @@ struct HeldRows {
     acks: Vec<(String, AckRow)>,
     demands: Vec<(String, HolderDemandRow)>,
     splits: Vec<(String, HolderSplitRow)>,
+    holdings: Vec<(String, HolderHoldingsRow)>,
     pending_acks: Vec<(String, PendingAckRow)>,
 }
 
@@ -115,6 +123,10 @@ async fn read_held<H: AppHost>(host: &H) -> Reply<HeldRows> {
             && let Ok(row) = serde_json::from_slice::<HolderSplitRow>(&payload)
         {
             held.splits.push((id, row));
+        } else if id.starts_with("holdings:")
+            && let Ok(row) = serde_json::from_slice::<HolderHoldingsRow>(&payload)
+        {
+            held.holdings.push((id, row));
         } else if id.starts_with("pendingack:")
             && let Ok(row) = serde_json::from_slice::<PendingAckRow>(&payload)
         {
@@ -124,6 +136,7 @@ async fn read_held<H: AppHost>(host: &H) -> Reply<HeldRows> {
     held.acks.sort_by_key(|(_, row)| row.send.last_read_at_secs);
     held.demands.sort_by_key(|(_, row)| row.send.last_read_at_secs);
     held.splits.sort_by_key(|(_, row)| row.send.last_read_at_secs);
+    held.holdings.sort_by_key(|(_, row)| row.send.last_read_at_secs);
     Ok(held)
 }
 
@@ -451,60 +464,59 @@ async fn poll_acks<H: AppHost>(
     Ok((polled, more))
 }
 
-async fn poll_demands<H: AppHost>(
-    host: &H,
-    now: u64,
-    rows: &[(String, HolderDemandRow)],
-    sent_ids: &[String],
-    max_polled: usize,
-) -> Reply<(u32, bool)> {
-    let mut polled = 0u32;
-    let mut more = false;
-    for (demand_id, row) in rows {
-        let mut row = row.clone();
-        match poll_holder_send(
-            host,
-            &mut row.send,
-            &row.issuer_did,
-            true,
-            sent_ids,
-            &mut polled,
-            max_polled,
-            now,
-        )
-        .await?
-        {
-            PollAction::Updated => {
-                store::put_row(host, HELD, demand_id, &row)
-                    .await
-                    .map_err(Response::internal_error)?;
-            }
-            PollAction::Unchanged => {}
-            PollAction::Stop => {
-                more = true;
-                break;
-            }
-        }
-    }
-    Ok((polled, more))
+trait HolderSendRow: Clone + serde::Serialize {
+    fn issuer(&self) -> &str;
+    fn send_mut(&mut self) -> &mut SendState;
 }
 
-async fn poll_splits<H: AppHost>(
+impl HolderSendRow for HolderDemandRow {
+    fn issuer(&self) -> &str {
+        &self.issuer_did
+    }
+
+    fn send_mut(&mut self) -> &mut SendState {
+        &mut self.send
+    }
+}
+
+impl HolderSendRow for HolderSplitRow {
+    fn issuer(&self) -> &str {
+        &self.issuer_did
+    }
+
+    fn send_mut(&mut self) -> &mut SendState {
+        &mut self.send
+    }
+}
+
+impl HolderSendRow for HolderHoldingsRow {
+    fn issuer(&self) -> &str {
+        &self.issuer_did
+    }
+
+    fn send_mut(&mut self) -> &mut SendState {
+        &mut self.send
+    }
+}
+
+async fn poll_holder_rows<H: AppHost, R: HolderSendRow>(
     host: &H,
     now: u64,
-    rows: &[(String, HolderSplitRow)],
+    rows: &[(String, R)],
+    demand_states: bool,
     sent_ids: &[String],
     max_polled: usize,
 ) -> Reply<(u32, bool)> {
     let mut polled = 0u32;
     let mut more = false;
-    for (split_id, row) in rows {
+    for (row_id, row) in rows {
         let mut row = row.clone();
+        let issuer_did = row.issuer().to_string();
         match poll_holder_send(
             host,
-            &mut row.send,
-            &row.issuer_did,
-            false,
+            row.send_mut(),
+            &issuer_did,
+            demand_states,
             sent_ids,
             &mut polled,
             max_polled,
@@ -513,9 +525,7 @@ async fn poll_splits<H: AppHost>(
         .await?
         {
             PollAction::Updated => {
-                store::put_row(host, HELD, split_id, &row)
-                    .await
-                    .map_err(Response::internal_error)?;
+                store::put_row(host, HELD, row_id, &row).await.map_err(Response::internal_error)?;
             }
             PollAction::Unchanged => {}
             PollAction::Stop => {

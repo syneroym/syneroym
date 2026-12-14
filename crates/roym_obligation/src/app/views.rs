@@ -4,9 +4,9 @@
 //! verification that admitted it gave, so opening the wallet costs one read
 //! per EEP and never a network lookup.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     clock,
@@ -25,7 +25,8 @@ use syneroym_roym_core::{
 use super::{
     records,
     store::{
-        self, AckRow, HELD, HeldRow, MailboxOfRow, ReceivedAckRow, VersionRow, mailbox_of_key,
+        self, AckRow, EEPS, ForkRow, HELD, HeldRow, MailboxOfRow, ReceivedAckRow, VersionRow,
+        mailbox_of_key,
     },
 };
 use crate::app::refused;
@@ -49,7 +50,9 @@ pub(crate) async fn get<H: AppHost>(host: &H, input: EepGetInput) -> Reply<EepGe
     }
     .ok_or_else(|| refused("eep-unknown"))?;
     let received_acks = received_acks(host).await?;
-    let item = item_of(host, &latest.1, role, now, &received_acks).await?;
+    let collection = if role == "issuer" { EEPS } else { HELD };
+    let fork = forked_eeps(host, collection, Some(&input.eep_id)).await?.contains(&input.eep_id);
+    let item = item_of(host, &latest.1, role, now, &received_acks, fork).await?;
     let (revocation, revocation_reason) = current_revocation(host, &latest.1, now).await?;
     Ok(EepGetOutput {
         eep_id: input.eep_id,
@@ -68,6 +71,7 @@ pub(crate) async fn get<H: AppHost>(host: &H, input: EepGetInput) -> Reply<EepGe
         versions: rows.iter().map(|(_, row)| version_view(row)).collect(),
         acknowledgement: item.acknowledgement,
         issuer_mailbox: item.issuer_mailbox,
+        fork,
     })
 }
 
@@ -87,16 +91,20 @@ pub(crate) async fn list<H: AppHost>(host: &H, _: NoParams) -> Reply<EepListOutp
 
     let mut out = EepListOutput::default();
     let received_acks = received_acks(host).await?;
+    let issued_forks = forked_eeps(host, EEPS, None).await?;
+    let held_forks = forked_eeps(host, HELD, None).await?;
     for (_, mut rows) in issued {
         rows.sort_by_key(|(_, row)| row.version);
         if let Some((_, row)) = rows.last() {
-            out.issued.push(item_of(host, row, "issuer", now, &received_acks).await?);
+            let fork = issued_forks.contains(&row.eep_id);
+            out.issued.push(item_of(host, row, "issuer", now, &received_acks, fork).await?);
         }
     }
     for (_, mut rows) in held {
         rows.sort_by_key(|(_, row)| row.version);
         if let Some((_, row)) = rows.last() {
-            out.held.push(item_of(host, row, "holder", now, &received_acks).await?);
+            let fork = held_forks.contains(&row.eep_id);
+            out.held.push(item_of(host, row, "holder", now, &received_acks, fork).await?);
         }
     }
     out.issued.sort_by(|a, b| a.eep_id.cmp(&b.eep_id));
@@ -200,12 +208,30 @@ async fn held_versions_of<H: AppHost>(host: &H, eep_id: &str) -> Reply<Vec<(Stri
 
 /// The row for one EEP's latest version, with its acknowledgement and the
 /// issuer's mailbox state where this node holds the version.
+async fn forked_eeps<H: AppHost>(
+    host: &H,
+    collection: &str,
+    eep_id: Option<&str>,
+) -> Reply<BTreeSet<String>> {
+    let filter = eep_id.map(|id| json!({ "eep_id": id }).to_string());
+    let rows: Vec<ForkRow> = paging::filter_map(host, collection, filter, |row| {
+        if !row.id.starts_with("fork:") {
+            return None;
+        }
+        serde_json::from_slice(&row.payload).ok()
+    })
+    .await
+    .map_err(Response::internal_error)?;
+    Ok(rows.into_iter().map(|row| row.eep_id).collect())
+}
+
 async fn item_of<H: AppHost>(
     host: &H,
     row: &VersionView,
     role: &str,
     now: u64,
     received_acks: &[ReceivedAckRow],
+    fork: bool,
 ) -> Reply<EepListItem> {
     let payload = payload_of(&row.envelope);
     let issuer_mailbox =
@@ -228,6 +254,7 @@ async fn item_of<H: AppHost>(
         revocation: row.revocation.clone(),
         issuer_mailbox,
         acknowledgement,
+        fork,
     })
 }
 

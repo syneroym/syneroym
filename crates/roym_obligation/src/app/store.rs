@@ -268,6 +268,50 @@ pub struct HolderSplitRow {
     pub answer: Option<DemandAnswer>,
 }
 
+/// One issuer-side holdings request handled by this node (`holdreq:<request>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HoldingsReqRow {
+    pub request_record_id: String,
+    pub holder_did: String,
+    pub version_count: usize,
+    pub created_at_secs: u64,
+}
+
+/// Tracks one outbound `obligation.deliver` batch of holdings versions
+/// (`holdingsend:<request>:<chunk>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HoldingSendRow {
+    pub request_record_id: String,
+    pub chunk: usize,
+    #[serde(flatten)]
+    pub send: SendState,
+}
+
+/// One holder-side holdings request sent to an issuer (`holdings:<request>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HolderHoldingsRow {
+    pub kind: String,
+    pub request_record_id: String,
+    pub envelope: String,
+    pub holder_did: String,
+    pub issuer_did: String,
+    pub issuer_address: String,
+    #[serde(flatten)]
+    pub send: SendState,
+}
+
+/// Conflicting version seen at the same `(eep_id, version)` with a different
+/// `record_id` (`fork:<eep_id>:<version>:<other_record_id>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForkRow {
+    pub eep_id: String,
+    pub version: u32,
+    pub existing_record_id: String,
+    pub other_record_id: String,
+    pub envelope: String,
+    pub detected_at_secs: u64,
+}
+
 /// Reverse lookup from a decline record id to the demand it answered.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclRecRow {
@@ -423,6 +467,26 @@ pub fn req_send_key(request_record_id: &str, chunk: usize) -> String {
 #[must_use]
 pub fn holder_split_key(request_record_id: &str) -> String {
     format!("split:{request_record_id}")
+}
+
+#[must_use]
+pub fn holdings_req_key(request_record_id: &str) -> String {
+    format!("holdreq:{request_record_id}")
+}
+
+#[must_use]
+pub fn holding_send_key(request_record_id: &str, chunk: usize) -> String {
+    format!("holdingsend:{request_record_id}:{chunk}")
+}
+
+#[must_use]
+pub fn holder_holdings_key(request_record_id: &str) -> String {
+    format!("holdings:{request_record_id}")
+}
+
+#[must_use]
+pub fn fork_key(eep_id: &str, version: u32, other_record_id: &str) -> String {
+    format!("fork:{eep_id}:{version}:{other_record_id}")
 }
 
 #[must_use]

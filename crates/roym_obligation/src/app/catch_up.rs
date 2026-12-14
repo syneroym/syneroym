@@ -11,6 +11,7 @@ use syneroym_roym_core::{
 };
 
 use super::{
+    fork::{self, ForkDetails},
     issue,
     store::{self, EEPS, RESTORE_LATEST_ID, RestoreRow, SETTINGS, VersionRow, version_key},
 };
@@ -67,6 +68,24 @@ pub(crate) async fn try_catch_up<H: AppHost>(
 
     let max_version = versions.iter().map(|v| v.version).max().unwrap_or(0);
     if w_payload.version <= max_version {
+        if let Some(existing) = versions.iter().find(|v| v.version == w_payload.version) {
+            let existing_id = fork::record_id_of(&existing.envelope);
+            if !existing_id.is_empty() && existing_id != w_verified.record_id {
+                fork::record_fork(
+                    host,
+                    EEPS,
+                    ForkDetails {
+                        eep_id: &w_payload.eep_id,
+                        version: w_payload.version,
+                        existing_record_id: &existing_id,
+                        other_record_id: &w_verified.record_id,
+                        other_envelope: w_text,
+                    },
+                    now,
+                )
+                .await?;
+            }
+        }
         return Ok(CatchUp::NotNewer);
     }
 
@@ -85,7 +104,23 @@ pub(crate) async fn try_catch_up<H: AppHost>(
         KeyCheck::NotListed | KeyCheck::Listed(_) => {}
     }
 
-    if versions.iter().any(|v| !v.caught_up && v.issued_at_secs > restore.restored_at_secs) {
+    if let Some(post) =
+        versions.iter().find(|v| !v.caught_up && v.issued_at_secs > restore.restored_at_secs)
+    {
+        let existing_id = fork::record_id_of(&post.envelope);
+        fork::record_fork(
+            host,
+            EEPS,
+            ForkDetails {
+                eep_id: &w_payload.eep_id,
+                version: w_payload.version,
+                existing_record_id: &existing_id,
+                other_record_id: &w_verified.record_id,
+                other_envelope: w_text,
+            },
+            now,
+        )
+        .await?;
         return Ok(CatchUp::Refused);
     }
 

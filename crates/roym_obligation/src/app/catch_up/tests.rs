@@ -21,8 +21,11 @@ use syneroym_roym_core::{
 use crate::app::{
     self, backup,
     catch_up::{CatchUp, try_catch_up},
-    store::{EEPS, RESTORE_LATEST_ID, RestoreRow, SETTINGS, VersionRow, version_key},
-    tests::{Person, error_code, holder_did, issue_to, person, person_cert_at, stored_versions},
+    store::{EEPS, RESTORE_LATEST_ID, RestoreRow, SETTINGS, VersionRow, fork_key, version_key},
+    tests::{
+        Person, error_code, holder_did, issue_to, person, person_cert_at, stored_ids,
+        stored_versions,
+    },
 };
 
 fn sign_version(issuer: &Person, payload: &EepPayload, issued_at_secs: u64) -> String {
@@ -270,7 +273,9 @@ async fn catch_up_rules_one_to_five_and_unknown_anchor_retry_later() {
     );
     let p3_stale = make_eep_payload(&alice, &bob.master_did, 3, Some("rec_p2".into()), now);
     let stale_w = sign_version(&alice, &p3_stale, now - 90);
+    let stale_id = Envelope::from_json(&stale_w).unwrap().record_id().unwrap();
     assert!(matches!(try_catch_up(&alice.host, &stale_w, now).await.unwrap(), CatchUp::Refused));
+    assert!(stored_ids(&alice.host, EEPS).contains(&fork_key(&p3_stale.eep_id, 3, &stale_id)));
 }
 
 #[tokio::test]

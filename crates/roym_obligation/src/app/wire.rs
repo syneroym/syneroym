@@ -15,13 +15,13 @@ use syneroym_roym_core::{
 
 use super::{
     catch_up::{self, CatchUp},
-    demand, limits, records,
+    demand, fork, limits, records,
     store::{
         self, DeclRecRow, DeclineRow, EEPS, ReceivedAckRow, VersionRow, decline_key,
         decline_rec_key, received_ack_key, version_key,
     },
 };
-use crate::app::{not_built, refused};
+use crate::app::refused;
 
 /// The largest request string a wire call may carry, measured as sent. A
 /// larger set of records goes as several calls, each with its own
@@ -52,6 +52,7 @@ pub(crate) async fn acknowledge<H: AppHost>(host: &H, input: AcknowledgeInput) -
             CatchUp::Refused => version_refused = true,
             CatchUp::RetryLater => return Err(refused("retry-later")),
         }
+        let _ = fork::check_issuer_version_envelope(host, version, now).await?;
     }
     if input.acknowledgements.is_empty() && version_refused {
         return junk(host, now, "eep-unknown").await;
@@ -167,9 +168,9 @@ pub(crate) async fn split<H: AppHost>(host: &H, input: SplitInput) -> Reply<Wire
     super::split::receive_split(host, input).await
 }
 
-/// Not built yet. The method stays in the table, so a peer learns it exists.
-pub(crate) async fn holdings<H: AppHost>(_host: &H, _input: HoldingsInput) -> Reply<WireOk> {
-    Err(not_built())
+/// Answers a holder's request for all live EEP versions held from this issuer.
+pub(crate) async fn holdings<H: AppHost>(host: &H, input: HoldingsInput) -> Reply<WireOk> {
+    super::holdings::receive_holdings(host, input).await
 }
 
 #[cfg(test)]

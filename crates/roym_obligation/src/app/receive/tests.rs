@@ -5,17 +5,21 @@ use syneroym_app_host::types::revocations::{
     AnchorRevocations as WitAnchor, RevocationReason, RevokedKey,
 };
 use syneroym_roym_core::{
-    clock, eep,
-    method::obligation::{EepVerifyInput, HeldCheckInput, ReceiveInput},
+    clock,
+    eep::{self, Cause, EepPayload, EepStatus},
+    method::{
+        NoParams,
+        obligation::{EepGetInput, EepVerifyInput, HeldCheckInput, ReceiveInput},
+    },
     record::Envelope,
     testing::TestHost,
 };
 
 use crate::app::{
-    receive,
-    store::{AckRow, HELD, HeldRow, OutRow, held_key},
+    receive, records,
+    store::{AckRow, HELD, HeldRow, OutRow, fork_key, held_key},
     tests::{LIFE, error_code, held_ids, issue_to, last_ack_state, person, stored_versions},
-    verify,
+    verify, views,
 };
 
 fn rows_of(host: &TestHost) -> Vec<(String, Vec<u8>)> {
@@ -336,4 +340,72 @@ async fn a_compromised_version_counts_only_with_an_acknowledgement_before_the_re
     let refused = verify::verify(&bob.host, EepVerifyInput { envelope: card }).await.unwrap();
     assert!(!refused.verified);
     assert!(refused.reason.unwrap().contains("compromised"));
+}
+
+#[tokio::test]
+async fn receiving_conflicting_v2_records_a_fork_without_replacing_held() {
+    let alice = person();
+    let bob = person();
+    let now = bob.host.now();
+    alice.use_service_id();
+    bob.host.set_anchor(&alice.master_did, Ok(WitAnchor { entries: vec![], signed_at_secs: now }));
+    bob.host.set_anchor(&bob.master_did, Ok(WitAnchor { entries: vec![], signed_at_secs: now }));
+
+    let v1_env = issue_to(&alice, &bob.master_did).await.envelope;
+    let out1 = receive::receive(&bob.host, receive_input(&v1_env)).await.unwrap();
+    assert!(!out1.fork);
+    let env1 = Envelope::from_json(&v1_env).unwrap();
+    let id1 = env1.record_id().unwrap();
+    let p1: EepPayload = serde_json::from_value(env1.payload).unwrap();
+
+    // Issuer signs two different v2s both extending v1 (e.g. a split closing vs
+    // a return). Bob receives v2_a first, then v2_b.
+    let v2_a = records::sign_next_version(
+        &alice.host,
+        &p1,
+        &id1,
+        EepStatus::Closed,
+        Cause::Returned { agreement: "rec_ret_a".to_string(), commitment_id: "c1".to_string() },
+        p1.expires_at_secs,
+    )
+    .await
+    .unwrap();
+    let v2_b = records::sign_next_version(
+        &alice.host,
+        &p1,
+        &id1,
+        EepStatus::Closed,
+        Cause::Returned { agreement: "rec_ret_b".to_string(), commitment_id: "c1".to_string() },
+        p1.expires_at_secs,
+    )
+    .await
+    .unwrap();
+    let id2_a = Envelope::from_json(&v2_a).unwrap().record_id().unwrap();
+    let id2_b = Envelope::from_json(&v2_b).unwrap().record_id().unwrap();
+    assert_ne!(id2_a, id2_b);
+
+    let out_a = receive::receive(&bob.host, receive_input(&v2_a)).await.unwrap();
+    assert!(out_a.verified);
+    assert!(!out_a.fork);
+
+    // Repeating v2_a stays a clean no-op with fork: false.
+    let out_repeat = receive::receive(&bob.host, receive_input(&v2_a)).await.unwrap();
+    assert!(!out_repeat.fork);
+
+    // Receiving v2_b records fork without replacing held:...:2.
+    let out_b = receive::receive(&bob.host, receive_input(&v2_b)).await.unwrap();
+    assert!(out_b.verified);
+    assert!(out_b.fork);
+
+    let held2_bytes =
+        rows_of(&bob.host).into_iter().find(|(id, _)| id == &held_key(&p1.eep_id, 2)).unwrap().1;
+    let held2: HeldRow = serde_json::from_slice(&held2_bytes).unwrap();
+    assert_eq!(Envelope::from_json(&held2.envelope).unwrap().record_id().unwrap(), id2_a);
+    assert!(held_ids(&bob.host).contains(&fork_key(&p1.eep_id, 2, &id2_b)));
+
+    let list = views::list(&bob.host, NoParams {}).await.unwrap();
+    assert!(list.held[0].fork);
+    let got =
+        views::get(&bob.host, EepGetInput { eep_id: p1.eep_id, version: None }).await.unwrap();
+    assert!(got.fork);
 }

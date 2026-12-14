@@ -1,5 +1,7 @@
-//! Shared admission and coded-decline flow for holder wire requests
-//! (`obligation.demand` and `obligation.split`).
+//! Shared admission, latest-version queries, and coded-decline flow for
+//! holder wire requests.
+
+use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 use syneroym_app_host::AppHost;
@@ -27,7 +29,9 @@ use super::{
     claim,
     demand::decline::{self, DeclineTarget},
     limits, records,
-    store::{self, DeclineRow, EEPS, VersionRow, decline_key, issuer_demand_key, req_key},
+    store::{
+        self, DeclineRow, EEPS, VersionRow, decline_key, issuer_demand_key, req_key, version_key,
+    },
     wire,
 };
 use crate::app::refused;
@@ -320,4 +324,52 @@ pub(crate) async fn send_coded_decline<H: AppHost>(
 ) -> Reply<()> {
     limits::take_decline_day(host, target.eep_id, target.version, now).await?;
     decline::store_and_queue(host, target, Some(code), reason, now).await
+}
+
+/// Returns the issuer's latest live version for every EEP currently held by
+/// `holder_did`, scanning only `ver:` rows indexed under `holder_did`.
+pub(crate) async fn live_latest_held_versions<H: AppHost>(
+    host: &H,
+    holder_did: &str,
+    now: u64,
+) -> Reply<Vec<VersionRow>> {
+    let rows: Vec<VersionRow> = paging::filter_map(
+        host,
+        EEPS,
+        Some(json!({ "holder_did": holder_did }).to_string()),
+        |r| {
+            if !r.id.starts_with("ver:") {
+                return None;
+            }
+            serde_json::from_slice(&r.payload).ok()
+        },
+    )
+    .await
+    .map_err(Response::internal_error)?;
+
+    let mut latest_by_eep: BTreeMap<String, VersionRow> = BTreeMap::new();
+    for row in rows {
+        match latest_by_eep.get(&row.eep_id) {
+            Some(prev) if prev.version >= row.version => {}
+            _ => {
+                latest_by_eep.insert(row.eep_id.clone(), row);
+            }
+        }
+    }
+
+    let mut live = Vec::new();
+    for (eep_id, row) in latest_by_eep {
+        if row.status != "live" || now >= row.expires_at_secs {
+            continue;
+        }
+        let next_exists =
+            store::get_row::<H, VersionRow>(host, EEPS, &version_key(&eep_id, row.version + 1))
+                .await
+                .map_err(Response::internal_error)?
+                .is_some();
+        if !next_exists {
+            live.push(row);
+        }
+    }
+    Ok(live)
 }

@@ -1,8 +1,6 @@
 //! `split.request` on the holder's side and `obligation.split` on the
 //! issuer's side.
 
-use std::collections::BTreeMap;
-
 use serde_json::json;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
@@ -19,7 +17,6 @@ use syneroym_roym_core::{
         Reply,
         obligation::{SplitInput, SplitRequestInput, SplitRequestOutput, WireOk},
     },
-    paging,
     record::{Envelope, VerifiedRecord, VerifyOptions, verify},
     signing,
 };
@@ -35,7 +32,8 @@ use super::{
     },
     wire,
     wire_request::{
-        AdmitResult, AdmittedRequest, admit_request, coded_version_check, send_coded_decline,
+        AdmitResult, AdmittedRequest, admit_request, coded_version_check,
+        live_latest_held_versions, send_coded_decline,
     },
 };
 
@@ -157,7 +155,7 @@ pub(crate) async fn receive_split<H: AppHost>(host: &H, input: SplitInput) -> Re
         return wire::junk(host, now, "eep-invalid").await;
     }
 
-    let live_eeps = count_live_eeps_of_holder(host, &adm.ver_payload.holder_did, now).await?;
+    let live_eeps = live_latest_held_versions(host, &adm.ver_payload.holder_did, now).await?.len();
     if check_split_limits(&adm.payload, &adm.ver_payload, live_eeps).is_err() {
         send_coded_decline(host, target, DeclineCode::SplitLimit, None, now).await?;
         return Ok(WireOk {});
@@ -168,52 +166,6 @@ pub(crate) async fn receive_split<H: AppHost>(host: &H, input: SplitInput) -> Re
     let next_round = latest_round.saturating_add(1);
     let signed = sign_split_records(host, &adm).await?;
     store_split_and_queue(host, &adm, signed, next_round, now).await
-}
-
-async fn count_live_eeps_of_holder<H: AppHost>(
-    host: &H,
-    holder_did: &str,
-    now: u64,
-) -> Reply<usize> {
-    let rows: Vec<VersionRow> = paging::filter_map(
-        host,
-        EEPS,
-        Some(json!({ "holder_did": holder_did }).to_string()),
-        |r| {
-            if !r.id.starts_with("ver:") {
-                return None;
-            }
-            serde_json::from_slice(&r.payload).ok()
-        },
-    )
-    .await
-    .map_err(Response::internal_error)?;
-
-    let mut latest_by_eep: BTreeMap<String, VersionRow> = BTreeMap::new();
-    for row in rows {
-        match latest_by_eep.get(&row.eep_id) {
-            Some(prev) if prev.version >= row.version => {}
-            _ => {
-                latest_by_eep.insert(row.eep_id.clone(), row);
-            }
-        }
-    }
-
-    let mut count = 0usize;
-    for (eep_id, row) in latest_by_eep {
-        if row.status != "live" || now >= row.expires_at_secs {
-            continue;
-        }
-        let next_exists =
-            store::get_row::<H, VersionRow>(host, EEPS, &version_key(&eep_id, row.version + 1))
-                .await
-                .map_err(Response::internal_error)?
-                .is_some();
-        if !next_exists {
-            count += 1;
-        }
-    }
-    Ok(count)
 }
 
 struct SignedSplit {
