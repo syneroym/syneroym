@@ -1,30 +1,32 @@
 //! `obligation.drive`: one bounded pass over the outbox and the counters.
 
+mod outbox;
+
 use serde_json::{Value, json};
 use syneroym_app_host::{
     AppDataLayer, AppHost, AppQueued,
-    types::{
-        proxy::{CallOptions, CallTarget},
-        queued::{CallStatus, QueueOptions, QueuedState, ReceiverMailbox},
-    },
+    types::queued::{CallStatus, QueuedState, ReceiverMailbox},
 };
 use syneroym_roym_core::{
     clock,
     eep::{CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS, EepAcknowledgementPayload},
     envelope::Response,
     method::{NoParams, Reply, obligation::DriveOutput},
-    paging, record, services,
+    paging, record,
 };
 
+pub(crate) use self::outbox::OUTBOX_ORPHAN_TTL_SECS;
+use self::outbox::{
+    enqueue_out_row, queue_pending_declines, queue_pending_splits, read_outbox, send_outbox_index,
+};
 use super::{
-    demand::decline::{self, DeclineTarget},
-    limits, records, split,
+    limits, records,
     store::{
         self, AckRow, ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, HELD, HeldRow,
         HolderDemandRow, HolderHoldingsRow, HolderSplitRow, MailboxOfRow, OPEN_CLAIMS, OUTBOX,
-        OpenClaimRow, OutRow, PendingAckRow, PendingDeclineRow, PendingOutboxRow, PendingSplitRow,
-        PollOutboxRow, SendState, SentRow, ack_key, confirmed_key, free_key, held_key,
-        mailbox_of_key, out_key, pending_outbox_key, poll_outbox_key, sent_key,
+        OpenClaimRow, OutRow, PendingAckRow, PendingOutboxRow, PollOutboxRow, SendState, SentRow,
+        ack_key, confirmed_key, free_key, held_key, mailbox_of_key, out_key, pending_outbox_key,
+        sent_key,
     },
 };
 
@@ -38,8 +40,6 @@ const MAX_DELETED: usize = 500;
 const MAX_PENDING_ACKS: usize = 50;
 /// The most lapsed unconfirmed claims it frees in one run.
 const MAX_LAPSED: usize = 100;
-/// An orphaned `outbox` `pending:` row stays one day before cleanup.
-pub(crate) const OUTBOX_ORPHAN_TTL_SECS: u64 = 86_400;
 
 pub(crate) async fn drive<H: AppHost>(host: &H, _: NoParams) -> Reply<DriveOutput> {
     let now = clock::now_secs();
@@ -51,8 +51,10 @@ pub(crate) async fn drive<H: AppHost>(host: &H, _: NoParams) -> Reply<DriveOutpu
     let (_queued_acks, queued_acks_more) =
         queue_pending_acks(host, now, &held.pending_acks).await?;
     let initial_outbox = read_outbox(host).await?;
-    let pending_declines_more = queue_pending_declines(host, now, &initial_outbox.declines).await?;
-    let pending_splits_more = queue_pending_splits(host, now, &initial_outbox.splits).await?;
+    let pending_declines_more =
+        queue_pending_declines(host, now, &initial_outbox.declines, MAX_SENT).await?;
+    let pending_splits_more =
+        queue_pending_splits(host, now, &initial_outbox.splits, MAX_SENT).await?;
     let outbox = if initial_outbox.declines.is_empty() && initial_outbox.splits.is_empty() {
         initial_outbox
     } else {
@@ -182,173 +184,6 @@ async fn send_outbox<H: AppHost>(
         sent += 1;
     }
     Ok((sent, more))
-}
-
-async fn enqueue_out_row<H: AppHost>(host: &H, key: &str, out: &OutRow) -> bool {
-    let params = json!([out.request]).to_string();
-    AppQueued::enqueue_tracked(
-        host,
-        CallTarget::Service(out.target.clone()),
-        services::OBLIGATION.interface.to_string(),
-        "invoke".to_string(),
-        params,
-        Some(CallOptions {
-            protocol: None,
-            idempotent: true,
-            timeout_ms: None,
-            routing_key: None,
-            idempotency_key: Some(key.to_string()),
-        }),
-        QueueOptions {
-            deposit_first: out.deposit_first,
-            retry_until_secs: Some(out.retry_until_secs),
-        },
-    )
-    .await
-    .is_ok()
-}
-
-#[derive(Default)]
-struct OutboxRows {
-    pending: Vec<(String, PendingOutboxRow)>,
-    polls: Vec<(String, PollOutboxRow)>,
-    declines: Vec<(String, PendingDeclineRow)>,
-    splits: Vec<(String, PendingSplitRow)>,
-}
-
-async fn read_outbox<H: AppHost>(host: &H) -> Reply<OutboxRows> {
-    let rows = paging::filter_map(host, OUTBOX, None, |row| Some((row.id, row.payload)))
-        .await
-        .map_err(Response::internal_error)?;
-    let mut outbox = OutboxRows::default();
-    for (id, payload) in rows {
-        if id.starts_with("pending:") {
-            if let Ok(row) = serde_json::from_slice::<PendingOutboxRow>(&payload) {
-                outbox.pending.push((id, row));
-            }
-        } else if id.starts_with("poll:") {
-            if let Ok(row) = serde_json::from_slice::<PollOutboxRow>(&payload) {
-                outbox.polls.push((id, row));
-            }
-        } else if id.starts_with("pendingdecline:") {
-            if let Ok(row) = serde_json::from_slice::<PendingDeclineRow>(&payload) {
-                outbox.declines.push((id, row));
-            }
-        } else if id.starts_with("pendingsplit:")
-            && let Ok(row) = serde_json::from_slice::<PendingSplitRow>(&payload)
-        {
-            outbox.splits.push((id, row));
-        }
-    }
-    Ok(outbox)
-}
-
-async fn queue_pending_declines<H: AppHost>(
-    host: &H,
-    now: u64,
-    rows: &[(String, PendingDeclineRow)],
-) -> Reply<bool> {
-    for (key, row) in rows.iter().take(MAX_SENT) {
-        let target = DeclineTarget {
-            record_id: &row.record_id,
-            holder_did: &row.holder_did,
-            eep_id: &row.eep_id,
-            version: row.version,
-            reply_to: &row.reply_to,
-            answer_by_secs: row.answer_by_secs,
-        };
-        decline::store_and_queue(host, target, Some(row.code), None, now).await?;
-        store::delete_row(host, OUTBOX, key).await.map_err(Response::internal_error)?;
-    }
-    Ok(rows.len() > MAX_SENT)
-}
-
-async fn queue_pending_splits<H: AppHost>(
-    host: &H,
-    now: u64,
-    rows: &[(String, PendingSplitRow)],
-) -> Reply<bool> {
-    for (key, row) in rows.iter().take(MAX_SENT) {
-        split::process_pending_split(host, key, row, now).await?;
-    }
-    Ok(rows.len() > MAX_SENT)
-}
-
-/// Sends unsent issuer-side `out:` rows pointed to by `outbox` `pending:`
-/// entries, writing `poll:` before `sent:` and cleaning up `pending:`.
-async fn send_outbox_index<H: AppHost>(
-    host: &H,
-    now: u64,
-    rows: &[(String, PendingOutboxRow)],
-    max_sent: usize,
-) -> Reply<(u32, bool)> {
-    let mut sent = 0u32;
-    let mut more = false;
-    for (pending_id, pending) in rows {
-        let Some(key) = pending_id.strip_prefix("pending:") else { continue };
-        let Some(out) = store::get_row::<H, OutRow>(host, &pending.collection, &out_key(key))
-            .await
-            .map_err(Response::internal_error)?
-        else {
-            if now >= pending.created_at_secs.saturating_add(OUTBOX_ORPHAN_TTL_SECS) {
-                store::delete_row(host, OUTBOX, pending_id)
-                    .await
-                    .map_err(Response::internal_error)?;
-            }
-            continue;
-        };
-        if store::get_row::<H, SentRow>(host, &pending.collection, &sent_key(key))
-            .await
-            .map_err(Response::internal_error)?
-            .is_some()
-        {
-            finish_outbox_send(host, pending_id, key, &pending.answer_row_id, None, now).await?;
-            continue;
-        }
-        if sent as usize >= max_sent {
-            more = true;
-            break;
-        }
-        if !limits::take_send(host, &out.target, now).await? {
-            continue;
-        }
-        if !enqueue_out_row(host, key, &out).await {
-            continue;
-        }
-        finish_outbox_send(
-            host,
-            pending_id,
-            key,
-            &pending.answer_row_id,
-            Some(&pending.collection),
-            now,
-        )
-        .await?;
-        sent += 1;
-    }
-    Ok((sent, more))
-}
-
-async fn finish_outbox_send<H: AppHost>(
-    host: &H,
-    pending_id: &str,
-    key: &str,
-    answer_row_id: &str,
-    write_sent_in: Option<&str>,
-    now: u64,
-) -> Reply<()> {
-    // Write `poll:` before `sent:` so any crash after `sent:` still polls
-    // and cleans `pending:` without re-enqueuing.
-    let poll = PollOutboxRow { answer_row_id: answer_row_id.to_string() };
-    store::put_row(host, OUTBOX, &poll_outbox_key(key), &poll)
-        .await
-        .map_err(Response::internal_error)?;
-    if let Some(collection) = write_sent_in {
-        store::put_row(host, collection, &sent_key(key), &SentRow { sent_at_secs: now })
-            .await
-            .map_err(Response::internal_error)?;
-    }
-    store::delete_row(host, OUTBOX, pending_id).await.map_err(Response::internal_error)
 }
 
 async fn poll_issuer_sends<H: AppHost>(
