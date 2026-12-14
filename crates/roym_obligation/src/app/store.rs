@@ -10,7 +10,10 @@ use syneroym_app_host::{
     types::data_layer::{CollectionSchema, IndexDefinition, IndexType, RecordWriteValue},
 };
 use syneroym_roym_core::{
-    eep::{EepPayload, requests::PriceCheck},
+    eep::{
+        AcknowledgedType, EepPayload,
+        requests::{DeclineCode, PriceCheck},
+    },
     method::obligation::ReleaseWhy,
     record::Envelope,
 };
@@ -23,6 +26,11 @@ pub const SETTINGS: &str = "settings";
 pub const COUNTERS: &str = "counters";
 
 pub const SALT_ID: &str = "salt";
+pub const RESTORE_LATEST_ID: &str = "restore:latest";
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
 
 /// One signed version the issuer wrote.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,6 +45,9 @@ pub struct VersionRow {
     /// `good` or `unknown`: the status the verification gave when the
     /// version was admitted. Opening the wallet reads no anchor.
     pub revocation: String,
+    /// True when this row was restored from a holder's copy during catch-up.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub caught_up: bool,
 }
 
 /// One acknowledgement this issuer received and stored.
@@ -132,17 +143,25 @@ pub struct OutRow {
     pub deposit_first: bool,
 }
 
+fn default_acknowledged_type() -> AcknowledgedType {
+    AcknowledgedType::EepDecline
+}
+
 /// An acknowledgement a wire call could not sign: `deliver` runs under the
 /// sender's session, and this node signs only its own records. The drive
 /// signs it later, under this node's own session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingAckRow {
     pub decline_record_id: String,
+    #[serde(default = "default_acknowledged_type")]
+    pub record_type: AcknowledgedType,
     pub eep_id: String,
     pub version: u32,
     pub issuer_did: String,
     pub holder_did: String,
     pub issuer_address: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_envelope: Option<String>,
 }
 
 /// Shared queued-send status fields on outbound answer and request rows.
@@ -160,6 +179,20 @@ pub struct SendState {
     pub final_read: bool,
 }
 
+impl SendState {
+    /// A row just handed to the queue, with no status read yet.
+    pub(crate) fn new(idempotency_key: String) -> Self {
+        Self {
+            idempotency_key,
+            state: "sent".to_string(),
+            receiver_mailbox: None,
+            last_read_at_secs: 0,
+            proofs: vec![],
+            final_read: false,
+        }
+    }
+}
+
 /// Index entry in `outbox` for an unsent `out:` row in `eeps`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingOutboxRow {
@@ -172,6 +205,35 @@ pub struct PendingOutboxRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PollOutboxRow {
     pub answer_row_id: String,
+}
+
+/// Index entry in `outbox` for a pending decline or split row in `eeps`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingRowIndex {
+    pub row_id: String,
+}
+
+/// Wire split request waiting for the system drive pass to sign and send.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingSplitRow {
+    pub request_record_id: String,
+    pub round: u32,
+    pub request_envelope: String,
+    pub version_envelope: String,
+    pub created_at_secs: u64,
+}
+
+/// Coded decline waiting for the system drive pass to sign and queue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingDeclineRow {
+    pub record_id: String,
+    pub holder_did: String,
+    pub eep_id: String,
+    pub version: u32,
+    pub reply_to: String,
+    pub answer_by_secs: u64,
+    pub code: DeclineCode,
+    pub created_at_secs: u64,
 }
 
 /// One limit counter, for one key and one time bucket.
@@ -221,6 +283,95 @@ pub struct DeclineRow {
     pub answer_by_secs: u64,
     #[serde(flatten)]
     pub send: SendState,
+}
+
+/// One issuer-side split request handled by this node (`req:<request>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SplitReqRow {
+    pub request_record_id: String,
+    pub eep_id: String,
+    pub version: u32,
+    pub parts_count: usize,
+    pub created_at_secs: u64,
+}
+
+/// Tracks one outbound `obligation.deliver` batch of split records
+/// (`reqsend:<request>:<chunk>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReqSendRow {
+    pub request_record_id: String,
+    pub chunk: usize,
+    #[serde(flatten)]
+    pub send: SendState,
+}
+
+/// One holder-side split request sent to an issuer (`split:<request>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HolderSplitRow {
+    pub kind: String,
+    pub request_record_id: String,
+    pub envelope: String,
+    pub eep_id: String,
+    pub version: u32,
+    pub holder_did: String,
+    pub issuer_did: String,
+    pub parts: Vec<i64>,
+    #[serde(flatten)]
+    pub send: SendState,
+    #[serde(default)]
+    pub answer: Option<DemandAnswer>,
+}
+
+/// One issuer-side holdings request handled by this node (`holdreq:<request>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HoldingsReqRow {
+    pub request_record_id: String,
+    pub holder_did: String,
+    pub version_count: usize,
+    pub created_at_secs: u64,
+}
+
+/// Tracks one outbound `obligation.deliver` batch of holdings versions
+/// (`holdingsend:<request>:<chunk>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HoldingSendRow {
+    pub request_record_id: String,
+    pub chunk: usize,
+    #[serde(flatten)]
+    pub send: SendState,
+}
+
+/// One holder-side holdings request sent to an issuer (`holdings:<request>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HolderHoldingsRow {
+    pub kind: String,
+    pub request_record_id: String,
+    pub envelope: String,
+    pub holder_did: String,
+    pub issuer_did: String,
+    pub issuer_address: String,
+    #[serde(flatten)]
+    pub send: SendState,
+}
+
+/// Conflicting version seen at the same `(eep_id, version)` with a different
+/// `record_id` (`fork:<eep_id>:<version>:<other_record_id>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForkRow {
+    /// `fork`: the indexed field the list filters on, so it never scans
+    /// every row of `eeps` or `held`.
+    pub kind: String,
+    pub eep_id: String,
+    /// The version the other record names. A rule 5 row pairs a stale
+    /// holder version with the issuer's newer chain, so this can differ from
+    /// `existing_version`; two records of one version share both.
+    pub version: u32,
+    pub existing_record_id: String,
+    /// The version of the stored record this row names.
+    pub existing_version: u32,
+    pub other_record_id: String,
+    pub envelope: String,
+    pub detected_at_secs: u64,
 }
 
 /// Reverse lookup from a decline record id to the demand it answered.
@@ -366,6 +517,41 @@ pub fn decline_rec_key(decline_record_id: &str) -> String {
 }
 
 #[must_use]
+pub fn req_key(request_record_id: &str) -> String {
+    format!("req:{request_record_id}")
+}
+
+#[must_use]
+pub fn req_send_key(request_record_id: &str, chunk: usize) -> String {
+    format!("reqsend:{request_record_id}:{chunk}")
+}
+
+#[must_use]
+pub fn holder_split_key(request_record_id: &str) -> String {
+    format!("split:{request_record_id}")
+}
+
+#[must_use]
+pub fn holdings_req_key(request_record_id: &str) -> String {
+    format!("holdreq:{request_record_id}")
+}
+
+#[must_use]
+pub fn holding_send_key(request_record_id: &str, chunk: usize) -> String {
+    format!("holdingsend:{request_record_id}:{chunk}")
+}
+
+#[must_use]
+pub fn holder_holdings_key(request_record_id: &str) -> String {
+    format!("holdings:{request_record_id}")
+}
+
+#[must_use]
+pub fn fork_key(eep_id: &str, version: u32, other_record_id: &str) -> String {
+    format!("fork:{eep_id}:{version}:{other_record_id}")
+}
+
+#[must_use]
 pub fn out_key(idempotency_key: &str) -> String {
     format!("out:{idempotency_key}")
 }
@@ -378,6 +564,28 @@ pub fn pending_outbox_key(idempotency_key: &str) -> String {
 #[must_use]
 pub fn poll_outbox_key(idempotency_key: &str) -> String {
     format!("poll:{idempotency_key}")
+}
+
+#[must_use]
+pub fn pending_split_key(request_record_id: &str) -> String {
+    format!("pendingsplit:{request_record_id}")
+}
+
+/// The `eeps` row that keeps a pending split, so a bundle carries it.
+#[must_use]
+pub fn pending_split_row_key(request_record_id: &str) -> String {
+    format!("pendsplit:{request_record_id}")
+}
+
+#[must_use]
+pub fn pending_decline_key(request_record_id: &str) -> String {
+    format!("pendingdecline:{request_record_id}")
+}
+
+/// The `eeps` row that keeps a pending coded decline, so a bundle carries it.
+#[must_use]
+pub fn pending_decline_row_key(request_record_id: &str) -> String {
+    format!("penddecl:{request_record_id}")
 }
 
 #[must_use]

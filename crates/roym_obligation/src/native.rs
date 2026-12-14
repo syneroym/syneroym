@@ -5,9 +5,10 @@ use std::fmt;
 
 use serde_json::Value;
 use syneroym_app_host::AppHost;
-use syneroym_roym_core::dual_build;
+use syneroym_roym_core::{dual_build, envelope::Response};
 use syneroym_rpc::{
-    CallerContext, NativeInvocation, NativeResponse, NativeService, RpcError, RpcResult,
+    CALL_RETRY_LATER_RPC_CODE, CallerContext, NativeInvocation, NativeResponse, NativeService,
+    RpcError, RpcResult,
 };
 
 use crate::{api::WIRE_REACHABLE, app};
@@ -47,7 +48,7 @@ impl<H: AppHost + 'static> NativeService for NativeObligation<H> {
                     .await
                 {
                     Ok(payload) => Ok(NativeResponse { payload: Value::String(payload) }),
-                    Err(e) => Err(RpcError::InternalError(e)),
+                    Err(e) => Err(wire_rpc_error(e)),
                 }
             }
             "status" => match app::status(&host).await {
@@ -56,5 +57,17 @@ impl<H: AppHost + 'static> NativeService for NativeObligation<H> {
             },
             other => Err(RpcError::MethodNotFound(other.to_string())),
         }
+    }
+}
+
+fn wire_rpc_error(body: String) -> RpcError {
+    let is_retry_later = serde_json::from_str::<Response>(&body)
+        .ok()
+        .and_then(|resp| resp.error)
+        .is_some_and(|err| err.code == i64::from(CALL_RETRY_LATER_RPC_CODE));
+    if is_retry_later {
+        RpcError::Custom(CALL_RETRY_LATER_RPC_CODE, body, None)
+    } else {
+        RpcError::InternalError(body)
     }
 }

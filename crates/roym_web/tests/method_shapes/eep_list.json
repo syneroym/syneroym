@@ -11,6 +11,7 @@
       "expires_at_secs": "number",
       "face_value_minor": "number",
       "holder_did": "string",
+      "issuer_address": "string",
       "issuer_did": "string",
       "record_id": "string",
       "revocation": "string",

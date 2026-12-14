@@ -75,6 +75,8 @@ pub(crate) const ROUTES: &[(&str, Service, MethodAuth)] = &[
     ("demand.get", OBLIGATION, MethodAuth::Owner),
     ("demand.list", OBLIGATION, MethodAuth::Owner),
     ("demand.decline", OBLIGATION, MethodAuth::Owner),
+    ("split.request", OBLIGATION, MethodAuth::Owner),
+    ("holdings.request", OBLIGATION, MethodAuth::Owner),
     ("evidence.verify", OBLIGATION, MethodAuth::Owner),
 ];
 
@@ -329,10 +331,13 @@ mod tests {
             "eep.get",
             "eep.list",
             "eep.verify",
+            "eep.fork-proof",
             "demand.send",
             "demand.get",
             "demand.list",
             "demand.decline",
+            "split.request",
+            "holdings.request",
             "evidence.verify",
         ] {
             assert_eq!(route(method), Some(OBLIGATION), "{method}");

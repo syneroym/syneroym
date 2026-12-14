@@ -85,6 +85,8 @@ mod scheduling;
 mod search_scripts;
 #[path = "dual_build_parity/shop.rs"]
 mod shop;
+#[path = "dual_build_parity/split.rs"]
+mod split;
 #[path = "dual_build_parity/statement.rs"]
 mod statement;
 #[path = "dual_build_parity/step.rs"]

@@ -3,13 +3,9 @@ use std::collections::BTreeMap;
 use serde_json::json;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
-    admit, clock,
-    eep::{
-        self, EepPayload,
-        requests::{
-            DeclineCode, EepDeclinePayload, EepDemandPayload, PriceCheck, check_demand,
-            issuer_demand_state,
-        },
+    clock,
+    eep::requests::{
+        DeclineCode, EepDeclinePayload, EepDemandPayload, PriceCheck, issuer_demand_state,
     },
     envelope::Response,
     intent::{IntentKind, IntentStatus},
@@ -22,222 +18,89 @@ use syneroym_roym_core::{
         },
     },
     paging,
-    record::{self, Envelope, RECORD_EEP, RECORD_EEP_DEMAND, VerifyOptions},
-    services, signing,
+    record::Envelope,
+    services,
 };
 
 use super::{
     super::{
-        claim, limits, records,
         store::{
             self, DeclineRow, DemandAnswer, EEPS, IssuerDemandRow, VersionRow, decline_key,
             issuer_demand_key,
         },
-        wire,
+        wire_request::{
+            AdmitResult, AdmittedRequest, admit_request, coded_version_check, send_coded_decline,
+        },
     },
-    decline,
+    decline::DeclineTarget,
 };
 use crate::app::{refused, views};
-
-struct ParsedDemand {
-    demand_record_id: String,
-}
-
-fn peek_demand(input: &DemandInput) -> Option<ParsedDemand> {
-    let demand_env = Envelope::from_json(&input.demand).ok()?;
-    let ver_env = Envelope::from_json(&input.version).ok()?;
-    if demand_env.record_type != RECORD_EEP_DEMAND || ver_env.record_type != RECORD_EEP {
-        return None;
-    }
-    let eep_id = demand_env.payload.get("eep_id")?.as_str()?;
-    let _version = u32::try_from(demand_env.payload.get("version")?.as_u64()?).ok()?;
-    let eep_record = demand_env.payload.get("eep_record")?.as_str()?;
-    if eep_id.is_empty() || !eep_record.starts_with("rec_") {
-        return None;
-    }
-    let demand_record_id = demand_env.record_id().ok()?;
-    Some(ParsedDemand { demand_record_id })
-}
-
-struct PureVerified {
-    demand_v: record::VerifiedRecord,
-    demand_payload: EepDemandPayload,
-    ver_payload: EepPayload,
-}
-
-fn verify_pure(input: &DemandInput, me: &str, now: u64) -> Result<PureVerified, &'static str> {
-    let opts = VerifyOptions::new(now).allowing_expired();
-    let demand_v = record::verify_json(&input.demand, &opts).map_err(|_| "eep-invalid")?;
-    let ver_v = record::verify_json(&input.version, &opts).map_err(|_| "eep-invalid")?;
-    let ver_payload = eep::parse_payload(&ver_v.payload).map_err(|_| "eep-invalid")?;
-    eep::check_payload(&ver_payload, &ver_v).map_err(|_| "eep-invalid")?;
-    if ver_payload.issuer_did != me {
-        return Err("eep-invalid");
-    }
-    let demand_payload: EepDemandPayload =
-        serde_json::from_value(demand_v.payload.clone()).map_err(|_| "eep-invalid")?;
-    check_demand(&demand_payload, &demand_v).map_err(|_| "eep-invalid")?;
-    if demand_payload.issuer_did != me
-        || demand_payload.eep_record != ver_v.record_id
-        || demand_payload.eep_id != ver_payload.eep_id
-        || demand_payload.version != ver_payload.version
-    {
-        return Err("eep-invalid");
-    }
-    if demand_v.issuer != ver_payload.holder_did {
-        return Err("not-holder");
-    }
-    Ok(PureVerified { demand_v, demand_payload, ver_payload })
-}
 
 /// `obligation.demand`: receives a holder's demand on the issuer's node in the
 /// strict check order (cheap shape -> repeat -> pure verify -> known EEP ->
 /// revocations -> version/reached_at -> coded checks -> open demand -> store).
 pub(crate) async fn receive_demand<H: AppHost>(host: &H, input: DemandInput) -> Reply<WireOk> {
     let now = clock::now_secs();
-    let Some(peeked) = peek_demand(&input) else {
-        return wire::junk(host, now, "eep-invalid").await;
-    };
-    store::ensure_eeps(host).await.map_err(Response::internal_error)?;
-    store::ensure_outbox(host).await.map_err(Response::internal_error)?;
-
-    if store::get_row::<H, IssuerDemandRow>(
-        host,
-        EEPS,
-        &issuer_demand_key(&peeked.demand_record_id),
-    )
-    .await
-    .map_err(Response::internal_error)?
-    .is_some()
-        || store::get_row::<H, DeclineRow>(host, EEPS, &decline_key(&peeked.demand_record_id))
-            .await
-            .map_err(Response::internal_error)?
-            .is_some()
-    {
-        return Ok(WireOk {});
-    }
-
-    let me = signing::owner_did(host).await.map_err(|e| Response::invalid_params(e.to_string()))?;
-    let pure = match verify_pure(&input, &me, now) {
-        Ok(pure) => pure,
-        Err(code) => return wire::junk(host, now, code).await,
-    };
-
-    let mut versions = load_versions(host, &pure.demand_payload.eep_id).await?;
-    versions.sort_by_key(|row| row.version);
-    let Some(latest) = versions.last() else {
-        return wire::junk(host, now, "eep-unknown").await;
-    };
-
-    if let Err(code) = verify_revocations_and_stored(host, &input, &pure, &versions, now).await? {
-        return wire::junk(host, now, code).await;
-    }
-    let delivery = admit::delivery(host).await;
-    let reached_at = delivery.as_ref().map_or(now, |d| d.stored_at_secs);
-    let via_mailbox = delivery.map(|d| d.mailbox);
-
-    if let Some(code) = coded_failure(host, latest, &pure.demand_payload, reached_at).await? {
-        limits::take_decline_day(
-            host,
-            &pure.demand_payload.eep_id,
-            pure.demand_payload.version,
-            now,
-        )
-        .await?;
-        decline::store_and_queue(
-            host,
-            &pure.demand_v.record_id,
-            &pure.demand_v.issuer,
-            &pure.demand_payload,
-            Some(code),
-            None,
-            now,
-        )
-        .await?;
-        return Ok(WireOk {});
-    }
-
-    if has_open_issuer_demand(host, &pure.demand_payload.eep_id, pure.demand_payload.version, now)
+    let adm = match admit_request::<H, EepDemandPayload>(host, &input.demand, &input.version, now)
         .await?
     {
+        AdmitResult::Repeat => return Ok(WireOk {}),
+        AdmitResult::Admitted(adm) => adm,
+    };
+
+    if let Some(code) = coded_failure(host, &adm.latest, &adm.payload, adm.reached_at).await? {
+        send_coded_decline(
+            host,
+            DeclineTarget {
+                record_id: &adm.req_v.record_id,
+                holder_did: &adm.req_v.issuer,
+                eep_id: &adm.payload.eep_id,
+                version: adm.payload.version,
+                reply_to: &adm.payload.reply_to,
+                answer_by_secs: adm.payload.answer_by_secs,
+            },
+            code,
+            now,
+        )
+        .await?;
         return Ok(WireOk {});
     }
 
-    store_received_demand(host, pure, input, reached_at, via_mailbox).await?;
+    if has_open_issuer_demand(host, &adm.payload.eep_id, adm.payload.version, now).await? {
+        return Ok(WireOk {});
+    }
+
+    store_received_demand(host, *adm, input).await?;
     Ok(WireOk {})
-}
-
-async fn load_versions<H: AppHost>(host: &H, eep_id: &str) -> Reply<Vec<VersionRow>> {
-    paging::filter_map(host, EEPS, Some(json!({ "eep_id": eep_id }).to_string()), |row| {
-        if !row.id.starts_with("ver:") {
-            return None;
-        }
-        serde_json::from_slice(&row.payload).ok()
-    })
-    .await
-    .map_err(Response::internal_error)
-}
-
-async fn verify_revocations_and_stored<H: AppHost>(
-    host: &H,
-    input: &DemandInput,
-    pure: &PureVerified,
-    versions: &[VersionRow],
-    now: u64,
-) -> Reply<Result<(), &'static str>> {
-    // Revocations are checked only after confirming this node issued the EEP.
-    if records::verify_eep(host, &input.version, now).await.is_err() {
-        return Ok(Err("eep-invalid"));
-    }
-    if records::verify_with_revocations(
-        host,
-        &input.demand,
-        now,
-        &[&pure.ver_payload.holder_did, &pure.ver_payload.issuer_did],
-    )
-    .await
-    .is_err()
-    {
-        return Ok(Err("eep-invalid"));
-    }
-    if let Some(stored) = versions.iter().find(|v| v.version == pure.demand_payload.version)
-        && stored.envelope != input.version
-    {
-        return Ok(Err("eep-invalid"));
-    }
-    Ok(Ok(()))
 }
 
 async fn store_received_demand<H: AppHost>(
     host: &H,
-    pure: PureVerified,
+    adm: AdmittedRequest<EepDemandPayload>,
     input: DemandInput,
-    reached_at: u64,
-    via_mailbox: Option<String>,
 ) -> Reply<()> {
     let dmd = IssuerDemandRow {
         kind: "demand".to_string(),
         envelope: input.demand,
         version_envelope: input.version,
-        eep_id: pure.demand_payload.eep_id,
-        version: pure.demand_payload.version,
-        holder_did: pure.demand_v.issuer,
-        intent_id: pure.demand_payload.intent_id,
-        variant_id: pure.demand_payload.variant_id,
-        reply_to: pure.demand_payload.reply_to,
-        conversation_address: pure.demand_payload.conversation_address,
-        answer_by_secs: pure.demand_payload.answer_by_secs,
-        reached_at_secs: reached_at,
-        via_mailbox,
+        eep_id: adm.payload.eep_id,
+        version: adm.payload.version,
+        holder_did: adm.req_v.issuer,
+        intent_id: adm.payload.intent_id,
+        variant_id: adm.payload.variant_id,
+        reply_to: adm.payload.reply_to,
+        conversation_address: adm.payload.conversation_address,
+        answer_by_secs: adm.payload.answer_by_secs,
+        reached_at_secs: adm.reached_at,
+        via_mailbox: adm.via_mailbox,
         state: "received".to_string(),
         answered_at_secs: None,
         quote_record_id: None,
     };
     let bytes = store::row_bytes(&dmd).map_err(Response::internal_error)?;
-    let _ =
-        store::create_rows(host, EEPS, vec![(issuer_demand_key(&pure.demand_v.record_id), bytes)])
-            .await
-            .map_err(Response::internal_error)?;
+    let _ = store::create_rows(host, EEPS, vec![(issuer_demand_key(&adm.req_v.record_id), bytes)])
+        .await
+        .map_err(Response::internal_error)?;
     Ok(())
 }
 
@@ -247,21 +110,8 @@ async fn coded_failure<H: AppHost>(
     demand: &EepDemandPayload,
     reached_at: u64,
 ) -> Reply<Option<DeclineCode>> {
-    if demand.version > latest.version {
-        return Ok(Some(DeclineCode::VersionUnknown));
-    }
-    if demand.version < latest.version {
-        return Ok(Some(DeclineCode::VersionSuperseded));
-    }
-    if latest.status == "closed" {
-        return Ok(Some(DeclineCode::EepClosed));
-    }
-    if reached_at >= latest.expires_at_secs {
-        return Ok(Some(DeclineCode::EepExpired));
-    }
-    let (_, claimed) = claim::newest_round(host, &latest.eep_id, latest.version).await?;
-    if claimed {
-        return Ok(Some(DeclineCode::EepClaimed));
+    if let Some(code) = coded_version_check(host, latest, demand.version, reached_at).await? {
+        return Ok(Some(code));
     }
     if reached_at > demand.answer_by_secs {
         return Ok(Some(DeclineCode::DemandLate));

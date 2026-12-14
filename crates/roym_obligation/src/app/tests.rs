@@ -5,9 +5,13 @@ use std::sync::{Arc, atomic::AtomicUsize};
 use serde_json::json;
 use syneroym_app_host::types::{
     invocation::CallerOrigin,
+    revocations::AnchorRevocations,
     signing::{Principal, SigningIdentity},
 };
-use syneroym_identity::{Identity, substrate::derive_did_key};
+use syneroym_identity::{
+    Identity,
+    substrate::{canonicalize_json_value, derive_did_key},
+};
 use syneroym_roym_core::{
     clock, eep,
     envelope::Response,
@@ -20,7 +24,7 @@ use syneroym_roym_core::{
     testing::TestHost,
 };
 
-use crate::app::store::{AckRow, EEPS, HELD, VersionRow};
+use crate::app::store::{AckRow, EEPS, HELD, OutRow, VersionRow};
 
 pub(crate) const AGREEMENT: &str = "rec_agreement_1";
 pub(crate) const COMMITMENT: &str = "c1";
@@ -40,23 +44,55 @@ pub(crate) struct Person {
 }
 
 pub(crate) fn person() -> Person {
-    person_with_offset(0)
+    person_from(0, None)
 }
 
 /// A person whose signing clock runs `offset_secs` ahead of the wall clock,
 /// as the parity harness's fixed clock does.
 pub(crate) fn person_with_offset(offset_secs: u64) -> Person {
+    person_from(offset_secs, None)
+}
+
+/// A person whose record-signing certificate was issued at `cert_issued_at`,
+/// so tests can sign records in the past before `backup_at_secs`.
+pub(crate) fn person_cert_at(cert_issued_at: u64) -> Person {
+    person_from(0, Some(cert_issued_at))
+}
+
+fn person_from(offset_secs: u64, cert_issued_at: Option<u64>) -> Person {
     let master = Arc::new(Identity::generate().unwrap());
     let master_did = derive_did_key(&master.public_key());
     let service_key = Arc::new(Identity::generate().unwrap());
     let service_did = derive_did_key(&service_key.public_key());
-    let cert = DelegationCertificate::issue(
-        &master,
-        service_key.public_key(),
-        MAX_CERTIFICATE_LIFETIME_SECS,
-        SCOPE_RECORD_SIGNING.to_string(),
-    )
-    .unwrap();
+    let cert = match cert_issued_at {
+        Some(issued_at_secs) => {
+            let expires_at_secs = issued_at_secs + MAX_CERTIFICATE_LIFETIME_SECS;
+            let payload = canonicalize_json_value(&json!({
+                "master_did": master_did,
+                "temporary_did": service_did,
+                "issued_at_secs": issued_at_secs,
+                "expires_at_secs": expires_at_secs,
+                "scope": SCOPE_RECORD_SIGNING,
+            }));
+            let bytes = serde_json::to_vec(&payload).unwrap();
+            let signature = z32::encode(&master.sign(&bytes).to_bytes());
+            DelegationCertificate {
+                master_did: master_did.clone(),
+                temporary_did: service_did.clone(),
+                issued_at_secs,
+                expires_at_secs,
+                scope: SCOPE_RECORD_SIGNING.to_string(),
+                signature,
+            }
+        }
+        None => DelegationCertificate::issue(
+            &master,
+            service_key.public_key(),
+            MAX_CERTIFICATE_LIFETIME_SECS,
+            SCOPE_RECORD_SIGNING.to_string(),
+        )
+        .unwrap(),
+    };
     let host = TestHost::default();
     host.set_caller_origin(CallerOrigin::Internal);
     host.set_now(clock::now_secs() + offset_secs);
@@ -230,6 +266,46 @@ pub(crate) fn error_code(resp: &Response) -> String {
 
 pub(crate) fn clock_now() -> u64 {
     clock::now_secs()
+}
+
+/// Answers an empty revocation list for `master_did`.
+pub(crate) fn set_good_anchor(host: &TestHost, master_did: &str, now: u64) {
+    host.set_anchor(master_did, Ok(AnchorRevocations { entries: Vec::new(), signed_at_secs: now }));
+}
+
+/// Two people whose hosts trust each other's anchors, both with a service id.
+pub(crate) fn setup_pair(now: u64) -> (Person, Person) {
+    let alice = person();
+    let bob = person();
+    alice.use_service_id();
+    bob.use_service_id();
+    set_good_anchor(&alice.host, &alice.master_did, now);
+    set_good_anchor(&alice.host, &bob.master_did, now);
+    set_good_anchor(&bob.host, &alice.master_did, now);
+    set_good_anchor(&bob.host, &bob.master_did, now);
+    (alice, bob)
+}
+
+/// One stored row's payload as text, or `None` when the row is absent.
+pub(crate) fn row_json(host: &TestHost, collection: &str, id: &str) -> Option<String> {
+    host.stored_rows(collection)
+        .into_iter()
+        .find(|(key, _)| key == id)
+        .and_then(|(_, value)| String::from_utf8(value).ok())
+}
+
+/// Every queued `obligation.deliver` row.
+pub(crate) fn queued_delivers(host: &TestHost) -> Vec<OutRow> {
+    host.stored_rows(EEPS)
+        .into_iter()
+        .filter_map(|(id, bytes)| {
+            if !id.starts_with("out:") {
+                return None;
+            }
+            let out = serde_json::from_slice::<OutRow>(&bytes).ok()?;
+            (out.method == "obligation.deliver").then_some(out)
+        })
+        .collect()
 }
 
 /// The row ids a held version makes, as a set.

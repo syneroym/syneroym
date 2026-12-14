@@ -4,8 +4,8 @@ use serde_json::{Value, json};
 use syneroym_app_host::types::invocation::CallerOrigin;
 use syneroym_roym_core::{
     eep::{
-        AcknowledgedType, Cause, EepAcknowledgementPayload, EepPayload, EepStatus,
-        requests::EepDeclinePayload,
+        self, AcknowledgedType, Cause, EepAcknowledgementPayload, EepPayload, EepStatus,
+        MIN_EEP_LIFE_SECS, Origin, requests::EepDeclinePayload,
     },
     envelope::{Request, Response},
     method::obligation::ReceiveInput,
@@ -16,7 +16,10 @@ use syneroym_roym_core::{
 use crate::app::{
     self, records,
     store::{self, AckRow, HELD},
-    tests::{AGREEMENT, COMMITMENT, address_of, error_code, held_ids, issue_to, person},
+    tests::{
+        AGREEMENT, COMMITMENT, Person, address_of, clock_now, error_code, held_ids, holder_did,
+        issue_to, person,
+    },
     wire,
 };
 
@@ -33,7 +36,7 @@ async fn ack_of(host: &TestHost) -> AckRow {
 }
 
 /// Signs `payload` as `person`, as the service's own signer would.
-fn sign(person: &crate::app::tests::Person, payload: &EepPayload, at: u64) -> String {
+fn sign(person: &Person, payload: &EepPayload, at: u64) -> String {
     let draft = RecordDraft {
         version: 1,
         record_type: "eep".to_string(),
@@ -154,6 +157,48 @@ async fn a_hundred_junk_calls_do_not_refuse_the_honest_acknowledgement_that_foll
 }
 
 #[tokio::test]
+async fn versions_by_unknown_issuers_are_checked_without_anchor_reads() {
+    let alice = person();
+    let now = clock_now();
+    let versions: Vec<String> = (0..16u32)
+        .map(|n| {
+            let issuer = person();
+            let agreement = format!("rec_unknown_{n}");
+            let payload = EepPayload {
+                eep_id: eep::eep_id(
+                    &issuer.master_did,
+                    &Origin::Issued { agreement: &agreement, commitment_id: COMMITMENT },
+                )
+                .unwrap(),
+                version: 1,
+                prior: None,
+                status: EepStatus::Live,
+                issuer_did: issuer.master_did.clone(),
+                holder_did: holder_did(),
+                issuer_address: issuer.address(),
+                currency: "INR".to_string(),
+                face_value_minor: 1_000,
+                expires_at_secs: now + MIN_EEP_LIFE_SECS,
+                transferable: true,
+                cause: Cause::Issued { agreement, commitment_id: COMMITMENT.to_string() },
+            };
+            sign(&issuer, &payload, now)
+        })
+        .collect();
+
+    alice.host.set_caller_origin(CallerOrigin::Verified("did:key:zCaller".to_string()));
+    let before = alice.host.anchor_reads();
+    let resp = call(
+        &alice.host,
+        "obligation.acknowledge",
+        json!({ "acknowledgements": [], "versions": versions }),
+    )
+    .await;
+    assert!(resp.error.is_none(), "{resp:?}");
+    assert_eq!(alice.host.anchor_reads(), before, "unknown issuers read no anchor");
+}
+
+#[tokio::test]
 async fn an_acknowledgement_of_a_known_version_by_a_non_holder_is_not_holder() {
     let alice = person();
     let bob = person();
@@ -241,14 +286,14 @@ async fn too_many_acknowledgements_are_refused() {
 }
 
 #[tokio::test]
-async fn split_and_holdings_answer_not_built() {
+async fn malformed_split_and_holdings_refuse_eep_invalid() {
     let alice = person();
     alice.host.set_caller_origin(CallerOrigin::Verified("did:key:zCaller".to_string()));
     for (method, params) in [
         ("obligation.split", json!({ "request": "{}", "version": "{}" })),
         ("obligation.holdings", json!({ "request": "{}" })),
     ] {
-        assert_eq!(error_code(&call(&alice.host, method, params).await), "not-built", "{method}");
+        assert_eq!(error_code(&call(&alice.host, method, params).await), "eep-invalid", "{method}");
     }
 }
 
@@ -271,18 +316,18 @@ async fn acknowledge_accepts_decline_acknowledgement_once_and_rejects_bad_target
     let decline_env = crate::app::records::sign_decline(&alice.host, &decl_payload).await.unwrap();
     let decline_rec_id = Envelope::from_json(&decline_env).unwrap().record_id().unwrap();
     alice.host.set_storage_row(
-        crate::app::store::EEPS,
-        &crate::app::store::decline_rec_key(&decline_rec_id),
-        &crate::app::store::DeclRecRow { demand_record_id: "rec_dem_1".to_string() },
+        store::EEPS,
+        &store::decline_rec_key(&decline_rec_id),
+        &store::DeclRecRow { demand_record_id: "rec_dem_1".to_string() },
     );
     alice.host.set_storage_row(
-        crate::app::store::EEPS,
-        &crate::app::store::decline_key("rec_dem_1"),
-        &crate::app::store::DeclineRow {
+        store::EEPS,
+        &store::decline_key("rec_dem_1"),
+        &store::DeclineRow {
             envelope: decline_env,
             coded: false,
-            answer_by_secs: crate::app::tests::clock_now() + 3_600,
-            send: crate::app::store::SendState {
+            answer_by_secs: clock_now() + 3_600,
+            send: store::SendState {
                 idempotency_key: "rec_dem_1:decline".to_string(),
                 state: "sent".to_string(),
                 receiver_mailbox: None,

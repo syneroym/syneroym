@@ -9,6 +9,7 @@ use syneroym_signed_record::{Envelope, RecordDraft};
 use super::*;
 use crate::{
     deal::{CommitmentKind, LocalText},
+    eep::{Cause, EepStatus},
     intent::{
         AcceptEntry, Acceptance, DEFAULT_INSTANT_CAP, IntentKind, IntentPayload, IntentStatus,
         PaymentModel, Price, Variant,
@@ -556,4 +557,147 @@ fn no_answer_level_and_state_tables() {
     assert_eq!(issuer_demand_state("received", None, 100, 100), "unanswered");
     assert_eq!(issuer_demand_state("quoted", Some(100), 100, 150), "quoted");
     assert_eq!(issuer_demand_state("declined", Some(101), 100, 150), "answered-late");
+}
+
+fn sample_version_payload(currency: &str, face_value_minor: i64) -> EepPayload {
+    EepPayload {
+        eep_id: "eep_1".to_string(),
+        version: 1,
+        prior: None,
+        status: EepStatus::Live,
+        issuer_did: "did:key:zIssuer".to_string(),
+        holder_did: "did:key:zHolder".to_string(),
+        issuer_address: "did:key:zIssuerObl".to_string(),
+        currency: currency.to_string(),
+        face_value_minor,
+        expires_at_secs: 1_000_000,
+        transferable: true,
+        cause: Cause::Issued {
+            agreement: "rec_agr_1".to_string(),
+            commitment_id: "c_1".to_string(),
+        },
+    }
+}
+
+fn sample_split_payload(parts: &[i64]) -> EepSplitRequestPayload {
+    EepSplitRequestPayload {
+        eep_id: "eep_1".to_string(),
+        version: 1,
+        eep_record: "rec_eep_1".to_string(),
+        issuer_did: "did:key:zIssuer".to_string(),
+        parts: parts
+            .iter()
+            .map(|&face_value_minor| SplitPartRequest { face_value_minor, holder_did: None })
+            .collect(),
+        endorsement: None,
+        reply_to: "did:key:zHolderObl".to_string(),
+    }
+}
+
+#[test]
+fn check_split_against_validates_sum_count_and_minimum_part() {
+    let version = sample_version_payload("INR", 1_600);
+    assert_eq!(check_split_against(&sample_split_payload(&[600, 1_000]), &version), Ok(()));
+
+    let sixteen = vec![100; 16];
+    assert_eq!(check_split_against(&sample_split_payload(&sixteen), &version), Ok(()));
+
+    let seventeen = vec![100; 17];
+    let seventeen_ver = sample_version_payload("INR", 1_700);
+    assert!(matches!(
+        check_split_against(&sample_split_payload(&seventeen), &seventeen_ver),
+        Err(EepError::SplitShape(_))
+    ));
+
+    assert!(matches!(
+        check_split_against(&sample_split_payload(&[1_600, 0]), &version),
+        Err(EepError::SplitShape(_))
+    ));
+    assert!(matches!(
+        check_split_against(&sample_split_payload(&[500, 1_000]), &version),
+        Err(EepError::SplitShape(_))
+    ));
+    assert!(matches!(
+        check_split_against(&sample_split_payload(&[600, 1_100]), &version),
+        Err(EepError::SplitShape(_))
+    ));
+}
+
+#[test]
+fn check_split_limits_covers_exponents_and_64_eep_cap() {
+    // Exponent 0 (JPY): major unit = 1, minimum face value = 2.
+    assert_eq!(
+        check_split_limits(&sample_split_payload(&[1, 1]), &sample_version_payload("JPY", 2), 1),
+        Ok(())
+    );
+    assert_eq!(
+        check_split_limits(&sample_split_payload(&[1, 0]), &sample_version_payload("JPY", 1), 1),
+        Err(SplitLimitReason::FaceValueBelowMinimum { min_minor: 2 })
+    );
+
+    // Exponent 2 (INR): major unit = 100, minimum face value = 200.
+    assert_eq!(
+        check_split_limits(
+            &sample_split_payload(&[100, 100]),
+            &sample_version_payload("INR", 200),
+            1
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        check_split_limits(
+            &sample_split_payload(&[99, 100]),
+            &sample_version_payload("INR", 199),
+            1
+        ),
+        Err(SplitLimitReason::FaceValueBelowMinimum { min_minor: 200 })
+    );
+    assert_eq!(
+        check_split_limits(
+            &sample_split_payload(&[99, 101]),
+            &sample_version_payload("INR", 200),
+            1
+        ),
+        Err(SplitLimitReason::PartBelowMinimum { min_minor: 100 })
+    );
+
+    // Exponent 3 (KWD): major unit = 1000, minimum face value = 2000.
+    assert_eq!(
+        check_split_limits(
+            &sample_split_payload(&[1_000, 1_000]),
+            &sample_version_payload("KWD", 2_000),
+            1
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        check_split_limits(
+            &sample_split_payload(&[999, 1_000]),
+            &sample_version_payload("KWD", 1_999),
+            1
+        ),
+        Err(SplitLimitReason::FaceValueBelowMinimum { min_minor: 2_000 })
+    );
+    assert_eq!(
+        check_split_limits(
+            &sample_split_payload(&[999, 1_001]),
+            &sample_version_payload("KWD", 2_000),
+            1
+        ),
+        Err(SplitLimitReason::PartBelowMinimum { min_minor: 1_000 })
+    );
+
+    // 64 live EEPs per issuer cap: holding 63 and splitting into 2 ends at 64 (ok);
+    // splitting into 3 ends at 65 (refused); holding 64 and splitting into 2 ends
+    // at 65 (refused).
+    let inr_big = sample_version_payload("INR", 1_000);
+    assert_eq!(check_split_limits(&sample_split_payload(&[500, 500]), &inr_big, 63), Ok(()));
+    assert_eq!(
+        check_split_limits(&sample_split_payload(&[300, 300, 400]), &inr_big, 63),
+        Err(SplitLimitReason::TooManyLiveEeps { max_live: 64 })
+    );
+    assert_eq!(
+        check_split_limits(&sample_split_payload(&[500, 500]), &inr_big, 64),
+        Err(SplitLimitReason::TooManyLiveEeps { max_live: 64 })
+    );
 }

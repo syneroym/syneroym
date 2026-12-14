@@ -6,6 +6,7 @@ import { codeWord, messageId, t } from "../i18n/i18n";
 import { formatMinor } from "../money";
 import { call } from "../rpc";
 import { renderDemandSections } from "./wallet/demands";
+import { type IssuerChoice, holdingsPanel, splitPanel } from "./wallet/requests";
 
 export interface EepListItem {
   eep_id: string;
@@ -23,6 +24,10 @@ export interface EepListItem {
   cause?: string;
   revocation: string;
   issuer_mailbox?: string;
+  /// The issuer's obligation address, where a holdings request goes.
+  issuer_address?: string;
+  /// Two issuer-signed versions share this EEP id and version.
+  fork?: boolean;
 }
 
 export interface EepList {
@@ -111,6 +116,14 @@ function renderItem(item: EepListItem): HTMLElement {
     );
   } else if (item.cause === "returned") {
     row.appendChild(text("p", t("wallet-eep-cause-returned"), "wallet-eep-cause"));
+  } else if (item.cause === "split") {
+    row.appendChild(text("p", t("eep-cause-split"), "wallet-eep-cause"));
+  } else if (item.cause === "split-part") {
+    row.appendChild(text("p", t("eep-cause-split-part"), "wallet-eep-cause"));
+  }
+
+  if (item.fork) {
+    row.appendChild(text("p", t("wallet-eep-fork"), "wallet-eep-fork"));
   }
 
   if (!item.transferable) {
@@ -127,6 +140,7 @@ function renderItem(item: EepListItem): HTMLElement {
 
   if (item.role === "holder") {
     row.appendChild(text("p", t("demand-hint-open-offering"), "wallet-eep-redeem-hint"));
+    if (item.state === "live") splitPanel(item, row);
   }
 
   const open = text("button", t("eep-wallet-open"), "button wallet-eep-open") as HTMLButtonElement;
@@ -149,8 +163,7 @@ function renderList(
   title: string,
   items: EepListItem[],
   className: string,
-): void {
-  container.appendChild(text("h3", title));
+): void {  container.appendChild(text("h3", title));
   const list = document.createElement("div");
   list.className = className;
   if (items.length === 0) {
@@ -158,6 +171,23 @@ function renderList(
   }
   for (const item of items) list.appendChild(renderItem(item));
   container.appendChild(list);
+}
+
+/// One choice per issuer this node holds a live promise from. An issuer
+/// whose address this node never kept cannot be asked; the held version
+/// carries it, so a holder with any version left can ask.
+function heldIssuers(held: EepListItem[]): IssuerChoice[] {
+  const out = new Map<string, IssuerChoice>();
+  for (const item of held) {
+    if (!item.issuer_address) continue;
+    if (!out.has(item.issuer_did)) {
+      out.set(item.issuer_did, {
+        issuer_did: item.issuer_did,
+        issuer_address: item.issuer_address,
+      });
+    }
+  }
+  return [...out.values()];
 }
 
 export async function renderWallet(container: HTMLElement): Promise<void> {
@@ -177,6 +207,14 @@ export async function renderWallet(container: HTMLElement): Promise<void> {
 
   renderList(screen, t("eep-wallet-held"), data.held ?? [], "wallet-held");
   renderList(screen, t("eep-wallet-issued"), data.issued ?? [], "wallet-issued");
+
+  const issuers = heldIssuers(data.held ?? []);
+  if (issuers.length > 0) {
+    const ask = document.createElement("div");
+    ask.className = "wallet-holdings";
+    holdingsPanel(issuers, ask);
+    screen.appendChild(ask);
+  }
 
   const demands = document.createElement("div");
   demands.className = "wallet-demands";

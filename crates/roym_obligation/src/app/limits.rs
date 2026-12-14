@@ -107,6 +107,16 @@ pub(crate) async fn take_junk<H: AppHost>(host: &H, now: u64) -> Result<(), Resp
     bump(host, "junk", now, JUNK_LIMIT, Window::Hour).await
 }
 
+/// Counts one `obligation.holdings` answer per holder DID per hour. Over the
+/// limit answers `rate-limited`.
+pub(crate) async fn take_holdings_hour<H: AppHost>(
+    host: &H,
+    holder_did: &str,
+    now: u64,
+) -> Result<(), Response> {
+    bump(host, &format!("holdings:{holder_did}"), now, 1, Window::Hour).await
+}
+
 /// Counts one coded decline for one EEP version today. Over the limit
 /// answers `decline-cap`.
 pub(crate) async fn take_decline_day<H: AppHost>(

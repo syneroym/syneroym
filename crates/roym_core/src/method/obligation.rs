@@ -57,6 +57,13 @@ pub struct ReceiveOutput {
     pub verified: bool,
     /// `good` or `unknown`: the revocation status the verification gave.
     pub revocation: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub fork: bool,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde skip_serializing_if predicate")]
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// `obligation.can-issue`: may this node's person give an EEP in a currency?
@@ -215,6 +222,8 @@ pub struct EepGetOutput {
     /// no-mailbox warning. Absent when no call has taught this node one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issuer_mailbox: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub fork: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -261,10 +270,16 @@ pub struct EepListItem {
     /// The revocation status stored with the row. Opening the wallet reads
     /// no anchor, so this never costs a network lookup.
     pub revocation: String,
+    /// The issuer's obligation address. A holdings request goes there, so a
+    /// holder that lost some versions can still reach the issuer.
+    #[serde(default)]
+    pub issuer_address: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issuer_mailbox: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acknowledgement: Option<AcknowledgementView>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub fork: bool,
 }
 
 /// `eep.verify`: verify any EEP version with the revocation rule.
@@ -322,6 +337,55 @@ pub struct SplitInput {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HoldingsInput {
     pub request: String,
+}
+
+/// `split.request`: ask the EEP's issuer to split one live held version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SplitRequestInput {
+    pub eep_id: String,
+    pub version: u32,
+    pub parts: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SplitRequestOutput {
+    pub record_id: String,
+}
+
+/// `holdings.request`: ask an issuer for the latest live versions this node
+/// holds from them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HoldingsRequestInput {
+    pub issuer_did: String,
+    pub issuer_address: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HoldingsRequestOutput {
+    pub record_id: String,
+}
+
+/// `eep.fork-proof`: check two EEP envelopes as proof that an issuer signed two
+/// different versions at the same `(eep_id, version)`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ForkProofInput {
+    pub a: String,
+    pub b: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ForkProofOutput {
+    pub eep_id: String,
+    pub version: u32,
+    pub issuer_did: String,
+    pub a: String,
+    pub b: String,
 }
 
 /// `demand.send`: ask an EEP's issuer to quote against an offering.

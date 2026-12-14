@@ -1,11 +1,11 @@
 //! The obligation service's dual-build parity.
 
 use serde_json::{Value, json};
-use syneroym_roym_core::{eep, record::Envelope, services};
-use syneroym_rpc::AuthLevel;
+use syneroym_roym_core::{dual_build, eep, record::Envelope, services};
+use syneroym_rpc::{AuthLevel, CALL_RETRY_LATER_RPC_CODE, CallerContext};
 
 use super::{
-    fixtures::{both_rpc, enrol_signing, env, peer_did, sign_as_peer, wall_now},
+    fixtures::{both_rpc, enrol_signing, env, peer_did, sign_as_peer, wall_now, wire_invoke_with},
     helpers::harness,
 };
 
@@ -165,6 +165,8 @@ fn parse_wire_refusal(resp: &Value) -> Value {
         serde_json::from_str::<String>(rest).expect("quoted guest error JSON")
     } else if let Some(rest) = msg.strip_prefix("Internal error: ") {
         rest.to_string()
+    } else if msg.starts_with('{') {
+        msg.to_string()
     } else {
         panic!("unexpected wire refusal wrapper: {msg}");
     };
@@ -186,35 +188,27 @@ async fn both_builds_refuse_the_same_off_node_calls() {
         assert_eq!(wasm["error"]["code"], -32013, "{method}");
     }
 
-    let (wasm, native) = super::fixtures::wire_invoke_with(
-        &h,
-        services::OBLIGATION,
-        &env("obligation.split", json!({ "request": "r", "version": "v" })),
-        h.caller(),
-    )
-    .await;
-    assert_eq!(wasm["error"]["code"], -32603);
-    assert_eq!(native["error"]["code"], -32603);
-    let wasm_inner = parse_wire_refusal(&wasm);
-    let native_inner = parse_wire_refusal(&native);
-    assert_eq!(wasm_inner["error"]["code"], -32602);
-    assert_eq!(wasm_inner["error"]["message"], "not-built");
-    assert_eq!(wasm_inner, native_inner);
-
-    // A malformed demand is a wire refusal in both builds, with the same code.
-    let (wasm, native) = super::fixtures::wire_invoke_with(
-        &h,
-        services::OBLIGATION,
-        &env("obligation.demand", json!({ "demand": "junk", "version": "junk" })),
-        h.caller(),
-    )
-    .await;
-    assert_eq!(wasm["error"]["code"], -32603);
-    assert_eq!(native["error"]["code"], -32603);
-    let wasm_inner = parse_wire_refusal(&wasm);
-    let native_inner = parse_wire_refusal(&native);
-    assert_eq!(wasm_inner["error"]["message"], "eep-invalid");
-    assert_eq!(wasm_inner, native_inner);
+    // Malformed demand, split, and holdings requests are wire refusals in both
+    // builds.
+    for (method, params) in [
+        ("obligation.demand", json!({ "demand": "junk", "version": "junk" })),
+        ("obligation.split", json!({ "request": "junk", "version": "junk" })),
+        ("obligation.holdings", json!({ "request": "junk" })),
+    ] {
+        let (wasm, native) = super::fixtures::wire_invoke_with(
+            &h,
+            services::OBLIGATION,
+            &env(method, params),
+            h.caller(),
+        )
+        .await;
+        assert_eq!(wasm["error"]["code"], -32603, "{method}");
+        assert_eq!(native["error"]["code"], -32603, "{method}");
+        let wasm_inner = parse_wire_refusal(&wasm);
+        let native_inner = parse_wire_refusal(&native);
+        assert_eq!(wasm_inner["error"]["message"], "eep-invalid", "{method}");
+        assert_eq!(wasm_inner, native_inner, "{method}");
+    }
 }
 
 #[tokio::test]
@@ -264,4 +258,38 @@ async fn both_builds_export_the_same_bundle_manifest() {
     assert!(native["result"]["manifest_signature"].is_string());
     assert!(wasm["result"]["sections"]["meta"].is_array());
     assert_eq!(wasm["result"]["sections"]["meta"], native["result"]["sections"]["meta"]);
+}
+
+#[tokio::test]
+async fn both_builds_return_the_retry_later_rpc_code_when_rate_limited() {
+    assert_eq!(CALL_RETRY_LATER_RPC_CODE, dual_build::CALL_RETRY_LATER_RPC_CODE);
+    let h = harness().await;
+    let params = json!({ "acknowledgements": [], "versions": [] });
+    let rate_caller =
+        CallerContext::verified("did:key:zRateLimitParity", AuthLevel::Delegated, vec![]);
+    for _ in 0..60 {
+        let (wasm, native) = wire_invoke_with(
+            &h,
+            services::OBLIGATION,
+            &env("obligation.acknowledge", params.clone()),
+            rate_caller.clone(),
+        )
+        .await;
+        assert!(wasm["result"].is_object(), "wasm: {wasm}");
+        assert!(native["result"].is_object(), "native: {native}");
+    }
+    let (wasm, native) = wire_invoke_with(
+        &h,
+        services::OBLIGATION,
+        &env("obligation.acknowledge", params),
+        rate_caller,
+    )
+    .await;
+    assert_eq!(wasm["error"]["code"], CALL_RETRY_LATER_RPC_CODE);
+    assert_eq!(native["error"]["code"], CALL_RETRY_LATER_RPC_CODE);
+    let wasm_inner = parse_wire_refusal(&wasm);
+    let native_inner = parse_wire_refusal(&native);
+    assert_eq!(wasm_inner["error"]["code"], CALL_RETRY_LATER_RPC_CODE);
+    assert_eq!(wasm_inner["error"]["message"], "rate-limited");
+    assert_eq!(wasm_inner, native_inner);
 }

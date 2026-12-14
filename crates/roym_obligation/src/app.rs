@@ -67,26 +67,25 @@ pub(crate) fn refused(code: &str) -> Response {
     Response::invalid_params(code)
 }
 
-/// A method this build has not built yet. It stays in the table, so an older
-/// peer learns that the method exists and this node cannot answer it.
-pub(crate) fn not_built() -> Response {
-    Response::invalid_params("not-built")
-}
-
 pub(crate) mod backup;
+pub(crate) mod catch_up;
 pub(crate) mod claim;
 pub(crate) mod demand;
 pub(crate) mod drive;
 pub(crate) mod evidence;
+pub(crate) mod fork;
+pub(crate) mod holdings;
 pub(crate) mod issue;
 pub(crate) mod limits;
 pub(crate) mod receive;
 pub(crate) mod records;
 pub(crate) mod resolve;
+pub(crate) mod split;
 pub(crate) mod store;
 pub(crate) mod verify;
 pub(crate) mod views;
 pub(crate) mod wire;
+pub(crate) mod wire_request;
 
 #[cfg(test)]
 pub(crate) mod tests;

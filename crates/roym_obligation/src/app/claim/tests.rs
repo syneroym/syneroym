@@ -40,6 +40,7 @@ fn seed_version_row(
             expires_at_secs,
             issued_at_secs: clock::now_secs(),
             revocation: "unknown".to_string(),
+            caught_up: false,
         },
     );
 }

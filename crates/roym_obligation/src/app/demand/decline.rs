@@ -28,21 +28,29 @@ use crate::app::refused;
 
 const DECLINE_RETRY_SECS: u64 = 30 * 24 * 60 * 60;
 
-/// Signs and queues one `eep-decline` for `demand_record_id` under its own
-/// fence. A repeat finds `decline:<demand_record_id>` and returns `Ok(())`
-/// without signing again.
+/// Metadata describing the request that an issuer-signed `eep-decline` answers.
+pub(crate) struct DeclineTarget<'a> {
+    pub record_id: &'a str,
+    pub holder_did: &'a str,
+    pub eep_id: &'a str,
+    pub version: u32,
+    pub reply_to: &'a str,
+    pub answer_by_secs: u64,
+}
+
+/// Signs and queues one `eep-decline` for `target.record_id` under its own
+/// fence. A repeat finds `decline:<record_id>` and returns `Ok(())` without
+/// signing again.
 pub(crate) async fn store_and_queue<H: AppHost>(
     host: &H,
-    demand_record_id: &str,
-    demand_holder_did: &str,
-    demand_payload: &EepDemandPayload,
+    target: DeclineTarget<'_>,
     code: Option<DeclineCode>,
     reason: Option<LocalText>,
     now: u64,
 ) -> Reply<()> {
     store::ensure_eeps(host).await.map_err(Response::internal_error)?;
     store::ensure_outbox(host).await.map_err(Response::internal_error)?;
-    let decl_key = decline_key(demand_record_id);
+    let decl_key = decline_key(target.record_id);
     if store::get_row::<H, DeclineRow>(host, EEPS, &decl_key)
         .await
         .map_err(Response::internal_error)?
@@ -52,10 +60,10 @@ pub(crate) async fn store_and_queue<H: AppHost>(
     }
 
     let payload = EepDeclinePayload {
-        answers: demand_record_id.to_string(),
-        eep_id: demand_payload.eep_id.clone(),
-        version: demand_payload.version,
-        holder_did: demand_holder_did.to_string(),
+        answers: target.record_id.to_string(),
+        eep_id: target.eep_id.to_string(),
+        version: target.version,
+        holder_did: target.holder_did.to_string(),
         code,
         reason,
     };
@@ -66,7 +74,7 @@ pub(crate) async fn store_and_queue<H: AppHost>(
         .map_err(|e| Response::internal_error(e.to_string()))?;
     check_decline(&payload, &verified).map_err(EepError::into_response)?;
 
-    let idempotency_key = format!("{demand_record_id}:decline");
+    let idempotency_key = format!("{}:decline", target.record_id);
     let pending = PendingOutboxRow {
         collection: EEPS.to_string(),
         answer_row_id: decl_key.clone(),
@@ -79,7 +87,7 @@ pub(crate) async fn store_and_queue<H: AppHost>(
     let request = json!({
         "method": "obligation.deliver",
         "params": {
-            "answers": demand_record_id,
+            "answers": target.record_id,
             "records": [envelope],
         },
     })
@@ -87,19 +95,12 @@ pub(crate) async fn store_and_queue<H: AppHost>(
     let decline_row = DeclineRow {
         envelope,
         coded: code.is_some(),
-        answer_by_secs: demand_payload.answer_by_secs,
-        send: SendState {
-            idempotency_key: idempotency_key.clone(),
-            state: "sent".to_string(),
-            receiver_mailbox: None,
-            last_read_at_secs: 0,
-            proofs: vec![],
-            final_read: false,
-        },
+        answer_by_secs: target.answer_by_secs,
+        send: SendState::new(idempotency_key.clone()),
     };
-    let declrec = DeclRecRow { demand_record_id: demand_record_id.to_string() };
+    let declrec = DeclRecRow { demand_record_id: target.record_id.to_string() };
     let out = OutRow {
-        target: demand_payload.reply_to.clone(),
+        target: target.reply_to.to_string(),
         method: "obligation.deliver".to_string(),
         request,
         retry_until_secs: now.saturating_add(DECLINE_RETRY_SECS),
@@ -147,9 +148,14 @@ pub(crate) async fn decline<H: AppHost>(host: &H, input: DemandDeclineInput) -> 
         serde_json::from_value(env.payload).map_err(|e| Response::internal_error(e.to_string()))?;
     store_and_queue(
         host,
-        &input.record_id,
-        &dmd.holder_did,
-        &demand_payload,
+        DeclineTarget {
+            record_id: &input.record_id,
+            holder_did: &dmd.holder_did,
+            eep_id: &demand_payload.eep_id,
+            version: demand_payload.version,
+            reply_to: &demand_payload.reply_to,
+            answer_by_secs: demand_payload.answer_by_secs,
+        },
         None,
         input.reason,
         now,

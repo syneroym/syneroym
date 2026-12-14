@@ -135,7 +135,7 @@ test('Roym deal story: Alice and Bob form an agreement and decline a quote with 
       await expect(warning).toContainText('shows both people of the deal');
       await warning.locator('.record-forward-continue').click();
       const picker = page.locator('.forward-picker');
-      await expect(picker).toBeVisible();
+      await expect(picker).toBeVisible({ timeout: 15_000 });
       await picker.locator('.forward-picker-row', { hasText: bob.did }).click();
       await expect(page.locator('.record-forward-status')).toHaveText('Forwarded.', {
         timeout: 15_000,

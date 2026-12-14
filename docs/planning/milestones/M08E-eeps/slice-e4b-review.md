@@ -564,3 +564,194 @@ Code reviewed: the R12 and R13 fixes, `git diff bf4a64fb..710b8cfe` on `feat/m08
 ### Findings
 
 None.
+
+## Code review round 1 (part E4b2) — Claude Opus 5.5 (Claude Code), 2026-12-14
+
+Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b2-wire-requests` at `c48e384a`, part E4b2 only (steps S12 to S17). The prompt named PR #432; that is part 1, already merged as `020d60e1`. This branch is draft [PR #433](https://github.com/syneroym/syneroym/pull/433). The code is by Gemini 3.8 Flash. Main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktree; `git pull` said "Already up to date". The last earlier round (round 3 of part 1) has no Fixed or Rejected item that was not already confirmed, so there is nothing to re-check. The `docs/ideas/` commit `7f3147a5` is the owner's own; I did not review it.
+
+**CI.** [Run 49229148129](https://github.com/syneroym/syneroym/actions/runs/49229148129) at `c48e384a`: Lints and CLA pass; Test 1/6 to 6/6 and Playwright E2E were still pending when I wrote this. So CI does not yet prove the full suite.
+
+**Targeted runs.** `cargo nextest list`: `syneroym-roym-obligation` 107, `syneroym-roym-core` 910, as status.md says. One probe test for R14, then I restored the file, and `git status` was clean: a `pendingsplit:` row whose version expired before the drive signs it makes `obligation.drive` answer `-32603` `SigningError::InvalidRecord("expires_at_secs is already past")` on the first run and on the second run. The probe's signer refuses a past expiry, as the production signer does (`crates/core/src/record_signer.rs:224`, `Envelope::unsigned` → `DraftError::ExpiryInPast`).
+
+**Summary:** 1 blocker, 2 major, 5 minor (R14 to R21). **8 open.**
+
+### What was checked and found correct
+
+- **Router retry code (D-E4b-2, P1, P20).** `CALL_RETRY_LATER_RPC_CODE` is `-32089`, a free code. `CallDedupGuard::settle` releases the claim for it, `disposition_of` reads it as `Retry`, `answer_receipt` answers `Handled::NoAck`, `dispatch.rs` reads the guest's inner code through `wasm_guest_error_code` and passes only this one code, and the native shim returns `RpcError::Custom` for it. `handle_wire_invoke` maps only `retry-later` and `rate-limited`, and only for a wire method; a local method keeps `-32602`. The parity test asserts that the `roym_core` copy of the constant equals the `syneroym-rpc` one, so the two cannot drift.
+- **Shared admission (D-E4b-13 step 1).** `wire_request::admit_request` keeps part 1's order for both `demand` and `split`: cheap peek, repeat (`dmd:` or `req:`, `decline:`, `pendingdecline:`), pure-crypto verify and signer rule, the `ver:` read, catch-up only when the carried version is newer or the EEP is unknown, then revocations and the byte compare. The demand handler's behaviour is the same as on `main`, apart from the deferred decline signing that the Deviations record.
+- **Catch-up rules (D-E4b-14, P5).** `try_catch_up` reads only `restore:latest` in `settings` when there is no restore, verifies pure crypto before any read, checks rules 2 and 3 before the anchor read, reads only this node's own anchor, maps `unknown` to `RetryLater` and stores nothing for it. `record_restore` writes `restore:latest` beside `restore:<n>`, also on a repeated import, and the export leaves it out.
+- **Split (D-E4b-13).** Coded checks run in the plan's order, then `check_split_against` (error only), then the limits with the 64-EEP count through the `holder_did` index. The claim round and `req:` are one `create`; a clash with an existing `req:` is a repeat, else a coded `eep-claimed` or `version-superseded`. Part ids use `Origin::SplitPart`, the closing version passes `check_chain_step`, and at most two `deliver` calls of 16 records go out.
+- **Holdings (D-E4b-16).** A signer with no live latest version is error only before any anchor read; revocations follow; the hour counter is per holder; only latest live versions are sent, in chunks of 16.
+- **Holder delivery.** `accept_delivery` still finds a record's reason before any anchor read: a held prior for a chain step, a `split:` row (with parent, part count and part value checked) for a part, a `holdings:` row for a holdings answer. A different record at a held `(eep_id, version)` becomes a `fork:` row and does not replace the held row. The decline arm also accepts a decline of a split request.
+- **Access control.** The wire table keeps its five rows. `split.request`, `holdings.request` and `eep.fork-proof` are local and owner-routed (`eep.fork-proof` through the `eep.` prefix, which the router test asserts).
+- **Both builds.** All service code is in shared crates; `dual_build_parity/split.rs` runs a split and a holdings answer in both builds and compares the payloads.
+- **Tests and counts.** T44 to T47, T49 to T55, T57 to T61 exist and are wired. status.md's counts match `cargo nextest list`.
+- **Sizes and layout.** Every changed Rust file is under 800 lines (largest: `drive/tests.rs` 781, `drive.rs` 701). No `mod.rs`. No planning reference in the new code comments.
+- **Backlog.** The three rows of plan section 8 move to "Recently resolved"; "A catch-up with an unreadable anchor is not kept" is in the backlog.
+
+### Findings
+
+#### R14 — blocker — One pending split whose EEP expires before the drive signs it stops `obligation.drive` for ever
+
+*Where:* `crates/roym_obligation/src/app/split.rs:325` to `:369` (`process_pending_split`, `sign_split_records`) and `crates/roym_obligation/src/app/drive/outbox.rs:91` at `c48e384a`; the same `?` pattern at `drive/outbox.rs:78` for pending declines.
+
+*Problem:* `obligation.split` admits a request when `reached_at < expires_at_secs`, and the drive signs the parts and the closing version later. Every one of those versions carries the EEP's `expires_at_secs` as its envelope expiry. When the drive runs at or after that time, the signer refuses the draft (`ExpiryInPast`), `process_pending_split` returns `Err`, and `queue_pending_splits` passes it up with `?`. The drive returns before it sends any `out:` row, polls anything, lapses claims or deletes counters. The `pendingsplit:` row is never deleted, so the next run fails the same way. A split that waited in the issuer's mailbox is admitted by its stored time, so it reaches this state every time it is collected after the expiry. A holder can cause it on purpose by sending a split shortly before the expiry to an issuer that is offline.
+
+*Failure case:* Bob sends a split of an EEP that expires at T to Alice's mailbox at T − 1 hour. Alice's node collects it at T + 1 hour: `reached_at < T`, so the split is admitted. From then on every `obligation.drive` answers `-32603 SigningError::InvalidRecord`. Alice's node sends no decline, acknowledgement, split or holdings answer again, and frees no lapsed claim. Proved with the probe above.
+
+*Fix:* (a) In `process_pending_split`, before signing, when `now >= ver_payload.expires_at_secs`: write the `free:` row for the split's claim round, queue a coded `eep-expired` decline for the request (the decline path, which signs no expiry), and delete the `pendingsplit:` row. (b) In `queue_pending_splits` and `queue_pending_declines`, do not end the drive on one row's error: log it, leave the row, set `again`, and go on with the next row and the rest of the drive. Test: the probe's state (an admitted split whose version is expired at drive time) gives `drive` `Ok`, one `eep-expired` decline queued, the claim round freed, and an unrelated `pending:` row still sent in the same run.
+
+*Status:* Fixed (e7d6aa1b). Proof: making the expiry branch unreachable makes `split_admitted_before_expiry_declines_and_frees_its_claim_at_drive_time` fail with `ExpiryInPast`; restored, it passes.
+
+#### R15 — major — `obligation.acknowledge` reads anchors for any DIDs a caller puts in `versions`, before any cheap check
+
+*Where:* `crates/roym_obligation/src/app/wire.rs:55` and `crates/roym_obligation/src/app/fork.rs:90` at `c48e384a`; `records::verify_with_revocations` loads the anchors first (`records.rs:45`).
+
+*Problem:* For every entry of `versions` (up to 16), `acknowledge` calls `fork::check_issuer_version_envelope`, which calls `records::verify_eep` first. `verify_eep` peeks the issuer and holder DIDs from the unverified payload and loads both anchors before it checks the signature. Only afterwards does `check_issuer_fork_verified` check `issuer_did == me` and read the `ver:` row. Without a restore row, `try_catch_up` answers `NotNewer`, so nothing counts as junk. This is the class of problem that D-E4b-4 and P19 fixed for the demand: expensive reads for a stranger before the cheap checks, outside the junk limit.
+
+*Failure case:* A verified stranger sends `obligation.acknowledge { acknowledgements: [], versions: [16 records naming 32 made-up DIDs] }`. Each call costs 32 anchor lookups (registry or DHT), answers `{}`, and takes no junk count. Within the per-caller slot limit this repeats every call.
+
+*Fix:* In `check_issuer_version_envelope`, do the cheap checks first: parse the envelope, read `issuer_did`, `eep_id` and `version` from the payload, return when `issuer_did != me`, read `ver:<eep_id>:<version>`, and return when it is absent or has the same record id. Only then verify (pure crypto first, then `verify_eep`). Test: an `acknowledge` with 16 versions by unknown issuers reads zero anchors on `TestHost` (as T20 counts them), and a real fork still records a `fork:` row.
+
+*Status:* Fixed (7f15f571). Proof: verifying before the cheap checks makes `versions_by_unknown_issuers_are_checked_without_anchor_reads` read 32 anchors; with the fix it reads 0, and the existing fork test still records its `fork:` row.
+
+#### R16 — major — `obligation` is 204,684 bytes over the ceiling the owner accepted, and no owner decision for part 2 is recorded
+
+*Where:* `docs/planning/milestones/M08E-eeps/status.md:58` to `:66`; `task.md:45`; `docs/planning/changes/roym-obligations/change.md:1605`; `docs/planning/deferred-backlog.md:806` at `c48e384a`.
+
+*Problem:* task.md records one exception: "`obligation` after E4b part 1 may reach 1,652,342 bytes", and "The ceiling for E4b part 2 is set when that part starts". No ceiling for part 2 was set. The implementer applied a new +15% to the part 1 result, and the component is now 1,857,026 bytes. The plan's Q4 (a) is +15% per slice, and E4b is one slice in two PRs, whose limit the owner already raised once. The size rule says "Over a limit, stop and tell the owner". Also, the backlog row says part 2 closed at 1,856,934 bytes; status.md and the change doc say 1,857,026.
+
+*Failure case:* The PR merges with `obligation` +80% over E4a and +12% over the owner's own ceiling, on the implementer's reading of the rule. The next slices (E4c, E5) take 1,857,026 as their base without anyone having agreed to it.
+
+*Fix:* Ask the owner for the part 2 ceiling, and record the answer and its date in task.md section 1 (as for part 1), with the measured cause of the +237 KB. If the owner refuses, shrink the code first. Correct the backlog number to 1,857,026.
+
+*Status:* Fixed (a39d885f). The owner accepted 1,816,883 bytes on 2026-12-14 after the review fixes. task.md section 1 records the ceiling and the measured cause; the backlog row and the change doc show the same number. After the R22 fix the owner raised the ceiling to the newly measured 1,817,034 bytes; task.md, status.md and the change doc now show that number.
+
+#### R17 — minor — A queued coded decline or admitted split is lost across export and import
+
+*Where:* `crates/roym_obligation/src/app/backup.rs:162` (`rebuild_outbox`) and `crates/roym_obligation/src/app/wire_request.rs` (`send_coded_decline`), `crates/roym_obligation/src/app/split.rs:276` (`queue_pending_split`) at `c48e384a`.
+
+*Problem:* The Deviations move the signing of coded declines and splits into the drive through `pendingdecline:` and `pendingsplit:` rows in `outbox`. `outbox` is not in the bundle, and `rebuild_outbox` rebuilds only `pending:` and `poll:`. For a split, the `claim:` and `req:` rows are in `eeps`, so they are exported; on import `rebuild_open_claims` treats the split's claim as an open claim with `quote_expires_at_secs` = the admission time.
+
+*Failure case:* An export runs in the minute between `obligation.split` and the next drive, and the node is restored from it. The split is never signed; the holder's retry is a repeat (`req:` exists) and gets `{}`; the version stays claimed for `CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS` and is then lapsed. For a coded decline, the demand gets no answer, and the holder's wallet shows "no answer" for an issuer that did decline.
+
+*Fix:* Keep the pending decline and the pending split (with their envelopes) as rows in `eeps`, written in the same `create` as their fences, and keep only an index in `outbox`, as the `pending:` rows do; `rebuild_outbox` rebuilds the index. Extend the D-E4b-17 round-trip test: export with one pending split and one pending decline, import into a fresh host, run the drive, and find one signed split and one signed decline.
+
+*Status:* Fixed (e850c372). Proof: removing the `eeps`-to-`outbox` rebuild makes `import_restores_a_pending_split_and_a_pending_decline` fail when it looks for the split index; restored, it finds the signed split and the signed decline.
+
+#### R18 — minor — Two planned Deviations are missing from the obligations doc
+
+*Where:* `docs/planning/changes/roym-obligations/change.md:1596` to `:1605` (the part 2 block) and `:824` at `c48e384a`.
+
+*Problem:* Plan section 2.3 asks for a Deviation for the reserved RPC code, and D-E4b-14 marks its rule 4 as a Deviation. Neither is in the part 2 block, and the doc's own text still says the opposite. (a) The wire change: `retry-later` and `rate-limited` answer `-32089` (`CALL_RETRY_LATER_RPC_CODE`), the router's call fence releases the key, the outbox retries, the mailbox pull leaves the message unacknowledged, and `roym_core` keeps a copy of the constant. (b) Catch-up rule 4 (doc line 824) says that with an unreadable anchor the node "keeps the request, and runs the check again on the next `obligation.drive`"; the code answers `retry-later` and keeps nothing.
+
+*Failure case:* A reader of the obligations doc believes the issuer stores a stranger's request while its anchor is unknown, and does not learn that a wire method has a second error code that the sender retries.
+
+*Fix:* Add both bullets to "Different from the plan (E4b), part 2", in the doc's words, with the reason for (b) (a stored request would be a row a stranger can make).
+
+*Status:* Fixed (a39d885f). Both bullets are in "Different from the plan (E4b), part 2": the reserved retry code with its fence, outbox and mailbox effects, and catch-up rule 4 answering `retry-later` and storing nothing.
+
+#### R19 — minor — Catch-up rule 5 records a "fork" row that pairs two different versions
+
+*Where:* `crates/roym_obligation/src/app/catch_up.rs:107` to `:122` and the test at `crates/roym_obligation/src/app/catch_up/tests.rs:281` at `c48e384a`.
+
+*Problem:* When the issuer has signed a version after the restore (rule 5), the code records `fork:<eep_id>:<w.version>:<w record id>` with `existing_record_id` set to the post-restore row's record. That row is usually another version: the test signs the post-restore row as version 2 and `w` as version 3, and asserts the key `fork:…:3:…`. A fork is two versions with the same `(eep_id, version)` (OB-30), and `eep.fork-proof` refuses this pair (`p_a.version != p_b.version`). The stored row says it holds a fork proof, and it does not.
+
+*Failure case:* The wallet shows "two versions of this promise exist" for version 3. A person who takes the two record ids from the row to `eep.fork-proof` gets `eep-invalid`.
+
+*Fix:* Store the post-restore row's version beside its record id (for example an `existing_version` field on `ForkRow`), and say in its doc comment that a rule 5 row pairs a stale holder version with the issuer's newer chain, not two records of one version. Make the test assert both versions.
+
+*Status:* Fixed (3a7df17f). Proof: storing `w_payload.version` on the row instead of `post.version` makes the catch-up test read 3 where it expects 2.
+
+#### R20 — minor — `eep.list` reads every row of `eeps` and of `held` to find fork rows
+
+*Where:* `crates/roym_obligation/src/app/views.rs:94` and `forked_eeps` at `c48e384a`.
+
+*Problem:* `forked_eeps(host, EEPS, None)` and `forked_eeps(host, HELD, None)` call `paging::filter_map` with no filter and keep only `fork:` rows. `eeps` holds every version, claim, demand, decline, `out:` and `sent:` row, so each wallet open reads all of them twice. Part 1's R10 fixed the same pattern for `demand.list`.
+
+*Failure case:* An issuer with many EEPs and deals opens the wallet; the read grows with every row the node ever wrote, though forks are rare.
+
+*Fix:* Give `ForkRow` a top-level `kind: "fork"` and filter `{"kind":"fork"}`; both collections already index `kind` (R10).
+
+*Status:* Fixed (3a7df17f). `ForkRow` now has the indexed `kind: "fork"` field, and `forked_eeps` filters on it. The existing fork test still shows the fork on `eep.list` and `eep.get`.
+
+#### R21 — minor — A dead helper, a new `too_many_arguments` allow, inline paths and copied helpers
+
+*Where:* `crates/roym_obligation/src/app/fork.rs:149` to `:152`; `crates/roym_obligation/src/app/drive.rs:432`; `crates/roym_obligation/src/app/wire.rs:168` and `:173`; the test files `split/tests.rs`, `holdings/tests.rs`, `fork/tests.rs`, `catch_up/tests.rs`; `split.rs` `build_split_rows` and `holdings.rs` `queue_holdings_batches` at `c48e384a`.
+
+*Problem:* (a) `_is_eep_record` is never called; its doc ("Ensures `eep` module import stays aligned") says it exists only to keep an import used. (b) `poll_holder_send` adds `#[expect(clippy::too_many_arguments)]`; part 1's R9 removed the same kind of allow by passing a struct. (c) `super::split::receive_split` and `super::holdings::receive_holdings` are inline paths; `wire.rs` already imports sibling modules by `use super::{…}`. (d) `set_good_anchor`, `setup_pair`, `row_json` and `queued_delivers` are copied into up to four test files, and `catch_up.rs` repeats `wire_request::load_versions` inline. (e) `build_split_rows` and `queue_holdings_batches` build the same chunked `SendState` plus `deliver` `OutRow` pairs, and `SendState { state: "sent", … }` is written out four times; plan section 7.2 asked for one helper.
+
+*Failure case:* No effect at run time. The copies drift apart the next time one of them changes.
+
+*Fix:* (a) Delete `_is_eep_record` and the import it keeps. (b) Pass the poll budget (`polled`, `max_polled`) and `sent_ids` as one struct. (c) Add `holdings` and `split` to the `use super::{…}` list and call `split::receive_split`. (d) Move the four test helpers to `app/tests.rs` and call `wire_request::load_versions` from `catch_up.rs`. (e) One helper that turns `(request id, envelopes, reply_to)` into the send and `out:` rows, used by both, and a `SendState::new(key)`.
+
+*Status:* Fixed (b701f894). `_is_eep_record` is gone, `PollBudget` replaces the argument allow, `wire.rs` imports `holdings` and `split`, the four fixtures live in `app/tests.rs`, `catch_up.rs` calls `wire_request::load_versions`, and `wire::deliver_chunks` plus `SendState::new` build the send and `out:` rows in one place.
+
+## Code review round 2 (part E4b2) — Claude Opus 5.5 (Claude Code), 2026-12-14
+
+Code reviewed: the R14 to R21 fixes, `git diff d98dca54..3afb6f90` on `feat/m08e-e4b2-wire-requests` (7 commits: `e7d6aa1b`, `7f15f571`, `e850c372`, `3a7df17f`, `b701f894`, `a39d885f`, `3afb6f90`), draft [PR #433](https://github.com/syneroym/syneroym/pull/433). The fixes are by DeepSeek V4.1 Flash. Main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktree; `git pull` said "Already up to date".
+
+**CI.** [Run 49229148129](https://github.com/syneroym/syneroym/actions/runs/49229148129) at `c48e384a` was cancelled when the fixes were pushed, so it proves nothing. [Run 49242152367](https://github.com/syneroym/syneroym/actions/runs/49242152367) at `3afb6f90`: CLA passes; Lints, Test 1/6 to 6/6 and Playwright E2E were still pending when I wrote this. CI does not yet prove the full suite.
+
+**Targeted runs.** `cargo nextest run -p syneroym-roym-obligation`: 110 run, 110 passed (107 plus the three new tests). `cargo nextest list -p syneroym-roym-core`: 910. `mise run build:roym` built every component; the `obligation` component (`target/wasm32-wasip1/release/syneroym_roym_obligation.wasm`, the file `cargo component build` writes) is 1,816,883 bytes, the same as the recorded ceiling. One probe test for R22, then I restored the file, and `git status` was clean: with the version's five coded declines for the day already taken, an expired `pendingsplit:` row makes `obligation.drive` answer `again: true` on three runs in a row, and the row stays.
+
+**Summary:** R14 to R21 confirmed fixed. 2 new: 1 minor (R22), 1 nit (R23). Both fixed by DeepSeek V4.1 Flash in `698f984b` and `8015bc3b` on 2026-12-14 (**0 open**).
+
+### R14 to R21, checked
+
+- **R14.** Fixed. `process_pending_split` checks `now >= expires_at_secs` before it signs, queues a coded `eep-expired` decline, writes the `free:` row (`FreeWhy::Lapsed`) and drops the pending row. `queue_pending_splits` and `queue_pending_declines` no longer end the drive on one row's error. The new test runs the round 1 probe's state: the drive answers `Ok`, frees the round, still sends an unrelated row in the same pass, and the next pass queues the decline. The way a failing row is retried is not right yet; see R22.
+- **R15.** Fixed. `check_issuer_version_envelope` now parses the payload, compares `issuer_did` with this node's DID, and loads the stored `ver:` row before `records::verify_eep`. Only a version of this node's own, at an `(eep_id, version)` it holds with another record id, reads anchors, and those are this node's own anchors. The new test sends 16 versions by unknown issuers and asserts no anchor read.
+- **R16.** Fixed. task.md section 1, the change doc, the backlog row and the status.md size table all give 1,816,883 bytes, the owner's part 2 ceiling of 2026-12-14. My build of `3afb6f90` gives the same number. The stale 1,856,934 is gone.
+- **R17.** Fixed. A pending decline and a pending split now live in `eeps` (`penddecl:`, `pendsplit:`), so a bundle carries them. `outbox` keeps a `PendingRowIndex`, `rebuild_outbox` rebuilds it on import, and `read_outbox` drops an index whose row is gone. The new round-trip test signs both after an import.
+- **R18.** Fixed. "Different from the plan (E4b), part 2" in the obligations change doc has both bullets: the `-32089` retry-later code with its fence, outbox and mailbox effects, and catch-up rule 4 answering `retry-later` with no stored row.
+- **R19.** Fixed. `ForkRow` has `existing_version`, and its doc comment says a rule 5 row pairs a stale holder version with the issuer's newer chain. The catch-up test asserts `version` 3 and `existing_version` 2.
+- **R20.** Fixed. `ForkRow` has `kind: "fork"`, `kind` is indexed in both `eeps` and `held`, and `forked_eeps` filters on it, then on `eep_id` in memory.
+- **R21.** Fixed. `_is_eep_record` and the `too_many_arguments` expect are gone (`PollBudget`), `wire.rs` imports `holdings` and `split`, the four test fixtures are in `app/tests.rs`, `catch_up.rs` calls `wire_request::load_versions`, and `wire::deliver_chunks` with `SendState::new` builds the send rows in one place. Two new inline paths came with R15's test; see R23.
+
+### Findings
+
+#### R22 — minor — A pending row that keeps failing makes the drive run again every second, and the decline cap can keep an expired split for a day
+
+*Where:* `queue_pending_splits` and `queue_pending_declines` in `crates/roym_obligation/src/app/drive/outbox.rs`, and the expiry branch of `process_pending_split` in `crates/roym_obligation/src/app/split.rs:364`, at `3afb6f90`.
+
+*Problem:* Two parts.
+(a) When a pending row's work fails, both functions set `more = true`, so `obligation.drive` answers `again: true`. The wake worker (`crates/substrate/src/runtime/wake.rs:268`) treats `again` as "work is waiting" and calls the drive again on its next 1-second tick. A row that fails on every pass therefore makes the drive run about once a second instead of once a minute, with no log, for as long as the failure lasts. `DriveOutput::again` is documented as "a per-run bound stopped the pass early", which is no longer true. My round 1 fix text for R14 asked for "set `again`"; that was wrong.
+(b) The expiry branch calls `send_coded_decline`, which takes the version's daily decline count (`DECLINE_DAY_LIMIT` = 5) and fails with `decline-cap` when it is full. The row then fails on every pass until the day window ends, and its claim round stays held.
+
+*Failure case:* The holder has had five coded declines on one version today (for example five split requests over the limits). A sixth, valid split request waits in the issuer's mailbox and is collected after the version expired. Every drive pass now fails that row and answers `again: true`. The probe shows `DriveOutput { again: true }` on three runs in a row with the `pendingsplit:` index still there. On a node, the drive runs every second for the rest of the day. A failure that does not end (for example a signing error) makes it run every second with no end.
+
+*Fix:* (a) Do not set `more` for a row that failed. Leave the row; the normal 60-second pass tries it again. Keep `again` only for the per-run bound, as its doc says. (b) In the expiry branch, when `send_coded_decline` answers `decline-cap`, still write the `free:` row and drop the pending row: the version is expired, and the holder has had its declines for the day. Test: the probe's state (cap full, expired pending split) gives `again: false`, a `free:` row and no `pendingsplit:` index after one pass.
+
+*Status:* Fixed (698f984b). Proof: restoring `more = true` on a failed split makes `a_failing_pending_split_waits_for_the_next_normal_pass` fail at "a row that failed is not a reason to run again"; restoring the strict `?` decline path makes `an_expired_split_with_a_full_decline_cap_still_frees_its_claim` fail without the `free:` row. Both restored, the tests pass.
+
+#### R23 — nit — Two inline paths in the new acknowledge test
+
+*Where:* `crates/roym_obligation/src/app/wire/tests.rs:159` and `:174` at `3afb6f90`.
+
+*Problem:* `versions_by_unknown_issuers_are_checked_without_anchor_reads` writes `crate::app::tests::clock_now()` and `crate::app::tests::holder_did()`, while the file already imports from `tests::{…}` at line 19. AGENTS.md asks for `use` imports instead of inline paths.
+
+*Failure case:* None at run time; it breaks the import rule that R21 fixed elsewhere.
+
+*Fix:* Add `clock_now` and `holder_did` to the existing `tests::{…}` import and call them by name.
+
+*Status:* Fixed (8015bc3b). `clock_now` and `holder_did` are in the existing `tests::{…}` import, and the test calls them by name.
+
+## Code review round 3 (part E4b2) — Claude Opus 5.5 (Claude Code), 2026-12-14
+
+Code reviewed: the R22 and R23 fixes, `git diff 1d1a98e7..1c021289` on `feat/m08e-e4b2-wire-requests` (3 commits: `698f984b`, `8015bc3b`, `1c021289`), draft [PR #433](https://github.com/syneroym/syneroym/pull/433). The fixes are by DeepSeek V4.1 Flash. Main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktree; `git pull` said "Already up to date".
+
+**CI.** [Run 49242152367](https://github.com/syneroym/syneroym/actions/runs/49242152367) at `3afb6f90` was cancelled by the next push. [Run 49244988155](https://github.com/syneroym/syneroym/actions/runs/49244988155) at `1c021289`: CLA passes; Lints, Test 1/6 to 6/6 and Playwright E2E were still pending when I wrote this. No full CI run of part 2 has finished yet, so CI does not yet prove the full suite.
+
+**Targeted runs.** `cargo nextest run -p syneroym-roym-obligation`: 112 run, 112 passed (110 plus the two new R22 tests). `mise run build:roym` rebuilt every component; the `obligation` component is 1,817,034 bytes, the number task.md, status.md, the change doc and the backlog now give. No doc outside this review still says 1,816,883.
+
+**Summary:** R22 and R23 confirmed fixed. No new findings. **0 open.**
+
+### R22 and R23, checked
+
+- **R22.** Fixed. `queue_pending_declines` and `queue_pending_splits` answer `rows.len() > max` only, so `again` again means only "a per-run bound stopped the pass early", as `DriveOutput` says. A failed row stays and the 60-second pass tries it again. In the expiry branch of `process_pending_split`, a `decline-cap` refusal from `send_coded_decline` no longer returns: the `free:` row is written and the pending row is dropped; any other error still returns. `an_expired_split_with_a_full_decline_cap_still_frees_its_claim` is the round 2 probe's state and asserts `again: false`, the `free:` row, no `pendingsplit:` index and the unrelated row sent. `a_failing_pending_split_waits_for_the_next_normal_pass` asserts `again: false` with the row kept. A row that fails for ever is now tried once a minute with no log; the guest services have no log channel, so that is accepted.
+- **R23.** Fixed. `clock_now` and `holder_did` are in the existing `tests::{…}` import of `wire/tests.rs`, and the third inline use of `clock_now` in that file is gone too.
+- **R16 ceiling.** The R22 fix grew `obligation` by 151 bytes. The owner's part 2 ceiling is now recorded as 1,817,034 bytes, the measured size, in all four docs.
+
+### Findings
+
+None.

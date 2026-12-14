@@ -10,13 +10,16 @@ use syneroym_roym_core::{
     clock,
     eep::{
         self, Cause, EepError, EepPayload, EepStatus, IssueFacts, parse_payload,
-        requests::{EEP_DECLINE_VERSION, EEP_DEMAND_VERSION, EepDeclinePayload, EepDemandPayload},
+        requests::{
+            EEP_DECLINE_VERSION, EEP_DEMAND_VERSION, EepDeclinePayload, EepDemandPayload,
+            EepHoldingsRequestPayload, EepSplitRequestPayload,
+        },
     },
     envelope::Response,
     paging,
     record::{
         self, RECORD_EEP, RECORD_EEP_ACKNOWLEDGEMENT, RECORD_EEP_DECLINE, RECORD_EEP_DEMAND,
-        VerifiedRecord, VerifyOptions,
+        RECORD_EEP_HOLDINGS_REQUEST, RECORD_EEP_SPLIT_REQUEST, VerifiedRecord, VerifyOptions,
     },
     revocations, signing,
 };
@@ -219,10 +222,6 @@ pub(crate) async fn sign_next_version<H: AppHost>(
     cause: Cause,
     expires_at_secs: u64,
 ) -> Result<String, Response> {
-    let now = clock::now_secs();
-    let (principal, _) = signing::person_principal(host, now)
-        .await
-        .map_err(|e| Response::invalid_params(e.to_string()))?;
     let payload = EepPayload {
         eep_id: prior.eep_id.clone(),
         version: prior.version.saturating_add(1),
@@ -237,8 +236,27 @@ pub(crate) async fn sign_next_version<H: AppHost>(
         transferable: prior.transferable,
         cause,
     };
-    sign_draft(host, principal, RECORD_EEP, &payload.eep_id, json!(payload), Some(expires_at_secs))
+    sign_eep_payload(host, &payload).await
+}
+
+/// Signs an already-constructed `EepPayload` under the person's principal.
+pub(crate) async fn sign_eep_payload<H: AppHost>(
+    host: &H,
+    payload: &EepPayload,
+) -> Result<String, Response> {
+    let now = clock::now_secs();
+    let (principal, _) = signing::person_principal(host, now)
         .await
+        .map_err(|e| Response::invalid_params(e.to_string()))?;
+    sign_draft(
+        host,
+        principal,
+        RECORD_EEP,
+        &payload.eep_id,
+        json!(payload),
+        Some(payload.expires_at_secs),
+    )
+    .await
 }
 
 /// Signs an acknowledgement of one record as the person.
@@ -277,6 +295,39 @@ pub(crate) async fn sign_demand<H: AppHost>(
         &payload.eep_id,
         json!(payload),
         Some(payload.answer_by_secs),
+    )
+    .await
+}
+
+/// Signs an `eep-split-request` record as the holder. No envelope expiry.
+pub(crate) async fn sign_split_request<H: AppHost>(
+    host: &H,
+    payload: &EepSplitRequestPayload,
+) -> Result<String, Response> {
+    let now = clock::now_secs();
+    let (principal, _) = signing::person_principal(host, now)
+        .await
+        .map_err(|e| Response::invalid_params(e.to_string()))?;
+    sign_draft(host, principal, RECORD_EEP_SPLIT_REQUEST, &payload.eep_id, json!(payload), None)
+        .await
+}
+
+/// Signs an `eep-holdings-request` record as the holder. No envelope expiry.
+pub(crate) async fn sign_holdings_request<H: AppHost>(
+    host: &H,
+    payload: &EepHoldingsRequestPayload,
+) -> Result<String, Response> {
+    let now = clock::now_secs();
+    let (principal, _) = signing::person_principal(host, now)
+        .await
+        .map_err(|e| Response::invalid_params(e.to_string()))?;
+    sign_draft(
+        host,
+        principal,
+        RECORD_EEP_HOLDINGS_REQUEST,
+        &payload.issuer_did,
+        json!(payload),
+        None,
     )
     .await
 }

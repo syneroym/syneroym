@@ -14,7 +14,7 @@ use syneroym_mqtt_broker::{namespace_topic, namespace_topic_for_publish};
 use syneroym_rpc::{
     CallerContext, JsonRpcConverter, JsonRpcErrorResponse, JsonRpcRequest, JsonRpcResponse,
     MESSAGING_MESSAGE_METHOD, MessagingNotification, NativeService, ProxyError,
-    UNSUPPORTED_PROTOCOL_RPC_CODE, framing,
+    UNSUPPORTED_PROTOCOL_RPC_CODE, framing, wasm_guest_error_code,
 };
 use tokio::{
     io::{AsyncRead, AsyncWrite, BufReader},
@@ -299,7 +299,8 @@ impl RouteHandler {
                         Err(e) => {
                             error!("WASM execution error: {}", e);
                             metrics::counter!("substrate.request.errors").increment(1);
-                            JsonRpcConverter::json_error(request.id.clone(), -32603, e.to_string())
+                            let code = wasm_guest_error_code(&e.to_string());
+                            JsonRpcConverter::json_error(request.id.clone(), code, e.to_string())
                         }
                     }
                 } else {

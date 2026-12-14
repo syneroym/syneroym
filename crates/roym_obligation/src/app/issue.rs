@@ -114,6 +114,7 @@ pub(crate) fn build_row(envelope: &str, verified: &VerifiedRecord) -> Reply<Vers
         expires_at_secs: payload.expires_at_secs,
         issued_at_secs: verified.issued_at_secs,
         revocation: records::revocation_word(verified.revocation_status),
+        caught_up: false,
     })
 }
 

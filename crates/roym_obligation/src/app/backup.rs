@@ -19,9 +19,10 @@ use syneroym_roym_core::{
 use super::{
     SCHEMA_VERSION,
     store::{
-        ClaimRow, EEPS, HELD, OPEN_CLAIMS, OUTBOX, OpenClaimRow, PendingOutboxRow, PollOutboxRow,
-        RestoreRow, SALT_ID, SETTINGS, SendState, ensure_eeps, ensure_held, ensure_open_claims,
-        ensure_outbox, ensure_settings, pending_outbox_key, poll_outbox_key, restore_key,
+        self, ClaimRow, EEPS, HELD, OPEN_CLAIMS, OUTBOX, OpenClaimRow, PendingOutboxRow,
+        PendingRowIndex, PollOutboxRow, RESTORE_LATEST_ID, RestoreRow, SALT_ID, SETTINGS,
+        SendState, ensure_eeps, ensure_held, ensure_open_claims, ensure_outbox, ensure_settings,
+        pending_decline_key, pending_outbox_key, pending_split_key, poll_outbox_key, restore_key,
         row_bytes,
     },
 };
@@ -55,7 +56,7 @@ pub(crate) async fn export<H: AppHost>(host: &H, _: NoParams) -> Reply<Bundle> {
             .map_err(Response::internal_error)?;
 
     let settings = paging::filter_map(host, SETTINGS, None, |row| {
-        if row.id == SALT_ID {
+        if row.id == SALT_ID || row.id == RESTORE_LATEST_ID {
             return None;
         }
         let payload: Value = serde_json::from_slice(&row.payload).ok()?;
@@ -164,6 +165,7 @@ async fn rebuild_outbox<H: AppHost>(host: &H, records: &[Value], now: u64) -> Re
     let mut out_keys = Vec::new();
     let mut send_rows = Vec::new();
     let mut key_to_answer_id = BTreeMap::new();
+    let mut pending_indexes = Vec::new();
 
     for record in records {
         let Some(id) = record.get("id").and_then(Value::as_str) else { continue };
@@ -171,6 +173,10 @@ async fn rebuild_outbox<H: AppHost>(host: &H, records: &[Value], now: u64) -> Re
             sent_keys.insert(key.to_string());
         } else if let Some(key) = id.strip_prefix("out:") {
             out_keys.push(key.to_string());
+        } else if let Some(key) = id.strip_prefix("pendsplit:") {
+            pending_indexes.push((pending_split_key(key), id.to_string()));
+        } else if let Some(key) = id.strip_prefix("penddecl:") {
+            pending_indexes.push((pending_decline_key(key), id.to_string()));
         } else if (id.starts_with("decline:")
             || id.starts_with("reqsend:")
             || id.starts_with("holdingsend:"))
@@ -183,6 +189,10 @@ async fn rebuild_outbox<H: AppHost>(host: &H, records: &[Value], now: u64) -> Re
     }
 
     let mut writes = Vec::new();
+    for (outbox_id, row_id) in pending_indexes {
+        let payload = row_bytes(&PendingRowIndex { row_id }).map_err(Response::internal_error)?;
+        writes.push(Mutation::Put(RecordWriteValue { id: outbox_id, payload }));
+    }
     for key in out_keys {
         if sent_keys.contains(&key) {
             continue;
@@ -231,14 +241,26 @@ fn section_rows(records: &[Value]) -> Result<Vec<Mutation>, Response> {
 
 /// Writes the restore row that makes this restore known to catch-up. A
 /// repeated import of the same backup writes no second row, so a re-import
-/// days later cannot widen the catch-up window.
+/// days later cannot widen the catch-up window. Also keeps `restore:latest`
+/// in `settings` so wire catch-up never scans `eeps`.
 async fn record_restore<H: AppHost>(
     host: &H,
     backup_at_secs: u64,
     restored_at_secs: u64,
 ) -> Reply<()> {
     let latest = latest_restore(host).await?;
-    if latest.as_ref().is_some_and(|(_, row)| row.backup_at_secs == backup_at_secs) {
+    if let Some((_, existing)) = latest.as_ref()
+        && existing.backup_at_secs == backup_at_secs
+    {
+        if store::get_row::<H, RestoreRow>(host, SETTINGS, RESTORE_LATEST_ID)
+            .await
+            .map_err(Response::internal_error)?
+            .is_none()
+        {
+            store::put_row(host, SETTINGS, RESTORE_LATEST_ID, existing)
+                .await
+                .map_err(Response::internal_error)?;
+        }
         return Ok(());
     }
     let mut n = latest.map_or(1, |(n, _)| n.saturating_add(1));
@@ -248,7 +270,12 @@ async fn record_restore<H: AppHost>(
             serde_json::to_vec(&row).map_err(|e| Response::internal_error(e.to_string()))?;
         let values = vec![RecordWriteValue { id: restore_key(n), payload }];
         match AppDataLayer::create(host, EEPS.to_string(), values).await {
-            Ok(None) => return Ok(()),
+            Ok(None) => {
+                store::put_row(host, SETTINGS, RESTORE_LATEST_ID, &row)
+                    .await
+                    .map_err(Response::internal_error)?;
+                return Ok(());
+            }
             Ok(Some(_)) => n = n.saturating_add(1),
             Err(e) => return Err(Response::internal_error(e.to_string())),
         }

@@ -330,3 +330,98 @@ describe("renderWallet", () => {
     expect(captured!.reason).toEqual({ lang: "en", text: "Away" });
   });
  });
+
+describe("renderWallet part 2 requests", () => {
+  it("shows the fork warning and the split cause words", async () => {
+    stubRpc({
+      "demand.list": () => ({ sent: [], received: [] }),
+      "eep.list": () =>
+        ({
+          held: [
+            { ...HOLD_ITEM[0], eep_id: "eep_fork", fork: true },
+            { ...HOLD_ITEM[0], eep_id: "eep_split", cause: "split", state: "closed" },
+            {
+              ...HOLD_ITEM[0],
+              eep_id: "eep_part",
+              cause: "split-part",
+              state: "live",
+            },
+          ],
+          issued: [],
+        }) satisfies EepList,
+    });
+    const host = document.createElement("div");
+    await renderWallet(host);
+    expect(host.querySelector(".wallet-eep-eep_fork .wallet-eep-fork")?.textContent).toContain(
+      "Two versions",
+    );
+    expect(host.querySelector(".wallet-eep-eep_split .wallet-eep-cause")?.textContent).toBe(
+      "Closed by a split",
+    );
+    expect(host.querySelector(".wallet-eep-eep_part .wallet-eep-cause")?.textContent).toBe(
+      "Made by a split",
+    );
+  });
+
+  it("asks the issuer to split a live held promise", async () => {
+    const calls = stubRpc({
+      "demand.list": () => ({ sent: [], received: [] }),
+      "eep.list": () => ({ held: HOLD_ITEM, issued: [] }) satisfies EepList,
+      "split.request": () => ({ record_id: "rec_split" }),
+    });
+    const host = document.createElement("div");
+    await renderWallet(host);
+    host.querySelector<HTMLButtonElement>(".wallet-eep-split-open")!.click();
+    const panel = host.querySelector<HTMLElement>(".wallet-eep-split-panel")!;
+    expect(panel.style.display).toBe("block");
+    const inputs = [...panel.querySelectorAll<HTMLInputElement>(".wallet-eep-split-part-input")];
+    expect(inputs.map((one) => one.value)).toEqual(["100.00", "100.00"]);
+    panel.querySelector<HTMLButtonElement>(".wallet-eep-split-send")!.click();
+    await vi.waitFor(() =>
+      expect(panel.querySelector(".wallet-eep-split-asked")?.textContent).toContain("Asked"),
+    );
+    const sent = calls.find((one) => one.method === "split.request")!;
+    expect(sent.params).toEqual({ eep_id: "eep_1", version: 1, parts: [10000, 10000] });
+  });
+
+  it("refuses a split whose parts do not add up", async () => {
+    const calls = stubRpc({
+      "demand.list": () => ({ sent: [], received: [] }),
+      "eep.list": () => ({ held: HOLD_ITEM, issued: [] }) satisfies EepList,
+    });
+    const host = document.createElement("div");
+    await renderWallet(host);
+    host.querySelector<HTMLButtonElement>(".wallet-eep-split-open")!.click();
+    const panel = host.querySelector<HTMLElement>(".wallet-eep-split-panel")!;
+    panel.querySelectorAll<HTMLInputElement>(".wallet-eep-split-part-input")[0].value = "1.00";
+    panel.querySelector<HTMLButtonElement>(".wallet-eep-split-send")!.click();
+    await vi.waitFor(() =>
+      expect(panel.querySelector(".wallet-error")?.textContent).toContain("add up to"),
+    );
+    expect(calls.some((one) => one.method === "split.request")).toBe(false);
+  });
+
+  it("asks an issuer again for the promises it issued", async () => {
+    const calls = stubRpc({
+      "demand.list": () => ({ sent: [], received: [] }),
+      "eep.list": () =>
+        ({
+          held: [{ ...HOLD_ITEM[0], issuer_address: "did:key:zAliceObligation" }],
+          issued: [],
+        }) satisfies EepList,
+      "holdings.request": () => ({ record_id: "rec_holdings" }),
+    });
+    const host = document.createElement("div");
+    await renderWallet(host);
+    host.querySelector<HTMLButtonElement>(".wallet-holdings-open")!.click();
+    host.querySelector<HTMLButtonElement>(".wallet-holdings-ask-one")!.click();
+    await vi.waitFor(() =>
+      expect(host.querySelector(".wallet-holdings-asked")?.textContent).toContain("Asked"),
+    );
+    const sent = calls.find((one) => one.method === "holdings.request")!;
+    expect(sent.params).toEqual({
+      issuer_did: "did:key:zAlice",
+      issuer_address: "did:key:zAliceObligation",
+    });
+  });
+});
