@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     deal::{CommitmentKind, LocalText},
-    eep::EepError,
+    eep::{EepError, EepPayload},
     intent::{self, IntentPayload, PaymentModel, variants::MAX_VARIANT_ID_LEN},
-    person,
+    money, person,
     record::{
         RECORD_EEP_DECLINE, RECORD_EEP_DEMAND, RECORD_EEP_HOLDINGS_REQUEST,
         RECORD_EEP_SPLIT_REQUEST, VerifiedRecord,
@@ -28,6 +28,7 @@ pub const MAX_NOTE_BYTES: usize = 512;
 pub const MAX_REASON_BYTES: usize = 512;
 pub const MIN_SPLIT_PARTS: usize = 2;
 pub const MAX_SPLIT_PARTS: usize = 16;
+pub const MAX_LIVE_EEPS_PER_ISSUER: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -207,18 +208,107 @@ pub fn check_split_request(
     if !person::is_did_key(&payload.issuer_did) || payload.issuer_did == env.issuer {
         return Err(EepError::SplitShape("issuer_did must differ from the holder".to_string()));
     }
-    if !(MIN_SPLIT_PARTS..=MAX_SPLIT_PARTS).contains(&payload.parts.len()) {
-        return Err(EepError::SplitShape("parts count must be between 2 and 16".to_string()));
-    }
-    if payload.parts.iter().any(|p| p.face_value_minor < 1 || p.holder_did.is_some()) {
-        return Err(EepError::SplitShape(
-            "each part must be at least 1 with holder_did null".to_string(),
-        ));
-    }
+    check_split_parts_shape(&payload.parts)?;
     if payload.endorsement.is_some() {
         return Err(EepError::SplitShape("endorsement must be null".to_string()));
     }
     check_address(&payload.reply_to, "reply_to").map_err(EepError::SplitShape)?;
+    Ok(())
+}
+
+fn check_split_parts_shape(parts: &[SplitPartRequest]) -> Result<i64, EepError> {
+    if !(MIN_SPLIT_PARTS..=MAX_SPLIT_PARTS).contains(&parts.len()) {
+        return Err(EepError::SplitShape("parts count must be between 2 and 16".to_string()));
+    }
+    let mut sum: i64 = 0;
+    for part in parts {
+        if part.face_value_minor < 1 || part.holder_did.is_some() {
+            return Err(EepError::SplitShape(
+                "each part must be at least 1 with holder_did null".to_string(),
+            ));
+        }
+        sum = sum
+            .checked_add(part.face_value_minor)
+            .ok_or_else(|| EepError::SplitShape("split part values overflow".to_string()))?;
+    }
+    Ok(sum)
+}
+
+/// Checks an `eep-split-request` against the EEP version it splits: matching
+/// target, 2 to 16 parts each at least 1 with `holder_did` null, and exact
+/// face-value sum.
+pub fn check_split_against(
+    payload: &EepSplitRequestPayload,
+    version: &EepPayload,
+) -> Result<(), EepError> {
+    if payload.eep_id != version.eep_id
+        || payload.version != version.version
+        || payload.issuer_did != version.issuer_did
+    {
+        return Err(EepError::SplitShape(
+            "split request does not match the target version".to_string(),
+        ));
+    }
+    let sum = check_split_parts_shape(&payload.parts)?;
+    if sum != version.face_value_minor {
+        return Err(EepError::SplitShape(format!(
+            "the parts add up to {sum}, not {}",
+            version.face_value_minor
+        )));
+    }
+    Ok(())
+}
+
+/// Which split policy limit a valid split request exceeded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SplitLimitReason {
+    /// The version's currency is unknown to this build.
+    UnknownCurrency,
+    /// The version's face value is below two major units of its currency.
+    FaceValueBelowMinimum { min_minor: i64 },
+    /// At least one requested part is below one major unit of its currency.
+    PartBelowMinimum { min_minor: i64 },
+    /// Splitting would leave the holder with more than 64 live EEPs of this
+    /// issuer.
+    TooManyLiveEeps { max_live: usize },
+}
+
+impl SplitLimitReason {
+    /// Short stable name of the limit that failed.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::UnknownCurrency => "unknown-currency",
+            Self::FaceValueBelowMinimum { .. } => "face-value-below-two-major-units",
+            Self::PartBelowMinimum { .. } => "part-below-one-major-unit",
+            Self::TooManyLiveEeps { .. } => "too-many-live-eeps-per-issuer",
+        }
+    }
+}
+
+/// Checks the split policy limits against the currency exponent and
+/// `live_eeps_held` (which includes the EEP being split, since that version
+/// closes and is replaced by `payload.parts.len()` live parts).
+pub fn check_split_limits(
+    payload: &EepSplitRequestPayload,
+    version: &EepPayload,
+    live_eeps_held: usize,
+) -> Result<(), SplitLimitReason> {
+    let Some(exponent) = money::currency_minor_exponent(&version.currency) else {
+        return Err(SplitLimitReason::UnknownCurrency);
+    };
+    let one_major_minor = 10_i64.pow(exponent);
+    let min_face_value_minor = one_major_minor.saturating_mul(2);
+    if version.face_value_minor < min_face_value_minor {
+        return Err(SplitLimitReason::FaceValueBelowMinimum { min_minor: min_face_value_minor });
+    }
+    if payload.parts.iter().any(|p| p.face_value_minor < one_major_minor) {
+        return Err(SplitLimitReason::PartBelowMinimum { min_minor: one_major_minor });
+    }
+    let after_split = live_eeps_held.saturating_sub(1).saturating_add(payload.parts.len());
+    if after_split > MAX_LIVE_EEPS_PER_ISSUER {
+        return Err(SplitLimitReason::TooManyLiveEeps { max_live: MAX_LIVE_EEPS_PER_ISSUER });
+    }
     Ok(())
 }
 
