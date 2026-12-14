@@ -4,9 +4,7 @@
 this plan, and the project owner, who answers the questions in section 2.1. You
 do not have the planning conversation. This plan is meant to stand alone.*
 
-**Status: plan written 2026-12-14 by Claude Opus 5.5 (Claude Code). Not
-reviewed. On 2026-12-14 the owner accepted the recommendation of every
-question in section 2.1 (Q1 to Q8).**
+**Status: plan reviewed 2026-12-14 (round 1 folded by Gemini 4 Hydrogen; P1 to P13 closed). On 2026-12-14 the owner accepted the recommendation of every question in section 2.1 (Q1 to Q8).**
 
 **Base.** Every link was checked on `feat/m08e-e4c-limits-statement` at
 `c4234d0e`, which is `main` after the merge of E4b part 2
@@ -130,9 +128,9 @@ add without end: sent outbox rows, finished demand rows, and coded declines.
   ₹300, while she already holds ₹400 from him. Under the quote, Alice's Hub
   says that she would then hold ₹700 from Bob, which is over her limit of
   ₹500. She can still accept.
-- Bob opens his wallet. Above "EEPs I issued" he sees "Promises outstanding,
-  stated by you: 3 promises, ₹900". A promise that a buyer is now giving back
-  in a deal shows "in a redemption".
+- Bob opens his wallet. Above "Earnest effort promises I issued" he sees
+  "Promises outstanding, stated by you: 3 promises, ₹900". A promise that a
+  buyer is now giving back in a deal shows "in a redemption".
 - Alice exports her statement for the month. Its promise section lists the
   promises she held at the start and at the end of the month, and the events
   that no deal row already shows: for example a promise that was split, or
@@ -180,8 +178,12 @@ R15). And nothing reads the log on the deal path (OB-34): only
 **Recommendation: (a).** It reads each row only when someone reads the log,
 it has one code path, and the log is still complete whenever it is read.
 `transaction` does the same before `eventlog.list` and `statement.export`
-(`eventlog_ops.rs:138`, `statement_ops.rs:41`). The Deviation is written in
-the obligations doc.
+(`eventlog_ops.rs:138`, `statement_ops.rs:41`). In `obligation.drive`,
+cleanup derives only the demand entries for the due rows of that run (not
+the full log), and a failing derive leaves those rows untouched and sets no
+`again`. The Deviation is written in the obligations doc.
+
+**Owner answer: (a), 2026-12-14.**
 
 **Q2. When may the drive delete an `out:`/`sent:` pair?** OB-66 says "1 day
 after `sent:` exists". But the drive polls a holder's send only while its
@@ -206,6 +208,8 @@ again: the demand never reaches `delivered`, and no new proof is copied.
 several review rounds on (E3 P4, P16; E4b P4, P21), and it can never lose a
 proof. The Deviation is written in the obligations doc.
 
+**Owner answer: (a), 2026-12-14.**
+
 **Q3. Which events does the statement list?** The struct comment says "one
 of the `EepLogEntry` events, except `eep-received` and the demand events"
 (OB doc:1170). The text below it says "An EEP given or returned inside an
@@ -228,8 +232,13 @@ commitments are not rows (AG doc:946).
 - (c) The text: list only events with no agreement. A reinstatement then
   shows nowhere in the statement, except as a position.
 
-**Recommendation: (a).** No event is shown twice, and none is lost. The
-Deviation is written in the obligations doc.
+**Recommendation: (a).** No event is shown twice, and none is lost (the
+settling half and the version carry different signed times, so for an
+`eep-return` the row and the event can fall in two adjacent periods; the
+position lists still show the change). The Deviation is written in the
+obligations doc.
+
+**Owner answer: (a), 2026-12-14.**
 
 **Q4. Where does the limit warning show?** OB doc:606: "When the Hub shows a
 quote in which this party receives an `eep-issue` from that issuer, it calls
@@ -239,14 +248,18 @@ the issuer writes the quote and the buyer receives the change promise.
 
 - (a) **On the newest open quote card, for whichever party receives an
   `eep-issue`**, in the quote's action area: the line "With this quote you
-  would hold ₹A from this person", "This is over your limit of ₹L" when it
-  is, and a small "Set a limit" form. For the quote author this shows after
-  sending, while the quote can still be changed with "Send a new version".
+  would hold ₹A from this person" (netting out any `eep-return` lines this
+  party gives back to that issuer in the same quote), "This is over your
+  limit of ₹L" when it is, and a small "Set a limit" form. For the quote
+  author this shows after sending, while the quote can still be changed with
+  "Send a new version".
 - (b) Also in the quote form, before the author sends. The form would call
   `limit.check` each time an `eep-issue` row changes.
 
 **Recommendation: (a).** One small code path, the same for both roles, and
 the person still sees it before the deal forms. (b) is a backlog row.
+
+**Owner answer: (a), 2026-12-14.**
 
 **Q5. Which size limit applies to `obligation`?** task.md section 1: "A
 component with no new record code may grow by at most 40 KB. A component with
@@ -265,6 +278,8 @@ E4c is +90 to +150 KB.
 `transaction` and `web` stay at +40 KB: they gain only one sibling call and
 three route rows.
 
+**Owner answer: (a), 2026-12-14.**
+
 **Q6. The demo.** task.md says "none, unless the plan finds a visible step
 worth adding to story 80 (the limit warning)". AGENTS.md's demo close-out
 asks for a story step when a viewer can see something new. E4c adds three
@@ -282,6 +297,8 @@ promise section.
 - (b) No demo; Hub unit tests only.
 
 **Recommendation: (a).**
+
+**Owner answer: (a), 2026-12-14.**
 
 **Q7. When is an unanswered demand row deleted on the issuer's node?** OB-66
 deletes "an issuer-side demand row 30 days after its final state". On the
@@ -305,6 +322,8 @@ one every 7 days per version.
 `demand-unanswered` for it, and the holder keeps its own signed demand. The
 Deviation is written in the obligations doc.
 
+**Owner answer: (a), 2026-12-14.**
+
 **Q8. Two backlog rows that name E4c.**
 [deferred-backlog.md:355](../../deferred-backlog.md) "The issuer's wallet has
 no `claimed` word" and
@@ -324,7 +343,12 @@ another cause has no log entry".
   such a version.
 - (c) Build neither; move both to E5 or TBD.
 
-**Recommendation: (a).** Both are small, and both rows target this slice.
+**Recommendation: (a).** Both are small, and both rows target this slice. The
+`claimed` state applies in order (`closed`, then `claimed`, then `expired`,
+then `live`), so an open claim round keeps `claimed` even after
+`expires_at_secs`.
+
+**Owner answer: (a), 2026-12-14.**
 
 ### 2.2 Points found while reading
 
@@ -373,22 +397,37 @@ another cause has no log entry".
    that would be sent again.
 5. **The issuer's `sent:` and `out:` rows in `eeps` have no index.** The
    issuer side finds its sends only through the `outbox` index (`pending:`,
-   then `poll:`), and `poll_issuer_sends` deletes the `poll:` entry once the
-   send is final and read
-   ([drive.rs:207-208](../../../../crates/roym_obligation/src/app/drive.rs#L207),
-   [:270-272](../../../../crates/roym_obligation/src/app/drive.rs#L270)).
-   After that, nothing names the pair. E4c writes a `gc:<key>` entry in
-   `outbox` at that moment (D-E4c-7). The holder side needs no index: the
-   drive already reads all of `held` each run
+   then `poll:`), and `poll_issuer_sends` deletes the `poll:` entry in four
+   places: answer row missing
+   ([drive.rs:203](../../../../crates/roym_obligation/src/app/drive.rs#L203)),
+   answer row not a `SendState`
+   ([drive.rs:207](../../../../crates/roym_obligation/src/app/drive.rs#L207)),
+   already final and read
+   ([drive.rs:211](../../../../crates/roym_obligation/src/app/drive.rs#L211)),
+   and after a status read once `final_read` becomes true in
+   `apply_issuer_poll_outcome`
+   ([drive.rs:278](../../../../crates/roym_obligation/src/app/drive.rs#L278)).
+   (`drive.rs:270-272` deletes `sent:` on a missing non-final status so it
+   re-enqueues, not `poll:`.) After `poll:` is deleted, nothing names the
+   pair. E4c reads `sent:<key>` once at the top of the `poll_issuer_sends`
+   loop and routes all four `poll:` deletes through one helper
+   `finish_poll`: when `sent:` exists, it writes a `gc:<key>` entry in
+   `outbox` before deleting `poll:`; when `sent:` is missing, it deletes
+   `poll:` without writing `gc:` (D-E4c-7). The holder side needs no index:
+   the drive already reads all of `held` each run
    ([drive.rs:114](../../../../crates/roym_obligation/src/app/drive.rs#L114)).
-6. **A `decline:` row has no indexed field.** `DeclineRow`
+6. **`DeclineRow` and `HoldingsReqRow` have no indexed field.** `DeclineRow`
    ([store.rs:280](../../../../crates/roym_obligation/src/app/store.rs#L280))
-   has no `kind`. `eeps` indexes `kind`
+   and `HoldingsReqRow`
+   ([store.rs:327](../../../../crates/roym_obligation/src/app/store.rs#L327))
+   have no `kind`. `eeps` indexes `kind`
    ([store.rs:628-639](../../../../crates/roym_obligation/src/app/store.rs#L628)),
    and the demand and fork rows already use it (E4b R10, R20). E4c adds
-   `kind: "decline"`, so the cleanup finds coded declines without reading all
-   of `eeps`. Pre-release rule: no migration; the field has
-   `#[serde(default)]` only so that an old test row still reads.
+   `kind: "decline"` on `DeclineRow` and `kind: "holdreq"` on
+   `HoldingsReqRow`, so the cleanup finds coded declines and holdings
+   requests without reading all of `eeps`. Pre-release rule: no migration;
+   each field has `#[serde(default)]` only so that an old test row still
+   reads.
 7. **`eep.list` reads all of `eeps` twice** (`version_rows` and
    `received_acks`,
    [views.rs:140](../../../../crates/roym_obligation/src/app/views.rs#L140),
@@ -396,15 +435,20 @@ another cause has no log entry".
    adds one shared reader that reads `eeps` once into typed lists (versions,
    forks, claim and free ids, acknowledgements), as `read_held` already does
    for `held`. `eep.list`, the derive, `statement-part`, `outstanding` and
-   the claimed word all use it (D-E4c-1).
+   the claimed word all use it (D-E4c-1). On the wallet screen, `eep.list`
+   reads `eeps` once, and `obligation.outstanding` and `limit.list` make
+   their own reads (`eeps` and `held`).
 8. **The statement's events and the agreement rows.** See Q3.
-9. **`ackin:` rows are not in the "Rows that grow" table** (OB doc:855 to
-   876). `obligation.acknowledge` stores one `ackin:<ack record id>` row per
-   acknowledgement record
-   ([wire.rs:216-224](../../../../crates/roym_obligation/src/app/wire.rs#L216)).
+9. **`ackin:` and `reqsend:` rows are not in the "Rows that grow" table**
+   (OB doc:855 to 876). `obligation.acknowledge` stores one
+   `ackin:<ack record id>` row per acknowledgement record
+   ([wire.rs:200-208](../../../../crates/roym_obligation/src/app/wire.rs#L200)).
    The holder of a known version can sign many acknowledgements of it, each
    with a new record id, limited only by its 60 calls an hour. E4c does not
    change this (it is not an OB-66 row); section 8 adds a backlog row.
+   `reqsend:<request>:<chunk>` is bounded by splits (one split per version,
+   at most 64 live EEPs per holder) and is kept; `holdreq:` and
+   `holdingsend:` are cleaned up by rule 5 (D-E4c-7).
 10. **No roymctl command for the EEP log.** `roym transaction eventlog`
     exists
     ([transaction.rs:182](../../../../apps/roymctl/src/commands/roym/transaction.rs#L182)),
@@ -423,16 +467,31 @@ Deviations section, with the date.
 
 **Obligations doc**, in a block "Different from the design (E4c)":
 
-- The answer to Q1 (derive on read; `recorded_at_secs` is the derive time).
+- The answer to Q1 (derive on read; `recorded_at_secs` is the derive time;
+  the drive derives only the due demand rows of that run), and `eep_log` is
+  bounded by the number of demands ever received (plus EEP, version and fork
+  events) rather than by live rows, because rule 3 deletes demand rows 30
+  days after they end while their log entries stay.
 - The answer to Q2 (an `out:`/`sent:` pair waits for its send to be final
   and read), and the `gc:` index in `outbox` (point 2.2-5).
-- The answer to Q3 (the statement's event list).
+- The answer to Q3 (the statement's event list, and that an `eep-return`'s
+  settling row and event have different signed times so they can fall in
+  different periods while the position lists show the change).
 - The answer to Q7 (an unanswered demand row is deleted 30 days after
-  `answer_by_secs`).
+  `answer_by_secs`), and coded declines are deleted
+  `max(answer_by_secs, decline envelope issued_at_secs) + 30 days` after
+  signing (a replay of a deleted late demand costs one signature, limited by
+  the daily decline cap).
 - The answer to Q8 (`eep-conflict`, and the `claimed` state word).
+- The "Rows that grow, and their cleanup" table (OB doc:855 to 876) gains
+  `holdreq:` and `holdingsend:` (rule 5: deleted 30 days after
+  `created_at_secs` once every chunk's send is final and read) and lists
+  `reqsend:` (bounded by splits, kept). `HoldingsReqRow` gains
+  `kind: "holdreq"` (`#[serde(default)]`).
 - A fork entry's id is `<eep_id>:<version>:eep-forked:<other record_id>`:
   one version can have more than one fork row, and the design's id form
-  would keep only the first.
+  would keep only the first; a rule-5 fork row uses the other record's
+  `version` and adds no position when `version != existing_version`.
 - `demand-quoted` takes `occurred_at_secs` from the time this node marked
   the demand quoted, not the quote's signing time: the quote record is
   `transaction`'s, and the demand rows keep only the mark time. Demand events
@@ -445,10 +504,17 @@ Deviations section, with the date.
   leaves the node, except in the participant's own statement and backup";
   `transaction` does not export its own log, but `obligation`'s log keeps
   entries of rows the cleanup deleted, which a rebuild cannot make again.
+  `obligation.export` derives the log before exporting, so export may write
+  missing entries.
 - `DeclineRow` has `kind: "decline"` (point 2.2-6).
-- `limit.set` with `max_minor: null` removes a limit; `limit.check` counts
-  the latest held version of each EEP and not a holder-side fork's second
-  version (D-E4c-5).
+- `limit.set` with `max_minor: null` removes a limit; `limit.check` takes
+  `returning: [{ eep_id, version }]` and subtracts matching latest live held
+  versions from that issuer in that currency (so partial redemptions and
+  set-offs net out), and counts only the latest held version of each EEP
+  (not a holder-side fork's second version, D-E4c-5).
+- `statement.export` never stays `not-available` in the Roym app, because
+  `transaction` depends on `obligation` (matching the agreements doc's
+  Deviation, OB doc:1188).
 - Any size or timing difference found while building.
 
 **Agreements doc**, in its Deviations: `statement.export` never answers
@@ -472,7 +538,7 @@ Test cells.
 | OB-27 | `obligation.outstanding`; the wallet line "stated by you"; a fork counts both versions | `ledger.rs`; `screens/wallet/limits.ts` | T13, T30, T29 |
 | OB-34 | the log, derived once per event; a repeat list or a rebuild adds nothing; nothing on the deal path reads it | `eeplog.rs` | T9, T10, T11 |
 | OB-35 | `obligation.statement-part` returns the `available` form; `transaction` puts it in the statement | `statement_part.rs`; `statement_ops.rs` | T12, T23, T28 |
-| OB-66 | the three cleanup rules; a person's decline, a version and a fence row are never deleted; a coded decline makes no log entry | `drive/cleanup.rs` | T17 to T21, T10 |
+| OB-66 | the five cleanup rules; a person's decline, a version and a fence row are never deleted; a coded decline makes no log entry | `drive/cleanup.rs` | T17 to T21, T10 |
 
 **Value exchange doc:**
 
@@ -493,8 +559,8 @@ Test cells.
 No new signed record type. `obligation`'s backup `SCHEMA_VERSION` stays 1
 ([app.rs:21](../../../../crates/roym_obligation/src/app.rs#L21)): the new
 section `eep_log` is skipped by an import that does not find it, the limit
-rows ride the existing `settings` section, and `DeclineRow.kind` has
-`#[serde(default)]`. Pre-release rule: no compatibility shim. The
+rows ride the existing `settings` section, and `DeclineRow.kind` and
+`HoldingsReqRow.kind` have `#[serde(default)]`. Pre-release rule: no compatibility shim. The
 statement's `statement_version` stays 1: its `eeps` shape is the one the
 agreements doc fixed; only the placeholder types change (point 2.2-1).
 
@@ -508,11 +574,11 @@ Every wire or behaviour change. Everything not listed stays the same.
 | A2 | `EepPosition.eep_id` is a string; `events` holds typed `EepEvent` objects | statement readers |
 | A3 | New local `obligation` methods: `limit.set`, `limit.list`, `limit.check`, `obligation.outstanding`, `obligation.statement-part`, `eeplog.list`, `eeplog.rebuild`. Only `statement-part` is unrouted (its caller is `transaction`) | the Hub, `transaction` |
 | A4 | New route rows `limit.`, `eeplog.` and `obligation.outstanding` to `obligation`, all `Owner` | the Hub |
-| A5 | `eep.list` and `eep.get` answer `state: "claimed"` for an issued EEP whose latest version is live and has an open claim round | the issuer's Hub; the quote form's "EEP back" list (it lists only `live` items, [form.ts:733](../../../../crates/roym_web/ui/src/quote_form/form.ts#L733), so a claimed EEP drops off it; a second claim would fail anyway) |
-| A6 | `obligation.drive` deletes old `out:`/`sent:` pairs, issuer demand rows and coded declines (OB-66), and reports `cleaned` in `DriveOutput` | both roles |
-| A7 | `poll_issuer_sends` writes a `gc:` entry in `outbox` before it deletes a final `poll:` entry | the issuer |
-| A8 | `DeclineRow` gains `kind: "decline"` | the issuer's `eeps` |
-| A9 | `obligation.export` has a new section `eep_log`; `obligation.import` puts its rows and rebuilds `gc:` entries | backup and restore |
+| A5 | `eep.list` and `eep.get` answer `state: "claimed"` for an issued EEP whose latest version is not `closed` and has an open claim round (`closed` → `claimed` → `expired` → `live`, so an open claim stays `claimed` past `expires_at_secs`) | the issuer's Hub; the quote form's "EEP back" list (it lists only `live` items, [form.ts:733](../../../../crates/roym_web/ui/src/quote_form/form.ts#L733), so a claimed EEP drops off it; a second claim would fail anyway) |
+| A6 | `obligation.drive` deletes old `out:`/`sent:` pairs, issuer demand rows, coded declines and finished `holdreq:`/`holdingsend:` rows (OB-66), and reports `cleaned` in `DriveOutput` | both roles |
+| A7 | `poll_issuer_sends` writes a `gc:` entry in `outbox` before it deletes a `poll:` entry when a `sent:` row exists (all four `poll:` delete branches) | the issuer |
+| A8 | `DeclineRow` gains `kind: "decline"` and `HoldingsReqRow` gains `kind: "holdreq"` | the issuer's `eeps` |
+| A9 | `obligation.export` derives missing `eep_log` entries (so export may write rows) and adds a new section `eep_log`; `obligation.import` puts its rows and rebuilds `gc:` entries | backup and restore |
 | A10 | `resolve-return` appends an `eep-conflict` log entry at its `version-superseded` refusal (Q8 (a)) | the issuer's log |
 | A11 | `transaction`'s `eventlog.list` uses the paging helper moved to `roym_core::eventlog` (same output) | none |
 | A12 | Hub: the wallet's stated total, "Limits for promises you hold", the `claimed` word; the limit notice on an open quote; the statement's promise section | end user |
@@ -565,7 +631,15 @@ closed, because `confirmed:` does not free it (E4a). Reuse
 by moving it to `ledger.rs`.
 
 `views::list` and `views::get` switch to `read_issuer_rows`, so `eeps` is
-read once per wallet load (point 2.2-7). The output is the same, except A5.
+read once per `eep.list` call (not twice as before; on the wallet screen as
+a whole, `obligation.outstanding` also calls `read_issuer_rows` and
+`limit.list` reads `held`, point 2.2-7). `held_from` reads through the
+`issuer_did` index on `held` and keeps only rows whose id starts with
+`held:` (ignoring `demand:`, `split:` and `holdings:` rows that share the
+index). The issuer state word follows `closed` → `claimed` (open claim
+round on the latest version) → `expired` → `live`, so an open claim round
+keeps `claimed` past `expires_at_secs`. The views output is the same,
+except A5.
 
 ### D-E4c-2. The log: types and the derive table
 
@@ -668,6 +742,9 @@ demanded version).
   the envelope, its `issued_at_secs` as `at_secs`). The holder's comes from
   `HolderDemandRow.answer`: kind `quote`, or kind `decline` whose decline
   payload has no `code`.
+- A fork row's `version` in `eep-forked` is the fork row's `version` (the
+  other record's version, which differs from `existing_version` for a rule-5
+  row), and its id is `<eep_id>:<version>:eep-forked:<other record_id>`.
 - `eep-conflict` is not in this table: it has no source row (D-E4c-4).
 - The derive sorts its output by id, so a test can compare whole lists.
 
@@ -682,13 +759,22 @@ New module `crates/roym_obligation/src/app/eeplog.rs` (tests in
   `ensure_eep_log` goes in `store.rs` beside the other `ensure_*`.
 - `derive_all(host, now) -> Reply<u32>`: `read_issuer_rows`,
   `read_holder_rows`, `signing::owner_did`; builds two `LogFacts` (issuer and
-  holder) and calls `eep::log::derive` on each; reads the existing entry ids
-  once; creates the missing entries with `recorded_at_secs = now`, in
-  batches of at most 200 rows (`MAX_BATCH_SIZE`,
+  holder) and calls `eep::log::derive` on each; reads existing entry ids once
+  with `paging::filter_map(host, EEP_LOG, None, |row| Some(row.id))` without
+  parsing payloads (`paging` has no field projection, so transferring payloads
+  across the host boundary is accepted for now); creates the missing entries
+  with `recorded_at_secs = now`, in batches of at most 200 rows
+  (`MAX_BATCH_SIZE`,
   [sqlite.rs:25](../../../../crates/data_db/src/sqlite.rs#L25)). If a batch
   answers that a row exists (another derive won the race), it creates that
   batch's entries one by one and skips the existing ones. Returns the count
   made.
+- `derive_demand_entries(host, due_demands, now) -> Reply<()>`: bounded
+  helper used by `drive/cleanup.rs` (D-E4c-7). It takes only the due
+  `IssuerDemandRow`s for that run (at most `MAX_CLEANED`) plus any matching
+  person `DeclineRow`s, builds `LogFacts` for those demands alone, calls
+  `eep::log::derive`, and creates any missing entries (checking/skipping
+  existing ids without reading all of `eeps`, `held` or `eep_log`).
 - `eeplog.list { after?: { recorded_at_secs, id }, limit? }`: `derive_all`,
   then the same page as `eventlog.list`, on `eep_log`. Output
   `{ entries, next? }`.
@@ -710,9 +796,10 @@ New module `crates/roym_obligation/src/app/eeplog.rs` (tests in
   `list_at` keeps its output. Its tests do not change.
 - **Nothing on the deal path reads the log** (OB-34). Only `eeplog.rs`,
   `statement_part.rs`, `backup.rs`, `resolve.rs` (the conflict create,
-  D-E4c-4) and `drive/cleanup.rs` (the derive before a delete) name
-  `EEP_LOG` or call `eeplog::`. Test T11 checks this by reading the crate's
-  sources.
+  D-E4c-4), `drive/cleanup.rs` (the bounded demand derive before a delete),
+  `store.rs` (`EEP_LOG` and `ensure_eep_log`) and `app.rs` (if it references
+  `eeplog::` for dispatch) name `EEP_LOG` or call `eeplog::`. Test T11
+  checks this by reading the crate's sources.
 
 ### D-E4c-4. The conflict entry (Q8 (a))
 
@@ -737,21 +824,28 @@ holds the wire rate limits.
   `settings` section of the backup already carries it
   ([backup.rs:58-69](../../../../crates/roym_obligation/src/app/backup.rs#L58)).
 - `limit.set { issuer_did, currency, max_minor: i64 | null } -> {}`.
-  Refuses `limit-invalid` when `issuer_did` does not start with `did:`, is
+  Refuses `limit-invalid` when `issuer_did` fails `person::is_did_key`, is
   this node's owner, `currency` fails `money::is_currency_shape`
   ([money.rs:40](../../../../crates/roym_core/src/money.rs#L40)), or
   `max_minor` is below 0 or above `MAX_SAFE_INTEGER`. `null` deletes the
   row.
 - `limit.list {} -> { limits: [{ issuer_did, currency, max_minor, held_minor }] }`,
   sorted by issuer, then currency.
-- `limit.check { issuer_did, currency, add_minor } -> { held_minor, limit_minor?, over }`.
-  `held_minor` is the sum of the face values of the latest live version of
-  each EEP this node holds from that issuer in that currency (`held_from`,
-  then the holder positions of D-E4c-6 at now). A holder-side fork's second
-  version is not counted: it is one promise the holder holds, signed twice.
-  `over = limit_minor.is_some_and(|l| held_minor + add_minor > l)`, with
-  `checked_add` (an overflow answers `over: true`). `add_minor` below 0
-  refuses `limit-invalid`.
+- `limit.check { issuer_did, currency, add_minor, returning? } -> { held_minor, projected_minor, limit_minor?, over }`.
+  `returning` (`#[serde(default)] Vec<LimitReturnItem>`, where
+  `LimitReturnItem { eep_id, version }`) lists the EEPs the party returns in
+  the same quote. `held_minor` is the sum of the face values of the latest
+  live version of each EEP this node holds from that issuer in that currency
+  (`held_from`, then the holder positions of D-E4c-6 at now). A holder-side
+  fork's second version is not counted: it is one promise the holder holds,
+  signed twice. For each unique `eep_id` in `returning` whose `(eep_id,
+  version)` matches one of those counted latest live held versions, subtract
+  its face value once (`returned_minor`); any unknown, not-held, non-latest,
+  closed/expired, other-issuer or other-currency entry is ignored.
+  `projected_checked = (held_minor - returned_minor).checked_add(add_minor)`,
+  `projected_minor = projected_checked.unwrap_or(i64::MAX)`, and
+  `over = limit_minor.is_some_and(|l| projected_checked.is_none_or(|p| p > l))`.
+  `add_minor` below 0 refuses `limit-invalid`.
 
 ### D-E4c-6. Positions, the stated total and the statement part
 
@@ -764,17 +858,23 @@ pub struct PositionSource<'a> {
     pub payload: &'a EepPayload,
 }
 
+pub struct ForkPositionSource<'a> {
+    pub source: PositionSource<'a>,
+    pub existing_version: u32,
+}
+
 /// The positions of one role at a time: the latest version signed before
 /// `existed_before` is live and its expiry is after `alive_at`; the node is
 /// the issuer (role issuer) or the version's holder (role holder). Each
-/// fork's other version that meets the same rules adds a position, once per
-/// record id.
+/// fork's other version that has `version == existing_version` and meets
+/// the same rules adds a position, once per record id (rule-5 stale rows are
+/// excluded).
 #[must_use]
 pub fn positions(
     role: EepRole,
     owner_did: &str,
     versions: &[PositionSource<'_>],
-    forks: &[PositionSource<'_>],
+    forks: &[ForkPositionSource<'_>],
     existed_before: u64,
     alive_at: u64,
 ) -> Vec<EepPosition>;
@@ -848,7 +948,7 @@ New module `crates/roym_obligation/src/app/drive/cleanup.rs` (tests in
 `drive/tests/cleanup.rs`, declared from `drive/tests.rs`).
 `drive` calls it once, after `lapse_claims`, and adds its count to a new
 field `DriveOutput.cleaned` and its "stopped by the bound" flag to `again`.
-Bound: `MAX_CLEANED = 200` deleted rows per run, over all four rules.
+Bound: `MAX_CLEANED = 200` deleted rows per run, over all five rules.
 
 1. **Holder `out:`/`sent:` pairs in `held`.** From the `HeldRows` the drive
    already read: `held.sent` changes from ids to `(id, SentRow)`. A pair is
@@ -858,12 +958,14 @@ Bound: `MAX_CLEANED = 200` deleted rows per run, over all four rules.
    (point 2.2-4). A `sent:` row with no `out:` row is due by the same rule.
 2. **Issuer `out:`/`sent:` pairs in `eeps`.** New `outbox` entry
    `gc:<key>` = `GcRow { collection: String, sent_at_secs: u64 }`.
-   `poll_issuer_sends` writes it before it deletes a `poll:` entry, on all
-   three delete branches: answer row missing, answer row not a send, and
-   final and read ([drive.rs:198-212](../../../../crates/roym_obligation/src/app/drive.rs#L198),
-   [:270-272](../../../../crates/roym_obligation/src/app/drive.rs#L270)).
-   `sent_at_secs` comes from the `sent:` row (read once there). `read_outbox`
-   collects `gc:` entries
+   `poll_issuer_sends` reads `sent:<key>` once at the top of the loop body
+   and routes all four `poll:` delete branches (`drive.rs:203` answer row
+   missing, `:207` not a send, `:211` already final and read, and `:278` in
+   `apply_issuer_poll_outcome` once `final_read` becomes true) through one
+   helper `finish_poll(host, poll_id, key, sent_at_secs)`: when `sent:`
+   exists (`Some(sent_at_secs)`), it writes `gc:<key>` before deleting
+   `poll_id`; when `sent:` is missing, it deletes `poll_id` without writing
+   `gc:`. `read_outbox` collects `gc:` entries
    ([outbox.rs:35](../../../../crates/roym_obligation/src/app/drive/outbox.rs#L35)).
    A `gc:` entry is due when `sent_at_secs + 86_400 <= now`: delete `out:`,
    then `sent:` in its collection, then the `gc:` entry.
@@ -871,22 +973,33 @@ Bound: `MAX_CLEANED = 200` deleted rows per run, over all four rules.
    `quoted` or `declined` and `answered_at_secs + 30 days <= now`, or `state`
    is `received` and `answer_by_secs + 30 days <= now` (Q7 (a)).
 4. **Coded declines** (`kind = "decline"` in `eeps`, `coded == true`). Due
-   when `answer_by_secs + 30 days <= now`. Delete `decline:<demand id>` and
+   when `max(answer_by_secs, decline_issued_at_secs) + 30 days <= now`
+   (`decline_issued_at_secs` from `Envelope::from_json(&row.envelope)`,
+   falling back to `answer_by_secs`). Delete `decline:<demand id>` and
    `declrec:<decline record id>` (the record id from the envelope). A
    person's decline (`coded == false`) is never deleted.
+5. **Issuer holdings requests** (`kind = "holdreq"` in `eeps`). Due when
+   `created_at_secs + 30 days <= now` and every chunk row
+   `holdingsend:<request>:<1..=chunks>` (`chunks =
+   version_count.div_ceil(MAX_RECORDS)`) is either missing or has
+   `is_final(&send.state) && send.final_read`. Delete the `holdingsend:`
+   rows first, then `holdreq:<request>` last.
 
-**Derive before delete.** When rule 3 has a due row, the cleanup runs
-`eeplog::derive_all` once in that run, before the first delete, so the
-row's `demand-received`, `demand-quoted`, `demand-declined` and
-`demand-unanswered` entries exist. Rules 1, 2 and 4 delete nothing the log
-derives from (a coded decline makes no entry).
+**Derive before delete.** When rule 3 has due rows, the cleanup takes up to
+its remaining `MAX_CLEANED` budget of them and calls
+`eeplog::derive_demand_entries` once in that run, before deleting those rows,
+so each row's `demand-received`, `demand-quoted`, `demand-declined` and
+`demand-unanswered` entries exist. If `derive_demand_entries` fails, rule 3
+deletes nothing on this run and sets no `again`. Rules 1, 2, 4 and 5 delete
+nothing the log derives from (a coded decline makes no entry).
 
 **Never deleted:** `ver:`, `fork:`, `claim:`, `free:`, `confirmed:`,
-`key:`, `req:`, `held:`, `ack:` and a person's `decline:`. T20 checks them.
+`key:`, `req:`, `reqsend:`, `held:`, `ack:` and a person's `decline:`. T20
+checks them.
 
-**Errors.** A failed delete ends the cleanup for this run with no `again`
-(the next normal run tries again). It never sets `again` for a row that
-failed (E4b R22).
+**Errors.** A cleanup error (in derive or delete) ends the cleanup for this
+run with no `again` (the next normal run tries again) and never changes the
+drive's result for the earlier steps (E4b R22).
 
 ### D-E4c-8. Constants
 
@@ -920,20 +1033,28 @@ In `drive/cleanup.rs`: `MAX_CLEANED = 200`, `SENT_KEEP_SECS = 86_400`,
   a new file `screens/wallet/limits.ts` with
   `renderStatedTotal(container)` (calls `obligation.outstanding`; shows one
   line per currency, "Promises outstanding, stated by you: {count}, {amount}";
-  nothing when the list is empty) and `renderLimits(container, held)`
+  nothing when the list is empty or when the call fails, without blanking the
+  wallet) and `renderLimits(container, held)`
   (calls `limit.list`; one row per limit with "Change" and "Remove"; an
-  "Add a limit" row for each issuer of a held promise with no limit).
+  "Add a limit" row for each issuer of a held promise with no limit; if
+  `limit.list` fails, renders nothing or an inline section note without
+  blanking the wallet).
   `STATE_WORDS` gains `claimed` → `eep-state-claimed` ("in a redemption").
 - **The limit notice on a quote** (Q4 (a)): new file `deals/eep_limit.ts`,
   `eepLimitNotice(card: CardRow, myDid: string): HTMLElement | null`. It
   returns `null` when the shown quote has no `eep-issue` whose receiver is
-  this party. Else it sums the face values of those lines per (issuer,
-  currency) (`c.eep.face_value_minor`, the giver's DID from
-  `quote_author_did` or `counterparty_did`), and fills an element from
-  `limit.check`: "With this quote you would hold {amount} from this person",
-  and "This is over your limit of {limit}" with the class
-  `quote-limit-over` when `over`. A "Set a limit" button opens an amount
-  input and calls `limit.set`, then checks again. `renderQuoteActions`
+  this party. Else it sums the face values of those `eep-issue` lines per
+  (issuer, currency) (`c.eep.face_value_minor`, the giver's DID from
+  `quote_author_did` or `counterparty_did`), collects any `eep-return` lines
+  in the same quote whose giver is this party and whose receiver (the other
+  party in the quote, i.e. the issuer) matches that `issuer_did` as
+  `returning: [{ eep_id, version }]`, and calls `limit.check`. On success it
+  renders "With this quote you would hold {projected_minor} from this person",
+  and "This is over your limit of {limit}" with the class `quote-limit-over`
+  when `over`. A "Set a limit" button opens an amount input and calls
+  `limit.set`, then checks again. If `limit.check` fails, `eepLimitNotice`
+  renders nothing (never breaks `renderQuoteActions` or the card).
+  `renderQuoteActions`
   ([messages.ts:1120-1149](../../../../crates/roym_web/ui/src/screens/messages.ts#L1120))
   appends it for the counterparty and for the author, only on the newest
   quote that is not ended.
@@ -951,7 +1072,10 @@ In `drive/cleanup.rs`: `MAX_CLEANED = 200`, `SENT_KEEP_SECS = 86_400`,
   and `wallet-eep-fork`. New: the stated total, the limits section (title,
   add, change, remove, save, "no limit"), the quote notice (two lines), the
   start and end titles, `eep-state-claimed`, "caught up" and "conflict".
-  About 15 new strings.
+  About 15 new strings. Fallback if the gzipped Hindi catalog grows over
+  +1 KB: merge the two quote-notice lines into one string with a
+  placeholder, and map `eep-caught-up` and `eep-conflict` in the statement
+  list to a shared existing word.
 
 ### D-E4c-11. Demo (Q6 (a))
 
@@ -982,7 +1106,10 @@ message:
 - `rg -n 'eep_id: 1\b|EepSection::|EepPosition' crates --type rust` (the
   places point 2.2-1 changes);
 - `rg -n 'statement.export' crates --type rust` (every test that now needs
-  the fake of point 2.2-3).
+  the fake of point 2.2-3, plus `dual_build_parity/statement.rs` scenario 277
+  — verify `signing::owner_did` works without `enrol_signing(&h,
+  "obligation")` because `configure_service_registry` sets `owner_did` for
+  all services — and `roym_statement_e2e.rs:87-90`).
 
 **S1. `roym_core`: types and pure rules.** `statement.rs`: `EepPosition.eep_id:
 String`, `EepEvent`, `StatementPart`, typed `events`. `eep/log.rs`:
@@ -1005,28 +1132,38 @@ methods, the conflict entry, the backup section. Tests: T9 to T11, T16, T22
 
 **S5. `transaction`: the statement calls the part.** D-E4c-6 in
 `statement_ops.rs`; a `fake_statement_part(host, answer)` helper in
-`tests/statement.rs`; the parity scenario 270 assertion; the shape fixture
+`tests/statement.rs`; update the `depends_on` comment above
+`[services.transaction]` in
+[roym.toml:78-84](../../../../crates/roym_core/app/roym.toml#L78) to name
+`statement-part`; the parity scenario 270 assertion and check scenario 277
+(10-second assert) and `roym_statement_e2e.rs`; the shape fixture
 (`UPDATE_METHOD_SHAPES=1`, then review the diff). Tests: T23, T24, T27.
 
-**S6. `obligation`: the cleanup.** `DeclineRow.kind`, `gc:` entries
-(`poll_issuer_sends`, `read_outbox`, `rebuild_outbox`), `drive/cleanup.rs`,
-`DriveOutput.cleaned`. Tests: T17 to T21, T22 (`gc:` part).
+**S6. `obligation`: the cleanup.** `DeclineRow.kind`, `HoldingsReqRow.kind`,
+`gc:` entries (`finish_poll` helper on all four `poll:` delete branches in
+`poll_issuer_sends`, `read_outbox`, `rebuild_outbox`), `drive/cleanup.rs`
+(rules 1 to 5 and bounded `derive_demand_entries`), `DriveOutput.cleaned`.
+Tests: T17 to T21, T22 (`gc:` part).
 
 **S7. Parity and substrate.** `dual_build_parity/eep_log.rs` (reuse
 `a_peer_eep_quote`, `form_an_agreement_as_holder` and `peer_eep_version` from
 [eep_issue.rs](../../../../crates/roym_web/tests/dual_build_parity/eep_issue.rs);
-make them `pub(super)`). The two-node test in `roym_eep_issue_e2e.rs`. Tests:
-T28, T29.
+make them `pub(super)`). The two-node test in `roym_eep_issue_e2e.rs`
+(keep `common/roym.rs` unchanged; put any new T29 helper in
+`roym_eep_issue_e2e.rs`). Tests: T28, T29.
 
-**S8. Hub.** D-E4c-10. Tests: T30 to T33. Measure the Hub sizes.
+**S8. Hub.** D-E4c-10 (including failure handling and Hindi catalog
+fallback). Tests: T30 to T33. Measure the Hub sizes.
 
 **S9. Demo, docs, close.** D-E4c-11; `mise run demo`; the Deviations of
-section 2.3; the Test cells of section 3.1; the living docs of section 9; the
-backlog rows of section 8; the component sizes; `cargo xtask
-check-duplication`, `check-lint-suppressions` and `check-file-lengths`
-(lower a baseline when a gate reports an improvement); `cargo dupes report`
-over the changed files; `mise run verify` in the background, with no
-`--skip`. status.md: append the evidence to the E4c row; never replace it.
+section 2.3 (including the `roym-obligations` `not-available` and
+rows-that-grow additions); the Test cells of section 3.1; the living docs of
+section 9 (including `roym.toml`); the backlog rows of section 8; the
+component sizes; `cargo xtask check-duplication`, `check-lint-suppressions`
+and `check-file-lengths` (lower a baseline when a gate reports an
+improvement); `cargo dupes report` over the changed files; `mise run verify`
+in the background, with no `--skip`. status.md: append the evidence to the
+E4c row; never replace it.
 
 ## 7. Tests and checks
 
@@ -1043,14 +1180,17 @@ over the changed files; `mise run verify` in the background, with no
   expiry with an open round gives no `eep-expired`; with the round freed it
   gives one at `expires_at_secs`; a closed latest version gives none; the
   holder gives one with no round check.
-- T3 `two_forks_of_one_version_give_two_entries`.
+- T3 `two_forks_of_one_version_give_two_entries`: includes a rule-5 fork row
+  (`version != existing_version`, logged once with the other record's
+  `version`).
 - T4 `demand_events_follow_the_answer`: sent or received, quoted, a person's
   decline, unanswered at `answer_by_secs`; a coded decline gives nothing; a
   late quote gives both `demand-unanswered` and `demand-quoted`.
 - T5 `positions_follow_the_four_rules_and_count_both_fork_versions`: a
   version signed at T is not outstanding at T; an expiry at T is not; a
   closed latest version is not; a version whose holder is another DID is not
-  a holder position; a fork's other version is a second position once.
+  a holder position; a fork's other version is a second position once when
+  `version == existing_version`, and a rule-5 stale fork adds no position.
 - T6 `statement_events_keep_only_what_no_row_shows`: the Q3 (a) filter and
   the `[from, to)` edges.
 - T7 `eep_section_serializes_to_agreements_doc_json` (changed): `eep_id` a
@@ -1075,31 +1215,41 @@ over the changed files; `mise run verify` in the background, with no
   held EEP, a split in the period and an expiry; start and end positions,
   both roles; `bad-period`.
 - T13 `outstanding_counts_live_versions_and_both_fork_versions` (OB-27):
-  per currency; closed and expired versions are not counted.
-- T14 `limit_set_list_check_and_remove` (OB-26): each `limit-invalid` case;
-  `null` removes; `over` both ways; another issuer, another currency and a
-  holder-side fork are not counted.
+  per currency; closed and expired versions and rule-5 fork rows are not
+  counted.
+- T14 `limit_set_list_check_and_remove` (OB-26): each `limit-invalid` case
+  (including `person::is_did_key`); `null` removes; `over` both ways; another
+  issuer, another currency, a holder-side fork and open `demand:`/`holdings:`
+  rows from that issuer in `held` are not counted; `returning` nets out a
+  held live version, ignores a version not held and ignores one in another
+  currency.
 - T15 `an_issued_eep_with_an_open_round_is_claimed`: `claimed` while the
-  round is open, `live` after `claim-release`; a holder item is never
-  `claimed`.
+  round is open (also after `expires_at_secs`, moving to `expired` on
+  `claim-release`), `live` after `claim-release` before expiry; a holder item
+  is never `claimed`.
 - T16 `a_superseded_return_logs_one_conflict` (Q8 (a)): two
   `resolve-return` calls give one `eep-conflict` entry.
 - T17 `holder_pairs_go_a_day_after_their_send_is_final` (OB-66): an open
   send keeps its pair; a final-and-read send's pair goes after 1 day; a lone
   `sent:` goes; no `out:` is ever left without `sent:` (fault on the second
   delete, then a second run).
-- T18 `issuer_pairs_go_through_gc_entries` (OB-66): `gc:` on each of the
-  three `poll:` delete branches; the pair goes after 1 day; the `gc:` entry
+- T18 `issuer_pairs_go_through_gc_entries` (OB-66): drives the real path
+  (two polls to final-and-read at `drive.rs:278`) first, then the
+  crash-leftover branch (`:211`), then `:203` and `:207`, plus a missing
+  `sent:` row writes no `gc:`; the pair goes after 1 day; the `gc:` entry
   goes last.
 - T19 `issuer_demand_rows_go_thirty_days_after_their_end` (OB-66, Q7):
   quoted, declined and unanswered rows; their four entries exist after the
-  delete.
+  delete; a failing derive keeps the demand rows and sets no `again`.
 - T20 `coded_declines_go_and_records_stay` (OB-66): a coded decline and its
-  `declrec:` go 30 days after `answer_by_secs`; a person's decline, versions,
-  fork rows and every fence row stay.
+  `declrec:` go 30 days after `max(answer_by_secs, decline issued_at_secs)`
+  (with a late decline case and a replay after the delete within the daily
+  cap); rule 5 deletes `holdreq:` and `holdingsend:` 30 days after
+  `created_at_secs` once every chunk's send is final and read; a person's
+  decline, versions, fork rows, `reqsend:` and every fence row stay.
 - T21 `the_cleanup_stops_at_its_bound_and_a_failure_asks_for_no_rerun`:
-  201 due rows give `cleaned == 200` and `again`; a failing delete gives no
-  `again`.
+  201 due rows give `cleaned == 200` and `again`; a failing derive or delete
+  gives no `again` and keeps earlier drive step results intact.
 - T22 `the_bundle_carries_the_log_and_rebuilds_gc_entries`: export, wipe,
   import; the log, the limit rows and the `gc:` entries are back.
 
@@ -1109,7 +1259,9 @@ over the changed files; `mise run verify` in the background, with no
   answers a part → `available` with it; the fake refuses or fails →
   `unavailable` with the reason; never `not-available`.
 - T24 the existing statement tests register the fake and keep their
-  assertions on rows, `open_at_end` and totals.
+  assertions on rows, `open_at_end` and totals; `dual_build_parity/statement.rs`
+  scenario 277 passes its 10-second assert and `roym_statement_e2e.rs`
+  passes with a real `obligation`.
 
 **Router and contract:**
 
@@ -1136,10 +1288,13 @@ over the changed files; `mise run verify` in the background, with no
 **Hub** (vitest):
 
 - T30 `wallet.test.ts`: the stated total line; the limits section (set,
-  change, remove, add for a held issuer); the `claimed` word.
+  change, remove, add for a held issuer); the `claimed` word; failing
+  `obligation.outstanding` or `limit.list` still draws the wallet.
 - T31 `deals/eep_limit.test.ts`: no notice without an `eep-issue` to this
   party; the notice for the author and for the counterparty; "over" and
-  "within"; "Set a limit" calls `limit.set` and checks again.
+  "within"; a partial-redemption card shows no "over"; "Set a limit" calls
+  `limit.set` and checks again; a failing `limit.check` shows no notice and
+  keeps the card intact.
 - T32 `statement.test.ts`: the `available` form renders both lists and the
   events; `not-available` and `unavailable` unchanged.
 - T33 `hindi-screens.test.ts` and the i18n key tests: every new key exists
@@ -1162,7 +1317,7 @@ over the changed files; `mise run verify` in the background, with no
 | Earlier finding | What E4c does |
 | --- | --- |
 | Expensive work on a stranger's wire call (E4b P19, R15) | Q1 (a): no wire path derives the log or reads all of `eeps` |
-| Full scans on every drive run (E3 R7, R21; E4a R7; E4b R10, R20) | the cleanup reads the rows the drive already has, and the `kind` and `gc:` indexes; the full derive runs in the drive only on a run with a due demand row |
+| Full scans on every drive run (E3 R7, R21; E4a R7; E4b R10, R20) | the cleanup reads the rows the drive already has, and the `kind` and `gc:` indexes; the drive derives only the due demand rows of that run |
 | A pending row that keeps failing reruns the drive (E4b R22) | a failed delete never sets `again` (T21) |
 | An index written after its fence (E4a R10; E4b P21) | `gc:` is written before `poll:` is deleted; `out:` is deleted before `sent:` |
 | Loss across export and import (E4b R17) | the log is a section; `gc:` is rebuilt (T22) |
@@ -1194,11 +1349,14 @@ lazy chunks. About 15 new strings (D-E4c-10).
 | --- | --- | --- |
 | `crates/roym_obligation/src/app/drive.rs` | 697 | the cleanup in `drive/cleanup.rs`; `drive.rs` gains about 10 lines |
 | `crates/roym_obligation/src/app/drive/tests.rs` | 781 | new tests in `drive/tests/cleanup.rs` |
-| `crates/roym_obligation/src/app/store.rs` | 729 | only `kind` on `DeclineRow` and `ensure_eep_log`; `GcRow` lives in `drive/cleanup.rs`, `LimitRow` in `holding_limit.rs` |
+| `crates/roym_obligation/src/app/store.rs` | 729 | only `kind` on `DeclineRow` and `HoldingsReqRow`, and `ensure_eep_log`; `GcRow` lives in `drive/cleanup.rs`, `LimitRow` in `holding_limit.rs` |
 | `crates/roym_core/src/method/obligation.rs` | 618 | the new types in `method/obligation/ledger.rs` |
 | `crates/roym_core/src/eep.rs` | 699 | only `pub mod log;` |
+| `crates/roym_core/src/statement/tests.rs` | 779 | edit `eep_section_serializes_to_agreements_doc_json` in place; put any new tests in `statement/tests/` |
 | `crates/roym_transaction/src/app/tests/eep.rs` | 774 | unchanged; the fake goes in `tests/statement.rs` (290) |
 | `crates/roym_web/tests/dual_build_parity/statement.rs` | 774 | one assertion changes; new scenarios in `eep_log.rs` |
+| `crates/roym_web/tests/method_contract/contract.rs` | 764 | add the seven methods; if near 800, move the obligation list to `method_contract/obligation.rs` |
+| `crates/substrate/tests/common/roym.rs` | 795 | unchanged; put any new T29 helpers in `roym_eep_issue_e2e.rs` |
 | `crates/roym_web/ui/src/screens/messages.ts` | 1,264 | not Rust; only the call to `eepLimitNotice` |
 | `crates/roym_web/ui/src/screens/statement.ts` | 427 | not Rust; the section in `statement_eeps.ts` |
 | `apps/roymctl/src/commands/roym/transaction.rs` | 926 | unchanged (point 2.2-10) |
@@ -1217,7 +1375,9 @@ Rows to add, move or change in [deferred-backlog.md](../../deferred-backlog.md):
 - New: "`ackin:` rows are bounded only by the sender's rate" (point 2.2-9) —
   one row per acknowledgement record, so the holder of a known version can
   add up to 60 an hour; target TBD; source
-  [wire.rs:216](../../../../crates/roym_obligation/src/app/wire.rs#L216).
+  [wire.rs:200](../../../../crates/roym_obligation/src/app/wire.rs#L200).
+- New: "The `eep_log` has no pruning" (OB doc:875) — grows by 2 to 3 entries
+  per demand ever received after rule 3 deletes demand rows; target TBD.
 - Unchanged: pruning expired EEPs (OB doc:601), and the M08G standing card
   for the stated total (task.md section 5).
 
@@ -1225,11 +1385,15 @@ Rows to add, move or change in [deferred-backlog.md](../../deferred-backlog.md):
 
 - **Obligations doc:** the E4c Tasks box (OB doc:1380), the Test cells of
   OB-26, OB-27, OB-34, OB-35 and OB-66, the E4c Deviations block (section
-  2.3), the event list (OB doc:1129) gains `eep-conflict` under Q8 (a), the
-  front matter `demo:` (story 81). The doc stays `draft`; E5 closes it.
+  2.3, including the `not-available` statement Deviation at OB doc:1188 and
+  the "Rows that grow" additions), the event list (OB doc:1129) gains
+  `eep-conflict` under Q8 (a), the front matter `demo:` (story 81). The doc
+  stays `draft`; E5 closes it.
 - **Value exchange doc:** the Test cells of VX-19, VX-45 and VX-46.
 - **Agreements doc:** the Test cell of AG-30 and the Deviation of section
   2.3.
+- **`roym.toml`:** the `depends_on` comment above `[services.transaction]`
+  (:78-84) names `statement-part`.
 - **`system-architecture.md`:** the `obligation` row (:1167) gains the limit,
   the stated total, the event log, the statement part and the cleanup; the
   `transaction` row (:1164) says the statement reads the EEP section from
