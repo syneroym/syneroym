@@ -16,7 +16,10 @@ use syneroym_roym_core::{
 use crate::app::{
     self, records,
     store::{self, AckRow, HELD},
-    tests::{AGREEMENT, COMMITMENT, Person, address_of, error_code, held_ids, issue_to, person},
+    tests::{
+        AGREEMENT, COMMITMENT, Person, address_of, clock_now, error_code, held_ids, holder_did,
+        issue_to, person,
+    },
     wire,
 };
 
@@ -156,7 +159,7 @@ async fn a_hundred_junk_calls_do_not_refuse_the_honest_acknowledgement_that_foll
 #[tokio::test]
 async fn versions_by_unknown_issuers_are_checked_without_anchor_reads() {
     let alice = person();
-    let now = crate::app::tests::clock_now();
+    let now = clock_now();
     let versions: Vec<String> = (0..16u32)
         .map(|n| {
             let issuer = person();
@@ -171,7 +174,7 @@ async fn versions_by_unknown_issuers_are_checked_without_anchor_reads() {
                 prior: None,
                 status: EepStatus::Live,
                 issuer_did: issuer.master_did.clone(),
-                holder_did: crate::app::tests::holder_did(),
+                holder_did: holder_did(),
                 issuer_address: issuer.address(),
                 currency: "INR".to_string(),
                 face_value_minor: 1_000,
@@ -323,7 +326,7 @@ async fn acknowledge_accepts_decline_acknowledgement_once_and_rejects_bad_target
         &store::DeclineRow {
             envelope: decline_env,
             coded: false,
-            answer_by_secs: crate::app::tests::clock_now() + 3_600,
+            answer_by_secs: clock_now() + 3_600,
             send: store::SendState {
                 idempotency_key: "rec_dem_1:decline".to_string(),
                 state: "sent".to_string(),
