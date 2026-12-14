@@ -601,7 +601,7 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b2-wire-requests` at `c4
 
 *Fix:* (a) In `process_pending_split`, before signing, when `now >= ver_payload.expires_at_secs`: write the `free:` row for the split's claim round, queue a coded `eep-expired` decline for the request (the decline path, which signs no expiry), and delete the `pendingsplit:` row. (b) In `queue_pending_splits` and `queue_pending_declines`, do not end the drive on one row's error: log it, leave the row, set `again`, and go on with the next row and the rest of the drive. Test: the probe's state (an admitted split whose version is expired at drive time) gives `drive` `Ok`, one `eep-expired` decline queued, the claim round freed, and an unrelated `pending:` row still sent in the same run.
 
-*Status:* Open
+*Status:* Fixed (e7d6aa1b). Proof: making the expiry branch unreachable makes `split_admitted_before_expiry_declines_and_frees_its_claim_at_drive_time` fail with `ExpiryInPast`; restored, it passes.
 
 #### R15 — major — `obligation.acknowledge` reads anchors for any DIDs a caller puts in `versions`, before any cheap check
 
@@ -613,7 +613,7 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b2-wire-requests` at `c4
 
 *Fix:* In `check_issuer_version_envelope`, do the cheap checks first: parse the envelope, read `issuer_did`, `eep_id` and `version` from the payload, return when `issuer_did != me`, read `ver:<eep_id>:<version>`, and return when it is absent or has the same record id. Only then verify (pure crypto first, then `verify_eep`). Test: an `acknowledge` with 16 versions by unknown issuers reads zero anchors on `TestHost` (as T20 counts them), and a real fork still records a `fork:` row.
 
-*Status:* Open
+*Status:* Fixed (7f15f571). Proof: verifying before the cheap checks makes `versions_by_unknown_issuers_are_checked_without_anchor_reads` read 32 anchors; with the fix it reads 0, and the existing fork test still records its `fork:` row.
 
 #### R16 — major — `obligation` is 204,684 bytes over the ceiling the owner accepted, and no owner decision for part 2 is recorded
 
@@ -625,7 +625,7 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b2-wire-requests` at `c4
 
 *Fix:* Ask the owner for the part 2 ceiling, and record the answer and its date in task.md section 1 (as for part 1), with the measured cause of the +237 KB. If the owner refuses, shrink the code first. Correct the backlog number to 1,857,026.
 
-*Status:* Open
+*Status:* Fixed (a39d885f). The owner accepted 1,816,883 bytes on 2026-12-14 after the review fixes. task.md section 1 records the ceiling and the measured cause; the backlog row and the change doc show the same number.
 
 #### R17 — minor — A queued coded decline or admitted split is lost across export and import
 
@@ -637,7 +637,7 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b2-wire-requests` at `c4
 
 *Fix:* Keep the pending decline and the pending split (with their envelopes) as rows in `eeps`, written in the same `create` as their fences, and keep only an index in `outbox`, as the `pending:` rows do; `rebuild_outbox` rebuilds the index. Extend the D-E4b-17 round-trip test: export with one pending split and one pending decline, import into a fresh host, run the drive, and find one signed split and one signed decline.
 
-*Status:* Open
+*Status:* Fixed (e850c372). Proof: removing the `eeps`-to-`outbox` rebuild makes `import_restores_a_pending_split_and_a_pending_decline` fail when it looks for the split index; restored, it finds the signed split and the signed decline.
 
 #### R18 — minor — Two planned Deviations are missing from the obligations doc
 
@@ -649,7 +649,7 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b2-wire-requests` at `c4
 
 *Fix:* Add both bullets to "Different from the plan (E4b), part 2", in the doc's words, with the reason for (b) (a stored request would be a row a stranger can make).
 
-*Status:* Open
+*Status:* Fixed (a39d885f). Both bullets are in "Different from the plan (E4b), part 2": the reserved retry code with its fence, outbox and mailbox effects, and catch-up rule 4 answering `retry-later` and storing nothing.
 
 #### R19 — minor — Catch-up rule 5 records a "fork" row that pairs two different versions
 
@@ -661,7 +661,7 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b2-wire-requests` at `c4
 
 *Fix:* Store the post-restore row's version beside its record id (for example an `existing_version` field on `ForkRow`), and say in its doc comment that a rule 5 row pairs a stale holder version with the issuer's newer chain, not two records of one version. Make the test assert both versions.
 
-*Status:* Open
+*Status:* Fixed (3a7df17f). Proof: storing `w_payload.version` on the row instead of `post.version` makes the catch-up test read 3 where it expects 2.
 
 #### R20 — minor — `eep.list` reads every row of `eeps` and of `held` to find fork rows
 
@@ -673,7 +673,7 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b2-wire-requests` at `c4
 
 *Fix:* Give `ForkRow` a top-level `kind: "fork"` and filter `{"kind":"fork"}`; both collections already index `kind` (R10).
 
-*Status:* Open
+*Status:* Fixed (3a7df17f). `ForkRow` now has the indexed `kind: "fork"` field, and `forked_eeps` filters on it. The existing fork test still shows the fork on `eep.list` and `eep.get`.
 
 #### R21 — minor — A dead helper, a new `too_many_arguments` allow, inline paths and copied helpers
 
@@ -685,4 +685,4 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b2-wire-requests` at `c4
 
 *Fix:* (a) Delete `_is_eep_record` and the import it keeps. (b) Pass the poll budget (`polled`, `max_polled`) and `sent_ids` as one struct. (c) Add `holdings` and `split` to the `use super::{…}` list and call `split::receive_split`. (d) Move the four test helpers to `app/tests.rs` and call `wire_request::load_versions` from `catch_up.rs`. (e) One helper that turns `(request id, envelopes, reply_to)` into the send and `out:` rows, used by both, and a `SendState::new(key)`.
 
-*Status:* Open
+*Status:* Fixed (b701f894). `_is_eep_record` is gone, `PollBudget` replaces the argument allow, `wire.rs` imports `holdings` and `split`, the four fixtures live in `app/tests.rs`, `catch_up.rs` calls `wire_request::load_versions`, and `wire::deliver_chunks` plus `SendState::new` build the send and `out:` rows in one place.
