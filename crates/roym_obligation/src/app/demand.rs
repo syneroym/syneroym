@@ -91,14 +91,7 @@ pub(crate) async fn send<H: AppHost>(host: &H, input: DemandSendInput) -> Reply<
         intent_envelope: input.intent_envelope,
         variant_id: input.variant_id,
         answer_by_secs,
-        send: SendState {
-            idempotency_key: record_id.clone(),
-            state: "sent".to_string(),
-            receiver_mailbox: None,
-            last_read_at_secs: 0,
-            proofs: vec![],
-            final_read: false,
-        },
+        send: SendState::new(record_id.clone()),
         answer: None,
         price_check: None,
     };

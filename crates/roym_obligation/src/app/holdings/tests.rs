@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use syneroym_app_host::types::{invocation::CallerOrigin, revocations::AnchorRevocations};
+use syneroym_app_host::types::invocation::CallerOrigin;
 use syneroym_roym_core::{
     eep::{Cause, EepPayload, EepStatus, MIN_EEP_LIFE_SECS, Origin, eep_id},
     envelope::Request,
@@ -8,31 +8,17 @@ use syneroym_roym_core::{
         obligation::{HoldingsRequestInput, IssueInput},
     },
     record::{Envelope, RECORD_EEP_HOLDINGS_REQUEST, RecordDraft},
-    testing::TestHost,
 };
 
 use super::*;
 use crate::app::{
     self, drive, issue, records,
     store::{EEPS, HELD, OutRow, VersionRow, held_key, holdings_req_key, out_key, version_key},
-    tests::{Person, clock_now, error_code, held_ids, issue_to, person, stored_ids},
+    tests::{
+        Person, clock_now, error_code, held_ids, issue_to, person, queued_delivers, row_json,
+        set_good_anchor, setup_pair, stored_ids,
+    },
 };
-
-fn set_good_anchor(host: &TestHost, master_did: &str, now: u64) {
-    host.set_anchor(master_did, Ok(AnchorRevocations { entries: Vec::new(), signed_at_secs: now }));
-}
-
-fn setup_pair(now: u64) -> (Person, Person) {
-    let alice = person();
-    let bob = person();
-    alice.use_service_id();
-    bob.use_service_id();
-    set_good_anchor(&alice.host, &alice.master_did, now);
-    set_good_anchor(&alice.host, &bob.master_did, now);
-    set_good_anchor(&bob.host, &alice.master_did, now);
-    set_good_anchor(&bob.host, &bob.master_did, now);
-    (alice, bob)
-}
 
 fn holdings_request_json(holder: &Person, issuer_did: &str, reply_to: &str) -> String {
     let payload = EepHoldingsRequestPayload {
@@ -56,26 +42,6 @@ fn holdings_request_json(holder: &Person, issuer_did: &str, reply_to: &str) -> S
     .unwrap();
     env.attach_signature(z32::encode(&holder.service_key.sign(&bytes).to_bytes())).unwrap();
     env.to_json().unwrap()
-}
-
-fn queued_delivers(host: &TestHost) -> Vec<OutRow> {
-    host.stored_rows(EEPS)
-        .into_iter()
-        .filter_map(|(id, bytes)| {
-            if !id.starts_with("out:") {
-                return None;
-            }
-            let out = serde_json::from_slice::<OutRow>(&bytes).ok()?;
-            (out.method == "obligation.deliver").then_some(out)
-        })
-        .collect()
-}
-
-fn row_json(host: &TestHost, collection: &str, id: &str) -> Option<String> {
-    host.stored_rows(collection)
-        .into_iter()
-        .find(|(k, _)| k == id)
-        .and_then(|(_, v)| String::from_utf8(v).ok())
 }
 
 async fn seed_live_closed_expired(alice: &Person, holder: &str, now: u64) -> String {

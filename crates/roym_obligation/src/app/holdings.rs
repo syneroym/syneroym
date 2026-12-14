@@ -23,8 +23,7 @@ use super::{
     limits, records,
     store::{
         self, EEPS, HELD, HolderHoldingsRow, HoldingSendRow, HoldingsReqRow, OUTBOX, OutRow,
-        PendingOutboxRow, SendState, VersionRow, holder_holdings_key, holding_send_key,
-        holdings_req_key, out_key, pending_outbox_key,
+        SendState, VersionRow, holder_holdings_key, holding_send_key, holdings_req_key, out_key,
     },
     wire,
     wire_request::live_latest_held_versions,
@@ -72,14 +71,7 @@ pub(crate) async fn request<H: AppHost>(
         holder_did: me,
         issuer_did: input.issuer_did,
         issuer_address: input.issuer_address.clone(),
-        send: SendState {
-            idempotency_key: record_id.clone(),
-            state: "sent".to_string(),
-            receiver_mailbox: None,
-            last_read_at_secs: 0,
-            proofs: vec![],
-            final_read: false,
-        },
+        send: SendState::new(record_id.clone()),
     };
     let out = OutRow {
         target: input.issuer_address,
@@ -176,22 +168,14 @@ async fn queue_holdings_batches<H: AppHost>(
     now: u64,
 ) -> Reply<WireOk> {
     let envelopes: Vec<String> = live.iter().map(|row| row.envelope.clone()).collect();
-    let chunks: Vec<Vec<String>> =
-        envelopes.chunks(wire::MAX_RECORDS).map(<[String]>::to_vec).collect();
-
-    let mut pending_keys = Vec::with_capacity(chunks.len());
-    for idx in 0..chunks.len() {
-        let chunk_num = idx + 1;
-        let idemp = format!("{req_id}:{chunk_num}");
-        let p_key = pending_outbox_key(&idemp);
-        let pending = PendingOutboxRow {
-            collection: EEPS.to_string(),
-            answer_row_id: holding_send_key(req_id, chunk_num),
-            created_at_secs: now,
-        };
-        store::put_row(host, OUTBOX, &p_key, &pending).await.map_err(Response::internal_error)?;
-        pending_keys.push(p_key);
-    }
+    let chunks = wire::deliver_chunks(req_id, &envelopes, reply_to, HOLDINGS_RETRY_SECS, now);
+    let pending_keys = wire::index_deliver_chunks(
+        host,
+        &chunks,
+        |chunk_num| holding_send_key(req_id, chunk_num),
+        now,
+    )
+    .await?;
 
     let req_row = HoldingsReqRow {
         request_record_id: req_id.to_string(),
@@ -201,41 +185,20 @@ async fn queue_holdings_batches<H: AppHost>(
     };
     let mut rows: Vec<(String, Vec<u8>)> = Vec::with_capacity(1 + chunks.len() * 2);
     rows.push((holdings_req_key(req_id), row_bytes(&req_row).map_err(Response::internal_error)?));
-    for (idx, chunk_envelopes) in chunks.into_iter().enumerate() {
-        let chunk_num = idx + 1;
-        let idemp = format!("{req_id}:{chunk_num}");
+    for chunk in &chunks {
         let send_row = HoldingSendRow {
             request_record_id: req_id.to_string(),
-            chunk: chunk_num,
-            send: SendState {
-                idempotency_key: idemp.clone(),
-                state: "sent".to_string(),
-                receiver_mailbox: None,
-                last_read_at_secs: 0,
-                proofs: vec![],
-                final_read: false,
-            },
-        };
-        let deliver_req = json!({
-            "method": "obligation.deliver",
-            "params": {
-                "answers": req_id,
-                "records": chunk_envelopes,
-            },
-        })
-        .to_string();
-        let out_row = OutRow {
-            target: reply_to.to_string(),
-            method: "obligation.deliver".to_string(),
-            request: deliver_req,
-            retry_until_secs: now.saturating_add(HOLDINGS_RETRY_SECS),
-            deposit_first: true,
+            chunk: chunk.number,
+            send: SendState::new(chunk.idempotency_key.clone()),
         };
         rows.push((
-            holding_send_key(req_id, chunk_num),
+            holding_send_key(req_id, chunk.number),
             row_bytes(&send_row).map_err(Response::internal_error)?,
         ));
-        rows.push((out_key(&idemp), row_bytes(&out_row).map_err(Response::internal_error)?));
+        rows.push((
+            out_key(&chunk.idempotency_key),
+            row_bytes(&chunk.out).map_err(Response::internal_error)?,
+        ));
     }
 
     let clash = store::create_rows(host, EEPS, rows).await.map_err(Response::internal_error)?;

@@ -1,5 +1,5 @@
 use serde_json::json;
-use syneroym_app_host::types::{invocation::CallerOrigin, revocations::AnchorRevocations};
+use syneroym_app_host::types::invocation::CallerOrigin;
 use syneroym_roym_core::{
     eep::{Cause, EepPayload, EepStatus, MIN_EEP_LIFE_SECS},
     envelope::Request,
@@ -8,31 +8,14 @@ use syneroym_roym_core::{
         obligation::{EepGetInput, ForkProofInput},
     },
     record::Envelope,
-    testing::TestHost,
 };
 
 use super::*;
 use crate::app::{
     self,
-    tests::{Person, clock_now, error_code, issue_to, person, stored_ids},
+    tests::{clock_now, error_code, issue_to, person, set_good_anchor, setup_pair, stored_ids},
     views,
 };
-
-fn set_good_anchor(host: &TestHost, master_did: &str, now: u64) {
-    host.set_anchor(master_did, Ok(AnchorRevocations { entries: Vec::new(), signed_at_secs: now }));
-}
-
-fn setup_pair(now: u64) -> (Person, Person) {
-    let alice = person();
-    let bob = person();
-    alice.use_service_id();
-    bob.use_service_id();
-    set_good_anchor(&alice.host, &alice.master_did, now);
-    set_good_anchor(&alice.host, &bob.master_did, now);
-    set_good_anchor(&bob.host, &alice.master_did, now);
-    set_good_anchor(&bob.host, &bob.master_did, now);
-    (alice, bob)
-}
 
 #[tokio::test]
 async fn issuer_records_fork_on_mismatch_and_fork_proof_verifies_pairs() {

@@ -1,6 +1,7 @@
 //! The wire methods: `acknowledge`, `demand`, `split` and `holdings`, and
 //! the request-size limit every wire method checks first.
 
+use serde_json::json;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     clock,
@@ -15,10 +16,11 @@ use syneroym_roym_core::{
 
 use super::{
     catch_up::{self, CatchUp},
-    demand, fork, limits, records,
+    demand, fork, holdings, limits, records, split,
     store::{
-        self, DeclRecRow, DeclineRow, EEPS, ReceivedAckRow, VersionRow, decline_key,
-        decline_rec_key, received_ack_key, version_key,
+        self, DeclRecRow, DeclineRow, EEPS, OUTBOX, OutRow, PendingOutboxRow, ReceivedAckRow,
+        VersionRow, decline_key, decline_rec_key, pending_outbox_key, received_ack_key,
+        version_key,
     },
 };
 use crate::app::refused;
@@ -29,6 +31,73 @@ use crate::app::refused;
 pub(crate) const MAX_REQUEST_BYTES: usize = 48 * 1024;
 /// The most acknowledgements or versions one call may carry.
 pub(crate) const MAX_RECORDS: usize = 16;
+
+/// One `obligation.deliver` call that carries a chunk of an answer.
+pub(crate) struct DeliverChunk {
+    pub(crate) number: usize,
+    pub(crate) idempotency_key: String,
+    pub(crate) out: OutRow,
+}
+
+/// Splits `envelopes` into deliver calls of at most `MAX_RECORDS` records,
+/// each with its idempotency key and `out:` row.
+pub(crate) fn deliver_chunks(
+    request_record_id: &str,
+    envelopes: &[String],
+    reply_to: &str,
+    retry_secs: u64,
+    now: u64,
+) -> Vec<DeliverChunk> {
+    envelopes
+        .chunks(MAX_RECORDS)
+        .enumerate()
+        .map(|(idx, chunk)| {
+            let number = idx + 1;
+            let idempotency_key = format!("{request_record_id}:{number}");
+            let request = json!({
+                "method": "obligation.deliver",
+                "params": {
+                    "answers": request_record_id,
+                    "records": chunk,
+                },
+            })
+            .to_string();
+            DeliverChunk {
+                number,
+                idempotency_key,
+                out: OutRow {
+                    target: reply_to.to_string(),
+                    method: "obligation.deliver".to_string(),
+                    request,
+                    retry_until_secs: now.saturating_add(retry_secs),
+                    deposit_first: true,
+                },
+            }
+        })
+        .collect()
+}
+
+/// Writes the `outbox` `pending:` index rows that point at a send row, before
+/// the caller writes the rows they point at.
+pub(crate) async fn index_deliver_chunks<H: AppHost>(
+    host: &H,
+    chunks: &[DeliverChunk],
+    answer_row_id: impl Fn(usize) -> String,
+    now: u64,
+) -> Reply<Vec<String>> {
+    let mut keys = Vec::with_capacity(chunks.len());
+    for chunk in chunks {
+        let key = pending_outbox_key(&chunk.idempotency_key);
+        let pending = PendingOutboxRow {
+            collection: EEPS.to_string(),
+            answer_row_id: answer_row_id(chunk.number),
+            created_at_secs: now,
+        };
+        store::put_row(host, OUTBOX, &key, &pending).await.map_err(Response::internal_error)?;
+        keys.push(key);
+    }
+    Ok(keys)
+}
 
 /// Refuses a request string over the limit. Called before any wire method
 /// does work.
@@ -165,12 +234,12 @@ pub(crate) async fn demand<H: AppHost>(host: &H, input: DemandInput) -> Reply<Wi
 
 /// Receives a holder's split request on the issuer's node.
 pub(crate) async fn split<H: AppHost>(host: &H, input: SplitInput) -> Reply<WireOk> {
-    super::split::receive_split(host, input).await
+    split::receive_split(host, input).await
 }
 
 /// Answers a holder's request for all live EEP versions held from this issuer.
 pub(crate) async fn holdings<H: AppHost>(host: &H, input: HoldingsInput) -> Reply<WireOk> {
-    super::holdings::receive_holdings(host, input).await
+    holdings::receive_holdings(host, input).await
 }
 
 #[cfg(test)]

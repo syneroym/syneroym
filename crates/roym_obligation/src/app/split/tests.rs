@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use syneroym_app_host::types::{invocation::CallerOrigin, revocations::AnchorRevocations};
+use syneroym_app_host::types::invocation::CallerOrigin;
 use syneroym_roym_core::{
     eep::{
         self, Cause, EepPayload, EepStatus, MIN_EEP_LIFE_SECS, Origin,
@@ -11,7 +11,6 @@ use syneroym_roym_core::{
         obligation::{IssueInput, SplitRequestInput},
     },
     record::{Envelope, RECORD_EEP, RECORD_EEP_DECLINE, RECORD_EEP_SPLIT_REQUEST, RecordDraft},
-    testing::TestHost,
 };
 
 use super::*;
@@ -25,32 +24,9 @@ use crate::app::{
     },
     tests::{
         Person, claim_input_for, clock_now, error_code, held_ids, issue_to, person, person_cert_at,
-        stored_ids, stored_versions,
+        queued_delivers, row_json, set_good_anchor, setup_pair, stored_ids, stored_versions,
     },
 };
-
-fn row_json(host: &TestHost, collection: &str, id: &str) -> Option<String> {
-    host.stored_rows(collection)
-        .into_iter()
-        .find(|(k, _)| k == id)
-        .and_then(|(_, v)| String::from_utf8(v).ok())
-}
-
-fn set_good_anchor(host: &TestHost, master_did: &str, now: u64) {
-    host.set_anchor(master_did, Ok(AnchorRevocations { entries: Vec::new(), signed_at_secs: now }));
-}
-
-fn setup_pair(now: u64) -> (Person, Person) {
-    let alice = person();
-    let bob = person();
-    alice.use_service_id();
-    bob.use_service_id();
-    set_good_anchor(&alice.host, &alice.master_did, now);
-    set_good_anchor(&alice.host, &bob.master_did, now);
-    set_good_anchor(&bob.host, &alice.master_did, now);
-    set_good_anchor(&bob.host, &bob.master_did, now);
-    (alice, bob)
-}
 
 async fn setup_held_eep(alice: &Person, bob: &Person, agreement: &str, face_value: i64) -> String {
     let issued = issue::issue(
@@ -112,19 +88,6 @@ fn split_request_json(holder: &Person, version_env: &str, parts: &[i64]) -> Stri
     .unwrap();
     env.attach_signature(z32::encode(&holder.service_key.sign(&bytes).to_bytes())).unwrap();
     env.to_json().unwrap()
-}
-
-fn queued_delivers(host: &TestHost) -> Vec<OutRow> {
-    host.stored_rows(EEPS)
-        .into_iter()
-        .filter_map(|(id, bytes)| {
-            if !id.starts_with("out:") {
-                return None;
-            }
-            let out = serde_json::from_slice::<OutRow>(&bytes).ok()?;
-            (out.method == "obligation.deliver").then_some(out)
-        })
-        .collect()
 }
 
 fn parse_decline(out: &OutRow) -> EepDeclinePayload {
@@ -360,18 +323,10 @@ async fn split_of_16_parts_delivers_two_batches_and_holder_acknowledges_every_pa
     assert!(row_json(&alice.host, EEPS, &req_send_key(&split_out.record_id, 1)).is_some());
 }
 
-#[tokio::test]
-async fn split_admitted_before_expiry_declines_and_frees_its_claim_at_drive_time() {
-    let now = clock_now();
-    let alice = person_cert_at(now - 3_600);
-    let bob = person();
-    alice.use_service_id();
-    bob.use_service_id();
-    set_good_anchor(&alice.host, &alice.master_did, now);
-    set_good_anchor(&alice.host, &bob.master_did, now);
-
-    // A version signed just before the test expires one second before the
-    // drive runs, so the request was admitted while the version was live.
+/// Alice's store holds a pending split whose version expired one second
+/// before the drive, plus an unrelated unsent `out:` row.
+/// Signs a live version that expires one second before the drive runs.
+fn expired_version_env(alice: &Person, bob: &Person, now: u64) -> (String, String) {
     let eep_id = eep::eep_id(
         &alice.master_did,
         &Origin::Issued { agreement: "rec_split_late", commitment_id: "c1" },
@@ -406,8 +361,18 @@ async fn split_admitted_before_expiry_declines_and_frees_its_claim_at_drive_time
         Envelope::unsigned(draft, alice.master_did.clone(), Some(alice.cert_json.clone()), now - 5)
             .unwrap();
     env.attach_signature(z32::encode(&alice.service_key.sign(&bytes).to_bytes())).unwrap();
-    let v_env = env.to_json().unwrap();
+    (eep_id, env.to_json().unwrap())
+}
 
+fn stage_expired_split(now: u64) -> (Person, Person, String, String, &'static str) {
+    let alice = person_cert_at(now - 3_600);
+    let bob = person();
+    alice.use_service_id();
+    bob.use_service_id();
+    set_good_anchor(&alice.host, &alice.master_did, now);
+    set_good_anchor(&alice.host, &bob.master_did, now);
+
+    let (eep_id, v_env) = expired_version_env(&alice, &bob, now);
     let req_env = split_request_json(&bob, &v_env, &[8_000, 12_000]);
     let req_id = Envelope::from_json(&req_env).unwrap().record_id().unwrap();
     let pending_row_key = pending_split_row_key(&req_id);
@@ -425,7 +390,7 @@ async fn split_admitted_before_expiry_declines_and_frees_its_claim_at_drive_time
     alice.host.set_storage_row(
         OUTBOX,
         &pending_split_key(&req_id),
-        &PendingRowIndex { row_id: pending_row_key.clone() },
+        &PendingRowIndex { row_id: pending_row_key },
     );
     alice.host.set_storage_row(
         EEPS,
@@ -449,7 +414,6 @@ async fn split_admitted_before_expiry_declines_and_frees_its_claim_at_drive_time
         },
     );
 
-    // An unrelated unsent row must still go out in the same drive pass.
     let other_key = "rec_other_send";
     alice.host.set_storage_row(
         EEPS,
@@ -471,6 +435,13 @@ async fn split_admitted_before_expiry_declines_and_frees_its_claim_at_drive_time
             created_at_secs: now,
         },
     );
+    (alice, bob, req_id, eep_id, other_key)
+}
+
+#[tokio::test]
+async fn split_admitted_before_expiry_declines_and_frees_its_claim_at_drive_time() {
+    let now = clock_now();
+    let (alice, _bob, req_id, eep_id, other_key) = stage_expired_split(now);
 
     drive::drive(&alice.host, NoParams {}).await.unwrap();
 

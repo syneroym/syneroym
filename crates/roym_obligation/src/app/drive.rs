@@ -395,20 +395,12 @@ async fn poll_holder_rows<H: AppHost, R: HolderSendRow>(
 ) -> Reply<(u32, bool)> {
     let mut polled = 0u32;
     let mut more = false;
+    let mut budget = PollBudget { sent_ids, polled: &mut polled, max_polled };
     for (row_id, row) in rows {
         let mut row = row.clone();
         let issuer_did = row.issuer().to_string();
-        match poll_holder_send(
-            host,
-            row.send_mut(),
-            &issuer_did,
-            demand_states,
-            sent_ids,
-            &mut polled,
-            max_polled,
-            now,
-        )
-        .await?
+        match poll_holder_send(host, row.send_mut(), &issuer_did, demand_states, &mut budget, now)
+            .await?
         {
             PollAction::Updated => {
                 store::put_row(host, HELD, row_id, &row).await.map_err(Response::internal_error)?;
@@ -423,37 +415,41 @@ async fn poll_holder_rows<H: AppHost, R: HolderSendRow>(
     Ok((polled, more))
 }
 
+/// The shared poll budget and sent set for one drive pass.
+struct PollBudget<'a> {
+    sent_ids: &'a [String],
+    polled: &'a mut u32,
+    max_polled: usize,
+}
+
 enum PollAction {
     Updated,
     Unchanged,
     Stop,
 }
 
-#[expect(clippy::too_many_arguments, reason = "shared poll step across demand and split rows")]
 async fn poll_holder_send<H: AppHost>(
     host: &H,
     send: &mut SendState,
     issuer_did: &str,
     demand_states: bool,
-    sent_ids: &[String],
-    polled: &mut u32,
-    max_polled: usize,
+    budget: &mut PollBudget<'_>,
     now: u64,
 ) -> Reply<PollAction> {
     if is_final(&send.state) && send.final_read {
         return Ok(PollAction::Unchanged);
     }
-    if *polled as usize >= max_polled {
+    if *budget.polled as usize >= budget.max_polled {
         return Ok(PollAction::Stop);
     }
     let sent_id = sent_key(&send.idempotency_key);
-    if !sent_ids.iter().any(|id| id == &sent_id) {
+    if !budget.sent_ids.iter().any(|id| id == &sent_id) {
         return Ok(PollAction::Unchanged);
     }
     let status = AppQueued::queued_status(host, send.idempotency_key.clone())
         .await
         .map_err(|e| Response::internal_error(e.to_string()))?;
-    *polled += 1;
+    *budget.polled += 1;
     let changed =
         apply_send_outcome(host, send, Some(issuer_did), demand_states, status, now).await?;
     Ok(if changed { PollAction::Updated } else { PollAction::Unchanged })

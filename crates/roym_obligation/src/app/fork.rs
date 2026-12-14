@@ -180,10 +180,5 @@ pub(crate) fn record_id_of(envelope: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Ensures `eep` module import stays aligned if any helper inspects causes.
-pub(crate) fn _is_eep_record(env: &Envelope) -> bool {
-    env.record_type == RECORD_EEP && eep::parse_payload(&env.payload).is_ok()
-}
-
 #[cfg(test)]
 mod tests;

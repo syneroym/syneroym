@@ -16,7 +16,6 @@ use syneroym_roym_core::{
     lang::LangTag,
     method::NoParams,
     record::{Envelope, RECORD_EEP, RecordDraft},
-    testing::TestHost,
 };
 
 use crate::app::{
@@ -27,8 +26,8 @@ use crate::app::{
         version_key,
     },
     tests::{
-        Person, error_code, holder_did, issue_to, person, person_cert_at, stored_ids,
-        stored_versions,
+        Person, error_code, holder_did, issue_to, person, person_cert_at, set_good_anchor,
+        stored_ids, stored_versions,
     },
 };
 
@@ -147,10 +146,6 @@ fn sign_demand(holder: &Person, version_env: &str, offering_env: &str, issued_at
     .unwrap();
     env.attach_signature(z32::encode(&holder.service_key.sign(&bytes).to_bytes())).unwrap();
     env.to_json().unwrap()
-}
-
-fn set_good_anchor(host: &TestHost, master: &str, now: u64) {
-    host.set_anchor(master, Ok(AnchorRevocations { entries: vec![], signed_at_secs: now }));
 }
 
 fn make_eep_payload(

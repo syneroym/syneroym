@@ -1,11 +1,9 @@
 //! Catch-up after a known restore on the issuer's node.
 
-use serde_json::json;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     eep,
     envelope::Response,
-    paging,
     record::{self, KeyCheck, RevocationSource, VerifyOptions},
     revocations, signing,
 };
@@ -13,7 +11,8 @@ use syneroym_roym_core::{
 use super::{
     fork::{self, ForkDetails},
     issue,
-    store::{self, EEPS, RESTORE_LATEST_ID, RestoreRow, SETTINGS, VersionRow, version_key},
+    store::{self, EEPS, RESTORE_LATEST_ID, RestoreRow, SETTINGS, version_key},
+    wire_request,
 };
 
 pub(crate) enum CatchUp {
@@ -52,19 +51,7 @@ pub(crate) async fn try_catch_up<H: AppHost>(
     }
 
     store::ensure_eeps(host).await.map_err(Response::internal_error)?;
-    let versions: Vec<VersionRow> = paging::filter_map(
-        host,
-        EEPS,
-        Some(json!({ "eep_id": w_payload.eep_id }).to_string()),
-        |row| {
-            if !row.id.starts_with("ver:") {
-                return None;
-            }
-            serde_json::from_slice(&row.payload).ok()
-        },
-    )
-    .await
-    .map_err(Response::internal_error)?;
+    let versions = wire_request::load_versions(host, &w_payload.eep_id).await?;
 
     let max_version = versions.iter().map(|v| v.version).max().unwrap_or(0);
     if w_payload.version <= max_version {

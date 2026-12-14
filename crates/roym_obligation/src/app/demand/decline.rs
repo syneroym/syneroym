@@ -96,14 +96,7 @@ pub(crate) async fn store_and_queue<H: AppHost>(
         envelope,
         coded: code.is_some(),
         answer_by_secs: target.answer_by_secs,
-        send: SendState {
-            idempotency_key: idempotency_key.clone(),
-            state: "sent".to_string(),
-            receiver_mailbox: None,
-            last_read_at_secs: 0,
-            proofs: vec![],
-            final_read: false,
-        },
+        send: SendState::new(idempotency_key.clone()),
     };
     let declrec = DeclRecRow { demand_record_id: target.record_id.to_string() };
     let out = OutRow {

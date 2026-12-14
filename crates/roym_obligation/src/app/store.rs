@@ -179,6 +179,20 @@ pub struct SendState {
     pub final_read: bool,
 }
 
+impl SendState {
+    /// A row just handed to the queue, with no status read yet.
+    pub(crate) fn new(idempotency_key: String) -> Self {
+        Self {
+            idempotency_key,
+            state: "sent".to_string(),
+            receiver_mailbox: None,
+            last_read_at_secs: 0,
+            proofs: vec![],
+            final_read: false,
+        }
+    }
+}
+
 /// Index entry in `outbox` for an unsent `out:` row in `eeps`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingOutboxRow {

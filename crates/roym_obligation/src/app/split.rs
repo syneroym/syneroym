@@ -28,10 +28,9 @@ use super::{
     issue, receive, records,
     store::{
         self, ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, HELD, HolderSplitRow, OUTBOX, OutRow,
-        PendingOutboxRow, PendingRowIndex, PendingSplitRow, ReqSendRow, SendState, SplitReqRow,
-        VersionRow, claim_key, confirmed_key, free_key, holder_split_key, out_key,
-        pending_outbox_key, pending_split_key, pending_split_row_key, req_key, req_send_key,
-        row_bytes, version_key,
+        PendingRowIndex, PendingSplitRow, ReqSendRow, SendState, SplitReqRow, VersionRow,
+        claim_key, confirmed_key, free_key, holder_split_key, out_key, pending_split_key,
+        pending_split_row_key, req_key, req_send_key, row_bytes, version_key,
     },
     wire,
     wire_request::{
@@ -98,14 +97,7 @@ pub(crate) async fn request<H: AppHost>(
         holder_did,
         issuer_did: latest.issuer_did,
         parts: input.parts,
-        send: SendState {
-            idempotency_key: record_id.clone(),
-            state: "sent".to_string(),
-            receiver_mailbox: None,
-            last_read_at_secs: 0,
-            proofs: vec![],
-            final_read: false,
-        },
+        send: SendState::new(record_id.clone()),
         answer: None,
     };
     let out = OutRow {
@@ -400,23 +392,22 @@ pub(crate) async fn process_pending_split<H: AppHost>(
         ver_payload,
     };
     let signed = sign_split_records(host, &ctx).await?;
-    let chunks: Vec<Vec<String>> =
-        signed.envelopes.chunks(wire::MAX_RECORDS).map(<[String]>::to_vec).collect();
-    let mut pending_keys = Vec::with_capacity(chunks.len());
-    for idx in 0..chunks.len() {
-        let chunk_num = idx + 1;
-        let idemp = format!("{}:{chunk_num}", row.request_record_id);
-        let p_key = pending_outbox_key(&idemp);
-        let pending = PendingOutboxRow {
-            collection: EEPS.to_string(),
-            answer_row_id: req_send_key(&row.request_record_id, chunk_num),
-            created_at_secs: now,
-        };
-        store::put_row(host, OUTBOX, &p_key, &pending).await.map_err(Response::internal_error)?;
-        pending_keys.push(p_key);
-    }
+    let chunks = wire::deliver_chunks(
+        &row.request_record_id,
+        &signed.envelopes,
+        &ctx.payload.reply_to,
+        SPLIT_RETRY_SECS,
+        now,
+    );
+    let pending_keys = wire::index_deliver_chunks(
+        host,
+        &chunks,
+        |chunk_num| req_send_key(&row.request_record_id, chunk_num),
+        now,
+    )
+    .await?;
 
-    let rows = build_split_rows(&ctx, row.round, &signed, chunks, now)?;
+    let rows = build_split_rows(&ctx, row.round, &signed, &chunks, now)?;
     let clash = store::create_rows(host, EEPS, rows).await.map_err(Response::internal_error)?;
     if clash.is_some() {
         for p_key in &pending_keys {
@@ -442,7 +433,7 @@ fn build_split_rows(
     ctx: &SplitContext,
     round: u32,
     signed: &SignedSplit,
-    chunks: Vec<Vec<String>>,
+    chunks: &[wire::DeliverChunk],
     now: u64,
 ) -> Reply<Vec<(String, Vec<u8>)>> {
     let req_id = &ctx.request_record_id;
@@ -462,41 +453,20 @@ fn build_split_rows(
             row_bytes(part_row).map_err(Response::internal_error)?,
         ));
     }
-    for (idx, chunk_envelopes) in chunks.into_iter().enumerate() {
-        let chunk_num = idx + 1;
-        let idemp = format!("{req_id}:{chunk_num}");
+    for chunk in chunks {
         let send_row = ReqSendRow {
             request_record_id: req_id.to_string(),
-            chunk: chunk_num,
-            send: SendState {
-                idempotency_key: idemp.clone(),
-                state: "sent".to_string(),
-                receiver_mailbox: None,
-                last_read_at_secs: 0,
-                proofs: vec![],
-                final_read: false,
-            },
-        };
-        let deliver_req = json!({
-            "method": "obligation.deliver",
-            "params": {
-                "answers": req_id,
-                "records": chunk_envelopes,
-            },
-        })
-        .to_string();
-        let out_row = OutRow {
-            target: ctx.payload.reply_to.clone(),
-            method: "obligation.deliver".to_string(),
-            request: deliver_req,
-            retry_until_secs: now.saturating_add(SPLIT_RETRY_SECS),
-            deposit_first: true,
+            chunk: chunk.number,
+            send: SendState::new(chunk.idempotency_key.clone()),
         };
         rows.push((
-            req_send_key(req_id, chunk_num),
+            req_send_key(req_id, chunk.number),
             row_bytes(&send_row).map_err(Response::internal_error)?,
         ));
-        rows.push((out_key(&idemp), row_bytes(&out_row).map_err(Response::internal_error)?));
+        rows.push((
+            out_key(&chunk.idempotency_key),
+            row_bytes(&chunk.out).map_err(Response::internal_error)?,
+        ));
     }
     Ok(rows)
 }
