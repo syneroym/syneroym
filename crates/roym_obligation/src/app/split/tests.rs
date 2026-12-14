@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 use syneroym_app_host::types::{invocation::CallerOrigin, revocations::AnchorRevocations};
 use syneroym_roym_core::{
     eep::{
-        EepPayload, MIN_EEP_LIFE_SECS,
+        self, Cause, EepPayload, EepStatus, MIN_EEP_LIFE_SECS, Origin,
         requests::{DeclineCode, EepDeclinePayload, EepSplitRequestPayload, SplitPartRequest},
     },
     envelope::Request,
@@ -10,7 +10,7 @@ use syneroym_roym_core::{
         NoParams,
         obligation::{IssueInput, SplitRequestInput},
     },
-    record::{Envelope, RECORD_EEP_DECLINE, RECORD_EEP_SPLIT_REQUEST, RecordDraft},
+    record::{Envelope, RECORD_EEP, RECORD_EEP_DECLINE, RECORD_EEP_SPLIT_REQUEST, RecordDraft},
     testing::TestHost,
 };
 
@@ -18,12 +18,13 @@ use super::*;
 use crate::app::{
     self, claim, drive, issue,
     store::{
-        ClaimRow, EEPS, HELD, OUTBOX, OutRow, PendingSplitRow, VersionRow, claim_key, held_key,
-        pending_split_key, req_key, version_key,
+        ClaimRow, EEPS, FreeRow, FreeWhy, HELD, OUTBOX, OutRow, PendingOutboxRow, PendingSplitRow,
+        SplitReqRow, VersionRow, claim_key, free_key, held_key, out_key, pending_outbox_key,
+        pending_split_key, req_key, sent_key, version_key,
     },
     tests::{
-        Person, claim_input_for, clock_now, error_code, held_ids, issue_to, person, stored_ids,
-        stored_versions,
+        Person, claim_input_for, clock_now, error_code, held_ids, issue_to, person, person_cert_at,
+        stored_ids, stored_versions,
     },
 };
 
@@ -351,6 +352,134 @@ async fn split_of_16_parts_delivers_two_batches_and_holder_acknowledges_every_pa
     // Issuer drive drains pending outbox entries to queued calls.
     drive::drive(&alice.host, NoParams {}).await.unwrap();
     assert!(row_json(&alice.host, EEPS, &req_send_key(&split_out.record_id, 1)).is_some());
+}
+
+#[tokio::test]
+async fn split_admitted_before_expiry_declines_and_frees_its_claim_at_drive_time() {
+    let now = clock_now();
+    let alice = person_cert_at(now - 3_600);
+    let bob = person();
+    alice.use_service_id();
+    bob.use_service_id();
+    set_good_anchor(&alice.host, &alice.master_did, now);
+    set_good_anchor(&alice.host, &bob.master_did, now);
+
+    // A version signed just before the test expires one second before the
+    // drive runs, so the request was admitted while the version was live.
+    let eep_id = eep::eep_id(
+        &alice.master_did,
+        &Origin::Issued { agreement: "rec_split_late", commitment_id: "c1" },
+    )
+    .unwrap();
+    let payload = EepPayload {
+        eep_id: eep_id.clone(),
+        version: 1,
+        prior: None,
+        status: EepStatus::Live,
+        issuer_did: alice.master_did.clone(),
+        holder_did: bob.master_did.clone(),
+        issuer_address: alice.address(),
+        currency: "INR".to_string(),
+        face_value_minor: 20_000,
+        expires_at_secs: now - 1,
+        transferable: true,
+        cause: Cause::Issued {
+            agreement: "rec_split_late".to_string(),
+            commitment_id: "c1".to_string(),
+        },
+    };
+    let draft = RecordDraft {
+        version: 1,
+        record_type: RECORD_EEP.to_string(),
+        subject: eep_id.clone(),
+        payload: json!(payload),
+        expires_at_secs: Some(payload.expires_at_secs),
+        supersedes: None,
+    };
+    let (mut env, bytes) =
+        Envelope::unsigned(draft, alice.master_did.clone(), Some(alice.cert_json.clone()), now - 5)
+            .unwrap();
+    env.attach_signature(z32::encode(&alice.service_key.sign(&bytes).to_bytes())).unwrap();
+    let v_env = env.to_json().unwrap();
+
+    let req_env = split_request_json(&bob, &v_env, &[8_000, 12_000]);
+    let req_id = Envelope::from_json(&req_env).unwrap().record_id().unwrap();
+    alice.host.set_storage_row(
+        OUTBOX,
+        &pending_split_key(&req_id),
+        &PendingSplitRow {
+            request_record_id: req_id.clone(),
+            round: 1,
+            request_envelope: req_env,
+            version_envelope: v_env,
+            created_at_secs: now,
+        },
+    );
+    alice.host.set_storage_row(
+        EEPS,
+        &claim_key(&eep_id, 1, 1),
+        &ClaimRow {
+            agreement: req_id.clone(),
+            commitment_id: "split".to_string(),
+            quote_expires_at_secs: now,
+            created_at_secs: now,
+        },
+    );
+    alice.host.set_storage_row(
+        EEPS,
+        &req_key(&req_id),
+        &SplitReqRow {
+            request_record_id: req_id.clone(),
+            eep_id: eep_id.clone(),
+            version: 1,
+            parts_count: 2,
+            created_at_secs: now,
+        },
+    );
+
+    // An unrelated unsent row must still go out in the same drive pass.
+    let other_key = "rec_other_send";
+    alice.host.set_storage_row(
+        EEPS,
+        &out_key(other_key),
+        &OutRow {
+            target: bob.address(),
+            method: "obligation.holdings".to_string(),
+            request: "{}".to_string(),
+            retry_until_secs: now + 86_400,
+            deposit_first: false,
+        },
+    );
+    alice.host.set_storage_row(
+        OUTBOX,
+        &pending_outbox_key(other_key),
+        &PendingOutboxRow {
+            collection: EEPS.to_string(),
+            answer_row_id: "decline:rec_other_send".to_string(),
+            created_at_secs: now,
+        },
+    );
+
+    drive::drive(&alice.host, NoParams {}).await.unwrap();
+
+    let free: FreeRow =
+        serde_json::from_str(&row_json(&alice.host, EEPS, &free_key(&eep_id, 1, 1)).unwrap())
+            .unwrap();
+    assert_eq!(free.why, FreeWhy::Lapsed);
+    assert!(
+        stored_ids(&alice.host, EEPS).contains(&sent_key(other_key)),
+        "an unrelated row still sends in the same pass"
+    );
+    assert!(!stored_ids(&alice.host, OUTBOX).iter().any(|id| id.starts_with("pendingsplit:")));
+
+    // The next pass signs and queues the coded eep-expired decline.
+    drive::drive(&alice.host, NoParams {}).await.unwrap();
+    let declined = queued_delivers(&alice.host)
+        .into_iter()
+        .map(|out| parse_decline(&out))
+        .find(|decline| decline.answers == req_id)
+        .expect("one decline for the expired split");
+    assert_eq!(declined.code, Some(DeclineCode::EepExpired));
 }
 
 #[tokio::test]

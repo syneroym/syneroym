@@ -59,13 +59,16 @@ pub(super) async fn read_outbox<H: AppHost>(host: &H) -> Reply<OutboxRows> {
 }
 
 /// Signs and queues the coded declines an earlier wire call could not sign
-/// itself. The cap is the same daily counter the wire handler took.
+/// itself. The cap is the same daily counter the wire handler took. A row
+/// whose store or signing fails stays for the next run, so one bad row does
+/// not stop the rest of the drive.
 pub(super) async fn queue_pending_declines<H: AppHost>(
     host: &H,
     now: u64,
     rows: &[(String, PendingDeclineRow)],
     max: usize,
 ) -> Reply<bool> {
+    let mut more = rows.len() > max;
     for (key, row) in rows.iter().take(max) {
         let target = DeclineTarget {
             record_id: &row.record_id,
@@ -75,22 +78,31 @@ pub(super) async fn queue_pending_declines<H: AppHost>(
             reply_to: &row.reply_to,
             answer_by_secs: row.answer_by_secs,
         };
-        decline::store_and_queue(host, target, Some(row.code), None, now).await?;
+        if decline::store_and_queue(host, target, Some(row.code), None, now).await.is_err() {
+            more = true;
+            continue;
+        }
         store::delete_row(host, OUTBOX, key).await.map_err(Response::internal_error)?;
     }
-    Ok(rows.len() > max)
+    Ok(more)
 }
 
+/// Signs the splits an earlier wire call admitted. A row whose signing or
+/// store fails stays for the next run, so one bad row does not stop the rest
+/// of the drive.
 pub(super) async fn queue_pending_splits<H: AppHost>(
     host: &H,
     now: u64,
     rows: &[(String, PendingSplitRow)],
     max: usize,
 ) -> Reply<bool> {
+    let mut more = rows.len() > max;
     for (key, row) in rows.iter().take(max) {
-        split::process_pending_split(host, key, row, now).await?;
+        if split::process_pending_split(host, key, row, now).await.is_err() {
+            more = true;
+        }
     }
-    Ok(rows.len() > max)
+    Ok(more)
 }
 
 pub(super) async fn enqueue_out_row<H: AppHost>(host: &H, key: &str, out: &OutRow) -> bool {

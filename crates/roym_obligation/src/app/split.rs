@@ -27,10 +27,10 @@ use super::{
     drive::OUTBOX_ORPHAN_TTL_SECS,
     issue, receive, records,
     store::{
-        self, ClaimRow, ConfirmedRow, EEPS, HELD, HolderSplitRow, OUTBOX, OutRow, PendingOutboxRow,
-        PendingSplitRow, ReqSendRow, SendState, SplitReqRow, VersionRow, claim_key, confirmed_key,
-        holder_split_key, out_key, pending_outbox_key, pending_split_key, req_key, req_send_key,
-        row_bytes, version_key,
+        self, ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, HELD, HolderSplitRow, OUTBOX, OutRow,
+        PendingOutboxRow, PendingSplitRow, ReqSendRow, SendState, SplitReqRow, VersionRow,
+        claim_key, confirmed_key, free_key, holder_split_key, out_key, pending_outbox_key,
+        pending_split_key, req_key, req_send_key, row_bytes, version_key,
     },
     wire,
     wire_request::{
@@ -355,6 +355,33 @@ pub(crate) async fn process_pending_split<H: AppHost>(
     .map_err(Response::internal_error)?
     .is_some()
     {
+        store::delete_row(host, OUTBOX, pending_id).await.map_err(Response::internal_error)?;
+        return Ok(());
+    }
+
+    // The request was admitted by the time the issuer's mailbox stored it,
+    // but this drive pass may run after the version expired. The signer
+    // refuses an expiry in the past, so answer a coded decline and free the
+    // claim round instead of failing every later drive pass on this row.
+    if now >= ver_payload.expires_at_secs {
+        let target = DeclineTarget {
+            record_id: &row.request_record_id,
+            holder_did: &ver_payload.holder_did,
+            eep_id: &ver_payload.eep_id,
+            version: ver_payload.version,
+            reply_to: &payload.reply_to,
+            answer_by_secs: ver_payload.expires_at_secs,
+        };
+        send_coded_decline(host, target, DeclineCode::EepExpired, now).await?;
+        let free = FreeRow { why: FreeWhy::Lapsed, at_secs: now };
+        let bytes = row_bytes(&free).map_err(Response::internal_error)?;
+        let _ = store::create_rows(
+            host,
+            EEPS,
+            vec![(free_key(&ver_payload.eep_id, ver_payload.version, row.round), bytes)],
+        )
+        .await
+        .map_err(Response::internal_error)?;
         store::delete_row(host, OUTBOX, pending_id).await.map_err(Response::internal_error)?;
         return Ok(());
     }
