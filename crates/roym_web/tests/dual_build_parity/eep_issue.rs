@@ -127,7 +127,7 @@ async fn a_deal_with_an_eep_issue_issues_in_both_builds() {
 
 /// The peer authors a quote that gives an EEP, so the owner is the holder.
 /// Returns the quote's record id, its signed terms and its issue time.
-async fn a_peer_eep_quote(h: &Harness, conv: &str) -> (String, Value, u64) {
+pub(super) async fn a_peer_eep_quote(h: &Harness, conv: &str) -> (String, Value, u64) {
     let (enquiry, _) = both_rpc(
         h,
         "enquiry.set",
@@ -160,7 +160,7 @@ async fn a_peer_eep_quote(h: &Harness, conv: &str) -> (String, Value, u64) {
 }
 
 /// The owner accepts the peer's quote and the peer sends the other half.
-async fn form_an_agreement_as_holder(
+pub(super) async fn form_an_agreement_as_holder(
     h: &Harness,
     conv: &str,
     quote_record_id: &str,
@@ -209,7 +209,7 @@ async fn form_an_agreement_as_holder(
 
 /// Version 1 of the EEP the peer promised in `quote_record_id`, signed by
 /// the peer and naming the owner as holder.
-fn peer_eep_version(quote_record_id: &str, at: u64) -> String {
+pub(super) fn peer_eep_version(quote_record_id: &str, at: u64) -> String {
     let eep_id = eep::eep_id(
         &peer_did(),
         &Origin::Issued { agreement: quote_record_id, commitment_id: "c1" },
