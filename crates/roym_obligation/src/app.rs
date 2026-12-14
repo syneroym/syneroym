@@ -72,6 +72,7 @@ pub(crate) mod catch_up;
 pub(crate) mod claim;
 pub(crate) mod demand;
 pub(crate) mod drive;
+pub(crate) mod eeplog;
 pub(crate) mod evidence;
 pub(crate) mod fork;
 pub(crate) mod holding_limit;

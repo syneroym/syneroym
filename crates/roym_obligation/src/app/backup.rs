@@ -17,19 +17,20 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    SCHEMA_VERSION,
+    SCHEMA_VERSION, eeplog,
     store::{
-        self, ClaimRow, EEPS, HELD, OPEN_CLAIMS, OUTBOX, OpenClaimRow, PendingOutboxRow,
+        self, ClaimRow, EEP_LOG, EEPS, HELD, OPEN_CLAIMS, OUTBOX, OpenClaimRow, PendingOutboxRow,
         PendingRowIndex, PollOutboxRow, RESTORE_LATEST_ID, RestoreRow, SALT_ID, SETTINGS,
-        SendState, ensure_eeps, ensure_held, ensure_open_claims, ensure_outbox, ensure_settings,
-        pending_decline_key, pending_outbox_key, pending_split_key, poll_outbox_key, restore_key,
-        row_bytes,
+        SendState, ensure_eep_log, ensure_eeps, ensure_held, ensure_open_claims, ensure_outbox,
+        ensure_settings, pending_decline_key, pending_outbox_key, pending_split_key,
+        poll_outbox_key, restore_key, row_bytes,
     },
 };
 
 pub(crate) const SECTION_META: &str = "meta";
 pub(crate) const SECTION_EEPS: &str = "eeps";
 pub(crate) const SECTION_HELD: &str = "held";
+pub(crate) const SECTION_EEP_LOG: &str = "eep_log";
 pub(crate) const SECTION_SETTINGS: &str = "settings";
 
 /// The one record of the `meta` section. The export start is signed by the
@@ -49,11 +50,15 @@ pub(crate) async fn export<H: AppHost>(host: &H, _: NoParams) -> Reply<Bundle> {
     ensure_eeps(host).await.map_err(Response::internal_error)?;
     ensure_held(host).await.map_err(Response::internal_error)?;
     ensure_settings(host).await.map_err(Response::internal_error)?;
+    ensure_eep_log(host).await.map_err(Response::internal_error)?;
+    eeplog::derive_all(host, export_started_at_secs).await?;
 
-    let mut sections =
-        backup::collect_sections(host, &[(SECTION_EEPS, EEPS), (SECTION_HELD, HELD)])
-            .await
-            .map_err(Response::internal_error)?;
+    let mut sections = backup::collect_sections(
+        host,
+        &[(SECTION_EEPS, EEPS), (SECTION_HELD, HELD), (SECTION_EEP_LOG, EEP_LOG)],
+    )
+    .await
+    .map_err(Response::internal_error)?;
 
     let settings = paging::filter_map(host, SETTINGS, None, |row| {
         if row.id == SALT_ID || row.id == RESTORE_LATEST_ID {
@@ -104,11 +109,15 @@ pub(crate) async fn import<H: AppHost>(
     ensure_open_claims(host).await.map_err(Response::internal_error)?;
     ensure_outbox(host).await.map_err(Response::internal_error)?;
     ensure_settings(host).await.map_err(Response::internal_error)?;
+    ensure_eep_log(host).await.map_err(Response::internal_error)?;
 
     let mut imported = BTreeMap::new();
-    for (section, collection) in
-        [(SECTION_EEPS, EEPS), (SECTION_HELD, HELD), (SECTION_SETTINGS, SETTINGS)]
-    {
+    for (section, collection) in [
+        (SECTION_EEPS, EEPS),
+        (SECTION_HELD, HELD),
+        (SECTION_SETTINGS, SETTINGS),
+        (SECTION_EEP_LOG, EEP_LOG),
+    ] {
         let Some(records) = bundle.sections.get(section) else { continue };
         let rows = section_rows(records)?;
         let count = rows.len();

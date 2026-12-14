@@ -12,12 +12,13 @@ use syneroym_roym_core::{
             ClaimReleaseInput, DeliverInput, DemandAnsweredInput, DemandDeclineInput,
             DemandGetInput, DemandGetOutput, DemandInput, DemandListOutput, DemandSendInput,
             DemandSendOutput, DriveOutput, EepGetInput, EepGetOutput, EepListOutput,
-            EepVerifyInput, EepVerifyOutput, EvidenceVerifyInput, EvidenceVerifyOutput,
-            ForkProofInput, ForkProofOutput, HeldCheckInput, HeldCheckOutput, HoldingsInput,
-            HoldingsRequestInput, HoldingsRequestOutput, IssueInput, IssueOutput, LimitCheckInput,
-            LimitCheckOutput, LimitListOutput, LimitSetInput, ObligationImportOutput,
-            OutstandingOutput, ReceiveInput, ReceiveOutput, ResolveReturnInput,
-            ResolveReturnOutput, SplitInput, SplitRequestInput, SplitRequestOutput, WireOk,
+            EepLogListInput, EepLogListOutput, EepLogRebuildOutput, EepVerifyInput,
+            EepVerifyOutput, EvidenceVerifyInput, EvidenceVerifyOutput, ForkProofInput,
+            ForkProofOutput, HeldCheckInput, HeldCheckOutput, HoldingsInput, HoldingsRequestInput,
+            HoldingsRequestOutput, IssueInput, IssueOutput, LimitCheckInput, LimitCheckOutput,
+            LimitListOutput, LimitSetInput, ObligationImportOutput, OutstandingOutput,
+            ReceiveInput, ReceiveOutput, ResolveReturnInput, ResolveReturnOutput, SplitInput,
+            SplitRequestInput, SplitRequestOutput, WireOk,
         },
     },
     services,
@@ -28,8 +29,8 @@ use syneroym_roym_core::{
 };
 
 use crate::app::{
-    backup, claim, demand, drive, evidence, fork, holding_limit, holdings, issue, receive, resolve,
-    split, statement_part, verify, views, wire,
+    backup, claim, demand, drive, eeplog, evidence, fork, holding_limit, holdings, issue, receive,
+    resolve, split, statement_part, verify, views, wire,
 };
 
 /// The methods another node may call. Every entry needs a verified caller,
@@ -78,6 +79,8 @@ syneroym_roym_core::service_methods! {
     "limit.list": holding_limit::list [NoParams => LimitListOutput],
     "limit.check": holding_limit::check [LimitCheckInput => LimitCheckOutput],
     "obligation.outstanding": statement_part::outstanding [NoParams => OutstandingOutput],
+    "eeplog.list": eeplog::list [EepLogListInput => EepLogListOutput],
+    "eeplog.rebuild": eeplog::rebuild [NoParams => EepLogRebuildOutput],
     "obligation.export": backup::export [NoParams => Bundle],
     "obligation.import": backup::import [ImportInput => ObligationImportOutput],
     "obligation.signing-status": signing_status [NoParams => SigningStatusOutput],

@@ -24,6 +24,7 @@ pub const OPEN_CLAIMS: &str = "open_claims";
 pub const OUTBOX: &str = "outbox";
 pub const SETTINGS: &str = "settings";
 pub const COUNTERS: &str = "counters";
+pub const EEP_LOG: &str = "eep_log";
 
 pub const SALT_ID: &str = "salt";
 pub const RESTORE_LATEST_ID: &str = "restore:latest";
@@ -665,6 +666,18 @@ pub(crate) async fn ensure_open_claims<H: AppHost>(host: &H) -> Result<(), Strin
 
 pub(crate) async fn ensure_outbox<H: AppHost>(host: &H) -> Result<(), String> {
     ensure(host, OUTBOX, &[]).await
+}
+
+pub(crate) async fn ensure_eep_log<H: AppHost>(host: &H) -> Result<(), String> {
+    ensure(
+        host,
+        EEP_LOG,
+        &[
+            index("recorded_at_secs", IndexType::Numeric),
+            index("occurred_at_secs", IndexType::Numeric),
+        ],
+    )
+    .await
 }
 
 pub(crate) async fn delete_row<H: AppHost>(

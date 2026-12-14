@@ -3,20 +3,25 @@
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     clock,
-    eep::{self, Cause, EepPayload, EepStatus, ReturnFacts},
+    eep::{
+        self, Cause, EepPayload, EepStatus, ReturnFacts,
+        log::{EepLogEntry, EepLogEvent},
+    },
     envelope::Response,
     method::{
         Reply,
         obligation::{ResolveReturnInput, ResolveReturnOutput, ReturnOutcome},
     },
-    record, signing,
+    record::{self, Envelope},
+    signing,
+    statement::EepRole,
 };
 
 use super::{
     claim,
     store::{self, ConfirmedRow, EEPS, VersionRow, confirmed_key, version_key},
 };
-use crate::app::{issue, records, refused};
+use crate::app::{eeplog, issue, records, refused};
 
 /// `obligation.resolve-return`: signs the close or the reinstatement of a
 /// claimed return, unless the version already exists or the issuer's own card
@@ -88,6 +93,25 @@ pub(crate) async fn resolve_return_at<H: AppHost>(
         if stored_matches(&row.envelope, &input) {
             return Ok(ResolveReturnOutput { envelope: row.envelope });
         }
+        let rec_id = Envelope::from_json(&row.envelope)
+            .ok()
+            .and_then(|e| e.record_id().ok())
+            .unwrap_or_default();
+        let entry = EepLogEntry {
+            id: format!("{}:{}:{}", key.eep_id, next_version, EepLogEvent::EepConflict.as_str()),
+            occurred_at_secs: row.issued_at_secs,
+            recorded_at_secs: now,
+            event: EepLogEvent::EepConflict,
+            role: EepRole::Issuer,
+            eep_id: key.eep_id.clone(),
+            version: next_version,
+            counterparty_did: prior_payload.holder_did.clone(),
+            currency: prior_payload.currency.clone(),
+            face_value_minor: prior_payload.face_value_minor,
+            agreement: Some(input.agreement.clone()),
+            records: vec![rec_id],
+        };
+        let _ = eeplog::record_conflict(host, entry).await;
         return Err(refused("version-superseded"));
     }
 
