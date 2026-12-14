@@ -21,7 +21,7 @@ use syneroym_roym_core::{
 
 use super::fixture;
 use crate::app::{
-    AS_LISTED, ListInput, backup,
+    AS_LISTED, ListInput, QUOTES, RecordPointerRow, backup,
     enquiry_ops::as_listed::{AsListedRow, AsListedState},
     ensure_collections, get_row, put_row,
     quote_ops::{
@@ -652,4 +652,74 @@ async fn demand_quote_card_refuses_a_foreign_holder_and_files_the_issuers_own() 
     let filed = quote_ops::get(&f2.host, QuoteKeyInput { quote_id }).await.unwrap().unwrap();
     assert_eq!(filed.request_record_id.as_deref(), Some("rec_dmd_1"));
     assert_eq!(filed.price_check, Some(PriceCheck::NotChecked));
+}
+
+#[tokio::test]
+async fn a_refused_demand_quote_card_does_not_answer_the_demand() {
+    let f = fixture();
+    let now = f.host.now();
+    ensure_collections(&f.host).await.unwrap();
+    let issuer_did = f.master_did.clone();
+    let holder = Identity::generate().unwrap();
+    let holder_did = substrate::derive_did_key(&holder.public_key());
+    let issuer_for_get = issuer_did.clone();
+    let holder_for_get = holder_did.clone();
+    f.host.on_call("obligation", "demand.get", move |params| {
+        let input: Value = serde_json::from_str(&params).unwrap();
+        Ok(json!({
+            "result": demand_view_json(
+                input["record_id"].as_str().unwrap_or("rec_dmd_1"),
+                "issuer",
+                "received",
+                &issuer_for_get,
+                &holder_for_get,
+            )
+        })
+        .to_string())
+    });
+    let answered: Arc<Mutex<Vec<DemandAnsweredInput>>> = Arc::new(Mutex::new(Vec::new()));
+    let ac = Arc::clone(&answered);
+    f.host.on_call("obligation", "demand.answered", move |params| {
+        let input: DemandAnsweredInput = serde_json::from_str(&params).unwrap();
+        ac.lock().unwrap().push(input);
+        Ok(json!({ "result": PriceCheck::NotChecked }).to_string())
+    });
+
+    // A newer version of the same quote is already held, so the older card
+    // below is refused after its record verifies.
+    let (_quote_id, newer_env, _discs, newer_id) =
+        sign_demand_quote(&f.master, &issuer_did, &holder_did, "rec_dmd_1", 5_000, now);
+    let prior = RecordPointerRow {
+        envelope: newer_env,
+        record_id: newer_id,
+        id: derive_quote_id("conv_demand_1", &issuer_did, 1).unwrap(),
+        conversation: "conv_demand_1".to_string(),
+        sequence: 1,
+        issuer: issuer_did.clone(),
+        mine: true,
+        updated_at_secs: now,
+        version_count: 1,
+        issued_at_secs: now,
+        request_record_id: Some("rec_dmd_1".to_string()),
+        counterparty_did: Some(holder_did.clone()),
+        declined_at_secs: None,
+        decline_note: None,
+        formed_as: None,
+        price_check: None,
+    };
+    put_row(&f.host, QUOTES, &prior.id, &prior).await.unwrap();
+
+    let (_, older_env, discs, _) =
+        sign_demand_quote(&f.master, &issuer_did, &holder_did, "rec_dmd_1", 5_000, now - 100);
+    let body = card::card_body(RECORD_QUOTE, QUOTE_VERSION, &older_env, &discs).unwrap();
+    mock_card(&f.host, "conv_demand_1", &issuer_did, "incoming", body, now);
+    let res = sync::sync_at(
+        &f.host,
+        SyncInput { conversation: "conv_demand_1".to_string(), full: false },
+        now,
+    )
+    .await
+    .unwrap();
+    assert_eq!(res.refused, 1);
+    assert!(answered.lock().unwrap().is_empty(), "a refused card must not answer the demand");
 }
