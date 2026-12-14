@@ -15,12 +15,12 @@ use syneroym_roym_core::{
 
 use super::*;
 use crate::app::{
-    self, claim, drive, issue,
+    self, claim, drive, issue, limits,
     store::{
-        ClaimRow, EEPS, FreeRow, FreeWhy, HELD, OUTBOX, OutRow, PendingOutboxRow, PendingRowIndex,
-        PendingSplitRow, SplitReqRow, VersionRow, claim_key, free_key, held_key, out_key,
-        pending_outbox_key, pending_split_key, pending_split_row_key, req_key, sent_key,
-        version_key,
+        COUNTERS, ClaimRow, CounterRow, EEPS, FreeRow, FreeWhy, HELD, OUTBOX, OutRow,
+        PendingOutboxRow, PendingRowIndex, PendingSplitRow, SplitReqRow, VersionRow, claim_key,
+        counter_key, free_key, held_key, out_key, pending_outbox_key, pending_split_key,
+        pending_split_row_key, req_key, sent_key, version_key,
     },
     tests::{
         Person, claim_input_for, clock_now, error_code, held_ids, issue_to, person, person_cert_at,
@@ -463,6 +463,67 @@ async fn split_admitted_before_expiry_declines_and_frees_its_claim_at_drive_time
         .find(|decline| decline.answers == req_id)
         .expect("one decline for the expired split");
     assert_eq!(declined.code, Some(DeclineCode::EepExpired));
+}
+
+#[tokio::test]
+async fn a_failing_pending_split_waits_for_the_next_normal_pass() {
+    let now = clock_now();
+    let alice = person();
+    alice.use_service_id();
+    let req_id = "rec_split_fail";
+    alice.host.set_storage_row(
+        EEPS,
+        &pending_split_row_key(req_id),
+        &PendingSplitRow {
+            request_record_id: req_id.to_string(),
+            round: 1,
+            request_envelope: "invalid".to_string(),
+            version_envelope: "invalid".to_string(),
+            created_at_secs: now,
+        },
+    );
+    alice.host.set_storage_row(
+        OUTBOX,
+        &pending_split_key(req_id),
+        &PendingRowIndex { row_id: pending_split_row_key(req_id) },
+    );
+    alice.host.set_storage_row(
+        EEPS,
+        &req_key(req_id),
+        &SplitReqRow {
+            request_record_id: req_id.to_string(),
+            eep_id: "eep_fail".to_string(),
+            version: 1,
+            parts_count: 2,
+            created_at_secs: now,
+        },
+    );
+
+    let out = drive::drive(&alice.host, NoParams {}).await.unwrap();
+    assert!(!out.again, "a row that failed is not a reason to run again");
+    assert!(stored_ids(&alice.host, OUTBOX).contains(&pending_split_key(req_id)));
+}
+
+#[tokio::test]
+async fn an_expired_split_with_a_full_decline_cap_still_frees_its_claim() {
+    let now = clock_now();
+    let (alice, _bob, req_id, eep_id, other_key) = stage_expired_split(now);
+    let bucket = now / limits::DAY_BUCKET_SECS;
+    alice.host.set_storage_row(
+        COUNTERS,
+        &counter_key(&format!("day:decline:{eep_id}:1"), bucket),
+        &CounterRow { n: limits::DECLINE_DAY_LIMIT },
+    );
+
+    let out = drive::drive(&alice.host, NoParams {}).await.unwrap();
+
+    assert!(!out.again, "a full decline cap is not a reason to run again");
+    let free: FreeRow =
+        serde_json::from_str(&row_json(&alice.host, EEPS, &free_key(&eep_id, 1, 1)).unwrap())
+            .unwrap();
+    assert_eq!(free.why, FreeWhy::Lapsed);
+    assert!(!stored_ids(&alice.host, OUTBOX).contains(&pending_split_key(&req_id)));
+    assert!(stored_ids(&alice.host, EEPS).contains(&sent_key(other_key)));
 }
 
 #[tokio::test]

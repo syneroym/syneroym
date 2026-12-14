@@ -370,7 +370,15 @@ pub(crate) async fn process_pending_split<H: AppHost>(
             reply_to: &payload.reply_to,
             answer_by_secs: ver_payload.expires_at_secs,
         };
-        send_coded_decline(host, target, DeclineCode::EepExpired, now).await?;
+        // The version is expired, so the claim round is freed and the pending
+        // row is dropped even when the version's daily decline cap is full:
+        // the holder has had its declines for today.
+        let decline = send_coded_decline(host, target, DeclineCode::EepExpired, now).await;
+        if let Err(resp) = decline
+            && resp.error.as_ref().is_none_or(|e| e.message != "decline-cap")
+        {
+            return Err(resp);
+        }
         let free = FreeRow { why: FreeWhy::Lapsed, at_secs: now };
         let bytes = row_bytes(&free).map_err(Response::internal_error)?;
         let _ = store::create_rows(
