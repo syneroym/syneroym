@@ -10,7 +10,7 @@ use syneroym_mailbox_format::{
     DepositId, MAX_CLOCK_SKEW_SECS, MailboxSecretKey, MessageContent, Receipt, ReceiptError,
     Recipient, RejectCode, Sender, SentDeposit, SignedOutcome, seal, seal_unchecked,
 };
-use syneroym_rpc::{AuthLevel, CallerContext};
+use syneroym_rpc::{AuthLevel, CALL_RETRY_LATER_RPC_CODE, CallerContext};
 use tokio::time;
 
 use super::helpers::*;
@@ -336,4 +336,30 @@ async fn a_delivery_past_its_timeout_is_not_cut_off() {
     // The call goes on after the wait stopped, and settles its fence claim.
     time::sleep(Duration::from_secs(15)).await;
     assert_eq!(node.dispatch.finished.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_retry_later_callee_error_leaves_the_message_unacked() {
+    let node = pull_node(&["greeter#greet"]).await;
+    node.pass().await;
+    let sender = SenderMember::new();
+    let sent = node.deposit(&sender, &greet()).await;
+    node.dispatch.script(DeferredOutcome::Failed { code: CALL_RETRY_LATER_RPC_CODE });
+
+    let summary = node.pass().await;
+
+    assert_eq!(summary.not_acked, 1);
+    assert_eq!(summary.delivered, 0);
+    assert_eq!(summary.rejected, 0);
+    assert!(matches!(node.receipt(&sender, &sent).await, Receipt::Stored { .. }));
+
+    // Other callee error codes still reject and ack the message.
+    let other_sent = node.deposit(&sender, &greet()).await;
+    node.dispatch.script(DeferredOutcome::Failed { code: -32603 });
+    let summary = node.pass().await;
+    assert_eq!(summary.rejected, 1);
+    assert!(matches!(
+        node.receipt(&sender, &other_sent).await,
+        Receipt::Rejected { code, .. } if code == "call_failed"
+    ));
 }

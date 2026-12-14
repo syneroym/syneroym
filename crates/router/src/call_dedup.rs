@@ -42,7 +42,7 @@ use syneroym_core::{
 use syneroym_data_db::StorageProvider;
 use syneroym_data_keystore::KeyStore;
 use syneroym_mailbox_format::MAX_CLOCK_SKEW_SECS;
-use syneroym_rpc::{NODE_LOCKED_RPC_CODE, ProxyError};
+use syneroym_rpc::{CALL_RETRY_LATER_RPC_CODE, NODE_LOCKED_RPC_CODE, ProxyError};
 use tokio::task;
 use tracing::{info, warn};
 
@@ -122,6 +122,9 @@ impl DedupClaim {
                 // "not re-executed" true, which is the half that matters.
                 Err(_) => Settlement::Record(FirstOutcome::SuccessNotRetained),
             },
+            Err(ProxyError::Callee { code, .. }) if *code == CALL_RETRY_LATER_RPC_CODE => {
+                Settlement::Release
+            }
             Err(ProxyError::Callee { code, message, .. }) => {
                 Settlement::Record(FirstOutcome::CalleeError {
                     code: *code,

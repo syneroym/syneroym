@@ -20,9 +20,9 @@ use super::{
     SCHEMA_VERSION,
     store::{
         ClaimRow, EEPS, HELD, OPEN_CLAIMS, OUTBOX, OpenClaimRow, PendingOutboxRow, PollOutboxRow,
-        RestoreRow, SALT_ID, SETTINGS, SendState, ensure_eeps, ensure_held, ensure_open_claims,
-        ensure_outbox, ensure_settings, pending_outbox_key, poll_outbox_key, restore_key,
-        row_bytes,
+        RESTORE_LATEST_ID, RestoreRow, SALT_ID, SETTINGS, SendState, ensure_eeps, ensure_held,
+        ensure_open_claims, ensure_outbox, ensure_settings, pending_outbox_key, poll_outbox_key,
+        restore_key, row_bytes,
     },
 };
 
@@ -55,7 +55,7 @@ pub(crate) async fn export<H: AppHost>(host: &H, _: NoParams) -> Reply<Bundle> {
             .map_err(Response::internal_error)?;
 
     let settings = paging::filter_map(host, SETTINGS, None, |row| {
-        if row.id == SALT_ID {
+        if row.id == SALT_ID || row.id == RESTORE_LATEST_ID {
             return None;
         }
         let payload: Value = serde_json::from_slice(&row.payload).ok()?;
@@ -231,14 +231,26 @@ fn section_rows(records: &[Value]) -> Result<Vec<Mutation>, Response> {
 
 /// Writes the restore row that makes this restore known to catch-up. A
 /// repeated import of the same backup writes no second row, so a re-import
-/// days later cannot widen the catch-up window.
+/// days later cannot widen the catch-up window. Also keeps `restore:latest`
+/// in `settings` so wire catch-up never scans `eeps`.
 async fn record_restore<H: AppHost>(
     host: &H,
     backup_at_secs: u64,
     restored_at_secs: u64,
 ) -> Reply<()> {
     let latest = latest_restore(host).await?;
-    if latest.as_ref().is_some_and(|(_, row)| row.backup_at_secs == backup_at_secs) {
+    if let Some((_, existing)) = latest.as_ref()
+        && existing.backup_at_secs == backup_at_secs
+    {
+        if super::store::get_row::<H, RestoreRow>(host, SETTINGS, RESTORE_LATEST_ID)
+            .await
+            .map_err(Response::internal_error)?
+            .is_none()
+        {
+            super::store::put_row(host, SETTINGS, RESTORE_LATEST_ID, existing)
+                .await
+                .map_err(Response::internal_error)?;
+        }
         return Ok(());
     }
     let mut n = latest.map_or(1, |(n, _)| n.saturating_add(1));
@@ -248,7 +260,12 @@ async fn record_restore<H: AppHost>(
             serde_json::to_vec(&row).map_err(|e| Response::internal_error(e.to_string()))?;
         let values = vec![RecordWriteValue { id: restore_key(n), payload }];
         match AppDataLayer::create(host, EEPS.to_string(), values).await {
-            Ok(None) => return Ok(()),
+            Ok(None) => {
+                super::store::put_row(host, SETTINGS, RESTORE_LATEST_ID, &row)
+                    .await
+                    .map_err(Response::internal_error)?;
+                return Ok(());
+            }
             Ok(Some(_)) => n = n.saturating_add(1),
             Err(e) => return Err(Response::internal_error(e.to_string())),
         }

@@ -162,6 +162,32 @@ pub const NODE_LOCKED_RPC_CODE: i32 = -32099;
 /// end-to-end handshake is not the host its record names (ADR-0002 A1).
 /// No router sends it; it is local to the SDK and Universal Proxy.
 pub const HOST_MISMATCH_RPC_CODE: i32 = -32098;
+/// Reserved JSON-RPC error code: the callee asked the sender to try again
+/// later without recording the refusal in the dedup fence or marking the queued
+/// call terminal. A service may answer this code only when it made no lasting
+/// change.
+pub const CALL_RETRY_LATER_RPC_CODE: i32 = -32089;
+
+/// Reads the inner JSON-RPC error code from a WASM guest's `Err(body)` wrapper,
+/// forwarding only [`CALL_RETRY_LATER_RPC_CODE`] so every other guest error
+/// stays `-32603`.
+#[must_use]
+pub fn wasm_guest_error_code(msg: &str) -> i32 {
+    let Some(rest) = msg.strip_prefix("component returned error: ") else {
+        return -32603;
+    };
+    let text = serde_json::from_str::<String>(rest).unwrap_or_else(|_| rest.to_string());
+    let Ok(resp) = serde_json::from_str::<Value>(&text) else {
+        return -32603;
+    };
+    let code = resp.get("error").and_then(|e| e.get("code")).and_then(Value::as_i64);
+    if code == Some(i64::from(CALL_RETRY_LATER_RPC_CODE)) {
+        CALL_RETRY_LATER_RPC_CODE
+    } else {
+        -32603
+    }
+}
+/// Reserved JSON-RPC error code: the callee's protocol scheme is unsupported.
 pub const UNSUPPORTED_PROTOCOL_RPC_CODE: i32 = -32091;
 /// Reserved JSON-RPC error code for a proxy transport failure (connect
 /// failure, malformed response, or exhausted retries).
@@ -523,5 +549,30 @@ mod tests {
             -32010
         );
         assert_eq!(ProxyError::Internal("x".into()).code(), -32603);
+    }
+
+    #[test]
+    fn wasm_guest_error_code_forwards_only_the_retry_later_code() {
+        let retry_json = serde_json::json!({
+            "jsonrpc": "2.0",
+            "error": { "code": CALL_RETRY_LATER_RPC_CODE, "message": "retry-later" }
+        })
+        .to_string();
+        let quoted = serde_json::to_string(&retry_json).unwrap();
+        assert_eq!(
+            wasm_guest_error_code(&format!("component returned error: {quoted}")),
+            CALL_RETRY_LATER_RPC_CODE
+        );
+
+        let domain_json = serde_json::json!({
+            "jsonrpc": "2.0",
+            "error": { "code": -32602, "message": "eep-unknown" }
+        })
+        .to_string();
+        let quoted_domain = serde_json::to_string(&domain_json).unwrap();
+        assert_eq!(
+            wasm_guest_error_code(&format!("component returned error: {quoted_domain}")),
+            -32603
+        );
     }
 }

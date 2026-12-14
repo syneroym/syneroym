@@ -14,6 +14,7 @@ use syneroym_roym_core::{
 };
 
 use super::{
+    catch_up::{self, CatchUp},
     demand, limits, records,
     store::{
         self, DeclRecRow, DeclineRow, EEPS, ReceivedAckRow, VersionRow, decline_key,
@@ -44,6 +45,17 @@ pub(crate) async fn acknowledge<H: AppHost>(host: &H, input: AcknowledgeInput) -
     }
     let now = clock::now_secs();
     store::ensure_eeps(host).await.map_err(Response::internal_error)?;
+    let mut version_refused = false;
+    for version in &input.versions {
+        match catch_up::try_catch_up(host, version, now).await? {
+            CatchUp::Accepted | CatchUp::NotNewer => {}
+            CatchUp::Refused => version_refused = true,
+            CatchUp::RetryLater => return Err(refused("retry-later")),
+        }
+    }
+    if input.acknowledgements.is_empty() && version_refused {
+        return junk(host, now, "eep-unknown").await;
+    }
     for acknowledgement in &input.acknowledgements {
         accept_acknowledgement(host, acknowledgement, now).await?;
     }

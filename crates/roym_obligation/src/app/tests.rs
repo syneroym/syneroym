@@ -7,7 +7,10 @@ use syneroym_app_host::types::{
     invocation::CallerOrigin,
     signing::{Principal, SigningIdentity},
 };
-use syneroym_identity::{Identity, substrate::derive_did_key};
+use syneroym_identity::{
+    Identity,
+    substrate::{canonicalize_json_value, derive_did_key},
+};
 use syneroym_roym_core::{
     clock, eep,
     envelope::Response,
@@ -40,23 +43,55 @@ pub(crate) struct Person {
 }
 
 pub(crate) fn person() -> Person {
-    person_with_offset(0)
+    person_from(0, None)
 }
 
 /// A person whose signing clock runs `offset_secs` ahead of the wall clock,
 /// as the parity harness's fixed clock does.
 pub(crate) fn person_with_offset(offset_secs: u64) -> Person {
+    person_from(offset_secs, None)
+}
+
+/// A person whose record-signing certificate was issued at `cert_issued_at`,
+/// so tests can sign records in the past before `backup_at_secs`.
+pub(crate) fn person_cert_at(cert_issued_at: u64) -> Person {
+    person_from(0, Some(cert_issued_at))
+}
+
+fn person_from(offset_secs: u64, cert_issued_at: Option<u64>) -> Person {
     let master = Arc::new(Identity::generate().unwrap());
     let master_did = derive_did_key(&master.public_key());
     let service_key = Arc::new(Identity::generate().unwrap());
     let service_did = derive_did_key(&service_key.public_key());
-    let cert = DelegationCertificate::issue(
-        &master,
-        service_key.public_key(),
-        MAX_CERTIFICATE_LIFETIME_SECS,
-        SCOPE_RECORD_SIGNING.to_string(),
-    )
-    .unwrap();
+    let cert = match cert_issued_at {
+        Some(issued_at_secs) => {
+            let expires_at_secs = issued_at_secs + MAX_CERTIFICATE_LIFETIME_SECS;
+            let payload = canonicalize_json_value(&json!({
+                "master_did": master_did,
+                "temporary_did": service_did,
+                "issued_at_secs": issued_at_secs,
+                "expires_at_secs": expires_at_secs,
+                "scope": SCOPE_RECORD_SIGNING,
+            }));
+            let bytes = serde_json::to_vec(&payload).unwrap();
+            let signature = z32::encode(&master.sign(&bytes).to_bytes());
+            DelegationCertificate {
+                master_did: master_did.clone(),
+                temporary_did: service_did.clone(),
+                issued_at_secs,
+                expires_at_secs,
+                scope: SCOPE_RECORD_SIGNING.to_string(),
+                signature,
+            }
+        }
+        None => DelegationCertificate::issue(
+            &master,
+            service_key.public_key(),
+            MAX_CERTIFICATE_LIFETIME_SECS,
+            SCOPE_RECORD_SIGNING.to_string(),
+        )
+        .unwrap(),
+    };
     let host = TestHost::default();
     host.set_caller_origin(CallerOrigin::Internal);
     host.set_now(clock::now_secs() + offset_secs);

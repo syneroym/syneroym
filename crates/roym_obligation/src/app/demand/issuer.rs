@@ -28,6 +28,7 @@ use syneroym_roym_core::{
 
 use super::{
     super::{
+        catch_up::{self, CatchUp},
         claim, limits, records,
         store::{
             self, DeclineRow, DemandAnswer, EEPS, IssuerDemandRow, VersionRow, decline_key,
@@ -125,6 +126,16 @@ pub(crate) async fn receive_demand<H: AppHost>(host: &H, input: DemandInput) -> 
 
     let mut versions = load_versions(host, &pure.demand_payload.eep_id).await?;
     versions.sort_by_key(|row| row.version);
+    if versions.last().is_none_or(|latest| pure.demand_payload.version > latest.version) {
+        match catch_up::try_catch_up(host, &input.version, now).await? {
+            CatchUp::Accepted => {
+                versions = load_versions(host, &pure.demand_payload.eep_id).await?;
+                versions.sort_by_key(|row| row.version);
+            }
+            CatchUp::RetryLater => return Err(refused("retry-later")),
+            CatchUp::NotNewer | CatchUp::Refused => {}
+        }
+    }
     let Some(latest) = versions.last() else {
         return wire::junk(host, now, "eep-unknown").await;
     };

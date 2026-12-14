@@ -125,9 +125,11 @@ pub fn disposition_of(error: &ProxyError) -> Disposition {
         }
         // The refusal comes before any dispatch, and some of its causes (an
         // anchor lookup timeout, clock skew, a node that waits for its
-        // operator to inject a key) clear on their own.
+        // operator to inject a key, or a callee asking to retry later) clear on
+        // their own.
         ProxyError::Callee { code, .. }
             if *code == CALL_ALREADY_RUNNING_RPC_CODE
+                || *code == syneroym_rpc::CALL_RETRY_LATER_RPC_CODE
                 || *code == SERVICE_NOT_FOUND_RPC_CODE
                 || *code == syneroym_rpc::NOT_HOSTED_HERE_RPC_CODE
                 || *code == syneroym_rpc::STREAM_UNAUTHENTICATED_RPC_CODE
@@ -663,6 +665,12 @@ mod tests {
             data: None,
         };
         assert_eq!(disposition_of(&error), Disposition::Retry);
+        let retry_later = ProxyError::Callee {
+            code: syneroym_rpc::CALL_RETRY_LATER_RPC_CODE,
+            message: "retry-later".into(),
+            data: None,
+        };
+        assert_eq!(disposition_of(&retry_later), Disposition::Retry);
     }
 
     /// The pair most easily classified the wrong way round, asserted

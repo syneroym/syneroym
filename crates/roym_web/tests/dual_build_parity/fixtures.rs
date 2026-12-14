@@ -14,7 +14,7 @@ use syneroym_roym_core::{
 };
 use syneroym_rpc::{
     AuthLevel, CallerContext, ConversationDeliveryState, ConversationMessage, JsonRpcRequest,
-    NativeInvocation, SessionContext,
+    NativeInvocation, SessionContext, wasm_guest_error_code,
 };
 use syneroym_signed_record::{Envelope, RecordDraft};
 
@@ -541,7 +541,10 @@ pub(crate) async fn wire_invoke_with(
         .await
     {
         Ok(v) => unwrap_payload(v),
-        Err(e) => json!({ "error": { "code": -32603, "message": e.to_string() } }),
+        Err(e) => {
+            let msg = e.to_string();
+            json!({ "error": { "code": wasm_guest_error_code(&msg), "message": msg } })
+        }
     };
     let native = match h
         .wire_native

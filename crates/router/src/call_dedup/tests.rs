@@ -577,3 +577,26 @@ async fn an_open_window_is_reported_without_taking_the_lock() {
     assert!(in_time, "an open window must not wait for the lock");
     assert!(node.guard.closed_long_windows.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_retry_later_callee_error_releases_the_claim_so_the_same_key_runs_again() {
+    let node = node(false, &["svc-a"]).await;
+    let first = node.guard.begin("svc-a", "greeter", Some("did:key:zC"), Some("k1")).await;
+    let GuardOutcome::Execute(Some(claim)) = first else { panic!("expected a claim") };
+    claim
+        .settle(&Err(ProxyError::Callee {
+            code: CALL_RETRY_LATER_RPC_CODE,
+            message: "retry-later".to_string(),
+            data: None,
+        }))
+        .await;
+
+    let second = node.guard.begin("svc-a", "greeter", Some("did:key:zC"), Some("k1")).await;
+    let GuardOutcome::Execute(Some(claim2)) = second else {
+        panic!("the same key must execute again after retry-later, got {second:?}");
+    };
+    claim2.settle(&Ok(serde_json::json!("ok"))).await;
+
+    let third = node.guard.begin("svc-a", "greeter", Some("did:key:zC"), Some("k1")).await;
+    assert!(matches!(third, GuardOutcome::Answer(_)), "got {third:?}");
+}

@@ -7,7 +7,8 @@ use syneroym_mailbox_format::{
     OpenError, OpenPolicy, OpenedMessage, Receipt, ReceiptError, RejectCode, open,
 };
 use syneroym_rpc::{
-    AuthLevel, CallerContext, CallerProof, DEFAULT_PROXY_CALL_TIMEOUT, MailboxDelivery,
+    AuthLevel, CALL_RETRY_LATER_RPC_CODE, CallerContext, CallerProof, DEFAULT_PROXY_CALL_TIMEOUT,
+    MailboxDelivery,
 };
 use tokio::time;
 use tracing::{debug, warn};
@@ -234,6 +235,9 @@ fn answer_receipt(
     match outcome {
         DeferredOutcome::Succeeded => {
             receipt_of(opened.sign_delivered(me, certificate, now), Count::Delivered)
+        }
+        DeferredOutcome::Failed { code } if code == CALL_RETRY_LATER_RPC_CODE => {
+            Handled::NoAck("the service asked to retry later".into())
         }
         DeferredOutcome::Failed { code } => {
             // The sender goes back to direct attempts and gets the same

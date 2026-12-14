@@ -23,6 +23,11 @@ pub const SETTINGS: &str = "settings";
 pub const COUNTERS: &str = "counters";
 
 pub const SALT_ID: &str = "salt";
+pub const RESTORE_LATEST_ID: &str = "restore:latest";
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
 
 /// One signed version the issuer wrote.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,6 +42,9 @@ pub struct VersionRow {
     /// `good` or `unknown`: the status the verification gave when the
     /// version was admitted. Opening the wallet reads no anchor.
     pub revocation: String,
+    /// True when this row was restored from a holder's copy during catch-up.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub caught_up: bool,
 }
 
 /// One acknowledgement this issuer received and stored.

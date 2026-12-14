@@ -31,9 +31,17 @@ where
     serde_json::to_string(&resp).map_err(|e| format!("Serialization error: {e}"))
 }
 
+/// Reserved JSON-RPC error code for a wire refusal that asks the sender to
+/// retry later without tripping the dedup fence. Mirrors
+/// `syneroym_rpc::CALL_RETRY_LATER_RPC_CODE` so WASM guests need not link
+/// `syneroym-rpc`.
+pub const CALL_RETRY_LATER_RPC_CODE: i32 = -32089;
+
 /// As [`handle_invoke`], but an error answer of a method in `wire` becomes the
 /// `Err` arm, so the sender's router reads a refusal instead of a delivery.
 /// Local methods keep the `Ok` arm: their callers read the error body.
+/// `retry-later` and `rate-limited` wire refusals carry
+/// [`CALL_RETRY_LATER_RPC_CODE`] so the router releases the fence and retries.
 pub async fn handle_wire_invoke<'a, H, F, Fut>(
     host: &'a H,
     request: &str,
@@ -50,7 +58,13 @@ where
         Err(e) => return Err(format!("Invalid request JSON: {e}")),
     };
     let is_wire = wire.iter().any(|(method, _)| *method == req.method);
-    let resp = f(host, req).await;
+    let mut resp = f(host, req).await;
+    if is_wire
+        && let Some(err) = resp.error.as_mut()
+        && matches!(err.message.as_str(), "retry-later" | "rate-limited")
+    {
+        err.code = i64::from(CALL_RETRY_LATER_RPC_CODE);
+    }
     let body = serde_json::to_string(&resp).map_err(|e| format!("Serialization error: {e}"))?;
     if is_wire && resp.error.is_some() { Err(body) } else { Ok(body) }
 }
@@ -104,5 +118,25 @@ mod tests {
         let ok_body = res.expect("wire success must be Ok");
         let parsed: Response = serde_json::from_str(&ok_body).unwrap();
         assert_eq!(parsed.result, Some(json!({})));
+
+        for code_msg in ["retry-later", "rate-limited"] {
+            let res = handle_wire_invoke(&host, &wire_err, table, |_, _| async {
+                Response::invalid_params(code_msg)
+            })
+            .await;
+            let err_body = res.expect_err("retryable wire error must be Err");
+            let parsed: Response = serde_json::from_str(&err_body).unwrap();
+            let err = parsed.error.unwrap();
+            assert_eq!(err.code, i64::from(CALL_RETRY_LATER_RPC_CODE));
+            assert_eq!(err.message, code_msg);
+        }
+
+        let res = handle_wire_invoke(&host, &local_err, table, |_, _| async {
+            Response::invalid_params("rate-limited")
+        })
+        .await;
+        let ok_body = res.expect("local error must stay Ok");
+        let parsed: Response = serde_json::from_str(&ok_body).unwrap();
+        assert_eq!(parsed.error.unwrap().code, -32602);
     }
 }

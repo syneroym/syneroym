@@ -74,6 +74,7 @@ pub(crate) fn not_built() -> Response {
 }
 
 pub(crate) mod backup;
+pub(crate) mod catch_up;
 pub(crate) mod claim;
 pub(crate) mod demand;
 pub(crate) mod drive;
