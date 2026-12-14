@@ -270,6 +270,10 @@ pub struct EepListItem {
     /// The revocation status stored with the row. Opening the wallet reads
     /// no anchor, so this never costs a network lookup.
     pub revocation: String,
+    /// The issuer's obligation address. A holdings request goes there, so a
+    /// holder that lost some versions can still reach the issuer.
+    #[serde(default)]
+    pub issuer_address: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issuer_mailbox: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

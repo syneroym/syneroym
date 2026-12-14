@@ -252,6 +252,7 @@ async fn item_of<H: AppHost>(
         cause: payload.cause.kind().to_string(),
         record_id: record_id_of(&row.envelope),
         revocation: row.revocation.clone(),
+        issuer_address: payload.issuer_address,
         issuer_mailbox,
         acknowledgement,
         fork,
