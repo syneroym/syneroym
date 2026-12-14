@@ -86,7 +86,8 @@ async fn quote_and_countersign(
     let quote_out = quote_ops::set_at(
         &author_fix.host,
         QuoteSetInput {
-            enquiry_record_id: enq_rec.to_string(),
+            enquiry_record_id: Some(enq_rec.to_string()),
+            demand: None,
             quote_id: None,
             expires_in_secs: 3600,
             terms: lesson_terms(&author_fix.master_did),

@@ -289,19 +289,33 @@ async function submitQuote(
   try {
     let enquiryRecordId = reqCard.record_id ?? "";
     let quoteId: string | undefined;
+    let demandRecordId: string | undefined;
+    if ((reqCard as Record<string, unknown>).card_type === "demand") {
+      demandRecordId = reqCard.record_id;
+    }
     if ((reqCard as Record<string, unknown>).card_type === "quote") {
       const data = reqCard.data as Record<string, unknown> | undefined;
       quoteId = data?.quote_id as string | undefined;
       const answers = data?.answers as { kind?: string; record_id?: string } | undefined;
-      if (answers?.kind === "enquiry" && answers.record_id) {
+      if (answers?.kind === "demand" && answers.record_id) {
+        demandRecordId = answers.record_id;
+      } else if (answers?.kind === "enquiry" && answers.record_id) {
         enquiryRecordId = answers.record_id;
       } else if (data?.request_record_id) {
         enquiryRecordId = data.request_record_id as string;
       }
     }
 
+    const data = reqCard.data as Record<string, unknown> | undefined;
+    const demandedIntent =
+      (data?.demand_intent_id as string | undefined) ??
+      (data?.terms as { intent_id?: string } | undefined)?.intent_id;
+    if (demandedIntent) (terms as Record<string, unknown>).intent_id = demandedIntent;
+
     await call("quote.set", {
-      enquiry_record_id: enquiryRecordId,
+      ...(demandRecordId
+        ? { demand: { record_id: demandRecordId } }
+        : { enquiry_record_id: enquiryRecordId }),
       ...(quoteId ? { quote_id: quoteId } : {}),
       expires_in_secs,
       terms,
@@ -554,7 +568,7 @@ function setupRowList(
 
   addRowBtn.onclick = () => {
     if (rowHandles.length >= 16) return;
-    renderRow({ giver: "quote-author", kind: "service" }, false, false);
+    renderRow({ giver: "quote-author", kind: "service" }, false, false, true);
     rowChanged();
   };
 

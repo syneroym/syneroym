@@ -136,6 +136,29 @@ interface revocations {
     revoked-keys: func(master: string) -> result<anchor-revocations, read-error>;
 }
 
+/// Checks a mailbox deposit proof using the node's own revocation reader.
+interface deposit-proofs {
+    variant key-status { good, unknown }
+    variant final-outcome { delivered, rejected(string) }
+    record checked-final { outcome: final-outcome, at-secs: u64, key-status: key-status }
+    record checked-deposit {
+        destination: string,
+        sender: string,
+        mailbox: string,
+        stored-at-secs: u64,
+        sent-at-secs: u64,
+        /// The one string argument of `invoke` in the sealed call.
+        request: string,
+        sender-key-status: key-status,
+        final-receipt: option<checked-final>,
+    }
+    /// Checks one deposit proof with no network beyond up to two anchor reads
+    /// through the revocation reader: the receiver record's signature, then
+    /// `DepositProof::check` for the interface given and method `invoke`.
+    /// The error is a short code.
+    check: func(proof: string, interface-name: string) -> result<checked-deposit, string>;
+}
+
 /// One world, used by both bindgen passes: this package has no exports, so
 /// the guest view and the host view are the same shape. `proxy-import` and
 /// `conversation-import` needed a second world only because their packages
@@ -143,4 +166,5 @@ interface revocations {
 world signing-import {
     import signing;
     import revocations;
+    import deposit-proofs;
 }

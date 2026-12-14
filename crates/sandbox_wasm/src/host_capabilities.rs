@@ -76,6 +76,11 @@ use syneroym_wit_interfaces::{
         self as invocation, CallerOrigin as WitCallerOrigin,
     },
     signing_host::syneroym::signing::{
+        deposit_proofs::{
+            self as wit_deposit_proofs, CheckedDeposit as WitCheckedDeposit,
+            CheckedFinal as WitCheckedFinal, FinalOutcome as WitFinalOutcome,
+            KeyStatus as WitKeyStatus,
+        },
         revocations::{
             self as wit_revocations, AnchorRevocations as WitAnchorRevocations,
             ReadError as WitRevocationReadError, RevocationReason as WitRevocationReason,
@@ -660,6 +665,7 @@ pub use call_all_limits::{CallAll, CallAllLimits, MIN_BATCH_ALLOWANCE};
 mod capabilities_blob;
 mod capabilities_call_all;
 pub(crate) use capabilities_call_all::WaitCredit;
+mod capabilities_deposit_proofs;
 mod capabilities_events;
 mod capabilities_messaging;
 mod capabilities_proxy;

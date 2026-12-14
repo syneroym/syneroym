@@ -529,7 +529,7 @@ pub(crate) async fn wire_invoke_with(
         id: None,
         idempotency_key: None,
     };
-    let wasm = h
+    let wasm = match h
         .wasm
         .engine
         .execute_wasm_json_from_wire(
@@ -539,8 +539,11 @@ pub(crate) async fn wire_invoke_with(
             Some(caller.clone()),
         )
         .await
-        .expect("wasm wire invoke");
-    let native = h
+    {
+        Ok(v) => unwrap_payload(v),
+        Err(e) => json!({ "error": { "code": -32603, "message": e.to_string() } }),
+    };
+    let native = match h
         .wire_native
         .iter()
         .find(|(n, _)| *n == svc.name)
@@ -553,8 +556,11 @@ pub(crate) async fn wire_invoke_with(
             caller,
         })
         .await
-        .expect("native wire invoke");
-    (unwrap_payload(wasm), unwrap_payload(native.payload))
+    {
+        Ok(r) => unwrap_payload(r.payload),
+        Err(e) => json!({ "error": { "code": e.code(), "message": e.to_string() } }),
+    };
+    (wasm, native)
 }
 
 pub(crate) async fn publish_signed_offering(h: &Harness, envelope: &str) -> (Value, Value) {

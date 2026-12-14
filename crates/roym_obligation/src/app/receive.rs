@@ -17,7 +17,7 @@ use syneroym_roym_core::{
 
 use super::{
     limits, records,
-    store::{self, AckRow, HELD, HeldRow, OutRow, ack_key, held_key, out_key},
+    store::{self, AckRow, HELD, HeldRow, OutRow, SendState, ack_key, held_key, out_key},
     wire,
 };
 use crate::app::refused;
@@ -31,24 +31,26 @@ pub(crate) async fn held_check<H: AppHost>(
     held_check_at(host, input, clock::now_secs()).await
 }
 
-pub(crate) async fn held_check_at<H: AppHost>(
+/// Returns the stored held row if `eep_id:version` is this node's latest held
+/// version and is still `live` and unexpired at `now`.
+pub(crate) async fn latest_held_live<H: AppHost>(
     host: &H,
-    input: HeldCheckInput,
+    eep_id: &str,
+    version: u32,
     now: u64,
-) -> Reply<HeldCheckOutput> {
+) -> Reply<HeldRow> {
     store::ensure_held(host).await.map_err(Response::internal_error)?;
-    if input.version == 0 {
+    if version == 0 {
         return Err(refused("eep-not-held"));
     }
-    let Some(latest) =
-        store::get_row::<H, HeldRow>(host, HELD, &held_key(&input.eep_id, input.version))
-            .await
-            .map_err(Response::internal_error)?
+    let Some(latest) = store::get_row::<H, HeldRow>(host, HELD, &held_key(eep_id, version))
+        .await
+        .map_err(Response::internal_error)?
     else {
         return Err(refused("eep-not-held"));
     };
-    if let Some(next_v) = input.version.checked_add(1)
-        && store::get_row::<H, HeldRow>(host, HELD, &held_key(&input.eep_id, next_v))
+    if let Some(next_v) = version.checked_add(1)
+        && store::get_row::<H, HeldRow>(host, HELD, &held_key(eep_id, next_v))
             .await
             .map_err(Response::internal_error)?
             .is_some()
@@ -58,6 +60,15 @@ pub(crate) async fn held_check_at<H: AppHost>(
     if latest.status != "live" || now >= latest.expires_at_secs {
         return Err(refused("eep-not-held"));
     }
+    Ok(latest)
+}
+
+pub(crate) async fn held_check_at<H: AppHost>(
+    host: &H,
+    input: HeldCheckInput,
+    now: u64,
+) -> Reply<HeldCheckOutput> {
+    let latest = latest_held_live(host, &input.eep_id, input.version, now).await?;
     let env = record::Envelope::from_json(&latest.envelope)
         .map_err(|e| Response::internal_error(e.to_string()))?;
     let record_id = env.record_id().map_err(|e| Response::internal_error(e.to_string()))?;
@@ -177,12 +188,14 @@ pub(crate) async fn store_held_and_ack<H: AppHost>(
     };
     let ack = AckRow {
         ack_envelope,
-        idempotency_key: idempotency_key.clone(),
-        state: "pending".to_string(),
-        receiver_mailbox: None,
-        last_read_at_secs: 0,
-        proofs: vec![],
-        final_read: false,
+        send: SendState {
+            idempotency_key: idempotency_key.clone(),
+            state: "pending".to_string(),
+            receiver_mailbox: None,
+            last_read_at_secs: 0,
+            proofs: vec![],
+            final_read: false,
+        },
     };
     let out = OutRow {
         target: payload.issuer_address.clone(),
@@ -220,7 +233,7 @@ pub(crate) async fn deliver<H: AppHost>(host: &H, input: DeliverInput) -> Reply<
     store::ensure_held(host).await.map_err(Response::internal_error)?;
     let mut junk = false;
     for text in &input.records {
-        match accept_delivery(host, text, now).await {
+        match accept_delivery(host, input.answers.as_deref(), text, now).await {
             Ok(()) => {}
             Err(DeliveryDrop::Invalid) => junk = true,
             Err(DeliveryDrop::Internal(message)) => {
@@ -236,15 +249,23 @@ pub(crate) async fn deliver<H: AppHost>(host: &H, input: DeliverInput) -> Reply<
     Ok(WireOk {})
 }
 
-enum DeliveryDrop {
-    /// The record does not extend a chain this node holds, or it does not
-    /// verify. It is dropped and counted.
+pub(super) enum DeliveryDrop {
+    /// The record does not extend a chain or answer a request this node sent,
+    /// or it does not verify. It is dropped and counted.
     Invalid,
     Internal(String),
 }
 
-async fn accept_delivery<H: AppHost>(host: &H, text: &str, now: u64) -> Result<(), DeliveryDrop> {
+async fn accept_delivery<H: AppHost>(
+    host: &H,
+    answers: Option<&str>,
+    text: &str,
+    now: u64,
+) -> Result<(), DeliveryDrop> {
     let env = record::Envelope::from_json(text).map_err(|_| DeliveryDrop::Invalid)?;
+    if env.record_type == record::RECORD_EEP_DECLINE {
+        return decline::accept(host, answers, text, now).await;
+    }
     if env.record_type != record::RECORD_EEP {
         return Err(DeliveryDrop::Invalid);
     }
@@ -283,6 +304,8 @@ async fn accept_delivery<H: AppHost>(host: &H, text: &str, now: u64) -> Result<(
         .map(|_| ())
         .map_err(|resp| DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default()))
 }
+
+pub(crate) mod decline;
 
 #[cfg(test)]
 mod tests;

@@ -24,7 +24,8 @@ async fn a_repeat_quote_card_with_the_same_set_is_a_repeat() {
     let _res = quote_ops::set_at(
         &author_fix.host,
         QuoteSetInput {
-            enquiry_record_id: enq_rec.clone(),
+            enquiry_record_id: Some(enq_rec.clone()),
+            demand: None,
             quote_id: None,
             expires_in_secs: 3600,
             terms: sample_terms_input("Service terms"),
@@ -100,7 +101,8 @@ async fn a_repeat_quote_card_without_disclosures_uses_the_stored_set() {
     let _res = quote_ops::set_at(
         &author_fix.host,
         QuoteSetInput {
-            enquiry_record_id: enq_rec.clone(),
+            enquiry_record_id: Some(enq_rec.clone()),
+            demand: None,
             quote_id: None,
             expires_in_secs: 3600,
             terms: sample_terms_input("Service terms"),
@@ -154,7 +156,8 @@ async fn a_repeat_with_a_bad_set_is_refused_and_the_stored_set_stays() {
     let set_out = quote_ops::set_at(
         &author_fix.host,
         QuoteSetInput {
-            enquiry_record_id: enq_rec.clone(),
+            enquiry_record_id: Some(enq_rec.clone()),
+            demand: None,
             quote_id: None,
             expires_in_secs: 3600,
             terms: sample_terms_input("Service terms"),

@@ -642,6 +642,9 @@ export function createCommitmentRow(
       existing.remove();
       if (kindSelect.value === "eep-return") kindSelect.value = "goods";
     }
+    if (initial.kind === "eep-return" && forGiver.length > 0) {
+      kindSelect.value = "eep-return";
+    }
     syncEepReturnValue();
   };
 

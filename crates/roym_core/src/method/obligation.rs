@@ -9,7 +9,16 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{backup::Bundle, eep::EepPayload, verdict::RecordVerdict};
+use crate::{
+    backup::Bundle,
+    deal::LocalText,
+    eep::{
+        EepPayload,
+        evidence::EvidenceRow,
+        requests::{IssuerGivenLine, NoAnswerLevel, PriceCheck},
+    },
+    verdict::RecordVerdict,
+};
 
 /// `obligation.issue`: sign version 1 for one `eep-issue` commitment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -315,8 +324,211 @@ pub struct HoldingsInput {
     pub request: String,
 }
 
-/// The empty answer every wire method returns. A wire call is idempotent and
-/// its answer comes back as a separate `deliver` call.
+/// `demand.send`: ask an EEP's issuer to quote against an offering.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemandSendInput {
+    pub eep_id: String,
+    pub version: u32,
+    pub intent_envelope: String,
+    #[serde(default)]
+    pub variant_id: Option<String>,
+    #[serde(default)]
+    pub note: Option<LocalText>,
+    pub conversation_address: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemandSendOutput {
+    pub record_id: String,
+    pub answer_by_secs: u64,
+}
+
+/// `demand.get`: read one demand the holder sent or the issuer received.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemandGetInput {
+    pub record_id: String,
+}
+
+/// `demand.decline`: refuse a received demand as the issuer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemandDeclineInput {
+    pub record_id: String,
+    #[serde(default)]
+    pub reason: Option<LocalText>,
+}
+
+/// `demand.answered`: record a quote answer against a holder or issuer demand.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemandAnsweredInput {
+    pub demand: String,
+    pub quote_record_id: String,
+    pub issuer_did: String,
+    #[serde(default)]
+    pub intent_id: Option<String>,
+    pub currency: String,
+    #[serde(default)]
+    pub issuer_given: Vec<IssuerGivenLine>,
+}
+
+/// Proof facts the holder's wallet carries for an open or unanswered demand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DemandEvidenceView {
+    pub delivered_receipt: bool,
+    pub call_failed: bool,
+    pub stored_proof: bool,
+    pub direct_delivered: bool,
+    pub never_through: bool,
+}
+
+/// An answer filed against a holder's demand: a quote or a signed decline.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DemandAnswerView {
+    pub kind: String,
+    pub record_id: String,
+    pub at_secs: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<LocalText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub envelope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revocation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revocation_reason: Option<String>,
+}
+
+/// One row of the holder's "My requests" list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HolderDemandItem {
+    pub record_id: String,
+    pub eep_id: String,
+    pub version: u32,
+    pub issuer_did: String,
+    pub currency: String,
+    pub face_value_minor: i64,
+    pub offering_title: String,
+    pub state: String,
+    pub answer_by_secs: u64,
+    pub evidence: DemandEvidenceView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<NoAnswerLevel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuer_mailbox: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<DemandAnswerView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_check: Option<PriceCheck>,
+}
+
+/// One row of the issuer's "Requests to answer" list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssuerDemandItem {
+    pub record_id: String,
+    pub eep_id: String,
+    pub version: u32,
+    pub holder_did: String,
+    pub intent_id: String,
+    pub offering_title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant_id: Option<String>,
+    pub conversation_address: String,
+    pub currency: String,
+    pub face_value_minor: i64,
+    pub state: String,
+    pub answer_by_secs: u64,
+    pub received_at_secs: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<LocalText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decline_send_state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote_record_id: Option<String>,
+}
+
+/// `demand.list`: the holder's sent requests and the issuer's received
+/// requests.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct DemandListOutput {
+    #[serde(default)]
+    pub sent: Vec<HolderDemandItem>,
+    #[serde(default)]
+    pub received: Vec<IssuerDemandItem>,
+}
+
+/// Full view of one demand, in either holder or issuer role.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DemandGetOutput {
+    pub record_id: String,
+    pub role: String,
+    pub eep_id: String,
+    pub version: u32,
+    pub state: String,
+    pub answer_by_secs: u64,
+    pub issuer_did: String,
+    pub holder_did: String,
+    pub intent_id: String,
+    pub offering_title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<LocalText>,
+    pub conversation_address: String,
+    pub currency: String,
+    pub face_value_minor: i64,
+    pub demand_envelope: String,
+    pub version_envelope: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revocation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revocation_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent_envelope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send_state: Option<String>,
+    #[serde(default)]
+    pub proofs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<DemandEvidenceView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<NoAnswerLevel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuer_mailbox: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<DemandAnswerView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_check: Option<PriceCheck>,
+}
+
+/// `evidence.verify`: check one kept deposit proof against the record it
+/// carried and the request it belongs to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EvidenceVerifyInput {
+    pub row: EvidenceRow,
+    pub record: String,
+    pub proof: String,
+    pub binding: String,
+}
+
+/// What a checked deposit proof shows a third party.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvidenceVerifyOutput {
+    pub stored_at_secs: u64,
+    pub mailbox: String,
+    /// `good` or `unknown`.
+    pub sender_key: String,
+    /// `good`, `unknown` or `saved-by-countersign`.
+    pub record_revocation: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub final_delivered_at_secs: Option<u64>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct WireOk {}
 

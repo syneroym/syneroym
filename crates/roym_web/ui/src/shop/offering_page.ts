@@ -20,6 +20,7 @@ import {
   type RawAttribute,
 } from "../taxonomy/taxonomy";
 import { drawOfferingText } from "./offering_text";
+import { drawDemandAction } from "./demand_form";
 import { offeringPrice, readPayload, type Payload, type PayloadAttribute } from "./payload";
 import { photoButton } from "./photo";
 import { priceWords } from "./price";
@@ -308,6 +309,14 @@ export async function renderOfferingPage(
     }
   };
   actions.appendChild(ask);
+  await drawDemandAction(actions, {
+    ownerDid: state.ownerDid,
+    envelope,
+    variants: payload.variants.map((variant) => ({
+      variant_id: variant.variant_id,
+      label: { text: variant.label.text },
+    })),
+  });
   const extension = payload.extension ?? undefined;
   const reserved = extension !== undefined && manifestFor(extension)?.hooks?.includes("reserve");
   if (!reserved && canAgreeAsListed === true) {

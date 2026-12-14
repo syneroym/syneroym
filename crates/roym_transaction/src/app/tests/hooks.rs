@@ -192,7 +192,8 @@ async fn quote_set_fills_the_window_from_the_prepare_hook() {
     let set = quote_ops::set_at(
         &author.host,
         QuoteSetInput {
-            enquiry_record_id: enq_rec,
+            enquiry_record_id: Some(enq_rec),
+            demand: None,
             quote_id: None,
             expires_in_secs: 3600,
             terms: slot_terms_input(None),
@@ -237,7 +238,8 @@ async fn quote_measure_refuses_the_same_codes_as_quote_set() {
         let set = quote_ops::set_at(
             &author.host,
             QuoteSetInput {
-                enquiry_record_id: enq_rec,
+                enquiry_record_id: Some(enq_rec),
+                demand: None,
                 quote_id: None,
                 expires_in_secs: 3600,
                 terms: terms.clone(),

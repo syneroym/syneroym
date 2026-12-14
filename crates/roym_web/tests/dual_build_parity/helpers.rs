@@ -507,10 +507,8 @@ impl Harness {
         (unwrap_payload(wasm), unwrap_payload(native.payload))
     }
 
-    /// Drives one service's `invoke` directly (not through `web`) as a
-    /// local call carrying the verified delegated owner caller -- exactly
-    /// what `WasmDriver`/`NativeDriver` already present, isolated here so a
-    /// scenario can prove a local origin is admitted on both builds.
+    /// Drives one service's `invoke` as a local owner call on both builds,
+    /// so a scenario can prove a local origin is admitted.
     pub(crate) async fn local_invoke(
         &self,
         svc: services::Service,
@@ -524,12 +522,15 @@ impl Harness {
             id: None,
             idempotency_key: None,
         };
-        let wasm = self
+        let wasm = match self
             .wasm
             .engine
             .execute_wasm_json(&did_for_service(svc.name), svc.interface, &req, Some(caller()))
             .await
-            .expect("wasm local invoke");
+        {
+            Ok(v) => unwrap_payload(v),
+            Err(e) => json!({ "error": { "code": -32603, "message": e.to_string() } }),
+        };
         let native_svc: Arc<dyn NativeService> = match svc.name {
             "web" => self.native.web.clone(),
             "profile" => self.native.profile.clone(),
@@ -548,17 +549,16 @@ impl Harness {
                 params: json!([env_str]),
                 caller: caller(),
             })
-            .await
-            .expect("native local invoke");
-        (unwrap_payload(wasm), unwrap_payload(native.payload))
+            .await;
+        let native = match native {
+            Ok(resp) => unwrap_payload(resp.payload),
+            Err(e) => json!({ "error": { "code": -32603, "message": e.to_string() } }),
+        };
+        (wasm, native)
     }
 
-    /// Drives one verb against the **second** directory over a local
-    /// (`host_for` / `execute_wasm_json`) dispatch, on both builds. Used by
-    /// test setup to reach that directory's local-only verbs
-    /// (`directory.set-settings`) and to seed its store, since the wire
-    /// path -- the only one the fan-out uses -- refuses everything outside
-    /// `WIRE_REACHABLE`.
+    /// Drives one local verb on the **second** directory in both builds, to
+    /// seed its store through a local-only method such as `set-settings`.
     pub(crate) async fn dir2_local(&self, method: &str, params: Value) -> (Value, Value) {
         let env_str = env(method, params).to_string();
         let req = JsonRpcRequest {

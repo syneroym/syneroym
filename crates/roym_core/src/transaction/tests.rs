@@ -238,6 +238,10 @@ fn quote_payload_validate_rules() {
 
     q.answers = Answers::Enquiry { record_id: "bad_prefix".to_string() };
     assert!(matches!(q.validate(), Err(TransactionError::InvalidRecordId(_))));
+    q.answers = Answers::Demand { record_id: "bad_prefix".to_string() };
+    assert!(matches!(q.validate(), Err(TransactionError::InvalidRecordId(_))));
+    q.answers = Answers::Demand { record_id: "rec_demand123".to_string() };
+    assert!(q.validate().is_ok());
     q.answers = Answers::Enquiry { record_id: "rec_req123".to_string() };
 
     q.counterparty_did = "not-a-did".to_string();

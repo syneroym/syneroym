@@ -254,8 +254,16 @@ async fn current_revocation<H: AppHost>(
     }
 }
 
+/// The `title` field of an offering envelope, or the fallback id.
+pub(crate) fn title_of(intent_envelope: &str, fallback_id: &str) -> String {
+    record::Envelope::from_json(intent_envelope)
+        .ok()
+        .and_then(|env| env.payload.get("title").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_else(|| fallback_id.to_string())
+}
+
 /// The code and detail of a refusal, as the wallet shows them.
-fn refusal_reason(resp: &Response) -> String {
+pub(crate) fn refusal_reason(resp: &Response) -> String {
     let Some(error) = resp.error.as_ref() else { return String::new() };
     let detail = error.data.as_ref().and_then(|data| data.get("reason")).and_then(Value::as_str);
     detail.map_or_else(|| error.message.clone(), |reason| format!("{}: {reason}", error.message))
@@ -310,9 +318,9 @@ async fn acknowledgement_of<H: AppHost>(
         .await
         .map_err(Response::internal_error)?;
     Ok(ack.map(|ack| AcknowledgementView {
-        state: ack.state,
-        receiver_mailbox: ack.receiver_mailbox,
-        proofs: ack.proofs,
+        state: ack.send.state,
+        receiver_mailbox: ack.send.receiver_mailbox,
+        proofs: ack.send.proofs,
         received_at_secs: None,
     }))
 }

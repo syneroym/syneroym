@@ -56,7 +56,8 @@ async fn quote_measure_matches_quote_set() {
     let set_out = quote_ops::set_at(
         &fix.host,
         QuoteSetInput {
-            enquiry_record_id: enq_rec.clone(),
+            enquiry_record_id: Some(enq_rec.clone()),
+            demand: None,
             quote_id: None,
             expires_in_secs: 3600,
             terms: terms_input.clone(),
@@ -85,7 +86,8 @@ async fn quote_measure_matches_quote_set() {
     let _set_v2_out = quote_ops::set_at(
         &fix.host,
         QuoteSetInput {
-            enquiry_record_id: enq_rec,
+            enquiry_record_id: Some(enq_rec),
+            demand: None,
             quote_id: Some(set_out.quote_id),
             expires_in_secs: 3600,
             terms: terms_input,
@@ -156,7 +158,8 @@ async fn quote_measure_answers_signing_not_enrolled_like_quote_set() {
         quote_ops::measure_at(&host, QuoteMeasureInput { terms }, now).await.unwrap_err();
 
     let set_input = QuoteSetInput {
-        enquiry_record_id: "rec_1".to_string(),
+        enquiry_record_id: Some("rec_1".to_string()),
+        demand: None,
         quote_id: None,
         expires_in_secs: 3600,
         terms: sample_terms_input("Terms"),

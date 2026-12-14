@@ -1,0 +1,25 @@
+{
+  "held": [
+    {
+      "acknowledgement": {
+        "proofs": [],
+        "state": "pending"
+      },
+      "cause": "string",
+      "currency": "string",
+      "eep_id": "string",
+      "expires_at_secs": "number",
+      "face_value_minor": "number",
+      "holder_did": "string",
+      "issuer_did": "string",
+      "record_id": "string",
+      "revocation": "string",
+      "role": "holder",
+      "state": "live",
+      "status": "live",
+      "transferable": "boolean",
+      "version": "number"
+    }
+  ],
+  "issued": []
+}

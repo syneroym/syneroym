@@ -283,8 +283,20 @@ async fn a_tracked_call_whose_probe_delivered_reads_delivered() {
     assert!(rows(&node).await.is_empty(), "a delivered probe leaves no row");
     let status = read_status(&node, "k1").await.unwrap();
     assert_eq!(status.state, QueuedState::Delivered);
-    assert_eq!(status.receiver_mailbox, ReceiverMailbox::Unknown);
+    assert_eq!(status.receiver_mailbox, ReceiverMailbox::Mailbox(node.mailbox_did.clone()));
     assert!(status.deposit_proofs.is_empty());
+}
+
+#[tokio::test]
+async fn a_tracked_call_whose_probe_delivered_without_mailbox_records_no_mailbox() {
+    let node = outbox_sender_node_with_address_no_mailbox(3).await;
+    node.hop.outcomes.lock().unwrap().push_back(MockOutcome::Success(json!("ok")));
+
+    node.router.enqueue(call_for(&node, "k1", false)).await.unwrap();
+
+    let status = read_status(&node, "k1").await.unwrap();
+    assert_eq!(status.state, QueuedState::Delivered);
+    assert_eq!(status.receiver_mailbox, ReceiverMailbox::NoMailbox);
 }
 
 #[tokio::test]
@@ -423,7 +435,7 @@ async fn a_signed_rejection_that_does_not_verify_keeps_no_final_receipt() {
 
 #[tokio::test]
 async fn a_tracked_row_past_the_row_age_reads_given_up() {
-    let node = outbox_sender_node_without_mailbox(3).await;
+    let node = outbox_sender_node_with_address_no_mailbox(3).await;
     node.router.enqueue(call_for(&node, "k1", false)).await.unwrap();
     let queue = queue_of(&node).await;
     queue

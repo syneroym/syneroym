@@ -22,6 +22,24 @@ pub(crate) const JUNK_LIMIT: u64 = 100;
 pub(crate) const SEND_LIMIT: u64 = 30;
 
 pub(crate) const BUCKET_SECS: u64 = 3_600;
+pub(crate) const DAY_BUCKET_SECS: u64 = 86_400;
+/// Maximum coded declines signed for one EEP version in a UTC day.
+pub(crate) const DECLINE_DAY_LIMIT: u64 = 5;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Window {
+    Hour,
+    Day,
+}
+
+impl Window {
+    fn secs(self) -> u64 {
+        match self {
+            Self::Hour => BUCKET_SECS,
+            Self::Day => DAY_BUCKET_SECS,
+        }
+    }
+}
 
 /// The node salt: 32 random bytes from the host's only secure source, made
 /// once and kept. A restore draws a new one, which only reshuffles the
@@ -81,12 +99,27 @@ pub(crate) async fn take_slot<H: AppHost>(
 ) -> Result<(), Response> {
     let salt = salt(host).await?;
     let key = format!("slot:{}", slot(&salt, caller_did));
-    bump(host, &key, now, SLOT_LIMIT).await
+    bump(host, &key, now, SLOT_LIMIT, Window::Hour).await
 }
 
 /// Counts one junk call. Over the limit answers `rate-limited`.
 pub(crate) async fn take_junk<H: AppHost>(host: &H, now: u64) -> Result<(), Response> {
-    bump(host, "junk", now, JUNK_LIMIT).await
+    bump(host, "junk", now, JUNK_LIMIT, Window::Hour).await
+}
+
+/// Counts one coded decline for one EEP version today. Over the limit
+/// answers `decline-cap`.
+pub(crate) async fn take_decline_day<H: AppHost>(
+    host: &H,
+    eep_id: &str,
+    version: u32,
+    now: u64,
+) -> Result<(), Response> {
+    let key = format!("day:decline:{eep_id}:{version}");
+    match bump(host, &key, now, DECLINE_DAY_LIMIT, Window::Day).await {
+        Err(resp) if is_rate_limited(&resp) => Err(refused("decline-cap")),
+        other => other,
+    }
 }
 
 /// Counts one send to one target address. `Ok(false)` means the hourly
@@ -97,7 +130,7 @@ pub(crate) async fn take_send<H: AppHost>(
     now: u64,
 ) -> Result<bool, Response> {
     let key = format!("send:{target}");
-    match bump(host, &key, now, SEND_LIMIT).await {
+    match bump(host, &key, now, SEND_LIMIT, Window::Hour).await {
         Ok(()) => Ok(true),
         Err(resp) if is_rate_limited(&resp) => Ok(false),
         Err(resp) => Err(resp),
@@ -110,9 +143,15 @@ fn is_rate_limited(resp: &Response) -> bool {
 
 /// Reads the counter, then writes `n + 1`. Two racing calls can both pass at
 /// the edge; the limits bound work, not exact rates, so no fence is needed.
-async fn bump<H: AppHost>(host: &H, key: &str, now: u64, limit: u64) -> Result<(), Response> {
+pub(crate) async fn bump<H: AppHost>(
+    host: &H,
+    key: &str,
+    now: u64,
+    limit: u64,
+    window: Window,
+) -> Result<(), Response> {
     ensure_counters(host).await.map_err(Response::internal_error)?;
-    let bucket = now / BUCKET_SECS;
+    let bucket = now / window.secs();
     let row_id = counter_key(key, bucket);
     let current = store::get_row::<H, CounterRow>(host, COUNTERS, &row_id)
         .await
@@ -133,7 +172,6 @@ pub(crate) async fn delete_old_counters<H: AppHost>(
     max: usize,
 ) -> Result<u32, Response> {
     ensure_counters(host).await.map_err(Response::internal_error)?;
-    let bucket = now / BUCKET_SECS;
     let ids: Vec<String> = paging::filter_map(host, COUNTERS, None, |row| Some(row.id))
         .await
         .map_err(Response::internal_error)?;
@@ -145,7 +183,8 @@ pub(crate) async fn delete_old_counters<H: AppHost>(
         let Some(old_bucket) = id.rsplit(':').next().and_then(|b| b.parse::<u64>().ok()) else {
             continue;
         };
-        if old_bucket >= bucket {
+        let window = if id.starts_with("count:day:") { Window::Day } else { Window::Hour };
+        if old_bucket >= now / window.secs() {
             continue;
         }
         AppDataLayer::delete(host, COUNTERS.to_string(), id)

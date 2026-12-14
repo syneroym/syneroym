@@ -69,34 +69,7 @@ pub(crate) async fn thread<H: AppHost>(host: &H, input: ThreadInput) -> Reply<Th
     };
     for row in &mut rows {
         if row.card_type == "quote" && row.verified {
-            let qid = row.data.as_ref().and_then(|q| q.get("quote_id")).and_then(Value::as_str);
-            let pointer = qid.and_then(|id| quote_map.get(id));
-            if let Some(ptr) = pointer {
-                if ptr.declined_at_secs.is_some() {
-                    row.declined = Some(true);
-                }
-                if row.version_count.is_none() {
-                    row.version_count = Some(ptr.version_count);
-                }
-            }
-            if let Some(exp) = row
-                .data
-                .as_ref()
-                .and_then(|q| q.get("terms"))
-                .and_then(|t| t.get("quote_expires_at_secs"))
-                .and_then(Value::as_u64)
-            {
-                row.expired = now >= exp;
-            }
-            let d_state = compute_quote_deal_state(
-                row.record_id.as_deref(),
-                qid,
-                pointer,
-                row.expired,
-                &agreement_map,
-                &agreements_by_quote_id,
-            );
-            row.deal_state = Some(d_state);
+            enrich_quote_row(row, &quote_map, &agreement_map, &agreements_by_quote_id, now);
         } else if row.card_type == "enquiry"
             && row.verified
             && let Some(eid) =
@@ -136,6 +109,58 @@ pub(crate) async fn thread<H: AppHost>(host: &H, input: ThreadInput) -> Reply<Th
     let limit = usize::try_from(input.limit).unwrap_or(usize::MAX);
     let page: Vec<CardRow> = rows.into_iter().skip(cursor).take(limit).collect();
     Ok(ThreadOutput { cards: page })
+}
+
+/// Fills a quote card's local state from its record pointer: a declined mark,
+/// the version count, the list-price check the holder saved, the expiry and
+/// the deal state. The card's own data holds no local fields.
+fn enrich_quote_row(
+    row: &mut CardRow,
+    quote_map: &HashMap<String, RecordPointerRow>,
+    agreement_map: &HashMap<String, AgreementRow>,
+    agreements_by_quote_id: &HashMap<String, Vec<&AgreementRow>>,
+    now: u64,
+) {
+    let qid = row
+        .data
+        .as_ref()
+        .and_then(|q| q.get("quote_id"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let pointer = qid.as_deref().and_then(|id| quote_map.get(id));
+    if let Some(ptr) = pointer {
+        if ptr.declined_at_secs.is_some() {
+            row.declined = Some(true);
+        }
+        if row.version_count.is_none() {
+            row.version_count = Some(ptr.version_count);
+        }
+        if let Some(check) = ptr.price_check.clone()
+            && let Some(obj) = row.data.as_mut().and_then(Value::as_object_mut)
+        {
+            obj.insert(
+                "price_check".to_string(),
+                serde_json::to_value(check).unwrap_or(Value::Null),
+            );
+        }
+    }
+    if let Some(exp) = row
+        .data
+        .as_ref()
+        .and_then(|q| q.get("terms"))
+        .and_then(|t| t.get("quote_expires_at_secs"))
+        .and_then(Value::as_u64)
+    {
+        row.expired = now >= exp;
+    }
+    row.deal_state = Some(compute_quote_deal_state(
+        row.record_id.as_deref(),
+        qid.as_deref(),
+        pointer,
+        row.expired,
+        agreement_map,
+        agreements_by_quote_id,
+    ));
 }
 
 fn compute_quote_deal_state(

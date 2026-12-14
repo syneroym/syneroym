@@ -94,24 +94,30 @@ pub(crate) enum Substrate {
     Missing,
 }
 
-/// A registry that answers `GET /lookup/<id of record>` with `record`, and
-/// every other request as `others` says.
-pub(crate) async fn registry_serving_only(
-    record: &SignedEndpointInfo,
+/// A registry that answers `GET /lookup/<id>` for each record in `records`,
+/// and every other request as `others` says.
+pub(crate) async fn registry_serving(
+    records: Vec<SignedEndpointInfo>,
     others: Substrate,
 ) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
-    let wanted = format!("GET /lookup/{} ", record.info.service_id);
-    let body = serde_json::to_string(record).unwrap();
+    let entries: Vec<(String, String)> = records
+        .into_iter()
+        .map(|r| {
+            (format!("GET /lookup/{} ", r.info.service_id), serde_json::to_string(&r).unwrap())
+        })
+        .collect();
     tokio::spawn(async move {
         loop {
             let Ok((mut stream, _)) = listener.accept().await else { return };
-            let (wanted, body) = (wanted.clone(), body.clone());
+            let entries = entries.clone();
             tokio::spawn(async move {
                 let mut buf = vec![0u8; 8192];
                 let n = stream.read(&mut buf).await.unwrap_or(0);
-                if String::from_utf8_lossy(&buf[..n]).starts_with(&wanted) {
+                let req = String::from_utf8_lossy(&buf[..n]);
+                if let Some((_, body)) = entries.iter().find(|(wanted, _)| req.starts_with(wanted))
+                {
                     let response = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \
                          {}\r\nConnection: close\r\n\r\n{body}",
@@ -134,4 +140,13 @@ pub(crate) async fn registry_serving_only(
         }
     });
     url
+}
+
+/// A registry that answers `GET /lookup/<id of record>` with `record`, and
+/// every other request as `others` says.
+pub(crate) async fn registry_serving_only(
+    record: &SignedEndpointInfo,
+    others: Substrate,
+) -> String {
+    registry_serving(vec![record.clone()], others).await
 }

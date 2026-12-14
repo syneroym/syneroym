@@ -1,9 +1,12 @@
 //! The wire table, the acknowledgement and the request-size limit.
 
-use serde_json::json;
+use serde_json::{Value, json};
 use syneroym_app_host::types::invocation::CallerOrigin;
 use syneroym_roym_core::{
-    eep::{AcknowledgedType, Cause, EepAcknowledgementPayload, EepPayload, EepStatus},
+    eep::{
+        AcknowledgedType, Cause, EepAcknowledgementPayload, EepPayload, EepStatus,
+        requests::EepDeclinePayload,
+    },
     envelope::{Request, Response},
     method::obligation::ReceiveInput,
     record::{Envelope, RecordDraft},
@@ -17,7 +20,7 @@ use crate::app::{
     wire,
 };
 
-async fn call(host: &TestHost, method: &str, params: serde_json::Value) -> Response {
+async fn call(host: &TestHost, method: &str, params: Value) -> Response {
     app::invoke(host, Request { method: method.to_string(), params }).await
 }
 
@@ -238,16 +241,79 @@ async fn too_many_acknowledgements_are_refused() {
 }
 
 #[tokio::test]
-async fn demand_split_and_holdings_answer_not_built() {
+async fn split_and_holdings_answer_not_built() {
     let alice = person();
     alice.host.set_caller_origin(CallerOrigin::Verified("did:key:zCaller".to_string()));
     for (method, params) in [
-        ("obligation.demand", json!({ "demand": "{}", "version": "{}" })),
         ("obligation.split", json!({ "request": "{}", "version": "{}" })),
         ("obligation.holdings", json!({ "request": "{}" })),
     ] {
         assert_eq!(error_code(&call(&alice.host, method, params).await), "not-built", "{method}");
     }
+}
+
+#[tokio::test]
+async fn acknowledge_accepts_decline_acknowledgement_once_and_rejects_bad_target() {
+    let alice = person();
+    let bob = person();
+    let card = issue_to(&alice, &bob.master_did).await.envelope;
+    let ver_env = Envelope::from_json(&card).unwrap();
+    let eep_id = ver_env.payload["eep_id"].as_str().unwrap().to_string();
+
+    let decl_payload = EepDeclinePayload {
+        answers: "rec_dem_1".to_string(),
+        eep_id: eep_id.clone(),
+        version: 1,
+        holder_did: bob.master_did.clone(),
+        code: None,
+        reason: None,
+    };
+    let decline_env = crate::app::records::sign_decline(&alice.host, &decl_payload).await.unwrap();
+    let decline_rec_id = Envelope::from_json(&decline_env).unwrap().record_id().unwrap();
+    alice.host.set_storage_row(
+        crate::app::store::EEPS,
+        &crate::app::store::decline_rec_key(&decline_rec_id),
+        &crate::app::store::DeclRecRow { demand_record_id: "rec_dem_1".to_string() },
+    );
+    alice.host.set_storage_row(
+        crate::app::store::EEPS,
+        &crate::app::store::decline_key("rec_dem_1"),
+        &crate::app::store::DeclineRow {
+            envelope: decline_env,
+            coded: false,
+            answer_by_secs: crate::app::tests::clock_now() + 3_600,
+            send: crate::app::store::SendState {
+                idempotency_key: "rec_dem_1:decline".to_string(),
+                state: "sent".to_string(),
+                receiver_mailbox: None,
+                last_read_at_secs: 0,
+                proofs: vec![],
+                final_read: false,
+            },
+        },
+    );
+
+    let ack_payload = EepAcknowledgementPayload {
+        acknowledges: decline_rec_id,
+        record_type: AcknowledgedType::EepDecline,
+        eep_id,
+        version: 1,
+        issuer_did: alice.master_did.clone(),
+        holder_did: bob.master_did.clone(),
+    };
+    let ack = records::sign_acknowledgement(&bob.host, &ack_payload).await.unwrap();
+    alice.host.set_caller_origin(CallerOrigin::Verified("did:key:zCaller".to_string()));
+    assert!(
+        call(
+            &alice.host,
+            "obligation.acknowledge",
+            json!({ "acknowledgements": [ack], "versions": [] })
+        )
+        .await
+        .error
+        .is_none()
+    );
+    assert_eq!(stored_ackins(&alice.host), 1);
 }
 
 #[tokio::test]

@@ -5,6 +5,7 @@ import { timeElement } from "../i18n/format";
 import { codeWord, messageId, t } from "../i18n/i18n";
 import { formatMinor } from "../money";
 import { call } from "../rpc";
+import { renderDemandSections } from "./wallet/demands";
 
 export interface EepListItem {
   eep_id: string;
@@ -124,6 +125,10 @@ function renderItem(item: EepListItem): HTMLElement {
     row.appendChild(text("p", t("eep-no-mailbox-warning"), "wallet-eep-no-mailbox"));
   }
 
+  if (item.role === "holder") {
+    row.appendChild(text("p", t("demand-hint-open-offering"), "wallet-eep-redeem-hint"));
+  }
+
   const open = text("button", t("eep-wallet-open"), "button wallet-eep-open") as HTMLButtonElement;
   let detail: HTMLElement | undefined;
   open.onclick = () => {
@@ -172,4 +177,9 @@ export async function renderWallet(container: HTMLElement): Promise<void> {
 
   renderList(screen, t("eep-wallet-held"), data.held ?? [], "wallet-held");
   renderList(screen, t("eep-wallet-issued"), data.issued ?? [], "wallet-issued");
+
+  const demands = document.createElement("div");
+  demands.className = "wallet-demands";
+  screen.appendChild(demands);
+  await renderDemandSections(demands);
 }

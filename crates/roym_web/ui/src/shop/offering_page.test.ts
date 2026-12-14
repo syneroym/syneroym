@@ -398,4 +398,60 @@ describe("the offering page", () => {
       expect(host.querySelector(".shop-link-result")?.textContent).toContain("Publish again"),
     );
   });
-});
+
+  const HELD_PROMISE = {
+    eep_id: "eep_1",
+    version: 1,
+    state: "live",
+    issuer_did: OWNER,
+    currency: "INR",
+    face_value_minor: 20_000,
+    record_id: "rec_eep_1",
+  };
+
+  it("offers a redeem button only with a live promise from the owner", async () => {
+    stubRpc({
+      "intent.verify": () => verify(offerPayload()),
+      "eep.list": () => ({ held: [HELD_PROMISE], issued: [] }),
+    });
+    const host = document.createElement("div");
+    await renderOfferingPage(host, WITH_ENVELOPE, () => {});
+    expect(host.querySelector(".shop-demand-open")).not.toBeNull();
+
+    stubRpc({
+      "intent.verify": () => verify(offerPayload()),
+      "eep.list": () => ({
+        held: [{ ...HELD_PROMISE, issuer_did: "did:key:zOther" }],
+        issued: [],
+      }),
+    });
+    const other = document.createElement("div");
+    await renderOfferingPage(other, WITH_ENVELOPE, () => {});
+    expect(other.querySelector(".shop-demand-open")).toBeNull();
+  });
+
+  it("sends a demand with the profile's conversation address", async () => {
+    let sent: Record<string, unknown> | null = null;
+    stubRpc({
+      "intent.verify": () => verify(offerPayload()),
+      "eep.list": () => ({ held: [HELD_PROMISE], issued: [] }),
+      "profile.get": () => ({
+        envelope: JSON.stringify({ payload: { conversation_address: "did:key:zMyConv" } }),
+      }),
+      "demand.send": (params) => {
+        sent = params as Record<string, unknown>;
+        return { record_id: "rec_demand", answer_by_secs: 1_900_000_000 };
+      },
+    });
+    const host = document.createElement("div");
+    await renderOfferingPage(host, WITH_ENVELOPE, () => {});
+    host.querySelector<HTMLButtonElement>(".shop-demand-open")!.click();
+    const form = host.querySelector<HTMLFormElement>(".shop-demand-form")!;
+    form.querySelector<HTMLTextAreaElement>(".shop-demand-note")!.value = "Please";
+    form.querySelector<HTMLButtonElement>(".shop-demand-send")!.click();
+    await vi.waitFor(() => expect(sent, host.textContent ?? "").not.toBeNull());
+    expect(sent!.eep_id).toBe("eep_1");
+    expect(sent!.conversation_address).toBe("did:key:zMyConv");
+    expect(sent!.note).toEqual({ lang: "en", text: "Please" });
+  });
+ });

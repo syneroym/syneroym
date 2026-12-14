@@ -111,7 +111,8 @@ async fn revision_after_acceptance_is_refused() {
     let quote_res = quote_ops::set_at(
         &fix.host,
         QuoteSetInput {
-            enquiry_record_id: enq_rec.clone(),
+            enquiry_record_id: Some(enq_rec.clone()),
+            demand: None,
             quote_id: None,
             expires_in_secs: 3600,
             terms: sample_terms_input("Fixing sink"),
@@ -178,7 +179,8 @@ async fn revision_after_acceptance_is_refused() {
     let revise_err = quote_ops::set_at(
         &fix.host,
         QuoteSetInput {
-            enquiry_record_id: enq_rec,
+            enquiry_record_id: Some(enq_rec),
+            demand: None,
             quote_id: Some(quote_id),
             expires_in_secs: 3600,
             terms: sample_terms_input("Fixing sink and pipe"),
@@ -208,7 +210,8 @@ async fn revision_after_an_end_is_refused() {
     let quote_res = quote_ops::set_at(
         &fix.host,
         QuoteSetInput {
-            enquiry_record_id: enq_rec.clone(),
+            enquiry_record_id: Some(enq_rec.clone()),
+            demand: None,
             quote_id: None,
             expires_in_secs: 3600,
             terms: sample_terms_input("Fixing sink"),
@@ -224,7 +227,8 @@ async fn revision_after_an_end_is_refused() {
     let revise_expired_err = quote_ops::set_at(
         &fix.host,
         QuoteSetInput {
-            enquiry_record_id: enq_rec.clone(),
+            enquiry_record_id: Some(enq_rec.clone()),
+            demand: None,
             quote_id: Some(quote_id.clone()),
             expires_in_secs: 3600,
             terms: sample_terms_input("Fixing sink revision"),
@@ -246,7 +250,8 @@ async fn revision_after_an_end_is_refused() {
     let quote_res2 = quote_ops::set_at(
         &fix.host,
         QuoteSetInput {
-            enquiry_record_id: enq_rec2.clone(),
+            enquiry_record_id: Some(enq_rec2.clone()),
+            demand: None,
             quote_id: None,
             expires_in_secs: 3600,
             terms: sample_terms_input("Job 2"),
@@ -281,7 +286,8 @@ async fn revision_after_an_end_is_refused() {
     let revise_declined_err = quote_ops::set_at(
         &fix.host,
         QuoteSetInput {
-            enquiry_record_id: enq_rec2,
+            enquiry_record_id: Some(enq_rec2),
+            demand: None,
             quote_id: Some(quote_id2),
             expires_in_secs: 3600,
             terms: sample_terms_input("Job 2 revised"),
@@ -327,7 +333,8 @@ async fn deal_ended(
     let quote = quote_ops::set_at(
         &fix.host,
         QuoteSetInput {
-            enquiry_record_id: enquiring.clone(),
+            enquiry_record_id: Some(enquiring.clone()),
+            demand: None,
             quote_id: None,
             expires_in_secs: 3600,
             terms,
@@ -410,7 +417,8 @@ async fn new_version_refusal(fix: &TestFixture, enquiry: &str, quote_id: &str, n
     let err = quote_ops::set_at(
         &fix.host,
         QuoteSetInput {
-            enquiry_record_id: enquiry.to_string(),
+            enquiry_record_id: Some(enquiry.to_string()),
+            demand: None,
             quote_id: Some(quote_id.to_string()),
             expires_in_secs: 3600,
             terms: sample_terms_input("A new version"),

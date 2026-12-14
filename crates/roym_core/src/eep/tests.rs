@@ -9,7 +9,10 @@ use syneroym_signed_record::{Envelope, RecordDraft};
 use super::*;
 use crate::{
     deal::transition::EepOutcome,
-    record::{self, RECORD_EEP, RECORD_EEP_ACKNOWLEDGEMENT, RevocationStatus, VerifyOptions},
+    record::{
+        self, RECORD_EEP, RECORD_EEP_ACKNOWLEDGEMENT, RECORD_EEP_DECLINE, RevocationStatus,
+        VerifyOptions,
+    },
 };
 
 /// A person's master key and the service key its records are signed with.
@@ -657,4 +660,60 @@ fn the_hub_catalog_holds_the_standard_sentence() {
         content.lines().any(|line| line == expected),
         "en.ftl must hold the whole line `{expected}`"
     );
+}
+
+#[test]
+fn check_ack_accepts_a_decline_and_refuses_another_issuer() {
+    let issuer = signer();
+    let holder = signer();
+    let decl_payload = json!({
+        "answers": "rec_demand_1",
+        "eep_id": "eep_1",
+        "version": 1,
+        "holder_did": holder.master_did,
+        "reason": null
+    });
+    let decl_raw = issuer.sign_payload(
+        decl_payload,
+        issuer.master_did.clone(),
+        now(&issuer),
+        None,
+        RECORD_EEP_DECLINE,
+    );
+    let decl_verified = issuer.verify(&decl_raw, now(&issuer));
+
+    let ack_payload = EepAcknowledgementPayload {
+        acknowledges: decl_verified.record_id.clone(),
+        record_type: AcknowledgedType::EepDecline,
+        eep_id: "eep_1".to_string(),
+        version: 1,
+        issuer_did: issuer.master_did.clone(),
+        holder_did: holder.master_did.clone(),
+    };
+    let sign_ack_with_subject = |payload: &EepAcknowledgementPayload| {
+        let draft = RecordDraft {
+            version: EEP_ACKNOWLEDGEMENT_VERSION,
+            record_type: RECORD_EEP_ACKNOWLEDGEMENT.to_string(),
+            subject: payload.acknowledges.clone(),
+            payload: json!(payload),
+            expires_at_secs: None,
+            supersedes: None,
+        };
+        let (mut env, bytes) = Envelope::unsigned(
+            draft,
+            holder.master_did.clone(),
+            Some(holder.cert_json.clone()),
+            now(&holder),
+        )
+        .unwrap();
+        env.attach_signature(z32::encode(&holder.service.sign(&bytes).to_bytes())).unwrap();
+        holder.verify(&env.to_json().unwrap(), now(&holder))
+    };
+    let ack_verified = sign_ack_with_subject(&ack_payload);
+    assert_eq!(check_ack(&ack_verified, &decl_verified), Ok(()));
+
+    let other_issuer_ack =
+        EepAcknowledgementPayload { issuer_did: "did:key:zOtherIssuer".to_string(), ..ack_payload };
+    let bad_verified = sign_ack_with_subject(&other_issuer_ack);
+    assert_eq!(check_ack(&bad_verified, &decl_verified), Err(EepError::AckMismatch));
 }

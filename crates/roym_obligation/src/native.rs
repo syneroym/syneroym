@@ -5,10 +5,12 @@ use std::fmt;
 
 use serde_json::Value;
 use syneroym_app_host::AppHost;
-use syneroym_roym_core::dual_build::{extract_request_param, handle_invoke};
+use syneroym_roym_core::dual_build;
 use syneroym_rpc::{
     CallerContext, NativeInvocation, NativeResponse, NativeService, RpcError, RpcResult,
 };
+
+use crate::{api::WIRE_REACHABLE, app};
 
 pub struct NativeObligation<H: AppHost + 'static> {
     service_id: String,
@@ -38,15 +40,17 @@ impl<H: AppHost + 'static> NativeService for NativeObligation<H> {
         let host = (self.host_for)(inv.caller);
         match inv.method.as_str() {
             "invoke" => {
-                let req_str = extract_request_param(&inv.params).ok_or_else(|| {
+                let req_str = dual_build::extract_request_param(&inv.params).ok_or_else(|| {
                     RpcError::InvalidParams("expected one string param".to_string())
                 })?;
-                match handle_invoke(&host, &req_str, crate::app::invoke).await {
+                match dual_build::handle_wire_invoke(&host, &req_str, WIRE_REACHABLE, app::invoke)
+                    .await
+                {
                     Ok(payload) => Ok(NativeResponse { payload: Value::String(payload) }),
                     Err(e) => Err(RpcError::InternalError(e)),
                 }
             }
-            "status" => match crate::app::status(&host).await {
+            "status" => match app::status(&host).await {
                 Ok(payload) => Ok(NativeResponse { payload: Value::String(payload) }),
                 Err(e) => Err(RpcError::InternalError(e)),
             },

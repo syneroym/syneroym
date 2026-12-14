@@ -381,6 +381,13 @@ fn answers_enquiry_and_want_variants_serialize_consistently() {
     assert_eq!(want_json["kind"], "want");
     assert_eq!(want_json["intent_id"], "int_want_456");
     assert_eq!(want_json["record_id"], "rec_want_789");
+
+    let demand_answers = Answers::Demand { record_id: "rec_demand_321".to_string() };
+    let demand_json = serde_json::to_value(&demand_answers).expect("serialize demand");
+    assert_eq!(demand_json["kind"], "demand");
+    assert_eq!(demand_json["record_id"], "rec_demand_321");
+    let decoded: Answers = serde_json::from_value(demand_json).expect("deserialize demand");
+    assert_eq!(decoded, demand_answers);
 }
 
 #[test]

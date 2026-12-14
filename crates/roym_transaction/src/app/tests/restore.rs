@@ -266,6 +266,7 @@ async fn seed_initial_agreed_state(f: &super::TestFixture, s: InitialAgreedState
         counterparty_did: Some(s.cp_did.to_string()),
         declined_at_secs: None,
         decline_note: None,
+        price_check: None,
     };
     put_row(&f.host, QUOTES, &s.quote.quote_id, &ptr).await.unwrap();
 }

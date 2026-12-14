@@ -123,6 +123,32 @@ describe("Card templates", () => {
       ]);
     });
 
+    it("shows a demand answer and the list-price check", () => {
+      const el = renderQuote({
+        currency: "INR",
+        answers: { kind: "demand", record_id: "rec_demand" },
+        price_check: { kind: "above", listed_minor: 20000, declared_minor: 25000 },
+      });
+      expect(el.querySelector(".quote-answers-demand")?.textContent).toBe(
+        "Answers your request",
+      );
+      expect(el.querySelector(".quote-price-above")?.textContent).toContain(
+        formatMinor(20000, "INR"),
+      );
+      expect(el.querySelector(".quote-price-above")?.textContent).toContain(
+        formatMinor(25000, "INR"),
+      );
+
+      const within = renderQuote({ currency: "INR", price_check: { kind: "within" } });
+      expect(within.querySelector(".quote-price-within")?.textContent).toBe(
+        "At or below the listed price.",
+      );
+      const none = renderQuote({ currency: "INR", price_check: { kind: "not-checked" } });
+      expect(none.querySelector(".quote-price-not-checked")?.textContent).toBe(
+        "Price not checked.",
+      );
+    });
+
     it("keeps the space between a label and its value", () => {
       const el = renderQuote({
         payee: "A. Gardener",

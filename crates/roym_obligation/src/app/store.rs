@@ -9,11 +9,16 @@ use syneroym_app_host::{
     AppDataLayer, AppHost,
     types::data_layer::{CollectionSchema, IndexDefinition, IndexType, RecordWriteValue},
 };
-use syneroym_roym_core::method::obligation::ReleaseWhy;
+use syneroym_roym_core::{
+    eep::{EepPayload, requests::PriceCheck},
+    method::obligation::ReleaseWhy,
+    record::Envelope,
+};
 
 pub const EEPS: &str = "eeps";
 pub const HELD: &str = "held";
 pub const OPEN_CLAIMS: &str = "open_claims";
+pub const OUTBOX: &str = "outbox";
 pub const SETTINGS: &str = "settings";
 pub const COUNTERS: &str = "counters";
 
@@ -82,17 +87,39 @@ pub struct HeldRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AckRow {
     pub ack_envelope: String,
-    pub idempotency_key: String,
-    pub state: String,
+    #[serde(flatten)]
+    pub send: SendState,
+}
+
+/// One demand this node signed and queued against an offering, holder side.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HolderDemandRow {
+    /// `demand`: the indexed field the list filters on, so it never scans
+    /// every row of `held`.
+    pub kind: String,
+    pub envelope: String,
+    pub eep_id: String,
+    pub version: u32,
+    pub issuer_did: String,
+    pub intent_envelope: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub receiver_mailbox: Option<String>,
-    pub last_read_at_secs: u64,
+    pub variant_id: Option<String>,
+    pub answer_by_secs: u64,
+    pub send: SendState,
     #[serde(default)]
-    pub proofs: Vec<String>,
-    /// True once the one read a final state gets has happened, so a finished
-    /// call is not polled for the life of the row.
+    pub answer: Option<DemandAnswer>,
     #[serde(default)]
-    pub final_read: bool,
+    pub price_check: Option<PriceCheck>,
+}
+
+/// Answer recorded on a holder's demand row: a quote id or a signed decline.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DemandAnswer {
+    pub kind: String,
+    pub record_id: String,
+    pub at_secs: u64,
+    #[serde(default)]
+    pub envelope: Option<String>,
 }
 
 /// One record this node signed and still has to hand to the queue.
@@ -105,6 +132,48 @@ pub struct OutRow {
     pub deposit_first: bool,
 }
 
+/// An acknowledgement a wire call could not sign: `deliver` runs under the
+/// sender's session, and this node signs only its own records. The drive
+/// signs it later, under this node's own session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingAckRow {
+    pub decline_record_id: String,
+    pub eep_id: String,
+    pub version: u32,
+    pub issuer_did: String,
+    pub holder_did: String,
+    pub issuer_address: String,
+}
+
+/// Shared queued-send status fields on outbound answer and request rows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SendState {
+    pub idempotency_key: String,
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receiver_mailbox: Option<String>,
+    #[serde(default)]
+    pub last_read_at_secs: u64,
+    #[serde(default)]
+    pub proofs: Vec<String>,
+    #[serde(default)]
+    pub final_read: bool,
+}
+
+/// Index entry in `outbox` for an unsent `out:` row in `eeps`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingOutboxRow {
+    pub collection: String,
+    pub answer_row_id: String,
+    pub created_at_secs: u64,
+}
+
+/// Index entry in `outbox` for a sent issuer row awaiting final status.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PollOutboxRow {
+    pub answer_row_id: String,
+}
+
 /// One limit counter, for one key and one time bucket.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CounterRow {
@@ -115,6 +184,49 @@ pub struct CounterRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaltRow {
     pub salt_hex: String,
+}
+
+/// One demand received on the issuer's side.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssuerDemandRow {
+    /// `demand`: the indexed field the list filters on, so it never scans
+    /// every row of `eeps`.
+    pub kind: String,
+    pub envelope: String,
+    pub version_envelope: String,
+    pub eep_id: String,
+    pub version: u32,
+    pub holder_did: String,
+    pub intent_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant_id: Option<String>,
+    pub reply_to: String,
+    pub conversation_address: String,
+    pub answer_by_secs: u64,
+    pub reached_at_secs: u64,
+    #[serde(default)]
+    pub via_mailbox: Option<String>,
+    pub state: String,
+    #[serde(default)]
+    pub answered_at_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote_record_id: Option<String>,
+}
+
+/// One decline the issuer signed and queued against a holder's request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclineRow {
+    pub envelope: String,
+    pub coded: bool,
+    pub answer_by_secs: u64,
+    #[serde(flatten)]
+    pub send: SendState,
+}
+
+/// Reverse lookup from a decline record id to the demand it answered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclRecRow {
+    pub demand_record_id: String,
 }
 
 /// One claim round on a live EEP version.
@@ -172,6 +284,27 @@ pub struct OpenClaimRow {
     pub quote_expires_at_secs: u64,
 }
 
+/// The EEP fields a demand's or a version's view reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct EepTerms {
+    pub(crate) currency: String,
+    pub(crate) face_value_minor: i64,
+    pub(crate) issuer_did: String,
+    pub(crate) holder_did: String,
+}
+
+/// One EEP version's own terms, or `None` when the envelope is not one.
+pub(crate) fn eep_terms(envelope: &str) -> Option<EepTerms> {
+    let env = Envelope::from_json(envelope).ok()?;
+    let payload = serde_json::from_value::<EepPayload>(env.payload).ok()?;
+    Some(EepTerms {
+        currency: payload.currency,
+        face_value_minor: payload.face_value_minor,
+        issuer_did: payload.issuer_did,
+        holder_did: payload.holder_did,
+    })
+}
+
 #[must_use]
 pub fn version_key(eep_id: &str, version: u32) -> String {
     format!("ver:{eep_id}:{version}")
@@ -208,8 +341,43 @@ pub fn ack_key(record_id: &str) -> String {
 }
 
 #[must_use]
+pub fn pending_ack_key(record_id: &str) -> String {
+    format!("pendingack:{record_id}")
+}
+
+#[must_use]
+pub fn demand_key(record_id: &str) -> String {
+    format!("demand:{record_id}")
+}
+
+#[must_use]
+pub fn issuer_demand_key(record_id: &str) -> String {
+    format!("dmd:{record_id}")
+}
+
+#[must_use]
+pub fn decline_key(demand_record_id: &str) -> String {
+    format!("decline:{demand_record_id}")
+}
+
+#[must_use]
+pub fn decline_rec_key(decline_record_id: &str) -> String {
+    format!("declrec:{decline_record_id}")
+}
+
+#[must_use]
 pub fn out_key(idempotency_key: &str) -> String {
     format!("out:{idempotency_key}")
+}
+
+#[must_use]
+pub fn pending_outbox_key(idempotency_key: &str) -> String {
+    format!("pending:{idempotency_key}")
+}
+
+#[must_use]
+pub fn poll_outbox_key(idempotency_key: &str) -> String {
+    format!("poll:{idempotency_key}")
 }
 
 #[must_use]
@@ -253,7 +421,11 @@ pub(crate) async fn ensure_eeps<H: AppHost>(host: &H) -> Result<(), String> {
     ensure(
         host,
         EEPS,
-        &[index("eep_id", IndexType::String), index("holder_did", IndexType::String)],
+        &[
+            index("eep_id", IndexType::String),
+            index("holder_did", IndexType::String),
+            index("kind", IndexType::String),
+        ],
     )
     .await
 }
@@ -262,7 +434,11 @@ pub(crate) async fn ensure_held<H: AppHost>(host: &H) -> Result<(), String> {
     ensure(
         host,
         HELD,
-        &[index("eep_id", IndexType::String), index("issuer_did", IndexType::String)],
+        &[
+            index("eep_id", IndexType::String),
+            index("issuer_did", IndexType::String),
+            index("kind", IndexType::String),
+        ],
     )
     .await
 }
@@ -277,6 +453,10 @@ pub(crate) async fn ensure_counters<H: AppHost>(host: &H) -> Result<(), String> 
 
 pub(crate) async fn ensure_open_claims<H: AppHost>(host: &H) -> Result<(), String> {
     ensure(host, OPEN_CLAIMS, &[]).await
+}
+
+pub(crate) async fn ensure_outbox<H: AppHost>(host: &H) -> Result<(), String> {
+    ensure(host, OUTBOX, &[]).await
 }
 
 pub(crate) async fn delete_row<H: AppHost>(

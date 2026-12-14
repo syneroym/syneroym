@@ -1,0 +1,23 @@
+{
+  "received": [],
+  "sent": [
+    {
+      "answer_by_secs": "number",
+      "currency": "string",
+      "eep_id": "string",
+      "evidence": {
+        "call_failed": "boolean",
+        "delivered_receipt": "boolean",
+        "direct_delivered": "boolean",
+        "never_through": "boolean",
+        "stored_proof": "boolean"
+      },
+      "face_value_minor": "number",
+      "issuer_did": "string",
+      "offering_title": "string",
+      "record_id": "string",
+      "state": "sent",
+      "version": "number"
+    }
+  ]
+}

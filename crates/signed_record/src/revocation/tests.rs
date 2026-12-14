@@ -257,3 +257,42 @@ fn a_countersign_whose_own_key_is_compromised_does_not_verify() {
     let opts = VerifyOptions::new(now).with_revocations(&set);
     assert!(matches!(verify(&env, &opts), Err(VerifyError::KeyCompromised { .. })));
 }
+
+#[test]
+fn deposit_countersign_saves_only_before_effective_time_when_witness_is_good_and_other() {
+    let now = 5_000;
+    let (key, did) = identity();
+    let (_, witness) = identity();
+    let mut set = RevocationSet::new(now);
+    set.add_anchor(&did, anchor(vec![compromised(&did, 1_000)], now));
+
+    let env = signed_record(&key, &did, 500);
+    let record_id = env.record_id().unwrap();
+
+    assert!(Countersign::from_deposit(&record_id, &witness, 999, "sha256:proof", false).is_none());
+
+    let saving =
+        Countersign::from_deposit(&record_id, &witness, 999, "sha256:proof", true).unwrap();
+    let countersigns = [saving];
+    let opts = VerifyOptions::new(now).with_revocations(&set).with_countersigns(&countersigns);
+    let saved = verify(&env, &opts).unwrap();
+    assert_eq!(saved.revocation_status, RevocationStatus::Good);
+    assert_eq!(saved.countersigned_by.as_deref(), Some("sha256:proof"));
+
+    for at in [1_000, 1_001] {
+        let late =
+            Countersign::from_deposit(&record_id, &witness, at, "sha256:late", true).unwrap();
+        let countersigns = [late];
+        let opts = VerifyOptions::new(now).with_revocations(&set).with_countersigns(&countersigns);
+        assert!(matches!(
+            verify(&env, &opts),
+            Err(VerifyError::KeyCompromised { effective_from_secs: 1_000, .. })
+        ));
+    }
+
+    let same_master =
+        Countersign::from_deposit(&record_id, &did, 999, "sha256:self", true).unwrap();
+    let countersigns = [same_master];
+    let opts = VerifyOptions::new(now).with_revocations(&set).with_countersigns(&countersigns);
+    assert!(matches!(verify(&env, &opts), Err(VerifyError::KeyCompromised { .. })));
+}

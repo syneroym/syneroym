@@ -49,6 +49,12 @@ pub mod revocations {
     };
 }
 
+pub mod deposit_proofs {
+    pub use syneroym_wit_interfaces::signing::syneroym::signing::deposit_proofs::{
+        CheckedDeposit, CheckedFinal, FinalOutcome, KeyStatus,
+    };
+}
+
 pub mod app_config {
     pub use syneroym_wit_interfaces::app_config::syneroym::app_config::app_config::ConfigError;
 }

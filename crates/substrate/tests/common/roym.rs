@@ -23,6 +23,7 @@ use syneroym_core::{
     util::short_hash,
 };
 use syneroym_identity::{DelegationCertificate, Identity, substrate};
+use syneroym_mailbox_format::MailboxSecretKey;
 use syneroym_sdk::{
     SyneroymClient,
     deploy::{
@@ -165,9 +166,12 @@ pub async fn certify_and_publish(
     masters: &BTreeMap<ServiceId, Identity>,
     client: &Arc<SyneroymClient>,
     overrides: &CertOverrides,
-) -> (BTreeMap<ServiceId, String>, BTreeMap<ServiceId, String>) {
+    mailbox_node_did: Option<&str>,
+) -> (BTreeMap<ServiceId, String>, BTreeMap<ServiceId, String>, BTreeMap<ServiceId, MailboxSecretKey>)
+{
     let mut certs = BTreeMap::new();
     let mut records = BTreeMap::new();
+    let mut mailbox_keys = BTreeMap::new();
     for svc in &plan.services {
         let master = &masters[&svc.service_id];
         let name = svc.logical_ref.service_name.as_str();
@@ -175,20 +179,24 @@ pub async fn certify_and_publish(
             let cert = certify_instance(client, master, svc.service_id.as_str(), 24).await.unwrap();
             certs.insert(svc.service_id.clone(), cert.to_json().unwrap());
         }
+        let mailbox = super::roym_mailbox::member_mailbox(name, master, mailbox_node_did);
+        if let Some((key, _)) = &mailbox {
+            mailbox_keys.insert(svc.service_id.clone(), key.clone());
+        }
         if let Some(record_json) = member_registry_record(
             svc.config.visibility,
             svc.service_id.as_str(),
             client.service_id(),
             master,
             far_future_not_after(),
-            None,
+            mailbox.map(|(_, route)| route),
         )
         .unwrap()
         {
             records.insert(svc.service_id.clone(), record_json);
         }
     }
-    (certs, records)
+    (certs, records, mailbox_keys)
 }
 
 pub struct CoordinatorNode(pub super::SubstrateNode);
@@ -223,6 +231,8 @@ pub struct RoymNode {
     pub cert_overrides: CertOverrides,
     /// Whether the gateway has remote access, which turns `local` login off.
     pub remote_access: bool,
+    /// The mailbox node of this node's `obligation` service, when it has one.
+    pub mailbox_node_did: Option<String>,
 
     pub builder: super::NodeBuilder,
     pub node: Option<super::SubstrateNode>,
@@ -402,6 +412,7 @@ impl RoymNode {
             role,
             cert_overrides: CertOverrides::default(),
             remote_access,
+            mailbox_node_did: None,
             registry_url: node.registry_url().to_string(),
             gateway_url: node.gateway_url(),
             substrate_did: node.did().to_string(),
@@ -447,8 +458,14 @@ impl RoymNode {
         let client = Arc::new(connectable);
 
         let alias = SubstrateAlias::new(self.label);
-        let (instance_certs, registry_certs) =
-            certify_and_publish(&new_plan, &masters, &client, &self.cert_overrides).await;
+        let (instance_certs, registry_certs, mailbox_keys) = certify_and_publish(
+            &new_plan,
+            &masters,
+            &client,
+            &self.cert_overrides,
+            self.mailbox_node_did.as_deref(),
+        )
+        .await;
 
         let targets = BTreeMap::from([(
             alias.clone(),
@@ -480,7 +497,7 @@ impl RoymNode {
                 members: &CertifiedMembers {
                     instance_certificates: instance_certs,
                     registry_certificates: registry_certs,
-                    mailbox_keys: BTreeMap::new(),
+                    mailbox_keys,
                     mailbox_child_tokens: BTreeMap::new(),
                 },
                 emit_bindings: true,
@@ -697,13 +714,15 @@ impl RoymNode {
         for (name, did) in &self.dids {
             let master = &self.masters[name];
             let visibility = service_visibility(name);
+            let mailbox =
+                super::roym_mailbox::member_mailbox(name, master, self.mailbox_node_did.as_deref());
             if let Ok(Some(record)) = member_registry_record(
                 visibility,
                 did,
                 &self.substrate_did(),
                 master,
                 far_future_not_after(),
-                None,
+                mailbox.map(|(_, route)| route),
             ) {
                 let _ = http
                     .post(format!("{}/register", self.registry_url))

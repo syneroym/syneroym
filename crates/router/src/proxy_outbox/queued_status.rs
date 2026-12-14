@@ -103,15 +103,20 @@ pub(super) fn start(conn: &Connection, key: &str, now: i64) -> Result<bool> {
     }
 }
 
-/// Records a call the probe delivered directly. The probe reads no record,
-/// so the stored mailbox value is left as it is (`unknown` until an attempt
-/// learns one). A live row is never changed, and a row that already ended is
+/// Records a call the probe delivered directly. Keeps whatever mailbox fact
+/// the probe resolved (`unknown` when no record was read, as for a local
+/// receiver). A live row is never changed, and a row that already ended is
 /// reset. Proofs are kept either way.
 ///
 /// Returns `false` when the service is at its row cap and writing a new row
 /// would need an ended one that does not exist. The call was still
 /// delivered; the caller keeps that answer.
-pub(super) fn record_direct(conn: &Connection, key: &str, now: i64) -> Result<bool> {
+pub(super) fn record_direct(
+    conn: &Connection,
+    key: &str,
+    receiver_mailbox: &ReceiverMailbox,
+    now: i64,
+) -> Result<bool> {
     let existing: Option<Option<i64>> = conn
         .query_row(
             "SELECT settled_at_ms FROM queued_status WHERE idempotency_key = ?1",
@@ -119,6 +124,7 @@ pub(super) fn record_direct(conn: &Connection, key: &str, now: i64) -> Result<bo
             |row| row.get(0),
         )
         .optional()?;
+    let mailbox = encode_mailbox(Some(receiver_mailbox));
     match existing {
         // A live row: the probe ran a second copy of a call whose queue row
         // still waits. Its own receipt settles it.
@@ -127,9 +133,10 @@ pub(super) fn record_direct(conn: &Connection, key: &str, now: i64) -> Result<bo
             conn.execute(
                 "UPDATE queued_status SET
                      state = 'delivered', reject_code = NULL, reject_signed = NULL,
-                     deposits = 0, updated_at_ms = ?2, settled_at_ms = ?2
+                     receiver_mailbox = COALESCE(?2, receiver_mailbox),
+                     deposits = 0, updated_at_ms = ?3, settled_at_ms = ?3
                  WHERE idempotency_key = ?1",
-                params![key, now],
+                params![key, mailbox, now],
             )?;
             Ok(true)
         }
@@ -139,12 +146,21 @@ pub(super) fn record_direct(conn: &Connection, key: &str, now: i64) -> Result<bo
             }
             conn.execute(
                 "INSERT INTO queued_status
-                     (idempotency_key, state, deposits, updated_at_ms, settled_at_ms)
-                 VALUES (?1, 'delivered', 0, ?2, ?2)",
-                params![key, now],
+                     (idempotency_key, state, receiver_mailbox, deposits, updated_at_ms, \
+                 settled_at_ms)
+                 VALUES (?1, 'delivered', ?2, 0, ?3, ?3)",
+                params![key, mailbox, now],
             )?;
             Ok(true)
         }
+    }
+}
+
+fn encode_mailbox(receiver_mailbox: Option<&ReceiverMailbox>) -> Option<&str> {
+    match receiver_mailbox {
+        Some(ReceiverMailbox::Mailbox(did)) => Some(did.as_str()),
+        Some(ReceiverMailbox::NoMailbox) => Some("no-mailbox"),
+        Some(ReceiverMailbox::Unknown) | None => None,
     }
 }
 
@@ -192,11 +208,7 @@ pub(crate) fn apply(
     now: i64,
 ) -> Result<()> {
     let (state, reject_code, reject_signed) = change.fields();
-    let mailbox = match receiver_mailbox {
-        Some(ReceiverMailbox::Mailbox(did)) => Some(did.as_str()),
-        Some(ReceiverMailbox::NoMailbox) => Some("no-mailbox"),
-        Some(ReceiverMailbox::Unknown) | None => None,
-    };
+    let mailbox = encode_mailbox(receiver_mailbox);
     let deposits = i64::from(raise_deposits);
     conn.execute(
         "UPDATE queued_status SET

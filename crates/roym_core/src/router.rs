@@ -71,6 +71,11 @@ pub(crate) const ROUTES: &[(&str, Service, MethodAuth)] = &[
     ("obligation.export", OBLIGATION, MethodAuth::Owner),
     ("obligation.import", OBLIGATION, MethodAuth::Owner),
     ("eep.", OBLIGATION, MethodAuth::Owner),
+    ("demand.send", OBLIGATION, MethodAuth::Owner),
+    ("demand.get", OBLIGATION, MethodAuth::Owner),
+    ("demand.list", OBLIGATION, MethodAuth::Owner),
+    ("demand.decline", OBLIGATION, MethodAuth::Owner),
+    ("evidence.verify", OBLIGATION, MethodAuth::Owner),
 ];
 
 /// Methods `web` answers itself, by prefix. They are not routed to a
@@ -324,6 +329,11 @@ mod tests {
             "eep.get",
             "eep.list",
             "eep.verify",
+            "demand.send",
+            "demand.get",
+            "demand.list",
+            "demand.decline",
+            "evidence.verify",
         ] {
             assert_eq!(route(method), Some(OBLIGATION), "{method}");
             assert_eq!(method_auth(method), Some(MethodAuth::Owner), "{method}");

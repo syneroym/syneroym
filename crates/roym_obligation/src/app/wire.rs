@@ -4,7 +4,7 @@
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     clock,
-    eep::{self, EepAcknowledgementPayload},
+    eep::{self, AcknowledgedType, EepAcknowledgementPayload},
     envelope::Response,
     method::{
         Reply,
@@ -14,8 +14,11 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    limits, records,
-    store::{self, EEPS, ReceivedAckRow, VersionRow, received_ack_key, version_key},
+    demand, limits, records,
+    store::{
+        self, DeclRecRow, DeclineRow, EEPS, ReceivedAckRow, VersionRow, decline_key,
+        decline_rec_key, received_ack_key, version_key,
+    },
 };
 use crate::app::{not_built, refused};
 
@@ -47,29 +50,49 @@ pub(crate) async fn acknowledge<H: AppHost>(host: &H, input: AcknowledgeInput) -
     Ok(WireOk {})
 }
 
-/// One acknowledgement: find the version it names first, so an honest call
+/// One acknowledgement: find the record it names first, so an honest call
 /// is never turned away by the junk counter, then verify and store it once.
 async fn accept_acknowledgement<H: AppHost>(
     host: &H,
     text: &str,
     now: u64,
 ) -> Result<(), Response> {
-    let Some((eep_id, version)) = peek_target(text) else {
-        return junk(host, now, "not-holder").await;
-    };
-    let key = version_key(&eep_id, version);
-    let Some(stored) = store::get_row::<H, VersionRow>(host, EEPS, &key)
-        .await
-        .map_err(Response::internal_error)?
-    else {
-        // Catch-up is not built yet: an unknown EEP is an error only, with
-        // no row.
-        return junk(host, now, "eep-unknown").await;
-    };
-
     let Some(payload) = peek_ack(text) else {
         return junk(host, now, "not-holder").await;
     };
+    let stored_envelope = match payload.record_type {
+        AcknowledgedType::Eep => {
+            let key = version_key(&payload.eep_id, payload.version);
+            let Some(stored) = store::get_row::<H, VersionRow>(host, EEPS, &key)
+                .await
+                .map_err(Response::internal_error)?
+            else {
+                return junk(host, now, "eep-unknown").await;
+            };
+            stored.envelope
+        }
+        AcknowledgedType::EepDecline => {
+            let Some(link) = store::get_row::<H, DeclRecRow>(
+                host,
+                EEPS,
+                &decline_rec_key(&payload.acknowledges),
+            )
+            .await
+            .map_err(Response::internal_error)?
+            else {
+                return junk(host, now, "eep-unknown").await;
+            };
+            let Some(stored) =
+                store::get_row::<H, DeclineRow>(host, EEPS, &decline_key(&link.demand_record_id))
+                    .await
+                    .map_err(Response::internal_error)?
+            else {
+                return junk(host, now, "eep-unknown").await;
+            };
+            stored.envelope
+        }
+    };
+
     let ack = records::verify_with_revocations(
         host,
         text,
@@ -78,15 +101,15 @@ async fn accept_acknowledgement<H: AppHost>(
     )
     .await;
     let Ok(ack) = ack else { return junk(host, now, "not-holder").await };
-    let Ok(stored_env) = record::Envelope::from_json(&stored.envelope) else {
-        return Err(Response::internal_error("the stored version does not parse"));
+    let Ok(stored_env) = record::Envelope::from_json(&stored_envelope) else {
+        return Err(Response::internal_error("the stored target record does not parse"));
     };
     let stored_verified = {
         let opts = record::VerifyOptions::new(now).allowing_expired();
         record::verify(&stored_env, &opts)
     };
     let Ok(stored_verified) = stored_verified else {
-        return Err(Response::internal_error("the stored version does not verify"));
+        return Err(Response::internal_error("the stored target record does not verify"));
     };
     if eep::check_ack(&ack, &stored_verified).is_err() {
         return junk(host, now, "not-holder").await;
@@ -105,18 +128,6 @@ async fn accept_acknowledgement<H: AppHost>(
     Ok(())
 }
 
-/// The version an acknowledgement names, read without verifying it, only to
-/// choose the row to look up. A forged hint costs at most one read.
-fn peek_target(text: &str) -> Option<(String, u32)> {
-    let env = record::Envelope::from_json(text).ok()?;
-    if env.record_type != record::RECORD_EEP_ACKNOWLEDGEMENT {
-        return None;
-    }
-    let eep_id = env.payload.get("eep_id")?.as_str()?.to_string();
-    let version = u32::try_from(env.payload.get("version")?.as_u64()?).ok()?;
-    Some((eep_id, version))
-}
-
 /// Reads the acknowledgement's whole payload. A record whose shape is wrong
 /// is junk, counted once.
 fn peek_ack(text: &str) -> Option<EepAcknowledgementPayload> {
@@ -129,15 +140,14 @@ fn peek_ack(text: &str) -> Option<EepAcknowledgementPayload> {
 
 /// Counts one junk call and answers `code`, or the rate limit once the
 /// node-wide counter is full.
-async fn junk<H: AppHost>(host: &H, now: u64, code: &str) -> Result<(), Response> {
+pub(crate) async fn junk<H: AppHost, T>(host: &H, now: u64, code: &str) -> Result<T, Response> {
     limits::take_junk(host, now).await?;
     Err(refused(code))
 }
 
-/// Not built yet. The method stays in the table, so an older peer learns
-/// that this node cannot answer it.
-pub(crate) async fn demand<H: AppHost>(_host: &H, _input: DemandInput) -> Reply<WireOk> {
-    Err(not_built())
+/// Receives a holder's redemption demand on the issuer's node.
+pub(crate) async fn demand<H: AppHost>(host: &H, input: DemandInput) -> Reply<WireOk> {
+    demand::issuer::receive_demand(host, input).await
 }
 
 /// Not built yet. The method stays in the table, so a peer learns it exists.

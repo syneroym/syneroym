@@ -159,6 +159,18 @@ async fn both_builds_receive_acknowledge_and_import_the_same_rows() {
     assert_eq!(wasm_receive["result"]["revocation"], "unknown");
 }
 
+fn parse_wire_refusal(resp: &Value) -> Value {
+    let msg = resp["error"]["message"].as_str().expect("error message");
+    let inner = if let Some(rest) = msg.strip_prefix("component returned error: ") {
+        serde_json::from_str::<String>(rest).expect("quoted guest error JSON")
+    } else if let Some(rest) = msg.strip_prefix("Internal error: ") {
+        rest.to_string()
+    } else {
+        panic!("unexpected wire refusal wrapper: {msg}");
+    };
+    serde_json::from_str(&inner).expect("inner JSON-RPC response")
+}
+
 #[tokio::test]
 async fn both_builds_refuse_the_same_off_node_calls() {
     let h = harness().await;
@@ -173,6 +185,36 @@ async fn both_builds_refuse_the_same_off_node_calls() {
         assert_eq!(wasm, native, "{method} must refuse identically");
         assert_eq!(wasm["error"]["code"], -32013, "{method}");
     }
+
+    let (wasm, native) = super::fixtures::wire_invoke_with(
+        &h,
+        services::OBLIGATION,
+        &env("obligation.split", json!({ "request": "r", "version": "v" })),
+        h.caller(),
+    )
+    .await;
+    assert_eq!(wasm["error"]["code"], -32603);
+    assert_eq!(native["error"]["code"], -32603);
+    let wasm_inner = parse_wire_refusal(&wasm);
+    let native_inner = parse_wire_refusal(&native);
+    assert_eq!(wasm_inner["error"]["code"], -32602);
+    assert_eq!(wasm_inner["error"]["message"], "not-built");
+    assert_eq!(wasm_inner, native_inner);
+
+    // A malformed demand is a wire refusal in both builds, with the same code.
+    let (wasm, native) = super::fixtures::wire_invoke_with(
+        &h,
+        services::OBLIGATION,
+        &env("obligation.demand", json!({ "demand": "junk", "version": "junk" })),
+        h.caller(),
+    )
+    .await;
+    assert_eq!(wasm["error"]["code"], -32603);
+    assert_eq!(native["error"]["code"], -32603);
+    let wasm_inner = parse_wire_refusal(&wasm);
+    let native_inner = parse_wire_refusal(&native);
+    assert_eq!(wasm_inner["error"]["message"], "eep-invalid");
+    assert_eq!(wasm_inner, native_inner);
 }
 
 #[tokio::test]
@@ -203,8 +245,12 @@ async fn both_builds_answer_an_empty_acknowledgement_and_refuse_an_anonymous_wir
             AuthLevel::System,
         )
         .await;
-        assert_eq!(wasm, native, "{method} must refuse identically");
-        assert_eq!(wasm["error"]["code"], -32013, "{method}");
+        assert_eq!(wasm["error"]["code"], -32603, "{method}");
+        assert_eq!(native["error"]["code"], -32603, "{method}");
+        let wasm_inner = parse_wire_refusal(&wasm);
+        let native_inner = parse_wire_refusal(&native);
+        assert_eq!(wasm_inner["error"]["code"], -32013, "{method}");
+        assert_eq!(wasm_inner, native_inner, "{method}");
     }
 }
 

@@ -11,13 +11,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use thiserror::Error;
 
+pub mod evidence;
+pub mod requests;
 pub mod resolve;
 
 use crate::{
     deal::{CommitmentKind, transition::EepOutcome},
     envelope::Response,
     money,
-    record::{self, RECORD_EEP, RECORD_EEP_ACKNOWLEDGEMENT, VerifiedRecord},
+    record::{self, RECORD_EEP, RECORD_EEP_ACKNOWLEDGEMENT, RECORD_EEP_DECLINE, VerifiedRecord},
 };
 
 pub const EEP_VERSION: u32 = 1;
@@ -213,6 +215,14 @@ pub enum EepError {
     ChainBroken,
     #[error("the acknowledgement does not name the acknowledged record's facts")]
     AckMismatch,
+    #[error("demand shape: {0}")]
+    DemandShape(String),
+    #[error("decline shape: {0}")]
+    DeclineShape(String),
+    #[error("split request shape: {0}")]
+    SplitShape(String),
+    #[error("holdings request shape: {0}")]
+    HoldingsShape(String),
 }
 
 impl EepError {
@@ -244,7 +254,11 @@ impl EepError {
             | Self::EnvelopeExpiry
             | Self::NotAnEep
             | Self::DerivedId
-            | Self::SplitParts(_) => "eep-invalid",
+            | Self::SplitParts(_)
+            | Self::DemandShape(_)
+            | Self::DeclineShape(_)
+            | Self::SplitShape(_)
+            | Self::HoldingsShape(_) => "eep-invalid",
         }
     }
 
@@ -627,7 +641,7 @@ impl AcknowledgedType {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Eep => RECORD_EEP,
-            Self::EepDecline => "eep-decline",
+            Self::EepDecline => RECORD_EEP_DECLINE,
         }
     }
 }
@@ -663,10 +677,17 @@ pub fn check_ack(env: &VerifiedRecord, acknowledged: &VerifiedRecord) -> Result<
     if payload.record_type.as_str() != acknowledged.record_type {
         return Err(EepError::AckMismatch);
     }
+    if acknowledged.issuer != payload.issuer_did {
+        return Err(EepError::AckMismatch);
+    }
     let facts: Value = acknowledged.payload.clone();
+    if payload.record_type == AcknowledgedType::Eep
+        && facts.get("issuer_did").and_then(Value::as_str) != Some(payload.issuer_did.as_str())
+    {
+        return Err(EepError::AckMismatch);
+    }
     if facts.get("eep_id").and_then(Value::as_str) != Some(payload.eep_id.as_str())
         || facts.get("version").and_then(Value::as_u64) != Some(u64::from(payload.version))
-        || facts.get("issuer_did").and_then(Value::as_str) != Some(payload.issuer_did.as_str())
         || facts.get("holder_did").and_then(Value::as_str) != Some(payload.holder_did.as_str())
     {
         return Err(EepError::AckMismatch);

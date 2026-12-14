@@ -75,7 +75,13 @@ async fn set_quote_error(commitment_input: impl FnOnce(&mut quote_ops::Commitmen
     commitment_input(&mut terms.commitments[0]);
     let err = quote_ops::set_at(
         &author.host,
-        QuoteSetInput { enquiry_record_id: enq_rec, quote_id: None, expires_in_secs: 3600, terms },
+        QuoteSetInput {
+            enquiry_record_id: Some(enq_rec),
+            demand: None,
+            quote_id: None,
+            expires_in_secs: 3600,
+            terms,
+        },
         now,
     )
     .await

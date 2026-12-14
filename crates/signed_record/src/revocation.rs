@@ -274,6 +274,32 @@ impl Countersign {
             record_id: countersign.record_id.clone(),
         })
     }
+
+    /// Builds a countersign from a third party's time (a mailbox's `stored`
+    /// receipt or a receiver's `delivered` receipt) inside a deposit proof the
+    /// caller already checked.
+    ///
+    /// `witness` is the DID that signed that time, never the record's own
+    /// master. Returns `None` when `witness_key_good` is false, failing closed
+    /// like `from_verified`. Only `obligation`'s evidence verifier calls this
+    /// after checking the record binding.
+    pub fn from_deposit(
+        names_record_id: &str,
+        witness: &str,
+        at_secs: u64,
+        proof_id: &str,
+        witness_key_good: bool,
+    ) -> Option<Self> {
+        if !witness_key_good {
+            return None;
+        }
+        Some(Self {
+            names_record_id: names_record_id.to_string(),
+            issuer: witness.to_string(),
+            at_secs,
+            record_id: proof_id.to_string(),
+        })
+    }
 }
 
 /// Applies the master's entry for `signer` to the record.

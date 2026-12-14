@@ -424,7 +424,8 @@ fn verify_imported_quotes(
         row.mine = v.issuer.as_deref() == Some(owner);
         row.issued_at_secs = v.issued_at_secs.unwrap_or(row.issued_at_secs);
         let request_record_id = match &p.answers {
-            transaction::Answers::Enquiry { record_id } => Some(record_id.clone()),
+            transaction::Answers::Enquiry { record_id }
+            | transaction::Answers::Demand { record_id } => Some(record_id.clone()),
             transaction::Answers::Want { .. } => None,
         };
         row.request_record_id = request_record_id;

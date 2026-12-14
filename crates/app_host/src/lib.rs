@@ -27,6 +27,7 @@ use types::{
         GroupInfo, HistoryPage, Message, Transcript,
     },
     data_layer::*,
+    deposit_proofs::CheckedDeposit,
     events::{EventsError, ReadResult},
     http::FrameKind,
     invocation::{CallerOrigin, DeliveryInfo},
@@ -50,6 +51,7 @@ pub trait AppHost:
     + AppVault
     + AppSigning
     + AppRevocations
+    + AppDepositProofs
     + AppQueued
     + AppInvocation
     + AppWebSocket
@@ -69,6 +71,7 @@ impl<T> AppHost for T where
         + AppVault
         + AppSigning
         + AppRevocations
+        + AppDepositProofs
         + AppQueued
         + AppInvocation
         + AppWebSocket
@@ -146,6 +149,15 @@ pub trait AppRevocations {
         &self,
         master: String,
     ) -> impl Future<Output = Result<AnchorRevocations, RevocationReadError>> + Send;
+}
+
+/// Mirrors `syneroym:signing/deposit-proofs@0.1.0`.
+pub trait AppDepositProofs {
+    fn check_deposit_proof(
+        &self,
+        proof: String,
+        interface_name: String,
+    ) -> impl Future<Output = Result<CheckedDeposit, String>> + Send;
 }
 
 /// Mirrors `syneroym:invocation/invocation@0.1.0`. One function, and the

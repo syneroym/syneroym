@@ -1,0 +1,28 @@
+{
+  "answer_by_secs": "number",
+  "conversation_address": "string",
+  "currency": "string",
+  "demand_envelope": "string",
+  "eep_id": "string",
+  "evidence": {
+    "call_failed": "boolean",
+    "delivered_receipt": "boolean",
+    "direct_delivered": "boolean",
+    "never_through": "boolean",
+    "stored_proof": "boolean"
+  },
+  "face_value_minor": "number",
+  "holder_did": "string",
+  "intent_envelope": "string",
+  "intent_id": "string",
+  "issuer_did": "string",
+  "offering_title": "string",
+  "proofs": [],
+  "record_id": "string",
+  "revocation": "string",
+  "role": "holder",
+  "send_state": "string",
+  "state": "sent",
+  "version": "number",
+  "version_envelope": "string"
+}

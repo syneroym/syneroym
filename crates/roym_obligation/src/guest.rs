@@ -5,6 +5,8 @@ use bindings::exports::syneroym_roym::obligation::api::Guest as ApiGuest;
 use syneroym_app_host::guest::{GuestHost, block_on};
 use syneroym_roym_core::dual_build;
 
+use crate::{api::WIRE_REACHABLE, app};
+
 #[allow(unsafe_code)]
 mod bindings {
     wit_bindgen::generate!({
@@ -29,6 +31,8 @@ mod bindings {
                 syneroym_wit_interfaces::signing::syneroym::signing::signing,
             "syneroym:signing/revocations@0.1.0":
                 syneroym_wit_interfaces::signing::syneroym::signing::revocations,
+            "syneroym:signing/deposit-proofs@0.1.0":
+                syneroym_wit_interfaces::signing::syneroym::signing::deposit_proofs,
             "syneroym:invocation/invocation@0.1.0":
                 syneroym_wit_interfaces::invocation::syneroym::invocation::invocation,
             "syneroym:events/events@0.1.0":
@@ -48,7 +52,7 @@ struct Obligation;
 
 impl ApiGuest for Obligation {
     fn invoke(request: String) -> Result<String, String> {
-        block_on(dual_build::handle_invoke(&GuestHost, &request, crate::app::invoke))
+        block_on(dual_build::handle_wire_invoke(&GuestHost, &request, WIRE_REACHABLE, app::invoke))
     }
 
     fn status() -> Result<String, String> {

@@ -18,6 +18,8 @@ mod conversation;
 mod data_layer;
 #[path = "dual_build_parity/delivery.rs"]
 mod delivery;
+#[path = "dual_build_parity/deposit_proofs.rs"]
+mod deposit_proofs;
 #[path = "dual_build_parity/host_services.rs"]
 mod host_services;
 #[path = "dual_build_parity/http.rs"]

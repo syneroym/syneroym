@@ -256,6 +256,10 @@ pub enum Request {
     RevokedKeys {
         master: String,
     },
+    CheckDepositProof {
+        proof: String,
+        interface_name: String,
+    },
     VerifyRecord {
         signed_json: String,
         #[serde(alias = "now_secs")]

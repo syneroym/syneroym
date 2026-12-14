@@ -45,6 +45,7 @@ use syneroym_roym_core::{
     card::{self, CARD_CONTENT_TYPE},
     conversation::{Direction, StoredState},
     deal::DealTerms,
+    eep::requests::PriceCheck,
     envelope::{Request, Response},
     method::{
         SiblingError, call_sibling,
@@ -178,6 +179,8 @@ pub(crate) struct RecordPointerRow {
     /// How the author answered the enquiry, written by the as-listed answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) formed_as: Option<FormedAs>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) price_check: Option<PriceCheck>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

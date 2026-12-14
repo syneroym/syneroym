@@ -1703,7 +1703,7 @@ roymctl --dir <DIR> --as owner roym enrol-signing --gateway-url http://localhost
 roymctl --dir <DIR> --as owner roym signing-status   # one line per service
 ```
 
-The host signing interface (`syneroym:signing`) provides `sign-record` for signing record drafts
+The host signing interface (`syneroym:signing`) provides `sign-record` for signing record drafts, `revocations` for reading a master's revoked keys, and `deposit-proofs` for checking a kept mailbox deposit proof against the receiver's signed record.
 and `fresh-salts(count)` for generating 16-byte secure random salts for selective disclosure.
 
 `roym enrol-signing` exits non-zero if any service fails, and reports the

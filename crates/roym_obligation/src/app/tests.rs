@@ -228,6 +228,10 @@ pub(crate) fn error_code(resp: &Response) -> String {
     resp.error.as_ref().map(|e| e.message.clone()).unwrap_or_default()
 }
 
+pub(crate) fn clock_now() -> u64 {
+    clock::now_secs()
+}
+
 /// The row ids a held version makes, as a set.
 pub(crate) fn held_ids(host: &TestHost) -> Vec<String> {
     stored_ids(host, HELD)
@@ -239,6 +243,6 @@ pub(crate) fn last_ack_state(host: &TestHost) -> Option<String> {
         .into_iter()
         .filter(|(id, _)| id.starts_with("ack:"))
         .filter_map(|(_, payload)| serde_json::from_slice::<AckRow>(&payload).ok())
-        .map(|row| row.state)
+        .map(|row| row.send.state)
         .next_back()
 }
