@@ -10,20 +10,21 @@ use syneroym_app_host::{
 };
 use syneroym_roym_core::{
     clock,
-    eep::{AcknowledgedType, CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS, EepAcknowledgementPayload},
+    eep::{CLAIM_HOLD_AFTER_QUOTE_EXPIRY_SECS, EepAcknowledgementPayload},
     envelope::Response,
     method::{NoParams, Reply, obligation::DriveOutput},
     paging, record, services,
 };
 
 use super::{
-    limits, records,
+    demand::decline::{self, DeclineTarget},
+    limits, records, split,
     store::{
         self, AckRow, ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, HELD, HeldRow,
         HolderDemandRow, HolderHoldingsRow, HolderSplitRow, MailboxOfRow, OPEN_CLAIMS, OUTBOX,
-        OpenClaimRow, OutRow, PendingAckRow, PendingOutboxRow, PollOutboxRow, SendState, SentRow,
-        ack_key, confirmed_key, free_key, held_key, mailbox_of_key, out_key, pending_outbox_key,
-        poll_outbox_key, sent_key,
+        OpenClaimRow, OutRow, PendingAckRow, PendingDeclineRow, PendingOutboxRow, PendingSplitRow,
+        PollOutboxRow, SendState, SentRow, ack_key, confirmed_key, free_key, held_key,
+        mailbox_of_key, out_key, pending_outbox_key, poll_outbox_key, sent_key,
     },
 };
 
@@ -49,7 +50,14 @@ pub(crate) async fn drive<H: AppHost>(host: &H, _: NoParams) -> Reply<DriveOutpu
     let held = read_held(host).await?;
     let (_queued_acks, queued_acks_more) =
         queue_pending_acks(host, now, &held.pending_acks).await?;
-    let outbox = read_outbox(host).await?;
+    let initial_outbox = read_outbox(host).await?;
+    let pending_declines_more = queue_pending_declines(host, now, &initial_outbox.declines).await?;
+    let pending_splits_more = queue_pending_splits(host, now, &initial_outbox.splits).await?;
+    let outbox = if initial_outbox.declines.is_empty() && initial_outbox.splits.is_empty() {
+        initial_outbox
+    } else {
+        read_outbox(host).await?
+    };
     let (held_sent, held_more) = send_outbox(host, now, &held.out, &held.sent).await?;
     let remaining_sent = MAX_SENT.saturating_sub(held_sent as usize);
     let (outbox_sent, outbox_more) =
@@ -83,6 +91,8 @@ pub(crate) async fn drive<H: AppHost>(host: &H, _: NoParams) -> Reply<DriveOutpu
             || split_more
             || holdings_more
             || issuer_more
+            || pending_declines_more
+            || pending_splits_more
             || lapsed_more,
     })
 }
@@ -202,6 +212,8 @@ async fn enqueue_out_row<H: AppHost>(host: &H, key: &str, out: &OutRow) -> bool 
 struct OutboxRows {
     pending: Vec<(String, PendingOutboxRow)>,
     polls: Vec<(String, PollOutboxRow)>,
+    declines: Vec<(String, PendingDeclineRow)>,
+    splits: Vec<(String, PendingSplitRow)>,
 }
 
 async fn read_outbox<H: AppHost>(host: &H) -> Reply<OutboxRows> {
@@ -214,13 +226,52 @@ async fn read_outbox<H: AppHost>(host: &H) -> Reply<OutboxRows> {
             if let Ok(row) = serde_json::from_slice::<PendingOutboxRow>(&payload) {
                 outbox.pending.push((id, row));
             }
-        } else if id.starts_with("poll:")
-            && let Ok(row) = serde_json::from_slice::<PollOutboxRow>(&payload)
+        } else if id.starts_with("poll:") {
+            if let Ok(row) = serde_json::from_slice::<PollOutboxRow>(&payload) {
+                outbox.polls.push((id, row));
+            }
+        } else if id.starts_with("pendingdecline:") {
+            if let Ok(row) = serde_json::from_slice::<PendingDeclineRow>(&payload) {
+                outbox.declines.push((id, row));
+            }
+        } else if id.starts_with("pendingsplit:")
+            && let Ok(row) = serde_json::from_slice::<PendingSplitRow>(&payload)
         {
-            outbox.polls.push((id, row));
+            outbox.splits.push((id, row));
         }
     }
     Ok(outbox)
+}
+
+async fn queue_pending_declines<H: AppHost>(
+    host: &H,
+    now: u64,
+    rows: &[(String, PendingDeclineRow)],
+) -> Reply<bool> {
+    for (key, row) in rows.iter().take(MAX_SENT) {
+        let target = DeclineTarget {
+            record_id: &row.record_id,
+            holder_did: &row.holder_did,
+            eep_id: &row.eep_id,
+            version: row.version,
+            reply_to: &row.reply_to,
+            answer_by_secs: row.answer_by_secs,
+        };
+        decline::store_and_queue(host, target, Some(row.code), None, now).await?;
+        store::delete_row(host, OUTBOX, key).await.map_err(Response::internal_error)?;
+    }
+    Ok(rows.len() > MAX_SENT)
+}
+
+async fn queue_pending_splits<H: AppHost>(
+    host: &H,
+    now: u64,
+    rows: &[(String, PendingSplitRow)],
+) -> Reply<bool> {
+    for (key, row) in rows.iter().take(MAX_SENT) {
+        split::process_pending_split(host, key, row, now).await?;
+    }
+    Ok(rows.len() > MAX_SENT)
 }
 
 /// Sends unsent issuer-side `out:` rows pointed to by `outbox` `pending:`
@@ -763,7 +814,7 @@ async fn queue_pending_acks<H: AppHost>(
     for (key, pending) in rows.iter().take(MAX_PENDING_ACKS) {
         let payload = EepAcknowledgementPayload {
             acknowledges: pending.decline_record_id.clone(),
-            record_type: AcknowledgedType::EepDecline,
+            record_type: pending.record_type,
             eep_id: pending.eep_id.clone(),
             version: pending.version,
             issuer_did: pending.issuer_did.clone(),
@@ -773,11 +824,12 @@ async fn queue_pending_acks<H: AppHost>(
         let idempotency_key =
             record::content_digest("ack_", &json!({ "acks": [pending.decline_record_id] }))
                 .map_err(|e| Response::internal_error(e.to_string()))?;
+        let versions: Vec<String> = pending.version_envelope.iter().cloned().collect();
         let request = json!({
             "method": "obligation.acknowledge",
             "params": {
                 "acknowledgements": [ack_envelope.clone()],
-                "versions": [],
+                "versions": versions,
             },
         })
         .to_string();

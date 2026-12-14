@@ -30,7 +30,8 @@ use crate::app::{
     self, claim, demand, drive, issue, receive, resolve,
     store::{
         AckRow, COUNTERS, DeclineRow, EEPS, HELD, HolderDemandRow, OUTBOX, OutRow, VersionRow,
-        decline_key, demand_key, issuer_demand_key, out_key, pending_outbox_key, version_key,
+        decline_key, demand_key, issuer_demand_key, out_key, pending_decline_key, poll_outbox_key,
+        version_key,
     },
     tests::{Person, claim_input_for, error_code, issue_input, issue_to, person, stored_ids},
 };
@@ -226,6 +227,8 @@ async fn assert_coded_decline(
     let d_id = Envelope::from_json(demand_env).unwrap().record_id().unwrap();
     let resp = invoke_wire(&alice.host, "did:key:zRelayNotBob", demand_env, ver_env).await;
     assert!(resp.error.is_none(), "{resp:?}");
+    assert!(stored_ids(&alice.host, OUTBOX).contains(&pending_decline_key(&d_id)));
+    drive::drive(&alice.host, NoParams {}).await.unwrap();
     let decl: DeclineRow = serde_json::from_slice(
         &alice
             .host
@@ -247,7 +250,7 @@ async fn assert_coded_decline(
     )
     .unwrap();
     assert_eq!(out.target, reply_to, "must queue to demand.reply_to, not caller");
-    assert!(stored_ids(&alice.host, OUTBOX).contains(&pending_outbox_key(&idemp)));
+    assert!(stored_ids(&alice.host, OUTBOX).contains(&poll_outbox_key(&idemp)));
 }
 
 #[tokio::test]

@@ -24,16 +24,18 @@ use syneroym_roym_core::{
 use super::{
     claim,
     demand::decline::DeclineTarget,
+    drive::OUTBOX_ORPHAN_TTL_SECS,
     issue, receive, records,
     store::{
         self, ClaimRow, ConfirmedRow, EEPS, HELD, HolderSplitRow, OUTBOX, OutRow, PendingOutboxRow,
-        ReqSendRow, SendState, SplitReqRow, VersionRow, claim_key, confirmed_key, holder_split_key,
-        out_key, pending_outbox_key, req_key, req_send_key, row_bytes, version_key,
+        PendingSplitRow, ReqSendRow, SendState, SplitReqRow, VersionRow, claim_key, confirmed_key,
+        holder_split_key, out_key, pending_outbox_key, pending_split_key, req_key, req_send_key,
+        row_bytes, version_key,
     },
     wire,
     wire_request::{
-        AdmitResult, AdmittedRequest, admit_request, coded_version_check,
-        live_latest_held_versions, send_coded_decline,
+        AdmitResult, admit_request, coded_version_check, live_latest_held_versions,
+        send_coded_decline,
     },
 };
 
@@ -147,7 +149,7 @@ pub(crate) async fn receive_split<H: AppHost>(host: &H, input: SplitInput) -> Re
     if let Some(code) =
         coded_version_check(host, &adm.latest, adm.payload.version, adm.reached_at).await?
     {
-        send_coded_decline(host, target, code, None, now).await?;
+        send_coded_decline(host, target, code, now).await?;
         return Ok(WireOk {});
     }
 
@@ -157,15 +159,31 @@ pub(crate) async fn receive_split<H: AppHost>(host: &H, input: SplitInput) -> Re
 
     let live_eeps = live_latest_held_versions(host, &adm.ver_payload.holder_did, now).await?.len();
     if check_split_limits(&adm.payload, &adm.ver_payload, live_eeps).is_err() {
-        send_coded_decline(host, target, DeclineCode::SplitLimit, None, now).await?;
+        send_coded_decline(host, target, DeclineCode::SplitLimit, now).await?;
         return Ok(WireOk {});
     }
 
     let (latest_round, _) =
         claim::newest_round(host, &adm.ver_payload.eep_id, adm.ver_payload.version).await?;
     let next_round = latest_round.saturating_add(1);
-    let signed = sign_split_records(host, &adm).await?;
-    store_split_and_queue(host, &adm, signed, next_round, now).await
+    queue_pending_split(
+        host,
+        &adm.req_v.record_id,
+        &adm.payload,
+        &adm.ver_payload,
+        input,
+        next_round,
+        now,
+    )
+    .await
+}
+
+struct SplitContext {
+    request_record_id: String,
+    payload: EepSplitRequestPayload,
+    ver_record_id: String,
+    ver_v: VerifiedRecord,
+    ver_payload: EepPayload,
 }
 
 struct SignedSplit {
@@ -174,24 +192,21 @@ struct SignedSplit {
     envelopes: Vec<String>,
 }
 
-async fn sign_split_records<H: AppHost>(
-    host: &H,
-    adm: &AdmittedRequest<EepSplitRequestPayload>,
-) -> Reply<SignedSplit> {
-    let total = u32::try_from(adm.payload.parts.len())
+async fn sign_split_records<H: AppHost>(host: &H, ctx: &SplitContext) -> Reply<SignedSplit> {
+    let total = u32::try_from(ctx.payload.parts.len())
         .map_err(|_| Response::internal_error("split part count overflows u32"))?;
-    let mut part_refs = Vec::with_capacity(adm.payload.parts.len());
-    let mut part_rows = Vec::with_capacity(adm.payload.parts.len());
-    let mut part_envelopes = Vec::with_capacity(adm.payload.parts.len());
+    let mut part_refs = Vec::with_capacity(ctx.payload.parts.len());
+    let mut part_rows = Vec::with_capacity(ctx.payload.parts.len());
+    let mut part_envelopes = Vec::with_capacity(ctx.payload.parts.len());
 
-    for (idx, part_req) in adm.payload.parts.iter().enumerate() {
+    for (idx, part_req) in ctx.payload.parts.iter().enumerate() {
         let part_num =
             u32::try_from(idx + 1).map_err(|_| Response::internal_error("part index overflow"))?;
         let part_id = eep::eep_id(
-            &adm.ver_payload.issuer_did,
+            &ctx.ver_payload.issuer_did,
             &Origin::SplitPart {
-                parent: &adm.ver_payload.eep_id,
-                parent_version: adm.ver_payload.version,
+                parent: &ctx.ver_payload.eep_id,
+                parent_version: ctx.ver_payload.version,
                 part: part_num,
             },
         )
@@ -201,16 +216,16 @@ async fn sign_split_records<H: AppHost>(
             version: 1,
             prior: None,
             status: EepStatus::Live,
-            issuer_did: adm.ver_payload.issuer_did.clone(),
-            holder_did: adm.ver_payload.holder_did.clone(),
-            issuer_address: adm.ver_payload.issuer_address.clone(),
-            currency: adm.ver_payload.currency.clone(),
+            issuer_did: ctx.ver_payload.issuer_did.clone(),
+            holder_did: ctx.ver_payload.holder_did.clone(),
+            issuer_address: ctx.ver_payload.issuer_address.clone(),
+            currency: ctx.ver_payload.currency.clone(),
             face_value_minor: part_req.face_value_minor,
-            expires_at_secs: adm.ver_payload.expires_at_secs,
-            transferable: adm.ver_payload.transferable,
+            expires_at_secs: ctx.ver_payload.expires_at_secs,
+            transferable: ctx.ver_payload.transferable,
             cause: Cause::SplitPart {
-                parent: adm.ver_payload.eep_id.clone(),
-                parent_version: adm.ver_payload.version,
+                parent: ctx.ver_payload.eep_id.clone(),
+                parent_version: ctx.ver_payload.version,
                 part: part_num,
                 parts: total,
             },
@@ -225,22 +240,22 @@ async fn sign_split_records<H: AppHost>(
         part_refs.push(SplitPartRef {
             eep_id: part_id,
             face_value_minor: part_req.face_value_minor,
-            holder_did: adm.ver_payload.holder_did.clone(),
+            holder_did: ctx.ver_payload.holder_did.clone(),
         });
     }
 
-    let closing_cause = Cause::Split { request: adm.req_v.record_id.clone(), parts: part_refs };
+    let closing_cause = Cause::Split { request: ctx.request_record_id.clone(), parts: part_refs };
     let closing_env = records::sign_next_version(
         host,
-        &adm.ver_payload,
-        &adm.ver_v.record_id,
+        &ctx.ver_payload,
+        &ctx.ver_record_id,
         EepStatus::Closed,
         closing_cause,
-        adm.ver_payload.expires_at_secs,
+        ctx.ver_payload.expires_at_secs,
     )
     .await?;
     let closing_verified = verify_signed(&closing_env)?;
-    eep::check_chain_step(&adm.ver_v, &closing_verified).map_err(EepError::into_response)?;
+    eep::check_chain_step(&ctx.ver_v, &closing_verified).map_err(EepError::into_response)?;
     let mut closing_row = issue::build_row(&closing_env, &closing_verified)?;
     closing_row.revocation = "good".to_string();
 
@@ -256,71 +271,140 @@ fn verify_signed(envelope: &str) -> Reply<VerifiedRecord> {
         .map_err(|e| Response::internal_error(e.to_string()))
 }
 
-async fn store_split_and_queue<H: AppHost>(
+/// Locks the EEP version atomically (`claim:` + `req:`) and queues a
+/// `PendingSplitRow` so `obligation.drive` signs the split under `System`.
+async fn queue_pending_split<H: AppHost>(
     host: &H,
-    adm: &AdmittedRequest<EepSplitRequestPayload>,
-    signed: SignedSplit,
+    req_id: &str,
+    payload: &EepSplitRequestPayload,
+    ver_payload: &EepPayload,
+    input: SplitInput,
     next_round: u32,
     now: u64,
 ) -> Reply<WireOk> {
-    let req_id = &adm.req_v.record_id;
+    let p_key = pending_split_key(req_id);
+    let pending = PendingSplitRow {
+        request_record_id: req_id.to_string(),
+        round: next_round,
+        request_envelope: input.request,
+        version_envelope: input.version,
+        created_at_secs: now,
+    };
+    store::put_row(host, OUTBOX, &p_key, &pending).await.map_err(Response::internal_error)?;
 
+    let claim_row = ClaimRow {
+        agreement: req_id.to_string(),
+        commitment_id: "split".to_string(),
+        quote_expires_at_secs: now,
+        created_at_secs: now,
+    };
+    let req_row = SplitReqRow {
+        request_record_id: req_id.to_string(),
+        eep_id: ver_payload.eep_id.clone(),
+        version: ver_payload.version,
+        parts_count: payload.parts.len(),
+        created_at_secs: now,
+    };
+    let rows = vec![
+        (
+            claim_key(&ver_payload.eep_id, ver_payload.version, next_round),
+            row_bytes(&claim_row).map_err(Response::internal_error)?,
+        ),
+        (req_key(req_id), row_bytes(&req_row).map_err(Response::internal_error)?),
+    ];
+    let clash = store::create_rows(host, EEPS, rows).await.map_err(Response::internal_error)?;
+    if clash.is_some() {
+        let _ = store::delete_row(host, OUTBOX, &p_key).await;
+        return handle_split_clash(host, req_id, payload, ver_payload, now).await;
+    }
+    Ok(WireOk {})
+}
+
+/// Signs and stores one accepted split request during `obligation.drive`,
+/// where the system session can sign with the person's delegation cert.
+pub(crate) async fn process_pending_split<H: AppHost>(
+    host: &H,
+    pending_id: &str,
+    row: &PendingSplitRow,
+    now: u64,
+) -> Reply<()> {
+    if store::get_row::<H, SplitReqRow>(host, EEPS, &req_key(&row.request_record_id))
+        .await
+        .map_err(Response::internal_error)?
+        .is_none()
+    {
+        if now >= row.created_at_secs.saturating_add(OUTBOX_ORPHAN_TTL_SECS) {
+            store::delete_row(host, OUTBOX, pending_id).await.map_err(Response::internal_error)?;
+        }
+        return Ok(());
+    }
+
+    let req_v = verify_signed(&row.request_envelope)?;
+    let ver_v = verify_signed(&row.version_envelope)?;
+    let payload: EepSplitRequestPayload = serde_json::from_value(req_v.payload.clone())
+        .map_err(|e| Response::internal_error(e.to_string()))?;
+    let ver_payload =
+        eep::parse_payload(&ver_v.payload).map_err(|e| Response::internal_error(e.to_string()))?;
+
+    if store::get_row::<H, ConfirmedRow>(
+        host,
+        EEPS,
+        &confirmed_key(&ver_payload.eep_id, ver_payload.version, row.round),
+    )
+    .await
+    .map_err(Response::internal_error)?
+    .is_some()
+    {
+        store::delete_row(host, OUTBOX, pending_id).await.map_err(Response::internal_error)?;
+        return Ok(());
+    }
+
+    let ctx = SplitContext {
+        request_record_id: row.request_record_id.clone(),
+        payload,
+        ver_record_id: ver_v.record_id.clone(),
+        ver_v,
+        ver_payload,
+    };
+    let signed = sign_split_records(host, &ctx).await?;
     let chunks: Vec<Vec<String>> =
         signed.envelopes.chunks(wire::MAX_RECORDS).map(<[String]>::to_vec).collect();
     let mut pending_keys = Vec::with_capacity(chunks.len());
     for idx in 0..chunks.len() {
         let chunk_num = idx + 1;
-        let idemp = format!("{req_id}:{chunk_num}");
+        let idemp = format!("{}:{chunk_num}", row.request_record_id);
         let p_key = pending_outbox_key(&idemp);
         let pending = PendingOutboxRow {
             collection: EEPS.to_string(),
-            answer_row_id: req_send_key(req_id, chunk_num),
+            answer_row_id: req_send_key(&row.request_record_id, chunk_num),
             created_at_secs: now,
         };
         store::put_row(host, OUTBOX, &p_key, &pending).await.map_err(Response::internal_error)?;
         pending_keys.push(p_key);
     }
 
-    let rows = build_split_rows(adm, &signed, next_round, chunks, now)?;
+    let rows = build_split_rows(&ctx, row.round, &signed, chunks, now)?;
     let clash = store::create_rows(host, EEPS, rows).await.map_err(Response::internal_error)?;
     if clash.is_some() {
         for p_key in &pending_keys {
             let _ = store::delete_row(host, OUTBOX, p_key).await;
         }
-        return handle_split_clash(host, adm, now).await;
     }
-    Ok(WireOk {})
+    store::delete_row(host, OUTBOX, pending_id).await.map_err(Response::internal_error)
 }
 
 fn build_split_rows(
-    adm: &AdmittedRequest<EepSplitRequestPayload>,
+    ctx: &SplitContext,
+    round: u32,
     signed: &SignedSplit,
-    next_round: u32,
     chunks: Vec<Vec<String>>,
     now: u64,
 ) -> Reply<Vec<(String, Vec<u8>)>> {
-    let req_id = &adm.req_v.record_id;
-    let claim_row = ClaimRow {
-        agreement: req_id.clone(),
-        commitment_id: "split".to_string(),
-        quote_expires_at_secs: now,
-        created_at_secs: now,
-    };
-    let req_row = SplitReqRow {
-        request_record_id: req_id.clone(),
-        eep_id: adm.ver_payload.eep_id.clone(),
-        version: adm.ver_payload.version,
-        parts_count: signed.part_rows.len(),
-        created_at_secs: now,
-    };
+    let req_id = &ctx.request_record_id;
     let mut rows: Vec<(String, Vec<u8>)> =
-        Vec::with_capacity(5 + signed.part_rows.len() + chunks.len() * 2);
+        Vec::with_capacity(2 + signed.part_rows.len() + chunks.len() * 2);
     rows.push((
-        claim_key(&adm.ver_payload.eep_id, adm.ver_payload.version, next_round),
-        row_bytes(&claim_row).map_err(Response::internal_error)?,
-    ));
-    rows.push((
-        confirmed_key(&adm.ver_payload.eep_id, adm.ver_payload.version, next_round),
+        confirmed_key(&ctx.ver_payload.eep_id, ctx.ver_payload.version, round),
         row_bytes(&ConfirmedRow { at_secs: now }).map_err(Response::internal_error)?,
     ));
     rows.push((
@@ -333,12 +417,11 @@ fn build_split_rows(
             row_bytes(part_row).map_err(Response::internal_error)?,
         ));
     }
-    rows.push((req_key(req_id), row_bytes(&req_row).map_err(Response::internal_error)?));
     for (idx, chunk_envelopes) in chunks.into_iter().enumerate() {
         let chunk_num = idx + 1;
         let idemp = format!("{req_id}:{chunk_num}");
         let send_row = ReqSendRow {
-            request_record_id: req_id.clone(),
+            request_record_id: req_id.to_string(),
             chunk: chunk_num,
             send: SendState {
                 idempotency_key: idemp.clone(),
@@ -358,7 +441,7 @@ fn build_split_rows(
         })
         .to_string();
         let out_row = OutRow {
-            target: adm.payload.reply_to.clone(),
+            target: ctx.payload.reply_to.clone(),
             method: "obligation.deliver".to_string(),
             request: deliver_req,
             retry_until_secs: now.saturating_add(SPLIT_RETRY_SECS),
@@ -375,10 +458,12 @@ fn build_split_rows(
 
 async fn handle_split_clash<H: AppHost>(
     host: &H,
-    adm: &AdmittedRequest<EepSplitRequestPayload>,
+    req_id: &str,
+    payload: &EepSplitRequestPayload,
+    ver_payload: &EepPayload,
     now: u64,
 ) -> Reply<WireOk> {
-    if store::get_row::<H, SplitReqRow>(host, EEPS, &req_key(&adm.req_v.record_id))
+    if store::get_row::<H, SplitReqRow>(host, EEPS, &req_key(req_id))
         .await
         .map_err(Response::internal_error)?
         .is_some()
@@ -388,7 +473,7 @@ async fn handle_split_clash<H: AppHost>(
     let next_ver_exists = store::get_row::<H, VersionRow>(
         host,
         EEPS,
-        &version_key(&adm.ver_payload.eep_id, adm.ver_payload.version + 1),
+        &version_key(&ver_payload.eep_id, ver_payload.version + 1),
     )
     .await
     .map_err(Response::internal_error)?
@@ -396,14 +481,14 @@ async fn handle_split_clash<H: AppHost>(
     let code =
         if next_ver_exists { DeclineCode::VersionSuperseded } else { DeclineCode::EepClaimed };
     let target = DeclineTarget {
-        record_id: &adm.req_v.record_id,
-        holder_did: &adm.req_v.issuer,
-        eep_id: &adm.payload.eep_id,
-        version: adm.payload.version,
-        reply_to: &adm.payload.reply_to,
-        answer_by_secs: adm.ver_payload.expires_at_secs,
+        record_id: req_id,
+        holder_did: &ver_payload.holder_did,
+        eep_id: &payload.eep_id,
+        version: payload.version,
+        reply_to: &payload.reply_to,
+        answer_by_secs: ver_payload.expires_at_secs,
     };
-    send_coded_decline(host, target, code, None, now).await?;
+    send_coded_decline(host, target, code, now).await?;
     Ok(WireOk {})
 }
 

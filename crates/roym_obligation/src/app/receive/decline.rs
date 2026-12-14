@@ -1,6 +1,9 @@
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
-    eep::requests::{EepDeclinePayload, check_decline},
+    eep::{
+        AcknowledgedType,
+        requests::{EepDeclinePayload, check_decline},
+    },
     signing,
 };
 
@@ -74,11 +77,13 @@ pub(super) async fn accept<H: AppHost>(
     if !ack_exists {
         let pending = PendingAckRow {
             decline_record_id: verified.record_id.clone(),
+            record_type: AcknowledgedType::EepDecline,
             eep_id: payload.eep_id.clone(),
             version: payload.version,
             issuer_did,
             holder_did: payload.holder_did.clone(),
             issuer_address: held.issuer_address.clone(),
+            version_envelope: None,
         };
         let key = pending_ack_key(&verified.record_id);
         let bytes = store::row_bytes(&pending).map_err(DeliveryDrop::Internal)?;

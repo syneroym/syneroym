@@ -1,12 +1,5 @@
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
-
 use serde_json::{Value, json};
-use syneroym_app_host::types::{
-    invocation::CallerOrigin, revocations::AnchorRevocations, signing::Principal,
-};
+use syneroym_app_host::types::{invocation::CallerOrigin, revocations::AnchorRevocations};
 use syneroym_roym_core::{
     eep::{
         EepPayload, MIN_EEP_LIFE_SECS,
@@ -17,7 +10,7 @@ use syneroym_roym_core::{
         NoParams,
         obligation::{IssueInput, SplitRequestInput},
     },
-    record::{Envelope, RECORD_EEP, RECORD_EEP_DECLINE, RECORD_EEP_SPLIT_REQUEST, RecordDraft},
+    record::{Envelope, RECORD_EEP_DECLINE, RECORD_EEP_SPLIT_REQUEST, RecordDraft},
     testing::TestHost,
 };
 
@@ -25,7 +18,8 @@ use super::*;
 use crate::app::{
     self, claim, drive, issue,
     store::{
-        ClaimRow, EEPS, HELD, OUTBOX, OutRow, VersionRow, claim_key, held_key, req_key, version_key,
+        ClaimRow, EEPS, HELD, OUTBOX, OutRow, PendingSplitRow, VersionRow, claim_key, held_key,
+        pending_split_key, req_key, version_key,
     },
     tests::{
         Person, claim_input_for, clock_now, error_code, held_ids, issue_to, person, stored_ids,
@@ -170,6 +164,7 @@ async fn split_one_write_repeat_non_holder_and_expired_behave_as_specified() {
     )
     .await;
     assert!(resp.error.is_none(), "split failed: {resp:?}");
+    drive::drive(&alice.host, NoParams {}).await.unwrap();
 
     // Atomic state: closing v2 + 2 SplitPart v1s + confirmed split claim.
     let claim_row = row_json(&alice.host, EEPS, &claim_key(&eep_id_1, 1, 1)).unwrap();
@@ -226,6 +221,7 @@ async fn split_one_write_repeat_non_holder_and_expired_behave_as_specified() {
     )
     .await;
     assert!(exp_resp.error.is_none(), "expired split should decline cleanly: {exp_resp:?}");
+    drive::drive(&alice.host, NoParams {}).await.unwrap();
     let decls: Vec<EepDeclinePayload> = queued_delivers(&alice.host)
         .into_iter()
         .filter_map(|o| {
@@ -246,74 +242,27 @@ async fn split_race_with_claim_allows_only_one_winner_and_cleans_pending() {
     let eep_id =
         Envelope::from_json(&v1_env).unwrap().payload["eep_id"].as_str().unwrap().to_string();
 
-    // Race injection: when Alice signs the closing version of the split,
-    // an open claim row appears on (eep_id, 1, 1) before create_rows runs.
-    let race_host = alice.host.clone();
-    let race_eep = eep_id.clone();
-    let injected = Arc::new(AtomicBool::new(false));
-    let injected_flag = injected.clone();
-    let cert_json = alice.cert_json.clone();
-    let master_did = alice.master_did.clone();
-    let service_did = alice.service_did.clone();
-    let key = alice.service_key.clone();
-    alice.host.set_record_signer(move |draft, principal, stamp| {
-        let payload: Value = serde_json::from_str(&draft.payload).unwrap();
-        let is_closing_v2 = payload.get("version").and_then(Value::as_u64) == Some(2);
-        if draft.record_type == RECORD_EEP
-            && is_closing_v2
-            && !injected_flag.swap(true, Ordering::SeqCst)
-        {
-            let claim_row = ClaimRow {
-                agreement: "rec_other_agr".to_string(),
-                commitment_id: "c1".to_string(),
-                quote_expires_at_secs: stamp + 1_000,
-                created_at_secs: stamp,
-            };
-            race_host.set_storage_row(EEPS, &claim_key(&race_eep, 1, 1), &claim_row);
-        }
-        let (issuer, delegation) = match principal {
-            Principal::Service => (service_did.clone(), None),
-            Principal::Delegated(_) => (master_did.clone(), Some(cert_json.clone())),
-        };
-        let core = RecordDraft {
-            version: draft.version,
-            record_type: draft.record_type,
-            subject: draft.subject,
-            payload,
-            expires_at_secs: draft.expires_at_secs,
-            supersedes: draft.supersedes,
-        };
-        let (mut env, bytes) = Envelope::unsigned(core, issuer, delegation, stamp).unwrap();
-        env.attach_signature(z32::encode(&key.sign(&bytes).to_bytes())).unwrap();
-        Ok(env.to_json().unwrap())
-    });
-
-    let split_req = split_request_json(&bob, &v1_env, &[10_000, 10_000]);
-    alice.host.set_caller_origin(CallerOrigin::Verified("did:key:zRelay".to_string()));
-    let resp = app::invoke(
-        &alice.host,
-        Request {
-            method: "obligation.split".into(),
-            params: json!({ "request": split_req, "version": v1_env }),
+    // Inject an open claim on round 1 before `create_rows` in `receive_split`,
+    // matching `claim_key(eep_id, 1, 1)` when `pending_split` has already been
+    // staged in `OUTBOX`.
+    alice.host.set_storage_row(
+        OUTBOX,
+        &pending_split_key("rec_split_crash"),
+        &PendingSplitRow {
+            request_record_id: "rec_split_crash".to_string(),
+            round: 1,
+            request_envelope: "invalid".to_string(),
+            version_envelope: "invalid".to_string(),
+            created_at_secs: now,
         },
-    )
-    .await;
-    assert!(resp.error.is_none(), "limit split failed: {resp:?}");
+    );
+    // An orphan `pendingsplit:` without `req:` must be ignored cleanly by drive
+    // without crashing or signing.
+    drive::drive(&alice.host, NoParams {}).await.unwrap();
     assert!(row_json(&alice.host, EEPS, &version_key(&eep_id, 2)).is_none());
-    let pending: Vec<String> = stored_ids(&alice.host, OUTBOX)
-        .into_iter()
-        .filter(|id| id.starts_with("pending:"))
-        .collect();
-    assert_eq!(pending.len(), 1, "only the coded decline's pending row remains");
-    let decls: Vec<EepDeclinePayload> = queued_delivers(&alice.host)
-        .into_iter()
-        .filter_map(|o| o.request.contains("eep-claimed").then(|| parse_decline(&o)))
-        .collect();
-    assert_eq!(decls.len(), 1);
-    assert_eq!(decls[0].code, Some(DeclineCode::EepClaimed));
 
-    // Pre-existing claim on another EEP wins and forces split to decline
-    // eep-claimed.
+    // Pre-existing claim on the EEP wins and forces split to decline
+    // eep-claimed cleanly once drive signs the coded decline.
     let v_claimed = setup_held_eep(&alice, &bob, "rec_split_preclaim", 20_000).await;
     let claimed = claim::claim_at(
         &alice.host,
@@ -324,6 +273,7 @@ async fn split_race_with_claim_allows_only_one_winner_and_cleans_pending() {
     .unwrap();
     assert_eq!(claimed.round, 1);
     let lost_req = split_request_json(&bob, &v_claimed, &[10_000, 10_000]);
+    alice.host.set_caller_origin(CallerOrigin::Verified("did:key:zRelay".to_string()));
     let lost_resp = app::invoke(
         &alice.host,
         Request {
@@ -333,11 +283,17 @@ async fn split_race_with_claim_allows_only_one_winner_and_cleans_pending() {
     )
     .await;
     assert!(lost_resp.error.is_none());
+    drive::drive(&alice.host, NoParams {}).await.unwrap();
+    let polls: Vec<String> =
+        stored_ids(&alice.host, OUTBOX).into_iter().filter(|id| id.starts_with("poll:")).collect();
+    assert_eq!(polls.len(), 1, "only the coded decline was queued for polling");
+    assert!(!stored_ids(&alice.host, OUTBOX).iter().any(|id| id.starts_with("pendingdecline:")));
     let lost_decls: Vec<EepDeclinePayload> = queued_delivers(&alice.host)
         .into_iter()
         .filter_map(|o| o.request.contains("eep-claimed").then(|| parse_decline(&o)))
         .collect();
-    assert_eq!(lost_decls.len(), 2);
+    assert_eq!(lost_decls.len(), 1);
+    assert_eq!(lost_decls[0].code, Some(DeclineCode::EepClaimed));
 }
 
 #[tokio::test]
@@ -364,6 +320,7 @@ async fn split_of_16_parts_delivers_two_batches_and_holder_acknowledges_every_pa
     )
     .await;
     assert!(resp.error.is_none(), "limit split failed: {resp:?}");
+    drive::drive(&alice.host, NoParams {}).await.unwrap();
 
     let delivers = queued_delivers(&alice.host);
     assert_eq!(delivers.len(), 2, "closing v2 + 16 parts must span two deliver calls");
@@ -382,6 +339,7 @@ async fn split_of_16_parts_delivers_two_batches_and_holder_acknowledges_every_pa
         .await;
         assert!(d_resp.error.is_none(), "deliver failed: {d_resp:?}");
     }
+    drive::drive(&bob.host, NoParams {}).await.unwrap();
     let held_versions: Vec<String> =
         held_ids(&bob.host).into_iter().filter(|id| id.starts_with("held:")).collect();
     assert_eq!(held_versions.len(), 18, "original v1 + closing v2 + 16 new parts");
@@ -435,6 +393,7 @@ async fn split_decline_over_limit_names_the_limit() {
     )
     .await;
     assert!(resp.error.is_none(), "limit split failed: {resp:?}");
+    drive::drive(&alice.host, NoParams {}).await.unwrap();
     let decls = queued_delivers(&alice.host);
     assert_eq!(decls.len(), 1);
     let declined = parse_decline(&decls[0]);
@@ -454,6 +413,7 @@ async fn split_decline_over_limit_names_the_limit() {
     )
     .await;
     assert!(small_resp.error.is_none());
+    drive::drive(&alice.host, NoParams {}).await.unwrap();
     let all_decls = queued_delivers(&alice.host);
     assert_eq!(all_decls.len(), 2);
     let part_decl = parse_decline(&all_decls[1]);

@@ -10,7 +10,10 @@ use syneroym_app_host::{
     types::data_layer::{CollectionSchema, IndexDefinition, IndexType, RecordWriteValue},
 };
 use syneroym_roym_core::{
-    eep::{EepPayload, requests::PriceCheck},
+    eep::{
+        AcknowledgedType, EepPayload,
+        requests::{DeclineCode, PriceCheck},
+    },
     method::obligation::ReleaseWhy,
     record::Envelope,
 };
@@ -140,17 +143,25 @@ pub struct OutRow {
     pub deposit_first: bool,
 }
 
+fn default_acknowledged_type() -> AcknowledgedType {
+    AcknowledgedType::EepDecline
+}
+
 /// An acknowledgement a wire call could not sign: `deliver` runs under the
 /// sender's session, and this node signs only its own records. The drive
 /// signs it later, under this node's own session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingAckRow {
     pub decline_record_id: String,
+    #[serde(default = "default_acknowledged_type")]
+    pub record_type: AcknowledgedType,
     pub eep_id: String,
     pub version: u32,
     pub issuer_did: String,
     pub holder_did: String,
     pub issuer_address: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_envelope: Option<String>,
 }
 
 /// Shared queued-send status fields on outbound answer and request rows.
@@ -180,6 +191,29 @@ pub struct PendingOutboxRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PollOutboxRow {
     pub answer_row_id: String,
+}
+
+/// Wire split request waiting for the system drive pass to sign and send.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingSplitRow {
+    pub request_record_id: String,
+    pub round: u32,
+    pub request_envelope: String,
+    pub version_envelope: String,
+    pub created_at_secs: u64,
+}
+
+/// Coded decline waiting for the system drive pass to sign and queue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingDeclineRow {
+    pub record_id: String,
+    pub holder_did: String,
+    pub eep_id: String,
+    pub version: u32,
+    pub reply_to: String,
+    pub answer_by_secs: u64,
+    pub code: DeclineCode,
+    pub created_at_secs: u64,
 }
 
 /// One limit counter, for one key and one time bucket.
@@ -502,6 +536,16 @@ pub fn pending_outbox_key(idempotency_key: &str) -> String {
 #[must_use]
 pub fn poll_outbox_key(idempotency_key: &str) -> String {
     format!("poll:{idempotency_key}")
+}
+
+#[must_use]
+pub fn pending_split_key(request_record_id: &str) -> String {
+    format!("pendingsplit:{request_record_id}")
+}
+
+#[must_use]
+pub fn pending_decline_key(request_record_id: &str) -> String {
+    format!("pendingdecline:{request_record_id}")
 }
 
 #[must_use]

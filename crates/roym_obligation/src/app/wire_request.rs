@@ -7,7 +7,6 @@ use serde_json::{Value, json};
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     admit,
-    deal::LocalText,
     eep::{
         self, EepPayload,
         requests::{
@@ -27,10 +26,11 @@ use syneroym_roym_core::{
 use super::{
     catch_up::{self, CatchUp},
     claim,
-    demand::decline::{self, DeclineTarget},
+    demand::decline::DeclineTarget,
     limits, records,
     store::{
-        self, DeclineRow, EEPS, VersionRow, decline_key, issuer_demand_key, req_key, version_key,
+        self, DeclineRow, EEPS, OUTBOX, PendingDeclineRow, VersionRow, decline_key,
+        issuer_demand_key, pending_decline_key, req_key, version_key,
     },
     wire,
 };
@@ -111,7 +111,6 @@ impl RequestSpec for EepSplitRequestPayload {
 pub(crate) struct AdmittedRequest<P> {
     pub req_v: record::VerifiedRecord,
     pub payload: P,
-    pub ver_v: record::VerifiedRecord,
     pub ver_payload: EepPayload,
     pub latest: VersionRow,
     pub reached_at: u64,
@@ -126,7 +125,6 @@ pub(crate) enum AdmitResult<P> {
 struct PureVerified<P> {
     req_v: record::VerifiedRecord,
     payload: P,
-    ver_v: record::VerifiedRecord,
     ver_payload: EepPayload,
 }
 
@@ -170,7 +168,7 @@ fn verify_pure<S: RequestSpec>(
     if req_v.issuer != ver_payload.holder_did {
         return Err("not-holder");
     }
-    Ok(PureVerified { req_v, payload, ver_v, ver_payload })
+    Ok(PureVerified { req_v, payload, ver_payload })
 }
 
 pub(crate) async fn load_versions<H: AppHost>(host: &H, eep_id: &str) -> Reply<Vec<VersionRow>> {
@@ -238,6 +236,14 @@ pub(crate) async fn admit_request<H: AppHost, S: RequestSpec>(
             .await
             .map_err(Response::internal_error)?
             .is_some()
+        || store::get_row::<H, PendingDeclineRow>(
+            host,
+            OUTBOX,
+            &pending_decline_key(&req_record_id),
+        )
+        .await
+        .map_err(Response::internal_error)?
+        .is_some()
     {
         return Ok(AdmitResult::Repeat);
     }
@@ -278,7 +284,6 @@ pub(crate) async fn admit_request<H: AppHost, S: RequestSpec>(
     Ok(AdmitResult::Admitted(Box::new(AdmittedRequest {
         req_v: pure.req_v,
         payload: pure.payload,
-        ver_v: pure.ver_v,
         ver_payload: pure.ver_payload,
         latest,
         reached_at,
@@ -313,17 +318,40 @@ pub(crate) async fn coded_version_check<H: AppHost>(
     Ok(None)
 }
 
-/// Enforces the per-day decline cap, then signs and queues a coded
-/// `eep-decline`.
+/// Enforces the per-day decline cap and queues a coded `eep-decline` for the
+/// system drive pass to sign.
 pub(crate) async fn send_coded_decline<H: AppHost>(
     host: &H,
     target: DeclineTarget<'_>,
     code: DeclineCode,
-    reason: Option<LocalText>,
     now: u64,
 ) -> Reply<()> {
+    store::ensure_eeps(host).await.map_err(Response::internal_error)?;
+    store::ensure_outbox(host).await.map_err(Response::internal_error)?;
+    let pend_key = pending_decline_key(target.record_id);
+    if store::get_row::<H, DeclineRow>(host, EEPS, &decline_key(target.record_id))
+        .await
+        .map_err(Response::internal_error)?
+        .is_some()
+        || store::get_row::<H, PendingDeclineRow>(host, OUTBOX, &pend_key)
+            .await
+            .map_err(Response::internal_error)?
+            .is_some()
+    {
+        return Ok(());
+    }
     limits::take_decline_day(host, target.eep_id, target.version, now).await?;
-    decline::store_and_queue(host, target, Some(code), reason, now).await
+    let pending = PendingDeclineRow {
+        record_id: target.record_id.to_string(),
+        holder_did: target.holder_did.to_string(),
+        eep_id: target.eep_id.to_string(),
+        version: target.version,
+        reply_to: target.reply_to.to_string(),
+        answer_by_secs: target.answer_by_secs,
+        code,
+        created_at_secs: now,
+    };
+    store::put_row(host, OUTBOX, &pend_key, &pending).await.map_err(Response::internal_error)
 }
 
 /// Returns the issuer's latest live version for every EEP currently held by

@@ -19,8 +19,9 @@ use super::{
     fork::{self, ForkDetails},
     limits, records,
     store::{
-        self, AckRow, HELD, HeldRow, HolderHoldingsRow, HolderSplitRow, OutRow, SendState, ack_key,
-        held_key, holder_holdings_key, holder_split_key, out_key,
+        self, AckRow, HELD, HeldRow, HolderHoldingsRow, HolderSplitRow, OutRow, PendingAckRow,
+        SendState, ack_key, held_key, holder_holdings_key, holder_split_key, out_key,
+        pending_ack_key,
     },
     wire,
 };
@@ -377,10 +378,61 @@ async fn deliver_store<H: AppHost>(
     text: &str,
     now: u64,
 ) -> Result<(), DeliveryDrop> {
-    store_held_and_ack(host, verified, payload, text, now)
-        .await
-        .map(|_| ())
-        .map_err(|resp| DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default()))
+    let key = held_key(&payload.eep_id, payload.version);
+    if let Some(row) =
+        store::get_row::<H, HeldRow>(host, HELD, &key).await.map_err(DeliveryDrop::Internal)?
+    {
+        return handle_existing_held(host, &row, verified, payload, text, now)
+            .await
+            .map(|_| ())
+            .map_err(|resp| {
+                DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default())
+            });
+    }
+    let verdict = records::revocation_word(verified.revocation_status);
+    let held = HeldRow {
+        envelope: text.to_string(),
+        eep_id: payload.eep_id.clone(),
+        version: payload.version,
+        issuer_did: payload.issuer_did.clone(),
+        issuer_address: payload.issuer_address.clone(),
+        status: payload.status.as_str().to_string(),
+        expires_at_secs: payload.expires_at_secs,
+        revocation: verdict,
+    };
+    let pending = PendingAckRow {
+        decline_record_id: verified.record_id.clone(),
+        record_type: AcknowledgedType::Eep,
+        eep_id: payload.eep_id.clone(),
+        version: payload.version,
+        issuer_did: payload.issuer_did.clone(),
+        holder_did: payload.holder_did.clone(),
+        issuer_address: payload.issuer_address.clone(),
+        version_envelope: Some(text.to_string()),
+    };
+    let rows = vec![
+        (key.clone(), store::row_bytes(&held).map_err(DeliveryDrop::Internal)?),
+        (
+            pending_ack_key(&verified.record_id),
+            store::row_bytes(&pending).map_err(DeliveryDrop::Internal)?,
+        ),
+    ];
+    let clash = store::create_rows(host, HELD, rows).await.map_err(DeliveryDrop::Internal)?;
+    if clash.is_some() {
+        let row = store::get_row::<H, HeldRow>(host, HELD, &key)
+            .await
+            .map_err(DeliveryDrop::Internal)?
+            .ok_or_else(|| {
+                DeliveryDrop::Internal("the winning held row disappeared".to_string())
+            })?;
+        return handle_existing_held(host, &row, verified, payload, text, now)
+            .await
+            .map(|_| ())
+            .map_err(|resp| {
+                DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default())
+            });
+    }
+    Ok(())
 }
 
 async fn accept_v1_delivery<H: AppHost>(

@@ -198,6 +198,11 @@ async fn both_builds_send_and_handle_the_same_demand() {
     assert_eq!(wasm_handled, native_handled, "demand: {wasm_handled} / {native_handled}");
     assert_eq!(wasm_handled["result"], json!({}));
 
+    let (wasm_drive, native_drive) =
+        h.local_invoke(services::OBLIGATION, &env("obligation.drive", json!({}))).await;
+    assert_eq!(wasm_drive, native_drive, "drive: {wasm_drive} / {native_drive}");
+    assert!(wasm_drive["result"].is_object(), "drive failed: {wasm_drive}");
+
     let (wasm_export, native_export) = both_rpc(&h, "obligation.export", json!({})).await;
     let wasm_decline = row_with_prefix(&wasm_export["result"]["sections"]["eeps"], "decline:");
     let native_decline = row_with_prefix(&native_export["result"]["sections"]["eeps"], "decline:");
