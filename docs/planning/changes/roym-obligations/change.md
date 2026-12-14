@@ -1602,7 +1602,7 @@ Different from the plan (E4b), part 2:
 - **A split clash with another completed round leaves the request unanswered.** The plan declines `eep-claimed` or `version-superseded`. The clash needs another request to complete the same round between the claim and the drive, and the losing request is then not open in any other way. [deferred-backlog.md](../../deferred-backlog.md) has a row.
 - **The drive writes a split in two steps.** The plan asked for one `create` of the claim round, versions, `req:`, send rows and `out:` rows. A crash between the claim and the drive leaves a claim round with no split; the drive finishes it on the next run, and a later request takes the next round.
 - **No demo story covers part 2.** The split and holdings buttons are Hub unit tests. A demo story shows one working path, and a split needs a drive pass and a delivery round that story 81 does not show.
-- **Sizes, part 2.** `obligation` grew from 1,619,659 to 1,856,934 bytes (+237,275, +14.6%), inside the +15% per-slice limit (242,948 bytes) with little room left; `transaction` +290 bytes and `web` +88. The Hub main script grew by 207 bytes gzip, the Hindi catalog by 258, and the wallet chunk by 842. The sizes are in [status.md](../../milestones/M08E-eeps/status.md).
+- **Sizes, part 2.** `obligation` grew from 1,619,659 to 1,857,026 bytes (+237,367, +14.7%), inside the +15% per-slice limit (242,948 bytes) with little room left; `transaction` +290 bytes and `web` +88. The Hub main script grew by 207 bytes gzip, the Hindi catalog by 258, and the wallet chunk by 842. The sizes are in [status.md](../../milestones/M08E-eeps/status.md).
 
 ## Close-out
 
