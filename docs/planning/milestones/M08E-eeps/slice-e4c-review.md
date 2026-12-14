@@ -1,0 +1,191 @@
+# M08E slice E4c — review
+
+*Reader: the developer who fixes the E4c plan and carries out E4c, and the project owner. This file holds the review findings for slice E4c (Limits, totals, event log and statement). Plan review findings are P1, P2, …. Code review findings are R1, R2, …. Ids are never renumbered. Every item has a status: `Open`, `Fixed (<sha>)`, `Rejected: <reason>` or `Deferred: <backlog link>`.*
+
+## Plan review round 1 — Claude Sonnet 5.5 (Claude Code), 2026-12-14
+
+Plan reviewed: [slice-e4c-implementation-plan.md](slice-e4c-implementation-plan.md) (written by Claude Opus 5.5), on branch `feat/m08e-e4c-limits-statement` at `3f16ade9`. The plan's base is `main` at `c4234d0e` (the merge of E4b part 2, [PR #433](https://github.com/syneroym/syneroym/pull/433)). `origin/main` is still `c4234d0e`, and the branch only adds the plan and one status row on top of it. `git pull` could not run as such: the branch has no upstream, and the first try was also blocked by the sandbox; the retry only said "no tracking information". The code on this checkout is the code the plan was written against.
+Checkout: the main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktree.
+This is round 1, so there are no earlier items to re-check.
+
+**Change docs.** The prompt lists `roym-obligations`, `roym-value-exchange` and `roym-agreements`. [task.md](task.md), E4c, names the same three, with `roym-agreements` for AG-30. Nothing is missing. The split in the plan is right: OB-26, OB-27, OB-34, OB-35 and OB-66 and every design change belong to the obligations doc; VX-19, VX-45 and VX-46 only get Test cells; AG-30 and the `EepPosition`/`events` shape belong to the agreements doc. One gap in the doc split is in P10.
+
+**Summary:** 0 blocker, 4 major, 9 minor (P1 to P13). **13 open.**
+
+### What was checked and found correct
+
+- **File and line links.** I checked about 45 links against the code on this base. They are right, with two exceptions (see P2 and P11): `drive.rs:337-340`, `:443-446`, `:209-215`, `:472-478`, `:626`; `resolve.rs:91`; `eventlog_ops.rs:24-28`, `:138`, `:144-180`; `statement_ops.rs:41`, `:65`; `testing.rs:564`; `roym.toml:85`; `issuer.rs:96`, `:339`; `decline.rs:164`; `store.rs:280`, `:628-639`; `views.rs:140`, `:358`; `outbox.rs:35`; `app.rs:21`; `backup.rs:53-58`, `:109-121`, `:163`; `money.rs:40`; `obligation.rs:610-618`; `sqlite.rs:25`; `filter.rs:280-281`; `transaction/app.rs:424`; `wallet.ts:193-223`; `statement.ts:272-283`; `form.ts:733`; `contract.rs:69-101`; `router.rs:24-77`, `:305`; `helpers.rs:799`, `:1061`; `parity/statement.rs:309`; `shapes_transaction.rs:474`; `statement/tests.rs:477`; `roym-deal.spec.ts:520`. The living-doc lines (`system-architecture.md:1164`, `:1167`, `roym-integrated-experience-spec.md:826`, `developer-guide.md:2843`) and the backlog lines (:350, :353, :355, :356) match.
+- **Method count.** `obligation`'s table has 31 methods today (`api.rs`), so 31 + 7 = 38. `WIRE_REACHABLE` keeps its five rows. A new `obligation.statement-part` is not matched by any prefix row: `("obligation.outstanding", …)` is an exact-name prefix and does not match it. `contract.rs` and the router test need the edits the plan lists.
+- **Security of the new methods.** `limit.*`, `eeplog.*`, `obligation.outstanding` and `obligation.statement-part` are not in `WIRE_REACHABLE`, so `admit::require_internal` keeps them local. `statement-part` signs nothing and its only caller is a sibling. The Hub routes are `Owner`. `eeplog.list` returns counterparty DIDs and face values, so `Owner` is right. `limit.set` is owner-only.
+- **A replay of a deleted demand does not open a hole (Q7).** `receive_demand` runs `coded_failure` before it stores a demand. A demand with `reached_at > answer_by_secs` gets a `demand-late` coded decline, so an old demand cannot come back as a `received` row after the cleanup deleted it. (P6 is about the cost of that decline, not about the row.)
+- **`demand-unknown` after the row is gone (Q7).** `transaction` handles the refusal in both places: `notify_demand_answered` ignores a fault, and the card filing path turns a `SiblingError::Refused` into "no price check" (`sync/cards/demand.rs:100-114`). The plan's claim holds.
+- **`claimed` (A5, Q8).** The Rust consumers of `eep.list` state read `"live"` only on the holder's list or in the quote form's "EEP back" list. A claim is taken in `agreement.accept` and the writer's decision (`hooks/claim.rs`, `reserve_each`), not in `quote.set`, so re-opening a quote form for "Send a new version" does not meet a `claimed` EEP. The plan's note about the form is right.
+- **Both builds.** All new service code is in `roym_core`, `roym_obligation` and `roym_transaction`: one source for both builds. No new host function. T28 and the parity harness cover the log and the statement; `every_listed_method_is_dispatched` runs the new methods in both builds.
+- **Sizes.** The component baselines match status.md (1,817,034; 3,267,502; 317,957). 15% of 1,817,034 is 272,555. The near-limit table matches `wc -l` (`drive.rs` 697, `drive/tests.rs` 781, `store.rs` 729, `eep.rs` 699, `method/obligation.rs` 618, `eventlog.rs` 337, `statement.rs` 321). Files the table misses are in P11.
+- **i18n keys the plan reuses.** `eep-wallet-held`, `eep-wallet-issued`, `eep-cause-split`, `eep-cause-split-part`, `wallet-eep-cause-given-back`, `eep-state-expired`, `wallet-eep-fork` all exist in `en.ftl`. `eep-state-claimed` does not, as the plan says.
+- **Step order.** S1 to S9 build in order. S1 changes `EepPosition`/`EepSection` and the paging helper before anything uses them; S5 needs the S4 method and the S1 types; S8 (Hub) is last, so the TypeScript types change after the Rust ones.
+- **"How this is shown to an end user".** Present, four plain bullets and three developer commands. It invents no story. One label is wrong (P13).
+- **Exit criteria, backlog and living docs.** Sections 8 to 10 follow AGENTS.md. The backlog rows to move match the rows in `deferred-backlog.md`. Missing rows are in P3 and P5.
+
+### The extra points of the prompt
+
+The focus is "none". I spent most of the time on what the plan does not cover: the places the issuer poll deletes its `poll:` entry (P2), rows that still grow after the cleanup (P3, P5), the cost of the derive inside a 10-second wake (P4), and what the limit check misses in a partial redemption (P1).
+
+### Owner questions: reviewer view
+
+I give a view only. The owner decides. The owner has already accepted every recommendation (2026-12-14); I agree with all eight, and the points I would still write down are in the findings named below.
+
+- **Q1, when the log is derived: (a), derive on read.** It keeps stranger-driven wire calls cheap, as E4b asked. Two conditions: the derive inside the drive must be bounded (P4), and the OB doc's table row for `eep_log` must stop saying the log is bounded by its rows (P5).
+- **Q2, when a pair is deleted: (a).** It changes no poll path. But the plan's `gc:` write misses the main poll-delete branch (P2), so as written (a) would clean almost nothing on the issuer's side.
+- **Q3, which events the statement lists: (a).** No event is shown twice. A row is dated by the receiver's settling half and an event by the version's `issued_at_secs`, so for an `eep-return` they can fall in two periods that are a few days apart. Nothing is lost: the position lists change. I would write that in the Deviation so nobody reads "none is lost" as "always the same period".
+- **Q4, where the warning shows: (a).** One code path, same for both roles. The notice must net out the EEPs the party gives back in the same quote (P1), or the warning is wrong in the partial redemption that Q4 itself names.
+- **Q5, the size rule: (a).** 40 KB is not reachable with seven methods. Keep the stop at +150 KB. For the record, E4b2 already grew `obligation` by +12% (197,375 bytes); E4c's +90 to +150 KB is in line with that.
+- **Q6, the demo: (a).** Story 81 has 186 lines, so +35 stays far below the split rule. The order of steps is right: the limit step must run before Alice accepts, because the notice goes away when the quote is agreed (`isEndedOrAgreed`).
+- **Q7, an unanswered demand row: (a).** The deletion is safe (see above). The log keeps the facts.
+- **Q8, both backlog rows: (a).** Both are small and both rows name E4c. `eep-conflict` is the only entry that no row can rebuild; D-E4c-9 handles that by carrying it in the backup.
+
+### Findings
+
+#### P1 — major — The limit notice counts what the party receives and ignores what it gives back in the same quote
+
+*Where:* Q4, D-E4c-5 (`limit.check`, "`add_minor` below 0 refuses `limit-invalid`"), D-E4c-10 (`eepLimitNotice`), T14, T31.
+
+*Problem:* OB-26 says a quote "that would make the EEPs it holds from that issuer exceed the limit shows a warning". The plan sums only the `eep-issue` lines the party receives, and adds that to `held_minor`. It never subtracts the `eep-return` lines the party gives away. A partial redemption (OB-45) is one agreement with an `eep-return` of the whole old EEP and an `eep-issue` of the change. Q4 names this case itself. The returned EEP is still a `held:` row while the quote is open, so `held_minor` still counts it. The notice then says "you would hold X" with the returned EEP counted twice over. The Hub cannot send the net as `add_minor`, because a negative `add_minor` is refused.
+
+*Failure case:* Alice holds one ₹500 EEP from Bob, with a limit of ₹500. Bob answers her demand with a partial redemption: Alice returns the ₹500 EEP, gets goods for ₹400 and a ₹100 change EEP. After the deal Alice holds ₹100. The notice computes 500 + 100 = ₹600, says "over your limit of ₹500", and the warning is shown on a deal that lowers her holding. A set-off with a change EEP gives the same wrong warning.
+
+*Fix:* Let `limit.check` take the lines that leave: `{ issuer_did, currency, add_minor, returning: [{ eep_id, version }] }`. The service subtracts the face value of each listed version that it really holds as the latest live version from that issuer in that currency (an unknown or not-held entry is ignored, so the Hub cannot lower the total by naming something it does not hold), and then tests `held - returned + add > limit`. `eepLimitNotice` fills `returning` from the `eep-return` lines whose giver is this party and whose EEP is from that issuer, and its text then says "you would hold" the net. Tests: T14 gets a return that nets out, one that names a version the node does not hold, and one in another currency; T31 gets a partial-redemption card that shows no "over".
+
+*Status:* Open
+
+#### P2 — major — The `gc:` entry is written on three of the four places where the issuer poll deletes its `poll:` entry, and the missing one is the normal path
+
+*Where:* D-E4c-7 rule 2, A7, S6, T18, section 2.2 point 5.
+
+*Problem:* `poll_issuer_sends` deletes a `poll:` entry in four places: [drive.rs:203](../../../../crates/roym_obligation/src/app/drive.rs#L203) (answer row missing), [:207](../../../../crates/roym_obligation/src/app/drive.rs#L207) (not a send), [:211](../../../../crates/roym_obligation/src/app/drive.rs#L211) (already final and read) and [:278](../../../../crates/roym_obligation/src/app/drive.rs#L278) (in `apply_issuer_poll_outcome`, after a status read). The plan names three branches and cites `drive.rs:270-272` as one of them. Lines 270-272 delete the `sent:` row of a send that is not final, so the node can send it again; that is not a `poll:` delete. The fourth place, `:278`, is the normal one: `apply_send_status` sets `final_read = was_final`, so a send becomes "final and read" on its second poll, and that poll ends at `:278`. Line 211 is reached only when an earlier run crashed before the delete. If the plan is built as written, the common path writes no `gc:` entry, and the issuer's `out:`/`sent:` pairs (declines, split chunks, holdings chunks) are never deleted. T18 says "each of the three branches", so a test written from the plan would pass.
+
+A second gap: in the first three branches the code has not read the `sent:` row yet (it is read after them, at `:214`), and `poll:` is written before `sent:` ([outbox.rs:212-223](../../../../crates/roym_obligation/src/app/drive/outbox.rs#L212)), so the `sent:` row can be missing. The plan does not say what `sent_at_secs` is then.
+
+*Failure case:* An issuer sends a coded decline. The first poll reads `delivered`; the second sets `final_read` and deletes `poll:` at `:278`. No `gc:` entry exists, so `out:` and `sent:` stay for ever, once per decline, per split chunk and per holdings chunk. OB-66's first rule is not met on the issuer's node, and nothing in T17 to T22 fails.
+
+*Fix:* Name all four places, and write the `gc:` entry through one small helper that every one of them calls (`finish_poll(host, poll_id, key, sent_at)`), so a fifth path cannot be forgotten. Read the `sent:` row once at the top of the loop body. When it does not exist, write no `gc:` entry (nothing was handed to the queue, so no pair needs a cleanup) and leave the `pending:` index to its own orphan rule. In T18 drive the real path (two polls to final-and-read) first, then the crash-leftover branch at `:211`, then `:203` and `:207`.
+
+*Status:* Open
+
+#### P3 — major — Holdings request rows grow without end and are in no cleanup rule
+
+*Where:* D-E4c-7, section 2.2 point 9, section 8; OB-66 and the "Rows that grow" table (OB doc:855 to 876).
+
+*Problem:* `receive_holdings` stores a `holdreq:<request>` row, one `holdingsend:<request>:<chunk>` row per chunk of 16 versions, and an `out:` row per chunk, for every accepted holdings request ([holdings.rs:162-206](../../../../crates/roym_obligation/src/app/holdings.rs#L162)). The limit is one answered request per holder per hour, so one holder of a live EEP can add 24 `holdreq:` rows a day for ever, each with its chunk rows. The OB doc's table has no row for `holdreq:` or `holdingsend:`, and the plan names only `ackin:` as an unlisted row (point 2.2-9). Rule 2 of the cleanup removes the `out:`/`sent:` pairs of these sends (through `gc:`, once P2 is fixed), but `holdreq:` and `holdingsend:` stay. OB-66 states the rule: a row that someone else can add without end needs a cleanup. `holdreq:` is read in one place only, as the fence of a repeated request (`holdings.rs:107`).
+
+*Failure case:* A holder of one live EEP sends a holdings request every hour. After a year the issuer holds about 8,760 `holdreq:` rows and as many `holdingsend:` rows, and `eep.list`, the derive and the drive read all of `eeps` each time.
+
+*Fix:* Add rule 5 to the cleanup: delete `holdreq:<request>` and its `holdingsend:<request>:*` rows 30 days after `created_at_secs`, once every chunk's send is final and read. A deleted fence cannot be used to replay for gain: the request has no freshness check, but the hourly counter (`take_holdings_hour`) applies to a replay as much as to a new request. Add the rows to the OB doc's table in the Deviations, and a test in T20. If the owner prefers to keep them, add a backlog row with a target, and list `holdreq:`, `holdingsend:` and `reqsend:` (bounded by splits, so kept) in point 2.2-9 together with `ackin:`.
+
+*Status:* Open
+
+#### P4 — major — The derive inside the drive is unbounded, runs in a 10-second wake, and has no failure rule
+
+*Where:* Q1 (a), D-E4c-3, D-E4c-7 "Derive before delete", D-E4c-8, T19, T21.
+
+*Problem:* When rule 3 has a due demand row, the drive calls `eeplog::derive_all`. That reads all of `eeps` and `held`, parses every envelope, and creates every missing entry in batches of 200. `MAX_CLEANED = 200` bounds the deletes only. The obligation wake has `timeout_ms = 10000` ([roym.toml:144](../../../../crates/roym_core/app/roym.toml#L144)). The first derive on a node with a few thousand rows (and the first run after an upgrade, when no entry exists yet) creates all of them in one call. The plan also says what happens when a delete fails, but not when the derive fails: if it errors and the drive goes on to delete the rows, the demand entries are lost for ever, because a deleted row cannot be derived again. If it errors and the drive returns the error, `cleanup` runs last, so it only fails the result of the pass, but the same error repeats every minute.
+
+*Failure case:* An issuer with 5,000 versions and 300 old demand rows reaches the first run with a due row. The derive creates about 8,000 entries inside the wake, passes the 10-second timeout, and the pass is cut. The next run starts the same work again.
+
+*Fix:* In the drive, derive only the demand entries of the rows that are due in this run (a function `derive_demand_entries(rows)` that takes the due rows and the existing ids, at most `MAX_CLEANED` rows), not the whole log. A full derive stays for `eeplog.list`, `eeplog.rebuild`, `statement-part` and `export`, which an owner starts. If the demand derive fails, delete nothing in rule 3 on this run and set no `again`. A cleanup error never changes the drive's result for the earlier steps. Add this to T19 and T21 (a failing derive keeps the demand rows).
+
+*Status:* Open
+
+#### P5 — minor — The log is bounded by its rows only until the cleanup deletes them, and each derive reads the whole log
+
+*Where:* D-E4c-3 (`derive_all` "reads the existing entry ids once"), Q7, section 8.
+
+*Problem:* OB doc's table says `eep_log` entries are "bounded because every entry comes from a row that is itself bounded". Rule 3 deletes the demand rows 30 days after they end, and the entries stay (they must, for the derive to be right). So the log now grows by two to three entries per demand for ever, at the rate a holder of a known version can make demands (one open demand per (EEP, version), so about one a week per version). Also `derive_all` reads every entry payload to get the ids, so each `eeplog.list`, statement and export costs more as the log grows.
+
+*Failure case:* A holder with 64 live EEPs of one issuer, over a year: about 3,300 demands, 8,000 to 10,000 entries on the issuer's node, all read on every statement export.
+
+*Fix:* Write the new fact in the Deviations: the log is bounded by the number of demands ever received, not by live rows. Add a backlog row "The `eep_log` has no pruning" (target TBD). Read ids only, with a field projection or an index scan if `paging` has one; if not, state that the cost is accepted for now.
+
+*Status:* Open
+
+#### P6 — minor — A coded decline can be due for deletion before its send ends, and a replay after the deletion makes a new signed decline
+
+*Where:* D-E4c-7 rule 4, T20, section 2.3.
+
+*Problem:* Rule 4 is "`answer_by_secs` + 30 days". But a `demand-late` decline is made after `answer_by_secs` (the demand arrived late), and its send retries for 30 days from that later time (`DECLINE_RETRY_SECS`, [decline.rs:29](../../../../crates/roym_obligation/src/app/demand/decline.rs#L29)). So the `decline:` row, which holds the send state, can be deleted while the send is still open. The poll then takes the "answer row missing" branch and stops; the router keeps the retry. Nothing is lost, but the plan says "every send ends … at most 30 days" as the reason for Q2 (a), and this case is outside it. Also: before the cleanup, a repeated demand found `decline:<id>` and signed nothing. After rule 4 deletes it, a replay of the same late demand passes `admit_request`, takes the decline cap (5 a day per (EEP, version)) and signs a new decline. The cap bounds this, but the plan does not say so.
+
+*Fix:* Use `max(answer_by_secs, decline envelope issued_at_secs) + 30 days`, so a late decline is deleted 30 days after it was signed. Add one sentence to the Deviation: a replay of a deleted demand costs one signature, limited by the daily decline cap. Add a T20 case: a late decline, and a replay after the delete.
+
+*Status:* Open
+
+#### P7 — minor — A fork row whose `version` differs from its `existing_version` is not defined in the derive and the positions
+
+*Where:* D-E4c-2 (`eep-forked` row, `ForkFact`), D-E4c-6 (`positions`, "each fork's other version … adds a position"), T3, T5, T13.
+
+*Problem:* [store.rs:360-378](../../../../crates/roym_obligation/src/app/store.rs#L360) says a "rule 5" fork row pairs a stale holder version with the issuer's newer chain, so its `version` can differ from `existing_version`. The plan's id is `<eep_id>:<v>:eep-forked:<other record_id>` and its fork is "two versions with the same `(eep_id, version)`". It does not say which `v` a rule-5 row uses, or whether its other version is a position. If it is, a stale version (say v3 live, while the issuer's own chain is at v5, closed) adds a live position to the issuer's stated total and to the statement. OB-27 says a fork counts both versions, and a stale rule-5 version is not the same promise.
+
+*Fix:* Decide and write it: the entry's `version` is the row's `version` (the other record's version); a position is added only when `version == existing_version`. Add a rule-5 row to T3 and T13 (logged once, not counted in the total).
+
+*Status:* Open
+
+#### P8 — minor — `claimed` against `expired` is not ordered
+
+*Where:* A5, Q8 (a), `state_word`, T15.
+
+*Problem:* The OB doc's state table says an EEP whose claim was taken before the expiry stays `claimed` after it (`expired: … A claim taken before the expiry stays in claimed and resolves as usual`), and D-E4c-2 relies on this (no `eep-expired` while a round is open). But A5 says `claimed` applies to "an issued EEP whose latest version is live and has an open claim round", and `state_word` answers `expired` as soon as `now >= expires_at_secs`. Which word wins is not written, and T15 tests only `live` and `claimed`.
+
+*Failure case:* A redemption is accepted a day before the expiry and resolves two days after it. If `expired` wins, the issuer's wallet says "expired" for an EEP that is still in a redemption, and the log has no `eep-expired` entry yet; the two disagree.
+
+*Fix:* Write the order: closed, then `claimed` (open round on the latest version), then expired, then live. Add the case to T15 and to the OB doc's state text if it differs.
+
+*Status:* Open
+
+#### P9 — minor — `limit.set` and `held_from` need two input rules
+
+*Where:* D-E4c-5, D-E4c-1 (`held_from`).
+
+*Problem:* (1) `limit-invalid` for an `issuer_did` that "does not start with `did:`" is weaker than the check the rest of the crate uses, `person::is_did_key` ([requests.rs:326](../../../../crates/roym_core/src/eep/requests.rs#L326), `check_holdings_request`). The row id is `limit:<issuer_did>:<currency>`, so a long or odd string becomes part of a row id. (2) `held_from` reads through the `issuer_did` index. In `held`, `demand:`, `split:` and `holdings:` rows also have an `issuer_did` field, so the index returns them too. Only `held:` rows are versions.
+
+*Fix:* Use `person::is_did_key` in `limit.set`. Say that `held_from` keeps only ids with the `held:` prefix, and add a T14 case with an open demand and a holdings request to the same issuer (they must not change `held_minor`).
+
+*Status:* Open
+
+#### P10 — minor — The behaviour-change audit and the doc close-out miss four facts
+
+*Where:* section 4, section 2.3, section 9, point 2.2-7.
+
+*Problem:* (1) `obligation.export` becomes a call that writes: it derives the log before it reads the sections (D-E4c-9). A9 lists the new section but not that the export now creates rows. A test or a caller that assumes a read-only export (a restore test that compares row counts) can be surprised. (2) Point 2.2-7 and D-E4c-1 say a wallet load reads `eeps` once. The wallet then also calls `obligation.outstanding`, which runs its own `read_issuer_rows`, so the wallet reads `eeps` twice (and `limit.list` reads `held`). Either say it, or let `outstanding` share the pass (for example one `eep.list` field per currency). (3) The OB doc's "statement hook" text says the section "stays `not-available`" when `obligation` is missing and that events exclude "`eep-received` and the demand events"; the plan puts the `not-available` change only in the agreements doc. Both docs state the rule, so both need a Deviation sentence. (4) The comment above `depends_on` for `transaction` in [roym.toml:78-84](../../../../crates/roym_core/app/roym.toml#L78) says why `obligation` is a dependency (`can-issue`, `issue`, `receive`); it does not name `statement-part`.
+
+*Fix:* Add the four to section 4 or section 2.3 and to the close-out list.
+
+*Status:* Open
+
+#### P11 — minor — Wrong links, and files and callers the size and test lists miss
+
+*Where:* section 2.2 point 9, section 8, section 6 S0 and S5, section 7.1, section 7.4.
+
+*Problem:* (1) The `ackin:` store is at [wire.rs:200-208](../../../../crates/roym_obligation/src/app/wire.rs#L200), not `wire.rs:216-224` (that range is `peek_ack` and `junk`). (2) The cite `drive.rs:270-272` for a `poll:` delete is wrong (see P2). (3) The near-limit table has no row for `crates/roym_core/src/statement/tests.rs` (779 lines; T7 changes a test there), `crates/roym_web/tests/method_contract/contract.rs` (764; seven new methods and the unrouted list), `crates/substrate/tests/common/roym.rs` (795; T29 may need a helper for `limit.check` or `obligation.outstanding`) and `drive/tests.rs` is listed but the `HeldRows` change touches its call sites. (4) The callers of `statement.export` that S0 must find include `dual_build_parity/statement.rs` scenario 277 (a timed run with a 10-second assert, now with one more sibling call and a derive), `transaction_validation.rs:58` and `substrate/tests/roym_statement_e2e.rs:87-90`; the plan names only scenario 270. Scenario 277 does not enrol `obligation` for signing; check that `signing::owner_did` works there. (5) T11's allow-list of modules that may name `EEP_LOG` omits `store.rs`, where the constant and `ensure_eep_log` live, and `app.rs`.
+
+*Fix:* Correct the links, add the three files to section 7.4 with a move-out plan (new helper files, as E4b did), name scenario 277 and the e2e in S0 and T24, and add `store.rs` to T11.
+
+*Status:* Open
+
+#### P12 — minor — The Hub does not say what happens when the new calls fail
+
+*Where:* D-E4c-10, T30, T31.
+
+*Problem:* `obligation.outstanding` refuses `statement-total-overflow` when a sum passes `MAX_SAFE_INTEGER`, and `limit.check`/`limit.list` can fail when `obligation` is down. The plan says nothing about the screen. The notice is drawn on every refresh of the thread, so a failure there must not break the card; the stated total is drawn in the wallet, so it must not blank the wallet.
+
+*Fix:* Write the rule: a failed `limit.check` or `obligation.outstanding` shows no notice or no total line (as `loadEepReturns` does for a wallet it cannot read), and the rest of the screen still draws. Add one failing-call case to T30 and T31.
+
+*Status:* Open
+
+#### P13 — minor — Two wording points in the user-facing text
+
+*Where:* "How this is shown to an end user", D-E4c-10 (Hindi strings).
+
+*Problem:* (1) The third bullet says Bob sees the total "above 'EEPs I issued'". The label in the Hub is "Earnest effort promises I issued" (`eep-wallet-issued`). A quoted label must be the real one. (2) The plan estimates about 15 new strings in +1 KB of Hindi catalog. Hindi lines are about 100 bytes each, so 15 lines are 1.5 to 2 KB raw, and about 0.8 to 1 KB after `gzip -9`. That is at the limit. The plan has a step to measure, but no fallback.
+
+*Fix:* Quote the real label. State the fallback if the catalog goes over: merge the two notice lines into one string with a placeholder, and drop "caught up" and "conflict" from the statement list to a shared word.
+
+*Status:* Open
