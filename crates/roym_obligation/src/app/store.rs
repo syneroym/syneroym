@@ -193,6 +193,12 @@ pub struct PollOutboxRow {
     pub answer_row_id: String,
 }
 
+/// Index entry in `outbox` for a pending decline or split row in `eeps`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingRowIndex {
+    pub row_id: String,
+}
+
 /// Wire split request waiting for the system drive pass to sign and send.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingSplitRow {
@@ -543,9 +549,21 @@ pub fn pending_split_key(request_record_id: &str) -> String {
     format!("pendingsplit:{request_record_id}")
 }
 
+/// The `eeps` row that keeps a pending split, so a bundle carries it.
+#[must_use]
+pub fn pending_split_row_key(request_record_id: &str) -> String {
+    format!("pendsplit:{request_record_id}")
+}
+
 #[must_use]
 pub fn pending_decline_key(request_record_id: &str) -> String {
     format!("pendingdecline:{request_record_id}")
+}
+
+/// The `eeps` row that keeps a pending coded decline, so a bundle carries it.
+#[must_use]
+pub fn pending_decline_row_key(request_record_id: &str) -> String {
+    format!("penddecl:{request_record_id}")
 }
 
 #[must_use]

@@ -29,8 +29,9 @@ use super::{
     demand::decline::DeclineTarget,
     limits, records,
     store::{
-        self, DeclineRow, EEPS, OUTBOX, PendingDeclineRow, VersionRow, decline_key,
-        issuer_demand_key, pending_decline_key, req_key, version_key,
+        self, DeclineRow, EEPS, OUTBOX, PendingDeclineRow, PendingRowIndex, VersionRow,
+        decline_key, issuer_demand_key, pending_decline_key, pending_decline_row_key, req_key,
+        version_key,
     },
     wire,
 };
@@ -238,8 +239,8 @@ pub(crate) async fn admit_request<H: AppHost, S: RequestSpec>(
             .is_some()
         || store::get_row::<H, PendingDeclineRow>(
             host,
-            OUTBOX,
-            &pending_decline_key(&req_record_id),
+            EEPS,
+            &pending_decline_row_key(&req_record_id),
         )
         .await
         .map_err(Response::internal_error)?
@@ -333,10 +334,14 @@ pub(crate) async fn send_coded_decline<H: AppHost>(
         .await
         .map_err(Response::internal_error)?
         .is_some()
-        || store::get_row::<H, PendingDeclineRow>(host, OUTBOX, &pend_key)
-            .await
-            .map_err(Response::internal_error)?
-            .is_some()
+        || store::get_row::<H, PendingDeclineRow>(
+            host,
+            EEPS,
+            &pending_decline_row_key(target.record_id),
+        )
+        .await
+        .map_err(Response::internal_error)?
+        .is_some()
     {
         return Ok(());
     }
@@ -351,7 +356,20 @@ pub(crate) async fn send_coded_decline<H: AppHost>(
         code,
         created_at_secs: now,
     };
-    store::put_row(host, OUTBOX, &pend_key, &pending).await.map_err(Response::internal_error)
+    // The row itself lives in `eeps`, so a bundle carries it. `outbox` keeps
+    // only the index the drive reads; a dangling index is dropped there.
+    let row_key = pending_decline_row_key(target.record_id);
+    store::put_row(host, OUTBOX, &pend_key, &PendingRowIndex { row_id: row_key.clone() })
+        .await
+        .map_err(Response::internal_error)?;
+    let _ = store::create_rows(
+        host,
+        EEPS,
+        vec![(row_key, store::row_bytes(&pending).map_err(Response::internal_error)?)],
+    )
+    .await
+    .map_err(Response::internal_error)?;
+    Ok(())
 }
 
 /// Returns the issuer's latest live version for every EEP currently held by

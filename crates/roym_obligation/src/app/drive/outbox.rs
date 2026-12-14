@@ -15,8 +15,9 @@ use super::super::{
     demand::decline::{self, DeclineTarget},
     limits, split,
     store::{
-        self, OUTBOX, OutRow, PendingDeclineRow, PendingOutboxRow, PendingSplitRow, PollOutboxRow,
-        SentRow, out_key, poll_outbox_key, sent_key,
+        self, EEPS, OUTBOX, OutRow, PendingDeclineRow, PendingOutboxRow, PendingRowIndex,
+        PendingSplitRow, PollOutboxRow, SentRow, out_key, pending_decline_row_key, poll_outbox_key,
+        sent_key,
     },
 };
 
@@ -46,13 +47,31 @@ pub(super) async fn read_outbox<H: AppHost>(host: &H) -> Reply<OutboxRows> {
                 outbox.polls.push((id, row));
             }
         } else if id.starts_with("pendingdecline:") {
-            if let Ok(row) = serde_json::from_slice::<PendingDeclineRow>(&payload) {
-                outbox.declines.push((id, row));
+            if let Ok(index) = serde_json::from_slice::<PendingRowIndex>(&payload) {
+                match store::get_row::<H, PendingDeclineRow>(host, EEPS, &index.row_id)
+                    .await
+                    .map_err(Response::internal_error)?
+                {
+                    Some(row) => outbox.declines.push((id, row)),
+                    None => {
+                        store::delete_row(host, OUTBOX, &id)
+                            .await
+                            .map_err(Response::internal_error)?;
+                    }
+                }
             }
         } else if id.starts_with("pendingsplit:")
-            && let Ok(row) = serde_json::from_slice::<PendingSplitRow>(&payload)
+            && let Ok(index) = serde_json::from_slice::<PendingRowIndex>(&payload)
         {
-            outbox.splits.push((id, row));
+            match store::get_row::<H, PendingSplitRow>(host, EEPS, &index.row_id)
+                .await
+                .map_err(Response::internal_error)?
+            {
+                Some(row) => outbox.splits.push((id, row)),
+                None => {
+                    store::delete_row(host, OUTBOX, &id).await.map_err(Response::internal_error)?;
+                }
+            }
         }
     }
     Ok(outbox)
@@ -83,6 +102,9 @@ pub(super) async fn queue_pending_declines<H: AppHost>(
             continue;
         }
         store::delete_row(host, OUTBOX, key).await.map_err(Response::internal_error)?;
+        store::delete_row(host, EEPS, &pending_decline_row_key(&row.record_id))
+            .await
+            .map_err(Response::internal_error)?;
     }
     Ok(more)
 }

@@ -18,9 +18,10 @@ use super::*;
 use crate::app::{
     self, claim, drive, issue,
     store::{
-        ClaimRow, EEPS, FreeRow, FreeWhy, HELD, OUTBOX, OutRow, PendingOutboxRow, PendingSplitRow,
-        SplitReqRow, VersionRow, claim_key, free_key, held_key, out_key, pending_outbox_key,
-        pending_split_key, req_key, sent_key, version_key,
+        ClaimRow, EEPS, FreeRow, FreeWhy, HELD, OUTBOX, OutRow, PendingOutboxRow, PendingRowIndex,
+        PendingSplitRow, SplitReqRow, VersionRow, claim_key, free_key, held_key, out_key,
+        pending_outbox_key, pending_split_key, pending_split_row_key, req_key, sent_key,
+        version_key,
     },
     tests::{
         Person, claim_input_for, clock_now, error_code, held_ids, issue_to, person, person_cert_at,
@@ -245,10 +246,10 @@ async fn split_race_with_claim_allows_only_one_winner_and_cleans_pending() {
 
     // Inject an open claim on round 1 before `create_rows` in `receive_split`,
     // matching `claim_key(eep_id, 1, 1)` when `pending_split` has already been
-    // staged in `OUTBOX`.
+    // staged in `eeps`.
     alice.host.set_storage_row(
-        OUTBOX,
-        &pending_split_key("rec_split_crash"),
+        EEPS,
+        &pending_split_row_key("rec_split_crash"),
         &PendingSplitRow {
             request_record_id: "rec_split_crash".to_string(),
             round: 1,
@@ -256,6 +257,11 @@ async fn split_race_with_claim_allows_only_one_winner_and_cleans_pending() {
             version_envelope: "invalid".to_string(),
             created_at_secs: now,
         },
+    );
+    alice.host.set_storage_row(
+        OUTBOX,
+        &pending_split_key("rec_split_crash"),
+        &PendingRowIndex { row_id: pending_split_row_key("rec_split_crash") },
     );
     // An orphan `pendingsplit:` without `req:` must be ignored cleanly by drive
     // without crashing or signing.
@@ -404,9 +410,10 @@ async fn split_admitted_before_expiry_declines_and_frees_its_claim_at_drive_time
 
     let req_env = split_request_json(&bob, &v_env, &[8_000, 12_000]);
     let req_id = Envelope::from_json(&req_env).unwrap().record_id().unwrap();
+    let pending_row_key = pending_split_row_key(&req_id);
     alice.host.set_storage_row(
-        OUTBOX,
-        &pending_split_key(&req_id),
+        EEPS,
+        &pending_row_key,
         &PendingSplitRow {
             request_record_id: req_id.clone(),
             round: 1,
@@ -414,6 +421,11 @@ async fn split_admitted_before_expiry_declines_and_frees_its_claim_at_drive_time
             version_envelope: v_env,
             created_at_secs: now,
         },
+    );
+    alice.host.set_storage_row(
+        OUTBOX,
+        &pending_split_key(&req_id),
+        &PendingRowIndex { row_id: pending_row_key.clone() },
     );
     alice.host.set_storage_row(
         EEPS,

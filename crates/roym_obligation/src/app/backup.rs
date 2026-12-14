@@ -20,9 +20,10 @@ use super::{
     SCHEMA_VERSION,
     store::{
         self, ClaimRow, EEPS, HELD, OPEN_CLAIMS, OUTBOX, OpenClaimRow, PendingOutboxRow,
-        PollOutboxRow, RESTORE_LATEST_ID, RestoreRow, SALT_ID, SETTINGS, SendState, ensure_eeps,
-        ensure_held, ensure_open_claims, ensure_outbox, ensure_settings, pending_outbox_key,
-        poll_outbox_key, restore_key, row_bytes,
+        PendingRowIndex, PollOutboxRow, RESTORE_LATEST_ID, RestoreRow, SALT_ID, SETTINGS,
+        SendState, ensure_eeps, ensure_held, ensure_open_claims, ensure_outbox, ensure_settings,
+        pending_decline_key, pending_outbox_key, pending_split_key, poll_outbox_key, restore_key,
+        row_bytes,
     },
 };
 
@@ -164,6 +165,7 @@ async fn rebuild_outbox<H: AppHost>(host: &H, records: &[Value], now: u64) -> Re
     let mut out_keys = Vec::new();
     let mut send_rows = Vec::new();
     let mut key_to_answer_id = BTreeMap::new();
+    let mut pending_indexes = Vec::new();
 
     for record in records {
         let Some(id) = record.get("id").and_then(Value::as_str) else { continue };
@@ -171,6 +173,10 @@ async fn rebuild_outbox<H: AppHost>(host: &H, records: &[Value], now: u64) -> Re
             sent_keys.insert(key.to_string());
         } else if let Some(key) = id.strip_prefix("out:") {
             out_keys.push(key.to_string());
+        } else if let Some(key) = id.strip_prefix("pendsplit:") {
+            pending_indexes.push((pending_split_key(key), id.to_string()));
+        } else if let Some(key) = id.strip_prefix("penddecl:") {
+            pending_indexes.push((pending_decline_key(key), id.to_string()));
         } else if (id.starts_with("decline:")
             || id.starts_with("reqsend:")
             || id.starts_with("holdingsend:"))
@@ -183,6 +189,10 @@ async fn rebuild_outbox<H: AppHost>(host: &H, records: &[Value], now: u64) -> Re
     }
 
     let mut writes = Vec::new();
+    for (outbox_id, row_id) in pending_indexes {
+        let payload = row_bytes(&PendingRowIndex { row_id }).map_err(Response::internal_error)?;
+        writes.push(Mutation::Put(RecordWriteValue { id: outbox_id, payload }));
+    }
     for key in out_keys {
         if sent_keys.contains(&key) {
             continue;

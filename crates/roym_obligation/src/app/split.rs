@@ -28,9 +28,10 @@ use super::{
     issue, receive, records,
     store::{
         self, ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, HELD, HolderSplitRow, OUTBOX, OutRow,
-        PendingOutboxRow, PendingSplitRow, ReqSendRow, SendState, SplitReqRow, VersionRow,
-        claim_key, confirmed_key, free_key, holder_split_key, out_key, pending_outbox_key,
-        pending_split_key, req_key, req_send_key, row_bytes, version_key,
+        PendingOutboxRow, PendingRowIndex, PendingSplitRow, ReqSendRow, SendState, SplitReqRow,
+        VersionRow, claim_key, confirmed_key, free_key, holder_split_key, out_key,
+        pending_outbox_key, pending_split_key, pending_split_row_key, req_key, req_send_key,
+        row_bytes, version_key,
     },
     wire,
     wire_request::{
@@ -283,6 +284,7 @@ async fn queue_pending_split<H: AppHost>(
     now: u64,
 ) -> Reply<WireOk> {
     let p_key = pending_split_key(req_id);
+    let row_key = pending_split_row_key(req_id);
     let pending = PendingSplitRow {
         request_record_id: req_id.to_string(),
         round: next_round,
@@ -290,7 +292,11 @@ async fn queue_pending_split<H: AppHost>(
         version_envelope: input.version,
         created_at_secs: now,
     };
-    store::put_row(host, OUTBOX, &p_key, &pending).await.map_err(Response::internal_error)?;
+    // The pending row lives in `eeps`, so a bundle carries it. `outbox` keeps
+    // only the index the drive reads; a dangling index is dropped there.
+    store::put_row(host, OUTBOX, &p_key, &PendingRowIndex { row_id: row_key.clone() })
+        .await
+        .map_err(Response::internal_error)?;
 
     let claim_row = ClaimRow {
         agreement: req_id.to_string(),
@@ -305,16 +311,16 @@ async fn queue_pending_split<H: AppHost>(
         parts_count: payload.parts.len(),
         created_at_secs: now,
     };
-    let rows = vec![
+    let mut rows = vec![
         (
             claim_key(&ver_payload.eep_id, ver_payload.version, next_round),
             row_bytes(&claim_row).map_err(Response::internal_error)?,
         ),
         (req_key(req_id), row_bytes(&req_row).map_err(Response::internal_error)?),
     ];
+    rows.push((row_key, row_bytes(&pending).map_err(Response::internal_error)?));
     let clash = store::create_rows(host, EEPS, rows).await.map_err(Response::internal_error)?;
     if clash.is_some() {
-        let _ = store::delete_row(host, OUTBOX, &p_key).await;
         return handle_split_clash(host, req_id, payload, ver_payload, now).await;
     }
     Ok(WireOk {})
@@ -334,7 +340,7 @@ pub(crate) async fn process_pending_split<H: AppHost>(
         .is_none()
     {
         if now >= row.created_at_secs.saturating_add(OUTBOX_ORPHAN_TTL_SECS) {
-            store::delete_row(host, OUTBOX, pending_id).await.map_err(Response::internal_error)?;
+            delete_pending_split(host, pending_id, row).await?;
         }
         return Ok(());
     }
@@ -355,7 +361,7 @@ pub(crate) async fn process_pending_split<H: AppHost>(
     .map_err(Response::internal_error)?
     .is_some()
     {
-        store::delete_row(host, OUTBOX, pending_id).await.map_err(Response::internal_error)?;
+        delete_pending_split(host, pending_id, row).await?;
         return Ok(());
     }
 
@@ -382,7 +388,7 @@ pub(crate) async fn process_pending_split<H: AppHost>(
         )
         .await
         .map_err(Response::internal_error)?;
-        store::delete_row(host, OUTBOX, pending_id).await.map_err(Response::internal_error)?;
+        delete_pending_split(host, pending_id, row).await?;
         return Ok(());
     }
 
@@ -417,7 +423,19 @@ pub(crate) async fn process_pending_split<H: AppHost>(
             let _ = store::delete_row(host, OUTBOX, p_key).await;
         }
     }
-    store::delete_row(host, OUTBOX, pending_id).await.map_err(Response::internal_error)
+    delete_pending_split(host, pending_id, row).await
+}
+
+/// Deletes both the `outbox` index and the `eeps` row it points at.
+async fn delete_pending_split<H: AppHost>(
+    host: &H,
+    pending_id: &str,
+    row: &PendingSplitRow,
+) -> Reply<()> {
+    store::delete_row(host, OUTBOX, pending_id).await.map_err(Response::internal_error)?;
+    store::delete_row(host, EEPS, &pending_split_row_key(&row.request_record_id))
+        .await
+        .map_err(Response::internal_error)
 }
 
 fn build_split_rows(

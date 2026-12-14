@@ -2,25 +2,33 @@
 
 use std::time::Duration;
 
+use syneroym_app_host::types::revocations::AnchorRevocations;
 use syneroym_roym_core::{
     backup::ImportInput,
     clock,
+    eep::requests::{DeclineCode, EepDeclinePayload},
     method::{
         NoParams,
-        obligation::{ClaimReleaseInput, ReleaseWhy},
+        obligation::{ClaimReleaseInput, ReceiveInput, ReleaseWhy, SplitInput, SplitRequestInput},
     },
+    record::Envelope,
     signing,
     testing::TestHost,
 };
 
 use crate::app::{
     backup::{self, SECTION_EEPS, SECTION_HELD, SECTION_META, SECTION_SETTINGS},
-    claim, issue,
+    claim,
+    demand::decline::DeclineTarget,
+    drive, issue, receive, split,
     store::{
-        EEPS, OPEN_CLAIMS, OUTBOX, OutRow, PollOutboxRow, RestoreRow, SentRow, claim_key, out_key,
-        pending_outbox_key, poll_outbox_key, restore_key, sent_key,
+        DeclineRow, EEPS, HELD, HolderSplitRow, OPEN_CLAIMS, OUTBOX, OutRow, PollOutboxRow,
+        RestoreRow, SentRow, claim_key, decline_key, holder_split_key, out_key,
+        pending_decline_key, pending_outbox_key, pending_split_key, poll_outbox_key, restore_key,
+        sent_key,
     },
     tests::{claim_input_for, error_code, holder_did, issue_input, issue_to, person, stored_ids},
+    wire_request::send_coded_decline,
 };
 
 fn version_ids(host: &TestHost) -> Vec<String> {
@@ -112,6 +120,106 @@ fn restore_ids(host: &TestHost) -> Vec<String> {
         .map(|(id, _)| id)
         .filter(|id| id.starts_with("restore:"))
         .collect()
+}
+
+#[tokio::test]
+async fn import_restores_a_pending_split_and_a_pending_decline() {
+    let now = clock::now_secs();
+    let alice = person();
+    let bob = person();
+    alice.use_service_id();
+    bob.use_service_id();
+    for host in [&alice.host, &bob.host] {
+        for master in [&alice.master_did, &bob.master_did] {
+            host.set_anchor(
+                master,
+                Ok(AnchorRevocations { entries: Vec::new(), signed_at_secs: now }),
+            );
+        }
+    }
+
+    let issued = issue_to(&alice, &bob.master_did).await;
+    receive::receive(&bob.host, ReceiveInput { envelope: issued.envelope.clone() }).await.unwrap();
+    let ver = Envelope::from_json(&issued.envelope).unwrap();
+    let eep_id = ver.payload["eep_id"].as_str().unwrap().to_string();
+
+    let split_out = split::request(
+        &bob.host,
+        SplitRequestInput { eep_id: eep_id.clone(), version: 1, parts: vec![8_000, 12_000] },
+    )
+    .await
+    .unwrap();
+    let request = bob
+        .host
+        .stored_rows(HELD)
+        .into_iter()
+        .find(|(id, _)| id == &holder_split_key(&split_out.record_id))
+        .map(|(_, payload)| serde_json::from_slice::<HolderSplitRow>(&payload).unwrap())
+        .expect("the holder split row")
+        .envelope;
+    split::receive_split(&alice.host, SplitInput { request, version: issued.envelope.clone() })
+        .await
+        .unwrap();
+
+    send_coded_decline(
+        &alice.host,
+        DeclineTarget {
+            record_id: "rec_pending_demand",
+            holder_did: &bob.master_did,
+            eep_id: &eep_id,
+            version: 1,
+            reply_to: &bob.address(),
+            answer_by_secs: now + 3_600,
+        },
+        DeclineCode::EepClaimed,
+        now,
+    )
+    .await
+    .unwrap();
+
+    let bundle = backup::export(&alice.host, NoParams {}).await.unwrap();
+    for collection in [EEPS, HELD, OUTBOX, OPEN_CLAIMS] {
+        for (id, _) in alice.host.stored_rows(collection) {
+            alice.host.remove_storage_row(collection, &id);
+        }
+    }
+    backup::import(&alice.host, ImportInput { bundle }).await.unwrap();
+
+    // The indexes come back from the `eeps` rows, not from the bundle's
+    // `outbox` section, which is not exported.
+    let outbox_ids = stored_ids(&alice.host, OUTBOX);
+    assert!(outbox_ids.contains(&pending_split_key(&split_out.record_id)));
+    assert!(outbox_ids.contains(&pending_decline_key("rec_pending_demand")));
+
+    drive::drive(&alice.host, NoParams {}).await.unwrap();
+
+    let decline = alice
+        .host
+        .stored_rows(EEPS)
+        .into_iter()
+        .find(|(id, _)| id == &decline_key("rec_pending_demand"))
+        .map(|(_, payload)| serde_json::from_slice::<DeclineRow>(&payload).unwrap())
+        .expect("the restored pending decline is signed");
+    let decline_env = Envelope::from_json(&decline.envelope).unwrap();
+    let decline_payload: EepDeclinePayload = serde_json::from_value(decline_env.payload).unwrap();
+    assert_eq!(decline_payload.code, Some(DeclineCode::EepClaimed));
+
+    let versions: Vec<String> =
+        stored_ids(&alice.host, EEPS).into_iter().filter(|id| id.starts_with("ver:")).collect();
+    assert_eq!(versions.len(), 4, "v1, the closing v2 and two parts");
+    let closing = alice
+        .host
+        .stored_rows(EEPS)
+        .into_iter()
+        .find(|(id, _)| *id == format!("ver:{eep_id}:2"))
+        .map(|(_, payload)| serde_json::from_slice::<serde_json::Value>(&payload).unwrap())
+        .expect("the restored pending split is signed");
+    assert_eq!(closing["status"], "closed");
+    assert!(
+        !stored_ids(&alice.host, EEPS)
+            .iter()
+            .any(|id| id.starts_with("pendsplit:") || id.starts_with("penddecl:"))
+    );
 }
 
 #[tokio::test]
