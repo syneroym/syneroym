@@ -19,10 +19,10 @@ use syneroym_roym_core::{
 use super::{
     SCHEMA_VERSION,
     store::{
-        ClaimRow, EEPS, HELD, OPEN_CLAIMS, OUTBOX, OpenClaimRow, PendingOutboxRow, PollOutboxRow,
-        RESTORE_LATEST_ID, RestoreRow, SALT_ID, SETTINGS, SendState, ensure_eeps, ensure_held,
-        ensure_open_claims, ensure_outbox, ensure_settings, pending_outbox_key, poll_outbox_key,
-        restore_key, row_bytes,
+        self, ClaimRow, EEPS, HELD, OPEN_CLAIMS, OUTBOX, OpenClaimRow, PendingOutboxRow,
+        PollOutboxRow, RESTORE_LATEST_ID, RestoreRow, SALT_ID, SETTINGS, SendState, ensure_eeps,
+        ensure_held, ensure_open_claims, ensure_outbox, ensure_settings, pending_outbox_key,
+        poll_outbox_key, restore_key, row_bytes,
     },
 };
 
@@ -242,12 +242,12 @@ async fn record_restore<H: AppHost>(
     if let Some((_, existing)) = latest.as_ref()
         && existing.backup_at_secs == backup_at_secs
     {
-        if super::store::get_row::<H, RestoreRow>(host, SETTINGS, RESTORE_LATEST_ID)
+        if store::get_row::<H, RestoreRow>(host, SETTINGS, RESTORE_LATEST_ID)
             .await
             .map_err(Response::internal_error)?
             .is_none()
         {
-            super::store::put_row(host, SETTINGS, RESTORE_LATEST_ID, existing)
+            store::put_row(host, SETTINGS, RESTORE_LATEST_ID, existing)
                 .await
                 .map_err(Response::internal_error)?;
         }
@@ -261,7 +261,7 @@ async fn record_restore<H: AppHost>(
         let values = vec![RecordWriteValue { id: restore_key(n), payload }];
         match AppDataLayer::create(host, EEPS.to_string(), values).await {
             Ok(None) => {
-                super::store::put_row(host, SETTINGS, RESTORE_LATEST_ID, &row)
+                store::put_row(host, SETTINGS, RESTORE_LATEST_ID, &row)
                     .await
                     .map_err(Response::internal_error)?;
                 return Ok(());

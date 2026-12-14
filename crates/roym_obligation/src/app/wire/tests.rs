@@ -16,7 +16,7 @@ use syneroym_roym_core::{
 use crate::app::{
     self, records,
     store::{self, AckRow, HELD},
-    tests::{AGREEMENT, COMMITMENT, address_of, error_code, held_ids, issue_to, person},
+    tests::{AGREEMENT, COMMITMENT, Person, address_of, error_code, held_ids, issue_to, person},
     wire,
 };
 
@@ -33,7 +33,7 @@ async fn ack_of(host: &TestHost) -> AckRow {
 }
 
 /// Signs `payload` as `person`, as the service's own signer would.
-fn sign(person: &crate::app::tests::Person, payload: &EepPayload, at: u64) -> String {
+fn sign(person: &Person, payload: &EepPayload, at: u64) -> String {
     let draft = RecordDraft {
         version: 1,
         record_type: "eep".to_string(),
@@ -271,18 +271,18 @@ async fn acknowledge_accepts_decline_acknowledgement_once_and_rejects_bad_target
     let decline_env = crate::app::records::sign_decline(&alice.host, &decl_payload).await.unwrap();
     let decline_rec_id = Envelope::from_json(&decline_env).unwrap().record_id().unwrap();
     alice.host.set_storage_row(
-        crate::app::store::EEPS,
-        &crate::app::store::decline_rec_key(&decline_rec_id),
-        &crate::app::store::DeclRecRow { demand_record_id: "rec_dem_1".to_string() },
+        store::EEPS,
+        &store::decline_rec_key(&decline_rec_id),
+        &store::DeclRecRow { demand_record_id: "rec_dem_1".to_string() },
     );
     alice.host.set_storage_row(
-        crate::app::store::EEPS,
-        &crate::app::store::decline_key("rec_dem_1"),
-        &crate::app::store::DeclineRow {
+        store::EEPS,
+        &store::decline_key("rec_dem_1"),
+        &store::DeclineRow {
             envelope: decline_env,
             coded: false,
             answer_by_secs: crate::app::tests::clock_now() + 3_600,
-            send: crate::app::store::SendState {
+            send: store::SendState {
                 idempotency_key: "rec_dem_1:decline".to_string(),
                 state: "sent".to_string(),
                 receiver_mailbox: None,

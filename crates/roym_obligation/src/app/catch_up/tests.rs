@@ -4,6 +4,7 @@ use syneroym_app_host::types::{
     revocations::{AnchorRevocations, RevocationReadError, RevocationReason, RevokedKey},
 };
 use syneroym_roym_core::{
+    backup::ImportInput,
     clock,
     deal::LocalText,
     eep::{
@@ -21,7 +22,9 @@ use syneroym_roym_core::{
 use crate::app::{
     self, backup,
     catch_up::{CatchUp, try_catch_up},
-    store::{EEPS, RESTORE_LATEST_ID, RestoreRow, SETTINGS, VersionRow, fork_key, version_key},
+    store::{
+        self, EEPS, RESTORE_LATEST_ID, RestoreRow, SETTINGS, VersionRow, fork_key, version_key,
+    },
     tests::{
         Person, error_code, holder_did, issue_to, person, person_cert_at, stored_ids,
         stored_versions,
@@ -428,12 +431,8 @@ async fn backup_import_writes_restore_latest_in_settings() {
         1,
     );
     alice.host.remove_storage_row(EEPS, &ver_id);
-    crate::app::backup::import(&alice.host, syneroym_roym_core::backup::ImportInput { bundle })
-        .await
-        .unwrap();
+    backup::import(&alice.host, ImportInput { bundle }).await.unwrap();
     let latest =
-        crate::app::store::get_row::<_, RestoreRow>(&alice.host, SETTINGS, RESTORE_LATEST_ID)
-            .await
-            .unwrap();
+        store::get_row::<_, RestoreRow>(&alice.host, SETTINGS, RESTORE_LATEST_ID).await.unwrap();
     assert!(latest.is_some());
 }
