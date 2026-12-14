@@ -4,6 +4,10 @@ import { formatMinor } from "../money";
 import { call } from "../rpc";
 import { t } from "../i18n/i18n";
 import { statementToCsv, type StatementRowData } from "../statement_csv";
+import {
+  type AvailableStatementEeps,
+  renderStatementEepAvailable,
+} from "./statement_eeps";
 
 export interface StatementRow {
   agreement: string;
@@ -52,7 +56,10 @@ export interface Statement {
   rows: StatementRow[];
   open_at_end: StatementOpenAtEnd[];
   totals: StatementTotal[];
-  eeps: { status: "not-available" | "available" | "unavailable"; reason?: string };
+  eeps:
+    | { status: "not-available" }
+    | { status: "unavailable"; reason?: string }
+    | AvailableStatementEeps;
 }
 
 export function toDateInputValue(date: Date): string {
@@ -269,7 +276,7 @@ function renderStatementTotals(statement: Statement): HTMLElement {
   return totalsSection;
 }
 
-function renderStatementEep(statement: Statement): HTMLElement {
+function renderStatementEep(statement: Statement, nameMap: Map<string, string>): HTMLElement {
   const eepSection = document.createElement("div");
   eepSection.className = "statement-eep-line";
   if (statement.eeps.status === "not-available") {
@@ -277,7 +284,7 @@ function renderStatementEep(statement: Statement): HTMLElement {
   } else if (statement.eeps.status === "unavailable") {
     eepSection.appendChild(text("p", t("statement-eep-unavailable", { reason: statement.eeps.reason || "" }), "statement-eep-text"));
   } else if (statement.eeps.status === "available") {
-    eepSection.appendChild(text("p", t("statement-eep-available"), "statement-eep-text"));
+    eepSection.appendChild(renderStatementEepAvailable(statement.eeps, nameMap));
   }
   return eepSection;
 }
@@ -343,7 +350,7 @@ async function handleStatementShow(
     renderStatementRows(statement),
     renderStatementOpenAtEnd(statement),
     renderStatementTotals(statement),
-    renderStatementEep(statement),
+    renderStatementEep(statement, nameMap),
   );
 }
 

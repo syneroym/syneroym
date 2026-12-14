@@ -424,4 +424,67 @@ describe("renderWallet part 2 requests", () => {
       issuer_address: "did:key:zAliceObligation",
     });
   });
+
+  it("shows the stated total, manages limits, renders claimed, and tolerates failing limit or total calls", async () => {
+    let limitList = [{ issuer_did: "did:key:zExisting", currency: "INR", max_minor: 50000, held_minor: 10000 }];
+    const calls = stubRpc({
+      "demand.list": () => ({ sent: [], received: [] }),
+      "eep.list": () =>
+        ({
+          held: HOLD_ITEM,
+          issued: [{ ...HOLD_ITEM[0], eep_id: "eep_2", role: "issuer", state: "claimed" }],
+        }) satisfies EepList,
+      "obligation.outstanding": () => ({ totals: [{ currency: "INR", count: 2, total_minor: 50000 }] }),
+      "limit.list": () => ({ limits: limitList }),
+      "limit.set": (params: Record<string, unknown>) => {
+        if (params.max_minor === null) {
+          limitList = limitList.filter((l) => l.issuer_did !== params.issuer_did);
+        } else {
+          const next = Number(params.max_minor);
+          const found = limitList.find((l) => l.issuer_did === params.issuer_did);
+          if (found) found.max_minor = next;
+          else limitList.push({ issuer_did: String(params.issuer_did), currency: String(params.currency), max_minor: next, held_minor: 20000 });
+        }
+        return {};
+      },
+    });
+    const host = document.createElement("div");
+    await renderWallet(host);
+
+    expect(host.querySelector(".wallet-stated-total-line")?.textContent).toContain("2,");
+    expect(host.querySelector(".wallet-stated-total-line")?.textContent).toContain(formatMinor(50000, "INR"));
+    expect(host.querySelector(".wallet-issued .wallet-eep-state")?.textContent).toBe("In a redemption");
+
+    // Add limit for held issuer without one.
+    host.querySelector<HTMLButtonElement>(".wallet-limit-add")!.click();
+    host.querySelector<HTMLInputElement>(".wallet-limit-unconfigured-row .wallet-limit-input")!.value = "300";
+    host.querySelector<HTMLButtonElement>(".wallet-limit-unconfigured-row .wallet-limit-save")!.click();
+    await vi.waitFor(() => expect(host.querySelectorAll(".wallet-limit-row")).toHaveLength(2));
+
+    // Change the existing limit.
+    const firstRow = host.querySelectorAll<HTMLElement>(".wallet-limit-row")[0];
+    firstRow.querySelector<HTMLButtonElement>(".wallet-limit-change")!.click();
+    firstRow.querySelector<HTMLInputElement>(".wallet-limit-input")!.value = "600";
+    firstRow.querySelector<HTMLButtonElement>(".wallet-limit-save")!.click();
+    await vi.waitFor(() => expect(calls.some((c) => c.method === "limit.set" && c.params.max_minor === 60000)).toBe(true));
+
+    // Remove the existing limit.
+    host.querySelector<HTMLButtonElement>(".wallet-limit-row .wallet-limit-remove")!.click();
+    await vi.waitFor(() => expect(host.querySelectorAll(".wallet-limit-row")).toHaveLength(1));
+
+    // Failing outstanding/limit.list still renders held/issued lists.
+    stubRpc({
+      "demand.list": () => ({ sent: [], received: [] }),
+      "eep.list": () => ({ held: HOLD_ITEM, issued: [] }) satisfies EepList,
+      "obligation.outstanding": () => {
+        throw new Error("boom");
+      },
+      "limit.list": () => {
+        throw new Error("boom");
+      },
+    });
+    const degraded = document.createElement("div");
+    await renderWallet(degraded);
+    expect(degraded.querySelector(".wallet-held .wallet-eep")).not.toBeNull();
+  });
 });

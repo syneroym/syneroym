@@ -28,6 +28,7 @@ import { fakeEngine, readerReads, unavailableEngine } from "../testing/translati
 import { setTargetsForTest } from "../translation/translation";
 import { renderCardActions } from "../screens/messages";
 import { renderPoll } from "../widgets/poll";
+import { eepLimitNotice } from "../deals/eep_limit";
 import type { WidgetView } from "../widgets/view";
 import { activate, t } from "./i18n";
 
@@ -187,6 +188,10 @@ describe("the small screens, in Hindi", () => {
   it("draws the wallet with a held promise and its warning", async () => {
     stubRpc({
       "demand.list": () => ({ sent: [], received: [] }),
+      "obligation.outstanding": () => ({ totals: [{ currency: "INR", count: 1, total_minor: 20000 }] }),
+      "limit.list": () => ({
+        limits: [{ issuer_did: "did:key:zZqOther", currency: "INR", max_minor: 50000, held_minor: 10000 }],
+      }),
       "eep.list": () => ({
         held: [
           {
@@ -206,7 +211,23 @@ describe("the small screens, in Hindi", () => {
             issuer_mailbox: "none",
           },
         ],
-        issued: [],
+        issued: [
+          {
+            eep_id: "Zq-eep-i",
+            role: "issuer",
+            version: 1,
+            state: "claimed",
+            status: "live",
+            issuer_did: ME,
+            holder_did: PEER,
+            currency: "INR",
+            face_value_minor: 20000,
+            expires_at_secs: NOW + 86400,
+            transferable: true,
+            record_id: "Zq-rec-i",
+            revocation: "good",
+          },
+        ],
       }),
     });
     const host = document.createElement("div");
@@ -265,8 +286,38 @@ describe("the small screens, in Hindi", () => {
             sum_minor: 50000,
           },
         ],
-        eeps: { status: "not-available" },
+        eeps: {
+          status: "available",
+          outstanding_at_start: [],
+          outstanding_at_end: [
+            {
+              eep_id: "Zq-eep",
+              version: 1,
+              role: "holder",
+              issuer_did: PEER,
+              holder_did: ME,
+              currency: "INR",
+              face_value_minor: 20000,
+              expires_at_secs: NOW + 86400,
+              record_id: "Zq-rec",
+            },
+          ],
+          events: [
+            {
+              occurred_at_secs: NOW,
+              event: "eep-conflict",
+              role: "issuer",
+              eep_id: "Zq-eep",
+              version: 2,
+              counterparty_did: PEER,
+              currency: "INR",
+              face_value_minor: 20000,
+              records: ["Zq-r2"],
+            },
+          ],
+        },
       }),
+      "limit.check": () => ({ held_minor: 10000, projected_minor: 30000, limit_minor: 25000, over: true }),
       "contacts.list": () => [{ person_did: PEER, display_name: "Zq-Bob" }],
     });
     const backup = document.createElement("div");
@@ -276,10 +327,34 @@ describe("the small screens, in Hindi", () => {
     const showBtn = statement.querySelector<HTMLButtonElement>(".statement-show-button")!;
     showBtn.click();
     await settle();
+    const limitWrap = eepLimitNotice(
+      {
+        message_id: "Zq-m",
+        conversation: "Zq-c",
+        direction: "incoming",
+        sender_timestamp_ms: NOW * 1000,
+        stored_at_secs: NOW,
+        card_type: "quote",
+        version: 1,
+        known: true,
+        verified: true,
+        expired: false,
+        issuer: PEER,
+        record_id: "Zq-q",
+        data: {
+          quote_author_did: PEER,
+          counterparty_did: ME,
+          terms: { currency: "INR", commitments: [{ kind: "eep-issue", giver: "quote-author", eep: { face_value_minor: 20000 } }] },
+        },
+      },
+      ME,
+    )!;
+    await settle();
     const setup = document.createElement("div");
     await renderSetup(setup, () => {}, ["Zq-service"]);
     expect(english(backup)).toEqual([]);
     expect(english(statement)).toEqual([]);
+    expect(english(limitWrap)).toEqual([]);
     expect(english(setup)).toEqual([]);
   });
 
