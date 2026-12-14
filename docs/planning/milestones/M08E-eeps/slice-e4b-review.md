@@ -504,7 +504,7 @@ Code reviewed: the round 1 fixes, `git diff 7e52858c..c9e65b95` on `feat/m08e-e4
 
 **Targeted runs.** `cargo nextest run -p syneroym-roym-core -p syneroym-roym-obligation -p syneroym-roym-transaction`: 1,360 run, 1,360 passed (908 + 95 + 357, as status.md says). One mutation check, then I restored the file, and `git status` was clean: without the `if !row.verified` return in `file_demand_quote`, all 357 transaction tests still pass (see R13).
 
-**Summary:** R1 to R11 confirmed fixed. 2 new minor (R12, R13). **2 open.**
+**Summary:** R1 to R11 confirmed fixed. 2 new minor (R12, R13). Both fixed by DeepSeek V4.1 Flash in `386b6823` and `865421c4` on 2026-12-14 (**0 open**).
 
 ### Round 1 items, checked
 
@@ -532,7 +532,7 @@ Code reviewed: the round 1 fixes, `git diff 7e52858c..c9e65b95` on `feat/m08e-e4
 
 *Fix:* (a) Put `title_of` with its own doc line above the refusal doc comment, so the comment sits on `refusal_reason` again. (b) Remove the `serde(default)` and `demand_kind`. (c) Add `VerifiedQuote` to the `use super::{…}` line.
 
-*Status:* Open
+*Status:* Fixed (386b6823)
 
 #### R13 — minor — No test proves the R5 order, and its Deviation names the wrong thing as stored
 
@@ -544,4 +544,4 @@ Code reviewed: the round 1 fixes, `git diff 7e52858c..c9e65b95` on `feat/m08e-e4
 
 *Fix:* (a) In `tests/eep/demand.rs`, file a demand quote card that `store_received_quote` refuses (for example the same `quote_id` with an older `issued_at`, as in R5's failure case), stub `demand.answered` to count its calls, and assert one refusal and zero `demand.answered` calls. (b) Say "The quote is now stored before `demand.answered` runs; the card row follows in `finish_quote_filing`".
 
-*Status:* Open
+*Status:* Fixed (865421c4). Proof: removing the `if !row.verified` return makes `a_refused_demand_quote_card_does_not_answer_the_demand` fail at "a refused card must not answer the demand"; restored.
