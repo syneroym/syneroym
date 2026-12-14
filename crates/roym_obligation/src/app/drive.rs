@@ -20,7 +20,7 @@ use self::outbox::{
     enqueue_out_row, queue_pending_declines, queue_pending_splits, read_outbox, send_outbox_index,
 };
 use super::{
-    limits, records,
+    ledger, limits, records,
     store::{
         self, AckRow, ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, HELD, HeldRow,
         HolderDemandRow, HolderHoldingsRow, HolderSplitRow, MailboxOfRow, OPEN_CLAIMS, OUTBOX,
@@ -569,7 +569,7 @@ async fn lapse_claims<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
     let mut more = false;
     for (id, open_row) in open {
         let Some(suffix) = id.strip_prefix("claim:") else { continue };
-        let Some((eep_id, version, round)) = parse_claim_suffix(suffix) else { continue };
+        let Some((eep_id, version, round)) = ledger::parse_claim_suffix(suffix) else { continue };
         let Some(claim) = store::get_row::<H, ClaimRow>(host, EEPS, &id)
             .await
             .map_err(Response::internal_error)?
@@ -622,14 +622,6 @@ async fn lapse_claims<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
         lapsed += 1;
     }
     Ok(more)
-}
-
-fn parse_claim_suffix(suffix: &str) -> Option<(&str, u32, u32)> {
-    let (rest, round_str) = suffix.rsplit_once(':')?;
-    let (eep_id, version_str) = rest.rsplit_once(':')?;
-    let version = version_str.parse::<u32>().ok()?;
-    let round = round_str.parse::<u32>().ok()?;
-    Some((eep_id, version, round))
 }
 
 #[cfg(test)]

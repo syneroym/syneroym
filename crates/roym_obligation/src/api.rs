@@ -14,8 +14,9 @@ use syneroym_roym_core::{
             DemandSendOutput, DriveOutput, EepGetInput, EepGetOutput, EepListOutput,
             EepVerifyInput, EepVerifyOutput, EvidenceVerifyInput, EvidenceVerifyOutput,
             ForkProofInput, ForkProofOutput, HeldCheckInput, HeldCheckOutput, HoldingsInput,
-            HoldingsRequestInput, HoldingsRequestOutput, IssueInput, IssueOutput,
-            ObligationImportOutput, ReceiveInput, ReceiveOutput, ResolveReturnInput,
+            HoldingsRequestInput, HoldingsRequestOutput, IssueInput, IssueOutput, LimitCheckInput,
+            LimitCheckOutput, LimitListOutput, LimitSetInput, ObligationImportOutput,
+            OutstandingOutput, ReceiveInput, ReceiveOutput, ResolveReturnInput,
             ResolveReturnOutput, SplitInput, SplitRequestInput, SplitRequestOutput, WireOk,
         },
     },
@@ -27,8 +28,8 @@ use syneroym_roym_core::{
 };
 
 use crate::app::{
-    backup, claim, demand, drive, evidence, fork, holdings, issue, receive, resolve, split, verify,
-    views, wire,
+    backup, claim, demand, drive, evidence, fork, holding_limit, holdings, issue, receive, resolve,
+    split, statement_part, verify, views, wire,
 };
 
 /// The methods another node may call. Every entry needs a verified caller,
@@ -73,6 +74,10 @@ syneroym_roym_core::service_methods! {
     "demand.answered": demand::answered [DemandAnsweredInput => PriceCheck],
     "split.request": split::request [SplitRequestInput => SplitRequestOutput],
     "holdings.request": holdings::request [HoldingsRequestInput => HoldingsRequestOutput],
+    "limit.set": holding_limit::set [LimitSetInput => WireOk],
+    "limit.list": holding_limit::list [NoParams => LimitListOutput],
+    "limit.check": holding_limit::check [LimitCheckInput => LimitCheckOutput],
+    "obligation.outstanding": statement_part::outstanding [NoParams => OutstandingOutput],
     "obligation.export": backup::export [NoParams => Bundle],
     "obligation.import": backup::import [ImportInput => ObligationImportOutput],
     "obligation.signing-status": signing_status [NoParams => SigningStatusOutput],

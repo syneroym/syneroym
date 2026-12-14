@@ -617,8 +617,22 @@ pub type ExportOutput = Bundle;
 /// The state word a stored row carries, as the Hub sees it.
 #[must_use]
 pub fn state_word(status: &str, expires_at_secs: u64, now_secs: u64) -> &'static str {
+    issuer_state_word(status, false, expires_at_secs, now_secs)
+}
+
+/// The state word an issued EEP carries: `closed`, then `claimed` (when an
+/// open claim round holds the latest version), then `expired`, then `live`.
+#[must_use]
+pub fn issuer_state_word(
+    status: &str,
+    claimed: bool,
+    expires_at_secs: u64,
+    now_secs: u64,
+) -> &'static str {
     if status == "closed" {
         "closed"
+    } else if claimed {
+        "claimed"
     } else if now_secs >= expires_at_secs {
         "expired"
     } else {

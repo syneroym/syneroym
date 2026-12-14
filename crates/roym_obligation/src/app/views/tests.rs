@@ -7,14 +7,15 @@ use syneroym_roym_core::{
     clock,
     method::{
         NoParams,
-        obligation::{AcknowledgeInput, EepGetInput, ReceiveInput},
+        obligation::{AcknowledgeInput, ClaimReleaseInput, EepGetInput, ReceiveInput, ReleaseWhy},
     },
 };
 
 use crate::app::{
+    claim,
     receive::receive,
-    store::{AckRow, HELD},
-    tests::{holder_did, issue_to, person},
+    store::{AckRow, EEPS, HELD, VersionRow, version_key},
+    tests::{claim_input_for, holder_did, issue_to, person},
     views, wire,
 };
 
@@ -212,4 +213,63 @@ async fn an_unknown_eep_is_eep_unknown() {
             .await
             .unwrap_err();
     assert_eq!(crate::app::tests::error_code(&err), "eep-unknown");
+}
+
+#[tokio::test]
+async fn an_issued_eep_with_an_open_round_is_claimed() {
+    let alice = person();
+    let bob = person();
+    let now = clock::now_secs();
+    let issued = issue_to(&alice, &bob.master_did).await;
+    receive(&bob.host, ReceiveInput { envelope: issued.envelope.clone() }).await.unwrap();
+
+    let claim_in = claim_input_for("rec_agr_claim", "c1", &issued.envelope, now + 10_000);
+    let eep_id = claim_in.eep_id.clone();
+    claim::claim(&alice.host, claim_in).await.unwrap();
+
+    // Issuer sees "claimed"; holder never sees "claimed".
+    let alice_list = views::list(&alice.host, NoParams {}).await.unwrap();
+    assert_eq!(alice_list.issued[0].state, "claimed");
+    let alice_got = views::get(&alice.host, EepGetInput { eep_id: eep_id.clone(), version: None })
+        .await
+        .unwrap();
+    assert_eq!(alice_got.state, "claimed");
+    let bob_list = views::list(&bob.host, NoParams {}).await.unwrap();
+    assert_eq!(bob_list.held[0].state, "live");
+
+    // Releasing before expiry returns to "live".
+    claim::claim_release(
+        &alice.host,
+        ClaimReleaseInput {
+            agreement: "rec_agr_claim".to_string(),
+            commitment_id: "c1".to_string(),
+            why: ReleaseWhy::DealEnded,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(views::list(&alice.host, NoParams {}).await.unwrap().issued[0].state, "live");
+
+    // Claim again, then expire the version: claimed beats expired until released.
+    let claim_in_2 = claim_input_for("rec_agr_claim_2", "c1", &issued.envelope, now + 10_000);
+    claim::claim(&alice.host, claim_in_2).await.unwrap();
+    let mut row: VersionRow = serde_json::from_slice(
+        &alice.host.stored_rows(EEPS).into_iter().find(|(id, _)| id.starts_with("ver:")).unwrap().1,
+    )
+    .unwrap();
+    row.expires_at_secs = now - 1;
+    alice.host.set_storage_row(EEPS, &version_key(&eep_id, 1), &row);
+    assert_eq!(views::list(&alice.host, NoParams {}).await.unwrap().issued[0].state, "claimed");
+
+    claim::claim_release(
+        &alice.host,
+        ClaimReleaseInput {
+            agreement: "rec_agr_claim_2".to_string(),
+            commitment_id: "c1".to_string(),
+            why: ReleaseWhy::CommitmentCancelled,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(views::list(&alice.host, NoParams {}).await.unwrap().issued[0].state, "expired");
 }

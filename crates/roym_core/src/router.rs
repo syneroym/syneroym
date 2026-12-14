@@ -78,6 +78,9 @@ pub(crate) const ROUTES: &[(&str, Service, MethodAuth)] = &[
     ("split.request", OBLIGATION, MethodAuth::Owner),
     ("holdings.request", OBLIGATION, MethodAuth::Owner),
     ("evidence.verify", OBLIGATION, MethodAuth::Owner),
+    ("limit.", OBLIGATION, MethodAuth::Owner),
+    ("eeplog.", OBLIGATION, MethodAuth::Owner),
+    ("obligation.outstanding", OBLIGATION, MethodAuth::Owner),
 ];
 
 /// Methods `web` answers itself, by prefix. They are not routed to a
@@ -317,6 +320,7 @@ mod tests {
             "obligation.held-check",
             "obligation.resolve-return",
             "obligation.drive",
+            "obligation.statement-part",
         ] {
             assert_eq!(route(method), None, "{method} must not be routable");
             assert_eq!(method_auth(method), None, "{method} must not be routable");
@@ -328,6 +332,7 @@ mod tests {
             "obligation.install-signing-certificate",
             "obligation.export",
             "obligation.import",
+            "obligation.outstanding",
             "eep.get",
             "eep.list",
             "eep.verify",
@@ -339,6 +344,11 @@ mod tests {
             "split.request",
             "holdings.request",
             "evidence.verify",
+            "limit.set",
+            "limit.list",
+            "limit.check",
+            "eeplog.list",
+            "eeplog.rebuild",
         ] {
             assert_eq!(route(method), Some(OBLIGATION), "{method}");
             assert_eq!(method_auth(method), Some(MethodAuth::Owner), "{method}");
