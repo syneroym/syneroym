@@ -4,8 +4,8 @@ use serde_json::{Value, json};
 use syneroym_app_host::types::invocation::CallerOrigin;
 use syneroym_roym_core::{
     eep::{
-        AcknowledgedType, Cause, EepAcknowledgementPayload, EepPayload, EepStatus,
-        requests::EepDeclinePayload,
+        self, AcknowledgedType, Cause, EepAcknowledgementPayload, EepPayload, EepStatus,
+        MIN_EEP_LIFE_SECS, Origin, requests::EepDeclinePayload,
     },
     envelope::{Request, Response},
     method::obligation::ReceiveInput,
@@ -151,6 +151,48 @@ async fn a_hundred_junk_calls_do_not_refuse_the_honest_acknowledgement_that_foll
     let honest = json!({ "acknowledgements": [ack.ack_envelope], "versions": [] });
     let resp = call(&alice.host, "obligation.acknowledge", honest).await;
     assert!(resp.error.is_none(), "an honest call after 100 junk calls is stored: {resp:?}");
+}
+
+#[tokio::test]
+async fn versions_by_unknown_issuers_are_checked_without_anchor_reads() {
+    let alice = person();
+    let now = crate::app::tests::clock_now();
+    let versions: Vec<String> = (0..16u32)
+        .map(|n| {
+            let issuer = person();
+            let agreement = format!("rec_unknown_{n}");
+            let payload = EepPayload {
+                eep_id: eep::eep_id(
+                    &issuer.master_did,
+                    &Origin::Issued { agreement: &agreement, commitment_id: COMMITMENT },
+                )
+                .unwrap(),
+                version: 1,
+                prior: None,
+                status: EepStatus::Live,
+                issuer_did: issuer.master_did.clone(),
+                holder_did: crate::app::tests::holder_did(),
+                issuer_address: issuer.address(),
+                currency: "INR".to_string(),
+                face_value_minor: 1_000,
+                expires_at_secs: now + MIN_EEP_LIFE_SECS,
+                transferable: true,
+                cause: Cause::Issued { agreement, commitment_id: COMMITMENT.to_string() },
+            };
+            sign(&issuer, &payload, now)
+        })
+        .collect();
+
+    alice.host.set_caller_origin(CallerOrigin::Verified("did:key:zCaller".to_string()));
+    let before = alice.host.anchor_reads();
+    let resp = call(
+        &alice.host,
+        "obligation.acknowledge",
+        json!({ "acknowledgements": [], "versions": versions }),
+    )
+    .await;
+    assert!(resp.error.is_none(), "{resp:?}");
+    assert_eq!(alice.host.anchor_reads(), before, "unknown issuers read no anchor");
 }
 
 #[tokio::test]

@@ -87,6 +87,36 @@ pub(crate) async fn check_issuer_version_envelope<H: AppHost>(
     if env.record_type != RECORD_EEP {
         return Ok(false);
     }
+    let Ok(payload) = eep::parse_payload(&env.payload) else {
+        return Ok(false);
+    };
+    let Ok(record_id) = env.record_id() else {
+        return Ok(false);
+    };
+    // Cheap facts first: a version that is not this node's own, or that is
+    // already stored, is not a fork and needs no anchor read.
+    let me = signing::owner_did(host).await.map_err(|e| Response::invalid_params(e.to_string()))?;
+    if payload.issuer_did != me {
+        return Ok(false);
+    }
+    store::ensure_eeps(host).await.map_err(Response::internal_error)?;
+    let Some(stored) =
+        store::get_row::<H, VersionRow>(host, EEPS, &version_key(&payload.eep_id, payload.version))
+            .await
+            .map_err(Response::internal_error)?
+    else {
+        return Ok(false);
+    };
+    let Ok(stored_env) = Envelope::from_json(&stored.envelope) else {
+        return Ok(false);
+    };
+    let Ok(existing_id) = stored_env.record_id() else {
+        return Ok(false);
+    };
+    if existing_id == record_id {
+        return Ok(false);
+    }
+
     let Ok((verified, payload)) = records::verify_eep(host, text, now).await else {
         return Ok(false);
     };
