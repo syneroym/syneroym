@@ -735,3 +735,23 @@ Code reviewed: the R14 to R21 fixes, `git diff d98dca54..3afb6f90` on `feat/m08e
 *Fix:* Add `clock_now` and `holder_did` to the existing `tests::{…}` import and call them by name.
 
 *Status:* Fixed (8015bc3b). `clock_now` and `holder_did` are in the existing `tests::{…}` import, and the test calls them by name.
+
+## Code review round 3 (part E4b2) — Claude Opus 5.5 (Claude Code), 2026-12-14
+
+Code reviewed: the R22 and R23 fixes, `git diff 1d1a98e7..1c021289` on `feat/m08e-e4b2-wire-requests` (3 commits: `698f984b`, `8015bc3b`, `1c021289`), draft [PR #433](https://github.com/syneroym/syneroym/pull/433). The fixes are by DeepSeek V4.1 Flash. Main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktree; `git pull` said "Already up to date".
+
+**CI.** [Run 49242152367](https://github.com/syneroym/syneroym/actions/runs/49242152367) at `3afb6f90` was cancelled by the next push. [Run 49244988155](https://github.com/syneroym/syneroym/actions/runs/49244988155) at `1c021289`: CLA passes; Lints, Test 1/6 to 6/6 and Playwright E2E were still pending when I wrote this. No full CI run of part 2 has finished yet, so CI does not yet prove the full suite.
+
+**Targeted runs.** `cargo nextest run -p syneroym-roym-obligation`: 112 run, 112 passed (110 plus the two new R22 tests). `mise run build:roym` rebuilt every component; the `obligation` component is 1,817,034 bytes, the number task.md, status.md, the change doc and the backlog now give. No doc outside this review still says 1,816,883.
+
+**Summary:** R22 and R23 confirmed fixed. No new findings. **0 open.**
+
+### R22 and R23, checked
+
+- **R22.** Fixed. `queue_pending_declines` and `queue_pending_splits` answer `rows.len() > max` only, so `again` again means only "a per-run bound stopped the pass early", as `DriveOutput` says. A failed row stays and the 60-second pass tries it again. In the expiry branch of `process_pending_split`, a `decline-cap` refusal from `send_coded_decline` no longer returns: the `free:` row is written and the pending row is dropped; any other error still returns. `an_expired_split_with_a_full_decline_cap_still_frees_its_claim` is the round 2 probe's state and asserts `again: false`, the `free:` row, no `pendingsplit:` index and the unrelated row sent. `a_failing_pending_split_waits_for_the_next_normal_pass` asserts `again: false` with the row kept. A row that fails for ever is now tried once a minute with no log; the guest services have no log channel, so that is accepted.
+- **R23.** Fixed. `clock_now` and `holder_did` are in the existing `tests::{…}` import of `wire/tests.rs`, and the third inline use of `clock_now` in that file is gone too.
+- **R16 ceiling.** The R22 fix grew `obligation` by 151 bytes. The owner's part 2 ceiling is now recorded as 1,817,034 bytes, the measured size, in all four docs.
+
+### Findings
+
+None.
