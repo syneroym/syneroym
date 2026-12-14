@@ -96,7 +96,6 @@ pub struct AckRow {
 pub struct HolderDemandRow {
     /// `demand`: the indexed field the list filters on, so it never scans
     /// every row of `held`.
-    #[serde(default = "demand_kind")]
     pub kind: String,
     pub envelope: String,
     pub eep_id: String,
@@ -192,7 +191,6 @@ pub struct SaltRow {
 pub struct IssuerDemandRow {
     /// `demand`: the indexed field the list filters on, so it never scans
     /// every row of `eeps`.
-    #[serde(default = "demand_kind")]
     pub kind: String,
     pub envelope: String,
     pub version_envelope: String,
@@ -284,10 +282,6 @@ pub struct KeyRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpenClaimRow {
     pub quote_expires_at_secs: u64,
-}
-
-fn demand_kind() -> String {
-    "demand".to_string()
 }
 
 /// The EEP fields a demand's or a version's view reads.

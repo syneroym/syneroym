@@ -254,7 +254,6 @@ async fn current_revocation<H: AppHost>(
     }
 }
 
-/// The code and detail of a refusal, as the wallet shows them.
 /// The `title` field of an offering envelope, or the fallback id.
 pub(crate) fn title_of(intent_envelope: &str, fallback_id: &str) -> String {
     record::Envelope::from_json(intent_envelope)
@@ -263,6 +262,7 @@ pub(crate) fn title_of(intent_envelope: &str, fallback_id: &str) -> String {
         .unwrap_or_else(|| fallback_id.to_string())
 }
 
+/// The code and detail of a refusal, as the wallet shows them.
 pub(crate) fn refusal_reason(resp: &Response) -> String {
     let Some(error) = resp.error.as_ref() else { return String::new() };
     let detail = error.data.as_ref().and_then(|data| data.get("reason")).and_then(Value::as_str);

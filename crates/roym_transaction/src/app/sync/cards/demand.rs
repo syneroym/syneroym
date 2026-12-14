@@ -12,7 +12,7 @@ use syneroym_roym_core::{
     transaction::{QuotePayload, RecordVerdict},
 };
 
-use super::persist_verified_quote;
+use super::{VerifiedQuote, persist_verified_quote};
 use crate::app::{
     CardRow, QUOTES, RecordPointerRow, get_row, put_row,
     quote_ops::demand::issuer_given_lines,
@@ -70,7 +70,7 @@ pub(super) async fn file_demand_quote<H: AppHost>(
     let issuer_given = issuer_given_lines(card.plain_terms);
     let row = persist_verified_quote(
         host,
-        super::VerifiedQuote {
+        VerifiedQuote {
             row: card.row.clone(),
             envelope: card.envelope,
             v: card.v,
