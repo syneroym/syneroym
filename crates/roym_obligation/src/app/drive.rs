@@ -85,6 +85,7 @@ pub(crate) async fn drive<H: AppHost>(host: &H, _: NoParams) -> Reply<DriveOutpu
         sent: held_sent + outbox_sent,
         polled: ack_polled + demand_polled + split_polled + holdings_polled + issuer_polled,
         deleted,
+        cleaned: 0,
         again: queued_acks_more
             || held_more
             || outbox_more

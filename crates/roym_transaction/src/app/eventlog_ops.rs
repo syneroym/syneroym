@@ -4,8 +4,14 @@ pub(crate) mod gather;
 
 use serde::{Deserialize, Serialize};
 use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::RecordWriteValue};
+pub use syneroym_roym_core::eventlog::EventLogCursor;
 use syneroym_roym_core::{
-    clock, envelope::Response, eventlog::EventLogEntry, paging, progress::AgreementState, signing,
+    clock,
+    envelope::Response,
+    eventlog::{self, EventLogEntry},
+    paging,
+    progress::AgreementState,
+    signing,
 };
 
 use crate::app::{
@@ -19,13 +25,6 @@ pub struct EventLogStateRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<AgreementState>,
     pub complete: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EventLogCursor {
-    pub recorded_at_secs: u64,
-    pub id: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -137,46 +136,15 @@ pub async fn list_at<H: AppHost>(
     ensure_collections(host).await.map_err(Response::internal_error)?;
     derive_all(host, now).await.map_err(Response::internal_error)?;
 
-    let limit = input.limit.unwrap_or(100).clamp(1, 500) as usize;
+    let limit = input.limit.unwrap_or(100);
+    let filter = eventlog::cursor_filter(input.after.as_ref());
 
-    let filter = input.after.as_ref().map(|after| {
-        serde_json::json!({
-            "recorded_at_secs": { "$gte": after.recorded_at_secs }
-        })
-        .to_string()
-    });
-
-    let mut entries: Vec<EventLogEntry> =
+    let entries: Vec<EventLogEntry> =
         paging::query_all(host, EVENT_LOG, filter).await.map_err(Response::internal_error)?;
 
-    entries
-        .sort_by(|a, b| a.recorded_at_secs.cmp(&b.recorded_at_secs).then_with(|| a.id.cmp(&b.id)));
-
-    if let Some(ref after) = input.after {
-        drop_before_cursor(&mut entries, after);
-    }
-
-    let next = compute_next(&entries, limit);
-    entries.truncate(limit);
+    let (entries, next) = eventlog::page(entries, input.after.as_ref(), limit);
 
     Ok(EventLogListOutput { entries, next })
-}
-
-fn drop_before_cursor(entries: &mut Vec<EventLogEntry>, cursor: &EventLogCursor) {
-    entries.retain(|e| {
-        e.recorded_at_secs > cursor.recorded_at_secs
-            || (e.recorded_at_secs == cursor.recorded_at_secs && e.id.as_str() > cursor.id.as_str())
-    });
-}
-
-fn compute_next(entries: &[EventLogEntry], limit: usize) -> Option<EventLogCursor> {
-    if entries.len() > limit {
-        entries
-            .get(limit - 1)
-            .map(|e| EventLogCursor { recorded_at_secs: e.recorded_at_secs, id: e.id.clone() })
-    } else {
-        None
-    }
 }
 
 pub async fn rebuild<H: AppHost>(

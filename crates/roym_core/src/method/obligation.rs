@@ -9,6 +9,13 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+pub mod ledger;
+pub use ledger::{
+    EepLogListInput, EepLogListOutput, EepLogRebuildOutput, LimitCheckInput, LimitCheckOutput,
+    LimitItem, LimitListOutput, LimitReturnItem, LimitSetInput, OutstandingOutput,
+    OutstandingTotal, StatementPartInput,
+};
+
 use crate::{
     backup::Bundle,
     deal::LocalText,
@@ -297,6 +304,8 @@ pub struct DriveOutput {
     pub sent: u32,
     pub polled: u32,
     pub deleted: u32,
+    #[serde(default)]
+    pub cleaned: u32,
     /// True when a per-run bound stopped the pass early.
     pub again: bool,
 }

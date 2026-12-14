@@ -51,6 +51,59 @@ pub enum Direction {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct EventLogCursor {
+    pub recorded_at_secs: u64,
+    pub id: String,
+}
+
+pub trait LogRow {
+    fn recorded_at_secs(&self) -> u64;
+    fn row_id(&self) -> &str;
+}
+
+/// Filter passed to the data layer before [`page`] trims the cursor boundary.
+#[must_use]
+pub fn cursor_filter(after: Option<&EventLogCursor>) -> Option<String> {
+    after.map(|cursor| {
+        serde_json::json!({
+            "recorded_at_secs": { "$gte": cursor.recorded_at_secs }
+        })
+        .to_string()
+    })
+}
+
+/// Sorts log entries in `(recorded_at_secs, id)` order, drops entries at or
+/// before `after`, and returns one page plus the cursor for the next page.
+pub fn page<T: LogRow>(
+    mut rows: Vec<T>,
+    after: Option<&EventLogCursor>,
+    limit: u32,
+) -> (Vec<T>, Option<EventLogCursor>) {
+    let limit = limit.clamp(1, 500) as usize;
+    rows.sort_by(|a, b| {
+        a.recorded_at_secs().cmp(&b.recorded_at_secs()).then_with(|| a.row_id().cmp(b.row_id()))
+    });
+    if let Some(cursor) = after {
+        rows.retain(|e| {
+            e.recorded_at_secs() > cursor.recorded_at_secs
+                || (e.recorded_at_secs() == cursor.recorded_at_secs
+                    && e.row_id() > cursor.id.as_str())
+        });
+    }
+    let next = if rows.len() > limit {
+        rows.get(limit - 1).map(|e| EventLogCursor {
+            recorded_at_secs: e.recorded_at_secs(),
+            id: e.row_id().to_string(),
+        })
+    } else {
+        None
+    };
+    rows.truncate(limit);
+    (rows, next)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EventLogEntry {
     pub id: String,
     pub occurred_at_secs: u64,
@@ -75,6 +128,16 @@ pub struct EventLogEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settlement_note: Option<LocalText>,
     pub records: Vec<String>,
+}
+
+impl LogRow for EventLogEntry {
+    fn recorded_at_secs(&self) -> u64 {
+        self.recorded_at_secs
+    }
+
+    fn row_id(&self) -> &str {
+        &self.id
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

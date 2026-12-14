@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     deal::{CommitmentKind, DealTerms, LocalText, ResourceKind},
+    eep::log::EepLogEvent,
     eventlog::{Direction, EventLogEntry, LogEvent},
     transaction::DealRole,
 };
@@ -74,7 +75,7 @@ pub struct StatementTotal {
     pub sum_minor: i64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum EepRole {
     Issuer,
@@ -84,7 +85,7 @@ pub enum EepRole {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EepPosition {
-    pub eep_id: u32,
+    pub eep_id: String,
     pub version: u32,
     pub role: EepRole,
     pub issuer_did: String,
@@ -93,6 +94,30 @@ pub struct EepPosition {
     pub face_value_minor: i64,
     pub expires_at_secs: u64,
     pub record_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EepEvent {
+    pub occurred_at_secs: u64,
+    pub event: EepLogEvent,
+    pub role: EepRole,
+    pub eep_id: String,
+    pub version: u32,
+    pub counterparty_did: String,
+    pub currency: String,
+    pub face_value_minor: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreement: Option<String>,
+    pub records: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StatementPart {
+    pub outstanding_at_start: Vec<EepPosition>,
+    pub outstanding_at_end: Vec<EepPosition>,
+    pub events: Vec<EepEvent>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,7 +130,7 @@ pub enum EepSection {
     Available {
         outstanding_at_start: Vec<EepPosition>,
         outstanding_at_end: Vec<EepPosition>,
-        events: Vec<serde_json::Value>,
+        events: Vec<EepEvent>,
     },
 }
 

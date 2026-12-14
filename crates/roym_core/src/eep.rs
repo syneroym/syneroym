@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use thiserror::Error;
 
 pub mod evidence;
+pub mod log;
 pub mod requests;
 pub mod resolve;
 
