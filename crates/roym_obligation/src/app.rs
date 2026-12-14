@@ -84,10 +84,12 @@ pub(crate) mod limits;
 pub(crate) mod receive;
 pub(crate) mod records;
 pub(crate) mod resolve;
+pub(crate) mod split;
 pub(crate) mod store;
 pub(crate) mod verify;
 pub(crate) mod views;
 pub(crate) mod wire;
+pub(crate) mod wire_request;
 
 #[cfg(test)]
 pub(crate) mod tests;

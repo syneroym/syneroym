@@ -324,6 +324,21 @@ pub struct HoldingsInput {
     pub request: String,
 }
 
+/// `split.request`: ask the EEP's issuer to split one live held version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SplitRequestInput {
+    pub eep_id: String,
+    pub version: u32,
+    pub parts: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SplitRequestOutput {
+    pub record_id: String,
+}
+
 /// `demand.send`: ask an EEP's issuer to quote against an offering.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -191,7 +191,7 @@ async fn both_builds_refuse_the_same_off_node_calls() {
     let (wasm, native) = super::fixtures::wire_invoke_with(
         &h,
         services::OBLIGATION,
-        &env("obligation.split", json!({ "request": "r", "version": "v" })),
+        &env("obligation.holdings", json!({ "request": "r" })),
         h.caller(),
     )
     .await;
@@ -203,20 +203,25 @@ async fn both_builds_refuse_the_same_off_node_calls() {
     assert_eq!(wasm_inner["error"]["message"], "not-built");
     assert_eq!(wasm_inner, native_inner);
 
-    // A malformed demand is a wire refusal in both builds, with the same code.
-    let (wasm, native) = super::fixtures::wire_invoke_with(
-        &h,
-        services::OBLIGATION,
-        &env("obligation.demand", json!({ "demand": "junk", "version": "junk" })),
-        h.caller(),
-    )
-    .await;
-    assert_eq!(wasm["error"]["code"], -32603);
-    assert_eq!(native["error"]["code"], -32603);
-    let wasm_inner = parse_wire_refusal(&wasm);
-    let native_inner = parse_wire_refusal(&native);
-    assert_eq!(wasm_inner["error"]["message"], "eep-invalid");
-    assert_eq!(wasm_inner, native_inner);
+    // Malformed demand and split requests are wire refusals in both builds.
+    for (method, params) in [
+        ("obligation.demand", json!({ "demand": "junk", "version": "junk" })),
+        ("obligation.split", json!({ "request": "junk", "version": "junk" })),
+    ] {
+        let (wasm, native) = super::fixtures::wire_invoke_with(
+            &h,
+            services::OBLIGATION,
+            &env(method, params),
+            h.caller(),
+        )
+        .await;
+        assert_eq!(wasm["error"]["code"], -32603, "{method}");
+        assert_eq!(native["error"]["code"], -32603, "{method}");
+        let wasm_inner = parse_wire_refusal(&wasm);
+        let native_inner = parse_wire_refusal(&native);
+        assert_eq!(wasm_inner["error"]["message"], "eep-invalid", "{method}");
+        assert_eq!(wasm_inner, native_inner, "{method}");
+    }
 }
 
 #[tokio::test]

@@ -15,7 +15,7 @@ use syneroym_roym_core::{
             EepVerifyInput, EepVerifyOutput, EvidenceVerifyInput, EvidenceVerifyOutput,
             HeldCheckInput, HeldCheckOutput, HoldingsInput, IssueInput, IssueOutput,
             ObligationImportOutput, ReceiveInput, ReceiveOutput, ResolveReturnInput,
-            ResolveReturnOutput, SplitInput, WireOk,
+            ResolveReturnOutput, SplitInput, SplitRequestInput, SplitRequestOutput, WireOk,
         },
     },
     services,
@@ -26,7 +26,7 @@ use syneroym_roym_core::{
 };
 
 use crate::app::{
-    backup, claim, demand, drive, evidence, issue, receive, resolve, verify, views, wire,
+    backup, claim, demand, drive, evidence, issue, receive, resolve, split, verify, views, wire,
 };
 
 /// The methods another node may call. Every entry needs a verified caller,
@@ -68,6 +68,7 @@ syneroym_roym_core::service_methods! {
     "demand.list": demand::list [NoParams => DemandListOutput],
     "demand.decline": demand::decline::decline [DemandDeclineInput => WireOk],
     "demand.answered": demand::answered [DemandAnsweredInput => PriceCheck],
+    "split.request": split::request [SplitRequestInput => SplitRequestOutput],
     "obligation.export": backup::export [NoParams => Bundle],
     "obligation.import": backup::import [ImportInput => ObligationImportOutput],
     "obligation.signing-status": signing_status [NoParams => SigningStatusOutput],

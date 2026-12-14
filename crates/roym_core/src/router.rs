@@ -75,6 +75,7 @@ pub(crate) const ROUTES: &[(&str, Service, MethodAuth)] = &[
     ("demand.get", OBLIGATION, MethodAuth::Owner),
     ("demand.list", OBLIGATION, MethodAuth::Owner),
     ("demand.decline", OBLIGATION, MethodAuth::Owner),
+    ("split.request", OBLIGATION, MethodAuth::Owner),
     ("evidence.verify", OBLIGATION, MethodAuth::Owner),
 ];
 
@@ -333,6 +334,7 @@ mod tests {
             "demand.get",
             "demand.list",
             "demand.decline",
+            "split.request",
             "evidence.verify",
         ] {
             assert_eq!(route(method), Some(OBLIGATION), "{method}");

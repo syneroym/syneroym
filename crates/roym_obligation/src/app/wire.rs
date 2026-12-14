@@ -162,9 +162,9 @@ pub(crate) async fn demand<H: AppHost>(host: &H, input: DemandInput) -> Reply<Wi
     demand::issuer::receive_demand(host, input).await
 }
 
-/// Not built yet. The method stays in the table, so a peer learns it exists.
-pub(crate) async fn split<H: AppHost>(_host: &H, _input: SplitInput) -> Reply<WireOk> {
-    Err(not_built())
+/// Receives a holder's split request on the issuer's node.
+pub(crate) async fn split<H: AppHost>(host: &H, input: SplitInput) -> Reply<WireOk> {
+    super::split::receive_split(host, input).await
 }
 
 /// Not built yet. The method stays in the table, so a peer learns it exists.

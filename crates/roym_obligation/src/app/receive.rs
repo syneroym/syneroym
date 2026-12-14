@@ -4,7 +4,7 @@ use serde_json::json;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     clock,
-    eep::{self, AcknowledgedType, EepAcknowledgementPayload, EepPayload},
+    eep::{self, AcknowledgedType, Cause, EepAcknowledgementPayload, EepPayload},
     envelope::Response,
     method::{
         Reply,
@@ -17,7 +17,10 @@ use syneroym_roym_core::{
 
 use super::{
     limits, records,
-    store::{self, AckRow, HELD, HeldRow, OutRow, SendState, ack_key, held_key, out_key},
+    store::{
+        self, AckRow, HELD, HeldRow, HolderSplitRow, OutRow, SendState, ack_key, held_key,
+        holder_split_key, out_key,
+    },
     wire,
 };
 use crate::app::refused;
@@ -271,7 +274,7 @@ async fn accept_delivery<H: AppHost>(
     }
     let payload = eep::parse_payload(&env.payload).map_err(|_| DeliveryDrop::Invalid)?;
     let Some(prior_record_id) = payload.prior.as_deref() else {
-        return Err(DeliveryDrop::Invalid);
+        return accept_v1_delivery(host, answers, text, &payload, now).await;
     };
 
     // The chain row is named by the version before this one. A missing row is
@@ -299,10 +302,62 @@ async fn accept_delivery<H: AppHost>(
     .map_err(|_| DeliveryDrop::Invalid)?;
     eep::check_chain_step(&prior_verified, &verified).map_err(|_| DeliveryDrop::Invalid)?;
 
-    store_held_and_ack(host, &verified, &payload, text, now)
+    deliver_store(host, &verified, &payload, text, now).await
+}
+
+async fn deliver_store<H: AppHost>(
+    host: &H,
+    verified: &record::VerifiedRecord,
+    payload: &EepPayload,
+    text: &str,
+    now: u64,
+) -> Result<(), DeliveryDrop> {
+    store_held_and_ack(host, verified, payload, text, now)
         .await
         .map(|_| ())
         .map_err(|resp| DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default()))
+}
+
+async fn accept_v1_delivery<H: AppHost>(
+    host: &H,
+    answers: Option<&str>,
+    text: &str,
+    payload: &EepPayload,
+    now: u64,
+) -> Result<(), DeliveryDrop> {
+    let Cause::SplitPart { parent, parent_version, part, parts } = &payload.cause else {
+        return Err(DeliveryDrop::Invalid);
+    };
+    let Some(req_id) = answers else {
+        return Err(DeliveryDrop::Invalid);
+    };
+    let Some(req_row) = store::get_row::<H, HolderSplitRow>(host, HELD, &holder_split_key(req_id))
+        .await
+        .map_err(DeliveryDrop::Internal)?
+    else {
+        return Err(DeliveryDrop::Invalid);
+    };
+    if req_row.eep_id != *parent
+        || req_row.version != *parent_version
+        || req_row.issuer_did != payload.issuer_did
+        || req_row.holder_did != payload.holder_did
+        || usize::try_from(*parts).ok() != Some(req_row.parts.len())
+    {
+        return Err(DeliveryDrop::Invalid);
+    }
+    let idx =
+        part.checked_sub(1).and_then(|i| usize::try_from(i).ok()).ok_or(DeliveryDrop::Invalid)?;
+    if req_row.parts.get(idx).copied() != Some(payload.face_value_minor) {
+        return Err(DeliveryDrop::Invalid);
+    }
+    store::get_row::<H, HeldRow>(host, HELD, &held_key(parent, *parent_version))
+        .await
+        .map_err(DeliveryDrop::Internal)?
+        .ok_or(DeliveryDrop::Invalid)?;
+
+    let (verified, payload) =
+        records::verify_eep(host, text, now).await.map_err(|_| DeliveryDrop::Invalid)?;
+    deliver_store(host, &verified, &payload, text, now).await
 }
 
 pub(crate) mod decline;

@@ -20,9 +20,9 @@ use super::{
     limits, records,
     store::{
         self, AckRow, ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, HELD, HeldRow,
-        HolderDemandRow, MailboxOfRow, OPEN_CLAIMS, OUTBOX, OpenClaimRow, OutRow, PendingAckRow,
-        PendingOutboxRow, PollOutboxRow, SendState, SentRow, ack_key, confirmed_key, free_key,
-        held_key, mailbox_of_key, out_key, pending_outbox_key, poll_outbox_key, sent_key,
+        HolderDemandRow, HolderSplitRow, MailboxOfRow, OPEN_CLAIMS, OUTBOX, OpenClaimRow, OutRow,
+        PendingAckRow, PendingOutboxRow, PollOutboxRow, SendState, SentRow, ack_key, confirmed_key,
+        free_key, held_key, mailbox_of_key, out_key, pending_outbox_key, poll_outbox_key, sent_key,
     },
 };
 
@@ -57,20 +57,24 @@ pub(crate) async fn drive<H: AppHost>(host: &H, _: NoParams) -> Reply<DriveOutpu
     let remaining_after_acks = MAX_POLLED.saturating_sub(ack_polled as usize);
     let (demand_polled, demand_more) =
         poll_demands(host, now, &held.demands, &held.sent, remaining_after_acks).await?;
-    let remaining_polled = remaining_after_acks.saturating_sub(demand_polled as usize);
+    let remaining_after_demands = remaining_after_acks.saturating_sub(demand_polled as usize);
+    let (split_polled, split_more) =
+        poll_splits(host, now, &held.splits, &held.sent, remaining_after_demands).await?;
+    let remaining_polled = remaining_after_demands.saturating_sub(split_polled as usize);
     let (issuer_polled, issuer_more) =
         poll_issuer_sends(host, now, &outbox.polls, remaining_polled).await?;
     let deleted = limits::delete_old_counters(host, now, MAX_DELETED).await?;
     let lapsed_more = lapse_claims(host, now).await?;
     Ok(DriveOutput {
         sent: held_sent + outbox_sent,
-        polled: ack_polled + demand_polled + issuer_polled,
+        polled: ack_polled + demand_polled + split_polled + issuer_polled,
         deleted,
         again: queued_acks_more
             || held_more
             || outbox_more
             || ack_more
             || demand_more
+            || split_more
             || issuer_more
             || lapsed_more,
     })
@@ -83,6 +87,7 @@ struct HeldRows {
     sent: Vec<String>,
     acks: Vec<(String, AckRow)>,
     demands: Vec<(String, HolderDemandRow)>,
+    splits: Vec<(String, HolderSplitRow)>,
     pending_acks: Vec<(String, PendingAckRow)>,
 }
 
@@ -106,6 +111,10 @@ async fn read_held<H: AppHost>(host: &H) -> Reply<HeldRows> {
             && let Ok(row) = serde_json::from_slice::<HolderDemandRow>(&payload)
         {
             held.demands.push((id, row));
+        } else if id.starts_with("split:")
+            && let Ok(row) = serde_json::from_slice::<HolderSplitRow>(&payload)
+        {
+            held.splits.push((id, row));
         } else if id.starts_with("pendingack:")
             && let Ok(row) = serde_json::from_slice::<PendingAckRow>(&payload)
         {
@@ -114,6 +123,7 @@ async fn read_held<H: AppHost>(host: &H) -> Reply<HeldRows> {
     }
     held.acks.sort_by_key(|(_, row)| row.send.last_read_at_secs);
     held.demands.sort_by_key(|(_, row)| row.send.last_read_at_secs);
+    held.splits.sort_by_key(|(_, row)| row.send.last_read_at_secs);
     Ok(held)
 }
 
@@ -452,27 +462,105 @@ async fn poll_demands<H: AppHost>(
     let mut more = false;
     for (demand_id, row) in rows {
         let mut row = row.clone();
-        if is_final(&row.send.state) && row.send.final_read {
-            continue;
-        }
-        if polled as usize >= max_polled {
-            more = true;
-            break;
-        }
-        let sent_id = sent_key(&row.send.idempotency_key);
-        if !sent_ids.iter().any(|id| id == &sent_id) {
-            continue;
-        }
-        let status = AppQueued::queued_status(host, row.send.idempotency_key.clone())
-            .await
-            .map_err(|e| Response::internal_error(e.to_string()))?;
-        polled += 1;
-        let issuer = row.issuer_did.clone();
-        if apply_send_outcome(host, &mut row.send, Some(&issuer), true, status, now).await? {
-            store::put_row(host, HELD, demand_id, &row).await.map_err(Response::internal_error)?;
+        match poll_holder_send(
+            host,
+            &mut row.send,
+            &row.issuer_did,
+            true,
+            sent_ids,
+            &mut polled,
+            max_polled,
+            now,
+        )
+        .await?
+        {
+            PollAction::Updated => {
+                store::put_row(host, HELD, demand_id, &row)
+                    .await
+                    .map_err(Response::internal_error)?;
+            }
+            PollAction::Unchanged => {}
+            PollAction::Stop => {
+                more = true;
+                break;
+            }
         }
     }
     Ok((polled, more))
+}
+
+async fn poll_splits<H: AppHost>(
+    host: &H,
+    now: u64,
+    rows: &[(String, HolderSplitRow)],
+    sent_ids: &[String],
+    max_polled: usize,
+) -> Reply<(u32, bool)> {
+    let mut polled = 0u32;
+    let mut more = false;
+    for (split_id, row) in rows {
+        let mut row = row.clone();
+        match poll_holder_send(
+            host,
+            &mut row.send,
+            &row.issuer_did,
+            false,
+            sent_ids,
+            &mut polled,
+            max_polled,
+            now,
+        )
+        .await?
+        {
+            PollAction::Updated => {
+                store::put_row(host, HELD, split_id, &row)
+                    .await
+                    .map_err(Response::internal_error)?;
+            }
+            PollAction::Unchanged => {}
+            PollAction::Stop => {
+                more = true;
+                break;
+            }
+        }
+    }
+    Ok((polled, more))
+}
+
+enum PollAction {
+    Updated,
+    Unchanged,
+    Stop,
+}
+
+#[expect(clippy::too_many_arguments, reason = "shared poll step across demand and split rows")]
+async fn poll_holder_send<H: AppHost>(
+    host: &H,
+    send: &mut SendState,
+    issuer_did: &str,
+    demand_states: bool,
+    sent_ids: &[String],
+    polled: &mut u32,
+    max_polled: usize,
+    now: u64,
+) -> Reply<PollAction> {
+    if is_final(&send.state) && send.final_read {
+        return Ok(PollAction::Unchanged);
+    }
+    if *polled as usize >= max_polled {
+        return Ok(PollAction::Stop);
+    }
+    let sent_id = sent_key(&send.idempotency_key);
+    if !sent_ids.iter().any(|id| id == &sent_id) {
+        return Ok(PollAction::Unchanged);
+    }
+    let status = AppQueued::queued_status(host, send.idempotency_key.clone())
+        .await
+        .map_err(|e| Response::internal_error(e.to_string()))?;
+    *polled += 1;
+    let changed =
+        apply_send_outcome(host, send, Some(issuer_did), demand_states, status, now).await?;
+    Ok(if changed { PollAction::Updated } else { PollAction::Unchanged })
 }
 
 async fn apply_send_outcome<H: AppHost>(

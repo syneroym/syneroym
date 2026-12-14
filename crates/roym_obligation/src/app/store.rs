@@ -231,6 +231,43 @@ pub struct DeclineRow {
     pub send: SendState,
 }
 
+/// One issuer-side split request handled by this node (`req:<request>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SplitReqRow {
+    pub request_record_id: String,
+    pub eep_id: String,
+    pub version: u32,
+    pub parts_count: usize,
+    pub created_at_secs: u64,
+}
+
+/// Tracks one outbound `obligation.deliver` batch of split records
+/// (`reqsend:<request>:<chunk>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReqSendRow {
+    pub request_record_id: String,
+    pub chunk: usize,
+    #[serde(flatten)]
+    pub send: SendState,
+}
+
+/// One holder-side split request sent to an issuer (`split:<request>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HolderSplitRow {
+    pub kind: String,
+    pub request_record_id: String,
+    pub envelope: String,
+    pub eep_id: String,
+    pub version: u32,
+    pub holder_did: String,
+    pub issuer_did: String,
+    pub parts: Vec<i64>,
+    #[serde(flatten)]
+    pub send: SendState,
+    #[serde(default)]
+    pub answer: Option<DemandAnswer>,
+}
+
 /// Reverse lookup from a decline record id to the demand it answered.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclRecRow {
@@ -371,6 +408,21 @@ pub fn decline_key(demand_record_id: &str) -> String {
 #[must_use]
 pub fn decline_rec_key(decline_record_id: &str) -> String {
     format!("declrec:{decline_record_id}")
+}
+
+#[must_use]
+pub fn req_key(request_record_id: &str) -> String {
+    format!("req:{request_record_id}")
+}
+
+#[must_use]
+pub fn req_send_key(request_record_id: &str, chunk: usize) -> String {
+    format!("reqsend:{request_record_id}:{chunk}")
+}
+
+#[must_use]
+pub fn holder_split_key(request_record_id: &str) -> String {
+    format!("split:{request_record_id}")
 }
 
 #[must_use]
