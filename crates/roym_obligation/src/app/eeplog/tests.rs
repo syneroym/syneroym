@@ -1,5 +1,6 @@
 use std::{fs, path::Path};
 
+use serde_json::json;
 use syneroym_app_host::types::revocations::AnchorRevocations;
 use syneroym_roym_core::{
     clock,
@@ -19,7 +20,7 @@ use syneroym_roym_core::{
 use super::{list, list_at, rebuild, rebuild_at};
 use crate::app::{
     claim,
-    demand::{self, tests::sign_intent},
+    demand::{self, decline, tests::sign_intent},
     drive, issue, receive, resolve, split,
     store::{
         EEPS, ForkRow, HELD, HolderDemandRow, HolderSplitRow, VersionRow, demand_key, fork_key,
@@ -203,7 +204,7 @@ async fn setup_demands_and_fork(alice: &Person, bob: &Person, now: u64) {
     let offering_env = make_offering_envelope(alice);
     let rec_id = Envelope::from_json(&offering_env).unwrap().record_id().unwrap();
     alice.host.on_call("catalog", "intent.get", move |_| {
-        Ok(serde_json::json!({
+        Ok(json!({
             "result": {
                 "envelope": offering_env,
                 "record_id": rec_id,
@@ -217,7 +218,7 @@ async fn setup_demands_and_fork(alice: &Person, bob: &Person, now: u64) {
     });
 
     let (d1_id, _) = send_and_deliver_demand(alice, bob, &p_e2.eep_id, &e2).await;
-    demand::decline::decline(&alice.host, DemandDeclineInput { record_id: d1_id, reason: None })
+    decline::decline(&alice.host, DemandDeclineInput { record_id: d1_id, reason: None })
         .await
         .unwrap();
 

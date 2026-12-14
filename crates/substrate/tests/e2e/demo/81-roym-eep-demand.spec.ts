@@ -109,6 +109,15 @@ test('Roym EEP demand story: Bob redeems a promise, and Alice answers with a quo
       await expect(form).toHaveCount(0, { timeout: 15_000 });
     });
 
+    await step(bobPage, "Bob's screen: set a limit on Alice's promises from the quote", async () => {
+      const quote = threadMessage(bobPage, issueScope).first();
+      await expect(quote.locator('.quote-limit-projected')).toContainText('₹300', { timeout: 15_000 });
+      await quote.locator('.quote-limit-set-button').click();
+      await quote.locator('.quote-limit-input').fill('200');
+      await quote.locator('.quote-limit-save-button').click();
+      await expect(quote.locator('.quote-limit-over')).toContainText('₹200', { timeout: 15_000 });
+    });
+
     await step(page, "Alice's screen: accept the quote and Bob holds her promise", async () => {
       await page.bringToFront();
       const quote = threadMessage(page, issueScope);
@@ -129,6 +138,21 @@ test('Roym EEP demand story: Bob redeems a promise, and Alice answers with a quo
         .filter({ hasText: '₹300' })
         .first();
       await expect(held).toContainText(eepSentence, { timeout: DELIVERY_WAIT_MS });
+    });
+
+    await step(page, "Alice's screen: Alice's wallet shows the total she stated", async () => {
+      await page.bringToFront();
+      await expect(async () => {
+        await page.getByRole('button', { name: 'Wallet', exact: true }).click();
+        await expect(page.locator('.wallet-stated-total-line')).toContainText('₹300', { timeout: 5_000 });
+      }).toPass({ timeout: DELIVERY_WAIT_MS });
+    });
+
+    await step(bobPage, "Bob's screen: Bob's statement lists Alice's promise", async () => {
+      await bobPage.bringToFront();
+      await bobPage.getByRole('button', { name: 'Statement', exact: true }).click();
+      await bobPage.locator('.statement-show-button').click();
+      await expect(bobPage.locator('.statement-eep-end')).toContainText('₹300', { timeout: 15_000 });
     });
 
     await step(bobPage, "Bob's screen: redeem the promise from Alice's offering", async () => {
