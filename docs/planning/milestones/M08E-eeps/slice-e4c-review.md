@@ -10,7 +10,7 @@ This is round 1, so there are no earlier items to re-check.
 
 **Change docs.** The prompt lists `roym-obligations`, `roym-value-exchange` and `roym-agreements`. [task.md](task.md), E4c, names the same three, with `roym-agreements` for AG-30. Nothing is missing. The split in the plan is right: OB-26, OB-27, OB-34, OB-35 and OB-66 and every design change belong to the obligations doc; VX-19, VX-45 and VX-46 only get Test cells; AG-30 and the `EepPosition`/`events` shape belong to the agreements doc. One gap in the doc split is in P10.
 
-**Summary:** 0 blocker, 4 major, 9 minor (P1 to P13). **13 open.**
+**Summary:** 0 blocker, 4 major, 9 minor (P1 to P13). All 13 fixed in `39bc9e86` by Gemini 4 Hydrogen on 2026-12-14 (**0 open**).
 
 ### What was checked and found correct
 
@@ -56,7 +56,7 @@ I give a view only. The owner decides. The owner has already accepted every reco
 
 *Fix:* Let `limit.check` take the lines that leave: `{ issuer_did, currency, add_minor, returning: [{ eep_id, version }] }`. The service subtracts the face value of each listed version that it really holds as the latest live version from that issuer in that currency (an unknown or not-held entry is ignored, so the Hub cannot lower the total by naming something it does not hold), and then tests `held - returned + add > limit`. `eepLimitNotice` fills `returning` from the `eep-return` lines whose giver is this party and whose EEP is from that issuer, and its text then says "you would hold" the net. Tests: T14 gets a return that nets out, one that names a version the node does not hold, and one in another currency; T31 gets a partial-redemption card that shows no "over".
 
-*Status:* Open
+*Status:* Fixed (39bc9e86)
 
 #### P2 — major — The `gc:` entry is written on three of the four places where the issuer poll deletes its `poll:` entry, and the missing one is the normal path
 
@@ -70,7 +70,7 @@ A second gap: in the first three branches the code has not read the `sent:` row 
 
 *Fix:* Name all four places, and write the `gc:` entry through one small helper that every one of them calls (`finish_poll(host, poll_id, key, sent_at)`), so a fifth path cannot be forgotten. Read the `sent:` row once at the top of the loop body. When it does not exist, write no `gc:` entry (nothing was handed to the queue, so no pair needs a cleanup) and leave the `pending:` index to its own orphan rule. In T18 drive the real path (two polls to final-and-read) first, then the crash-leftover branch at `:211`, then `:203` and `:207`.
 
-*Status:* Open
+*Status:* Fixed (39bc9e86)
 
 #### P3 — major — Holdings request rows grow without end and are in no cleanup rule
 
@@ -82,7 +82,7 @@ A second gap: in the first three branches the code has not read the `sent:` row 
 
 *Fix:* Add rule 5 to the cleanup: delete `holdreq:<request>` and its `holdingsend:<request>:*` rows 30 days after `created_at_secs`, once every chunk's send is final and read. A deleted fence cannot be used to replay for gain: the request has no freshness check, but the hourly counter (`take_holdings_hour`) applies to a replay as much as to a new request. Add the rows to the OB doc's table in the Deviations, and a test in T20. If the owner prefers to keep them, add a backlog row with a target, and list `holdreq:`, `holdingsend:` and `reqsend:` (bounded by splits, so kept) in point 2.2-9 together with `ackin:`.
 
-*Status:* Open
+*Status:* Fixed (39bc9e86)
 
 #### P4 — major — The derive inside the drive is unbounded, runs in a 10-second wake, and has no failure rule
 
@@ -94,7 +94,7 @@ A second gap: in the first three branches the code has not read the `sent:` row 
 
 *Fix:* In the drive, derive only the demand entries of the rows that are due in this run (a function `derive_demand_entries(rows)` that takes the due rows and the existing ids, at most `MAX_CLEANED` rows), not the whole log. A full derive stays for `eeplog.list`, `eeplog.rebuild`, `statement-part` and `export`, which an owner starts. If the demand derive fails, delete nothing in rule 3 on this run and set no `again`. A cleanup error never changes the drive's result for the earlier steps. Add this to T19 and T21 (a failing derive keeps the demand rows).
 
-*Status:* Open
+*Status:* Fixed (39bc9e86)
 
 #### P5 — minor — The log is bounded by its rows only until the cleanup deletes them, and each derive reads the whole log
 
@@ -106,7 +106,7 @@ A second gap: in the first three branches the code has not read the `sent:` row 
 
 *Fix:* Write the new fact in the Deviations: the log is bounded by the number of demands ever received, not by live rows. Add a backlog row "The `eep_log` has no pruning" (target TBD). Read ids only, with a field projection or an index scan if `paging` has one; if not, state that the cost is accepted for now.
 
-*Status:* Open
+*Status:* Fixed (39bc9e86)
 
 #### P6 — minor — A coded decline can be due for deletion before its send ends, and a replay after the deletion makes a new signed decline
 
@@ -116,7 +116,7 @@ A second gap: in the first three branches the code has not read the `sent:` row 
 
 *Fix:* Use `max(answer_by_secs, decline envelope issued_at_secs) + 30 days`, so a late decline is deleted 30 days after it was signed. Add one sentence to the Deviation: a replay of a deleted demand costs one signature, limited by the daily decline cap. Add a T20 case: a late decline, and a replay after the delete.
 
-*Status:* Open
+*Status:* Fixed (39bc9e86)
 
 #### P7 — minor — A fork row whose `version` differs from its `existing_version` is not defined in the derive and the positions
 
@@ -126,7 +126,7 @@ A second gap: in the first three branches the code has not read the `sent:` row 
 
 *Fix:* Decide and write it: the entry's `version` is the row's `version` (the other record's version); a position is added only when `version == existing_version`. Add a rule-5 row to T3 and T13 (logged once, not counted in the total).
 
-*Status:* Open
+*Status:* Fixed (39bc9e86)
 
 #### P8 — minor — `claimed` against `expired` is not ordered
 
@@ -138,7 +138,7 @@ A second gap: in the first three branches the code has not read the `sent:` row 
 
 *Fix:* Write the order: closed, then `claimed` (open round on the latest version), then expired, then live. Add the case to T15 and to the OB doc's state text if it differs.
 
-*Status:* Open
+*Status:* Fixed (39bc9e86)
 
 #### P9 — minor — `limit.set` and `held_from` need two input rules
 
@@ -148,7 +148,7 @@ A second gap: in the first three branches the code has not read the `sent:` row 
 
 *Fix:* Use `person::is_did_key` in `limit.set`. Say that `held_from` keeps only ids with the `held:` prefix, and add a T14 case with an open demand and a holdings request to the same issuer (they must not change `held_minor`).
 
-*Status:* Open
+*Status:* Fixed (39bc9e86)
 
 #### P10 — minor — The behaviour-change audit and the doc close-out miss four facts
 
@@ -158,7 +158,7 @@ A second gap: in the first three branches the code has not read the `sent:` row 
 
 *Fix:* Add the four to section 4 or section 2.3 and to the close-out list.
 
-*Status:* Open
+*Status:* Fixed (39bc9e86)
 
 #### P11 — minor — Wrong links, and files and callers the size and test lists miss
 
@@ -168,7 +168,7 @@ A second gap: in the first three branches the code has not read the `sent:` row 
 
 *Fix:* Correct the links, add the three files to section 7.4 with a move-out plan (new helper files, as E4b did), name scenario 277 and the e2e in S0 and T24, and add `store.rs` to T11.
 
-*Status:* Open
+*Status:* Fixed (39bc9e86)
 
 #### P12 — minor — The Hub does not say what happens when the new calls fail
 
@@ -178,7 +178,7 @@ A second gap: in the first three branches the code has not read the `sent:` row 
 
 *Fix:* Write the rule: a failed `limit.check` or `obligation.outstanding` shows no notice or no total line (as `loadEepReturns` does for a wallet it cannot read), and the rest of the screen still draws. Add one failing-call case to T30 and T31.
 
-*Status:* Open
+*Status:* Fixed (39bc9e86)
 
 #### P13 — minor — Two wording points in the user-facing text
 
@@ -188,4 +188,4 @@ A second gap: in the first three branches the code has not read the `sent:` row 
 
 *Fix:* Quote the real label. State the fallback if the catalog goes over: merge the two notice lines into one string with a placeholder, and drop "caught up" and "conflict" from the statement list to a shared word.
 
-*Status:* Open
+*Status:* Fixed (39bc9e86)
