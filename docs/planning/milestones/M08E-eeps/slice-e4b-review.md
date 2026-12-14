@@ -625,7 +625,7 @@ Reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4b2-wire-requests` at `c4
 
 *Fix:* Ask the owner for the part 2 ceiling, and record the answer and its date in task.md section 1 (as for part 1), with the measured cause of the +237 KB. If the owner refuses, shrink the code first. Correct the backlog number to 1,857,026.
 
-*Status:* Fixed (a39d885f). The owner accepted 1,816,883 bytes on 2026-12-14 after the review fixes. task.md section 1 records the ceiling and the measured cause; the backlog row and the change doc show the same number.
+*Status:* Fixed (a39d885f). The owner accepted 1,816,883 bytes on 2026-12-14 after the review fixes. task.md section 1 records the ceiling and the measured cause; the backlog row and the change doc show the same number. After the R22 fix the owner raised the ceiling to the newly measured 1,817,034 bytes; task.md, status.md and the change doc now show that number.
 
 #### R17 — minor — A queued coded decline or admitted split is lost across export and import
 
@@ -695,7 +695,7 @@ Code reviewed: the R14 to R21 fixes, `git diff d98dca54..3afb6f90` on `feat/m08e
 
 **Targeted runs.** `cargo nextest run -p syneroym-roym-obligation`: 110 run, 110 passed (107 plus the three new tests). `cargo nextest list -p syneroym-roym-core`: 910. `mise run build:roym` built every component; the `obligation` component (`target/wasm32-wasip1/release/syneroym_roym_obligation.wasm`, the file `cargo component build` writes) is 1,816,883 bytes, the same as the recorded ceiling. One probe test for R22, then I restored the file, and `git status` was clean: with the version's five coded declines for the day already taken, an expired `pendingsplit:` row makes `obligation.drive` answer `again: true` on three runs in a row, and the row stays.
 
-**Summary:** R14 to R21 confirmed fixed. 2 new: 1 minor (R22), 1 nit (R23). **2 open.**
+**Summary:** R14 to R21 confirmed fixed. 2 new: 1 minor (R22), 1 nit (R23). Both fixed by DeepSeek V4.1 Flash in `698f984b` and `8015bc3b` on 2026-12-14 (**0 open**).
 
 ### R14 to R21, checked
 
@@ -722,7 +722,7 @@ Code reviewed: the R14 to R21 fixes, `git diff d98dca54..3afb6f90` on `feat/m08e
 
 *Fix:* (a) Do not set `more` for a row that failed. Leave the row; the normal 60-second pass tries it again. Keep `again` only for the per-run bound, as its doc says. (b) In the expiry branch, when `send_coded_decline` answers `decline-cap`, still write the `free:` row and drop the pending row: the version is expired, and the holder has had its declines for the day. Test: the probe's state (cap full, expired pending split) gives `again: false`, a `free:` row and no `pendingsplit:` index after one pass.
 
-*Status:* Open
+*Status:* Fixed (698f984b). Proof: restoring `more = true` on a failed split makes `a_failing_pending_split_waits_for_the_next_normal_pass` fail at "a row that failed is not a reason to run again"; restoring the strict `?` decline path makes `an_expired_split_with_a_full_decline_cap_still_frees_its_claim` fail without the `free:` row. Both restored, the tests pass.
 
 #### R23 — nit — Two inline paths in the new acknowledge test
 
@@ -734,4 +734,4 @@ Code reviewed: the R14 to R21 fixes, `git diff d98dca54..3afb6f90` on `feat/m08e
 
 *Fix:* Add `clock_now` and `holder_did` to the existing `tests::{…}` import and call them by name.
 
-*Status:* Open
+*Status:* Fixed (8015bc3b). `clock_now` and `holder_did` are in the existing `tests::{…}` import, and the test calls them by name.
