@@ -21,9 +21,9 @@ use super::{
     store::{
         self, ClaimRow, EEP_LOG, EEPS, HELD, OPEN_CLAIMS, OUTBOX, OpenClaimRow, PendingOutboxRow,
         PendingRowIndex, PollOutboxRow, RESTORE_LATEST_ID, RestoreRow, SALT_ID, SETTINGS,
-        SendState, ensure_eep_log, ensure_eeps, ensure_held, ensure_open_claims, ensure_outbox,
-        ensure_settings, pending_decline_key, pending_outbox_key, pending_split_key,
-        poll_outbox_key, restore_key, row_bytes,
+        SendState, SentRow, ensure_eep_log, ensure_eeps, ensure_held, ensure_open_claims,
+        ensure_outbox, ensure_settings, gc_key, pending_decline_key, pending_outbox_key,
+        pending_split_key, poll_outbox_key, restore_key, row_bytes,
     },
 };
 
@@ -170,7 +170,7 @@ async fn rebuild_open_claims<H: AppHost>(host: &H, records: &[Value]) -> Reply<(
 }
 
 async fn rebuild_outbox<H: AppHost>(host: &H, records: &[Value], now: u64) -> Reply<()> {
-    let mut sent_keys = HashSet::new();
+    let mut sent_rows = BTreeMap::new();
     let mut out_keys = Vec::new();
     let mut send_rows = Vec::new();
     let mut key_to_answer_id = BTreeMap::new();
@@ -178,8 +178,11 @@ async fn rebuild_outbox<H: AppHost>(host: &H, records: &[Value], now: u64) -> Re
 
     for record in records {
         let Some(id) = record.get("id").and_then(Value::as_str) else { continue };
-        if let Some(key) = id.strip_prefix("sent:") {
-            sent_keys.insert(key.to_string());
+        if let Some(key) = id.strip_prefix("sent:")
+            && let Some(payload) = record.get("payload")
+            && let Ok(sent) = serde_json::from_value::<SentRow>(payload.clone())
+        {
+            sent_rows.insert(key.to_string(), sent.sent_at_secs);
         } else if let Some(key) = id.strip_prefix("out:") {
             out_keys.push(key.to_string());
         } else if let Some(key) = id.strip_prefix("pendsplit:") {
@@ -203,7 +206,7 @@ async fn rebuild_outbox<H: AppHost>(host: &H, records: &[Value], now: u64) -> Re
         writes.push(Mutation::Put(RecordWriteValue { id: outbox_id, payload }));
     }
     for key in out_keys {
-        if sent_keys.contains(&key) {
+        if sent_rows.contains_key(&key) {
             continue;
         }
         let Some(answer_row_id) = key_to_answer_id.get(&key).cloned() else { continue };
@@ -212,8 +215,10 @@ async fn rebuild_outbox<H: AppHost>(host: &H, records: &[Value], now: u64) -> Re
         let payload = row_bytes(&pending).map_err(Response::internal_error)?;
         writes.push(Mutation::Put(RecordWriteValue { id: pending_outbox_key(&key), payload }));
     }
+    let mut open_sent_keys = HashSet::new();
     for (answer_row_id, send) in send_rows {
-        if !send.final_read && sent_keys.contains(&send.idempotency_key) {
+        if !send.final_read && sent_rows.contains_key(&send.idempotency_key) {
+            open_sent_keys.insert(send.idempotency_key.clone());
             let poll = PollOutboxRow { answer_row_id };
             let payload = row_bytes(&poll).map_err(Response::internal_error)?;
             writes.push(Mutation::Put(RecordWriteValue {
@@ -221,6 +226,15 @@ async fn rebuild_outbox<H: AppHost>(host: &H, records: &[Value], now: u64) -> Re
                 payload,
             }));
         }
+    }
+    for (key, sent_at_secs) in sent_rows {
+        if open_sent_keys.contains(&key) {
+            continue;
+        }
+        let payload =
+            serde_json::to_vec(&json!({ "collection": EEPS, "sent_at_secs": sent_at_secs }))
+                .map_err(|e| Response::internal_error(e.to_string()))?;
+        writes.push(Mutation::Put(RecordWriteValue { id: gc_key(&key), payload }));
     }
 
     for chunk in writes.chunks(100) {

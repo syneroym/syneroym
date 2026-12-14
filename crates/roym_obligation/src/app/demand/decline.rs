@@ -93,6 +93,7 @@ pub(crate) async fn store_and_queue<H: AppHost>(
     })
     .to_string();
     let decline_row = DeclineRow {
+        kind: "decline".to_string(),
         envelope,
         coded: code.is_some(),
         answer_by_secs: target.answer_by_secs,

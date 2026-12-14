@@ -324,6 +324,7 @@ async fn acknowledge_accepts_decline_acknowledgement_once_and_rejects_bad_target
         store::EEPS,
         &store::decline_key("rec_dem_1"),
         &store::DeclineRow {
+            kind: "decline".to_string(),
             envelope: decline_env,
             coded: false,
             answer_by_secs: clock_now() + 3_600,

@@ -279,6 +279,8 @@ pub struct IssuerDemandRow {
 /// One decline the issuer signed and queued against a holder's request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclineRow {
+    #[serde(default)]
+    pub kind: String,
     pub envelope: String,
     pub coded: bool,
     pub answer_by_secs: u64,
@@ -326,6 +328,8 @@ pub struct HolderSplitRow {
 /// One issuer-side holdings request handled by this node (`holdreq:<request>`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HoldingsReqRow {
+    #[serde(default)]
+    pub kind: String,
     pub request_record_id: String,
     pub holder_did: String,
     pub version_count: usize,
@@ -565,6 +569,11 @@ pub fn pending_outbox_key(idempotency_key: &str) -> String {
 #[must_use]
 pub fn poll_outbox_key(idempotency_key: &str) -> String {
     format!("poll:{idempotency_key}")
+}
+
+#[must_use]
+pub fn gc_key(idempotency_key: &str) -> String {
+    format!("gc:{idempotency_key}")
 }
 
 #[must_use]

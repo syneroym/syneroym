@@ -11,14 +11,17 @@ use syneroym_app_host::{
 };
 use syneroym_roym_core::{envelope::Response, method::Reply, paging, services};
 
-use super::super::{
-    demand::decline::{self, DeclineTarget},
-    limits, split,
-    store::{
-        self, EEPS, OUTBOX, OutRow, PendingDeclineRow, PendingOutboxRow, PendingRowIndex,
-        PendingSplitRow, PollOutboxRow, SentRow, out_key, pending_decline_row_key, poll_outbox_key,
-        sent_key,
+use super::{
+    super::{
+        demand::decline::{self, DeclineTarget},
+        limits, split,
+        store::{
+            self, EEPS, OUTBOX, OutRow, PendingDeclineRow, PendingOutboxRow, PendingRowIndex,
+            PendingSplitRow, PollOutboxRow, SentRow, out_key, pending_decline_row_key,
+            poll_outbox_key, sent_key,
+        },
     },
+    cleanup::GcRow,
 };
 
 /// An orphaned `outbox` `pending:` row stays one day before cleanup.
@@ -30,6 +33,7 @@ pub(super) struct OutboxRows {
     pub(super) polls: Vec<(String, PollOutboxRow)>,
     pub(super) declines: Vec<(String, PendingDeclineRow)>,
     pub(super) splits: Vec<(String, PendingSplitRow)>,
+    pub(super) gc: Vec<(String, GcRow)>,
 }
 
 pub(super) async fn read_outbox<H: AppHost>(host: &H) -> Reply<OutboxRows> {
@@ -72,6 +76,10 @@ pub(super) async fn read_outbox<H: AppHost>(host: &H) -> Reply<OutboxRows> {
                     store::delete_row(host, OUTBOX, &id).await.map_err(Response::internal_error)?;
                 }
             }
+        } else if id.starts_with("gc:")
+            && let Ok(row) = serde_json::from_slice::<GcRow>(&payload)
+        {
+            outbox.gc.push((id, row));
         }
     }
     Ok(outbox)

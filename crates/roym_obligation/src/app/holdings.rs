@@ -178,6 +178,7 @@ async fn queue_holdings_batches<H: AppHost>(
     .await?;
 
     let req_row = HoldingsReqRow {
+        kind: "holdreq".to_string(),
         request_record_id: req_id.to_string(),
         holder_did: holder_did.to_string(),
         version_count: live.len(),

@@ -23,9 +23,9 @@ use crate::app::{
     drive, issue, receive, split,
     store::{
         DeclineRow, EEP_LOG, EEPS, HELD, HolderSplitRow, OPEN_CLAIMS, OUTBOX, OutRow,
-        PollOutboxRow, RestoreRow, SentRow, claim_key, decline_key, holder_split_key, out_key,
-        pending_decline_key, pending_outbox_key, pending_split_key, poll_outbox_key, restore_key,
-        sent_key,
+        PollOutboxRow, RestoreRow, SentRow, claim_key, decline_key, gc_key, holder_split_key,
+        out_key, pending_decline_key, pending_outbox_key, pending_split_key, poll_outbox_key,
+        restore_key, sent_key,
     },
     tests::{claim_input_for, error_code, holder_did, issue_input, issue_to, person, stored_ids},
     wire_request::send_coded_decline,
@@ -342,7 +342,7 @@ async fn import_rebuilds_outbox_pending_and_poll_from_eeps() {
     );
     alice.host.set_storage_row(EEPS, &sent_key(k_poll), &SentRow { sent_at_secs: now });
 
-    // 3. A sent decline row whose final read already happened needs neither.
+    // 3. A sent decline row whose final read already happened rebuilds `gc:<key>`.
     let k_done = "rec_d3:decline";
     alice.host.set_storage_row(
         EEPS,
@@ -370,7 +370,7 @@ async fn import_rebuilds_outbox_pending_and_poll_from_eeps() {
 
     backup::import(&alice.host, ImportInput { bundle }).await.unwrap();
     let ids = stored_ids(&alice.host, OUTBOX);
-    assert_eq!(ids, vec![pending_outbox_key(k_unsent), poll_outbox_key(k_poll)]);
+    assert_eq!(ids, vec![gc_key(k_done), pending_outbox_key(k_unsent), poll_outbox_key(k_poll)]);
 
     let poll_row: PollOutboxRow = alice
         .host
@@ -386,12 +386,16 @@ async fn import_rebuilds_outbox_pending_and_poll_from_eeps() {
 async fn the_bundle_carries_the_log_and_rebuilds_gc_entries() {
     let alice = person();
     let bob = holder_did();
+    let now = clock::now_secs();
     issue_to(&alice, &bob).await;
+
+    // A lone `sent:` row with no answer row rebuilds its `gc:` entry too.
+    alice.host.set_storage_row(EEPS, &sent_key("lone:1"), &SentRow { sent_at_secs: now });
 
     let bundle = backup::export(&alice.host, NoParams {}).await.unwrap();
     assert_eq!(bundle.sections[SECTION_EEP_LOG].len(), 1);
 
-    for col in [EEPS, EEP_LOG] {
+    for col in [EEPS, EEP_LOG, OUTBOX] {
         for (id, _) in alice.host.stored_rows(col) {
             alice.host.remove_storage_row(col, &id);
         }
@@ -401,4 +405,5 @@ async fn the_bundle_carries_the_log_and_rebuilds_gc_entries() {
     let out = backup::import(&alice.host, ImportInput { bundle }).await.unwrap();
     assert_eq!(out.imported[EEP_LOG], 1);
     assert_eq!(stored_ids(&alice.host, EEP_LOG).len(), 1);
+    assert!(stored_ids(&alice.host, OUTBOX).contains(&gc_key("lone:1")));
 }

@@ -82,6 +82,43 @@ pub(crate) async fn derive_all<H: AppHost>(host: &H, now: u64) -> Reply<u32> {
     insert_entries(host, missing, now).await
 }
 
+/// Derives and stores missing `eep_log` entries for one bounded slice of
+/// issuer demand rows right before cleanup deletes them, without scanning the
+/// whole `eep_log` or `eeps` collections.
+pub(crate) async fn derive_demand_entries<H: AppHost>(
+    host: &H,
+    demands: &[(String, IssuerDemandRow)],
+    now: u64,
+) -> Result<(), String> {
+    if demands.is_empty() {
+        return Ok(());
+    }
+    ensure_eep_log(host).await?;
+    let mut parsed = Vec::with_capacity(demands.len());
+    for (id, dmd) in demands {
+        let demand_id = id.strip_prefix("dmd:").unwrap_or(id.as_str());
+        let decl = if dmd.state == "declined" {
+            store::get_row::<H, DeclineRow>(host, store::EEPS, &store::decline_key(demand_id))
+                .await?
+        } else {
+            None
+        };
+        parsed.push(parse_one_issuer_demand(id, dmd, decl.as_ref()));
+    }
+    let demand_facts: Vec<DemandFact<'_>> =
+        parsed.iter().map(ParsedIssuerDemand::as_fact).collect();
+    let empty_rounds = BTreeSet::new();
+    let facts = LogFacts {
+        role: EepRole::Issuer,
+        versions: Vec::new(),
+        forks: Vec::new(),
+        open_rounds: &empty_rounds,
+        demands: demand_facts,
+    };
+    let entries = derive(&facts, now);
+    insert_entries(host, entries, now).await.map(|_| ()).map_err(|e| format!("{e:?}"))
+}
+
 /// Inserts one conflict entry when `resolve-return` sees a superseded version
 /// with another cause. Unique by id; a repeat is a no-op.
 pub(crate) async fn record_conflict<H: AppHost>(
@@ -243,27 +280,35 @@ fn parse_issuer_demands(
     demands
         .iter()
         .map(|(id, dmd)| {
-            let demand_record_id = id.strip_prefix("dmd:").unwrap_or(id.as_str()).to_string();
-            let signed_at_secs = Envelope::from_json(&dmd.envelope)
-                .map(|e| e.issued_at_secs)
-                .unwrap_or(dmd.reached_at_secs);
-            let (currency, face_value_minor) = store::eep_terms(&dmd.version_envelope)
-                .map_or_else(|| (String::new(), 0), |t| (t.currency, t.face_value_minor));
-            let answer =
-                issuer_demand_answer(dmd, decl_by_demand.get(demand_record_id.as_str()).copied());
-            ParsedIssuerDemand {
-                demand_record_id,
-                signed_at_secs,
-                eep_id: dmd.eep_id.clone(),
-                version: dmd.version,
-                counterparty_did: dmd.holder_did.clone(),
-                currency,
-                face_value_minor,
-                answer_by_secs: dmd.answer_by_secs,
-                answer,
-            }
+            let demand_id = id.strip_prefix("dmd:").unwrap_or(id.as_str());
+            let decl = decl_by_demand.get(demand_id).copied();
+            parse_one_issuer_demand(id, dmd, decl)
         })
         .collect()
+}
+
+fn parse_one_issuer_demand(
+    id: &str,
+    dmd: &IssuerDemandRow,
+    decl: Option<&DeclineRow>,
+) -> ParsedIssuerDemand {
+    let demand_record_id = id.strip_prefix("dmd:").unwrap_or(id).to_string();
+    let signed_at_secs =
+        Envelope::from_json(&dmd.envelope).map(|e| e.issued_at_secs).unwrap_or(dmd.reached_at_secs);
+    let (currency, face_value_minor) = store::eep_terms(&dmd.version_envelope)
+        .map_or_else(|| (String::new(), 0), |t| (t.currency, t.face_value_minor));
+    let answer = issuer_demand_answer(dmd, decl);
+    ParsedIssuerDemand {
+        demand_record_id,
+        signed_at_secs,
+        eep_id: dmd.eep_id.clone(),
+        version: dmd.version,
+        counterparty_did: dmd.holder_did.clone(),
+        currency,
+        face_value_minor,
+        answer_by_secs: dmd.answer_by_secs,
+        answer,
+    }
 }
 
 fn issuer_demand_answer(

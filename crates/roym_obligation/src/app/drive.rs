@@ -1,5 +1,6 @@
 //! `obligation.drive`: one bounded pass over the outbox and the counters.
 
+mod cleanup;
 mod outbox;
 
 use serde_json::{Value, json};
@@ -16,8 +17,12 @@ use syneroym_roym_core::{
 };
 
 pub(crate) use self::outbox::OUTBOX_ORPHAN_TTL_SECS;
-use self::outbox::{
-    enqueue_out_row, queue_pending_declines, queue_pending_splits, read_outbox, send_outbox_index,
+use self::{
+    cleanup::GcRow,
+    outbox::{
+        enqueue_out_row, queue_pending_declines, queue_pending_splits, read_outbox,
+        send_outbox_index,
+    },
 };
 use super::{
     ledger, limits, records,
@@ -25,8 +30,8 @@ use super::{
         self, AckRow, ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, HELD, HeldRow,
         HolderDemandRow, HolderHoldingsRow, HolderSplitRow, MailboxOfRow, OPEN_CLAIMS, OUTBOX,
         OpenClaimRow, OutRow, PendingAckRow, PendingOutboxRow, PollOutboxRow, SendState, SentRow,
-        ack_key, confirmed_key, free_key, held_key, mailbox_of_key, out_key, pending_outbox_key,
-        sent_key,
+        ack_key, confirmed_key, free_key, gc_key, held_key, mailbox_of_key, out_key,
+        pending_outbox_key, sent_key,
     },
 };
 
@@ -42,7 +47,10 @@ const MAX_PENDING_ACKS: usize = 50;
 const MAX_LAPSED: usize = 100;
 
 pub(crate) async fn drive<H: AppHost>(host: &H, _: NoParams) -> Reply<DriveOutput> {
-    let now = clock::now_secs();
+    drive_at(host, clock::now_secs()).await
+}
+
+pub(crate) async fn drive_at<H: AppHost>(host: &H, now: u64) -> Reply<DriveOutput> {
     store::ensure_eeps(host).await.map_err(Response::internal_error)?;
     store::ensure_held(host).await.map_err(Response::internal_error)?;
     store::ensure_open_claims(host).await.map_err(Response::internal_error)?;
@@ -81,11 +89,12 @@ pub(crate) async fn drive<H: AppHost>(host: &H, _: NoParams) -> Reply<DriveOutpu
         poll_issuer_sends(host, now, &outbox.polls, remaining_polled).await?;
     let deleted = limits::delete_old_counters(host, now, MAX_DELETED).await?;
     let lapsed_more = lapse_claims(host, now).await?;
+    let (cleaned, cleaned_more) = cleanup::run(host, now, &held, &outbox).await;
     Ok(DriveOutput {
         sent: held_sent + outbox_sent,
         polled: ack_polled + demand_polled + split_polled + holdings_polled + issuer_polled,
         deleted,
-        cleaned: 0,
+        cleaned,
         again: queued_acks_more
             || held_more
             || outbox_more
@@ -96,7 +105,8 @@ pub(crate) async fn drive<H: AppHost>(host: &H, _: NoParams) -> Reply<DriveOutpu
             || issuer_more
             || pending_declines_more
             || pending_splits_more
-            || lapsed_more,
+            || lapsed_more
+            || cleaned_more,
     })
 }
 
@@ -104,7 +114,7 @@ pub(crate) async fn drive<H: AppHost>(host: &H, _: NoParams) -> Reply<DriveOutpu
 #[derive(Default)]
 struct HeldRows {
     out: Vec<(String, OutRow)>,
-    sent: Vec<String>,
+    sent: Vec<(String, SentRow)>,
     acks: Vec<(String, AckRow)>,
     demands: Vec<(String, HolderDemandRow)>,
     splits: Vec<(String, HolderSplitRow)>,
@@ -123,7 +133,9 @@ async fn read_held<H: AppHost>(host: &H) -> Reply<HeldRows> {
                 held.out.push((id, row));
             }
         } else if id.starts_with("sent:") {
-            held.sent.push(id);
+            if let Ok(row) = serde_json::from_slice::<SentRow>(&payload) {
+                held.sent.push((id, row));
+            }
         } else if id.starts_with("ack:") {
             if let Ok(row) = serde_json::from_slice::<AckRow>(&payload) {
                 held.acks.push((id, row));
@@ -159,7 +171,7 @@ async fn send_outbox<H: AppHost>(
     host: &H,
     now: u64,
     rows: &[(String, OutRow)],
-    sent_rows: &[String],
+    sent_rows: &[(String, SentRow)],
 ) -> Reply<(u32, bool)> {
     let mut sent = 0u32;
     let mut more = false;
@@ -169,7 +181,7 @@ async fn send_outbox<H: AppHost>(
             break;
         }
         let Some(key) = row_id.strip_prefix("out:") else { continue };
-        if sent_rows.iter().any(|id| id == &sent_key(key)) {
+        if sent_rows.iter().any(|(id, _)| id == &sent_key(key)) {
             continue;
         }
         if !limits::take_send(host, &out.target, now).await? {
@@ -187,6 +199,26 @@ async fn send_outbox<H: AppHost>(
     Ok((sent, more))
 }
 
+struct PollTarget<'a> {
+    poll_id: &'a str,
+    key: &'a str,
+    sent_at_secs: u64,
+    answer_row_id: &'a str,
+}
+
+async fn finish_poll<H: AppHost>(
+    host: &H,
+    poll_id: &str,
+    key: &str,
+    sent_at_secs: Option<u64>,
+) -> Reply<()> {
+    if let Some(sent_at_secs) = sent_at_secs {
+        let gc = GcRow { collection: EEPS.to_string(), sent_at_secs };
+        store::put_row(host, OUTBOX, &gc_key(key), &gc).await.map_err(Response::internal_error)?;
+    }
+    store::delete_row(host, OUTBOX, poll_id).await.map_err(Response::internal_error)
+}
+
 async fn poll_issuer_sends<H: AppHost>(
     host: &H,
     now: u64,
@@ -197,28 +229,28 @@ async fn poll_issuer_sends<H: AppHost>(
     let mut more = false;
     for (poll_id, poll) in entries {
         let Some(key) = poll_id.strip_prefix("poll:") else { continue };
+        let sent_at_secs = store::get_row::<H, SentRow>(host, EEPS, &sent_key(key))
+            .await
+            .map_err(Response::internal_error)?
+            .map(|row| row.sent_at_secs);
         let Some(mut value) = store::get_row::<H, Value>(host, EEPS, &poll.answer_row_id)
             .await
             .map_err(Response::internal_error)?
         else {
-            store::delete_row(host, OUTBOX, poll_id).await.map_err(Response::internal_error)?;
+            finish_poll(host, poll_id, key, sent_at_secs).await?;
             continue;
         };
         let Ok(mut send) = serde_json::from_value::<SendState>(value.clone()) else {
-            store::delete_row(host, OUTBOX, poll_id).await.map_err(Response::internal_error)?;
+            finish_poll(host, poll_id, key, sent_at_secs).await?;
             continue;
         };
         if is_final(&send.state) && send.final_read {
-            store::delete_row(host, OUTBOX, poll_id).await.map_err(Response::internal_error)?;
+            finish_poll(host, poll_id, key, sent_at_secs).await?;
             continue;
         }
-        if store::get_row::<H, SentRow>(host, EEPS, &sent_key(key))
-            .await
-            .map_err(Response::internal_error)?
-            .is_none()
-        {
+        let Some(sent_at_secs) = sent_at_secs else {
             continue;
-        }
+        };
         if polled as usize >= max_polled {
             more = true;
             break;
@@ -227,24 +259,15 @@ async fn poll_issuer_sends<H: AppHost>(
             .await
             .map_err(|e| Response::internal_error(e.to_string()))?;
         polled += 1;
-        apply_issuer_poll_outcome(
-            host,
-            poll_id,
-            &poll.answer_row_id,
-            &mut value,
-            &mut send,
-            status,
-            now,
-        )
-        .await?;
+        let target = PollTarget { poll_id, key, sent_at_secs, answer_row_id: &poll.answer_row_id };
+        apply_issuer_poll_outcome(host, &target, &mut value, &mut send, status, now).await?;
     }
     Ok((polled, more))
 }
 
 async fn apply_issuer_poll_outcome<H: AppHost>(
     host: &H,
-    poll_id: &str,
-    answer_row_id: &str,
+    target: &PollTarget<'_>,
     value: &mut Value,
     send: &mut SendState,
     status: Option<CallStatus>,
@@ -253,17 +276,17 @@ async fn apply_issuer_poll_outcome<H: AppHost>(
     match status {
         Some(status) => {
             apply_send_status(send, &status, false, now);
-            write_send_fields(host, EEPS, answer_row_id, value, send).await?;
+            write_send_fields(host, EEPS, target.answer_row_id, value, send).await?;
         }
         None if is_final(&send.state) => {
             send.state = "status-lost".to_string();
             send.final_read = true;
-            write_send_fields(host, EEPS, answer_row_id, value, send).await?;
+            write_send_fields(host, EEPS, target.answer_row_id, value, send).await?;
         }
         None => {
             let pending = PendingOutboxRow {
                 collection: EEPS.to_string(),
-                answer_row_id: answer_row_id.to_string(),
+                answer_row_id: target.answer_row_id.to_string(),
                 created_at_secs: now,
             };
             store::put_row(host, OUTBOX, &pending_outbox_key(&send.idempotency_key), &pending)
@@ -276,7 +299,7 @@ async fn apply_issuer_poll_outcome<H: AppHost>(
         }
     }
     if send.final_read {
-        store::delete_row(host, OUTBOX, poll_id).await.map_err(Response::internal_error)?;
+        finish_poll(host, target.poll_id, target.key, Some(target.sent_at_secs)).await?;
     }
     Ok(())
 }
@@ -322,7 +345,7 @@ async fn poll_acks<H: AppHost>(
     host: &H,
     now: u64,
     rows: &[(String, AckRow)],
-    sent_ids: &[String],
+    sent_rows: &[(String, SentRow)],
 ) -> Reply<(u32, bool)> {
     let mut polled = 0u32;
     let mut more = false;
@@ -336,7 +359,7 @@ async fn poll_acks<H: AppHost>(
             break;
         }
         let sent_id = sent_key(&row.send.idempotency_key);
-        if !sent_ids.iter().any(|id| id == &sent_id) {
+        if !sent_rows.iter().any(|(id, _)| id == &sent_id) {
             continue;
         }
         let status = AppQueued::queued_status(host, row.send.idempotency_key.clone())
@@ -391,12 +414,12 @@ async fn poll_holder_rows<H: AppHost, R: HolderSendRow>(
     now: u64,
     rows: &[(String, R)],
     demand_states: bool,
-    sent_ids: &[String],
+    sent_rows: &[(String, SentRow)],
     max_polled: usize,
 ) -> Reply<(u32, bool)> {
     let mut polled = 0u32;
     let mut more = false;
-    let mut budget = PollBudget { sent_ids, polled: &mut polled, max_polled };
+    let mut budget = PollBudget { sent_rows, polled: &mut polled, max_polled };
     for (row_id, row) in rows {
         let mut row = row.clone();
         let issuer_did = row.issuer().to_string();
@@ -418,7 +441,7 @@ async fn poll_holder_rows<H: AppHost, R: HolderSendRow>(
 
 /// The shared poll budget and sent set for one drive pass.
 struct PollBudget<'a> {
-    sent_ids: &'a [String],
+    sent_rows: &'a [(String, SentRow)],
     polled: &'a mut u32,
     max_polled: usize,
 }
@@ -444,7 +467,7 @@ async fn poll_holder_send<H: AppHost>(
         return Ok(PollAction::Stop);
     }
     let sent_id = sent_key(&send.idempotency_key);
-    if !budget.sent_ids.iter().any(|id| id == &sent_id) {
+    if !budget.sent_rows.iter().any(|(id, _)| id == &sent_id) {
         return Ok(PollAction::Unchanged);
     }
     let status = AppQueued::queued_status(host, send.idempotency_key.clone())
