@@ -47,6 +47,7 @@ pub(crate) struct ForkDetails<'a> {
     pub eep_id: &'a str,
     pub version: u32,
     pub existing_record_id: &'a str,
+    pub existing_version: u32,
     pub other_record_id: &'a str,
     pub other_envelope: &'a str,
 }
@@ -59,9 +60,11 @@ pub(crate) async fn record_fork<H: AppHost>(
     now: u64,
 ) -> Reply<()> {
     let row = ForkRow {
+        kind: "fork".to_string(),
         eep_id: details.eep_id.to_string(),
         version: details.version,
         existing_record_id: details.existing_record_id.to_string(),
+        existing_version: details.existing_version,
         other_record_id: details.other_record_id.to_string(),
         envelope: details.other_envelope.to_string(),
         detected_at_secs: now,
@@ -159,6 +162,7 @@ pub(crate) async fn check_issuer_fork_verified<H: AppHost>(
             eep_id: &payload.eep_id,
             version: payload.version,
             existing_record_id: &existing_id,
+            existing_version: payload.version,
             other_record_id: &verified.record_id,
             other_envelope: text,
         },

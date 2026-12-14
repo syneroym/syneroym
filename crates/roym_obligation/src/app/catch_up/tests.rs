@@ -23,7 +23,8 @@ use crate::app::{
     self, backup,
     catch_up::{CatchUp, try_catch_up},
     store::{
-        self, EEPS, RESTORE_LATEST_ID, RestoreRow, SETTINGS, VersionRow, fork_key, version_key,
+        self, EEPS, ForkRow, RESTORE_LATEST_ID, RestoreRow, SETTINGS, VersionRow, fork_key,
+        version_key,
     },
     tests::{
         Person, error_code, holder_did, issue_to, person, person_cert_at, stored_ids,
@@ -278,7 +279,17 @@ async fn catch_up_rules_one_to_five_and_unknown_anchor_retry_later() {
     let stale_w = sign_version(&alice, &p3_stale, now - 90);
     let stale_id = Envelope::from_json(&stale_w).unwrap().record_id().unwrap();
     assert!(matches!(try_catch_up(&alice.host, &stale_w, now).await.unwrap(), CatchUp::Refused));
-    assert!(stored_ids(&alice.host, EEPS).contains(&fork_key(&p3_stale.eep_id, 3, &stale_id)));
+    let fork_key = fork_key(&p3_stale.eep_id, 3, &stale_id);
+    assert!(stored_ids(&alice.host, EEPS).contains(&fork_key));
+    let fork: ForkRow = alice
+        .host
+        .stored_rows(EEPS)
+        .into_iter()
+        .find(|(id, _)| id == &fork_key)
+        .map(|(_, payload)| serde_json::from_slice(&payload).unwrap())
+        .expect("the rule 5 row");
+    assert_eq!(fork.version, 3, "the stale holder version");
+    assert_eq!(fork.existing_version, 2, "the issuer's newer chain");
 }
 
 #[tokio::test]

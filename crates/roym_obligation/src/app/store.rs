@@ -344,9 +344,17 @@ pub struct HolderHoldingsRow {
 /// `record_id` (`fork:<eep_id>:<version>:<other_record_id>`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForkRow {
+    /// `fork`: the indexed field the list filters on, so it never scans
+    /// every row of `eeps` or `held`.
+    pub kind: String,
     pub eep_id: String,
+    /// The version the other record names. A rule 5 row pairs a stale
+    /// holder version with the issuer's newer chain, so this can differ from
+    /// `existing_version`; two records of one version share both.
     pub version: u32,
     pub existing_record_id: String,
+    /// The version of the stored record this row names.
+    pub existing_version: u32,
     pub other_record_id: String,
     pub envelope: String,
     pub detected_at_secs: u64,

@@ -242,6 +242,7 @@ async fn handle_existing_held<H: AppHost>(
             eep_id: &payload.eep_id,
             version: payload.version,
             existing_record_id: &existing_id,
+            existing_version: payload.version,
             other_record_id: &verified.record_id,
             other_envelope: envelope,
         },

@@ -213,12 +213,13 @@ async fn forked_eeps<H: AppHost>(
     collection: &str,
     eep_id: Option<&str>,
 ) -> Reply<BTreeSet<String>> {
-    let filter = eep_id.map(|id| json!({ "eep_id": id }).to_string());
+    let filter = Some(json!({ "kind": "fork" }).to_string());
     let rows: Vec<ForkRow> = paging::filter_map(host, collection, filter, |row| {
-        if !row.id.starts_with("fork:") {
+        let row: ForkRow = serde_json::from_slice(&row.payload).ok()?;
+        if eep_id.is_some_and(|id| row.eep_id != id) {
             return None;
         }
-        serde_json::from_slice(&row.payload).ok()
+        Some(row)
     })
     .await
     .map_err(Response::internal_error)?;
