@@ -545,3 +545,22 @@ Code reviewed: the round 1 fixes, `git diff 7e52858c..c9e65b95` on `feat/m08e-e4
 *Fix:* (a) In `tests/eep/demand.rs`, file a demand quote card that `store_received_quote` refuses (for example the same `quote_id` with an older `issued_at`, as in R5's failure case), stub `demand.answered` to count its calls, and assert one refusal and zero `demand.answered` calls. (b) Say "The quote is now stored before `demand.answered` runs; the card row follows in `finish_quote_filing`".
 
 *Status:* Fixed (865421c4). Proof: removing the `if !row.verified` return makes `a_refused_demand_quote_card_does_not_answer_the_demand` fail at "a refused card must not answer the demand"; restored.
+
+## Code review round 3 — Claude Opus 5.5 (Claude Code), 2026-12-14
+
+Code reviewed: the R12 and R13 fixes, `git diff bf4a64fb..710b8cfe` on `feat/m08e-e4b-wire-requests` (3 commits, 7 files), [PR #432](https://github.com/syneroym/syneroym/pull/432) (draft). The fixes were written by DeepSeek V4.1 Flash. Main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktree; `git pull` said "Already up to date".
+
+**CI.** Run [49118076517](https://github.com/syneroym/syneroym/actions/runs/49118076517) at `bf4a64fb` is green. That commit has the same code as `c9e65b95`, so the round 2 failure of `shop_browse_of_the_read_limit_of_large_offerings_answers_inside_the_call_limit` was a timing flake. Run [49205241766](https://github.com/syneroym/syneroym/actions/runs/49205241766) at `710b8cfe` was still running when I wrote this; CLA passes.
+
+**Targeted runs.** `cargo nextest run -p syneroym-roym-obligation -p syneroym-roym-transaction`: 453 run, 453 passed (95 + 358, as status.md says). `cargo clippy -p syneroym-roym-obligation -p syneroym-roym-transaction --all-targets -- -D warnings` is clean. One mutation check, then I restored the file, and `git status` was clean: without the `if !row.verified` return in `file_demand_quote`, `a_refused_demand_quote_card_does_not_answer_the_demand` fails at `tests/eep/demand.rs:724`.
+
+**Summary:** R12 and R13 confirmed fixed. No new findings. **0 open.**
+
+### R12 and R13, checked
+
+- **R12.** Fixed. The refusal doc comment sits on `refusal_reason` again, and `title_of` has only its own line. The `serde(default)` and `demand_kind` are gone from both demand rows. `VerifiedQuote` is imported by `use`.
+- **R13.** Fixed. The new test holds a newer version of the quote, files an older card that `store_received_quote` refuses after the record verifies, and asserts one refusal and no `demand.answered` call. The mutation above shows the test guards the R5 order. The Deviation now says the quote is stored first and the card row follows in `finish_quote_filing`.
+
+### Findings
+
+None.
