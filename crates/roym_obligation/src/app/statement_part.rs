@@ -2,23 +2,25 @@
 
 use std::collections::BTreeMap;
 
+use serde_json::json;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     clock,
-    eep::log::{PositionSource, positions},
+    eep::log::{EepLogEntry, PositionSource, positions, statement_events},
     envelope::Response,
     method::{
         NoParams, Reply,
-        obligation::{OutstandingOutput, OutstandingTotal},
+        obligation::{OutstandingOutput, OutstandingTotal, StatementPartInput},
     },
-    signing,
-    statement::{EepRole, MAX_SAFE_INTEGER},
+    paging, signing,
+    statement::{EepPosition, EepRole, MAX_SAFE_INTEGER, StatementPart},
 };
 
 use super::{
-    ledger::{self, ParsedVersion},
+    eeplog,
+    ledger::{self, HolderRows, IssuerRows, ParsedVersion},
     refused,
-    store::ensure_eeps,
+    store::{EEP_LOG, ensure_eeps},
 };
 
 #[cfg(test)]
@@ -60,4 +62,67 @@ pub(crate) async fn outstanding_at<H: AppHost>(host: &H, now: u64) -> Reply<Outs
         .map(|(currency, (count, total_minor))| OutstandingTotal { currency, count, total_minor })
         .collect();
     Ok(OutstandingOutput { totals })
+}
+
+pub(crate) async fn statement_part<H: AppHost>(
+    host: &H,
+    input: StatementPartInput,
+) -> Reply<StatementPart> {
+    statement_part_at(host, input, clock::now_secs()).await
+}
+
+pub(crate) async fn statement_part_at<H: AppHost>(
+    host: &H,
+    input: StatementPartInput,
+    now: u64,
+) -> Reply<StatementPart> {
+    if input.from_secs >= input.to_secs {
+        return Err(refused("bad-period"));
+    }
+    eeplog::derive_all(host, now).await?;
+    let owner =
+        signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;
+    let issuer_rows = ledger::read_issuer_rows(host).await?;
+    let holder_rows = ledger::read_holder_rows(host).await?;
+
+    let outstanding_at_start = positions_at(&owner, &issuer_rows, &holder_rows, input.from_secs);
+    let outstanding_at_end = positions_at(&owner, &issuer_rows, &holder_rows, input.to_secs);
+
+    let filter = json!({
+        "occurred_at_secs": { "$gte": input.from_secs, "$lt": input.to_secs }
+    })
+    .to_string();
+    let entries: Vec<EepLogEntry> =
+        paging::query_all(host, EEP_LOG, Some(filter)).await.map_err(Response::internal_error)?;
+    let events = statement_events(&entries, input.from_secs, input.to_secs);
+
+    Ok(StatementPart { outstanding_at_start, outstanding_at_end, events })
+}
+
+fn positions_at(
+    owner: &str,
+    issuer_rows: &IssuerRows,
+    holder_rows: &HolderRows,
+    at_secs: u64,
+) -> Vec<EepPosition> {
+    let i_vers = ledger::parse_versions(issuer_rows.versions.iter().map(|r| r.envelope.as_str()));
+    let i_forks = ledger::parse_fork_versions(&issuer_rows.forks);
+    let i_ver_src: Vec<PositionSource<'_>> = i_vers.iter().map(ParsedVersion::as_source).collect();
+    let i_fork_src = ledger::fork_sources(&i_forks);
+
+    let h_vers = ledger::parse_versions(holder_rows.versions.iter().map(|r| r.envelope.as_str()));
+    let h_forks = ledger::parse_fork_versions(&holder_rows.forks);
+    let h_ver_src: Vec<PositionSource<'_>> = h_vers.iter().map(ParsedVersion::as_source).collect();
+    let h_fork_src = ledger::fork_sources(&h_forks);
+
+    let mut all = positions(EepRole::Issuer, owner, &i_ver_src, &i_fork_src, at_secs, at_secs);
+    all.extend(positions(EepRole::Holder, owner, &h_ver_src, &h_fork_src, at_secs, at_secs));
+    all.sort_by(|a, b| {
+        a.role
+            .cmp(&b.role)
+            .then_with(|| a.eep_id.cmp(&b.eep_id))
+            .then_with(|| a.version.cmp(&b.version))
+            .then_with(|| a.record_id.cmp(&b.record_id))
+    });
+    all
 }

@@ -18,7 +18,7 @@ use syneroym_roym_core::{
             HoldingsRequestOutput, IssueInput, IssueOutput, LimitCheckInput, LimitCheckOutput,
             LimitListOutput, LimitSetInput, ObligationImportOutput, OutstandingOutput,
             ReceiveInput, ReceiveOutput, ResolveReturnInput, ResolveReturnOutput, SplitInput,
-            SplitRequestInput, SplitRequestOutput, WireOk,
+            SplitRequestInput, SplitRequestOutput, StatementPartInput, WireOk,
         },
     },
     services,
@@ -26,6 +26,7 @@ use syneroym_roym_core::{
         InstallCertificateInput, InstallCertificateOutput, SigningStatusOutput,
         install_signing_certificate, signing_status,
     },
+    statement::StatementPart,
 };
 
 use crate::app::{
@@ -79,6 +80,7 @@ syneroym_roym_core::service_methods! {
     "limit.list": holding_limit::list [NoParams => LimitListOutput],
     "limit.check": holding_limit::check [LimitCheckInput => LimitCheckOutput],
     "obligation.outstanding": statement_part::outstanding [NoParams => OutstandingOutput],
+    "obligation.statement-part": statement_part::statement_part [StatementPartInput => StatementPart],
     "eeplog.list": eeplog::list [EepLogListInput => EepLogListOutput],
     "eeplog.rebuild": eeplog::rebuild [NoParams => EepLogRebuildOutput],
     "obligation.export": backup::export [NoParams => Bundle],

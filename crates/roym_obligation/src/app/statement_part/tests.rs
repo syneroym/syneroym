@@ -1,15 +1,25 @@
+use syneroym_app_host::types::revocations::AnchorRevocations;
 use syneroym_roym_core::{
     clock,
-    eep::{self, Cause, EepStatus, MAX_EEP_LIFE_SECS},
-    method::obligation::{IssueInput, OutstandingTotal},
+    eep::{self, Cause, EepStatus, MAX_EEP_LIFE_SECS, log::EepLogEvent},
+    method::{
+        NoParams,
+        obligation::{
+            DeliverInput, IssueInput, OutstandingTotal, ReceiveInput, SplitInput,
+            SplitRequestInput, StatementPartInput,
+        },
+    },
     record::Envelope,
-    statement::MAX_SAFE_INTEGER,
+    statement::{EepRole, MAX_SAFE_INTEGER},
 };
 
-use super::{outstanding, outstanding_at};
+use super::{outstanding, outstanding_at, statement_part, statement_part_at};
 use crate::app::{
-    issue,
-    store::{EEPS, ForkRow, VersionRow, fork_key, version_key},
+    drive, issue, receive, split,
+    store::{
+        EEPS, ForkRow, HELD, HolderSplitRow, OutRow, VersionRow, fork_key, holder_split_key,
+        version_key,
+    },
     tests::{Person, error_code, holder_did, issue_to, person},
 };
 
@@ -161,4 +171,120 @@ async fn outstanding_counts_live_versions_and_both_fork_versions() {
     );
     let err = outstanding(&alice.host, Default::default()).await.unwrap_err();
     assert_eq!(error_code(&err), "statement-total-overflow");
+}
+
+async fn split_and_deliver(
+    issuer: &Person,
+    holder: &Person,
+    eep_id: &str,
+    version_env: &str,
+    split_at: u64,
+) {
+    let split_out = split::request(
+        &holder.host,
+        SplitRequestInput { eep_id: eep_id.to_string(), version: 1, parts: vec![8_000, 12_000] },
+    )
+    .await
+    .unwrap();
+    let split_req = holder
+        .host
+        .stored_rows(HELD)
+        .into_iter()
+        .find(|(id, _)| id == &holder_split_key(&split_out.record_id))
+        .map(|(_, p)| serde_json::from_slice::<HolderSplitRow>(&p).unwrap())
+        .unwrap()
+        .envelope;
+    issuer.host.set_now(split_at);
+    split::receive_split(
+        &issuer.host,
+        SplitInput { request: split_req, version: version_env.to_string() },
+    )
+    .await
+    .unwrap();
+    drive::drive(&issuer.host, NoParams {}).await.unwrap();
+    let deliver_req = issuer
+        .host
+        .stored_rows(EEPS)
+        .into_iter()
+        .find(|(id, _)| id.starts_with("out:"))
+        .map(|(_, p)| serde_json::from_slice::<OutRow>(&p).unwrap().request)
+        .unwrap();
+    let val: serde_json::Value = serde_json::from_str(&deliver_req).unwrap();
+    let deliver_in: DeliverInput = serde_json::from_value(val["params"].clone()).unwrap();
+    holder.host.set_now(split_at + 10);
+    receive::deliver(&holder.host, deliver_in).await.unwrap();
+}
+
+#[tokio::test]
+async fn statement_part_lists_positions_and_events() {
+    let alice = person();
+    let bob = person();
+    alice.use_service_id();
+    bob.use_service_id();
+    let t0 = clock::now_secs();
+    for host in [&alice.host, &bob.host] {
+        for master in [&alice.master_did, &bob.master_did] {
+            host.set_anchor(
+                master,
+                Ok(AnchorRevocations { entries: Vec::new(), signed_at_secs: t0 }),
+            );
+        }
+    }
+
+    issue_to(&alice, &bob.master_did).await;
+    let e_exp = issue_one(&alice, "rec_agr_exp", &bob.master_did, "INR", 12_000).await;
+    let exp_p = eep::parse_payload(&Envelope::from_json(&e_exp).unwrap().payload).unwrap();
+    let exp_at = t0 + 100;
+    alice.host.set_storage_row(
+        EEPS,
+        &version_key(&exp_p.eep_id, 1),
+        &VersionRow {
+            envelope: bump_version_env(&e_exp, 1, EepStatus::Live, exp_at),
+            eep_id: exp_p.eep_id,
+            version: 1,
+            holder_did: bob.master_did.clone(),
+            status: "live".to_string(),
+            expires_at_secs: exp_at,
+            issued_at_secs: t0,
+            revocation: "good".to_string(),
+            caught_up: false,
+        },
+    );
+
+    let e_held = issue_one(&bob, "rec_agr_held", &alice.master_did, "INR", 20_000).await;
+    let held_p = eep::parse_payload(&Envelope::from_json(&e_held).unwrap().payload).unwrap();
+    receive::receive(&alice.host, ReceiveInput { envelope: e_held.clone() }).await.unwrap();
+    split_and_deliver(&bob, &alice, &held_p.eep_id, &e_held, t0 + 50).await;
+
+    let err =
+        statement_part(&alice.host, StatementPartInput { from_secs: t0 + 10, to_secs: t0 + 10 })
+            .await
+            .unwrap_err();
+    assert_eq!(error_code(&err), "bad-period");
+
+    let part = statement_part_at(
+        &alice.host,
+        StatementPartInput { from_secs: t0 + 10, to_secs: t0 + 200 },
+        t0 + 200,
+    )
+    .await
+    .unwrap();
+    assert_eq!(part.outstanding_at_start.len(), 3);
+    assert_eq!(part.outstanding_at_start[0].role, EepRole::Issuer);
+    assert_eq!(part.outstanding_at_start[2].role, EepRole::Holder);
+    assert_eq!(part.outstanding_at_end.len(), 3);
+    assert_eq!(part.outstanding_at_end[0].role, EepRole::Issuer);
+    assert_eq!(part.outstanding_at_end[1].role, EepRole::Holder);
+    assert_eq!(part.outstanding_at_end[2].role, EepRole::Holder);
+    let mut ev_types: Vec<EepLogEvent> = part.events.iter().map(|e| e.event).collect();
+    ev_types.sort();
+    assert_eq!(
+        ev_types,
+        vec![
+            EepLogEvent::EepSplit,
+            EepLogEvent::EepSplitPart,
+            EepLogEvent::EepSplitPart,
+            EepLogEvent::EepExpired,
+        ]
+    );
 }
