@@ -185,6 +185,8 @@ Change docs: roym-obligations, roym-value-exchange, roym-agreements (Deviations)
 
 Change docs: roym-obligations, roym-value-exchange.
 
+**E4b result (2026-12-14):** built in two PRs. Part 1 (the demand) merged as [PR #432](https://github.com/syneroym/syneroym/pull/432) (`020d60e1`); part 2 (split, holdings, catch-up and forks) in [PR #433](https://github.com/syneroym/syneroym/pull/433). A holder can now send a signed demand to an issuer's obligation address, with no conversation, and the issuer answers with a quote or a signed decline; the holder's wallet shows the request, its state and the "no answer" evidence level. A wire refusal reaches the sender as a failed call, not a delivery. A third party can check a deposit proof for a record through one new host function, and a split, a holdings request, catch-up after a known restore and fork detection are built. `obligation` grew to 1,817,034 bytes, under the owner-accepted part 2 ceiling. All review items are closed (0 open), the exit criteria are met, and `mise run verify` passed on 2026-12-14. Details are in [status.md](status.md) and [slice-e4b-review.md](slice-e4b-review.md).
+
 ### E4c — Limits, totals, event log and statement (M)
 
 - The per-issuer limit and its warning, and the stated outstanding total.
