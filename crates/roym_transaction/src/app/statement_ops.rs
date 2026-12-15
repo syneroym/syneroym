@@ -70,12 +70,12 @@ pub async fn export_at<H: AppHost>(
     })?;
 
     let part_in = StatementPartInput { from_secs: input.from_secs, to_secs: input.to_secs };
-    stmt.eeps = match method::call_sibling::<_, StatementPartInput, StatementPart>(
+    stmt.eeps = match Box::pin(method::call_sibling::<_, StatementPartInput, StatementPart>(
         host,
         services::OBLIGATION,
         "obligation.statement-part",
         &part_in,
-    )
+    ))
     .await
     {
         Ok(part) => EepSection::Available {

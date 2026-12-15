@@ -299,6 +299,10 @@ pub struct EepVerifyInput {
 pub type EepVerifyOutput = RecordVerdict<EepPayload>;
 
 /// `obligation.drive`: one bounded pass of the outbox and the counters.
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct DriveOutput {
     pub sent: u32,
@@ -306,6 +310,8 @@ pub struct DriveOutput {
     pub deleted: u32,
     #[serde(default)]
     pub cleaned: u32,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub cleanup_errors: u32,
     /// True when a per-run bound stopped the pass early.
     pub again: bool,
 }

@@ -10,7 +10,7 @@ afterEach(() => {
 const AUTHOR = "did:key:zAuthor";
 const COUNTERPARTY = "did:key:zCounterparty";
 
-function quoteCard(commitments: Array<Record<string, unknown>>): CardRow {
+function quoteCard(commitments: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}): CardRow {
   return {
     message_id: "m1",
     conversation: "conv1",
@@ -26,9 +26,9 @@ function quoteCard(commitments: Array<Record<string, unknown>>): CardRow {
     record_id: "rec_q",
     data: {
       quote_id: "q1",
-      quote_author_did: AUTHOR,
       counterparty_did: COUNTERPARTY,
       terms: { currency: "INR", commitments },
+      ...extra,
     },
   };
 }
@@ -110,5 +110,19 @@ describe("eepLimitNotice", () => {
     });
     const broken = eepLimitNotice(card, COUNTERPARTY)!;
     await vi.waitFor(() => expect(broken.children.length).toBe(0));
+
+    // Also respects an explicit `quote_author_did` when present.
+    const explicitCalls = stubRpc({
+      "limit.check": () => ({ held_minor: 0, projected_minor: 10000, over: false }),
+    });
+    const explicit = quoteCard(
+      [{ kind: "eep-issue", giver: "quote-author", eep: { face_value_minor: 10000 } }],
+      { quote_author_did: "did:key:zExplicitAuthor" },
+    );
+    const explicitEl = eepLimitNotice(explicit, COUNTERPARTY)!;
+    await vi.waitFor(() => {
+      expect(explicitEl.querySelector(".quote-limit-projected")?.textContent).toContain("100.00");
+    });
+    expect(explicitCalls[0].params.issuer_did).toBe("did:key:zExplicitAuthor");
   });
 });

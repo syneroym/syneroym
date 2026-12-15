@@ -89,12 +89,13 @@ pub(crate) async fn drive_at<H: AppHost>(host: &H, now: u64) -> Reply<DriveOutpu
         poll_issuer_sends(host, now, &outbox.polls, remaining_polled).await?;
     let deleted = limits::delete_old_counters(host, now, MAX_DELETED).await?;
     let lapsed_more = lapse_claims(host, now).await?;
-    let (cleaned, cleaned_more) = cleanup::run(host, now, &held, &outbox).await;
+    let (cleaned, cleaned_more, cleanup_errors) = cleanup::run(host, now, &held, &outbox).await;
     Ok(DriveOutput {
         sent: held_sent + outbox_sent,
         polled: ack_polled + demand_polled + split_polled + holdings_polled + issuer_polled,
         deleted,
         cleaned,
+        cleanup_errors,
         again: queued_acks_more
             || held_more
             || outbox_more

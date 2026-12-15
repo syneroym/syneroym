@@ -33,41 +33,45 @@ pub(crate) struct GcRow {
     pub(crate) sent_at_secs: u64,
 }
 
-/// Runs all cleanup rules up to `MAX_CLEANED` deleted rows. Any error stops
-/// cleanup for this run without asking for a rerun or failing the drive pass.
+/// Runs all cleanup rules up to `MAX_CLEANED` deleted rows. A failing rule
+/// stops only itself so later rules still run, increments `cleanup_errors`,
+/// and leaves `again = false`.
 pub(super) async fn run<H: AppHost>(
     host: &H,
     now: u64,
     held: &HeldRows,
     outbox: &OutboxRows,
-) -> (u32, bool) {
+) -> (u32, bool, u32) {
     let mut cleaned = 0u32;
-    match run_inner(host, now, held, outbox, &mut cleaned).await {
-        Ok(more) => (cleaned, more),
-        Err(_) => (cleaned, false),
+    let mut more = false;
+    let mut errors = 0u32;
+
+    record_step(clean_held_pairs(host, now, held, &mut cleaned).await, &mut more, &mut errors);
+    if !more {
+        record_step(
+            clean_issuer_gc(host, now, &outbox.gc, &mut cleaned).await,
+            &mut more,
+            &mut errors,
+        );
     }
+    if !more {
+        record_step(clean_issuer_demands(host, now, &mut cleaned).await, &mut more, &mut errors);
+    }
+    if !more {
+        record_step(clean_coded_declines(host, now, &mut cleaned).await, &mut more, &mut errors);
+    }
+    if !more {
+        record_step(clean_holdings_requests(host, now, &mut cleaned).await, &mut more, &mut errors);
+    }
+
+    (cleaned, more && errors == 0, errors)
 }
 
-async fn run_inner<H: AppHost>(
-    host: &H,
-    now: u64,
-    held: &HeldRows,
-    outbox: &OutboxRows,
-    cleaned: &mut u32,
-) -> Result<bool, String> {
-    if clean_held_pairs(host, now, held, cleaned).await? {
-        return Ok(true);
+fn record_step(res: Result<bool, String>, more: &mut bool, errors: &mut u32) {
+    match res {
+        Ok(step_more) => *more |= step_more,
+        Err(_) => *errors += 1,
     }
-    if clean_issuer_gc(host, now, &outbox.gc, cleaned).await? {
-        return Ok(true);
-    }
-    if clean_issuer_demands(host, now, cleaned).await? {
-        return Ok(true);
-    }
-    if clean_coded_declines(host, now, cleaned).await? {
-        return Ok(true);
-    }
-    clean_holdings_requests(host, now, cleaned).await
 }
 
 fn budget_allows(cleaned: u32, cost: usize) -> bool {

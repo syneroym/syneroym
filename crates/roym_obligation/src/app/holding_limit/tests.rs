@@ -1,6 +1,8 @@
+use serde_json::json;
 use syneroym_roym_core::{
     clock,
     eep::{self, MAX_EEP_LIFE_SECS},
+    envelope::Request,
     method::{
         NoParams,
         obligation::{IssueInput, LimitCheckInput, LimitReturnItem, LimitSetInput, ReceiveInput},
@@ -11,7 +13,7 @@ use syneroym_roym_core::{
 
 use super::{check, list, set};
 use crate::app::{
-    issue,
+    self, issue,
     receive::receive,
     store::{
         ForkRow, HELD, HolderDemandRow, HolderHoldingsRow, SendState, demand_key, fork_key,
@@ -137,6 +139,18 @@ async fn assert_invalid_inputs(bob: &Person, alice_did: &str) {
         returning: vec![],
     };
     assert_eq!(error_code(&check(&bob.host, neg_check).await.unwrap_err()), "limit-invalid");
+
+    // Calling `limit.set` without the `max_minor` key must fail parameter
+    // parsing (-32602) rather than silently removing the limit as `null`.
+    let missing = app::invoke(
+        &bob.host,
+        Request {
+            method: "limit.set".to_string(),
+            params: json!({ "issuer_did": alice_did, "currency": "INR" }),
+        },
+    )
+    .await;
+    assert_eq!(missing.error.as_ref().map(|e| e.code), Some(-32602));
 }
 
 #[tokio::test]

@@ -5,12 +5,20 @@ use serde::{Deserialize, Serialize};
 
 use crate::{eep::log::EepLogEntry, eventlog::EventLogCursor};
 
+fn deserialize_required_nullable_i64<'de, D>(deserializer: D) -> Result<Option<i64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<i64>::deserialize(deserializer)
+}
+
 /// `limit.set`: store or remove a private per-issuer limit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LimitSetInput {
     pub issuer_did: String,
     pub currency: String,
+    #[serde(deserialize_with = "deserialize_required_nullable_i64")]
     pub max_minor: Option<i64>,
 }
 

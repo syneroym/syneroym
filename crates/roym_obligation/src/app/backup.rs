@@ -51,6 +51,9 @@ pub(crate) async fn export<H: AppHost>(host: &H, _: NoParams) -> Reply<Bundle> {
     ensure_held(host).await.map_err(Response::internal_error)?;
     ensure_settings(host).await.map_err(Response::internal_error)?;
     ensure_eep_log(host).await.map_err(Response::internal_error)?;
+    #[cfg(not(target_arch = "wasm32"))]
+    Box::pin(eeplog::derive_all(host, export_started_at_secs)).await?;
+    #[cfg(target_arch = "wasm32")]
     eeplog::derive_all(host, export_started_at_secs).await?;
 
     let mut sections = backup::collect_sections(

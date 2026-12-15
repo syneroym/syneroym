@@ -43,6 +43,9 @@ pub(crate) async fn list_at<H: AppHost>(
     input: EepLogListInput,
     now: u64,
 ) -> Reply<EepLogListOutput> {
+    #[cfg(not(target_arch = "wasm32"))]
+    Box::pin(derive_all(host, now)).await?;
+    #[cfg(target_arch = "wasm32")]
     derive_all(host, now).await?;
     let limit = input.limit.unwrap_or(100);
     let filter = eventlog::cursor_filter(input.after.as_ref());
@@ -57,6 +60,9 @@ pub(crate) async fn rebuild<H: AppHost>(host: &H, _: NoParams) -> Reply<EepLogRe
 }
 
 pub(crate) async fn rebuild_at<H: AppHost>(host: &H, now: u64) -> Reply<EepLogRebuildOutput> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let made = Box::pin(derive_all(host, now)).await?;
+    #[cfg(target_arch = "wasm32")]
     let made = derive_all(host, now).await?;
     Ok(EepLogRebuildOutput { made })
 }

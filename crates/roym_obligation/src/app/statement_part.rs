@@ -79,6 +79,9 @@ pub(crate) async fn statement_part_at<H: AppHost>(
     if input.from_secs >= input.to_secs {
         return Err(refused("bad-period"));
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    Box::pin(eeplog::derive_all(host, now)).await?;
+    #[cfg(target_arch = "wasm32")]
     eeplog::derive_all(host, now).await?;
     let owner =
         signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;

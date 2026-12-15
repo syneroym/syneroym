@@ -617,14 +617,51 @@ async fn the_cleanup_stops_at_its_bound_and_a_failure_asks_for_no_rerun() {
     let err_out = drive::drive_at(&alice.host, due).await.unwrap();
     assert_eq!(err_out.sent, 1);
     assert!(!err_out.again);
+    assert_eq!(err_out.cleanup_errors, 1);
 
     let first = drive::drive_at(&alice.host, due).await.unwrap();
     assert_eq!(first.cleaned, MAX_CLEANED as u32);
     assert!(first.again);
+    assert_eq!(first.cleanup_errors, 0);
     assert_eq!(dmd_count(&alice.host), 1);
 
     let second = drive::drive_at(&alice.host, due).await.unwrap();
     assert_eq!(second.cleaned, 1);
     assert!(!second.again);
+    assert_eq!(second.cleanup_errors, 0);
     assert_eq!(dmd_count(&alice.host), 0);
+
+    // Fault rule 1 on an eligible held `sent:` row while rule 3 still cleans a
+    // due demand row; later rules keep running and the counter reports it.
+    alice.host.set_storage_row(HELD, &sent_key("r1_err"), &SentRow { sent_at_secs: t0 });
+    alice.host.fail_write(HELD, sent_key("r1_err"));
+    let extra_dmd = IssuerDemandRow {
+        kind: "demand".to_string(),
+        envelope: json!({
+            "record_type": "eep-demand", "version": 1, "issued_at_secs": t0,
+            "payload": {}, "signatures": []
+        })
+        .to_string(),
+        version_envelope: card,
+        eep_id: "eep_cap".to_string(),
+        version: 1,
+        holder_did: holder.to_string(),
+        intent_id: "int_1".to_string(),
+        variant_id: None,
+        reply_to: "did:key:zReply".to_string(),
+        conversation_address: "did:key:zConv".to_string(),
+        answer_by_secs: t0 + 10,
+        reached_at_secs: t0,
+        via_mailbox: None,
+        state: "received".to_string(),
+        answered_at_secs: None,
+        quote_record_id: None,
+    };
+    alice.host.set_storage_row(EEPS, &issuer_demand_key("dmd_after_r1_err"), &extra_dmd);
+    let r1_err_out = drive::drive_at(&alice.host, due).await.unwrap();
+    assert_eq!(r1_err_out.cleaned, 1);
+    assert!(!r1_err_out.again);
+    assert_eq!(r1_err_out.cleanup_errors, 1);
+    assert_eq!(dmd_count(&alice.host), 0);
+    assert!(stored_ids(&alice.host, HELD).contains(&sent_key("r1_err")));
 }
