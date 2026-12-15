@@ -63,6 +63,20 @@ describe("renderWallet", () => {
     expect(host.querySelector(".wallet-eep-no-mailbox")?.textContent).toContain("no mailbox");
   });
 
+  it("shows an expired EEP row with the Expired state word", async () => {
+    stubRpc({
+      "demand.list": () => ({ sent: [], received: [] }),
+      "eep.list": () =>
+        ({
+          held: [{ ...HOLD_ITEM[0], state: "expired" }],
+          issued: [],
+        }) satisfies EepList,
+    });
+    const host = document.createElement("div");
+    await renderWallet(host);
+    expect(host.querySelector(".wallet-eep-state")?.textContent).toBe("Expired");
+  });
+
   it("shows the empty state for a list with nothing in it", async () => {
     stubRpc({
       "demand.list": () => ({ sent: [], received: [] }), "eep.list": () => ({ held: [], issued: [] }) satisfies EepList });
