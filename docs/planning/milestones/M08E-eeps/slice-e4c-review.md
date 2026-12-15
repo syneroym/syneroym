@@ -331,3 +331,48 @@ The owner asked a second model to re-check round 1. I read the committed code at
 *Fix:* In `page`, return only rows with `recorded_at_secs < now` (pass `now`), so a cursor never ends inside a second that can still get entries. An entry then shows up to one second late. Or use a per-log sequence number as the cursor's first key. Add a test to T8 (`page_keeps_the_eventlog_cursor_rules`) that creates a lower-id entry in the cursor's second and finds it on the next page. If the owner keeps the rule, write the limit into the agreements doc next to "Two times".
 
 *Status:* Fixed (owner decision, this docs commit). On 2026-12-15 the owner kept the `(recorded_at_secs, id)` cursor rule (since `recorded_at_secs < now` hides entries just derived inside `list_at`, and changing the cursor to a sequence key breaks the `EventLogCursor` shape) and recorded the same-second boundary next to "Two times" in [roym-agreements/change.md](../../changes/roym-agreements/change.md#L917). All 6 items (R1 to R6) closed: **0 open.**
+
+## Code review round 2 — Claude Opus 5.5 (Claude Code), 2026-12-15
+
+Code reviewed: the fix commits `4838c758` (code) and `fad98359` (docs) on `feat/m08e-e4c-limits-statement`, tip `fad98359`. This round checks the fixes of R1 to R6 only, plus the new code they add.
+CI: run [49450940770](https://github.com/syneroym/syneroym/actions/runs/49450940770) at `fad98359`: **all jobs pass** (Lints, Test 1/6 to 6/6, Playwright E2E, CLA, CI Pipeline). Test 5/6 and 6/6, red in round 1, are green.
+
+**Summary: R1 to R6 confirmed fixed. 0 blocker, 0 major, 1 minor new (R7). 1 open.**
+
+### What I ran
+
+- `mise run build:roym` (exit 0), so the parity tests load WASM built from `fad98359`.
+- `cargo nextest run -p syneroym-roym-obligation -p syneroym-roym-core -p syneroym-roym-transaction`: 1,402 passed, 0 skipped (126 + 917 + 359, the counts in status.md).
+- The two parity tests of R1, each alone, `--retries 0`, macOS aarch64, unoptimized test binary:
+
+| `RUST_MIN_STACK` (bytes) | `a_holder_receives_a_peer_eep_card_in_both_builds` | `holder_eep_log_and_statement_eeps_match_across_builds` |
+| --- | --- | --- |
+| 2,097,152 (default) | passes | passes |
+| 1,600,000 | passes | passes |
+| 1,400,000 | passes | passes |
+| 1,200,000 | passes | passes |
+
+- `npx vitest run src/deals/eep_limit.test.ts`: 3 passed.
+
+### Fixes confirmed
+
+- **R1 — Fixed.** `typed` boxes the handler future on non-wasm builds ([method.rs:363-369](../../../../crates/roym_core/src/method.rs#L363)). The four callers of `eeplog::derive_all` box it on non-wasm builds, and `statement_ops::export_at` boxes the sibling call in both builds. Both tests now pass at 1,200,000 bytes, below the 1,600,000-byte bar this finding set, and CI is green on Linux. The stack size was not raised. The WASM build keeps the unboxed path, so the size cost stays out of the components (`obligation` grew by 169 bytes over the whole fix commit, from R2 and R3).
+- **R2 — Fixed.** `cleanup::run` runs the next rule after a failing one, counts the failure in `DriveOutput.cleanup_errors`, and answers `again = false` when any rule failed. A rule that hits the 200-row bound still stops the later rules, as before. The extended test faults a rule-1 delete and shows rule 3 deleting a due demand row in the same pass, with `cleanup_errors == 1`.
+- **R3 — Fixed.** `max_minor` uses `deserialize_with`, so serde no longer treats a missing key as `None`, and the missing-key body answers `-32602`. `"max_minor": null` still removes a limit. `assert_invalid_inputs` in `holding_limit/tests.rs` covers the missing key.
+- **R4 — Fixed.** The `quoteCard` fixture now has the author on `card.issuer` and no `quote_author_did` in `data`, so the default cases run the production fallback. One added case keeps an explicit `quote_author_did` and checks that it wins.
+- **R5 — Fixed.** The status row names the machine of the local `mise run verify` run (macOS aarch64). The CI result of the fix tip is added to the row in this round.
+- **R6 — Fixed (owner kept the rule).** The agreements doc now states the one-second limit of the cursor next to "Two times", names `eeplog.list` too, and says what a reader does. The reason given holds: filtering to `recorded_at_secs < now` would hide the entries that `list_at` derives just before it pages.
+
+### Findings
+
+#### R7 — minor — The `obligation.drive` doc comment now documents `is_zero_u32`, and `DriveOutput` has no doc
+
+*Where:* [crates/roym_core/src/method/obligation.rs:301-307](../../../../crates/roym_core/src/method/obligation.rs#L301) at `fad98359`.
+
+*Problem:* The fix put `fn is_zero_u32` between the line `/// \`obligation.drive\`: one bounded pass of the outbox and the counters.` and `pub struct DriveOutput`. The doc comment now belongs to the helper. `DriveOutput`, a public wire type, has no doc, and rustdoc shows a wrong sentence on a private function. The new field `cleanup_errors` has no doc either, while the fields near it that need one (`again`) have one.
+
+*Failure case:* A reader of the generated docs or of an IDE hover on `DriveOutput` sees nothing, and the hover on `is_zero_u32` says it is `obligation.drive`.
+
+*Fix:* Move `is_zero_u32` above the doc comment (or below the struct), so the comment sits on `DriveOutput` again. Add one line on `cleanup_errors`: the number of cleanup rules that failed in this pass; any failure makes `again` false.
+
+*Status:* Open
