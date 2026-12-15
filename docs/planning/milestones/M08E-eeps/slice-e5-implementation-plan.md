@@ -7,14 +7,7 @@ do not have the planning conversation. This plan is meant to stand alone.*
 **Status: plan written 2026-12-15. Owner answers to section 2.1 are
 recorded (2026-12-15). Plan review round 1 findings P1 to P15 are closed.**
 
-**Base.** Every link was checked on `feat/m08e-e4c-limits-statement` at
-`af8d6967` ("docs(planning): close M08E slice E4c"). That is E4c's tip, not
-`main`: `main` is at `c4234d0e` (E4b part 2, [PR
-#433](https://github.com/syneroym/syneroym/pull/433)), and E4c's 22 commits
-([PR #434](https://github.com/syneroym/syneroym/pull/434)) are not on `main`
-yet. The owner asked for this plan on the E4c branch, in parallel with E4c's
-close. Step S0 runs every check again on `main` after #434 merges (section
-6). Code links are relative to this folder. "OB doc:N" means line N of [the
+**Base.** Checked again on `main` at `09dd411c` ("feat(roym): add EEP limits, totals, event log and statement (#434)"), after [PR #434](https://github.com/syneroym/syneroym/pull/434) was squash-merged. (Plan links were first checked on `feat/m08e-e4c-limits-statement` at `af8d6967`, before the squash merge.) Code links are relative to this folder. "OB doc:N" means line N of [the
 obligations change doc](../../changes/roym-obligations/change.md), "VX doc:N"
 line N of [the value exchange change doc](../../changes/roym-value-exchange/change.md),
 "AG doc:N" line N of [the agreements change doc](../../changes/roym-agreements/change.md)
