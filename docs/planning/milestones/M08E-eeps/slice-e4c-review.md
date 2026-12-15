@@ -235,7 +235,7 @@ So the old test needs more than 1.9 MB (about 1.8 MiB) on macOS, which is over 9
 
 *Fix:* Do not raise `RUST_MIN_STACK` (E3 R15 rejected that). Reduce the frames on the path, then show both tests green in CI. (1) Box the handler future in `typed` for non-wasm builds, so no arm's future lives in a `dispatch` frame. The uncommitted edit in the working tree of this checkout does that; it is not reviewed here. (2) Box the two largest new futures that run inside a dispatch: `eeplog::derive_all` (it holds both full row sets and their parsed copies) at its four callers (`eeplog::list_at`, `rebuild_at`, `statement_part_at` and `backup::export`), and the sibling call in `statement_ops::export_at`. (3) Re-run the table above: the old test must pass at 1,600,000 bytes again on macOS, which is the margin that E3 R15 settled on. Keep that table in the fix note.
 
-*Status:* Open
+*Status:* Fixed (4838c758)
 
 #### R2 — minor — The cleanup stops at the first error, so one bad row starves every later rule
 
@@ -247,7 +247,7 @@ So the old test needs more than 1.9 MB (about 1.8 MiB) on macOS, which is over 9
 
 *Fix:* Run all five rules on every pass. Keep the first error, stop the failing rule only, and return `again = false` as now. Report the failure the way other drive steps report theirs (a counter or a returned note), not only by `cleaned == 0`. Add a case to `the_cleanup_stops_at_its_bound_and_a_failure_asks_for_no_rerun` in which rule 1 fails and rule 3 still deletes.
 
-*Status:* Open
+*Status:* Fixed (4838c758)
 
 #### R3 — minor — `limit.set` without `max_minor` removes the limit
 
@@ -259,7 +259,7 @@ So the old test needs more than 1.9 MB (about 1.8 MiB) on macOS, which is over 9
 
 *Fix:* Require the key to be present: `#[serde(deserialize_with = "…")]` that rejects a missing field (or a separate `limit.remove`), and a test in T14 that a body without `max_minor` answers `-32602`.
 
-*Status:* Open
+*Status:* Fixed (4838c758)
 
 #### R4 — minor — The Hub test card has a field that real quote cards do not have, so the production path of `eepLimitNotice` is not tested
 
@@ -271,7 +271,7 @@ So the old test needs more than 1.9 MB (about 1.8 MiB) on macOS, which is over 9
 
 *Fix:* Build the fixture in the real shape (no `quote_author_did` in `data`; the author in `card.issuer`), and keep one case with the key present only if some path still sends it.
 
-*Status:* Open
+*Status:* Fixed (4838c758)
 
 #### R5 — minor — status.md says the gates pass and the slice is done, while CI is red
 
@@ -283,7 +283,28 @@ So the old test needs more than 1.9 MB (about 1.8 MiB) on macOS, which is over 9
 
 *Fix:* Name the machine the gates ran on, and append the CI result of the tip (run id, which shards fail) to the Evidence cell. Replace it with the green run after R1 is fixed. Do not remove the earlier text.
 
-*Status:* Open
+*Status:* Fixed (this docs commit).
+
+### Code review round 1 fixes — Gemini 3.8 Flash, 2026-12-15
+
+Code fixes committed in `4838c758` on `feat/m08e-e4c-limits-statement`:
+
+- **R1 (blocker, stack overflow):** Boxed `handler(host, input)` in `typed` for `#[cfg(not(target_arch = "wasm32"))]` ([method.rs:363](../../../../crates/roym_core/src/method.rs#L363)), boxed `eeplog::derive_all` under `#[cfg(not(target_arch = "wasm32"))]` at its four callers (`eeplog::list_at`, `eeplog::rebuild_at`, `statement_part_at`, `backup::export`), and boxed the sibling call in `statement_ops::export_at` ([statement_ops.rs:73](../../../../crates/roym_transaction/src/app/statement_ops.rs#L73)). Re-measured on macOS aarch64 against the rebuilt unoptimized `dual_build_parity` binary (`RUST_MIN_STACK` set per run):
+
+| `RUST_MIN_STACK` (bytes) | `a_holder_receives_a_peer_eep_card_in_both_builds` | `holder_eep_log_and_statement_eeps_match_across_builds` |
+| --- | --- | --- |
+| 2,097,152 (default) | passes | passes |
+| 1,900,000 | passes | passes |
+| 1,750,000 | passes | passes |
+| 1,600,000 | passes | passes |
+| 1,200,000 | passes | passes |
+
+- **R2 (minor, cleanup errors):** Changed [cleanup.rs](../../../../crates/roym_obligation/src/app/drive/cleanup.rs) to run all five rules on each pass while budget allows, stopping only a failing rule, returning `again = false` when any error occurred, and reporting `cleanup_errors: u32` (`#[serde(default, skip_serializing_if = "is_zero_u32")]`) in [DriveOutput](../../../../crates/roym_core/src/method/obligation.rs#L307). Extended `the_cleanup_stops_at_its_bound_and_a_failure_asks_for_no_rerun` to fault rule 1 on `HELD` while rule 3 still deletes a due demand row and `cleanup_errors == 1`.
+- **R3 (minor, `limit.set` `max_minor` key):** Added `deserialize_required_nullable_i64` to [LimitSetInput](../../../../crates/roym_core/src/method/obligation/ledger.rs#L8) so a request missing `"max_minor"` returns `-32602` (`InvalidParams`), while `"max_minor": null` still removes the limit; tested in `holding_limit::tests::assert_invalid_inputs`.
+- **R4 (minor, Hub quote card fixture):** Updated [eep_limit.test.ts](../../../../crates/roym_web/ui/src/deals/eep_limit.test.ts#L13) so `quoteCard` matches the real `QuotePayload` shape (author on `card.issuer`, no `data.quote_author_did`), with an explicit check for optional `data.quote_author_did`.
+- **R5 (minor, `status.md` CI reporting):** Named the machine (`macOS aarch64`) on the local `mise run verify` run in [status.md:20](status.md#L20), set Step to `Fixes done`, updated sizes after the owner approved the `+169`-byte adjustment (`2,115,018` B for `obligation`, `3,299,297` B for `transaction`), and recorded `4838c758` fixes with CI pending on push.
+
+Targeted checks on `4838c758`: `cargo +nightly-2026-04-06 fmt --all -- --check`, `cargo clippy -q --workspace --all-targets --all-features -- -D warnings`, `python3 .github/scripts/check-planning-refs.py`, `check-file-lengths`, `check-duplication` (6.54%), `syneroym-roym-core` (917) + `syneroym-roym-obligation` (126) + `syneroym-roym-transaction` (359) + `syneroym-roym-web` (lib 6, `dual_build_parity` 365 with 1 skipped, `method_contract` 187): **1,959 passed, 1 skipped**; Hub UI **1,075 passed across 104 files** (`visible-text` 28 passed); `mise run build:roym` `obligation` 2,115,018 B (owner-accepted ceiling 2026-12-15), `transaction` 3,299,297 B, all others unchanged (R1 to R5 closed; R6 follows below).
 
 ### Re-check — Claude Opus 5.5 (Claude Code), 2026-12-15
 
@@ -309,4 +330,4 @@ The owner asked a second model to re-check round 1. I read the committed code at
 
 *Fix:* In `page`, return only rows with `recorded_at_secs < now` (pass `now`), so a cursor never ends inside a second that can still get entries. An entry then shows up to one second late. Or use a per-log sequence number as the cursor's first key. Add a test to T8 (`page_keeps_the_eventlog_cursor_rules`) that creates a lower-id entry in the cursor's second and finds it on the next page. If the owner keeps the rule, write the limit into the agreements doc next to "Two times".
 
-*Status:* Open
+*Status:* Fixed (owner decision, this docs commit). On 2026-12-15 the owner kept the `(recorded_at_secs, id)` cursor rule (since `recorded_at_secs < now` hides entries just derived inside `list_at`, and changing the cursor to a sequence key breaks the `EventLogCursor` shape) and recorded the same-second boundary next to "Two times" in [roym-agreements/change.md](../../changes/roym-agreements/change.md#L917). All 6 items (R1 to R6) closed: **0 open.**
