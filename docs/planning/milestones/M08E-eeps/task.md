@@ -197,6 +197,8 @@ Change docs: roym-obligations, roym-value-exchange.
 
 Change docs: roym-obligations, roym-value-exchange, roym-agreements (AG-30).
 
+**E4c result (2026-12-15):** implemented in [PR #434](https://github.com/syneroym/syneroym/pull/434) on `feat/m08e-e4c-limits-statement`. Adds per-issuer holding limits (`limit.set`, `.list`, `.check` with `returning` netting) and the non-blocking quote-card limit notice, the issuer's stated outstanding total (`obligation.outstanding` and "Promises outstanding, stated by you"), `state: "claimed"` for live issued EEPs with an open claim round, `obligation`'s derived `eep_log` (`eeplog.list`, `.rebuild`, backup section `eep_log`, and `eep-conflict` on `version-superseded`), `obligation.statement-part` wired into `statement.export` (`available`/`unavailable`, string `eep_id`, typed `EepEvent`), bounded cleanup rules 1 to 5 in `obligation.drive` (with `gc:` outbox entries and `cleanup_errors`), and three new steps in demo story 81. Code review closed in 2 rounds with 0 open; `obligation` WASM closed at 2,115,018 bytes (owner-accepted ceiling on 2026-12-15). Details are in [status.md](status.md) and [slice-e4c-review.md](slice-e4c-review.md).
+
 ### E5 — Close-out (S)
 
 - Audit every `OB-*` row and every criterion of section 3 against the code and the tests it names. Set the obligations doc to `status: done`.

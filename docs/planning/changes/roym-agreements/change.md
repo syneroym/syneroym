@@ -16,6 +16,7 @@ demo:
   - none: background driver has no new user-visible screens or commands; covered by two-node e2e tests (C3c1)
   - crates/substrate/tests/e2e/demo/70-roym-shop.spec.ts
   - none: E3b only records the Test cells of AG-24 and AG-25; EEP issue is demoed in story 80 under roym-obligations.
+  - crates/substrate/tests/e2e/demo/81-roym-eep-demand.spec.ts
 ---
 # Roym agreements
 
