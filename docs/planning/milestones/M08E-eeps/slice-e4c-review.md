@@ -189,3 +189,98 @@ A second gap: in the first three branches the code has not read the `sent:` row 
 *Fix:* Quote the real label. State the fallback if the catalog goes over: merge the two notice lines into one string with a placeholder, and drop "caught up" and "conflict" from the statement list to a shared word.
 
 *Status:* Fixed (39bc9e86)
+
+## Code review round 1 — Claude Sonnet 5.5 (Claude Code), 2026-12-15
+
+Code reviewed: `git diff origin/main...HEAD` on `feat/m08e-e4c-limits-statement` at `a75e9068` (written by Gemini 3.8 Flash; [PR #434](https://github.com/syneroym/syneroym/pull/434), draft). `main` is `c4234d0e`. Checkout: the main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktree. `git pull --ff-only` answered "Already up to date".
+CI: `gh pr checks 434` (run [49370040265](https://github.com/syneroym/syneroym/actions/runs/49370040265)): **Test 5/6 and Test 6/6 fail**; Lints, Test 1/6 to 4/6, Playwright E2E and CLA pass. Both failures are a stack overflow in a `dual_build_parity` test (R1).
+This is round 1 of code review, so there are no earlier code review items to re-check. The 13 plan review items (P1 to P13) were checked against the code instead: see "What was checked" below.
+Note for the owner: the working tree of this checkout has an uncommitted edit in `crates/roym_core/src/method.rs` that this review did not make (it boxes the handler future in `typed`). This review reads the committed tip only, and the commit of this round adds only the review file and `status.md`.
+
+**Summary: 1 blocker, 0 major, 4 minor (R1 to R5). 5 open.**
+
+### What was checked and found correct
+
+- **Plan review items P1 to P13 are in the code.** P1: `limit.check` takes `returning`, matches only the latest live held version of that issuer and currency, ignores any other entry, and the Hub fills it from the `eep-return` lines ([holding_limit.rs:151-163](../../../../crates/roym_obligation/src/app/holding_limit.rs#L151), [eep_limit.ts:56-67](../../../../crates/roym_web/ui/src/deals/eep_limit.ts#L56)). P2: `finish_poll` is the only code that deletes a `poll:` entry, `sent:` is read once at the top of the loop, and all four branches call it ([drive.rs:208-221](../../../../crates/roym_obligation/src/app/drive.rs#L208), [:299-303](../../../../crates/roym_obligation/src/app/drive.rs#L299)); `issuer_pairs_go_through_gc_entries` walks the real two-poll path first. P3: rule 5 deletes `holdingsend:` first and `holdreq:` last. P4: the drive calls `derive_demand_entries` on the due rows only, and a failure there deletes nothing. P6: rule 4 uses `max(answer_by_secs, decline issued_at_secs) + 30 days`. P7: a fork entry uses the fork row's own `version`, and `positions` adds a fork position only when `version == existing_version`. P8: the state order is closed, claimed, expired, live (`issuer_state_word`). P9: `limit.set` uses `person::is_did_key`, and `held_from` keeps only `held:` ids. P12: a failed `limit.check`, `limit.list` or `obligation.outstanding` draws nothing and does not break the screen.
+- **Access control.** `limit.*`, `eeplog.*`, `obligation.outstanding` and `obligation.statement-part` are not in `WIRE_REACHABLE` (unchanged), so `admit::require_internal` keeps them local. The router adds three `Owner` rows, and `obligation.statement-part` has no route, as the router test asserts. No new `CallTarget`, no new host function.
+- **Cleanup safety.** Holder pairs are skipped while an `ack:`, `demand:`, `split:` or `holdings:` row that uses the key is not final and read. `out:` is deleted before `sent:` on both sides, so a crash leaves only a `sent:` row. Issuer pairs are found only through `gc:`, which `finish_poll` writes before it deletes `poll:`. A person's decline, versions, forks, claim rows, `reqsend:` and fence rows are never listed by any rule. Each rule is bounded by `MAX_CLEANED` through `budget_allows`.
+- **Both builds.** All new service code is in `roym_core`, `roym_obligation` and `roym_transaction`, one source for both builds. `eep_log::holder_eep_log_and_statement_eeps_match_across_builds` compares `eeplog.list` and the statement section across the builds with record-bound fields normalized.
+- **Moved paging helper.** `eventlog::page` and `cursor_filter` give the same order, the same cursor edge and the same 1 to 500 clamp as the code they replace in `eventlog_ops.rs`.
+- **Wire and change docs.** No wire table change. The seven new methods and the behaviour changes A1 to A13 are in the obligations doc's "Different from the design (E4c)" block and in the agreements doc's Deviations. Decision text matches the plan: `returning`, the `max()` rule for declines, the fork id, the state order, `eep_log` as a backup section. The "Rows that grow" table has `holdreq:`, `holdingsend:`, `gc:` and the log row. The backlog moves the four resolved rows to "Recently resolved" and adds the four new rows (no `eep_log` pruning, `ackin:`, roymctl log command, quote-form limit warning). AGENTS.md already describes the new methods, so it needs no change.
+- **Tests and counts.** All 25 test names the plan lists exist. `cargo nextest list` shows 126 (`syneroym-roym-obligation`), 917 (`syneroym-roym-core`) and 359 (`syneroym-roym-transaction`), the same numbers as status.md. The cleanup tests fault the second delete and prove the order. T21 proves the bound (201 rows give 200 and `again`) and that a failing derive asks for no rerun while the earlier `sent` count stays.
+- **AGENTS.md checks I ran.** `check-planning-refs.py`, `check-file-lengths`, `check-change-docs`, `check-module-layout`, `check-duplication` (6.54% against the 6.8% ceiling) and `check-lint-suppressions` (38 of 38) all pass. No inline multi-segment paths in the added non-test Rust lines. No comment cites a plan, a slice or a size rule.
+
+### The stack overflow in CI (the request in the review prompt)
+
+Both CI failures are the same crash: `a_holder_receives_a_peer_eep_card_in_both_builds` (an old test) and `holder_eep_log_and_statement_eeps_match_across_builds` (a new test) "overflowed its stack" on the 2 MiB test thread on Linux. I measured the margin on macOS with the committed tip (the unoptimized test binary built at `a75e9068`, as CI builds it; `RUST_MIN_STACK` set per run; `cargo nextest run --retries 0`):
+
+| `RUST_MIN_STACK` (bytes) | `a_holder_receives_a_peer_eep_card_in_both_builds` | `holder_eep_log_and_statement_eeps_match_across_builds` |
+| --- | --- | --- |
+| 2,097,152 (default) | passes | passes |
+| 2,050,000 / 2,000,000 / 1,950,000 | passes | not run |
+| 1,900,000 | overflows | overflows |
+| 1,750,000 / 1,600,000 | overflows | overflows |
+
+So the old test needs about 1.9 MB (about 1.8 MiB) on macOS, which is 90% of the default. E3 R15 recorded "just under 1.6 MiB" for the same test, so the need has grown by about 0.2 MiB since E3, over E4a, E4b and E4c. Linux debug frames are larger than macOS frames, so CI has no margin left. I found no recursion and no loop in the E4c code: the new code on this path adds only more `service_methods!` arms (the `obligation` `dispatch` poll frame is 10,400 bytes in the test binary) and the new sibling call in `statement.export`. I could not attribute the growth to E4c alone without a Linux backtrace or a build of `main` at the same stack sizes, and I did not do either.
+
+### Findings
+
+#### R1 — blocker — Two parity tests overflow their stack on Linux CI, so Test 5/6 and 6/6 are red
+
+*Where:* [crates/roym_web/tests/dual_build_parity/eep_log.rs:23-27](../../../../crates/roym_web/tests/dual_build_parity/eep_log.rs#L23) (new test); [eep_issue.rs](../../../../crates/roym_web/tests/dual_build_parity/eep_issue.rs) `a_holder_receives_a_peer_eep_card_in_both_builds` (old test, red since this branch); the shared causes are the native `dispatch` macro ([method.rs:452-470](../../../../crates/roym_core/src/method.rs#L452), `typed` at [:352-371](../../../../crates/roym_core/src/method.rs#L352)), the new sibling call at [statement_ops.rs:73](../../../../crates/roym_transaction/src/app/statement_ops.rs#L73) and `derive_all` at [statement_part.rs:82](../../../../crates/roym_obligation/src/app/statement_part.rs#L82).
+
+*Problem:* In an unoptimized native build every `service_methods!` arm keeps its handler future in the `dispatch` poll frame, and the sibling-call chain `transaction` to `obligation` nests two of these frames, plus the host and harness frames, on one 2 MiB test thread. The E3 R15 fix left about 0.4 MiB of margin and E4a to E4c used it. The test author already wrapped the new test in `Box::pin(run())`; that moves only the test body to the heap and does not shrink the frames below it.
+
+*Failure case:* CI runs on Linux with the default stack: Test 5/6 and Test 6/6 abort with SIGABRT on every retry. The branch cannot merge.
+
+*Fix:* Do not raise `RUST_MIN_STACK` (E3 R15 rejected that). Reduce the frames on the path, then show both tests green in CI. (1) Box the handler future in `typed` for non-wasm builds, so no arm's future lives in a `dispatch` frame. The uncommitted edit in the working tree of this checkout does that; it is not reviewed here. (2) Box the two largest new futures that run inside a dispatch: `eeplog::derive_all` (it holds both full row sets and their parsed copies) at its four callers (`eeplog::list_at`, `rebuild_at`, `statement_part_at` and `backup::export`), and the sibling call in `statement_ops::export_at`. (3) Re-run the table above: the old test must pass at 1,600,000 bytes again on macOS, which is the margin that E3 R15 settled on. Keep that table in the fix note.
+
+*Status:* Open
+
+#### R2 — minor — The cleanup stops at the first error, so one bad row starves every later rule
+
+*Where:* [drive/cleanup.rs:38-69](../../../../crates/roym_obligation/src/app/drive/cleanup.rs#L38) (`run` and `run_inner`).
+
+*Problem:* `run_inner` uses `?` on each rule in turn, and `run` turns any error into `(cleaned, false)` with no trace. A rule that fails on every run (a delete that the data layer refuses for one row) therefore stops rules 2 to 5 for ever, and nobody can see it. The plan says "a cleanup error ends the cleanup for this run"; it does not say that this must also hold for the later rules on the next run.
+
+*Failure case:* `clean_held_pairs` fails on one corrupt `sent:` row every minute. `gc:` entries, demand rows, coded declines and holdings requests are never cleaned, which is the unbounded growth that OB-66 exists to stop. `DriveOutput.cleaned` stays 0 and the drive looks healthy.
+
+*Fix:* Run all five rules on every pass. Keep the first error, stop the failing rule only, and return `again = false` as now. Report the failure the way other drive steps report theirs (a counter or a returned note), not only by `cleaned == 0`. Add a case to `the_cleanup_stops_at_its_bound_and_a_failure_asks_for_no_rerun` in which rule 1 fails and rule 3 still deletes.
+
+*Status:* Open
+
+#### R3 — minor — `limit.set` without `max_minor` removes the limit
+
+*Where:* [method/obligation/ledger.rs:12-15](../../../../crates/roym_core/src/method/obligation/ledger.rs#L12), `LimitSetInput.max_minor: Option<i64>`; [holding_limit.rs:55-69](../../../../crates/roym_obligation/src/app/holding_limit.rs#L55).
+
+*Problem:* The plan says `max_minor` is "`i64 | null`" and that `null` removes the row. With a plain `Option<i64>`, serde also accepts a body where the key is missing, and treats it as `null`. A client that forgets the field, or that is built from an older shape, deletes the person's limit without any error. The unknown-field check (`deny_unknown_fields`) catches a misspelled key but not an absent one.
+
+*Failure case:* `{ "issuer_did": "did:key:z…", "currency": "EUR" }` answers `{}` and the limit row is gone.
+
+*Fix:* Require the key to be present: `#[serde(deserialize_with = "…")]` that rejects a missing field (or a separate `limit.remove`), and a test in T14 that a body without `max_minor` answers `-32602`.
+
+*Status:* Open
+
+#### R4 — minor — The Hub test card has a field that real quote cards do not have, so the production path of `eepLimitNotice` is not tested
+
+*Where:* [eep_limit.test.ts:28-36](../../../../crates/roym_web/ui/src/deals/eep_limit.test.ts#L28), [eep_limit.ts:35-37](../../../../crates/roym_web/ui/src/deals/eep_limit.ts#L35).
+
+*Problem:* A quote card's `data` is the quote record's payload (`QuotePayload`: `quote_id`, `conversation`, `sequence`, `answers`, `counterparty_did`, `terms`). It has no `quote_author_did`. The code falls back to `card.issuer` for that case, and the demo story proves the fallback works. The unit-test fixture sets `quote_author_did` in `data`, so the fallback is never run in T31, and a change to it would pass the unit tests.
+
+*Failure case:* A refactor that drops the `card.issuer` fallback keeps T31 green and breaks the notice on every real quote; only the Playwright story would show it, one CI shard later.
+
+*Fix:* Build the fixture in the real shape (no `quote_author_did` in `data`; the author in `card.issuer`), and keep one case with the key present only if some path still sends it.
+
+*Status:* Open
+
+#### R5 — minor — status.md says the gates pass and the slice is done, while CI is red
+
+*Where:* [status.md:20](status.md#L20) (E4c row, Evidence).
+
+*Problem:* The row says "`mise run verify`: all 16 gates pass … `dual_build_parity` 365 with 1 skipped". That was true on the author's Mac, where the stack margin is larger. The row does not say that the CI run for the pushed tip is red, so a reader takes "all gates pass" as the state of the PR. E3 had the same pattern (R15 and the CI note in its row).
+
+*Failure case:* The owner reads "all 16 gates pass" and marks the PR ready while Test 5/6 and 6/6 fail.
+
+*Fix:* Name the machine the gates ran on, and append the CI result of the tip (run id, which shards fail) to the Evidence cell. Replace it with the green run after R1 is fixed. Do not remove the earlier text.
+
+*Status:* Open
