@@ -324,7 +324,7 @@ The focus is "none". Most of the time went to whether "met" rows are true (the s
 
 *Fix:* In the audit, write for OB-37: "met in part: face value, declared value, life and forbidden fields are tested in `deal/tests/eep.rs`; the currency clause is checked on the signed version (`eep.rs:421`, tested in `eep/tests.rs:316` and by OB-14), because a commitment's `eep` field carries no currency". Then either add one sentence of that to OB-37's Test cell, or word the row so that it names the version check. If it stays "met in part", add it to "Found at the M08E close-out" (no new backlog row is needed: the clause is tested elsewhere).
 
-*Status:* Open
+*Status:* Fixed (4e23bc24)
 
 #### R2 — minor — OB-38's backlog link points at the wrong row
 
@@ -336,7 +336,7 @@ The focus is "none". Most of the time went to whether "met" rows are true (the s
 
 *Fix:* Change `#L351` to `#L350`, or link the row by its title.
 
-*Status:* Open
+*Status:* Fixed (4e23bc24)
 
 #### R3 — minor — The `[APP-ESC]` change leaves "system coins and mutual credit" as future work in two other places
 
@@ -350,7 +350,7 @@ The focus is "none". Most of the time went to whether "met" rows are true (the s
 
 *Fix:* In :700 and :730 delete "system coins, and mutual credit rails/networks" (or say "earnest effort promises are built; see `[APP-ESC]`"). In `TERMINOLOGY.md:147` drop the Syneroym Coin clause (keep "no blockchains or cryptocurrency"). Run `grep -n -i 'coin\|mutual credit' docs/*.md` once more over the living docs and fix what is left. Note it in the obligations doc's `living-docs-touched` (the spec and TERMINOLOGY are already listed).
 
-*Status:* Open
+*Status:* Fixed (59b0067d)
 
 #### R4 — minor — Runbook R8 chains story 80 and story 81 into one run, but its numbers only hold for story 81 from a clean start
 
@@ -362,7 +362,7 @@ The focus is "none". Most of the time went to whether "met" rows are true (the s
 
 *Fix:* Either say in step 3 "from fresh accounts (as story 81 does), or add the ₹200 of step 2: the totals read ₹500", or write the Expect lines with the sum. Say once at the top of R8 that steps 1 to 2 and 5 are story 80 and steps 3 to 4 are story 81, and that each story starts from new accounts.
 
-*Status:* Open
+*Status:* Fixed (483a889d)
 
 #### R5 — minor — The audit has no counts, and two fixed rows still read "met in part"
 
@@ -374,4 +374,4 @@ The focus is "none". Most of the time went to whether "met" rows are true (the s
 
 *Fix:* Set the OB-11 and AG-2 results to "met (gap fixed in S2 by `<test name>`)", add a "Counts" line at the top of the audit, and copy it into the PR text and task.md section 9.
 
-*Status:* Open
+*Status:* Fixed (4e23bc24)
