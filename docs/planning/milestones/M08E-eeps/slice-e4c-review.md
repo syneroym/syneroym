@@ -375,4 +375,4 @@ CI: run [49450940770](https://github.com/syneroym/syneroym/actions/runs/49450940
 
 *Fix:* Move `is_zero_u32` above the doc comment (or below the struct), so the comment sits on `DriveOutput` again. Add one line on `cleanup_errors`: the number of cleanup rules that failed in this pass; any failure makes `again` false.
 
-*Status:* Open
+*Status:* Fixed (the commit that adds this line): `is_zero_u32` moved above the doc comment, which is on `DriveOutput` again, and `cleanup_errors` has a doc line. Comments only, so no component size change. fmt, clippy `-D warnings` on `syneroym-roym-core` and its 917 tests pass. **0 open.**
