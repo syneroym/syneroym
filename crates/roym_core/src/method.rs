@@ -360,7 +360,14 @@ where
         Ok(inp) => inp,
         Err(err) => return err.into_response(),
     };
-    let output = match handler(host, input).await {
+    // Unoptimized native tests nest `dispatch` across sibling calls, so boxing
+    // the handler future keeps each `service_methods!` match arm's future out
+    // of the outer frame and off the 2 MiB test stack; release WASM stays unboxed.
+    #[cfg(not(target_arch = "wasm32"))]
+    let reply = Box::pin(handler(host, input)).await;
+    #[cfg(target_arch = "wasm32")]
+    let reply = handler(host, input).await;
+    let output = match reply {
         Ok(out) => out,
         Err(resp) => return resp,
     };

@@ -24,6 +24,7 @@ pub const OPEN_CLAIMS: &str = "open_claims";
 pub const OUTBOX: &str = "outbox";
 pub const SETTINGS: &str = "settings";
 pub const COUNTERS: &str = "counters";
+pub const EEP_LOG: &str = "eep_log";
 
 pub const SALT_ID: &str = "salt";
 pub const RESTORE_LATEST_ID: &str = "restore:latest";
@@ -278,6 +279,8 @@ pub struct IssuerDemandRow {
 /// One decline the issuer signed and queued against a holder's request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclineRow {
+    #[serde(default)]
+    pub kind: String,
     pub envelope: String,
     pub coded: bool,
     pub answer_by_secs: u64,
@@ -325,6 +328,8 @@ pub struct HolderSplitRow {
 /// One issuer-side holdings request handled by this node (`holdreq:<request>`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HoldingsReqRow {
+    #[serde(default)]
+    pub kind: String,
     pub request_record_id: String,
     pub holder_did: String,
     pub version_count: usize,
@@ -567,6 +572,11 @@ pub fn poll_outbox_key(idempotency_key: &str) -> String {
 }
 
 #[must_use]
+pub fn gc_key(idempotency_key: &str) -> String {
+    format!("gc:{idempotency_key}")
+}
+
+#[must_use]
 pub fn pending_split_key(request_record_id: &str) -> String {
     format!("pendingsplit:{request_record_id}")
 }
@@ -665,6 +675,18 @@ pub(crate) async fn ensure_open_claims<H: AppHost>(host: &H) -> Result<(), Strin
 
 pub(crate) async fn ensure_outbox<H: AppHost>(host: &H) -> Result<(), String> {
     ensure(host, OUTBOX, &[]).await
+}
+
+pub(crate) async fn ensure_eep_log<H: AppHost>(host: &H) -> Result<(), String> {
+    ensure(
+        host,
+        EEP_LOG,
+        &[
+            index("recorded_at_secs", IndexType::Numeric),
+            index("occurred_at_secs", IndexType::Numeric),
+        ],
+    )
+    .await
 }
 
 pub(crate) async fn delete_row<H: AppHost>(

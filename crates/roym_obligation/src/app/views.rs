@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     clock,
@@ -16,17 +16,16 @@ use syneroym_roym_core::{
         NoParams, Reply,
         obligation::{
             AcknowledgementView, EepGetInput, EepGetOutput, EepListItem, EepListOutput,
-            EepVersionView, state_word,
+            EepVersionView, issuer_state_word,
         },
     },
-    paging, record,
+    record,
 };
 
 use super::{
-    records,
+    ledger, records,
     store::{
-        self, AckRow, EEPS, ForkRow, HELD, HeldRow, MailboxOfRow, ReceivedAckRow, VersionRow,
-        mailbox_of_key,
+        self, AckRow, HELD, HeldRow, MailboxOfRow, ReceivedAckRow, VersionRow, mailbox_of_key,
     },
 };
 use crate::app::refused;
@@ -36,39 +35,59 @@ pub(crate) async fn get<H: AppHost>(host: &H, input: EepGetInput) -> Reply<EepGe
     store::ensure_eeps(host).await.map_err(Response::internal_error)?;
     store::ensure_held(host).await.map_err(Response::internal_error)?;
 
-    let issued = versions_of(host, &input.eep_id).await?;
-    let held = held_versions_of(host, &input.eep_id).await?;
-    if issued.is_empty() && held.is_empty() {
-        return Err(refused("eep-unknown"));
-    }
-    let role = if issued.is_empty() { "holder" } else { "issuer" };
-    let rows: Vec<&(String, VersionView)> =
-        if role == "issuer" { issued.iter().collect() } else { held.iter().collect() };
+    let issuer_rows = ledger::read_issuer_rows(host).await?;
+    let mut issued: Vec<VersionView> = issuer_rows
+        .versions
+        .iter()
+        .filter(|row| row.eep_id == input.eep_id)
+        .map(version_view_from_row)
+        .collect();
+    issued.sort_by_key(|row| row.version);
+
+    let (role, rows, received_acks, fork) = if !issued.is_empty() {
+        let fork = issuer_rows.forks.iter().any(|f| f.eep_id == input.eep_id);
+        ("issuer", issued, issuer_rows.received_acks, fork)
+    } else {
+        let holder_rows = ledger::read_holder_rows(host).await?;
+        let mut held: Vec<VersionView> = holder_rows
+            .versions
+            .iter()
+            .filter(|row| row.eep_id == input.eep_id)
+            .map(held_view_from_row)
+            .collect();
+        held.sort_by_key(|row| row.version);
+        if held.is_empty() {
+            return Err(refused("eep-unknown"));
+        }
+        let fork = holder_rows.forks.iter().any(|f| f.eep_id == input.eep_id);
+        ("holder", held, vec![], fork)
+    };
+
     let latest = match input.version {
-        Some(version) => rows.iter().find(|(_, row)| row.version == version),
-        None => rows.iter().max_by_key(|(_, row)| row.version),
+        Some(version) => rows.iter().find(|row| row.version == version),
+        None => rows.last(),
     }
     .ok_or_else(|| refused("eep-unknown"))?;
-    let received_acks = received_acks(host).await?;
-    let collection = if role == "issuer" { EEPS } else { HELD };
-    let fork = forked_eeps(host, collection, Some(&input.eep_id)).await?.contains(&input.eep_id);
-    let item = item_of(host, &latest.1, role, now, &received_acks, fork).await?;
-    let (revocation, revocation_reason) = current_revocation(host, &latest.1, now).await?;
+    let latest_claimed = role == "issuer"
+        && latest.status != "closed"
+        && issuer_rows.open_rounds.contains(&(latest.eep_id.clone(), latest.version));
+    let item = item_of(host, latest, role, now, &received_acks, fork, latest_claimed).await?;
+    let (revocation, revocation_reason) = current_revocation(host, latest, now).await?;
     Ok(EepGetOutput {
         eep_id: input.eep_id,
         role: role.to_string(),
         state: item.state,
         latest: EepVersionView {
-            version: latest.1.version,
-            record_id: record_id_of(&latest.1.envelope),
-            status: latest.1.status.clone(),
-            issued_at_secs: latest.1.issued_at_secs,
-            expires_at_secs: latest.1.expires_at_secs,
+            version: latest.version,
+            record_id: record_id_of(&latest.envelope),
+            status: latest.status.clone(),
+            issued_at_secs: latest.issued_at_secs,
+            expires_at_secs: latest.expires_at_secs,
             revocation,
             revocation_reason,
-            envelope: latest.1.envelope.clone(),
+            envelope: latest.envelope.clone(),
         },
-        versions: rows.iter().map(|(_, row)| version_view(row)).collect(),
+        versions: rows.iter().map(version_view).collect(),
         acknowledgement: item.acknowledgement,
         issuer_mailbox: item.issuer_mailbox,
         fork,
@@ -80,31 +99,39 @@ pub(crate) async fn list<H: AppHost>(host: &H, _: NoParams) -> Reply<EepListOutp
     store::ensure_eeps(host).await.map_err(Response::internal_error)?;
     store::ensure_held(host).await.map_err(Response::internal_error)?;
 
-    let mut issued: BTreeMap<String, Vec<(String, VersionView)>> = BTreeMap::new();
-    for (id, row) in version_rows(host).await? {
-        issued.entry(row.eep_id.clone()).or_default().push((id, row));
+    let issuer_rows = ledger::read_issuer_rows(host).await?;
+    let holder_rows = ledger::read_holder_rows(host).await?;
+
+    let mut issued: BTreeMap<String, Vec<VersionView>> = BTreeMap::new();
+    for row in &issuer_rows.versions {
+        issued.entry(row.eep_id.clone()).or_default().push(version_view_from_row(row));
     }
-    let mut held: BTreeMap<String, Vec<(String, VersionView)>> = BTreeMap::new();
-    for (id, row) in held_rows(host).await? {
-        held.entry(row.eep_id.clone()).or_default().push((id, row));
+    let mut held: BTreeMap<String, Vec<VersionView>> = BTreeMap::new();
+    for row in &holder_rows.versions {
+        held.entry(row.eep_id.clone()).or_default().push(held_view_from_row(row));
     }
 
+    let issued_forks: BTreeSet<String> = issuer_rows.forks.into_iter().map(|f| f.eep_id).collect();
+    let held_forks: BTreeSet<String> = holder_rows.forks.into_iter().map(|f| f.eep_id).collect();
+
     let mut out = EepListOutput::default();
-    let received_acks = received_acks(host).await?;
-    let issued_forks = forked_eeps(host, EEPS, None).await?;
-    let held_forks = forked_eeps(host, HELD, None).await?;
     for (_, mut rows) in issued {
-        rows.sort_by_key(|(_, row)| row.version);
-        if let Some((_, row)) = rows.last() {
+        rows.sort_by_key(|row| row.version);
+        if let Some(row) = rows.last() {
             let fork = issued_forks.contains(&row.eep_id);
-            out.issued.push(item_of(host, row, "issuer", now, &received_acks, fork).await?);
+            let claimed = row.status != "closed"
+                && issuer_rows.open_rounds.contains(&(row.eep_id.clone(), row.version));
+            out.issued.push(
+                item_of(host, row, "issuer", now, &issuer_rows.received_acks, fork, claimed)
+                    .await?,
+            );
         }
     }
     for (_, mut rows) in held {
-        rows.sort_by_key(|(_, row)| row.version);
-        if let Some((_, row)) = rows.last() {
+        rows.sort_by_key(|row| row.version);
+        if let Some(row) = rows.last() {
             let fork = held_forks.contains(&row.eep_id);
-            out.held.push(item_of(host, row, "holder", now, &received_acks, fork).await?);
+            out.held.push(item_of(host, row, "holder", now, &[], fork, false).await?);
         }
     }
     out.issued.sort_by(|a, b| a.eep_id.cmp(&b.eep_id));
@@ -124,6 +151,30 @@ pub(crate) struct VersionView {
     pub(crate) eep_id: String,
 }
 
+fn version_view_from_row(row: &VersionRow) -> VersionView {
+    VersionView {
+        envelope: row.envelope.clone(),
+        version: row.version,
+        status: row.status.clone(),
+        expires_at_secs: row.expires_at_secs,
+        issued_at_secs: row.issued_at_secs,
+        revocation: row.revocation.clone(),
+        eep_id: row.eep_id.clone(),
+    }
+}
+
+fn held_view_from_row(row: &HeldRow) -> VersionView {
+    VersionView {
+        envelope: row.envelope.clone(),
+        version: row.version,
+        status: row.status.clone(),
+        expires_at_secs: row.expires_at_secs,
+        issued_at_secs: issued_at_of(&row.envelope),
+        revocation: row.revocation.clone(),
+        eep_id: row.eep_id.clone(),
+    }
+}
+
 fn version_view(row: &VersionView) -> EepVersionView {
     EepVersionView {
         version: row.version,
@@ -137,50 +188,6 @@ fn version_view(row: &VersionView) -> EepVersionView {
     }
 }
 
-async fn version_rows<H: AppHost>(host: &H) -> Reply<Vec<(String, VersionView)>> {
-    let rows: Vec<(String, VersionRow)> = paging::query_all_with_ids(host, store::EEPS, None)
-        .await
-        .map_err(Response::internal_error)?;
-    Ok(rows
-        .into_iter()
-        .filter(|(id, _)| id.starts_with("ver:"))
-        .map(|(id, row)| {
-            let view = VersionView {
-                envelope: row.envelope,
-                version: row.version,
-                status: row.status,
-                expires_at_secs: row.expires_at_secs,
-                issued_at_secs: row.issued_at_secs,
-                revocation: row.revocation,
-                eep_id: row.eep_id,
-            };
-            (id, view)
-        })
-        .collect())
-}
-
-async fn held_rows<H: AppHost>(host: &H) -> Reply<Vec<(String, VersionView)>> {
-    let rows: Vec<(String, HeldRow)> =
-        paging::query_all_with_ids(host, HELD, None).await.map_err(Response::internal_error)?;
-    Ok(rows
-        .into_iter()
-        .filter(|(id, _)| id.starts_with("held:"))
-        .map(|(id, row)| {
-            let issued_at_secs = issued_at_of(&row.envelope);
-            let view = VersionView {
-                envelope: row.envelope,
-                version: row.version,
-                status: row.status,
-                expires_at_secs: row.expires_at_secs,
-                issued_at_secs,
-                revocation: row.revocation,
-                eep_id: row.eep_id,
-            };
-            (id, view)
-        })
-        .collect())
-}
-
 fn issued_at_of(envelope: &str) -> u64 {
     record::Envelope::from_json(envelope).map(|env| env.issued_at_secs).unwrap_or(0)
 }
@@ -192,40 +199,6 @@ fn record_id_of(envelope: &str) -> String {
         .unwrap_or_default()
 }
 
-async fn versions_of<H: AppHost>(host: &H, eep_id: &str) -> Reply<Vec<(String, VersionView)>> {
-    let mut rows: Vec<(String, VersionView)> =
-        version_rows(host).await?.into_iter().filter(|(_, row)| row.eep_id == eep_id).collect();
-    rows.sort_by_key(|(_, row)| row.version);
-    Ok(rows)
-}
-
-async fn held_versions_of<H: AppHost>(host: &H, eep_id: &str) -> Reply<Vec<(String, VersionView)>> {
-    let mut rows: Vec<(String, VersionView)> =
-        held_rows(host).await?.into_iter().filter(|(_, row)| row.eep_id == eep_id).collect();
-    rows.sort_by_key(|(_, row)| row.version);
-    Ok(rows)
-}
-
-/// The row for one EEP's latest version, with its acknowledgement and the
-/// issuer's mailbox state where this node holds the version.
-async fn forked_eeps<H: AppHost>(
-    host: &H,
-    collection: &str,
-    eep_id: Option<&str>,
-) -> Reply<BTreeSet<String>> {
-    let filter = Some(json!({ "kind": "fork" }).to_string());
-    let rows: Vec<ForkRow> = paging::filter_map(host, collection, filter, |row| {
-        let row: ForkRow = serde_json::from_slice(&row.payload).ok()?;
-        if eep_id.is_some_and(|id| row.eep_id != id) {
-            return None;
-        }
-        Some(row)
-    })
-    .await
-    .map_err(Response::internal_error)?;
-    Ok(rows.into_iter().map(|row| row.eep_id).collect())
-}
-
 async fn item_of<H: AppHost>(
     host: &H,
     row: &VersionView,
@@ -233,6 +206,7 @@ async fn item_of<H: AppHost>(
     now: u64,
     received_acks: &[ReceivedAckRow],
     fork: bool,
+    claimed: bool,
 ) -> Reply<EepListItem> {
     let payload = payload_of(&row.envelope);
     let issuer_mailbox =
@@ -242,7 +216,7 @@ async fn item_of<H: AppHost>(
         eep_id: row.eep_id.clone(),
         role: role.to_string(),
         version: row.version,
-        state: state_word(&row.status, row.expires_at_secs, now).to_string(),
+        state: issuer_state_word(&row.status, claimed, row.expires_at_secs, now).to_string(),
         status: row.status.clone(),
         issuer_did: payload.issuer_did,
         holder_did: payload.holder_did,
@@ -346,20 +320,15 @@ async fn acknowledgement_of<H: AppHost>(
     let ack = store::get_row::<H, AckRow>(host, HELD, &store::ack_key(&record_id))
         .await
         .map_err(Response::internal_error)?;
-    Ok(ack.map(|ack| AcknowledgementView {
-        state: ack.send.state,
-        receiver_mailbox: ack.send.receiver_mailbox,
-        proofs: ack.send.proofs,
-        received_at_secs: None,
-    }))
-}
-
-/// Every acknowledgement the issuer stored, read once per wallet load.
-async fn received_acks<H: AppHost>(host: &H) -> Reply<Vec<ReceivedAckRow>> {
-    let rows: Vec<(String, ReceivedAckRow)> = paging::query_all_with_ids(host, store::EEPS, None)
-        .await
-        .map_err(Response::internal_error)?;
-    Ok(rows.into_iter().filter(|(id, _)| id.starts_with("ackin:")).map(|(_, row)| row).collect())
+    match ack {
+        Some(ack) => Ok(Some(AcknowledgementView {
+            state: ack.send.state,
+            receiver_mailbox: ack.send.receiver_mailbox,
+            proofs: ack.send.proofs,
+            received_at_secs: None,
+        })),
+        None => Ok(None),
+    }
 }
 
 /// The acknowledgement the issuer stored for one version.

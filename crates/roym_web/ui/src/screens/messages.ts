@@ -23,6 +23,7 @@ import {
   RECORD_FORWARD_CONTENT_TYPE,
 } from "../chat/record_forward";
 import { errText, field, refiller, text } from "../dom";
+import { eepLimitNotice } from "../deals/eep_limit";
 import { currentLanguage, t } from "../i18n/i18n";
 import { languageList } from "../i18n/language_list";
 import { languageName, textLangSelect } from "../i18n/text_lang";
@@ -59,7 +60,7 @@ import { renderAgreementPanel } from "../deals/agreement_panel";
 /// Things the person has started inside a thread. A redraw from the event
 /// feed waits until they are gone, so it never throws away typed text. An
 /// element inside the thread that holds the person's input belongs here.
-export const OPEN_WORK = ".quote-form, .decline-dialog, .delete-dialog, .accept-mt-box, .settle-dialog, .close-list, .forward-mode-dialog, .forward-picker, .record-forward-warning";
+export const OPEN_WORK = ".quote-form, .decline-dialog, .delete-dialog, .accept-mt-box, .settle-dialog, .close-list, .forward-mode-dialog, .forward-picker, .record-forward-warning, .quote-limit-editor";
 
 interface ConversationRow {
   id: string;
@@ -1145,6 +1146,10 @@ function renderQuoteActions(
     renderCounterpartyQuoteActions(wrap, card, refresh);
   } else if (isAuthor && isNewest && !isEndedOrAgreed) {
     renderAuthorQuoteActions(wrap, card, convId, myDid, refresh, peerDid);
+  }
+  if ((forMe || isAuthor) && isNewest && !isEndedOrAgreed) {
+    const notice = eepLimitNotice(card, myDid);
+    if (notice) wrap.appendChild(notice);
   }
 }
 

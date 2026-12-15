@@ -6,8 +6,9 @@ use syneroym_roym_core::{
     clock,
     envelope::Response,
     eventlog::EventLogEntry,
-    paging, signing,
-    statement::{AgreementSource, Statement, StatementError, build},
+    method::{self, obligation::StatementPartInput},
+    paging, services, signing,
+    statement::{AgreementSource, EepSection, Statement, StatementError, StatementPart, build},
 };
 
 use crate::app::{
@@ -62,10 +63,27 @@ pub async fn export_at<H: AppHost>(
     let entries: Vec<EventLogEntry> =
         paging::query_all(host, EVENT_LOG, None).await.map_err(Response::internal_error)?;
 
-    build(&owner_did, input.from_secs, input.to_secs, now, &entries, &agr_sources).map_err(|err| {
-        match err {
-            StatementError::BadPeriod => refusal("bad-period"),
-            StatementError::TotalOverflow => refusal("statement-total-overflow"),
-        }
-    })
+    let mut stmt = build(&owner_did, input.from_secs, input.to_secs, now, &entries, &agr_sources)
+        .map_err(|err| match err {
+        StatementError::BadPeriod => refusal("bad-period"),
+        StatementError::TotalOverflow => refusal("statement-total-overflow"),
+    })?;
+
+    let part_in = StatementPartInput { from_secs: input.from_secs, to_secs: input.to_secs };
+    stmt.eeps = match Box::pin(method::call_sibling::<_, StatementPartInput, StatementPart>(
+        host,
+        services::OBLIGATION,
+        "obligation.statement-part",
+        &part_in,
+    ))
+    .await
+    {
+        Ok(part) => EepSection::Available {
+            outstanding_at_start: part.outstanding_at_start,
+            outstanding_at_end: part.outstanding_at_end,
+            events: part.events,
+        },
+        Err(err) => EepSection::Unavailable { reason: err.to_string() },
+    };
+    Ok(stmt)
 }

@@ -1,11 +1,15 @@
+use serde_json::json;
+use syneroym_app_host::types::proxy::ProxyError;
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     clock,
     deal::{DealTerms, LocalText, ResourceKind, transition::CommitmentState},
+    eep::log::EepLogEvent,
     eventlog::Direction,
     lang::LangTag,
     progress::{AgreementProgressPayload, AgreementState, CommitmentProgress, FormedAs},
-    statement::EepSection,
+    statement::{EepEvent, EepPosition, EepRole, EepSection, StatementPart},
+    testing::TestHost,
     transaction::{DealRole, ReceiptHalf},
 };
 
@@ -165,6 +169,7 @@ async fn statement_export_before_and_after_counterparty_files_snapshot() {
     let now = clock::now_secs();
 
     let agr_row = setup_cp_deal(&cp_fix, &author_did, now).await;
+    fake_statement_part(&cp_fix.host, empty_statement_part_reply());
 
     let stmt_before = statement_ops::export(
         &cp_fix.host,
@@ -204,12 +209,20 @@ async fn statement_export_before_and_after_counterparty_files_snapshot() {
     assert_eq!(stmt_after.rows[0].commitment_id, "c1");
     assert_eq!(stmt_after.rows[0].settled_at_secs, now + 5);
     assert_eq!(stmt_after.open_at_end.len(), 0);
-    assert_eq!(stmt_after.eeps, EepSection::NotAvailable);
+    assert_eq!(
+        stmt_after.eeps,
+        EepSection::Available {
+            outstanding_at_start: vec![],
+            outstanding_at_end: vec![],
+            events: vec![],
+        },
+    );
 }
 
 #[tokio::test]
 async fn statement_export_with_and_without_money() {
     let fix = fixture();
+    fake_statement_part(&fix.host, empty_statement_part_reply());
     let cp = Identity::generate().expect("cp");
     let now = clock::now_secs();
 
@@ -287,4 +300,89 @@ async fn statement_export_with_and_without_money() {
     assert_eq!(currency_total.currency, "EUR");
     assert_eq!(currency_total.direction, Direction::Received);
     assert_eq!(currency_total.sum_minor, 5000);
+}
+
+fn fake_statement_part(host: &TestHost, answer: Result<String, ProxyError>) {
+    host.on_call("obligation", "obligation.statement-part", move |_params| answer.clone());
+}
+
+fn empty_statement_part_reply() -> Result<String, ProxyError> {
+    let empty =
+        StatementPart { outstanding_at_start: vec![], outstanding_at_end: vec![], events: vec![] };
+    Ok(serde_json::to_string(&empty).expect("serialize empty part"))
+}
+
+fn sample_statement_part(now: u64) -> StatementPart {
+    let pos = EepPosition {
+        role: EepRole::Issuer,
+        eep_id: "eep_1".to_string(),
+        version: 1,
+        issuer_did: "did:key:zIssuer".to_string(),
+        holder_did: "did:key:zHolder".to_string(),
+        currency: "USD".to_string(),
+        face_value_minor: 500,
+        expires_at_secs: now + 3600,
+        record_id: "rec_v1".to_string(),
+    };
+    let ev = EepEvent {
+        occurred_at_secs: now + 10,
+        event: EepLogEvent::EepIssued,
+        role: EepRole::Issuer,
+        eep_id: "eep_1".to_string(),
+        version: 1,
+        counterparty_did: "did:key:zHolder".to_string(),
+        currency: "USD".to_string(),
+        face_value_minor: 500,
+        agreement: Some("rec_agr".to_string()),
+        records: vec!["rec_v1".to_string()],
+    };
+    StatementPart { outstanding_at_start: vec![], outstanding_at_end: vec![pos], events: vec![ev] }
+}
+
+#[tokio::test]
+async fn statement_export_takes_the_part_or_says_why_not() {
+    let fix = fixture();
+    let now = clock::now_secs();
+    let part = sample_statement_part(now);
+    fake_statement_part(&fix.host, Ok(serde_json::to_string(&part).expect("serialize part")));
+
+    let stmt_ok = statement_ops::export(
+        &fix.host,
+        StatementExportInput { from_secs: now, to_secs: now + 100 },
+    )
+    .await
+    .expect("export with part");
+    assert_eq!(
+        stmt_ok.eeps,
+        EepSection::Available {
+            outstanding_at_start: part.outstanding_at_start,
+            outstanding_at_end: part.outstanding_at_end,
+            events: part.events,
+        },
+    );
+
+    let refusal_json =
+        json!({ "error": { "code": -32602, "message": "bad-period", "data": { "code": "bad-period" } } })
+            .to_string();
+    fake_statement_part(&fix.host, Ok(refusal_json));
+    let stmt_refused = statement_ops::export(
+        &fix.host,
+        StatementExportInput { from_secs: now, to_secs: now + 100 },
+    )
+    .await
+    .expect("export with refusal");
+    assert!(
+        matches!(stmt_refused.eeps, EepSection::Unavailable { ref reason } if reason.contains("bad-period"))
+    );
+
+    fake_statement_part(&fix.host, Err(ProxyError::Transport("service offline".to_string())));
+    let stmt_err = statement_ops::export(
+        &fix.host,
+        StatementExportInput { from_secs: now, to_secs: now + 100 },
+    )
+    .await
+    .expect("export with transport error");
+    assert!(
+        matches!(stmt_err.eeps, EepSection::Unavailable { ref reason } if reason.contains("service offline"))
+    );
 }

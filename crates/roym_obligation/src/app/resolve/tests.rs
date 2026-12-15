@@ -2,14 +2,18 @@
 
 use syneroym_roym_core::{
     clock,
-    eep::{self, Cause, EepStatus},
+    eep::{
+        self, Cause, EepStatus,
+        log::{EepLogEntry, EepLogEvent},
+    },
     method::obligation::{ReceiveInput, ResolveReturnInput, ReturnOutcome},
+    paging,
     record::Envelope,
 };
 
 use crate::app::{
     claim, issue, receive, records, resolve,
-    store::{self, EEPS, HELD, HeldRow, VersionRow, held_key, version_key},
+    store::{self, EEP_LOG, EEPS, HELD, HeldRow, VersionRow, held_key, version_key},
     tests::{
         AGREEMENT, COMMITMENT, Person, claim_input_for, error_code, holder_did, issue_input,
         issue_to, person,
@@ -278,4 +282,29 @@ async fn receive_of_a_later_version_needs_the_held_prior_and_a_matching_chain() 
             .unwrap()
             .is_none()
     );
+}
+
+#[tokio::test]
+async fn a_superseded_return_logs_one_conflict() {
+    let alice = person();
+    let bob = holder_did();
+    let issued = issue_to(&alice, &bob).await;
+    claim_and_confirm(&alice, &issued.envelope).await;
+
+    resolve::resolve_return(&alice.host, resolve_input(ReturnOutcome::Close, None)).await.unwrap();
+
+    for _ in 0..2 {
+        let err =
+            resolve::resolve_return(&alice.host, resolve_input(ReturnOutcome::Reinstate, None))
+                .await
+                .unwrap_err();
+        assert_eq!(error_code(&err), "version-superseded");
+    }
+
+    let entries: Vec<EepLogEntry> = paging::query_all(&alice.host, EEP_LOG, None).await.unwrap();
+    let conflicts: Vec<&EepLogEntry> =
+        entries.iter().filter(|e| e.event == EepLogEvent::EepConflict).collect();
+    assert_eq!(conflicts.len(), 1);
+    assert_eq!(conflicts[0].version, 2);
+    assert_eq!(conflicts[0].agreement.as_deref(), Some(AGREEMENT));
 }

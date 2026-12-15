@@ -306,7 +306,15 @@ async fn scenario_270_statement_export_rows_and_totals_parity() {
     assert!(totals.iter().any(|t| t["currency"] == "EUR"
         && t["direction"] == "given"
         && t["resource_kind"] == "goods-or-service"));
-    assert_eq!(res["eeps"]["status"], "not-available");
+    assert_eq!(
+        res["eeps"],
+        json!({
+            "status": "available",
+            "outstanding_at_start": [],
+            "outstanding_at_end": [],
+            "events": [],
+        }),
+    );
 }
 
 #[tokio::test]

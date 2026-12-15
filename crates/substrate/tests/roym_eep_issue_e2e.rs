@@ -8,7 +8,7 @@
 //! EEP issue across two independent substrate nodes: the issuer is the
 //! counterparty once, and the writer once.
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
@@ -16,7 +16,7 @@ mod common;
 
 use common::{
     roym::{RoymNode as Node, roym_artifacts_present, wait_until},
-    roym_flow::{accept_quote, send_quote_with, setup_mixed_fixture},
+    roym_flow::{MixedFixture, accept_quote, send_quote_with, setup_mixed_fixture},
 };
 
 const EEP_LIFE_SECS: u64 = 365 * 24 * 60 * 60;
@@ -92,13 +92,7 @@ async fn agreement_state(node: &Node, agreement: &str) -> String {
         .to_string()
 }
 
-#[tokio::test]
-async fn the_counterparty_issuer_issues_to_the_writer() {
-    if !roym_artifacts_present() {
-        eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
-        return;
-    }
-    let f = setup_mixed_fixture().await;
+async fn run_counterparty_issue(f: &MixedFixture) {
     publish_offering(&f.node_x).await;
 
     // X (the counterparty) gives the EEP; Y (the quote author) gives a lesson.
@@ -141,6 +135,71 @@ async fn the_counterparty_issuer_issues_to_the_writer() {
         .await,
         "X stores Y's acknowledgement"
     );
+}
+
+fn unix_now_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()
+}
+
+#[tokio::test]
+async fn the_counterparty_issuer_issues_to_the_writer() {
+    if !roym_artifacts_present() {
+        eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
+        return;
+    }
+    let f = setup_mixed_fixture().await;
+    run_counterparty_issue(&f).await;
+}
+
+#[tokio::test]
+async fn both_nodes_state_the_same_position_after_an_issue() {
+    if !roym_artifacts_present() {
+        eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
+        return;
+    }
+    let from_secs = unix_now_secs().saturating_sub(60);
+    let f = setup_mixed_fixture().await;
+    run_counterparty_issue(&f).await;
+    let to_secs = unix_now_secs().saturating_add(60);
+
+    let x_stmt = f
+        .node_x
+        .rpc_ok("statement.export", json!({ "from_secs": from_secs, "to_secs": to_secs }))
+        .await;
+    let y_stmt = f
+        .node_y
+        .rpc_ok("statement.export", json!({ "from_secs": from_secs, "to_secs": to_secs }))
+        .await;
+    let x_pos = &x_stmt["eeps"]["outstanding_at_end"][0];
+    let y_pos = &y_stmt["eeps"]["outstanding_at_end"][0];
+    assert_eq!(x_stmt["eeps"]["status"], "available");
+    assert_eq!(y_stmt["eeps"]["status"], "available");
+    assert_eq!(x_stmt["eeps"]["outstanding_at_end"].as_array().unwrap().len(), 1);
+    assert_eq!(y_stmt["eeps"]["outstanding_at_end"].as_array().unwrap().len(), 1);
+    assert_eq!(x_pos["role"], "issuer");
+    assert_eq!(y_pos["role"], "holder");
+    assert_eq!(x_pos["eep_id"], y_pos["eep_id"]);
+    assert_eq!(x_pos["version"], y_pos["version"]);
+    assert_eq!(x_pos["record_id"], y_pos["record_id"]);
+
+    let out = f.node_x.rpc_ok("obligation.outstanding", json!({})).await;
+    assert_eq!(out["totals"], json!([{ "currency": "EUR", "count": 1, "total_minor": 20000 }]));
+
+    let issuer_did = x_pos["issuer_did"].as_str().unwrap();
+    f.node_y
+        .rpc_ok(
+            "limit.set",
+            json!({ "issuer_did": issuer_did, "currency": "EUR", "max_minor": 10000 }),
+        )
+        .await;
+    let chk = f
+        .node_y
+        .rpc_ok(
+            "limit.check",
+            json!({ "issuer_did": issuer_did, "currency": "EUR", "add_minor": 1, "returning": [] }),
+        )
+        .await;
+    assert_eq!(chk["over"], true);
 }
 
 #[tokio::test]

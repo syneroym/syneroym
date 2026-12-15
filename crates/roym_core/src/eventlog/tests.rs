@@ -4,7 +4,10 @@ use crate::{
     deal::{
         Commitment, CommitmentKind, DealTerms, LocalText, ResourceKind, transition::CommitmentState,
     },
-    eventlog::{DeriveInput, Direction, FormedFact, HeldSnapshot, LogEvent, SettlingHalf, derive},
+    eventlog::{
+        DeriveInput, Direction, EventLogCursor, FormedFact, HeldSnapshot, LogEvent, LogRow,
+        SettlingHalf, cursor_filter, derive, page,
+    },
     progress::{AgreementState, CommitmentProgress},
     transaction::DealRole,
 };
@@ -749,4 +752,30 @@ fn settled_commitment_held_back_while_formed_cannot_be_made() {
     let d = derive(&input);
     assert!(!d.complete);
     assert!(d.entries.is_empty());
+}
+
+#[test]
+fn page_keeps_the_eventlog_cursor_rules() {
+    #[derive(Debug, Clone)]
+    struct Row(&'static str, u64);
+    impl LogRow for Row {
+        fn recorded_at_secs(&self) -> u64 {
+            self.1
+        }
+        fn row_id(&self) -> &str {
+            self.0
+        }
+    }
+
+    assert_eq!(cursor_filter(None), None);
+    let rows = vec![Row("b", 20), Row("a", 20), Row("c", 10), Row("d", 30)];
+    let (p1, next1) = page(rows.clone(), None, 2);
+    assert_eq!(p1.iter().map(|r| r.0).collect::<Vec<_>>(), vec!["c", "a"]);
+    let cur1 = next1.unwrap();
+    assert_eq!(cur1, EventLogCursor { recorded_at_secs: 20, id: "a".to_string() });
+    assert!(cursor_filter(Some(&cur1)).is_some());
+
+    let (p2, next2) = page(rows, Some(&cur1), 2);
+    assert_eq!(p2.iter().map(|r| r.0).collect::<Vec<_>>(), vec!["b", "d"]);
+    assert_eq!(next2, None);
 }

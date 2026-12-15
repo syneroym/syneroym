@@ -5,10 +5,11 @@ use crate::{
     deal::{
         Commitment, CommitmentKind, DealTerms, LocalText, ResourceKind, transition::CommitmentState,
     },
+    eep::log::EepLogEvent,
     eventlog::{Direction, EventLogEntry, LogEvent},
     statement::{
-        AgreementSource, EepPosition, EepRole, EepSection, MAX_SAFE_INTEGER, Statement,
-        StatementError, StatementOpenRow, StatementRow, StatementTotal, build,
+        AgreementSource, EepSection, MAX_SAFE_INTEGER, Statement, StatementError, StatementOpenRow,
+        StatementRow, StatementTotal, build,
     },
     transaction::DealRole,
 };
@@ -484,40 +485,40 @@ fn eep_section_serializes_to_agreements_doc_json() {
         json!({"status": "unavailable", "reason": "transport timeout"})
     );
 
-    let avail = EepSection::Available {
-        outstanding_at_start: vec![EepPosition {
-            eep_id: 1,
-            version: 1,
-            role: EepRole::Issuer,
-            issuer_did: "did:key:bob".to_string(),
-            holder_did: "did:key:alice".to_string(),
-            currency: "INR".to_string(),
-            face_value_minor: 1000,
-            expires_at_secs: 5000,
-            record_id: "rec_eep_1".to_string(),
+    let expected = json!({
+        "status": "available",
+        "outstanding_at_start": [{
+            "eep_id": "eep_1",
+            "version": 1,
+            "role": "issuer",
+            "issuer_did": "did:key:bob",
+            "holder_did": "did:key:alice",
+            "currency": "INR",
+            "face_value_minor": 1000,
+            "expires_at_secs": 5000,
+            "record_id": "rec_eep_1"
         }],
-        outstanding_at_end: vec![],
-        events: vec![],
-    };
-    assert_eq!(
-        serde_json::to_value(&avail).unwrap(),
-        json!({
-            "status": "available",
-            "outstanding_at_start": [{
-                "eep_id": 1,
-                "version": 1,
-                "role": "issuer",
-                "issuer_did": "did:key:bob",
-                "holder_did": "did:key:alice",
-                "currency": "INR",
-                "face_value_minor": 1000,
-                "expires_at_secs": 5000,
-                "record_id": "rec_eep_1"
-            }],
-            "outstanding_at_end": [],
-            "events": []
-        })
-    );
+        "outstanding_at_end": [],
+        "events": [{
+            "occurred_at_secs": 2500,
+            "event": "eep-expired",
+            "role": "issuer",
+            "eep_id": "eep_2",
+            "version": 1,
+            "counterparty_did": "did:key:alice",
+            "currency": "INR",
+            "face_value_minor": 500,
+            "records": ["rec_eep_2"]
+        }]
+    });
+    let parsed: EepSection = serde_json::from_value(expected.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), expected);
+    if let EepSection::Available { outstanding_at_start, events, .. } = parsed {
+        assert_eq!(outstanding_at_start[0].eep_id, "eep_1");
+        assert_eq!(events[0].event, EepLogEvent::EepExpired);
+    } else {
+        panic!("expected Available");
+    }
 }
 
 #[test]

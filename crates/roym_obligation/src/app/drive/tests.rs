@@ -1,5 +1,7 @@
 //! `obligation.drive`: the outbox, the status reads and the cleanup.
 
+mod cleanup;
+
 use syneroym_app_host::types::queued::{CallStatus, QueuedState, ReceiverMailbox, Rejection};
 use syneroym_roym_core::{
     clock,
@@ -448,8 +450,8 @@ async fn drive_frees_unconfirmed_claims_after_quote_expiry_plus_thirty_days() {
     assert!(!stored_rows_of(&host, EEPS).contains(&free_key("eep_3", 1, 1)));
     assert_eq!(stored_rows_of(&host, OPEN_CLAIMS), vec![claim_key("eep_1", 1, 1)]);
     assert!(
-        !host.queries().iter().any(|(col, _)| col == EEPS),
-        "lapse_claims reads open_claims, not eeps"
+        !host.queries().iter().any(|(col, opts)| col == EEPS && opts.filter.is_none()),
+        "lapse_claims and cleanup never scan all of eeps"
     );
 }
 

@@ -1,6 +1,9 @@
 {
   "eeps": {
-    "status": "not-available"
+    "events": [],
+    "outstanding_at_end": [],
+    "outstanding_at_start": [],
+    "status": "available"
   },
   "from_secs": "number",
   "generated_at_secs": "number",

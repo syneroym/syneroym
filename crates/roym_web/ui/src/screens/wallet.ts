@@ -6,6 +6,7 @@ import { codeWord, messageId, t } from "../i18n/i18n";
 import { formatMinor } from "../money";
 import { call } from "../rpc";
 import { renderDemandSections } from "./wallet/demands";
+import { renderLimits, renderStatedTotal } from "./wallet/limits";
 import { type IssuerChoice, holdingsPanel, splitPanel } from "./wallet/requests";
 
 export interface EepListItem {
@@ -50,6 +51,7 @@ interface EepGet {
 
 const STATE_WORDS = new Map<string, string>([
   ["live", messageId("eep-state-live")],
+  ["claimed", messageId("eep-state-claimed")],
   ["expired", messageId("eep-state-expired")],
   ["closed", messageId("eep-state-closed")],
 ]);
@@ -205,10 +207,18 @@ export async function renderWallet(container: HTMLElement): Promise<void> {
     return;
   }
 
-  renderList(screen, t("eep-wallet-held"), data.held ?? [], "wallet-held");
+  const held = data.held ?? [];
+  renderList(screen, t("eep-wallet-held"), held, "wallet-held");
+  const stated = document.createElement("div");
+  screen.appendChild(stated);
+  await renderStatedTotal(stated);
   renderList(screen, t("eep-wallet-issued"), data.issued ?? [], "wallet-issued");
 
-  const issuers = heldIssuers(data.held ?? []);
+  const limits = document.createElement("div");
+  screen.appendChild(limits);
+  await renderLimits(limits, held);
+
+  const issuers = heldIssuers(held);
   if (issuers.length > 0) {
     const ask = document.createElement("div");
     ask.className = "wallet-holdings";

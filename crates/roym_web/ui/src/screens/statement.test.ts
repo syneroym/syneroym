@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { download } from "../download";
+import { formatMinor } from "../money";
 import { stubRpc } from "../testing/stub-rpc";
 import {
   lastMonthRange,
@@ -348,5 +349,80 @@ describe("statement screen", () => {
 
     expect(capturedExportParams!.to_secs - capturedExportParams!.from_secs).toBe(86400);
     expect(host.querySelector(".statement-error")?.textContent).toBe("");
+  });
+
+  it("renders available EEP positions at start, end, and events", async () => {
+    stubRpc({
+      "statement.export": () =>
+        ({
+          statement_version: 1,
+          owner_did: "did:key:zMe",
+          from_secs: 1700000000,
+          to_secs: 1700086400,
+          generated_at_secs: 1700086400,
+          rows: [],
+          open_at_end: [],
+          totals: [],
+          eeps: {
+            status: "available",
+            outstanding_at_start: [
+              {
+                eep_id: "e1",
+                version: 1,
+                role: "holder",
+                issuer_did: "did:key:zBob",
+                holder_did: "did:key:zMe",
+                currency: "INR",
+                face_value_minor: 10000,
+                expires_at_secs: 1800000000,
+                record_id: "r1",
+              },
+            ],
+            outstanding_at_end: [
+              {
+                eep_id: "e2",
+                version: 1,
+                role: "issuer",
+                issuer_did: "did:key:zMe",
+                holder_did: "did:key:zBob",
+                currency: "INR",
+                face_value_minor: 20000,
+                expires_at_secs: 1800000000,
+                record_id: "r2",
+              },
+            ],
+            events: [
+              {
+                occurred_at_secs: 1700010000,
+                event: "eep-conflict",
+                role: "issuer",
+                eep_id: "e2",
+                version: 2,
+                counterparty_did: "did:key:zBob",
+                currency: "INR",
+                face_value_minor: 20000,
+                records: ["r3"],
+              },
+            ],
+          },
+        }) satisfies Statement,
+      "contacts.list": () => [{ person_did: "did:key:zBob", display_name: "Bob Expert" }],
+    });
+
+    const host = document.createElement("div");
+    await renderStatement(host);
+    host.querySelector<HTMLButtonElement>(".statement-show-button")!.click();
+    await vi.waitFor(() => expect(host.querySelector(".statement-eep-available")).not.toBeNull());
+
+    const start = host.querySelector(".statement-eep-start")!;
+    expect(start.textContent).toContain("At the start");
+    expect(start.textContent).toContain("Bob Expert");
+    expect(start.textContent).toContain(formatMinor(10000, "INR"));
+    const end = host.querySelector(".statement-eep-end")!;
+    expect(end.textContent).toContain("At the end");
+    expect(end.textContent).toContain(formatMinor(20000, "INR"));
+    const events = host.querySelector(".statement-eep-events")!;
+    expect(events.textContent).toContain("Conflict");
+    expect(events.textContent).toContain(formatMinor(20000, "INR"));
   });
 });

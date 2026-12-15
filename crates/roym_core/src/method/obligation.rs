@@ -9,6 +9,13 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+pub mod ledger;
+pub use ledger::{
+    EepLogListInput, EepLogListOutput, EepLogRebuildOutput, LimitCheckInput, LimitCheckOutput,
+    LimitItem, LimitListOutput, LimitReturnItem, LimitSetInput, OutstandingOutput,
+    OutstandingTotal, StatementPartInput,
+};
+
 use crate::{
     backup::Bundle,
     deal::LocalText,
@@ -291,12 +298,22 @@ pub struct EepVerifyInput {
 
 pub type EepVerifyOutput = RecordVerdict<EepPayload>;
 
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
 /// `obligation.drive`: one bounded pass of the outbox and the counters.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct DriveOutput {
     pub sent: u32,
     pub polled: u32,
     pub deleted: u32,
+    #[serde(default)]
+    pub cleaned: u32,
+    /// Cleanup rules that failed in this pass. Any failure makes `again`
+    /// false, so a failing row does not cause a rerun loop.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub cleanup_errors: u32,
     /// True when a per-run bound stopped the pass early.
     pub again: bool,
 }
@@ -608,8 +625,22 @@ pub type ExportOutput = Bundle;
 /// The state word a stored row carries, as the Hub sees it.
 #[must_use]
 pub fn state_word(status: &str, expires_at_secs: u64, now_secs: u64) -> &'static str {
+    issuer_state_word(status, false, expires_at_secs, now_secs)
+}
+
+/// The state word an issued EEP carries: `closed`, then `claimed` (when an
+/// open claim round holds the latest version), then `expired`, then `live`.
+#[must_use]
+pub fn issuer_state_word(
+    status: &str,
+    claimed: bool,
+    expires_at_secs: u64,
+    now_secs: u64,
+) -> &'static str {
     if status == "closed" {
         "closed"
+    } else if claimed {
+        "claimed"
     } else if now_secs >= expires_at_secs {
         "expired"
     } else {
