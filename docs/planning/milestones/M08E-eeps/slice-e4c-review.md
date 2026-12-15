@@ -197,7 +197,7 @@ CI: `gh pr checks 434` (run [49370040265](https://github.com/syneroym/syneroym/a
 This is round 1 of code review, so there are no earlier code review items to re-check. The 13 plan review items (P1 to P13) were checked against the code instead: see "What was checked" below.
 Note for the owner: the working tree of this checkout has an uncommitted edit in `crates/roym_core/src/method.rs` that this review did not make (it boxes the handler future in `typed`). This review reads the committed tip only, and the commit of this round adds only the review file and `status.md`.
 
-**Summary: 1 blocker, 0 major, 4 minor (R1 to R5). 5 open.**
+**Summary: 1 blocker, 0 major, 4 minor (R1 to R5). 5 open.** After the re-check below: 1 blocker, 0 major, 5 minor (R1 to R6), **6 open**.
 
 ### What was checked and found correct
 
@@ -217,11 +217,11 @@ Both CI failures are the same crash: `a_holder_receives_a_peer_eep_card_in_both_
 | `RUST_MIN_STACK` (bytes) | `a_holder_receives_a_peer_eep_card_in_both_builds` | `holder_eep_log_and_statement_eeps_match_across_builds` |
 | --- | --- | --- |
 | 2,097,152 (default) | passes | passes |
-| 2,050,000 / 2,000,000 / 1,950,000 | passes | not run |
+| 2,050,000 / 2,000,000 / 1,950,000 | passes (not reliable, see the re-check) | not run |
 | 1,900,000 | overflows | overflows |
 | 1,750,000 / 1,600,000 | overflows | overflows |
 
-So the old test needs about 1.9 MB (about 1.8 MiB) on macOS, which is 90% of the default. E3 R15 recorded "just under 1.6 MiB" for the same test, so the need has grown by about 0.2 MiB since E3, over E4a, E4b and E4c. Linux debug frames are larger than macOS frames, so CI has no margin left. I found no recursion and no loop in the E4c code: the new code on this path adds only more `service_methods!` arms (the `obligation` `dispatch` poll frame is 10,400 bytes in the test binary) and the new sibling call in `statement.export`. I could not attribute the growth to E4c alone without a Linux backtrace or a build of `main` at the same stack sizes, and I did not do either.
+So the old test needs more than 1.9 MB (about 1.8 MiB) on macOS, which is over 90% of the default. E3 R15 recorded "just under 1.6 MiB" for the same test, so the need has grown by about 0.2 MiB since E3, over E4a, E4b and E4c. Linux debug frames are larger than macOS frames, so CI has no margin left. I found no recursion and no loop in the E4c code: the new code on this path adds only more `service_methods!` arms (the `obligation` `dispatch` poll frame is 10,400 bytes in the test binary) and the new sibling call in `statement.export`. I could not attribute the growth to E4c alone without a Linux backtrace or a build of `main` at the same stack sizes, and I did not do either.
 
 ### Findings
 
@@ -229,7 +229,7 @@ So the old test needs about 1.9 MB (about 1.8 MiB) on macOS, which is 90% of the
 
 *Where:* [crates/roym_web/tests/dual_build_parity/eep_log.rs:23-27](../../../../crates/roym_web/tests/dual_build_parity/eep_log.rs#L23) (new test); [eep_issue.rs](../../../../crates/roym_web/tests/dual_build_parity/eep_issue.rs) `a_holder_receives_a_peer_eep_card_in_both_builds` (old test, red since this branch); the shared causes are the native `dispatch` macro ([method.rs:452-470](../../../../crates/roym_core/src/method.rs#L452), `typed` at [:352-371](../../../../crates/roym_core/src/method.rs#L352)), the new sibling call at [statement_ops.rs:73](../../../../crates/roym_transaction/src/app/statement_ops.rs#L73) and `derive_all` at [statement_part.rs:82](../../../../crates/roym_obligation/src/app/statement_part.rs#L82).
 
-*Problem:* In an unoptimized native build every `service_methods!` arm keeps its handler future in the `dispatch` poll frame, and the sibling-call chain `transaction` to `obligation` nests two of these frames, plus the host and harness frames, on one 2 MiB test thread. The E3 R15 fix left about 0.4 MiB of margin and E4a to E4c used it. The test author already wrapped the new test in `Box::pin(run())`; that moves only the test body to the heap and does not shrink the frames below it.
+*Problem:* In an unoptimized native build every `service_methods!` arm keeps its handler future in the `dispatch` poll frame, and the sibling-call chain `transaction` to `obligation` nests two of these frames, plus the host and harness frames, on one 2 MiB test thread. The E3 R15 fix left about 0.4 MiB of margin and E4a to E4c used it. This cause is likely, not proven: the `obligation` `dispatch` poll frame measures only 10,400 bytes, so the deep frames are not yet named (see the re-check). The test author already wrapped the new test in `Box::pin(run())`; that moves only the test body to the heap and does not shrink the frames below it.
 
 *Failure case:* CI runs on Linux with the default stack: Test 5/6 and Test 6/6 abort with SIGABRT on every retry. The branch cannot merge.
 
@@ -282,5 +282,31 @@ So the old test needs about 1.9 MB (about 1.8 MiB) on macOS, which is 90% of the
 *Failure case:* The owner reads "all 16 gates pass" and marks the PR ready while Test 5/6 and 6/6 fail.
 
 *Fix:* Name the machine the gates ran on, and append the CI result of the tip (run id, which shards fail) to the Evidence cell. Replace it with the green run after R1 is fixed. Do not remove the earlier text.
+
+*Status:* Open
+
+### Re-check — Claude Opus 5.5 (Claude Code), 2026-12-15
+
+The owner asked a second model to re-check round 1. I read the committed code at `8c482c51` (the tip of round 1; the code is the same as at `a75e9068`) with `git show`, not the working tree. Another session is editing the working tree to fix R1 to R5, so the working tree is not the reviewed code. I did not run a new build.
+
+**Corrections to round 1.**
+
+- **The stack table.** The test binary in `target/` was rebuilt at 07:41 and 07:51. `crates/roym_core/src/method.rs` in the working tree changed at 07:22, after the probe build at 07:21. So only the first probe rows (2,097,152 passes; 1,900,000, 1,750,000 and 1,600,000 overflow) measure the committed tip. The 1,950,000 to 2,050,000 rows may measure the uncommitted edit that boxes the handler future in `typed`, and they are marked "not reliable" in the table above. The conclusion stays: the old test needs more than 1.9 MB of the 2,097,152-byte default on macOS, and CI fails on Linux.
+- **The cause in R1.** Round 1 said the `dispatch` arms are the cause. That is a likely cause, not a measured one. The `obligation` `dispatch` poll frame is 10,400 bytes, and boxing `typed` alone may not win back 0.3 MiB. The R1 fix should start by naming the deep frames. One way: launch the test binary under `lldb` (launch, not attach) with `RUST_MIN_STACK=1600000` and `--exact` on the test name, then take `bt` at the crash and subtract the stack pointers of neighbour frames. Then box the largest futures on that path. The pass bar of R1 stays: the old test passes at 1,600,000 bytes on macOS, then CI is green.
+- **R5.** "True on the author's Mac" is my assumption about where `mise run verify` ran. The fix does not change: say where the gates ran, and add the CI result.
+
+**Round 1 items confirmed.** R1: CI run 49370040265 fails Test 5/6 and 6/6 on these two tests, and no code in E4c recurses on this path. R2: `run_inner` returns at the first `?`, and `run` drops the error, so rules after a failing one never run. R3: `LimitSetInput.max_minor` is a plain `Option<i64>`; serde reads a missing key as `None`, and `set_at` then deletes the row. R4: a quote card row's `data` is `disclosures::plain_view` of the `QuotePayload` (`file_own_card` in `crates/roym_transaction/src/app.rs`, and the sync path), which has no `quote_author_did`; the author comes from `CardRow.issuer`.
+
+**Also checked and found correct.** All 17 new i18n keys have the same placeholders in `en.ftl` and `hi.ftl`. The output changes `DriveOutput.cleaned` and the `claimed` state word are in rows A6 and A5 of the plan. `LimitCheckInput.returning` is in the plan's `limit.check` spec and the obligations doc's E4c block. `EepPosition.eep_id` as a string and the typed `EepEvent` are in the agreements doc's Deviations. The cleanup constants (200 rows, 86,400 seconds, 30 days) match the OB doc's "Rows that grow" table.
+
+#### R6 — minor — The shared log cursor skips an entry created in the same second as the cursor
+
+*Where:* [crates/roym_core/src/eventlog.rs](../../../../crates/roym_core/src/eventlog.rs) `page` and `cursor_filter` (moved here by E4c); [eeplog.rs:42-53](../../../../crates/roym_obligation/src/app/eeplog.rs#L42) (`list_at` derives, then pages); the same rule in `transaction`'s `eventlog_ops::list_at`.
+
+*Problem:* The derive stamps each new entry with `recorded_at_secs = now` and the list pages by `(recorded_at_secs, id)`. The agreements doc promises that "an old event that is appended late is not skipped by the cursor". That holds only across seconds. If page 1 ends with the cursor `(T, id_k)` and a derive in the same second T creates an entry whose id sorts before `id_k`, page 2 keeps only rows with `recorded_at_secs > T`, or `= T` with `id > id_k`. So that entry is never listed. The rule is older than E4c (the `transaction` log has it), but E4c moves it into the shared helper and gives it to `eeplog.list`, where the plan's Q1 relies on the same promise.
+
+*Failure case:* A client lists `eeplog.list { limit: 2 }` at second T and gets a cursor. In the same second, a card files a new version whose entry id sorts first, and the client asks for the next page, still at second T. The new entry is never returned to that client, even by later pages.
+
+*Fix:* In `page`, return only rows with `recorded_at_secs < now` (pass `now`), so a cursor never ends inside a second that can still get entries. An entry then shows up to one second late. Or use a per-log sequence number as the cursor's first key. Add a test to T8 (`page_keeps_the_eventlog_cursor_rules`) that creates a lower-id entry in the cursor's second and finds it on the next page. If the owner keeps the rule, write the limit into the agreements doc next to "Two times".
 
 *Status:* Open
