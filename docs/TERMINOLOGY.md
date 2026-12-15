@@ -144,7 +144,7 @@ neighbourhood.
 | "platform monopolies", anti-platform rhetoric | the benefits/drawbacks framing in [VISION.md](VISION.md#background) |
 | "Provider Space" (retired name) | **Roym** |
 | "Federated Professional Services Guild" (retired name) | **Professional Services Guild**, a Roym vertical |
-| anything implying blockchain or crypto | "no blockchains or cryptocurrency"; Syneroym Coin is "not a cryptocurrency or blockchain-based token" |
+| anything implying blockchain or crypto | "no blockchains or cryptocurrency" |
 | "controller" or "stateful controller" (for the supervisor process) | **App Supervisor** |
 | "provider", "consumer" or "customer" (as people or deal roles in Roym) | **participant**, or the role: **listing owner**, **searcher**, **quote author**, **counterparty**. Keep "infrastructure provider", "identity provider" and "storage provider", which mean something else. |
 
