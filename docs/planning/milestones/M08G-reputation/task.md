@@ -31,3 +31,10 @@ A participant can judge another party before a deal, from evidence (signed facts
 - How far source 1 (records the participant shows) goes in v1 (Value Exchange, open question).
 - How an asker hides which party it asks its contacts about.
 - The evidence size cap, measured on a real record.
+
+**From M08E:**
+
+- A failure counts against the signer of its `commitment-failure`, so a `failed` `eep-return` with reason `eep-claimed` counts against the issuer, not the holder ([roym-obligations](../../changes/roym-obligations/change.md#close-out)).
+- How a reader weighs the `"no answer"` demand evidence levels ([roym-obligations](../../changes/roym-obligations/change.md#no-answer), OB-23 and OB-49; [M08E task.md](../M08E-eeps/task.md) §5).
+- A standing card for the issuer's stated outstanding EEP total ([roym-obligations](../../changes/roym-obligations/change.md#per-issuer-limit-and-the-stated-total), OB-27; [M08E task.md](../M08E-eeps/task.md) §5).
+- Option C for contesting an unconfirmed redemption delivery claim (`VX-17`), decided together with the agreements doc's open question 15 ([roym-obligations](../../changes/roym-obligations/change.md#open-questions), open question 3).

@@ -2,7 +2,7 @@
 
 *Reader: developers and the project owner, when they plan this sub-milestone.*
 
-**Status: outline (2026-10-26).** This is a first outline. The full plan is written when M08E is near its end. Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: outline (2026-10-26).** This is a first outline. M08E is done (2026-12-15); the full plan for M08F is written next. Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -38,3 +38,4 @@ The directory splits into a membership authority and an exchange. Participants p
   - Where the balance lives (likely the exchange's member record, with one ledger row per spend), and what happens to unused fuel on leave or removal.
   - Friend exchanges charge their own fuel, or none. Fuel is local.
   - Keep it separate from EEPs and currency, so it does not become a second currency by accident.
+- **From M08E:** the EEP entry in `accepts` and `gives` stays data-free without issuer or limit fields (owner decision, [M08E task.md](../M08E-eeps/task.md) section 6, question 2).

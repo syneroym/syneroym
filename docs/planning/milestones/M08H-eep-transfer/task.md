@@ -28,3 +28,9 @@ A holder can pass an EEP to someone else, and the issuer reissues it to the new 
 
 - A refused EEP in a bundle: one payment commitment per EEP, or one payment with a refund rule (Value Exchange, open question).
 - Making a non-transferable EEP transferable: the holder asks, and the issuer may agree by signing a new version with `transferable: true`. Until the issuer agrees, it may refuse a transfer of that EEP. An EEP never goes from transferable back to non-transferable. M08E adds the `transferable` field to every EEP version; the request, its cause and the refusal code are H0's (obligations module, open question 23).
+
+**From M08E:**
+
+- Settling an issuer fork ([roym-value-exchange](../../changes/roym-value-exchange/change.md) `VX-24`; [M08E task.md](../M08E-eeps/task.md) §5).
+- `AG-26`: `eep-transfer` refusal reasons (`VX-27`) and the writer `refused` rule ([roym-agreements](../../changes/roym-agreements/change.md)).
+- [roym-obligations](../../changes/roym-obligations/change.md) moves from `done` back to `in-progress` when H0 starts.

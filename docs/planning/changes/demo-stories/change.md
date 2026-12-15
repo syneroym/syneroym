@@ -140,6 +140,7 @@ Pilot 1 is the substrate main story. Pilot 2 is the Roym chat story.
 | Roym directory search and publish | M08F splits the directory into membership and exchange. | No. Add a new story in M08F |
 | Roym request, quote, accept | M08C rebuilds it as commitments and agreements. | No. M08C added story 50 (`50-roym-deal.spec.ts`) |
 | Roym listings | M08D reshapes them as intents and a shop. | No. M08D added story 70 (`70-roym-shop.spec.ts`) |
+| Roym EEPs and demands | M08E adds two-party EEP issue, return, demand, limit warning, stated total, and statement export. | No. M08E added stories 80 (`80-roym-eeps.spec.ts`) and 81 (`81-roym-eep-demand.spec.ts`) |
 
 Most of the effort is the harness, which every later story reuses. The Roym story will need small edits at M08A and M08C. That is expected, and the demo run finds them.
 
@@ -251,6 +252,7 @@ Phase 2 results (warm build cache): `mise run demo` takes 73 s in total, with bo
 - Review round: the `demo:` check requires a `.spec.ts` or `.sh` file under `crates/substrate/tests/e2e/demo/`, with no `..`.
 - Review round, not done: `webrtc.spec.ts` keeps its own inline comment steps. They are two-line calls, not a helper, and the plan says the main suite does not change.
 - Four M08 sub-milestones (B, E, G, H) have the `Demo` line `TBD at planning`, not `no demo: internal`: they change what a viewer sees, but the "What the first stories cover" table does not place them. A backlog row, "More demo stories", records this together with the unconverted runbook stories.
+- **M08E added stories 80 (`80-roym-eeps.spec.ts`) and 81 (`81-roym-eep-demand.spec.ts`),** covering EEP issue and redemption in conversation, demand answering, holding-limit warning, stated total, and statement export (19 demo tests in 9 story files pass in `mise run demo`).
 
 ## Close-out
 
