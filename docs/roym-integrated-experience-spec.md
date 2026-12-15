@@ -495,6 +495,12 @@ one.
 | `payment-acknowledgement` | Each side, separately | Each party stated what they observed about a payment | **That money moved.** Only a supported payment provider's own attestation could show that, and none is integrated |
 | `fulfilment-receipt` | Both | Both parties agreed the work was done | Quality, or that no dispute follows |
 | `commitment-failure` | The hold owner (the giver of a seat commitment, or the receiver of an `eep-return`) | This node could not keep the reservation or EEP claim it took for one commitment (`reservation-lost` or `eep-claimed`) | That the signer is at fault, or that the resource was given to anyone in particular |
+| `eep` | The issuer's Obligation service | One EEP version with its face value, currency, expiry, holder and transferable flag | That the issuer will perform, or that its offering can cover the face value |
+| `eep-acknowledgement` | The holder | The holder saw a named EEP version, decline or acknowledgement at a stated time | That the holder intends to redeem it |
+| `eep-demand` | The holder | The holder asked an issuer to redeem a named live version against a named offering version, with a redemption notice | That the issuer will answer or redeem it |
+| `eep-decline` | The issuer's Obligation service or the person | The issuer declined a named demand, with a coded reason or an optional person reason | Why the issuer declined beyond what it wrote |
+| `eep-split-request` | The holder | The holder asked the issuer to split a live version into 2 to 16 parts that add up to the face value | That the issuer will accept the split |
+| `eep-holdings-request` | The holder | The holder asked the issuer to send back the latest live versions held | That the holder owns any other EEP |
 | `deal-decline` | The decliner | This party declined this quote or enquiry, or withdrew its own enquiry, at this time | Why it declined; the reason text and code are its own words, not proof |
 | `step` | The party the extension's manifest allows | This party recorded this step for this commitment, at this time | That the work happened |
 | `moderation-decision` | SynOrg | This group applied this rule to this member at this time | Global truth; another group is free to disagree |
