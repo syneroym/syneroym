@@ -285,3 +285,93 @@ In pass 2, run the tests with their output shown, for example `cargo nextest run
 The plan header and the owner-answers section say "P1 to P15 are closed", which is now true.
 
 **Round 1 result: 15 findings, 0 open.**
+
+## Code review round 1 — Claude Opus 5.5 (Claude Code), 2026-12-15
+
+Reviewed: `git diff origin/main...HEAD` of [PR #435](https://github.com/syneroym/syneroym/pull/435) (draft), branch `feat/m08e-e5-close-out`, tip `78011258`, base `main` at `09dd411c`. The code was written by Gemini 3.8 Flash.
+Checkout: the main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktree (`git rev-parse --git-dir` and `--git-common-dir` are both `.git`). `git pull` says "Already up to date".
+This is code review round 1, so there are no earlier code review items to re-check. The plan review items P1 to P15 were all fixed before this round; I checked only the ones that the diff could break (P3, P5, P6, P7, P9, P10, P11, P13; see below).
+
+**Summary:** 0 blocker, 0 major, 5 minor (R1 to R5). **5 open.**
+
+**CI.** `gh pr checks 435` at review time: `Check CLA Agreement` passes; `Lints, licenses & checks`, `Playwright E2E` and `Test 1/6` to `6/6` are still **pending** (run 49508873146). So exit criterion 6 ("the CI run of the PR tip is green") is not shown yet. The CI failure on `main` (run 49477110209, tip `09dd411c`) is the `e2e` job: 1 failed, 18 passed in the demo project. The failing test is `demo/50-roym-deal.spec.ts:329` (Alice's enquiry is not visible in Bob's thread within the 60 s `DELIVERY_WAIT_MS`). The E5 diff touches no story, no Hub code and no production code, so I treat it as an existing delivery timing problem, not an E5 problem. Nobody should mark the PR ready before its own Playwright job passes. No CI fix is on this branch (9 commits, none changes CI or an e2e file).
+
+### What was checked and found correct
+
+- **The diff is what the plan says, and no more.** Code files changed: three test additions only ([deal/tests/eep.rs](../../../../crates/roym_core/src/deal/tests/eep.rs), [evidence/tests.rs](../../../../crates/roym_obligation/src/app/evidence/tests.rs), [wallet.test.ts](../../../../crates/roym_web/ui/src/screens/wallet.test.ts)). No production file, WIT file, schema, wire method, `Cargo.toml` or `mise.toml` changes. So "both builds", wire changes and security have nothing to check; E5 adds no method, route or error. The only edit to existing test code is an import tidy in `evidence/tests.rs` (`demand::{self, tests as demand_tests}` replaces three inline `crate::app::demand::tests::…` paths), which follows the import rule.
+- **The three new tests run and prove what their names say.** I ran them: `either_party_can_give_each_eep_kind` (1 passed), and `evidence_verify_*` in `syneroym-roym-obligation` (3 passed, including the new one). The evidence test reads the real branch: [evidence.rs:51](../../../../crates/roym_obligation/src/app/evidence.rs#L51) returns `saved-by-countersign` and [evidence.rs:110](../../../../crates/roym_obligation/src/app/evidence.rs#L110) returns `signed-with-compromised-key`; the test hits both with `effective_from = stored_at + 60` and `= stored_at`. The wallet test uses the real class `.wallet-eep-state` ([wallet.ts:107](../../../../crates/roym_web/ui/src/screens/wallet.ts#L107)). T1 sits in `deal/tests/eep.rs` as P9 asked, with no visibility change, about 12 lines.
+- **Counts in status.md.** `syneroym-roym-core` 918 tests (917 skipped + 1 run) and `syneroym-roym-obligation` 127 (124 + 3) match what nextest prints. Hub 1,075 → 1,076 matches one new test. I did not run the whole suite (CI does); the nextest total of 6,416 and the Playwright counts are the implementer's local run at `02450f74`, and CI will show them again.
+- **Pass 1 of D-E5-1.** I ran the plan's script on the tip: 71 `OB`, 56 `VX`, 52 `AG` rows, and it prints nothing. A stricter check (a test name must sit under a path of the same row) prints only the four false alarms that P12 already listed (`answer_by_secs`, `verify_quote`, `formed_as`, `viewed_via_mt`). Every file and test name in `slice-e5-audit.md` exists. The section 7.2 stale-word `awk` check prints nothing; the Deviations grep prints only the historical line about E3a's junk counter.
+- **Living-doc text.** `check-planning-refs.py` is clean, and no added line of a living doc cites a slice, milestone or change doc. `cargo xtask check-change-docs`: 15 valid. New relative links in changed docs all resolve (the broken links that my link check found are in `roym-intents` lines I did not touch, and `traceability-matrix.md:59`, also not in the diff). The anchors that the backlog and the M08G outline use (`#expiry`, `#open-questions`, `#restore-from-an-old-backup`, `#found-at-the-m08e-close-out`, `#close-out`, `#no-answer`, `#per-issuer-limit-and-the-stated-total`) exist as headings.
+- **Facts written into docs, checked against code.** The developer guide section matches [invocation.wit](../../../../crates/wit_interfaces/wit/invocation/invocation.wit) (`caller`, `delivery-info { mailbox, stored-at-secs }`, `service-id`) and [proxy.wit](../../../../crates/wit_interfaces/wit/proxy/proxy.wit) (`queue-options`, `queued-state`, `receiver-mailbox`, `enqueue-tracked`, `queued-status`), and the limits (16 proofs, 20,000 rows, 14 days) match architecture :645 and :754-755. The architecture and mailbox `-32089` text matches OB doc :1598. The integrated spec's `Obligation` row has `limit.*`, `obligation.outstanding`, `eeplog.*` and `obligation.statement-part`. TERMINOLOGY has exactly the 21 terms of D-E5-7, uses the bullet form, and links no change doc. The R8 selectors (`.quote-limit-set-button`, `.quote-limit-over`, `.wallet-stated-total-line`, `.statement-eep-end`, `.shop-demand-open`, `.wallet-demand-answer`, `.wallet-demand-sent`, `.quote-price-check`) all exist in stories 80 and 81.
+- **Plan items done.** OB-43 and OB-60 fixed; OB-4, OB-7, OB-11, OB-14, OB-22, OB-38 slice words gone; the `:1561` Deviation fixed; `evidence.verify` is in the Methods table; Tasks E5 ticked; obligations doc `status: done`, `living-docs-touched` +`TERMINOLOGY.md`, `demo:` has the two stories and no `none` lines; "Found at the M08E close-out" has OB-45, OB-49 and OB-68. VX-22 fixed, M08E task box ticked, VX Deviations block has VX-16 ("met as a visible warning, not a block"), VX-15, VX-17, VX-18, VX-24, VX-45 and VX-46. Agreements: `Answers` has the three variants, AG-2/AG-4/AG-6 name EEP tests, AG-24/AG-25 say "active", the card count sentence and the reason-code row are in, and `demo:` names story 80. Mailbox doc: E3a note moved, retry-later bullet added. roym-intents and demo-stories get their Deviations; M08F/M08G/M08H outlines get "From M08E" lines; roadmap, overview progress line and task.md section 9 are written.
+- **Backlog.** Section 6 is one continuous table (P10: I checked that every line from the header to the next heading starts with `|`). All rows of D-E5-8 are in, and rows :667 and :668 point at the new rule. The CLA line is in the PR text, verbatim and checked. The PR text says VX-16 is met in part (P8). No `TODO`/`FIXME` is added.
+- **Sample of the audit (D-E5-1, "at least 10 met rows by opening their tests").** I opened the test bodies of OB-19 (`price_check_covers_models_variants_currency_and_commitments`: within, above, partial redemption), OB-37, OB-44 (exponents 0, 2, 3, both minimum rules), OB-47, OB-54, OB-57, OB-59 (daily cap, bucket edge), OB-62, OB-64 (500 then 20), OB-65 (10,000 callers, slot cap, new caller accepted), plus the Hub test for OB-26 and the three new tests (OB-11, OB-49, AG-2). Eleven rows hold except OB-37 (R1). I also re-read every "met in part" and "later" row: OB-11, OB-45, OB-49, OB-68, VX-15, VX-16, VX-17, VX-24, AG-2, AG-26. The gaps they name are real: the Hub has no text "signed with a key revoked as compromised" at all (`en.ftl` has only `eep-revocation-revoked`, which [wallet.ts:67-72](../../../../crates/roym_web/ui/src/screens/wallet.ts#L67) shows for EEP versions only), and OB-45's Test cell names a service test and a Hub test where the row says "Two-node".
+
+### The extra points of the prompt
+
+The focus is "none". Most of the time went to whether "met" rows are true (the sample above), to the closing text of `[APP-ESC]` across the living docs (R3), and to whether the runbook steps give the numbers a person would really see (R4).
+
+### Findings
+
+#### R1 — minor — The audit marks OB-37 "met" and names a currency test that does not exist
+
+*Where:* [slice-e5-audit.md:65](slice-e5-audit.md#L65) (OB-37 line); OB doc OB-37 (`change.md:165`).
+
+*Problem:* The audit says `crates/roym_core/src/deal/tests/eep.rs` "covers integer bounds, currency match, declared-value match, life bounds, and forbidden fields". That file has no currency case: `grep -n -i currency` finds only `currency: "INR"` in the `terms` helper (line 43). It cannot have one, because the `eep` field of a commitment has no currency ([deal.rs:414-432](../../../../crates/roym_core/src/deal.rs#L414) reads face value, life and `transferable` only). The rule "the EEP currency differs from `terms.currency`" is checked later, on the signed version against the commitment ([eep.rs:421](../../../../crates/roym_core/src/eep.rs#L421), `CurrencyMismatch`), and that is tested in [eep/tests.rs:316](../../../../crates/roym_core/src/eep/tests.rs#L316) and by the OB-14 tests. P7(b) already found the same false claim for AG-4's cell, and the plan's D-E5-4 fixed AG-4; the audit repeated it for OB-37. The OB-37 Test cell itself does not claim a currency case, so the cell is fine, but its row text still says "Every node refuses an `eep` commitment whose … EEP currency differs from `terms.currency`".
+
+*Failure case:* A reader trusts the audit line, looks for the currency test in `deal/tests/eep.rs`, and finds none. The audit is E5's main product, and "met" must mean every rule of the row is checked.
+
+*Fix:* In the audit, write for OB-37: "met in part: face value, declared value, life and forbidden fields are tested in `deal/tests/eep.rs`; the currency clause is checked on the signed version (`eep.rs:421`, tested in `eep/tests.rs:316` and by OB-14), because a commitment's `eep` field carries no currency". Then either add one sentence of that to OB-37's Test cell, or word the row so that it names the version check. If it stays "met in part", add it to "Found at the M08E close-out" (no new backlog row is needed: the clause is tested elsewhere).
+
+*Status:* Fixed (4e23bc24)
+
+#### R2 — minor — OB-38's backlog link points at the wrong row
+
+*Where:* OB doc [change.md:166](../../changes/roym-obligations/change.md#L166) (OB-38 Test cell).
+
+*Problem:* The cell links `deferred-backlog.md#L351`. That was the row "The receiving node never checks the issuer's offering rule" when the plan was written. S6 deleted the blank line at :349 (P10), so the row is now at :350, and :351 is "How a holder learns the issuer's new obligation address after a restore". The plan's own check (section 7.2, "every link … the right line on the merged base") should have caught it.
+
+*Failure case:* A reader follows the link from OB-38 and lands on an unrelated row.
+
+*Fix:* Change `#L351` to `#L350`, or link the row by its title.
+
+*Status:* Fixed (4e23bc24)
+
+#### R3 — minor — The `[APP-ESC]` change leaves "system coins and mutual credit" as future work in two other places
+
+*Where:* [system-requirements-spec.md:700](../../../system-requirements-spec.md#L700) and [:730](../../../system-requirements-spec.md#L730); [TERMINOLOGY.md:147](../../../TERMINOLOGY.md#L147).
+
+*Problem:* Q4 (a) and P2 said the requirements spec and the architecture doc must say the same thing, and AGENTS.md's Living-Docs Close-out asks "is any statement now false". The diff fixes `[APP-ESC]` (:1491-1501), the architecture doc's Payments part, decision row 12, the DLN part and OQ-9. But:
+- :700 still says "Envisioned. Not built yet. … in-app escrow custody, system coins, and mutual credit rails." and :730 says "… decentralized escrow, system coins, and mutual credit networks." Both are in the payment requirements and now contradict `[APP-ESC]` ("Earnest effort promises replace a native ledger coin and bilateral IOU mutual credit. Syneroym has no blockchain token").
+- `TERMINOLOGY.md:147` still gives the allowed phrase "Syneroym Coin is 'not a cryptocurrency or blockchain-based token'", for a coin that the architecture doc now says is not planned.
+
+*Failure case:* A reader of the payments requirement is told that system coins and mutual credit rails are Envisioned; a reader of `[APP-ESC]` is told they are replaced and not planned.
+
+*Fix:* In :700 and :730 delete "system coins, and mutual credit rails/networks" (or say "earnest effort promises are built; see `[APP-ESC]`"). In `TERMINOLOGY.md:147` drop the Syneroym Coin clause (keep "no blockchains or cryptocurrency"). Run `grep -n -i 'coin\|mutual credit' docs/*.md` once more over the living docs and fix what is left. Note it in the obligations doc's `living-docs-touched` (the spec and TERMINOLOGY are already listed).
+
+*Status:* Fixed (59b0067d)
+
+#### R4 — minor — Runbook R8 chains story 80 and story 81 into one run, but its numbers only hold for story 81 from a clean start
+
+*Where:* [docs/demo/demo.md:1492-1506](../../../demo/demo.md#L1492), steps 2 and 3.
+
+*Problem:* Step 2 (story 80) has Alice issue a ₹200 promise that Bob holds. Step 3 (story 81) then says "On a second quote issuing ₹300 from Alice … **Expect:** … Alice's **Wallet** shows `₹300` under `.wallet-stated-total-line`, and Bob's **Statement** shows `₹300`". A person who follows R8 in order has ₹200 + ₹300 live, and the stated total and the statement sum live EEPs per currency (OB-27, OB-35). They will see ₹500, and the limit projection `.quote-limit-projected` will also read ₹500, not ₹300. Story 81 shows ₹300 because it starts from fresh accounts. R8 is marked "Rehearse" so nobody has run it live yet; this is the kind of mistake a rehearsal would find, but it should not be written down wrong.
+
+*Failure case:* A presenter follows R8 in a live talk, sees ₹500, and thinks the stated total is broken.
+
+*Fix:* Either say in step 3 "from fresh accounts (as story 81 does), or add the ₹200 of step 2: the totals read ₹500", or write the Expect lines with the sum. Say once at the top of R8 that steps 1 to 2 and 5 are story 80 and steps 3 to 4 are story 81, and that each story starts from new accounts.
+
+*Status:* Fixed (483a889d)
+
+#### R5 — minor — The audit has no counts, and two fixed rows still read "met in part"
+
+*Where:* [slice-e5-audit.md:39](slice-e5-audit.md#L39) (OB-11), [:126](slice-e5-audit.md#L126) (AG-2); PR #435 text; task.md section 9.
+
+*Problem:* Step S9 asks the PR text for "the counts (met, met in part, later)". The PR text and task.md section 9 give no counts, and the audit file has none. The audit lines for OB-11 and AG-2 say "met in part … (fixed in S2)", so a reader cannot tell if they are open. After S2 they are met (the new tests exist and pass), and neither is in "Found at the M08E close-out". By my count of the file: OB 71 rows = 68 met (OB-11 after S2) + 3 met in part (OB-45, OB-49, OB-68) (+ OB-37 if R1 is accepted); VX 16 rows = 12 met + 4 met in part (VX-15, VX-16, VX-17, VX-24); AG 7 rows = 6 met (AG-2 after S2) + 1 later (AG-26).
+
+*Failure case:* The owner asks "how many rows are not fully met?", and the PR gives no answer; a later review double-counts OB-11 and AG-2.
+
+*Fix:* Set the OB-11 and AG-2 results to "met (gap fixed in S2 by `<test name>`)", add a "Counts" line at the top of the audit, and copy it into the PR text and task.md section 9.
+
+*Status:* Fixed (4e23bc24)

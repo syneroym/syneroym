@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: started (2026-12-07). The plan is refreshed against `main` at `02b2f449`. The owner answered the four questions of section 6 on 2026-12-07 (all recommendations accepted). E0 is merged (see status.md).** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: done (2026-12-15). The plan was refreshed against `main` at `02b2f449`, and all slices E0 to E5 are implemented (E4c merged at `09dd411c`, E5 in [PR #435](https://github.com/syneroym/syneroym/pull/435)).** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -23,7 +23,7 @@ Read them first. Each slice below names the change docs it builds part of.
 
 | Change doc | Status | Criteria built here |
 | --- | --- | --- |
-| [roym-obligations](../../changes/roym-obligations/change.md) | draft, refreshed in E0 (2026-12-07): names fixed after M08D, every open question decided, task list matches section 3. Confirm round in review.md. | `OB-1` to `OB-70` |
+| [roym-obligations](../../changes/roym-obligations/change.md) | done (M08E, refreshed in E0 and audited in E5). Every open question decided. | `OB-1` to `OB-71` |
 | [roym-value-exchange](../../changes/roym-value-exchange/change.md) (overview) | draft | `VX-13` to `VX-24`, `VX-49`, `VX-50`; the EEP parts of `VX-45` (EEP events in the log) and `VX-46` (the statement's EEP section). VX-15 holds only for an issuer with a mailbox (obligations doc, Deviations). |
 | [roym-agreements](../../changes/roym-agreements/change.md) | done (M08C) | `AG-24` and `AG-25` (as `OB-12`, `OB-13`, `OB-37`, `OB-38`); the EEP kinds of `AG-2`, `AG-4` and `AG-6` (as `OB-16`); the EEP section of `AG-30` (as `OB-35`). `AG-26` is M08H. The obligations doc lists the agreement rules it changes (cancel rule, reason codes, `commitment-failure` signer, card count). |
 | [service-mailbox](../../changes/service-mailbox/change.md) | done (M06D) | None of its own. E2a and E2b change what it built: the signed `stored` receipt, sealing from a seed, two `enqueue` options, the deposit status read, `invocation.delivery()`. E3 changes `D-C6-5` (`mailbox_methods` with no mailbox). Each slice records these in the obligations doc's Deviations, and the close-out updates the mailbox doc. |
@@ -208,6 +208,8 @@ Change docs: roym-obligations, roym-value-exchange, roym-agreements (AG-30).
 
 Change docs: all four.
 
+**E5 result (2026-12-15):** audited every `OB-1` to `OB-71`, `VX-13` to `VX-24`/`45`/`46`/`49`/`50`, and M08E `AG-*` criterion in [slice-e5-audit.md](slice-e5-audit.md); added three small Q3(a) tests (`either_party_can_give_each_eep_kind`, `wallet.test.ts` expired row, `evidence_verify_accepts_a_compromised_sender_only_before_the_effective_time`); updated `roym-obligations` (`status: done`), sibling change docs, living docs (including `[APP-ESC]`, `TERMINOLOGY.md` 21 EEP terms, `demo.md` R8), `deferred-backlog.md`, and milestone records. `mise run demo` passed 19 tests in 9 story files, and `mise run verify` passed all 16 gates at `02450f74` (`Darwin arm64`, `nextest` 6,416 passed, 6 skipped; `doctests` 3 passed; `hub-ui` 1,076 in 104 files; Playwright 83 + 4 + 19). Details are in [status.md](status.md).
+
 ## 4. Order and parallel work
 
 ```text
@@ -262,3 +264,21 @@ The obligations doc's Close-out names more rows for E5 to add: pruning expired E
 - Revocation checks for the records of other Roym services.
 - Recovery after the compromise of a person's master key. M08E handles a compromised delegated key only.
 - Data migration. The product is not released, so formats change in place.
+
+## 9. Close-out (2026-12-15)
+
+All slices (`E0` to `E5`) are implemented; `E5` closes out in [PR #435](https://github.com/syneroym/syneroym/pull/435) ([status.md](status.md)). The [E5 audit](slice-e5-audit.md) checked every criterion M08E owns or closes against the code and the tests named. Audit counts: 94 rows — 85 met, 8 met in part (`OB-37`, `OB-45`, `OB-49`, `OB-68`, `VX-15`, `VX-16`, `VX-17`, `VX-24`), 1 later (`AG-26`).
+
+- [roym-obligations](../../changes/roym-obligations/change.md) (`OB-1` to `OB-71`): set to `status: done`. Stale slice text and wrong test names (`OB-43`, `OB-60`) were fixed, `evidence.verify` was added to the Methods table, and `OB-37`, `OB-45`, `OB-49`, and `OB-68` are recorded under "Found at the M08E close-out".
+- [roym-value-exchange](../../changes/roym-value-exchange/change.md): stays `draft` (M08F to M08H are open); `VX-22` test cell updated, M08E task ticked, and an M08E block added under Deviations recording `VX-13` to `VX-24`, `VX-45`, `VX-46`, `VX-49`, `VX-50`, and `VX-16` (warning-only, not a block).
+- [roym-agreements](../../changes/roym-agreements/change.md): stays `done`; EEP test names added to `AG-2`, `AG-4`, and `AG-6`, `AG-24`/`AG-25` updated to `active` offerings, `Answers`, card count (eleven with `eep`), and the sixteen EEP reason codes recorded with an M08E Deviations block; `AG-26` stays `M08H`.
+- [service-mailbox](../../changes/service-mailbox/change.md): stays `done`; E3a's `D-C6-5` note moved under "Changed after this change was done" alongside `-32089` retry-later.
+- [roym-intents](../../changes/roym-intents/change.md) and [demo-stories](../../changes/demo-stories/change.md): both stay `done`; recorded that `{ kind: "eep" }` stayed data-free in M08E and added stories 80 and 81 to `demo-stories`.
+
+Moved to later milestones or open in [deferred-backlog.md](../../deferred-backlog.md):
+
+- **M08G:** `VX-17` option C (contesting unconfirmed delivery claims with agreements OQ 15), how a reader weighs `"no answer"` demand evidence levels (`OB-23`, `OB-49`), a standing card for stated outstanding totals (`OB-27`), and blaming `commitment-failure` on its signer (`eep-claimed` against issuer).
+- **M08H:** fork settlement (`VX-24`), `AG-26` (`eep-transfer` refusals), non-transferable toggle (`transferable: true`), and moving `roym-obligations` back to `in-progress` when H0 starts.
+- **TBD:** pruning expired EEPs/fences, wiring revocation checks in other Roym services (listings, agreements, profiles, membership, chat origins), prekey bundles in demands (OQ 15), claim rows lost on restore, more evidence for mailbox-less issuers (OQ 19), no-mailbox warnings on issuer wallets / before `eep-issue`, and the M08E close-out test/UI gaps (`OB-45`, `OB-49` Hub demand/decline display, `OB-68` 7-day offline test).
+
+Component sizes and open findings: earlier slices `E0` to `E4c` all closed with **0 open** review findings; `obligation` WASM finalized at `2,115,018` bytes (owner-accepted ceiling 2026-12-15; details in [status.md](status.md)). E5 changed only tests and docs.

@@ -24,7 +24,7 @@ This is the **intents module** change document of the [Roym Value Exchange](../r
 
 Terms used here:
 
-- **Participant, resource, resource kind, offering, want, intent, enquiry, bid, quote author, counterparty, EEP:** see the overview, section "Terms". An **EEP** (earnest effort promise) is a signed promise to make an earnest effort to accept it against the issuer's own offerings. EEPs are built in M08E. In M08D an offering can only say "I accept EEPs", yes or no.
+- **Participant, resource, resource kind, offering, want, intent, enquiry, bid, quote author, counterparty, EEP:** see the overview, section "Terms". An **EEP** (earnest effort promise) is a signed promise to make an earnest effort to accept it against the issuer's own offerings. EEPs were built in M08E ([roym-obligations](../roym-obligations/change.md)). Both M08D and M08E keep `{ kind: "eep" }` as a yes-or-no flag without fields.
 - **In-return terms:** what an intent takes or gives in return. An offering lists what it **accepts**. A want lists what its author can **give**. Each entry names one resource kind.
 - **Price:** the value of what an offering gives, in one currency, as the **unit of account** (the currency used to state values). It is not the same as "accepts currency": an offering can state a price in rupees and accept only goods in return.
 - **Agree as listed:** a counterparty's one action that agrees to an offering's own signed terms. See the [agreements](../roym-agreements/change.md) change, section "Agree as listed".
@@ -252,7 +252,7 @@ Rules (IN-4):
 - `fees_minor` stays on the price, because it is part of what the counterparty pays, whatever kind they pay with.
 - An offering with a price and no `accepts` is allowed. It says "ask me". It cannot be agreed as listed (IN-7).
 - An offering that names an extension still needs a price, as today (`payment-required` becomes `price-required`).
-- The `eep` entry has no fields in M08D. Which issuers and how much are agreed in the quote (overview, "Resources and intents"). The obligations change may add fields in M08E.
+- The `eep` entry has no fields in M08D. Which issuers and how much are agreed in the quote (overview, "Resources and intents"). M08E kept it data-free (owner decision, M08E task.md section 6, question 2); any issuer or limit fields belong to M08H.
 - A `goods-or-service` entry names category codes from the taxonomy, checked by shape only, as `categories` are today. IM-4 (a child category counts as its parent) is applied by matching in M08F, not here.
 
 Rejected: keeping `PaymentTerms` and adding a second list for non-currency kinds (two places say what the owner accepts, and a client must read both); one price per accepted kind ("₹500 or 2 kg of rice") (it makes every offering a price table, and a declared value in a quote already says what each side gives).
@@ -674,6 +674,10 @@ Found at the M08D close-out (2026-12-06). Every `IN-*` row is met in the code; e
 - **IN-7:** the no-`currency`-entry case has only a Hub test. No test shows that other `accepts` entries leave the built terms unchanged, or the directory hit's `can_agree_as_listed: false` for such an offering.
 - **IN-14:** the two-node probe covers 12 of the 19 local-only `catalog` methods. `method_contract` covers all of them.
 - **IN-15:** the `kind: want` browse tests save no want first; the image read test reads only the first part. The node serves image parts of 256 KiB (`READ_PART_BYTES`), under the row's 512 KiB bound.
+
+Recorded at the M08E close-out (2026-12-15):
+
+- **IN-4 (`{ kind: "eep" }` entry):** M08E kept the EEP entry in `accepts` and `gives` data-free without issuer or limit fields (owner decision, M08E task.md section 6, question 2).
 
 ## Close-out
 

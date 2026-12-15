@@ -646,6 +646,17 @@ Key semantics:
 - **Node-wide waiter limit:** At most 4 guest instances across the entire node may wait in `call-all` simultaneously. If the node waiter limit is reached, `call-all` refuses immediately with `call-all busy`.
 - **Epoch deadline credit:** Time spent waiting inside `call-all` is credited toward the guest's epoch deadline (up to one total batch timeout allowance per guest call). A slow batch does not exhaust the guest's 5s execution budget. By contrast, a plain `call` still counts all elapsed wall time against the budget.
 
+#### Caller Identity, Tracked Outbox Calls, and Retriable Errors
+
+- **`syneroym:invocation` (`crates/wit_interfaces/wit/invocation/invocation.wit`):**
+  - `caller() -> caller-origin`: tells the guest whether the current call arrived via `internal` local dispatch, over the network as `verified(string)` (caller master `did:key`), or `anonymous`.
+  - `delivery() -> option<delivery-info>`: returns `{ mailbox, stored-at-secs }` when a call came through a receiver mailbox, and `none` for direct or internal calls.
+  - `service-id() -> string`: returns this guest's own member master DID as owned by the host and router.
+- **`syneroym:proxy/queued` (`crates/wit_interfaces/wit/proxy/proxy.wit`):**
+  - `enqueue-tracked(target, interface, method, params, key, options)` queues an offline-capable call with `queue-options` (`deposit-first` skips the initial direct attempt when the receiver has a mailbox; `retry-until-secs` keeps retrying an unreachable receiver past the attempt budget until that time) and keeps status rows.
+  - `queued-status(key)` reads the current `queued-state` (`pending`, `deposited`, `delivered`, `rejected`, `given-up`), `receiver-mailbox` (`mailbox(did)`, `no-mailbox`, `unknown`), and up to 16 deposit proofs. Limits and retention (16 proofs, 20,000 status rows per service, 14-day retention after completion) are documented in [Limits and Budgets](system-architecture.md#limits-and-budgets).
+- **Retrying later (`-32089`, `CALL_RETRY_LATER_RPC_CODE`):** A guest may answer JSON-RPC error code `-32089` only when it has made no lasting state change. `wasm_guest_error_code` in `crates/rpc/src/proxy.rs` forwards `-32089` (every other guest error becomes `-32603`), the router's `call_dedup` fence releases the key without saving a record, the outbox retries (`Disposition::Retry`), and the mailbox puller leaves the message unacknowledged (`Handled::NoAck`) so the next pull runs it again.
+
 #### Deploy a TCP Service (Passthrough)
 ```bash
 roymctl --dir <DIR> --as owner svc deploy \

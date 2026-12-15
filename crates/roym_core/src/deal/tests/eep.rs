@@ -247,3 +247,16 @@ fn a_presentation_refuses_eep_terms_on_an_old_kind() {
     validate::validate_eep_field_partial(&shown(Value::Null, Some(20_000)), &c)
         .expect("a null field is right for an old kind");
 }
+
+#[test]
+fn either_party_can_give_each_eep_kind() {
+    for giver in [DealRole::QuoteAuthor, DealRole::Counterparty] {
+        for (kind, payload) in
+            [(CommitmentKind::EepIssue, good_issue()), (CommitmentKind::EepReturn, return_terms())]
+        {
+            let mut c = commitment(kind, ResourceKind::Eep, payload);
+            c.giver = giver;
+            terms(c).validate().expect("either party can give each eep kind");
+        }
+    }
+}

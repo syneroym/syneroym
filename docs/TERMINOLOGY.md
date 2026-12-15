@@ -144,7 +144,7 @@ neighbourhood.
 | "platform monopolies", anti-platform rhetoric | the benefits/drawbacks framing in [VISION.md](VISION.md#background) |
 | "Provider Space" (retired name) | **Roym** |
 | "Federated Professional Services Guild" (retired name) | **Professional Services Guild**, a Roym vertical |
-| anything implying blockchain or crypto | "no blockchains or cryptocurrency"; Syneroym Coin is "not a cryptocurrency or blockchain-based token" |
+| anything implying blockchain or crypto | "no blockchains or cryptocurrency" |
 | "controller" or "stateful controller" (for the supervisor process) | **App Supervisor** |
 | "provider", "consumer" or "customer" (as people or deal roles in Roym) | **participant**, or the role: **listing owner**, **searcher**, **quote author**, **counterparty**. Keep "infrastructure provider", "identity provider" and "storage provider", which mean something else. |
 
@@ -204,3 +204,27 @@ neighbourhood.
   can show filter choices with numbers. Each facet ignores its own filter, so
   a person sees the other choices without removing the one they picked. The
   counts are the source's claim; the client checks the offerings themselves.
+
+## EEP terms
+
+- **Earnest effort promise (EEP):** a signed record from one participant promising an earnest effort to accept its face value (in minor units of one currency) against the issuer's active offerings before its expiry. Not to confuse with a payment, a crypto token, or an investment.
+- **Issuer:** the participant whose `obligation` service signs and issues EEP versions and answers demands, claims, and splits. Not to confuse with a central bank or a custodian.
+- **Holder:** the participant named by the latest issuer-signed version of an EEP as holding that promise. Not to confuse with a bearer of an unsigned token.
+- **Version (and live, closing version):** one signed record in an EEP's history, numbered from 1 upward and chained to its prior record; version 1 or a live version holds open value until a closing version ends it (returned, split, or expired past life). Not to confuse with a quote revision.
+- **Redemption:** an agreement where a holder returns a live EEP (`eep-return`) against goods, services, or a change EEP offered by the issuer. Not to confuse with a refund.
+- **Claim (and claim round):** an issuer-side fence lock (`obligation.claim`) taken on `(eep_id, version)` with a monotonic round number when quoting or accepting an `eep-return`, stopping concurrent deals from spending the same EEP twice. Not to confuse with a scheduling slot reservation.
+- **Set-off:** one bilateral agreement where two parties who hold each other's live EEPs in the same currency return them together. Not to confuse with multi-party clearing.
+- **Reinstatement:** an issuer-signed new version giving value back to the holder when a redemption's delivery ended unconfirmed and the issuer made no delivery claim. Not to confuse with a brand-new `eep-issue` agreement.
+- **Change EEP:** a new smaller EEP issued in the same agreement when the redeemed EEP's face value is greater than the price of the goods or services bought. Not to confuse with a split requested outside a deal.
+- **Split:** a holder-requested issuer step that writes a closing version on one live EEP and issues 2 to 16 smaller parts adding up to the same face value in one atomic step. Not to confuse with an unacknowledged partial copy.
+- **Demand:** a signed request sent by a holder over the wire to the issuer's obligation address asking to redeem an EEP against an active offering, waiting in the issuer's mailbox if offline. Not to confuse with a legal demand notice or an enquiry inside an open chat.
+- **Decline (person vs coded):** an answer refusing a demand (`eep-decline`); a person writes an optional free-text reason, while the issuer's node sends a fixed error code (`eep-expired`, `eep-closed`, `eep-claimed`, etc.) for automatic refusals. Not to confuse with an agreement `deal-decline`.
+- **Redemption notice:** the fixed 7-day window (`answer_by_secs`) from a demand's signing time during which the issuer should quote or decline it. Not to confuse with a quote expiry.
+- **Obligation address:** the service DID (`did:key`) of a participant's deployed `obligation` service, published so holders can reach it over the wire without a conversation. Not to confuse with a person's master DID or shop address.
+- **Deposit proof:** a bundle containing the mailbox's signed `stored` receipt, the message seed, the plaintext, and the receiver's signed service record so a third party can verify what was deposited and when. Not to confuse with a receiver's `delivered` receipt.
+- **Known restore and catch-up:** a backup timestamp recorded at `obligation.import` (`restore:`), letting a restored issuer accept a holder's genuine post-backup version while refusing pre-backup or forked records. Not to confuse with a snapshot replay on `transaction`.
+- **Fork:** two different issuer-signed records carrying the same `(eep_id, version)`; the node records both and warns without dropping either claim. Not to confuse with a `quote-superseded` revision.
+- **Outstanding and stated total:** the sum of live EEP face values in each currency at a point in time, shown on the issuer's wallet as "stated by you" and included in statement exports. Not to confuse with a bank balance or settled money total.
+- **Per-issuer limit:** a private maximum face-value total a holder sets per issuer and currency in the Hub; a quote that crosses it warns before acceptance without blocking. Not to confuse with a hard credit limit on the issuer's node.
+- **Revocation effective time (`retired` and `compromised`):** the timestamp on a master anchor's `RevokedKey` entry saying when revocation begins (`retired` trusts prior self-signed times; `compromised` rejects prior signer times without a third-party countersign). Not to confuse with when the key was originally issued.
+- **Countersign:** a third-party time attestation (such as another party's `eep-acknowledgement` or a mailbox's signed `stored` receipt inside a deposit proof) dated before a key's `compromised` effective time so earlier records still count. Not to confuse with both parties signing a quote receipt half.
