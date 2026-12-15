@@ -64,7 +64,7 @@ All stories show the **normal, working path**. Failure cases are left out on pur
    - F11 Row and column level security
    - F12 Messaging (publish / subscribe)
    - F13 Operations: health, metrics, smoke tests, benchmarks
-4. [Roym](#4-roym) — R0 to R7
+4. [Roym](#4-roym) — R0 to R8
 5. [Reset and teardown](#5-reset-and-teardown)
 6. [If something breaks](#6-if-something-breaks)
 
@@ -1486,6 +1486,23 @@ including us."
 
 **Rehearse:** `--master` takes a path. Restore (`restore-identity`, `restore-data`) is
 best shown from a clean directory; see `crates/substrate/tests/roym_restore_e2e.rs`.
+
+### R8 Earnest effort promises *(Rehearse)*
+
+**Message:** A participant can issue an earnest effort promise as part of a deal, redeem it back in conversation or from the issuer's offering page while tracking holding limits, stated totals, and financial statements.
+
+Steps covered automatically by `crates/substrate/tests/e2e/demo/80-roym-eeps.spec.ts` and `crates/substrate/tests/e2e/demo/81-roym-eep-demand.spec.ts`:
+
+1. **Publish active offerings:** Alice publishes an active offering so her node allows issuing promises. Bob publishes an offering that accepts EEPs (`acceptsEep`).
+   **Expect:** Both listings publish cleanly (`roym-listing-card`).
+2. **Issue a promise inside a quote and accept:** Alice opens Bob's listing, clicks **Ask**, and sends an enquiry. Bob opens **Quote**, fills scope, value, currency (`INR`), selects `eep` (`₹200`, 12 months) plus remaining money (`₹100`), and sends the quote. Alice accepts.
+   **Expect:** Both conversations show the `.card-eep` card with `"I will make an earnest effort to accept this promise"` and `₹200`. Alice's **Wallet** shows the issued promise under `.wallet-issued`, and Bob's **Wallet** shows it under `.wallet-held`.
+3. **Holding limit warning, stated total, and statement export (story 81):** On a second quote issuing `₹300` from Alice, Bob clicks `.quote-limit-set-button` on the quote card, sets a `₹200` per-issuer limit, and saves before Alice accepts.
+   **Expect:** Bob's quote card warns `.quote-limit-over` (`₹200`). After Alice accepts, Alice's **Wallet** shows `₹300` under `.wallet-stated-total-line`, and Bob's **Statement** shows `₹300` in `.statement-eep-end`.
+4. **Redeem from the issuer's offering page (`demand`):** Bob opens Alice's offering page, clicks **Redeem with this issuer's promise** (`.shop-demand-open`), and submits the demand form. Alice opens **Wallet** -> **Requests to answer**, clicks `.wallet-demand-answer`, keeps the prefilled `eep-return` row, and sends the quote.
+   **Expect:** Bob's **Wallet** shows the sent request under `.wallet-demand-sent`. After Alice answers, Bob's conversation shows the quote marked `"Answers your request"` with the `.quote-price-check` line.
+5. **Redeem inside a conversation and close (story 80):** Bob sends an enquiry on Alice's offering, Alice quotes with an `eep-return` row, Alice closes from her agreement panel (giver), and Bob closes from his (receiver).
+   **Expect:** Both conversations show the closing `.card-eep` (`Returned`), and both wallets show the promise `Closed` (`Returned in a deal` on Alice's side).
 
 ---
 
