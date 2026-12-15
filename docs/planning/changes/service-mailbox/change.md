@@ -417,6 +417,8 @@ See the alternatives in the ADR. Also rejected here: cumulative sequence windows
 
 - The mailbox signs every `stored` receipt with its node key, and a sender may now seal from a seed (still a fresh random value for every message). The design and the reasons are in the obligations change document ([roym-obligations](../roym-obligations/change.md), "The signed `stored` receipt"). This document stays `done`.
 - A guest can queue a tracked call (`enqueue-tracked`): the router then seals from a seed, keeps a proof for each deposit, can deposit at once without a direct attempt, and keeps retrying a receiver with no mailbox until a given time. A delivered message tells the service the mailbox and the stored time (`invocation.delivery`). The design and the reasons are in the obligations change document ([roym-obligations](../roym-obligations/change.md), "The send path"). This document stays `done`.
+- `D-C6-5` changed: the manifest compiler and the supervisor's plan check accept `mailbox_methods` on a service with no mailbox. The list has no effect there, because the methods reach the substrate only inside mailbox credentials. `roymctl app deploy` prints one warning for each public service that lists methods and is deployed with no mailbox; `roymctl svc deploy --mailbox-method` without `--mailbox` and an explicit `auto` that finds no mailbox still refuse. The design and the reason are in the [obligations change doc](../roym-obligations/change.md), "An issuer or holder with no mailbox". This document stays `done`.
+- A receiving service may answer `-32089` (retry later) when it made no lasting change: the router's call fence then keeps no record, the sender's outbox retries, and the mailbox puller leaves the message unacknowledged so the next pull runs it. See [roym-obligations](../roym-obligations/change.md) ("A wire refusal that a retry can fix answers `-32089`"). This document stays `done`.
 
 ## Close-out
 
@@ -429,7 +431,3 @@ Living docs to update:
 - [TERMINOLOGY.md](../../../TERMINOLOGY.md): add "mailbox", "queue lifetime", "sealed message".
 
 ADR-0013 and ADR-0026 are already written. The deferred items are added to [deferred-backlog.md](../../deferred-backlog.md) with this change.
-
-Added by M08E, slice E3a:
-
-- `D-C6-5` changed: the manifest compiler and the supervisor's plan check accept `mailbox_methods` on a service with no mailbox. The list has no effect there, because the methods reach the substrate only inside mailbox credentials. `roymctl app deploy` prints one warning for each public service that lists methods and is deployed with no mailbox; `roymctl svc deploy --mailbox-method` without `--mailbox` and an explicit `auto` that finds no mailbox still refuse. The design and the reason are in the [obligations change doc](../roym-obligations/change.md), "An issuer or holder with no mailbox".
