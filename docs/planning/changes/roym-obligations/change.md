@@ -1,5 +1,5 @@
 ---
-status: draft
+status: done
 living-docs-touched:
   - docs/system-architecture.md
   - docs/system-requirements-spec.md
@@ -8,15 +8,11 @@ living-docs-touched:
   - docs/roym-integrated-experience-spec.md
   - docs/planning/traceability-matrix.md
   - docs/planning/deferred-backlog.md
+  - docs/TERMINOLOGY.md
   - AGENTS.md
 demo:
   - crates/substrate/tests/e2e/demo/80-roym-eeps.spec.ts
   - crates/substrate/tests/e2e/demo/81-roym-eep-demand.spec.ts
-  - none: part 2 adds the split and holdings buttons to the wallet; a split needs a drive pass and a delivery round, so the Hub unit tests cover them and no demo story does.
-  - none: no screen changes; the only visible change is a new option on `roymctl identity revoke-key`, which the developer guide documents.
-  - none: no screen, command or working path a viewer can see changes (the mailbox signs a receipt that no screen shows).
-  - none: no screen, command or working path a viewer can see changes (new host functions that no Roym service calls yet).
-  - none: E3a adds the obligation service and its methods but no screen; demo story 80 comes with E3b.
 ---
 # Roym obligations
 
