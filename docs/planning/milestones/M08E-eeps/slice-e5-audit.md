@@ -4,6 +4,8 @@ Reader: developer.
 
 This audit records passes 1 to 3 over the criteria owned or closed by M08E.
 
+**Counts:** 94 rows — 85 met, 8 met in part (`OB-37`, `OB-45`, `OB-49`, `OB-68`, `VX-15`, `VX-16`, `VX-17`, `VX-24`), 1 later (`AG-26`).
+
 ## Pass 1 and Pass 2 Summary
 
 - **Artifacts built (`build:roym` commands, commit `0d3f6a81`):** Hub UI bundle (`vite` + 28 `visible-text` tests), `bundle.tar.gz`, and all 8 `wasm32-wasip2` components built cleanly.
@@ -36,7 +38,7 @@ Under owner decision Q3 (a) (at most ~40 lines, existing test file, no productio
 | OB-8 | met | `crates/roym_core/src/eep/tests.rs` (`the_derived_id_is_stable_and_differs_per_origin`) and `crates/roym_obligation/src/app/issue/tests.rs` (`issuing_twice_signs_once_and_returns_the_stored_version`). |
 | OB-9 | met | `crates/roym_obligation/src/app/issue/tests.rs` (`a_fence_loser_returns_the_stored_version_and_keeps_one_row`). |
 | OB-10 | met | `crates/roym_core/src/eep/tests.rs` (`a_version_signed_inside_an_expired_certificate_still_verifies`). |
-| OB-11 | met in part | Service tests in `views/tests.rs`, `claim/tests.rs`, `resolve/tests.rs`, and `demand/tests/issuer.rs` cover clock, claim/split/demand refusal, and resolve; Hub `wallet.test.ts` tests `code: "eep-expired"` on a decline, not `state: "expired"` on an EEP row (fixed in S2). |
+| OB-11 | met (gap fixed in S2 by `shows an expired EEP row with the Expired state word` in `wallet.test.ts`) | Service tests in `views/tests.rs`, `claim/tests.rs`, `resolve/tests.rs`, and `demand/tests/issuer.rs` cover clock, claim/split/demand refusal, and resolve; Hub `wallet.test.ts` covers the expired EEP row. |
 | OB-12 | met | `crates/roym_obligation/src/app/issue/tests.rs` (`can_issue_refuses_no_offering_then_another_currency_then_allows`) and `roym_transaction/src/app/tests/eep/filing.rs` check one-node active-offering gate. |
 | OB-13 | met | `crates/roym_obligation/src/app/issue/tests.rs` (`can_issue_refuses_no_offering_then_another_currency_then_allows`, `an_offering_with_no_price_offers_no_currency`) and `crates/roym_catalog/src/app/intent_ops/tests.rs`. |
 | OB-14 | met | `issue/tests.rs`, `receive/tests.rs`, `roym_transaction/src/app/tests/eep.rs`, and `roym_eep_issue_e2e.rs` (`the_writer_issuer_issues_to_the_counterparty`, 27.2 s) verify issue, card filing, mismatch refusal, and restore. |
@@ -62,7 +64,7 @@ Under owner decision Q3 (a) (at most ~40 lines, existing test file, no productio
 | OB-34 | met | `eep/log/tests.rs`, `eeplog/tests.rs`, `resolve/tests.rs` (`a_superseded_return_logs_one_conflict`), and `backup/tests.rs`. |
 | OB-35 | met | `statement_part/tests.rs`, `roym_transaction/src/app/tests/statement.rs`, `dual_build_parity/eep_log.rs`, `statement.test.ts`, and `roym_eep_issue_e2e.rs` (82.7 s). |
 | OB-36 | met | `crates/roym_core/src/card.rs` (`the_ui_card_registry_matches_this_crate`) and `templates.test.ts` (`renderEep`). |
-| OB-37 | met | `crates/roym_core/src/deal/tests/eep.rs` covers integer bounds, currency match, declared-value match, life bounds, and forbidden fields. |
+| OB-37 | met in part | `crates/roym_core/src/deal/tests/eep.rs` covers integer bounds, declared-value match, life bounds, and forbidden fields; a commitment's `eep` field carries no currency, so the currency clause is checked on the signed version against the commitment (`eep.rs`, `CurrencyMismatch`), tested in `crates/roym_core/src/eep/tests.rs` (`check_issued_version_refuses_each_wrong_fact`) and by the OB-14 tests. |
 | OB-38 | met | `templates.test.ts` (`"a quote with an eep-issue commitment"`) checks the "not checked" warning when the receiving node has no checked offering. |
 | OB-39 | met | `claim/tests.rs` (`claim_confirm_confirms_or_takes_new_round_after_free`), `eep/claim.rs`, and `commitment_failure_writer.rs`. |
 | OB-40 | met | `roym_transaction/src/app/eep_return/tests/resolve.rs` (`a_counterparty_issuer_resolves_at_its_own_tick`). |
@@ -123,7 +125,7 @@ Under owner decision Q3 (a) (at most ~40 lines, existing test file, no productio
 
 | Row | Result | Evidence |
 | --- | --- | --- |
-| AG-2 (EEP kinds) | met in part | `crates/roym_core/src/deal/tests.rs` covers only M08C kinds and `deal/tests/eep.rs` tests only `QuoteAuthor` (fixed in S2 with `either_party_can_give_each_eep_kind`). Two-node `roym_eep_issue_e2e.rs` already covers both givers issuing. |
+| AG-2 (EEP kinds) | met (gap fixed in S2 by `either_party_can_give_each_eep_kind` in `deal/tests/eep.rs`) | `either_party_can_give_each_eep_kind` covers both `QuoteAuthor` and `Counterparty` for `eep-issue` and `eep-return`, and `deal/tests.rs` covers the M08C kinds. Two-node `roym_eep_issue_e2e.rs` covers both givers issuing. |
 | AG-4 (EEP kinds) | met | `crates/roym_core/src/deal/tests/eep.rs` and `roym_eep_issue_e2e.rs` (`the_writer_issuer_issues_to_the_counterparty`, 27.2 s; `the_counterparty_issuer_issues_to_the_writer`, 82.9 s); `eep-transfer` remains for M08H. Test cell updated in S4. |
 | AG-6 (EEP kinds) | met | `crates/roym_core/src/deal/transition/tests.rs` (`eep_issue_table_covers_every_state_and_event`, `eep_return_table_covers_every_state_and_event`, `the_old_tables_refuse_an_eep_version`, `progress_applies_an_eep_version_and_closes_when_every_commitment_is_final`). Test cell updated in S4. |
 | AG-24 | met | `issue/tests.rs`, `roym_transaction/src/app/tests/eep/filing.rs`, and `templates.test.ts`. Note Test cell wording uses `published` where `intent_ops` / `catalog` stores `active` (fixed in S4). |

@@ -267,9 +267,9 @@ The obligations doc's Close-out names more rows for E5 to add: pruning expired E
 
 ## 9. Close-out (2026-12-15)
 
-All slices (`E0` to `E5`) are implemented; `E5` closes out in [PR #435](https://github.com/syneroym/syneroym/pull/435) ([status.md](status.md)). The [E5 audit](slice-e5-audit.md) checked every criterion M08E owns or closes against the code and the tests named.
+All slices (`E0` to `E5`) are implemented; `E5` closes out in [PR #435](https://github.com/syneroym/syneroym/pull/435) ([status.md](status.md)). The [E5 audit](slice-e5-audit.md) checked every criterion M08E owns or closes against the code and the tests named. Audit counts: 94 rows — 85 met, 8 met in part (`OB-37`, `OB-45`, `OB-49`, `OB-68`, `VX-15`, `VX-16`, `VX-17`, `VX-24`), 1 later (`AG-26`).
 
-- [roym-obligations](../../changes/roym-obligations/change.md) (`OB-1` to `OB-71`): set to `status: done`. Stale slice text and wrong test names (`OB-43`, `OB-60`) were fixed, `evidence.verify` was added to the Methods table, and `OB-45`, `OB-49`, and `OB-68` are recorded under "Found at the M08E close-out".
+- [roym-obligations](../../changes/roym-obligations/change.md) (`OB-1` to `OB-71`): set to `status: done`. Stale slice text and wrong test names (`OB-43`, `OB-60`) were fixed, `evidence.verify` was added to the Methods table, and `OB-37`, `OB-45`, `OB-49`, and `OB-68` are recorded under "Found at the M08E close-out".
 - [roym-value-exchange](../../changes/roym-value-exchange/change.md): stays `draft` (M08F to M08H are open); `VX-22` test cell updated, M08E task ticked, and an M08E block added under Deviations recording `VX-13` to `VX-24`, `VX-45`, `VX-46`, `VX-49`, `VX-50`, and `VX-16` (warning-only, not a block).
 - [roym-agreements](../../changes/roym-agreements/change.md): stays `done`; EEP test names added to `AG-2`, `AG-4`, and `AG-6`, `AG-24`/`AG-25` updated to `active` offerings, `Answers`, card count (eleven with `eep`), and the sixteen EEP reason codes recorded with an M08E Deviations block; `AG-26` stays `M08H`.
 - [service-mailbox](../../changes/service-mailbox/change.md): stays `done`; E3a's `D-C6-5` note moved under "Changed after this change was done" alongside `-32089` retry-later.
