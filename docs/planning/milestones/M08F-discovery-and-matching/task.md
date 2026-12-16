@@ -6,15 +6,17 @@
 
 ## Goal
 
-The directory splits into a membership authority and an exchange. Participants publish wants and receive bids. Exchanges match wants and offerings in both directions as they change, keep standing wants until their close time, notify the parties through the mailbox, and forward searches and wants to friend exchanges (searches: one hop by default, at most two).
+The directory splits into a membership authority and an exchange. Participants publish wants and receive bids. Exchanges match wants and offerings in both directions as they change, keep standing wants until their close time, notify the parties through the mailbox, and forward searches and wants to friend exchanges (searches: one hop at most in M08F; the hop count and time budget allow a later raise).
 
-**Demo:** New story for the directory. A viewer sees a participant publish to an exchange and another participant find the listing by search.
+**Demo:** Two new stories. Story 90 (`90-roym-exchange.spec.ts`): a viewer sees a participant publish to an exchange and another participant find the listing by search. Story 91 (`91-roym-want-bid.spec.ts`): a want, two bids, a revised bid and an acceptance.
 
 ## Change docs
 
-- [roym-value-exchange](../../changes/roym-value-exchange/change.md): Want-Bid, membership and exchange, federation (`VX-3` to `VX-5`, `VX-30` to `VX-36`).
+- [roym-value-exchange](../../changes/roym-value-exchange/change.md): Want-Bid, membership and exchange, federation (`VX-3` to `VX-6`, `VX-30` to `VX-36`, `VX-52`, `VX-56`).
 - [roym-intent-matching](../../changes/roym-intent-matching/change.md) (`IM-3` to `IM-21`).
 - [roym-exchange-membership](../../changes/roym-exchange-membership/change.md) (`EM-1` to `EM-42`): services, methods, storage and limits. Its Tasks section maps the work onto the slices below.
+- [roym-intents](../../changes/roym-intents/change.md) (done): M08F removes refusals 1 to 3 of `IN-6` and adds `inbox_address` to the intent record. Record these at close-out.
+- [roym-agreements](../../changes/roym-agreements/change.md): M08F fills `answers.kind = "want"` and `home_exchange`, and adds `found_at` to the enquiry. Record these at close-out.
 
 ## Slices (first cut)
 
