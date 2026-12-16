@@ -401,7 +401,12 @@ async fn the_directory_answers_with_the_thumbnail_while_the_owner_is_stopped() {
     shop.stop(None).await;
 
     buyer.rpc_ok("directory.add-source", json!({ "did": dir_node.dids["directory"] })).await;
-    buyer.rpc_ok("trust.add", json!({ "address": dir_node.dids["directory"] })).await;
+    buyer
+        .rpc_ok(
+            "trust.add",
+            json!({ "address": dir_node.dids["directory"], "issuer_did": dir_node.owner_did() }),
+        )
+        .await;
     let reply = buyer
         .rpc_ok(
             "directory.browse-source",
@@ -477,7 +482,12 @@ async fn a_full_browse_source_page_from_many_issuers_fits_the_time_and_the_hub_r
     }
 
     node_b.rpc_ok("directory.add-source", json!({ "did": node_a.dids["directory"] })).await;
-    node_b.rpc_ok("trust.add", json!({ "address": node_a.dids["directory"] })).await;
+    node_b
+        .rpc_ok(
+            "trust.add",
+            json!({ "address": node_a.dids["directory"], "issuer_did": node_a.owner_did() }),
+        )
+        .await;
 
     let started = Instant::now();
     let (resp, _sent, answered) = node_b

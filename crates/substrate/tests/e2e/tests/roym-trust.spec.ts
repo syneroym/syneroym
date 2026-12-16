@@ -112,9 +112,12 @@ test.describe('Roym Hub: cross-installation trust', () => {
     await page.getByRole('button', { name: 'Add directory' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
     const tick = page.locator('.trust-offer-tick');
-    await expect(tick).toBeVisible({ timeout: 15_000 });
-    await tick.check();
-    await expect(page.locator('.trust-offer-status')).toContainText('Trusted', { timeout: 15_000 });
+    const already = page.locator('.trust-offer-already');
+    await expect(tick.or(already)).toBeVisible({ timeout: 15_000 });
+    if ((await tick.count()) > 0) {
+      await tick.check();
+      await expect(page.locator('.trust-offer-status')).toContainText('Trusted', { timeout: 15_000 });
+    }
     await pickCategory(page.locator('.search-categories'), 'bicycle-repair');
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     await expect(page.locator('.search-progress')).toContainText('searched', { timeout: 30_000 });
@@ -213,5 +216,24 @@ test.describe('Roym Hub: cross-installation trust', () => {
     lines.push(await row.innerText());
 
     for (const line of lines) expect(line.toLowerCase(), line).not.toMatch(/\bverified\b/);
+  });
+
+  test('removing a trusted authority makes the result unknown-authority', async ({ page }) => {
+    const did = await signIn(page);
+    await openSynOrg(page);
+    await issueCredential(page, did);
+    expect(await publish(page)).toBe('Published.');
+    await searchOwnDirectory(page);
+    const hit = page.locator('.search-hit', { hasText: LISTING_TITLE });
+    await expect(hit).toHaveCount(1, { timeout: 20_000 });
+    await expect(hit.locator('.evidence-membership')).toContainText('Member of');
+
+    await page.locator('.trust-authority-row .remove-trust').first().click();
+    await expect(page.locator('.trust-authority-row')).toHaveCount(0, { timeout: 15_000 });
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(page.locator('.search-progress')).toContainText('searched', { timeout: 30_000 });
+    const after = page.locator('.search-hit', { hasText: LISTING_TITLE });
+    await expect(after).toHaveCount(1, { timeout: 20_000 });
+    await expect(after.locator('.evidence-membership')).toContainText('unknown authority');
   });
 });

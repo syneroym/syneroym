@@ -1372,3 +1372,4 @@ directory-trust-offer-did = प्राधिकरण DID: { $issuer }
 directory-trust-confirm = इस प्राधिकरण पर भरोसा करें
 directory-trust-added = { $name } पर भरोसा किया गया।
 directory-trust-add-failed = भरोसा नहीं किया जा सका: { $detail }
+directory-trust-already = इस प्राधिकरण पर पहले से भरोसा है: { $name }।

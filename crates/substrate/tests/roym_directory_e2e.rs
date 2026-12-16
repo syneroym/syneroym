@@ -129,6 +129,7 @@ async fn roym_directory_search_half_across_three_substrates() {
     let z_dir_did = node_z.dids["directory"].clone();
     let y_conv_did = node_y.dids["conversation"].clone();
     let owner_y_did = substrate::derive_did_key(&owner_y.public_key());
+    let owner_z_did = substrate::derive_did_key(&owner_z.public_key());
 
     // --- Step 2: Z creates the SynOrg; X reads it back over a real
     //     transport with directory.probe-info. ---------------------------
@@ -223,7 +224,7 @@ async fn roym_directory_search_half_across_three_substrates() {
     // --- Step 7: X adds Z as a source and runs the client loop. --------
     let x_add = node_x.rpc_ok("directory.add-source", json!({ "did": z_dir_did })).await;
     assert!(x_add["source"]["last_error"].is_null(), "X's probe of Z succeeded: {x_add}");
-    node_x.rpc_ok("trust.add", json!({ "address": z_dir_did })).await;
+    node_x.rpc_ok("trust.add", json!({ "address": z_dir_did, "issuer_did": owner_z_did })).await;
 
     let (run_id, merged) = run_client_loop(&node_x, json!({ "category": "cycling" })).await;
     let merged_hits = hits(&merged);

@@ -83,7 +83,14 @@ fn parse_trust_commands() {
     let mut full = vec!["roymctl", "list"];
     let cmd = Wrapper::<TrustCommands>::try_parse_from(full.drain(..)).unwrap();
     assert!(matches!(cmd.command, TrustCommands::List { .. }));
-    let cmd = Wrapper::<TrustCommands>::try_parse_from(["roymctl", "add", "did:key:zA"]).unwrap();
+    let cmd = Wrapper::<TrustCommands>::try_parse_from([
+        "roymctl",
+        "add",
+        "did:key:zA",
+        "--issuer",
+        "did:key:zI",
+    ])
+    .unwrap();
     assert!(matches!(cmd.command, TrustCommands::Add { .. }));
     let cmd =
         Wrapper::<TrustCommands>::try_parse_from(["roymctl", "remove", "--issuer", "did:key:zI"])

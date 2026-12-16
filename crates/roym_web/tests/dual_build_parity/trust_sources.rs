@@ -151,18 +151,43 @@ async fn scenario_187_a_source_has_no_pinned_issuer_and_trust_is_keyed_by_issuer
     assert_eq!(stripped(&aw2), stripped(&an2));
     assert!(aw2["result"]["source"].get("issuer_did").is_none(), "{aw2}");
 
-    // Trust is keyed by the authority's issuer DID; adding it again
-    // replaces its address instead of making a second row.
-    let (tw, tn) = both_rpc(&h, "trust.add", json!({ "address": second })).await;
+    // Trust is bound to the DID the person confirmed: an answer naming
+    // another issuer is refused, and the same issuer cannot move to a second
+    // address without removing its old row first.
+    let (mw, mn) =
+        both_rpc(&h, "trust.add", json!({ "address": second, "issuer_did": owner_did() })).await;
+    assert_eq!(stripped(&mw), stripped(&mn));
+    assert!(is_err(&mw, -32602), "{mw}");
+    assert_eq!(mw["error"]["data"]["code"], "issuer-mismatch", "{mw}");
+
+    let (tw, tn) =
+        both_rpc(&h, "trust.add", json!({ "address": second, "issuer_did": dir2_owner_did() }))
+            .await;
     assert_eq!(stripped(&tw), stripped(&tn));
     assert_eq!(tw["result"]["authority"]["issuer_did"], json!(dir2_owner_did()), "{tw}");
     assert_eq!(tw["result"]["authority"]["address"], json!(second), "{tw}");
-    let (tw2, tn2) = both_rpc(&h, "trust.add", json!({ "address": second })).await;
+
+    let (aw, an) = both_rpc(
+        &h,
+        "trust.add",
+        json!({ "address": "did:key:hForeignWire2Anon", "issuer_did": dir2_owner_did() }),
+    )
+    .await;
+    assert_eq!(stripped(&aw), stripped(&an));
+    assert!(is_err(&aw, -32602), "{aw}");
+    assert_eq!(aw["error"]["data"]["code"], "issuer-already-trusted", "{aw}");
+
+    let (tw2, tn2) =
+        both_rpc(&h, "trust.add", json!({ "address": second, "issuer_did": dir2_owner_did() }))
+            .await;
     assert_eq!(stripped(&tw2), stripped(&tn2));
+    assert_eq!(tw2["result"]["authority"]["issuer_did"], json!(dir2_owner_did()), "{tw2}");
+
     let (lw, ln) = both_rpc(&h, "trust.list", json!({})).await;
     assert_eq!(stripped(&lw), stripped(&ln));
     assert_eq!(lw["result"]["authorities"].as_array().unwrap().len(), 1, "{lw}");
     assert_eq!(lw["result"]["authorities"][0]["issuer_did"], json!(dir2_owner_did()));
+    assert_eq!(lw["result"]["authorities"][0]["address"], json!(second));
 
     let (rw, rn) = both_rpc(&h, "trust.remove", json!({ "issuer_did": dir2_owner_did() })).await;
     assert_eq!(stripped(&rw), stripped(&rn));

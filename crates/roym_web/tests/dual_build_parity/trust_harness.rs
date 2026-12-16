@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use syneroym_identity::{Identity, substrate::derive_did_key};
 use syneroym_roym_core::{
-    intent,
+    intent::{self, IntentKind},
     membership::{self, MembershipCredentialPayload, MembershipScope},
     record,
 };
@@ -19,7 +19,7 @@ use tokio::time;
 pub(crate) use super::trust_ceiling::{ceiling_issuer_did, warm_ceiling_responses};
 use super::{
     fixtures::peer_identity,
-    helpers::owner_identity,
+    helpers::{owner_did, owner_identity},
     trust_ceiling::{
         ceiling_source_index, fifty_hits_search_response, get_ceiling_response,
         two_versions_search_response,
@@ -190,7 +190,7 @@ pub(crate) fn canned_offering_envelope() -> String {
     let issuer = offering_owner_did();
     let slug = "trust-hedges";
     let payload = json!({
-        "intent_id": intent::derive_intent_id(&issuer, intent::IntentKind::Offer, slug).unwrap(),
+        "intent_id": intent::derive_intent_id(&issuer, IntentKind::Offer, slug).unwrap(),
         "kind": "offer",
         "slug": slug,
         "title": "Hedge trimming",
@@ -222,8 +222,7 @@ pub(crate) fn canned_offering_envelope() -> String {
 /// not by this node's owner: the shop answer names its issuer.
 fn another_owner_shop_response() -> String {
     let issuer = offering_owner_did();
-    let intent_id =
-        intent::derive_intent_id(&issuer, intent::IntentKind::Offer, "trust-hedges").unwrap();
+    let intent_id = intent::derive_intent_id(&issuer, IntentKind::Offer, "trust-hedges").unwrap();
     let page = json!({
         "results": [{
             "intent_id": intent_id,
@@ -305,7 +304,7 @@ fn canned_result() -> Value {
     let envelope = canned_offering_envelope();
     let parsed = Envelope::from_json(&envelope).unwrap();
     json!({
-        "intent_id": intent::derive_intent_id(&offering_owner_did(), intent::IntentKind::Offer, "trust-hedges").unwrap(),
+        "intent_id": intent::derive_intent_id(&offering_owner_did(), IntentKind::Offer, "trust-hedges").unwrap(),
         "record_id": parsed.record_id().unwrap(),
         "envelope": envelope,
         "issued_at_secs": CANNED_ISSUED_AT_SECS,
@@ -438,10 +437,104 @@ fn browse_or_info(params: &Value, browse: impl FnOnce() -> String, info: Value) 
     Some(Value::String(json!({ "result": info }).to_string()))
 }
 
+fn stale_authority_page() -> Value {
+    let issuer = owner_did();
+    let member = issuer.clone();
+    let key = owner_identity();
+    let slug = "stale-authority-offering";
+    let lid = intent::derive_intent_id(&issuer, IntentKind::Offer, slug).unwrap();
+    let payload = json!({
+        "intent_id": lid,
+        "kind": "offer",
+        "slug": slug,
+        "title": "Stale Source Offering",
+        "summary": "Neat hedges, fortnightly.",
+        "lang": "en",
+        "categories": ["gardening"],
+        "conversation_address": "did:key:zConv",
+        "status": "active",
+    });
+    let envelope = sign_claiming(
+        &key,
+        &issuer,
+        RecordDraft {
+            version: intent::INTENT_VERSION,
+            record_type: record::RECORD_INTENT.to_string(),
+            subject: member.clone(),
+            payload,
+            expires_at_secs: None,
+            supersedes: None,
+        },
+    );
+    let record_id = Envelope::from_json(&envelope).unwrap().record_id().unwrap();
+    let cred_payload = MembershipCredentialPayload {
+        synorg_name: "Guild".to_string(),
+        member_did: member.clone(),
+        scope: MembershipScope { categories: vec!["gardening".to_string()], area: vec![] },
+    };
+    let credential = sign_claiming(
+        &key,
+        &issuer,
+        RecordDraft {
+            version: membership::MEMBERSHIP_CREDENTIAL_VERSION,
+            record_type: record::RECORD_MEMBERSHIP_CREDENTIAL.to_string(),
+            subject: member.clone(),
+            payload: serde_json::to_value(&cred_payload).unwrap(),
+            expires_at_secs: Some(CANNED_VALID_UNTIL_SECS),
+            supersedes: None,
+        },
+    );
+    let evidence = json!({
+        "credentials": [credential],
+        "revocations": [],
+        "decisions": [],
+    });
+    browse_page(
+        vec![json!({
+            "intent_id": lid,
+            "record_id": record_id,
+            "envelope": envelope,
+            "issued_at_secs": CANNED_ISSUED_AT_SECS,
+            "variant_ids": [],
+            "area_match": { "kind": "not-queried" },
+        })],
+        vec![json!({
+            "member_did": member,
+            "issuer_did": issuer,
+            "evidence": evidence,
+        })],
+        false,
+    )
+}
+
+fn stale_authority_response(target: &str, params: &Value) -> Option<Value> {
+    if target != "did:key:hStaleAuthority" {
+        return None;
+    }
+    let method = inner_method(params)?;
+    let result = match method.as_str() {
+        "directory.info" => json!({
+            "name": "Stale Guild",
+            "retention_secs": 2_592_000u64,
+            "member_count": 1u64,
+            "issuer_did": owner_did(),
+        }),
+        "directory.browse" => stale_authority_page(),
+        other => {
+            let error = json!({ "code": -32601, "message": format!("no such method: {other}") });
+            return Some(Value::String(json!({ "error": error }).to_string()));
+        }
+    };
+    Some(Value::String(json!({ "result": result }).to_string()))
+}
+
 /// What both stacks' service proxies try before any real routing: the
 /// hostile forgers first, the `hNewer` source, then the trust sources.
 pub(crate) async fn canned_source_response(target: &str, params: &Value) -> Option<Value> {
     if let Some(resp) = super::trust_hostile::hostile_target_response(target, params) {
+        return Some(resp);
+    }
+    if let Some(resp) = stale_authority_response(target, params) {
         return Some(resp);
     }
     if target == "did:key:hSlow" {

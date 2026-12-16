@@ -201,7 +201,8 @@ async fn searcher_adds_the_directory(t: &Trio) -> String {
         "unknown-authority",
         "before the trust tick, the label is unknown-authority: {untrusted}"
     );
-    let trusted = t.x.rpc_ok("trust.add", json!({ "address": z_dir })).await;
+    let trusted =
+        t.x.rpc_ok("trust.add", json!({ "address": z_dir, "issuer_did": t.z_owner_did })).await;
     let issuer = trusted["authority"]["issuer_did"].as_str().unwrap().to_string();
     assert_eq!(issuer, t.z_owner_did, "X trusts the issuer Z's info named: {trusted}");
 
@@ -270,6 +271,29 @@ async fn searcher_searches(t: &Trio, intent_id: &str, expires_at_secs: u64) -> V
     assert_eq!(membership["scope"]["categories"], json!(["cycling"]), "{hit}");
     assert_eq!(membership["expires_at_secs"], expires_at_secs, "{hit}");
     hit
+}
+
+/// Step 7b: removing Z from X's trusted authorities makes the same hit
+/// unknown-authority; adding Z back restores the valid label.
+async fn removing_the_authority_makes_the_label_unknown(t: &Trio, intent_id: &str) {
+    let removed = t.x.rpc_ok("trust.remove", json!({ "issuer_did": t.z_owner_did })).await;
+    assert_eq!(removed["removed"], true, "X removed Z's authority: {removed}");
+    let (_run, merged) = run_client_loop(&t.x, json!({ "category": "cycling" })).await;
+    let found = hits(&merged);
+    assert_eq!(found.len(), 1, "Z still serves the hit: {merged}");
+    assert_eq!(found[0]["intent_id"], intent_id);
+    assert_eq!(
+        found[0]["sources"][0]["membership"]["kind"], "unknown-authority",
+        "untrusted evidence is labelled unknown-authority: {merged}"
+    );
+
+    let trusted =
+        t.x.rpc_ok(
+            "trust.add",
+            json!({ "address": t.z.dids["directory"], "issuer_did": t.z_owner_did }),
+        )
+        .await;
+    assert_eq!(trusted["authority"]["issuer_did"], t.z_owner_did, "{trusted}");
 }
 
 /// Step 8: X hires Y from the hit's own conversation address, through to
@@ -409,6 +433,7 @@ async fn a_searcher_hires_a_member_found_through_a_synorg_on_a_third_installatio
     searcher_adds_the_directory(&t).await;
     a_stranger_resolves_only_what_is_published(&t).await;
     let hit = searcher_searches(&t, &intent_id, expires_at_secs).await;
+    removing_the_authority_makes_the_label_unknown(&t, &intent_id).await;
     let quote = hire_the_offering_owner(&t, &hit, &intent_id, &slot_id).await;
     suspension_reaches_the_searcher_only_on_check(&t).await;
     revocation_reaches_the_searcher_on_check(&t, &credential_id).await;

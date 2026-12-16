@@ -18,9 +18,11 @@ pub enum TrustCommands {
         #[arg(long)]
         host: Option<String>,
     },
-    /// Add an authority by its address.
+    /// Add an authority by its address and the issuer DID the person confirmed.
     Add {
         address: String,
+        #[arg(long)]
+        issuer: String,
         #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
         gateway_url: String,
         #[arg(long)]
@@ -48,13 +50,13 @@ pub(super) async fn handle_trust(
         TrustCommands::List { gateway_url, host } => {
             call_and_print(ctx, gateway_url, host.as_deref(), "trust.list", json!({})).await?;
         }
-        TrustCommands::Add { address, gateway_url, host } => {
+        TrustCommands::Add { address, issuer, gateway_url, host } => {
             call_and_print(
                 ctx,
                 gateway_url,
                 host.as_deref(),
                 "trust.add",
-                json!({ "address": address }),
+                json!({ "address": address, "issuer_did": issuer }),
             )
             .await?;
         }

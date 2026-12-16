@@ -1402,3 +1402,4 @@ directory-trust-offer-did = Authority DID: { $issuer }
 directory-trust-confirm = Trust this authority
 directory-trust-added = Trusted { $name }.
 directory-trust-add-failed = Could not trust: { $detail }
+directory-trust-already = This authority is already trusted: { $name }.

@@ -18,9 +18,9 @@ export async function loadTrustedAuthorities(): Promise<TrustedAuthority[]> {
 }
 
 /// The person's trusted membership authorities. A row is keyed by its
-/// issuer DID; adding the same issuer again replaces its address.
-export function renderTrustedAuthorities(host: HTMLElement): void {
-  void refiller(host, async (into) => {
+/// issuer DID; an issuer already trusted at another address is refused.
+export function renderTrustedAuthorities(host: HTMLElement): Promise<void> {
+  return refiller(host, async (into) => {
     into.appendChild(text("h3", t("directory-trust-heading")));
     let rows: TrustedAuthority[] = [];
     try {
@@ -59,25 +59,38 @@ export function renderTrustedAuthorities(host: HTMLElement): void {
       line.appendChild(remove);
       into.appendChild(line);
     }
-  });
+  })();
 }
 
 export async function refreshTrusted(host: HTMLElement): Promise<void> {
   host.replaceChildren();
-  renderTrustedAuthorities(host);
-  await Promise.resolve();
+  await renderTrustedAuthorities(host);
 }
 
 /// Offers the authority a newly added exchange reports about itself. The
 /// box starts unticked and shows the authority's full DID; the name is
-/// labelled as what the exchange reports about itself.
-export function offerAuthority(
+/// labelled as what the exchange reports about itself. An issuer already on
+/// the trusted list is not offered again.
+export async function offerAuthority(
   host: HTMLElement,
   address: string,
   info: { name: string; issuer_did: string },
   onTrusted: () => Promise<void>,
-): void {
+): Promise<void> {
   host.replaceChildren();
+  const existing = (await loadTrustedAuthorities()).find(
+    (row) => row.issuer_did === info.issuer_did,
+  );
+  if (existing) {
+    host.appendChild(
+      text(
+        "p",
+        t("directory-trust-already", { name: info.name }),
+        "trust-offer-already",
+      ),
+    );
+    return;
+  }
   const box = document.createElement("div");
   box.className = "trust-offer";
   box.appendChild(
@@ -104,7 +117,7 @@ export function offerAuthority(
     if (!tick.checked) return;
     tick.disabled = true;
     try {
-      await call("trust.add", { address });
+      await call("trust.add", { address, issuer_did: info.issuer_did });
       status.textContent = t("directory-trust-added", { name: info.name });
       await onTrusted();
     } catch (err) {

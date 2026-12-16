@@ -10,6 +10,7 @@
 use serde_json::json;
 use syneroym_roym_core::{browse::MAX_PAGE_SIZE, membership::MAX_EVIDENCE_CREDENTIALS, services};
 use syneroym_rpc::framing::MAX_FRAME_SIZE;
+use syneroym_signed_record::Envelope;
 
 use super::{fixtures::*, helpers::*, trust_fixtures::*};
 
@@ -20,8 +21,7 @@ async fn scenario_173_credential_issue_signs_under_the_owner_parity() {
 
     let (w, n) = issue_credential(&h, &peer_did()).await;
     assert_eq!(stripped(&w), stripped(&n));
-    let env_w: syneroym_signed_record::Envelope =
-        serde_json::from_str(w["result"]["envelope"].as_str().unwrap()).unwrap();
+    let env_w: Envelope = serde_json::from_str(w["result"]["envelope"].as_str().unwrap()).unwrap();
     assert_eq!(env_w.issuer, owner_did());
     assert_eq!(env_w.subject, peer_did());
     assert!(env_w.expires_at_secs.is_some());
@@ -313,7 +313,7 @@ async fn scenario_181_an_offering_scoped_suspension_hides_only_that_offering_par
     enrol_signing(&h, "catalog").await;
     let e1 = publish_offering_to_primary(&h, "hedge-trimming-181a", "First").await;
     publish_offering_to_primary(&h, "hedge-trimming-181b", "Second").await;
-    let intent_id_1 = syneroym_signed_record::Envelope::from_json(&e1).unwrap().subject;
+    let intent_id_1 = Envelope::from_json(&e1).unwrap().subject;
 
     both_rpc(
         &h,
@@ -373,6 +373,55 @@ async fn scenario_186_a_held_copy_shows_the_withdrawal_on_next_check_parity() {
 }
 
 #[tokio::test]
+async fn check_status_answer_is_not_replaced_by_a_find_through_a_stale_source_parity() {
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeignWire" })).await;
+    add_trust(&h, "did:key:hForeignWire").await;
+
+    let (cw, _) = both_rpc(&h, "credential.list", json!({ "member_did": owner_did() })).await;
+    let credential_id = cw["result"]["records"][0]["record_id"].as_str().unwrap().to_string();
+    both_rpc(
+        &h,
+        "revocation.issue",
+        json!({ "credential_record_id": credential_id, "reason": "left the guild" }),
+    )
+    .await;
+
+    let (chk_w, chk_n) = both_rpc(
+        &h,
+        "directory.check-status",
+        json!({ "issuer_did": owner_did(), "member_did": owner_did() }),
+    )
+    .await;
+    assert_eq!(stripped(&chk_w), stripped(&chk_n));
+    assert_eq!(chk_w["result"]["verdict"]["state"], "revoked", "{chk_w}");
+
+    both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hStaleAuthority" })).await;
+    let (fw, fn_res) = both_rpc(&h, "directory.find", json!({})).await;
+    assert_eq!(stripped(&fw), stripped(&fn_res));
+    let hits = fw["result"]["hits"].as_array().unwrap();
+    assert_eq!(hits.len(), 1, "the stale source serves one hit: {fw}");
+    let stale = hits
+        .iter()
+        .find(|hit| {
+            hit["sources"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["source"] == "did:key:hStaleAuthority")
+        })
+        .expect("stale source hit");
+    assert_eq!(stale["sources"][0]["membership"]["state"], "valid", "{stale}");
+
+    let (mem_w, mem_n) =
+        both_rpc(&h, "directory.memberships", json!({ "member_did": owner_did() })).await;
+    assert_eq!(stripped(&mem_w), stripped(&mem_n));
+    assert_eq!(mem_w["result"]["memberships"].as_array().unwrap().len(), 1, "{mem_w}");
+    assert_eq!(mem_w["result"]["memberships"][0]["verdict"]["state"], "revoked", "{mem_w}");
+}
+
+#[tokio::test]
 async fn scenario_188_trust_state_round_trips_through_a_signed_export_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
@@ -392,6 +441,9 @@ async fn scenario_188_trust_state_round_trips_through_a_signed_export_parity() {
     let (cw1, _) = both_rpc(&h, "credential.list", json!({})).await;
     let (rw1, _) = both_rpc(&h, "revocation.list", json!({})).await;
     let (dw1, _) = both_rpc(&h, "member.decisions", json!({})).await;
+    add_trust(&h, "did:key:hForeignWire").await;
+    let (tw1, _) = both_rpc(&h, "trust.list", json!({})).await;
+    assert!(!tw1["result"]["authorities"].as_array().unwrap().is_empty(), "{tw1}");
 
     let (xw, xn) = both_rpc(&h, "directory.export", json!({})).await;
     assert_eq!(stripped(&xw), stripped(&xn));
@@ -413,6 +465,12 @@ async fn scenario_188_trust_state_round_trips_through_a_signed_export_parity() {
     let (dw2, dn2) = both_rpc(&h2, "member.decisions", json!({})).await;
     assert_eq!(stripped(&dw2), stripped(&dn2));
     assert_eq!(dw2["result"]["records"], dw1["result"]["records"], "{dw2}");
+    let (tw2, tn2) = both_rpc(&h2, "trust.list", json!({})).await;
+    assert_eq!(stripped(&tw2), stripped(&tn2));
+    assert_eq!(
+        tw2["result"]["authorities"], tw1["result"]["authorities"],
+        "trusted authorities survive export and import: {tw2}"
+    );
 
     // The fresh installation's own search hides the suspended member --
     // standing and the index windows were both built from nothing but the

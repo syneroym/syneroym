@@ -56,13 +56,26 @@ async fn probe_authority<H: AppHost>(
 
 pub(crate) async fn add<H: AppHost>(host: &H, input: TrustAddInput) -> Reply<TrustAddOutput> {
     let address = input.address;
+    let expected_issuer = input.issuer_did;
     if address.is_empty() || address.len() > MAX_SHOP_ADDRESS_LEN || !person::is_did_key(&address) {
         return Err(Response::invalid_params("address must be a did:key within the length limit"));
+    }
+    if expected_issuer.is_empty()
+        || expected_issuer.len() > MAX_SHOP_ADDRESS_LEN
+        || !person::is_did_key(&expected_issuer)
+    {
+        return Err(Response::invalid_params(
+            "issuer_did must be a did:key within the length limit",
+        ));
     }
     if let Err(e) = ensure_coll(host, TRUSTED_AUTHORITIES, &[]).await {
         return Err(Response::internal_error(e));
     }
     let authority = probe_authority(host, &address).await?;
+    if authority.issuer_did != expected_issuer {
+        return Err(Response::invalid_params("the authority named another issuer did")
+            .with_data(json!({ "code": "issuer-mismatch" })));
+    }
     let existing =
         match get_json::<H, TrustedAuthority>(host, TRUSTED_AUTHORITIES, &authority.issuer_did)
             .await
@@ -70,7 +83,14 @@ pub(crate) async fn add<H: AppHost>(host: &H, input: TrustAddInput) -> Reply<Tru
             Ok(v) => v,
             Err(e) => return Err(Response::internal_error(e)),
         };
-    if existing.is_none() {
+    if let Some(existing) = &existing {
+        if existing.address != address {
+            return Err(Response::invalid_params(
+                "this issuer is already trusted at another address",
+            )
+            .with_data(json!({ "code": "issuer-already-trusted" })));
+        }
+    } else {
         let count = match paging::count(host, TRUSTED_AUTHORITIES, None).await {
             Ok(n) => n,
             Err(e) => return Err(Response::internal_error(e)),

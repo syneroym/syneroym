@@ -374,7 +374,12 @@ async fn standing_shapes() {
     ensure_synorg(&h).await;
 
     rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeignWire" })).await;
-    let trust_add = rpc(&h, "trust.add", json!({ "address": "did:key:hForeignWire" })).await;
+    let trust_add = rpc(
+        &h,
+        "trust.add",
+        json!({ "address": "did:key:hForeignWire", "issuer_did": owner_did() }),
+    )
+    .await;
     assert_shape("trust_add", &trust_add);
 
     let standing = rpc(&h, "directory.standing", json!({ "member_did": owner_did() })).await;
@@ -476,7 +481,12 @@ async fn browse_shapes() {
         .await;
     assert!(pw["result"]["record_id"].is_string() && pn["result"]["record_id"].is_string());
     let _ = rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeignWire2" })).await;
-    let _ = rpc(&h, "trust.add", json!({ "address": "did:key:hForeignWire2" })).await;
+    let _ = rpc(
+        &h,
+        "trust.add",
+        json!({ "address": "did:key:hForeignWire2", "issuer_did": dir2_owner_did() }),
+    )
+    .await;
     let browse_src = rpc(
         &h,
         "directory.browse-source",

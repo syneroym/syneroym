@@ -595,10 +595,17 @@ pub(crate) async fn ensure_synorg(h: &Harness) {
     }
 }
 
-/// Adds one trusted authority on both builds (its `directory.info` probe
-/// decides the issuer DID and name).
+/// Adds one trusted authority on both builds: probes its `directory.info`
+/// for the DID the person would confirm, then adds that exact DID.
 pub(crate) async fn add_trust(h: &Harness, address: &str) {
-    let (w, n) = both_rpc(h, "trust.add", json!({ "address": address })).await;
+    let (pw, pn) = both_rpc(h, "directory.probe-info", json!({ "did": address })).await;
+    assert_eq!(stripped(&pw), stripped(&pn));
+    let issuer_did = pw["result"]["issuer_did"]
+        .as_str()
+        .unwrap_or_else(|| panic!("directory.probe-info at {address}: {pw}"))
+        .to_string();
+    let (w, n) =
+        both_rpc(h, "trust.add", json!({ "address": address, "issuer_did": issuer_did })).await;
     assert_eq!(stripped(&w), stripped(&n));
     assert!(w["result"]["authority"]["issuer_did"].is_string(), "trust.add wasm at {address}: {w}");
     assert!(
