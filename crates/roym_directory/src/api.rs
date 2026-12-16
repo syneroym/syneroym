@@ -5,15 +5,18 @@ use syneroym_roym_core::{
     admit::WireRule,
     backup::{Bundle, ImportInput},
     browse::{BrowseOutput, BrowseQuery},
-    directory::{Member, SearchQuery, SynOrgSettings},
+    directory::{Member, SynOrgSettings},
     method::{
         MethodInfo, NoParams, PingOutput, PublicationLimitsInput, Reply, WireNoParams,
         catalog::IntentKeyInput,
         directory::{
             BrowseSourceInput, BrowseSourceOutput, DirectoryInfoOutput, PublishInput,
-            PublishOutput, SearchOutput, ShopBrowseInput, StandingInput, StandingOutput,
+            PublishOutput, ShopBrowseInput, StandingInput, StandingOutput,
         },
         shop::{ShopAnswer, ShopCallInput},
+        trust::{
+            TrustAddInput, TrustAddOutput, TrustListOutput, TrustRemoveInput, TrustRemoveOutput,
+        },
     },
     safety::PublicationLimits,
     services,
@@ -25,17 +28,16 @@ use syneroym_roym_core::{
 
 use crate::app::{
     self, backup, browse_ops, client_find, client_runs, client_sources, credential_ops, held,
-    moderation_ops, publication_ops, search_ops, shop_browse, shop_call, standing, synorg,
+    moderation_ops, publication_ops, search_ops, shop_browse, shop_call, standing, synorg, trust,
 };
 
-/// The wire-reachable directory methods. `directory.search`,
-/// `directory.browse`, `directory.info` and `directory.standing` admit a
+/// The wire-reachable directory methods. `directory.browse`,
+/// `directory.info` and `directory.standing` admit a
 /// stranger with no identity at all -- reading something this installation
 /// publishes on purpose (including a member's own signed evidence) costs
 /// nothing to leave open. `directory.publish` records who asked, because a
 /// publication is durable and must name a party.
 pub const WIRE_REACHABLE: &[(&str, WireRule)] = &[
-    ("directory.search", WireRule::Open),
     ("directory.browse", WireRule::Open),
     ("directory.info", WireRule::Open),
     ("directory.publish", WireRule::VerifiedOnly),
@@ -57,7 +59,6 @@ syneroym_roym_core::service_methods! {
     "directory.publish": publication_ops::publish [PublishInput => PublishOutput],
     "directory.unpublish": publication_ops::unpublish [IntentKeyInput => publication_ops::UnpublishOutput],
     "directory.publications": publication_ops::publications [NoParams => publication_ops::PublicationsOutput],
-    "directory.search": search_ops::search [SearchQuery => SearchOutput],
     "directory.browse": browse_ops::browse [BrowseQuery => BrowseOutput],
     "directory.browse-source": browse_ops::browse_source [BrowseSourceInput => BrowseSourceOutput],
     "directory.shop-browse": shop_browse::shop_browse [ShopBrowseInput => BrowseSourceOutput],
@@ -81,12 +82,15 @@ syneroym_roym_core::service_methods! {
     "directory.sources": client_sources::sources [NoParams => client_sources::SourcesOutput],
     "directory.find": client_find::find [client_find::FindInput => client_find::FindOutput],
     "directory.run-envelope": client_runs::run_envelope [client_runs::RunEnvelopeInput => Option<client_runs::RunEnvelopeOutput>],
-    "directory.check-standing": held::check_standing [held::CheckStandingInput => held::CheckStandingOutput],
+    "directory.check-status": held::check_status [held::CheckStatusInput => held::CheckStatusOutput],
     "directory.memberships": held::memberships [app::MemberFilterInput => held::MembershipsOutput],
     // Not `publication_ops::publish` -- this fetches one of this node's own
     // catalog offerings and calls `directory.publish` on a remote source;
     // `publication_ops::publish` is the inbound side that remote call lands on.
     "directory.publish-to-source": client_sources::publish_to_source [client_sources::PublishToSourceInput => PublishOutput],
+    "trust.list": trust::list [NoParams => TrustListOutput],
+    "trust.add": trust::add [TrustAddInput => TrustAddOutput],
+    "trust.remove": trust::remove [TrustRemoveInput => TrustRemoveOutput],
     "directory.signing-status": signing_status [NoParams => SigningStatusOutput],
     "directory.install-signing-certificate": install_signing_certificate [InstallCertificateInput => InstallCertificateOutput],
 }

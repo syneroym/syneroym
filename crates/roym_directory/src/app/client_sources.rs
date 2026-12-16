@@ -15,7 +15,7 @@ use syneroym_roym_core::{
         shop::{ImageReadInput, ImageReadOutput},
         storefront::StorefrontGetOutput,
     },
-    paging, person,
+    paging,
     record::Envelope,
     services,
 };
@@ -32,11 +32,6 @@ pub(crate) struct SourceRow {
     pub(crate) last_ok_secs: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) last_error: Option<SourceError>,
-    /// Trust on first use, pinned once and never changed by a
-    /// later reply. Absent until this node learns it (from an explicit
-    /// `issuer_did` parameter, or from `directory.info`'s own field).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) issuer_did: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -44,7 +39,6 @@ pub(crate) struct SourceRow {
 pub(crate) struct AddSourceInput {
     pub did: String,
     pub label: Option<String>,
-    pub issuer_did: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -93,7 +87,6 @@ struct ProbeRead {
     last_error: Option<SourceError>,
     note: Option<String>,
     name: Option<String>,
-    claimed_issuer: Option<String>,
 }
 
 fn read_probe(raw: &str, now: u64) -> ProbeRead {
@@ -121,9 +114,7 @@ fn read_probe(raw: &str, now: u64) -> ProbeRead {
         }
     } else {
         let name = res.and_then(|r| r.get("name")).and_then(Value::as_str).map(str::to_string);
-        let claimed_issuer =
-            res.and_then(|r| r.get("issuer_did")).and_then(Value::as_str).map(str::to_string);
-        ProbeRead { last_ok_secs: Some(now), last_error: None, note: None, name, claimed_issuer }
+        ProbeRead { last_ok_secs: Some(now), last_error: None, note: None, name }
     }
 }
 
@@ -148,11 +139,6 @@ pub(crate) async fn add_source<H: AppHost>(
         return Err(Response::invalid_params("did is required"));
     }
     let did = input.did;
-    let explicit_issuer = match input.issuer_did {
-        None => None,
-        Some(s) if person::is_did_key(&s) => Some(s),
-        Some(_) => return Err(Response::invalid_params("issuer_did must be a did:key")),
-    };
     if let Err(e) = ensure_coll(host, SOURCES, &[]).await {
         return Err(Response::internal_error(e));
     }
@@ -167,10 +153,6 @@ pub(crate) async fn add_source<H: AppHost>(
             "at most {MAX_SOURCES} sources may be added"
         )));
     }
-    let existing_row: Option<SourceRow> = existing
-        .iter()
-        .find(|(id, _)| id == &did)
-        .and_then(|(_, v)| serde_json::from_value(v.clone()).ok());
 
     // Probe once: `directory.info` over the wire. A transport failure is
     // stored as `last_error`; a successful probe that answers `null` is
@@ -190,22 +172,7 @@ pub(crate) async fn add_source<H: AppHost>(
     {
         label = name;
     }
-    let mut probe_note = probe.note;
-    let info_issuer = probe.claimed_issuer;
-
-    // An explicit `issuer_did` wins; failing that, re-adding an
-    // already-known source keeps its existing pin (a reply never re-pins
-    // silently); only then does a first-time probe's own claim pin it.
-    let issuer_did = explicit_issuer
-        .clone()
-        .or_else(|| existing_row.and_then(|r| r.issuer_did))
-        .or(info_issuer.clone());
-    if let (Some(explicit), Some(claimed)) = (&explicit_issuer, &info_issuer)
-        && explicit != claimed
-    {
-        probe_note =
-            Some(format!("this directory says it signs as {claimed}; you chose {explicit}"));
-    }
+    let probe_note = probe.note;
 
     let row = SourceRow {
         did: did.clone(),
@@ -213,7 +180,6 @@ pub(crate) async fn add_source<H: AppHost>(
         added_at_secs: now,
         last_ok_secs: probe.last_ok_secs,
         last_error: probe.last_error,
-        issuer_did,
     };
     if let Err(e) = put_json(host, SOURCES, &did, &row).await {
         return Err(Response::internal_error(e));

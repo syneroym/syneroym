@@ -25,6 +25,7 @@ pub mod shop_call;
 pub mod standing;
 pub mod synorg;
 mod thumbnail_ops;
+pub mod trust;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -66,6 +67,7 @@ pub const REVOCATIONS: &str = "revocations";
 pub const DECISIONS: &str = "moderation_decisions";
 pub const STANDING: &str = "standing";
 pub const HELD_MEMBERSHIPS: &str = "held_memberships";
+pub const TRUSTED_AUTHORITIES: &str = "trusted_authorities";
 /// Transient per-node bookkeeping (the retention-prune rate marker).
 /// Deliberately its own collection: it must never ride into an
 /// `export` bundle, where a stale or future `at_secs` from another node

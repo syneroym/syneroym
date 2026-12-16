@@ -57,6 +57,7 @@ pub(crate) const ROUTES: &[(&str, Service, MethodAuth)] = &[
     // The certificate verbs and the bundle methods ride the service's own
     // name, as for `catalog.` and `transaction.`.
     ("scheduling.", SCHEDULING, MethodAuth::Owner),
+    ("trust.", DIRECTORY, MethodAuth::Owner),
     ("directory.", DIRECTORY, MethodAuth::Owner),
     ("member.", DIRECTORY, MethodAuth::Owner),
     ("credential.", DIRECTORY, MethodAuth::Owner),

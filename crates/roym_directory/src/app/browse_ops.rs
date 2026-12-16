@@ -7,10 +7,13 @@
 //! page issuer's membership evidence once. `directory.browse-source` calls one
 //! remote directory and checks every returned result on this node.
 
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, HashMap},
+};
 
 use serde_json::{Value, json};
-use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::DataLayerError};
+use syneroym_app_host::{AppHost, types::data_layer::DataLayerError};
 use syneroym_roym_core::{
     area::Area,
     browse::{
@@ -23,7 +26,7 @@ use syneroym_roym_core::{
     directory::AreaMatch,
     envelope::Response,
     intent::{self, IntentKind, MAX_SHOP_ADDRESS_LEN},
-    membership::{self, CheckInput, IntentRef, MembershipEvidence},
+    membership::{IntentRef, MembershipEvidence, MembershipPair},
     method::{
         Reply,
         directory::{BrowseSourceInput, BrowseSourceOutput},
@@ -31,20 +34,19 @@ use syneroym_roym_core::{
     paging, person, services,
     taxonomy::{self, Taxonomy},
 };
+use syneroym_roym_federated_query::Labeler;
 
 use super::{
-    PUBLICATIONS, SOURCES, checked_page,
-    client_sources::SourceRow,
-    ensure_coll, ensure_search_index, issuer_did,
+    PUBLICATIONS, checked_page, ensure_coll, ensure_search_index, issuer_did,
     publication_ops::{self, PublicationRow},
     remote_call,
     search_ops::{self, BrowseIndexRow, CandidateError},
-    synorg, thumbnail_ops,
+    synorg, thumbnail_ops, trust,
 };
 
 type StandingMap = BTreeMap<String, MembershipEvidence>;
 type SourceMap = HashMap<String, (String, String, AreaMatch, usize)>;
-type PagedItem = (PagedResult, Option<(String, MembershipEvidence)>);
+type PagedItem = (PagedResult, Option<MembershipPair>);
 
 struct BrowseContext<'a> {
     query: &'a BrowseQuery,
@@ -73,6 +75,7 @@ pub(crate) async fn browse<H: AppHost>(host: &H, query: BrowseQuery) -> Reply<Br
     }
 
     let own_issuer = issuer_did(host).await;
+    let authority_issuer = own_issuer.clone().unwrap_or_default();
     let ctx = BrowseContext { query: &query, taxonomy, own_issuer: own_issuer.as_deref(), now };
     let reads = browse::reads(&query, taxonomy);
     let (matched, sources, result_standing, results_truncated) =
@@ -87,12 +90,20 @@ pub(crate) async fn browse<H: AppHost>(host: &H, query: BrowseQuery) -> Reply<Br
     };
 
     let selection = browse::page(&query, &matched);
-    let paged =
-        page_results(host, &query, &selection, &matched, &sources, &result_standing).await?;
+    let paged = page_results(
+        host,
+        &query,
+        &selection,
+        &matched,
+        &sources,
+        &result_standing,
+        &authority_issuer,
+    )
+    .await?;
     let output = BrowseOutput {
         results: Vec::new(),
         facets,
-        issuers: BTreeMap::new(),
+        memberships: Vec::new(),
         next_cursor: None,
         truncated: Truncated { results: results_truncated, facets: facets_truncated },
         skipped_currency,
@@ -238,6 +249,7 @@ async fn page_results<H: AppHost>(
     matched: &[Matched],
     sources: &SourceMap,
     standing: &StandingMap,
+    authority_issuer: &str,
 ) -> Result<Vec<PagedItem>, Response> {
     let record_ids: Vec<String> = selection
         .ids
@@ -268,10 +280,12 @@ async fn page_results<H: AppHost>(
         )
         .await;
         let evidence = standing.get(issuer).cloned().unwrap_or_default();
-        paged.push((
-            PagedResult { result, cursor: selection.cursors[index].clone() },
-            Some((issuer.clone(), evidence)),
-        ));
+        let pair = MembershipPair {
+            member_did: issuer.clone(),
+            issuer_did: authority_issuer.to_string(),
+            evidence,
+        };
+        paged.push((PagedResult { result, cursor: selection.cursors[index].clone() }, Some(pair)));
     }
     Ok(paged)
 }
@@ -333,7 +347,10 @@ pub(crate) async fn browse_source<H: AppHost>(
     let Some(taxonomy) = taxonomy::base() else {
         return Err(Response::internal_error("the base taxonomy did not load"));
     };
-    let pinned_issuer = load_pinned_issuer(host, &input.source).await;
+    let trusted = match trust::load_trusted_issuers(host).await {
+        Ok(v) => v,
+        Err(e) => return Err(Response::internal_error(e)),
+    };
     let frame = json!({ "method": "directory.browse", "params": input.query }).to_string();
     let raw = match remote_call::call_remote(host, &input.source, services::DIRECTORY, &frame, true)
         .await
@@ -348,6 +365,7 @@ pub(crate) async fn browse_source<H: AppHost>(
         }
     };
     let now = clock::now_secs();
+    let labeler: RefCell<Option<Labeler<'_>>> = RefCell::new(None);
     checked_page::checked_page(
         &raw,
         &input.query,
@@ -355,32 +373,23 @@ pub(crate) async fn browse_source<H: AppHost>(
         "source-answer-too-large",
         "the directory answered more than this method may",
         |query, taxonomy, answer, result| {
-            check_source_result(
-                query,
-                taxonomy,
-                result,
-                &answer.issuers,
-                pinned_issuer.as_deref(),
-                now,
-            )
+            let mut cell = labeler.borrow_mut();
+            if cell.is_none() {
+                *cell = Some(Labeler::new(&answer.memberships, &trusted));
+            }
+            match cell.as_mut() {
+                Some(labeler) => check_source_result(query, taxonomy, result, labeler, now),
+                None => ResultCheck::unverified(result.intent_id.clone()),
+            }
         },
     )
-}
-
-async fn load_pinned_issuer<H: AppHost>(host: &H, source: &str) -> Option<String> {
-    let row = match AppDataLayer::get(host, SOURCES.to_string(), source.to_string()).await {
-        Ok(Some(row)) => row,
-        Ok(None) | Err(DataLayerError::CollectionNotFound) | Err(_) => return None,
-    };
-    serde_json::from_slice::<SourceRow>(&row.payload).ok().and_then(|s| s.issuer_did)
 }
 
 fn check_source_result(
     query: &BrowseQuery,
     taxonomy: &Taxonomy,
     result: &BrowseResult,
-    issuers: &StandingMap,
-    pinned_issuer: Option<&str>,
+    labeler: &mut Labeler<'_>,
     now: u64,
 ) -> ResultCheck {
     let verdict = intent::verify_envelope(&result.envelope, now);
@@ -395,21 +404,15 @@ fn check_source_result(
     let mut check =
         browse::check_result(query, taxonomy, &payload, issued_at_secs, result, Some(&issuer));
     let areas = payload.location.as_ref().map(|loc| loc.service_area.clone()).unwrap_or_default();
-    let evidence = issuers.get(&issuer).cloned().unwrap_or_default();
-    let membership_verdict = membership::evaluate(
-        &evidence,
-        &CheckInput {
-            pinned_issuer,
-            member_did: &issuer,
-            offering: Some(IntentRef {
-                intent_id: &payload.intent_id,
-                categories: Some(&payload.categories),
-                areas: Some(&areas),
-            }),
-            now_secs: now,
-            evidence_as_of_secs: now,
+    let label = labeler.label(
+        &issuer,
+        IntentRef {
+            intent_id: &payload.intent_id,
+            categories: Some(&payload.categories),
+            areas: Some(&areas),
         },
+        now,
     );
-    check.membership = Some(membership_verdict);
+    check.membership = Some(label);
     check
 }

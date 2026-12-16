@@ -123,7 +123,7 @@ pub(crate) async fn persist_find_results<H: AppHost>(
             host,
             &item.source,
             &item.member_did,
-            item.pinned_issuer.as_deref(),
+            &item.issuer_did,
             &item.evidence,
             now,
         )
@@ -174,7 +174,6 @@ async fn load_source_row_or_default<H: AppHost>(host: &H, source: &str, now: u64
         added_at_secs: now,
         last_ok_secs: None,
         last_error: None,
-        issuer_did: None,
     })
 }
 
