@@ -27,6 +27,7 @@ describe("the import line of each bundle", () => {
     { imported: { intents: 4 } },
     { imported: { availability: 1, reservations: 3 } },
     { imported: true },
+    { imported: { memberships: 2 } },
     { imported: { requests: 2 } },
     { imported: { eeps: 1 } },
   ];
@@ -38,8 +39,9 @@ describe("the import line of each bundle", () => {
       "catalog.import": () => REPLIES[2],
       "scheduling.import": () => REPLIES[3],
       "transaction.import": () => REPLIES[4],
-      "directory.import": () => REPLIES[5],
-      "obligation.import": () => REPLIES[6],
+      "membership.import": () => REPLIES[5],
+      "directory.import": () => REPLIES[6],
+      "obligation.import": () => REPLIES[7],
     });
     const host = document.createElement("div");
     await renderBackup(host);
@@ -58,7 +60,8 @@ describe("the import line of each bundle", () => {
     expect(await importLine(3)).toBe("Imported: 4 record(s).");
     expect(await importLine(4)).toBe("Imported: bundle record(s).");
     expect(await importLine(5)).toBe("Imported: 2 record(s).");
-    expect(await importLine(6)).toBe("Imported: 1 record(s).");
+    expect(await importLine(6)).toBe("Imported: 2 record(s).");
+    expect(await importLine(7)).toBe("Imported: 1 record(s).");
   });
 });
 
@@ -74,6 +77,7 @@ describe("the bundle rows", () => {
       "catalog.export",
       "scheduling.export",
       "transaction.export",
+      "membership.export",
       "directory.export",
       "obligation.export",
     ]);

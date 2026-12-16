@@ -46,7 +46,7 @@ test('Roym languages story: Alice reads her Hub in Hindi, and it stays Hindi', a
   });
 
   await step(page, "Alice's screen: the Contacts screen is in Hindi too", async () => {
-    await page.getByRole('button', { name: hubMessage('hi', 'tab-contacts') }).click();
+    await page.getByRole('button', { name: hubMessage('hi', 'tab-contacts'), exact: true }).click();
     // The button of a screen, not only the tab names, is in Hindi.
     await expect(
       page.getByRole('button', { name: hubMessage('hi', 'contacts-upsert-button') }),
@@ -55,7 +55,7 @@ test('Roym languages story: Alice reads her Hub in Hindi, and it stays Hindi', a
   });
 
   await step(page, "Alice's screen: pick a category by its Hindi label in Listings", async () => {
-    await page.getByRole('button', { name: hubMessage('hi', 'tab-listings') }).click();
+    await page.getByRole('button', { name: hubMessage('hi', 'tab-listings'), exact: true }).click();
     await pickCategory(page.locator('.listing-categories-input'), 'gardening', 'hi');
     const chip = page.locator('.listing-categories-input .picker-chip[data-code="gardening"]');
     await expect(chip).toContainText(hubMessage('hi', 'taxonomy-category-gardening'));
@@ -94,7 +94,7 @@ test('Roym languages story: Alice reads her Hub in Hindi, and it stays Hindi', a
       page, title, 'gardening', aliceDirectoryDid, 'hi', undefined, undefined, undefined, aliceShopAddr,
     );
 
-    await page.getByRole('button', { name: hubMessage('hi', 'tab-directory') }).click();
+    await page.getByRole('button', { name: hubMessage('hi', 'tab-directory'), exact: true }).click();
     await page.locator('.add-source-did').fill(aliceDirectoryDid);
     await page.getByRole('button', { name: hubMessage('hi', 'directory-add-button') }).click();
     await expect(page.locator('.add-source-status')).toHaveText(directoryAddedStatus('hi'), {

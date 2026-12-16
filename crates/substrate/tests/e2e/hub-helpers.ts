@@ -93,26 +93,30 @@ export async function ensureOwnSynOrg(
   category = 'bicycle-repair',
   lang = 'en',
 ) {
+  void directoryDid;
   await page.getByRole('button', { name: hubMessage(lang, 'tab-synorg'), exact: true }).click();
-  const status = await page.locator('.synorg-status').innerText();
-  if (status.includes(hubMessage(lang, 'synorg-status-none'))) {
+  const screen = page.locator('.synorg-screen');
+  await expect(screen).toBeVisible({ timeout: 15_000 });
+  const hasAuthority = (await screen.getAttribute('data-authority')) === 'true';
+  const hasExchange = (await screen.getAttribute('data-exchange')) === 'true';
+  const hasCategory = (await page.locator(`.synorg-categories .picker-chip[data-code="${category}"]`).count()) > 0;
+  if (!hasAuthority || !hasExchange) {
     await page.locator('.synorg-name').fill('E2E Trades');
     await page.locator('.synorg-rules').fill('Be honest. Show up.');
-    await pickCategory(page.locator('.synorg-categories'), category, lang);
+    if (!hasAuthority || !hasCategory) {
+      await pickCategory(page.locator('.synorg-categories'), category, lang);
+    }
     await page.locator('.synorg-support').fill('help@example.org');
     await page.locator('.synorg-dispute').fill('Email support.');
     await page.locator('.synorg-retention-days').fill('30');
-    await page.getByRole('button', { name: hubMessage(lang, 'synorg-save-button') }).click();
-    await expect(page.locator('.synorg-save-status')).toHaveText(hubMessage(lang, 'common-saved'), { timeout: 15_000 });
+    await page.locator('.setup-both').click();
+    await expect(page.locator('.setup-both-status')).toHaveText(hubMessage(lang, 'common-saved'), { timeout: 15_000 });
     await page.getByRole('button', { name: hubMessage(lang, 'tab-synorg'), exact: true }).click();
-  } else {
-    const hasCategory = (await page.locator(`.synorg-categories .picker-chip[data-code="${category}"]`).count()) > 0;
-    if (!hasCategory) {
-      await pickCategory(page.locator('.synorg-categories'), category, lang);
-      await page.getByRole('button', { name: hubMessage(lang, 'synorg-save-button') }).click();
-      await expect(page.locator('.synorg-save-status')).toHaveText(hubMessage(lang, 'common-saved'), { timeout: 15_000 });
-      await page.getByRole('button', { name: hubMessage(lang, 'tab-synorg'), exact: true }).click();
-    }
+  } else if (!hasCategory) {
+    await pickCategory(page.locator('.synorg-categories'), category, lang);
+    await page.locator('.setup-both').click();
+    await expect(page.locator('.setup-both-status')).toHaveText(hubMessage(lang, 'common-saved'), { timeout: 15_000 });
+    await page.getByRole('button', { name: hubMessage(lang, 'tab-synorg'), exact: true }).click();
   }
   // Every test shares this one node, so publications from earlier tests
   // sit in the 24 h ledger. Keep the limit generous so a fresh publish
@@ -181,6 +185,28 @@ export async function fillAsListedSection(
   await block.locator('.as-listed-dispute').fill(asListed.dispute);
 }
 
+/// Publishes one existing listing row and retries while the wake's drive
+/// has not yet refreshed the exchange's cached membership status.
+export async function publishExistingListing(
+  page: Page,
+  title: string,
+  directoryDid: string,
+  lang = 'en',
+): Promise<void> {
+  const row = page.locator('.listing-row', { hasText: title }).first();
+  await row.locator('.publish-directory-did').fill(directoryDid);
+  const status = row.locator('.publish-status');
+  const published = hubMessage(lang, 'listing-published');
+  for (let attempt = 0; attempt < 20; attempt++) {
+    await row.locator('.publish-listing').click();
+    await expect(status).not.toHaveText('', { timeout: 15_000 });
+    const text = await status.innerText();
+    if (text.includes(published)) return;
+    await page.waitForTimeout(250);
+  }
+  await expect(status).toContainText(published, { timeout: 1_000 });
+}
+
 export async function publishListing(
   page: Page,
   title: string,
@@ -192,7 +218,7 @@ export async function publishListing(
   asListed?: AsListedListing,
   shopAddress: string = E2E_SHOP_ADDRESS,
 ): Promise<string> {
-  await page.getByRole('button', { name: hubMessage(lang, 'tab-listings') }).click();
+  await page.getByRole('button', { name: hubMessage(lang, 'tab-listings'), exact: true }).click();
   // The text language of the listing. Without it the select keeps the Hub's own language.
   if (textLang) await page.locator('.listing-text-lang').selectOption(textLang);
   await page.locator('.listing-title-input').fill(title);
@@ -212,10 +238,7 @@ export async function publishListing(
   const listingId = saved.match(/int_[a-z0-9]+/)?.[0];
   expect(listingId, 'the save result shows the listing id').toBeTruthy();
 
-  const row = page.locator('.listing-row', { hasText: title }).first();
-  await row.locator('.publish-directory-did').fill(directoryDid);
-  await row.locator('.publish-listing').click();
-  await expect(row.locator('.publish-status')).toContainText(hubMessage(lang, 'listing-published'), { timeout: 15_000 });
+  await publishExistingListing(page, title, directoryDid, lang);
   return listingId!;
 }
 

@@ -1,7 +1,6 @@
 //! Cross-installation trust: credentials, revocations, moderation
-//! decisions, and the searcher's own standing checks. Handlers only --
-//! the CLI surface (`CredentialCommands`, and the `DirectoryCommands`/
-//! `MemberCommands` variants that call into these) lives in `directory.rs`.
+//! decisions, and the searcher's own status checks. Handlers only -- the CLI
+//! surface sits in `membership.rs` and `directory.rs`.
 
 use std::path::Path;
 
@@ -33,7 +32,7 @@ pub enum CredentialCommands {
         #[arg(long)]
         host: Option<String>,
     },
-    /// List credentials this SynOrg has issued.
+    /// List credentials this authority has issued.
     List {
         #[arg(long)]
         member: Option<String>,
@@ -42,12 +41,25 @@ pub enum CredentialCommands {
         #[arg(long)]
         host: Option<String>,
     },
-    /// Revoke a credential this SynOrg issued.
-    Revoke {
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum RevocationCommands {
+    /// Revoke a credential this authority issued.
+    Issue {
         #[arg(long)]
         credential: String,
         #[arg(long)]
         reason: String,
+        #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
+        gateway_url: String,
+        #[arg(long)]
+        host: Option<String>,
+    },
+    /// List revocations this authority has issued.
+    List {
+        #[arg(long)]
+        member: Option<String>,
         #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
         gateway_url: String,
         #[arg(long)]
@@ -98,7 +110,19 @@ pub(super) async fn handle_credential(
             }
             call_and_print(ctx, gateway_url, host.as_deref(), "credential.list", params).await?;
         }
-        CredentialCommands::Revoke { credential, reason, gateway_url, host } => {
+    }
+    Ok(())
+}
+
+pub(super) async fn handle_revocation(
+    command: &RevocationCommands,
+    dir: &Path,
+    run_as: Option<&str>,
+    ucan_path: Option<&Path>,
+) -> Result<()> {
+    let ctx = RpcCtx { run_as, ucan_path, dir };
+    match command {
+        RevocationCommands::Issue { credential, reason, gateway_url, host } => {
             call_and_print(
                 ctx,
                 gateway_url,
@@ -107,6 +131,13 @@ pub(super) async fn handle_credential(
                 json!({ "credential_record_id": credential, "reason": reason }),
             )
             .await?;
+        }
+        RevocationCommands::List { member, gateway_url, host } => {
+            let mut params = json!({});
+            if let Some(m) = member {
+                params["member_did"] = json!(m);
+            }
+            call_and_print(ctx, gateway_url, host.as_deref(), "revocation.list", params).await?;
         }
     }
     Ok(())

@@ -160,7 +160,7 @@ describe("the SynOrg members panel", () => {
     expect(calls.find((c) => c.method === "member.lift")?.params).toEqual({ decision_record_id: "rec_s2" });
   });
 
-  it("suspends the whole membership, or one listing, with a rule and an optional end", async () => {
+  it("suspends the whole membership with a rule and an optional end, and sends no scope", async () => {
     const calls = stubRpc({
       "credential.list": () => ({ records: [] }),
       "revocation.list": () => ({ records: [] }),
@@ -170,6 +170,9 @@ describe("the SynOrg members panel", () => {
     const panel = await buildMembersPanel(["cycling"]);
     const set = (cls: string, v: string) => ((panel.querySelector(cls) as HTMLInputElement).value = v);
     const click = () => (panel.querySelector(".suspend-member") as HTMLButtonElement).click();
+
+    expect(panel.querySelector(".suspend-listing-id")).toBeNull();
+    expect(panel.querySelectorAll(".suspend-form input")).toHaveLength(4);
 
     click();
     expect(panel.querySelector(".suspend-status")?.textContent).toBe("A member DID and the rule are required.");
@@ -185,12 +188,11 @@ describe("the SynOrg members panel", () => {
       reason: "late",
     });
 
-    set(".suspend-listing-id", "int_x");
     set(".suspend-days", "7");
     click();
     await vi.waitFor(() => expect(calls.filter((c) => c.method === "member.suspend")).toHaveLength(2));
     const second = calls.filter((c) => c.method === "member.suspend")[1].params;
-    expect(second.scope).toEqual({ kind: "intent", intent_id: "int_x" });
+    expect(second).not.toHaveProperty("scope");
     expect(Math.round(((second.until_secs as number) - NOW) / 86400)).toBe(7);
   });
 });

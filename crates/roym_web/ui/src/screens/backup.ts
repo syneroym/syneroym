@@ -3,7 +3,7 @@ import { errText, text } from "../dom";
 import { t } from "../i18n/i18n";
 import { call } from "../rpc";
 
-/// The seven app-data bundles Roym can export today. Each service owns its
+/// The eight app-data bundles Roym can export today. Each service owns its
 /// own bundle; a single signed bundle that composes them comes later.
 const BUNDLES: Array<{ label: () => string; exportMethod: string; importMethod: string; file: string }> = [
   {

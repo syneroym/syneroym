@@ -34,6 +34,7 @@ roym_node() {
     --host "$host" --registry-url "$REGISTRY"
   demo_set "${upper}_DID" "$(did_of "$dir" owner)"
   demo_set "${upper}_DIRECTORY_DID" "$(did_of "$dir" "member-roym#directory-0")"
+  demo_set "${upper}_MEMBERSHIP_DID" "$(did_of "$dir" "member-roym#membership-0")"
 
   caption "Read $name's conversation and shop addresses"
   local answer

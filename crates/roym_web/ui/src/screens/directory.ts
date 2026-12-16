@@ -256,12 +256,17 @@ function buildAddSource(
       labelInput.value = "";
       await onAdded();
       try {
-        const info = await call<{ name: string; issuer_did?: string | null } | null>(
-          "directory.probe-info",
-          { did },
-        );
-        if (info?.issuer_did) {
-          onOffer(did, { name: info.name, issuer_did: info.issuer_did });
+        const info = await call<{
+          name: string;
+          issuer_did?: string | null;
+          policy?: { authorities?: Array<{ address: string; issuer_did: string; label: string }> };
+        } | null>("directory.probe-info", { did });
+        const authority = info?.policy?.authorities?.[0];
+        if (info?.issuer_did && authority?.address && authority.issuer_did) {
+          onOffer(authority.address, {
+            name: authority.label || info.name,
+            issuer_did: authority.issuer_did,
+          });
         }
       } catch {
         /* the authority can be added from the trusted list instead */

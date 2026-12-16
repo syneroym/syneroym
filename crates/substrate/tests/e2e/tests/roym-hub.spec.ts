@@ -354,13 +354,13 @@ test.describe('Roym Hub', () => {
     await expect(page.locator('.safety-screen')).toContainText(`Blocked: ${spammerDid}`);
   });
 
-  test('8. backup tab: shows the seven service bundles separately and says so', async ({ page }) => {
+  test('8. backup tab: shows the eight service bundles separately and says so', async ({ page }) => {
     await page.goto(HUB_URL);
     await page.waitForLoadState('networkidle');
     await loginWithDelegatedKey(page);
 
     await page.getByRole('button', { name: 'Backup' }).click();
-    await expect(page.locator('.backup-screen .bundle-row')).toHaveCount(7);
+    await expect(page.locator('.backup-screen .bundle-row')).toHaveCount(8);
     await expect(page.locator('.backup-separate-note')).toContainText(
       'Each bundle below is signed by you when it is exported',
     );
@@ -802,15 +802,18 @@ test.describe('Roym Hub', () => {
     await loginWithDelegatedKey(page);
     // A SynOrg must exist for a publication to land.
     await page.getByRole('button', { name: 'SynOrg', exact: true }).click();
-    if ((await page.locator('.synorg-status').innerText()).includes('runs no SynOrg')) {
+    const synorgScreen = page.locator('.synorg-screen');
+    const hasAuthority = (await synorgScreen.getAttribute('data-authority')) === 'true';
+    const hasExchange = (await synorgScreen.getAttribute('data-exchange')) === 'true';
+    if (!hasAuthority || !hasExchange) {
       await page.locator('.synorg-name').fill('E2E Trades');
       await pickCategory(page.locator('.synorg-categories'), 'bicycle-repair');
       await page.locator('.synorg-support').fill('help@example.org');
       await page.locator('.synorg-dispute').fill('Email support.');
       await page.locator('.synorg-retention-days').fill('30');
       await page.locator('.synorg-rules').fill('rules');
-      await page.getByRole('button', { name: 'Save settings' }).click();
-      await expect(page.locator('.synorg-save-status')).toHaveText('Saved.', { timeout: 15_000 });
+      await page.locator('.setup-both').click();
+      await expect(page.locator('.setup-both-status')).toHaveText('Saved.', { timeout: 15_000 });
       const whoami = await rpcCall(page, 'session.whoami', {});
       const issued = await rpcCall(page, 'credential.issue', {
         member_did: whoami.result?.did,
@@ -1464,7 +1467,7 @@ test.describe('Roym Hub', () => {
     expect(englishListingIds.length).toBeGreaterThan(0);
 
     await chooseHubLanguage(page, 'hi');
-    await page.getByRole('button', { name: hubMessage('hi', 'tab-directory') }).click();
+    await page.getByRole('button', { name: hubMessage('hi', 'tab-directory'), exact: true }).click();
     await pickCategory(page.locator('.search-categories'), 'bicycle-repair', 'hi');
     const hiResponsePromise = page.waitForResponse(
       (res) => res.url().includes('/rpc') && res.request().postData()?.includes('directory.find') === true,
@@ -1535,7 +1538,7 @@ test.describe('Roym Hub', () => {
     await expect(hit.locator('.record-text-note')).toHaveText('Original text, in Hindi.');
 
     await chooseHubLanguage(page, 'hi');
-    await page.getByRole('button', { name: hubMessage('hi', 'tab-directory') }).click();
+    await page.getByRole('button', { name: hubMessage('hi', 'tab-directory'), exact: true }).click();
     await pickCategory(page.locator('.search-categories'), 'bicycle-repair', 'hi');
     await page.getByRole('button', { name: hubMessage('hi', 'directory-search-button'), exact: true }).click();
 

@@ -4,7 +4,11 @@ use clap::Parser;
 use serde_json::json;
 
 use super::*;
-use crate::commands::roym::directory::{DirectoryCommands, MemberCommands};
+use crate::commands::roym::{
+    credential::RevocationCommands,
+    directory::DirectoryCommands,
+    membership::{MemberCommands, MembershipCommands},
+};
 
 /// A minimal `Parser` wrapper so a bare `Subcommand` enum can be exercised
 /// with `try_parse_from` the way clap tests any subcommand tree.
@@ -24,6 +28,18 @@ fn parse_member(args: &[&str]) -> Result<MemberCommands, clap::Error> {
     let mut full = vec!["roymctl"];
     full.extend_from_slice(args);
     Wrapper::<MemberCommands>::try_parse_from(full).map(|w| w.command)
+}
+
+fn parse_membership(args: &[&str]) -> Result<MembershipCommands, clap::Error> {
+    let mut full = vec!["roymctl"];
+    full.extend_from_slice(args);
+    Wrapper::<MembershipCommands>::try_parse_from(full).map(|w| w.command)
+}
+
+fn parse_revocation(args: &[&str]) -> Result<RevocationCommands, clap::Error> {
+    let mut full = vec!["roymctl"];
+    full.extend_from_slice(args);
+    Wrapper::<RevocationCommands>::try_parse_from(full).map(|w| w.command)
 }
 
 fn parse_credential(args: &[&str]) -> Result<CredentialCommands, clap::Error> {
@@ -61,7 +77,58 @@ fn parse_directory_serve() {
         "none",
     ])
     .unwrap();
-    assert!(matches!(cmd, DirectoryCommands::Serve { .. }));
+    assert!(matches!(cmd, DirectoryCommands::Serve { open: false, .. }));
+    let cmd = parse_directory(&[
+        "serve",
+        "--name",
+        "Guild",
+        "--rules-file",
+        "rules.txt",
+        "--support",
+        "a@b.c",
+        "--dispute",
+        "none",
+        "--open",
+    ])
+    .unwrap();
+    assert!(matches!(cmd, DirectoryCommands::Serve { open: true, .. }));
+}
+
+#[test]
+fn parse_directory_hide_and_unhide() {
+    let cmd =
+        parse_directory(&["hide", "--intent-id", "int_1", "--rule", "r1", "--reason", "test"])
+            .unwrap();
+    assert!(matches!(cmd, DirectoryCommands::Hide { .. }));
+    let cmd = parse_directory(&["unhide", "--decision", "rec_1"]).unwrap();
+    assert!(matches!(cmd, DirectoryCommands::Unhide { .. }));
+}
+
+#[test]
+fn parse_membership_serve_and_status() {
+    let cmd = parse_membership(&[
+        "serve",
+        "--name",
+        "Guild",
+        "--rules-file",
+        "rules.txt",
+        "--category",
+        "cycling",
+        "--support",
+        "a@b.c",
+        "--dispute",
+        "none",
+    ])
+    .unwrap();
+    assert!(matches!(cmd, MembershipCommands::Serve { .. }));
+    let cmd = parse_membership(&["status", "--member", "did:key:zY"]).unwrap();
+    assert!(matches!(cmd, MembershipCommands::Status { .. }));
+    let cmd = parse_membership(&["credential", "list"]).unwrap();
+    assert!(matches!(cmd, MembershipCommands::Credential { .. }));
+    let cmd = parse_membership(&["revocation", "list"]).unwrap();
+    assert!(matches!(cmd, MembershipCommands::Revocation { .. }));
+    let cmd = parse_membership(&["member", "list"]).unwrap();
+    assert!(matches!(cmd, MembershipCommands::Member { .. }));
 }
 
 #[test]
@@ -120,6 +187,20 @@ fn parse_member_add() {
 
 #[test]
 fn parse_member_suspend() {
+    assert!(
+        parse_member(&[
+            "suspend",
+            "--member",
+            "did:key:zY",
+            "--rule",
+            "r",
+            "--reason",
+            "x",
+            "--intent",
+            "int_1"
+        ])
+        .is_err()
+    );
     let cmd = parse_member(&[
         "suspend",
         "--member",
@@ -128,17 +209,14 @@ fn parse_member_suspend() {
         "no-shows",
         "--reason",
         "test",
-        "--intent",
-        "int_1",
         "--until-secs",
         "123",
     ])
     .unwrap();
     match cmd {
-        MemberCommands::Suspend { member, rule, intent, until_secs, .. } => {
+        MemberCommands::Suspend { member, rule, until_secs, .. } => {
             assert_eq!(member, "did:key:zY");
             assert_eq!(rule, "no-shows");
-            assert_eq!(intent.as_deref(), Some("int_1"));
             assert_eq!(until_secs, Some(123));
         }
         other => panic!("expected Suspend, got {other:?}"),
@@ -186,9 +264,11 @@ fn parse_credential_list() {
 }
 
 #[test]
-fn parse_credential_revoke() {
-    let cmd = parse_credential(&["revoke", "--credential", "rec_abc", "--reason", "gone"]).unwrap();
-    assert!(matches!(cmd, CredentialCommands::Revoke { .. }));
+fn parse_revocation_issue_and_list() {
+    let cmd = parse_revocation(&["issue", "--credential", "rec_abc", "--reason", "gone"]).unwrap();
+    assert!(matches!(cmd, RevocationCommands::Issue { .. }));
+    let cmd = parse_revocation(&["list"]).unwrap();
+    assert!(matches!(cmd, RevocationCommands::List { member: None, .. }));
 }
 
 fn svc(service_id: &str, interfaces: &[&str]) -> DeployedService {

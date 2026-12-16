@@ -177,8 +177,6 @@ function buildSuspendForm(reload: () => Promise<void>): HTMLElement {
   form.appendChild(text("h4", t("synorg-suspend-heading")));
   const member = input(t("synorg-member-did-placeholder"));
   member.className = "suspend-member-did";
-  const listing = input(t("synorg-suspend-listing-placeholder"));
-  listing.className = "suspend-listing-id";
   const rule = input(t("synorg-suspend-rule-placeholder"));
   rule.className = "suspend-rule";
   const reason = input(t("synorg-reason-placeholder"));
@@ -199,7 +197,6 @@ function buildSuspendForm(reload: () => Promise<void>): HTMLElement {
       rule: rule.value.trim(),
       reason: reason.value.trim(),
     };
-    if (listing.value.trim()) params.scope = { kind: "intent", intent_id: listing.value.trim() };
     if (days.value.trim()) {
       const n = Number.parseInt(days.value, 10);
       if (!Number.isInteger(n) || n < 1) {
@@ -220,7 +217,6 @@ function buildSuspendForm(reload: () => Promise<void>): HTMLElement {
   };
   form.append(
     field(t("synorg-label-member-did"), member),
-    field(t("synorg-label-one-listing"), listing),
     field(t("synorg-label-rule"), rule),
     field(t("synorg-label-reason"), reason),
     field(t("synorg-label-how-long"), days),

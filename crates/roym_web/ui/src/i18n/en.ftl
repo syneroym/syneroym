@@ -902,7 +902,6 @@ synorg-label-member-did = Member DID
 synorg-covers-label = Covers:
 synorg-label-valid-days = Valid for (days)
 synorg-suspend-heading = Suspend a member
-synorg-suspend-listing-placeholder = listing id (leave empty to suspend the whole membership)
 synorg-suspend-rule-placeholder = which of your rules
 synorg-reason-placeholder = reason
 synorg-suspend-days-placeholder = days (empty = until you lift it)
@@ -911,7 +910,6 @@ synorg-suspend-required = A member DID and the rule are required.
 synorg-suspend-days-min = Days must be a whole number of at least 1.
 synorg-suspended = Suspended.
 synorg-suspend-failed = Not suspended: { $detail }
-synorg-label-one-listing = One listing only
 synorg-label-rule = Rule
 synorg-label-reason = Reason
 synorg-label-how-long = For how long
@@ -931,6 +929,40 @@ synorg-decision-suspended-listing = suspended one listing ({ $id })
 synorg-decision-rule = rule: { $rule }
 synorg-lift-button = Lift
 synorg-lift-failed = Not lifted: { $detail }
+
+synorg-membership-heading = Membership
+synorg-exchange-heading = Exchange
+synorg-setup-both-button = Set up both
+synorg-setup-both-help = Create both the membership authority and the exchange, with the exchange accepting this authority's members.
+synorg-setup-both-missing-authority = The membership authority did not report its address.
+synorg-exchange-save-button = Save exchange settings
+synorg-policy-mode-label = Who may publish
+synorg-policy-open = Anyone
+synorg-policy-members = Members of this authority
+synorg-policy-authority-label = Authority { $name }
+synorg-policy-own-authority = This node's membership authority
+synorg-policy-authorities-heading = Authorities
+synorg-policy-authority-row = { $label } ({ $issuer }) at { $address }
+synorg-friends-heading = Friends
+synorg-friends-empty = No friends yet.
+synorg-friend-address-placeholder = friend exchange address
+synorg-friend-label-placeholder = label (optional)
+synorg-friend-add = Add friend
+synorg-friend-remove = Remove
+synorg-hidden-heading = Hidden listings
+synorg-hidden-empty = No hidden listings.
+synorg-hide-intent-label = Listing id
+synorg-hide-intent-placeholder = listing id to hide
+synorg-hide-rule-label = Listing rule
+synorg-hide-rule-placeholder = which rule it breaks
+synorg-hide-days-placeholder = days (empty = until you lift it)
+synorg-hide-button = Hide listing
+synorg-hide-required = A listing id and the rule are required.
+synorg-hide-days-min = Days must be a whole number of at least 1.
+synorg-hide-done = Hidden.
+synorg-hide-failed = Not hidden: { $detail }
+synorg-unhide-button = Unhide
+synorg-unhide-failed = Not shown again: { $detail }
 
 ## Category picker
 
