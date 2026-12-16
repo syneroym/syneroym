@@ -187,7 +187,7 @@ Checked on `main` at `5ef4d5ad`.
 13. **The manifest.** `directory` is `public` with `topology_visibility = "open"` and depends on `catalog` ([`roym.toml:110`](../../../../crates/roym_core/app/roym.toml#L110)). Only `web` depends on it ([`roym.toml:13`](../../../../crates/roym_core/app/roym.toml#L13)). `obligation` lists `mailbox_methods` and wakes every 60 s ([`roym.toml:125`](../../../../crates/roym_core/app/roym.toml#L125)). `transaction` wakes on an event ([`roym.toml:92`](../../../../crates/roym_core/app/roym.toml#L92)). A mailbox is chosen at deploy time (`roymctl app deploy --mailbox <service>=<did|auto>`, [`app.rs:175`](../../../../apps/roymctl/src/commands/app.rs#L175)).
 14. **The route table** routes the prefixes `directory.`, `member.`, `credential.` and `revocation.` to `directory` ([`router.rs:60`](../../../../crates/roym_core/src/router.rs#L60)). Since M08E, a service with methods that only siblings or the wake call is routed by exact names ([`router.rs:65`](../../../../crates/roym_core/src/router.rs#L65)).
 15. **Events.** A guest records an event with `AppEvents::record_event` ([`lib.rs:208`](../../../../crates/app_host/src/lib.rs#L208)). Only `transaction` does it today ([`cards.rs:55`](../../../../crates/roym_transaction/src/app/cards.rs#L55)). No `match` kind exists.
-16. **Wake limits.** A wake runs every 5 to 86 400 s, on at most 8 event kinds, with a call limit of at most 30 000 ms ([`wake.rs:11`](../../../../crates/app_orchestration/src/wake.rs#L11)).
+16. **Wake limits.** A wake runs every 5 to 86 400 s, on at most 8 event kinds, with a call limit of at most 30 000 ms ([`wake.rs:11`](../../../../crates/app_orchestration/src/wake.rs#L11)). The call limit does not extend the guest's own 5 s limit (fact 21; see D-EM-5).
 17. **Per-caller wire limits exist.** `obligation` counts every wire call in its caller's slot before it does any work ([`app.rs:48`](../../../../crates/roym_obligation/src/app.rs#L48)). The shop methods and `directory.browse` have none (backlog row).
 18. **First contact.** A new conversation still needs one live `prekey-bundle` call to the other node ([`deferred-backlog.md:415`](../../deferred-backlog.md)).
 19. **`call-all` blocks a WASM guest.** In the WASM build, `call_all` is one host import that returns only when every call is done ([`guest.rs:393`](../../../../crates/app_host/src/guest.rs#L393)). The guest cannot read its data layer while it waits. The native build could overlap them.
@@ -269,7 +269,7 @@ output {
 - Rows are read in the order `(updated_at_secs, member_did)`, starting after `(since_secs, after_member)`. Passing `next` back continues the same pass, so no member is skipped inside one second.
 - A page ends at 100 members, or before the member that would pass 512 KiB of JSON. One member's evidence is at most 4 credentials, their revocations and 8 decisions ([`membership.rs:24`](../../../../crates/roym_core/src/membership.rs#L24)).
 - `since_secs = 0` returns every row: this is the full read.
-- The times are the authority's own clock. A reader asks again from its last seen `updated_at_secs` minus 60 s. A small step back of the authority's clock then loses nothing, and a member read twice is harmless, because the reader's write is the same.
+- The times are the authority's own clock. A reader asks again from its last seen `updated_at_secs` minus 60 s (replaced by D-EM-6: from the first page's `answered_at_secs` minus 60 s). A small step back of the authority's clock then loses nothing, and a member read twice is harmless, because the reader's write is the same.
 - A member who changed during a pass is read again in a later pass. That is harmless.
 
 **The event.** After each status rebuild, `membership` records `membership.status` with the member DID as subject (EM-8). An exchange on the same node wakes on it.
@@ -325,9 +325,9 @@ The cache is read again in four ways:
 
 **An authority that cannot be reached** (EM-14). Each row keeps `read_at_secs`. A row not read again for 24 hours (`STATUS_STALE_SECS`) stops listing the member until a read succeeds ([question 4](#open-questions)). `exchange.info` lists each authority with `last_ok_secs`.
 
-**The authority's clock.** The reader asks again from 60 s before its last seen time, so a step back of the authority's clock of up to 60 s loses nothing. A larger step back can hide changes until the next full read, at most 24 hours later.
+**The authority's clock.** The reader asks again from 60 s before its last seen time (replaced by D-EM-6: 60 s before the first page of its last pass), so a step back of the authority's clock of up to 60 s loses nothing. A larger step back can hide changes until the next full read, at most 24 hours later.
 
-**The drive's order and time.** `exchange.drive` has a wake call limit of at most 30 s (fact 16). It starts no new work after 20 s, and it works in this order: feed reads, then withdrawals to send, then match jobs, then the notification queue, then forwarded wants, then `inbox.set-allowed`. Work that does not fit waits for the next drive.
+**The drive's order and time.** `exchange.drive` has a wake call limit of at most 30 s (fact 16). It starts no new work after 20 s (replaced by D-EM-5: 3 s, wake `timeout_ms` 5 000), and it works in this order: feed reads, then withdrawals to send, then match jobs, then the notification queue, then forwarded wants, then `inbox.set-allowed`. Work that does not fit waits for the next drive.
 
 ### Publishing to an exchange
 
@@ -559,7 +559,7 @@ All are first values to tune. They are constants in `roym_core`, except where th
 | Full read of each authority's feed | every 24 h |
 | `STATUS_STALE_SECS`: a row not read again stops listing | 86 400 s, 24 h (question 4) |
 | Feed reads in one drive | 5 rounds, one page from each due authority per round |
-| `exchange.drive` starts no new work after | 20 s |
+| `exchange.drive` starts no new work after | 20 s (replaced by D-EM-5: 3 s) |
 | Feed page | 100 members or 512 KiB |
 | Empty status rows kept | 30 days |
 | Authorities in a policy | 1 to 8 (`members`), 0 to 8 (`open`) |

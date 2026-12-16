@@ -4,7 +4,7 @@
 this plan, and the project owner, who answers the questions in section 2.1. You
 do not have the planning conversation. This plan is meant to stand alone.*
 
-**Status: plan written 2026-12-16 by Claude Opus 5.5 (Claude Code). Plan review round 1 by Claude Sonnet 5.5: 14 findings, all handled ([slice-f1a-review.md](slice-f1a-review.md)). On 2026-12-16 the owner answered Q1 to Q5 (section 2.1): Q2 to Q5 as recommended, and Q1 two PRs: parts 1 and 2 in the first, part 3 in the second.**
+**Status: plan written 2026-12-16 by Claude Opus 5.5 (Claude Code). Plan review rounds 1 and 2 by Claude Sonnet 5.5: 16 findings, all handled ([slice-f1a-review.md](slice-f1a-review.md)). On 2026-12-16 the owner answered Q1 to Q5 (section 2.1): Q2 to Q5 as recommended, and Q1 two PRs: parts 1 and 2 in the first, part 3 in the second.**
 
 **Base.** Every link was checked on `feat/m08f-f1a-split-directory` at
 `263142aa`, which is `main` after the merge of the exchange and membership
@@ -517,7 +517,7 @@ Every wire or behaviour change. Everything not listed stays the same. The
 | B5 | 1 | The client parses and merges every source first, then verifies only what enters the page: at most 50 shown and 20 refused. It no longer cuts each source to 10 before checking | the Hub's search results; their order may change when a source has more than 10 |
 | B5b | 1 | A find across sources refuses `page.cursor` (`cursor-not-supported`) and clamps `page.size` to 50. Its merged page has no facets, and the merge does not sort across sources. The Hub's find screen keeps today's text box and one category, with no sort control. Browsing one source keeps the full filter panel. A backlog row covers a sort and paging across sources | the Hub's search; `roymctl roym directory find` |
 | B6 | 1 | A source row has no `issuer_did`. `directory.add-source` refuses `issuer_did` with `-32602` (a local method) | the Hub; `roymctl roym directory add --issuer` goes |
-| B7 | 1 | New local methods `trust.list`, `trust.add { address }`, `trust.remove { issuer_did }`, routed `Owner` under `trust.`. One row per `issuer_did`; adding the same issuer again replaces its address. Part 2: `trust.add` asks the authority's own `membership.info` | the Hub; `roymctl roym trust …` |
+| B7 | 1 | New local methods `trust.list`, `trust.add { address }`, `trust.remove { issuer_did }`, routed `Owner` under `trust.`. One row per `issuer_did`; adding the same issuer again replaces its address. The input is the authority's address, and the row stores `{ issuer_did, address, name }` with the authority's own address (in part 1 that is the exchange's, since `directory` is the authority). Part 2: the Hub takes the address from the exchange's `info.policy`, and `trust.add` asks the authority's own `membership.info` | the Hub; `roymctl roym trust …` |
 | B8 | 1 | A result's membership label: the trusted issuer's verdict; else `unknown-authority`; else `no-credential`. The words `issuer-not-pinned` and `issuer-changed` go | the Hub's search and Memberships tab |
 | B9 | 1 | `directory.check-standing { source, member_did }` becomes `directory.check-status { issuer_did, member_did }`; `held_memberships` is keyed by issuer | the Hub's Memberships tab; `roymctl roym directory standing` |
 | B10 | 2 | New service `membership`. `member.*`, `credential.*`, `revocation.*` route to it. New methods `membership.settings`, `.set-settings`, `.info` (wire `Open`), `.status` (wire `Open`, was `directory.standing`), `.changes` (wire `VerifiedOnly`, admits only `Caller::Internal` in F1a), `.export`, `.import`, `.signing-status`, `.install-signing-certificate`, `.ping` | the Hub's SynOrg screen; `roymctl`; other nodes |
@@ -531,7 +531,7 @@ Every wire or behaviour change. Everything not listed stays the same. The
 | B18 | 2 | A status row with empty evidence stays for 30 days (was deleted) | `membership.changes` readers |
 | B19 | 2 | `member.suspend` refuses scope `intent` with `scope-not-supported`. New local `exchange.hide`, `.unhide`, `.decisions` (part 2 still `directory.`). A republish over an active hide answers `hidden-by-exchange` | operators; the Hub's member panel loses the listing field; `roymctl … member suspend --intent` goes |
 | B20 | 2 | `credential.issue` and the other authority methods with no authority settings answer `-32602` with `data.code = "no-authority"`. `exchange.publish` with no exchange settings answers `data.code = "no-exchange"` | operators; publishers |
-| B21 | 2 | `membership.info` answers `{ name, rules, area, categories, support_contact, dispute_path, member_count, issuer_did, signing_did, address }` or `null`. The exchange's `info` loses `member_count` and gains `policy` and `status_cache_secs` | the Hub's add-exchange probe; other nodes |
+| B21 | 2 | `membership.info` answers `{ name, rules, area, categories, support_contact, dispute_path, member_count, issuer_did, signing_did, address }` or `null`. The exchange's `info` loses `member_count` and gains `policy` (each entry of `policy.authorities` is `{ issuer_did, address }`, the authority's own routing id) and `status_cache_secs` | the Hub's add-exchange probe; other nodes |
 | B22 | 2 | Backup: `membership.export`/`.import` hold `authority_settings`, members, credentials, revocations, `authority_decisions`; the exchange's hold `exchange_settings`, publications, publication log, `hide_decisions`, sources, trusted authorities, held memberships. No section name is shared. `membership.import` records one event | backup and restore |
 | B23 | 2 | A fresh node enrols `membership` for record signing | the Hub's first-run enrolment; `roym enrol-signing` |
 | B24 | 3 | Every `directory.*` method becomes `exchange.*` (section 5, D-F1a-12). `directory.*` answers `-32601` | the Hub, `roymctl`, other nodes |
@@ -768,7 +768,7 @@ moves it with the crate).
   ([publication_ops.rs:204](../../../../crates/roym_directory/src/app/publication_ops.rs#L204),
   [:217](../../../../crates/roym_directory/src/app/publication_ops.rs#L217)),
   and a refused publish is counted in the publication log like an accepted
-  one, as the EM doc says (EM doc:316, "counts against the publication
+  one, as the EM doc says (EM doc:317, "counts against the publication
   limits"). The exchange reads `membership.status` only when the
   publisher's cache row is missing or has empty evidence, or when the
   authority's `last_ok_secs` is absent or older than `status_cache_secs`. It
@@ -1010,8 +1010,9 @@ T3, T4, T5, T6, T7, T58.
 tests move to the new field. Tests T1.
 
 **S4. `directory`: client half.** `trust.rs` module with `trust.list`,
-`.add { address }` (calls `directory.info` at the address and pins the
-`issuer_did` it reports; at most 16), `.remove { issuer_did }`. The row key
+`.add { address }` (the authority's address, which in part 1 is the
+exchange's; it calls `directory.info` there and stores `{ issuer_did,
+address, name }`; at most 16), `.remove { issuer_did }`. The row key
 is `issuer_did`: a second `add` for the same issuer replaces the address,
 and never makes a second row. So `check-status { issuer_did, … }` always
 names one row. `SourceRow.issuer_did` goes, and so does the pin logic of
@@ -1095,8 +1096,13 @@ B14), the publish-time read (Q3 (a)), `directory.drive` and the wake in
 `no-exchange` (B20), and `info` with `policy` (B21). `directory.reindex`
 rebuilds the index from the publications and the windows from the cache
 rows, and answers `{ rebuilt }` (B31). The client half moves to the
-authority's own service: `trust.add { address }` calls `membership.info` at
-the authority's address (taken from the exchange's `info.policy`) and pins
+authority's own service. The input of `trust.add { address }` is always the
+address of the authority: in part 1 that is the exchange's address, because
+`directory` is the authority; in part 2 the Hub takes it from the
+exchange's `info.policy.authorities[].address` (B21). `trust.add` calls
+`membership.info` at that address and stores the row `{ issuer_did,
+address, name }`, where `address` is the authority's own address, never the
+exchange's; `trust.list` shows the DID, the name and the address. It pins
 the `issuer_did` and name it reports; `check-status` calls `membership.status`
 at the trusted row's address. New parity scenarios go in a new
 `dual_build_parity/directory_status.rs` (part 3 renames it
