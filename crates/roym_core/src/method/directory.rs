@@ -11,7 +11,6 @@ use serde::{Deserialize, Serialize};
 use crate::{
     area::Area,
     browse::{BrowseOutput, BrowseQuery, ResultCheck},
-    directory::SearchHit,
     membership::MembershipEvidence,
 };
 
@@ -51,18 +50,6 @@ pub struct StandingOutput {
     pub member_did: String,
     #[serde(default)]
     pub evidence: MembershipEvidence,
-    pub answered_at_secs: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SearchOutput {
-    #[serde(default)]
-    pub hits: Vec<SearchHit>,
-    #[serde(default)]
-    pub truncated: bool,
-    #[serde(default)]
-    pub directory: String,
-    #[serde(default)]
     pub answered_at_secs: u64,
 }
 

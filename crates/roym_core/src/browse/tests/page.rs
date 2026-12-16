@@ -1,14 +1,14 @@
-use std::collections::BTreeMap;
-
 use super::payload;
 use crate::{
     browse::{
         AttributeFacet, BrowseItem, BrowseOutput, BrowseQuery, BrowseResult, BrowseSort,
         FacetCount, Facets, MAX_ANSWER_BYTES, Matched, PageRequest, PagedResult, ResultThumb,
-        SkippedCurrency, ThumbSource, Truncated, Verdict, fill_page, page,
+        SkippedCurrency, ThumbSource, Truncated, Verdict, fill_directory_page, fill_page, page,
     },
     directory::AreaMatch,
-    membership::{MAX_EVIDENCE_CREDENTIALS, MAX_EVIDENCE_DECISIONS, MembershipEvidence},
+    membership::{
+        MAX_EVIDENCE_CREDENTIALS, MAX_EVIDENCE_DECISIONS, MembershipEvidence, MembershipPair,
+    },
 };
 
 fn matched(id: &str, issued_at_secs: u64, amount: Option<i64>) -> Matched {
@@ -41,7 +41,7 @@ fn empty_output() -> BrowseOutput {
     BrowseOutput {
         results: Vec::new(),
         facets: Facets::default(),
-        issuers: BTreeMap::new(),
+        memberships: Vec::new(),
         next_cursor: None,
         truncated: Truncated::default(),
         skipped_currency: SkippedCurrency::default(),
@@ -156,14 +156,15 @@ fn the_largest_result_always_fits_one_page() {
             })
             .collect(),
     };
-    output.issuers.insert(
-        "did:key:zIssuer".to_string(),
-        MembershipEvidence {
+    output.memberships.push(MembershipPair {
+        member_did: "did:key:zMember".to_string(),
+        issuer_did: "did:key:zIssuer".to_string(),
+        evidence: MembershipEvidence {
             credentials: (0..MAX_EVIDENCE_CREDENTIALS).map(|i| "c".repeat(8_000 + i)).collect(),
             revocations: (0..MAX_EVIDENCE_CREDENTIALS).map(|i| "r".repeat(4_000 + i)).collect(),
             decisions: (0..MAX_EVIDENCE_DECISIONS).map(|i| "d".repeat(2_000 + i)).collect(),
         },
-    );
+    });
     let mut result = browse_result("int_large", 64 * 1024);
     result.thumb = Some(ResultThumb {
         hash: "a".repeat(64),
@@ -176,4 +177,51 @@ fn the_largest_result_always_fits_one_page() {
     assert!(filled.next_cursor.is_none());
     let bytes = serde_json::to_vec(&filled).unwrap().len();
     assert!(bytes <= MAX_ANSWER_BYTES, "the largest page is {bytes} bytes");
+}
+
+fn pair(member: &str, issuer: &str, credential_bytes: usize) -> MembershipPair {
+    MembershipPair {
+        member_did: member.to_string(),
+        issuer_did: issuer.to_string(),
+        evidence: MembershipEvidence {
+            credentials: vec!["c".repeat(credential_bytes)],
+            ..Default::default()
+        },
+    }
+}
+
+fn paged_result(id: &str) -> PagedResult {
+    PagedResult { result: browse_result(id, 100), cursor: format!("newest.1.{id}") }
+}
+
+#[test]
+fn fill_directory_page_adds_each_members_pair_once() {
+    let member = "did:key:zMember";
+    let issuer = "did:key:zIssuer";
+    let items = vec![
+        (paged_result("int_a"), Some(pair(member, issuer, 100))),
+        (paged_result("int_b"), Some(pair(member, issuer, 100))),
+        (paged_result("int_c"), Some(pair("did:key:zOther", issuer, 100))),
+    ];
+    let filled = fill_directory_page(empty_output(), items, None);
+    assert_eq!(filled.results.len(), 3);
+    assert_eq!(filled.memberships.len(), 2);
+    assert_eq!(filled.memberships[0].member_did, member);
+    assert_eq!(filled.memberships[1].member_did, "did:key:zOther");
+}
+
+#[test]
+fn fill_directory_page_counts_a_new_pair_against_the_cap_and_drops_it_with_its_result() {
+    let big = 900_000;
+    let items = vec![
+        (paged_result("int_a"), Some(pair("did:key:zA", "did:key:zI", 100))),
+        (paged_result("int_b"), Some(pair("did:key:zB", "did:key:zI", 100))),
+        (paged_result("int_c"), Some(pair("did:key:zC", "did:key:zI", big))),
+        (paged_result("int_d"), Some(pair("did:key:zD", "did:key:zI", 100))),
+    ];
+    let filled = fill_directory_page(empty_output(), items, None);
+    let ids: Vec<&str> = filled.results.iter().map(|r| r.intent_id.as_str()).collect();
+    assert!(!ids.contains(&"int_c"));
+    assert_eq!(filled.memberships.len(), 2);
+    assert_eq!(filled.next_cursor.as_deref(), Some("newest.1.int_b"));
 }

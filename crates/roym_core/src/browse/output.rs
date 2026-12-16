@@ -1,14 +1,12 @@
 //! The answer a browse method sends. The client trusts only the signed
 //! envelope inside each result; every other field is the source's claim.
 
-use std::collections::BTreeMap;
-
 use serde::{Deserialize, Serialize};
 
 use crate::{
     browse::{Facets, ItemPrice},
     directory::AreaMatch,
-    membership::{MembershipEvidence, MembershipVerdict},
+    membership::{MembershipLabel, MembershipPair},
 };
 
 /// One browse call's answer.
@@ -16,9 +14,10 @@ use crate::{
 pub struct BrowseOutput {
     pub results: Vec<BrowseResult>,
     pub facets: Facets,
-    /// A directory sends each issuer's evidence once. A shop sends none.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub issuers: BTreeMap<String, MembershipEvidence>,
+    /// A directory sends each member's evidence from each authority once.
+    /// A shop sends none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub memberships: Vec<MembershipPair>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
     pub truncated: Truncated,
@@ -98,10 +97,10 @@ pub struct ResultCheck {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variant_ids: Vec<String>,
     pub thumb_ok: bool,
-    /// This node's own membership verdict from the directory's signed
-    /// evidence. Absent for a shop browse.
+    /// This node's membership label from the directory's signed evidence.
+    /// Absent for a shop browse.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub membership: Option<MembershipVerdict>,
+    pub membership: Option<MembershipLabel>,
 }
 
 impl ResultCheck {

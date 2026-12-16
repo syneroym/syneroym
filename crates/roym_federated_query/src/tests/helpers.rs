@@ -10,8 +10,9 @@ use syneroym_app_host::{
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     area::Area,
+    browse::{BrowseOutput, BrowseResult},
     deal::LocalText,
-    directory::{AreaMatch, SearchHit},
+    directory::AreaMatch,
     image::{ImageRef, MediaType},
     intent::{
         AcceptEntry, Acceptance, Budget, DEFAULT_INSTANT_CAP, GiveEntry, INTENT_VERSION,
@@ -22,8 +23,9 @@ use syneroym_roym_core::{
     lang::LangTag,
     membership::{
         MAX_REASON_LEN, MAX_RULE_LEN, MEMBERSHIP_CREDENTIAL_VERSION, MODERATION_DECISION_VERSION,
-        MembershipCredentialPayload, MembershipEvidence, MembershipScope, ModerationAction,
-        ModerationDecisionPayload, ModerationScope, REVOCATION_VERSION, RevocationPayload,
+        MembershipCredentialPayload, MembershipEvidence, MembershipPair, MembershipScope,
+        ModerationAction, ModerationDecisionPayload, ModerationScope, REVOCATION_VERSION,
+        RevocationPayload,
     },
     record::{
         RECORD_INTENT, RECORD_MEMBERSHIP_CREDENTIAL, RECORD_MODERATION_DECISION, RECORD_REVOCATION,
@@ -462,33 +464,51 @@ fn offering_payload(
     }
 }
 
-pub fn canned_search_hit(
+pub fn canned_browse_result(
     intent_id: &str,
     record_id: &str,
     envelope: &str,
-    evidence: MembershipEvidence,
     now: u64,
-) -> SearchHit {
-    SearchHit {
+) -> BrowseResult {
+    BrowseResult {
         intent_id: intent_id.to_string(),
         record_id: record_id.to_string(),
         envelope: envelope.to_string(),
         issued_at_secs: now,
-        received_at_secs: now,
+        variant_ids: Vec::new(),
         area_match: AreaMatch::NotQueried,
-        membership: evidence,
+        thumb: None,
     }
 }
 
-pub fn canned_search_response(hits: Vec<SearchHit>, truncated: bool) -> String {
+pub fn canned_pair(
+    member_did: &str,
+    issuer_did: &str,
+    evidence: MembershipEvidence,
+) -> MembershipPair {
+    MembershipPair {
+        member_did: member_did.to_string(),
+        issuer_did: issuer_did.to_string(),
+        evidence,
+    }
+}
+
+pub fn canned_browse_response(
+    results: Vec<BrowseResult>,
+    memberships: Vec<MembershipPair>,
+    truncated: bool,
+) -> String {
+    let mut output = BrowseOutput {
+        results,
+        memberships,
+        truncated: syneroym_roym_core::browse::Truncated { results: truncated, facets: false },
+        answered_at_secs: 1000,
+        ..Default::default()
+    };
+    output.facets = syneroym_roym_core::browse::Facets::default();
     json!({
         "jsonrpc": "2.0",
-        "result": {
-            "hits": hits,
-            "truncated": truncated,
-            "directory": "did:key:canned_dir",
-            "answered_at_secs": 1000
-        },
+        "result": output,
         "id": null
     })
     .to_string()

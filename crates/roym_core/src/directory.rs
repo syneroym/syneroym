@@ -9,8 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::{area::Area, intent, safety::PublicationLimits};
 
 /// New `credentials`/`revocations`/`moderation_decisions`/
-/// `held_memberships` bundle sections and `SourceRow::issuer_did` /
-/// `SearchHit::membership`, none of which an older bundle carries. A
+/// `held_memberships` bundle sections, none of which an older bundle carries. A
 /// bundle exported before that change no longer deserializes, and
 /// `import`'s own version gate must say so rather than accept it and fail
 /// row by row. Version 5 renames the service-location and audience values
@@ -22,8 +21,9 @@ use crate::{area::Area, intent, safety::PublicationLimits};
 /// want on import. Version 9 stores the shop name next to each publication, so
 /// the search index finds an offering by its owner's shop name. Version 10
 /// adds the browse columns and projection to index rows and stores offering
-/// thumbnails.
-pub const DIRECTORY_SCHEMA_VERSION: u32 = 10;
+/// thumbnails. Version 11 drops the pinned issuer from source rows and adds
+/// the trusted authorities list.
+pub const DIRECTORY_SCHEMA_VERSION: u32 = 11;
 pub const MAX_SYNORG_NAME_LEN: usize = 128;
 pub const MAX_RULES_LEN: usize = 8192;
 pub const MAX_CONTACT_LEN: usize = 256;
@@ -38,21 +38,19 @@ pub const MAX_QUERY_TEXT_LEN: usize = 256;
 pub const MIN_RETENTION_SECS: u64 = 3600;
 pub const MAX_RETENTION_SECS: u64 = 5 * 365 * 24 * 3600;
 
-/// The **merged** page cap. Distinct from `MAX_HITS_PER_SOURCE` on
-/// purpose: one constant serving as both was the ambiguity that let a
-/// single source fill a page.
+/// The **merged** page cap.
 pub const MAX_SEARCH_RESULTS: u32 = 50;
 /// What any one directory may contribute to a merged page, however many
 /// validly signed recent offerings it holds.
 pub const MAX_HITS_PER_SOURCE: u32 = 10;
-/// What one directory may return for one query, before merging.
-pub const MAX_HITS_PER_QUERY: u32 = 50;
 /// Refused hits are carried and capped separately, so a directory serving
 /// forgeries crowds nothing out.
 pub const MAX_REFUSED_RESULTS: u32 = 20;
 /// Directories one person may add, and therefore the maximum number of
 /// calls one `directory.find` fan-out makes.
 pub const MAX_SOURCES: usize = 8;
+/// Authorities one person may trust.
+pub const MAX_TRUSTED_AUTHORITIES: usize = 16;
 /// Verified hits stored per source in memory before merging. Matches the
 /// per-source page cap `MAX_HITS_PER_SOURCE` (10) to keep signature
 /// verification instruction fuel within WASM sandbox limits.
@@ -160,45 +158,6 @@ pub struct Member {
     #[serde(default)]
     pub note: String,
     pub added_at_secs: u64,
-}
-
-/// One query. Every field optional; an empty query returns the newest
-/// active publications, which is what a person landing on a directory
-/// expects to see.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct SearchQuery {
-    #[serde(default)]
-    pub text: Option<String>,
-    #[serde(default)]
-    pub categories: Vec<String>,
-    #[serde(default)]
-    pub area: Option<Area>,
-    #[serde(default)]
-    pub open_to: Option<intent::OpenTo>,
-    /// An extension id, such as `scheduling`. Offerings with no extension
-    /// cannot be asked for.
-    #[serde(default)]
-    pub extension: Option<String>,
-    #[serde(default)]
-    pub limit: Option<u32>,
-}
-
-/// One result, as a *directory* answers it. Carries no verification
-/// verdict at all -- a directory's own answer is never a verified answer.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SearchHit {
-    pub intent_id: String,
-    pub record_id: String,
-    /// The bytes the offering owner signed. Never a projection.
-    pub envelope: String,
-    pub issued_at_secs: u64,
-    /// This directory's own clock, its claim, never used for age.
-    pub received_at_secs: u64,
-    pub area_match: AreaMatch,
-    /// The issuer's own signed statements about this offering's offering owner,
-    /// exactly as the directory stores them. Never a verdict.
-    #[serde(default)]
-    pub membership: crate::membership::MembershipEvidence,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
