@@ -2750,11 +2750,12 @@ A person searches the directories they trust. A directory is a Roym service of a
 
 ```bash roym-client=search
 roym directory.add-source "{\"did\":\"$DIRECTORY_DID\",\"label\":\"My guild\"}" | jq .result.source
-roym trust.add "{\"address\":\"$DIRECTORY_DID\"}" | jq .result.authority
+DIRECTORY_ISSUER=$(roym directory.probe-info "{\"did\":\"$DIRECTORY_DID\"}" | jq -r .result.issuer_did)
+roym trust.add "{\"address\":\"$DIRECTORY_DID\",\"issuer_did\":\"$DIRECTORY_ISSUER\"}" | jq .result.authority
 roym directory.find '{"query":{"text":"plumber"}}' | jq '.result | {outcomes, hits}'
 ```
 
-`directory.add-source` asks the directory for its public information first, and returns the saved `source` and the `probe` answer. A source row has no pinned issuer any more. `trust.add` asks the authority's `directory.info` for its issuer DID and name and stores `{ issuer_did, address, name }`, keyed by issuer DID (at most 16). `trust.list` and `trust.remove` manage that list. `directory.find` asks every saved source at the same time, checks every answer on this node, and returns one merged page:
+`directory.add-source` asks the directory for its public information first, and returns the saved `source` and the `probe` answer. A source row has no pinned issuer any more. `trust.add` takes `{ address, issuer_did }`: it asks the authority's `directory.info` and refuses an answer that names another issuer DID (`issuer-mismatch`), and it stores `{ issuer_did, address, name }`, keyed by issuer DID (at most 16). An issuer already trusted at another address is refused (`issuer-already-trusted`) until its old row is removed. `trust.list` and `trust.remove` manage that list; the Hub does not offer an authority already on it. `directory.find` asks every saved source at the same time, checks every answer on this node, and returns one merged page:
 
 - `outcomes`: one entry for each source: `source`, `verified` (how many listings passed the checks), `refused` (how many did not), `truncated`, and `error`. `error` is `null` when the source answered. Otherwise it names why: `not-found` (the node of the source could not be reached or has no such service), `timed-out`, `not-started` (this node could not start the search), `refused` (the source refused the call), or `unreadable` (the answer was too large or not valid).
 - `hits`: the listings that passed the checks, from all sources, without duplicates. Show these to the person. Each hit has `lang` and `translations`; show the version that fits the reader and say when it is the author's translation. Each `sources[]` entry names its `source` exchange and carries this node's `membership` label. `hits_truncated` says that more existed than the page holds.
