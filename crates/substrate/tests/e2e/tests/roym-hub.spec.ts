@@ -573,8 +573,10 @@ test.describe('Roym Hub', () => {
 
   async function removeAllSources(page: Page) {
     await page.getByRole('button', { name: 'Directory', exact: true }).click();
-    // Wait for the sources list to finish its first async render.
+    // Wait for the sources and trusted authorities lists to finish their
+    // first async render.
     await expect(page.locator('.directory-sources h3')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.trusted-authorities h3')).toBeVisible({ timeout: 15_000 });
     for (let i = 0; i < 12; i++) {
       const rows = page.locator('.directory-source-row');
       const n = await rows.count();
@@ -583,6 +585,14 @@ test.describe('Roym Hub', () => {
       await expect(page.locator('.directory-source-row')).toHaveCount(n - 1, { timeout: 10_000 });
     }
     await expect(page.locator('.directory-source-row')).toHaveCount(0);
+    for (let i = 0; i < 16; i++) {
+      const rows = page.locator('.trust-authority-row');
+      const n = await rows.count();
+      if (n === 0) break;
+      await rows.first().locator('.remove-trust').click();
+      await expect(page.locator('.trust-authority-row')).toHaveCount(n - 1, { timeout: 10_000 });
+    }
+    await expect(page.locator('.trust-authority-row')).toHaveCount(0);
   }
 
   async function tickTrustOffer(page: Page) {
