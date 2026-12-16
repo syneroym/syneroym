@@ -194,6 +194,11 @@ neighbourhood.
   label** is the trusted authority's verdict, `unknown-authority` when the
   page carries only an untrusted issuer, or `no-credential` when it carries
   none. Neither of the last two is ever positive.
+- **Membership authority:** the SynOrg role that signs credentials, revocations and membership-wide moderation decisions for its members. It runs as the `membership` service on the node and depends on no other service. A SynOrg can run an authority, an exchange, or both. One owner runs each.
+- **Membership status:** the signed evidence a membership authority holds about one member (credentials, revocations and moderation decisions), and the verdict a node computes from it for one intent or for the member alone. The verdict is `valid`, `expired`, `out-of-scope`, `revoked`, `suspended`, `refused`, `unknown` or `none`; it is not reputation. The `membership.status` method answers it, and a search hit carries its label against the reader's trusted authorities.
+- **Status cache:** the exchange's copy of each member's membership status from each authority in its publishing policy, stored with the time it was read (`status_cache`, keyed `<issuer_did>|<member_did>`). The exchange refreshes it on its drive through the authority's `membership.changes` feed and with a full read; it never calls an authority during a search.
+- **Publishing policy:** the exchange setting that decides who may publish there: mode `open` (any verified caller within the publication limits) or mode `members` (a valid membership from at least one listed authority covering the listing). Each authority entry names its routing address and pinned issuer DID; the policy has no default.
+- **Trusted authority:** one membership authority a person chose to trust, kept in a list apart from the list of exchanges and keyed by issuer DID. A result whose evidence comes from an authority not on the list shows `unknown-authority`.
 - **Record link:** a text that names one signed record:
   `roym:<owner-did>/<record-type>/<record-id>`. It names no host and no
   address, so it stays valid when the owner moves to another node. The record

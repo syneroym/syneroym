@@ -139,7 +139,7 @@ cd "$REPO"
 mise install
 cargo build --release --bin roymctl --bin syneroym-substrate
 mise run build:test-components      # all WASM test components, incl. the web app
-mise run build:roym                 # Roym UI bundle + eight Roym WASM services
+mise run build:roym                 # Roym UI bundle + nine Roym WASM services
 ```
 
 Pre-build the two test programs that stories F11 and F12 run live (so nothing compiles on stage):
@@ -1145,7 +1145,7 @@ kill -USR1 $(pgrep syneroym-substrate)     # on the machine that holds the cert
 
 ## 4. Roym
 
-**Message:** Roym is a product built on Syneroym. It is eight services that work
+**Message:** Roym is a product built on Syneroym. It is nine services that work
 together: profile, conversation, catalog, transaction, scheduling, directory and a web Hub. One
 person can offer a service, another can find it, talk, get a quote and agree.
 
@@ -1167,7 +1167,7 @@ for n in 1 2; do
 done
 ```
 
-**Expect:** eight services deployed on each node. (Run the file paths from `$REPO`:
+**Expect:** nine services deployed on each node. (Run the file paths from `$REPO`:
 the manifest paths are relative to the repository root.)
 
 Give each Hub a gateway name, then read the host names:
@@ -1416,6 +1416,10 @@ Alice runs a SynOrg; bob searches it.
 
 ```bash
 printf 'Be kind. Keep your listings honest.\n' > "$DEMO_HOME/tmp/rules.txt"
+roymctl --dir "$S1_DIR" --as owner roym membership serve \
+  --name "Garden Guild" --rules-file "$DEMO_HOME/tmp/rules.txt" \
+  --category gardening --support support@example.org --dispute "Write to support." \
+  --gateway-url "http://127.0.0.1:$S1_GW" --host "$ROYM1_HOST"
 roymctl --dir "$S1_DIR" --as owner roym directory serve \
   --name "Garden Guild" --rules-file "$DEMO_HOME/tmp/rules.txt" \
   --category gardening --support support@example.org --dispute "Write to support." \
@@ -1440,8 +1444,8 @@ Membership (optional): alice issues a credential to a member, and bob sees the
 membership checked on his own node:
 
 ```bash
-roymctl --dir "$S1_DIR" --as owner roym directory credential issue --help
-roymctl --dir "$S1_DIR" --as owner roym directory member add <BOB-PERSON-DID> \
+roymctl --dir "$S1_DIR" --as owner roym membership credential issue --help
+roymctl --dir "$S1_DIR" --as owner roym membership member add <BOB-PERSON-DID> \
   --gateway-url "http://127.0.0.1:$S1_GW" --host "$ROYM1_HOST"
 ```
 

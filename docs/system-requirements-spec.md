@@ -383,13 +383,13 @@ Integration and end-to-end test harnesses MUST dynamically allocate network port
 - The project provides a private vulnerability reporting channel through GitHub Security Advisories (`SECURITY.md`). Cryptographic key revocations publish to Master Anchor deny lists.
   > **Envisioned.** Not built yet. Published supported-version policies, standardized security advisory formats, package-level revocations, and automated emergency update procedures. Today vulnerabilities are reported via GitHub Security Advisories and keys are revoked via Master Anchor deny lists.
 
-### [DIR-SYN] SynOrg Directory Credential Management & Trusted Authorities
+### [DIR-SYN] SynOrg Membership Authority, Exchange & Trusted Authorities
 
-A SynOrg directory service MUST manage signed membership credentials, suspensions, and revocations for community members. This provides authoritative standing verification over public wire protocols.
+A SynOrg runs a membership authority (`membership`) and an exchange side (`directory` until the exchange rename). The authority MUST manage signed membership credentials, suspensions, and revocations for community members; the exchange MUST apply its publishing policy and keep a status cache refreshed from the authority's changes feed.
 
-- **Credential and Revocation Lifecycle:** The SynOrg host issues canonical signed `MembershipCredential` records. These records carry subject DIDs, authorized categories, and expiration timestamps (`credential.issue`). The host publishes signed revocation records (`revocation.issue`) when membership terminates or suspends. Clients MUST be able to query stored credentials and revocations through wire RPC methods (`directory.standing`, `directory.info`).
-- **Publication Admission Gating:** A directory MUST accept service publications (`directory.publish`) only from verified members. These members must hold an unexpired, unrevoked membership credential issued by the directory's owning SynOrg.
-- **Trusted Authorities:** Searcher and listing owner nodes MUST maintain an explicit list of directory sources (`SourceRow`) and a separate list of trusted membership authorities keyed by issuer DID (`trusted_authorities`), apart from their sources. Client discovery queries MUST query only configured sources. Clients MUST verify returned listing credentials against authorities on the trusted list: a trusted authority's verdict, `unknown-authority` for a pair from another issuer, or `no-credential` when none is shown. Neither of the last two labels is ever positive.
+- **Credential and Revocation Lifecycle:** The `membership` service issues canonical signed membership credentials (`credential.issue`) and revocations (`revocation.issue`). These carry subject DIDs, authorized categories, and expiration timestamps. Membership-wide suspensions and lifts are signed `moderation-decision` records of scope `membership`; an `intent` scope is refused. Clients can read a member's signed evidence through `membership.status` (open on the wire) and the authority's own address through `membership.info`. An exchange's own hides are signed `moderation-decision` records of scope `intent` on `directory.hide`/`.unhide`/`.decisions`.
+- **Publication Admission Gating:** In `members` mode, the exchange's `directory.publish` accepts an intent only when a valid cached membership status from a listed authority covers its owner, categories and service areas; a refusal carries `not-admitted` and each authority's verdict. In `open` mode any verified caller may publish within the publication limits. A missing or stale own-authority row is read at publish time after the rate limit, and `directory.find` never calls an authority. The exchange wakes `directory.drive` every 60 s and on the `membership.status` event, reading `membership.changes` (local-only in F1a) under a 3 s budget.
+- **Trusted Authorities:** Searcher and listing owner nodes MUST maintain an explicit list of directory sources (`SourceRow`) and a separate list of trusted membership authorities keyed by issuer DID (`trusted_authorities`), apart from their sources. Each trusted row stores `{ issuer_did, address, name }`; `trust.add` probes `membership.info` at the authority address and refuses a mismatched issuer DID or another address for an already-trusted issuer. Client discovery queries query only configured sources. Clients verify returned listing credentials against authorities on the trusted list: a trusted authority's verdict, `unknown-authority` for a pair from another issuer, or `no-credential` when none is shown. Neither of the last two labels is ever positive.
 
 ---
 
@@ -707,9 +707,9 @@ Private SynApp services enforce an application-tier admission firewall on all in
 
 - **Caller Origin Inspection:** Inbound method dispatch inspects caller origin through the invocation host interface (`syneroym:invocation/invocation`). Calls originating from inside the local substrate installation resolve to `CallerOrigin::Internal`.
 - **Fail-Closed Rejection (`NOT_LOCAL`):** The firewall rejects inbound calls from remote nodes (`CallerOrigin::Verified` or `CallerOrigin::Anonymous`) with JSON-RPC error code `-32013` (`NOT_LOCAL`: "this method is reachable only from inside this installation"). This refusal reveals no internal service identifiers or caller DIDs to unauthorized callers.
-- **Explicit Wire Exceptions:** A service may define an explicit wire exception table (`WireRule`) for foreign callers. `directory` and `catalog` each have one:
-  - `WireRule::Open`: Permits unauthenticated foreign callers for public read operations (`directory.browse`, `directory.info`, `directory.standing`, `catalog`'s `shop.image`, `shop.resolve` and `shop.browse`).
-  - `WireRule::VerifiedOnly`: Permits remote callers whose identity was verified by the router for authenticated operations (`directory.publish`).
+- **Explicit Wire Exceptions:** A service may define an explicit wire exception table (`WireRule`) for foreign callers. `directory`, `membership` and `catalog` each have one:
+  - `WireRule::Open`: Permits unauthenticated foreign callers for public read operations (`directory.browse`, `directory.info`, `membership.info`, `membership.status`, `catalog`'s `shop.image`, `shop.resolve` and `shop.browse`).
+  - `WireRule::VerifiedOnly`: Permits remote callers whose identity was verified by the router for authenticated operations (`directory.publish`). `membership.changes` is listed `VerifiedOnly` and in F1a admits only a same-node (`Caller::Internal`) caller.
 - **Default Isolation:** Services without explicit wire exception tables (such as `profile`, `transaction`, `scheduling`, `conversation` and `web`) remain internal and reject all off-node calls.
 
 ### [TXN-SLT] First-Claim Slot Reservation Concurrency Fence
@@ -1310,18 +1310,19 @@ The project defers all advanced AI capabilities and concierge agent workflows to
 Syneroym can serve as a general open cloud. This section separates foundational low-level network connectivity (`[TOP]`) from higher-level community peer networking primitives.
 
 ### [P2P-DSC] Distributed Matching Fabric
-Discovery uses directory services (`syneroym-roym-directory`). Clients, SynOrgs, and directories choose what they query and publish. Listing owners publish signed publication records (listings and profiles) to selected directories. Clients fan out queries across designated directory sources, then merge and verify results locally.
+Discovery uses a SynOrg's membership authority (`syneroym-roym-membership`) and exchange side (`syneroym-roym-directory` until the exchange rename). Clients, SynOrgs, and exchanges choose what they query and publish. Listing owners publish signed publication records (listings and profiles) to selected exchanges. Clients fan out queries across designated exchange sources, then merge and verify results locally.
 
-- **Publications, not a global index:** Participants and services publish signed publication records (`SignedRecord` envelopes carrying listings, profiles, and intents). Client applications query designated directory services with bounded fan-out. Clients merge results and verify cryptographic signatures, timestamps, and validity windows before use.
-  > **Envisioned.** Not built yet. Fully decentralized P2P index caches across arbitrary peer nodes. Today discovery uses client queries fanned out across designated directory SynOrgs, with client-side verification and merging.
+- **Publications, not a global index:** Participants and services publish signed publication records (`SignedRecord` envelopes carrying listings, profiles, and intents). Client applications query designated exchange sources with bounded fan-out. Clients merge results and verify cryptographic signatures, timestamps, and validity windows before use. An exchange's `directory.drive` refreshes its membership status cache from the authority's `membership.changes` feed under a 3 s budget and rewrites each member's search window; search itself makes no outbound call.
+- **Credential and hide records:** Membership credentials, revocations, and membership-wide suspensions live on the `membership` authority; an exchange hides one intent with its own signed moderation decision (`directory.hide`/`.unhide`). Searchers keep trusted authorities apart from their exchange source list.
+  > **Envisioned.** Not built yet. Fully decentralized P2P index caches across arbitrary peer nodes. Today discovery uses client queries fanned out across designated exchange sides of SynOrgs, with client-side verification and merging.
   >
   > Distributed index caches match records across peer substrates. These indexes act as distributed non-authoritative caches. Clients verify every result before use.
 - **Deterministic placement:**
-  > **Envisioned.** Not built yet. Deterministic routing schema and rendezvous hashing onto leaf index shards. Today listing owners publish directly to chosen directory SynOrg services.
+  > **Envisioned.** Not built yet. Deterministic routing schema and rendezvous hashing onto leaf index shards. Today listing owners publish directly to chosen directory exchange services.
   >
   > A protocol-defined Routing Schema (spatial cell, category, and attributes) and rendezvous hashing map each publication onto leaf index shards. Listing owners compute their own placement without coordinators.
-- **Aggregators as directory services:** Directory applications ("Aggregators") operate as directory-type SynOrgs (`syneroym-roym-directory`). They index listings and credentials without privileged substrate status. No aggregator is a required or privileged intermediary.
-  > **Envisioned.** Not built yet. Leaf index shard opt-in and federation protocol. Today directory services run as standard SynApps, and clients configure which directory sources they query.
+- **Aggregators as directory services:** Directory applications ("Aggregators") operate as exchange sides of directory-type SynOrgs (`syneroym-roym-directory`). They index listings and credentials without privileged substrate status. No aggregator is a required or privileged intermediary.
+  > **Envisioned.** Not built yet. Leaf index shard opt-in and federation protocol. Today exchange services run as standard SynApps, and clients configure which sources they query.
   >
   > Directory applications can join as leaf index shards in a decentralized matching fabric. They present the same standard interface as any other peer.
 - **Hierarchical synopsis trees and query planning:**

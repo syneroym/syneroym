@@ -1661,9 +1661,9 @@ alternatives for the same case.
 
 #### The Roym Hub
 
-Deploying the Roym product (`crates/roym_core/app/roym.toml`, eight services:
+Deploying the Roym product (`crates/roym_core/app/roym.toml`, nine services:
 `web`, `profile`, `conversation`, `catalog`, `transaction`, `scheduling`,
-`directory`, `obligation`)
+`directory`, `obligation`, `membership`)
 reaches the Hub UI through the gateway hostname scheme above, in either
 form:
 
@@ -1696,7 +1696,7 @@ ui_bundle_path = "/path/to/bundle.tar.gz"
 ```
 
 `roles.roym` also needs the `roym` Cargo feature enabled at build time
-(`crates/substrate/Cargo.toml`); it links the eight services in natively
+(`crates/substrate/Cargo.toml`); it links the nine services in natively
 rather than deploying them as separate WASM components. Never enable it
 alongside a WASM deploy of the same app on the same node — the router warns
 if it sees both.
@@ -1706,7 +1706,8 @@ if it sees both.
 Before a person can sign a `profile` or an `intent` record, each Roym
 service that signs must hold a `record-signing` delegation certificate.
 One command enrols every service that signs — `profile`, `catalog`,
-`conversation`, `transaction`, `scheduling`, `directory`, and `obligation` — minting one certificate per service against that
+`conversation`, `transaction`, `scheduling`, `directory`, `obligation`, and
+`membership` — minting one certificate per service against that
 service's own signing key, under the deployer's master key on the host:
 
 ```bash
@@ -1735,25 +1736,43 @@ roymctl --dir <DIR> roym address
 
 A Hub that was registered with a nickname is at `<nickname>-s<web-did-hash>.localhost`.
 
-##### The Directory: running a SynOrg and finding listing owners
+##### The SynOrg, membership authority and directory: finding listing owners
 
-`directory` signs nothing (its settings and roster are unsigned app
-state), so it needs no certificate. `roym enrol-signing` does not touch
-it.
+A SynOrg runs a `membership` authority (settings, roster, signed credentials,
+revocations and membership-wide moderation decisions) and a `directory`
+exchange side (settings with its publishing policy, publications, hides, the
+membership status cache and the drive). No service signs credentials or hides
+without an enrolled signing certificate, which `roymctl roym enrol-signing`
+installs for `membership` and `directory` along with the other signing
+services. `directory` reads its own membership authority through sibling calls
+to `membership.status` and `membership.changes`; `membership` calls no service.
 
-Create a SynOrg — journey step S2 — and manage its roster:
+Create a SynOrg — journey step S2 — by setting up the membership authority and
+the exchange (the exchange accepts the authority's own members unless
+`--open` is passed to make its policy open):
 
 ```bash
+roymctl --dir <DIR> --as owner roym membership serve \
+  --name "Bengaluru Trades Guild" --rules-file ./rules.txt \
+  --category plumbing --category gardening \
+  --support support@example.org --dispute "Contact the owner."
 roymctl --dir <DIR> --as owner roym directory serve \
   --name "Bengaluru Trades Guild" --rules-file ./rules.txt \
   --category plumbing --category gardening \
   --support support@example.org --dispute "Contact the owner." \
   --retention-days 30
-roymctl --dir <DIR> --as owner roym directory member add did:key:z...
-roymctl --dir <DIR> --as owner roym directory member list
+roymctl --dir <DIR> --as owner roym membership member add did:key:z...
+roymctl --dir <DIR> --as owner roym membership member list
+roymctl --dir <DIR> --as owner roym membership credential issue --member did:key:z... --category plumbing
+roymctl --dir <DIR> --as owner roym membership revocation issue --credential rec_... --reason "left"
+roymctl --dir <DIR> --as owner roym directory hide --intent-id int_... --rule conduct --reason "breaks a rule"
 ```
 
 A `--category` is a code from the base taxonomy, or a group's own code of `[a-z0-9-]`.
+`roymctl roym directory hide` and `unhide` sign one listing's moderation
+decision; `membership member suspend` suspends a whole membership only and no
+longer takes `--intent`. `roymctl roym membership status --member <did>` reads a
+member's signed evidence from this node's authority.
 
 A person adds a directory by its Roym Directory service DID (found out of
 band — word of mouth, a shared link, a referral), then searches every
@@ -2750,12 +2769,14 @@ A person searches the directories they trust. A directory is a Roym service of a
 
 ```bash roym-client=search
 roym directory.add-source "{\"did\":\"$DIRECTORY_DID\",\"label\":\"My guild\"}" | jq .result.source
-DIRECTORY_ISSUER=$(roym directory.probe-info "{\"did\":\"$DIRECTORY_DID\"}" | jq -r .result.issuer_did)
-roym trust.add "{\"address\":\"$DIRECTORY_DID\",\"issuer_did\":\"$DIRECTORY_ISSUER\"}" | jq .result.authority
+PROBE=$(roym directory.probe-info "{\"did\":\"$DIRECTORY_DID\"}")
+AUTHORITY_ADDRESS=$(printf '%s' "$PROBE" | jq -r '.result.policy.authorities[0].address')
+AUTHORITY_ISSUER=$(printf '%s' "$PROBE" | jq -r '.result.policy.authorities[0].issuer_did')
+roym trust.add "{\"address\":\"$AUTHORITY_ADDRESS\",\"issuer_did\":\"$AUTHORITY_ISSUER\"}" | jq .result.authority
 roym directory.find '{"query":{"text":"plumber"}}' | jq '.result | {outcomes, hits}'
 ```
 
-`directory.add-source` asks the directory for its public information first, and returns the saved `source` and the `probe` answer. A source row has no pinned issuer any more. `trust.add` takes `{ address, issuer_did }`: it asks the authority's `directory.info` and refuses an answer that names another issuer DID (`issuer-mismatch`), and it stores `{ issuer_did, address, name }`, keyed by issuer DID (at most 16). An issuer already trusted at another address is refused (`issuer-already-trusted`) until its old row is removed. `trust.list` and `trust.remove` manage that list; the Hub does not offer an authority already on it. `directory.find` asks every saved source at the same time, checks every answer on this node, and returns one merged page:
+`directory.add-source` asks the exchange for its public information first, and returns the saved `source` and the `probe` answer. The answer carries `policy.authorities[]`, with each membership authority's `address`, `issuer_did` and `label`; a source row has no pinned issuer any more. `trust.add` takes `{ address, issuer_did }`: it asks the authority's `membership.info` and refuses an answer that names another issuer DID (`issuer-mismatch`), and it stores `{ issuer_did, address, name }`, keyed by issuer DID (at most 16). An issuer already trusted at another address is refused (`issuer-already-trusted`) until its old row is removed. `trust.list` and `trust.remove` manage that list; the Hub does not offer an authority already on it. `directory.find` asks every saved source at the same time, checks every answer on this node, and returns one merged page:
 
 - `outcomes`: one entry for each source: `source`, `verified` (how many listings passed the checks), `refused` (how many did not), `truncated`, and `error`. `error` is `null` when the source answered. Otherwise it names why: `not-found` (the node of the source could not be reached or has no such service), `timed-out`, `not-started` (this node could not start the search), `refused` (the source refused the call), or `unreadable` (the answer was too large or not valid).
 - `hits`: the listings that passed the checks, from all sources, without duplicates. Show these to the person. Each hit has `lang` and `translations`; show the version that fits the reader and say when it is the author's translation. Each `sources[]` entry names its `source` exchange and carries this node's `membership` label. `hits_truncated` says that more existed than the page holds.
@@ -2769,7 +2790,7 @@ A source with no listings that match gives `error: null` and adds no hit. The qu
 A directory that held listings before this search existed keeps their old text until the node owner rebuilds it. Run this once on that node, signed in as the owner:
 
 ```bash
-roym directory.reindex | jq .result     # {"rebuilt": <rows>, "standing": <n>}
+roym directory.reindex | jq .result     # {"rebuilt": <rows>}
 ```
 
 A result's membership label is judged only from authorities on the person's trust list. A pair from another authority shows `unknown-authority` and is not verified; a result with no pair shows `no-credential`.
