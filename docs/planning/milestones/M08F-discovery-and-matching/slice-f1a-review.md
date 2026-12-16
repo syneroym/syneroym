@@ -469,7 +469,7 @@ Reviewed: the round 1 fixes in `f1ada8eb`, `bf9c94cb`, `841d0fed`, `71a251f0`, `
 
 *Fix.* A later copy whose envelope is byte-equal to the winner's is the same signed record, so list it with no new check. Verify any other later copy, counting against `MAX_ENVELOPE_CHECKS`. List it only if it passes `check_claims`, and refuse it for its own source if it fails. When the budget is spent, leave the unchecked copies out. Compute `versions_differ` only from listed copies. Add the case above as a test.
 
-*Status:* Open
+*Status:* Fixed (716c4c7f). Proof: listing every later copy without a check failed `a_later_unverified_copy_is_not_listed_as_a_source` (the hit listed `did:key:sH` and `versions_differ`); restoring the claims check and budget passed it and `an_identical_later_copy_is_listed_as_a_source`. Later copies with the winner's bytes are listed without a new check; any other later copy is verified within `MAX_ENVELOPE_CHECKS`, listed only when it passes `check_claims`, otherwise refused for its own source; unchecked copies past the budget are omitted, and `versions_differ` uses only listed copies. The change doc records the rule.
 
 #### R14 — minor — Two leftovers from the round 1 cleanup
 
@@ -481,7 +481,7 @@ Reviewed: the round 1 fixes in `f1ada8eb`, `bf9c94cb`, `841d0fed`, `71a251f0`, `
 
 *Fix.* Delete the seven comment lines above `invoke`. Add `use super::trust_hostile;` and call `trust_hostile::hostile_issuer_did(…)` and `trust_hostile::hostile_target_response(…)`.
 
-*Status:* Open
+*Status:* Fixed (53d8c8fb). The stale serde comment above `invoke` is deleted, and `directory_find.rs` and `trust_harness.rs` import `trust_hostile` and call it through the module path.
 
 #### R15 — blocker — The R3 fix breaks four Playwright tests in `roym-hub.spec.ts`
 
@@ -493,4 +493,4 @@ Reviewed: the round 1 fixes in `f1ada8eb`, `bf9c94cb`, `841d0fed`, `71a251f0`, `
 
 *Fix.* Make each test start with no trusted authority: in the reset helper next to `removeAllSources`, also remove every `.trust-authority-row`. Then `tickTrustOffer` stays strict and still tests the tick in every caller. (Accepting `.trust-offer-already` in `tickTrustOffer`, as `roym-trust.spec.ts` does, also works, but then this spec no longer checks the tick after test 14.) Run the whole Playwright suite (`mise run test:e2e`) before you mark this fixed.
 
-*Status:* Open
+*Status:* Fixed (341f7f56). Proof: removing the trusted-authority removal loop from `removeAllSources` made `roym-hub.spec.ts` test 16 fail at `.trust-offer-tick` after test 14 trusted the authority; restoring the reset fixed it. Demo story 70 also accepts an already trusted authority and passes the issuer to its terminal `roym trust add`. Whole suite `mise run test:e2e` passed: 84 browser tests, 4 multihop tests and 19 demo tests (107 passed).
