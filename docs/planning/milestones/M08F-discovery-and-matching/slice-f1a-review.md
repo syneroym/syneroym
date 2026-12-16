@@ -428,3 +428,69 @@ This is the first code review round, so there are no earlier R items to re-check
 *Fix.* Add the removal step and the `unknown-authority` check to `roym_trust_e2e.rs` and `roym-trust.spec.ts`. Add `trusted_authorities.test.ts`. In scenario 187 add the same issuer through a second address (or change the claim with R3's fix). Add a trust row to scenario 188 and check it after the import. Say in T57's comment that the old `evaluate` tests hold the behaviour.
 
 *Status:* Fixed (841d0fed; T57 note f1ada8eb). Proof: the new `trusted_authorities.test.ts` failed 5 list tests before the screen's `refiller` was invoked; after the fix all 8 pass. Scenario 187 now shows `issuer-mismatch` and `issuer-already-trusted`; scenario 188 carries a trust row through export/import (proof: mapping the export section away failed it with an empty list). T45 removes an authority and checks `unknown-authority` in `roym_trust_e2e.rs` and `roym-trust.spec.ts` (both passed); T57's comment names the older tests as the behaviour guard.
+
+## Code review round 2 — Claude Opus 5.5 (Claude Code), 2026-12-16
+
+Reviewed: the round 1 fixes in `f1ada8eb`, `bf9c94cb`, `841d0fed`, `71a251f0`, `9894cbfa` and `66743bd7`, as `git diff 96374bc2..66743bd7`, and the code they touch. Checkout: the main checkout, not a git worktree; `git pull` brought the six commits.
+
+**Summary:** all 12 items of round 1 are confirmed fixed in the code. CI fails, because the R3 fix breaks 4 Playwright tests (R15). 3 new findings: 1 blocker (R15), 0 major, 2 minor (R13, R14). 3 open.
+
+### Round 1 items, confirmed
+
+- **R1.** `try_group` ([verify.rs:218-251](../../../../crates/roym_federated_query/src/verify.rs#L218)) tries the copies newest claimed first, and each try counts against `MAX_ENVELOPE_CHECKS`. `check_claims` makes a copy the winner only when the verified `intent_id`, `record_id` and `issued_at_secs` equal the row's claims. A failed copy is refused for its own source only. The two cases of round 1 are tests in `tests/verify.rs`, and the rule is in the Deviations. One gap is left in the copies after the winner (R13).
+- **R2.** The `Labeler` ([trust.rs:63-91](../../../../crates/roym_federated_query/src/trust.rs#L63)) keeps one `SourcePairs` table for each source, keyed by the pair's index in that source. So no source reuses another source's verified evidence. `MAX_PAIR_CHECKS` is one count for the whole find. The test with two sources runs both orders. The Deviations text says "once per pair per source page".
+- **R3.** `trust.add { address, issuer_did }` refuses `issuer-mismatch` and `issuer-already-trusted` ([trust.rs:57-93](../../../../crates/roym_directory/src/app/trust.rs#L57)). The Hub sends the DID it showed, and does not offer an issuer that is on the list. Scenario 187 runs both refusals on both builds. D-EM-8 records the rule. The owner still has to confirm D-EM-8, because it changes the plan's B7 rule.
+- **R4.** The hostile page has 20 forged results and 50 valid ones from distinct members. The first 35 members have 2 trusted pairs with 4 credentials and 4 revocations each, and the first pair is expired, so both pairs are checked. That is 70 envelope checks and 70 full evidence checks. The WASM test checks the labels, `check-limit` for the last 15 and a time under 5 s.
+- **R5.** `dedupe_source` keeps each page's own order for every source ([merge.rs:90-116](../../../../crates/roym_federated_query/src/merge.rs#L90)). There is a merge test with one page in price order.
+- **R6.** `remember` keeps a row written at the trusted authority's address and keeps a newer row. `check-status` writes through `remember_authority` ([held.rs:74-130](../../../../crates/roym_directory/src/app/held.rs#L74)). The parity test is the case of round 1.
+- **R7.** `MembershipLabel::Verdict` carries `issuer_did` for every verdict, and the Hub shows "Check again" for each one. A Vitest case checks a suspended verdict.
+- **R8.** `AGENTS.md`, `system-architecture.md`, the developer guide, the integrated experience spec and the backlog no longer name `directory.search` or a pinned issuer as current. The only mentions left are in "Recently resolved" rows and one row about filters that went away with it.
+- **R9.** The unused constants and the `open_to` and `extension` index columns are gone. The comments are correct. `client_find.rs` leaves the cursor and the clamp to the library, and `TooManySources` is an internal error again. The removal of `serde_str` left its doc comment behind (R14).
+- **R10.** The listed inline paths are now imports. Three test lines are left (R14).
+- **R11.** The labeler indexes pairs by member once, judges from a reference, returns an index, and uses plain fields with `&mut self`. `browse-source` builds it once.
+- **R12.** `roym_trust_e2e.rs` and `roym-trust.spec.ts` remove the authority and check `unknown-authority`. `trusted_authorities.test.ts` covers list, remove, offer and failure. Scenario 187 shows both refusals. Scenario 188 carries a trust row through export and import. T57's comment names the older `evaluate` tests.
+
+### Also checked
+
+- **CI.** `gh pr checks 439` on `66743bd7`: lints, the six test shards and the CLA check pass. **Playwright E2E fails** (4 failed, 38 passed), so the CI Pipeline fails too; see R15. The fix evidence in status.md ran only `roym-trust.spec.ts`, not the whole Playwright suite.
+- **Test counts.** `cargo nextest list`: 366 `dual_build_parity`, 187 `method_contract`, and 1 234 for `roym-core`, `federated-query`, `directory` and `roymctl`. They match status.md.
+- **The Playwright spec.** The shared search step now accepts "already trusted" in place of the tick. That is right, because the spec is serial and the first test trusts the authority. The later tests still need the trust to pass, so a broken offer still fails the spec.
+- **What I ran.** One temporary unit test in `roym_federated_query` to prove R13. I removed it; the tree is clean.
+
+### Findings
+
+#### R13 — minor — The copies after the winner are listed as sources without a check
+
+*Where:* [verify.rs:282-303](../../../../crates/roym_federated_query/src/verify.rs#L282) (`build_verified_hit` lists every copy that did not fail, and only copies up to the winner were tried); [verify.rs:318](../../../../crates/roym_federated_query/src/verify.rs#L318) (`versions_differ` comes from the claimed `record_id` of those copies).
+
+*Problem.* `try_group` stops at the first copy that passes. The copies after it are never verified. But `build_verified_hit` still lists each of them as a source of the hit, with its claimed `record_id` and `received_at_secs`. `versions_differ` is computed from those claims. On `main`, every listed source's copy was verified.
+
+*Failure case.* I proved it with a temporary unit test. Exchange A serves offering X. Exchange H serves a row with X's `intent_id`, `record_id` `"rec_forged"`, an older `issued_at_secs` and the envelope `"garbage"`. The hit lists both A and H as sources, `versions_differ` is `true`, and nothing is refused. So any exchange can appear as a source of any honest offering it knows the id of, and can make the Hub say that versions differ. The content and the labels stay correct: the content comes from A's verified copy, and H's label line comes from H's own evidence, which is verified.
+
+*Fix.* A later copy whose envelope is byte-equal to the winner's is the same signed record, so list it with no new check. Verify any other later copy, counting against `MAX_ENVELOPE_CHECKS`. List it only if it passes `check_claims`, and refuse it for its own source if it fails. When the budget is spent, leave the unchecked copies out. Compute `versions_differ` only from listed copies. Add the case above as a test.
+
+*Status:* Open
+
+#### R14 — minor — Two leftovers from the round 1 cleanup
+
+*Where:* [app.rs:215-221](../../../../crates/roym_directory/src/app.rs#L215) (the doc comment of the removed `serde_str` now sits on `pub async fn invoke`); [directory_find.rs:537](../../../../crates/roym_web/tests/dual_build_parity/directory_find.rs#L537) and [:558](../../../../crates/roym_web/tests/dual_build_parity/directory_find.rs#L558), and [trust_harness.rs:534](../../../../crates/roym_web/tests/dual_build_parity/trust_harness.rs#L534) (`super::trust_hostile::…` inline paths).
+
+*Problem.* The comment above `invoke` describes a serde helper that no longer exists, so `cargo doc` shows it as the documentation of the service's entry point. The three test lines break the import rule that R10 fixed elsewhere.
+
+*Failure case.* A reader of `invoke` reads about "a value's own serde wire spelling" and looks for the wrong thing.
+
+*Fix.* Delete the seven comment lines above `invoke`. Add `use super::trust_hostile;` and call `trust_hostile::hostile_issuer_did(…)` and `trust_hostile::hostile_target_response(…)`.
+
+*Status:* Open
+
+#### R15 — blocker — The R3 fix breaks four Playwright tests in `roym-hub.spec.ts`
+
+*Where:* [roym-hub.spec.ts:588-593](../../../../crates/substrate/tests/e2e/tests/roym-hub.spec.ts#L588) (`tickTrustOffer` waits for `.trust-offer-tick`); its 11 callers, from :626; `removeAllSources` just above it (removes sources, not trusted authorities); the Hub's [trusted_authorities.ts](../../../../crates/roym_web/ui/src/screens/trusted_authorities.ts) (`offerAuthority` shows `.trust-offer-already` and no tick for an issuer already on the list).
+
+*Problem.* The tests in this spec share one Hub. Test 14 adds the loopback directory and ticks its authority. Each later test removes its sources but keeps the trusted authority. Before R3's fix, a second tick replaced the row. Now the Hub shows "already trusted" and no tick, so `tickTrustOffer` waits 15 s and fails. The fix changed `roym-trust.spec.ts` for the same reason, but not this spec.
+
+*Failure case.* CI on `66743bd7`: tests 16, 18, 22 and 23 fail, and so do their retries, at `roym-hub.spec.ts:590`, `locator('.trust-offer-tick')` not found. The PR cannot merge while this check is red.
+
+*Fix.* Make each test start with no trusted authority: in the reset helper next to `removeAllSources`, also remove every `.trust-authority-row`. Then `tickTrustOffer` stays strict and still tests the tick in every caller. (Accepting `.trust-offer-already` in `tickTrustOffer`, as `roym-trust.spec.ts` does, also works, but then this spec no longer checks the tick after test 14.) Run the whole Playwright suite (`mise run test:e2e`) before you mark this fixed.
+
+*Status:* Open
