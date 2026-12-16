@@ -4,7 +4,7 @@
 this plan, and the project owner, who answers the questions in section 2.1. You
 do not have the planning conversation. This plan is meant to stand alone.*
 
-**Status: plan written 2026-12-16 by Claude Opus 5.5 (Claude Code). Not reviewed yet. The owner has not answered the questions in section 2.1 yet.**
+**Status: plan written 2026-12-16 by Claude Opus 5.5 (Claude Code). Not reviewed yet. On 2026-12-16 the owner answered Q1 to Q5 (section 2.1): Q2 to Q5 as recommended, and Q1 two PRs: parts 1 and 2 in the first, part 3 in the second.**
 
 **Base.** Every link was checked on `feat/m08f-f1a-split-directory` at
 `263142aa`, which is `main` after the merge of the exchange and membership
@@ -30,9 +30,9 @@ query and library (EM doc:33-34). The EM doc records those differences
 (EM doc:659-663), so F1a writes nothing into them.
 
 **Size and PR.** The EM doc's Tasks list sizes F1a as one slice (EM doc:843).
-Section 7.4 shows that it is too large for one PR. Question Q1 proposes three
-parts, each its own PR. The prompt's PR number 439 is for part 1. The PR is
-not open yet.
+Section 7.4 shows that it is too large for one PR. The owner chose two PRs
+(Q1). PR 439 holds parts 1 and 2. A second PR holds part 3. Both PRs follow
+this one plan. The PRs are not open yet.
 
 **Extra points.** The prompt's field for extra points of this slice was
 "none".
@@ -118,8 +118,10 @@ not open yet.
 - **Sibling call:** a call from one Roym service to another on the same
   node, through `depends_on` and `CallTarget::Dependency`. It arrives as
   `Caller::Internal`.
-- **Part:** one PR of this slice (Q1). Part 1, part 2 and part 3 each pass
-  `mise run verify` on their own.
+- **Part:** one build stage of this slice (section 6). Part 1, part 2 and
+  part 3 each end with `mise run verify` passing and a commit, so each part
+  can be built in its own session. PR 439 holds parts 1 and 2; the second
+  PR holds part 3 (Q1).
 
 ## 1. What F1a does, in one paragraph
 
@@ -197,6 +199,8 @@ part. The cost: the Hub search screen and the SynOrg screen change in two
 parts each. Section 6 is written for (c). Under (a) or (b), the steps stay in
 the same order in fewer PRs.
 
+**Decided 2026-12-16, owner:** two PRs, one plan. The owner wants as few PRs as possible, but accepts more where they are needed against drift or context size. PR 439 holds parts 1 and 2. The second PR holds part 3. Reason for this cut: parts 1 and 2 are the behaviour changes, and part 3 is the mass rename (about 120 files). Kept apart, a reviewer reads the behaviour changes without renames around them, and reads the rename quickly because nothing else is in it. Against context size, the three parts stay as build stages: each ends with `mise run verify` passing and its own commit, so part 1 and part 2 can be built in two sessions on the same branch. Section 6 keeps its three parts.
+
 **Q2. How does the exchange call the authority on its own node?**
 
 The EM doc says the same-node feed read is "the same feed call" as for a
@@ -223,6 +227,8 @@ call is how every other same-node call in Roym works (`transaction` →
 `obligation`). The feed code stays one function. It is a Deviation from the
 EM doc's services table (EM doc:208) and must be written there (section 2.3).
 
+**Decided 2026-12-16, owner:** as recommended: (a). Recorded as D-EM-1 in the EM doc.
+
 **Q3. Does F1a read a missing status row at publish time, for the own
 authority?**
 
@@ -241,6 +247,8 @@ admitted at once, because the directory reads its own member list.
 Recommendation: (a). It keeps the slice's promise "same behaviour as today",
 and it is the code F1b needs anyway. EM-13's rule that `exchange.search`
 never calls an authority holds in F1a.
+
+**Decided 2026-12-16, owner:** as recommended: (a). Recorded as D-EM-2 in the EM doc.
 
 **Q4. Does F1a build `exchange.check-status` against the trusted authority
 (EM-17)?**
@@ -265,6 +273,8 @@ one remote call with today's helper (`call_remote`,
 [remote_call.rs:17](../../../../crates/roym_directory/src/app/remote_call.rs#L17)).
 It moves EM-17 from F1b to F1a. task.md and the EM doc's Tasks list must say
 so at close-out (section 9).
+
+**Decided 2026-12-16, owner:** as recommended: (a). Recorded as D-EM-3 in the EM doc.
 
 **Q5. What happens to the two `SearchQuery` filters that the browse query
 does not have?**
@@ -291,6 +301,8 @@ Recommendation: (a). Nobody can use the filters today, so nothing a person
 sees changes. (b) adds two index columns in two services for no caller, and
 F3 is where the hard filters are designed. It is a Deviation from the EM
 doc, which does not mention the two fields.
+
+**Decided 2026-12-16, owner:** as recommended: (a). Recorded as D-EM-4 in the EM doc.
 
 ### 2.2 Points found while reading
 
@@ -394,8 +406,10 @@ These need no owner answer. Each one changes what the implementer does.
 
 ### 2.3 Deviations the implementer writes
 
-Write each one under `## Deviations` of the EM doc, as it is built, as
-`D-EM-1`, `D-EM-2` … in `## Decisions` where it is a decision.
+Write each one under `## Deviations` of the EM doc, as it is built. Items
+1, 4 and 8 are owner decisions (Q2 to Q5). They are already recorded in the
+EM doc's `## Decisions` as D-EM-1 to D-EM-4; the Deviation entry names the
+decision and the code. Number later build decisions from D-EM-5.
 
 1. Q2 (a): `exchange` depends on `membership`, and the same-node feed read is
    a sibling call (EM doc:208 and :322 say `CallTarget::Service`).
@@ -804,7 +818,7 @@ the router test, and runs
 `cargo nextest run -p syneroym-roym-web --test method_contract`. Every step
 that changes Hub strings changes `en.ftl` and `hi.ftl` together.
 
-### Part 1: one query and trusted authorities (PR 439)
+### Part 1: one query and trusted authorities (PR 439, first stage)
 
 **S0. Checks before code.** On the branch tip, paste in the first commit
 message:
@@ -868,7 +882,7 @@ valid label. Playwright: `roym-trust.spec.ts`, `roym-hub.spec.ts` and story
 70 tick the authority. Tests T45 (part 1 form). Close-out of part 1 (section
 9).
 
-### Part 2: `membership` splits out (second PR)
+### Part 2: `membership` splits out (PR 439, second stage)
 
 **S7. Refactors with no behaviour change.** D-F1a-10 (native init),
 D-F1a-11 (parity table), D-F1a-9 (shared helpers). Run the full parity and
@@ -920,7 +934,7 @@ mode `members` and the own authority. `roymctl`: `roym membership serve`,
 the own authority or needs `--open`, `roym directory hide|unhide`. Tests
 that revoke and then search poll (point 2.2-5). Close-out of part 2.
 
-### Part 3: `directory` becomes `exchange` (third PR)
+### Part 3: `directory` becomes `exchange` (second PR)
 
 **S13. Rename the crate.** `git mv crates/roym_directory crates/roym_exchange`;
 package `syneroym-roym-exchange`; WIT package
@@ -1099,17 +1113,17 @@ new value in `xtask/src/duplication.rs` (ratchet rule).
 
 Rows to add, move or change in [deferred-backlog.md](../../deferred-backlog.md):
 
-- Move to "Recently resolved" when part 1 merges: "The federated query
+- Move to "Recently resolved" when PR 439 merges (part 1): "The federated query
   library runs only `directory.search`"; "`directory.search` has no answer
   byte cap" (the method is gone); "A search reply repeats one issuer's full
   evidence once per hit" (pairs are once per member); "The issuer pin is
   trust-on-first-use …" changes: the pin moves to the trust list, still
   trust on first use, so edit the row, do not close it.
-- Change when part 2 merges: "A crash between the standing write and the
+- Change when PR 439 merges (part 2): "A crash between the standing write and the
   index rewrite leaves a stale listed window" (the rewrite now follows a
   feed read; a crash is repaired by the next read); "`standing::rebuild_for`
   is an unguarded read-then-write" (moves to `membership`, same gap).
-- Change when part 3 merges: every row of section 11 whose source link
+- Change when the second PR merges (part 3): every row of section 11 whose source link
   points into `crates/roym_directory` (point 2.2-13). Rename the section
   title "Roym Directory" to "Roym exchange and membership".
 - New (Q5 (a)): "The browse query cannot filter by `open_to` or by
@@ -1168,7 +1182,7 @@ Each part updates what it makes false (D-F1a-14).
    values of section 7.4.
 6. The Deviations of section 2.3 are written; the change docs stay `draft`.
 7. The backlog rows of section 8 are added, changed or moved.
-8. status.md has the F1a row up to date for each part, with tool names and
+8. status.md has the F1a row up to date for each PR, with tool names and
    evidence appended.
 
 ## 11. What F1a does not do
