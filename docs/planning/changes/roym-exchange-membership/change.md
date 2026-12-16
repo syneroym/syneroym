@@ -42,10 +42,10 @@ Related documents, and what each one owns:
 - **Membership authority** (short: **authority**): a SynOrg role. It vouches for its members: it issues membership credentials, revocations and suspensions. Example: a plumbers' guild that signs "Asha is our member, for plumbing, in Pune, until June 2027". It is built as the `membership` service. One owner runs it, as every SynOrg today (requirements, "Ecosystem Contracts and Governance"). Its members have no admin rights ([question 18](#open-questions)).
 - **Member:** a person who holds an authority's credential. A member is not an authority.
 - **Exchange:** a SynOrg role. It holds published offerings and wants, answers searches, matches wants with offerings, and forwards to friend exchanges. It is built as the `exchange` service. It holds no balances, no money and no deal data. One owner runs it. It may accept the members of several authorities, and none of them governs it.
-- **Standing:** an authority's signed records about one member: credentials, revocations and suspension decisions. In code it is `MembershipEvidence` ([`membership.rs:93`](../../../../crates/roym_core/src/membership.rs#L93)). Standing is not reputation. It says only whether the membership is valid now, expired, out of scope, revoked or suspended. Reputation (evidence and opinions) is M08G. [Question 19](#open-questions) asks whether to call it "membership status".
+- **Membership status:** an authority's signed records about one member: credentials, revocations and suspension decisions. In code it is `MembershipEvidence` ([`membership.rs:93`](../../../../crates/roym_core/src/membership.rs#L93)). It is not reputation. It says only whether the membership is valid now, expired, out of scope, revoked or suspended. Reputation (evidence and opinions) is M08G. The word "standing" was used before ([question 19](#open-questions)).
 - **Publishing policy:** an exchange's rule for who may publish to it.
-- **Standing cache:** the exchange's copy of each member's standing from each authority in its policy, with the time it was read.
-- **Changes feed:** the method `membership.changes`. It lists the members whose standing changed after a given time.
+- **Status cache:** the exchange's copy of each member's membership status from each authority in its policy, with the time it was read.
+- **Changes feed:** the method `membership.changes`. It lists the members whose status changed after a given time.
 - **Search client:** the part of Roym that searches for one person on their own node: their list of exchanges, their list of trusted authorities, and their searches. In this design it is the **client half** of the `exchange` service ([question 1](#open-questions)).
 - **Local source, remote source:** the two kinds of source in one search. The local source reads data on the searching node itself. A remote source is another exchange. See [One search path](#one-search-path-for-the-client-and-the-exchange).
 - **Trusted authorities:** a person's own list of authorities whose credentials they count as positive.
@@ -65,12 +65,12 @@ Today one `directory` service does three jobs ([`app.rs:3`](../../../../crates/r
 This blocks M08F in five ways:
 
 - **One role needs the other.** The index admits and lists only members whose credential was issued by this installation's own owner ([`publication_ops.rs:33`](../../../../crates/roym_directory/src/app/publication_ops.rs#L33), [`standing.rs:276`](../../../../crates/roym_directory/src/app/standing.rs#L276), [`search_ops.rs:550`](../../../../crates/roym_directory/src/app/search_ops.rs#L550)). Guild G cannot let members of cooperative C publish, and a SynOrg cannot run an index without a member list (`VX-30`, `VX-31`).
-- **The client trusts one issuer per directory.** It pins the directory's issuer on first contact ([`client_sources.rs:35`](../../../../crates/roym_directory/src/app/client_sources.rs#L36)). A result from an exchange that accepts several authorities cannot be judged with one pin (`VX-32`).
+- **The client trusts one issuer per directory.** It pins the directory's issuer on first contact ([`client_sources.rs:36`](../../../../crates/roym_directory/src/app/client_sources.rs#L36)). A result from an exchange that accepts several authorities cannot be judged with one pin (`VX-32`).
 - **Wants cannot leave the node.** Every path refuses a want with `want-not-published` ([`publication_ops.rs:341`](../../../../crates/roym_directory/src/app/publication_ops.rs#L341)), and a quote that answers a want is refused with `answers-kind-not-supported` ([`transaction.rs:331`](../../../../crates/roym_core/src/transaction.rs#L331)). Nobody can publish a need or bid on one (`VX-3`).
 - **Directories do not know about each other** (`VX-33` to `VX-36`), and **nothing tells a person about a new match** (`IM-10`, `IM-14`).
 - **Two query formats.** `directory.search` takes `SearchQuery` ([`directory.rs:169`](../../../../crates/roym_core/src/directory.rs#L169)) and `directory.browse` takes `BrowseQuery` ([`browse.rs:78`](../../../../crates/roym_core/src/browse.rs#L78)). The federated query library runs only the first (backlog row "The federated query library runs only `directory.search`").
 
-The overview and the matching change give the rules. They leave the services, the methods, the policy format, how standing travels between SynOrgs, and the wire lists to this document (overview, "Notes for the module documents"; [M08F task.md](../../milestones/M08F-discovery-and-matching/task.md)).
+The overview and the matching change give the rules. They leave the services, the methods, the policy format, how membership status travels between SynOrgs, and the wire lists to this document (overview, "Notes for the module documents"; [M08F task.md](../../milestones/M08F-discovery-and-matching/task.md)).
 
 ## What a participant can do after this change
 
@@ -87,8 +87,8 @@ The overview and the matching change give the rules. They leave the services, th
 - In scope:
   - Split `directory` into `membership` and `exchange`, and remove `directory`.
   - The `membership` service: its methods, its wire methods and the changes feed.
-  - The `exchange` service: settings, the publishing policy, the standing cache, publishing offerings and wants, one search method, the exchange's own moderation of intents, friend exchanges, forwarded searches and wants, matching jobs, and sending match notifications.
-  - The client half: the list of exchanges, the trusted authorities, one search across exchanges with the browse query, publishing to exchanges, standing checks, and the shop calls (moved unchanged).
+  - The `exchange` service: settings, the publishing policy, the status cache, publishing offerings and wants, one search method, the exchange's own moderation of intents, friend exchanges, forwarded searches and wants, matching jobs, and sending match notifications.
+  - The client half: the list of exchanges, the trusted authorities, one search across exchanges with the browse query, publishing to exchanges, status checks, and the shop calls (moved unchanged).
   - The `inbox` service.
   - Bids: answering a want, the bid list, closing a want, and the `home_exchange` field.
   - The wire-reachable method list of each new service.
@@ -117,21 +117,21 @@ The "Refines" column names the row of another document that this row helps meet.
 | EM-3 | `membership` and `inbox` make no outbound call. A source-scan test fails when `CallTarget::Service` appears in any Roym crate other than `roym_exchange`, `roym_obligation` and `roym_federated_query`. | | |
 | EM-4 | Each service's wire table is exactly the list in [Wire-reachable methods](#wire-reachable-methods). Every other method answers `-32013` over the wire. A wire method ignores unknown input fields; a local method refuses them with `-32602`. | OF-18 | |
 | **Membership authority** | | | |
-| EM-5 | `membership.standing` answers what `directory.standing` answers today, with the same evidence selection and caps. | VX-31 | |
-| EM-6 | `membership.changes` returns the members whose standing changed at or after `since_secs`, each with its current signed evidence, ordered by `(updated_at_secs, member_did)`. A page holds at most 100 members and 512 KiB of JSON, and names the next position. A member whose standing became empty is returned with empty evidence. A `since_secs` older than the kept window answers `reload: true`. | VX-31 | |
+| EM-5 | `membership.status` answers what `directory.standing` answers today, with the same evidence selection and caps. | VX-31 | |
+| EM-6 | `membership.changes` returns the members whose status changed at or after `since_secs`, each with its current signed evidence, ordered by `(updated_at_secs, member_did)`. A page holds at most 100 members and 512 KiB of JSON, and names the next position. A member whose membership status became empty is returned with empty evidence. A `since_secs` older than the kept window answers `reload: true`. | VX-31 | |
 | EM-7 | `membership.changes` answers only the exchanges on the authority's reader list ([question 3](#open-questions)), and a same-node call. Any other caller gets `-32013`. | | |
-| EM-8 | After each standing change, `membership` records one `membership.standing` event on the node's event bus, after the write commits. | | |
-| **Exchange: policy and standing** | | | |
-| EM-9 | An exchange's settings hold a publishing policy: mode `open`, or mode `members` with 1 to 8 authorities, each with a routing id and a pinned issuer DID. In `members` mode, `exchange.publish` admits an intent only when at least one listed authority's cached standing for its owner is valid, and covers its categories and, for an offering, its service areas. The same rule covers offerings and wants. A withdrawn version is always admitted. A refusal is `not-admitted`, with each authority's verdict in `data`. | VX-30, VX-31 | |
-| EM-10 | In `open` mode, any verified caller may publish any intent that verifies, within the publication limits. Results still carry standing from the listed authorities when the exchange holds it. | | |
-| EM-11 | When a listed authority runs on another node, a revocation or a membership suspension there removes the member's intents from `exchange.search` within `standing_cache_secs` plus 60 s. `exchange.info` states `standing_cache_secs`. | VX-31 | |
-| EM-12 | When the authority runs on the same node, the same removal happens within 5 s, through the same feed call, woken by the `membership.standing` event. | VX-31 | |
-| EM-13 | `exchange.publish` reads a missing or stale standing row from every listed authority in one batched call before it decides. `exchange.search` never calls an authority. | | |
-| EM-14 | A standing row that could not be read again for longer than the limit of [question 4](#open-questions) stops listing the member's intents, and `exchange.info` names the authority and the time it was last read. | | |
+| EM-8 | After each status change, `membership` records one `membership.status` event on the node's event bus, after the write commits. | | |
+| **Exchange: policy and membership status** | | | |
+| EM-9 | An exchange's settings hold a publishing policy: mode `open`, or mode `members` with 1 to 8 authorities, each with a routing id and a pinned issuer DID. In `members` mode, `exchange.publish` admits an intent only when at least one listed authority's cached membership status for its owner is valid, and covers its categories and, for an offering, its service areas. The same rule covers offerings and wants. A withdrawn version is always admitted. A refusal is `not-admitted`, with each authority's verdict in `data`. | VX-30, VX-31 | |
+| EM-10 | In `open` mode, any verified caller may publish any intent that verifies, within the publication limits. Results still carry membership status from the listed authorities when the exchange holds it. | | |
+| EM-11 | When a listed authority runs on another node, a revocation or a membership suspension there removes the member's intents from `exchange.search` within `status_cache_secs` plus 60 s. `exchange.info` states `status_cache_secs`. | VX-31 | |
+| EM-12 | When the authority runs on the same node, the same removal happens within 5 s, through the same feed call, woken by the `membership.status` event. | VX-31 | |
+| EM-13 | `exchange.publish` reads a missing or stale status row from every listed authority in one batched call before it decides. `exchange.search` never calls an authority. | | |
+| EM-14 | A status row that could not be read again for longer than the limit of [question 4](#open-questions) stops listing the member's intents, and `exchange.info` names the authority and the time it was last read. | | |
 | EM-15 | The exchange hides one intent with a signed `moderation-decision` of scope `intent`, signed by the exchange's owner, and lifts it the same way. An authority signs decisions of scope `membership` only. | | |
 | **Search client: trust** | | | |
-| EM-16 | The client keeps a list of trusted authorities (routing id, issuer DID, label), apart from its list of exchanges. A result's standing from a trusted authority shows the authority's verdict. Standing from an authority not on the list shows `unknown-authority`. A result with no standing shows `no-credential`. Neither is ever shown as positive. A source has no pinned issuer any more. | VX-32 | |
-| EM-17 | `exchange.check-standing` calls the trusted authority's `membership.standing` directly, so a revocation shows at the next check, whatever any exchange holds in its cache. | VX-31 | |
+| EM-16 | The client keeps a list of trusted authorities (routing id, issuer DID, label), apart from its list of exchanges. A result's membership status from a trusted authority shows the authority's verdict. Membership status from an authority not on the list shows `unknown-authority`. A result with no membership status shows `no-credential`. Neither is ever shown as positive. A source has no pinned issuer any more. | VX-32 | |
+| EM-17 | `exchange.check-status` calls the trusted authority's `membership.status` directly, so a revocation shows at the next check, whatever any exchange holds in its cache. | VX-31 | |
 | **Query** | | | |
 | EM-18 | `exchange.search` takes the shared browse query. It is the one search method ([question 2](#open-questions)). It answers one page with facets and a cursor, at most 768 KiB. With `kind: want` it answers wants. | SH-13 | |
 | EM-19 | `exchange.find` runs one browse query across up to 8 exchanges through the federated query library, and returns one merged page. Every result names its source exchange, and the node verifies every result. The client and the exchange use the same search code ([One search path](#one-search-path-for-the-client-and-the-exchange)). | SH-13, OF-7 | |
@@ -172,20 +172,20 @@ Checked on `main` at `5ef4d5ad`.
 
 1. **The wire table.** `directory` admits five methods over the wire: `directory.search`, `.browse`, `.info` and `.standing` as `Open`, and `.publish` as `VerifiedOnly` ([`api.rs:37`](../../../../crates/roym_directory/src/api.rs#L37)). The check runs at [`app.rs:225`](../../../../crates/roym_directory/src/app.rs#L225).
 2. **The issuer is the owner.** Every server-side membership check uses the installation's recorded owner as the only issuer ([`app.rs:209`](../../../../crates/roym_directory/src/app.rs#L209)): publish ([`publication_ops.rs:33`](../../../../crates/roym_directory/src/app/publication_ops.rs#L33)), the search filter ([`search_ops.rs:308`](../../../../crates/roym_directory/src/app/search_ops.rs#L308), [`:550`](../../../../crates/roym_directory/src/app/search_ops.rs#L550)) and member removal ([`synorg.rs:177`](../../../../crates/roym_directory/src/app/synorg.rs#L177)).
-3. **The listed window is stored in the index.** A standing change rebuilds the member's standing row and rewrites the time window on every index row of the member ([`standing.rs:146`](../../../../crates/roym_directory/src/app/standing.rs#L146), [`search_ops.rs:580`](../../../../crates/roym_directory/src/app/search_ops.rs#L580)). The host filter reads the window ([`search_ops.rs:382`](../../../../crates/roym_directory/src/app/search_ops.rs#L382)). So the split can keep this mechanism: only the source of the evidence changes.
-4. **An empty standing row is deleted** ([`standing.rs:194`](../../../../crates/roym_directory/src/app/standing.rs#L194)). A changes feed needs to report that change, so the row must stay as an empty record for a while.
+3. **The listed window is stored in the index.** A status change rebuilds the member's status row and rewrites the time window on every index row of the member ([`standing.rs:146`](../../../../crates/roym_directory/src/app/standing.rs#L146), [`search_ops.rs:580`](../../../../crates/roym_directory/src/app/search_ops.rs#L580)). The host filter reads the window ([`search_ops.rs:382`](../../../../crates/roym_directory/src/app/search_ops.rs#L382)). So the split can keep this mechanism: only the source of the evidence changes.
+4. **An empty status row is deleted** ([`standing.rs:194`](../../../../crates/roym_directory/src/app/standing.rs#L194)). A changes feed needs to report that change, so the row must stay as an empty record for a while.
 5. **One issuer per check.** `CheckInput` takes one `pinned_issuer`, and `evaluate` answers `Unknown { reason: "issuer-not-pinned" }` without one ([`membership.rs:161`](../../../../crates/roym_core/src/membership.rs#L161), [`:488`](../../../../crates/roym_core/src/membership.rs#L488)). A search hit carries one `MembershipEvidence` ([`directory.rs:189`](../../../../crates/roym_core/src/directory.rs#L189)). Several authorities need several pairs.
 6. **One settings record for both roles.** `SynOrgSettings` holds the name, rules, area, categories, contact, dispute path, retention and publication limits ([`directory.rs:83`](../../../../crates/roym_core/src/directory.rs#L83)).
 7. **Moderation scopes.** A `moderation-decision` has scope `membership` or `intent` ([`membership.rs:71`](../../../../crates/roym_core/src/membership.rs#L71)). Today the authority signs both.
 8. **Text search ranks nothing.** FTS5 is used as a filter only (`rowid IN (… MATCH ?)`, [`text_match.rs:71`](../../../../crates/data_db/src/text_match.rs#L71), [`:80`](../../../../crates/data_db/src/text_match.rs#L80)), and the `relevance` sort falls back to `newest` ([`page.rs:145`](../../../../crates/roym_core/src/browse/page.rs#L145)). Backlog row "`$search` returns rows in id order".
-9. **Want and home exchange refusals.** `Answers::Want` is refused ([`transaction.rs:331`](../../../../crates/roym_core/src/transaction.rs#L331)). A set `home_exchange` is refused ([`deal.rs:376`](../../../../crates/roym_core/src/deal.rs#L376), [`deal/sd.rs:248`](../../../../crates/roym_core/src/deal/sd.rs#L248)). `quote.set` already takes the field ([`input.rs:17`](../../../../crates/roym_transaction/src/app/quote_ops/input.rs#L17)). The enquiry has no field that names where the offering was found ([`transaction.rs:141`](../../../../crates/roym_core/src/transaction.rs#L142)).
+9. **Want and home exchange refusals.** `Answers::Want` is refused ([`transaction.rs:331`](../../../../crates/roym_core/src/transaction.rs#L331)). A set `home_exchange` is refused ([`deal.rs:376`](../../../../crates/roym_core/src/deal.rs#L376), [`deal/sd.rs:248`](../../../../crates/roym_core/src/deal/sd.rs#L248)). `quote.set` already takes the field ([`input.rs:17`](../../../../crates/roym_transaction/src/app/quote_ops/input.rs#L17)). The enquiry has no field that names where the offering was found ([`transaction.rs:142`](../../../../crates/roym_core/src/transaction.rs#L142)).
 10. **Outbound calls.** `directory` calls other nodes through `call_remote`, with a 2 s limit ([`remote_call.rs:17`](../../../../crates/roym_directory/src/app/remote_call.rs#L17)), and through the federated query library. The library sends `directory.search` only ([`gather.rs:50`](../../../../crates/roym_federated_query/src/gather.rs#L50)), with `Source { did, pinned_issuer }` ([`gather.rs:30`](../../../../crates/roym_federated_query/src/gather.rs#L30)), at most 8 sources ([`directory.rs:55`](../../../../crates/roym_core/src/directory.rs#L55)), 1 700 ms per source ([`directory.rs:70`](../../../../crates/roym_core/src/directory.rs#L70)) and 3 000 ms of work after the calls ([`directory.rs:73`](../../../../crates/roym_core/src/directory.rs#L73)).
 11. **`CallTarget::Service` is a convention.** The host lets every guest call any service ([`capabilities_proxy.rs:50`](../../../../crates/sandbox_wasm/src/host_capabilities/capabilities_proxy.rs#L50)). No test checks which Roym service does it. AGENTS.md says both that `obligation` holds it beside `directory`, and that `directory` is the only one.
 12. **A same-node call is internal.** A call from this node to its own service through `CallTarget::Service` arrives as `Caller::Internal`, and `admit` lets it through ([`publication_ops.rs:318`](../../../../crates/roym_directory/src/app/publication_ops.rs#L318), [`admit.rs:47`](../../../../crates/roym_core/src/admit.rs#L47)).
-13. **The manifest.** `directory` is `public` with `topology_visibility = "open"` and depends on `catalog` ([`roym.toml:110`](../../../../crates/roym_core/app/roym.toml#L110)). Only `web` depends on it ([`roym.toml:13`](../../../../crates/roym_core/app/roym.toml#L13)). `obligation` lists `mailbox_methods` and wakes every 60 s ([`roym.toml:125`](../../../../crates/roym_core/app/roym.toml#L125)). `transaction` wakes on an event ([`roym.toml:92`](../../../../crates/roym_core/app/roym.toml#L92)). A mailbox is chosen at deploy time (`roymctl app deploy --mailbox <service>=<did|auto>`, [`app.rs:174`](../../../../apps/roymctl/src/commands/app.rs#L175)).
-14. **The route table** routes the prefixes `directory.`, `member.`, `credential.` and `revocation.` to `directory` ([`router.rs:60`](../../../../crates/roym_core/src/router.rs#L60)). Since M08E, a service with methods that only siblings or the wake call is routed by exact names ([`router.rs:64`](../../../../crates/roym_core/src/router.rs#L65)).
-15. **Events.** A guest records an event with `AppEvents::record_event` ([`lib.rs:207`](../../../../crates/app_host/src/lib.rs#L208)). Only `transaction` does it today ([`cards.rs:54`](../../../../crates/roym_transaction/src/app/cards.rs#L55)). No `match` kind exists.
-16. **Wake limits.** A wake runs every 5 to 86 400 s, on at most 8 event kinds, with a call limit of at most 30 000 ms ([`wake.rs:10`](../../../../crates/app_orchestration/src/wake.rs#L11)).
+13. **The manifest.** `directory` is `public` with `topology_visibility = "open"` and depends on `catalog` ([`roym.toml:110`](../../../../crates/roym_core/app/roym.toml#L110)). Only `web` depends on it ([`roym.toml:13`](../../../../crates/roym_core/app/roym.toml#L13)). `obligation` lists `mailbox_methods` and wakes every 60 s ([`roym.toml:125`](../../../../crates/roym_core/app/roym.toml#L125)). `transaction` wakes on an event ([`roym.toml:92`](../../../../crates/roym_core/app/roym.toml#L92)). A mailbox is chosen at deploy time (`roymctl app deploy --mailbox <service>=<did|auto>`, [`app.rs:175`](../../../../apps/roymctl/src/commands/app.rs#L175)).
+14. **The route table** routes the prefixes `directory.`, `member.`, `credential.` and `revocation.` to `directory` ([`router.rs:60`](../../../../crates/roym_core/src/router.rs#L60)). Since M08E, a service with methods that only siblings or the wake call is routed by exact names ([`router.rs:65`](../../../../crates/roym_core/src/router.rs#L65)).
+15. **Events.** A guest records an event with `AppEvents::record_event` ([`lib.rs:208`](../../../../crates/app_host/src/lib.rs#L208)). Only `transaction` does it today ([`cards.rs:55`](../../../../crates/roym_transaction/src/app/cards.rs#L55)). No `match` kind exists.
+16. **Wake limits.** A wake runs every 5 to 86 400 s, on at most 8 event kinds, with a call limit of at most 30 000 ms ([`wake.rs:11`](../../../../crates/app_orchestration/src/wake.rs#L11)).
 17. **Per-caller wire limits exist.** `obligation` counts every wire call in its caller's slot before it does any work ([`app.rs:48`](../../../../crates/roym_obligation/src/app.rs#L48)). The shop methods and `directory.browse` have none (backlog row).
 18. **First contact.** A new conversation still needs one live `prekey-bundle` call to the other node ([`deferred-backlog.md:415`](../../deferred-backlog.md)).
 
@@ -196,7 +196,7 @@ Every Roym node deploys all three services, as it deploys `directory` today. An 
 | Service | Visibility | Mailbox | `depends_on` | Calls other nodes | Wake |
 | --- | --- | --- | --- | --- | --- |
 | `membership` | `public`, topology `open` | no | none | never | none |
-| `exchange` | `public`, topology `open` | no | `catalog`, `inbox` | authorities in its policy, its friends, the person's exchanges, shops, `inbox` services | `exchange.drive`: every 60 s, and on `membership.standing` and `exchange.job` |
+| `exchange` | `public`, topology `open` | no | `catalog`, `inbox` | authorities in its policy, its friends, the person's exchanges, shops, `inbox` services | `exchange.drive`: every 60 s, and on `membership.status` and `exchange.job` |
 | `inbox` | `public` | optional, `mailbox_methods` = its `invoke` | none | never | none |
 
 - `web` depends on `membership`, `exchange` and `inbox` in place of `directory`.
@@ -230,7 +230,7 @@ This design puts the client half in `exchange`. [Question 1](#open-questions) as
 | `credential.issue`, `.list` | local | same |
 | `revocation.issue`, `.list` | local | same |
 | `member.suspend`, `.lift`, `.decisions` | local | same; scope `membership` only (EM-15) |
-| `membership.standing` | `Open` | `directory.standing` |
+| `membership.status` | `Open` | `directory.standing` |
 | `membership.changes` | `VerifiedOnly`, caller on the reader list | new |
 | `membership.readers`, `.add-reader`, `.remove-reader` | local | new: the reader list of the changes feed ([question 3](#open-questions)) |
 | `membership.export`, `.import`, `.signing-status`, `.install-signing-certificate`, `.ping` | local | as today |
@@ -239,7 +239,7 @@ This design puts the client half in `exchange`. [Question 1](#open-questions) as
 
 **`membership.info`** answers `{ name, rules, area, categories, support_contact, dispute_path, member_count, issuer_did, signing_did }`, or `null` when there are no settings. It is today's `DirectoryInfoOutput` without `retention_secs`.
 
-**Standing rows.** As today ([`standing.rs:40`](../../../../crates/roym_directory/src/app/standing.rs#L41)), with two changes:
+**Status rows.** As today ([`standing.rs:41`](../../../../crates/roym_directory/src/app/standing.rs#L41)), with two changes:
 
 - A row whose evidence becomes empty stays, with empty evidence, so that the feed reports the change. Such rows are deleted after 30 days.
 - The collection gets an index on `updated_at_secs`.
@@ -258,12 +258,12 @@ output {
 ```
 
 - Rows are read in the order `(updated_at_secs, member_did)`, starting after `(since_secs, after_member)`. Passing `next` back continues the same pass, so no member is skipped inside one second.
-- A page ends at 100 members, or before the member that would pass 512 KiB of JSON. One member's evidence is at most 4 credentials, their revocations and 8 decisions ([`membership.rs:23`](../../../../crates/roym_core/src/membership.rs#L24)).
+- A page ends at 100 members, or before the member that would pass 512 KiB of JSON. One member's evidence is at most 4 credentials, their revocations and 8 decisions ([`membership.rs:24`](../../../../crates/roym_core/src/membership.rs#L24)).
 - `since_secs = 0` returns every row: this is the full read.
 - The times are the authority's own clock. A reader asks again from its last seen `updated_at_secs` minus 60 s. A small step back of the authority's clock then loses nothing, and a member read twice is harmless, because the reader's write is the same.
 - A member who changed during a pass is read again in a later pass. That is harmless.
 
-**The event.** After each standing rebuild, `membership` records `membership.standing` with the member DID as subject (EM-8). An exchange on the same node wakes on it.
+**The event.** After each status rebuild, `membership` records `membership.status` with the member DID as subject (EM-8). An exchange on the same node wakes on it.
 
 ### Exchange settings and the publishing policy
 
@@ -272,7 +272,7 @@ ExchangeSettings {
   name, rules, area, categories, support_contact, dispute_path   // as SynOrgSettings
   retention_secs, publication_limits                            // as SynOrgSettings
   policy:              PublishingPolicy
-  standing_cache_secs: u64            // 60..=86_400, default 900
+  status_cache_secs: u64            // 60..=86_400, default 900
   friends:             [FriendRef]    // 0..=4 (question 8)
 }
 PublishingPolicy {
@@ -287,31 +287,31 @@ FriendRef    { address: string, label: string }
 - **Adding an authority.** `exchange.add-authority { address, issuer_did? }` calls `membership.info` and pins its `issuer_did`, as `directory.add-source` pins an issuer today. A later answer never changes the pin. The operator sees the authority's name and categories before saving.
 - **When one SynOrg runs both roles,** the Hub's setup adds its own authority to the policy, in mode `members`, in one action. That keeps today's behaviour as the default for such a SynOrg.
 - **Admission (EM-9).** For an intent of owner M, in mode `members`:
-  1. For each listed authority A, take the cached row `(A, M)`. Read it again first if it is missing or older than `standing_cache_secs` (EM-13).
+  1. For each listed authority A, take the cached row `(A, M)`. Read it again first if it is missing or older than `status_cache_secs` (EM-13).
   2. Evaluate it with `pinned_issuer = A.issuer_did`, `member_did = M`, and `IntentRef { categories, areas }`. For an offering, `areas` are its service areas. For a want, it is its one area.
   3. Admit when at least one verdict is `Valid`. Otherwise refuse with `{ admission: "not-admitted", verdicts: [{ authority, verdict }] }`.
-- **Mode `open`** checks no standing. When authorities are listed, the exchange still reads the publisher's standing, so that results can carry it. A non-valid verdict does not refuse.
-- **Listing.** In mode `members`, an index row is listed only inside the window that the cached standing allows: the union of the valid windows of the listed authorities. In mode `open` it is listed while the intent is active. In both modes, a want is listed only until its close time, and a hidden intent (EM-15) is not listed.
+- **Mode `open`** checks no membership status. When authorities are listed, the exchange still reads the publisher's membership status, so that results can carry it. A non-valid verdict does not refuse.
+- **Listing.** In mode `members`, an index row is listed only inside the window that the cached membership status allows: the union of the valid windows of the listed authorities. In mode `open` it is listed while the intent is active. In both modes, a want is listed only until its close time, and a hidden intent (EM-15) is not listed.
 
 **The exchange's own moderation (EM-15).** `exchange.hide { intent_id, rule, reason, until_secs? }` and `exchange.unhide { decision_record_id }` sign a `moderation-decision` of scope `intent` with the exchange owner as signer. `exchange.decisions` lists them. A publisher whose republish meets an active decision gets `hidden-by-exchange` with the decision in `data`. An authority's `member.suspend` refuses scope `intent` with `scope-not-supported`.
 
-### The standing cache
+### The status cache
 
 Two collections in `exchange`:
 
-- `standing_cache`, keyed `<issuer_did>|<member_did>`: `{ authority_address, issuer_did, member_did, evidence, authority_updated_at_secs, read_at_secs }`.
+- `status_cache`, keyed `<issuer_did>|<member_did>`: `{ authority_address, issuer_did, member_did, evidence, authority_updated_at_secs, read_at_secs }`.
 - `authority_state`, keyed `<issuer_did>`: `{ address, since_secs, after_member, last_ok_secs, last_error, last_full_secs }`.
 
 The cache is read again in four ways:
 
-1. **On publish** (EM-13). One `call-all` to `membership.standing` on each listed authority whose row for the owner is missing or stale. The call comes from a verified publisher and counts against the publication limits, so a stranger cannot use it to make the exchange call out without limit.
-2. **On the drive.** For each authority whose `last_ok_secs` is older than `standing_cache_secs`: call `membership.changes` from `since_secs - 60`, write each row, and rewrite the listed windows of each changed member's index rows (today's `rewrite_listed_windows`). One drive reads at most 5 pages for each authority; the next drive continues.
+1. **On publish** (EM-13). One `call-all` to `membership.status` on each listed authority whose row for the owner is missing or stale. The call comes from a verified publisher and counts against the publication limits, so a stranger cannot use it to make the exchange call out without limit.
+2. **On the drive.** For each authority whose `last_ok_secs` is older than `status_cache_secs`: call `membership.changes` from `since_secs - 60`, write each row, and rewrite the listed windows of each changed member's index rows (today's `rewrite_listed_windows`). One drive reads at most 5 pages for each authority; the next drive continues.
 3. **Full read.** When the feed answers `reload: true`, and every 24 hours: read from `since_secs = 0` to the end. At the end, delete the cache rows of that authority that the full read did not return.
 4. **Never on search** (EM-13). An anonymous search makes no outbound call.
 
-**The same node (EM-12).** The exchange's wake runs on `membership.standing`. The drive then reads the feed of the authority whose `issuer_did` is this installation's owner, whatever `last_ok_secs` says. It is the same feed call, so both cases share one code path. The call arrives at `membership` as `Caller::Internal` (fact 12). This replaces the overview's note "the same code path, with a cache time of 0": a cache time of 0 would put an authority call on every anonymous search.
+**The same node (EM-12).** The exchange's wake runs on `membership.status`. The drive then reads the feed of the authority whose `issuer_did` is this installation's owner, whatever `last_ok_secs` says. It is the same feed call, so both cases share one code path. The call arrives at `membership` as `Caller::Internal` (fact 12). This replaces the overview's note "the same code path, with a cache time of 0": a cache time of 0 would put an authority call on every anonymous search.
 
-**How fast a removal shows.** On the same node: one drive, a few seconds. On another node: at most `standing_cache_secs` plus one drive period (60 s) plus the time to read the pages. The client's own check (EM-17) shows a revocation at its next look, as the overview requires.
+**How fast a removal shows.** On the same node: one drive, a few seconds. On another node: at most `status_cache_secs` plus one drive period (60 s) plus the time to read the pages. The client's own check (EM-17) shows a revocation at its next look, as the overview requires.
 
 **An authority that cannot be reached** (EM-14). Each row keeps `read_at_secs`. [Question 4](#open-questions) decides how old a row may get before it stops listing. `exchange.info` lists each authority with `last_ok_secs`.
 
@@ -337,7 +337,7 @@ On the person's node, `exchange.publish-to-source` takes wants too (refusal 2 of
   - `in_return: [InReturnEntry]?`. Each entry has the same fields as a want's `GiveEntry` (`currency { methods }`, `eep`, `goods-or-service { categories }`). For `kind: offer`, it is what the searcher can give, checked against each offering's `accepts`. For `kind: want`, it is what the searcher accepts, checked against each want's `gives`. The rule is `IM-3` and `IM-4`.
 - **The input** is `{ query, hops?, budget_ms?, visited? }`. [One search path](#one-search-path-for-the-client-and-the-exchange) describes the three path fields. They are not part of the browse query, because `shop.browse` uses the same query and never forwards.
 - **`kind: want`** answers wants. A want's `budget` answers the price filter in the same currency.
-- **Standing in the answer.** The page carries `memberships: [{ member_did, issuer_did, evidence }]`, once for each pair. It holds only pairs whose cached verdict is valid, at most 2 authorities for each member, in policy order. This replaces one `MembershipEvidence` per result.
+- **Membership status in the answer.** The page carries `memberships: [{ member_did, issuer_did, evidence }]`, once for each pair. It holds only pairs whose cached verdict is valid, at most 2 authorities for each member, in policy order. This replaces one `MembershipEvidence` per result.
 - **The answer** names `source` (this exchange's routing id) and `friends` (the friends' routing ids). With forwarding, it also has `parts` (see [One search path](#one-search-path-for-the-client-and-the-exchange)).
 - **Relevance.** `IM-6` needs a text score. Today FTS5 ranks nothing (fact 8). The F3 plan chooses between a ranked text read in the data-layer interface (both builds) and a score computed in the guest over the candidate rows. This is a build choice, not an owner question.
 - **Per-caller limit.** A verified caller's searches count in a slot, as in `obligation` (fact 17). An anonymous search stays without a per-caller limit, but it makes no outbound call.
@@ -348,7 +348,7 @@ The person's client and an exchange search in the same way, with the same code i
 
 | | Local source | Remote sources | Checks each result | Forwards |
 | --- | --- | --- | --- | --- |
-| The client (`exchange.find`) | empty in M08F | the person's exchanges, up to 8 | yes: signatures, standing and trust labels (EM-16) | always, with the hop count the person chose |
+| The client (`exchange.find`) | empty in M08F | the person's exchanges, up to 8 | yes: signatures, membership status and trust labels (EM-16) | always, with the hop count the person chose |
 | An exchange (`exchange.search`) | its own index | its friends, up to 4 | only size, and that the results parse | only for a verified caller, on the first page |
 
 The client's local source is empty in M08F. Roym's only favourites are favourite contacts ([`contacts.rs:34`](../../../../crates/roym_profile/src/app/contacts.rs#L34)), and there is no store of saved offerings. When one exists, it becomes the client's local source with no change to the search code.
@@ -380,7 +380,7 @@ These methods are local and owner-only. `web` routes them.
 | `exchange.run-envelope` | `directory.run-envelope` | none |
 | `exchange.browse-source` | `directory.browse-source` | none |
 | `exchange.shop-browse`, `exchange.shop-call` | `directory.*` | moved unchanged |
-| `exchange.check-standing` | `directory.check-standing` | Takes `{ issuer_did, member_did }`, and calls the trusted authority's `membership.standing` (EM-17). |
+| `exchange.check-status` | `directory.check-standing` | Takes `{ issuer_did, member_did }`, and calls the trusted authority's `membership.status` (EM-17). |
 | `exchange.memberships` | `directory.memberships` | none |
 | `exchange.publish-to-source` | `directory.publish-to-source` | takes wants; records `published_to` |
 | `exchange.published-to` | new | lists `published_to` for one intent |
@@ -389,7 +389,7 @@ These methods are local and owner-only. `web` routes them.
 
 - `Source { did, pinned_issuer }` becomes `Source { address }`. `find` takes the list of trusted issuer DIDs.
 - The request is `exchange.search` with the browse query, in place of `directory.search` (fact 10). This closes the backlog row "The federated query library runs only `directory.search`".
-- Each result is checked with each standing pair the page carries. The label is: the verdict, when the issuer is trusted; `unknown-authority`, when the verdict is valid and the issuer is not trusted; `no-credential`, when the page carries no pair for the owner (EM-16).
+- Each result is checked with each status pair the page carries. The label is: the verdict, when the issuer is trusted; `unknown-authority`, when the verdict is valid and the issuer is not trusted; `no-credential`, when the page carries no pair for the owner (EM-16).
 - `find` takes a local source and a list of remote sources, so the exchange's forwarding (F5) uses the same function.
 - The merge is the rule of [One search path](#one-search-path-for-the-client-and-the-exchange). It stays round robin across remote sources, and it keeps every result's `source`.
 
@@ -508,9 +508,9 @@ A friend uses a forwarded want only to find matches. It does not list it in its 
 | Service | Method | Rule | Mailbox | Notes |
 | --- | --- | --- | --- | --- |
 | `membership` | `membership.info` | `Open` | no | `null` with no settings |
-| `membership` | `membership.standing` | `Open` | no | from `directory.standing` |
+| `membership` | `membership.status` | `Open` | no | from `directory.standing` |
 | `membership` | `membership.changes` | `VerifiedOnly`, caller on the reader list | no | a same-node call is internal |
-| `exchange` | `exchange.info` | `Open` | no | policy, authorities with `last_ok_secs`, friends, `standing_cache_secs`, counts of cut matches |
+| `exchange` | `exchange.info` | `Open` | no | policy, authorities with `last_ok_secs`, friends, `status_cache_secs`, counts of cut matches |
 | `exchange` | `exchange.search` | `Open` | no | forwards only for a verified caller |
 | `exchange` | `exchange.publish` | `VerifiedOnly` | no | offerings and wants |
 | `exchange` | `exchange.forward-want` | `VerifiedOnly`, caller is a friend | no | |
@@ -527,10 +527,10 @@ All are first values to tune. They are constants in `roym_core`, except where th
 
 | What | Value |
 | --- | --- |
-| `standing_cache_secs` | setting, 60 to 86 400, default 900 (overview's 15 minutes) |
+| `status_cache_secs` | setting, 60 to 86 400, default 900 (overview's 15 minutes) |
 | Full read of each authority's feed | every 24 h |
 | Feed page | 100 members or 512 KiB |
-| Empty standing rows kept | 30 days |
+| Empty status rows kept | 30 days |
 | Authorities in a policy | 1 to 8 (`members`), 0 to 8 (`open`) |
 | Trusted authorities for one person | 16 |
 | Exchanges for one person | 8 (today's `MAX_SOURCES`) |
@@ -554,8 +554,8 @@ All are first values to tune. They are constants in `roym_core`, except where th
 
 | Service | Collections |
 | --- | --- |
-| `membership` | `settings`, `members`, `credentials`, `revocations`, `moderation_decisions`, `standing` (with empty rows and the `updated_at_secs` index), `readers` |
-| `exchange`, server half | `settings`, `publications`, `search_index`, `thumbnails`, `publication_log`, `node_state`, `standing_cache`, `authority_state`, `decisions`, `standing_wants`, `match_jobs`, `notify_queue`, `wire_slots` |
+| `membership` | `settings`, `members`, `credentials`, `revocations`, `moderation_decisions`, `status` (with empty rows and the `updated_at_secs` index), `readers` |
+| `exchange`, server half | `settings`, `publications`, `search_index`, `thumbnails`, `publication_log`, `node_state`, `status_cache`, `authority_state`, `decisions`, `standing_wants`, `match_jobs`, `notify_queue`, `wire_slots` |
 | `exchange`, client half | `sources`, `search_runs`, `runs`, `held_memberships`, `trusted_authorities`, `published_to` |
 | `inbox` | `notifications`, `allowed`, `mutes`, `wire_slots` |
 
@@ -567,7 +567,7 @@ All are first values to tune. They are constants in `roym_core`, except where th
 
 - **Who can make the exchange call out.** The drive (to its own policy's authorities, its friends and the `inbox` services of matched intents), a verified publisher (to its own policy's authorities only), a verified searcher (to its own friends only, rate-limited), and the person on their own node. A stranger never chooses a target.
 - **No amplification from an anonymous caller.** An anonymous search reads the index and the cache. It makes no outbound call.
-- **Roster privacy.** The changes feed lists every member, also members who publish nothing. Only exchanges on the authority's reader list may read it ([question 3](#open-questions)). `membership.standing` reveals one member whose DID the caller already knows, as today.
+- **Roster privacy.** The changes feed lists every member, also members who publish nothing. Only exchanges on the authority's reader list may read it ([question 3](#open-questions)). `membership.status` reveals one member whose DID the caller already knows, as today.
 - **Wants are public.** A want holds an approximate area only (`IN-5`). Its text is free, so the want editor warns the person not to type an address (backlog row "A want's `Named` area label is free text").
 - **Forwarded search.** A friend sees the exchange that forwarded to it, not the client. The forwarding exchange sees the query, as a directory does today.
 - **What `visited` tells.** It holds only the exchanges on this request's path. The client does not add its other exchanges, because that would tell every exchange which other exchanges the person uses.
@@ -578,13 +578,13 @@ All are first values to tune. They are constants in `roym_core`, except where th
 
 **Hub** (`crates/roym_web/ui/src/`):
 
-- The Directory tab ([`screens/directory.ts`](../../../../crates/roym_web/ui/src/screens/directory.ts)) becomes **Exchanges**: the list of exchanges, a **Trusted authorities** list, and one search with the browse filter panel (today's one-source panel, in `shop/directory_browse.ts`). A result shows its source exchange and its standing label.
+- The Directory tab ([`screens/directory.ts`](../../../../crates/roym_web/ui/src/screens/directory.ts)) becomes **Exchanges**: the list of exchanges, a **Trusted authorities** list, and one search with the browse filter panel (today's one-source panel, in `shop/directory_browse.ts`). A result shows its source exchange and its status label.
 - The SynOrg screen ([`screens/synorg.ts`](../../../../crates/roym_web/ui/src/screens/synorg.ts)) gets two parts. **Membership** holds the authority settings, the members and the credential panel ([`screens/synorg_members.ts`](../../../../crates/roym_web/ui/src/screens/synorg_members.ts)). **Exchange** holds the exchange settings, the publishing policy, the authorities, the friends, the publications and the hidden intents.
 - A **Wants** screen: the person's wants, publish to exchanges, and for each want its bids side by side (`transaction.bids`), with Accept, Decline, Suggest changes and Close.
 - A **Matches** list from `inbox.list`, refreshed on `inbox.match` events.
 - Every file that calls `directory.*` today moves to the new names: `directory/search.ts`, `directory/membership.ts`, `screens/memberships.ts`, `screens/listings.ts`, `shop/browse_client.ts`, `images/read.ts`, `records/resolve.ts`, `shop/link_from_listing.ts`, `screens/backup.ts`, `session/enrolment.ts`.
 
-**`roymctl`** ([`commands/roym/`](../../../../apps/roymctl/src/commands/roym)): `roym directory …` and `roym credential …` become `roym exchange …` (sources, find, publish, serve, publications, hide), `roym trust …` (trusted authorities), and `roym membership …` (serve, member, credential, revocation, standing). `roym browse` calls `exchange.shop-call` and `exchange.browse-source`.
+**`roymctl`** ([`commands/roym/`](../../../../apps/roymctl/src/commands/roym)): `roym directory …` and `roym credential …` become `roym exchange …` (sources, find, publish, serve, publications, hide), `roym trust …` (trusted authorities), and `roym membership …` (serve, member, credential, revocation, status). `roym browse` calls `exchange.shop-call` and `exchange.browse-source`.
 
 **Every list a new service name joins** (found in the code): `roym.toml`; `services.rs` (`ALL`, `SIBLINGS`); `router.rs` and its tests; the root `Cargo.toml`; `crates/substrate/Cargo.toml` and its `roym` feature; `crates/substrate/src/runtime/roym.rs` (factories, owners, bindings); the `mise.toml` build loop; the `xtask` sibling list; `test_constants.rs`; `roym_web`'s dev-dependencies; the parity harness (`helpers.rs`, `native_wiring.rs`, `test_proxies.rs`); `method_contract/contract.rs`; the Hub's `enrolment.ts` and `backup.ts`; `roymctl`'s `signing.rs` and `backup.rs`; the substrate test helpers (`common/roym.rs`, `roym_restore_e2e.rs`, `roym_trust_e2e.rs`); the e2e `node-boot.ts`, `global-setup.ts` and two demo scripts; and AGENTS.md.
 
@@ -596,7 +596,7 @@ The Deviations section stays empty until building starts. These are the differen
 | --- | --- | --- |
 | Overview, architecture: "the client half of `directory` keeps only the lists and calls the library" | The client half is part of `exchange`, and it searches with the same code as the exchange ([question 1](#open-questions)). | The overview also says that only `obligation` and `exchange` call other nodes. A separate client service would be a third. |
 | Overview, "Membership and exchange": the authority signs decisions about a member, the exchange about an intent | Built as written. It changes today's code: an authority can no longer sign a decision of scope `intent`. | The overview's table. |
-| Overview, notes: "the same-SynOrg case … with a cache time of 0" | One code path (the feed), woken on the same node by the `membership.standing` event. | A cache time of 0 would put an authority call on every anonymous search. |
+| Overview, notes: "the same-SynOrg case … with a cache time of 0" | One code path (the feed), woken on the same node by the `membership.status` event. | A cache time of 0 would put an authority call on every anonymous search. |
 | Overview, "Federation": the exchange forwards each search to its friends | Only the first page of a verified caller's search is forwarded. An anonymous caller gets the friend list. | One anonymous request must not cause up to 4 outbound calls. Paging a merge of five indexes has no stable cursor. |
 | Overview, `VX-34`: a friend never forwards a search on | The client chooses the hop count, and each exchange caps it with `max_hops` ([question 17](#open-questions)). With the default of 1, the behaviour is the overview's. | Owner review, 2026-12-16: one search path for the client and the exchange. |
 | Overview, "Federation": a timeout for each friend | Each request carries a budget. A source gives its remote sources its own budget minus `HOP_MS`. | One rule for any hop count. An exchange always answers before its caller stops waiting. |
@@ -613,9 +613,9 @@ The Deviations section stays empty until building starts. These are the differen
 ### Rejected options
 
 - **One service with role flags.** It keeps today's shared code paths between the member list and the index, and it gives the member list the right to call out. With two services, "an authority depends on nothing" is true because `membership` has no code that calls out.
-- **The exchange reads `membership.standing` once for each member.** One call per member per cache period does not scale. The overview asks for one feed per authority.
+- **The exchange reads `membership.status` once for each member.** One call per member per cache period does not scale. The overview asks for one feed per authority.
 - **The authority pushes changes to each exchange.** The authority would need to know and call its exchanges. It would then depend on them.
-- **A search reads stale standing again.** A stranger's request would make the exchange call out.
+- **A search reads stale membership status again.** A stranger's request would make the exchange call out.
 - **The forwarding exchange verifies its friends' results.** The client verifies anyway (principle 3), and the measured cost of checking is high: 80 results with full evidence used about 73 % of a WASM call's instruction budget ([roym-open-foundation](../roym-open-foundation/change.md), Deviations).
 - **Pinned issuers beside trusted authorities.** Two trust lists would disagree, and a person could not tell which one a label came from.
 - **A bid count kept at the exchange.** The exchange holds no deal data (owner decision, 2026-11-20). See question 5.
@@ -649,13 +649,13 @@ Each has options and a recommendation. Questions 5 to 8 and 15 are open in the [
 3. **Who may read an authority's changes feed?** (New.) The feed lists every member, also members who publish nothing.
    - (a) Any verified caller.
    - (b) Only exchanges on the authority's reader list, which its operator keeps. A same-node call is always allowed.
-   - (c) A caller gets changes only for members it asked about before with `membership.standing`.
+   - (c) A caller gets changes only for members it asked about before with `membership.status`.
 
    Recommendation: (b). (a) gives any stranger the whole roster. (c) needs state for each caller at the authority. A reader list is one more setting, and an authority still calls nobody.
 
    **Decided 2026-12-16, owner:** as recommended: (b).
 
-4. **An authority that cannot be reached.** (New.) How long does an exchange keep listing a member on standing it cannot read again?
+4. **An authority that cannot be reached.** (New.) How long does an exchange keep listing a member on membership status it cannot read again?
    - (a) Until the credential's own expiry.
    - (b) For 24 hours after the last successful read, then not listed until a read succeeds.
    - (c) Not listed after the first failed read.
@@ -719,7 +719,7 @@ Each has options and a recommendation. Questions 5 to 8 and 15 are open in the [
 
     **Decided 2026-12-16, owner:** as recommended.
 
-12. **Offerings open only to members (`open_to = members`).** (Intent matching, open question.) Recommendation: the exchange checks the wanter's cached standing when the wanter holds a valid credential from a policy authority. Otherwise the pair passes, and the wanter's node checks before it sends a bid or an enquiry. This is the matching change's recommendation in the new terms.
+12. **Offerings open only to members (`open_to = members`).** (Intent matching, open question.) Recommendation: the exchange checks the wanter's cached membership status when the wanter holds a valid credential from a policy authority. Otherwise the pair passes, and the wanter's node checks before it sends a bid or an enquiry. This is the matching change's recommendation in the new terms.
 
     **Decided 2026-12-16, owner:** as recommended, for now. Reaching non-members later goes through the want-reach policy (EM-42).
 
@@ -761,6 +761,8 @@ Each has options and a recommendation. Questions 5 to 8 and 15 are open in the [
 
     Recommendation: (b). The code is the same for any hop count, so a later raise changes one constant. A fixed limit is still needed, because each hop multiplies the work: with 8 exchanges and 4 friends each, one hop makes up to 32 friend calls, and a second hop up to 128 more. Each hop also adds results that the client must check within its instruction budget, and 700 ms to the wait. F5 measures fuel and time with 2 hops. If 2 does not fit, `MAX_HOPS` stays 1, and the overview's rule holds unchanged.
 
+    **Decided 2026-12-16, owner:** as recommended: (b), with `MAX_HOPS` 2.
+
 18. **Several admins for one SynOrg?** (New, owner review 2026-12-16.) Today one owner runs each SynOrg. The owner issues credentials, sets the publishing policy and hides intents. Members have no admin rights. A cooperative often has a managing committee instead. The requirements list multi-signature voting as not built yet.
     - (a) Not in M08F. One owner for each SynOrg, as today. Several admins become their own change, with a backlog row.
     - (b) Admins as delegates. The owner gives each admin a delegated signing key. A delegation certificate has a lifetime and a scope, and the owner can revoke it ([ADR-0001](../../../decisions/0001-delegation-certificate-format.md), [ADR-0024](../../../decisions/0024-client-gateway-identity-and-auth-service.md)). Records are signed in the SynOrg's name, and a verifier already accepts a delegated key that chains to the issuer ([`membership.rs:300`](../../../../crates/roym_core/src/membership.rs#L300)). So verifiers change nothing. Each record names the key that signed it, so the SynOrg can see which admin acted. There is no voting.
@@ -768,11 +770,15 @@ Each has options and a recommendation. Questions 5 to 8 and 15 are open in the [
 
     Recommendation: (a) in M08F, and (b) as the next step in its own small change. (b) reuses delegation, but it still needs a screen to name and remove admins, and a check that a delegated key can be limited to SynOrg records. Those are SynOrg features, not exchange features, and M08F is already the largest sub-milestone. (c) is a much larger trust change.
 
+    **Decided 2026-12-16, owner:** as recommended: (a) in M08F. Admins as delegates get their own change and a backlog row.
+
 19. **Call "standing" "membership status"?** (New, owner review 2026-12-16.) In English, "standing" can sound like reputation. Here it means only whether a membership is valid now.
     - (a) Rename in M08F, because F1a renames every method anyway: `membership.status`, `exchange.check-status`, the `membership.status` event, and the term "membership status" in the Hub and the docs. The code type `MembershipEvidence` keeps its name.
     - (b) Keep "standing".
 
-    Recommendation: (a). The rename costs almost nothing extra in F1a, and a plain word helps every reader. This document keeps the word "standing" until the question is decided.
+    Recommendation: (a). The rename costs almost nothing extra in F1a, and a plain word helps every reader.
+
+    **Decided 2026-12-16, owner:** as recommended: (a). This document uses the new names.
 
 ## Tasks
 
@@ -780,7 +786,7 @@ Each has options and a recommendation. Questions 5 to 8 and 15 are open in the [
 
 - [ ] **F0:** this document reviewed (T2); every open question decided.
 - [ ] **F1a, split and rename.** `membership`, `exchange` and `inbox` (an empty shell) replace `directory`. The authority settings and the exchange settings. One query method with the browse query ([question 2](#open-questions)), and the library moved to it. The client half with trusted authorities in place of pinned issuers. The library takes a local source and remote sources. Same-node behaviour as today: the exchange's policy names its own authority, and the feed path is woken by the event. The Hub and `roymctl` renames. Backup split. (EM-1 to EM-8, EM-12, EM-15, EM-16, EM-18, EM-19, EM-39, EM-40; demo story 90.)
-- [ ] **F1b, standing across SynOrgs.** The publishing policy with authorities of other SynOrgs, the standing cache, the feed reads on the drive, the full read, the publish-time read, an unreachable authority, the reader list, `exchange.check-standing` against an authority. (EM-9 to EM-11, EM-13, EM-14, EM-17; VX-30 to VX-32.)
+- [ ] **F1b, membership status across SynOrgs.** The publishing policy with authorities of other SynOrgs, the status cache, the feed reads on the drive, the full read, the publish-time read, an unreachable authority, the reader list, `exchange.check-status` against an authority. (EM-9 to EM-11, EM-13, EM-14, EM-17; VX-30 to VX-32.)
 - [ ] **F2, wants and bids.** Wants published and found, the three `IN-6` refusals removed, `answers.kind = "want"`, the wanter's checks, `transaction.bids`, closing a want, `found_at` and `home_exchange`, `published_to`, the want display hook point (`ML-26`), the Wants screen. (EM-21 to EM-28; VX-3, VX-4, VX-6, AG-3; demo story 91.)
 - [ ] **F3, hard filters and relevance.** The four query fields, the in-return check, the budget and area rules, relevance, personal ranking on the node, the per-caller search slot. (EM-20; IM-3 to IM-8, IM-19 to IM-21.)
 - [ ] **F4, matching and notifications.** `standing_wants`, `match_jobs`, `notify_queue`, the `inbox` service in full, `inbox_address`, mutes, rate limits, the `inbox.match` event, the Matches list, the want-reach policy with the default policy only. (EM-29 to EM-32, EM-42; IM-9 to IM-11, IM-14 to IM-18.)
@@ -802,7 +808,7 @@ Before merge, update the living docs so they describe the result. Then set `stat
 - `docs/system-architecture.md`: the three services in place of `directory`, and who calls other nodes.
 - `docs/roym-integrated-experience-spec.md`: roles, search (D1), the Records table and the Hub tabs.
 - `docs/developer-guide.md`: the Directory section, the "Build a Roym client" search part (6.6), and the ports and services lists.
-- `docs/TERMINOLOGY.md`: authority, exchange, publishing policy, standing, trusted authorities, `inbox`.
+- `docs/TERMINOLOGY.md`: authority, exchange, publishing policy, membership status, trusted authorities, `inbox`.
 - `docs/demo/demo.md`: the directory steps.
 - `docs/planning/traceability-matrix.md`: the `VX-*`, `IM-*` and `EM-*` rows.
 - AGENTS.md: the services paragraph, which also fixes its two sentences about `CallTarget::Service` (fact 11).
