@@ -8,7 +8,7 @@ use syneroym_identity::{
     substrate::{self, derive_did_key},
 };
 use syneroym_roym_core::{
-    intent,
+    intent::{self, IntentKind},
     membership::{
         MAX_REASON_LEN, MEMBERSHIP_CREDENTIAL_VERSION, MODERATION_DECISION_VERSION,
         MembershipCredentialPayload, MembershipScope, ModerationAction, ModerationDecisionPayload,
@@ -63,8 +63,7 @@ pub(crate) fn fifty_hits_search_response() -> String {
                 .map(|h| {
                     let slug = format!("fifty-offering-{h}");
                     let lid =
-                        intent::derive_intent_id(&member_did, intent::IntentKind::Offer, &slug)
-                            .unwrap();
+                        intent::derive_intent_id(&member_did, IntentKind::Offer, &slug).unwrap();
                     let (rec_id, env_json) = signed_canned_offering(
                         &slug,
                         &format!("Fifty Title {h}"),
@@ -83,8 +82,15 @@ pub(crate) fn fifty_hits_search_response() -> String {
                     })
                 })
                 .collect();
-            let evidence =
-                build_ceiling_evidence(&issuer_key, &issuer_did, &member_did, "int_x", 0, 0);
+            let evidence = build_ceiling_evidence(
+                &issuer_key,
+                &issuer_did,
+                &member_did,
+                "int_x",
+                (0, 0),
+                CANNED_VALID_UNTIL_SECS,
+                MAX_REASON_LEN,
+            );
             let memberships = vec![json!({
                 "member_did": member_did,
                 "issuer_did": issuer_did,
@@ -95,13 +101,14 @@ pub(crate) fn fifty_hits_search_response() -> String {
         .clone()
 }
 
-fn build_ceiling_evidence(
+pub(crate) fn build_ceiling_evidence(
     issuer_key: &Identity,
     issuer_did: &str,
     member_did: &str,
     intent_id: &str,
-    src_idx: usize,
-    hit_idx: usize,
+    (src_idx, hit_idx): (usize, usize),
+    expires_at_secs: u64,
+    reason_len: usize,
 ) -> Value {
     let mut credentials = Vec::with_capacity(4);
     for c in 0..4 {
@@ -121,7 +128,7 @@ fn build_ceiling_evidence(
                 record_type: record::RECORD_MEMBERSHIP_CREDENTIAL.to_string(),
                 subject: member_did.to_string(),
                 payload: serde_json::to_value(&payload).unwrap(),
-                expires_at_secs: Some(CANNED_VALID_UNTIL_SECS),
+                expires_at_secs: Some(expires_at_secs),
                 supersedes: None,
             },
         ));
@@ -129,16 +136,11 @@ fn build_ceiling_evidence(
 
     let mut revocations = Vec::with_capacity(4);
     for r in 0..4 {
-        let mut fake_cred_bytes = [0u8; 32];
-        fake_cred_bytes[0] = 0xfd;
-        fake_cred_bytes[1] = src_idx as u8;
-        fake_cred_bytes[2] = hit_idx as u8;
-        fake_cred_bytes[3] = r as u8;
-        let other_id = format!("rec_{}", z32::encode(&fake_cred_bytes));
+        let other_id = format!("r{src_idx}-{hit_idx}-{r}");
         let payload = RevocationPayload {
             credential_record_id: other_id.clone(),
             member_did: member_did.to_string(),
-            reason: "x".repeat(MAX_REASON_LEN),
+            reason: "x".repeat(reason_len),
         };
         revocations.push(sign_claiming(
             issuer_key,
@@ -167,7 +169,7 @@ fn build_ceiling_evidence(
             member_did: member_did.to_string(),
             scope: ModerationScope::Intent { intent_id: intent_id.to_string() },
             rule: String::new(),
-            reason: "m".repeat(MAX_REASON_LEN),
+            reason: "m".repeat(reason_len),
             until_secs: None,
         };
         decisions.push(sign_claiming(
@@ -201,7 +203,7 @@ fn signed_canned_offering(
 ) -> (String, String) {
     let member_key = offering_owner_identity();
     let member_did = offering_owner_did();
-    let lid = intent::derive_intent_id(&member_did, intent::IntentKind::Offer, slug).unwrap();
+    let lid = intent::derive_intent_id(&member_did, IntentKind::Offer, slug).unwrap();
     let mut payload = json!({
         "intent_id": lid,
         "kind": "offer",
@@ -260,8 +262,7 @@ fn build_all_ceiling_responses() -> [String; 8] {
         let results: Vec<Value> = (0..50)
             .map(|h| {
                 let slug = format!("ceiling-offering-{idx}-{h}");
-                let lid = intent::derive_intent_id(&member_did, intent::IntentKind::Offer, &slug)
-                    .unwrap();
+                let lid = intent::derive_intent_id(&member_did, IntentKind::Offer, &slug).unwrap();
                 let (rec_id, env_json) = signed_canned_offering(
                     &slug,
                     &format!("Ceiling Title {idx}-{h}"),
@@ -280,8 +281,15 @@ fn build_all_ceiling_responses() -> [String; 8] {
                 })
             })
             .collect();
-        let evidence =
-            build_ceiling_evidence(&issuer_key, &issuer_did, &member_did, "int_x", idx, 0);
+        let evidence = build_ceiling_evidence(
+            &issuer_key,
+            &issuer_did,
+            &member_did,
+            "int_x",
+            (idx, 0),
+            CANNED_VALID_UNTIL_SECS,
+            MAX_REASON_LEN,
+        );
         let memberships = vec![json!({
             "member_did": member_did,
             "issuer_did": issuer_did,
@@ -293,8 +301,7 @@ fn build_all_ceiling_responses() -> [String; 8] {
 
 pub(crate) fn two_versions_search_response() -> String {
     let slug = "two-versions-hedge";
-    let lid =
-        intent::derive_intent_id(&offering_owner_did(), intent::IntentKind::Offer, slug).unwrap();
+    let lid = intent::derive_intent_id(&offering_owner_did(), IntentKind::Offer, slug).unwrap();
 
     let (rec1, env1_json) = signed_canned_offering(
         slug,

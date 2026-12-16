@@ -533,7 +533,7 @@ async fn source_ignoring_limit_with_fifty_hits_exceeds_reply_cap_and_is_unreadab
 async fn find_with_hostile_trusted_pairs_stops_at_the_pair_cap_on_wasm() {
     let h = harness().await;
     both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hHostilePairs" })).await;
-    for idx in 0..16 {
+    for idx in 0..2 {
         add_trust(&h, &super::trust_hostile::hostile_issuer_did(idx)).await;
     }
 
@@ -545,11 +545,21 @@ async fn find_with_hostile_trusted_pairs_stops_at_the_pair_cap_on_wasm() {
     let outcomes = fw["result"]["outcomes"].as_array().unwrap();
     assert_eq!(outcomes.len(), 1);
     assert_eq!(outcomes[0]["error"], Value::Null, "{fw}");
+    assert_eq!(outcomes[0]["verified"], 50, "{fw}");
+    assert_eq!(outcomes[0]["refused"], 20, "{fw}");
+    let refused = fw["result"]["refused"].as_array().unwrap();
+    assert_eq!(refused.len(), 20, "{fw}");
     let hits = fw["result"]["hits"].as_array().unwrap();
-    assert_eq!(hits.len(), 36, "{fw}");
+    assert_eq!(hits.len(), 50, "{fw}");
     let labels: Vec<&Value> = hits.iter().map(|hit| &hit["sources"][0]["membership"]).collect();
-    assert_eq!(labels[..35].iter().filter(|l| l["state"] == "expired").count(), 35, "{fw}");
-    assert_eq!(labels[35]["kind"], "verdict", "{fw}");
-    assert_eq!(labels[35]["state"], "unknown", "{fw}");
-    assert_eq!(labels[35]["reason"], "check-limit", "{fw}");
+    assert_eq!(labels[..35].iter().filter(|l| l["state"] == "valid").count(), 35, "{fw}");
+    for label in &labels[..35] {
+        assert_eq!(label["kind"], "verdict", "{fw}");
+        assert_eq!(label["issuer_did"], json!(super::trust_hostile::hostile_issuer_did(1)));
+    }
+    for label in &labels[35..] {
+        assert_eq!(label["kind"], "verdict", "{fw}");
+        assert_eq!(label["state"], "unknown", "{fw}");
+        assert_eq!(label["reason"], "check-limit", "{fw}");
+    }
 }
