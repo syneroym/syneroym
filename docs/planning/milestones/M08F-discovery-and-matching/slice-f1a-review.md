@@ -212,7 +212,7 @@ Each source sorts its own page by `sort`, but the merge takes the results in tur
 Plan reviewed: [slice-f1a-implementation-plan.md](slice-f1a-implementation-plan.md) at `82b09ee0` (1 419 lines), on branch `feat/m08f-f1a-split-directory`. The fixes are in `8c06511e`. I also read the EM doc changes (D-EM-5 to D-EM-7 and two table rows).
 Checkout: the main checkout, not a git worktree. `git pull` said "Already up to date".
 
-**Summary:** all 14 items of round 1 are confirmed fixed. 2 new minor findings (P15, P16). 0 blockers, 0 major. 2 open.
+**Summary:** all 14 items of round 1 are confirmed fixed. 2 new minor findings (P15, P16). 0 blockers, 0 major. Both fixed in `b6b43231` by Claude Opus 5.5 (Claude Code); P16 with a small change (see its status).
 
 ### Round 1 items, confirmed
 
@@ -242,7 +242,7 @@ Checkout: the main checkout, not a git worktree. `git pull` said "Already up to 
 
 *Fix.* Add "(replaced by D-EM-5)" at :330 and :562, and "(replaced by D-EM-6)" at :272 and :328. Fix the line number of the citation to :317.
 
-*Status:* Open
+*Status:* Fixed (b6b43231). The EM doc marks each replaced rule in place: fact 16 (the call limit does not extend the 5 s guest limit), :272 and :328 "(replaced by D-EM-6 …)", :330 and the limits table "(replaced by D-EM-5 …)". The plan's citation is now EM doc:317.
 
 #### P16 — minor — In part 2, `trust.add` does not say which address it takes or what the row stores
 
@@ -254,4 +254,4 @@ Checkout: the main checkout, not a git worktree. `git pull` said "Already up to 
 
 *Fix.* Write in S9 and B7: input is the exchange's address; the row stores the authority's own address and DID from `membership.info`; `trust.list` shows both. Say in B21 that each entry of `policy.authorities` has `{ issuer_did, address }`.
 
-*Status:* Open
+*Status:* Fixed (b6b43231), with a small change: the input of `trust.add { address }` is always the authority's address, not the exchange's. In part 1 they are the same, because `directory` is the authority; in part 2 the Hub takes it from the exchange's `info.policy.authorities[].address`. So `trust.add` needs no extra call to the exchange. The row stores `{ issuer_did, address, name }` with the authority's own address, and `trust.list` shows all three. S4, S9, B7 and B21 (each `policy.authorities` entry is `{ issuer_did, address }`) say so.
