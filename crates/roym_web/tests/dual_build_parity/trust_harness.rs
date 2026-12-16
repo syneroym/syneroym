@@ -25,6 +25,7 @@ use super::{
         two_versions_search_response,
     },
     trust_fixtures::dir2_owner_did,
+    trust_hostile,
 };
 
 /// How many forged hits a hostile fake source returns per query.
@@ -531,7 +532,7 @@ fn stale_authority_response(target: &str, params: &Value) -> Option<Value> {
 /// What both stacks' service proxies try before any real routing: the
 /// hostile forgers first, the `hNewer` source, then the trust sources.
 pub(crate) async fn canned_source_response(target: &str, params: &Value) -> Option<Value> {
-    if let Some(resp) = super::trust_hostile::hostile_target_response(target, params) {
+    if let Some(resp) = trust_hostile::hostile_target_response(target, params) {
         return Some(resp);
     }
     if let Some(resp) = stale_authority_response(target, params) {

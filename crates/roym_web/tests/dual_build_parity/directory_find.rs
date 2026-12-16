@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use syneroym_data_db::host_store::RecordWriteValue;
 use syneroym_roym_core::directory::DISPATCH_HEADROOM_MS;
 
-use super::{fixtures::*, helpers::*, trust_fixtures::*, trust_harness};
+use super::{fixtures::*, helpers::*, trust_fixtures::*, trust_harness, trust_hostile};
 
 #[tokio::test]
 async fn find_over_one_source_matches_the_native_and_wasm_builds() {
@@ -534,7 +534,7 @@ async fn find_with_hostile_trusted_pairs_stops_at_the_pair_cap_on_wasm() {
     let h = harness().await;
     both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hHostilePairs" })).await;
     for idx in 0..2 {
-        add_trust(&h, &super::trust_hostile::hostile_issuer_did(idx)).await;
+        add_trust(&h, &trust_hostile::hostile_issuer_did(idx)).await;
     }
 
     let start = Instant::now();
@@ -555,7 +555,7 @@ async fn find_with_hostile_trusted_pairs_stops_at_the_pair_cap_on_wasm() {
     assert_eq!(labels[..35].iter().filter(|l| l["state"] == "valid").count(), 35, "{fw}");
     for label in &labels[..35] {
         assert_eq!(label["kind"], "verdict", "{fw}");
-        assert_eq!(label["issuer_did"], json!(super::trust_hostile::hostile_issuer_did(1)));
+        assert_eq!(label["issuer_did"], json!(trust_hostile::hostile_issuer_did(1)));
     }
     for label in &labels[35..] {
         assert_eq!(label["kind"], "verdict", "{fw}");
