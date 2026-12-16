@@ -295,7 +295,7 @@ This is the first code review round, so there are no earlier R items to re-check
 
 *Fix.* (1) A copy becomes the winner only after it verifies and its verified `intent_id`, `record_id` and `issued_at_secs` equal its row's claims. (2) A copy that fails is refused for its own source only, and the next copy of the same group is tried, newest claimed first. Every try counts against `MAX_ENVELOPE_CHECKS`. (3) A refused row names only the sources whose copy failed. (4) Add the two cases above as tests in `tests/verify.rs`. (5) Write the rule in the EM doc's Deviations; the plan says "verify candidates in merge order" and does not say which copy of a candidate is checked.
 
-*Status:* Open
+*Status:* Fixed (f1ada8eb). Proof: making `check_claims` ignore the row claims failed both mismatch tests; restoring it passed. `try_group` tries the next newest copy, only failed sources appear in the refused row and are excluded from the hit's sources, and every try counts against the envelope cap.
 
 #### R2 — major — One pair-check table for all sources, so one exchange's evidence decides another exchange's label
 
@@ -307,7 +307,7 @@ This is the first code review round, so there are no earlier R items to re-check
 
 *Fix.* Key the table by `(source, member_did, issuer_did)`, or add a digest of the evidence to the key. Every check still counts against `MAX_PAIR_CHECKS`. Inside one source, a pair is still verified once (T7). Add a test with two sources that carry different evidence for one pair, in both orders. Correct the Deviations text.
 
-*Status:* Open
+*Status:* Fixed (f1ada8eb). Proof: reusing one source's cached pair for another failed `one_pair_in_two_sources_is_verified_once_per_source_and_never_shared`; the per-source pair table passed both orders. Verified evidence is judged from a reference and cloned once per unique judged pair for retention.
 
 #### R3 — major — Trust is not bound to the DID the person confirmed, and any exchange can move a trusted authority's address
 
@@ -319,7 +319,7 @@ This is the first code review round, so there are no earlier R items to re-check
 
 *Fix.* (1) `trust.add { address, issuer_did }`: refuse with `-32602` and `data.code = "issuer-mismatch"` when the info answer names another DID. The Hub sends the DID it showed. (2) When the issuer is already trusted at another address, refuse with `data.code = "issuer-already-trusted"`. The person removes the old row first, or a later explicit `replace` shows both addresses. (3) The Hub does not offer an issuer that is already on the list; it can say "already trusted". (4) Tests: a parity scenario for each refusal, and a Vitest for the offer. This changes the plan's rule "adding the same issuer again replaces its address" (B7, from P8 and P16), so the owner should confirm it. Record it as D-EM-8.
 
-*Status:* Open
+*Status:* Fixed (841d0fed). Proof: disabling both refusals failed `scenario_187`; restored, it passed. `trust.add { address, issuer_did }` refuses `issuer-mismatch` and `issuer-already-trusted`; the Hub skips an already trusted issuer, adds the confirmed DID, and the full list/remove/offer/failure Vitest covers the screen. D-EM-8 records the rule.
 
 #### R4 — minor — T9 does not run the worst case that EM-19 and D-EM-7 rely on
 
@@ -331,7 +331,7 @@ This is the first code review round, so there are no earlier R items to re-check
 
 *Fix.* Make the hostile fixture 50 results from 50 distinct members whose envelopes verify, each with 2 trusted pairs of full evidence (`build_ceiling_evidence`), the first pair not valid so that both are checked, plus 20 forged results. That is 70 envelope checks and 70 full evidence checks. Run it on the WASM build with the default sandbox limits, and assert the labels, `check-limit` and the time.
 
-*Status:* Open
+*Status:* Fixed (71a251f0). Proof: removing the pair cap failed `seventy_pair_checks_are_the_cap_and_more_get_check_limit` and the WASM parity test `find_with_hostile_trusted_pairs_stops_at_the_pair_cap_on_wasm`; restored, the parity test passed (harness plus 70 envelope/70 full-evidence checks, under 5 s). The fixture has 20 refused rows and 50 distinct members with the labels and `check-limit` asserted; the later empty pairs are never verified past the cap and keep the canned page under 800 KiB.
 
 #### R5 — minor — An exchange's own sort is not kept inside its part of the merged page
 
@@ -343,7 +343,7 @@ This is the first code review round, so there are no earlier R items to re-check
 
 *Fix.* Keep each remote page's own order (remove duplicates and keep the first position, as the local part does). Add a merge test with one page in price order. If newest first is wanted instead, say so in D-F1a-2, the backlog row and the Deviations.
 
-*Status:* Open
+*Status:* Fixed (f1ada8eb). Proof: making `try_group` stop after the first failed copy failed `a_failed_copy_is_refused_for_its_own_source_and_the_next_copy_is_tried`. Each source page keeps its own order through `dedupe_source`; added `a_remote_page_keeps_its_own_sort_order`.
 
 #### R6 — minor — A find's copy replaces the authority's own answer in `held_memberships`
 
@@ -355,7 +355,7 @@ This is the first code review round, so there are no earlier R items to re-check
 
 *Fix.* A find never replaces a row whose `source` is the trusted authority's address, and never replaces a newer row. Or key the row `issuer|member|source`, and let the Memberships tab show the authority's row first. Add a parity test: `check-status` says revoked; a find through a stale source; `directory.memberships` still says revoked.
 
-*Status:* Open
+*Status:* Fixed (bf9c94cb, test 841d0fed). Proof: disabling the authority-address guard failed `check_status_answer_is_not_replaced_by_a_find_through_a_stale_source_parity`; restored, it passed. A find keeps an authority-address row and a newer row; the parity test checks `check-status` says revoked, a stale source still serves a valid find label, and `directory.memberships` stays revoked.
 
 #### R7 — minor — "Check again" is shown only for a valid label
 
@@ -367,7 +367,7 @@ This is the first code review round, so there are no earlier R items to re-check
 
 *Fix.* Carry the judging authority's DID with the label (for example `Verdict { issuer_did, verdict }`, or `issuer_did` on `HitSource` and `ResultCheck`), and show the button for every verdict from a trusted authority. Update the golden shapes and add a `directory.test.ts` case.
 
-*Status:* Open
+*Status:* Fixed (f1ada8eb). `MembershipLabel::Verdict` carries `issuer_did` for every verdict, the Shape JSON and Hub types are updated, and `membershipLine` shows Check again for any trusted verdict; a Vitest case checks a suspended verdict calls `check-status` with its issuer DID.
 
 #### R8 — minor — Living docs and backlog rows still describe `directory.search` and the pinned issuer
 
@@ -379,7 +379,7 @@ This is the first code review round, so there are no earlier R items to re-check
 
 *Fix.* Update them in PR 439, at the latest in part 2's close-out: four wire methods on `directory`, `directory.browse` with `memberships`, trusted authorities in place of the pin, and the backlog rows renamed to `directory.browse` and `directory.find`.
 
-*Status:* Open
+*Status:* Fixed (9894cbfa). AGENTS.md, system-architecture.md, developer-guide.md, the integrated experience spec and the backlog now say four `directory` wire methods, `directory.browse` with `memberships`, trusted authorities instead of a pin, and the renamed find/browse rows.
 
 #### R9 — minor — Dead constants, stale comments and dead index columns
 
@@ -391,7 +391,7 @@ This is the first code review round, so there are no earlier R items to re-check
 
 *Fix.* Delete the unused constants and the two index columns (pre-release: no migration). Fix the comments. Leave the cursor check to the library, so `cursor-not-supported` is answered in one place.
 
-*Status:* Open
+*Status:* Fixed (bf9c94cb). Removed unused search constants and the `open_to`/`extension` index columns, corrected the refusal and check-status comments, deleted the duplicate cursor and clamp checks in `client_find.rs` (the library answers `cursor-not-supported`), and restored `TooManySources` to its internal-error mapping.
 
 #### R10 — minor — Import rule: inline paths in added code
 
@@ -403,7 +403,7 @@ This is the first code review round, so there are no earlier R items to re-check
 
 *Fix.* Import the types with `use`; keep functions through their parent module.
 
-*Status:* Open
+*Status:* Fixed (f1ada8eb, 841d0fed). Inline paths are replaced with `use` imports in the federated query code and tests, the parity trust fixtures, ceiling/hostile fixtures and `client_find.rs`.
 
 #### R11 — minor — The labeler copies the page's evidence for every result
 
@@ -415,7 +415,7 @@ This is the first code review round, so there are no earlier R items to re-check
 
 *Fix.* Index the pairs by member once (`BTreeMap<&str, Vec<usize>>`), judge from a reference to the cached `VerifiedEvidence`, return the pair's index in place of a clone, and use plain fields with `&mut self` in place of `Rc<RefCell<…>>`.
 
-*Status:* Open
+*Status:* Fixed (f1ada8eb). `Labeler` indexes pairs by member once, judges from cached references, returns a pair index instead of cloning evidence, and uses plain fields with `&mut self`; `browse-source` constructs its labeler once without cloning the pair list per result, and find clones each judged pair's evidence once for retention.
 
 #### R12 — minor — Part 1 test gaps
 
@@ -427,4 +427,4 @@ This is the first code review round, so there are no earlier R items to re-check
 
 *Fix.* Add the removal step and the `unknown-authority` check to `roym_trust_e2e.rs` and `roym-trust.spec.ts`. Add `trusted_authorities.test.ts`. In scenario 187 add the same issuer through a second address (or change the claim with R3's fix). Add a trust row to scenario 188 and check it after the import. Say in T57's comment that the old `evaluate` tests hold the behaviour.
 
-*Status:* Open
+*Status:* Fixed (841d0fed; T57 note f1ada8eb). Proof: the new `trusted_authorities.test.ts` failed 5 list tests before the screen's `refiller` was invoked; after the fix all 8 pass. Scenario 187 now shows `issuer-mismatch` and `issuer-already-trusted`; scenario 188 carries a trust row through export/import (proof: mapping the export section away failed it with an empty list). T45 removes an authority and checks `unknown-authority` in `roym_trust_e2e.rs` and `roym-trust.spec.ts` (both passed); T57's comment names the older tests as the behaviour guard.
