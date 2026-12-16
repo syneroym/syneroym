@@ -3,7 +3,7 @@ use syneroym_roym_core::{
     membership::MembershipEvidence, method::membership::AuthoritySettings, testing::TestHost,
 };
 
-use crate::app::{SETTINGS, SETTINGS_KEY};
+use crate::app::{SETTINGS, SETTINGS_KEY, tests::assert_no_outbound};
 
 fn host() -> TestHost {
     let host = TestHost::default();
@@ -71,6 +71,7 @@ async fn change_read_orders_by_time_then_member_and_continues_inside_one_second(
     let names: Vec<&str> = second.members.iter().map(|m| m.member_did.as_str()).collect();
     assert_eq!(names, ["did:key:zC"]);
     assert!(second.next.is_none());
+    assert_no_outbound(&host);
 }
 
 #[tokio::test]

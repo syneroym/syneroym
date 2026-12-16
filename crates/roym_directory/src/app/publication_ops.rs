@@ -5,15 +5,13 @@ use serde_json::{Value, json};
 use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::IndexType};
 use syneroym_roym_core::{
     admit::{self, Caller},
-    area::Area,
     clock,
     envelope::Response,
     intent::{self, IntentStatus, IntentVerdict},
-    membership::{self, IntentRef, MembershipVerdict},
     method::{
         NoParams, PublicationLimitsInput, Reply,
         catalog::IntentKeyInput,
-        directory::{PublishInput, PublishOutput},
+        directory::{ExchangeSettings, PublishInput, PublishOutput},
     },
     paging,
     safety::{self, Admission, PublicationLimits},
@@ -21,40 +19,10 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    NODE_STATE, PUBLICATION_LOG, PUBLICATIONS, SEARCH_INDEX, SETTINGS, SETTINGS_KEY, ensure_coll,
-    ensure_search_index, get_json, idx, owner_did_or_node, put_json, search_ops, standing, synorg,
-    thumbnail_ops,
+    NODE_STATE, PUBLICATION_LOG, PUBLICATIONS, SEARCH_INDEX, SETTINGS, SETTINGS_KEY, admission,
+    ensure_coll, ensure_search_index, get_json, idx, no_exchange, owner_did_or_node, put_json,
+    search_ops, status_cache, synorg, thumbnail_ops,
 };
-
-/// An offering is admitted only from a member whose credential from this
-/// SynOrg checks out on this node for exactly this offering. A withdrawal
-/// never reaches here: a suspended member must still be able to take a
-/// offering down.
-async fn require_member<H: AppHost>(
-    host: &H,
-    offering_issuer: &str,
-    payload: &intent::IntentPayload,
-    now: u64,
-) -> Result<(), Response> {
-    let areas: Vec<Area> =
-        payload.location.as_ref().map(|l| l.service_area.clone()).unwrap_or_default();
-    let offering = IntentRef {
-        intent_id: &payload.intent_id,
-        categories: Some(&payload.categories),
-        areas: Some(&areas),
-    };
-    let verdict = standing::own_verdict(host, offering_issuer, Some(offering), now)
-        .await
-        .map_err(Response::internal_error)?;
-    match verdict {
-        MembershipVerdict::Valid { .. } => Ok(()),
-        other => Err(Response::invalid_params(format!(
-            "this SynOrg does not admit this offering: {}",
-            membership::verdict_word(&other)
-        ))
-        .with_data(json!({ "admission": "not-admitted", "membership": other }))),
-    }
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct PublicationRow {
@@ -178,9 +146,7 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
     // bound them.
     let settings = match synorg::load_settings(host).await {
         Ok(Some(s)) => s,
-        Ok(None) => {
-            return Err(Response::invalid_params("this installation runs no SynOrg yet"));
-        }
+        Ok(None) => return Err(no_exchange()),
         Err(e) => return Err(Response::internal_error(e)),
     };
 
@@ -200,8 +166,7 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
     if matches!(payload.status, IntentStatus::Withdrawn) {
         return withdraw_publication(host, &payload.intent_id).await;
     }
-
-    require_member(host, &issuer, &payload, now).await?;
+    super::hide_ops::refuse_if_hidden(host, &payload.intent_id, now).await?;
 
     let shop = resolve_shop_name(input.storefront.as_deref(), &issuer, now, existing_row.as_ref())?;
     let validated_thumb = thumbnail_ops::validate_thumbnail(input.thumbnail.as_deref(), &payload)?;
@@ -229,6 +194,7 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
             return Err(Response::internal_error(e));
         }
     }
+    admission::admit_publish(host, &settings, &issuer, &payload, now).await?;
 
     if let Err(e) = store_publication_and_index(
         host,
@@ -237,6 +203,7 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
         &shop,
         &published_by,
         now,
+        &settings,
     )
     .await
     {
@@ -510,6 +477,7 @@ async fn store_publication_and_index<H: AppHost>(
     shop: &ShopName,
     published_by: &str,
     now: u64,
+    settings: &ExchangeSettings,
 ) -> Result<(), String> {
     let PublishedRecord { envelope, record_id, issuer, issued_at_secs } = record;
     let pub_row = PublicationRow {
@@ -537,7 +505,8 @@ async fn store_publication_and_index<H: AppHost>(
     .map_err(|e| e.to_string())?;
 
     delete_search_index_for(host, &payload.intent_id).await?;
-    let listed_window = standing::listed_window_for(host, &issuer, &payload.intent_id, now).await?;
+    let listed_window =
+        status_cache::listed_window_for(host, settings, &issuer, &payload.intent_id, now).await?;
     for row in search_ops::build_index_rows(
         payload,
         &record_id,
@@ -674,7 +643,7 @@ pub(crate) async fn set_limits<H: AppHost>(
     }
     let mut settings = match synorg::load_settings(host).await {
         Ok(Some(s)) => s,
-        Ok(None) => return Err(Response::invalid_params("this installation runs no SynOrg yet")),
+        Ok(None) => return Err(no_exchange()),
         Err(e) => return Err(Response::internal_error(e)),
     };
     settings.publication_limits = limits;

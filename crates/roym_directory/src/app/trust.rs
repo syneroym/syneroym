@@ -8,7 +8,7 @@ use syneroym_roym_core::{
     intent::MAX_SHOP_ADDRESS_LEN,
     method::{
         NoParams, Reply,
-        directory::DirectoryInfoOutput,
+        membership::MembershipInfoOutput,
         trust::{
             TrustAddInput, TrustAddOutput, TrustListOutput, TrustRemoveInput, TrustRemoveOutput,
             TrustedAuthority,
@@ -39,14 +39,14 @@ async fn probe_authority<H: AppHost>(
     host: &H,
     address: &str,
 ) -> Result<TrustedAuthority, Response> {
-    let frame = json!({ "method": "directory.info", "params": {} }).to_string();
+    let frame = json!({ "method": "membership.info", "params": {} }).to_string();
     let raw =
-        remote_call::call_remote(host, address, services::DIRECTORY, &frame, true).await.map_err(
+        remote_call::call_remote(host, address, services::MEMBERSHIP, &frame, true).await.map_err(
             |e| Response::invalid_params(format!("the authority could not be reached: {e:?}")),
         )?;
-    let info = remote_reply::<Option<DirectoryInfoOutput>>(&raw)?;
+    let info = remote_reply::<Option<MembershipInfoOutput>>(&raw)?;
     let Some(info) = info else {
-        return Err(Response::invalid_params("this address runs no directory"));
+        return Err(Response::invalid_params("this address runs no membership authority"));
     };
     let Some(issuer_did) = info.issuer_did else {
         return Err(Response::invalid_params("this authority reports no issuer DID"));

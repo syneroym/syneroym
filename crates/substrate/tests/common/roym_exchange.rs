@@ -1,0 +1,109 @@
+//! Shared setup for the split exchange and membership services in substrate
+//! integration tests.
+
+use serde_json::{Value, json};
+
+use super::roym::RoymNode;
+
+/// Writes a membership authority's own settings, or updates them.
+pub async fn serve_membership(
+    node: &RoymNode,
+    name: &str,
+    rules: &str,
+    categories: &[&str],
+    support: &str,
+    dispute: &str,
+) -> Value {
+    node.rpc_ok(
+        "membership.set-settings",
+        json!({
+            "name": name,
+            "rules": rules,
+            "area": [],
+            "categories": categories,
+            "support_contact": support,
+            "dispute_path": dispute,
+        }),
+    )
+    .await
+}
+
+/// The publishing policy that names this node's own membership authority.
+pub async fn own_authority_policy(node: &RoymNode) -> Value {
+    let info = node.rpc_ok("membership.info", json!({})).await;
+    assert!(!info.is_null(), "{} has membership authority settings", node.label);
+    assert!(!info["issuer_did"].is_null(), "{} reports its authority issuer", node.label);
+    assert!(
+        !info["address"].as_str().unwrap_or_default().is_empty(),
+        "{} reports its authority address: {info}",
+        node.label
+    );
+    json!({
+        "mode": "members",
+        "authorities": [{
+            "address": info["address"],
+            "issuer_did": info["issuer_did"],
+            "label": info["name"],
+        }],
+    })
+}
+
+/// Writes an exchange's own settings with the given policy.
+#[allow(clippy::too_many_arguments)]
+pub async fn serve_exchange(
+    node: &RoymNode,
+    name: &str,
+    rules: &str,
+    categories: &[&str],
+    support: &str,
+    dispute: &str,
+    retention_secs: u64,
+    publication_limits: Value,
+    policy: Value,
+) -> Value {
+    node.rpc_ok(
+        "directory.set-settings",
+        json!({
+            "name": name,
+            "rules": rules,
+            "area": [],
+            "categories": categories,
+            "support_contact": support,
+            "dispute_path": dispute,
+            "retention_secs": retention_secs,
+            "publication_limits": publication_limits,
+            "policy": policy,
+            "status_cache_secs": 900,
+        }),
+    )
+    .await
+}
+
+/// Sets up a node's own membership authority and exchange, accepting only
+/// that authority's members.
+#[allow(clippy::too_many_arguments)]
+pub async fn establish_synorg(
+    node: &RoymNode,
+    name: &str,
+    rules: &str,
+    categories: &[&str],
+    support: &str,
+    dispute: &str,
+    retention_secs: u64,
+    publication_limits: Value,
+) -> Value {
+    serve_membership(node, name, rules, categories, support, dispute).await;
+    let policy = own_authority_policy(node).await;
+    serve_exchange(
+        node,
+        name,
+        rules,
+        categories,
+        support,
+        dispute,
+        retention_secs,
+        publication_limits,
+        policy,
+    )
+    .await
+}

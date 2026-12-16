@@ -314,6 +314,41 @@ fn canned_result() -> Value {
     })
 }
 
+fn canned_authority(target: &str) -> Value {
+    json!({
+        "address": target,
+        "issuer_did": claimed_issuer_did(target),
+        "label": "Canned Guild",
+    })
+}
+
+fn canned_policy(target: &str) -> Value {
+    json!({ "mode": "members", "authorities": [canned_authority(target)] })
+}
+
+fn canned_membership_info(target: &str) -> Value {
+    json!({
+        "name": "Canned Guild",
+        "rules": "r",
+        "area": [],
+        "categories": [],
+        "support_contact": "",
+        "dispute_path": "",
+        "member_count": 1u64,
+        "issuer_did": claimed_issuer_did(target),
+        "address": target,
+    })
+}
+
+fn canned_standing(target: &str) -> Value {
+    json!({
+        "issuer_did": claimed_issuer_did(target),
+        "member_did": offering_owner_did(),
+        "evidence": canned_evidence(target),
+        "answered_at_secs": CANNED_ISSUED_AT_SECS,
+    })
+}
+
 fn canned_membership(target: &str) -> Value {
     json!({
         "member_did": offering_owner_did(),
@@ -361,7 +396,8 @@ fn newer_source_response(params: &Value) -> Option<Value> {
         "directory.info" => json!({
             "name": "Newer Guild",
             "retention_secs": 2_592_000u64,
-            "member_count": 10u64,
+            "policy": canned_policy("did:key:hTrustValid"),
+            "status_cache_secs": 900u64,
             "issuer_did": claimed_issuer_did("did:key:hTrustValid"),
             "extra": 1,
         }),
@@ -371,7 +407,8 @@ fn newer_source_response(params: &Value) -> Option<Value> {
             page["ranking"] = json!("v2");
             page
         }
-        "directory.standing" => json!({
+        "membership.info" => canned_membership_info("did:key:hTrustValid"),
+        "membership.status" => json!({
             "issuer_did": claimed_issuer_did("did:key:hTrustValid"),
             "member_did": offering_owner_did(),
             "evidence": canned_evidence("did:key:hTrustValid"),
@@ -412,17 +449,14 @@ pub(crate) fn trust_source_response(target: &str, params: &Value) -> Option<Valu
             json!({
                 "name": "Canned Guild",
                 "retention_secs": 2_592_000u64,
-                "member_count": 1u64,
+                "policy": canned_policy(target),
+                "status_cache_secs": 900u64,
                 "issuer_did": claimed_issuer_did(target),
             })
         }
+        "membership.info" => canned_membership_info(target),
         "directory.browse" => canned_browse_page(target),
-        "directory.standing" => json!({
-            "issuer_did": claimed_issuer_did(target),
-            "member_did": offering_owner_did(),
-            "evidence": canned_evidence(target),
-            "answered_at_secs": CANNED_ISSUED_AT_SECS,
-        }),
+        "membership.status" => canned_standing(target),
         other => {
             let error = json!({ "code": -32601, "message": format!("no such method: {other}") });
             return Some(Value::String(json!({ "error": error }).to_string()));
@@ -517,7 +551,10 @@ fn stale_authority_response(target: &str, params: &Value) -> Option<Value> {
         "directory.info" => json!({
             "name": "Stale Guild",
             "retention_secs": 2_592_000u64,
-            "member_count": 1u64,
+            "policy": { "mode": "members", "authorities": [
+                { "address": owner_did(), "issuer_did": owner_did(), "label": "Guild" }
+            ] },
+            "status_cache_secs": 900u64,
             "issuer_did": owner_did(),
         }),
         "directory.browse" => stale_authority_page(),
@@ -537,6 +574,15 @@ pub(crate) async fn canned_source_response(target: &str, params: &Value) -> Opti
     }
     if let Some(resp) = stale_authority_response(target, params) {
         return Some(resp);
+    }
+    if target == "did:key:hSameAuthority" {
+        if inner_method(params).as_deref() == Some("membership.info") {
+            let mut info = canned_membership_info(target);
+            info["issuer_did"] = json!(owner_did());
+            info["name"] = json!("Same Guild");
+            return Some(Value::String(json!({ "result": info }).to_string()));
+        }
+        return None;
     }
     if target == "did:key:hSlow" {
         if inner_method(params).as_deref() == Some("directory.browse") {
@@ -590,27 +636,7 @@ pub(crate) async fn canned_source_response(target: &str, params: &Value) -> Opti
     }
     if let Some(idx) = ceiling_source_index(target) {
         let method = inner_method(params)?;
-        let result = match method.as_str() {
-            "directory.info" => json!({
-                "name": format!("Ceiling Guild {}", idx + 1),
-                "retention_secs": 2_592_000u64,
-                "member_count": 1u64,
-                "issuer_did": ceiling_issuer_did(idx),
-            }),
-            "directory.browse" => return Some(Value::String(get_ceiling_response(idx))),
-            "directory.standing" => json!({
-                "issuer_did": ceiling_issuer_did(idx),
-                "member_did": offering_owner_did(),
-                "evidence": json!({ "credentials": [], "revocations": [], "decisions": [] }),
-                "answered_at_secs": CANNED_ISSUED_AT_SECS,
-            }),
-            other => {
-                let error =
-                    json!({ "code": -32601, "message": format!("no such method: {other}") });
-                return Some(Value::String(json!({ "error": error }).to_string()));
-            }
-        };
-        return Some(Value::String(json!({ "result": result }).to_string()));
+        return Some(ceiling_source_response(target, idx, &method));
     }
 
     if target == "did:key:hNewer" {
@@ -632,4 +658,38 @@ pub(crate) async fn canned_source_response(target: &str, params: &Value) -> Opti
         return Some(Value::String(json!({ "result": {} }).to_string()));
     }
     hostile_source_response(target).or_else(|| trust_source_response(target, params))
+}
+
+fn ceiling_source_response(target: &str, idx: usize, method: &str) -> Value {
+    let result = match method {
+        "directory.info" => json!({
+            "name": format!("Ceiling Guild {}", idx + 1),
+            "retention_secs": 2_592_000u64,
+            "member_count": 1u64,
+            "issuer_did": ceiling_issuer_did(idx),
+        }),
+        "membership.info" => json!({
+            "name": format!("Ceiling Guild {}", idx + 1),
+            "rules": "r",
+            "area": [],
+            "categories": [],
+            "support_contact": "",
+            "dispute_path": "",
+            "member_count": 1u64,
+            "issuer_did": ceiling_issuer_did(idx),
+            "address": target,
+        }),
+        "directory.browse" => return Value::String(get_ceiling_response(idx)),
+        "membership.status" => json!({
+            "issuer_did": ceiling_issuer_did(idx),
+            "member_did": offering_owner_did(),
+            "evidence": json!({ "credentials": [], "revocations": [], "decisions": [] }),
+            "answered_at_secs": CANNED_ISSUED_AT_SECS,
+        }),
+        other => {
+            let error = json!({ "code": -32601, "message": format!("no such method: {other}") });
+            return Value::String(json!({ "error": error }).to_string());
+        }
+    };
+    Value::String(json!({ "result": result }).to_string())
 }

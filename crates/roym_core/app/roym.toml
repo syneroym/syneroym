@@ -113,14 +113,22 @@ source = "target/wasm32-wasip2/release/syneroym_roym_directory.wasm"
 interfaces = ["syneroym-roym:directory/api@0.1.0"]
 visibility = "public"
 topology_visibility = "open"
-# The offering owner publishes their own offering to a directory they chose, so
-# the directory service reads the signed envelope from the service that
-# holds it.
-depends_on = ["catalog"]
+# The offering owner publishes their own offering to the exchange, so the
+# service reads the signed envelope from catalog, and the drive reads its
+# own node's membership authority as a sibling.
+depends_on = ["catalog", "membership"]
 
 [services.directory.health_check.rpc]
 interface = "syneroym-roym:directory/api@0.1.0"
 method = "status"
+
+[services.directory.wake]
+interface = "syneroym-roym:directory/api@0.1.0"
+method = "invoke"
+params = '[ "{\"method\":\"directory.drive\",\"params\":{}}" ]'
+on_events = ["membership.status"]
+every_secs = 60
+timeout_ms = 5000
 
 [services.obligation]
 service_type = "wasm"

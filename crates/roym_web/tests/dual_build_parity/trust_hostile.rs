@@ -179,6 +179,24 @@ pub(crate) fn hostile_target_response(target: &str, params: &Value) -> Option<Va
                     .to_string(),
                 ));
             }
+            if method == "membership.info" {
+                return Some(Value::String(
+                    json!({
+                        "result": {
+                            "name": format!("Hostile Guild {}", idx),
+                            "rules": "r",
+                            "area": [],
+                            "categories": [],
+                            "support_contact": "",
+                            "dispute_path": "",
+                            "member_count": 1u64,
+                            "issuer_did": hostile_issuer_did(idx),
+                            "address": target,
+                        }
+                    })
+                    .to_string(),
+                ));
+            }
             return Some(Value::String(
                 json!({ "error": { "code": -32601, "message": format!("no such method: {method}") } })
                     .to_string(),

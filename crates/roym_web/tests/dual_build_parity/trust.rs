@@ -91,8 +91,8 @@ async fn scenario_175_standing_over_the_wire_is_open_and_bounded_parity() {
     // Anonymous, no source registered, no token -- works.
     let (w, n) = wire_invoke(
         &h,
-        services::DIRECTORY,
-        &env("directory.standing", json!({ "member_did": owner_did() })),
+        services::MEMBERSHIP,
+        &env("membership.status", json!({ "member_did": owner_did() })),
     )
     .await;
     assert_eq!(stripped(&w), stripped(&n));
@@ -102,8 +102,8 @@ async fn scenario_175_standing_over_the_wire_is_open_and_bounded_parity() {
     // empty evidence, not an error.
     let (w, _) = wire_invoke(
         &h,
-        services::DIRECTORY,
-        &env("directory.standing", json!({ "member_did": stranger_did() })),
+        services::MEMBERSHIP,
+        &env("membership.status", json!({ "member_did": stranger_did() })),
     )
     .await;
     assert_eq!(w["result"]["evidence"]["credentials"].as_array().unwrap().len(), 0, "{w}");
@@ -127,8 +127,8 @@ async fn scenario_175_standing_over_the_wire_is_open_and_bounded_parity() {
     }
     let (w, _) = wire_invoke(
         &h,
-        services::DIRECTORY,
-        &env("directory.standing", json!({ "member_did": owner_did() })),
+        services::MEMBERSHIP,
+        &env("membership.status", json!({ "member_did": owner_did() })),
     )
     .await;
     assert_eq!(w["result"]["evidence"]["credentials"].as_array().unwrap().len(), 4, "{w}");
@@ -138,9 +138,9 @@ async fn scenario_175_standing_over_the_wire_is_open_and_bounded_parity() {
 async fn scenario_176_publish_by_a_non_member_is_refused_then_admitted_after_issue_parity() {
     let h = harness().await;
     // Settings only -- no credential yet.
-    both_rpc(
+    set_membership_authority(&h).await;
+    exchange_set_settings(
         &h,
-        "directory.set-settings",
         json!({
             "name": "Guild", "rules": "r", "area": [], "categories": FIXTURE_CATEGORIES,
             "support_contact": "s@example.org", "dispute_path": "d",
@@ -149,7 +149,6 @@ async fn scenario_176_publish_by_a_non_member_is_refused_then_admitted_after_iss
         }),
     )
     .await;
-    enrol_signing(&h, "directory").await;
     enrol_signing(&h, "catalog").await;
 
     let (_id, gw, _gn) =
@@ -160,7 +159,7 @@ async fn scenario_176_publish_by_a_non_member_is_refused_then_admitted_after_iss
     assert_eq!(stripped(&pw), stripped(&pn));
     assert!(is_err(&pw, -32602), "{pw}");
     assert_eq!(pw["error"]["data"]["admission"], "not-admitted", "{pw}");
-    assert_eq!(pw["error"]["data"]["membership"]["state"], "none", "{pw}");
+    assert_eq!(pw["error"]["data"]["verdicts"][0]["verdict"]["state"], "none", "{pw}");
 
     issue_credential(&h, &owner_did()).await;
     let (pw2, pn2) = publish_signed_offering(&h, &e).await;
@@ -173,9 +172,9 @@ async fn scenario_177_publish_out_of_scope_is_refused_parity() {
     let h = harness().await;
     // A SynOrg that only lists "outdoor" -- the offering also needs
     // "gardening", so it is out of scope even with a credential.
-    both_rpc(
+    set_membership_authority_with(&h, "Guild", &["outdoor"]).await;
+    exchange_set_settings(
         &h,
-        "directory.set-settings",
         json!({
             "name": "Guild", "rules": "r", "area": [], "categories": ["outdoor"],
             "support_contact": "s@example.org", "dispute_path": "d",
@@ -184,7 +183,6 @@ async fn scenario_177_publish_out_of_scope_is_refused_parity() {
         }),
     )
     .await;
-    enrol_signing(&h, "directory").await;
     enrol_signing(&h, "catalog").await;
     let now = fixture_credential_expires_at_secs();
     both_rpc(
@@ -200,7 +198,7 @@ async fn scenario_177_publish_out_of_scope_is_refused_parity() {
     let (pw, pn) = publish_signed_offering(&h, &e).await;
     assert_eq!(stripped(&pw), stripped(&pn));
     assert!(is_err(&pw, -32602), "{pw}");
-    assert_eq!(pw["error"]["data"]["membership"]["state"], "out-of-scope", "{pw}");
+    assert_eq!(pw["error"]["data"]["verdicts"][0]["verdict"]["state"], "out-of-scope", "{pw}");
 }
 
 #[tokio::test]
@@ -252,6 +250,7 @@ async fn scenario_179_revocation_removes_the_member_from_search_parity() {
     .await;
     assert_eq!(stripped(&rw), stripped(&rn));
     assert!(rw["result"]["record_id"].is_string(), "{rw}");
+    drive_exchange(&h).await;
 
     let (sw2, sn2) =
         wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
@@ -282,6 +281,7 @@ async fn scenario_180_suspend_hides_and_lift_restores_parity() {
     )
     .await;
     let decision_id = sw["result"]["record_id"].as_str().unwrap().to_string();
+    drive_exchange(&h).await;
 
     let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&w), stripped(&n));
@@ -296,6 +296,7 @@ async fn scenario_180_suspend_hides_and_lift_restores_parity() {
             .await;
     assert_eq!(stripped(&lw), stripped(&ln));
     assert!(lw["result"]["record_id"].is_string(), "{lw}");
+    drive_exchange(&h).await;
 
     let (w2, n2) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&w2), stripped(&n2));
@@ -315,7 +316,7 @@ async fn scenario_181_an_offering_scoped_suspension_hides_only_that_offering_par
     publish_offering_to_primary(&h, "hedge-trimming-181b", "Second").await;
     let intent_id_1 = Envelope::from_json(&e1).unwrap().subject;
 
-    both_rpc(
+    let (sw, sn) = both_rpc(
         &h,
         "member.suspend",
         json!({
@@ -324,12 +325,15 @@ async fn scenario_181_an_offering_scoped_suspension_hides_only_that_offering_par
         }),
     )
     .await;
+    assert_eq!(stripped(&sw), stripped(&sn));
+    assert_eq!(sw["error"]["code"], -32602, "{sw}");
+    assert_eq!(sw["error"]["data"]["code"], "scope-not-supported", "{sw}");
 
+    drive_exchange(&h).await;
     let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&w), stripped(&n));
     let hits = w["result"]["results"].as_array().unwrap();
-    assert_eq!(hits.len(), 1, "only the suspended offering must vanish: {w}");
-    assert_ne!(hits[0]["intent_id"], json!(intent_id_1), "{w}");
+    assert_eq!(hits.len(), 2, "an authority cannot hide one intent: {w}");
 }
 
 #[tokio::test]
@@ -445,14 +449,19 @@ async fn scenario_188_trust_state_round_trips_through_a_signed_export_parity() {
     let (tw1, _) = both_rpc(&h, "trust.list", json!({})).await;
     assert!(!tw1["result"]["authorities"].as_array().unwrap().is_empty(), "{tw1}");
 
-    let (xw, xn) = both_rpc(&h, "directory.export", json!({})).await;
-    assert_eq!(stripped(&xw), stripped(&xn));
+    let (mxw, mxn) = both_rpc(&h, "membership.export", json!({})).await;
+    assert_eq!(stripped(&mxw), stripped(&mxn));
+    let (dxw, dxn) = both_rpc(&h, "directory.export", json!({})).await;
+    assert_eq!(stripped(&dxw), stripped(&dxn));
 
     // Import into a second, empty installation -- re-importing into the
     // same store it was exported from cannot tell an import that writes
     // nothing from one that does, because the data is already there.
     let h2 = harness().await;
-    let (iw, in_) = both_rpc(&h2, "directory.import", json!({ "bundle": xw["result"] })).await;
+    let (mw, mn) = both_rpc(&h2, "membership.import", json!({ "bundle": mxw["result"] })).await;
+    assert_eq!(stripped(&mw), stripped(&mn));
+    assert!(mw["result"].is_object(), "membership import: {mw}");
+    let (iw, in_) = both_rpc(&h2, "directory.import", json!({ "bundle": dxw["result"] })).await;
     assert_eq!(stripped(&iw), stripped(&in_));
     assert!(iw["result"]["reindexed"].as_u64().unwrap() >= 1, "{iw}");
 
@@ -473,8 +482,7 @@ async fn scenario_188_trust_state_round_trips_through_a_signed_export_parity() {
     );
 
     // The fresh installation's own search hides the suspended member --
-    // standing and the index windows were both built from nothing but the
-    // imported bundle.
+    // the imported membership status was rebuilt and read at the drive.
     let (sw2, sn2) =
         wire_invoke(&h2, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&sw2), stripped(&sn2));
@@ -626,6 +634,7 @@ async fn scenario_192_a_suspended_members_index_rows_are_not_listed_parity() {
     )
     .await;
     let decision_id = sw["result"]["record_id"].as_str().unwrap().to_string();
+    drive_exchange(&h).await;
 
     for wasm in [true, false] {
         let rows = service_rows(&h, wasm, "directory", "search_index").await;
@@ -635,6 +644,7 @@ async fn scenario_192_a_suspended_members_index_rows_are_not_listed_parity() {
     }
 
     both_rpc(&h, "member.lift", json!({ "decision_record_id": decision_id, "reason": "ok" })).await;
+    drive_exchange(&h).await;
     for wasm in [true, false] {
         let rows = service_rows(&h, wasm, "directory", "search_index").await;
         for row in &rows {
@@ -650,6 +660,7 @@ async fn scenario_192_a_suspended_members_index_rows_are_not_listed_parity() {
         json!({ "credential_record_id": record_id, "reason": "gone" }),
     )
     .await;
+    drive_exchange(&h).await;
     for wasm in [true, false] {
         let rows = service_rows(&h, wasm, "directory", "search_index").await;
         for row in &rows {

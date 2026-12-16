@@ -2,6 +2,7 @@ use syneroym_app_host::types::invocation::CallerOrigin;
 use syneroym_roym_core::testing::TestHost;
 
 use super::*;
+use crate::app::tests::assert_no_outbound;
 
 fn seeded(host: &TestHost) {
     host.set_caller_origin(CallerOrigin::Internal);
@@ -31,6 +32,7 @@ async fn a_status_write_records_one_event_after_the_write() {
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].kind, "membership.status");
     assert_eq!(events[0].subject, member);
+    assert_no_outbound(&host);
 }
 
 #[tokio::test]

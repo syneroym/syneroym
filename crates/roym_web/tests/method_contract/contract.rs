@@ -135,7 +135,7 @@ fn every_transaction_method_has_typed_input_and_output() {
 #[test]
 fn every_directory_method_has_typed_input_and_output() {
     let table = directory_api::method_table();
-    assert_eq!(table.len(), 41);
+    assert_eq!(table.len(), 34);
     let wire: Vec<&str> = directory_api::WIRE_REACHABLE.iter().map(|(n, _)| *n).collect();
     let mut sorted_wire = wire.clone();
     sorted_wire.sort();
@@ -147,6 +147,23 @@ fn every_directory_method_has_typed_input_and_output() {
         &table,
         &wire,
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../roym_directory/src"),
+    );
+}
+
+#[test]
+fn every_membership_method_has_typed_input_and_output() {
+    let table = membership_api::method_table();
+    assert_eq!(table.len(), 20);
+    let wire: Vec<&str> = membership_api::WIRE_REACHABLE.iter().map(|(n, _)| *n).collect();
+    let mut sorted_wire = wire.clone();
+    sorted_wire.sort();
+    assert_eq!(sorted_wire, ["membership.changes", "membership.info", "membership.status"]);
+    assert_service_table_with_unrouted(
+        services::MEMBERSHIP,
+        &table,
+        &wire,
+        &["membership.changes"],
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../roym_membership/src"),
     );
 }
 
@@ -266,6 +283,7 @@ async fn every_method_answers_off_the_node_as_its_wire_rule_says() {
         (services::DIRECTORY, directory_api::method_table(), directory_api::WIRE_REACHABLE),
         (services::CATALOG, catalog_api::method_table(), catalog_api::WIRE_REACHABLE),
         (services::OBLIGATION, obligation_api::method_table(), obligation_api::WIRE_REACHABLE),
+        (services::MEMBERSHIP, membership_api::method_table(), membership_api::WIRE_REACHABLE),
     ];
     for (service, table, wire) in admitted {
         for row in &table {
@@ -274,10 +292,12 @@ async fn every_method_answers_off_the_node_as_its_wire_rule_says() {
                 let (wasm_res, native_res) = h
                     .wire_invoke_as(service, &env(&row.name, json!({ "zz": 1 })), caller.clone())
                     .await;
+                let internal_only =
+                    service.name == "membership" && row.name == "membership.changes";
                 let refused = matches!(
                     (rule, label),
                     (None, _) | (Some(WireRule::VerifiedOnly), "anonymous")
-                );
+                ) || internal_only;
                 for (build, res) in [("wasm", &wasm_res), ("native", &native_res)] {
                     if refused {
                         // A wire method answers its refusal as a callee error, so

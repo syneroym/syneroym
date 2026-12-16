@@ -19,7 +19,11 @@ use syneroym_rpc::{
 use syneroym_signed_record::{Envelope, RecordDraft};
 
 pub(crate) use super::deal_fixtures::*;
-use super::{helpers::*, trust_fixtures};
+#[path = "fixtures_exchange.rs"]
+mod exchange;
+pub(crate) use exchange::*;
+
+use super::helpers::*;
 
 pub(crate) struct Mutant<'a, D>(pub(crate) &'a D);
 
@@ -476,7 +480,7 @@ pub(crate) fn env(method: &str, params: Value) -> Value {
     json!({ "method": method, "params": params })
 }
 
-/// One representative verb each of the eight services owns. `require_internal`
+/// One representative verb each of the nine services owns. `require_internal`
 /// is the first statement of every `invoke`, so the verb only has to be a
 /// string the service would otherwise route -- the refusal happens before
 /// dispatch. Deleting `require_internal` from any one service's `invoke`
@@ -572,49 +576,6 @@ pub(crate) async fn publish_signed_offering(h: &Harness, envelope: &str) -> (Val
         .await
 }
 
-/// `directory.publish` refuses on a node that has never declared itself a
-/// SynOrg (no `settings` row) -- call this before publishing in any
-/// scenario that expects the publish to succeed. A publish also needs a
-/// membership credential: this enrols the directory's own signing
-/// certificate and issues one to `owner_did()` and `peer_did()`, covering
-/// `trust_fixtures::FIXTURE_CATEGORIES`.
-pub(crate) async fn ensure_synorg(h: &Harness) {
-    both_rpc(
-        h,
-        "directory.set-settings",
-        json!({
-            "name": "Guild", "rules": "r", "area": [], "categories": trust_fixtures::FIXTURE_CATEGORIES,
-            "support_contact": "s@example.org", "dispute_path": "d",
-            "retention_secs": 2_592_000,
-            "publication_limits": { "window_secs": 86400, "max_per_window": 20 }
-        }),
-    )
-    .await;
-    enrol_signing(h, "directory").await;
-    for member in [owner_did(), peer_did()] {
-        trust_fixtures::issue_credential(h, &member).await;
-    }
-}
-
-/// Adds one trusted authority on both builds: probes its `directory.info`
-/// for the DID the person would confirm, then adds that exact DID.
-pub(crate) async fn add_trust(h: &Harness, address: &str) {
-    let (pw, pn) = both_rpc(h, "directory.probe-info", json!({ "did": address })).await;
-    assert_eq!(stripped(&pw), stripped(&pn));
-    let issuer_did = pw["result"]["issuer_did"]
-        .as_str()
-        .unwrap_or_else(|| panic!("directory.probe-info at {address}: {pw}"))
-        .to_string();
-    let (w, n) =
-        both_rpc(h, "trust.add", json!({ "address": address, "issuer_did": issuer_did })).await;
-    assert_eq!(stripped(&w), stripped(&n));
-    assert!(w["result"]["authority"]["issuer_did"].is_string(), "trust.add wasm at {address}: {w}");
-    assert!(
-        n["result"]["authority"]["issuer_did"].is_string(),
-        "trust.add native at {address}: {n}"
-    );
-}
-
 /// `wire_invoke` is a `Harness` method; this free function exists only so
 /// the helper above can call it with the same signature as `h.wire_invoke`
 /// without borrowing conflicts inside this module's scenario functions.
@@ -624,33 +585,6 @@ pub(crate) async fn wire_invoke(
     envelope: &Value,
 ) -> (Value, Value) {
     h.wire_invoke(svc, envelope).await
-}
-
-/// `directory.set-settings` on the second directory, so its `directory.info`
-/// probe answers and `directory.publish` is not refused as "no SynOrg".
-/// Also enrols its signing certificate and issues membership credentials
-/// the same way `ensure_synorg` does for the primary directory. The
-/// second directory has its own owner (`trust_fixtures::dir2_owner_did`),
-/// so it issues as a different SynOrg, and this is a local dispatch
-/// through `dir2_local` rather than `both_rpc`.
-pub(crate) async fn ensure_dir2_synorg(h: &Harness) {
-    let (w, n) = h
-        .dir2_local(
-            "directory.set-settings",
-            json!({
-                "name": "Second Guild", "rules": "r", "area": [], "categories": trust_fixtures::FIXTURE_CATEGORIES,
-                "support_contact": "s@example.org", "dispute_path": "d",
-                "retention_secs": 2_592_000,
-                "publication_limits": { "window_secs": 86400, "max_per_window": 50 }
-            }),
-        )
-        .await;
-    assert!(w["result"].is_object(), "dir2 set-settings wasm: {w}");
-    assert!(n["result"].is_object(), "dir2 set-settings native: {n}");
-    trust_fixtures::dir2_enrol_signing(h).await;
-    for member in [owner_did(), peer_did()] {
-        trust_fixtures::issue_dir2_credential(h, &member).await;
-    }
 }
 
 /// Signs one offering on this node and publishes it into the **second**

@@ -1,6 +1,4 @@
-//! Server half: export and import. The bundle is signed: a directory's
-//! own statements about its members are as much this installation's
-//! signed word as anything else it produces.
+//! Export and import of the exchange's own collections.
 
 use std::collections::BTreeMap;
 
@@ -11,45 +9,45 @@ use syneroym_app_host::{
     types::data_layer::{Mutation, RecordWriteValue},
 };
 use syneroym_roym_core::{
-    backup::{
-        self, Bundle, ImportInput, SECTION_CREDENTIALS, SECTION_DECISIONS,
-        SECTION_HELD_MEMBERSHIPS, SECTION_MEMBERS, SECTION_PUBLICATION_LOG, SECTION_PUBLICATIONS,
-        SECTION_REVOCATIONS, SECTION_SOURCES, SECTION_SYNORG, SECTION_TRUSTED_AUTHORITIES,
-    },
+    backup::{self, Bundle, ImportInput},
     clock,
     envelope::Response,
-    intent,
     method::{NoParams, Reply},
 };
 
 use super::{
-    CREDENTIALS, DECISIONS, HELD_MEMBERSHIPS, MEMBERS, PUBLICATION_LOG, PUBLICATIONS, REVOCATIONS,
-    SCHEMA_VERSION, SETTINGS, SOURCES, TRUSTED_AUTHORITIES, ensure_coll, owner_did_or_node,
-    publication_ops, search_ops, standing, thumbnail_ops,
+    AUTHORITY_STATE, DECISIONS, HELD_MEMBERSHIPS, PUBLICATION_LOG, PUBLICATIONS, SCHEMA_VERSION,
+    SETTINGS, SOURCES, TRUSTED_AUTHORITIES, drive, ensure_coll, owner_did_or_node, search_ops,
+    status_cache, synorg, thumbnail_ops,
 };
+
+pub(crate) const SECTION_EXCHANGE_SETTINGS: &str = "exchange_settings";
+pub(crate) const SECTION_PUBLICATIONS: &str = "publications";
+pub(crate) const SECTION_PUBLICATION_LOG: &str = "publication_log";
+pub(crate) const SECTION_SOURCES: &str = "sources";
+pub(crate) const SECTION_HELD_MEMBERSHIPS: &str = "held_memberships";
+pub(crate) const SECTION_TRUSTED_AUTHORITIES: &str = "trusted_authorities";
+pub(crate) const SECTION_HIDE_DECISIONS: &str = "hide_decisions";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct DirectoryImportOutput {
     pub imported: BTreeMap<String, usize>,
     pub reindexed: u64,
-    pub standing: u64,
 }
 
-/// Each bundle section and the collection it is read from and restored
-/// into. `standing` and `search_index` are derived, so neither is here:
-/// `import` rebuilds both.
-const SECTIONS: [(&str, &str); 10] = [
-    (SECTION_SYNORG, SETTINGS),
-    (SECTION_MEMBERS, MEMBERS),
+const SECTIONS: [(&str, &str); 7] = [
+    (SECTION_EXCHANGE_SETTINGS, SETTINGS),
     (SECTION_PUBLICATIONS, PUBLICATIONS),
     (SECTION_PUBLICATION_LOG, PUBLICATION_LOG),
     (SECTION_SOURCES, SOURCES),
-    (SECTION_CREDENTIALS, CREDENTIALS),
-    (SECTION_REVOCATIONS, REVOCATIONS),
-    (SECTION_DECISIONS, DECISIONS),
     (SECTION_HELD_MEMBERSHIPS, HELD_MEMBERSHIPS),
     (SECTION_TRUSTED_AUTHORITIES, TRUSTED_AUTHORITIES),
+    (SECTION_HIDE_DECISIONS, DECISIONS),
 ];
+
+fn collection_for(section: &str) -> Option<&'static str> {
+    SECTIONS.iter().find(|(name, _)| *name == section).map(|(_, collection)| *collection)
+}
 
 pub(crate) async fn export<H: AppHost>(host: &H, _input: NoParams) -> Reply<Bundle> {
     let subject = owner_did_or_node(host).await;
@@ -66,10 +64,6 @@ pub(crate) async fn export<H: AppHost>(host: &H, _input: NoParams) -> Reply<Bund
     backup::export_signed_bundle(host, subject, SCHEMA_VERSION, sections, now).await
 }
 
-fn collection_for(section: &str) -> Option<&'static str> {
-    SECTIONS.iter().find(|(name, _)| *name == section).map(|(_, collection)| *collection)
-}
-
 pub(crate) async fn import<H: AppHost>(
     host: &H,
     input: ImportInput,
@@ -80,6 +74,11 @@ pub(crate) async fn import<H: AppHost>(
     if let Err(e) = backup::check_signed_bundle(&bundle, &owner, now) {
         return Err(Response::invalid_params(e.to_string()));
     }
+    for name in bundle.sections.keys() {
+        if collection_for(name).is_none() {
+            return Err(Response::invalid_params(format!("unknown section '{name}'")));
+        }
+    }
     for (name, declared) in &bundle.manifest.sections {
         if declared.schema_version != SCHEMA_VERSION {
             return Err(Response::invalid_params(format!(
@@ -89,6 +88,57 @@ pub(crate) async fn import<H: AppHost>(
         }
     }
 
+    let prepared = prepare_sections(&bundle, now)?;
+
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for (collection, muts) in prepared {
+        if let Err(e) = ensure_coll(host, collection, &[]).await {
+            return Err(Response::internal_error(e));
+        }
+        counts.insert(collection.to_string(), muts.len());
+        for chunk in muts.chunks(100) {
+            if let Err(e) =
+                AppDataLayer::batch_mutate(host, collection.to_string(), chunk.to_vec()).await
+            {
+                return Err(Response::internal_error(e.to_string()));
+            }
+        }
+    }
+    if let Err(e) = thumbnail_ops::clear_all(host).await {
+        return Err(Response::internal_error(e));
+    }
+    let settings = match synorg::load_settings(host).await {
+        Ok(s) => s,
+        Err(e) => return Err(Response::internal_error(e)),
+    };
+    let rebuilt = match search_ops::rebuild_search_index(host, settings.as_ref()).await {
+        Ok(n) => n,
+        Err(e) => return Err(Response::internal_error(e)),
+    };
+    if let Some(settings) = &settings {
+        for authority in &settings.policy.authorities {
+            if let Err(e) = AppDataLayer::delete(
+                host,
+                AUTHORITY_STATE.to_string(),
+                authority.issuer_did.clone(),
+            )
+            .await
+            {
+                return Err(Response::internal_error(e.to_string()));
+            }
+        }
+        let deadline = clock::now_ms() as u64 + status_cache::DRIVE_WORK_MS;
+        if let Err(e) = drive::drive_until(host, deadline).await {
+            return Err(Response { result: None, error: e.error });
+        }
+    }
+    Ok(DirectoryImportOutput { imported: counts, reindexed: rebuilt })
+}
+
+fn prepare_sections(
+    bundle: &Bundle,
+    now: u64,
+) -> Result<Vec<(&'static str, Vec<Mutation>)>, Response> {
     let mut prepared: Vec<(&'static str, Vec<Mutation>)> = Vec::new();
     for (name, records) in &bundle.sections {
         let Some(collection) = collection_for(name) else {
@@ -107,7 +157,7 @@ pub(crate) async fn import<H: AppHost>(
             if name == SECTION_PUBLICATIONS
                 && let Some(env_str) = payload_val.get("envelope").and_then(Value::as_str)
             {
-                let verdict = intent::verify_envelope(env_str, now);
+                let verdict = syneroym_roym_core::intent::verify_envelope(env_str, now);
                 if !verdict.verified {
                     return Err(Response::invalid_params(format!(
                         "publication record '{id}' failed verification: {}",
@@ -115,7 +165,7 @@ pub(crate) async fn import<H: AppHost>(
                     )));
                 }
                 if let Some(payload) = &verdict.payload {
-                    publication_ops::refuse_want(payload)?;
+                    super::publication_ops::refuse_want(payload)?;
                 }
             }
             let payload_bytes = match serde_json::to_vec(&payload_val) {
@@ -126,32 +176,5 @@ pub(crate) async fn import<H: AppHost>(
         }
         prepared.push((collection, muts));
     }
-
-    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    for (collection, muts) in prepared {
-        if let Err(e) = ensure_coll(host, collection, &[]).await {
-            return Err(Response::internal_error(e));
-        }
-        counts.insert(collection.to_string(), muts.len());
-        for chunk in muts.chunks(100) {
-            if let Err(e) =
-                AppDataLayer::batch_mutate(host, collection.to_string(), chunk.to_vec()).await
-            {
-                return Err(Response::internal_error(e.to_string()));
-            }
-        }
-    }
-    // `standing`, `search_index`, and `thumbnails` are derived or not backed up.
-    if let Err(e) = thumbnail_ops::clear_all(host).await {
-        return Err(Response::internal_error(e));
-    }
-    let standing_rebuilt = match standing::rebuild_all(host).await {
-        Ok(n) => n,
-        Err(e) => return Err(Response::internal_error(e)),
-    };
-    let rebuilt = match search_ops::rebuild_search_index(host).await {
-        Ok(n) => n,
-        Err(e) => return Err(Response::internal_error(e)),
-    };
-    Ok(DirectoryImportOutput { imported: counts, reindexed: rebuilt, standing: standing_rebuilt })
+    Ok(prepared)
 }

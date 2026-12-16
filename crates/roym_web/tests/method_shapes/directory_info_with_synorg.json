@@ -5,10 +5,20 @@
   ],
   "dispute_path": "string",
   "issuer_did": "string",
-  "member_count": "number",
   "name": "string",
+  "policy": {
+    "authorities": [
+      {
+        "address": "string",
+        "issuer_did": "string",
+        "label": "string"
+      }
+    ],
+    "mode": "string"
+  },
   "retention_secs": "number",
   "rules": "string",
   "signing_did": "string",
+  "status_cache_secs": "number",
   "support_contact": "string"
 }

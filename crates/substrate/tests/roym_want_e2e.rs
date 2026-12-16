@@ -25,6 +25,7 @@ mod common;
 
 use common::{
     roym::{RoymNode as Node, fast_conversation_role, roym_artifacts_present},
+    roym_exchange::establish_synorg,
     roym_flow::{DIRECTORY_INTERFACE, stranger_wire_invoke},
 };
 
@@ -67,21 +68,17 @@ async fn boot_pair() -> Pair {
     .await;
     node_a.full_bring_up().await;
 
-    node_z
-        .rpc_ok(
-            "directory.set-settings",
-            json!({
-                "name": "Want Test Guild",
-                "rules": "Be honest.",
-                "area": [],
-                "categories": ["groceries"],
-                "support_contact": "help@example.org",
-                "dispute_path": "Write first.",
-                "retention_secs": 30 * 24 * 3600,
-                "publication_limits": { "window_secs": 24 * 3600, "max_per_window": 20 },
-            }),
-        )
-        .await;
+    establish_synorg(
+        &node_z,
+        "Want Test Guild",
+        "Be honest.",
+        &["groceries"],
+        "help@example.org",
+        "Write first.",
+        30 * 24 * 3600,
+        json!({ "window_secs": 24 * 3600, "max_per_window": 20 }),
+    )
+    .await;
 
     let a_conv_did = node_a.dids["conversation"].clone();
     node_a

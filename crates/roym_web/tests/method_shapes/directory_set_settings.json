@@ -4,12 +4,24 @@
     "string"
   ],
   "dispute_path": "string",
+  "friends": [],
   "name": "string",
+  "policy": {
+    "authorities": [
+      {
+        "address": "string",
+        "issuer_did": "string",
+        "label": "string"
+      }
+    ],
+    "mode": "string"
+  },
   "publication_limits": {
     "max_per_window": "number",
     "window_secs": "number"
   },
   "retention_secs": "number",
   "rules": "string",
+  "status_cache_secs": "number",
   "support_contact": "string"
 }

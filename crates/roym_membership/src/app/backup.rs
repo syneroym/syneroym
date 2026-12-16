@@ -69,6 +69,11 @@ pub(crate) async fn import<H: AppHost>(
     if let Err(e) = backup::check_signed_bundle(&bundle, &owner, now) {
         return Err(Response::invalid_params(e.to_string()));
     }
+    for name in bundle.sections.keys() {
+        if collection_for(name).is_none() {
+            return Err(Response::invalid_params(format!("unknown section '{name}'")));
+        }
+    }
     for (name, declared) in &bundle.manifest.sections {
         if declared.schema_version != SCHEMA_VERSION {
             return Err(Response::invalid_params(format!(

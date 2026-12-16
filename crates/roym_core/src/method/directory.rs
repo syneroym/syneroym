@@ -11,7 +11,12 @@ use serde::{Deserialize, Serialize};
 use crate::{
     area::Area,
     browse::{BrowseOutput, BrowseQuery, ResultCheck},
+    directory::{
+        MAX_RETENTION_SECS, MIN_RETENTION_SECS, SynOrgSettingsError, validate_authority_fields,
+    },
     membership::MembershipEvidence,
+    person,
+    safety::PublicationLimits,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,7 +60,7 @@ pub struct StandingOutput {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DirectoryInfoOutput {
-    // Required fields: a default here would make a false claim about the remote directory.
+    // Required fields: a default here would make a false claim about the remote exchange.
     pub name: String,
     #[serde(default)]
     pub rules: String,
@@ -68,11 +73,189 @@ pub struct DirectoryInfoOutput {
     #[serde(default)]
     pub dispute_path: String,
     pub retention_secs: u64,
-    pub member_count: u64,
+    #[serde(default)]
+    pub policy: PublishingPolicy,
+    #[serde(default = "default_status_cache_secs")]
+    pub status_cache_secs: u64,
     #[serde(default)]
     pub issuer_did: Option<String>,
     #[serde(default)]
     pub signing_did: Option<String>,
+}
+
+pub const MIN_STATUS_CACHE_SECS: u64 = 60;
+pub const MAX_STATUS_CACHE_SECS: u64 = 86_400;
+pub const DEFAULT_STATUS_CACHE_SECS: u64 = 900;
+pub const MAX_POLICY_AUTHORITIES: usize = 8;
+pub const MAX_FRIENDS: usize = 4;
+
+fn default_status_cache_secs() -> u64 {
+    DEFAULT_STATUS_CACHE_SECS
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PolicyMode {
+    #[default]
+    Open,
+    Members,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuthorityRef {
+    pub address: String,
+    pub issuer_did: String,
+    #[serde(default)]
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PublishingPolicy {
+    #[serde(default)]
+    pub mode: PolicyMode,
+    #[serde(default)]
+    pub authorities: Vec<AuthorityRef>,
+}
+
+impl Default for PublishingPolicy {
+    fn default() -> Self {
+        Self { mode: PolicyMode::Open, authorities: Vec::new() }
+    }
+}
+
+impl PublishingPolicy {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.authorities.len() > MAX_POLICY_AUTHORITIES {
+            return Err(format!("at most {MAX_POLICY_AUTHORITIES} authorities are allowed"));
+        }
+        match self.mode {
+            PolicyMode::Members if self.authorities.is_empty() => {
+                return Err("mode members needs at least one authority".to_string());
+            }
+            PolicyMode::Open => {}
+            PolicyMode::Members => {}
+        }
+        for a in &self.authorities {
+            if a.address.is_empty()
+                || a.address.len() > crate::intent::MAX_SHOP_ADDRESS_LEN
+                || !person::is_did_key(&a.address)
+            {
+                return Err(
+                    "authority address must be a did:key within the length limit".to_string()
+                );
+            }
+            if a.issuer_did.is_empty()
+                || a.issuer_did.len() > crate::intent::MAX_SHOP_ADDRESS_LEN
+                || !person::is_did_key(&a.issuer_did)
+            {
+                return Err(
+                    "authority issuer_did must be a did:key within the length limit".to_string()
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FriendRef {
+    pub address: String,
+    #[serde(default)]
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExchangeSettings {
+    pub name: String,
+    #[serde(default)]
+    pub rules: String,
+    #[serde(default)]
+    pub area: Vec<Area>,
+    #[serde(default)]
+    pub categories: Vec<String>,
+    #[serde(default)]
+    pub support_contact: String,
+    #[serde(default)]
+    pub dispute_path: String,
+    pub retention_secs: u64,
+    #[serde(default)]
+    pub publication_limits: PublicationLimits,
+    pub policy: PublishingPolicy,
+    #[serde(default = "default_status_cache_secs")]
+    pub status_cache_secs: u64,
+    #[serde(default)]
+    pub friends: Vec<FriendRef>,
+}
+
+impl ExchangeSettings {
+    pub fn validate(&self) -> Result<(), String> {
+        validate_authority_fields(
+            &self.name,
+            &self.rules,
+            &self.area,
+            &self.categories,
+            &self.support_contact,
+            &self.dispute_path,
+        )
+        .map_err(|e| match e {
+            SynOrgSettingsError::Area(inner) => inner.to_string(),
+            other => other.to_string(),
+        })?;
+        if self.retention_secs < MIN_RETENTION_SECS || self.retention_secs > MAX_RETENTION_SECS {
+            return Err("retention_secs is out of bounds".to_string());
+        }
+        self.publication_limits.validate().map_err(|e| e.to_string())?;
+        if self.status_cache_secs < MIN_STATUS_CACHE_SECS
+            || self.status_cache_secs > MAX_STATUS_CACHE_SECS
+        {
+            return Err(format!(
+                "status_cache_secs must be between {MIN_STATUS_CACHE_SECS} and \
+                 {MAX_STATUS_CACHE_SECS}"
+            ));
+        }
+        self.policy.validate()?;
+        if self.friends.len() > MAX_FRIENDS {
+            return Err(format!("at most {MAX_FRIENDS} friends are allowed"));
+        }
+        for f in &self.friends {
+            if f.address.is_empty()
+                || f.address.len() > crate::intent::MAX_SHOP_ADDRESS_LEN
+                || !person::is_did_key(&f.address)
+            {
+                return Err("friend address must be a did:key within the length limit".to_string());
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HideInput {
+    pub intent_id: String,
+    pub rule: String,
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until_secs: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnhideInput {
+    pub decision_record_id: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HideDecisionsInput {
+    #[serde(default)]
+    pub intent_id: Option<String>,
 }
 
 /// One browse call from the buyer's node to one directory, with each result

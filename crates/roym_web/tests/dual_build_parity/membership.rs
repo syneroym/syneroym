@@ -35,3 +35,26 @@ async fn membership_changes_reads_only_from_a_local_caller_parity() {
     assert!(lw["result"]["members"].is_array(), "wasm local changes: {lw}");
     assert!(ln["result"]["members"].is_array(), "native local changes: {ln}");
 }
+
+#[tokio::test]
+async fn scenario_77_member_add_list_remove_round_trip_parity() {
+    let h = harness().await;
+    set_membership_authority(&h).await;
+    let (aw, an) =
+        both_rpc(&h, "member.add", json!({ "did": "did:key:zM", "note": "trusted" })).await;
+    assert_eq!(stripped(&aw), stripped(&an));
+    let (lw, ln) = both_rpc(&h, "member.list", json!({})).await;
+    assert_eq!(stripped(&lw), stripped(&ln));
+    assert_eq!(lw["result"]["members"][0]["note"], "trusted");
+    let (rw, rn) = both_rpc(&h, "member.remove", json!({ "did": "did:key:zM" })).await;
+    assert_eq!(rw, rn);
+    assert_eq!(rw["result"]["removed"], true);
+}
+
+#[tokio::test]
+async fn scenario_78_member_list_over_the_wire_is_refused_parity() {
+    let h = harness().await;
+    let (w, n) = h.wire_invoke(services::MEMBERSHIP, &env("member.list", json!({}))).await;
+    assert_eq!(w, n);
+    assert_eq!(w["error"]["code"], -32013);
+}

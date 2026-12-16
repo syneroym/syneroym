@@ -8191,11 +8191,15 @@ dependencies = [
  "serde",
  "serde_json",
  "syneroym-app-host",
+ "syneroym-identity",
  "syneroym-roym-core",
  "syneroym-roym-federated-query",
  "syneroym-rpc",
+ "syneroym-signed-record",
  "syneroym-wit-interfaces",
+ "tokio",
  "wit-bindgen",
+ "z32",
 ]
 
 [[package]]

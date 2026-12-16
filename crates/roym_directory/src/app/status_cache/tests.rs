@@ -1,0 +1,311 @@
+use std::sync::{Arc, Mutex};
+
+use serde_json::{Value, json};
+use syneroym_app_host::types::invocation::CallerOrigin;
+use syneroym_identity::Identity;
+use syneroym_roym_core::{
+    clock,
+    membership::{
+        MEMBERSHIP_CREDENTIAL_VERSION, MembershipCredentialPayload, MembershipEvidence,
+        MembershipScope,
+    },
+    method::{
+        directory::ExchangeSettings,
+        membership::{MemberStatusRow, MembershipChangesNext, MembershipChangesOutput},
+    },
+    record,
+    testing::TestHost,
+};
+use syneroym_signed_record::{Envelope, RecordDraft};
+
+use super::*;
+
+fn test_settings(open: bool) -> ExchangeSettings {
+    let mode = if open { "open" } else { "members" };
+    serde_json::from_value(json!({
+        "name": "Guild",
+        "rules": "r",
+        "area": [],
+        "categories": ["gardening"],
+        "support_contact": "s@example.org",
+        "dispute_path": "d",
+        "retention_secs": 2_592_000,
+        "publication_limits": { "window_secs": 86400, "max_per_window": 20 },
+        "policy": { "mode": mode, "authorities": [] },
+        "status_cache_secs": 900
+    }))
+    .unwrap()
+}
+
+fn signed_credential(
+    key: &Identity,
+    issuer_did: &str,
+    member_did: &str,
+    expires_at_secs: u64,
+    issued_at_secs: u64,
+) -> String {
+    let payload = MembershipCredentialPayload {
+        synorg_name: "Guild".to_string(),
+        member_did: member_did.to_string(),
+        scope: MembershipScope { categories: vec!["gardening".to_string()], area: vec![] },
+    };
+    let draft = RecordDraft {
+        version: MEMBERSHIP_CREDENTIAL_VERSION,
+        record_type: record::RECORD_MEMBERSHIP_CREDENTIAL.to_string(),
+        subject: member_did.to_string(),
+        payload: serde_json::to_value(&payload).unwrap(),
+        expires_at_secs: Some(expires_at_secs),
+        supersedes: None,
+    };
+    let (mut env, bytes) =
+        Envelope::unsigned(draft, issuer_did.to_string(), None, issued_at_secs).unwrap();
+    let sig = z32::encode(&key.sign(&bytes).to_bytes());
+    env.attach_signature(sig).unwrap();
+    env.to_json().unwrap()
+}
+
+fn member_did(key: &Identity) -> String {
+    syneroym_identity::substrate::derive_did_key(&key.public_key())
+}
+
+fn cache_row(
+    issuer_did: &str,
+    member_did: &str,
+    evidence: MembershipEvidence,
+    read_at_secs: u64,
+) -> CacheRow {
+    CacheRow {
+        issuer_did: issuer_did.to_string(),
+        member_did: member_did.to_string(),
+        evidence,
+        authority_updated_at_secs: read_at_secs,
+        read_at_secs,
+    }
+}
+
+#[tokio::test]
+async fn listed_window_for_unions_authority_windows_and_missing_row_is_zero() {
+    let host = TestHost::default();
+    let now = 1_000_000u64;
+    let member_key = Identity::generate().unwrap();
+    let member = member_did(&member_key);
+    let key_a = Identity::generate().unwrap();
+    let issuer_a = member_did(&key_a);
+    let key_b = Identity::generate().unwrap();
+    let issuer_b = member_did(&key_b);
+    let evidence_a = MembershipEvidence {
+        credentials: vec![signed_credential(&key_a, &issuer_a, &member, now + 100, now - 10)],
+        ..Default::default()
+    };
+    let evidence_b = MembershipEvidence {
+        credentials: vec![signed_credential(&key_b, &issuer_b, &member, now + 300, now - 10)],
+        ..Default::default()
+    };
+    ensure_status_cache(&host).await.unwrap();
+    put_json(
+        &host,
+        STATUS_CACHE,
+        &cache_key(&issuer_a, &member),
+        &cache_row(&issuer_a, &member, evidence_a, now - 1),
+    )
+    .await
+    .unwrap();
+    put_json(
+        &host,
+        STATUS_CACHE,
+        &cache_key(&issuer_b, &member),
+        &cache_row(&issuer_b, &member, evidence_b, now - 1),
+    )
+    .await
+    .unwrap();
+    let settings: ExchangeSettings = serde_json::from_value(json!({
+        "name": "Guild", "rules": "r", "area": [], "categories": ["gardening"],
+        "support_contact": "s@example.org", "dispute_path": "d",
+        "retention_secs": 2_592_000,
+        "publication_limits": { "window_secs": 86400, "max_per_window": 20 },
+        "policy": { "mode": "members", "authorities": [
+            { "address": issuer_a, "issuer_did": issuer_a, "label": "A" },
+            { "address": issuer_b, "issuer_did": issuer_b, "label": "B" }
+        ]},
+        "status_cache_secs": 900
+    }))
+    .unwrap();
+    assert_eq!(
+        listed_window_for(&host, &settings, &member, "int_1", now).await.unwrap(),
+        (0, now + 300)
+    );
+    assert_eq!(
+        listed_window_for(&host, &settings, "did:key:zMissing", "int_1", now).await.unwrap(),
+        (0, 0)
+    );
+}
+
+#[tokio::test]
+async fn a_change_pass_restarts_at_pass_start_and_returns_a_same_second_smaller_member() {
+    let host = TestHost::default();
+    host.set_caller_origin(CallerOrigin::Internal);
+    host.set_service_id("did:key:zExchange");
+    host.set_now(clock::now_secs());
+    let issuer = "did:key:zAuthority".to_string();
+    let settings: ExchangeSettings = serde_json::from_value(json!({
+        "name": "Guild", "rules": "r", "area": [], "categories": ["gardening"],
+        "support_contact": "s@example.org", "dispute_path": "d",
+        "retention_secs": 2_592_000,
+        "publication_limits": { "window_secs": 86400, "max_per_window": 20 },
+        "policy": { "mode": "members", "authorities": [
+            { "address": issuer, "issuer_did": issuer, "label": "Guild" }
+        ]},
+        "status_cache_secs": 900
+    }))
+    .unwrap();
+    let authority = settings.policy.authorities[0].clone();
+    let mut state = AuthorityState::new(&issuer);
+    state.since_secs = 100;
+    state.pass_started_at = Some(1_000);
+    state.last_full_secs = Some(clock::now_secs());
+    ensure_status_cache(&host).await.unwrap();
+    put_json(&host, AUTHORITY_STATE, &issuer, &state).await.unwrap();
+
+    let calls: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen = calls.clone();
+    let handler_issuer = issuer.clone();
+    host.on_call("membership", "membership.changes", move |params: String| {
+        let params: Value = serde_json::from_str(&params).unwrap();
+        seen.lock().unwrap().push(params.clone());
+        let since = params["since_secs"].as_u64().unwrap_or(0);
+        let after = params["after_member"].as_str();
+        let (members, next, answered_at_secs) = if since == 100 && after.is_none() {
+            (
+                vec![MemberStatusRow {
+                    member_did: "did:key:zB".to_string(),
+                    evidence: MembershipEvidence::default(),
+                    updated_at_secs: 1_000,
+                }],
+                Some(MembershipChangesNext {
+                    since_secs: 1_000,
+                    after_member: Some("did:key:zB".to_string()),
+                }),
+                1_000,
+            )
+        } else if since == 1_000 && after == Some("did:key:zB") {
+            (
+                vec![MemberStatusRow {
+                    member_did: "did:key:zC".to_string(),
+                    evidence: MembershipEvidence::default(),
+                    updated_at_secs: 1_001,
+                }],
+                None,
+                1_001,
+            )
+        } else if since == 940 && after.is_none() {
+            (
+                vec![MemberStatusRow {
+                    member_did: "did:key:zA".to_string(),
+                    evidence: MembershipEvidence::default(),
+                    updated_at_secs: 1_000,
+                }],
+                None,
+                1_002,
+            )
+        } else {
+            (Vec::new(), None, 1_002)
+        };
+        let out = MembershipChangesOutput {
+            issuer_did: handler_issuer.clone(),
+            members,
+            next,
+            reload: false,
+            answered_at_secs,
+        };
+        Ok(serde_json::to_string(&out).unwrap())
+    });
+    let deadline = clock::now_ms() as u64 + 60_000;
+    assert!(read_feed_round(&host, &settings, &authority, deadline).await.unwrap());
+    assert!(!read_feed_round(&host, &settings, &authority, deadline).await.unwrap());
+    let saved = load_state(&host, &issuer).await.unwrap().unwrap();
+    assert_eq!(saved.since_secs, 940);
+    assert_eq!(saved.after_member, None);
+    assert_eq!(saved.pass_started_at, None);
+    let _ = read_feed_round(&host, &settings, &authority, deadline).await.unwrap();
+    let cache_present = load_cache_row(&host, &issuer, "did:key:zA").await.unwrap().is_some();
+    let calls = calls.lock().unwrap();
+    assert_eq!(calls.len(), 3, "three change reads: {calls:?}");
+    assert_eq!(calls[2]["since_secs"], 940);
+    assert_eq!(calls[2]["after_member"], Value::Null);
+    assert!(cache_present);
+}
+
+#[tokio::test]
+async fn a_full_read_keeps_a_cache_row_written_during_it() {
+    let host = TestHost::default();
+    let issuer = "did:key:zAuthority".to_string();
+    let settings = test_settings(true);
+    let authority = serde_json::from_value(json!({
+        "address": issuer, "issuer_did": issuer, "label": "Guild"
+    }))
+    .unwrap();
+    ensure_status_cache(&host).await.unwrap();
+    let started = 2_000u64;
+    let old = cache_row(&issuer, "did:key:zOld", MembershipEvidence::default(), started - 10);
+    let kept = cache_row(&issuer, "did:key:zKept", MembershipEvidence::default(), started);
+    put_json(&host, STATUS_CACHE, &cache_key(&issuer, "did:key:zOld"), &old).await.unwrap();
+    put_json(&host, STATUS_CACHE, &cache_key(&issuer, "did:key:zKept"), &kept).await.unwrap();
+    host.on_call("membership", "membership.changes", move |_params: String| {
+        let out = MembershipChangesOutput {
+            issuer_did: "did:key:zAuthority".to_string(),
+            members: Vec::new(),
+            next: None,
+            reload: false,
+            answered_at_secs: 2_000,
+        };
+        Ok(serde_json::to_string(&out).unwrap())
+    });
+    let mut state = AuthorityState::new(&issuer);
+    state.full_read_started_secs = Some(started);
+    let deadline = clock::now_ms() as u64 + 60_000;
+    assert!(!read_one_full_page(&host, &settings, &authority, &mut state, deadline).await.unwrap());
+    assert!(load_cache_row(&host, &issuer, "did:key:zOld").await.unwrap().is_none());
+    assert!(load_cache_row(&host, &issuer, "did:key:zKept").await.unwrap().is_some());
+    assert_eq!(state.full_read_started_secs, None);
+    assert!(state.last_full_secs.is_some());
+}
+
+#[tokio::test]
+async fn unchanged_evidence_writes_no_new_cache_row_and_no_index_row() {
+    let host = TestHost::default();
+    let issuer = "did:key:zAuthority".to_string();
+    let member = "did:key:zMember".to_string();
+    let key = Identity::generate().unwrap();
+    let evidence = MembershipEvidence {
+        credentials: vec![signed_credential(&key, &issuer, &member, 2_000, 1_000)],
+        ..Default::default()
+    };
+    let settings = test_settings(true);
+    ensure_status_cache(&host).await.unwrap();
+    let old = cache_row(&issuer, &member, evidence.clone(), 1_000);
+    put_json(&host, STATUS_CACHE, &cache_key(&issuer, &member), &old).await.unwrap();
+    ensure_coll(&host, SEARCH_INDEX, &[]).await.unwrap();
+    let index = json!({
+        "issuer": member,
+        "intent_id": "int_1",
+        "listed_from_secs": 111u64,
+        "listed_until_secs": 222u64
+    });
+    put_json(&host, SEARCH_INDEX, "row-id", &index).await.unwrap();
+    let member_row = MemberStatusRow {
+        member_did: member.clone(),
+        evidence: evidence.clone(),
+        updated_at_secs: 5_000,
+    };
+    store_member_row(&host, &settings, &issuer, &member_row, 6_000).await.unwrap();
+    let rows = host.stored_rows(STATUS_CACHE);
+    assert_eq!(rows.len(), 1);
+    let stored: CacheRow = serde_json::from_slice(&rows[0].1).unwrap();
+    assert_eq!(stored.read_at_secs, 6_000);
+    assert_eq!(stored.authority_updated_at_secs, 1_000);
+    let index_rows = host.stored_rows(SEARCH_INDEX);
+    assert_eq!(index_rows.len(), 1);
+    let stored_index: Value = serde_json::from_slice(&index_rows[0].1).unwrap();
+    assert_eq!(stored_index["listed_from_secs"], 111);
+    assert_eq!(stored_index["listed_until_secs"], 222);
+}

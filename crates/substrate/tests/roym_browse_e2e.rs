@@ -29,7 +29,10 @@ use syneroym_signed_record::{Envelope, RecordDraft};
 
 mod common;
 
-use common::roym::{RoymNode, boot_node, boot_pair, roym_artifacts_present};
+use common::{
+    roym::{RoymNode, boot_node, boot_pair, roym_artifacts_present},
+    roym_exchange::establish_synorg,
+};
 
 const HUB_ROUTE_LIMIT: usize = 1_048_576;
 
@@ -318,21 +321,32 @@ async fn shop_browse_of_the_read_limit_of_large_offerings_answers_inside_the_cal
 }
 
 async fn setup_clothing_directory(dir_node: &RoymNode, max_per_window: u32) {
-    dir_node
-        .rpc_ok(
-            "directory.set-settings",
-            json!({
-                "name": "Browse Guild",
-                "rules": "r",
-                "area": [],
-                "categories": ["clothing"],
-                "support_contact": "s@example.org",
-                "dispute_path": "d",
-                "retention_secs": 2_592_000,
-                "publication_limits": { "window_secs": 86400, "max_per_window": max_per_window }
-            }),
-        )
-        .await;
+    establish_synorg(
+        dir_node,
+        "Browse Guild",
+        "r",
+        &["clothing"],
+        "s@example.org",
+        "d",
+        2_592_000,
+        json!({ "window_secs": 86400, "max_per_window": max_per_window }),
+    )
+    .await;
+}
+
+/// Publishes after a suspension was lifted, polling until the wake's drive
+/// has refreshed the exchange's status cache for this member.
+async fn publish_after_lift(node: &RoymNode, envelope: &str) {
+    for _ in 0..20 {
+        let resp = node.rpc("directory.publish", json!({ "envelope": envelope })).await;
+        if resp.get("error").is_none() {
+            return;
+        }
+        let not_admitted = resp["error"]["data"]["admission"] == "not-admitted";
+        assert!(not_admitted, "directory.publish failed unexpectedly: {resp}");
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    panic!("directory.publish stayed not-admitted after the lift");
 }
 
 async fn issue_clothing_credential(dir_node: &RoymNode, member_did: &str) {
@@ -400,11 +414,13 @@ async fn the_directory_answers_with_the_thumbnail_while_the_owner_is_stopped() {
     // Stop the owner node completely so only the directory holds the thumbnail.
     shop.stop(None).await;
 
+    let authority = dir_node.rpc_ok("membership.info", json!({})).await;
+    let authority_address = authority["address"].as_str().unwrap().to_string();
     buyer.rpc_ok("directory.add-source", json!({ "did": dir_node.dids["directory"] })).await;
     buyer
         .rpc_ok(
             "trust.add",
-            json!({ "address": dir_node.dids["directory"], "issuer_did": dir_node.owner_did() }),
+            json!({ "address": authority_address, "issuer_did": dir_node.owner_did() }),
         )
         .await;
     let reply = buyer
@@ -435,7 +451,7 @@ async fn a_full_browse_source_page_from_many_issuers_fits_the_time_and_the_hub_r
         return;
     }
     let (node_a, node_b) = boot_pair().await;
-    setup_clothing_directory(&node_a, 100).await;
+    setup_clothing_directory(&node_a, 1000).await;
 
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs().saturating_sub(30);
     for i in 0..50 {
@@ -478,14 +494,16 @@ async fn a_full_browse_source_page_from_many_issuers_fits_the_time_and_the_hub_r
         };
         let (mut env, bytes) = Envelope::unsigned(draft, member_did, None, now).unwrap();
         env.attach_signature(z32::encode(&member.sign(&bytes).to_bytes())).unwrap();
-        node_a.rpc_ok("directory.publish", json!({ "envelope": env.to_json().unwrap() })).await;
+        publish_after_lift(&node_a, &env.to_json().unwrap()).await;
     }
 
+    let authority = node_a.rpc_ok("membership.info", json!({})).await;
+    let authority_address = authority["address"].as_str().unwrap().to_string();
     node_b.rpc_ok("directory.add-source", json!({ "did": node_a.dids["directory"] })).await;
     node_b
         .rpc_ok(
             "trust.add",
-            json!({ "address": node_a.dids["directory"], "issuer_did": node_a.owner_did() }),
+            json!({ "address": authority_address, "issuer_did": node_a.owner_did() }),
         )
         .await;
 

@@ -64,9 +64,6 @@ pub(crate) async fn changes<H: AppHost>(
     host: &H,
     input: MembershipChangesInput,
 ) -> Reply<MembershipChangesOutput> {
-    if let Some(resp) = syneroym_roym_core::admit::require_internal(host).await {
-        return Err(resp);
-    }
     super::require_authority(host).await?;
     let limit = input.limit.unwrap_or(PAGE_LIMIT);
     if !(1..=PAGE_LIMIT).contains(&limit) {

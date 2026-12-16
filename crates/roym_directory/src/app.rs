@@ -1,47 +1,35 @@
-//! Directory service application logic, target-independent.
-//!
-//! One service, two halves, never sharing a collection: the **server**
-//! half (a SynOrg's own settings, roster, publications and search) and the
-//! **client** half (this person's own list of directories, the fan-out,
-//! and the merge). The server half admits a stranger's signed bytes; the
-//! client half never talks to a stranger directly -- it asks the node to
-//! make one bounded call per directory and reads back what the node
-//! verified.
+//! Directory/exchange service application logic, target-independent.
 
+pub mod admission;
 pub mod backup;
 pub mod browse_ops;
 mod checked_page;
 pub mod client_find;
 pub mod client_runs;
 pub mod client_sources;
-pub mod credential_ops;
+pub mod drive;
 pub mod held;
-pub mod moderation_ops;
+pub mod hide_ops;
 pub mod publication_ops;
 mod remote_call;
 pub mod search_ops;
 pub mod shop_browse;
 pub mod shop_call;
-pub mod standing;
+pub mod status_cache;
 pub mod synorg;
 mod thumbnail_ops;
 pub mod trust;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use syneroym_app_host::{
     AppDataLayer, AppHost, AppSigning,
     types::data_layer::{CollectionSchema, IndexDefinition, IndexType},
 };
 use syneroym_roym_core::{
     admit,
-    area::Area,
-    clock,
-    directory::{self, DIRECTORY_SCHEMA_VERSION},
+    directory::DIRECTORY_SCHEMA_VERSION,
     envelope::{Request, Response},
-    membership::{self, CheckInput, IntentRef, MembershipVerdict},
-    paging, person,
-    record::{self, Envelope},
     services, signing,
 };
 
@@ -50,7 +38,6 @@ use crate::api;
 pub const SCHEMA_VERSION: u32 = DIRECTORY_SCHEMA_VERSION;
 
 pub const SETTINGS: &str = "settings";
-pub const MEMBERS: &str = "members";
 pub const PUBLICATIONS: &str = "publications";
 pub const SEARCH_INDEX: &str = "search_index";
 pub const THUMBNAILS: &str = "thumbnails";
@@ -58,16 +45,14 @@ pub const PUBLICATION_LOG: &str = "publication_log";
 pub const SOURCES: &str = "sources";
 pub const SEARCH_RUNS: &str = "search_runs";
 pub const RUNS: &str = "runs";
-pub const CREDENTIALS: &str = "credentials";
-pub const REVOCATIONS: &str = "revocations";
-pub const DECISIONS: &str = "moderation_decisions";
-pub const STANDING: &str = "standing";
 pub const HELD_MEMBERSHIPS: &str = "held_memberships";
 pub const TRUSTED_AUTHORITIES: &str = "trusted_authorities";
-/// Transient per-node bookkeeping (the retention-prune rate marker).
-/// Deliberately its own collection: it must never ride into an
-/// `export` bundle, where a stale or future `at_secs` from another node
-/// would skew the importing node's prune schedule.
+pub const STATUS_CACHE: &str = "status_cache";
+pub const AUTHORITY_STATE: &str = "authority_state";
+pub const DECISIONS: &str = "decisions";
+/// Transient per-node bookkeeping (the retention-prune rate marker and the
+/// pending policy rewrite cursor). Deliberately its own collection: it must
+/// never ride into an `export` bundle.
 pub const NODE_STATE: &str = "node_state";
 
 pub(in crate::app) const SETTINGS_KEY: &str = "synorg";
@@ -95,17 +80,41 @@ pub(crate) struct SignedRecordOutput {
     pub envelope: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct IssuedRecordsOutput {
-    pub records: Vec<standing::IssuedRecordRow>,
-}
-
 pub async fn status<H: AppHost>(_host: &H) -> Result<String, String> {
     Ok(json!({
         "service": services::DIRECTORY.name,
         "schema_version": SCHEMA_VERSION,
     })
     .to_string())
+}
+
+pub(in crate::app) async fn ensure_coll<H: AppHost>(
+    host: &H,
+    name: &str,
+    indexes: &[IndexDefinition],
+) -> Result<(), String> {
+    syneroym_roym_core::store::ensure_coll(host, name, indexes).await
+}
+
+pub(in crate::app) fn idx(field: &str, ty: IndexType) -> IndexDefinition {
+    syneroym_roym_core::store::idx(field, ty)
+}
+
+pub(in crate::app) async fn put_json<H: AppHost>(
+    host: &H,
+    collection: &str,
+    id: &str,
+    value: &impl Serialize,
+) -> Result<(), String> {
+    syneroym_roym_core::store::put_json(host, collection, id, value).await
+}
+
+pub(in crate::app) async fn get_json<H: AppHost, T: for<'de> Deserialize<'de>>(
+    host: &H,
+    collection: &str,
+    id: &str,
+) -> Result<Option<T>, String> {
+    syneroym_roym_core::store::get_json(host, collection, id).await
 }
 
 pub(in crate::app) const SEARCH_TEXT_FIELDS: [&str; 1] = ["text"];
@@ -125,19 +134,10 @@ pub(in crate::app) async fn ensure_search_index<H: AppHost>(host: &H) -> Result<
     .map_err(|e| e.to_string())
 }
 
-/// `search_runs` rows are per-run working state. `run_id` is the filter
-/// `run-envelope` narrows on; `at_secs` is the field
-/// `begin_run` prunes by. Both halves of the service that touch this
-/// collection create it with the same indexes.
 pub(in crate::app) fn search_runs_indexes() -> [IndexDefinition; 2] {
     [idx("run_id", IndexType::String), idx("at_secs", IndexType::Numeric)]
 }
 
-/// `SEARCH_INDEX` is created with these everywhere it is created (a
-/// literal list here would let one call site's indexes drift from
-/// another's). `issuer` backs `rewrite_listed_windows`'s per-member
-/// query, `intent_id`/`status` back the plain offering lookups, and
-/// `listed_until_secs` backs the host-side listed-window filter.
 pub(in crate::app) fn search_index_indexes() -> [IndexDefinition; 4] {
     [
         idx("intent_id", IndexType::String),
@@ -147,8 +147,6 @@ pub(in crate::app) fn search_index_indexes() -> [IndexDefinition; 4] {
     ]
 }
 
-pub(in crate::app) use syneroym_roym_core::store::{ensure_coll, get_json, idx, put_json};
-
 pub(in crate::app) async fn owner_did_or_node<H: AppHost>(host: &H) -> String {
     match AppSigning::signing_identity(host).await {
         Ok(id) => id.owner_did.unwrap_or(id.signing_did),
@@ -156,21 +154,21 @@ pub(in crate::app) async fn owner_did_or_node<H: AppHost>(host: &H) -> String {
     }
 }
 
-/// The DID this SynOrg's signed statements are issued under: the
-/// installation's recorded owner. `None` when there is no owner -- such a
-/// node can run a directory but can issue nothing.
+/// The DID this SynOrg's signed statements are issued under.
 pub(in crate::app) async fn issuer_did<H: AppHost>(host: &H) -> Option<String> {
     signing::owner_did(host).await.ok()
+}
+
+pub(crate) fn no_exchange() -> Response {
+    Response::invalid_params("no-exchange").with_data(json!({ "code": "no-exchange" }))
 }
 
 pub async fn invoke<H: AppHost>(host: &H, req: Request) -> Response {
     if let Err(resp) = admit::admit(host, api::WIRE_REACHABLE, &req.method).await {
         return resp;
     }
-
     if let Some(resp) = api::dispatch(host, &req).await {
         return resp;
     }
-
     Response::method_not_found(&req.method)
 }

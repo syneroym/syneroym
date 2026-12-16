@@ -69,9 +69,9 @@ pub(crate) const ROUTES: &[(&str, Service, MethodAuth)] = &[
     ("membership.install-signing-certificate", MEMBERSHIP, MethodAuth::Owner),
     ("trust.", DIRECTORY, MethodAuth::Owner),
     ("directory.", DIRECTORY, MethodAuth::Owner),
-    ("member.", DIRECTORY, MethodAuth::Owner),
-    ("credential.", DIRECTORY, MethodAuth::Owner),
-    ("revocation.", DIRECTORY, MethodAuth::Owner),
+    ("member.", MEMBERSHIP, MethodAuth::Owner),
+    ("credential.", MEMBERSHIP, MethodAuth::Owner),
+    ("revocation.", MEMBERSHIP, MethodAuth::Owner),
     // Only the exact person-facing names route. A `("obligation.", …)` row
     // would also route `issue`, `receive`, `can-issue` and `drive`, whose
     // only callers are `transaction` and the wake, and `issue` signs a
@@ -249,6 +249,10 @@ mod tests {
             directory_deps.contains(&"catalog"),
             "'directory' must declare a dependency on 'catalog'"
         );
+        assert!(
+            directory_deps.contains(&"membership"),
+            "'directory' must declare a dependency on 'membership'"
+        );
         let transaction_deps: Vec<&str> = services["transaction"]["depends_on"]
             .as_array()
             .unwrap_or_else(|| panic!("'transaction' must declare depends_on"))
@@ -310,6 +314,30 @@ mod tests {
     }
 
     #[test]
+    fn membership_person_methods_route_and_changes_does_not() {
+        for method in [
+            "membership.settings",
+            "membership.set-settings",
+            "membership.info",
+            "membership.status",
+            "membership.export",
+            "membership.import",
+            "membership.signing-status",
+            "member.add",
+            "member.list",
+            "credential.issue",
+            "credential.list",
+            "revocation.issue",
+            "revocation.list",
+        ] {
+            assert_eq!(route(method), Some(MEMBERSHIP), "{method}");
+            assert_eq!(method_auth(method), Some(MethodAuth::Owner), "{method}");
+        }
+        assert_eq!(route("membership.changes"), None);
+        assert_eq!(method_auth("membership.changes"), None);
+    }
+
+    #[test]
     fn public_methods_is_exactly_profile_policy() {
         // A slice that wants a second public method has to change this
         // line, not slip it past review inside a table.
@@ -368,7 +396,7 @@ mod tests {
 
     #[test]
     fn every_certificate_mounted_service_routes_under_its_own_name() {
-        // The seven services list their certificate verbs in their method
+        // The eight services list their certificate verbs in their method
         // tables; each must have a routable `<name>.signing-status`, or
         // `roym enrol-signing` cannot reach it.
         let expected = [

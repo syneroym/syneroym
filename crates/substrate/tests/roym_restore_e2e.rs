@@ -34,9 +34,9 @@ const EXPORT_SERVICES: &[&str] = &[
     "conversation",
     "transaction",
     "scheduling",
+    "membership",
     "directory",
     "obligation",
-    "membership",
 ];
 /// Scheduling is imported before transaction, so the transaction import
 /// finds each agreed seat already held.
@@ -46,9 +46,9 @@ const IMPORT_ORDER: &[&str] = &[
     "conversation",
     "scheduling",
     "transaction",
+    "membership",
     "directory",
     "obligation",
-    "membership",
 ];
 
 async fn export_bundles(node: &Node) -> serde_json::Map<String, Value> {
@@ -83,6 +83,7 @@ async fn import_transaction_before_scheduling(
         "conversation",
         "transaction",
         "scheduling",
+        "membership",
         "directory",
         "obligation",
     ] {

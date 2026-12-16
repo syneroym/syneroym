@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{area::Area, intent, safety::PublicationLimits};
+use crate::{area::Area, intent};
 
 /// New `credentials`/`revocations`/`moderation_decisions`/
 /// `held_memberships` bundle sections, none of which an older bundle carries. A
@@ -64,25 +64,6 @@ pub const DISPATCH_HEADROOM_MS: u32 = 3_000;
 /// state, not a cache.
 pub const RUN_RETENTION_SECS: u64 = 3_600;
 
-/// A SynOrg's own statement about itself. Unsigned app state: the spec's
-/// Records table has no settings row and no roster row. `directory` does
-/// mount a signing certificate, but only to sign the three `membership`
-/// record types, never `settings` itself.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SynOrgSettings {
-    pub name: String,
-    pub rules: String,
-    #[serde(default)]
-    pub area: Vec<Area>,
-    #[serde(default)]
-    pub categories: Vec<String>,
-    pub support_contact: String,
-    pub dispute_path: String,
-    pub retention_secs: u64,
-    #[serde(default)]
-    pub publication_limits: PublicationLimits,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SynOrgSettingsError {
     #[error("name is empty or over {MAX_SYNORG_NAME_LEN} bytes")]
@@ -107,8 +88,8 @@ pub enum SynOrgSettingsError {
     PublicationLimits(#[from] crate::safety::LimitsError),
 }
 
-/// Validation shared by the authority's settings and the exchange's
-/// settings, which carry the same SynOrg identity fields.
+/// Validation shared by the authority settings and the exchange settings,
+/// which carry the same SynOrg identity fields.
 pub fn validate_authority_fields(
     name: &str,
     rules: &str,
@@ -144,24 +125,6 @@ pub fn validate_authority_fields(
         a.validate()?;
     }
     Ok(())
-}
-
-impl SynOrgSettings {
-    pub fn validate(&self) -> Result<(), SynOrgSettingsError> {
-        validate_authority_fields(
-            &self.name,
-            &self.rules,
-            &self.area,
-            &self.categories,
-            &self.support_contact,
-            &self.dispute_path,
-        )?;
-        if self.retention_secs < MIN_RETENTION_SECS || self.retention_secs > MAX_RETENTION_SECS {
-            return Err(SynOrgSettingsError::RetentionOutOfBounds);
-        }
-        self.publication_limits.validate()?;
-        Ok(())
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -219,73 +182,6 @@ pub fn category_tokens(categories: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::area::{self, AreaError};
-
-    fn settings() -> SynOrgSettings {
-        SynOrgSettings {
-            name: "Bengaluru Trades Guild".to_string(),
-            rules: "Be kind. Do good work.".to_string(),
-            area: vec![Area::Named { label: "Bengaluru".to_string(), code: None }],
-            categories: vec!["plumbing".to_string()],
-            support_contact: "support@example.org".to_string(),
-            dispute_path: "Contact the owner.".to_string(),
-            retention_secs: 30 * 24 * 3600,
-            publication_limits: PublicationLimits::default(),
-        }
-    }
-
-    #[test]
-    fn a_full_settings_validates() {
-        assert!(settings().validate().is_ok());
-    }
-
-    #[test]
-    fn name_bounds() {
-        let mut s = settings();
-        s.name = String::new();
-        assert_eq!(s.validate(), Err(SynOrgSettingsError::NameShape));
-        s.name = "x".repeat(MAX_SYNORG_NAME_LEN + 1);
-        assert_eq!(s.validate(), Err(SynOrgSettingsError::NameShape));
-    }
-
-    #[test]
-    fn retention_bounds() {
-        let mut s = settings();
-        s.retention_secs = MIN_RETENTION_SECS - 1;
-        assert_eq!(s.validate(), Err(SynOrgSettingsError::RetentionOutOfBounds));
-        s.retention_secs = MAX_RETENTION_SECS + 1;
-        assert_eq!(s.validate(), Err(SynOrgSettingsError::RetentionOutOfBounds));
-    }
-
-    #[test]
-    fn category_code_rules() {
-        let mut s = settings();
-        s.categories = vec!["Home Repair".to_string()];
-        assert_eq!(
-            s.validate(),
-            Err(SynOrgSettingsError::CategoryShape("Home Repair".to_string()))
-        );
-        s.categories = vec!["plumbing".to_string()];
-        assert!(s.validate().is_ok());
-    }
-
-    #[test]
-    fn category_and_area_caps() {
-        let mut s = settings();
-        s.categories = (0..MAX_CATEGORIES + 1).map(|i| format!("c{i}")).collect();
-        assert_eq!(s.validate(), Err(SynOrgSettingsError::TooManyCategories));
-        let mut s = settings();
-        s.area = (0..MAX_AREAS + 1)
-            .map(|_| Area::Named { label: "x".to_string(), code: None })
-            .collect();
-        assert_eq!(s.validate(), Err(SynOrgSettingsError::TooManyAreas));
-        let mut s = settings();
-        s.area = vec![Area::Circle { lat_e6: 0, lon_e6: 0, radius_m: area::MAX_RADIUS_M + 1 }];
-        assert!(matches!(
-            s.validate(),
-            Err(SynOrgSettingsError::Area(AreaError::RadiusTooLarge(_)))
-        ));
-    }
 
     #[test]
     fn normalize_category_strips_wildcards() {

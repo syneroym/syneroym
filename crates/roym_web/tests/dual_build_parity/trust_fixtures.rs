@@ -61,7 +61,7 @@ pub(crate) fn dir2_owner_did() -> String {
 /// a scenario that builds its own (non-`ensure_synorg`) settings needs
 /// before its first publish.
 pub(crate) async fn grant_owner_credential(h: &Harness) {
-    enrol_signing(h, "directory").await;
+    enrol_signing(h, "membership").await;
     issue_credential(h, &owner_did()).await;
 }
 
@@ -80,23 +80,6 @@ pub(crate) async fn issue_credential(h: &Harness, member: &str) -> (Value, Value
     .await;
     assert!(w["result"]["record_id"].is_string(), "credential.issue wasm: {w}");
     assert!(n["result"]["record_id"].is_string(), "credential.issue native: {n}");
-    (w, n)
-}
-
-/// The same, on the second directory, through `dir2_local`.
-pub(crate) async fn issue_dir2_credential(h: &Harness, member: &str) -> (Value, Value) {
-    let (w, n) = h
-        .dir2_local(
-            "credential.issue",
-            json!({
-                "member_did": member,
-                "categories": FIXTURE_CATEGORIES,
-                "expires_at_secs": fixture_credential_expires_at_secs(),
-            }),
-        )
-        .await;
-    assert!(w["result"]["record_id"].is_string(), "dir2 credential.issue wasm: {w}");
-    assert!(n["result"]["record_id"].is_string(), "dir2 credential.issue native: {n}");
     (w, n)
 }
 
@@ -138,7 +121,7 @@ pub(crate) fn all_directory_verbs() -> Vec<String> {
 /// The whole security claim of this wire surface: only these verbs answer
 /// anything other than `-32013` over the wire.
 pub(crate) const WIRE_REACHABLE_DIRECTORY_VERBS: &[&str] =
-    &["directory.info", "directory.publish", "directory.standing", "directory.browse"];
+    &["directory.info", "directory.publish", "directory.browse"];
 
 /// A directory's own browse answer must carry no verification verdict: each
 /// result has no `verified`/`revocation_status`/`credential`, and each
@@ -163,16 +146,13 @@ pub(crate) fn assert_browse_carries_no_verdict(answer: &Value, context: &Value) 
 /// Every section name `directory.export`'s manifest carries -- `standing`
 /// is derived and not exported.
 pub(crate) const DIRECTORY_BUNDLE_SECTIONS: &[&str] = &[
-    "synorg",
+    "exchange_settings",
     "publications",
-    "members",
     "publication_log",
     "sources",
-    "credentials",
-    "revocations",
-    "moderation_decisions",
     "held_memberships",
     "trusted_authorities",
+    "hide_decisions",
 ];
 
 /// Every row of `collection` in `service`'s own store, on the chosen

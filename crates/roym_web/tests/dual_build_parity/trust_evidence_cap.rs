@@ -25,7 +25,7 @@ async fn scenario_194_an_unlifted_suspension_survives_past_the_decision_cap_pari
     .await;
     let permanent_id = sw["result"]["record_id"].as_str().unwrap().to_string();
 
-    // Push more decisions than the standing cap through afterwards -- a
+    // Push more decision pairs than the standing cap through afterwards -- a
     // naive newest-first truncation would drop the never-lifted suspension
     // above, and the member would look valid again with nobody having
     // signed a lift.
@@ -35,13 +35,14 @@ async fn scenario_194_an_unlifted_suspension_survives_past_the_decision_cap_pari
             "member.suspend",
             json!({
                 "member_did": owner_did(), "rule": "temp", "reason": "t",
-                "scope": { "kind": "intent", "intent_id": format!("noise-{i}") },
+                "until_secs": fixture_credential_expires_at_secs() + i as u64,
             }),
         )
         .await;
         let id2 = sw2["result"]["record_id"].as_str().unwrap().to_string();
         both_rpc(&h, "member.lift", json!({ "decision_record_id": id2, "reason": "ok" })).await;
     }
+    drive_exchange(&h).await;
 
     let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&w), stripped(&n));
@@ -51,7 +52,7 @@ async fn scenario_194_an_unlifted_suspension_survives_past_the_decision_cap_pari
         "the never-lifted suspension must still hide the offering: {w}"
     );
 
-    let (stw, stn) = both_rpc(&h, "directory.standing", json!({ "member_did": owner_did() })).await;
+    let (stw, stn) = both_rpc(&h, "membership.status", json!({ "member_did": owner_did() })).await;
     assert_eq!(stripped(&stw), stripped(&stn));
     let still_present =
         stw["result"]["evidence"]["decisions"].as_array().unwrap().iter().any(|d| {
@@ -121,8 +122,8 @@ async fn scenario_197_directory_standing_refuses_a_member_did_that_is_not_a_did_
 
     let (w, n) = wire_invoke(
         &h,
-        services::DIRECTORY,
-        &env("directory.standing", json!({ "member_did": "not-a-did" })),
+        services::MEMBERSHIP,
+        &env("membership.status", json!({ "member_did": "not-a-did" })),
     )
     .await;
     assert_eq!(stripped(&w), stripped(&n));
@@ -145,23 +146,19 @@ async fn scenario_198_a_membership_wide_suspension_survives_many_concurrent_offe
     .await;
     let membership_suspension_id = sw["result"]["record_id"].as_str().unwrap().to_string();
 
-    // MAX_EVIDENCE_DECISIONS offering-scoped suspensions, left active (never
-    // lifted) -- together with the membership-wide one above, that is one
-    // more decision than the cap, and every single one is active.
     for i in 0..MAX_EVIDENCE_DECISIONS {
         both_rpc(
             &h,
             "member.suspend",
             json!({
                 "member_did": owner_did(), "rule": "temp", "reason": "t",
-                "scope": { "kind": "intent", "intent_id": format!("other-offering-{i}") },
+                "until_secs": fixture_credential_expires_at_secs() + 100 + i as u64,
             }),
         )
         .await;
     }
+    drive_exchange(&h).await;
 
-    // The membership-wide suspension alone must still hide every offering,
-    // however many offering-scoped suspensions also exist.
     let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&w), stripped(&n));
     assert_eq!(
@@ -170,7 +167,7 @@ async fn scenario_198_a_membership_wide_suspension_survives_many_concurrent_offe
         "the membership-wide suspension must still hide every offering: {w}"
     );
 
-    let (stw, stn) = both_rpc(&h, "directory.standing", json!({ "member_did": owner_did() })).await;
+    let (stw, stn) = both_rpc(&h, "membership.status", json!({ "member_did": owner_did() })).await;
     assert_eq!(stripped(&stw), stripped(&stn));
     let decisions = stw["result"]["evidence"]["decisions"].as_array().unwrap();
     assert!(
@@ -191,9 +188,6 @@ async fn scenario_198_a_membership_wide_suspension_survives_many_concurrent_offe
 async fn scenario_199_a_permanent_membership_suspension_survives_a_later_timed_one_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
-    enrol_signing(&h, "catalog").await;
-    publish_offering_to_primary(&h, "hedge-trimming-199", "Hedge trimming").await;
-
     let (sw, _) = both_rpc(
         &h,
         "member.suspend",
@@ -208,16 +202,12 @@ async fn scenario_199_a_permanent_membership_suspension_survives_a_later_timed_o
             "member.suspend",
             json!({
                 "member_did": owner_did(), "rule": "temp", "reason": "t",
-                "scope": { "kind": "intent", "intent_id": format!("other-offering-{i}") },
+                "until_secs": fixture_credential_expires_at_secs() + 100 + i as u64,
             }),
         )
         .await;
     }
 
-    // A second, *newer* membership-scope suspension, but a timed one --
-    // it must never be treated as making the permanent suspension above
-    // redundant, or once it ends nothing is left to keep the member
-    // hidden and nobody ever lifted the permanent one.
     both_rpc(
         &h,
         "member.suspend",
@@ -228,7 +218,7 @@ async fn scenario_199_a_permanent_membership_suspension_survives_a_later_timed_o
     )
     .await;
 
-    let (stw, stn) = both_rpc(&h, "directory.standing", json!({ "member_did": owner_did() })).await;
+    let (stw, stn) = both_rpc(&h, "membership.status", json!({ "member_did": owner_did() })).await;
     assert_eq!(stripped(&stw), stripped(&stn));
     let decisions = stw["result"]["evidence"]["decisions"].as_array().unwrap();
     assert!(decisions.len() <= MAX_EVIDENCE_DECISIONS, "{stw}");
@@ -249,36 +239,31 @@ async fn scenario_200_a_timed_membership_suspension_outranks_newer_offering_susp
     enrol_signing(&h, "catalog").await;
     publish_offering_to_primary(&h, "hedge-trimming-200", "Hedge trimming").await;
 
-    // A timed membership-wide suspension, issued first -- no permanent
-    // suspension exists anywhere here, so the shortcut above never fires
-    // and this member's fallback ordering is the only thing protecting it.
+    let far_until = fixture_credential_expires_at_secs() + 10_000;
     let (sw, _) = both_rpc(
         &h,
         "member.suspend",
         json!({
             "member_did": owner_did(), "rule": "temp-membership", "reason": "t",
-            "until_secs": fixture_credential_expires_at_secs(),
+            "until_secs": far_until,
         }),
     )
     .await;
     let membership_suspension_id = sw["result"]["record_id"].as_str().unwrap().to_string();
 
-    // MAX_EVIDENCE_DECISIONS offering-scoped suspensions, all issued after
-    // it and left active -- by age alone every one of these outranks the
-    // membership suspension above and pushes it out of the cap.
     for i in 0..MAX_EVIDENCE_DECISIONS {
         both_rpc(
             &h,
             "member.suspend",
             json!({
                 "member_did": owner_did(), "rule": "temp", "reason": "t",
-                "scope": { "kind": "intent", "intent_id": format!("other-offering-200-{i}") },
+                "until_secs": far_until - 1_000 + i as u64,
             }),
         )
         .await;
     }
 
-    let (stw, stn) = both_rpc(&h, "directory.standing", json!({ "member_did": owner_did() })).await;
+    let (stw, stn) = both_rpc(&h, "membership.status", json!({ "member_did": owner_did() })).await;
     assert_eq!(stripped(&stw), stripped(&stn));
     let decisions = stw["result"]["evidence"]["decisions"].as_array().unwrap();
     assert!(decisions.len() <= MAX_EVIDENCE_DECISIONS, "{stw}");
@@ -286,13 +271,9 @@ async fn scenario_200_a_timed_membership_suspension_outranks_newer_offering_susp
         syneroym_signed_record::Envelope::from_json(d.as_str().unwrap()).unwrap().record_id()
             == Ok(membership_suspension_id.clone())
     });
-    assert!(
-        membership_present,
-        "the timed membership suspension must outrank newer offering-scope ones: {stw}"
-    );
+    assert!(membership_present, "the timed membership suspension must outrank newer ones: {stw}");
 
-    // While it holds, the member must be hidden entirely, not just from
-    // the offerings suspended individually.
+    drive_exchange(&h).await;
     let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&w), stripped(&n));
     assert_eq!(w["result"]["results"].as_array().unwrap().len(), 0, "{w}");

@@ -136,12 +136,14 @@ fn directory_info_output_reads_an_answer_with_only_name_and_counts() {
     let out: DirectoryInfoOutput = serde_json::from_value(val).unwrap();
     assert_eq!(out.name, "Coop Guild");
     assert_eq!(out.retention_secs, 86400);
-    assert_eq!(out.member_count, 5);
     assert_eq!(out.rules, "");
     assert!(out.area.is_empty());
     assert!(out.categories.is_empty());
     assert_eq!(out.support_contact, "");
     assert_eq!(out.dispute_path, "");
+    assert_eq!(out.policy.mode, serde_json::from_value(json!("open")).unwrap());
+    assert!(out.policy.authorities.is_empty());
+    assert_eq!(out.status_cache_secs, 900);
     assert_eq!(out.issuer_did, None);
     assert_eq!(out.signing_did, None);
 }

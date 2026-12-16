@@ -97,6 +97,17 @@ pub(crate) fn lying_browse_source_response(params: &Value) -> Option<Value> {
             "member_count": 2u64,
             "issuer_did": lying_browse_issuer_did(),
         }),
+        "membership.info" => json!({
+            "name": "Lying Browse Guild",
+            "rules": "r",
+            "area": [],
+            "categories": ["clothing", "tools"],
+            "support_contact": "s@example.org",
+            "dispute_path": "d",
+            "member_count": 2u64,
+            "issuer_did": lying_browse_issuer_did(),
+            "address": "did:key:hLyingBrowse",
+        }),
         "directory.browse" => lying_browse_page(),
         other => {
             return Some(Value::String(

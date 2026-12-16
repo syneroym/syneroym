@@ -98,6 +98,9 @@ pub async fn invoke<H: AppHost>(host: &H, req: Request) -> Response {
     if let Err(resp) = admit::admit(host, api::WIRE_REACHABLE, &req.method).await {
         return resp;
     }
+    if let Some(resp) = admit::require_internal_method(host, &req, &["membership.changes"]).await {
+        return resp;
+    }
     if let Some(resp) = api::dispatch(host, &req).await {
         return resp;
     }
