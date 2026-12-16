@@ -206,3 +206,52 @@ Each source sorts its own page by `sort`, but the merge takes the results in tur
 *Fix.* Add the two changes to the EM doc's Deviations list, and add the living-doc files that name `ThumbSource` and `issuers` to section 9.
 
 *Status:* Fixed (8c06511e). Plan deviation 5 now also lists `issuers` to `memberships`. The EM doc's "Differences from the overview and sibling changes" table has two new rows (the `ThumbSource` value and `sources[].source`; `issuers` to `memberships`). Section 9 names the developer guide's browse paragraphs (`developer-guide.md:1869-1871`) for part 1 and the thumbnail value for part 3.
+
+## Plan review round 2 — Claude Sonnet 5.5 (Claude Code), 2026-12-16
+
+Plan reviewed: [slice-f1a-implementation-plan.md](slice-f1a-implementation-plan.md) at `82b09ee0` (1 419 lines), on branch `feat/m08f-f1a-split-directory`. The fixes are in `8c06511e`. I also read the EM doc changes (D-EM-5 to D-EM-7 and two table rows).
+Checkout: the main checkout, not a git worktree. `git pull` said "Already up to date".
+
+**Summary:** all 14 items of round 1 are confirmed fixed. 2 new minor findings (P15, P16). 0 blockers, 0 major. 2 open.
+
+### Round 1 items, confirmed
+
+- **P1.** D-F1a-6 "The time bound" uses `DRIVE_WORK_MS` 3 000, checks after each member, saves the cursor after each page and on stop. The wake `timeout_ms` is 5 000 in S9 and B17. `exchange.import` runs one bounded drive. T29 and T54 match. The native build uses the same bound, so the two builds do the same work.
+- **P2.** The cursor rule restarts at `pass_started_at - 60`. This is better than my proposed fix. `answered_at_secs` is in the EM doc's output type (EM doc:265). Every write after the first page has `updated_at_secs` at or after it, so the same-second case is covered. The full-read delete rule keeps a row that the change read wrote during the full read. T53 tests both.
+- **P3.** Admission runs after `check_rate_limit`. I checked the new claim: `published_by` is the verified caller ([publication_ops.rs:151](../../../../crates/roym_directory/src/app/publication_ops.rs#L151), `resolve_published_by`), so a fresh signing key per call does not get around the limit. An empty answer is not stored. T55 tests it. (The plan cites EM doc:316; the sentence is at :317. See P15.)
+- **P4.** At most 2 trusted pairs per member and 70 pair checks per find. `Unknown { reason }` exists ([membership.rs:145](../../../../crates/roym_core/src/membership.rs#L145)), so no new verdict kind. 70 pair checks plus 70 envelope checks stay under the 80 full checks of fact 22.
+- **P5.** The split is possible: `evaluate` ([membership.rs:488](../../../../crates/roym_core/src/membership.rs#L488)) checks credentials first, then revocations and decisions, then judges scope and time. T57 asks for equal results on every fixture.
+- **P6.** `cursor-not-supported`, the clamp to 50, the Hub find keeping today's controls, B5b, a backlog row and T58 are all there.
+- **P7.** S8 is additive. S9 moves the owner, the scenarios and the cap in one step. New parity scenarios go in new files.
+- **P8.** The key is `issuer_did`, and the offer shows the full DID. One gap remains (P16).
+- **P9, P10.** B31 to B33, T51, T52 and T56 are there. `rebuild_all` records one event with no subject. An unchanged write records nothing.
+- **P11.** A different mechanism, and a sound one. I checked [backup.rs:60-120](../../../../crates/roym_directory/src/app/backup.rs#L60): `import` builds all its mutations first and refuses an unknown section or a wrong schema version before it writes. S11 gives each service its own section names, so each wrong-way bundle has an unknown section. T36 has all four cases.
+- **P12.** Eight native factories take the bus (`runtime/roym.rs`, 8 lines of `with_event_bus`), so D-F1a-10's one function must keep it. It does. T52 covers both builds.
+- **P13.** D-F1a-15 is a clear table. The file sizes it gives are right (`membership.rs` 618, `method/directory.rs` 115). `roymctl` has `trust.rs` and no `credential.rs`, so the rename is possible.
+- **P14.** The EM doc has the two new rows, and section 9 names the developer guide paragraphs.
+
+### Findings
+
+#### P15 — minor — The EM doc's body still states the three rules that D-EM-5 to D-EM-7 replace
+
+*Where:* EM doc:272, :328 ("from its last seen time minus 60 s"), :330 and :562 ("starts no new work after 20 s"), and fact 16 (:190, call limit up to 30 000 ms); the plan's citation "EM doc:316" (D-F1a-6, publish-time read) for the sentence that is at :317.
+
+*Problem.* D-EM-5 and D-EM-6 say they change these places, but the places themselves are not changed or marked. F1b and F2 to F5 are planned from the EM doc. A planner who reads :330 or :562 sees 20 s and takes it as true. The plan's rule is that the doc's Deviations are written during the build, so the body can stay for now. But a one-line pointer costs nothing.
+
+*Failure case.* The F5 plan reads the limits table (:562), uses "20 s" and plans forwarded-want work inside it. The guest stops at 5 s.
+
+*Fix.* Add "(replaced by D-EM-5)" at :330 and :562, and "(replaced by D-EM-6)" at :272 and :328. Fix the line number of the citation to :317.
+
+*Status:* Open
+
+#### P16 — minor — In part 2, `trust.add` does not say which address it takes or what the row stores
+
+*Where:* S4 and S9 ([plan:852](slice-f1a-implementation-plan.md#L852)); B7 and B21.
+
+*Problem.* In part 1, `trust.add { address }` takes the exchange's address and the row keeps it. In part 2 the plan says `trust.add` calls `membership.info` "at the authority's address (taken from the exchange's `info.policy`)". So the input is still the exchange's address, but the row must hold the authority's address, because `check-status` calls `membership.status` "at the trusted row's address". The plan does not say this. B21 does not say that `info.policy` carries each authority's address.
+
+*Failure case.* The implementer stores the exchange's address in the row. `check-status` then calls `membership.status` on the exchange and gets `-32601`.
+
+*Fix.* Write in S9 and B7: input is the exchange's address; the row stores the authority's own address and DID from `membership.info`; `trust.list` shows both. Say in B21 that each entry of `policy.authorities` has `{ issuer_did, address }`.
+
+*Status:* Open
