@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readDemoEnv } from '../demo-nodes';
 import {
   addCommitment, askFromHit, assertQuotePrefill, closeEverything, conversationWith, ensureOwnSynOrg, fetchAgreement, findListingHit,
-  loginWithDelegatedKey, openAgreementPanel, openConversation, openMessages, publishListing,
+  loginWithDelegatedKey, openAgreementPanel, openConversation, openMessages, publishListing, rpcCall,
   sendQuote, sendRequest, sendRequestFromForm, settle, threadMessage,
 } from '../hub-helpers';
 import { DELIVERY_WAIT_MS, newSession, requireEnv, step } from './steps';
@@ -468,6 +468,25 @@ test('Roym deal story: Bob offers a lesson for wheat and money, Alice agrees, bo
       await page.bringToFront();
       const panel = await openAgreementPanel(page, quoteRecordId, DELIVERY_WAIT_MS);
       await expect(panel.locator('.state-fulfilled, .state-acknowledged')).toHaveCount(3, { timeout: DELIVERY_WAIT_MS });
+
+      // The writer's progress snapshot can reach Alice before the settlement
+      // cards it summarises. Sync and wait for the statement API to include
+      // every settled commitment before checking the downloaded file.
+      const aliceConversation = await conversationWith(page, bob.addr);
+      await expect
+        .poll(
+          async () => {
+            await rpcCall(page, 'transaction.sync', { conversation: aliceConversation });
+            const now = Math.floor(Date.now() / 1000);
+            const exported = await rpcCall(page, 'statement.export', {
+              from_secs: 0,
+              to_secs: now + 3600,
+            });
+            return JSON.stringify(exported.result?.rows ?? []);
+          },
+          { timeout: DELIVERY_WAIT_MS },
+        )
+        .toContain('One sack of wheat');
 
       await page.getByRole('button', { name: 'Statement', exact: true }).click();
       const statementScreen = page.locator('.statement-screen');

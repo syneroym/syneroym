@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: done (2026-12-15). The plan was refreshed against `main` at `02b2f449`, and all slices E0 to E5 are implemented (E4c merged at `09dd411c`, E5 in [PR #435](https://github.com/syneroym/syneroym/pull/435)).** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: done (2026-12-15). The plan was refreshed against `main` at `02b2f449`, and all slices E0 to E5 are merged (E4c merged at `09dd411c` in [PR #434](https://github.com/syneroym/syneroym/pull/434), E5 merged at `ea4e1576` in [PR #435](https://github.com/syneroym/syneroym/pull/435)).** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -267,7 +267,7 @@ The obligations doc's Close-out names more rows for E5 to add: pruning expired E
 
 ## 9. Close-out (2026-12-15)
 
-All slices (`E0` to `E5`) are implemented; `E5` closes out in [PR #435](https://github.com/syneroym/syneroym/pull/435) ([status.md](status.md)). The [E5 audit](slice-e5-audit.md) checked every criterion M08E owns or closes against the code and the tests named. Audit counts: 94 rows — 85 met, 8 met in part (`OB-37`, `OB-45`, `OB-49`, `OB-68`, `VX-15`, `VX-16`, `VX-17`, `VX-24`), 1 later (`AG-26`).
+All slices (`E0` to `E5`) are merged; `E5` closed out in [PR #435](https://github.com/syneroym/syneroym/pull/435) (`ea4e1576`) ([status.md](status.md)). The [E5 audit](slice-e5-audit.md) checked every criterion M08E owns or closes against the code and the tests named. Audit counts: 94 rows — 85 met, 8 met in part (`OB-37`, `OB-45`, `OB-49`, `OB-68`, `VX-15`, `VX-16`, `VX-17`, `VX-24`), 1 later (`AG-26`).
 
 - [roym-obligations](../../changes/roym-obligations/change.md) (`OB-1` to `OB-71`): set to `status: done`. Stale slice text and wrong test names (`OB-43`, `OB-60`) were fixed, `evidence.verify` was added to the Methods table, and `OB-37`, `OB-45`, `OB-49`, and `OB-68` are recorded under "Found at the M08E close-out".
 - [roym-value-exchange](../../changes/roym-value-exchange/change.md): stays `draft` (M08F to M08H are open); `VX-22` test cell updated, M08E task ticked, and an M08E block added under Deviations recording `VX-13` to `VX-24`, `VX-45`, `VX-46`, `VX-49`, `VX-50`, and `VX-16` (warning-only, not a block).
