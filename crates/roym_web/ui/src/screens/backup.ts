@@ -37,6 +37,12 @@ const BUNDLES: Array<{ label: () => string; exportMethod: string; importMethod: 
     file: "roym-transaction-bundle.json",
   },
   {
+    label: () => t("backup-bundle-membership"),
+    exportMethod: "membership.export",
+    importMethod: "membership.import",
+    file: "roym-membership-bundle.json",
+  },
+  {
     label: () => t("backup-bundle-directory"),
     exportMethod: "directory.export",
     importMethod: "directory.import",

@@ -55,6 +55,7 @@ fn method_names() -> Vec<String> {
         syneroym_roym_transaction::api::method_table(),
         syneroym_roym_scheduling::api::method_table(),
         syneroym_roym_directory::api::method_table(),
+        syneroym_roym_membership::api::method_table(),
         syneroym_roym_obligation::api::method_table(),
     ];
     tables.into_iter().flat_map(|rows| rows.into_iter().map(|row| row.name)).collect()

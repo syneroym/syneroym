@@ -295,6 +295,10 @@ impl TestHost {
         *self.read_events_override.lock().unwrap() = Some(res);
     }
 
+    pub fn events(&self) -> Vec<Event> {
+        self.events.lock().unwrap().clone()
+    }
+
     pub fn set_salt_seed(&self, seed: u64) {
         *self.salt_seed.lock().unwrap() = seed;
         self.salt_counter.store(0, Ordering::Relaxed);

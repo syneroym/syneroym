@@ -346,6 +346,7 @@ backup-bundle-conversation = बातचीत और संदेश
 backup-bundle-catalog = लिस्टिंग
 backup-bundle-scheduling = शेड्यूलिंग: उपलब्ध समय और बुक हुए स्लॉट
 backup-bundle-transaction = अनुरोध, प्रस्ताव और समझौते
+backup-bundle-membership = सदस्यता क्रेडेंशियल और निर्णय
 backup-bundle-directory = इस इंस्टॉलेशन की SynOrg डायरेक्टरी, अगर वह चलाता हो
 backup-bundle-obligation = आपके जारी किए और रखे हुए ईईपी
 backup-export = एक्सपोर्ट

@@ -57,6 +57,7 @@ syneroym-roym-catalog = { path = "../roym_catalog" }
 syneroym-roym-transaction = { path = "../roym_transaction" }
 syneroym-roym-scheduling = { path = "../roym_scheduling" }
 syneroym-roym-directory = { path = "../roym_directory" }
+syneroym-roym-membership = { path = "../roym_membership" }
 syneroym-roym-obligation = { path = "../roym_obligation" }
 syneroym-signed-record.workspace = true
 sha2.workspace = true

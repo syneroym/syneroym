@@ -139,7 +139,7 @@ pub fn fill_directory_page(
     output
 }
 
-fn serialized_len<T: Serialize>(value: &T) -> usize {
+pub fn serialized_len<T: Serialize>(value: &T) -> usize {
     serde_json::to_vec(value).map(|bytes| bytes.len()).unwrap_or(usize::MAX)
 }
 

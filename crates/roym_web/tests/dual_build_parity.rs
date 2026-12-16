@@ -75,6 +75,8 @@ mod group;
 mod group_lifecycle;
 #[path = "dual_build_parity/intent.rs"]
 mod intent;
+#[path = "dual_build_parity/membership.rs"]
+mod membership;
 #[path = "dual_build_parity/obligation.rs"]
 mod obligation;
 #[path = "dual_build_parity/payment.rs"]

@@ -36,8 +36,16 @@ use tokio::time;
 
 use super::session;
 
-pub const SIGNING_SERVICES: &[&str] =
-    &["profile", "catalog", "conversation", "transaction", "scheduling", "directory", "obligation"];
+pub const SIGNING_SERVICES: &[&str] = &[
+    "profile",
+    "catalog",
+    "conversation",
+    "transaction",
+    "scheduling",
+    "directory",
+    "obligation",
+    "membership",
+];
 pub const SESSION_COOKIE_NAME: &str = "syneroym_session";
 
 /// Boots two ready nodes that share the first node's registry. The second

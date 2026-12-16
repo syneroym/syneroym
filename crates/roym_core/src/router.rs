@@ -1,7 +1,8 @@
 //! Method prefix routing table.
 
 use crate::services::{
-    CATALOG, CONVERSATION, DIRECTORY, OBLIGATION, PROFILE, SCHEDULING, Service, TRANSACTION,
+    CATALOG, CONVERSATION, DIRECTORY, MEMBERSHIP, OBLIGATION, PROFILE, SCHEDULING, Service,
+    TRANSACTION,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +58,15 @@ pub(crate) const ROUTES: &[(&str, Service, MethodAuth)] = &[
     // The certificate verbs and the bundle methods ride the service's own
     // name, as for `catalog.` and `transaction.`.
     ("scheduling.", SCHEDULING, MethodAuth::Owner),
+    ("membership.ping", MEMBERSHIP, MethodAuth::Owner),
+    ("membership.settings", MEMBERSHIP, MethodAuth::Owner),
+    ("membership.set-settings", MEMBERSHIP, MethodAuth::Owner),
+    ("membership.info", MEMBERSHIP, MethodAuth::Owner),
+    ("membership.status", MEMBERSHIP, MethodAuth::Owner),
+    ("membership.export", MEMBERSHIP, MethodAuth::Owner),
+    ("membership.import", MEMBERSHIP, MethodAuth::Owner),
+    ("membership.signing-status", MEMBERSHIP, MethodAuth::Owner),
+    ("membership.install-signing-certificate", MEMBERSHIP, MethodAuth::Owner),
     ("trust.", DIRECTORY, MethodAuth::Owner),
     ("directory.", DIRECTORY, MethodAuth::Owner),
     ("member.", DIRECTORY, MethodAuth::Owner),
@@ -369,6 +379,7 @@ mod tests {
             "scheduling",
             "directory",
             "obligation",
+            "membership",
         ];
         for name in expected {
             let method = format!("{name}.signing-status");

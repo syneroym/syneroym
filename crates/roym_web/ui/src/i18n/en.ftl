@@ -357,6 +357,7 @@ backup-bundle-conversation = Conversations and messages
 backup-bundle-catalog = Listings
 backup-bundle-scheduling = Scheduling: available times and booked slots
 backup-bundle-transaction = Requests, offers, and agreements
+backup-bundle-membership = Membership credentials and decisions
 backup-bundle-directory = This installation's SynOrg directory, if it runs one
 backup-bundle-obligation = EEPs you issued and hold
 backup-export = Export

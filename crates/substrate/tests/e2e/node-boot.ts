@@ -37,6 +37,7 @@ const ROYM_SERVICES = [
   'scheduling',
   'directory',
   'obligation',
+  'membership',
   'web',
 ];
 

@@ -12,6 +12,7 @@ use syneroym_roym_core::{
     router, services,
 };
 use syneroym_roym_directory::api as directory_api;
+use syneroym_roym_membership::api as membership_api;
 use syneroym_roym_obligation::api as obligation_api;
 use syneroym_roym_profile::api as profile_api;
 use syneroym_roym_scheduling::api as scheduling_api;
@@ -203,6 +204,7 @@ async fn every_listed_method_is_dispatched() {
         (services::SCHEDULING, scheduling_api::method_table()),
         (services::DIRECTORY, directory_api::method_table()),
         (services::OBLIGATION, obligation_api::method_table()),
+        (services::MEMBERSHIP, membership_api::method_table()),
     ];
     for (service, table) in tables {
         for row in table {

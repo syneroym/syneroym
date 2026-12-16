@@ -8214,6 +8214,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "syneroym-roym-membership"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "serde",
+ "serde_json",
+ "syneroym-app-host",
+ "syneroym-identity",
+ "syneroym-roym-core",
+ "syneroym-rpc",
+ "syneroym-wit-interfaces",
+ "tokio",
+ "wit-bindgen",
+ "z32",
+]
+
+[[package]]
 name = "syneroym-roym-obligation"
 version = "0.1.0"
 dependencies = [
@@ -8303,6 +8320,7 @@ dependencies = [
  "syneroym-roym-conversation",
  "syneroym-roym-core",
  "syneroym-roym-directory",
+ "syneroym-roym-membership",
  "syneroym-roym-obligation",
  "syneroym-roym-profile",
  "syneroym-roym-scheduling",
@@ -8504,6 +8522,7 @@ dependencies = [
  "syneroym-roym-conversation",
  "syneroym-roym-core",
  "syneroym-roym-directory",
+ "syneroym-roym-membership",
  "syneroym-roym-obligation",
  "syneroym-roym-profile",
  "syneroym-roym-scheduling",

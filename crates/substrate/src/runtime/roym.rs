@@ -152,6 +152,14 @@ pub(super) async fn init_roym(
             })) as Arc<dyn NativeService>
         })
         .await?;
+    let factory_membership =
+        init_roym_service(shared, endpoint_registry, services::MEMBERSHIP, |factory, id| {
+            let f = factory.clone();
+            Arc::new(syneroym_roym_membership::native::NativeMembership::new(id, move |caller| {
+                f.host_for(caller)
+            })) as Arc<dyn NativeService>
+        })
+        .await?;
 
     let factories = vec![
         factory_web,
@@ -162,6 +170,7 @@ pub(super) async fn init_roym(
         factory_sched,
         factory_dir,
         factory_obl,
+        factory_membership,
     ];
 
     // 2. App context and dependency bindings.

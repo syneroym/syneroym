@@ -107,34 +107,55 @@ pub enum SynOrgSettingsError {
     PublicationLimits(#[from] crate::safety::LimitsError),
 }
 
+/// Validation shared by the authority's settings and the exchange's
+/// settings, which carry the same SynOrg identity fields.
+pub fn validate_authority_fields(
+    name: &str,
+    rules: &str,
+    area: &[Area],
+    categories: &[String],
+    support_contact: &str,
+    dispute_path: &str,
+) -> Result<(), SynOrgSettingsError> {
+    if name.trim().is_empty() || name.len() > MAX_SYNORG_NAME_LEN {
+        return Err(SynOrgSettingsError::NameShape);
+    }
+    if rules.len() > MAX_RULES_LEN {
+        return Err(SynOrgSettingsError::RulesTooLong);
+    }
+    if support_contact.len() > MAX_CONTACT_LEN {
+        return Err(SynOrgSettingsError::ContactTooLong);
+    }
+    if dispute_path.len() > MAX_DISPUTE_PATH_LEN {
+        return Err(SynOrgSettingsError::DisputePathTooLong);
+    }
+    if categories.len() > MAX_CATEGORIES {
+        return Err(SynOrgSettingsError::TooManyCategories);
+    }
+    for c in categories {
+        if !intent::valid_token(c, MAX_CATEGORY_LEN) {
+            return Err(SynOrgSettingsError::CategoryShape(c.clone()));
+        }
+    }
+    if area.len() > MAX_AREAS {
+        return Err(SynOrgSettingsError::TooManyAreas);
+    }
+    for a in area {
+        a.validate()?;
+    }
+    Ok(())
+}
+
 impl SynOrgSettings {
     pub fn validate(&self) -> Result<(), SynOrgSettingsError> {
-        if self.name.trim().is_empty() || self.name.len() > MAX_SYNORG_NAME_LEN {
-            return Err(SynOrgSettingsError::NameShape);
-        }
-        if self.rules.len() > MAX_RULES_LEN {
-            return Err(SynOrgSettingsError::RulesTooLong);
-        }
-        if self.support_contact.len() > MAX_CONTACT_LEN {
-            return Err(SynOrgSettingsError::ContactTooLong);
-        }
-        if self.dispute_path.len() > MAX_DISPUTE_PATH_LEN {
-            return Err(SynOrgSettingsError::DisputePathTooLong);
-        }
-        if self.categories.len() > MAX_CATEGORIES {
-            return Err(SynOrgSettingsError::TooManyCategories);
-        }
-        for c in &self.categories {
-            if !intent::valid_token(c, MAX_CATEGORY_LEN) {
-                return Err(SynOrgSettingsError::CategoryShape(c.clone()));
-            }
-        }
-        if self.area.len() > MAX_AREAS {
-            return Err(SynOrgSettingsError::TooManyAreas);
-        }
-        for a in &self.area {
-            a.validate()?;
-        }
+        validate_authority_fields(
+            &self.name,
+            &self.rules,
+            &self.area,
+            &self.categories,
+            &self.support_contact,
+            &self.dispute_path,
+        )?;
         if self.retention_secs < MIN_RETENTION_SECS || self.retention_secs > MAX_RETENTION_SECS {
             return Err(SynOrgSettingsError::RetentionOutOfBounds);
         }

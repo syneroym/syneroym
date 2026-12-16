@@ -161,6 +161,7 @@ fn check_roym_deps() -> Result<()> {
         "syneroym-roym-transaction",
         "syneroym-roym-scheduling",
         "syneroym-roym-directory",
+        "syneroym-roym-membership",
         "syneroym-roym-obligation",
     ];
 

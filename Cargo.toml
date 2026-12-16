@@ -102,6 +102,7 @@ syneroym-roym-catalog = { path = "crates/roym_catalog" }
 syneroym-roym-obligation = { path = "crates/roym_obligation" }
 syneroym-roym-transaction = { path = "crates/roym_transaction" }
 syneroym-roym-directory = { path = "crates/roym_directory" }
+syneroym-roym-membership = { path = "crates/roym_membership" }
 syneroym-roym-federated-query = { path = "crates/roym_federated_query" }
 
 # Networking & Async

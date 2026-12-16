@@ -482,7 +482,7 @@ pub(crate) fn env(method: &str, params: Value) -> Value {
 /// dispatch. Deleting `require_internal` from any one service's `invoke`
 /// fails here rather than staying green (scenario 71 only proves
 /// `api.status` is *not* refused).
-pub(crate) const WIRE_REFUSED_VERBS: [(services::Service, &str); 8] = [
+pub(crate) const WIRE_REFUSED_VERBS: [(services::Service, &str); 9] = [
     (services::WEB, "session.whoami"),
     (services::CONVERSATION, "conversation.history"),
     (services::PROFILE, "profile.get"),
@@ -491,6 +491,7 @@ pub(crate) const WIRE_REFUSED_VERBS: [(services::Service, &str); 8] = [
     (services::SCHEDULING, "scheduling.ping"),
     (services::DIRECTORY, "directory.ping"),
     (services::OBLIGATION, "obligation.ping"),
+    (services::MEMBERSHIP, "membership.ping"),
 ];
 
 /// `wire_invoke` with a caller other than the module's verified owner --

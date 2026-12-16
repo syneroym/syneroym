@@ -230,6 +230,76 @@ async fn syncing_an_inbound_card_records_one_card_event_and_a_second_sync_none()
 }
 
 #[tokio::test]
+async fn issuing_a_membership_credential_records_a_membership_status_event_in_both_builds() {
+    let h = harness().await;
+    enrol_signing(&h, "membership").await;
+    let settings = json!({
+        "name": "Guild",
+        "rules": "r",
+        "area": [],
+        "categories": ["plumbing"],
+        "support_contact": "s@example.org",
+        "dispute_path": "d",
+    });
+    h.local_invoke(
+        syneroym_roym_core::services::MEMBERSHIP,
+        &env("membership.set-settings", settings),
+    )
+    .await;
+    let c_w = current_cursor(&h.wasm_event_bus);
+    let c_n = current_cursor(&h.native_event_bus);
+    let params = json!({
+        "member_did": owner_did(),
+        "categories": ["plumbing"],
+        "expires_at_secs": syneroym_roym_core::clock::now_secs() + 86_400,
+    });
+    let (w, n) = h
+        .local_invoke(syneroym_roym_core::services::MEMBERSHIP, &env("credential.issue", params))
+        .await;
+    assert!(w["result"]["record_id"].is_string(), "wasm issue: {w}");
+    assert!(n["result"]["record_id"].is_string(), "native issue: {n}");
+
+    let (events_w, _) = read_events_after(&h.wasm_event_bus, &c_w);
+    let (events_n, _) = read_events_after(&h.native_event_bus, &c_n);
+    let wstatus: Vec<_> = events_w.iter().filter(|e| e.kind == "membership.status").collect();
+    let nstatus: Vec<_> = events_n.iter().filter(|e| e.kind == "membership.status").collect();
+    assert_eq!(wstatus.len(), 1);
+    assert_eq!(nstatus.len(), 1);
+    assert_eq!(wstatus[0].service, "membership");
+    assert_eq!(nstatus[0].service, "membership");
+    assert_eq!(wstatus[0].subject, owner_did());
+    assert_eq!(nstatus[0].subject, owner_did());
+}
+
+#[tokio::test]
+async fn membership_import_records_one_event_with_no_subject_in_both_builds() {
+    let h = harness().await;
+    enrol_signing(&h, "membership").await;
+    let (exp_w, exp_n) = both_rpc(&h, "membership.export", json!({})).await;
+    assert!(exp_w["result"].is_object(), "wasm export: {exp_w}");
+    assert!(exp_n["result"].is_object(), "native export: {exp_n}");
+
+    let c_w = current_cursor(&h.wasm_event_bus);
+    let c_n = current_cursor(&h.native_event_bus);
+    let (iw, inat) = h
+        .local_invoke(
+            syneroym_roym_core::services::MEMBERSHIP,
+            &env("membership.import", json!({ "bundle": exp_w["result"] })),
+        )
+        .await;
+    assert!(iw["result"].is_object(), "wasm import: {iw}");
+    assert!(inat["result"].is_object(), "native import: {inat}");
+    let (events_w, _) = read_events_after(&h.wasm_event_bus, &c_w);
+    let (events_n, _) = read_events_after(&h.native_event_bus, &c_n);
+    let wstatus: Vec<_> = events_w.iter().filter(|e| e.kind == "membership.status").collect();
+    let nstatus: Vec<_> = events_n.iter().filter(|e| e.kind == "membership.status").collect();
+    assert_eq!(wstatus.len(), 1, "wasm events: {events_w:?}");
+    assert_eq!(nstatus.len(), 1, "native events: {events_n:?}");
+    assert_eq!(wstatus[0].subject, "*");
+    assert_eq!(nstatus[0].subject, "*");
+}
+
+#[tokio::test]
 async fn a_transaction_import_records_no_event() {
     let h = harness().await;
     enrol_signing(&h, "conversation").await;

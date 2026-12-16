@@ -8,6 +8,7 @@ use syneroym_core::test_constants;
 use syneroym_roym_catalog::native::NativeCatalog;
 use syneroym_roym_conversation::native::NativeConversation;
 use syneroym_roym_directory::native::NativeDirectory;
+use syneroym_roym_membership::native::NativeMembership;
 use syneroym_roym_obligation::native::NativeObligation;
 use syneroym_roym_profile::native::NativeProfile;
 use syneroym_roym_scheduling::native::NativeScheduling;
@@ -43,6 +44,7 @@ basic_native!(
     NativeScheduling,
     NativeObligation,
     NativeDirectory,
+    NativeMembership,
 );
 
 impl NativeCtor for NativeWeb<NativeAppHost> {
@@ -122,6 +124,12 @@ pub(crate) const SERVICE_ROWS: &[ServiceRow] = &[
         base: "obligation",
         wasm_path: test_constants::roym_obligation_wasm_path,
         build: via::<NativeObligation<NativeAppHost>>,
+    },
+    ServiceRow {
+        name: "membership",
+        base: "membership",
+        wasm_path: test_constants::roym_membership_wasm_path,
+        build: via::<NativeMembership<NativeAppHost>>,
     },
     ServiceRow {
         name: "directory2",

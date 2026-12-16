@@ -10,7 +10,7 @@ description = "Roym"
 service_type = "wasm"
 source = "target/wasm32-wasip2/release/syneroym_roym_web.wasm"
 interfaces = ["syneroym-roym:web/api@0.1.0"]
-depends_on = ["conversation", "profile", "catalog", "transaction", "scheduling", "directory", "obligation"]
+depends_on = ["conversation", "profile", "catalog", "transaction", "scheduling", "directory", "obligation", "membership"]
 visibility = "internal"
 # `/rpc` is public at the stream boundary so an unauthenticated request
 # can reach `web` at all -- the login screen and the policy statement are
@@ -143,3 +143,14 @@ method = "invoke"
 params = '[ "{\"method\":\"obligation.drive\",\"params\":{}}" ]'
 every_secs = 60
 timeout_ms = 10000
+
+[services.membership]
+service_type = "wasm"
+source = "target/wasm32-wasip2/release/syneroym_roym_membership.wasm"
+interfaces = ["syneroym-roym:membership/api@0.1.0"]
+visibility = "public"
+topology_visibility = "open"
+
+[services.membership.health_check.rpc]
+interface = "syneroym-roym:membership/api@0.1.0"
+method = "status"
