@@ -12,7 +12,7 @@ This is round 1, so there are no earlier items to re-check.
 
 **Change docs.** The prompt lists `roym-exchange-membership`, `roym-value-exchange`, `roym-intent-matching`, `roym-intents` and `roym-agreements`. I read all five. [task.md](task.md) names three of them ("Change docs"): `roym-value-exchange`, `roym-intent-matching` and `roym-exchange-membership`. It does not name `roym-intents` and `roym-agreements`, but the change doc changes both (`IN-6`, `inbox_address`, `found_at`, `home_exchange`). See P22. No change doc named by task.md is missing from the prompt's list.
 
-**Summary:** 1 blocker, 10 major, 11 minor (P1 to P22). All 22 open. The owner changed question 17 to `MAX_HOPS` 1 after this review (see "Owner answers").
+**Summary:** 1 blocker, 10 major, 11 minor (P1 to P22). All 22 fixed in `f8b965ac`; P6, P14 and P15 with a small change to the proposed fix (see each status). The owner changed question 17 to `MAX_HOPS` 1 after this review (see "Owner answers").
 
 ### What was checked and found correct
 
@@ -70,6 +70,19 @@ All 19 questions are decided. I give a view on each decision. I raise no new own
   - P1: still needed. One hop already gives up to 400 results for 8 exchanges.
   - Add a backlog row: "Forward searches more than one hop", with the conditions from P1, P2 and P4, target `TBD`.
 
+### Author response, round 1 — Claude Opus 5.5 (Claude Code), 2026-12-16
+
+I checked every finding against the code on this branch. Each one holds. Fixed in `f8b965ac`:
+
+- The owner's answer on question 17 is applied: `MAX_HOPS` 1, in the change doc, the overview (VX-34, "Hop count", Scope, Rejected options) and task.md. The backlog row "Forward searches more than one hop" is added with the conditions from P1, P2 and P4.
+- New facts 19 to 25 record what the findings rest on: `call-all` blocks a WASM guest, the 4 node-wide `call-all` slots, the dispatch time rule and its parity test, the client's checking cost, the browse read limits, the three M08D want refusals, and `CallTarget::Service` in generated bindings.
+- One addition of my own to P1: the client verifies a status pair only when its issuer is trusted. A pair from any other issuer shows `unknown-authority`, which is never positive, so checking it costs instructions for no change in the label. Without this, two pairs for each member could double the evidence cost that the 73 % measurement covers.
+- One addition of my own to P11: every Roym crate's generated `bindings.rs` names `CallTarget::Service`, so the source scan must leave it out, beside `roym_core::testing`.
+- P7 also needed a rule for the two text indexes: the score comes from the trigram index when the query has a word of three or more letters, and from the word index otherwise.
+- The second backlog row, "The host does not enforce which services call other nodes", is added now rather than at close-out.
+
+I push back only on details of three fixes, not on the findings: P6 (how the exchange-wide limit is counted), P14 (keep a two-node test) and P15 (a fixed `visited` cap). The reasons are in each status.
+
 ### Findings
 
 #### P1 — blocker — The client cannot check every forwarded result within its instruction budget
@@ -87,7 +100,7 @@ Today the library avoids this by cutting each source's answer to `MAX_CHECKED_PE
 3. Write the bound into EM-19: "the client verifies at most 70 envelopes for one `find`, whatever the hop count", and add a test that runs the worst case (8 exchanges, full parts) on the WASM build under the default instruction limit, as the open-foundation ceiling test does today.
 4. Drop the sentence "The F5 plan measures …" as the only guard: the arithmetic already shows the default case does not fit.
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac).
 
 #### P2 — major — A 2-hop search breaks the dispatch time limit
 
@@ -99,7 +112,7 @@ Today the library avoids this by cutting each source's answer to `MAX_CHECKED_PE
 
 *Fix.* Write the new rule into the doc: `BASE_MS + MAX_HOPS × HOP_MS + 250 + DISPATCH_HEADROOM_MS < dispatch epoch`, and make the parity test assert it with `MAX_HOPS`. Then either (a) set `MAX_HOPS` to 1 for M08F (my view, see Q17), or (b) lower `DISPATCH_HEADROOM_MS` to at most 2 300 ms. (b) is only possible after P1 bounds the checks to about 70 envelopes (about 0.9 s measured for 80). State which one in question 17, and ask the owner to confirm, because it changes the decided value.
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac).
 
 #### P3 — major — In the WASM build an exchange cannot run its own search while it waits for its friends
 
@@ -111,7 +124,7 @@ Today the library avoids this by cutting each source's answer to `MAX_CHECKED_PE
 
 *Fix.* Write the order for both builds: (1) the exchange runs its own search first; (2) it then calls its friends with `timeout_ms = budget − elapsed − HOP_MS`, and gives each friend `budget_ms` equal to that same value; (3) if less than a minimum (for example 200 ms) is left, it does not forward and names each friend `timed-out`. Measure the worst own-search time on the WASM build and keep it inside `HOP_MS`, or raise `HOP_MS`. Remove "at the same time".
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac).
 
 #### P4 — major — The merge cap per remote source makes the second hop add nothing, or makes it unbounded
 
@@ -125,7 +138,7 @@ Today the library avoids this by cutting each source's answer to `MAX_CHECKED_PE
 
 *Fix.* Choose one rule and write it in "The merge": for example, "a remote source's part holds at most 10 results in total, its own and its nested parts' together, chosen by the same merge rule inside the part". With that rule the second hop shares the 10 places with the friend's own results. If that is not useful, this is one more reason for `MAX_HOPS` 1 (see Q17).
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac).
 
 #### P5 — major — The 768 KiB answer cap is not split between the exchange's own page and its friends' parts
 
@@ -137,7 +150,7 @@ Today the library avoids this by cutting each source's answer to `MAX_CHECKED_PE
 
 *Fix.* Add a size rule to "The merge": the own page is built first with the existing page builder; each friend part gets a fixed share (for example 96 KiB) and is cut by whole results; forwarded searches ask `thumbnails: false` (already said) and the merged page has thumbnails only for own results; the `memberships` list of the answer holds the pairs of every result it carries, still at most 2 per member. Add a test with 4 full friend parts and a full own page.
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac).
 
 #### P6 — major — Forwarded searches can use up the node's `call-all` slots
 
@@ -149,7 +162,7 @@ Today the library avoids this by cutting each source's answer to `MAX_CHECKED_PE
 
 *Fix.* (1) Add an exchange-wide forwarding limit, not only one per caller: at most one forwarded search in `call-all` at a time, and at most 60 a minute in total (the friends' own limit). Over it, answer with own results and every friend part `rate-limited`. (2) Name `call_all_max_waiting_guests` in "Facts checked in the code" and in "Security notes", and say "a verified caller is not a trusted caller". (3) Add a test: a burst of verified searches from many keys leaves one `call-all` slot free for the drive.
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac), with a different limit. A guest cannot count its own calls that wait in `call-all` across concurrent instances without a lease row that a crash can leave behind. So the exchange starts at most one forwarded search each second across all callers, with a conditional write on one `node_state` row. A forwarded call waits less than 1 s, so at most one holds a `call-all` slot at a time, and 60 a minute follows. Points (2) and (3) as proposed (facts 20, Security notes, EM-37 test).
 
 #### P7 — major — Relevance cannot be scored in the guest over the candidate rows
 
@@ -161,7 +174,7 @@ Today the library avoids this by cutting each source's answer to `MAX_CHECKED_PE
 
 *Fix.* Decide it in this doc, not in F3: the data layer gets a ranked text read (an order by `bm25` on `$search`, with the score in the result), in the WIT interface and in `data_db`, so both builds have it. The exchange reads the top 200 by text score, then adds distance and freshness in the guest (IM-6). Its cursor is a position in that set, and the doc says that pages can shift when the index changes. Say how the two text indexes are combined. Add the data-layer WIT change to "Scope", and the developer guide's data-layer section to "Close-out".
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac).
 
 #### P8 — major — Three more places refuse wants today, and the doc removes only three of the six
 
@@ -177,7 +190,7 @@ The doc does not name any of them.
 
 *Fix.* List all six places in "Publishing to an exchange" and say what happens to each: the library accepts a want hit only when the query asked `kind: want` (and still refuses it for `kind: offer`, so the Hub never draws a want as an offering); `exchange.import` takes wants; `exchange.search` answers wants for `kind: want`. Add an EM row or extend EM-21, and record the change against the intents doc in "Differences".
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac).
 
 #### P9 — major — "Close a want" crosses three services, and the doc does not say who does it
 
@@ -189,7 +202,7 @@ The doc does not name any of them.
 
 *Fix.* Write the flow. One proposal: the Hub calls one local method, `transaction.close-want { intent_id }`, which (1) asks `catalog` to save the withdrawn version, (2) declines each open bid from `transaction.bids` with `want-closed`, and (3) leaves the publishing to `exchange`'s drive: the client half's drive sends any withdrawn version that a `published_to` exchange has not taken yet, and retries until it is taken. Each step can be repeated safely. Remove "follows question 6" from EM-26 and write the rule, and add a test for the offline exchange.
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac).
 
 #### P10 — major — The status feed reads can fall behind the EM-11 bound
 
@@ -205,7 +218,7 @@ The doc does not name any of them.
 
 *Fix.* (1) Keep two cursors in `authority_state`: one for the change reads and one for the full read, so change reads continue during a full read. (2) Read one page from every due authority in one `call-all` per round. (3) Give the drive a time budget (for example stop new work after 20 s) and an order: feed reads first, then withdrawals, then match jobs, then notifications. (4) Write EM-11 as "… when at most 500 members changed since the last read", and say in the doc that a clock step back of more than 60 s is fixed by the next full read.
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac).
 
 #### P11 — major — The EM-3 source scan fails on `main` today and is easy to get around
 
@@ -221,7 +234,7 @@ The host does not enforce the rule (fact 11), so this test is the only guard for
 
 *Fix.* Make EM-3 three checks: (1) the scan covers non-test `src/` code, with `roym_core::testing` and `tests` modules left out, and matches both `CallTarget::Service` and a bare `Service(` in a file that imports `CallTarget`; (2) a check on `cargo metadata` that only `syneroym-roym-exchange` depends on `syneroym-roym-federated-query`; (3) in the `membership` and `inbox` unit tests, the `roym_core` test proxy asserts that it saw no call at all. Add a backlog row for the real fix: a manifest flag that lets the host refuse `CallTarget::Service` from a service that does not have it.
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac).
 
 #### P12 — minor — Question 17 is not applied in several places, and question 1 not in the overview
 
@@ -233,7 +246,7 @@ The host does not enforce the rule (fact 11), so this test is the only guard for
 
 *Fix.* Change those lines to the decided rule (or to the result of P2, if the owner changes `MAX_HOPS`). In the overview, add "Decided … question 1" to the Search client row, as the sync commit did for the other rows.
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac).
 
 #### P13 — minor — Decided answers are still written as open in the design text, and one count is wrong
 
@@ -245,7 +258,7 @@ The host does not enforce the rule (fact 11), so this test is the only guard for
 
 *Fix.* Write the decided value in each place: 24 h (and add a row `STATUS_STALE_SECS` 86 400), 20 a day, the close rule (P9), the unticked boxes of question 16. Make "four" into "three" (or name the fourth field).
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac).
 
 #### P14 — minor — `inbox.notify` from an exchange on the same node has no caller DID
 
@@ -257,7 +270,7 @@ The host does not enforce the rule (fact 11), so this test is the only guard for
 
 *Fix.* Say that `Caller::Internal` is admitted, and its daily slot uses the key `internal`. Replace "A two-node test in F4 proves it" with the two existing router tests named in "What was checked" above, and add a one-node test for the internal case.
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac), with one change. The two router tests are now cited as the evidence. I kept a two-node F4 test of `inbox.notify`, beside the new one-node test, because the router tests do not exercise the `inbox` allow-list itself.
 
 #### P15 — minor — The path fields of a search request need limits
 
@@ -269,7 +282,7 @@ The host does not enforce the rule (fact 11), so this test is the only guard for
 
 *Fix.* Add to "The request": `budget_ms` is clamped to `BASE_MS + max_hops × HOP_MS`; `visited` holds at most `MAX_HOPS + 1` entries, each a `did:key` within the length limit, and a longer list is refused with `-32602`. Add these to the EM-34 test.
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac), with one change. `visited` is capped at a fixed 8 entries, not `MAX_HOPS + 1`. A cap tied to `MAX_HOPS` would make an older exchange refuse requests from a newer one after a later raise. Loops are bounded by `hops` anyway; `visited` only saves duplicate work.
 
 #### P16 — minor — The list of places a new service name joins is not complete
 
@@ -290,7 +303,7 @@ The host does not enforce the rule (fact 11), so this test is the only guard for
 
 *Fix.* Replace the list with the full one, grouped by build step (manifest and WIT, Rust lists, tests, Hub, e2e and demo, xtask), and add a guard: F1a's EM-39 test also greps the repository for `services::DIRECTORY` and `roym:directory`.
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac).
 
 #### P17 — minor — F1a needs the status cache that F1b builds
 
@@ -302,7 +315,7 @@ The host does not enforce the rule (fact 11), so this test is the only guard for
 
 *Fix.* Move into F1a: `status_cache`, `authority_state`, the feed read on the drive and the full read, with only the node's own authority; `membership.changes` admits only `Caller::Internal` in F1a. Keep in F1b: authorities on other nodes, the publish-time read, the unreachable rule, the reader list and `exchange.check-status`.
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac).
 
 #### P18 — minor — The default publishing policy is not stated
 
@@ -314,7 +327,7 @@ The host does not enforce the rule (fact 11), so this test is the only guard for
 
 *Fix.* `policy` has no default: `exchange.set-settings` refuses settings without it (`-32602`). `roymctl roym exchange serve` on a node with authority settings fills `members` with the own authority, and otherwise needs an explicit `--open`. Add a test.
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac).
 
 #### P19 — minor — Matching bounds cover only one direction, and the `first_page` of a want is not checked
 
@@ -326,7 +339,7 @@ The host does not enforce the rule (fact 11), so this test is the only guard for
 
 *Fix.* Bound a want job like an offering job (at most 500 offerings read, at most 50 notifications), and take jobs until the drive's time budget ends. Say that `exchange.publish-to-source` passes `first_page` through the same check and labels as `find`, within the P1 bound.
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac).
 
 #### P20 — minor — `home_exchange` and `found_at` are not defined for a result with several sources
 
@@ -338,7 +351,7 @@ The host does not enforce the rule (fact 11), so this test is the only guard for
 
 *Fix.* Say: the first source in merge order (the person's own exchange before a friend), and the Hub shows that name on the bid form. For `found_at`, the quote author's check against `published_to` stays as written.
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac).
 
 #### P21 — minor — Moving intent-scope decisions from the authority to the exchange changes two existing screens
 
@@ -350,7 +363,7 @@ The host does not enforce the rule (fact 11), so this test is the only guard for
 
 *Fix.* Add one row to "Differences" (an authority can no longer hide one intent; the operator uses the exchange's Hide), and name the two places in "The Hub and `roymctl`".
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac).
 
 #### P22 — minor — Small sync gaps in task.md, the overview and the intent-matching doc
 
@@ -366,4 +379,4 @@ The host does not enforce the rule (fact 11), so this test is the only guard for
 
 *Fix.* Add the two docs and the full VX list to task.md, name both demo stories, fix the two typos and the parenthesis, and change IM-3's time clause to "O is active and not withdrawn".
 
-*Status:* Open.
+*Status:* Fixed (f8b965ac).
