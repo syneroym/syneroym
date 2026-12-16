@@ -194,8 +194,16 @@ async fn searcher_adds_the_directory(t: &Trio) -> String {
     let z_dir = &t.z.dids["directory"];
     let added = t.x.rpc_ok("directory.add-source", json!({ "did": z_dir })).await;
     assert!(added["source"]["last_error"].is_null(), "X's probe of Z succeeded: {added}");
-    let issuer = added["source"]["issuer_did"].as_str().unwrap().to_string();
-    assert_eq!(issuer, t.z_owner_did, "X pinned the issuer Z's info named");
+    assert!(added["source"].get("issuer_did").is_none(), "a source has no pinned issuer: {added}");
+    let (_run, untrusted) = run_client_loop(&t.x, json!({ "category": "cycling" })).await;
+    assert_eq!(
+        hits(&untrusted)[0]["sources"][0]["membership"]["kind"],
+        "unknown-authority",
+        "before the trust tick, the label is unknown-authority: {untrusted}"
+    );
+    let trusted = t.x.rpc_ok("trust.add", json!({ "address": z_dir })).await;
+    let issuer = trusted["authority"]["issuer_did"].as_str().unwrap().to_string();
+    assert_eq!(issuer, t.z_owner_did, "X trusts the issuer Z's info named: {trusted}");
 
     let registry = RegistryClient::new(false, Some(t.z.registry_url.clone()));
     for (who, did) in [
@@ -250,12 +258,13 @@ async fn a_stranger_resolves_only_what_is_published(t: &Trio) {
 /// Step 7: X searches; the one hit's membership verdict was computed on X's
 /// node from Z's signed evidence.
 async fn searcher_searches(t: &Trio, intent_id: &str, expires_at_secs: u64) -> Value {
-    let (_run, merged) = run_client_loop(&t.x, json!({ "categories": ["cycling"] })).await;
+    let (_run, merged) = run_client_loop(&t.x, json!({ "category": "cycling" })).await;
     let found = hits(&merged);
     assert_eq!(found.len(), 1, "one hit from Z: {merged}");
     let hit = found[0].clone();
     assert_eq!(hit["intent_id"], intent_id);
     let membership = &hit["sources"][0]["membership"];
+    assert_eq!(membership["kind"], "verdict", "{hit}");
     assert_eq!(membership["state"], "valid", "{hit}");
     assert_eq!(membership["issuer"], t.z_owner_did, "{hit}");
     assert_eq!(membership["scope"]["categories"], json!(["cycling"]), "{hit}");
@@ -310,7 +319,7 @@ async fn suspension_reaches_the_searcher_only_on_check(t: &Trio) {
     )
     .await;
 
-    let (_run, merged) = run_client_loop(&t.x, json!({ "categories": ["cycling"] })).await;
+    let (_run, merged) = run_client_loop(&t.x, json!({ "category": "cycling" })).await;
     assert!(hits(&merged).is_empty(), "the suspended member's offering is gone: {merged}");
 
     let (state_stale, as_of_stale) = held_verdict(t).await;
@@ -319,8 +328,8 @@ async fn suspension_reaches_the_searcher_only_on_check(t: &Trio) {
 
     let checked =
         t.x.rpc_ok(
-            "directory.check-standing",
-            json!({ "source": t.z.dids["directory"], "member_did": t.y_owner_did }),
+            "directory.check-status",
+            json!({ "issuer_did": t.z_owner_did, "member_did": t.y_owner_did }),
         )
         .await;
     assert_eq!(checked["verdict"]["state"], "suspended", "{checked}");
@@ -336,8 +345,8 @@ async fn revocation_reaches_the_searcher_on_check(t: &Trio, credential_id: &str)
     .await;
     let checked =
         t.x.rpc_ok(
-            "directory.check-standing",
-            json!({ "source": t.z.dids["directory"], "member_did": t.y_owner_did }),
+            "directory.check-status",
+            json!({ "issuer_did": t.z_owner_did, "member_did": t.y_owner_did }),
         )
         .await;
     assert_eq!(checked["verdict"]["state"], "revoked", "{checked}");

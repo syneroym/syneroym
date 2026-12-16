@@ -28,13 +28,8 @@ const HIT: MergedHit = {
   translations: [],
 };
 
-const OUT_OF_SCOPE = {
-  state: "out-of-scope" as const,
-  credential_record_id: "rec_c",
-  outside: ["gardening"],
-};
-
 const VALID = {
+  kind: "verdict" as const,
   state: "valid" as const,
   credential_record_id: "rec_c",
   issuer: "did:key:zIssuer",
@@ -44,16 +39,16 @@ const VALID = {
   revocations_checked_as_of_secs: NOW,
 };
 
-function stubCheckStanding(reply: unknown) {
+function stubCheckStatus(reply: unknown) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => ({ ok: true, json: async () => ({ result: reply }) })),
   );
 }
 
-function cardLine(): HTMLElement {
+function validCardLine(): HTMLElement {
   return membershipLine(
-    { directory: "did:key:zDirectory", record_id: "rec_1", received_at_secs: NOW, membership: OUT_OF_SCOPE },
+    { source: "did:key:zDirectory", record_id: "rec_1", received_at_secs: NOW, membership: VALID },
     HIT,
   );
 }
@@ -71,19 +66,17 @@ afterEach(() => {
 });
 
 describe("a search card's membership line", () => {
-  it("keeps the listing's own verdict when the person checks again", async () => {
-    // `check-standing` judges the listing owner with no listing, so it says
-    // "valid" for a credential that does not cover this listing's category.
-    stubCheckStanding({ verdict: VALID, as_of_secs: NOW, refreshed: true });
-    const line = cardLine();
+  it("keeps the listing's own label when the person checks again", async () => {
+    stubCheckStatus({ verdict: VALID, as_of_secs: NOW, refreshed: true });
+    const line = validCardLine();
     expect(line.querySelector(".evidence-membership")?.textContent).toContain(
-      "Membership does not cover this listing: gardening",
+      "Member of Canned Guild",
     );
 
     await clickCheck(line);
 
     expect(line.querySelector(".evidence-membership")?.textContent).toContain(
-      "Membership does not cover this listing: gardening",
+      "Member of Canned Guild",
     );
     const fresh = line.querySelector(".evidence-membership-fresh")?.textContent ?? "";
     expect(fresh).toContain("not tied to this listing");
@@ -91,21 +84,23 @@ describe("a search card's membership line", () => {
     expect(line.querySelector(".membership-check-status")?.textContent).toBe("Checked just now.");
   });
 
-  it("says a changed issuer is a different group, not an unreachable directory", async () => {
-    stubCheckStanding({ verdict: { state: "unknown", reason: "issuer-changed" }, refreshed: false });
-    const line = cardLine();
-
-    await clickCheck(line);
-
-    const status = line.querySelector(".membership-check-status")?.textContent ?? "";
-    expect(status).toContain("different group");
-    expect(status).not.toContain("Could not reach");
-    expect(line.querySelector(".evidence-membership-fresh")?.textContent).toBe("");
+  it("reads an unknown authority label without a check button", () => {
+    const line = membershipLine(
+      {
+        source: "did:key:zDirectory",
+        record_id: "rec_1",
+        received_at_secs: NOW,
+        membership: { kind: "unknown-authority", issuer_did: "did:key:zIssuer" },
+      },
+      HIT,
+    );
+    expect(line.querySelector(".evidence-membership")?.textContent).toContain("unknown authority");
+    expect(line.querySelector(".check-membership")).toBeNull();
   });
 
   it("still says the directory could not be reached when it could not", async () => {
-    stubCheckStanding({ verdict: VALID, as_of_secs: NOW - 7200, refreshed: false, error: "timed out" });
-    const line = cardLine();
+    stubCheckStatus({ verdict: VALID, as_of_secs: NOW - 7200, refreshed: false, error: "timed out" });
+    const line = validCardLine();
 
     await clickCheck(line);
 
@@ -189,7 +184,7 @@ describe("category search and hit display", () => {
     hostEn.querySelector<HTMLButtonElement>("button.run-search")!.click();
     await vi.waitFor(() => expect(capturedQueryEn).toBeDefined());
     const queryEn = capturedQueryEn?.query as Record<string, unknown>;
-    expect(queryEn?.categories).toEqual(["bicycle-repair"]);
+    expect(queryEn?.category).toBe("bicycle-repair");
 
     // Hindi
     await activate("hi");
@@ -217,9 +212,9 @@ describe("category search and hit display", () => {
     hostHi.querySelector<HTMLButtonElement>("button.run-search")!.click();
     await vi.waitFor(() => expect(capturedQueryHi).toBeDefined());
     const queryHi = capturedQueryHi?.query as Record<string, unknown>;
-    expect(queryHi?.categories).toEqual(["bicycle-repair"]);
+    expect(queryHi?.category).toBe("bicycle-repair");
 
-    expect(queryHi?.categories).toEqual(queryEn?.categories);
+    expect(queryHi?.category).toEqual(queryEn?.category);
   });
 
   it("shows hit categories as labels and an own code as it came", async () => {

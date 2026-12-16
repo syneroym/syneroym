@@ -49,18 +49,12 @@ export type MembershipVerdict =
   | { state: "refused"; reason: string }
   | { state: "unknown"; reason: string };
 
-/// What the person is told about a reason this node could not check. The
-/// raw reason strings are the node's; the sentences are the Hub's.
-function unknownReasonWords(reason: string): string {
-  switch (reason) {
-    case "issuer-changed":
-      return t("membership-reason-issuer-changed");
-    case "issuer-not-pinned":
-      return t("membership-reason-issuer-not-pinned");
-    default:
-      return reason;
-  }
-}
+/// A result's membership label from the client: a trusted authority's
+/// verdict, an authority the person does not trust, or no credential.
+export type MembershipLabel =
+  | ({ kind: "verdict" } & MembershipVerdict)
+  | { kind: "unknown-authority"; issuer_did: string }
+  | { kind: "no-credential" };
 
 /// The arguments of a message that ends with an optional reason.
 function reasonArgs(reason: string): { has_reason: string; reason: string } {
@@ -85,7 +79,7 @@ export function membershipWords(
     case "none":
       return t("membership-none", { source: sourceLabel });
     case "unknown":
-      return t("membership-unknown", { reason: unknownReasonWords(v.reason) });
+      return t("membership-unknown", { reason: v.reason });
     case "refused":
       return t("membership-refused");
     case "expired":
@@ -106,6 +100,23 @@ export function membershipWords(
         date: v.until_secs ? formatUtcDate(v.until_secs) : "",
         ...reasonArgs(v.reason),
       });
+  }
+}
+
+/// One line about one result's membership label, in words.
+export function labelWords(
+  label: MembershipLabel | null | undefined,
+  sourceLabel: string,
+  nowSecs: number = Math.floor(Date.now() / 1000),
+): string {
+  if (!label) return membershipWords(null, sourceLabel, nowSecs);
+  switch (label.kind) {
+    case "verdict":
+      return membershipWords(label, sourceLabel, nowSecs);
+    case "unknown-authority":
+      return t("membership-unknown-authority");
+    case "no-credential":
+      return t("membership-no-credential");
   }
 }
 
@@ -132,32 +143,18 @@ export function publishRefusalWords(err: unknown, otherwise: string): string {
   return otherwise;
 }
 
-/// The group a directory said it is when this node first added it. Never
-/// re-recorded by a later reply, and never checked against anything
-/// outside that first reply.
-export function pinnedIssuerWords(issuer: string | null | undefined): string {
-  if (!issuer) return t("membership-issuer-unrecorded");
-  return t("membership-issuer-pinned", { issuer });
-}
-
 /// How old a held check is, from the time this node fetched it.
 export function checkedWords(asOfSecs: number, nowSecs: number = Math.floor(Date.now() / 1000)): string {
   if (!asOfSecs) return t("membership-never-checked");
   return t("membership-checked", { age: formatAge(Math.max(0, nowSecs - asOfSecs)) });
 }
 
-/// What `directory.check-standing` answers. `refreshed: false` means the
-/// verdict is not fresh: either the directory could not be reached (the
-/// held copy is shown, with `error`), or it answered as a different group
-/// than the one first pinned (`issuer-changed`, no copy involved).
-export interface CheckStandingReply {
+/// What `directory.check-status` answers. `refreshed: false` means the
+/// verdict is not fresh: the authority could not be reached and the held
+/// copy is shown, with `error`.
+export interface CheckStatusReply {
   verdict: MembershipVerdict;
   as_of_secs?: number;
   refreshed: boolean;
   error?: string;
-}
-
-/// The one `refreshed: false` reply where the directory *was* reached.
-export function issuerChanged(res: CheckStandingReply): boolean {
-  return !res.refreshed && res.verdict.state === "unknown" && res.verdict.reason === "issuer-changed";
 }

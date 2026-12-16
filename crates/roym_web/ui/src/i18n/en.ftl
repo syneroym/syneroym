@@ -739,9 +739,6 @@ membership-no-instant-removal = A group's decision reaches copies other people a
 # Held by the Rust crate too: a test reads this file and checks this whole
 # line. Do not change a word, or wrap the line, without changing the Rust side.
 membership-withheld-revocation = This shows every withdrawal the group has published. It cannot show one the group chose not to publish.
-membership-issuer-changed-check = This directory now says it speaks for a different group than the one you first saw. Its answer was not used.
-membership-reason-issuer-changed = the group this directory speaks for is not the one you first saw when you added it
-membership-reason-issuer-not-pinned = this node has not yet recorded which group this directory speaks for
 membership-unknown-no-answer = Membership: unknown ({ $source } gave no answer this node could use)
 membership-valid = Member of { $name }, checked on your node. Group withdrawals checked { $age }.
 membership-none = No membership shown by { $source }
@@ -752,8 +749,6 @@ membership-out-of-scope = Membership does not cover this listing: { $outside }
 membership-refusal-none = This group has no membership on record for you.
 membership-this-group = this group
 membership-publish-not-admitted = this group did not admit this listing. { $why }
-membership-issuer-unrecorded = This node has not recorded which group this directory speaks for.
-membership-issuer-pinned = The group this directory said it is when you added it: { $issuer }
 membership-never-checked = never checked
 membership-checked = checked { $age }
 
@@ -1392,3 +1387,18 @@ statement-eep-at-start = At the start
 statement-eep-at-end = At the end
 statement-eep-caught-up = Caught up
 statement-eep-conflict = Conflict
+
+membership-unknown-authority = Membership: unknown authority (no trusted authority vouches for this membership)
+membership-no-credential = Membership: no credential shown
+membership-row-issuer = Authority: { $issuer }
+directory-trust-heading = Trusted authorities
+directory-trust-empty = You have not trusted any authority yet.
+directory-trust-issuer = Issuer: { $issuer }
+directory-trust-address = Address: { $address }
+directory-trust-remove = Remove
+directory-trust-remove-failed = Could not remove: { $detail }
+directory-trust-offer = This exchange says its authority is { $name } (self-reported by the exchange). Trust it?
+directory-trust-offer-did = Authority DID: { $issuer }
+directory-trust-confirm = Trust this authority
+directory-trust-added = Trusted { $name }.
+directory-trust-add-failed = Could not trust: { $detail }

@@ -716,9 +716,6 @@ group-hide-button = इस समूह को छिपाएँ
 
 membership-no-instant-removal = किसी समूह का फ़ैसला उन प्रतियों तक, जो दूसरे लोगों के पास पहले से हैं, तभी पहुँचता है जब वे अगली बार जाँच करें। कोई यह वादा नहीं कर सकता कि वह हर जगह एक साथ हट जाएगा।
 membership-withheld-revocation = यह समूह की प्रकाशित की हुई हर वापसी दिखाता है। जो वापसी समूह ने प्रकाशित नहीं करने का फ़ैसला किया, वह यह नहीं दिखा सकता।
-membership-issuer-changed-check = यह डायरेक्टरी अब कहती है कि वह उस समूह से अलग समूह की ओर से बोलती है जो आपने पहले देखा था। उसका जवाब इस्तेमाल नहीं किया गया।
-membership-reason-issuer-changed = यह डायरेक्टरी जिस समूह की ओर से बोलती है वह वह नहीं है जो आपने इसे जोड़ते समय पहली बार देखा था
-membership-reason-issuer-not-pinned = इस नोड ने अभी दर्ज नहीं किया कि यह डायरेक्टरी किस समूह की ओर से बोलती है
 membership-unknown-no-answer = सदस्यता: अज्ञात ({ $source } ने ऐसा कोई जवाब नहीं दिया जिसे यह नोड इस्तेमाल कर सके)
 membership-valid = { $name } का सदस्य, आपके नोड पर जाँचा गया। समूह की वापसियाँ जाँची गईं: { $age }।
 membership-none = { $source } ने कोई सदस्यता नहीं दिखाई
@@ -729,8 +726,6 @@ membership-out-of-scope = सदस्यता इस लिस्टिंग 
 membership-refusal-none = इस समूह के पास आपकी कोई सदस्यता दर्ज नहीं है।
 membership-this-group = इस समूह
 membership-publish-not-admitted = इस समूह ने यह लिस्टिंग स्वीकार नहीं की। { $why }
-membership-issuer-unrecorded = इस नोड ने दर्ज नहीं किया कि यह डायरेक्टरी किस समूह की ओर से बोलती है।
-membership-issuer-pinned = जब आपने इस डायरेक्टरी को जोड़ा, तब इसने जिस समूह की होने की बात कही: { $issuer }
 membership-never-checked = कभी जाँची नहीं गई
 membership-checked = जाँची गई: { $age }
 
@@ -1362,3 +1357,18 @@ statement-eep-at-start = शुरुआत में
 statement-eep-at-end = अंत में
 statement-eep-caught-up = अद्यतन
 statement-eep-conflict = टकराव
+
+membership-unknown-authority = सदस्यता: अज्ञात प्राधिकरण (इस सदस्यता की पुष्टि कोई भरोसेमंद प्राधिकरण नहीं करता)
+membership-no-credential = सदस्यता: कोई प्रमाण-पत्र नहीं दिखाया गया
+membership-row-issuer = प्राधिकरण: { $issuer }
+directory-trust-heading = भरोसेमंद प्राधिकरण
+directory-trust-empty = आपने अभी तक किसी प्राधिकरण पर भरोसा नहीं किया है।
+directory-trust-issuer = जारीकर्ता: { $issuer }
+directory-trust-address = पता: { $address }
+directory-trust-remove = हटाएँ
+directory-trust-remove-failed = हटाया नहीं जा सका: { $detail }
+directory-trust-offer = यह एक्सचेंज कहता है कि इसका प्राधिकरण { $name } है (एक्सचेंज द्वारा स्वयं बताया गया)। भरोसा करें?
+directory-trust-offer-did = प्राधिकरण DID: { $issuer }
+directory-trust-confirm = इस प्राधिकरण पर भरोसा करें
+directory-trust-added = { $name } पर भरोसा किया गया।
+directory-trust-add-failed = भरोसा नहीं किया जा सका: { $detail }

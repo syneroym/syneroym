@@ -9,9 +9,10 @@ import { errText, field, refiller, select, text } from "../dom";
 import { codeWord, messageId, t } from "../i18n/i18n";
 import {
   checkedWords,
-  issuerChanged,
+  labelWords,
   membershipWords,
-  type CheckStandingReply,
+  type CheckStatusReply,
+  type MembershipLabel,
 } from "../directory/membership";
 import { formatAge } from "../i18n/format";
 import { langAttr, languageName } from "../i18n/text_lang";
@@ -23,6 +24,11 @@ import { MAX_THUMB_BYTES, readImage, shopPart } from "../images/read";
 import { categoryPicker } from "../taxonomy/category_picker";
 import { categoryLabel, unitLabel } from "../taxonomy/taxonomy";
 import { askOwner } from "./ask";
+import {
+  offerAuthority,
+  refreshTrusted,
+  renderTrustedAuthorities,
+} from "./trusted_authorities";
 import { renderAsListedTap } from "./as_listed_tap";
 import { openTab } from "../navigation";
 import { formatMinor } from "../money";
@@ -52,44 +58,51 @@ interface SourceRow {
 /// names the directory the way the person knows it.
 const sourceLabels = new Map<string, string>();
 
-/// One line per source: what that directory's own signed evidence shows
-/// about the listing owner, judged on this node, and a button that asks again.
-/// The line is judged against this listing (scope, listing-scoped
-/// suspensions). The re-check is not: `directory.check-standing` judges the
-/// listing owner's membership alone, so its answer goes on a separate line and
-/// never replaces the listing's own verdict.
+function issuerDidOf(label: MembershipLabel | null | undefined): string | undefined {
+  if (!label) return undefined;
+  return label.kind === "verdict" && label.state === "valid" ? label.issuer : undefined;
+}
+
+/// One line per source: this node's membership label for the listing owner
+/// from that exchange's pairs, and a button that asks the trusted authority
+/// again. The re-check judges the listing owner's membership alone, so its
+/// answer goes on a separate line and never replaces the listing's own label.
 export function membershipLine(source: MergedHit["sources"][number], hit: MergedHit): HTMLElement {
-  const label = sourceLabels.get(source.directory) || source.directory;
+  const label = sourceLabels.get(source.source) || source.source;
   const line = document.createElement("div");
   line.className = "evidence-membership-row";
-  const words = text("div", membershipWords(source.membership, label), "evidence-membership");
+  const words = text("div", labelWords(source.membership, label), "evidence-membership");
   const fresh = text("div", "", "evidence-membership-fresh");
   const status = text("div", "", "membership-check-status");
-  const again = text("button", t("directory-check-again"), "button check-membership") as HTMLButtonElement;
-  again.onclick = async () => {
-    again.disabled = true;
-    status.textContent = "";
-    try {
-      const res = await call<CheckStandingReply>("directory.check-standing", {
-        source: source.directory,
-        member_did: hit.issuer,
-      });
-      fresh.textContent = issuerChanged(res)
-        ? ""
-        : t("directory-membership-alone", { words: membershipWords(res.verdict, label) });
-      status.textContent = checkOutcomeWords(res);
-    } catch (err) {
-      status.textContent = t("directory-check-failed", { detail: errText(err) });
-    }
-    again.disabled = false;
-  };
-  line.append(words, again, fresh, status);
+  const issuerDid = issuerDidOf(source.membership);
+  if (issuerDid) {
+    const again = text("button", t("directory-check-again"), "button check-membership") as HTMLButtonElement;
+    again.onclick = async () => {
+      again.disabled = true;
+      status.textContent = "";
+      try {
+        const res = await call<CheckStatusReply>("directory.check-status", {
+          issuer_did: issuerDid,
+          member_did: hit.issuer,
+        });
+        fresh.textContent = t("directory-membership-alone", {
+          words: membershipWords(res.verdict, label),
+        });
+        status.textContent = checkOutcomeWords(res);
+      } catch (err) {
+        status.textContent = t("directory-check-failed", { detail: errText(err) });
+      }
+      again.disabled = false;
+    };
+    line.append(words, again, fresh, status);
+  } else {
+    line.append(words);
+  }
   return line;
 }
 
-function checkOutcomeWords(res: CheckStandingReply): string {
+function checkOutcomeWords(res: CheckStatusReply): string {
   if (res.refreshed) return t("directory-checked-now");
-  if (issuerChanged(res)) return t("membership-issuer-changed-check");
   return t("directory-unreachable", { checked: checkedWords(res.as_of_secs ?? 0) });
 }
 
@@ -118,7 +131,21 @@ export async function renderDirectory(container: HTMLElement) {
   const sourcesHost = document.createElement("div");
   sourcesHost.className = "directory-sources";
   box.appendChild(sourcesHost);
-  box.appendChild(buildAddSource(() => reloadSources()));
+  const trustHost = document.createElement("div");
+  trustHost.className = "trusted-authorities";
+  box.appendChild(trustHost);
+  renderTrustedAuthorities(trustHost);
+  const reloadTrust = async () => {
+    await refreshTrusted(trustHost);
+  };
+  const offerHost = document.createElement("div");
+  offerHost.className = "trusted-authority-offer";
+  const addHost = buildAddSource(
+    () => reloadSources(),
+    (address, info) => offerAuthority(offerHost, address, info, () => reloadTrust()),
+  );
+  box.appendChild(addHost);
+  box.appendChild(offerHost);
 
   let sources: SourceRow[] = [];
   let refreshMode: () => void = () => {};
@@ -186,7 +213,10 @@ export async function renderDirectory(container: HTMLElement) {
   container.appendChild(box);
 }
 
-function buildAddSource(onAdded: () => Promise<void>): HTMLElement {
+function buildAddSource(
+  onAdded: () => Promise<void>,
+  onOffer: (address: string, info: { name: string; issuer_did: string }) => void,
+): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "add-source";
   wrap.appendChild(text("h3", t("directory-add-heading")));
@@ -223,6 +253,17 @@ function buildAddSource(onAdded: () => Promise<void>): HTMLElement {
       didInput.value = "";
       labelInput.value = "";
       await onAdded();
+      try {
+        const info = await call<{ name: string; issuer_did?: string | null } | null>(
+          "directory.probe-info",
+          { did },
+        );
+        if (info?.issuer_did) {
+          onOffer(did, { name: info.name, issuer_did: info.issuer_did });
+        }
+      } catch {
+        /* the authority can be added from the trusted list instead */
+      }
     } catch (err) {
       status.textContent = t("directory-add-failed", { detail: errText(err) });
     }
@@ -267,7 +308,7 @@ function buildSearch(
   textInput.placeholder = t("directory-search-text-placeholder");
   const catPicker = categoryPicker({
     className: "search-categories",
-    max: 32,
+    max: 1,
   });
   const help = text("p", t("directory-search-help"), "search-help");
   const goBtn = text("button", t("directory-search-button"), "button run-search") as HTMLButtonElement;
@@ -300,11 +341,11 @@ function buildSearch(
       },
       extra: (shown, card, answer) => {
         if (!shown.check.membership) return;
-        const sourceEntry = {
-          directory: source,
+        const sourceEntry: MergedHit["sources"][number] = {
+          source,
           record_id: shown.result.record_id,
           received_at_secs: answer.answered_at_secs,
-          membership: shown.check.membership as MergedHit["sources"][number]["membership"],
+          membership: shown.check.membership ?? null,
         };
         const hit = { issuer: shown.check.issuer ?? "" } as MergedHit;
         card.appendChild(membershipLine(sourceEntry, hit));
@@ -352,7 +393,7 @@ function buildSearch(
     const query: Record<string, unknown> = {};
     if (textInput.value.trim()) query.text = textInput.value.trim();
     const cats = catPicker.codes();
-    if (cats.length) query.categories = cats;
+    if (cats.length) query.category = cats[0];
 
     try {
       const res = await findListings(query);
@@ -591,7 +632,7 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
   for (const source of hit.sources) evidence.appendChild(membershipLine(source, hit));
   card.appendChild(evidence);
 
-  const from = hit.sources.map((s) => s.directory).join(", ");
+  const from = hit.sources.map((s) => s.source).join(", ");
   card.appendChild(text("div", t("directory-seen-at", { from }), "hit-sources"));
   if (hit.versions_differ) {
     card.appendChild(

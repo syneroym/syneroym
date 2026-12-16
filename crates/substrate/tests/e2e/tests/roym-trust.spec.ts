@@ -111,6 +111,10 @@ test.describe('Roym Hub: cross-installation trust', () => {
     await page.locator('.add-source-did').fill(DIRECTORY_DID!);
     await page.getByRole('button', { name: 'Add directory' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
+    const tick = page.locator('.trust-offer-tick');
+    await expect(tick).toBeVisible({ timeout: 15_000 });
+    await tick.check();
+    await expect(page.locator('.trust-offer-status')).toContainText('Trusted', { timeout: 15_000 });
     await pickCategory(page.locator('.search-categories'), 'bicycle-repair');
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     await expect(page.locator('.search-progress')).toContainText('searched', { timeout: 30_000 });

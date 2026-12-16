@@ -400,13 +400,8 @@ async fn the_directory_answers_with_the_thumbnail_while_the_owner_is_stopped() {
     // Stop the owner node completely so only the directory holds the thumbnail.
     shop.stop(None).await;
 
-    let dir_issuer = derive_did_key(&dir_node.owner.public_key());
-    buyer
-        .rpc_ok(
-            "directory.add-source",
-            json!({ "did": dir_node.dids["directory"], "issuer_did": dir_issuer }),
-        )
-        .await;
+    buyer.rpc_ok("directory.add-source", json!({ "did": dir_node.dids["directory"] })).await;
+    buyer.rpc_ok("trust.add", json!({ "address": dir_node.dids["directory"] })).await;
     let reply = buyer
         .rpc_ok(
             "directory.browse-source",
@@ -425,6 +420,7 @@ async fn the_directory_answers_with_the_thumbnail_while_the_owner_is_stopped() {
     assert_eq!(image::sha256_hex(&decoded), expected_thumb_hash);
     assert_eq!(reply["checks"][0]["verified"], true, "{reply}");
     assert_eq!(reply["checks"][0]["thumb_ok"], true, "{reply}");
+    assert_eq!(reply["checks"][0]["membership"]["kind"], "verdict", "{reply}");
     assert_eq!(reply["checks"][0]["membership"]["state"], "valid", "{reply}");
 }
 
@@ -480,13 +476,8 @@ async fn a_full_browse_source_page_from_many_issuers_fits_the_time_and_the_hub_r
         node_a.rpc_ok("directory.publish", json!({ "envelope": env.to_json().unwrap() })).await;
     }
 
-    let dir_issuer = derive_did_key(&node_a.owner.public_key());
-    node_b
-        .rpc_ok(
-            "directory.add-source",
-            json!({ "did": node_a.dids["directory"], "issuer_did": dir_issuer }),
-        )
-        .await;
+    node_b.rpc_ok("directory.add-source", json!({ "did": node_a.dids["directory"] })).await;
+    node_b.rpc_ok("trust.add", json!({ "address": node_a.dids["directory"] })).await;
 
     let started = Instant::now();
     let (resp, _sent, answered) = node_b
@@ -505,11 +496,12 @@ async fn a_full_browse_source_page_from_many_issuers_fits_the_time_and_the_hub_r
          bytes"
     );
     assert_eq!(reply["answer"]["results"].as_array().unwrap().len(), 50, "{resp}");
-    assert_eq!(reply["answer"]["issuers"].as_object().unwrap().len(), 50, "{resp}");
+    assert_eq!(reply["answer"]["memberships"].as_array().unwrap().len(), 50, "{resp}");
     let checks = reply["checks"].as_array().unwrap();
     assert_eq!(checks.len(), 50, "{resp}");
     for check in checks {
         assert_eq!(check["verified"], true, "{check}");
+        assert_eq!(check["membership"]["kind"], "verdict", "{check}");
         assert_eq!(check["membership"]["state"], "valid", "{check}");
     }
     assert!(answered < HUB_ROUTE_LIMIT, "{answered}");

@@ -1,9 +1,7 @@
 import {
   checkedWords,
-  issuerChanged,
   membershipWords,
-  pinnedIssuerWords,
-  type CheckStandingReply,
+  type CheckStatusReply,
   type MembershipVerdict,
 } from "../directory/membership";
 import { errText, text } from "../dom";
@@ -16,7 +14,7 @@ import { call } from "../rpc";
 interface HeldMembership {
   source: string;
   member_did: string;
-  issuer_did: string | null;
+  issuer_did: string;
   as_of_secs: number;
   last_error?: string | null;
   verdict: MembershipVerdict;
@@ -74,7 +72,9 @@ function buildRow(row: HeldMembership, label: string): HTMLElement {
   const words = text("div", membershipWords(row.verdict, label), "membership-words");
   const checked = text("div", checkedWords(row.as_of_secs), "membership-checked");
   line.append(words, checked);
-  line.appendChild(text("div", pinnedIssuerWords(row.issuer_did), "membership-issuer"));
+  line.appendChild(
+    text("div", t("membership-row-issuer", { issuer: row.issuer_did }), "membership-issuer"),
+  );
   if (row.last_error) {
     line.appendChild(
       text("div", t("membership-last-error", { error: row.last_error }), "membership-last-error"),
@@ -87,24 +87,18 @@ function buildRow(row: HeldMembership, label: string): HTMLElement {
     again.disabled = true;
     status.textContent = "";
     try {
-      const res = await call<CheckStandingReply>("directory.check-standing", {
-        source: row.source,
+      const res = await call<CheckStatusReply>("directory.check-status", {
+        issuer_did: row.issuer_did,
         member_did: row.member_did,
       });
-      if (issuerChanged(res)) {
-        // The reply was not used, so the row keeps showing the held copy
-        // (the one a reload shows) and only the status line says why.
-        status.textContent = t("membership-issuer-changed-check");
-      } else {
-        line.dataset.state = res.verdict.state;
-        words.textContent = membershipWords(res.verdict, label);
-        checked.textContent = res.refreshed
-          ? t("membership-checked", { age: t("age-moments") })
-          : checkedWords(res.as_of_secs ?? 0);
-        status.textContent = res.refreshed
-          ? t("membership-checked-now")
-          : t("membership-unreachable");
-      }
+      line.dataset.state = res.verdict.state;
+      words.textContent = membershipWords(res.verdict, label);
+      checked.textContent = res.refreshed
+        ? t("membership-checked", { age: t("age-moments") })
+        : checkedWords(res.as_of_secs ?? 0);
+      status.textContent = res.refreshed
+        ? t("membership-checked-now")
+        : t("membership-unreachable");
     } catch (err) {
       status.textContent = t("membership-check-failed", { detail: errText(err) });
     }

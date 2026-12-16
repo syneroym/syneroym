@@ -7,6 +7,7 @@
 
 import { base64urlToBytes, dataUrl } from "../images/codec";
 import { call } from "../rpc";
+import type { MembershipLabel } from "../directory/membership";
 
 export interface BrowseQuery {
   kind?: "offer" | "want";
@@ -54,7 +55,7 @@ export interface ResultCheck {
   matches_query: boolean;
   variant_ids?: string[];
   thumb_ok: boolean;
-  membership?: unknown;
+  membership?: MembershipLabel | null;
 }
 
 export interface Facets {
@@ -65,7 +66,7 @@ export interface Facets {
 export interface BrowseAnswer {
   results: BrowseResult[];
   facets: Facets;
-  issuers?: Record<string, unknown>;
+  memberships?: Array<{ member_did: string; issuer_did: string; evidence: unknown }>;
   next_cursor?: string | null;
   truncated: { results: boolean; facets: boolean };
   skipped_currency: { count: number; at_least: boolean };

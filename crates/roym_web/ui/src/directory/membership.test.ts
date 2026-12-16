@@ -5,8 +5,8 @@ import { leftoverLatin } from "../testing/latin-words";
 import { RpcError } from "../rpc";
 import {
   checkedWords,
+  labelWords,
   membershipWords,
-  pinnedIssuerWords,
   publishRefusalWords,
   refusalWords,
   type MembershipVerdict,
@@ -53,7 +53,7 @@ const VERDICTS: Record<string, MembershipVerdict> = {
     since_secs: NOW - DAY,
   },
   refused: { state: "refused", reason: "issuer mismatch" },
-  unknown: { state: "unknown", reason: "issuer-changed" },
+  unknown: { state: "unknown", reason: "something else" },
 };
 
 describe("membershipWords", () => {
@@ -63,7 +63,6 @@ describe("membershipWords", () => {
       expect(membershipWords(v, "Cycling Guild", NOW).toLowerCase()).not.toContain("verified");
     }
     expect(refusalWords(null).toLowerCase()).not.toContain("verified");
-    expect(pinnedIssuerWords("did:key:zIssuer").toLowerCase()).not.toContain("verified");
   });
 
   it("says where a valid membership was checked and how old the group's withdrawals are", () => {
@@ -83,18 +82,17 @@ describe("membershipWords", () => {
     );
   });
 
-  it("spells out an unknown reason and a refused evidence check", () => {
-    expect(membershipWords(VERDICTS.unknown, "src", NOW)).toContain(
-      "not the one you first saw when you added it",
-    );
-    expect(membershipWords({ state: "unknown", reason: "issuer-not-pinned" }, "src", NOW)).toContain(
-      "not yet recorded",
-    );
-    expect(membershipWords({ state: "unknown", reason: "something else" }, "src", NOW)).toContain(
-      "something else",
-    );
+  it("spells out a refused evidence check and unknown-authority and no-credential labels", () => {
+    expect(membershipWords(VERDICTS.unknown, "src", NOW)).toContain("something else");
     expect(membershipWords(VERDICTS.refused, "src", NOW)).toBe(
       "Membership evidence did NOT check out -- treat as unknown",
+    );
+    expect(labelWords({ kind: "unknown-authority", issuer_did: "did:key:zIssuer" }, "src", NOW)).toBe(
+      "Membership: unknown authority (no trusted authority vouches for this membership)",
+    );
+    expect(labelWords({ kind: "no-credential" }, "src", NOW)).toBe("Membership: no credential shown");
+    expect(labelWords({ kind: "verdict", ...VERDICTS.valid }, "src", NOW)).toContain(
+      "Member of Cycling Guild",
     );
   });
 
@@ -132,13 +130,6 @@ describe("refusalWords and issuer words", () => {
 
   it("gives any other refusal the same words a searcher would read", () => {
     expect(refusalWords(VERDICTS.revoked)).toContain("Membership revoked");
-  });
-
-  it("words the pinned issuer as what the directory said, not as a fact", () => {
-    expect(pinnedIssuerWords("did:key:zIssuer")).toBe(
-      "The group this directory said it is when you added it: did:key:zIssuer",
-    );
-    expect(pinnedIssuerWords(null)).toContain("has not recorded");
   });
 
   it("says how old a check is, and that none was made when there is no date", () => {
@@ -185,7 +176,7 @@ describe("membershipWords in Hindi", () => {
       const text = membershipWords(v, "Zq-guild", NOW);
       expect(text, JSON.stringify(v)).toMatch(/[ऀ-ॿ]/);
       // The group name, the rule, the reason and the category codes come from the verdict.
-      const data = text.replace(/Cycling Guild|r1|r2|late twice|left the guild|issuer mismatch|plumbing|area|\bcycling\b/g, "");
+      const data = text.replace(/Cycling Guild|r1|r2|late twice|left the guild|issuer mismatch|plumbing|area|\bcycling\b|something else/g, "");
       expect(leftoverLatin(data), JSON.stringify(v)).toEqual([]);
     }
   });

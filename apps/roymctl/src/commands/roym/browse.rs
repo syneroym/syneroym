@@ -404,7 +404,7 @@ pub(crate) fn print_browse_reply<W: Write>(
                     writeln!(out, "  variants: {}", check.variant_ids.join(", "))?;
                 }
                 if let Some(membership) = &check.membership {
-                    writeln!(out, "  membership: {}", find::membership_verdict_words(membership))?;
+                    writeln!(out, "  membership: {}", find::membership_label_words(membership))?;
                 }
             }
             if check.verified {

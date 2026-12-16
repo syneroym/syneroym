@@ -53,7 +53,7 @@ describe("the Memberships screen", () => {
     expect(row.querySelector(".membership-words")?.textContent).toContain("Member of Cycling Guild");
     expect(row.querySelector(".membership-checked")?.textContent).toBe("checked 2 hours ago");
     expect(row.querySelector(".membership-issuer")?.textContent).toBe(
-      "The group this directory said it is when you added it: did:key:zIssuer",
+      "Authority: did:key:zIssuer",
     );
     expect(row.textContent?.toLowerCase()).not.toContain("verified");
   });
@@ -62,7 +62,7 @@ describe("the Memberships screen", () => {
     const calls = stubRpc({
       "directory.memberships": () => ({ memberships: [HELD] }),
       "directory.sources": () => ({ sources: [] }),
-      "directory.check-standing": () => ({
+      "directory.check-status": () => ({
         verdict: {
           state: "suspended",
           decision_record_id: "rec_d",
@@ -80,8 +80,8 @@ describe("the Memberships screen", () => {
     (row.querySelector(".check-again") as HTMLButtonElement).click();
     await vi.waitFor(() => expect(row.dataset.state).toBe("suspended"));
 
-    expect(calls.find((c) => c.method === "directory.check-standing")?.params).toEqual({
-      source: HELD.source,
+    expect(calls.find((c) => c.method === "directory.check-status")?.params).toEqual({
+      issuer_did: HELD.issuer_did,
       member_did: HELD.member_did,
     });
     expect(row.querySelector(".membership-words")?.textContent).toContain("Membership suspended");
@@ -93,7 +93,7 @@ describe("the Memberships screen", () => {
     stubRpc({
       "directory.memberships": () => ({ memberships: [HELD] }),
       "directory.sources": () => ({ sources: [] }),
-      "directory.check-standing": () => ({ verdict: VALID, as_of_secs: HELD.as_of_secs, refreshed: false }),
+      "directory.check-status": () => ({ verdict: VALID, as_of_secs: HELD.as_of_secs, refreshed: false }),
     });
     const host = await render();
     const row = host.querySelector(".membership-row") as HTMLElement;
@@ -101,31 +101,6 @@ describe("the Memberships screen", () => {
     await vi.waitFor(() =>
       expect(row.querySelector(".membership-check-status")?.textContent).toContain("copy you already held"),
     );
-    expect(row.querySelector(".membership-checked")?.textContent).toBe("checked 2 hours ago");
-  });
-
-  it("keeps the held copy on screen when the issuer changed, and says why", async () => {
-    stubRpc({
-      "directory.memberships": () => ({ memberships: [HELD] }),
-      "directory.sources": () => ({ sources: [] }),
-      "directory.check-standing": () => ({
-        verdict: { state: "unknown", reason: "issuer-changed" },
-        refreshed: false,
-      }),
-    });
-    const host = await render();
-    const row = host.querySelector(".membership-row") as HTMLElement;
-    (row.querySelector(".check-again") as HTMLButtonElement).click();
-    await vi.waitFor(() =>
-      expect(row.querySelector(".membership-check-status")?.textContent).toContain("different group"),
-    );
-
-    const status = row.querySelector(".membership-check-status")?.textContent ?? "";
-    expect(status).not.toContain("copy you already held");
-    expect(status).not.toContain("Could not reach");
-    // What a reload would show: the row is unchanged.
-    expect(row.dataset.state).toBe("valid");
-    expect(row.querySelector(".membership-words")?.textContent).toContain("Member of Cycling Guild");
     expect(row.querySelector(".membership-checked")?.textContent).toBe("checked 2 hours ago");
   });
 
