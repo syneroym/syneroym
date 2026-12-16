@@ -52,7 +52,7 @@ export type MembershipVerdict =
 /// A result's membership label from the client: a trusted authority's
 /// verdict, an authority the person does not trust, or no credential.
 export type MembershipLabel =
-  | ({ kind: "verdict" } & MembershipVerdict)
+  | ({ kind: "verdict"; issuer_did: string } & MembershipVerdict)
   | { kind: "unknown-authority"; issuer_did: string }
   | { kind: "no-credential" };
 

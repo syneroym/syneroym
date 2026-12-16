@@ -580,7 +580,7 @@ describe("the directory screens, in Hindi", () => {
             lang: "hi",
             translations: [{ lang: "en", title: "Zq-en-title", summary: "Zq-en-summary" }],
             sources: [
-              { source: "did:key:zZqDirB", record_id: "Zq-r", received_at_secs: NOW, membership: { kind: "verdict", ...VALID_VERDICT } },
+              { source: "did:key:zZqDirB", record_id: "Zq-r", received_at_secs: NOW, membership: { kind: "verdict", issuer_did: "did:key:zZqIssuer", ...VALID_VERDICT } },
             ],
             versions_differ: true,
           },

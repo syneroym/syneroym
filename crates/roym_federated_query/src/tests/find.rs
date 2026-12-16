@@ -2,7 +2,7 @@ use serde_json::json;
 use syneroym_app_host::types::proxy::{CallTarget, CalleeError, ProxyError};
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
-    browse::{BROWSE_CALL_CAP_BYTES, BrowseQuery, BrowseSort, PageRequest},
+    browse::{BROWSE_CALL_CAP_BYTES, BrowseQuery, BrowseSort, PageRequest, PriceFilter},
     directory::{FIND_SOURCE_TIMEOUT_MS, SourceError},
     services,
 };
@@ -334,11 +334,7 @@ async fn find_refuses_a_cursor_with_cursor_not_supported_and_clamps_page_size_an
 
     let query = BrowseQuery {
         sort: BrowseSort::PriceDesc,
-        price: Some(syneroym_roym_core::browse::PriceFilter {
-            currency: "EUR".to_string(),
-            min_minor: None,
-            max_minor: None,
-        }),
+        price: Some(PriceFilter { currency: "EUR".to_string(), min_minor: None, max_minor: None }),
         page: PageRequest { size: Some(99), cursor: None },
         ..Default::default()
     };

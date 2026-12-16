@@ -5,19 +5,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 use syneroym_roym_core::{
     as_listed::as_listed_ready,
+    browse::{BrowseOutput, BrowseResult},
     directory::{MAX_REFUSED_RESULTS, MAX_SEARCH_RESULTS},
     intent::{self, IntentKind, IntentStatus, IntentVerdict},
-    membership::{IntentRef, MembershipEvidence, MembershipLabel, MembershipPair},
+    membership::{IntentRef, MembershipEvidence},
 };
 
 use crate::{
     Gathered, LocalPart, Page, SourceReport,
     gather::SourceOutcome,
     merge::{
-        CandidateGroup, HitPrice, HitSource, MergedHit, RefusedHit, build_order,
-        page_pairs_by_source,
+        CandidateGroup, HitPrice, HitSource, MergedHit, RefusedHit, SourceCandidate, build_order,
     },
-    trust::{Labeler, TrustedIssuer},
+    trust::{JudgedPair, Labeler, TrustedIssuer},
 };
 
 /// One find checks at most this many result envelopes: a full page plus
@@ -41,76 +41,126 @@ pub(crate) fn verify_outcomes(
 ) -> Gathered {
     let Collected { mut reports, report_index, mut pages } = collect_reports_and_pages(outcomes);
     pages.sort_by(|a, b| a.0.cmp(&b.0));
-    let pairs_by_source = page_pairs_by_source(local, &pages);
+    let mut labeler = Labeler::new(trusted);
+    if let Some(local) = local {
+        labeler.add_source(&local.source, &local.output.memberships);
+    }
+    for (source, output) in &pages {
+        labeler.add_source(source, &output.memberships);
+    }
     let groups = build_order(local, &pages);
-    let mut labeler = Labeler::new(&[], trusted);
-
-    let mut hits = Vec::new();
-    let mut refused = Vec::new();
-    let mut page_envelopes = Vec::new();
-    let mut evidence = Vec::new();
-    let mut envelope_checks = 0usize;
-    let mut refused_truncated = false;
-    let mut hits_truncated = false;
+    let mut state = PageState::default();
     let total_groups = groups.len();
 
     for (index, group) in groups.into_iter().enumerate() {
-        if envelope_checks >= MAX_ENVELOPE_CHECKS || hits.len() >= MAX_SEARCH_RESULTS as usize {
-            hits_truncated = index < total_groups;
+        if state.envelope_checks >= MAX_ENVELOPE_CHECKS
+            || state.hits.len() >= MAX_SEARCH_RESULTS as usize
+        {
+            state.hits_truncated = index < total_groups;
             break;
         }
-        let Some(winner) = group.occurrences.first() else { continue };
-        envelope_checks += 1;
-        let verdict = verify_candidate(&winner.result.envelope, now_secs);
-        if verdict.verified {
-            if let Some((hit, judged_pairs)) =
-                build_verified_hit(&group, &pairs_by_source, verdict, &mut labeler, now_secs)
-            {
-                page_envelopes.push((hit.record_id.clone(), winner.result.envelope.clone()));
-                for (source, judged) in judged_pairs {
-                    evidence.push(HeldEvidence {
-                        source,
-                        member_did: hit.issuer.clone(),
-                        issuer_did: judged.issuer_did,
-                        evidence: judged.evidence,
-                    });
+        let attempt = try_group(&group, now_secs, &mut state.envelope_checks);
+        if !attempt.failed.is_empty() {
+            let mut sources: Vec<String> =
+                attempt.failed.iter().map(|f| f.source.clone()).collect();
+            sources.sort();
+            sources.dedup();
+            let reason = attempt.failed[0].reason.clone();
+            if state.push_refused(&group.intent_id, reason, sources) {
+                for failed in &attempt.failed {
+                    if let Some(report_index) = report_index.get(&failed.source) {
+                        reports[*report_index].refused += 1;
+                    }
                 }
-                if let Some(index) = report_index.get(&winner.source) {
-                    reports[*index].verified += 1;
-                }
-                hits.push(hit);
-            }
-        } else {
-            let reason = verdict.reason.unwrap_or_else(|| "not verified".to_string());
-            if refused.len() < MAX_REFUSED_RESULTS as usize {
-                let mut sources: Vec<String> =
-                    group.occurrences.iter().map(|o| o.source.clone()).collect();
-                sources.sort();
-                sources.dedup();
-                refused.push(RefusedHit { intent_id: group.intent_id.clone(), reason, sources });
-                if let Some(index) = report_index.get(&winner.source) {
-                    reports[*index].refused += 1;
-                }
-            } else {
-                refused_truncated = true;
             }
         }
-        if hits.len() >= MAX_SEARCH_RESULTS as usize || envelope_checks >= MAX_ENVELOPE_CHECKS {
+        if let Some(winner) = attempt.winner
+            && let Some((hit, judged_pairs)) = build_verified_hit(
+                &group,
+                winner.occurrence,
+                &attempt.failed,
+                winner.verdict,
+                &mut labeler,
+                now_secs,
+            )
+        {
+            state
+                .page_envelopes
+                .push((hit.record_id.clone(), winner.occurrence.result.envelope.clone()));
+            for (source, judged) in judged_pairs {
+                state.add_evidence(&source, &hit.issuer, judged, &labeler);
+            }
+            if let Some(report_index) = report_index.get(&winner.occurrence.source) {
+                reports[*report_index].verified += 1;
+            }
+            state.hits.push(hit);
+        }
+        if state.hits.len() >= MAX_SEARCH_RESULTS as usize
+            || state.envelope_checks >= MAX_ENVELOPE_CHECKS
+        {
             if index + 1 < total_groups {
-                hits_truncated = true;
+                state.hits_truncated = true;
             }
             break;
         }
     }
 
     Gathered {
-        page: Page { outcomes: reports, hits, hits_truncated, refused, refused_truncated },
-        page_envelopes,
-        evidence,
+        page: Page {
+            outcomes: reports,
+            hits: state.hits,
+            hits_truncated: state.hits_truncated,
+            refused: state.refused,
+            refused_truncated: state.refused_truncated,
+        },
+        page_envelopes: state.page_envelopes,
+        evidence: state.evidence,
     }
 }
 
-type SourcePages = Vec<(String, syneroym_roym_core::browse::BrowseOutput)>;
+#[derive(Default)]
+struct PageState {
+    hits: Vec<MergedHit>,
+    hits_truncated: bool,
+    refused: Vec<RefusedHit>,
+    refused_truncated: bool,
+    page_envelopes: Vec<(String, String)>,
+    evidence: Vec<HeldEvidence>,
+    seen_evidence: BTreeSet<(String, usize)>,
+    envelope_checks: usize,
+}
+
+impl PageState {
+    fn push_refused(&mut self, intent_id: &str, reason: String, sources: Vec<String>) -> bool {
+        if self.refused.len() >= MAX_REFUSED_RESULTS as usize {
+            self.refused_truncated = true;
+            return false;
+        }
+        self.refused.push(RefusedHit { intent_id: intent_id.to_string(), reason, sources });
+        true
+    }
+
+    fn add_evidence(
+        &mut self,
+        source: &str,
+        member_did: &str,
+        judged: JudgedPair,
+        labeler: &Labeler<'_>,
+    ) {
+        if !self.seen_evidence.insert((source.to_string(), judged.pair_index())) {
+            return;
+        }
+        let Some(pair) = labeler.judged_pair(source, judged) else { return };
+        self.evidence.push(HeldEvidence {
+            source: source.to_string(),
+            member_did: member_did.to_string(),
+            issuer_did: pair.issuer_did.to_string(),
+            evidence: pair.evidence.clone(),
+        });
+    }
+}
+
+type SourcePages = Vec<(String, BrowseOutput)>;
 
 struct Collected {
     reports: Vec<SourceReport>,
@@ -150,6 +200,56 @@ fn collect_reports_and_pages(outcomes: Vec<SourceOutcome>) -> Collected {
     Collected { reports, report_index, pages }
 }
 
+struct FailedCopy {
+    source: String,
+    reason: String,
+}
+
+struct GroupWinner<'a> {
+    occurrence: &'a SourceCandidate,
+    verdict: IntentVerdict,
+}
+
+struct GroupAttempt<'a> {
+    winner: Option<GroupWinner<'a>>,
+    failed: Vec<FailedCopy>,
+}
+
+fn try_group<'a>(
+    group: &'a CandidateGroup,
+    now_secs: u64,
+    envelope_checks: &mut usize,
+) -> GroupAttempt<'a> {
+    let mut failed = Vec::new();
+    for occurrence in &group.occurrences {
+        if *envelope_checks >= MAX_ENVELOPE_CHECKS {
+            break;
+        }
+        *envelope_checks += 1;
+        let verdict = verify_candidate(&occurrence.result.envelope, now_secs);
+        match check_claims(verdict, &occurrence.result) {
+            Ok(verdict) => {
+                return GroupAttempt { winner: Some(GroupWinner { occurrence, verdict }), failed };
+            }
+            Err(reason) => failed.push(FailedCopy { source: occurrence.source.clone(), reason }),
+        }
+    }
+    GroupAttempt { winner: None, failed }
+}
+
+fn check_claims(verdict: IntentVerdict, result: &BrowseResult) -> Result<IntentVerdict, String> {
+    if !verdict.verified {
+        return Err(verdict.reason.unwrap_or_else(|| "not verified".to_string()));
+    }
+    let claims_match = verdict.intent_id.as_deref() == Some(result.intent_id.as_str())
+        && verdict.record_id.as_deref() == Some(result.record_id.as_str())
+        && verdict.issued_at_secs == Some(result.issued_at_secs);
+    if !claims_match {
+        return Err("envelope-claims-mismatch".to_string());
+    }
+    Ok(verdict)
+}
+
 fn verify_candidate(envelope: &str, now_secs: u64) -> IntentVerdict {
     let mut verdict = intent::verify_envelope(envelope, now_secs);
     // A hit is an offering by contract. A hostile or broken directory can
@@ -164,13 +264,13 @@ fn verify_candidate(envelope: &str, now_secs: u64) -> IntentVerdict {
 
 fn build_verified_hit(
     group: &CandidateGroup,
-    pairs_by_source: &BTreeMap<String, Vec<MembershipPair>>,
+    winner: &SourceCandidate,
+    failed: &[FailedCopy],
     verdict: IntentVerdict,
     labeler: &mut Labeler<'_>,
     now_secs: u64,
-) -> Option<(MergedHit, Vec<(String, crate::trust::JudgedPair)>)> {
-    let winner = &group.occurrences[0];
-    let payload = verdict.payload.clone()?;
+) -> Option<(MergedHit, Vec<(String, JudgedPair)>)> {
+    let payload = verdict.payload.as_ref()?;
     let issuer = verdict.issuer.clone().unwrap_or_default();
     let record_id = verdict.record_id.clone().unwrap_or_else(|| winner.result.record_id.clone());
     let areas = payload.location.as_ref().map(|l| l.service_area.clone()).unwrap_or_default();
@@ -179,24 +279,28 @@ fn build_verified_hit(
         categories: Some(&payload.categories),
         areas: Some(&areas),
     };
+    let failed_sources: BTreeSet<&str> = failed.iter().map(|f| f.source.as_str()).collect();
+    let occurrences: Vec<&SourceCandidate> = group
+        .occurrences
+        .iter()
+        .filter(|occ| !failed_sources.contains(occ.source.as_str()))
+        .collect();
     let mut judged_pairs = Vec::new();
-    let mut sources: Vec<HitSource> = Vec::with_capacity(group.occurrences.len());
-    for occ in &group.occurrences {
-        let page_pairs = pairs_by_source.get(&occ.source).map(Vec::as_slice).unwrap_or(&[]);
-        let outcome = labeler.label_in_page(page_pairs, &issuer, intent_ref, now_secs);
-        let label: MembershipLabel = outcome.label;
+    let mut sources: Vec<HitSource> = Vec::with_capacity(occurrences.len());
+    for occurrence in &occurrences {
+        let outcome = labeler.label(&occurrence.source, &issuer, intent_ref, now_secs);
         if let Some(judged) = outcome.judged {
-            judged_pairs.push((occ.source.clone(), judged));
+            judged_pairs.push((occurrence.source.clone(), judged));
         }
         sources.push(HitSource {
-            source: occ.source.clone(),
-            record_id: occ.result.record_id.clone(),
-            received_at_secs: occ.received_at_secs,
-            membership: Some(label),
+            source: occurrence.source.clone(),
+            record_id: occurrence.result.record_id.clone(),
+            received_at_secs: occurrence.received_at_secs,
+            membership: Some(outcome.label),
         });
     }
     let distinct_record_ids: BTreeSet<&str> =
-        group.occurrences.iter().map(|o| o.result.record_id.as_str()).collect();
+        occurrences.iter().map(|o| o.result.record_id.as_str()).collect();
     let issued_at_secs = verdict.issued_at_secs.unwrap_or(winner.result.issued_at_secs);
     let hit = MergedHit {
         intent_id: verdict.intent_id.unwrap_or_else(|| winner.result.intent_id.clone()),
@@ -214,7 +318,7 @@ fn build_verified_hit(
         versions_differ: distinct_record_ids.len() > 1,
         lang: payload.lang.to_string(),
         translations: payload.translations.clone(),
-        can_agree_as_listed: as_listed_ready(&payload).is_ok(),
+        can_agree_as_listed: as_listed_ready(payload).is_ok(),
         shop_address: payload.shop_address.clone(),
         thumb_hash: payload.images.first().map(|image| image.thumb_hash.clone()),
         price: payload.price.as_ref().map(|price| HitPrice {

@@ -91,9 +91,9 @@ describe("membershipWords", () => {
       "Membership: unknown authority (no trusted authority vouches for this membership)",
     );
     expect(labelWords({ kind: "no-credential" }, "src", NOW)).toBe("Membership: no credential shown");
-    expect(labelWords({ kind: "verdict", ...VERDICTS.valid }, "src", NOW)).toContain(
-      "Member of Cycling Guild",
-    );
+    expect(
+      labelWords({ kind: "verdict", issuer_did: "did:key:zIssuer", ...VERDICTS.valid }, "src", NOW),
+    ).toContain("Member of Cycling Guild");
   });
 
   it("gives the date an expired membership ended and the categories one did not cover", () => {

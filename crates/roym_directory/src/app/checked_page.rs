@@ -22,10 +22,10 @@ pub(crate) fn checked_page<F>(
     taxonomy: &Taxonomy,
     code: &'static str,
     cap_message: &'static str,
-    per_result: F,
+    mut per_result: F,
 ) -> Reply<BrowseSourceOutput>
 where
-    F: Fn(&BrowseQuery, &Taxonomy, &BrowseOutput, &BrowseResult) -> ResultCheck,
+    F: FnMut(&BrowseQuery, &Taxonomy, &BrowseOutput, &BrowseResult) -> ResultCheck,
 {
     remote_call::check_answer_cap(raw, BROWSE_CALL_CAP_BYTES, code, cap_message)?;
     let answer = remote_reply::<BrowseOutput>(raw)?;

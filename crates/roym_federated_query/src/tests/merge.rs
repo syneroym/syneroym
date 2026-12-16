@@ -43,11 +43,26 @@ fn round_robin_across_eight_sources_with_the_local_part_first() {
     assert_eq!(ids[0], "int_local");
     assert_eq!(ids.len(), 17);
     // After the local part, remote sources take turns in address order; within
-    // one source results stay newest-first then intent_id.
-    assert_eq!(ids[1], "int_0_a");
-    assert_eq!(ids[2], "int_1_a");
-    assert_eq!(ids[8], "int_7_a");
-    assert_eq!(ids[9], "int_0_b");
+    // one source each page keeps its own order.
+    assert_eq!(ids[1], "int_0_b");
+    assert_eq!(ids[2], "int_1_b");
+    assert_eq!(ids[8], "int_7_b");
+    assert_eq!(ids[9], "int_0_a");
+}
+
+#[test]
+fn a_remote_page_keeps_its_own_sort_order() {
+    let remote_pages = vec![(
+        "did:key:sA".to_string(),
+        page(vec![
+            result("int_cheap", "rec_c", 100),
+            result("int_dear", "rec_a", 300),
+            result("int_mid", "rec_b", 200),
+        ]),
+    )];
+    let groups = build_order(None, &remote_pages);
+    let ids: Vec<&str> = groups.iter().map(|g| g.intent_id.as_str()).collect();
+    assert_eq!(ids, vec!["int_cheap", "int_dear", "int_mid"]);
 }
 
 #[test]

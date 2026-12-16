@@ -9,6 +9,7 @@ const NOW = Math.floor(Date.now() / 1000);
 
 const VERDICT = {
   kind: "verdict" as const,
+  issuer_did: "did:key:zIssuer",
   state: "valid" as const,
   credential_record_id: "rec_c",
   issuer: "did:key:zIssuer",

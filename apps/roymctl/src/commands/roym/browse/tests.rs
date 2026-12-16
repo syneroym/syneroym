@@ -306,6 +306,7 @@ fn directory_reply_prints_membership_and_json() {
             "thumb_ok": true,
             "membership": {
                 "kind": "verdict",
+                "issuer_did": "did:key:zIss",
                 "state": "valid",
                 "credential_record_id": "rec_c",
                 "issuer": "did:key:zIss",

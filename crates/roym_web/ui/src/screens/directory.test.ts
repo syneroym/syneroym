@@ -30,6 +30,7 @@ const HIT: MergedHit = {
 
 const VALID = {
   kind: "verdict" as const,
+  issuer_did: "did:key:zIssuer",
   state: "valid" as const,
   credential_record_id: "rec_c",
   issuer: "did:key:zIssuer",
@@ -96,6 +97,35 @@ describe("a search card's membership line", () => {
     );
     expect(line.querySelector(".evidence-membership")?.textContent).toContain("unknown authority");
     expect(line.querySelector(".check-membership")).toBeNull();
+  });
+
+  it("offers Check again for a trusted authority's non-valid verdict too", async () => {
+    const suspended = {
+      kind: "verdict" as const,
+      issuer_did: "did:key:zGuild",
+      state: "suspended" as const,
+      decision_record_id: "rec_d",
+      scope: { kind: "membership" as const },
+      rule: "r1",
+      reason: "late",
+      since_secs: NOW - 60,
+    };
+    const calls = stubRpc({
+      "directory.check-status": () => ({
+        verdict: { ...suspended, state: "valid", credential_record_id: "rec_c", issuer: "did:key:zGuild", synorg_name: "Guild", scope: { categories: ["gardening"], area: [] }, expires_at_secs: NOW + 86400, revocations_checked_as_of_secs: NOW },
+        as_of_secs: NOW,
+        refreshed: true,
+      }),
+    });
+    const line = membershipLine(
+      { source: "did:key:zDirectory", record_id: "rec_1", received_at_secs: NOW, membership: suspended },
+      HIT,
+    );
+    expect(line.querySelector(".evidence-membership")?.textContent).toContain("Membership suspended");
+    await clickCheck(line);
+    const call = calls.find((c) => c.method === "directory.check-status");
+    expect(call?.params).toEqual({ issuer_did: "did:key:zGuild", member_did: HIT.issuer });
+    expect(line.querySelector(".evidence-membership-fresh")?.textContent).toContain("Member of");
   });
 
   it("still says the directory could not be reached when it could not", async () => {

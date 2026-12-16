@@ -5,11 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use syneroym_roym_core::{
     browse::{BrowseOutput, BrowseResult},
-    intent::IntentTranslation,
-    membership::{MembershipLabel, MembershipPair},
+    intent::{IntentTranslation, PaymentModel},
+    membership::MembershipLabel,
 };
 
-use crate::{LocalPart, trust::dedupe_pairs};
+use crate::LocalPart;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HitSource {
@@ -60,7 +60,7 @@ pub struct MergedHit {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HitPrice {
     pub currency: String,
-    pub model: syneroym_roym_core::intent::PaymentModel,
+    pub model: PaymentModel,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub amount_minor: Option<i64>,
 }
@@ -88,64 +88,31 @@ pub(crate) struct CandidateGroup {
 }
 
 /// Removes duplicate offering ids inside one source, keeping the newest
-/// version. Remote sources are sorted newest-first, as before; the local
-/// part keeps its own order.
+/// version in the position it first appeared. Every source page keeps its
+/// own order.
 fn dedupe_source(
     source: &str,
     results: &[BrowseResult],
     received_at_secs: u64,
-    local: bool,
 ) -> Vec<SourceCandidate> {
     let mut by_id: BTreeMap<String, BrowseResult> = BTreeMap::new();
-    if local {
-        let mut order: Vec<String> = Vec::new();
-        for result in results {
-            match by_id.get(&result.intent_id) {
-                Some(existing) if existing.issued_at_secs >= result.issued_at_secs => {}
-                _ => {
-                    if !by_id.contains_key(&result.intent_id) {
-                        order.push(result.intent_id.clone());
-                    }
-                    by_id.insert(result.intent_id.clone(), result.clone());
-                }
-            }
-        }
-        return order
-            .into_iter()
-            .filter_map(|id| by_id.remove(&id))
-            .map(|result| SourceCandidate { source: source.to_string(), result, received_at_secs })
-            .collect();
-    }
+    let mut order: Vec<String> = Vec::new();
     for result in results {
         match by_id.get(&result.intent_id) {
             Some(existing) if existing.issued_at_secs >= result.issued_at_secs => {}
             _ => {
+                if !by_id.contains_key(&result.intent_id) {
+                    order.push(result.intent_id.clone());
+                }
                 by_id.insert(result.intent_id.clone(), result.clone());
             }
         }
     }
-    let mut rows: Vec<BrowseResult> = by_id.into_values().collect();
-    rows.sort_by(|a, b| {
-        b.issued_at_secs.cmp(&a.issued_at_secs).then(a.intent_id.cmp(&b.intent_id))
-    });
-    rows.into_iter()
+    order
+        .into_iter()
+        .filter_map(|id| by_id.remove(&id))
         .map(|result| SourceCandidate { source: source.to_string(), result, received_at_secs })
         .collect()
-}
-
-/// Each source page's membership pairs, deduplicated in page order.
-pub(crate) fn page_pairs_by_source(
-    local: Option<&LocalPart>,
-    remote_pages: &[(String, BrowseOutput)],
-) -> BTreeMap<String, Vec<MembershipPair>> {
-    let mut map = BTreeMap::new();
-    if let Some(local) = local {
-        map.insert(local.source.clone(), dedupe_pairs(&local.output.memberships));
-    }
-    for (source, output) in remote_pages {
-        map.insert(source.clone(), dedupe_pairs(&output.memberships));
-    }
-    map
 }
 
 /// Builds the round-robin verification order: the local part first, then
@@ -158,18 +125,14 @@ pub(crate) fn build_order(
 ) -> Vec<CandidateGroup> {
     let mut lists: Vec<(String, Vec<SourceCandidate>)> = Vec::new();
     if let Some(local) = local {
-        let rows = dedupe_source(
-            &local.source,
-            &local.output.results,
-            local.output.answered_at_secs,
-            true,
-        );
+        let rows =
+            dedupe_source(&local.source, &local.output.results, local.output.answered_at_secs);
         lists.push((local.source.clone(), rows));
     }
     let mut sorted_pages: Vec<&(String, BrowseOutput)> = remote_pages.iter().collect();
     sorted_pages.sort_by(|a, b| a.0.cmp(&b.0));
     for (source, output) in sorted_pages {
-        let rows = dedupe_source(source, &output.results, output.answered_at_secs, false);
+        let rows = dedupe_source(source, &output.results, output.answered_at_secs);
         lists.push((source.clone(), rows));
     }
 

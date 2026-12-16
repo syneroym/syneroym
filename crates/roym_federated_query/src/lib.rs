@@ -19,7 +19,7 @@ use syneroym_roym_core::{
     directory::{MAX_SEARCH_RESULTS, MAX_SOURCES, SourceError},
 };
 use thiserror::Error;
-pub use trust::{JudgedPair, LabelOutcome, Labeler, TrustedIssuer};
+pub use trust::{JudgedPair, JudgedPairRef, LabelOutcome, Labeler, TrustedIssuer};
 pub use verify::HeldEvidence;
 
 /// Errors returned by [`find`]: too many sources, or a cursor that a

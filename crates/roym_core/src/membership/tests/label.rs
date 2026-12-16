@@ -2,16 +2,20 @@ use super::*;
 
 #[test]
 fn membership_label_json_shape() {
-    let valid = MembershipLabel::Verdict(MembershipVerdict::Valid {
-        credential_record_id: "rec_a".to_string(),
-        issuer: "did:key:zIssuer".to_string(),
-        synorg_name: "Guild".to_string(),
-        scope: MembershipScope { categories: vec!["cycling".to_string()], area: vec![] },
-        expires_at_secs: 2_000,
-        revocations_checked_as_of_secs: 1_000,
-    });
+    let valid = MembershipLabel::Verdict {
+        issuer_did: "did:key:zI".to_string(),
+        verdict: MembershipVerdict::Valid {
+            credential_record_id: "rec_a".to_string(),
+            issuer: "did:key:zIssuer".to_string(),
+            synorg_name: "Guild".to_string(),
+            scope: MembershipScope { categories: vec!["cycling".to_string()], area: vec![] },
+            expires_at_secs: 2_000,
+            revocations_checked_as_of_secs: 1_000,
+        },
+    };
     let val = serde_json::to_value(&valid).unwrap();
     assert_eq!(val["kind"], "verdict");
+    assert_eq!(val["issuer_did"], "did:key:zI");
     assert_eq!(val["state"], "valid");
     let back: MembershipLabel = serde_json::from_value(val).unwrap();
     assert_eq!(back, valid);
@@ -27,6 +31,9 @@ fn membership_label_json_shape() {
 
 #[test]
 fn evaluate_equals_judge_of_verify_evidence_on_every_fixture() {
+    // This guards the split's equivalence to itself; the behaviour of
+    // `evaluate` is held by the older `evaluate` tests in this module, which
+    // stay unchanged against the split.
     let (issuer_key, issuer_did) = generate();
     let member = did();
     let now = 1_000_000;

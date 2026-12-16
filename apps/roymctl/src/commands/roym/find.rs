@@ -50,7 +50,7 @@ pub(crate) fn membership_words(membership: Option<&Value>) -> String {
 
 pub(crate) fn membership_label_words(label: &MembershipLabel) -> String {
     match label {
-        MembershipLabel::Verdict(verdict) => membership_verdict_words(verdict),
+        MembershipLabel::Verdict { verdict, .. } => membership_verdict_words(verdict),
         MembershipLabel::UnknownAuthority { .. } => "unknown-authority".to_string(),
         MembershipLabel::NoCredential => "no-credential".to_string(),
     }
@@ -239,6 +239,7 @@ mod tests {
                             "source": "did:key:s1",
                             "membership": {
                                 "kind": "verdict",
+                                "issuer_did": "did:key:zIss",
                                 "state": "valid",
                                 "credential_record_id": "rec_c",
                                 "issuer": "did:key:zIss",

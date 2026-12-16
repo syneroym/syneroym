@@ -2,7 +2,7 @@
 
 use std::sync::Mutex;
 
-use serde_json::json;
+use serde_json::{Value, json};
 use syneroym_app_host::{
     AppProxy,
     types::proxy::{CallOptions, CallRequest, CallTarget, ProxyError},
@@ -10,7 +10,7 @@ use syneroym_app_host::{
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     area::Area,
-    browse::{BrowseOutput, BrowseResult},
+    browse::{BrowseOutput, BrowseResult, Facets, Truncated},
     deal::LocalText,
     directory::AreaMatch,
     image::{ImageRef, MediaType},
@@ -340,13 +340,13 @@ pub fn sign_max_payload_offering_with_issuer(
         want: None,
     };
     let mut payload_val = serde_json::to_value(&payload).unwrap();
-    payload_val["description"] = serde_json::Value::String(String::new());
+    payload_val["description"] = Value::String(String::new());
     let base_bytes = substrate::canonicalize_json_value(&payload_val).to_string().len();
     // In canonical JSON, each `"` character inside a JSON string escapes to `\"` (2
     // bytes).
     let target_canonical_bytes = 65_500usize;
     let quotes_count = target_canonical_bytes.saturating_sub(base_bytes) / 2;
-    payload_val["description"] = serde_json::Value::String("\"".repeat(quotes_count));
+    payload_val["description"] = Value::String("\"".repeat(quotes_count));
     let canonical_len = substrate::canonicalize_json_value(&payload_val).to_string().len();
     assert!(
         canonical_len > 64_000 && canonical_len <= 65_536,
@@ -501,11 +501,11 @@ pub fn canned_browse_response(
     let mut output = BrowseOutput {
         results,
         memberships,
-        truncated: syneroym_roym_core::browse::Truncated { results: truncated, facets: false },
+        truncated: Truncated { results: truncated, facets: false },
         answered_at_secs: 1000,
         ..Default::default()
     };
-    output.facets = syneroym_roym_core::browse::Facets::default();
+    output.facets = Facets::default();
     json!({
         "jsonrpc": "2.0",
         "result": output,

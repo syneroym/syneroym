@@ -60,7 +60,7 @@ const sourceLabels = new Map<string, string>();
 
 function issuerDidOf(label: MembershipLabel | null | undefined): string | undefined {
   if (!label) return undefined;
-  return label.kind === "verdict" && label.state === "valid" ? label.issuer : undefined;
+  return label.kind === "verdict" ? label.issuer_did : undefined;
 }
 
 /// One line per source: this node's membership label for the listing owner
@@ -134,7 +134,7 @@ export async function renderDirectory(container: HTMLElement) {
   const trustHost = document.createElement("div");
   trustHost.className = "trusted-authorities";
   box.appendChild(trustHost);
-  renderTrustedAuthorities(trustHost);
+  void renderTrustedAuthorities(trustHost);
   const reloadTrust = async () => {
     await refreshTrusted(trustHost);
   };
@@ -142,7 +142,9 @@ export async function renderDirectory(container: HTMLElement) {
   offerHost.className = "trusted-authority-offer";
   const addHost = buildAddSource(
     () => reloadSources(),
-    (address, info) => offerAuthority(offerHost, address, info, () => reloadTrust()),
+    (address, info) => {
+      void offerAuthority(offerHost, address, info, () => reloadTrust());
+    },
   );
   box.appendChild(addHost);
   box.appendChild(offerHost);

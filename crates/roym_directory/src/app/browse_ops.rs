@@ -7,10 +7,7 @@
 //! page issuer's membership evidence once. `directory.browse-source` calls one
 //! remote directory and checks every returned result on this node.
 
-use std::{
-    cell::RefCell,
-    collections::{BTreeMap, HashMap},
-};
+use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Value, json};
 use syneroym_app_host::{AppHost, types::data_layer::DataLayerError};
@@ -351,9 +348,10 @@ pub(crate) async fn browse_source<H: AppHost>(
         Ok(v) => v,
         Err(e) => return Err(Response::internal_error(e)),
     };
+    let now = clock::now_secs();
+    let source = input.source.as_str();
     let frame = json!({ "method": "directory.browse", "params": input.query }).to_string();
-    let raw = match remote_call::call_remote(host, &input.source, services::DIRECTORY, &frame, true)
-        .await
+    let raw = match remote_call::call_remote(host, source, services::DIRECTORY, &frame, true).await
     {
         Ok(raw) => raw,
         Err(e) => {
@@ -364,8 +362,7 @@ pub(crate) async fn browse_source<H: AppHost>(
             .with_data(json!({ "code": "source-unreachable", "reason": reason })));
         }
     };
-    let now = clock::now_secs();
-    let labeler: RefCell<Option<Labeler<'_>>> = RefCell::new(None);
+    let mut labeler: Option<Labeler<'_>> = None;
     checked_page::checked_page(
         &raw,
         &input.query,
@@ -373,14 +370,12 @@ pub(crate) async fn browse_source<H: AppHost>(
         "source-answer-too-large",
         "the directory answered more than this method may",
         |query, taxonomy, answer, result| {
-            let mut cell = labeler.borrow_mut();
-            if cell.is_none() {
-                *cell = Some(Labeler::new(&answer.memberships, &trusted));
-            }
-            match cell.as_mut() {
-                Some(labeler) => check_source_result(query, taxonomy, result, labeler, now),
-                None => ResultCheck::unverified(result.intent_id.clone()),
-            }
+            let labeler = labeler.get_or_insert_with(|| {
+                let mut labeler = Labeler::new(&trusted);
+                labeler.add_source(source, &answer.memberships);
+                labeler
+            });
+            check_source_result(query, taxonomy, source, result, labeler, now)
         },
     )
 }
@@ -388,6 +383,7 @@ pub(crate) async fn browse_source<H: AppHost>(
 fn check_source_result(
     query: &BrowseQuery,
     taxonomy: &Taxonomy,
+    source: &str,
     result: &BrowseResult,
     labeler: &mut Labeler<'_>,
     now: u64,
@@ -404,15 +400,18 @@ fn check_source_result(
     let mut check =
         browse::check_result(query, taxonomy, &payload, issued_at_secs, result, Some(&issuer));
     let areas = payload.location.as_ref().map(|loc| loc.service_area.clone()).unwrap_or_default();
-    let label = labeler.label(
-        &issuer,
-        IntentRef {
-            intent_id: &payload.intent_id,
-            categories: Some(&payload.categories),
-            areas: Some(&areas),
-        },
-        now,
-    );
+    let label = labeler
+        .label(
+            source,
+            &issuer,
+            IntentRef {
+                intent_id: &payload.intent_id,
+                categories: Some(&payload.categories),
+                areas: Some(&areas),
+            },
+            now,
+        )
+        .label;
     check.membership = Some(label);
     check
 }

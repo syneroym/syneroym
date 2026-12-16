@@ -1,3 +1,5 @@
+use serde_json::{Value, json};
+use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::browse::BrowseQuery;
 
 use super::helpers::{
@@ -37,8 +39,8 @@ async fn fifty_good_after_twenty_bad_stops_at_seventy_envelope_checks() {
     for i in 0..forbidden {
         let (intent_id, record_id, envelope) =
             sign_test_offering(&format!("bad-{i}"), &format!("Bad {i}"), 2000);
-        let mut val: serde_json::Value = serde_json::from_str(&envelope).unwrap();
-        val["payload"]["title"] = serde_json::json!("Tampered");
+        let mut val: Value = serde_json::from_str(&envelope).unwrap();
+        val["payload"]["title"] = json!("Tampered");
         results.push(canned_browse_result(&intent_id, &record_id, &val.to_string(), 2000));
     }
     for i in 0..good {
@@ -62,9 +64,10 @@ async fn fifty_good_after_twenty_bad_stops_at_seventy_envelope_checks() {
 async fn fifty_good_stops_at_fifty_envelope_checks() {
     let mut results = Vec::new();
     for i in 0..60 {
+        let issued_at_secs = 1000 + i as u64;
         let (intent_id, record_id, envelope) =
-            sign_test_offering(&format!("slug-{i}"), &format!("Title {i}"), 1000 + i as u64);
-        results.push(canned_browse_result(&intent_id, &record_id, &envelope, 1000));
+            sign_test_offering(&format!("slug-{i}"), &format!("Title {i}"), issued_at_secs);
+        results.push(canned_browse_result(&intent_id, &record_id, &envelope, issued_at_secs));
     }
     let resp = canned_browse_response(results, Vec::new(), false);
     let proxy = FakeProxy::new(Ok(vec![Ok(resp)]));
@@ -80,8 +83,8 @@ async fn fifty_good_stops_at_fifty_envelope_checks() {
 #[tokio::test]
 async fn a_tampered_envelope_is_refused_evidence_not_a_hit() {
     let (intent_id, record_id, envelope) = sign_test_offering("slug-tamper", "Title", 1000);
-    let mut val: serde_json::Value = serde_json::from_str(&envelope).unwrap();
-    val["payload"]["title"] = serde_json::json!("Tampered Title");
+    let mut val: Value = serde_json::from_str(&envelope).unwrap();
+    val["payload"]["title"] = json!("Tampered Title");
     let result = canned_browse_result(&intent_id, &record_id, &val.to_string(), 1000);
     let resp = canned_browse_response(vec![result], Vec::new(), false);
     let proxy = FakeProxy::new(Ok(vec![Ok(resp)]));
@@ -183,8 +186,8 @@ async fn a_merged_hit_carries_the_shop_address_and_first_thumbnail() {
 
 #[tokio::test]
 async fn page_envelopes_carry_the_verified_record_on_the_page() {
-    let key = syneroym_identity::Identity::generate().unwrap();
-    let issuer = syneroym_identity::substrate::derive_did_key(&key.public_key());
+    let key = Identity::generate().unwrap();
+    let issuer = substrate::derive_did_key(&key.public_key());
     let (intent_id, record_id, envelope) =
         sign_test_offering_with_issuer(&key, &issuer, "shared-slug", "Version", 1000);
     let result = canned_browse_result(&intent_id, &record_id, &envelope, 1000);
@@ -202,8 +205,8 @@ async fn page_envelopes_carry_the_verified_record_on_the_page() {
 
 #[tokio::test]
 async fn duplicate_versions_from_two_sources_verify_once_and_stay_one_hit() {
-    let key = syneroym_identity::Identity::generate().unwrap();
-    let issuer = syneroym_identity::substrate::derive_did_key(&key.public_key());
+    let key = Identity::generate().unwrap();
+    let issuer = substrate::derive_did_key(&key.public_key());
     let (intent_id, record_id_a, env_a) =
         sign_test_offering_with_issuer(&key, &issuer, "shared-slug", "Version A", 1000);
     let (_, record_id_b, env_b) =
@@ -236,4 +239,116 @@ async fn duplicate_versions_from_two_sources_verify_once_and_stay_one_hit() {
     assert_eq!(res.page.hits[0].record_id, record_id_b);
     assert_eq!(res.page_envelopes.len(), 1);
     assert_eq!(res.page_envelopes[0].0, record_id_b);
+}
+
+#[tokio::test]
+async fn a_failed_copy_is_refused_for_its_own_source_and_the_next_copy_is_tried() {
+    let key = Identity::generate().unwrap();
+    let issuer = substrate::derive_did_key(&key.public_key());
+    let (intent_id, honest_record, honest_env) =
+        sign_test_offering_with_issuer(&key, &issuer, "shared-slug", "Honest Title", 1000);
+    let honest = canned_browse_result(&intent_id, &honest_record, &honest_env, 1000);
+    let forged = canned_browse_result(&intent_id, "rec_forged", "garbage", 2000);
+    let resp_a = canned_browse_response(vec![honest], Vec::new(), false);
+    let resp_h = canned_browse_response(vec![forged], Vec::new(), false);
+    let proxy = FakeProxy::new(Ok(vec![Ok(resp_a), Ok(resp_h)]));
+
+    let res = find(
+        &proxy,
+        None,
+        &[source("did:key:sA"), source("did:key:sH")],
+        &BrowseQuery::default(),
+        &[],
+        3000,
+    )
+    .await
+    .unwrap();
+    assert_eq!(res.page.hits.len(), 1, "{:?}", res.page);
+    let hit = &res.page.hits[0];
+    assert_eq!(hit.intent_id, intent_id);
+    assert_eq!(hit.record_id, honest_record);
+    assert_eq!(hit.title, "Honest Title");
+    assert_eq!(
+        hit.sources.len(),
+        1,
+        "the failed copy is not listed as a source: {:?}",
+        hit.sources
+    );
+    assert_eq!(hit.sources[0].source, "did:key:sA");
+    assert!(!hit.versions_differ, "the failed copy does not create a version difference");
+    assert_eq!(res.page.refused.len(), 1, "{:?}", res.page.refused);
+    assert_eq!(res.page.refused[0].intent_id, intent_id);
+    assert_eq!(res.page.refused[0].sources, vec!["did:key:sH".to_string()]);
+
+    let report =
+        |name: &str| res.page.outcomes.iter().find(|r| r.source == name).expect("source report");
+    assert_eq!(report("did:key:sA").verified, 1);
+    assert_eq!(report("did:key:sA").refused, 0);
+    assert_eq!(report("did:key:sH").verified, 0);
+    assert_eq!(report("did:key:sH").refused, 1);
+}
+
+#[tokio::test]
+async fn a_valid_envelope_for_another_offering_cannot_replace_the_claimed_one() {
+    let key = Identity::generate().unwrap();
+    let issuer = substrate::derive_did_key(&key.public_key());
+    let (intent_id, honest_record, honest_env) =
+        sign_test_offering_with_issuer(&key, &issuer, "shared-slug", "Honest Title", 1000);
+    let (other_intent, other_record, other_env) =
+        sign_test_offering_with_issuer(&key, &issuer, "other-slug", "Other Title", 2000);
+    assert_ne!(intent_id, other_intent);
+    let honest = canned_browse_result(&intent_id, &honest_record, &honest_env, 1000);
+    let claimed = canned_browse_result(&intent_id, &other_record, &other_env, 2000);
+    let resp_a = canned_browse_response(vec![honest], Vec::new(), false);
+    let resp_h = canned_browse_response(vec![claimed], Vec::new(), false);
+    let proxy = FakeProxy::new(Ok(vec![Ok(resp_a), Ok(resp_h)]));
+
+    let res = find(
+        &proxy,
+        None,
+        &[source("did:key:sA"), source("did:key:sH")],
+        &BrowseQuery::default(),
+        &[],
+        3000,
+    )
+    .await
+    .unwrap();
+    assert_eq!(res.page.hits.len(), 1, "{:?}", res.page);
+    let hit = &res.page.hits[0];
+    assert_eq!(hit.intent_id, intent_id);
+    assert_eq!(hit.record_id, honest_record);
+    assert_eq!(hit.title, "Honest Title");
+    assert_eq!(hit.sources.len(), 1, "the mismatched copy is not a source: {:?}", hit.sources);
+    assert_eq!(hit.sources[0].source, "did:key:sA");
+    assert!(!hit.versions_differ);
+    assert_eq!(res.page.refused.len(), 1, "{:?}", res.page.refused);
+    assert_eq!(res.page.refused[0].sources, vec!["did:key:sH".to_string()]);
+    assert_eq!(res.page.refused[0].reason, "envelope-claims-mismatch");
+}
+
+#[tokio::test]
+async fn a_matching_envelope_with_wrong_record_or_time_claims_is_refused() {
+    let (intent_a, _record_a, envelope_a) = sign_test_offering("slug-claims-a", "Title A", 1000);
+    let (intent_b, record_b, envelope_b) = sign_test_offering("slug-claims-b", "Title B", 1000);
+    let bad_record = canned_browse_result(&intent_a, "rec_other", &envelope_a, 1000);
+    let bad_time = canned_browse_result(&intent_b, &record_b, &envelope_b, 2000);
+    let resp_a = canned_browse_response(vec![bad_record], Vec::new(), false);
+    let resp_b = canned_browse_response(vec![bad_time], Vec::new(), false);
+    let proxy = FakeProxy::new(Ok(vec![Ok(resp_a), Ok(resp_b)]));
+
+    let res = find(
+        &proxy,
+        None,
+        &[source("did:key:s1"), source("did:key:s2")],
+        &BrowseQuery::default(),
+        &[],
+        3000,
+    )
+    .await
+    .unwrap();
+    assert!(res.page.hits.is_empty(), "{:?}", res.page.hits);
+    assert_eq!(res.page.refused.len(), 2);
+    for refused in &res.page.refused {
+        assert_eq!(refused.reason, "envelope-claims-mismatch");
+    }
 }

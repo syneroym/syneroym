@@ -75,6 +75,7 @@
         "expires_at_secs": "number",
         "issuer": "string",
         "kind": "verdict",
+        "issuer_did": "string",
         "revocations_checked_as_of_secs": "number",
         "scope": {
           "area": [],
