@@ -383,13 +383,13 @@ Integration and end-to-end test harnesses MUST dynamically allocate network port
 - The project provides a private vulnerability reporting channel through GitHub Security Advisories (`SECURITY.md`). Cryptographic key revocations publish to Master Anchor deny lists.
   > **Envisioned.** Not built yet. Published supported-version policies, standardized security advisory formats, package-level revocations, and automated emergency update procedures. Today vulnerabilities are reported via GitHub Security Advisories and keys are revoked via Master Anchor deny lists.
 
-### [DIR-SYN] SynOrg Directory Credential Management & Pinned Sources
+### [DIR-SYN] SynOrg Directory Credential Management & Trusted Authorities
 
 A SynOrg directory service MUST manage signed membership credentials, suspensions, and revocations for community members. This provides authoritative standing verification over public wire protocols.
 
 - **Credential and Revocation Lifecycle:** The SynOrg host issues canonical signed `MembershipCredential` records. These records carry subject DIDs, authorized categories, and expiration timestamps (`credential.issue`). The host publishes signed revocation records (`revocation.issue`) when membership terminates or suspends. Clients MUST be able to query stored credentials and revocations through wire RPC methods (`directory.standing`, `directory.info`).
 - **Publication Admission Gating:** A directory MUST accept service publications (`directory.publish`) only from verified members. These members must hold an unexpired, unrevoked membership credential issued by the directory's owning SynOrg.
-- **Pinned Directory Sources:** Searcher and listing owner nodes MUST maintain an explicit list of trusted directory sources (`SourceRow`). Nodes pin the directory DID and the issuing SynOrg DID on first contact (`issuer_did`) to prevent directory spoofing. Client discovery queries MUST query only configured sources. Clients MUST verify returned listing credentials against pinned directory issuers.
+- **Trusted Authorities:** Searcher and listing owner nodes MUST maintain an explicit list of directory sources (`SourceRow`) and a separate list of trusted membership authorities keyed by issuer DID (`trusted_authorities`), apart from their sources. Client discovery queries MUST query only configured sources. Clients MUST verify returned listing credentials against authorities on the trusted list: a trusted authority's verdict, `unknown-authority` for a pair from another issuer, or `no-credential` when none is shown. Neither of the last two labels is ever positive.
 
 ---
 
@@ -708,7 +708,7 @@ Private SynApp services enforce an application-tier admission firewall on all in
 - **Caller Origin Inspection:** Inbound method dispatch inspects caller origin through the invocation host interface (`syneroym:invocation/invocation`). Calls originating from inside the local substrate installation resolve to `CallerOrigin::Internal`.
 - **Fail-Closed Rejection (`NOT_LOCAL`):** The firewall rejects inbound calls from remote nodes (`CallerOrigin::Verified` or `CallerOrigin::Anonymous`) with JSON-RPC error code `-32013` (`NOT_LOCAL`: "this method is reachable only from inside this installation"). This refusal reveals no internal service identifiers or caller DIDs to unauthorized callers.
 - **Explicit Wire Exceptions:** A service may define an explicit wire exception table (`WireRule`) for foreign callers. `directory` and `catalog` each have one:
-  - `WireRule::Open`: Permits unauthenticated foreign callers for public read operations (`directory.search`, `directory.browse`, `directory.info`, `directory.standing`, `catalog`'s `shop.image`, `shop.resolve` and `shop.browse`).
+  - `WireRule::Open`: Permits unauthenticated foreign callers for public read operations (`directory.browse`, `directory.info`, `directory.standing`, `catalog`'s `shop.image`, `shop.resolve` and `shop.browse`).
   - `WireRule::VerifiedOnly`: Permits remote callers whose identity was verified by the router for authenticated operations (`directory.publish`).
 - **Default Isolation:** Services without explicit wire exception tables (such as `profile`, `transaction`, `scheduling`, `conversation` and `web`) remain internal and reject all off-node calls.
 

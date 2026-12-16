@@ -102,7 +102,7 @@ through shared database access.
 | **Obligation** | Every participant's substrate | The EEPs this person issued and holds: the signed versions, the acknowledgements, and the queued records that carry them. The only writer of an EEP. | `obligation.issue`, `.receive`, `.can-issue`, `.held-check`, `.claim`, `.claim-confirm`, `.claim-release`, `.resolve-return`, `.drive`, `demand.send`, `.get`, `.list`, `.decline`, `.answered`, `split.request`, `holdings.request`, `eep.get`, `.list`, `.verify`, `.fork-proof`, `evidence.verify`, `limit.set`, `.list`, `.check`, `obligation.outstanding`, `eeplog.list`, `.rebuild`, `obligation.statement-part` (`transaction` only), `.export`, `.import`; five wire methods from another node (`demand`, `split`, `acknowledge`, `holdings`, `deliver`) |
 | **Scheduling** | The substrate of the party that gives a slot | Availability slots and the seat reservations on them. Only `transaction` calls the reservation hooks, and no other node can | `availability.*`, `export`/`import` (the hooks `reservation.prepare`, `.reserve`, `.confirm` and `.release` are local calls with no route from the Hub) |
 | **Transaction** | Quote author's substrate | Enquiries, quotes/offers, agreements, commitments, settlements, event log, statements. Changes appear on the host event feed (`/_syneroym/events`, ADR-0027) | `enquiry.*`, `quote.*`, `agreement.*`, `payment.*`, `fulfilment.*`, `step.*`, `eventlog.*`, `statement.*`, `deal.*` |
-| **Directory** | SynOrg's substrate, on every installation (deployed everywhere the SynApp is; the column names where the server half *matters*, not where the component lives) — and, on a searcher's own node, that person's list of directories | Member list, published listings, search index, stored 32 KB thumbnails, membership credentials, revocations | Server half: `directory.search`, `directory.browse`, `directory.info`, `directory.publish`, `directory.standing`, `directory.unpublish`, `member.*`, `credential.*`, `revocation.*`. Client half (local-only, one node's own list of directories and search runs): `directory.add-source`/`remove-source`/`sources`, `directory.find`, `directory.browse-source`, `directory.run-envelope` |
+| **Directory** | SynOrg's substrate, on every installation (deployed everywhere the SynApp is; the column names where the server half *matters*, not where the component lives) — and, on a searcher's own node, that person's list of directories and trusted authorities | Member list, published listings, search index, stored 32 KB thumbnails, membership credentials, revocations | Server half: `directory.browse`, `directory.info`, `directory.publish`, `directory.standing`, `directory.unpublish`, `member.*`, `credential.*`, `revocation.*`. Client half (local-only, one node's own list of directories, trusted authorities and search runs): `directory.add-source`/`remove-source`/`sources`, `trust.list`/`add`/`remove`, `directory.find`, `directory.browse-source`, `directory.run-envelope`, `directory.check-status` |
 
 Four rules follow from this split:
 
@@ -875,12 +875,16 @@ For the first release (D1):
 - **Finding is separate from trusting.** The directory helps find candidates.
   It never declares them trustworthy, and the searcher's node never takes the
   directory's word for a verification result.
-- **Which group a directory speaks for is pinned, not proven.** When a
-  searcher adds a directory, its own statement of which group it serves is
-  recorded (or the searcher names one explicitly), and a later reply never
-  changes it. Membership evidence is judged against that pin. Nothing yet
-  ties the pin to the directory's own key, so a first statement is trusted
-  as a first statement (a backlog row).
+- **Trusted authorities are the person's own list.** A searcher keeps a list
+  of membership authorities they trust, apart from the list of exchanges. A
+  result's membership label is the trusted authority's verdict when one
+  vouches for it, `unknown-authority` when only an untrusted authority does,
+  and `no-credential` when none does. Neither last label is ever positive.
+  A source has no pinned issuer.
+- **One browse query and one panel.** The person searches across their
+  exchanges with a text box and one category; the merged page has no facets,
+  no sort across sources and no next page. Browsing one exchange on its own
+  keeps the full filter panel with facets, sort and paging.
 
 The M8 Matching Fabric replaces the "which directories do I ask" step with
 deterministic placement and shard lookup. It does not change the verification

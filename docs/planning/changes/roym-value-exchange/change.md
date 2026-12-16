@@ -188,7 +188,7 @@ These are overview criteria. Each module change document refines them into tests
 | **Membership and exchange** | | |
 | VX-30 | A SynOrg can run a membership authority without an exchange, and an exchange without a membership authority. | |
 | VX-31 | An exchange can accept credentials from another SynOrg's authority. A revocation there removes the member's offerings from search within the stated cache time. The client's own check shows the revocation at its next look. | |
-| VX-32 | A credential from an authority the client has not added shows as "unknown authority", never as positive. | |
+| VX-32 | A credential from an authority the client has not added shows as "unknown authority", never as positive. | Through EM-16: parity `dual_build_parity/trust_sources.rs`, `dual_build_parity/trust.rs`; substrate `roym_trust_e2e.rs`; Hub `roym-trust.spec.ts`. |
 | **Federation** | | |
 | VX-33 | An exchange forwards a search to its friend exchanges and returns its own and its friends' results in one answer. Each result names its source exchange and keeps its original signature, and the client verifies it. | |
 | VX-34 | A search carries a hop count that the client chooses and each exchange caps (default 1, at most 1 in M08F: `MAX_HOPS` is 1, so a later change raises one constant). An exchange that receives a count of 0 answers from its own index only, and no exchange forwards to one that the request has passed. | |
