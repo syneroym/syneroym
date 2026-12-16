@@ -4,7 +4,7 @@
 this plan, and the project owner, who answers the questions in section 2.1. You
 do not have the planning conversation. This plan is meant to stand alone.*
 
-**Status: plan written 2026-12-16 by Claude Opus 5.5 (Claude Code). Not reviewed yet. On 2026-12-16 the owner answered Q1 to Q5 (section 2.1): Q2 to Q5 as recommended, and Q1 two PRs: parts 1 and 2 in the first, part 3 in the second.**
+**Status: plan written 2026-12-16 by Claude Opus 5.5 (Claude Code). Plan review round 1 by Claude Sonnet 5.5: 14 findings, all handled ([slice-f1a-review.md](slice-f1a-review.md)). On 2026-12-16 the owner answered Q1 to Q5 (section 2.1): Q2 to Q5 as recommended, and Q1 two PRs: parts 1 and 2 in the first, part 3 in the second.**
 
 **Base.** Every link was checked on `feat/m08f-f1a-split-directory` at
 `263142aa`, which is `main` after the merge of the exchange and membership
@@ -152,8 +152,10 @@ Hub screen, `roymctl` command, backup bundle and test moves to the new names.
 - Carol opens the **Exchanges** tab (it was called Directory) and adds Bob's
   exchange. The Hub shows the guild that vouches for its members and offers
   it for her **Trusted authorities** list, not ticked. Carol ticks it.
-- Carol searches with the same filter panel she uses at a shop. She finds
-  Asha's offering, marked as a valid member of Bob's guild. If Carol had not
+- Carol types a few words and picks a category, as on the Directory tab
+  today. She finds Asha's offering, marked as a valid member of Bob's guild.
+  When she opens one exchange on its own, she gets the same filter panel she
+  uses at a shop. If Carol had not
   ticked the guild, the same result would say "unknown authority".
 - Bob revokes Asha's credential. A few seconds later Asha's offering no
   longer shows in a search of Bob's exchange.
@@ -407,9 +409,13 @@ These need no owner answer. Each one changes what the implementer does.
 ### 2.3 Deviations the implementer writes
 
 Write each one under `## Deviations` of the EM doc, as it is built. Items
-1, 4 and 8 are owner decisions (Q2 to Q5). They are already recorded in the
-EM doc's `## Decisions` as D-EM-1 to D-EM-4; the Deviation entry names the
-decision and the code. Number later build decisions from D-EM-5.
+1, 4 and 8 are owner decisions (Q2 to Q5), recorded in the EM doc's
+`## Decisions` as D-EM-1 to D-EM-4. Items 9 to 11 come from the plan review
+(round 1, P1, P2 and P4) and are recorded there as D-EM-5 to D-EM-7. The
+Deviation entry names the decision and the code. Number later build
+decisions from D-EM-8. Item 5 is already in the EM doc's "Differences from
+the overview and sibling changes" table; its Deviation entry names the
+code.
 
 1. Q2 (a): `exchange` depends on `membership`, and the same-node feed read is
    a sibling call (EM doc:208 and :322 say `CallTarget::Service`).
@@ -424,12 +430,23 @@ decision and the code. Number later build decisions from D-EM-5.
    (part of EM-13) and all of EM-17. The Tasks list (EM doc:843-844) moves
    them.
 5. `ThumbSource` wire value `"directory"` becomes `"exchange"`; the merged
-   hit's `sources[].directory` becomes `sources[].source` (point 2.2-10).
+   hit's `sources[].directory` becomes `sources[].source`; `BrowseOutput`'s
+   `issuers` map becomes the `memberships` list (point 2.2-10). The shop
+   change doc set the first and the third.
 6. A find takes one category, not a list (point 2.2-3).
 7. The status cache's row has no `authority_address` field in F1a
    (D-F1a-6). F1b adds it with remote authorities.
 8. Q5 (a): the `open_to` and `extension` filters of `SearchQuery` are gone,
    and the browse query does not have them.
+9. D-EM-5: one drive starts no new work after 3 s (not 20 s), and the wake's
+   `timeout_ms` is 5 000 (not 30 000), because a guest call stops after 5 s
+   (EM doc fact 21). `exchange.import` runs one bounded drive, not a whole
+   full read.
+10. D-EM-6: the feed cursor's next pass starts at the first page's
+    `answered_at_secs` minus 60 s, not at the last seen time minus 60 s.
+11. D-EM-7: the client verifies at most 2 trusted pairs per member and 70
+    pairs per find; past the cap a result is `Unknown { reason:
+    "check-limit" }`.
 
 ## 3. What F1a meets
 
@@ -446,18 +463,18 @@ decision and the code. Number later build decisions from D-EM-5.
 | EM-5 | `membership.status` answers what `directory.standing` answers | 2 | T14 |
 | EM-6 | `membership.changes`: pages of 100 members or 512 KiB, both read orders, `reload` after 30 days, empty rows kept 30 days | 2 | T10 to T13 |
 | EM-7 | same-node caller only: `membership.changes` admits only `Caller::Internal`, `-32013` otherwise | 2 | T15 |
-| EM-8 | one `membership.status` event after each status write commits | 2 | T16 |
-| EM-9 (part) | mode `members` with the own authority only; the verdict list in `data` | 2 | T20, T21 |
+| EM-8 | one `membership.status` event after each status write commits; one event for a bulk pass | 2 | T16, T52 |
+| EM-9 (part) | mode `members` with the own authority only; the verdict list in `data`; a policy change rewrites the windows | 2 | T20, T21, T51, T56 |
 | EM-10 | `policy` has no default; mode `open` admits any verified caller; `roymctl roym exchange serve` fills the own authority or needs `--open` | 2, 3 | T22, T23, T47 |
-| EM-12 | same-node removal within 5 s through the feed, woken by the event | 2 | T24, T44 |
-| EM-13 (part) | Q3 (a): the publish-time read for the own authority; search never calls an authority | 2 | T25, T26 |
+| EM-12 | same-node removal within 5 s through the feed, woken by the event; the drive stays inside the guest's time limit | 2 | T24, T44, T53, T54 |
+| EM-13 (part) | Q3 (a): the publish-time read for the own authority, after the rate limit and counted in it; search never calls an authority | 2 | T25, T26, T55 |
 | EM-15 | `exchange.hide`, `.unhide`, `.decisions`; `member.suspend` refuses scope `intent`; the member panel and `--intent` go | 2 | T27, T28, T50 |
-| EM-16 | trusted authorities; labels `unknown-authority` and `no-credential`; no pinned issuer | 1 | T5 to T7, T45 |
+| EM-16 | trusted authorities, one row per issuer; labels `unknown-authority` and `no-credential`; no pinned issuer; at most 70 pair checks for one find | 1 | T5 to T7, T45, T57 |
 | EM-17 | Q4 (a): `check-status { issuer_did, member_did }` against the trusted authority | 1 (as `directory.check-status`), 3 (rename) | T8, T45 |
 | EM-18 | `exchange.search` takes `{ query }` with the browse query; `directory.search` and `SearchQuery` go | 1 (as `directory.browse`), 3 (rename and wrapper) | T1, T35 |
-| EM-19 | `find` runs the browse query on up to 8 sources; merge first, verify at most 70; the worst case on the WASM build | 1 | T2 to T4, T9 |
+| EM-19 | `find` runs the browse query on up to 8 sources; merge first, verify at most 70; the worst case on the WASM build, also with hostile pairs | 1 | T2 to T4, T9, T58 |
 | EM-39 | every rename; the guard on method names, wire values, Hub strings and `services::DIRECTORY` / `roym:directory` | 3 | T40 |
-| EM-40 | `membership.export`/`.import` and `exchange.export`/`.import` carry only their own collections; a `directory` bundle is refused by name; `inbox` is not backed up | 2, 3 | T29, T36, T46 |
+| EM-40 | `membership.export`/`.import` and `exchange.export`/`.import` carry only their own collections; a `directory` bundle, or the other new service's bundle, is refused by its section names before any write; `inbox` is not backed up | 2, 3 | T29, T36, T46 |
 | EM-41 (story 90) | story 90: publish to an exchange, find it with a trusted authority | 3 | T48 |
 
 EM-9 (the rest), EM-11, EM-13 (the rest) and EM-14 stay in F1b. EM-20 to
@@ -498,23 +515,24 @@ Every wire or behaviour change. Everything not listed stays the same. The
 | B3b | 1 | Q5 (a): a find can no longer filter by `open_to` or `extension`. No Hub or `roymctl` caller sent them | other nodes' clients only; parity scenario 245 goes |
 | B4 | 1 | `BrowseOutput.issuers` (a map) becomes `memberships: [{ member_did, issuer_did, evidence }]`. A shop still sends none | `directory.browse` readers; `browse-source`; shapes |
 | B5 | 1 | The client parses and merges every source first, then verifies only what enters the page: at most 50 shown and 20 refused. It no longer cuts each source to 10 before checking | the Hub's search results; their order may change when a source has more than 10 |
+| B5b | 1 | A find across sources refuses `page.cursor` (`cursor-not-supported`) and clamps `page.size` to 50. Its merged page has no facets, and the merge does not sort across sources. The Hub's find screen keeps today's text box and one category, with no sort control. Browsing one source keeps the full filter panel. A backlog row covers a sort and paging across sources | the Hub's search; `roymctl roym directory find` |
 | B6 | 1 | A source row has no `issuer_did`. `directory.add-source` refuses `issuer_did` with `-32602` (a local method) | the Hub; `roymctl roym directory add --issuer` goes |
-| B7 | 1 | New local methods `trust.list`, `trust.add`, `trust.remove`, routed `Owner` under `trust.` | the Hub; `roymctl roym trust …` |
+| B7 | 1 | New local methods `trust.list`, `trust.add { address }`, `trust.remove { issuer_did }`, routed `Owner` under `trust.`. One row per `issuer_did`; adding the same issuer again replaces its address. Part 2: `trust.add` asks the authority's own `membership.info` | the Hub; `roymctl roym trust …` |
 | B8 | 1 | A result's membership label: the trusted issuer's verdict; else `unknown-authority`; else `no-credential`. The words `issuer-not-pinned` and `issuer-changed` go | the Hub's search and Memberships tab |
 | B9 | 1 | `directory.check-standing { source, member_did }` becomes `directory.check-status { issuer_did, member_did }`; `held_memberships` is keyed by issuer | the Hub's Memberships tab; `roymctl roym directory standing` |
 | B10 | 2 | New service `membership`. `member.*`, `credential.*`, `revocation.*` route to it. New methods `membership.settings`, `.set-settings`, `.info` (wire `Open`), `.status` (wire `Open`, was `directory.standing`), `.changes` (wire `VerifiedOnly`, admits only `Caller::Internal` in F1a), `.export`, `.import`, `.signing-status`, `.install-signing-certificate`, `.ping` | the Hub's SynOrg screen; `roymctl`; other nodes |
 | B11 | 2, 3 | Wire tables: `membership` = `membership.info` `Open`, `.status` `Open`, `.changes` `VerifiedOnly`. `exchange` (part 2 still `directory`) = `.info` `Open`, `.search` `Open`, `.publish` `VerifiedOnly`. `inbox` = none. `directory.standing` leaves the wire | other nodes |
 | B12 | 2 | Settings split. `membership.set-settings` takes `{ name, rules, area, categories, support_contact, dispute_path }`. The exchange's `set-settings` takes those plus `retention_secs`, `publication_limits`, `policy`, `status_cache_secs`; `policy` is required (`-32602` without it) | the Hub's SynOrg screen; `roymctl … serve` |
-| B13 | 2 | Admission: mode `members` admits an intent only when the cached status from the own authority is valid for it. Refusal `{ admission: "not-admitted", verdicts: [{ authority, verdict }] }` in place of `{ admission, membership }` | publishers |
+| B13 | 2 | Admission runs after the rate limit, and a refused publish is counted in it. Mode `members` admits an intent only when the cached status from the own authority is valid for it. Refusal `{ admission: "not-admitted", verdicts: [{ authority, verdict }] }` in place of `{ admission, membership }` | publishers |
 | B14 | 2 | Mode `open` admits any verified caller's verified intent within the publication limits | publishers |
 | B15 | 2 | A revocation, suspension or credential change reaches the exchange's index on its next drive, woken by the event, not in the same call (within 5 s) | searchers; tests |
 | B16 | 2 | `membership` records a `membership.status` event after each status write | the node's event bus; `exchange` wakes on it |
-| B17 | 2 | `exchange` wakes every 60 s and on `membership.status` (timeout 30 s) and runs `.drive`. With no exchange settings it returns at once | every node |
+| B17 | 2 | `exchange` wakes every 60 s and on `membership.status` (timeout 5 s) and runs `.drive`. One drive starts no new work after 3 s and continues on the next drive. With no exchange settings it returns at once. In part 2 the prefix row `directory.` also lets the owner call `directory.drive` by hand; it is harmless, and part 3's exact rows leave it out | every node |
 | B18 | 2 | A status row with empty evidence stays for 30 days (was deleted) | `membership.changes` readers |
 | B19 | 2 | `member.suspend` refuses scope `intent` with `scope-not-supported`. New local `exchange.hide`, `.unhide`, `.decisions` (part 2 still `directory.`). A republish over an active hide answers `hidden-by-exchange` | operators; the Hub's member panel loses the listing field; `roymctl … member suspend --intent` goes |
 | B20 | 2 | `credential.issue` and the other authority methods with no authority settings answer `-32602` with `data.code = "no-authority"`. `exchange.publish` with no exchange settings answers `data.code = "no-exchange"` | operators; publishers |
 | B21 | 2 | `membership.info` answers `{ name, rules, area, categories, support_contact, dispute_path, member_count, issuer_did, signing_did, address }` or `null`. The exchange's `info` loses `member_count` and gains `policy` and `status_cache_secs` | the Hub's add-exchange probe; other nodes |
-| B22 | 2 | Backup: `membership.export`/`.import` hold settings, members, credentials, revocations, decisions; the exchange's hold settings, publications, publication log, hide decisions, sources, trusted authorities, held memberships | backup and restore |
+| B22 | 2 | Backup: `membership.export`/`.import` hold `authority_settings`, members, credentials, revocations, `authority_decisions`; the exchange's hold `exchange_settings`, publications, publication log, `hide_decisions`, sources, trusted authorities, held memberships. No section name is shared. `membership.import` records one event | backup and restore |
 | B23 | 2 | A fresh node enrols `membership` for record signing | the Hub's first-run enrolment; `roym enrol-signing` |
 | B24 | 3 | Every `directory.*` method becomes `exchange.*` (section 5, D-F1a-12). `directory.*` answers `-32601` | the Hub, `roymctl`, other nodes |
 | B25 | 3 | `exchange.search` takes `{ query }` in place of a bare browse query. Unknown fields are ignored (OF-18), so F5's `hops`, `budget_ms` and `visited` pass an F1a exchange | other nodes |
@@ -522,7 +540,10 @@ Every wire or behaviour change. Everything not listed stays the same. The
 | B27 | 3 | `ThumbSource` value `"directory"` becomes `"exchange"` | the Hub's thumbnails; `roymctl roym browse` (`picture: exchange`) |
 | B28 | 3 | Hub: the Directory tab becomes **Exchanges**, with a **Trusted authorities** list; the SynOrg screen has **Membership** and **Exchange** parts; adding an exchange offers its authorities, not ticked | end user |
 | B29 | 3 | `roymctl`: `roym directory …` becomes `roym exchange …` (`sources`, `add`, `remove`, `find`, `publish`, `info`, `serve`, `publications`, `hide`, `unhide`, `status`, `memberships`) and `roym membership …` (`serve`, `member`, `credential`, `revocation`); `roym trust …` (part 1) | operators |
-| B30 | 3 | Backup bundle names: `roym-membership-bundle.json`, `roym-exchange-bundle.json`; a `directory` bundle is refused by name | the Hub's backup screen; `roymctl roym backup` |
+| B30 | 3 | Backup bundle names: `roym-membership-bundle.json`, `roym-exchange-bundle.json`; a `directory` bundle is refused by its section names, before any write | the Hub's backup screen; `roymctl roym backup` |
+| B31 | 2 | `directory.reindex` (part 3: `exchange.reindex`) rebuilds the index and the windows from the cache rows, and answers `{ rebuilt }`; the `standing` field goes | operators; `roymctl` |
+| B32 | 2 | A change of the publishing policy rewrites every index row's window on the next drives; until then, the current policy is applied when a row is read | publishers; searchers |
+| B33 | 2 | `set-settings` accepts only the own authority in the policy; any other answers `authority-not-supported` (F1b removes this) | operators |
 
 Not changed: the publication limits and their counting; the retention prune;
 thumbnails; `shop.*` on `catalog`; the browse evaluator and its facets; the
@@ -575,16 +596,29 @@ In `crates/roym_federated_query`:
 - The want refusal (`not-an-offering`,
   [verify.rs:94-99](../../../../crates/roym_federated_query/src/verify.rs#L94))
   stays, because F1a's query is always `kind: offer`. F2 changes it.
-- **Membership label** (EM-16), in a new `trust.rs` of the library, one pure
-  function `label(pairs_for_member, trusted, intent_ref, now) -> MembershipLabel`:
-  1. For each pair whose `issuer_did` is trusted, call `membership::evaluate`
-     with that issuer as `pinned_issuer`
-     ([membership.rs:488](../../../../crates/roym_core/src/membership.rs#L488)).
-     The first `Valid` wins; else the first trusted verdict.
-  2. Else, when the page has a pair for the member from an untrusted issuer:
+- **Membership label** (EM-16), in a new `trust.rs` of the library. The
+  signature work and the judgement are two steps (S1 splits
+  `membership::evaluate`,
+  [membership.rs:488](../../../../crates/roym_core/src/membership.rs#L488)):
+  `verify_evidence` checks the signatures of one pair once, and `judge`
+  applies one result's intent to the verified pair with no signature work.
+  The page keeps one `PairChecks` table, keyed by `(member_did, issuer_did)`:
+  1. Remove duplicate pairs by `(member_did, issuer_did)`; the first in page
+     order stays.
+  2. For a result, take the member's pairs whose `issuer_did` is trusted, in
+     page order. Verify at most 2 of them (each once for the page, from the
+     table), and stop at the first one whose `judge` is `Valid`. The label is
+     that verdict; else the first trusted verdict.
+  3. Else, when the page has a pair for the member from an untrusted issuer:
      `UnknownAuthority { issuer_did }`. It is not verified.
-  3. Else: `NoCredential`.
-  A member's pairs are verified once for one page, not once per result.
+  4. Else: `NoCredential`.
+  5. One `find` verifies at most `MAX_PAIR_CHECKS` = 70 pairs (the most
+     results that are checked). A result whose trusted pair is not verified
+     because the cap is reached gets
+     `Verdict(Unknown { reason: "check-limit" })`, an existing verdict kind.
+     So a page of hostile pairs costs at most 70 evidence checks plus 70
+     envelope checks, below the 80 full checks of EM doc fact 22
+     (decision D-EM-7).
   `MembershipLabel` is a new enum in `roym_core::membership`:
   `Verdict(MembershipVerdict) | UnknownAuthority { issuer_did } |
   NoCredential`, serialized with `"kind"`. The Hub and `roymctl` read it.
@@ -592,6 +626,17 @@ In `crates/roym_federated_query`:
   place of `pinned_issuer`. `held::remember` stores rows keyed
   `<issuer_did>|<member_did>`.
 - `MergedHit.sources[].directory` becomes `sources[].source`.
+- **What a find across sources does with the page fields** (P6 of the
+  review). The merged page has no facets and no cursor. `find` refuses a
+  `page.cursor` with `-32602` and `data.code = "cursor-not-supported"`, and
+  clamps `page.size` to `MAX_SEARCH_RESULTS` (50). It sends `sort` on to
+  each source, so each source's part is in that order, but the round-robin
+  merge does not sort across sources (as today's `directory.find`). The
+  Hub's find screen therefore keeps today's controls: a text box and one
+  category. It shows no sort control and no facets, and it sends the default
+  sort. Browsing one source keeps the full filter panel, with facets, sort
+  and paging, as today. A backlog row records the gap (section 8); F3's
+  personal ranking on the node is where a merged page gets one order.
 
 ### D-F1a-3. The dispatch time rule stays
 
@@ -643,6 +688,14 @@ The data layer reads rows in id order only (point 2.2-1).
 - Empty rows older than 30 days are deleted at the end of each
   `membership.changes` call, at most 100 per call. `membership` has no wake,
   so it prunes on read.
+- A status write that would store the same evidence as the row holds keeps
+  the row and its `updated_at_secs`, and records no event. So a bulk pass
+  does not put every member back into the change read.
+- Bulk passes: `rebuild_all` (run by `membership.import`) writes the rows
+  with no event each, then records one `membership.status` event with no
+  subject. The exchange treats every `membership.status` event the same: it
+  only wakes the drive, which reads the own authority's feed anyway.
+  `membership` has no `reindex` method; its import runs `rebuild_all`.
 
 ### D-F1a-6. The status cache in the exchange
 
@@ -654,19 +707,91 @@ moves it with the crate).
   `authority_state` (key `<issuer_did>`: `since_secs`, `after_member`,
   `full_after_member: Option`, `last_ok_secs`, `last_error`,
   `last_full_secs`).
-- `read_feed_round(host, target, issuer_did)`: one page of the change read
-  and, when a full read is due or running, one page of the full read. For
-  each member: write the cache row, then `rewrite_listed_windows` for that
-  member. At the end of a full read, delete the cache rows of that issuer
-  that the full read did not return. `target` is
-  `CallTarget::Dependency("membership")` in F1a (Q2 (a)).
+- `authority_state` also has `pass_started_at: Option<u64>` (the
+  authority's `answered_at_secs` of the first page of the current change
+  pass) and `full_read_started_secs: Option<u64>` (the exchange's own clock
+  when the current full read began).
+- **The cursor rule** (decision D-EM-6). A pass is the pages from a start
+  until a page has no `next`.
+  - The first page of a change pass asks from `(since_secs, None)` and stores
+    its `answered_at_secs` in `pass_started_at`.
+  - Inside a pass the reader stores the `next` it was given. When it stops
+    inside a page (see the time bound), it stores the position of the last
+    member it finished: `(updated_at_secs, member_did)` for the change read,
+    `member_did` for the full read.
+  - When the pass ends: `since_secs = pass_started_at - 60`,
+    `after_member = None`, `pass_started_at = None`. Every write that
+    happened after the pass started has `updated_at_secs` at or after
+    `pass_started_at` on the authority's clock, so the next pass returns it,
+    also when it sorts before the cursor in the same second. This replaces
+    the EM doc's "last seen time minus 60 s", which misses a member written
+    in the cursor's second with a smaller DID when a pass spans more than
+    one drive.
+  - With no `authority_state` row, or when a page answers `reload: true`:
+    set `since_secs = answered_at_secs - 60` and `after_member = None`, and
+    start a full read. Changes after that point come from the change read;
+    everything before it comes from the full read.
+  - The full read pages from `since_secs = 0` with `full_after_member`. At
+    its end, delete the cache rows of that issuer that the full read did not
+    return and whose `read_at_secs` is older than `full_read_started_secs`.
+    A row written by the change read during the full read is kept.
+  - Because passes overlap by 60 s, the same member comes back often. When
+    the evidence equals the cached evidence, keep the row's evidence and
+    skip the index rewrite; only `read_at_secs` is updated.
+- **The time bound** (decision D-EM-5). A WASM guest call stops after
+  `dispatch_epoch_timeout_secs`, 5 s by default
+  ([sandbox.rs:68](../../../../crates/core/src/config/sandbox.rs#L68)). A
+  wake's `timeout_ms` does not extend it
+  ([service.rs:109-111](../../../../crates/app_supervisor/src/service.rs#L109)).
+  So `exchange.drive` measures its own time with `clock::now_ms()` and stops
+  starting new work after `DRIVE_WORK_MS` = 3 000 ms: it checks after each
+  member, not only after each page. It saves the cursor after each page and
+  when it stops. Work left over waits for the next drive. The 5-round limit
+  stays. The wake's `timeout_ms` is 5 000, so the manifest does not promise
+  more than the sandbox gives. The native build has no epoch, but it uses
+  the same 3 s bound, so both builds do the same work per drive.
+- `read_feed_round(host, target, issuer_did, deadline_ms)`: one page of the
+  change read and, when a full read is due or running, one page of the full
+  read. For each member: write the cache row, then `rewrite_listed_windows`
+  for that member. `target` is `CallTarget::Dependency("membership")` in F1a
+  (Q2 (a)).
 - `exchange.drive`: when there are exchange settings in mode `members` (or
   `open` with authorities), and the own authority is in the policy, run up to
-  5 rounds while a round returns `next`. Start a full read when
-  `last_full_secs` is older than 24 h or the feed said `reload`. Start no new
-  round after 20 s.
+  5 rounds while a round returns `next` and the time bound allows. Start a
+  full read when `last_full_secs` is older than 24 h or the feed said
+  `reload`. Before the feed reads, finish a pending policy rewrite (see
+  below), under the same time bound.
 - The own authority is due on every drive. Its `last_ok_secs` is not checked
   (EM-12), so the event-woken drive always reads.
+- **The publish-time read** (Q3 (a), D-EM-2). In `publish`, the admission
+  check runs after `check_rate_limit`
+  ([publication_ops.rs:204](../../../../crates/roym_directory/src/app/publication_ops.rs#L204),
+  [:217](../../../../crates/roym_directory/src/app/publication_ops.rs#L217)),
+  and a refused publish is counted in the publication log like an accepted
+  one, as the EM doc says (EM doc:316, "counts against the publication
+  limits"). The exchange reads `membership.status` only when the
+  publisher's cache row is missing or has empty evidence, or when the
+  authority's `last_ok_secs` is absent or older than `status_cache_secs`. It
+  does not use the row's own `read_at_secs` for this, because the change
+  feed does not return a member whose status did not change. The answer is
+  stored only when its evidence is not empty, and then sets `read_at_secs`.
+  An empty answer is not stored, so a stranger's refused publish writes no
+  row, and each one spends one unit of the caller's publication limit. The
+  limit counts the verified caller (`published_by`,
+  [publication_ops.rs:328](../../../../crates/roym_directory/src/app/publication_ops.rs#L328)),
+  not the offering's signer, so a fresh signing key for each call does not
+  get around it.
+- **A change of policy** (`set-settings` with a different `mode` or
+  authority list) sets `policy_rewrite_after: Some("")` in the exchange
+  settings state. The drive then rewrites the listed window of every index
+  row, in key order, under the time bound, saving the key cursor, and clears
+  it at the end. Until then `listed()` applies the current policy to each row
+  it reads, so a switch to `members` hides non-members at once; a switch to
+  `open` lists them after the rewrite.
+- `set-settings` in F1a accepts only the own authority in
+  `policy.authorities`: its `issuer_did` and address must equal what the
+  sibling `membership.info` answers. Anything else answers `-32602` with
+  `data.code = "authority-not-supported"`. F1b removes the rule.
 - `listed_window_for(member, intent_id)` (replaces
   [standing.rs:300-311](../../../../crates/roym_directory/src/app/standing.rs#L300)):
   - mode `members`: the union of `membership::listed_window` over the policy
@@ -683,8 +808,10 @@ moves it with the crate).
 - The page's `memberships` list holds the cached pair of each result's
   owner when its verdict is valid (EM doc:354). In F1a that is at most one
   pair per member.
-- `exchange.import` does not carry the cache. It calls one full read at the
-  end, so a restored exchange lists again in the same call.
+- `exchange.import` does not carry the cache. At the end it starts a full
+  read and runs the drive's work once, under the same 3 s bound. A small
+  exchange lists again in the same call; a large one lists again over the
+  next drives.
 
 ### D-F1a-7. The parity harness drives the drive
 
@@ -739,6 +866,15 @@ first, in part 2's first step, with no other change. It also lowers the
 duplication percent (record the new value, ratchet rule). The owner list
 ([:126-136](../../../../crates/substrate/src/runtime/roym.rs#L126)) becomes
 a loop over `services::ALL`.
+
+Every native factory today is built with the node's event bus
+(`.with_event_bus(shared.event_bus().clone())`, eight times in
+`runtime/roym.rs`, for example
+[:470](../../../../crates/substrate/src/runtime/roym.rs#L470)). The one
+generic function keeps that line, so `membership`'s event reaches the wake
+worker in the native build too. The parity harness builds every factory with
+its bus already
+([helpers.rs:978-992](../../../../crates/roym_web/tests/dual_build_parity/helpers.rs#L978)).
 
 ### D-F1a-11. The parity wiring is table-driven
 
@@ -806,6 +942,24 @@ false in F1a. So each part fixes the statements it makes false (section 9).
 The parts of the close-out that are about wants, matching and friends stay
 for F2 to F5.
 
+### D-F1a-15. Where the new code goes
+
+| New code | File |
+| --- | --- |
+| `verify_evidence`, `VerifiedEvidence`, `judge` (the split of `evaluate`) | `roym_core/src/membership.rs` (618 lines; the split adds about 40) |
+| `MembershipLabel`, `MembershipPair`, `PairChecks` | new `roym_core/src/membership/label.rs` |
+| `TrustedAuthority`, the `trust.*` inputs and outputs | new `roym_core/src/method/trust.rs` |
+| `AuthoritySettings`, the `membership.changes` input and output, `membership.info` output | new `roym_core/src/method/membership.rs` |
+| `PublishingPolicy`, the exchange's settings, the hide inputs and outputs | `roym_core/src/method/directory.rs` (115 lines); part 3 renames it to `method/exchange.rs` |
+| The library's label function | new `roym_federated_query/src/trust.rs` |
+| `roymctl roym trust list\|add\|remove` (part 1) | new `apps/roymctl/src/commands/roym/trust.rs`. Today's `trust.rs` (credential, standing and memberships handlers) is renamed to `credential.rs` first, in its own commit, with no change |
+| `roymctl roym membership …` (part 2) | new `membership.rs`; the member, credential and revocation handlers move there from `directory.rs` and `credential.rs` |
+| `roymctl roym exchange status\|memberships` (part 3) | `directory.rs` becomes `exchange.rs`; `standing` and `memberships` move there from `credential.rs`, which is then deleted |
+
+Routing note for part 2: the prefix row `directory.` still reaches
+`directory.drive` from an owner call. That is harmless: the drive is
+idempotent and bounded. Part 3's exact rows leave `exchange.drive` out.
+
 ## 6. Step-by-step changes
 
 Each step builds, and its tests pass, before the next starts. Run
@@ -829,13 +983,19 @@ message:
   (every place part 1 changes);
 - `rg -n 'directory\.(find|check-standing|add-source|memberships)' crates/roym_web/ui/src crates/substrate/tests`.
 
-**S1. `roym_core`: types.** `membership::MembershipLabel` and
-`MembershipPair { member_did, issuer_did, evidence }`. `BrowseOutput.issuers`
+**S1. `roym_core`: types.** Split `membership::evaluate` into
+`verify_evidence(evidence, issuer, member_did, now) -> VerifiedEvidence`
+(all signature checks, once) and `judge(&VerifiedEvidence, CheckInput) ->
+MembershipVerdict` (scope, area, categories, time windows; no signature
+work). `evaluate` stays as the two calls in a row for its existing callers,
+so their results do not change. `membership::MembershipLabel` and
+`MembershipPair { member_did, issuer_did, evidence }` in
+`membership/label.rs` (D-F1a-15). `BrowseOutput.issuers`
 becomes `memberships: Vec<MembershipPair>` (skip when empty);
 `fill_directory_page` counts one pair per entry (rename the JSON overhead
 constants). Remove `SearchQuery`, `SearchHit`, `SearchOutput` and
 `MAX_HITS_PER_QUERY`. Keep `AreaMatch` and `SourceError` (they move to
-`roym_core::browse` in part 3). Tests T1 (part), T6, and the edits in
+`roym_core::browse` in part 3). Tests T1 (part), T6, T57, and the edits in
 `method/tests/directory.rs`
 ([:90](../../../../crates/roym_core/src/method/tests/directory.rs#L90) and
 :129 go).
@@ -843,15 +1003,18 @@ constants). Remove `SearchQuery`, `SearchHit`, `SearchOutput` and
 **S2. The library.** D-F1a-2. Rewrite `gather.rs`, `verify.rs`, `merge.rs`;
 add `trust.rs`. Move the tests in `src/tests/` to the browse fixtures
 (`canned_search_hit` → `canned_browse_result`, `helpers.rs:465`). Tests T2,
-T3, T4, T5, T6, T7.
+T3, T4, T5, T6, T7, T58.
 
 **S3. `directory`: server half.** `directory.search` and
 `search_ops::search` go. `directory.browse` fills `memberships`. The page
 tests move to the new field. Tests T1.
 
 **S4. `directory`: client half.** `trust.rs` module with `trust.list`,
-`.add` (calls `directory.info` at the address and pins `issuer_did`; at most
-16), `.remove`. `SourceRow.issuer_did` goes, and so does the pin logic of
+`.add { address }` (calls `directory.info` at the address and pins the
+`issuer_did` it reports; at most 16), `.remove { issuer_did }`. The row key
+is `issuer_did`: a second `add` for the same issuer replaces the address,
+and never makes a second row. So `check-status { issuer_did, … }` always
+names one row. `SourceRow.issuer_did` goes, and so does the pin logic of
 `add_source`
 ([client_sources.rs:193-203](../../../../crates/roym_directory/src/app/client_sources.rs#L193)).
 `client_find::find` takes `BrowseQuery` and the trusted list.
@@ -869,12 +1032,16 @@ to the browse query), `search_scripts.rs` (search by text through
 with full evidence, on the WASM build.
 
 **S6. Hub, `roymctl`, e2e and demo.** Hub: `directory/search.ts` sends
-`{ query }` with the filter panel's query; `directory/membership.ts` reads
+`{ query }` with the text and the one category (D-F1a-2: no sort control, no
+facets, no next page); `directory/membership.ts` reads
 `MembershipLabel` (the words `membership-issuer-pinned`,
 `-unrecorded`, `-reason-issuer-changed`, `-reason-issuer-not-pinned` go;
 `membership-unknown-authority` and `membership-no-credential` are new); a
 Trusted authorities list on the Directory tab, with the offer after adding a
-source (Q16 of the EM doc). `roymctl`: `roym trust list|add|remove`, `find`
+source (Q16 of the EM doc). The offer shows the authority's full DID and its
+name, and says that the name is what the authority reports about itself; the
+person ticks to confirm. In part 1 the name comes from the exchange's
+`directory.info`; in part 2 from the authority's own `membership.info`. `roymctl`: `roym trust list|add|remove`, `find`
 with `--category` once and `--size`, `standing --issuer --member`, `add`
 without `--issuer`. Substrate: `roym_trust_e2e.rs`, `roym_directory_e2e.rs`,
 `roym_browse_e2e.rs`, `common/roym_flow.rs` add a trust row where they read a
@@ -889,39 +1056,70 @@ D-F1a-11 (parity table), D-F1a-9 (shared helpers). Run the full parity and
 substrate suites. Record the lower duplication percent and the lower
 `helpers.rs` count.
 
-**S8. The `membership` crate.** Copy the crate frame of `roym_obligation`
-(Cargo.toml, `lib.rs`, `guest.rs`, `native.rs`, `wit/world.wit` with package
-`syneroym-roym:membership@0.1.0`, `wit/deps` as in the other crates). Move
-`credential_ops.rs`, `moderation_ops.rs`, `standing.rs` → `status.rs`, and
-the authority part of `synorg.rs` (settings, info, members). Add
-`changes.rs` (D-F1a-4), the event (D-F1a-5), `membership.info.address`,
-`export`/`import` of its five collections, the codes `no-authority`
-(B20) and `scope-not-supported` (B19). Wire table: three rows (B11).
-`services::MEMBERSHIP`, `ALL` and `SIBLINGS` grow; route rows; `roym.toml`
-`[services.membership]` (`public`, `topology_visibility = "open"`, no
-`depends_on`, health check); `web`'s `depends_on`; `ROYM_BINDINGS`
-(`web` → `membership`, `directory` → `membership`); the substrate feature and
-init row; `mise.toml:63`; `xtask/src/main.rs:155-164`;
-`test_constants.rs`; the parity table row; the signing lists (point 2.2-8).
-Tests T10 to T19.
+**S8. The `membership` crate, added beside `directory`.** This step only
+adds. `directory` keeps its own authority code, collections and routes, so
+it still builds and every existing test passes. Copy the crate frame of
+`roym_obligation` (Cargo.toml, `lib.rs`, `guest.rs`, `native.rs`,
+`wit/world.wit` with package `syneroym-roym:membership@0.1.0`, `wit/deps` as
+in the other crates). Copy (do not move yet) `credential_ops.rs`,
+`moderation_ops.rs`, `standing.rs` → `status.rs`, and the authority part of
+`synorg.rs` (settings, info, members). Add `changes.rs` (D-F1a-4), the event
+and the bulk rule (D-F1a-5), `membership.info.address`, `export`/`import` of
+its five collections, the codes `no-authority` (B20) and
+`scope-not-supported` (B19). Wire table: three rows (B11). Route only the
+exact `membership.*` rows in this step; `member.`, `credential.` and
+`revocation.` still route to `directory`. `services::MEMBERSHIP`, `ALL` and
+`SIBLINGS` grow; `roym.toml` `[services.membership]` (`public`,
+`topology_visibility = "open"`, no `depends_on`, health check); `web`'s
+`depends_on` (its edge comes from the `SIBLINGS` loop, not from
+`ROYM_BINDINGS`); the substrate feature and init row; `mise.toml:63`;
+`xtask/src/main.rs:155-164`; `test_constants.rs`; the parity table row; the
+signing lists (point 2.2-8). The copy raises the duplication percent for one
+step; S9 removes it, and `mise run verify` runs only at the end of the part.
+New parity scenarios go in a new `dual_build_parity/membership.rs`. Tests
+T10 to T13, T15, T16, T18, T19, T52.
 
-**S9. `directory` reads the cache.** Remove the authority code and
-collections from `directory`. Add `status_cache.rs` (D-F1a-6), the settings
-split with `policy` and `status_cache_secs` (B12), admission by policy
-(B13, B14), the publish-time read (Q3 (a)), `directory.drive` and the wake
-in `roym.toml` (`every_secs = 60`, `on_events = ["membership.status"]`,
-`timeout_ms = 30000`), `depends_on = ["catalog", "membership"]` (Q2 (a)),
-`no-exchange` (B20), and `info` with `policy` (B21). Tests T20 to T26.
+**S9. `directory` reads the cache; the authority methods change owner.** In
+this one step: remove the authority code and collections from `directory`;
+route `member.`, `credential.` and `revocation.` to `membership`; move the
+old `directory.standing` scenarios out of `dual_build_parity/directory.rs`
+into `membership.rs` (T14), and lower that file's line in
+`xtask/oversized-test-files.txt`. Add `status_cache.rs` (D-F1a-6: the cursor
+rule, the time bound, the policy rewrite), the settings split with `policy`
+and `status_cache_secs` (B12), the policy rule for F1a
+(`authority-not-supported`), admission by policy after the rate limit (B13,
+B14), the publish-time read (Q3 (a)), `directory.drive` and the wake in
+`roym.toml` (`every_secs = 60`, `on_events = ["membership.status"]`,
+`timeout_ms = 5000`), `depends_on = ["catalog", "membership"]` (Q2 (a)),
+`ROYM_BINDINGS` gains `(directory, membership)` only (part 3: `exchange`),
+`no-exchange` (B20), and `info` with `policy` (B21). `directory.reindex`
+rebuilds the index from the publications and the windows from the cache
+rows, and answers `{ rebuilt }` (B31). The client half moves to the
+authority's own service: `trust.add { address }` calls `membership.info` at
+the authority's address (taken from the exchange's `info.policy`) and pins
+the `issuer_did` and name it reports; `check-status` calls `membership.status`
+at the trusted row's address. New parity scenarios go in a new
+`dual_build_parity/directory_status.rs` (part 3 renames it
+`exchange_status.rs`); `directory.rs` gets no new line. Tests T17, T20 to
+T26, T51, T53 to T56.
 
 **S10. Hides.** D-F1a-8. Tests T27, T28.
 
-**S11. Backup split.** `membership` and `directory` bundles (B22). The
+**S11. Backup split.** `membership` and `directory` bundles (B22). No two
+services share a section name: `membership` names its sections
+`authority_settings` and `authority_decisions`; the exchange names its
+`exchange_settings` and `hide_decisions`. Each import already refuses an
+unknown section and a wrong schema version before its first write
+([backup.rs:82-94](../../../../crates/roym_directory/src/app/backup.rs#L82)),
+and every export writes all its sections, also when empty. So a bundle of the
+wrong service is refused before any row is written, with no new manifest
+field. The
 Hub's BUNDLES list
 ([backup.ts:8-50](../../../../crates/roym_web/ui/src/screens/backup.ts#L8)),
 `roymctl`'s `EXPORT_SERVICES` and `IMPORT_ORDER`
 ([backup.rs:37-42](../../../../apps/roymctl/src/commands/roym/backup.rs#L37);
-`membership` before `directory`, so the exchange's full read after import
-finds the rows), `roym_restore_e2e.rs:31-71`. Tests T29.
+`membership` before `directory`, so the exchange's first read after import
+finds the rows), `roym_restore_e2e.rs:31-71`. Tests T29, T36 (part 2 cases).
 
 **S12. Hub, `roymctl`, e2e and demo.** SynOrg screen: a Membership part
 (`membership.settings`, members, credential panel without the listing field)
@@ -993,12 +1191,12 @@ Unit tests live beside the code (`<file>/tests.rs` or `tests/<topic>.rs`).
 | T2 | 1 | `roym_federated_query/src/tests/find.rs` | the request frame is `directory.browse` (part 3: `exchange.search` with `{ query }`), `thumbnails: false`, `FIND_SOURCE_TIMEOUT_MS`, one `call_all` |
 | T3 | 1 | `…/tests/merge.rs` | round robin across 8 sources; duplicates removed before verify; the local part first |
 | T4 | 1 | `…/tests/verify.rs` | at most 70 envelope checks: 50 good after 20 bad stop; 50 good stop; a source with 50 results is no longer cut to 10 |
-| T5 | 1 | `…/tests/trust.rs` | label: trusted issuer's verdict; `unknown-authority`; `no-credential`; an untrusted pair is never verified (count verify calls) |
+| T5 | 1 | `…/tests/trust.rs` | label: trusted issuer's verdict; `unknown-authority`; `no-credential`; an untrusted pair is never verified (count verify calls); at most 2 trusted pairs verified for one member, stopping at the first `Valid`; past 70 pair checks a result gets `Unknown { reason: "check-limit" }` |
 | T6 | 1 | `roym_core/src/membership/tests.rs` | `MembershipLabel` JSON shape |
-| T7 | 1 | `…/tests/trust.rs` | two pairs for one member, one trusted: the trusted one decides; each pair verified once per page |
+| T7 | 1 | `…/tests/trust.rs` | two pairs for one member, one trusted: the trusted one decides; a member with 30 results has each pair verified once per page, and `judge` runs 30 times; duplicate `(member_did, issuer_did)` pairs count once |
 | T8 | 1 | both builds, `trust.rs` | `check-status` calls the trusted authority's status method and labels revoked after a revocation; an issuer not on the list is `-32602` |
-| T9 | 1 | both builds, `directory_find.rs` | the ceiling: 8 full browse pages with full evidence on the WASM build under the default instruction limit; 50 hits; labels valid for the trusted issuer (EM-19) |
-| T10 | 2 | `roym_membership/src/app/changes/tests.rs` | change read order `(updated_at_secs, member_did)`; `next` continues inside one second; 100 per page |
+| T9 | 1 | both builds, `directory_find.rs` | the ceiling: 8 full browse pages with full evidence on the WASM build under the default instruction limit; 50 hits; labels valid for the trusted issuer (EM-19). A second case: one hostile source puts 16 pairs, one for each trusted issuer, on every result; the find completes on the WASM build, and the labels are right up to the cap |
+| T10 | 2 | `roym_membership/src/app/changes/tests.rs` | change read order `(updated_at_secs, member_did)`; `next` continues inside one second; 100 per page; a write with unchanged evidence keeps `updated_at_secs` |
 | T11 | 2 | same | the 512 KiB cut with members at the evidence cap (4 credentials, 8 decisions) |
 | T12 | 2 | same | full read in `member_did` order; an empty row is returned with empty evidence |
 | T13 | 2 | same | `reload: true` for a `since_secs` older than 30 days; empty rows older than 30 days are pruned |
@@ -1017,14 +1215,14 @@ Unit tests live beside the code (`<file>/tests.rs` or `tests/<topic>.rs`).
 | T26 | 2 | `exchange` unit test | a search makes no call (`last_call()` is `None`) |
 | T27 | 2 | both builds | hide: gone from search; republish answers `hidden-by-exchange`; withdraw taken; unhide: back |
 | T28 | 2 | `hide_ops/tests.rs` | `hide_cut` for permanent, timed, lifted and expired hides |
-| T29 | 2 | both builds, `bundles.rs`; `roym_restore_e2e.rs` | each bundle carries only its own collections; after restore the exchange lists again without waiting for a drive |
+| T29 | 2 | both builds, `bundles.rs`; `roym_restore_e2e.rs` | each bundle carries only its own collections; after restore a small exchange lists again in the same call; a larger one lists again after the next drives (`drive_exchange` in parity, a 5 s poll in e2e) |
 | T30 | 2 | `roym_core/src/router.rs` tests | `membership` in `SIBLINGS`, `manifest_depends_on_equals_siblings`, the `depends_on` edges, `membership.changes` not routed |
 | T31 | 2 | `crates/substrate/src/runtime/roym/tests.rs` | `ROYM_BINDINGS` equals the manifest |
 | T32 | 3 | both builds | exchange settings only: `membership.info` answers `null`; `credential.issue` answers `no-authority` |
 | T33 | 3 | `method_contract/contract.rs` | every listed method is dispatched, and answers off the node as its wire rule says, for all three tables |
 | T34 | 3 | both builds | a wire method ignores an unknown field; a local method refuses it with `-32602` |
 | T35 | 3 | both builds | `exchange.search { query, hops: 1, extra: 1 }` answers the same as `{ query }` |
-| T36 | 3 | both builds | a bundle named `directory` is refused by name |
+| T36 | 2, 3 | both builds | a wrong-service bundle is refused before the first write, by its section names: an old `directory` bundle into `membership` and into the exchange, a `membership` bundle into the exchange, and an exchange bundle into `membership`; the target's rows are unchanged |
 | T40 | 3 | `method_contract/old_record_word.rs` pattern, new `old_service_word.rs`; Hub `old_service_word.test.ts` | no method name, shape file name or value, production wire string, or Hub string id or value says "directory"; the repository has no `services::DIRECTORY` or `roym:directory` |
 | T41 | 3 | both builds | `directory.ping` answers `-32601` locally |
 | T42 | 3 | `xtask` check `check-outbound-calls`, in `GATES` | the EM-3 source scan: non-test `src/` of each `roym_*` crate except `roym_exchange`, `roym_obligation`, `roym_federated_query`; skips `bindings.rs`, `roym_core::testing`, `tests` modules; matches `CallTarget::Service` and bare `Service(` in a file that imports `CallTarget`. A unit test feeds it a file with each form |
@@ -1036,6 +1234,14 @@ Unit tests live beside the code (`<file>/tests.rs` or `tests/<topic>.rs`).
 | T48 | 3 | `demo/90-roym-exchange.spec.ts` | story 90 (D-F1a-13) |
 | T49 | all | `i18n/catalog.test.ts` | the existing parity and unused-id tests pass |
 | T50 | 2 | `screens/synorg_members.test.ts` | the suspend form sends no scope and has no listing field |
+| T51 | 2 | both builds, `directory_status.rs` | a policy switch: `open` to `members` hides a non-member's offering at once; `members` to `open` lists it after one drive |
+| T52 | 2 | both builds, `events.rs` | `credential.issue` records one `membership.status` event in both builds; `membership.import` records one event with no subject |
+| T53 | 2 | `status_cache/tests.rs` | the cursor rule: two change reads in the same second with a smaller `member_did` written between them, and the member comes back in the next pass; a full read does not delete a row the change read wrote during it; unchanged evidence writes no cache row and no index row |
+| T54 | 2 | both builds, `directory_status.rs` | the time bound: the own authority has 3 000 members and the cache is empty; on the WASM build each drive call ends under 5 s, the cursor moves on every call, and after enough calls every member is cached |
+| T55 | 2 | both builds, `directory_status.rs` | 100 refused publishes from one verified caller, each signed by a fresh key: no cache row is written, and the publication limit refuses the caller as for accepted publishes |
+| T56 | 2 | both builds | `set-settings` with an authority other than the own one answers `authority-not-supported` |
+| T57 | 1 | `roym_core/src/membership/tests.rs` | `evaluate` equals `judge(verify_evidence(…))` on every existing fixture; `judge` takes no envelope string, so it cannot check a signature |
+| T58 | 1 | `roym_federated_query/src/tests/find.rs` | `find` refuses `page.cursor` with `cursor-not-supported`, clamps `page.size` to 50, and sends `sort` on to each source |
 
 ### 7.2 Checks
 
@@ -1096,7 +1302,7 @@ screen is in its chunk). Net strings: about 75 renamed, about 15 new, about
 | --- | --- | --- |
 | `crates/substrate/src/runtime/roym.rs` | 715 | D-F1a-10 first; then about 480 |
 | `crates/roym_web/tests/dual_build_parity/helpers.rs` | 1 145 (capped) | D-F1a-11 first; must end lower |
-| `crates/roym_web/tests/dual_build_parity/directory.rs` | 981 (capped) | split in S13, entry removed |
+| `crates/roym_web/tests/dual_build_parity/directory.rs` | 981 (capped) | part 2 adds no line: new scenarios go in `membership.rs` and `directory_status.rs`, and S9 moves the `standing` scenarios out (lower the cap); split in S13, entry removed |
 | `crates/roym_web/tests/dual_build_parity/trust_harness.rs` | 800 | no new code; the ceiling fixtures move to browse pages in place |
 | `crates/roym_web/tests/method_contract/contract.rs` | 765 | the per-service tables move to `contract_membership.rs` and `contract_exchange.rs` |
 | `crates/substrate/tests/common/roym.rs` | 795 | only list edits; new helpers in `common/roym_exchange.rs` |
@@ -1136,6 +1342,12 @@ Rows to add, move or change in [deferred-backlog.md](../../deferred-backlog.md):
 - New: "The feed's empty rows are pruned only on read" (D-F1a-5). Target TBD.
 - New: "Every node runs `exchange.drive` every 60 s, also with no exchange
   settings" (B17). Target TBD; the drive returns at once.
+- New: "A find across exchanges has no facets, no sort across sources and no
+  next page" (B5b). Target F3 (personal ranking on the node orders the
+  merged page). Source `roym_federated_query/src/lib.rs`.
+- New: "The first change reads after a `membership.import` or a large
+  rebuild are slow" (D-F1a-6, the time bound): the drive catches up over
+  several calls. Target TBD.
 - Unchanged: "Forward searches more than one hop" and "The host does not
   enforce which services call other nodes" (EM-3's checks are the
   convention's guard).
@@ -1145,7 +1357,11 @@ Rows to add, move or change in [deferred-backlog.md](../../deferred-backlog.md):
 Each part updates what it makes false (D-F1a-14).
 
 - **Part 1:** `docs/developer-guide.md`, the "Build a Roym client" search
-  part: `directory.find` takes the browse query; the trust list. `docs/roym-integrated-experience-spec.md`:
+  part: `directory.find` takes the browse query; the trust list; and the
+  browse paragraphs
+  ([developer-guide.md:1869-1871](../../../developer-guide.md)), where
+  `directory.browse` "sends each page issuer's membership evidence once in
+  `issuers`" becomes the `memberships` list. `docs/roym-integrated-experience-spec.md`:
   search (D1) uses the filter panel; trusted authorities; the two labels.
   `docs/system-requirements-spec.md` `[DIR-SYN]` "Pinned Directory Sources"
   becomes trusted authorities. `docs/TERMINOLOGY.md`: "trusted
@@ -1156,7 +1372,8 @@ Each part updates what it makes false (D-F1a-14).
   `docs/TERMINOLOGY.md`: membership authority, membership status, status
   cache, publishing policy. The developer guide's ports and services lists.
 - **Part 3:** every remaining "directory" service statement in the five
-  living docs, AGENTS.md (crate names, the `exchange` and `inbox` services),
+  living docs, including the thumbnail source value `"directory"` in the
+  developer guide's browse paragraphs, AGENTS.md (crate names, the `exchange` and `inbox` services),
   `docs/demo/demo.md` (the directory steps, story 90), the integrated
   experience spec's Hub tabs.
 - **EM doc:** the Test cells of the rows in section 3.1; the Deviations of
