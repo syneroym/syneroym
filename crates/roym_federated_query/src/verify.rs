@@ -59,26 +59,25 @@ pub(crate) fn verify_outcomes(
             state.hits_truncated = index < total_groups;
             break;
         }
-        let attempt = try_group(&group, now_secs, &mut state.envelope_checks);
-        if !attempt.failed.is_empty() {
-            let mut sources: Vec<String> =
-                attempt.failed.iter().map(|f| f.source.clone()).collect();
+        let GroupAttempt { winner, listed, failed } =
+            try_group(&group, now_secs, &mut state.envelope_checks);
+        if !failed.is_empty() {
+            let mut sources: Vec<String> = failed.iter().map(|f| f.source.clone()).collect();
             sources.sort();
             sources.dedup();
-            let reason = attempt.failed[0].reason.clone();
+            let reason = failed[0].reason.clone();
             if state.push_refused(&group.intent_id, reason, sources) {
-                for failed in &attempt.failed {
+                for failed in &failed {
                     if let Some(report_index) = report_index.get(&failed.source) {
                         reports[*report_index].refused += 1;
                     }
                 }
             }
         }
-        if let Some(winner) = attempt.winner
+        if let Some(winner) = winner
             && let Some((hit, judged_pairs)) = build_verified_hit(
-                &group,
                 winner.occurrence,
-                &attempt.failed,
+                &listed,
                 winner.verdict,
                 &mut labeler,
                 now_secs,
@@ -212,6 +211,7 @@ struct GroupWinner<'a> {
 
 struct GroupAttempt<'a> {
     winner: Option<GroupWinner<'a>>,
+    listed: Vec<&'a SourceCandidate>,
     failed: Vec<FailedCopy>,
 }
 
@@ -220,8 +220,32 @@ fn try_group<'a>(
     now_secs: u64,
     envelope_checks: &mut usize,
 ) -> GroupAttempt<'a> {
+    let mut winner: Option<GroupWinner<'a>> = None;
+    let mut listed: Vec<&'a SourceCandidate> = Vec::new();
     let mut failed = Vec::new();
     for occurrence in &group.occurrences {
+        if let Some(current) = &winner {
+            if occurrence.result.envelope == current.occurrence.result.envelope {
+                if claims_match(&current.verdict, &occurrence.result) {
+                    listed.push(occurrence);
+                } else {
+                    failed.push(FailedCopy {
+                        source: occurrence.source.clone(),
+                        reason: "envelope-claims-mismatch".to_string(),
+                    });
+                }
+            } else if *envelope_checks < MAX_ENVELOPE_CHECKS {
+                *envelope_checks += 1;
+                let verdict = verify_candidate(&occurrence.result.envelope, now_secs);
+                match check_claims(verdict, &occurrence.result) {
+                    Ok(_) => listed.push(occurrence),
+                    Err(reason) => {
+                        failed.push(FailedCopy { source: occurrence.source.clone(), reason });
+                    }
+                }
+            }
+            continue;
+        }
         if *envelope_checks >= MAX_ENVELOPE_CHECKS {
             break;
         }
@@ -229,22 +253,26 @@ fn try_group<'a>(
         let verdict = verify_candidate(&occurrence.result.envelope, now_secs);
         match check_claims(verdict, &occurrence.result) {
             Ok(verdict) => {
-                return GroupAttempt { winner: Some(GroupWinner { occurrence, verdict }), failed };
+                winner = Some(GroupWinner { occurrence, verdict });
+                listed.push(occurrence);
             }
             Err(reason) => failed.push(FailedCopy { source: occurrence.source.clone(), reason }),
         }
     }
-    GroupAttempt { winner: None, failed }
+    GroupAttempt { winner, listed, failed }
+}
+
+fn claims_match(verdict: &IntentVerdict, result: &BrowseResult) -> bool {
+    verdict.intent_id.as_deref() == Some(result.intent_id.as_str())
+        && verdict.record_id.as_deref() == Some(result.record_id.as_str())
+        && verdict.issued_at_secs == Some(result.issued_at_secs)
 }
 
 fn check_claims(verdict: IntentVerdict, result: &BrowseResult) -> Result<IntentVerdict, String> {
     if !verdict.verified {
         return Err(verdict.reason.unwrap_or_else(|| "not verified".to_string()));
     }
-    let claims_match = verdict.intent_id.as_deref() == Some(result.intent_id.as_str())
-        && verdict.record_id.as_deref() == Some(result.record_id.as_str())
-        && verdict.issued_at_secs == Some(result.issued_at_secs);
-    if !claims_match {
+    if !claims_match(&verdict, result) {
         return Err("envelope-claims-mismatch".to_string());
     }
     Ok(verdict)
@@ -263,9 +291,8 @@ fn verify_candidate(envelope: &str, now_secs: u64) -> IntentVerdict {
 }
 
 fn build_verified_hit(
-    group: &CandidateGroup,
     winner: &SourceCandidate,
-    failed: &[FailedCopy],
+    listed: &[&SourceCandidate],
     verdict: IntentVerdict,
     labeler: &mut Labeler<'_>,
     now_secs: u64,
@@ -279,15 +306,9 @@ fn build_verified_hit(
         categories: Some(&payload.categories),
         areas: Some(&areas),
     };
-    let failed_sources: BTreeSet<&str> = failed.iter().map(|f| f.source.as_str()).collect();
-    let occurrences: Vec<&SourceCandidate> = group
-        .occurrences
-        .iter()
-        .filter(|occ| !failed_sources.contains(occ.source.as_str()))
-        .collect();
     let mut judged_pairs = Vec::new();
-    let mut sources: Vec<HitSource> = Vec::with_capacity(occurrences.len());
-    for occurrence in &occurrences {
+    let mut sources: Vec<HitSource> = Vec::with_capacity(listed.len());
+    for occurrence in listed {
         let outcome = labeler.label(&occurrence.source, &issuer, intent_ref, now_secs);
         if let Some(judged) = outcome.judged {
             judged_pairs.push((occurrence.source.clone(), judged));
@@ -300,7 +321,7 @@ fn build_verified_hit(
         });
     }
     let distinct_record_ids: BTreeSet<&str> =
-        occurrences.iter().map(|o| o.result.record_id.as_str()).collect();
+        listed.iter().map(|o| o.result.record_id.as_str()).collect();
     let issued_at_secs = verdict.issued_at_secs.unwrap_or(winner.result.issued_at_secs);
     let hit = MergedHit {
         intent_id: verdict.intent_id.unwrap_or_else(|| winner.result.intent_id.clone()),
