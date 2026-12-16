@@ -133,19 +133,16 @@ fn every_service_but_web_has_a_backup_line_in_the_hub() {
 
 #[test]
 fn every_service_has_a_native_init_in_the_substrate() {
-    require_text("../substrate/src/runtime/roym.rs", &ALL, |name| format!("fn init_roym_{name}("));
+    require_text("../substrate/src/runtime/roym.rs", &ALL, |name| {
+        format!("services::{}", name.to_ascii_uppercase())
+    });
 }
 
 #[test]
 fn every_service_is_in_the_parity_harness() {
-    let file = "../roym_web/tests/dual_build_parity/helpers.rs";
-    require_text(file, &ALL, |name| {
-        format!("(\"{name}\", test_constants::roym_{name}_wasm_path())")
-    });
-    let text = read(file);
-    require_each(file, "the two dispatch arms", &ALL, |name| {
-        text.matches(&format!("\"{name}\" => self.")).count() >= 2
-    });
+    let file = "../roym_web/tests/dual_build_parity/native_wiring.rs";
+    require_text(file, &ALL, |name| format!("name: \"{name}\""));
+    require_text(file, &ALL, |name| format!("test_constants::roym_{name}_wasm_path"));
 }
 
 #[test]

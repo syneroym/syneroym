@@ -20,8 +20,9 @@ pub use syneroym_signed_record::{DelegationCertificate, SCOPE_RECORD_SIGNING};
 
 use crate::{
     backup::{BUNDLE_MANIFEST_VERSION, Bundle},
+    clock,
     envelope::Response,
-    record,
+    record::{self, Envelope},
 };
 
 pub mod verbs;
@@ -247,6 +248,55 @@ pub async fn resolve_principal_and_owner<H: AppHost>(
         Err(e) => return Err(Response::internal_error(e.to_string())),
     };
     Ok((principal, owner))
+}
+
+/// Signs `payload` as this installation's recorded owner (a SynOrg).
+/// Returns the envelope JSON, its derived record id, and the
+/// `issued_at_secs` the envelope itself carries -- a stored row uses
+/// this, never a separate `clock::now_secs()` call, so the row and the
+/// signed bytes can never disagree.
+pub async fn sign_synorg_record<H: AppHost>(
+    host: &H,
+    record_type: &str,
+    version: u32,
+    subject: &str,
+    payload: &impl Serialize,
+    expires_at_secs: Option<u64>,
+    supersedes: Option<String>,
+) -> Result<(String, String, u64), Response> {
+    let now = clock::now_secs();
+    let (principal, _owner) = match person_principal(host, now).await {
+        Ok(v) => v,
+        Err(CertificateError::NotEnrolled) => {
+            return Err(Response::invalid_params("signing-not-enrolled"));
+        }
+        Err(e) => return Err(Response::internal_error(e.to_string())),
+    };
+    let payload_json = match serde_json::to_string(payload) {
+        Ok(s) => s,
+        Err(e) => return Err(Response::internal_error(e.to_string())),
+    };
+    let draft = RecordDraft {
+        version,
+        record_type: record_type.to_string(),
+        subject: subject.to_string(),
+        payload: payload_json,
+        expires_at_secs,
+        supersedes,
+    };
+    let envelope = match AppSigning::sign_record(host, draft, principal).await {
+        Ok(e) => e,
+        Err(e) => return Err(Response::internal_error(e.to_string())),
+    };
+    let parsed = match Envelope::from_json(&envelope) {
+        Ok(e) => e,
+        Err(e) => return Err(Response::internal_error(e.to_string())),
+    };
+    let record_id = match parsed.record_id() {
+        Ok(id) => id,
+        Err(e) => return Err(Response::internal_error(e.to_string())),
+    };
+    Ok((envelope, record_id, parsed.issued_at_secs))
 }
 
 /// Signs `bundle.manifest` as the person and stores the envelope in

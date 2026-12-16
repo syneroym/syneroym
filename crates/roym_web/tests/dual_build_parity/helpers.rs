@@ -1,14 +1,12 @@
 use std::{
+    collections::HashMap,
     fs,
     sync::{Arc, Weak, atomic::AtomicUsize},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use serde_json::{Value, json};
-use syneroym_app_host::{
-    ConversationSink,
-    types::http::{CallerAuth, CallerIdentity, HttpRequest, HttpResponse},
-};
+use syneroym_app_host::types::http::{CallerAuth, CallerIdentity, HttpRequest, HttpResponse};
 use syneroym_app_host_native::{
     HttpSink, NativeAppHost, NativeHostFactory, NativeHttpAdapter, WebSocketSink,
 };
@@ -24,7 +22,6 @@ use syneroym_core::{
     local_registry::EndpointRegistry,
     record_signer::{NodeRecordSigner, RecordClock, RecordSalts},
     storage::MockStorage,
-    test_constants,
 };
 use syneroym_data_blob::{BlobProvider, ObjectStoreBlobProvider};
 use syneroym_data_db::{SqliteStorageProvider, StorageProvider, host_store::QueryOptions};
@@ -35,14 +32,7 @@ use syneroym_identity::{
     substrate::derive_did_key,
 };
 use syneroym_mqtt_broker::{MqttBroker, MqttBrokerConfig};
-use syneroym_roym_catalog::native::NativeCatalog;
-use syneroym_roym_conversation::native::NativeConversation;
 use syneroym_roym_core::services;
-use syneroym_roym_directory::native::NativeDirectory;
-use syneroym_roym_obligation::native::NativeObligation;
-use syneroym_roym_profile::native::NativeProfile;
-use syneroym_roym_scheduling::native::NativeScheduling;
-use syneroym_roym_transaction::native::NativeTransaction;
 use syneroym_roym_web::native::NativeWeb;
 use syneroym_rpc::{
     AuthLevel, CallerContext, ConversationDeliveryState, ConversationHost, ConversationMessage,
@@ -283,13 +273,7 @@ impl Driver for WasmDriver {
 
 pub(crate) struct NativeDriver {
     pub(crate) web: Arc<NativeWeb<NativeAppHost>>,
-    pub(crate) profile: Arc<NativeProfile<NativeAppHost>>,
-    pub(crate) conversation: Arc<NativeConversation<NativeAppHost>>,
-    pub(crate) catalog: Arc<NativeCatalog<NativeAppHost>>,
-    pub(crate) transaction: Arc<NativeTransaction<NativeAppHost>>,
-    pub(crate) scheduling: Arc<NativeScheduling<NativeAppHost>>,
-    pub(crate) obligation: Arc<NativeObligation<NativeAppHost>>,
-    pub(crate) directory: Arc<NativeDirectory<NativeAppHost>>,
+    pub(crate) services: HashMap<&'static str, Arc<dyn NativeService>>,
 }
 
 impl Driver for NativeDriver {
@@ -308,17 +292,10 @@ impl Driver for NativeDriver {
     }
 
     async fn status(&self, service_name: &str) -> Result<String, String> {
-        let svc_dispatch: Arc<dyn NativeService> = match service_name {
-            "web" => self.web.clone(),
-            "profile" => self.profile.clone(),
-            "conversation" => self.conversation.clone(),
-            "catalog" => self.catalog.clone(),
-            "transaction" => self.transaction.clone(),
-            "scheduling" => self.scheduling.clone(),
-            "obligation" => self.obligation.clone(),
-            "directory" => self.directory.clone(),
-            _ => panic!("unknown service {service_name}"),
-        };
+        let svc_dispatch = self
+            .services
+            .get(service_name)
+            .unwrap_or_else(|| panic!("unknown service {service_name}"));
         let inv = NativeInvocation {
             interface: "api".to_string(),
             method: "status".to_string(),
@@ -432,7 +409,7 @@ pub(crate) struct Harness {
     /// only by test setup helpers that must reach a local-only verb
     /// (`directory.set-settings`) or seed its store directly. The fan-out
     /// path reaches it over the wire through the proxies.
-    pub(crate) native_directory2: Arc<NativeDirectory<NativeAppHost>>,
+    pub(crate) native_directory2: Arc<dyn NativeService>,
     pub(crate) native_factories: Vec<Arc<NativeHostFactory>>,
     pub(crate) wasm_proxy: Arc<TestWasmServiceProxy>,
     pub(crate) native_proxy: Arc<TestNativeServiceProxy>,
@@ -531,17 +508,11 @@ impl Harness {
             Ok(v) => unwrap_payload(v),
             Err(e) => json!({ "error": { "code": -32603, "message": e.to_string() } }),
         };
-        let native_svc: Arc<dyn NativeService> = match svc.name {
-            "web" => self.native.web.clone(),
-            "profile" => self.native.profile.clone(),
-            "conversation" => self.native.conversation.clone(),
-            "catalog" => self.native.catalog.clone(),
-            "transaction" => self.native.transaction.clone(),
-            "scheduling" => self.native.scheduling.clone(),
-            "obligation" => self.native.obligation.clone(),
-            "directory" => self.native.directory.clone(),
-            other => panic!("unknown service {other}"),
-        };
+        let native_svc = self
+            .native
+            .services
+            .get(svc.name)
+            .unwrap_or_else(|| panic!("unknown service {}", svc.name));
         let native = native_svc
             .dispatch(NativeInvocation {
                 interface: svc.interface.to_string(),
@@ -788,26 +759,16 @@ async fn harness_with_unbound_offset(
     skip: Option<&'static str>,
     signing_offset_secs: Option<u64>,
 ) -> Harness {
-    let wasm_paths = [
-        ("web", test_constants::roym_web_wasm_path()),
-        ("profile", test_constants::roym_profile_wasm_path()),
-        ("conversation", test_constants::roym_conversation_wasm_path()),
-        ("catalog", test_constants::roym_catalog_wasm_path()),
-        ("transaction", test_constants::roym_transaction_wasm_path()),
-        ("scheduling", test_constants::roym_scheduling_wasm_path()),
-        ("directory", test_constants::roym_directory_wasm_path()),
-        ("obligation", test_constants::roym_obligation_wasm_path()),
-    ];
-
     let mut wasm_binaries = Vec::new();
-    for (name, path) in &wasm_paths {
-        let bytes = fs::read(path).unwrap_or_else(|e| {
+    for row in native_wiring::SERVICE_ROWS {
+        let bytes = fs::read((row.wasm_path)()).unwrap_or_else(|e| {
             panic!(
-                "roym dual_build_parity: WASM artifact for {name} not found ({e}) -- run `mise \
-                 run build:roym`"
+                "roym dual_build_parity: WASM artifact for {} not found ({e}) -- run `mise run \
+                 build:roym`",
+                row.name
             )
         });
-        wasm_binaries.push((*name, bytes));
+        wasm_binaries.push((row.name, row.base, bytes));
     }
 
     let wasm_dir = tempfile::tempdir().unwrap();
@@ -897,28 +858,12 @@ async fn harness_with_unbound_offset(
         .set(Arc::downgrade(&wasm_proxy) as Weak<dyn ServiceProxy>)
         .expect("set service proxy");
 
-    // The directory component is deployed a second time under its own
-    // service id, so the parity suite has a genuinely independent second
-    // directory -- its own store, its own settings, its own publications --
-    // to drive `versions_differ`, the per-source share, and refused-evidence
-    // round-robining, none of which one directory can produce.
-    let directory_wasm_bytes = wasm_binaries
-        .iter()
-        .find(|(n, _)| *n == "directory")
-        .map(|(_, b)| b.clone())
-        .expect("directory wasm bytes");
-
-    for (name, bytes) in wasm_binaries {
-        let iface = services::ALL.iter().find(|s| s.name == name).map(|s| s.interface).unwrap();
+    for (name, base, bytes) in wasm_binaries {
+        let iface = services::by_name(base).map(|s| s.interface).unwrap();
         let service_id = did_for_service(name);
         let manifest = wasm_deploy_manifest(bytes, iface);
         wasm_engine.deploy_wasm(&service_id, &manifest).await.expect("deploy wasm service");
     }
-    let dir2_manifest = wasm_deploy_manifest(directory_wasm_bytes, services::DIRECTORY.interface);
-    wasm_engine
-        .deploy_wasm(&did_for_service("directory2"), &dir2_manifest)
-        .await
-        .expect("deploy second directory wasm service");
 
     // Pinned so the two stacks stamp every envelope with the same second
     // and compare byte for byte. The value has to clear two windows at
@@ -991,104 +936,32 @@ async fn harness_with_unbound_offset(
         .with_event_bus(native_event_bus.clone())
     };
 
-    let f_web = make_factory("web");
-    let f_profile = make_factory("profile");
-    let f_conversation = make_factory("conversation");
-    let f_catalog = make_factory("catalog");
-    let f_transaction = make_factory("transaction");
-    let f_scheduling = make_factory("scheduling");
-    let f_obligation = make_factory("obligation");
-    let f_directory = make_factory("directory");
-    let f_directory2 = make_factory("directory2");
+    let mut factory_map: HashMap<&'static str, Arc<NativeHostFactory>> = HashMap::new();
+    let mut native_factories = Vec::new();
+    for row in native_wiring::SERVICE_ROWS {
+        let f = make_factory(row.name);
+        factory_map.insert(row.name, f.clone());
+        native_factories.push(f);
+    }
 
     let native_wiring::NativeServices {
         web: native_web,
-        profile: native_profile,
-        conversation: native_conversation_svc,
-        catalog: native_catalog,
-        transaction: native_transaction,
-        scheduling: native_scheduling,
-        obligation: native_obligation,
-        directory: native_directory,
-        directory2: native_directory2,
-        directory_wire: native_directory_wire,
-        directory2_wire: native_directory2_wire,
-        catalog_wire: native_catalog_wire,
-    } = native_wiring::build(native_wiring::Factories {
-        web: f_web.clone(),
-        profile: f_profile.clone(),
-        conversation: f_conversation.clone(),
-        catalog: f_catalog.clone(),
-        transaction: f_transaction.clone(),
-        scheduling: f_scheduling.clone(),
-        obligation: f_obligation.clone(),
-        directory: f_directory.clone(),
-        directory2: f_directory2.clone(),
-    });
+        services: native_services,
+        wires: native_wires,
+    } = native_wiring::build(&factory_map);
 
-    // The native inbox sink: `NativeHostFactory::new` already registered the
-    // factory as this service's `ConversationNotifier`, so this is the one
-    // line that points that notifier at the deployed conversation service.
-    f_conversation.set_conversation_sink(
-        Arc::downgrade(&native_conversation_svc) as Weak<dyn ConversationSink>
-    );
+    let f_conversation = factory_map["conversation"].clone();
+    let f_web = factory_map["web"].clone();
 
-    // `host_for_wire` instances -- one per service, sharing the fully wired
-    // factories. Nothing in a real substrate reaches a natively linked roym
-    // service over the wire; the parity harness is the only caller, and it
-    // is what makes the wire-origin refusal a two-build comparison.
-    let wire_native: Vec<(&'static str, Arc<dyn NativeService>)> = {
-        macro_rules! wire {
-            ($name:literal, $native:ident, $factory:expr) => {{
-                let f = $factory.clone();
-                let native = $native::new(did_for_service($name), move |c| f.host_for_wire(c));
-                ($name, Arc::new(native) as Arc<dyn NativeService>)
-            }};
-        }
-        let (fw, fw_http) = (f_web.clone(), f_web.clone());
-        let web = NativeWeb::new(
-            did_for_service("web"),
-            move |c| fw.host_for_wire(c),
-            move |c| fw_http.host_for_wire(c),
-        );
-        vec![
-            ("web", Arc::new(web) as Arc<dyn NativeService>),
-            wire!("profile", NativeProfile, f_profile),
-            wire!("conversation", NativeConversation, f_conversation),
-            wire!("catalog", NativeCatalog, f_catalog),
-            wire!("transaction", NativeTransaction, f_transaction),
-            wire!("scheduling", NativeScheduling, f_scheduling),
-            wire!("obligation", NativeObligation, f_obligation),
-            wire!("directory", NativeDirectory, f_directory),
-        ]
-    };
+    let wire_native: Vec<(&'static str, Arc<dyn NativeService>)> =
+        native_wires.iter().map(|(name, svc)| (*name, svc.clone())).collect();
 
     let native_proxy = Arc::new(TestNativeServiceProxy {
-        web: native_web.clone(),
-        profile: native_profile.clone(),
-        conversation: native_conversation_svc.clone(),
-        catalog: native_catalog.clone(),
-        transaction: native_transaction.clone(),
-        scheduling: native_scheduling.clone(),
-        obligation: native_obligation.clone(),
-        directory: native_directory.clone(),
-        directory_wire: native_directory_wire.clone(),
-        directory2_wire: native_directory2_wire.clone(),
-        catalog_wire: native_catalog_wire.clone(),
+        services: native_services.clone(),
+        wires: native_wires,
         invocations: AtomicUsize::new(0),
     });
-
-    let native_factories = vec![
-        f_web.clone(),
-        f_profile.clone(),
-        f_conversation.clone(),
-        f_catalog.clone(),
-        f_transaction.clone(),
-        f_scheduling.clone(),
-        f_obligation.clone(),
-        f_directory.clone(),
-        f_directory2.clone(),
-    ];
+    let native_directory2 = native_services["directory2"].clone();
 
     for f in &native_factories {
         f.set_service_proxy(Arc::downgrade(&native_proxy) as Weak<dyn ServiceProxy>);
@@ -1110,16 +983,7 @@ async fn harness_with_unbound_offset(
         owner,
         owner_did,
         wasm: WasmDriver { engine: wasm_engine.clone() },
-        native: NativeDriver {
-            web: native_web.clone(),
-            profile: native_profile.clone(),
-            conversation: native_conversation_svc.clone(),
-            catalog: native_catalog.clone(),
-            transaction: native_transaction.clone(),
-            scheduling: native_scheduling.clone(),
-            obligation: native_obligation.clone(),
-            directory: native_directory.clone(),
-        },
+        native: NativeDriver { web: native_web.clone(), services: native_services },
         wasm_http: WasmHttpDriver { engine: wasm_engine.clone() },
         native_http: NativeHttpDriver { adapter: native_http_adapter },
         native_directory2: native_directory2.clone(),

@@ -26,55 +26,6 @@ pub(crate) struct RevokeInput {
     pub reason: Option<String>,
 }
 
-/// Signs `payload` as this SynOrg (the installation's owner).
-/// Returns the envelope JSON, its derived record id, and the
-/// `issued_at_secs` the envelope itself carries -- a stored row uses
-/// this, never a separate `clock::now_secs()` call, so the row and the
-/// signed bytes can never disagree.
-pub(in crate::app) async fn sign_as_synorg<H: AppHost>(
-    host: &H,
-    record_type: &str,
-    version: u32,
-    subject: &str,
-    payload: &impl Serialize,
-    expires_at_secs: Option<u64>,
-    supersedes: Option<String>,
-) -> Result<(String, String, u64), Response> {
-    let now = clock::now_secs();
-    let (principal, _owner) = match signing::person_principal(host, now).await {
-        Ok(v) => v,
-        Err(CertificateError::NotEnrolled) => {
-            return Err(Response::invalid_params("signing-not-enrolled"));
-        }
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    let payload_json = match serde_json::to_string(payload) {
-        Ok(s) => s,
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    let draft = RecordDraft {
-        version,
-        record_type: record_type.to_string(),
-        subject: subject.to_string(),
-        payload: payload_json,
-        expires_at_secs,
-        supersedes,
-    };
-    let envelope = match AppSigning::sign_record(host, draft, principal).await {
-        Ok(e) => e,
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    let parsed = match Envelope::from_json(&envelope) {
-        Ok(e) => e,
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    let record_id = match parsed.record_id() {
-        Ok(id) => id,
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    Ok((envelope, record_id, parsed.issued_at_secs))
-}
-
 fn validate_categories_within_synorg(
     categories: &[String],
     settings: &directory::SynOrgSettings,
@@ -161,7 +112,7 @@ pub(crate) async fn issue<H: AppHost>(
         Ok(id) => id,
         Err(e) => return Err(Response::internal_error(e)),
     };
-    let (envelope, record_id, issued_at_secs) = match sign_as_synorg(
+    let (envelope, record_id, issued_at_secs) = match signing::sign_synorg_record(
         host,
         record::RECORD_MEMBERSHIP_CREDENTIAL,
         membership::MEMBERSHIP_CREDENTIAL_VERSION,
@@ -284,7 +235,7 @@ pub(crate) async fn revoke<H: AppHost>(
     if let Err(e) = payload.validate() {
         return Err(Response::invalid_params(e.to_string()));
     }
-    let (envelope, record_id, issued_at_secs) = match sign_as_synorg(
+    let (envelope, record_id, issued_at_secs) = match signing::sign_synorg_record(
         host,
         record::RECORD_REVOCATION,
         membership::REVOCATION_VERSION,

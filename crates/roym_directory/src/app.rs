@@ -31,10 +31,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use syneroym_app_host::{
     AppDataLayer, AppHost, AppSigning,
-    types::{
-        data_layer::{CollectionSchema, IndexDefinition, IndexType, RecordWriteValue},
-        signing::RecordDraft,
-    },
+    types::data_layer::{CollectionSchema, IndexDefinition, IndexType},
 };
 use syneroym_roym_core::{
     admit,
@@ -45,8 +42,7 @@ use syneroym_roym_core::{
     membership::{self, CheckInput, IntentRef, MembershipVerdict},
     paging, person,
     record::{self, Envelope},
-    services,
-    signing::{self, CertificateError},
+    services, signing,
 };
 
 use crate::api;
@@ -112,19 +108,6 @@ pub async fn status<H: AppHost>(_host: &H) -> Result<String, String> {
     .to_string())
 }
 
-pub(in crate::app) async fn ensure_coll<H: AppHost>(
-    host: &H,
-    name: &str,
-    indexes: &[IndexDefinition],
-) -> Result<(), String> {
-    AppDataLayer::create_collection(
-        host,
-        CollectionSchema { name: name.to_string(), indexes: indexes.to_vec(), text_fields: vec![] },
-    )
-    .await
-    .map_err(|e| e.to_string())
-}
-
 pub(in crate::app) const SEARCH_TEXT_FIELDS: [&str; 1] = ["text"];
 
 /// `search_index` with its text field. Every place that creates the
@@ -140,10 +123,6 @@ pub(in crate::app) async fn ensure_search_index<H: AppHost>(host: &H) -> Result<
     )
     .await
     .map_err(|e| e.to_string())
-}
-
-pub(in crate::app) fn idx(field: &str, ty: IndexType) -> IndexDefinition {
-    IndexDefinition { field_name: field.to_string(), type_: ty }
 }
 
 /// `search_runs` rows are per-run working state. `run_id` is the filter
@@ -168,35 +147,7 @@ pub(in crate::app) fn search_index_indexes() -> [IndexDefinition; 4] {
     ]
 }
 
-pub(in crate::app) async fn put_json<H: AppHost>(
-    host: &H,
-    collection: &str,
-    id: &str,
-    value: &impl Serialize,
-) -> Result<(), String> {
-    let bytes = serde_json::to_vec(value).map_err(|e| e.to_string())?;
-    AppDataLayer::put(
-        host,
-        collection.to_string(),
-        RecordWriteValue { id: id.to_string(), payload: bytes },
-    )
-    .await
-    .map_err(|e| e.to_string())
-}
-
-pub(in crate::app) async fn get_json<H: AppHost, T: for<'de> Deserialize<'de>>(
-    host: &H,
-    collection: &str,
-    id: &str,
-) -> Result<Option<T>, String> {
-    let row = AppDataLayer::get(host, collection.to_string(), id.to_string())
-        .await
-        .map_err(|e| e.to_string())?;
-    match row {
-        Some(r) => serde_json::from_slice(&r.payload).map(Some).map_err(|e| e.to_string()),
-        None => Ok(None),
-    }
-}
+pub(in crate::app) use syneroym_roym_core::store::{ensure_coll, get_json, idx, put_json};
 
 pub(in crate::app) async fn owner_did_or_node<H: AppHost>(host: &H) -> String {
     match AppSigning::signing_identity(host).await {

@@ -65,7 +65,7 @@ fn roym_http_routes() -> Vec<HttpRoute> {
         HttpRoute {
             method: "GET".into(),
             path: "/ws".into(),
-            target: "websocket".into(),
+            target: "guest".into(),
             operation: "handle-upgrade".into(),
             collection: None,
             topic: None,
@@ -75,7 +75,7 @@ fn roym_http_routes() -> Vec<HttpRoute> {
     ]
 }
 
-/// Initialises all eight Roym services, wires HTTP and topology, and optionally
+/// Initialises all Roym services, wires HTTP and topology, and optionally
 /// loads the Hub UI bundle. Sequencing function — each phase is extracted
 /// into a named helper below.
 #[cfg(feature = "roym")]
@@ -86,17 +86,72 @@ pub(super) async fn init_roym(
     config: &SubstrateConfig,
 ) -> anyhow::Result<Vec<Arc<NativeHostFactory>>> {
     use syneroym_identity::substrate;
-    use syneroym_roym_core::services;
+    use syneroym_rpc::NativeService;
 
     // 1. One factory + one NativeService per service (web includes HTTP surface).
     let factory_web = init_roym_web(shared, endpoint_registry, node_service_id).await?;
-    let factory_profile = init_roym_profile(shared, endpoint_registry).await?;
-    let factory_conv = init_roym_conversation(shared, endpoint_registry).await?;
-    let factory_cat = init_roym_catalog(shared, endpoint_registry).await?;
-    let factory_tx = init_roym_transaction(shared, endpoint_registry).await?;
-    let factory_sched = init_roym_scheduling(shared, endpoint_registry).await?;
-    let factory_dir = init_roym_directory(shared, endpoint_registry).await?;
-    let factory_obl = init_roym_obligation(shared, endpoint_registry).await?;
+    let factory_profile =
+        init_roym_service(shared, endpoint_registry, services::PROFILE, |factory, id| {
+            let f = factory.clone();
+            Arc::new(syneroym_roym_profile::native::NativeProfile::new(id, move |caller| {
+                f.host_for(caller)
+            })) as Arc<dyn NativeService>
+        })
+        .await?;
+    let factory_conv =
+        init_roym_service(shared, endpoint_registry, services::CONVERSATION, |factory, id| {
+            use std::sync::Weak;
+
+            use syneroym_app_host_native::ConversationSink;
+            let f = factory.clone();
+            let conv = Arc::new(syneroym_roym_conversation::native::NativeConversation::new(
+                id,
+                move |caller| f.host_for(caller),
+            ));
+            factory.set_conversation_sink(Arc::downgrade(&conv) as Weak<dyn ConversationSink>);
+            conv
+        })
+        .await?;
+    let factory_cat =
+        init_roym_service(shared, endpoint_registry, services::CATALOG, |factory, id| {
+            let f = factory.clone();
+            Arc::new(syneroym_roym_catalog::native::NativeCatalog::new(id, move |caller| {
+                f.host_for(caller)
+            })) as Arc<dyn NativeService>
+        })
+        .await?;
+    let factory_tx =
+        init_roym_service(shared, endpoint_registry, services::TRANSACTION, |factory, id| {
+            let f = factory.clone();
+            Arc::new(syneroym_roym_transaction::native::NativeTransaction::new(id, move |caller| {
+                f.host_for(caller)
+            })) as Arc<dyn NativeService>
+        })
+        .await?;
+    let factory_sched =
+        init_roym_service(shared, endpoint_registry, services::SCHEDULING, |factory, id| {
+            let f = factory.clone();
+            Arc::new(syneroym_roym_scheduling::native::NativeScheduling::new(id, move |caller| {
+                f.host_for(caller)
+            })) as Arc<dyn NativeService>
+        })
+        .await?;
+    let factory_dir =
+        init_roym_service(shared, endpoint_registry, services::DIRECTORY, |factory, id| {
+            let f = factory.clone();
+            Arc::new(syneroym_roym_directory::native::NativeDirectory::new(id, move |caller| {
+                f.host_for(caller)
+            })) as Arc<dyn NativeService>
+        })
+        .await?;
+    let factory_obl =
+        init_roym_service(shared, endpoint_registry, services::OBLIGATION, |factory, id| {
+            let f = factory.clone();
+            Arc::new(syneroym_roym_obligation::native::NativeObligation::new(id, move |caller| {
+                f.host_for(caller)
+            })) as Arc<dyn NativeService>
+        })
+        .await?;
 
     let factories = vec![
         factory_web,
@@ -123,29 +178,54 @@ pub(super) async fn init_roym(
     if let Some(owner_did) = config.roles.roym.as_ref().and_then(|r| r.owner_did.as_ref()) {
         substrate::resolve_did_key(owner_did)
             .map_err(|e| anyhow::anyhow!("invalid roym.owner_did '{owner_did}': {e}"))?;
-        for name in &[
-            services::WEB.name,
-            services::PROFILE.name,
-            services::CONVERSATION.name,
-            services::CATALOG.name,
-            services::TRANSACTION.name,
-            services::SCHEDULING.name,
-            services::DIRECTORY.name,
-            services::OBLIGATION.name,
-        ] {
-            endpoint_registry.set_owner(roym_dispatch_id(name), owner_did.clone()).await?;
+        for svc in services::ALL {
+            endpoint_registry.set_owner(roym_dispatch_id(svc.name), owner_did.clone()).await?;
         }
     }
 
     Ok(factories)
 }
 
-// ── Per-service init helpers ─────────────────────────────────────────────────
+/// Builds one Roym service's native factory, instance and endpoint entry.
+#[cfg(feature = "roym")]
+async fn init_roym_service<F>(
+    shared: &SharedNodeHandles,
+    endpoint_registry: &EndpointRegistry,
+    service: services::Service,
+    make_native: F,
+) -> anyhow::Result<Arc<NativeHostFactory>>
+where
+    F: FnOnce(Arc<NativeHostFactory>, String) -> Arc<dyn syneroym_rpc::NativeService>,
+{
+    use syneroym_core::local_registry::SubstrateEndpoint;
 
-/// Builds the Roym `web` service factory, native instance, and wires its
-/// inbound HTTP/WebSocket adapter surfaces into `native_http`, `http_routes`,
-/// and `endpoint_registry`. `web` alone among the eight Roym services exposes
-/// an HTTP surface.
+    let id = roym_dispatch_id(service.name);
+    let factory = NativeHostFactory::new(
+        id.clone(),
+        shared.key_store().clone(),
+        shared.storage_provider().clone(),
+        shared.blob_provider().clone(),
+        shared.messaging_broker().clone(),
+        endpoint_registry.clone(),
+        shared.logical_resolver().clone(),
+        shared.conversation().clone(),
+        shared.websocket_senders().clone(),
+        service.name == services::CONVERSATION.name,
+    )
+    .with_call_all(shared.call_all().clone())
+    .with_event_bus(shared.event_bus().clone());
+    let native = make_native(factory.clone(), id.clone());
+    shared.native_dispatch().insert(id.clone(), native);
+    endpoint_registry
+        .register(
+            id.clone(),
+            service.interface.to_string(),
+            SubstrateEndpoint::NativeHostChannel { service_id: id },
+        )
+        .await?;
+    Ok(factory)
+}
+
 #[cfg(feature = "roym")]
 async fn init_roym_web(
     shared: &SharedNodeHandles,
@@ -156,55 +236,39 @@ async fn init_roym_web(
 
     use syneroym_app_host_native::{HttpSink, NativeHttpAdapter, WebSocketSink};
     use syneroym_core::local_registry::SubstrateEndpoint;
-    use syneroym_roym_core::services;
-    use syneroym_rpc::{NativeHttpService, NativeService};
+    use syneroym_rpc::NativeHttpService;
+
+    let factory = init_roym_service(shared, endpoint_registry, services::WEB, |factory, id| {
+        use syneroym_roym_web::native::NativeWeb;
+
+        let f = factory.clone();
+        let f_http = factory.clone();
+        let web = Arc::new(NativeWeb::new(
+            id.clone(),
+            move |caller| f.host_for(caller),
+            // A guest HTTP / websocket request is router ingress, so the
+            // native shim builds a wire-origin host for it, matching the WASM
+            // engine's unconditional `from_wire` on every guest HTTP request.
+            move |caller| f_http.host_for_wire(caller),
+        ));
+        factory.set_http_sink(Arc::downgrade(&web) as Weak<dyn HttpSink>);
+        factory.set_websocket_sink(Arc::downgrade(&web) as Weak<dyn WebSocketSink>);
+        let adapter = Arc::new(NativeHttpAdapter::new(
+            factory.clone(),
+            Arc::downgrade(&web) as Weak<dyn HttpSink>,
+            Arc::downgrade(&web) as Weak<dyn WebSocketSink>,
+        ));
+        shared.native_http().insert(id.clone(), adapter.clone() as Arc<dyn NativeHttpService>);
+        shared
+            .native_http()
+            .insert(node_service_id.to_string(), adapter as Arc<dyn NativeHttpService>);
+        shared.http_routes().insert(id.clone(), roym_http_routes());
+        shared.http_routes().insert(node_service_id.to_string(), roym_http_routes());
+        web as Arc<dyn syneroym_rpc::NativeService>
+    })
+    .await?;
 
     let web_id = roym_dispatch_id(services::WEB.name);
-    let factory = NativeHostFactory::new(
-        web_id.clone(),
-        shared.key_store().clone(),
-        shared.storage_provider().clone(),
-        shared.blob_provider().clone(),
-        shared.messaging_broker().clone(),
-        endpoint_registry.clone(),
-        shared.logical_resolver().clone(),
-        shared.conversation().clone(),
-        shared.websocket_senders().clone(),
-        false,
-    )
-    .with_call_all(shared.call_all().clone())
-    .with_event_bus(shared.event_bus().clone());
-    let f = factory.clone();
-    let f_http = factory.clone();
-    let web = Arc::new(syneroym_roym_web::native::NativeWeb::new(
-        web_id.clone(),
-        move |caller| f.host_for(caller),
-        // A guest HTTP / websocket request is router ingress, so the
-        // native shim builds a wire-origin host for it, matching the WASM
-        // engine's unconditional `from_wire` on every guest HTTP request.
-        move |caller| f_http.host_for_wire(caller),
-    ));
-    shared.native_dispatch().insert(web_id.clone(), web.clone() as Arc<dyn NativeService>);
-    endpoint_registry
-        .register(
-            web_id.clone(),
-            services::WEB.interface.to_string(),
-            SubstrateEndpoint::NativeHostChannel { service_id: web_id.clone() },
-        )
-        .await?;
-
-    // Wire HTTP surface for `web`
-    factory.set_http_sink(Arc::downgrade(&web) as Weak<dyn HttpSink>);
-    factory.set_websocket_sink(Arc::downgrade(&web) as Weak<dyn WebSocketSink>);
-    let adapter = Arc::new(NativeHttpAdapter::new(
-        factory.clone(),
-        Arc::downgrade(&web) as Weak<dyn HttpSink>,
-        Arc::downgrade(&web) as Weak<dyn WebSocketSink>,
-    ));
-    shared.native_http().insert(web_id.clone(), adapter.clone() as Arc<dyn NativeHttpService>);
-    shared.native_http().insert(node_service_id.to_string(), adapter as Arc<dyn NativeHttpService>);
-    shared.http_routes().insert(web_id.clone(), roym_http_routes());
-    shared.http_routes().insert(node_service_id.to_string(), roym_http_routes());
     endpoint_registry
         .register(
             web_id.clone(),
@@ -217,315 +281,6 @@ async fn init_roym_web(
             node_service_id.to_string(),
             HTTP_NATIVE_INTERFACE.to_string(),
             SubstrateEndpoint::NativeHostChannel { service_id: web_id },
-        )
-        .await?;
-
-    Ok(factory)
-}
-
-#[cfg(feature = "roym")]
-async fn init_roym_profile(
-    shared: &SharedNodeHandles,
-    endpoint_registry: &EndpointRegistry,
-) -> anyhow::Result<Arc<NativeHostFactory>> {
-    use syneroym_core::local_registry::SubstrateEndpoint;
-    use syneroym_roym_core::services;
-    use syneroym_rpc::NativeService;
-
-    let factory = NativeHostFactory::new(
-        roym_dispatch_id(services::PROFILE.name),
-        shared.key_store().clone(),
-        shared.storage_provider().clone(),
-        shared.blob_provider().clone(),
-        shared.messaging_broker().clone(),
-        endpoint_registry.clone(),
-        shared.logical_resolver().clone(),
-        shared.conversation().clone(),
-        shared.websocket_senders().clone(),
-        false,
-    )
-    .with_call_all(shared.call_all().clone())
-    .with_event_bus(shared.event_bus().clone());
-    let f = factory.clone();
-    let profile = Arc::new(syneroym_roym_profile::native::NativeProfile::new(
-        roym_dispatch_id(services::PROFILE.name),
-        move |caller| f.host_for(caller),
-    ));
-    shared
-        .native_dispatch()
-        .insert(roym_dispatch_id(services::PROFILE.name), profile as Arc<dyn NativeService>);
-    endpoint_registry
-        .register(
-            roym_dispatch_id(services::PROFILE.name),
-            services::PROFILE.interface.to_string(),
-            SubstrateEndpoint::NativeHostChannel {
-                service_id: roym_dispatch_id(services::PROFILE.name),
-            },
-        )
-        .await?;
-    Ok(factory)
-}
-
-#[cfg(feature = "roym")]
-async fn init_roym_conversation(
-    shared: &SharedNodeHandles,
-    endpoint_registry: &EndpointRegistry,
-) -> anyhow::Result<Arc<NativeHostFactory>> {
-    use std::sync::Weak;
-
-    use syneroym_app_host_native::ConversationSink;
-    use syneroym_core::local_registry::SubstrateEndpoint;
-    use syneroym_roym_core::services;
-    use syneroym_rpc::NativeService;
-
-    let factory = NativeHostFactory::new(
-        roym_dispatch_id(services::CONVERSATION.name),
-        shared.key_store().clone(),
-        shared.storage_provider().clone(),
-        shared.blob_provider().clone(),
-        shared.messaging_broker().clone(),
-        endpoint_registry.clone(),
-        shared.logical_resolver().clone(),
-        shared.conversation().clone(),
-        shared.websocket_senders().clone(),
-        true,
-    )
-    .with_call_all(shared.call_all().clone())
-    .with_event_bus(shared.event_bus().clone());
-    let f = factory.clone();
-    let conv = Arc::new(syneroym_roym_conversation::native::NativeConversation::new(
-        roym_dispatch_id(services::CONVERSATION.name),
-        move |caller| f.host_for(caller),
-    ));
-    // The delivery worker wakes the natively linked inbox the same way
-    // `AppSandboxEngine` wakes a wasm-hosted one — without this an
-    // inbound message reaches the host store and stops there.
-    factory.set_conversation_sink(Arc::downgrade(&conv) as Weak<dyn ConversationSink>);
-    shared
-        .native_dispatch()
-        .insert(roym_dispatch_id(services::CONVERSATION.name), conv as Arc<dyn NativeService>);
-    endpoint_registry
-        .register(
-            roym_dispatch_id(services::CONVERSATION.name),
-            services::CONVERSATION.interface.to_string(),
-            SubstrateEndpoint::NativeHostChannel {
-                service_id: roym_dispatch_id(services::CONVERSATION.name),
-            },
-        )
-        .await?;
-    Ok(factory)
-}
-
-#[cfg(feature = "roym")]
-async fn init_roym_catalog(
-    shared: &SharedNodeHandles,
-    endpoint_registry: &EndpointRegistry,
-) -> anyhow::Result<Arc<NativeHostFactory>> {
-    use syneroym_core::local_registry::SubstrateEndpoint;
-    use syneroym_roym_core::services;
-    use syneroym_rpc::NativeService;
-
-    let factory = NativeHostFactory::new(
-        roym_dispatch_id(services::CATALOG.name),
-        shared.key_store().clone(),
-        shared.storage_provider().clone(),
-        shared.blob_provider().clone(),
-        shared.messaging_broker().clone(),
-        endpoint_registry.clone(),
-        shared.logical_resolver().clone(),
-        shared.conversation().clone(),
-        shared.websocket_senders().clone(),
-        false,
-    )
-    .with_call_all(shared.call_all().clone())
-    .with_event_bus(shared.event_bus().clone());
-    let f = factory.clone();
-    let cat = Arc::new(syneroym_roym_catalog::native::NativeCatalog::new(
-        roym_dispatch_id(services::CATALOG.name),
-        move |caller| f.host_for(caller),
-    ));
-    shared
-        .native_dispatch()
-        .insert(roym_dispatch_id(services::CATALOG.name), cat as Arc<dyn NativeService>);
-    endpoint_registry
-        .register(
-            roym_dispatch_id(services::CATALOG.name),
-            services::CATALOG.interface.to_string(),
-            SubstrateEndpoint::NativeHostChannel {
-                service_id: roym_dispatch_id(services::CATALOG.name),
-            },
-        )
-        .await?;
-    Ok(factory)
-}
-
-#[cfg(feature = "roym")]
-async fn init_roym_transaction(
-    shared: &SharedNodeHandles,
-    endpoint_registry: &EndpointRegistry,
-) -> anyhow::Result<Arc<NativeHostFactory>> {
-    use syneroym_core::local_registry::SubstrateEndpoint;
-    use syneroym_roym_core::services;
-    use syneroym_rpc::NativeService;
-
-    let factory = NativeHostFactory::new(
-        roym_dispatch_id(services::TRANSACTION.name),
-        shared.key_store().clone(),
-        shared.storage_provider().clone(),
-        shared.blob_provider().clone(),
-        shared.messaging_broker().clone(),
-        endpoint_registry.clone(),
-        shared.logical_resolver().clone(),
-        shared.conversation().clone(),
-        shared.websocket_senders().clone(),
-        false,
-    )
-    .with_call_all(shared.call_all().clone())
-    .with_event_bus(shared.event_bus().clone());
-    let f = factory.clone();
-    let tx = Arc::new(syneroym_roym_transaction::native::NativeTransaction::new(
-        roym_dispatch_id(services::TRANSACTION.name),
-        move |caller| f.host_for(caller),
-    ));
-    shared
-        .native_dispatch()
-        .insert(roym_dispatch_id(services::TRANSACTION.name), tx as Arc<dyn NativeService>);
-    endpoint_registry
-        .register(
-            roym_dispatch_id(services::TRANSACTION.name),
-            services::TRANSACTION.interface.to_string(),
-            SubstrateEndpoint::NativeHostChannel {
-                service_id: roym_dispatch_id(services::TRANSACTION.name),
-            },
-        )
-        .await?;
-    Ok(factory)
-}
-
-#[cfg(feature = "roym")]
-async fn init_roym_scheduling(
-    shared: &SharedNodeHandles,
-    endpoint_registry: &EndpointRegistry,
-) -> anyhow::Result<Arc<NativeHostFactory>> {
-    use syneroym_core::local_registry::SubstrateEndpoint;
-    use syneroym_roym_core::services;
-    use syneroym_rpc::NativeService;
-
-    let factory = NativeHostFactory::new(
-        roym_dispatch_id(services::SCHEDULING.name),
-        shared.key_store().clone(),
-        shared.storage_provider().clone(),
-        shared.blob_provider().clone(),
-        shared.messaging_broker().clone(),
-        endpoint_registry.clone(),
-        shared.logical_resolver().clone(),
-        shared.conversation().clone(),
-        shared.websocket_senders().clone(),
-        false,
-    )
-    .with_call_all(shared.call_all().clone())
-    .with_event_bus(shared.event_bus().clone());
-    let f = factory.clone();
-    let scheduling = Arc::new(syneroym_roym_scheduling::native::NativeScheduling::new(
-        roym_dispatch_id(services::SCHEDULING.name),
-        move |caller| f.host_for(caller),
-    ));
-    shared
-        .native_dispatch()
-        .insert(roym_dispatch_id(services::SCHEDULING.name), scheduling as Arc<dyn NativeService>);
-    endpoint_registry
-        .register(
-            roym_dispatch_id(services::SCHEDULING.name),
-            services::SCHEDULING.interface.to_string(),
-            SubstrateEndpoint::NativeHostChannel {
-                service_id: roym_dispatch_id(services::SCHEDULING.name),
-            },
-        )
-        .await?;
-    Ok(factory)
-}
-
-#[cfg(feature = "roym")]
-async fn init_roym_directory(
-    shared: &SharedNodeHandles,
-    endpoint_registry: &EndpointRegistry,
-) -> anyhow::Result<Arc<NativeHostFactory>> {
-    use syneroym_core::local_registry::SubstrateEndpoint;
-    use syneroym_roym_core::services;
-    use syneroym_rpc::NativeService;
-
-    let factory = NativeHostFactory::new(
-        roym_dispatch_id(services::DIRECTORY.name),
-        shared.key_store().clone(),
-        shared.storage_provider().clone(),
-        shared.blob_provider().clone(),
-        shared.messaging_broker().clone(),
-        endpoint_registry.clone(),
-        shared.logical_resolver().clone(),
-        shared.conversation().clone(),
-        shared.websocket_senders().clone(),
-        false,
-    )
-    .with_call_all(shared.call_all().clone())
-    .with_event_bus(shared.event_bus().clone());
-    let f = factory.clone();
-    let dir = Arc::new(syneroym_roym_directory::native::NativeDirectory::new(
-        roym_dispatch_id(services::DIRECTORY.name),
-        move |caller| f.host_for(caller),
-    ));
-    shared
-        .native_dispatch()
-        .insert(roym_dispatch_id(services::DIRECTORY.name), dir as Arc<dyn NativeService>);
-    endpoint_registry
-        .register(
-            roym_dispatch_id(services::DIRECTORY.name),
-            services::DIRECTORY.interface.to_string(),
-            SubstrateEndpoint::NativeHostChannel {
-                service_id: roym_dispatch_id(services::DIRECTORY.name),
-            },
-        )
-        .await?;
-    Ok(factory)
-}
-
-#[cfg(feature = "roym")]
-async fn init_roym_obligation(
-    shared: &SharedNodeHandles,
-    endpoint_registry: &EndpointRegistry,
-) -> anyhow::Result<Arc<NativeHostFactory>> {
-    use syneroym_core::local_registry::SubstrateEndpoint;
-    use syneroym_roym_core::services;
-    use syneroym_rpc::NativeService;
-
-    let factory = NativeHostFactory::new(
-        roym_dispatch_id(services::OBLIGATION.name),
-        shared.key_store().clone(),
-        shared.storage_provider().clone(),
-        shared.blob_provider().clone(),
-        shared.messaging_broker().clone(),
-        endpoint_registry.clone(),
-        shared.logical_resolver().clone(),
-        shared.conversation().clone(),
-        shared.websocket_senders().clone(),
-        false,
-    )
-    .with_call_all(shared.call_all().clone())
-    .with_event_bus(shared.event_bus().clone());
-    let f = factory.clone();
-    let obligation = Arc::new(syneroym_roym_obligation::native::NativeObligation::new(
-        roym_dispatch_id(services::OBLIGATION.name),
-        move |caller| f.host_for(caller),
-    ));
-    shared
-        .native_dispatch()
-        .insert(roym_dispatch_id(services::OBLIGATION.name), obligation as Arc<dyn NativeService>);
-    endpoint_registry
-        .register(
-            roym_dispatch_id(services::OBLIGATION.name),
-            services::OBLIGATION.interface.to_string(),
-            SubstrateEndpoint::NativeHostChannel {
-                service_id: roym_dispatch_id(services::OBLIGATION.name),
-            },
         )
         .await?;
     Ok(factory)

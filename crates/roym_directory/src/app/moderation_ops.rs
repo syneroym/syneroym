@@ -14,7 +14,7 @@ use syneroym_roym_core::{
 };
 
 use super::*;
-use crate::app::{self, credential_ops::sign_as_synorg, standing::IssuedRecordRow};
+use crate::app::{self, standing::IssuedRecordRow};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -79,7 +79,7 @@ pub(crate) async fn suspend<H: AppHost>(
             return Err(Response::internal_error(e));
         }
     }
-    let (envelope, record_id, issued_at_secs) = match sign_as_synorg(
+    let (envelope, record_id, issued_at_secs) = match signing::sign_synorg_record(
         host,
         record::RECORD_MODERATION_DECISION,
         membership::MODERATION_DECISION_VERSION,
@@ -179,7 +179,7 @@ pub(crate) async fn lift<H: AppHost>(host: &H, input: LiftInput) -> Reply<app::S
         reason,
         until_secs: None,
     };
-    let (envelope, record_id, issued_at_secs) = match sign_as_synorg(
+    let (envelope, record_id, issued_at_secs) = match signing::sign_synorg_record(
         host,
         record::RECORD_MODERATION_DECISION,
         membership::MODERATION_DECISION_VERSION,
