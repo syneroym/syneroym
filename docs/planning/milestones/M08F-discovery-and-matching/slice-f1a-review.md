@@ -494,3 +494,21 @@ Reviewed: the round 1 fixes in `f1ada8eb`, `bf9c94cb`, `841d0fed`, `71a251f0`, `
 *Fix.* Make each test start with no trusted authority: in the reset helper next to `removeAllSources`, also remove every `.trust-authority-row`. Then `tickTrustOffer` stays strict and still tests the tick in every caller. (Accepting `.trust-offer-already` in `tickTrustOffer`, as `roym-trust.spec.ts` does, also works, but then this spec no longer checks the tick after test 14.) Run the whole Playwright suite (`mise run test:e2e`) before you mark this fixed.
 
 *Status:* Fixed (341f7f56). Proof: removing the trusted-authority removal loop from `removeAllSources` made `roym-hub.spec.ts` test 16 fail at `.trust-offer-tick` after test 14 trusted the authority; restoring the reset fixed it. Demo story 70 also accepts an already trusted authority and passes the issuer to its terminal `roym trust add`. Whole suite `mise run test:e2e` passed: 84 browser tests, 4 multihop tests and 19 demo tests (107 passed).
+
+## Code review round 3 — Claude Opus 5.5 (Claude Code), 2026-12-16
+
+Reviewed: the round 2 fixes in `716c4c7f`, `53d8c8fb`, `341f7f56` and `5810a910`, as `git diff 274590e9..5810a910`. Checkout: the main checkout, not a git worktree; `git pull` brought the four commits.
+
+**Summary:** R13, R14 and R15 are confirmed fixed. No new findings. 0 blockers, 0 major, 0 minor. 0 open.
+
+### Round 2 items, confirmed
+
+- **R13.** `try_group` ([verify.rs:218-263](../../../../crates/roym_federated_query/src/verify.rs#L218)) keeps going after the winner. A later copy with the winner's envelope bytes is listed only when its claims match the winner's verdict. Any other later copy is verified inside `MAX_ENVELOPE_CHECKS`, listed only when `check_claims` passes, and refused for its own source when it fails. A copy past the budget is left out. `build_verified_hit` lists only `listed`, and `versions_differ` comes only from them. The case of round 2 is the test `a_later_unverified_copy_is_not_listed_as_a_source`; `an_identical_later_copy_is_listed_as_a_source` covers the cheap path. The Deviations text says the same.
+- **R14.** The doc comment above `invoke` is gone. `directory_find.rs` and `trust_harness.rs` import `trust_hostile` and call it through the module.
+- **R15.** `removeAllSources` in `roym-hub.spec.ts` also removes every trusted authority, so `tickTrustOffer` stays strict. Demo story 70 accepts "already trusted" (its two stories share Alice's Hub) and passes `--issuer` to `roym trust add`, which the CLI now requires.
+
+### Also checked
+
+- **CI.** `gh pr checks 439` on `5810a910`: every check passes, Playwright E2E included. The first run of Test 6/6 failed in `keyed_call_in_batch_timing_out_within_grace_records_dead_letter` (`crates/router/tests/proxy_call_all.rs:212`, "expected 1 dead letter"). This PR does not change `crates/router` or `crates/rpc`, the test passed on `66743bd7`, and it passed 5 of 5 times locally. It waits for a row on a loaded runner, so it is a timing flake that this PR does not cause. I re-ran only that job, and it passed.
+- **No new problems** in the four commits.
+- **Still open for the owner:** D-EM-8 changes the plan's B7 rule (a second add for the same issuer no longer replaces its address). The owner should confirm it before merge.
