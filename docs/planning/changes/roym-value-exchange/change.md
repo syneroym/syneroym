@@ -191,7 +191,7 @@ These are overview criteria. Each module change document refines them into tests
 | VX-32 | A credential from an authority the client has not added shows as "unknown authority", never as positive. | |
 | **Federation** | | |
 | VX-33 | An exchange forwards a search to its friend exchanges and returns its own and its friends' results in one answer. Each result names its source exchange and keeps its original signature, and the client verifies it. | |
-| VX-34 | A friend that receives a forwarded search answers from its own index only. It never forwards it on. | |
+| VX-34 | A search carries a hop count that the client chooses and each exchange caps (default 1, at most 2 in M08F). An exchange that receives a count of 0 answers from its own index only, and no exchange forwards to one that the request has passed. | |
 | VX-35 | A friend that does not answer in time is left out, and the answer names it. | |
 | VX-36 | The client can also search a friend exchange directly. | |
 | VX-51 | A read of evidence and opinions about a party is forwarded one hop to friend exchanges, and each answer keeps its source exchange and original signatures. | |
@@ -511,27 +511,27 @@ Today one node is both the membership authority and the directory. Search keeps 
 | Point | Rule |
 | --- | --- |
 | Joining rules | Belong to the SynOrg. The exchange has a **publishing policy** that may require membership of one or more authorities, for example "members of guild G may publish; anyone may search". The same policy covers offerings and wants. |
-| Standing | The exchange gets a member's standing by calling the authority's open standing method remotely, and caches it for a stated time. The method moves from the directory to the membership service. |
+| Standing | The exchange gets a member's standing by calling the authority's open standing method remotely, and caches it for a stated time. The method moves from the directory to the membership service. From M08F, standing is named **membership status** (Decided by the owner on 2026-12-16 ([exchange and membership](../roym-exchange-membership/change.md), question 19). |
 | Removal time | One SynOrg running both roles removes a suspended member at once, as today. Across SynOrgs, removal takes up to the cache time. The client's own check still shows the revocation at its next look. |
 | Moderation | The exchange signs decisions about an intent or an opinion on that exchange (spam, its own content rules). The authority signs decisions about a member. Both use `moderation-decision`, with a different signer and scope. |
 | Scope | The publishing policy checks that the credential's scope covers the intent's category. |
 | Client trust | The client keeps its own list of trusted authorities, separate from its list of exchanges. A credential from an authority not on the list shows as "unknown authority". This replaces pinning "which group a directory speaks for". |
 | Open exchanges | Allowed. Their results show "no credential". |
-| Dependencies | The exchange calls authorities and friend exchanges at runtime by DID, as clients call directories today. An authority depends on nothing. Forwarding is one hop only, so friends cannot form a loop. |
+| Dependencies | The exchange calls authorities and friend exchanges at runtime by DID, as clients call directories today. An authority depends on nothing. A forwarded request carries the list of exchanges it has passed, so friends cannot form a loop. |
 
 ### Federation
 
 - A participant can add many exchanges. The search client fans out to each one, as today.
 - An exchange keeps a list of **friend exchanges**. It forwards each search, for offerings or for wants, to the friends it chooses, and answers with its own and its friends' results together.
-- **One hop only.** A forwarded search carries a marker and the forwarding exchange's DID. A friend that receives it answers from its own index and never forwards it on. This needs no hop limit and no loop detection. Deeper forwarding is later work.
+- **Hop count.** A search carries a hop count and the list of exchanges it has passed. The client chooses the count, default 1. Each exchange lowers it to its own limit, at most 2 in M08F, and never forwards to an exchange already on the list. A friend that gets a count of 0 answers from its own index only. With the default of 1, this is one hop. Decided by the owner on 2026-12-16 ([exchange and membership](../roym-exchange-membership/change.md), question 17). It replaces the first rule, "one hop only".
 - **The friend sees the forwarding exchange, not the client.** This also hides who searched from the friend. The friend applies its own rate limit per forwarding exchange.
-- **Timeout.** The exchange waits a stated time for each friend (a first value to tune). A friend that does not answer in time is left out, and the answer names it, so the client can search that friend directly.
+- **Time budget.** Each request carries the time that its caller waits. An exchange gives its friends its own budget minus a fixed time for its own work, and answers with what it has when that time ends. A friend that does not answer in time is left out, and the answer names it, so the client can search that friend directly ([exchange and membership](../roym-exchange-membership/change.md), questions 8 and 17).
 - **Merge rule for v1.** Relevance scores from different exchanges cannot be compared, because each exchange ranks by its own rules. So the merge does not compare them:
   1. The exchange's own results first, in its own order.
-  2. Then the friends' results, taken one from each friend in turn (round robin), each friend in its own order, up to a cap per friend.
+  2. Then the friends' results, taken one from each friend in turn (round robin), each friend in its own order, up to a cap per friend (10).
   3. The same intent (same id and version) from several sources is shown once, with every source listed.
 - **Every result keeps its source and its original signature.** The forwarding exchange can leave a friend's result out, but it cannot change one without breaking the publisher's signature. The search client verifies every record itself, and credentials from unknown authorities show as unknown, as for any result.
-- **Reads of evidence and opinions are forwarded the same way.** A reader asks its own exchange about a party. That exchange answers from its own store and forwards the question one hop to its friends, with the same marker, timeout and merge rule. Every answer keeps its source exchange and its original signatures, and the client verifies them.
+- **Reads of evidence and opinions are forwarded the same way.** A reader asks its own exchange about a party. That exchange answers from its own store and forwards the question one hop to its friends, with the same hop count, time budget and merge rule. Every answer keeps its source exchange and its original signatures, and the client verifies them.
 - The client can also search a friend exchange directly. An exchange may show its friend list for this, mainly when a search finds nothing.
 - One exchange is one index. Sharding one exchange's index across many nodes moves to Milestone 7.
 
@@ -695,9 +695,9 @@ EEP redemption demands and reissue requests use the [service mailbox](../service
 - **How far source 1 goes in v1.** Recommendation: distinct counterparties, time active, and counts labelled "stated by the participant". Signed counts, receipt sequence numbers and random sampling (from the reputation design note) later. The reputation module document decides.
 - **Asking contacts.** How the asker hides which party it is interested in.
 - **A refused EEP in a bundle.** One payment commitment per EEP, which lapses when its EEP is refused, or one payment for the bundle with a rule for refunds. The obligation change document decides.
-- **Bids on one want.** Whether a want shows bidders how many bids it has, and whether a wanter can close a want without answering each bid.
-- **First values to tune.** Starting points: standing cache 15 minutes; default EEP expiry 12 months; redemption notice at most 7 days (the mailbox's longest time-to-live); aggregates over at least 10 participants; opinion writing window 14 days and resolution window 7 days. Still to choose: the friend timeout and the cap per friend. The evidence size cap is measured, not guessed (see [Notes for the module documents](#notes-for-the-module-documents)).
-- **Showcase and fuel.** Whether an exchange may show a collage of offerings and let providers pay for slots with fuel (a balance held at one exchange, for that exchange's services only). The purpose is to make people aware of new developments and to encourage new offerings, not to push buying. Fuel must never change match results or their order. The exchange and membership module document must answer it before M08F starts. The checklist is in the M08F `task.md`, under "Open before planning".
+- **Bids on one want.** Whether a want shows bidders how many bids it has, and whether a wanter can close a want without answering each bid. Decided by the owner on 2026-12-16 ([exchange and membership](../roym-exchange-membership/change.md), question s 5 and 6): a want shows no bid count, and closing a want is one action that declines every open bid with `want-closed`.
+- **First values to tune.** Starting points: standing cache 15 minutes; default EEP expiry 12 months; redemption notice at most 7 days (the mailbox's longest time-to-live); aggregates over at least 10 participants; opinion writing window 14 days and resolution window 7 days. The friend timeout is replaced by a time budget in each request, and the cap per friend is 10 (Decided by the owner on 2026-12-16 ([exchange and membership](../roym-exchange-membership/change.md), question s 8 and 17). The evidence size cap is measured, not guessed (see [Notes for the module documents](#notes-for-the-module-documents)).
+- **Showcase and fuel.** Whether an exchange may show a collage of offerings and let providers pay for slots with fuel (a balance held at one exchange, for that exchange's services only). The purpose is to make people aware of new developments and to encourage new offerings, not to push buying. Fuel must never change match results or their order. The exchange and membership module document must answer it before M08F starts. The checklist is in the M08F `task.md`, under "Open before planning". Decided by the owner on 2026-12-16 ([exchange and membership](../roym-exchange-membership/change.md), question 15): not in M08F. The backlog row keeps the checklist.
 
 ## Notes for the module documents
 
@@ -716,8 +716,8 @@ These are correct to leave out of the overview. They are listed so the module au
 - The proof that a `stored` receipt covers a given demand (for example, re-sealing with a seed the holder reveals).
 
 **Exchange and membership**
-- Standing during search: use one batched "changes since" feed per authority, not one call per member.
-- Make the same-SynOrg case the same code path, with a cache time of 0.
+- Standing during search: use one batched "changes since" feed per authority, not one call per member. Answered: `membership.changes`.
+- Make the same-SynOrg case the same code path, with a cache time of 0. Answered with the same feed path, woken on the same node by an event. A cache time of 0 would put an authority call on every anonymous search.
 
 **Reputation**
 - Show the issuer's price history around redemptions, because an issuer can lower the value of its EEPs by raising prices.
