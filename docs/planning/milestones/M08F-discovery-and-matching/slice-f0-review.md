@@ -12,7 +12,7 @@ This is round 1, so there are no earlier items to re-check.
 
 **Change docs.** The prompt lists `roym-exchange-membership`, `roym-value-exchange`, `roym-intent-matching`, `roym-intents` and `roym-agreements`. I read all five. [task.md](task.md) names three of them ("Change docs"): `roym-value-exchange`, `roym-intent-matching` and `roym-exchange-membership`. It does not name `roym-intents` and `roym-agreements`, but the change doc changes both (`IN-6`, `inbox_address`, `found_at`, `home_exchange`). See P22. No change doc named by task.md is missing from the prompt's list.
 
-**Summary:** 1 blocker, 10 major, 11 minor (P1 to P22). All 22 open.
+**Summary:** 1 blocker, 10 major, 11 minor (P1 to P22). All 22 open. The owner changed question 17 to `MAX_HOPS` 1 after this review (see "Owner answers").
 
 ### What was checked and found correct
 
@@ -60,6 +60,15 @@ All 19 questions are decided. I give a view on each decision. I raise no new own
 - **Q17 (b), `MAX_HOPS` 2.** I do not think 2 fits the current limits, and this can be shown with arithmetic now, not only by a later measurement in F5: the client's wait for 2 hops is 2 400 ms, and 2 400 + 250 + 3 000 ms is more than the 5 000 ms dispatch limit (P2). The client checking cost also grows about 4 times from 1 hop to 2 hops (P1). My view: ship `MAX_HOPS` 1 in M08F, keep the hop field and the budget rule so that a later change raises one constant, and ask the owner to confirm this change to question 17. The other way is to lower `DISPATCH_HEADROOM_MS` and fix the checking cap first (P1, P2); then 2 can fit.
 - **Q18 (a), one owner.** Agree.
 - **Q19 (a), "membership status".** Agree.
+
+### Owner answers
+
+- **Q17, changed on 2026-12-16 after this review:** `MAX_HOPS` is 1 in M08F, not 2. The hop field (`hops`), `visited` and the time budget rule (`BASE_MS + hops × HOP_MS`) stay, so a later change raises one constant. The client still chooses `hops`, but only 0 or 1 in M08F. For the fix session, this means:
+  - In the change doc, update question 17's "Decided" line, "First values" (`MAX_HOPS` 1; `max_hops` 0 to 1), the `max_hops` setting in "Friend exchanges", EM-34, and the P12 places (Scope and Close-out can then keep "one hop"). Update the overview's VX-34 and "Hop count" lines, and the task.md Goal ("at most two").
+  - P2: take fix (a). The parity test still asserts the rule with `MAX_HOPS`, which now gives 1 700 + 250 + 3 000 = 4 950 ms, as today.
+  - P4: with one hop, a friend's part holds only that friend's own results. Write the rule anyway, so it is clear when `MAX_HOPS` is raised.
+  - P1: still needed. One hop already gives up to 400 results for 8 exchanges.
+  - Add a backlog row: "Forward searches more than one hop", with the conditions from P1, P2 and P4, target `TBD`.
 
 ### Findings
 
