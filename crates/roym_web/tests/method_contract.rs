@@ -21,11 +21,15 @@ mod helpers;
 #[path = "dual_build_parity/image_fixtures.rs"]
 pub(crate) mod image_fixtures;
 #[allow(dead_code)]
+#[path = "dual_build_parity/trust_ceiling.rs"]
+pub(crate) mod trust_ceiling;
+#[allow(dead_code)]
 #[path = "dual_build_parity/trust_fixtures.rs"]
 mod trust_fixtures;
-#[allow(dead_code)]
 #[path = "dual_build_parity/trust_harness.rs"]
 mod trust_harness;
+#[path = "dual_build_parity/trust_hostile.rs"]
+pub(crate) mod trust_hostile;
 
 #[path = "method_contract/contract.rs"]
 mod contract;

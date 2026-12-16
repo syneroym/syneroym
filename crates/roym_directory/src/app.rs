@@ -25,6 +25,7 @@ pub mod shop_call;
 pub mod standing;
 pub mod synorg;
 mod thumbnail_ops;
+pub mod trust;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -66,6 +67,7 @@ pub const REVOCATIONS: &str = "revocations";
 pub const DECISIONS: &str = "moderation_decisions";
 pub const STANDING: &str = "standing";
 pub const HELD_MEMBERSHIPS: &str = "held_memberships";
+pub const TRUSTED_AUTHORITIES: &str = "trusted_authorities";
 /// Transient per-node bookkeeping (the retention-prune rate marker).
 /// Deliberately its own collection: it must never ride into an
 /// `export` bundle, where a stale or future `at_secs` from another node
@@ -208,17 +210,6 @@ pub(in crate::app) async fn owner_did_or_node<H: AppHost>(host: &H) -> String {
 /// node can run a directory but can issue nothing.
 pub(in crate::app) async fn issuer_did<H: AppHost>(host: &H) -> Option<String> {
     signing::owner_did(host).await.ok()
-}
-
-/// A value's own serde wire spelling (e.g. `past-counterparties`, not
-/// `Debug`'s `PastCounterparties`) -- the shape every enum here declares
-/// with `#[serde(rename_all = "kebab-case")]`, and the shape a caller
-/// filters on. `{:?}` and `.to_lowercase()` agree only for single-word
-/// variants; a multi-word one indexes under a string nothing else in the
-/// product ever produces, and a query for the documented value silently
-/// matches nothing.
-pub(in crate::app) fn serde_str<T: Serialize>(v: &T) -> String {
-    serde_json::to_value(v).ok().and_then(|j| j.as_str().map(str::to_string)).unwrap_or_default()
 }
 
 pub async fn invoke<H: AppHost>(host: &H, req: Request) -> Response {

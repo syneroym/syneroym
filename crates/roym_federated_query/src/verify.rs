@@ -1,197 +1,355 @@
 //! Verification of returned envelopes and building result rows.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use syneroym_roym_core::{
     as_listed::as_listed_ready,
-    directory::{MAX_REFUSED_RESULTS, MAX_STORED_PER_SOURCE, SearchHit},
-    intent::{self, IntentStatus, IntentVerdict},
-    membership::MembershipEvidence,
+    browse::{BrowseOutput, BrowseResult},
+    directory::{MAX_REFUSED_RESULTS, MAX_SEARCH_RESULTS},
+    intent::{self, IntentKind, IntentStatus, IntentVerdict},
+    membership::{IntentRef, MembershipEvidence},
 };
 
 use crate::{
-    SourceReport,
-    gather::{Source, SourceOutcome},
-    merge::{HitPrice, Row},
+    Gathered, LocalPart, Page, SourceReport,
+    gather::SourceOutcome,
+    merge::{
+        CandidateGroup, HitPrice, HitSource, MergedHit, RefusedHit, SourceCandidate, build_order,
+    },
+    trust::{JudgedPair, Labeler, TrustedIssuer},
 };
 
-/// Membership evidence collected from a verified search hit for retention.
+/// One find checks at most this many result envelopes: a full page plus
+/// the refused cap.
+const MAX_ENVELOPE_CHECKS: usize = MAX_SEARCH_RESULTS as usize + MAX_REFUSED_RESULTS as usize;
+
+/// Membership evidence collected from a verified result for retention.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HeldEvidence {
     pub source: String,
     pub member_did: String,
-    pub pinned_issuer: Option<String>,
+    pub issuer_did: String,
     pub evidence: MembershipEvidence,
 }
 
-#[derive(Debug)]
-pub struct VerifiedOutcomes {
-    pub verified_rows: Vec<Row>,
-    pub refused_rows: Vec<Row>,
-    pub reports: Vec<SourceReport>,
-    pub envelopes_by_record_id: BTreeMap<String, String>,
-    pub evidence: Vec<HeldEvidence>,
+pub(crate) fn verify_outcomes(
+    local: Option<&LocalPart>,
+    outcomes: Vec<SourceOutcome>,
+    trusted: &[TrustedIssuer],
+    now_secs: u64,
+) -> Gathered {
+    let Collected { mut reports, report_index, mut pages } = collect_reports_and_pages(outcomes);
+    pages.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut labeler = Labeler::new(trusted);
+    if let Some(local) = local {
+        labeler.add_source(&local.source, &local.output.memberships);
+    }
+    for (source, output) in &pages {
+        labeler.add_source(source, &output.memberships);
+    }
+    let groups = build_order(local, &pages);
+    let mut state = PageState::default();
+    let total_groups = groups.len();
+
+    for (index, group) in groups.into_iter().enumerate() {
+        if state.envelope_checks >= MAX_ENVELOPE_CHECKS
+            || state.hits.len() >= MAX_SEARCH_RESULTS as usize
+        {
+            state.hits_truncated = index < total_groups;
+            break;
+        }
+        let GroupAttempt { winner, listed, failed } =
+            try_group(&group, now_secs, &mut state.envelope_checks);
+        if !failed.is_empty() {
+            let mut sources: Vec<String> = failed.iter().map(|f| f.source.clone()).collect();
+            sources.sort();
+            sources.dedup();
+            let reason = failed[0].reason.clone();
+            if state.push_refused(&group.intent_id, reason, sources) {
+                for failed in &failed {
+                    if let Some(report_index) = report_index.get(&failed.source) {
+                        reports[*report_index].refused += 1;
+                    }
+                }
+            }
+        }
+        if let Some(winner) = winner
+            && let Some((hit, judged_pairs)) = build_verified_hit(
+                winner.occurrence,
+                &listed,
+                winner.verdict,
+                &mut labeler,
+                now_secs,
+            )
+        {
+            state
+                .page_envelopes
+                .push((hit.record_id.clone(), winner.occurrence.result.envelope.clone()));
+            for (source, judged) in judged_pairs {
+                state.add_evidence(&source, &hit.issuer, judged, &labeler);
+            }
+            if let Some(report_index) = report_index.get(&winner.occurrence.source) {
+                reports[*report_index].verified += 1;
+            }
+            state.hits.push(hit);
+        }
+        if state.hits.len() >= MAX_SEARCH_RESULTS as usize
+            || state.envelope_checks >= MAX_ENVELOPE_CHECKS
+        {
+            if index + 1 < total_groups {
+                state.hits_truncated = true;
+            }
+            break;
+        }
+    }
+
+    Gathered {
+        page: Page {
+            outcomes: reports,
+            hits: state.hits,
+            hits_truncated: state.hits_truncated,
+            refused: state.refused,
+            refused_truncated: state.refused_truncated,
+        },
+        page_envelopes: state.page_envelopes,
+        evidence: state.evidence,
+    }
 }
 
-struct VerifyAccumulators<'a> {
-    verified_rows: &'a mut Vec<Row>,
-    refused_rows: &'a mut Vec<Row>,
-    envelopes_by_record_id: &'a mut BTreeMap<String, String>,
-    evidence: &'a mut Vec<HeldEvidence>,
+#[derive(Default)]
+struct PageState {
+    hits: Vec<MergedHit>,
+    hits_truncated: bool,
+    refused: Vec<RefusedHit>,
+    refused_truncated: bool,
+    page_envelopes: Vec<(String, String)>,
+    evidence: Vec<HeldEvidence>,
+    seen_evidence: BTreeSet<(String, usize)>,
+    envelope_checks: usize,
 }
 
-pub fn verify_outcomes(outcomes: Vec<SourceOutcome>, now_secs: u64) -> VerifiedOutcomes {
-    let mut verified_rows = Vec::new();
-    let mut refused_rows = Vec::new();
+impl PageState {
+    fn push_refused(&mut self, intent_id: &str, reason: String, sources: Vec<String>) -> bool {
+        if self.refused.len() >= MAX_REFUSED_RESULTS as usize {
+            self.refused_truncated = true;
+            return false;
+        }
+        self.refused.push(RefusedHit { intent_id: intent_id.to_string(), reason, sources });
+        true
+    }
+
+    fn add_evidence(
+        &mut self,
+        source: &str,
+        member_did: &str,
+        judged: JudgedPair,
+        labeler: &Labeler<'_>,
+    ) {
+        if !self.seen_evidence.insert((source.to_string(), judged.pair_index())) {
+            return;
+        }
+        let Some(pair) = labeler.judged_pair(source, judged) else { return };
+        self.evidence.push(HeldEvidence {
+            source: source.to_string(),
+            member_did: member_did.to_string(),
+            issuer_did: pair.issuer_did.to_string(),
+            evidence: pair.evidence.clone(),
+        });
+    }
+}
+
+type SourcePages = Vec<(String, BrowseOutput)>;
+
+struct Collected {
+    reports: Vec<SourceReport>,
+    report_index: BTreeMap<String, usize>,
+    pages: SourcePages,
+}
+
+fn collect_reports_and_pages(outcomes: Vec<SourceOutcome>) -> Collected {
     let mut reports = Vec::new();
-    let mut envelopes_by_record_id = BTreeMap::new();
-    let mut evidence = Vec::new();
-
-    let mut acc = VerifyAccumulators {
-        verified_rows: &mut verified_rows,
-        refused_rows: &mut refused_rows,
-        envelopes_by_record_id: &mut envelopes_by_record_id,
-        evidence: &mut evidence,
-    };
-
+    let mut report_index = BTreeMap::new();
+    let mut pages = Vec::new();
     for outcome in outcomes {
         match outcome {
             SourceOutcome::Error { source, error } => {
+                report_index.insert(source.address.clone(), reports.len());
                 reports.push(SourceReport {
-                    source: source.did,
+                    source: source.address,
                     verified: 0,
                     refused: 0,
                     truncated: false,
                     error: Some(error),
                 });
             }
-            SourceOutcome::Success { source, hits, truncated } => {
-                let report = verify_single_source(source, hits, truncated, now_secs, &mut acc);
-                reports.push(report);
+            SourceOutcome::Success { source, output } => {
+                report_index.insert(source.address.clone(), reports.len());
+                reports.push(SourceReport {
+                    source: source.address.clone(),
+                    verified: 0,
+                    refused: 0,
+                    truncated: output.truncated.results,
+                    error: None,
+                });
+                pages.push((source.address, output));
             }
         }
     }
-
-    VerifiedOutcomes { verified_rows, refused_rows, reports, envelopes_by_record_id, evidence }
+    Collected { reports, report_index, pages }
 }
 
-fn verify_single_source(
-    source: Source,
-    hits: Vec<SearchHit>,
-    truncated: bool,
-    now_secs: u64,
-    acc: &mut VerifyAccumulators<'_>,
-) -> SourceReport {
-    let mut verified_count = 0u32;
-    let mut refused_count = 0u32;
-
-    for hit in hits {
-        let mut verdict = intent::verify_envelope(&hit.envelope, now_secs);
-        // A hit is an offering by contract. A hostile or broken directory can
-        // still return a want, so refuse it here instead of drawing it as an
-        // offering with no price.
-        if verdict.verified
-            && verdict.payload.as_ref().is_some_and(|p| p.kind == intent::IntentKind::Want)
-        {
-            verdict.verified = false;
-            verdict.reason = Some("not-an-offering".to_string());
-        }
-        if verdict.verified {
-            if verified_count >= MAX_STORED_PER_SOURCE {
-                continue;
-            }
-            if let Some(row) =
-                build_verified_row(&source, &hit, verdict, acc.envelopes_by_record_id, acc.evidence)
-            {
-                acc.verified_rows.push(row);
-                verified_count += 1;
-            }
-        } else {
-            if refused_count >= MAX_REFUSED_RESULTS {
-                continue;
-            }
-            acc.refused_rows.push(build_refused_row(&source, hit, verdict));
-            refused_count += 1;
-        }
-    }
-
-    SourceReport {
-        source: source.did,
-        verified: verified_count,
-        refused: refused_count,
-        truncated,
-        error: None,
-    }
+struct FailedCopy {
+    source: String,
+    reason: String,
 }
 
-fn build_verified_row(
-    source: &Source,
-    hit: &SearchHit,
+struct GroupWinner<'a> {
+    occurrence: &'a SourceCandidate,
     verdict: IntentVerdict,
-    envelopes_by_record_id: &mut BTreeMap<String, String>,
-    evidence: &mut Vec<HeldEvidence>,
-) -> Option<Row> {
-    let payload = verdict.payload?;
-    let issuer = verdict.issuer.unwrap_or_default();
-    let intent_id = verdict.intent_id.unwrap_or_default();
-    let areas = payload.location.as_ref().map(|l| l.service_area.clone()).unwrap_or_default();
-    let record_id = verdict.record_id.unwrap_or_default();
-    let can_agree_as_listed = as_listed_ready(&payload).is_ok();
-    let shop_address = payload.shop_address.clone();
-    let thumb_hash = payload.images.first().map(|image| image.thumb_hash.clone());
-    let price = payload.price.as_ref().map(|price| HitPrice {
-        currency: price.currency.clone(),
-        model: price.model,
-        amount_minor: price.amount_minor,
-    });
-    let unit = payload.product.as_ref().map(|product| product.unit.clone());
-    envelopes_by_record_id.insert(record_id.clone(), hit.envelope.clone());
-    evidence.push(HeldEvidence {
-        source: source.did.clone(),
-        member_did: issuer.clone(),
-        pinned_issuer: source.pinned_issuer.clone(),
-        evidence: hit.membership.clone(),
-    });
+}
 
-    Some(Row {
-        intent_id,
+struct GroupAttempt<'a> {
+    winner: Option<GroupWinner<'a>>,
+    listed: Vec<&'a SourceCandidate>,
+    failed: Vec<FailedCopy>,
+}
+
+fn try_group<'a>(
+    group: &'a CandidateGroup,
+    now_secs: u64,
+    envelope_checks: &mut usize,
+) -> GroupAttempt<'a> {
+    let mut winner: Option<GroupWinner<'a>> = None;
+    let mut listed: Vec<&'a SourceCandidate> = Vec::new();
+    let mut failed = Vec::new();
+    for occurrence in &group.occurrences {
+        if let Some(current) = &winner {
+            if occurrence.result.envelope == current.occurrence.result.envelope {
+                if claims_match(&current.verdict, &occurrence.result) {
+                    listed.push(occurrence);
+                } else {
+                    failed.push(FailedCopy {
+                        source: occurrence.source.clone(),
+                        reason: "envelope-claims-mismatch".to_string(),
+                    });
+                }
+            } else if *envelope_checks < MAX_ENVELOPE_CHECKS {
+                *envelope_checks += 1;
+                let verdict = verify_candidate(&occurrence.result.envelope, now_secs);
+                match check_claims(verdict, &occurrence.result) {
+                    Ok(_) => listed.push(occurrence),
+                    Err(reason) => {
+                        failed.push(FailedCopy { source: occurrence.source.clone(), reason });
+                    }
+                }
+            }
+            continue;
+        }
+        if *envelope_checks >= MAX_ENVELOPE_CHECKS {
+            break;
+        }
+        *envelope_checks += 1;
+        let verdict = verify_candidate(&occurrence.result.envelope, now_secs);
+        match check_claims(verdict, &occurrence.result) {
+            Ok(verdict) => {
+                winner = Some(GroupWinner { occurrence, verdict });
+                listed.push(occurrence);
+            }
+            Err(reason) => failed.push(FailedCopy { source: occurrence.source.clone(), reason }),
+        }
+    }
+    GroupAttempt { winner, listed, failed }
+}
+
+fn claims_match(verdict: &IntentVerdict, result: &BrowseResult) -> bool {
+    verdict.intent_id.as_deref() == Some(result.intent_id.as_str())
+        && verdict.record_id.as_deref() == Some(result.record_id.as_str())
+        && verdict.issued_at_secs == Some(result.issued_at_secs)
+}
+
+fn check_claims(verdict: IntentVerdict, result: &BrowseResult) -> Result<IntentVerdict, String> {
+    if !verdict.verified {
+        return Err(verdict.reason.unwrap_or_else(|| "not verified".to_string()));
+    }
+    if !claims_match(&verdict, result) {
+        return Err("envelope-claims-mismatch".to_string());
+    }
+    Ok(verdict)
+}
+
+fn verify_candidate(envelope: &str, now_secs: u64) -> IntentVerdict {
+    let mut verdict = intent::verify_envelope(envelope, now_secs);
+    // A hit is an offering by contract. A hostile or broken directory can
+    // still return a want, so refuse it here instead of drawing it as an
+    // offering with no price.
+    if verdict.verified && verdict.payload.as_ref().is_some_and(|p| p.kind == IntentKind::Want) {
+        verdict.verified = false;
+        verdict.reason = Some("not-an-offering".to_string());
+    }
+    verdict
+}
+
+fn build_verified_hit(
+    winner: &SourceCandidate,
+    listed: &[&SourceCandidate],
+    verdict: IntentVerdict,
+    labeler: &mut Labeler<'_>,
+    now_secs: u64,
+) -> Option<(MergedHit, Vec<(String, JudgedPair)>)> {
+    let payload = verdict.payload.as_ref()?;
+    let issuer = verdict.issuer.clone().unwrap_or_default();
+    let record_id = verdict.record_id.clone().unwrap_or_else(|| winner.result.record_id.clone());
+    let areas = payload.location.as_ref().map(|l| l.service_area.clone()).unwrap_or_default();
+    let intent_ref = IntentRef {
+        intent_id: &payload.intent_id,
+        categories: Some(&payload.categories),
+        areas: Some(&areas),
+    };
+    let mut judged_pairs = Vec::new();
+    let mut sources: Vec<HitSource> = Vec::with_capacity(listed.len());
+    for occurrence in listed {
+        let outcome = labeler.label(&occurrence.source, &issuer, intent_ref, now_secs);
+        if let Some(judged) = outcome.judged {
+            judged_pairs.push((occurrence.source.clone(), judged));
+        }
+        sources.push(HitSource {
+            source: occurrence.source.clone(),
+            record_id: occurrence.result.record_id.clone(),
+            received_at_secs: occurrence.received_at_secs,
+            membership: Some(outcome.label),
+        });
+    }
+    let distinct_record_ids: BTreeSet<&str> =
+        listed.iter().map(|o| o.result.record_id.as_str()).collect();
+    let issued_at_secs = verdict.issued_at_secs.unwrap_or(winner.result.issued_at_secs);
+    let hit = MergedHit {
+        intent_id: verdict.intent_id.unwrap_or_else(|| winner.result.intent_id.clone()),
         record_id,
-        source: source.did.clone(),
         issuer,
-        title: payload.title,
-        summary: payload.summary,
-        categories: payload.categories,
+        title: payload.title.clone(),
+        summary: payload.summary.clone(),
+        categories: payload.categories.clone(),
         conversation_address: verdict.conversation_address.unwrap_or_default(),
         status: serde_str(&verdict.status.unwrap_or(IntentStatus::Active)),
-        reason: None,
+        verified: true,
         revocation_status: verdict.revocation_status.unwrap_or_else(|| "unknown".to_string()),
-        issued_at_secs: verdict.issued_at_secs.unwrap_or(hit.issued_at_secs),
-        received_at_secs: hit.received_at_secs,
-        raw_evidence: Some(hit.membership.clone()),
-        pinned_issuer: source.pinned_issuer.clone(),
-        areas,
+        age_secs: now_secs.saturating_sub(issued_at_secs),
+        sources,
+        versions_differ: distinct_record_ids.len() > 1,
         lang: payload.lang.to_string(),
-        translations: payload.translations,
-        can_agree_as_listed,
-        shop_address,
-        thumb_hash,
-        price,
-        unit,
-    })
-}
-
-pub(crate) fn build_refused_row(source: &Source, hit: SearchHit, verdict: IntentVerdict) -> Row {
-    Row {
-        intent_id: hit.intent_id,
-        record_id: hit.record_id,
-        source: source.did.clone(),
-        reason: verdict.reason,
-        revocation_status: "unknown".to_string(),
-        issued_at_secs: hit.issued_at_secs,
-        received_at_secs: hit.received_at_secs,
-        ..Default::default()
-    }
+        translations: payload.translations.clone(),
+        can_agree_as_listed: as_listed_ready(payload).is_ok(),
+        shop_address: payload.shop_address.clone(),
+        thumb_hash: payload.images.first().map(|image| image.thumb_hash.clone()),
+        price: payload.price.as_ref().map(|price| HitPrice {
+            currency: price.currency.clone(),
+            model: price.model,
+            amount_minor: price.amount_minor,
+        }),
+        unit: payload.product.as_ref().map(|product| product.unit.clone()),
+    };
+    Some((hit, judged_pairs))
 }
 
 fn serde_str<T: Serialize>(v: &T) -> String {

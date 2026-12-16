@@ -196,6 +196,15 @@ test('Roym shop story: Bob adds a photo and Alice sees it', async ({ browser, pa
         directoryAddedStatus('en'),
         { timeout: 15_000 },
       );
+      const tick = alicePage.locator('.trust-offer-tick');
+      const already = alicePage.locator('.trust-offer-already');
+      await expect(tick.or(already)).toBeVisible({ timeout: 15_000 });
+      if ((await tick.count()) > 0) {
+        await tick.check();
+        await expect(alicePage.locator('.trust-offer-status')).toContainText('Trusted', {
+          timeout: 15_000,
+        });
+      }
       await pickCategory(alicePage.locator('.search-categories'), 'clothing', 'en');
       await alicePage
         .getByRole('button', { name: hubMessage('en', 'directory-search-button'), exact: true })
@@ -226,6 +235,7 @@ test("Roym shop story, terminal: Alice browses Bob's shop and directory with roy
   const need = (key: string) => requireEnv(env, key, SCRIPT);
   const bobShop = need('BOB_SHOP_ADDR');
   const bobDir = need('BOB_DIRECTORY_DID');
+  const bobIssuer = need('BOB_DID');
   const aliceHost = hubHost(need('ALICE_HUB_URL'));
   const aliceGateway = `http://127.0.0.1:${need('S1_GW')}`;
 
@@ -246,6 +256,18 @@ test("Roym shop story, terminal: Alice browses Bob's shop and directory with roy
     expect(output).toContain(listingTitle);
     expect(output).toContain('fabric: cotton (1)');
 
+    roymctlAs(env, 'S1', [
+      'roym',
+      'trust',
+      'add',
+      bobDir,
+      '--issuer',
+      bobIssuer,
+      '--gateway-url',
+      aliceGateway,
+      '--host',
+      aliceHost,
+    ]);
     const dirOutput = roymctlAs(env, 'S1', [
       'roym',
       'browse',

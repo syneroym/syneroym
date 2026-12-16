@@ -479,13 +479,11 @@ async fn reindex_fills_the_new_columns() {
 async fn browse_source_checks_each_result() {
     let h = harness().await;
     ensure_synorg(&h).await;
+    both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hLyingBrowse" })).await;
     both_rpc(
         &h,
-        "directory.add-source",
-        json!({
-            "did": "did:key:hLyingBrowse",
-            "issuer_did": lying_browse_issuer_did()
-        }),
+        "trust.add",
+        json!({ "address": "did:key:hLyingBrowse", "issuer_did": lying_browse_issuer_did() }),
     )
     .await;
 

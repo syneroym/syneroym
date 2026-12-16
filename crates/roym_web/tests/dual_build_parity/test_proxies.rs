@@ -59,6 +59,7 @@ pub(crate) fn foreign_wire_route(target: &str) -> Option<(String, bool)> {
         "did:key:hForeignWire" => Some((did_for_service("directory"), false)),
         "did:key:hForeignAnon" => Some((did_for_service("directory"), true)),
         "did:key:hForeignWire2" => Some((did_for_service("directory2"), false)),
+        "did:key:hForeignWire2Anon" => Some((did_for_service("directory2"), true)),
         "did:key:hForeignShop" => Some((did_for_service("catalog"), false)),
         "did:key:hForeignShopAnon" => Some((did_for_service("catalog"), true)),
         _ => None,
@@ -172,7 +173,7 @@ impl ServiceProxy for TestNativeServiceProxy {
         if let Some((service_id, anon)) = foreign_wire_route(target) {
             let svc = if service_id == did_for_service("catalog") {
                 &self.catalog_wire
-            } else if target == "did:key:hForeignWire2" {
+            } else if service_id == did_for_service("directory2") {
                 &self.directory2_wire
             } else {
                 &self.directory_wire

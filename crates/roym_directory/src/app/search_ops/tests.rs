@@ -1,7 +1,7 @@
+use serde_json::Value;
 use syneroym_roym_core::{
     area::{Area, MAX_NAMED_LABEL_LEN},
-    deal::{ExtensionRef, LocalText},
-    directory::SearchQuery,
+    deal::LocalText,
     image::{ImageRef, MediaType},
     intent::{
         AcceptEntry, Acceptance, AddressDisclosure, AttributeValue, DEFAULT_INSTANT_CAP,
@@ -16,10 +16,9 @@ use syneroym_roym_core::{
     },
     lang::{LangTag, MAX_TRANSLATIONS},
     storefront::MAX_SHOP_NAME_LEN,
-    taxonomy,
 };
 
-use super::{SearchIndexRow, build_index_rows, build_search_filter, index_text};
+use super::{build_index_rows, index_text};
 
 fn sample_payload() -> IntentPayload {
     IntentPayload {
@@ -79,88 +78,7 @@ fn index_text_joins_title_summary_categories_translations() {
 }
 
 #[test]
-fn build_search_filter_uses_search_clause_and_no_regex_on_text() {
-    let query = SearchQuery {
-        categories: vec!["plumbing".to_string()],
-        area: None,
-        text: Some("nal wala".to_string()),
-        open_to: None,
-        extension: None,
-        limit: None,
-    };
-    let tax = taxonomy::base().unwrap();
-    let filter = build_search_filter(&query, tax, 1000).unwrap();
-    let filter_str = filter.to_string();
-    assert!(filter_str.contains(r#"{"text":{"$search":"nal wala"}}"#));
-    assert!(!filter_str.contains(r#"{"text":{"$regex""#));
-
-    // Blank text adds no text clause
-    let query_blank = SearchQuery {
-        categories: vec![],
-        area: None,
-        text: Some("   ".to_string()),
-        open_to: None,
-        extension: None,
-        limit: None,
-    };
-    let filter_blank = build_search_filter(&query_blank, tax, 1000).unwrap();
-    assert!(!filter_blank.to_string().contains(r#""text""#));
-}
-
-fn query_for_extension(extension: &str) -> SearchQuery {
-    SearchQuery {
-        categories: vec![],
-        area: None,
-        text: None,
-        open_to: None,
-        extension: Some(extension.to_string()),
-        limit: None,
-    }
-}
-
-#[test]
-fn search_refuses_an_extension_filter_that_is_not_an_id() {
-    let tax = taxonomy::base().unwrap();
-    for bad in ["", "Scheduling", "has space", "a_b", &"a".repeat(33)] {
-        let err = build_search_filter(&query_for_extension(bad), tax, 1000).unwrap_err();
-        assert_eq!(err.error.as_ref().unwrap().code, -32602, "filter {bad:?}");
-    }
-}
-
-#[test]
-fn an_extension_filter_and_its_index_column_are_written() {
-    let tax = taxonomy::base().unwrap();
-    let filter = build_search_filter(&query_for_extension("scheduling"), tax, 1000).unwrap();
-    assert!(filter.to_string().contains(r#"{"extension":"scheduling"}"#));
-
-    let mut scheduled = sample_payload();
-    scheduled.extension = Some(ExtensionRef { id: "scheduling".to_string(), version: 1 });
-    let rows = build_index_rows(&scheduled, "rec_1", "did:key:zIssuer", 10, 10, None, (0, 0));
-    assert_eq!(serde_json::to_value(&rows[0]).unwrap()["extension"], "scheduling");
-
-    let plain =
-        build_index_rows(&sample_payload(), "rec_2", "did:key:zIssuer", 10, 10, None, (0, 0));
-    assert!(serde_json::to_value(&plain[0]).unwrap().get("extension").is_none());
-}
-
-#[test]
-fn build_search_filter_expands_category_group_and_keeps_child_exact() {
-    let tax = taxonomy::base().unwrap();
-    let group_query = SearchQuery { categories: vec!["goods".to_string()], ..Default::default() };
-    let group_filter = build_search_filter(&group_query, tax, 1000).unwrap().to_string();
-    assert!(group_filter.contains(r#""$or""#), "{group_filter}");
-    assert!(group_filter.contains("|goods|"), "{group_filter}");
-    assert!(group_filter.contains("|clothing|"), "{group_filter}");
-
-    let child_query =
-        SearchQuery { categories: vec!["clothing".to_string()], ..Default::default() };
-    let child_filter = build_search_filter(&child_query, tax, 1000).unwrap().to_string();
-    assert!(!child_filter.contains(r#""$or""#), "{child_filter}");
-    assert!(child_filter.contains("|clothing|"), "{child_filter}");
-}
-
-#[test]
-fn browse_index_row_serializes_with_slim_search_index_compatibility() {
+fn browse_index_row_serializes_its_columns() {
     let mut payload = sample_payload();
     payload.categories = vec!["kurta".to_string()];
     payload.attributes = vec![AttributeValue {
@@ -175,9 +93,9 @@ fn browse_index_row_serializes_with_slim_search_index_compatibility() {
     assert_eq!(rows[0].browse.categories, vec!["kurta"]);
 
     let json_bytes = serde_json::to_vec(&rows[0]).unwrap();
-    let slim: SearchIndexRow = serde_json::from_slice(&json_bytes).unwrap();
-    assert_eq!(slim.categories, "|kurta|");
-    assert_eq!(slim.intent_id, payload.intent_id);
+    let value: Value = serde_json::from_slice(&json_bytes).unwrap();
+    assert_eq!(value["categories"], "|kurta|");
+    assert_eq!(value["intent_id"], payload.intent_id);
 }
 
 #[test]

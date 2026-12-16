@@ -5,7 +5,7 @@
 //! calls no other service. A node with no `intents` collection answers an
 //! empty page.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -152,7 +152,7 @@ pub(crate) async fn browse<H: AppHost>(host: &H, query: BrowseQuery) -> Reply<Br
     let output = BrowseOutput {
         results: Vec::new(),
         facets,
-        issuers: BTreeMap::new(),
+        memberships: Vec::new(),
         next_cursor: None,
         truncated: Truncated { results: results_truncated, facets: facets_truncated },
         skipped_currency,
@@ -165,7 +165,7 @@ fn empty_page(now: u64) -> BrowseOutput {
     BrowseOutput {
         results: Vec::new(),
         facets: browse::Facets::default(),
-        issuers: BTreeMap::new(),
+        memberships: Vec::new(),
         next_cursor: None,
         truncated: Truncated::default(),
         skipped_currency: SkippedCurrency::default(),

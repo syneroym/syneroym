@@ -8,7 +8,7 @@ use serde::Serialize;
 use crate::{
     area::Area,
     browse::{BrowseItem, BrowseOutput, BrowseQuery, BrowseResult, BrowseSort, Cursor, Verdict},
-    membership::MembershipEvidence,
+    membership::MembershipPair,
 };
 
 /// One offering that passed the query, with what the evaluator decided.
@@ -32,12 +32,11 @@ pub struct PageSelection {
 pub const MAX_ANSWER_BYTES: usize = 768 * 1024;
 /// Room for the JSON-RPC frame around the answer.
 const FRAME_BYTES: usize = 2_048;
-/// JSON bytes added when `issuers` moves from empty (skipped) to one entry:
-/// `,"issuers":{` (12) + `}` (1) + `"` (1) + `"` (1) + `:` (1).
-const FIRST_ISSUER_JSON_OVERHEAD: usize = 16;
-/// JSON bytes added for each extra entry in `issuers`:
-/// `,` (1) + `"` (1) + `"` (1) + `:` (1).
-const EXTRA_ISSUER_JSON_OVERHEAD: usize = 4;
+/// JSON bytes added when `memberships` moves from empty (skipped) to one
+/// entry: `,"memberships":[` (16) + `]` (1).
+const FIRST_MEMBERSHIP_JSON_OVERHEAD: usize = 17;
+/// JSON bytes added for each extra entry in `memberships`: `,` (1).
+const EXTRA_MEMBERSHIP_JSON_OVERHEAD: usize = 1;
 
 /// Sorts every match, starts after the cursor, and returns the page's ids.
 pub fn page(query: &BrowseQuery, matched: &[Matched]) -> PageSelection {
@@ -83,12 +82,12 @@ pub fn fill_page(
     fill_directory_page(output, items, full_next_cursor)
 }
 
-/// Directory variant of [`fill_page`]: inserts each kept result's issuer
-/// evidence once into `output.issuers`, counting new issuer entries against
-/// the byte cap so dropped results never leave unused evidence behind.
+/// Directory variant of [`fill_page`]: inserts each kept result's membership
+/// pair once into `output.memberships`, counting new pairs against the byte
+/// cap so dropped results never leave unused evidence behind.
 pub fn fill_directory_page(
     mut output: BrowseOutput,
-    items: Vec<(PagedResult, Option<(String, MembershipEvidence)>)>,
+    items: Vec<(PagedResult, Option<MembershipPair>)>,
     full_next_cursor: Option<String>,
 ) -> BrowseOutput {
     let cap = MAX_ANSWER_BYTES.saturating_sub(FRAME_BYTES);
@@ -99,30 +98,34 @@ pub fn fill_directory_page(
     let mut used = serialized_len(&output);
     let mut next_cursor = full_next_cursor;
     let mut last_cursor: Option<String> = None;
-    for (index, (paged, issuer_ev)) in items.into_iter().enumerate() {
+    for (index, (paged, membership_pair)) in items.into_iter().enumerate() {
         let result_len = serialized_len(&paged.result);
-        let new_issuer = issuer_ev.filter(|(did, _)| !output.issuers.contains_key(did));
-        let issuer_len = new_issuer
+        let new_pair = membership_pair.filter(|pair| {
+            !output.memberships.iter().any(|seen| {
+                seen.member_did == pair.member_did && seen.issuer_did == pair.issuer_did
+            })
+        });
+        let pair_len = new_pair
             .as_ref()
-            .map(|(did, ev)| {
-                let overhead = if output.issuers.is_empty() {
-                    FIRST_ISSUER_JSON_OVERHEAD
+            .map(|pair| {
+                let overhead = if output.memberships.is_empty() {
+                    FIRST_MEMBERSHIP_JSON_OVERHEAD
                 } else {
-                    EXTRA_ISSUER_JSON_OVERHEAD
+                    EXTRA_MEMBERSHIP_JSON_OVERHEAD
                 };
-                did.len().saturating_add(serialized_len(ev)).saturating_add(overhead)
+                serialized_len(pair).saturating_add(overhead)
             })
             .unwrap_or(0);
         // The comma before every result but the first, and the array's own
         // brackets, are covered by the one byte of slack this adds.
-        let add = result_len.saturating_add(issuer_len).saturating_add(1);
+        let add = result_len.saturating_add(pair_len).saturating_add(1);
         if used.saturating_add(add) > cap && index > 0 {
             next_cursor = last_cursor;
             break;
         }
         output.results.push(paged.result);
-        if let Some((did, ev)) = new_issuer {
-            output.issuers.insert(did, ev);
+        if let Some(pair) = new_pair {
+            output.memberships.push(pair);
         }
         used = used.saturating_add(add);
         last_cursor = Some(paged.cursor);

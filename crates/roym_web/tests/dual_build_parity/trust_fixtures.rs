@@ -137,29 +137,26 @@ pub(crate) fn all_directory_verbs() -> Vec<String> {
 
 /// The whole security claim of this wire surface: only these verbs answer
 /// anything other than `-32013` over the wire.
-pub(crate) const WIRE_REACHABLE_DIRECTORY_VERBS: &[&str] = &[
-    "directory.search",
-    "directory.info",
-    "directory.publish",
-    "directory.standing",
-    "directory.browse",
-];
+pub(crate) const WIRE_REACHABLE_DIRECTORY_VERBS: &[&str] =
+    &["directory.info", "directory.publish", "directory.standing", "directory.browse"];
 
-/// A directory's own search hit must carry no verification verdict, only
-/// the issuer's evidence: no `verified`/`revocation_status`/`credential`
-/// at the hit's own level, and `membership` itself is arrays of envelope
-/// strings, never a computed `state`.
-pub(crate) fn assert_hit_carries_no_verdict(hit: &Value, context: &Value) {
-    for key in ["verified", "revocation_status", "credential"] {
+/// A directory's own browse answer must carry no verification verdict: each
+/// result has no `verified`/`revocation_status`/`credential`, and each
+/// membership pair's evidence is arrays of envelope strings, never a
+/// computed `state`.
+pub(crate) fn assert_browse_carries_no_verdict(answer: &Value, context: &Value) {
+    let result = &answer["results"][0];
+    for key in ["verified", "revocation_status", "credential", "membership"] {
         assert!(
-            hit.get(key).is_none(),
+            result.get(key).is_none(),
             "a directory's own answer must carry no '{key}': {context}"
         );
     }
-    let membership = &hit["membership"];
-    assert!(membership.get("state").is_none(), "membership must not carry a verdict: {context}");
+    let pair = &answer["memberships"][0];
+    let evidence = &pair["evidence"];
+    assert!(evidence.get("state").is_none(), "evidence must not carry a verdict: {context}");
     for key in ["credentials", "revocations", "decisions"] {
-        assert!(membership[key].is_array(), "{context}");
+        assert!(evidence[key].is_array(), "{context}");
     }
 }
 
@@ -175,6 +172,7 @@ pub(crate) const DIRECTORY_BUNDLE_SECTIONS: &[&str] = &[
     "revocations",
     "moderation_decisions",
     "held_memberships",
+    "trusted_authorities",
 ];
 
 /// Every row of `collection` in `service`'s own store, on the chosen

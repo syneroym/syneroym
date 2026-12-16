@@ -23,7 +23,7 @@ The directory splits into a membership authority and an exchange. Participants p
 | Slice | Content | Needs |
 | --- | --- | --- |
 | F0 | Exchange and membership module change doc. Written, owner questions decided; T2 review next. | — |
-| F1a | Split `directory` into `membership`, `exchange` and `inbox` (a shell), with the same behaviour as today. One search method with the browse query. Client list of trusted authorities. Hub and `roymctl` renames. | F0 |
+| F1a | Split `directory` into `membership`, `exchange` and `inbox` (a shell), with the same behaviour as today. One search method with the browse query. Client list of trusted authorities. Hub and `roymctl` renames. Built in two PRs: one query, trust and the `membership` split; then the rename to `exchange` ([plan](slice-f1a-implementation-plan.md), Q1). | F0 |
 | F1b | Publishing policy with authorities of other SynOrgs. Membership status by a changes feed, with a cache. | F1a |
 | F2 | Wants and bids: publish a want, bid, compare bids, revise, accept. Hub screens. | M08D intents, M08C agreements |
 | F3 | Hard filters (browse query, time window, in-return check) and FTS5 relevance at the exchange. Personal ranking on the node. | F1a, M08D browse |

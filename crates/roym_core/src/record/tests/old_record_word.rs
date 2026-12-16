@@ -20,12 +20,9 @@ use crate::{
         Answers, Commitment, CommitmentKind, DealTerms, Details, ExtensionRef, LocalText,
         ResourceKind, TextTranslation, commitment_id,
     },
-    directory::{AreaMatch, SearchHit},
     intent::{self, IntentPayload, ServiceLocation},
     lang::LangTag,
-    membership::{
-        MembershipEvidence, ModerationAction, ModerationDecisionPayload, ModerationScope,
-    },
+    membership::{ModerationAction, ModerationDecisionPayload, ModerationScope},
     record::{RECORD_INTENT, RECORD_TYPES},
     record_forward::{RECORD_FORWARD_TYPES, RecordForwardBody},
     router::ROUTES,
@@ -229,18 +226,6 @@ fn every_fixed_record_name_avoids_the_old_word() {
     }
 }
 
-fn search_hit_sample() -> SearchHit {
-    SearchHit {
-        intent_id: "int_1".to_string(),
-        record_id: "rec_1".to_string(),
-        envelope: "envelope".to_string(),
-        issued_at_secs: 1_000,
-        received_at_secs: 1_100,
-        area_match: AreaMatch::NotQueried,
-        membership: MembershipEvidence::default(),
-    }
-}
-
 fn moderation_decision_sample() -> ModerationDecisionPayload {
     ModerationDecisionPayload {
         action: ModerationAction::Suspend,
@@ -281,7 +266,6 @@ fn the_full_record_samples_avoid_the_old_word() {
     assert_no_old_word("offering", &built_sample::<IntentPayload>("offering", offering_sample()));
     assert_no_old_word("enquiry", &built_sample::<EnquiryPayload>("enquiry", enquiry_sample()));
     assert_no_old_word("deal terms", &serde_json::to_value(terms_with_a_slot()).unwrap());
-    assert_no_old_word("search hit", &serde_json::to_value(search_hit_sample()).unwrap());
     assert_no_old_word(
         "moderation decision",
         &serde_json::to_value(moderation_decision_sample()).unwrap(),

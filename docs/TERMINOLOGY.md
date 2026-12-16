@@ -188,6 +188,12 @@ neighbourhood.
   "Ask". It always loads the current version from the owner's shop.
 - **Find hit:** one merged result of `directory.find`, the search across every
   directory a person added. A hit is not a shop page; it opens one.
+- **Trusted authorities:** the person's own list of membership authorities
+  whose credentials count as positive (at most 16, keyed by issuer DID),
+  kept apart from the list of directory sources. A result's **membership
+  label** is the trusted authority's verdict, `unknown-authority` when the
+  page carries only an untrusted issuer, or `no-credential` when it carries
+  none. Neither of the last two is ever positive.
 - **Record link:** a text that names one signed record:
   `roym:<owner-did>/<record-type>/<record-id>`. It names no host and no
   address, so it stays valid when the owner moves to another node. The record

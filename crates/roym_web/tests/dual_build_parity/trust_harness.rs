@@ -4,26 +4,29 @@
 //! a chosen defect. A real directory cannot serve either -- its own
 //! `directory.publish` verifies every envelope at the door.
 
-use std::{sync::OnceLock, time::Duration};
+use std::time::Duration;
 
 use serde_json::{Value, json};
-use syneroym_identity::{
-    Identity,
-    substrate::{self, derive_did_key},
-};
+use syneroym_identity::{Identity, substrate::derive_did_key};
 use syneroym_roym_core::{
-    intent,
-    membership::{
-        self, MAX_REASON_LEN, MEMBERSHIP_CREDENTIAL_VERSION, MODERATION_DECISION_VERSION,
-        MembershipCredentialPayload, MembershipScope, ModerationAction, ModerationDecisionPayload,
-        ModerationScope, REVOCATION_VERSION, RevocationPayload,
-    },
+    intent::{self, IntentKind},
+    membership::{self, MembershipCredentialPayload, MembershipScope},
     record,
 };
 use syneroym_signed_record::{Envelope, RecordDraft};
 use tokio::time;
 
-use super::{fixtures::peer_identity, helpers::owner_identity, trust_fixtures::dir2_owner_did};
+pub(crate) use super::trust_ceiling::{ceiling_issuer_did, warm_ceiling_responses};
+use super::{
+    fixtures::peer_identity,
+    helpers::{owner_did, owner_identity},
+    trust_ceiling::{
+        ceiling_source_index, fifty_hits_search_response, get_ceiling_response,
+        two_versions_search_response,
+    },
+    trust_fixtures::dir2_owner_did,
+    trust_hostile,
+};
 
 /// How many forged hits a hostile fake source returns per query.
 pub(crate) const HOSTILE_SOURCE_FORGERIES: usize = 15;
@@ -52,10 +55,21 @@ pub(crate) const FORGED_ENVELOPE_SHAPES: &[&str] = &[
 /// The searcher's own verification in `directory.find`, not the source, is
 /// what must reject a forgery. Returned as the `Value::String` shape both
 /// real directory calls produce, so the two builds see byte-identical input.
+pub(crate) fn browse_page(results: Vec<Value>, memberships: Vec<Value>, truncated: bool) -> Value {
+    json!({
+        "results": results,
+        "facets": { "categories": [], "attributes": [] },
+        "memberships": memberships,
+        "truncated": { "results": truncated, "facets": false },
+        "skipped_currency": { "count": 0, "at_least": false },
+        "answered_at_secs": CANNED_ISSUED_AT_SECS,
+    })
+}
+
 pub(crate) fn hostile_source_response(target: &str) -> Option<Value> {
     if target == "did:key:hTrunc" {
         return Some(Value::String(
-            json!({ "result": { "hits": [], "truncated": true } }).to_string(),
+            json!({ "result": browse_page(Vec::new(), Vec::new(), true) }).to_string(),
         ));
     }
     let tag = match target {
@@ -63,19 +77,19 @@ pub(crate) fn hostile_source_response(target: &str) -> Option<Value> {
         "did:key:hForge2" => "b",
         _ => return None,
     };
-    let hits: Vec<Value> = (0..HOSTILE_SOURCE_FORGERIES)
+    let results: Vec<Value> = (0..HOSTILE_SOURCE_FORGERIES)
         .map(|i| {
             json!({
                 "intent_id": format!("forged-{tag}-{i}"),
                 "record_id": format!("forged-rec-{tag}-{i}"),
                 "envelope": FORGED_ENVELOPE_SHAPES[i % FORGED_ENVELOPE_SHAPES.len()],
                 "issued_at_secs": 4_000_000_000u64,
-                "received_at_secs": 4_000_000_000u64,
+                "variant_ids": [],
                 "area_match": { "kind": "not-queried" }
             })
         })
         .collect();
-    Some(Value::String(json!({ "result": { "hits": hits } }).to_string()))
+    Some(Value::String(json!({ "result": browse_page(results, Vec::new(), false) }).to_string()))
 }
 
 /// The five canned trust sources. A trust source differs from a hostile
@@ -93,11 +107,11 @@ pub(crate) const TRUST_SOURCES: &[&str] = &[
 
 /// A time that is already past when the tests run, so an offering or a
 /// credential issued "then" is never from the future.
-const CANNED_ISSUED_AT_SECS: u64 = 1_700_000_000;
+pub(crate) const CANNED_ISSUED_AT_SECS: u64 = 1_700_000_000;
 /// A credential that outlives any test run and is not near the
 /// two-year lifetime cap a real `credential.issue` enforces.
-const CANNED_VALID_UNTIL_SECS: u64 = 4_000_000_000;
-const CANNED_EXPIRED_AT_SECS: u64 = CANNED_ISSUED_AT_SECS + 100;
+pub(crate) const CANNED_VALID_UNTIL_SECS: u64 = 4_000_000_000;
+pub(crate) const CANNED_EXPIRED_AT_SECS: u64 = CANNED_ISSUED_AT_SECS + 100;
 
 /// The person a trust source lists. Not `owner_did()` or `peer_did()`:
 /// nothing about this member is known to any real directory in the run.
@@ -163,7 +177,7 @@ fn sign_directly(identity: &Identity, draft: RecordDraft) -> String {
 
 /// Signs with `identity` but names `issuer` in the envelope: honest only when
 /// they are the same key.
-fn sign_claiming(identity: &Identity, issuer: &str, draft: RecordDraft) -> String {
+pub(crate) fn sign_claiming(identity: &Identity, issuer: &str, draft: RecordDraft) -> String {
     let (mut env, bytes) =
         Envelope::unsigned(draft, issuer.to_string(), None, CANNED_ISSUED_AT_SECS).unwrap();
     env.attach_signature(z32::encode(&identity.sign(&bytes).to_bytes())).unwrap();
@@ -177,7 +191,7 @@ pub(crate) fn canned_offering_envelope() -> String {
     let issuer = offering_owner_did();
     let slug = "trust-hedges";
     let payload = json!({
-        "intent_id": intent::derive_intent_id(&issuer, intent::IntentKind::Offer, slug).unwrap(),
+        "intent_id": intent::derive_intent_id(&issuer, IntentKind::Offer, slug).unwrap(),
         "kind": "offer",
         "slug": slug,
         "title": "Hedge trimming",
@@ -209,8 +223,7 @@ pub(crate) fn canned_offering_envelope() -> String {
 /// not by this node's owner: the shop answer names its issuer.
 fn another_owner_shop_response() -> String {
     let issuer = offering_owner_did();
-    let intent_id =
-        intent::derive_intent_id(&issuer, intent::IntentKind::Offer, "trust-hedges").unwrap();
+    let intent_id = intent::derive_intent_id(&issuer, IntentKind::Offer, "trust-hedges").unwrap();
     let page = json!({
         "results": [{
             "intent_id": intent_id,
@@ -288,18 +301,29 @@ fn canned_evidence(target: &str) -> Value {
     })
 }
 
-fn canned_hit(target: &str) -> Value {
+fn canned_result() -> Value {
     let envelope = canned_offering_envelope();
     let parsed = Envelope::from_json(&envelope).unwrap();
     json!({
-        "intent_id": intent::derive_intent_id(&offering_owner_did(), intent::IntentKind::Offer, "trust-hedges").unwrap(),
+        "intent_id": intent::derive_intent_id(&offering_owner_did(), IntentKind::Offer, "trust-hedges").unwrap(),
         "record_id": parsed.record_id().unwrap(),
         "envelope": envelope,
         "issued_at_secs": CANNED_ISSUED_AT_SECS,
-        "received_at_secs": CANNED_ISSUED_AT_SECS,
+        "variant_ids": [],
         "area_match": { "kind": "not-queried" },
-        "membership": canned_evidence(target),
     })
+}
+
+fn canned_membership(target: &str) -> Value {
+    json!({
+        "member_did": offering_owner_did(),
+        "issuer_did": claimed_issuer_did(target),
+        "evidence": canned_evidence(target),
+    })
+}
+
+fn canned_browse_page(target: &str) -> Value {
+    browse_page(vec![canned_result()], vec![canned_membership(target)], false)
 }
 
 /// The JSON-RPC frame a `directory.*` proxy call carries: `params` is
@@ -317,7 +341,7 @@ fn inner_frame(params: &Value) -> Option<Value> {
     serde_json::from_str(array.get(0)?.as_str()?).ok()
 }
 
-fn inner_method(params: &Value) -> Option<String> {
+pub(crate) fn inner_method(params: &Value) -> Option<String> {
     let frame = inner_frame(params)?;
     frame.get("method")?.as_str().map(str::to_string)
 }
@@ -341,10 +365,11 @@ fn newer_source_response(params: &Value) -> Option<Value> {
             "issuer_did": claimed_issuer_did("did:key:hTrustValid"),
             "extra": 1,
         }),
-        "directory.search" => {
-            let mut hit = canned_hit("did:key:hTrustValid");
-            hit["extra_hit_field"] = json!("newer-hit-v2");
-            json!({ "hits": [hit], "ranking": "v2" })
+        "directory.browse" => {
+            let mut page = canned_browse_page("did:key:hTrustValid");
+            page["results"][0]["extra_hit_field"] = json!("newer-hit-v2");
+            page["ranking"] = json!("v2");
+            page
         }
         "directory.standing" => json!({
             "issuer_did": claimed_issuer_did("did:key:hTrustValid"),
@@ -374,7 +399,7 @@ fn newer_source_response(params: &Value) -> Option<Value> {
 
 /// Canned replies for `TRUST_SOURCES`, as the `Value::String` shape a real
 /// directory call produces (so both builds see identical bytes):
-/// `directory.info` names the claimed issuer, `directory.search` serves one
+/// `directory.info` names the claimed issuer, `directory.browse` serves one
 /// genuine offering with this source's evidence, `directory.standing`
 /// serves the same evidence. Anything else answers method-not-found.
 pub(crate) fn trust_source_response(target: &str, params: &Value) -> Option<Value> {
@@ -384,9 +409,14 @@ pub(crate) fn trust_source_response(target: &str, params: &Value) -> Option<Valu
     let method = inner_method(params)?;
     let result = match method.as_str() {
         "directory.info" => {
-            json!({ "name": "Canned Guild", "issuer_did": claimed_issuer_did(target) })
+            json!({
+                "name": "Canned Guild",
+                "retention_secs": 2_592_000u64,
+                "member_count": 1u64,
+                "issuer_did": claimed_issuer_did(target),
+            })
         }
-        "directory.search" => json!({ "hits": [canned_hit(target)] }),
+        "directory.browse" => canned_browse_page(target),
         "directory.standing" => json!({
             "issuer_did": claimed_issuer_did(target),
             "member_did": offering_owner_did(),
@@ -401,323 +431,119 @@ pub(crate) fn trust_source_response(target: &str, params: &Value) -> Option<Valu
     Some(Value::String(json!({ "result": result }).to_string()))
 }
 
-/// Returns the 0-based index for `did:key:hCeiling1` .. `did:key:hCeiling8`.
-pub(crate) fn ceiling_source_index(target: &str) -> Option<usize> {
-    let suffix = target.strip_prefix("did:key:hCeiling")?;
-    let num: usize = suffix.parse().ok()?;
-    if (1..=8).contains(&num) { Some(num - 1) } else { None }
-}
-
-pub(crate) fn ceiling_issuer_identity(idx: usize) -> Identity {
-    Identity::from_bytes(&[81 + idx as u8; 32])
-}
-
-pub(crate) fn ceiling_issuer_did(idx: usize) -> String {
-    derive_did_key(&ceiling_issuer_identity(idx).public_key())
-}
-
-static CEILING_RESPONSES: OnceLock<[String; 8]> = OnceLock::new();
-static FIFTY_HITS_RESPONSE: OnceLock<String> = OnceLock::new();
-
-pub(crate) fn warm_ceiling_responses() {
-    let _ = get_ceiling_response(0);
-    let _ = fifty_hits_search_response();
-}
-
-fn get_ceiling_response(idx: usize) -> String {
-    let responses = CEILING_RESPONSES.get_or_init(build_all_ceiling_responses);
-    responses[idx].clone()
-}
-
-fn fifty_hits_search_response() -> String {
-    FIFTY_HITS_RESPONSE
-        .get_or_init(|| {
-            let member_did = offering_owner_did();
-            let ceiling_summary = "text \"quoted\" \\\n ".repeat(2000 / 18);
-            let issuer_key = ceiling_issuer_identity(0);
-            let issuer_did = ceiling_issuer_did(0);
-
-            let hits: Vec<Value> = (0..50)
-                .map(|h| {
-                    let slug = format!("fifty-offering-{h}");
-                    let lid =
-                        intent::derive_intent_id(&member_did, intent::IntentKind::Offer, &slug)
-                            .unwrap();
-                    let (rec_id, env_json) = signed_canned_offering(
-                        &slug,
-                        &format!("Fifty Title {h}"),
-                        &ceiling_summary,
-                        CANNED_ISSUED_AT_SECS,
-                        None,
-                        true,
-                    );
-                    let evidence =
-                        build_ceiling_evidence(&issuer_key, &issuer_did, &member_did, &lid, 0, h);
-
-                    json!({
-                        "intent_id": lid,
-                        "record_id": rec_id,
-                        "envelope": env_json,
-                        "issued_at_secs": CANNED_ISSUED_AT_SECS,
-                        "received_at_secs": CANNED_ISSUED_AT_SECS,
-                        "area_match": { "kind": "not-queried" },
-                        "membership": evidence,
-                    })
-                })
-                .collect();
-
-            json!({ "result": { "hits": hits } }).to_string()
-        })
-        .clone()
-}
-
-fn build_ceiling_evidence(
-    issuer_key: &Identity,
-    issuer_did: &str,
-    member_did: &str,
-    intent_id: &str,
-    src_idx: usize,
-    hit_idx: usize,
-) -> Value {
-    let mut credentials = Vec::with_capacity(4);
-    for c in 0..4 {
-        let payload = MembershipCredentialPayload {
-            synorg_name: "Ceiling Guild".to_string(),
-            member_did: member_did.to_string(),
-            scope: MembershipScope {
-                categories: vec!["gardening".to_string(), format!("extra-{c}")],
-                area: vec![],
-            },
-        };
-        credentials.push(sign_claiming(
-            issuer_key,
-            issuer_did,
-            RecordDraft {
-                version: MEMBERSHIP_CREDENTIAL_VERSION,
-                record_type: record::RECORD_MEMBERSHIP_CREDENTIAL.to_string(),
-                subject: member_did.to_string(),
-                payload: serde_json::to_value(&payload).unwrap(),
-                expires_at_secs: Some(CANNED_VALID_UNTIL_SECS),
-                supersedes: None,
-            },
-        ));
+fn browse_or_info(params: &Value, browse: impl FnOnce() -> String, info: Value) -> Option<Value> {
+    if inner_method(params).as_deref() == Some("directory.browse") {
+        return Some(Value::String(browse()));
     }
-
-    let mut revocations = Vec::with_capacity(4);
-    for r in 0..4 {
-        let mut fake_cred_bytes = [0u8; 32];
-        fake_cred_bytes[0] = 0xfd;
-        fake_cred_bytes[1] = src_idx as u8;
-        fake_cred_bytes[2] = hit_idx as u8;
-        fake_cred_bytes[3] = r as u8;
-        let other_id = format!("rec_{}", z32::encode(&fake_cred_bytes));
-        let payload = RevocationPayload {
-            credential_record_id: other_id.clone(),
-            member_did: member_did.to_string(),
-            reason: "x".repeat(MAX_REASON_LEN),
-        };
-        revocations.push(sign_claiming(
-            issuer_key,
-            issuer_did,
-            RecordDraft {
-                version: REVOCATION_VERSION,
-                record_type: record::RECORD_REVOCATION.to_string(),
-                subject: other_id,
-                payload: serde_json::to_value(&payload).unwrap(),
-                expires_at_secs: None,
-                supersedes: None,
-            },
-        ));
-    }
-
-    let mut decisions = Vec::with_capacity(8);
-    for d in 0..8 {
-        let mut fake_bytes = [0u8; 32];
-        fake_bytes[0] = 0xfe;
-        fake_bytes[1] = src_idx as u8;
-        fake_bytes[2] = hit_idx as u8;
-        fake_bytes[3] = d as u8;
-        let fake_rec_id = format!("rec_{}", z32::encode(&fake_bytes));
-        let payload = ModerationDecisionPayload {
-            action: ModerationAction::Lift,
-            member_did: member_did.to_string(),
-            scope: ModerationScope::Intent { intent_id: intent_id.to_string() },
-            rule: String::new(),
-            reason: "m".repeat(MAX_REASON_LEN),
-            until_secs: None,
-        };
-        decisions.push(sign_claiming(
-            issuer_key,
-            issuer_did,
-            RecordDraft {
-                version: MODERATION_DECISION_VERSION,
-                record_type: record::RECORD_MODERATION_DECISION.to_string(),
-                subject: member_did.to_string(),
-                payload: serde_json::to_value(&payload).unwrap(),
-                expires_at_secs: None,
-                supersedes: Some(fake_rec_id),
-            },
-        ));
-    }
-
-    json!({
-        "credentials": credentials,
-        "revocations": revocations,
-        "decisions": decisions,
-    })
+    Some(Value::String(json!({ "result": info }).to_string()))
 }
 
-fn signed_canned_offering(
-    slug: &str,
-    title: &str,
-    summary: &str,
-    issued_at: u64,
-    supersedes: Option<String>,
-    max_payload: bool,
-) -> (String, String) {
-    let member_key = offering_owner_identity();
-    let member_did = offering_owner_did();
-    let lid = intent::derive_intent_id(&member_did, intent::IntentKind::Offer, slug).unwrap();
-    let mut payload = json!({
+fn stale_authority_page() -> Value {
+    let issuer = owner_did();
+    let member = issuer.clone();
+    let key = owner_identity();
+    let slug = "stale-authority-offering";
+    let lid = intent::derive_intent_id(&issuer, IntentKind::Offer, slug).unwrap();
+    let payload = json!({
         "intent_id": lid,
         "kind": "offer",
         "slug": slug,
-        "title": title,
-        "summary": summary,
+        "title": "Stale Source Offering",
+        "summary": "Neat hedges, fortnightly.",
         "lang": "en",
         "categories": ["gardening"],
         "conversation_address": "did:key:zConv",
         "status": "active",
-        "booking": {
-            "lead_time_secs": 0,
-            "cancellation_window_secs": 0,
-            "max_per_booking": 1,
-        },
     });
-    if max_payload {
-        payload["description"] = json!("");
-        let base_bytes = substrate::canonicalize_json_value(&payload).to_string().len();
-        let quotes_count = 65_000usize.saturating_sub(base_bytes) / 2;
-        payload["description"] = json!("\"".repeat(quotes_count));
-        let canonical_len = substrate::canonicalize_json_value(&payload).to_string().len();
-        assert!(
-            canonical_len > 64_000 && canonical_len <= 65_536,
-            "canonical payload length must be between 64,000 and 65,536 bytes, got {canonical_len}"
-        );
-    }
-    let (mut env, bytes) = Envelope::unsigned(
+    let envelope = sign_claiming(
+        &key,
+        &issuer,
         RecordDraft {
             version: intent::INTENT_VERSION,
             record_type: record::RECORD_INTENT.to_string(),
-            subject: member_did.clone(),
+            subject: member.clone(),
             payload,
             expires_at_secs: None,
-            supersedes,
+            supersedes: None,
         },
-        member_did,
-        None,
-        issued_at,
+    );
+    let record_id = Envelope::from_json(&envelope).unwrap().record_id().unwrap();
+    let cred_payload = MembershipCredentialPayload {
+        synorg_name: "Guild".to_string(),
+        member_did: member.clone(),
+        scope: MembershipScope { categories: vec!["gardening".to_string()], area: vec![] },
+    };
+    let credential = sign_claiming(
+        &key,
+        &issuer,
+        RecordDraft {
+            version: membership::MEMBERSHIP_CREDENTIAL_VERSION,
+            record_type: record::RECORD_MEMBERSHIP_CREDENTIAL.to_string(),
+            subject: member.clone(),
+            payload: serde_json::to_value(&cred_payload).unwrap(),
+            expires_at_secs: Some(CANNED_VALID_UNTIL_SECS),
+            supersedes: None,
+        },
+    );
+    let evidence = json!({
+        "credentials": [credential],
+        "revocations": [],
+        "decisions": [],
+    });
+    browse_page(
+        vec![json!({
+            "intent_id": lid,
+            "record_id": record_id,
+            "envelope": envelope,
+            "issued_at_secs": CANNED_ISSUED_AT_SECS,
+            "variant_ids": [],
+            "area_match": { "kind": "not-queried" },
+        })],
+        vec![json!({
+            "member_did": member,
+            "issuer_did": issuer,
+            "evidence": evidence,
+        })],
+        false,
     )
-    .unwrap();
-    env.attach_signature(z32::encode(&member_key.sign(&bytes).to_bytes())).unwrap();
-    let rec_id = env.record_id().unwrap();
-    let env_json = env.to_json().unwrap();
-    (rec_id, env_json)
 }
 
-fn build_all_ceiling_responses() -> [String; 8] {
-    let member_did = offering_owner_did();
-    let ceiling_summary = "text \"quoted\" \\\n ".repeat(2000 / 18);
-
-    core::array::from_fn(|idx| {
-        let issuer_key = ceiling_issuer_identity(idx);
-        let issuer_did = ceiling_issuer_did(idx);
-
-        let hits: Vec<Value> = (0..10)
-            .map(|h| {
-                let slug = format!("ceiling-offering-{idx}-{h}");
-                let lid = intent::derive_intent_id(&member_did, intent::IntentKind::Offer, &slug)
-                    .unwrap();
-                let (rec_id, env_json) = signed_canned_offering(
-                    &slug,
-                    &format!("Ceiling Title {idx}-{h}"),
-                    &ceiling_summary,
-                    CANNED_ISSUED_AT_SECS,
-                    None,
-                    true,
-                );
-
-                let evidence =
-                    build_ceiling_evidence(&issuer_key, &issuer_did, &member_did, &lid, idx, h);
-
-                json!({
-                    "intent_id": lid,
-                    "record_id": rec_id,
-                    "envelope": env_json,
-                    "issued_at_secs": CANNED_ISSUED_AT_SECS,
-                    "received_at_secs": CANNED_ISSUED_AT_SECS,
-                    "area_match": { "kind": "not-queried" },
-                    "membership": evidence,
-                })
-            })
-            .collect();
-
-        json!({ "result": { "hits": hits } }).to_string()
-    })
-}
-
-fn two_versions_search_response() -> String {
-    let slug = "two-versions-hedge";
-    let lid =
-        intent::derive_intent_id(&offering_owner_did(), intent::IntentKind::Offer, slug).unwrap();
-
-    let (rec1, env1_json) = signed_canned_offering(
-        slug,
-        "Hedge trimming v1",
-        "Neat hedges, fortnightly.",
-        CANNED_ISSUED_AT_SECS,
-        None,
-        false,
-    );
-
-    let (rec2, env2_json) = signed_canned_offering(
-        slug,
-        "Hedge trimming v2",
-        "Neat hedges, fortnightly.",
-        CANNED_ISSUED_AT_SECS + 10,
-        Some(rec1.clone()),
-        false,
-    );
-
-    let hit1 = json!({
-        "intent_id": lid,
-        "record_id": rec1,
-        "envelope": env1_json,
-        "issued_at_secs": CANNED_ISSUED_AT_SECS,
-        "received_at_secs": CANNED_ISSUED_AT_SECS,
-        "area_match": { "kind": "not-queried" },
-        "membership": { "credentials": [], "revocations": [], "decisions": [] },
-    });
-    let hit2 = json!({
-        "intent_id": lid,
-        "record_id": rec2,
-        "envelope": env2_json,
-        "issued_at_secs": CANNED_ISSUED_AT_SECS + 10,
-        "received_at_secs": CANNED_ISSUED_AT_SECS + 10,
-        "area_match": { "kind": "not-queried" },
-        "membership": { "credentials": [], "revocations": [], "decisions": [] },
-    });
-
-    json!({ "result": { "hits": [hit1, hit2] } }).to_string()
+fn stale_authority_response(target: &str, params: &Value) -> Option<Value> {
+    if target != "did:key:hStaleAuthority" {
+        return None;
+    }
+    let method = inner_method(params)?;
+    let result = match method.as_str() {
+        "directory.info" => json!({
+            "name": "Stale Guild",
+            "retention_secs": 2_592_000u64,
+            "member_count": 1u64,
+            "issuer_did": owner_did(),
+        }),
+        "directory.browse" => stale_authority_page(),
+        other => {
+            let error = json!({ "code": -32601, "message": format!("no such method: {other}") });
+            return Some(Value::String(json!({ "error": error }).to_string()));
+        }
+    };
+    Some(Value::String(json!({ "result": result }).to_string()))
 }
 
 /// What both stacks' service proxies try before any real routing: the
 /// hostile forgers first, the `hNewer` source, then the trust sources.
 pub(crate) async fn canned_source_response(target: &str, params: &Value) -> Option<Value> {
+    if let Some(resp) = trust_hostile::hostile_target_response(target, params) {
+        return Some(resp);
+    }
+    if let Some(resp) = stale_authority_response(target, params) {
+        return Some(resp);
+    }
     if target == "did:key:hSlow" {
-        if inner_method(params).as_deref() == Some("directory.search") {
+        if inner_method(params).as_deref() == Some("directory.browse") {
             time::sleep(Duration::from_secs(5)).await;
-            return Some(Value::String(json!({ "result": { "hits": [] } }).to_string()));
+            return Some(Value::String(
+                json!({ "result": browse_page(Vec::new(), Vec::new(), false) }).to_string(),
+            ));
         }
         return Some(Value::String(json!({ "result": { "name": "Slow Guild" } }).to_string()));
     }
@@ -730,39 +556,48 @@ pub(crate) async fn canned_source_response(target: &str, params: &Value) -> Opti
         ));
     }
     if target == "did:key:hOversized" {
-        if inner_method(params).as_deref() == Some("directory.search") {
+        if inner_method(params).as_deref() == Some("directory.browse") {
             let padding = "x".repeat(2 * 1024 * 1024 + 1024);
             return Some(Value::String(
-                json!({ "result": { "hits": [], "padding": padding } }).to_string(),
+                json!({ "result": { "results": [], "padding": padding } }).to_string(),
             ));
         }
         return Some(Value::String(json!({ "result": { "name": "Oversized Guild" } }).to_string()));
     }
     if target == "did:key:hFiftyHits" {
-        if inner_method(params).as_deref() == Some("directory.search") {
-            return Some(Value::String(fifty_hits_search_response()));
-        }
-        return Some(Value::String(
-            json!({ "result": { "name": "Fifty Hits Guild", "issuer_did": ceiling_issuer_did(0) } })
-                .to_string(),
-        ));
+        return browse_or_info(
+            params,
+            fifty_hits_search_response,
+            json!({
+                "name": "Fifty Hits Guild",
+                "retention_secs": 2_592_000u64,
+                "member_count": 1u64,
+                "issuer_did": ceiling_issuer_did(0),
+            }),
+        );
     }
     if target == "did:key:hTwoVersions" {
-        if inner_method(params).as_deref() == Some("directory.search") {
-            return Some(Value::String(two_versions_search_response()));
-        }
-        return Some(Value::String(
-            json!({ "result": { "name": "Two Versions Guild" } }).to_string(),
-        ));
+        return browse_or_info(
+            params,
+            two_versions_search_response,
+            json!({
+                "name": "Two Versions Guild",
+                "retention_secs": 2_592_000u64,
+                "member_count": 1u64,
+                "issuer_did": claimed_issuer_did("did:key:hTrustValid"),
+            }),
+        );
     }
     if let Some(idx) = ceiling_source_index(target) {
         let method = inner_method(params)?;
         let result = match method.as_str() {
             "directory.info" => json!({
                 "name": format!("Ceiling Guild {}", idx + 1),
+                "retention_secs": 2_592_000u64,
+                "member_count": 1u64,
                 "issuer_did": ceiling_issuer_did(idx),
             }),
-            "directory.search" => return Some(Value::String(get_ceiling_response(idx))),
+            "directory.browse" => return Some(Value::String(get_ceiling_response(idx))),
             "directory.standing" => json!({
                 "issuer_did": ceiling_issuer_did(idx),
                 "member_did": offering_owner_did(),

@@ -1,8 +1,8 @@
 //! Client half: the membership checks this person has made against their
-//! sources, cached and re-evaluated on read.
+//! trusted authorities, cached and re-evaluated on read.
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use syneroym_app_host::{
     AppHost,
     types::proxy::{CallOptions, CallTarget, ProxyError},
@@ -12,19 +12,17 @@ use syneroym_roym_core::{
     directory::DEFAULT_SOURCE_TIMEOUT_MS,
     envelope::Response,
     membership::{self, CheckInput, MembershipEvidence, MembershipVerdict},
-    method::Reply,
+    method::{Reply, trust::TrustedAuthority},
     paging, services,
 };
 
-use super::{
-    HELD_MEMBERSHIPS, SOURCES, client_sources::SourceRow, ensure_coll, get_json, put_json,
-};
+use super::{HELD_MEMBERSHIPS, TRUSTED_AUTHORITIES, ensure_coll, get_json, put_json};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(in crate::app) struct HeldMembershipRow {
     pub(in crate::app) source: String,
     pub(in crate::app) member_did: String,
-    pub(in crate::app) issuer_did: Option<String>,
+    pub(in crate::app) issuer_did: String,
     pub(in crate::app) evidence: MembershipEvidence,
     /// This node's own clock when `evidence` was fetched.
     pub(in crate::app) as_of_secs: u64,
@@ -34,13 +32,13 @@ pub(in crate::app) struct HeldMembershipRow {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct CheckStandingInput {
-    pub source: String,
+pub(crate) struct CheckStatusInput {
+    pub issuer_did: String,
     pub member_did: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct CheckStandingOutput {
+pub(crate) struct CheckStatusOutput {
     pub verdict: MembershipVerdict,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub as_of_secs: Option<u64>,
@@ -53,7 +51,7 @@ pub(crate) struct CheckStandingOutput {
 pub(crate) struct HeldMembershipView {
     pub source: String,
     pub member_did: String,
-    pub issuer_did: Option<String>,
+    pub issuer_did: String,
     pub as_of_secs: u64,
     pub last_error: Option<String>,
     pub verdict: MembershipVerdict,
@@ -64,68 +62,117 @@ pub(crate) struct MembershipsOutput {
     pub memberships: Vec<HeldMembershipView>,
 }
 
-fn held_key(source: &str, member_did: &str) -> String {
-    format!("{source}#{member_did}")
+fn held_key(issuer_did: &str, member_did: &str) -> String {
+    format!("{issuer_did}|{member_did}")
 }
 
-/// Upserts the held copy for `(source, member_did)`. Best-effort: a
-/// caller that cannot afford to lose the search hit it came from ignores
-/// this call's own error. Skipped when `evidence` is empty and no row
-/// exists yet -- a non-member produces no cached copy.
+/// Upserts the held copy for `(issuer_did, member_did)` from a find.
+/// Best-effort: a caller that cannot afford to lose the search hit it came
+/// from ignores this call's own error. Skipped when `evidence` is empty and
+/// no row exists yet -- a non-member produces no cached copy. A search
+/// never replaces a row written by `check-status` at the trusted
+/// authority's own address, nor a newer row.
 pub(in crate::app) async fn remember<H: AppHost>(
     host: &H,
     source: &str,
     member_did: &str,
-    issuer_did: Option<&str>,
+    issuer_did: &str,
     evidence: &MembershipEvidence,
     now: u64,
 ) -> Result<(), String> {
     ensure_coll(host, HELD_MEMBERSHIPS, &[]).await?;
-    let key = held_key(source, member_did);
+    let key = held_key(issuer_did, member_did);
+    let existing = get_json::<H, HeldMembershipRow>(host, HELD_MEMBERSHIPS, &key).await?;
     let is_empty = evidence.credentials.is_empty()
         && evidence.revocations.is_empty()
         && evidence.decisions.is_empty();
-    if is_empty && get_json::<H, HeldMembershipRow>(host, HELD_MEMBERSHIPS, &key).await?.is_none() {
+    if is_empty && existing.is_none() {
         return Ok(());
     }
+    if let Some(row) = &existing {
+        let authority = get_json::<H, TrustedAuthority>(host, TRUSTED_AUTHORITIES, issuer_did)
+            .await
+            .ok()
+            .flatten();
+        if authority.is_some_and(|trusted| trusted.address == row.source) {
+            return Ok(());
+        }
+        if row.as_of_secs > now {
+            return Ok(());
+        }
+    }
+    write_row(host, &key, source, member_did, issuer_did, evidence, now).await
+}
+
+/// Upserts the held copy from `check-status`, the trusted authority's own
+/// answer. That copy always wins over a search copy.
+pub(in crate::app) async fn remember_authority<H: AppHost>(
+    host: &H,
+    source: &str,
+    member_did: &str,
+    issuer_did: &str,
+    evidence: &MembershipEvidence,
+    now: u64,
+) -> Result<(), String> {
+    ensure_coll(host, HELD_MEMBERSHIPS, &[]).await?;
+    let key = held_key(issuer_did, member_did);
+    let existing = get_json::<H, HeldMembershipRow>(host, HELD_MEMBERSHIPS, &key).await?;
+    let is_empty = evidence.credentials.is_empty()
+        && evidence.revocations.is_empty()
+        && evidence.decisions.is_empty();
+    if is_empty && existing.is_none() {
+        return Ok(());
+    }
+    write_row(host, &key, source, member_did, issuer_did, evidence, now).await
+}
+
+async fn write_row<H: AppHost>(
+    host: &H,
+    key: &str,
+    source: &str,
+    member_did: &str,
+    issuer_did: &str,
+    evidence: &MembershipEvidence,
+    now: u64,
+) -> Result<(), String> {
     let row = HeldMembershipRow {
         source: source.to_string(),
         member_did: member_did.to_string(),
-        issuer_did: issuer_did.map(str::to_string),
+        issuer_did: issuer_did.to_string(),
         evidence: evidence.clone(),
         as_of_secs: now,
         last_error: None,
     };
-    put_json(host, HELD_MEMBERSHIPS, &key, &row).await
+    put_json(host, HELD_MEMBERSHIPS, key, &row).await
 }
 
-pub(crate) async fn check_standing<H: AppHost>(
+pub(crate) async fn check_status<H: AppHost>(
     host: &H,
-    input: CheckStandingInput,
-) -> Reply<CheckStandingOutput> {
-    if input.source.is_empty() {
-        return Err(Response::invalid_params("source is required"));
+    input: CheckStatusInput,
+) -> Reply<CheckStatusOutput> {
+    if input.issuer_did.is_empty() {
+        return Err(Response::invalid_params("issuer_did is required"));
     }
     if input.member_did.is_empty() {
         return Err(Response::invalid_params("member_did is required"));
     }
-    if let Err(e) = ensure_coll(host, SOURCES, &[]).await {
+    if let Err(e) = ensure_coll(host, TRUSTED_AUTHORITIES, &[]).await {
         return Err(Response::internal_error(e));
     }
-    let source_row: Option<SourceRow> = match get_json(host, SOURCES, &input.source).await {
-        Ok(v) => v,
-        Err(e) => return Err(Response::internal_error(e)),
+    let trusted: Option<TrustedAuthority> =
+        match get_json(host, TRUSTED_AUTHORITIES, &input.issuer_did).await {
+            Ok(v) => v,
+            Err(e) => return Err(Response::internal_error(e)),
+        };
+    let Some(trusted) = trusted else {
+        return Err(Response::invalid_params("issuer is not in this person's trusted authorities"));
     };
-    let Some(source_row) = source_row else {
-        return Err(Response::invalid_params("source is not in this person's own sources"));
-    };
-
     let params =
         json!({ "method": "directory.standing", "params": { "member_did": input.member_did } })
             .to_string();
     let call_result = host
         .call(
-            CallTarget::Service(input.source.clone()),
+            CallTarget::Service(trusted.address.clone()),
             services::DIRECTORY.interface.to_string(),
             "invoke".to_string(),
             json!([params]).to_string(),
@@ -139,72 +186,53 @@ pub(crate) async fn check_standing<H: AppHost>(
         )
         .await;
 
-    handle_standing_reply(
-        host,
-        &input.source,
-        &input.member_did,
-        source_row.issuer_did.as_deref(),
-        call_result,
-    )
-    .await
+    handle_status_reply(host, &trusted, &input.member_did, call_result).await
 }
 
-async fn handle_standing_reply<H: AppHost>(
+async fn handle_status_reply<H: AppHost>(
     host: &H,
-    source: &str,
+    trusted: &TrustedAuthority,
     member_did: &str,
-    pinned_issuer: Option<&str>,
     call_result: Result<String, ProxyError>,
-) -> Reply<CheckStandingOutput> {
+) -> Reply<CheckStatusOutput> {
     let raw = match call_result {
         Ok(r) => r,
         Err(e) => {
-            return stale_or_unknown(host, source, member_did, pinned_issuer, format!("{e:?}"))
-                .await;
+            return stale_or_unknown(host, trusted, member_did, format!("{e:?}")).await;
         }
     };
     let resp: Response = match serde_json::from_str(&raw) {
         Ok(r) => r,
         Err(e) => {
-            return stale_or_unknown(host, source, member_did, pinned_issuer, e.to_string()).await;
+            return stale_or_unknown(host, trusted, member_did, e.to_string()).await;
         }
     };
     let Some(result) = resp.result else {
         let msg = resp.error.map(|e| e.message).unwrap_or_default();
-        return stale_or_unknown(host, source, member_did, pinned_issuer, msg).await;
+        return stale_or_unknown(host, trusted, member_did, msg).await;
     };
-    let reply_issuer = result.get("issuer_did").and_then(Value::as_str).map(str::to_string);
-    if let (Some(pinned), Some(claimed)) = (pinned_issuer, reply_issuer.as_deref())
-        && pinned != claimed
-    {
-        return Ok(CheckStandingOutput {
-            verdict: MembershipVerdict::Unknown { reason: "issuer-changed".to_string() },
-            as_of_secs: None,
-            refreshed: false,
-            error: None,
-        });
-    }
     let evidence: MembershipEvidence =
         match serde_json::from_value(result.get("evidence").cloned().unwrap_or(json!({}))) {
             Ok(e) => e,
             Err(e) => {
-                return stale_or_unknown(host, source, member_did, pinned_issuer, e.to_string())
-                    .await;
+                return stale_or_unknown(host, trusted, member_did, e.to_string()).await;
             }
         };
     let now = clock::now_secs();
-    let _ = remember(host, source, member_did, pinned_issuer, &evidence, now).await;
+    let _ =
+        remember_authority(host, &trusted.address, member_did, &trusted.issuer_did, &evidence, now)
+            .await;
     let verdict = membership::evaluate(
         &evidence,
         &CheckInput {
-            pinned_issuer,
+            pinned_issuer: Some(&trusted.issuer_did),
             member_did,
             offering: None,
             now_secs: now,
             evidence_as_of_secs: now,
         },
     );
-    Ok(CheckStandingOutput { verdict, as_of_secs: Some(now), refreshed: true, error: None })
+    Ok(CheckStatusOutput { verdict, as_of_secs: Some(now), refreshed: true, error: None })
 }
 
 /// The far end could not be reached or answered something this node
@@ -212,19 +240,18 @@ async fn handle_standing_reply<H: AppHost>(
 /// still gets an honest, dated verdict instead of a bare error.
 async fn stale_or_unknown<H: AppHost>(
     host: &H,
-    source: &str,
+    trusted: &TrustedAuthority,
     member_did: &str,
-    pinned_issuer: Option<&str>,
     error: String,
-) -> Reply<CheckStandingOutput> {
-    let key = held_key(source, member_did);
+) -> Reply<CheckStatusOutput> {
+    let key = held_key(&trusted.issuer_did, member_did);
     let _ = ensure_coll(host, HELD_MEMBERSHIPS, &[]).await;
     let stored: Option<HeldMembershipRow> =
         get_json(host, HELD_MEMBERSHIPS, &key).await.ok().flatten();
     let mut row = stored.unwrap_or(HeldMembershipRow {
-        source: source.to_string(),
+        source: trusted.address.clone(),
         member_did: member_did.to_string(),
-        issuer_did: pinned_issuer.map(str::to_string),
+        issuer_did: trusted.issuer_did.clone(),
         evidence: MembershipEvidence::default(),
         as_of_secs: 0,
         last_error: None,
@@ -232,16 +259,16 @@ async fn stale_or_unknown<H: AppHost>(
     row.last_error = Some(error.clone());
     let _ = put_json(host, HELD_MEMBERSHIPS, &key, &row).await;
     let verdict = if row.as_of_secs == 0 {
-        MembershipVerdict::Unknown { reason: "could not reach this directory".to_string() }
+        MembershipVerdict::Unknown { reason: "could not reach this authority".to_string() }
     } else {
         // Judged at this node's real clock, not at the stale fetch time --
-        // otherwise a directory that stops answering keeps an expired
+        // otherwise an authority that stops answering keeps an expired
         // credential or an ended suspension looking exactly as it did when
         // last fetched, for as long as it stays unreachable.
         membership::evaluate(
             &row.evidence,
             &CheckInput {
-                pinned_issuer,
+                pinned_issuer: Some(&trusted.issuer_did),
                 member_did,
                 offering: None,
                 now_secs: clock::now_secs(),
@@ -249,7 +276,7 @@ async fn stale_or_unknown<H: AppHost>(
             },
         )
     };
-    Ok(CheckStandingOutput {
+    Ok(CheckStatusOutput {
         verdict,
         as_of_secs: Some(row.as_of_secs),
         refreshed: false,
@@ -280,7 +307,7 @@ pub(crate) async fn memberships<H: AppHost>(
             let verdict = membership::evaluate(
                 &row.evidence,
                 &CheckInput {
-                    pinned_issuer: row.issuer_did.as_deref(),
+                    pinned_issuer: Some(&row.issuer_did),
                     member_did: &row.member_did,
                     offering: None,
                     now_secs: now,

@@ -14,7 +14,7 @@ use syneroym_roym_core::{
     backup::{
         self, Bundle, ImportInput, SECTION_CREDENTIALS, SECTION_DECISIONS,
         SECTION_HELD_MEMBERSHIPS, SECTION_MEMBERS, SECTION_PUBLICATION_LOG, SECTION_PUBLICATIONS,
-        SECTION_REVOCATIONS, SECTION_SOURCES, SECTION_SYNORG,
+        SECTION_REVOCATIONS, SECTION_SOURCES, SECTION_SYNORG, SECTION_TRUSTED_AUTHORITIES,
     },
     clock,
     envelope::Response,
@@ -24,8 +24,8 @@ use syneroym_roym_core::{
 
 use super::{
     CREDENTIALS, DECISIONS, HELD_MEMBERSHIPS, MEMBERS, PUBLICATION_LOG, PUBLICATIONS, REVOCATIONS,
-    SCHEMA_VERSION, SETTINGS, SOURCES, ensure_coll, owner_did_or_node, publication_ops, search_ops,
-    standing, thumbnail_ops,
+    SCHEMA_VERSION, SETTINGS, SOURCES, TRUSTED_AUTHORITIES, ensure_coll, owner_did_or_node,
+    publication_ops, search_ops, standing, thumbnail_ops,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -38,7 +38,7 @@ pub(crate) struct DirectoryImportOutput {
 /// Each bundle section and the collection it is read from and restored
 /// into. `standing` and `search_index` are derived, so neither is here:
 /// `import` rebuilds both.
-const SECTIONS: [(&str, &str); 9] = [
+const SECTIONS: [(&str, &str); 10] = [
     (SECTION_SYNORG, SETTINGS),
     (SECTION_MEMBERS, MEMBERS),
     (SECTION_PUBLICATIONS, PUBLICATIONS),
@@ -48,6 +48,7 @@ const SECTIONS: [(&str, &str); 9] = [
     (SECTION_REVOCATIONS, REVOCATIONS),
     (SECTION_DECISIONS, DECISIONS),
     (SECTION_HELD_MEMBERSHIPS, HELD_MEMBERSHIPS),
+    (SECTION_TRUSTED_AUTHORITIES, TRUSTED_AUTHORITIES),
 ];
 
 pub(crate) async fn export<H: AppHost>(host: &H, _input: NoParams) -> Reply<Bundle> {

@@ -580,7 +580,7 @@ describe("the directory screens, in Hindi", () => {
             lang: "hi",
             translations: [{ lang: "en", title: "Zq-en-title", summary: "Zq-en-summary" }],
             sources: [
-              { directory: "did:key:zZqDirB", record_id: "Zq-r", received_at_secs: NOW, membership: VALID_VERDICT },
+              { source: "did:key:zZqDirB", record_id: "Zq-r", received_at_secs: NOW, membership: { kind: "verdict", issuer_did: "did:key:zZqIssuer", ...VALID_VERDICT } },
             ],
             versions_differ: true,
           },
@@ -612,7 +612,7 @@ describe("the directory screens, in Hindi", () => {
       "directory.memberships": () => ({
         memberships: [
           { source: "did:key:zZqDirA", member_did: ME, issuer_did: "did:key:zZqIssuer", as_of_secs: NOW - 100, verdict: VALID_VERDICT },
-          { source: "did:key:zZqDirB", member_did: PEER, issuer_did: null, as_of_secs: 0, last_error: "Zq-error", verdict: revoked },
+          { source: "did:key:zZqDirB", member_did: PEER, issuer_did: "did:key:zZqIssuer2", as_of_secs: 0, last_error: "Zq-error", verdict: revoked },
         ],
       }),
     });

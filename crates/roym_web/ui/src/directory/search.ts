@@ -2,7 +2,7 @@ import { errText } from "../dom";
 import { HubError } from "../hub-error";
 import { t } from "../i18n/i18n";
 import { call, RpcError } from "../rpc";
-import type { MembershipVerdict } from "./membership";
+import type { MembershipLabel } from "./membership";
 
 export interface ListingTranslation {
   lang: string;
@@ -27,14 +27,14 @@ export interface MergedHit {
   verified: boolean;
   revocation_status: string;
   age_secs: number;
-  /// One entry per directory that served this listing. `membership` is the
-  /// verdict this node reached from that directory's own signed evidence;
-  /// `null` only for a source whose reply carried none.
+  /// One entry per exchange that served this listing. `membership` is this
+  /// node's label from the pairs that exchange carried; `null` only for a
+  /// source whose reply carried none.
   sources: Array<{
-    directory: string;
+    source: string;
     record_id: string;
     received_at_secs: number;
-    membership?: MembershipVerdict | null;
+    membership?: MembershipLabel | null;
   }>;
   versions_differ: boolean;
   /// Whether "Agree as listed" can succeed for this offering without a

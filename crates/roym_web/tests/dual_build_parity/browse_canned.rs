@@ -1,8 +1,6 @@
 //! Canned `directory.browse` response for testing `directory.browse-source`'s
 //! per-result verification against a lying remote directory.
 
-use std::collections::BTreeMap;
-
 use serde_json::{Value, json};
 use syneroym_identity::{Identity, substrate::derive_did_key};
 use syneroym_roym_core::{
@@ -95,6 +93,8 @@ pub(crate) fn lying_browse_source_response(params: &Value) -> Option<Value> {
     let result = match method {
         "directory.info" => json!({
             "name": "Lying Browse Guild",
+            "retention_secs": 2_592_000u64,
+            "member_count": 2u64,
             "issuer_did": lying_browse_issuer_did(),
         }),
         "directory.browse" => lying_browse_page(),
@@ -108,28 +108,22 @@ pub(crate) fn lying_browse_source_response(params: &Value) -> Option<Value> {
     Some(Value::String(json!({ "result": result }).to_string()))
 }
 
-fn lying_browse_issuers(
-    active_did: &str,
-    lapsed_did: &str,
-) -> BTreeMap<String, MembershipEvidence> {
-    let mut issuers = BTreeMap::new();
-    issuers.insert(
-        active_did.to_string(),
-        MembershipEvidence {
-            credentials: vec![credential_for(active_did, VALID_UNTIL, CANNED_AT)],
-            revocations: vec![],
-            decisions: vec![],
-        },
-    );
-    issuers.insert(
-        lapsed_did.to_string(),
-        MembershipEvidence {
-            credentials: vec![credential_for(lapsed_did, EXPIRED_AT, EXPIRED_AT - 100)],
-            revocations: vec![],
-            decisions: vec![],
-        },
-    );
-    issuers
+fn lying_browse_memberships(active_did: &str, lapsed_did: &str) -> Vec<serde_json::Value> {
+    let issuer_did = lying_browse_issuer_did();
+    let active = MembershipEvidence {
+        credentials: vec![credential_for(active_did, VALID_UNTIL, CANNED_AT)],
+        revocations: vec![],
+        decisions: vec![],
+    };
+    let lapsed = MembershipEvidence {
+        credentials: vec![credential_for(lapsed_did, EXPIRED_AT, EXPIRED_AT - 100)],
+        revocations: vec![],
+        decisions: vec![],
+    };
+    vec![
+        json!({ "member_did": active_did, "issuer_did": issuer_did, "evidence": active }),
+        json!({ "member_did": lapsed_did, "issuer_did": issuer_did, "evidence": lapsed }),
+    ]
 }
 
 fn lying_browse_page() -> Value {
@@ -181,7 +175,7 @@ fn lying_browse_page() -> Value {
         }),
     );
 
-    let issuers = lying_browse_issuers(&active_did, &lapsed_did);
+    let memberships = lying_browse_memberships(&active_did, &lapsed_did);
 
     json!({
         "results": [
@@ -224,7 +218,7 @@ fn lying_browse_page() -> Value {
             }
         ],
         "facets": { "categories": [], "attributes": [] },
-        "issuers": issuers,
+        "memberships": memberships,
         "truncated": { "results": false, "facets": false },
         "skipped_currency": { "count": 0, "at_least": false },
         "answered_at_secs": CANNED_AT,

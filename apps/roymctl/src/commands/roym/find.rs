@@ -6,7 +6,7 @@ use std::io::{self, Write};
 
 use anyhow::Result;
 use serde_json::{Value, json};
-use syneroym_roym_core::membership::{self, MembershipVerdict};
+use syneroym_roym_core::membership::{self, MembershipLabel, MembershipVerdict};
 
 use super::parse_near;
 use crate::commands::session;
@@ -42,10 +42,18 @@ pub(crate) fn source_note(outcome: &Value) -> Option<String> {
 /// membership check) reads as "not checked".
 pub(crate) fn membership_words(membership: Option<&Value>) -> String {
     let Some(v) = membership else { return "not checked".to_string() };
-    let Ok(verdict) = serde_json::from_value::<MembershipVerdict>(v.clone()) else {
+    let Ok(label) = serde_json::from_value::<MembershipLabel>(v.clone()) else {
         return "unreadable".to_string();
     };
-    membership_verdict_words(&verdict)
+    membership_label_words(&label)
+}
+
+pub(crate) fn membership_label_words(label: &MembershipLabel) -> String {
+    match label {
+        MembershipLabel::Verdict { verdict, .. } => membership_verdict_words(verdict),
+        MembershipLabel::UnknownAuthority { .. } => "unknown-authority".to_string(),
+        MembershipLabel::NoCredential => "no-credential".to_string(),
+    }
 }
 
 pub(crate) fn membership_verdict_words(verdict: &MembershipVerdict) -> String {
@@ -67,11 +75,14 @@ pub(crate) fn membership_verdict_words(verdict: &MembershipVerdict) -> String {
 
 pub(crate) fn build_find_query(
     text: Option<&str>,
-    categories: &[String],
+    category: Option<&str>,
     near: Option<&str>,
-    limit: u32,
+    size: u32,
 ) -> Result<Value> {
-    let mut query = json!({ "categories": categories, "limit": limit });
+    let mut query = json!({ "page": { "size": size } });
+    if let Some(c) = category {
+        query["category"] = json!(c);
+    }
     if let Some(t) = text {
         query["text"] = json!(t);
     }
@@ -111,7 +122,7 @@ pub(crate) fn print_find_reply<W: Write>(mut out: W, reply: &Value) -> Result<()
         )?;
         let empty_sources = vec![];
         for source in hit.get("sources").and_then(|v| v.as_array()).unwrap_or(&empty_sources) {
-            let directory = source.get("directory").and_then(|v| v.as_str()).unwrap_or("?");
+            let directory = source.get("source").and_then(|v| v.as_str()).unwrap_or("?");
             let words = membership_words(source.get("membership"));
             writeln!(out, "  source {directory}: membership {words}")?;
         }
@@ -133,9 +144,9 @@ pub(crate) fn print_find_reply<W: Write>(mut out: W, reply: &Value) -> Result<()
 
 pub(super) struct FindArgs<'a> {
     pub(super) text: Option<&'a str>,
-    pub(super) categories: &'a [String],
+    pub(super) category: Option<&'a str>,
     pub(super) near: Option<&'a str>,
-    pub(super) limit: u32,
+    pub(super) size: u32,
 }
 
 pub(super) async fn find(
@@ -144,7 +155,7 @@ pub(super) async fn find(
     host: Option<&str>,
     ctx: super::directory::RpcCtx<'_>,
 ) -> Result<()> {
-    let query = build_find_query(args.text, args.categories, args.near, args.limit)?;
+    let query = build_find_query(args.text, args.category, args.near, args.size)?;
     let result = session::rpc_call(
         gateway_url,
         host,
@@ -225,8 +236,10 @@ mod tests {
                     "revocation_status": "none",
                     "sources": [
                         {
-                            "directory": "did:key:s1",
+                            "source": "did:key:s1",
                             "membership": {
+                                "kind": "verdict",
+                                "issuer_did": "did:key:zIss",
                                 "state": "valid",
                                 "credential_record_id": "rec_c",
                                 "issuer": "did:key:zIss",

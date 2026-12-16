@@ -4,27 +4,40 @@
 
 mod gather;
 mod merge;
+mod trust;
 mod verify;
 
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeSet;
-
-pub use gather::{MAX_SEARCH_REPLY_BYTES, Source, map_proxy_error};
-pub use merge::{HitSource, MergedHit, MergedRows, RefusedHit, Row, merge_rows};
+pub use gather::{Source, map_proxy_error};
+pub use merge::{HitPrice, HitSource, MergedHit, RefusedHit};
 use serde::{Deserialize, Serialize};
 use syneroym_app_host::AppProxy;
-use syneroym_roym_core::directory::{MAX_SOURCES, SearchQuery, SourceError};
+use syneroym_roym_core::{
+    browse::{BrowseOutput, BrowseQuery},
+    directory::{MAX_SEARCH_RESULTS, MAX_SOURCES, SourceError},
+};
 use thiserror::Error;
+pub use trust::{JudgedPair, JudgedPairRef, LabelOutcome, Labeler, TrustedIssuer};
 pub use verify::HeldEvidence;
 
-/// Errors returned by [`find`]: `Err` only when `sources` is longer than
-/// `MAX_SOURCES`.
+/// Errors returned by [`find`]: too many sources, or a cursor that a
+/// merged page cannot continue.
 #[derive(Debug, Error)]
 pub enum FindError {
     #[error("too many sources: requested {count}, maximum is {MAX_SOURCES}")]
     TooManySources { count: usize },
+    #[error("a find across sources does not support a cursor")]
+    CursorNotSupported,
+}
+
+/// An already-built local part of a search: the local source's name and
+/// its browse page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LocalPart {
+    pub source: String,
+    pub output: BrowseOutput,
 }
 
 /// Per-source query outcome and hit verification counts.
@@ -56,59 +69,45 @@ pub struct Gathered {
     pub evidence: Vec<HeldEvidence>,
 }
 
-/// Run federated search fan-out across sources, verifying envelopes, evaluating
-/// membership, and merging results into a page.
+/// Run federated search fan-out across sources, verifying envelopes,
+/// evaluating membership, and merging results into a page.
 pub async fn find<P: AppProxy>(
     proxy: &P,
-    sources: &[Source],
-    query: &SearchQuery,
+    local: Option<LocalPart>,
+    remote: &[Source],
+    query: &BrowseQuery,
+    trusted: &[TrustedIssuer],
     now_secs: u64,
 ) -> Result<Gathered, FindError> {
-    if sources.len() > MAX_SOURCES {
-        return Err(FindError::TooManySources { count: sources.len() });
+    if remote.len() > MAX_SOURCES {
+        return Err(FindError::TooManySources { count: remote.len() });
     }
-    if sources.is_empty() {
-        return Ok(Gathered {
-            page: Page {
-                outcomes: Vec::new(),
-                hits: Vec::new(),
-                hits_truncated: false,
-                refused: Vec::new(),
-                refused_truncated: false,
-            },
-            page_envelopes: Vec::new(),
-            evidence: Vec::new(),
-        });
+    if query.page.cursor.is_some() {
+        return Err(FindError::CursorNotSupported);
+    }
+    if local.is_none() && remote.is_empty() {
+        return Ok(empty_gathered());
     }
 
-    let requests = gather::build_requests(sources, query);
-    let outcomes = gather::execute_and_parse(proxy, sources, requests).await;
-    let verified = verify::verify_outcomes(outcomes, now_secs);
-
-    let merged = merge_rows(verified.verified_rows, verified.refused_rows, now_secs);
-
-    let mut page_envelopes = Vec::new();
-    let mut seen_records = BTreeSet::new();
-    for hit in &merged.hits {
-        for s in &hit.sources {
-            if !seen_records.insert(s.record_id.clone()) {
-                continue;
-            }
-            if let Some(env) = verified.envelopes_by_record_id.get(&s.record_id) {
-                page_envelopes.push((s.record_id.clone(), env.clone()));
-            }
-        }
+    let mut bounded = query.clone();
+    if let Some(size) = bounded.page.size {
+        bounded.page.size = Some(size.min(MAX_SEARCH_RESULTS));
     }
+    let requests = gather::build_requests(remote, &bounded);
+    let outcomes = gather::execute_and_parse(proxy, remote, requests).await;
+    Ok(verify::verify_outcomes(local.as_ref(), outcomes, trusted, now_secs))
+}
 
-    Ok(Gathered {
+fn empty_gathered() -> Gathered {
+    Gathered {
         page: Page {
-            outcomes: verified.reports,
-            hits: merged.hits,
-            hits_truncated: merged.hits_truncated,
-            refused: merged.refused,
-            refused_truncated: merged.refused_truncated,
+            outcomes: Vec::new(),
+            hits: Vec::new(),
+            hits_truncated: false,
+            refused: Vec::new(),
+            refused_truncated: false,
         },
-        page_envelopes,
-        evidence: verified.evidence,
-    })
+        page_envelopes: Vec::new(),
+        evidence: Vec::new(),
+    }
 }

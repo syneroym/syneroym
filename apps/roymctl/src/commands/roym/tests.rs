@@ -40,8 +40,9 @@ fn parse_group(args: &[&str]) -> Result<GroupCommands, clap::Error> {
 
 #[test]
 fn parse_directory_find() {
-    let cmd = parse_directory(&["find", "--category", "cycling", "--limit", "10"]).unwrap();
+    let cmd = parse_directory(&["find", "--category", "cycling", "--size", "10"]).unwrap();
     assert!(matches!(cmd, DirectoryCommands::Find { .. }));
+    assert!(parse_directory(&["find", "--category", "a", "--category", "b"]).is_err());
 }
 
 #[test]
@@ -64,22 +65,37 @@ fn parse_directory_serve() {
 }
 
 #[test]
-fn parse_directory_add_with_issuer() {
-    let cmd = parse_directory(&["add", "did:key:zDir", "--issuer", "did:key:zOwner"]).unwrap();
-    match cmd {
-        DirectoryCommands::Add { did, issuer, .. } => {
-            assert_eq!(did, "did:key:zDir");
-            assert_eq!(issuer.as_deref(), Some("did:key:zOwner"));
-        }
-        other => panic!("expected Add, got {other:?}"),
-    }
+fn parse_directory_add_refuses_issuer() {
+    assert!(parse_directory(&["add", "did:key:zDir", "--issuer", "did:key:zOwner"]).is_err());
+    let cmd = parse_directory(&["add", "did:key:zDir"]).unwrap();
+    assert!(matches!(cmd, DirectoryCommands::Add { .. }));
 }
 
 #[test]
-fn parse_directory_standing() {
-    let cmd = parse_directory(&["standing", "--source", "did:key:zDir", "--member", "did:key:zY"])
+fn parse_directory_standing_takes_issuer() {
+    let cmd = parse_directory(&["standing", "--issuer", "did:key:zDir", "--member", "did:key:zY"])
         .unwrap();
     assert!(matches!(cmd, DirectoryCommands::Standing { .. }));
+}
+
+#[test]
+fn parse_trust_commands() {
+    let mut full = vec!["roymctl", "list"];
+    let cmd = Wrapper::<TrustCommands>::try_parse_from(full.drain(..)).unwrap();
+    assert!(matches!(cmd.command, TrustCommands::List { .. }));
+    let cmd = Wrapper::<TrustCommands>::try_parse_from([
+        "roymctl",
+        "add",
+        "did:key:zA",
+        "--issuer",
+        "did:key:zI",
+    ])
+    .unwrap();
+    assert!(matches!(cmd.command, TrustCommands::Add { .. }));
+    let cmd =
+        Wrapper::<TrustCommands>::try_parse_from(["roymctl", "remove", "--issuer", "did:key:zI"])
+            .unwrap();
+    assert!(matches!(cmd.command, TrustCommands::Remove { .. }));
 }
 
 #[test]

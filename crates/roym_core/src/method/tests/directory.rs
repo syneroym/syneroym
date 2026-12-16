@@ -3,11 +3,10 @@ use std::{fs, panic};
 use serde_json::json;
 
 use crate::{
-    directory::SearchQuery,
     method::{
         MethodInfo, NoParams, SiblingError, WireNoParams,
         check::assert_service_table,
-        directory::{DirectoryInfoOutput, PublishOutput, SearchOutput, StandingOutput},
+        directory::{DirectoryInfoOutput, PublishOutput, StandingOutput},
         parse_value, read_reply,
     },
     services::DIRECTORY,
@@ -87,18 +86,6 @@ fn wire_no_params_ignores_an_unknown_key() {
 }
 
 #[test]
-fn search_query_ignores_an_unknown_key_and_refuses_an_unknown_open_to_word() {
-    let ok: Result<SearchQuery, _> =
-        parse_value(&json!({ "extra_key": "ignored", "text": "garden" }));
-    assert!(ok.is_ok());
-    assert_eq!(ok.unwrap().text.as_deref(), Some("garden"));
-
-    let err: Result<SearchQuery, _> = parse_value(&json!({ "open_to": "everyone" }));
-    assert!(err.is_err());
-    assert_eq!(err.unwrap_err().field.as_deref(), Some("open_to"));
-}
-
-#[test]
 fn publish_output_writes_both_shapes_and_reads_them_back() {
     let p_published = PublishOutput {
         intent_id: "offering-1".to_string(),
@@ -123,20 +110,6 @@ fn publish_output_writes_both_shapes_and_reads_them_back() {
     assert_eq!(val_withdrawn["withdrawn"], true);
     let read_withdrawn: PublishOutput = serde_json::from_value(val_withdrawn).unwrap();
     assert_eq!(read_withdrawn, p_withdrawn);
-}
-
-#[test]
-fn search_output_reads_an_answer_with_only_hits_and_truncated() {
-    let json_trunc = json!({
-        "hits": [],
-        "truncated": true,
-        "zz": 1
-    });
-    let out: SearchOutput = serde_json::from_value(json_trunc).unwrap();
-    assert_eq!(out.hits.len(), 0);
-    assert!(out.truncated);
-    assert_eq!(out.directory, "");
-    assert_eq!(out.answered_at_secs, 0);
 }
 
 #[test]

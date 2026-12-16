@@ -20,23 +20,13 @@
       "shop_address": "string",
       "sources": [
         {
-          "directory": "string",
           "membership": {
-            "credential_record_id": "string",
-            "expires_at_secs": "number",
-            "issuer": "string",
-            "revocations_checked_as_of_secs": "number",
-            "scope": {
-              "area": [],
-              "categories": [
-                "string"
-              ]
-            },
-            "state": "valid",
-            "synorg_name": "string"
+            "issuer_did": "string",
+            "kind": "unknown-authority"
           },
           "received_at_secs": "number",
-          "record_id": "string"
+          "record_id": "string",
+          "source": "string"
         }
       ],
       "status": "active",

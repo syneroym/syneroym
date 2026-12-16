@@ -573,8 +573,10 @@ test.describe('Roym Hub', () => {
 
   async function removeAllSources(page: Page) {
     await page.getByRole('button', { name: 'Directory', exact: true }).click();
-    // Wait for the sources list to finish its first async render.
+    // Wait for the sources and trusted authorities lists to finish their
+    // first async render.
     await expect(page.locator('.directory-sources h3')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.trusted-authorities h3')).toBeVisible({ timeout: 15_000 });
     for (let i = 0; i < 12; i++) {
       const rows = page.locator('.directory-source-row');
       const n = await rows.count();
@@ -583,6 +585,21 @@ test.describe('Roym Hub', () => {
       await expect(page.locator('.directory-source-row')).toHaveCount(n - 1, { timeout: 10_000 });
     }
     await expect(page.locator('.directory-source-row')).toHaveCount(0);
+    for (let i = 0; i < 16; i++) {
+      const rows = page.locator('.trust-authority-row');
+      const n = await rows.count();
+      if (n === 0) break;
+      await rows.first().locator('.remove-trust').click();
+      await expect(page.locator('.trust-authority-row')).toHaveCount(n - 1, { timeout: 10_000 });
+    }
+    await expect(page.locator('.trust-authority-row')).toHaveCount(0);
+  }
+
+  async function tickTrustOffer(page: Page) {
+    const tick = page.locator('.trust-offer-tick');
+    await expect(tick).toBeVisible({ timeout: 15_000 });
+    await tick.check();
+    await expect(page.locator('.trust-offer-status')).toContainText('Trusted', { timeout: 15_000 });
   }
 
   test('13. Directory tab: adding a source by DID lists it; removing it empties the list', async ({ page }) => {
@@ -616,6 +633,7 @@ test.describe('Roym Hub', () => {
     await page.locator('.add-source-did').fill(DIRECTORY_DID!);
     await page.getByRole('button', { name: 'Add directory' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
+    await tickTrustOffer(page);
 
     await pickCategory(page.locator('.search-categories'), 'bicycle-repair');
     await page.getByRole('button', { name: 'Search', exact: true }).click();
@@ -658,6 +676,7 @@ test.describe('Roym Hub', () => {
     await page.locator('.add-source-did').fill(DIRECTORY_DID!);
     await page.getByRole('button', { name: 'Add directory' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
+    await tickTrustOffer(page);
 
     await pickCategory(page.locator('.search-categories'), 'bicycle-repair');
     await page.getByRole('button', { name: 'Search', exact: true }).click();
@@ -693,6 +712,7 @@ test.describe('Roym Hub', () => {
     await page.locator('.add-source-did').fill(DIRECTORY_DID!);
     await page.getByRole('button', { name: 'Add directory' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
+    await tickTrustOffer(page);
     await page.locator('.add-source-did').fill(bogusDid(1));
     await page.getByRole('button', { name: 'Add directory' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
@@ -840,6 +860,7 @@ test.describe('Roym Hub', () => {
     await page.locator('.add-source-did').fill(DIRECTORY_DID!);
     await page.getByRole('button', { name: 'Add directory' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
+    await tickTrustOffer(page);
     for (const n of [1, 2, 3]) {
       await page.locator('.add-source-did').fill(bogusDid(n));
       await page.getByRole('button', { name: 'Add directory' }).click();
@@ -871,6 +892,7 @@ test.describe('Roym Hub', () => {
     await page.locator('.add-source-did').fill(DIRECTORY_DID!);
     await page.getByRole('button', { name: 'Add directory' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
+    await tickTrustOffer(page);
     for (const n of [1, 2, 3, 4, 5, 6, 7] as const) {
       await page.locator('.add-source-did').fill(bogusDid(n));
       await page.getByRole('button', { name: 'Add directory' }).click();
@@ -1195,6 +1217,7 @@ test.describe('Roym Hub', () => {
       await page.locator('.add-source-did').fill(DIRECTORY_DID!);
       await page.getByRole('button', { name: 'Add directory' }).click();
       await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
+      await tickTrustOffer(page);
     }
     await pickCategory(page.locator('.search-categories'), 'bicycle-repair');
     await page.getByRole('button', { name: 'Search', exact: true }).click();
@@ -1426,6 +1449,7 @@ test.describe('Roym Hub', () => {
     await page.locator('.add-source-did').fill(DIRECTORY_DID!);
     await page.getByRole('button', { name: 'Add directory' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
+    await tickTrustOffer(page);
 
     await pickCategory(page.locator('.search-categories'), 'bicycle-repair');
     const enResponsePromise = page.waitForResponse(
@@ -1492,6 +1516,7 @@ test.describe('Roym Hub', () => {
     await page.locator('.add-source-did').fill(DIRECTORY_DID!);
     await page.getByRole('button', { name: 'Add directory' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
+    await tickTrustOffer(page);
 
     await pickCategory(page.locator('.search-categories'), 'bicycle-repair');
     await page.getByRole('button', { name: 'Search', exact: true }).click();
@@ -1542,6 +1567,7 @@ test.describe('Roym Hub', () => {
     await page.locator('.add-source-did').fill(DIRECTORY_DID!);
     await page.getByRole('button', { name: 'Add directory' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
+    await tickTrustOffer(page);
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     await expect(page.locator('.search-hit').first()).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('.search-translate')).toHaveCount(0);
@@ -1566,6 +1592,7 @@ test.describe('Roym Hub', () => {
     await page.locator('.add-source-did').fill(DIRECTORY_DID!);
     await page.getByRole('button', { name: 'Add directory' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
+    await tickTrustOffer(page);
 
     await page.locator('.search-text-input').fill(`nal wala ${tag1}`);
     await page.getByRole('button', { name: 'Search', exact: true }).click();

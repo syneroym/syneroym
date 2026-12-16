@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use syneroym_data_db::host_store::RecordWriteValue;
 use syneroym_roym_core::directory::DISPATCH_HEADROOM_MS;
 
-use super::{fixtures::*, helpers::*, trust_fixtures::*, trust_harness};
+use super::{fixtures::*, helpers::*, trust_fixtures::*, trust_harness, trust_hostile};
 
 #[tokio::test]
 async fn find_over_one_source_matches_the_native_and_wasm_builds() {
@@ -36,7 +36,7 @@ async fn find_over_one_source_matches_the_native_and_wasm_builds() {
 
     let hits = fw["result"]["hits"].as_array().unwrap();
     assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0]["sources"][0]["directory"], "did:key:hForeign");
+    assert_eq!(hits[0]["sources"][0]["source"], "did:key:hForeign");
     assert_eq!(hits[0]["versions_differ"], false);
     assert_eq!(hits[0]["lang"], "en");
     let trs = hits[0]["translations"].as_array().unwrap();
@@ -99,7 +99,7 @@ async fn find_marks_an_unreachable_source_not_found_and_keeps_the_others() {
 
     let hits = fw["result"]["hits"].as_array().unwrap();
     assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0]["sources"][0]["directory"], "did:key:hForeign");
+    assert_eq!(hits[0]["sources"][0]["source"], "did:key:hForeign");
 
     let outcomes = fw["result"]["outcomes"].as_array().unwrap();
     assert_eq!(outcomes.len(), 2);
@@ -396,7 +396,7 @@ async fn a_second_find_for_one_source_does_not_duplicate_an_offering() {
         .iter()
         .find(|o| o["source"] == "did:key:hTwoVersions")
         .expect("two versions outcome");
-    assert_eq!(outcome["verified"], 2);
+    assert_eq!(outcome["verified"], 1);
     assert_eq!(outcome["error"], Value::Null);
 
     let hits = fw["result"]["hits"].as_array().unwrap();
@@ -404,15 +404,16 @@ async fn a_second_find_for_one_source_does_not_duplicate_an_offering() {
     assert_eq!(hits[0]["versions_differ"], false);
     assert_eq!(hits[0]["title"], "Hedge trimming v2");
     assert_eq!(hits[0]["sources"].as_array().unwrap().len(), 1);
-    assert_eq!(hits[0]["sources"][0]["directory"], "did:key:hTwoVersions");
+    assert_eq!(hits[0]["sources"][0]["source"], "did:key:hTwoVersions");
 }
 
 #[tokio::test]
 async fn find_ceiling_run_of_eight_sources_fits_the_dispatch_budget() {
     let h = harness().await;
     for k in 1..=8 {
-        both_rpc(&h, "directory.add-source", json!({ "did": format!("did:key:hCeiling{k}") }))
-            .await;
+        let address = format!("did:key:hCeiling{k}");
+        both_rpc(&h, "directory.add-source", json!({ "did": address })).await;
+        add_trust(&h, &address).await;
     }
 
     trust_harness::warm_ceiling_responses();
@@ -434,8 +435,9 @@ async fn find_ceiling_run_of_eight_sources_fits_the_dispatch_budget() {
 
     let outcomes = fw["result"]["outcomes"].as_array().unwrap();
     assert_eq!(outcomes.len(), 8);
+    let total_verified: u64 = outcomes.iter().map(|o| o["verified"].as_u64().unwrap_or(0)).sum();
+    assert_eq!(total_verified, 50, "at most fifty results are verified: {fw}");
     for outcome in outcomes {
-        assert_eq!(outcome["verified"], 10);
         assert_eq!(outcome["refused"], 0);
         assert_eq!(outcome["error"], Value::Null);
     }
@@ -446,6 +448,10 @@ async fn find_ceiling_run_of_eight_sources_fits_the_dispatch_budget() {
 
     for hit in hits {
         for src in hit["sources"].as_array().unwrap() {
+            assert_eq!(
+                src["membership"]["kind"], "verdict",
+                "ceiling hit membership must carry a verdict label: {src}"
+            );
             assert_eq!(
                 src["membership"]["state"], "valid",
                 "ceiling hit membership verdict must be Valid: {src}"
@@ -459,8 +465,9 @@ async fn find_ceiling_run_of_eight_sources_fits_the_dispatch_budget() {
 async fn find_ceiling_measure_fits_dispatch_headroom() {
     let h = harness().await;
     for k in 1..=8 {
-        both_rpc(&h, "directory.add-source", json!({ "did": format!("did:key:hCeiling{k}") }))
-            .await;
+        let address = format!("did:key:hCeiling{k}");
+        both_rpc(&h, "directory.add-source", json!({ "did": address })).await;
+        add_trust(&h, &address).await;
     }
 
     trust_harness::warm_ceiling_responses();
@@ -520,4 +527,39 @@ async fn source_ignoring_limit_with_fifty_hits_exceeds_reply_cap_and_is_unreadab
         .expect("foreign source outcome");
     assert_eq!(good_outcome["error"], Value::Null);
     assert_eq!(good_outcome["verified"], 1);
+}
+
+#[tokio::test]
+async fn find_with_hostile_trusted_pairs_stops_at_the_pair_cap_on_wasm() {
+    let h = harness().await;
+    both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hHostilePairs" })).await;
+    for idx in 0..2 {
+        add_trust(&h, &trust_hostile::hostile_issuer_did(idx)).await;
+    }
+
+    let start = Instant::now();
+    let fw = one_rpc(&h, true, "directory.find", json!({})).await;
+    let elapsed = start.elapsed();
+    assert!(elapsed < Duration::from_secs(5), "hostile find took {elapsed:?}");
+
+    let outcomes = fw["result"]["outcomes"].as_array().unwrap();
+    assert_eq!(outcomes.len(), 1);
+    assert_eq!(outcomes[0]["error"], Value::Null, "{fw}");
+    assert_eq!(outcomes[0]["verified"], 50, "{fw}");
+    assert_eq!(outcomes[0]["refused"], 20, "{fw}");
+    let refused = fw["result"]["refused"].as_array().unwrap();
+    assert_eq!(refused.len(), 20, "{fw}");
+    let hits = fw["result"]["hits"].as_array().unwrap();
+    assert_eq!(hits.len(), 50, "{fw}");
+    let labels: Vec<&Value> = hits.iter().map(|hit| &hit["sources"][0]["membership"]).collect();
+    assert_eq!(labels[..35].iter().filter(|l| l["state"] == "valid").count(), 35, "{fw}");
+    for label in &labels[..35] {
+        assert_eq!(label["kind"], "verdict", "{fw}");
+        assert_eq!(label["issuer_did"], json!(trust_hostile::hostile_issuer_did(1)));
+    }
+    for label in &labels[35..] {
+        assert_eq!(label["kind"], "verdict", "{fw}");
+        assert_eq!(label["state"], "unknown", "{fw}");
+        assert_eq!(label["reason"], "check-limit", "{fw}");
+    }
 }

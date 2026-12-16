@@ -98,7 +98,7 @@ async fn directory_parameter_errors() {
             wasm,
             "directory.find",
             json!({
-                "query": { "open_to": "everyone" }
+                "query": { "page": { "size": 0 } }
             }),
         )
         .await;
@@ -107,39 +107,35 @@ async fn directory_parameter_errors() {
     assert_eq!(find_errors[0], find_errors[1]);
     let w = &find_errors[0];
     assert_eq!(w["error"]["code"], -32602);
-    assert_eq!(w["error"]["data"]["field"], "query.open_to");
-    assert_eq!(
-        w["error"]["message"].as_str().unwrap(),
-        "invalid params: query.open_to: unknown variant `everyone`, expected one of `anyone`, \
-         `members`, `referral`, `past-counterparties`"
-    );
+    assert_eq!(w["error"]["data"]["code"], "browse-query");
+    assert_eq!(w["error"]["data"]["field"], "page.size");
 }
 
 #[tokio::test]
 async fn directory_wire_unknown_fields_and_parameters() {
     let h = harness().await;
 
-    // directory.search over wire with open_to: "everyone"
+    // directory.browse over wire ignores unknown input fields.
     let (w, n) = h
         .wire_invoke(
             services::DIRECTORY,
-            &env("directory.search", json!({ "open_to": "everyone" })),
+            &env("directory.browse", json!({ "text": "hedge", "zz": 1 })),
+        )
+        .await;
+    assert_eq!(w, n);
+    assert!(w.get("error").is_none(), "wire browse with extra field should succeed: {w}");
+    assert!(w.get("result").is_some());
+
+    // directory.browse over wire refuses a query with an invalid field value.
+    let (w, n) = h
+        .wire_invoke(
+            services::DIRECTORY,
+            &env("directory.browse", json!({ "page": { "size": 0 } })),
         )
         .await;
     assert_eq!(w, n);
     assert_eq!(w["error"]["code"], -32602);
-    assert_eq!(w["error"]["data"]["field"], "open_to");
-
-    // directory.search over wire with {"text": "hedge", "zz": 1}
-    let (w, n) = h
-        .wire_invoke(
-            services::DIRECTORY,
-            &env("directory.search", json!({ "text": "hedge", "zz": 1 })),
-        )
-        .await;
-    assert_eq!(w, n);
-    assert!(w.get("error").is_none(), "wire search with extra field should succeed: {w}");
-    assert!(w.get("result").is_some());
+    assert_eq!(w["error"]["data"]["field"], "page.size");
 
     // directory.standing over wire with member_did and "zz": 1
     let (w, n) = h

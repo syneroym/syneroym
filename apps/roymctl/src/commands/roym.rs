@@ -12,6 +12,7 @@ pub mod address;
 pub mod agreement;
 pub mod backup;
 pub mod browse;
+pub mod credential;
 pub mod directory;
 pub mod find;
 pub mod group;
@@ -31,6 +32,7 @@ pub use agreement::{AgreementCommands, FulfilmentCommands, PaymentCommands};
 pub use backup::{
     ARCHIVE_INFO, ARCHIVE_VERSION, BackupCommands, RESTORE_DATA_SUCCESS_NOTICE, RoymArchive,
 };
+pub use credential::CredentialCommands;
 pub use directory::{DirectoryCommands, MemberCommands};
 pub use group::GroupCommands;
 pub use statement::{DefaultsCommands, EventlogCommands, StatementArgs};
@@ -42,7 +44,7 @@ pub(crate) use syneroym_sdk::DeployedService;
 pub use transaction::TransactionCommands;
 #[cfg(test)]
 pub(crate) use transaction::{parse_minor_units, parse_slot_window, parse_window};
-pub use trust::CredentialCommands;
+pub use trust::TrustCommands;
 pub use widget::WidgetCommands;
 
 #[derive(Subcommand, Debug, Clone)]
@@ -84,6 +86,11 @@ pub enum RoymCommands {
     Directory {
         #[command(subcommand)]
         command: DirectoryCommands,
+    },
+    /// The person's trusted membership authorities.
+    Trust {
+        #[command(subcommand)]
+        command: TrustCommands,
     },
     /// The Transaction vertical: requests, quotes, agreements, sync and
     /// threads.
@@ -164,6 +171,9 @@ pub async fn handle(
         RoymCommands::Browse(args) => browse::browse(args.clone(), dir, run_as, ucan_path).await,
         RoymCommands::Directory { command } => {
             directory::handle_directory(command, dir, run_as, ucan_path).await
+        }
+        RoymCommands::Trust { command } => {
+            trust::handle_trust(command, dir, run_as, ucan_path).await
         }
         RoymCommands::Transaction { command } => {
             transaction::handle_transaction(command, dir, run_as, ucan_path).await

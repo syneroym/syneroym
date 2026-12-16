@@ -8,10 +8,9 @@
 //! scenarios in `trust_evidence_cap.rs`.
 
 use serde_json::json;
-use syneroym_roym_core::{
-    directory::MAX_HITS_PER_QUERY, membership::MAX_EVIDENCE_CREDENTIALS, services,
-};
+use syneroym_roym_core::{browse::MAX_PAGE_SIZE, membership::MAX_EVIDENCE_CREDENTIALS, services};
 use syneroym_rpc::framing::MAX_FRAME_SIZE;
+use syneroym_signed_record::Envelope;
 
 use super::{fixtures::*, helpers::*, trust_fixtures::*};
 
@@ -22,8 +21,7 @@ async fn scenario_173_credential_issue_signs_under_the_owner_parity() {
 
     let (w, n) = issue_credential(&h, &peer_did()).await;
     assert_eq!(stripped(&w), stripped(&n));
-    let env_w: syneroym_signed_record::Envelope =
-        serde_json::from_str(w["result"]["envelope"].as_str().unwrap()).unwrap();
+    let env_w: Envelope = serde_json::from_str(w["result"]["envelope"].as_str().unwrap()).unwrap();
     assert_eq!(env_w.issuer, owner_did());
     assert_eq!(env_w.subject, peer_did());
     assert!(env_w.expires_at_secs.is_some());
@@ -239,9 +237,9 @@ async fn scenario_179_revocation_removes_the_member_from_search_parity() {
     enrol_signing(&h, "catalog").await;
     publish_offering_to_primary(&h, "hedge-trimming-179", "Hedge trimming").await;
 
-    let (sw, sn) = wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
+    let (sw, sn) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&sw), stripped(&sn));
-    assert_eq!(sw["result"]["hits"].as_array().unwrap().len(), 1, "{sw}");
+    assert_eq!(sw["result"]["results"].as_array().unwrap().len(), 1, "{sw}");
 
     let (cw, _) = both_rpc(&h, "credential.list", json!({ "member_did": owner_did() })).await;
     let record_id = cw["result"]["records"][0]["record_id"].as_str().unwrap().to_string();
@@ -256,9 +254,9 @@ async fn scenario_179_revocation_removes_the_member_from_search_parity() {
     assert!(rw["result"]["record_id"].is_string(), "{rw}");
 
     let (sw2, sn2) =
-        wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
+        wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&sw2), stripped(&sn2));
-    assert_eq!(sw2["result"]["hits"].as_array().unwrap().len(), 0, "{sw2}");
+    assert_eq!(sw2["result"]["results"].as_array().unwrap().len(), 0, "{sw2}");
 
     // Idempotent: revoking again returns the same record.
     let (rw2, _) = both_rpc(
@@ -285,10 +283,10 @@ async fn scenario_180_suspend_hides_and_lift_restores_parity() {
     .await;
     let decision_id = sw["result"]["record_id"].as_str().unwrap().to_string();
 
-    let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
+    let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&w), stripped(&n));
     assert_eq!(
-        w["result"]["hits"].as_array().unwrap().len(),
+        w["result"]["results"].as_array().unwrap().len(),
         0,
         "suspended member must vanish: {w}"
     );
@@ -299,10 +297,10 @@ async fn scenario_180_suspend_hides_and_lift_restores_parity() {
     assert_eq!(stripped(&lw), stripped(&ln));
     assert!(lw["result"]["record_id"].is_string(), "{lw}");
 
-    let (w2, n2) = wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
+    let (w2, n2) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&w2), stripped(&n2));
     assert_eq!(
-        w2["result"]["hits"].as_array().unwrap().len(),
+        w2["result"]["results"].as_array().unwrap().len(),
         1,
         "a lift must restore the offering: {w2}"
     );
@@ -315,7 +313,7 @@ async fn scenario_181_an_offering_scoped_suspension_hides_only_that_offering_par
     enrol_signing(&h, "catalog").await;
     let e1 = publish_offering_to_primary(&h, "hedge-trimming-181a", "First").await;
     publish_offering_to_primary(&h, "hedge-trimming-181b", "Second").await;
-    let intent_id_1 = syneroym_signed_record::Envelope::from_json(&e1).unwrap().subject;
+    let intent_id_1 = Envelope::from_json(&e1).unwrap().subject;
 
     both_rpc(
         &h,
@@ -327,9 +325,9 @@ async fn scenario_181_an_offering_scoped_suspension_hides_only_that_offering_par
     )
     .await;
 
-    let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
+    let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&w), stripped(&n));
-    let hits = w["result"]["hits"].as_array().unwrap();
+    let hits = w["result"]["results"].as_array().unwrap();
     assert_eq!(hits.len(), 1, "only the suspended offering must vanish: {w}");
     assert_ne!(hits[0]["intent_id"], json!(intent_id_1), "{w}");
 }
@@ -342,9 +340,11 @@ async fn scenario_186_a_held_copy_shows_the_withdrawal_on_next_check_parity() {
     publish_offering_to_primary(&h, "hedge-trimming-186", "Hedge trimming").await;
 
     both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeignWire" })).await;
+    add_trust(&h, "did:key:hForeignWire").await;
     let (run_w, mw) = fan_out_one(&h, true, &["did:key:hForeignWire"]).await;
     let (run_n, mn) = fan_out_one(&h, false, &["did:key:hForeignWire"]).await;
     assert_eq!(stripped(&mw), stripped(&mn));
+    assert_eq!(mw["result"]["hits"][0]["sources"][0]["membership"]["kind"], "verdict", "{mw}");
     assert_eq!(mw["result"]["hits"][0]["sources"][0]["membership"]["state"], "valid", "{mw}");
     let _ = (run_w, run_n);
 
@@ -363,13 +363,62 @@ async fn scenario_186_a_held_copy_shows_the_withdrawal_on_next_check_parity() {
 
     let (chk_w, chk_n) = both_rpc(
         &h,
-        "directory.check-standing",
-        json!({ "source": "did:key:hForeignWire", "member_did": owner_did() }),
+        "directory.check-status",
+        json!({ "issuer_did": owner_did(), "member_did": owner_did() }),
     )
     .await;
     assert_eq!(stripped(&chk_w), stripped(&chk_n));
     assert_eq!(chk_w["result"]["verdict"]["state"], "suspended", "{chk_w}");
     assert_eq!(chk_w["result"]["refreshed"], true, "{chk_w}");
+}
+
+#[tokio::test]
+async fn check_status_answer_is_not_replaced_by_a_find_through_a_stale_source_parity() {
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeignWire" })).await;
+    add_trust(&h, "did:key:hForeignWire").await;
+
+    let (cw, _) = both_rpc(&h, "credential.list", json!({ "member_did": owner_did() })).await;
+    let credential_id = cw["result"]["records"][0]["record_id"].as_str().unwrap().to_string();
+    both_rpc(
+        &h,
+        "revocation.issue",
+        json!({ "credential_record_id": credential_id, "reason": "left the guild" }),
+    )
+    .await;
+
+    let (chk_w, chk_n) = both_rpc(
+        &h,
+        "directory.check-status",
+        json!({ "issuer_did": owner_did(), "member_did": owner_did() }),
+    )
+    .await;
+    assert_eq!(stripped(&chk_w), stripped(&chk_n));
+    assert_eq!(chk_w["result"]["verdict"]["state"], "revoked", "{chk_w}");
+
+    both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hStaleAuthority" })).await;
+    let (fw, fn_res) = both_rpc(&h, "directory.find", json!({})).await;
+    assert_eq!(stripped(&fw), stripped(&fn_res));
+    let hits = fw["result"]["hits"].as_array().unwrap();
+    assert_eq!(hits.len(), 1, "the stale source serves one hit: {fw}");
+    let stale = hits
+        .iter()
+        .find(|hit| {
+            hit["sources"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["source"] == "did:key:hStaleAuthority")
+        })
+        .expect("stale source hit");
+    assert_eq!(stale["sources"][0]["membership"]["state"], "valid", "{stale}");
+
+    let (mem_w, mem_n) =
+        both_rpc(&h, "directory.memberships", json!({ "member_did": owner_did() })).await;
+    assert_eq!(stripped(&mem_w), stripped(&mem_n));
+    assert_eq!(mem_w["result"]["memberships"].as_array().unwrap().len(), 1, "{mem_w}");
+    assert_eq!(mem_w["result"]["memberships"][0]["verdict"]["state"], "revoked", "{mem_w}");
 }
 
 #[tokio::test]
@@ -392,6 +441,9 @@ async fn scenario_188_trust_state_round_trips_through_a_signed_export_parity() {
     let (cw1, _) = both_rpc(&h, "credential.list", json!({})).await;
     let (rw1, _) = both_rpc(&h, "revocation.list", json!({})).await;
     let (dw1, _) = both_rpc(&h, "member.decisions", json!({})).await;
+    add_trust(&h, "did:key:hForeignWire").await;
+    let (tw1, _) = both_rpc(&h, "trust.list", json!({})).await;
+    assert!(!tw1["result"]["authorities"].as_array().unwrap().is_empty(), "{tw1}");
 
     let (xw, xn) = both_rpc(&h, "directory.export", json!({})).await;
     assert_eq!(stripped(&xw), stripped(&xn));
@@ -413,14 +465,20 @@ async fn scenario_188_trust_state_round_trips_through_a_signed_export_parity() {
     let (dw2, dn2) = both_rpc(&h2, "member.decisions", json!({})).await;
     assert_eq!(stripped(&dw2), stripped(&dn2));
     assert_eq!(dw2["result"]["records"], dw1["result"]["records"], "{dw2}");
+    let (tw2, tn2) = both_rpc(&h2, "trust.list", json!({})).await;
+    assert_eq!(stripped(&tw2), stripped(&tn2));
+    assert_eq!(
+        tw2["result"]["authorities"], tw1["result"]["authorities"],
+        "trusted authorities survive export and import: {tw2}"
+    );
 
     // The fresh installation's own search hides the suspended member --
     // standing and the index windows were both built from nothing but the
     // imported bundle.
     let (sw2, sn2) =
-        wire_invoke(&h2, services::DIRECTORY, &env("directory.search", json!({}))).await;
+        wire_invoke(&h2, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&sw2), stripped(&sn2));
-    assert_eq!(sw2["result"]["hits"].as_array().unwrap().len(), 0, "{sw2}");
+    assert_eq!(sw2["result"]["results"].as_array().unwrap().len(), 0, "{sw2}");
 }
 
 #[tokio::test]
@@ -502,7 +560,7 @@ async fn scenario_191_search_reply_with_full_page_of_evidence_fits_the_proxy_lim
     let one_credential_bytes = cw["result"]["records"][0]["envelope"].as_str().unwrap().len();
 
     let mut one_offering_bytes = 0;
-    for i in 0..MAX_HITS_PER_QUERY {
+    for i in 0..MAX_PAGE_SIZE {
         let e = publish_offering_to_primary(
             &h,
             &format!("hedge-trimming-191-{i}"),
@@ -513,9 +571,14 @@ async fn scenario_191_search_reply_with_full_page_of_evidence_fits_the_proxy_lim
             one_offering_bytes = e.len();
         }
     }
-    let (w, _) = wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
-    let hits = w["result"]["hits"].as_array().unwrap();
-    assert_eq!(hits.len(), MAX_HITS_PER_QUERY as usize, "{}", hits.len());
+    let (w, _) = wire_invoke(
+        &h,
+        services::DIRECTORY,
+        &env("directory.browse", json!({ "page": { "size": MAX_PAGE_SIZE } })),
+    )
+    .await;
+    let hits = w["result"]["results"].as_array().unwrap();
+    assert_eq!(hits.len(), MAX_PAGE_SIZE as usize, "{}", hits.len());
     let bytes = serde_json::to_vec(&w).unwrap().len();
     assert!(
         bytes < MAX_FRAME_SIZE as usize,
@@ -532,11 +595,11 @@ async fn scenario_191_search_reply_with_full_page_of_evidence_fits_the_proxy_lim
     // duplicate of one hit's evidence (2x the true per-hit cost) is
     // enough to trip it.
     let one_hit_floor = one_credential_bytes * MAX_EVIDENCE_CREDENTIALS + one_offering_bytes;
-    let budget = one_hit_floor * MAX_HITS_PER_QUERY as usize * 3 / 2;
+    let budget = one_hit_floor * MAX_PAGE_SIZE as usize * 3 / 2;
     assert!(
         bytes < budget,
-        "a full page is {bytes} bytes, over the {budget}-byte budget for {MAX_HITS_PER_QUERY} \
-         hits at a floor of {one_hit_floor} bytes each ({MAX_EVIDENCE_CREDENTIALS} credentials at \
+        "a full page is {bytes} bytes, over the {budget}-byte budget for {MAX_PAGE_SIZE} hits at \
+         a floor of {one_hit_floor} bytes each ({MAX_EVIDENCE_CREDENTIALS} credentials at \
          {one_credential_bytes} bytes plus one offering at {one_offering_bytes} bytes)"
     );
 }
@@ -595,7 +658,47 @@ async fn scenario_192_a_suspended_members_index_rows_are_not_listed_parity() {
     }
 
     // A plain search afterwards is a smoke check only.
-    let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
+    let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&w), stripped(&n));
-    assert_eq!(w["result"]["hits"].as_array().unwrap().len(), 0, "{w}");
+    assert_eq!(w["result"]["results"].as_array().unwrap().len(), 0, "{w}");
+}
+
+#[tokio::test]
+async fn check_status_refuses_an_issuer_not_on_the_trust_list_parity() {
+    let h = harness().await;
+    let (w, n) = both_rpc(
+        &h,
+        "directory.check-status",
+        json!({ "issuer_did": "did:key:zUnknownAuthority", "member_did": owner_did() }),
+    )
+    .await;
+    assert_eq!(stripped(&w), stripped(&n));
+    assert_eq!(w["error"]["code"], -32602, "{w}");
+}
+
+#[tokio::test]
+async fn check_status_shows_a_revocation_after_it_happens_parity() {
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    enrol_signing(&h, "catalog").await;
+    publish_offering_to_primary(&h, "hedge-trimming-check-status", "Hedge trimming").await;
+    both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeignWire" })).await;
+    add_trust(&h, "did:key:hForeignWire").await;
+    let (cw, _) = both_rpc(&h, "credential.list", json!({ "member_did": owner_did() })).await;
+    let record_id = cw["result"]["records"][0]["record_id"].as_str().unwrap().to_string();
+    both_rpc(
+        &h,
+        "revocation.issue",
+        json!({ "credential_record_id": record_id, "reason": "left the guild" }),
+    )
+    .await;
+    let (w, n) = both_rpc(
+        &h,
+        "directory.check-status",
+        json!({ "issuer_did": owner_did(), "member_did": owner_did() }),
+    )
+    .await;
+    assert_eq!(stripped(&w), stripped(&n));
+    assert_eq!(w["result"]["verdict"]["state"], "revoked", "{w}");
+    assert_eq!(w["result"]["refreshed"], true, "{w}");
 }

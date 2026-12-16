@@ -1,4 +1,4 @@
-//! Server half: search index and directory search.
+//! Server half: search index and directory browse reads.
 
 use std::{
     collections::{BTreeMap, BTreeSet, btree_map::Entry},
@@ -7,28 +7,22 @@ use std::{
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use syneroym_app_host::{AppDataLayer, AppHost, AppSigning, types::data_layer::DataLayerError};
+use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::DataLayerError};
 use syneroym_roym_core::{
     area::{self, Area},
     browse::{self, BrowseColumns, BrowseItem},
     clock,
-    directory::{
-        AreaMatch, MAX_CATEGORIES, MAX_HITS_PER_QUERY, MAX_QUERY_TEXT_LEN, SearchHit, SearchQuery,
-        normalize_category,
-    },
+    directory::AreaMatch,
     envelope::Response,
-    extension,
     intent::{self, IntentStatus},
     membership::{self, CheckInput, IntentRef, MembershipEvidence, MembershipVerdict},
-    method::{NoParams, Reply, directory::SearchOutput},
+    method::{NoParams, Reply},
     paging::{self, Pages},
-    taxonomy::{self, Taxonomy},
 };
 
 use super::{
-    PUBLICATIONS, SEARCH_INDEX, ensure_coll, ensure_search_index, get_json, issuer_did,
-    publication_ops::{self, PublicationRow},
-    put_json, serde_str, standing, synorg,
+    PUBLICATIONS, SEARCH_INDEX, ensure_search_index, issuer_did, publication_ops::PublicationRow,
+    put_json, standing,
 };
 
 #[cfg(test)]
@@ -40,49 +34,8 @@ pub(crate) struct ReindexOutput {
     pub standing: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(in crate::app) struct SearchIndexRow {
-    pub(in crate::app) intent_id: String,
-    record_id: String,
-    pub(in crate::app) area_index: u32,
-    pub(in crate::app) issuer: String,
-    status: String,
-    issued_at_secs: u64,
-    received_at_secs: u64,
-    categories: String,
-    text: String,
-    /// Case-folded, trimmed label of this row's named service area, if it
-    /// has one. Lets a named-area query push a label equality down into
-    /// the host filter, the way a geometric query pushes its bounding
-    /// box -- without it the sieve keeps the alphabetically-first rows and
-    /// a late-hashing label can be truncated away to zero hits.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    area_label: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    open_to: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    extension: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    min_lat_e6: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    max_lat_e6: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    min_lon_e6: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    max_lon_e6: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    area: Option<Area>,
-    /// The listed window from `membership::listed_window` over the
-    /// member's standing. `(0, 0)` = not listed. Rewritten whenever the
-    /// member's standing changes; time-based changes need no rewrite
-    /// changes.
-    listed_from_secs: u64,
-    listed_until_secs: u64,
-}
-
 /// The full index row written by every index writer and read by
-/// `directory.browse`. `SearchIndexRow` omits the browse columns and
-/// projection so `directory.search` stays fast.
+/// `directory.browse`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(in crate::app) struct BrowseIndexRow {
     pub(in crate::app) intent_id: String,
@@ -97,10 +50,6 @@ pub(in crate::app) struct BrowseIndexRow {
     pub(in crate::app) text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(in crate::app) area_label: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::app) open_to: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::app) extension: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(in crate::app) min_lat_e6: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -121,24 +70,6 @@ pub(in crate::app) trait IndexRow {
     fn area_index(&self) -> u32;
     fn issuer(&self) -> &str;
     fn area(&self) -> Option<&Area>;
-}
-
-impl IndexRow for SearchIndexRow {
-    fn intent_id(&self) -> &str {
-        &self.intent_id
-    }
-
-    fn area_index(&self) -> u32 {
-        self.area_index
-    }
-
-    fn issuer(&self) -> &str {
-        &self.issuer
-    }
-
-    fn area(&self) -> Option<&Area> {
-        self.area.as_ref()
-    }
 }
 
 impl IndexRow for BrowseIndexRow {
@@ -212,8 +143,6 @@ pub(in crate::app) fn build_index_rows(
     let columns = BrowseColumns::from_payload(payload);
     let browse = BrowseItem::from_payload(payload, issued_at_secs);
     let text = index_text(payload, shop_name);
-    let open_to = payload.relationship.as_ref().map(|r| serde_str(&r.open_to));
-    let extension = payload.extension.as_ref().map(|e| e.id.clone());
 
     let areas: Vec<Area> =
         payload.location.as_ref().map(|l| l.service_area.clone()).unwrap_or_default();
@@ -229,8 +158,6 @@ pub(in crate::app) fn build_index_rows(
             columns,
             text,
             area_label: None,
-            open_to,
-            extension,
             min_lat_e6: None,
             max_lat_e6: None,
             min_lon_e6: None,
@@ -261,8 +188,6 @@ pub(in crate::app) fn build_index_rows(
                 columns: columns.clone(),
                 text: text.clone(),
                 area_label,
-                open_to: open_to.clone(),
-                extension: extension.clone(),
                 min_lat_e6: bbox.map(|b| b.min_lat_e6),
                 max_lat_e6: bbox.map(|b| b.max_lat_e6),
                 min_lon_e6: bbox.map(|b| b.min_lon_e6),
@@ -283,100 +208,6 @@ fn area_match_precedence(m: &AreaMatch) -> u8 {
         AreaMatch::NoAreaStated => 2,
         AreaMatch::NotQueried => 3,
     }
-}
-
-pub(crate) async fn search<H: AppHost>(host: &H, query: SearchQuery) -> Reply<SearchOutput> {
-    validate_search_query(&query)?;
-    if let Err(e) = ensure_search_index(host).await {
-        return Err(Response::internal_error(e));
-    }
-    if let Err(e) = ensure_coll(host, PUBLICATIONS, &[]).await {
-        return Err(Response::internal_error(e));
-    }
-    // Rate-gated by the stored marker (see `prune_expired_publications`),
-    // so an anonymous stranger looping this verb pays one indexed marker
-    // read, not a pair of delete scans, on all but one call per five
-    // minutes -- and a directory nobody probes with `info` still ages out.
-    if let Ok(Some(settings)) = synorg::load_settings(host).await {
-        let _ = publication_ops::prune_expired_publications(host, settings.retention_secs).await;
-    }
-
-    let Some(taxonomy) = taxonomy::base() else {
-        return Err(Response::internal_error("the base taxonomy did not load"));
-    };
-    let now = clock::now_secs();
-    let own_issuer = issuer_did(host).await;
-    let filter = match build_search_filter(&query, taxonomy, now) {
-        Ok(f) => f,
-        Err(resp) => return Err(resp),
-    };
-
-    // The ceiling counts *distinct offerings*, not index rows: one offering
-    // holds up to `MAX_AREAS` rows, so a row count would let a page of
-    // multi-area offerings starve the limit.
-    let ceiling = (MAX_HITS_PER_QUERY as usize) * 4;
-    let (candidates, truncated) = match collect_search_candidates::<H, SearchIndexRow>(
-        host,
-        &filter,
-        ceiling,
-        None,
-        paging::PAGE_SIZE,
-    )
-    .await
-    {
-        Ok(v) => v,
-        Err(CandidateError::Refused(m)) => return Err(Response::invalid_params(m)),
-        Err(CandidateError::Host(e)) => return Err(Response::internal_error(e)),
-    };
-
-    let by_offering = refine_by_offering(candidates, query.area.as_ref());
-    let standing = match standing_by_issuer(host, by_offering.values()).await {
-        Ok(s) => s,
-        Err(e) => return Err(Response::internal_error(e)),
-    };
-    let mut hits: Vec<(SearchIndexRow, AreaMatch)> = by_offering
-        .into_values()
-        .filter(|(row, _)| listed(&standing, row, own_issuer.as_deref(), now))
-        .collect();
-    hits.sort_by(|a, b| {
-        b.0.issued_at_secs.cmp(&a.0.issued_at_secs).then(a.0.intent_id.cmp(&b.0.intent_id))
-    });
-    let limit = query.limit.unwrap_or(MAX_HITS_PER_QUERY).min(MAX_HITS_PER_QUERY) as usize;
-    hits.truncate(limit);
-    let out = hits_with_envelopes(host, hits, &standing).await;
-
-    let directory_did = match AppSigning::signing_identity(host).await {
-        Ok(id) => id.signing_did,
-        Err(_) => String::new(),
-    };
-    Ok(SearchOutput { hits: out, truncated, directory: directory_did, answered_at_secs: now })
-}
-
-/// This is the one query shape an anonymous stranger controls end to
-/// end, so every field gets checked before it reaches arithmetic or a
-/// filter document: an unvalidated `Area` can drive `bounding_box`/
-/// `areas_intersect` into overflow, an unbounded category list turns
-/// into an unbounded `$and`, and unbounded text turns into an unbounded
-/// bound-parameter list.
-fn validate_search_query(query: &SearchQuery) -> Result<(), Response> {
-    if let Some(q_area) = &query.area
-        && let Err(e) = browse::validate_area(q_area)
-    {
-        return Err(Response::invalid_params(e.to_string()));
-    }
-    if query.categories.len() > MAX_CATEGORIES {
-        return Err(Response::invalid_params(format!(
-            "more than {MAX_CATEGORIES} categories in a query"
-        )));
-    }
-    if let Some(text) = &query.text
-        && text.len() > MAX_QUERY_TEXT_LEN
-    {
-        return Err(Response::invalid_params(format!(
-            "query text is longer than {MAX_QUERY_TEXT_LEN} bytes"
-        )));
-    }
-    Ok(())
 }
 
 pub(in crate::app) fn listed_clauses(now: u64) -> Vec<Value> {
@@ -412,31 +243,6 @@ pub(in crate::app) fn area_and_text_clauses(area: Option<&Area>, text: Option<&s
         clauses.push(json!({ "area_label": area::normalize_label(label) }));
     }
     clauses
-}
-
-fn build_search_filter(
-    query: &SearchQuery,
-    taxonomy: &Taxonomy,
-    now: u64,
-) -> Result<Value, Response> {
-    let mut and_clauses = listed_clauses(now);
-    for cat in &query.categories {
-        let normalized = normalize_category(cat);
-        and_clauses.push(browse::category_clause_filter(taxonomy, &normalized));
-    }
-    // The index stores the enum's serde spelling (`past-counterparties`,
-    // not `PastCounterparties`).
-    if let Some(open_to) = &query.open_to {
-        and_clauses.push(json!({ "open_to": serde_str(open_to) }));
-    }
-    if let Some(extension) = &query.extension {
-        if !extension::is_extension_id(extension) {
-            return Err(Response::invalid_params("extension is not an extension id"));
-        }
-        and_clauses.push(json!({ "extension": extension }));
-    }
-    and_clauses.extend(area_and_text_clauses(query.area.as_ref(), query.text.as_deref()));
-    Ok(json!({ "$and": and_clauses }))
 }
 
 pub(in crate::app) enum CandidateError {
@@ -600,38 +406,6 @@ pub(in crate::app) async fn rewrite_listed_windows<H: AppHost>(
     Ok(())
 }
 
-/// Attaches each hit's stored envelope, keyed by `record_id` -- a direct
-/// get, not the full-collection scan `load_publication_for_intent` does
-/// for the (rare, owner-only) withdrawal/republish path. A row this node
-/// cannot itself parse (e.g. an older schema left over from before a
-/// field was added) drops that one hit rather than failing the whole
-/// anonymous-reachable search.
-async fn hits_with_envelopes<H: AppHost>(
-    host: &H,
-    hits: Vec<(SearchIndexRow, AreaMatch)>,
-    standing: &BTreeMap<String, MembershipEvidence>,
-) -> Vec<SearchHit> {
-    let mut out = Vec::with_capacity(hits.len());
-    for (row, area_match) in hits {
-        let envelope = match get_json::<H, PublicationRow>(host, PUBLICATIONS, &row.record_id).await
-        {
-            Ok(Some(p)) => p.envelope,
-            Ok(None) | Err(_) => continue,
-        };
-        let membership = standing.get(&row.issuer).cloned().unwrap_or_default();
-        out.push(SearchHit {
-            intent_id: row.intent_id,
-            record_id: row.record_id,
-            envelope,
-            issued_at_secs: row.issued_at_secs,
-            received_at_secs: row.received_at_secs,
-            area_match,
-            membership,
-        });
-    }
-    out
-}
-
 pub(crate) async fn reindex<H: AppHost>(host: &H, _input: NoParams) -> Reply<ReindexOutput> {
     let standing_rebuilt = match standing::rebuild_all(host).await {
         Ok(n) => n,
@@ -646,7 +420,7 @@ pub(crate) async fn reindex<H: AppHost>(host: &H, _input: NoParams) -> Reply<Rei
 /// Drops and rebuilds `search_index` from `publications`. Shared by the
 /// `directory.reindex` verb and `import()`: an imported bundle writes
 /// `publications` directly and nothing else would ever populate the
-/// projection from it, so `directory.search` would answer zero hits for
+/// projection from it, so `directory.browse` would answer zero hits for
 /// offerings that are demonstrably present until an owner happened to
 /// notice and reindex by hand.
 pub(in crate::app) async fn rebuild_search_index<H: AppHost>(host: &H) -> Result<u64, String> {

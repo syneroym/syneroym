@@ -11,6 +11,10 @@ use crate::{
     directory, person, record,
 };
 
+pub mod label;
+
+pub use label::{MembershipLabel, MembershipPair};
+
 pub const MEMBERSHIP_CREDENTIAL_VERSION: u32 = 1;
 pub const REVOCATION_VERSION: u32 = 1;
 pub const MODERATION_DECISION_VERSION: u32 = 1;
@@ -269,6 +273,7 @@ impl ModerationDecisionPayload {
 /// A credential whose signature, delegation, issuer and shape all
 /// checked out. Not yet known to be current (see `pick_current`), not yet
 /// known to be unrevoked or unexpired.
+#[derive(Debug, Clone)]
 struct VerifiedCredential {
     record_id: String,
     supersedes: Option<String>,
@@ -278,12 +283,14 @@ struct VerifiedCredential {
     issuer: String,
 }
 
+#[derive(Debug, Clone)]
 struct VerifiedRevocation {
     record_id: String,
     issued_at_secs: u64,
     payload: RevocationPayload,
 }
 
+#[derive(Debug, Clone)]
 struct VerifiedDecision {
     record_id: String,
     supersedes: Option<String>,
@@ -442,17 +449,6 @@ fn suspend_decisions(
     decisions
 }
 
-fn active_suspension(
-    evidence: &MembershipEvidence,
-    issuer: &str,
-    input: &CheckInput<'_>,
-) -> Option<VerifiedDecision> {
-    suspend_decisions(evidence, issuer, input.member_did, input.now_secs).into_iter().find(|d| {
-        d.payload.until_secs.is_none_or(|u| input.now_secs < u)
-            && applies(&d.payload.scope, input.offering)
-    })
-}
-
 /// `(Named, Named)` compares labels; a `Named` paired with a geometric
 /// area cannot show containment either way, so it counts as outside; two
 /// geometric areas fall back to *intersects* (an offering area that pokes
@@ -485,15 +481,28 @@ fn scope_violations(cred_scope: &MembershipScope, offering: IntentRef<'_>) -> Ve
     outside
 }
 
-pub fn evaluate(evidence: &MembershipEvidence, input: &CheckInput<'_>) -> MembershipVerdict {
-    let Some(issuer) = input.pinned_issuer else {
-        return MembershipVerdict::Unknown { reason: "issuer-not-pinned".to_string() };
-    };
+/// Evidence whose signatures have been checked against one issuer. The
+/// signature work is done once here; `judge` can then apply the result to
+/// any number of intents without checking a signature again.
+#[derive(Debug, Clone)]
+pub struct VerifiedEvidence {
+    credential: Option<VerifiedCredential>,
+    first_refusal: Option<String>,
+    revocation: Option<VerifiedRevocation>,
+    suspensions: Vec<VerifiedDecision>,
+}
 
+/// Checks the signatures, issuer, shape and caps of one evidence bundle.
+pub fn verify_evidence(
+    evidence: &MembershipEvidence,
+    issuer: &str,
+    member_did: &str,
+    now_secs: u64,
+) -> VerifiedEvidence {
     let mut good = Vec::new();
     let mut first_refusal: Option<String> = None;
     for env in evidence.credentials.iter().take(MAX_EVIDENCE_CREDENTIALS) {
-        match verify_credential(env, issuer, input.member_did, input.now_secs) {
+        match verify_credential(env, issuer, member_did, now_secs) {
             Ok(c) => good.push(c),
             Err(r) => {
                 if first_refusal.is_none() {
@@ -503,26 +512,51 @@ pub fn evaluate(evidence: &MembershipEvidence, input: &CheckInput<'_>) -> Member
         }
     }
     if good.is_empty() {
-        return first_refusal
-            .map_or(MembershipVerdict::None, |reason| MembershipVerdict::Refused { reason });
+        return VerifiedEvidence {
+            credential: None,
+            first_refusal,
+            revocation: None,
+            suspensions: Vec::new(),
+        };
     }
     let cred = pick_current(good);
+    let revocation = find_revocation(evidence, issuer, &cred, member_did, now_secs);
+    let suspensions = if revocation.is_some() {
+        Vec::new()
+    } else {
+        suspend_decisions(evidence, issuer, member_did, now_secs)
+    };
+    VerifiedEvidence { credential: Some(cred), first_refusal: None, revocation, suspensions }
+}
 
-    if let Some(r) = find_revocation(evidence, issuer, &cred, input.member_did, input.now_secs) {
+/// Applies one member's verified evidence to one intent. This does no
+/// signature work: `verify_evidence` already checked every signed record.
+pub fn judge(verified: &VerifiedEvidence, input: &CheckInput<'_>) -> MembershipVerdict {
+    let Some(cred) = &verified.credential else {
+        return verified
+            .first_refusal
+            .clone()
+            .map_or(MembershipVerdict::None, |reason| MembershipVerdict::Refused { reason });
+    };
+
+    if let Some(r) = &verified.revocation {
         return MembershipVerdict::Revoked {
             credential_record_id: cred.record_id.clone(),
-            revocation_record_id: r.record_id,
+            revocation_record_id: r.record_id.clone(),
             revoked_at_secs: r.issued_at_secs,
-            reason: r.payload.reason,
+            reason: r.payload.reason.clone(),
         };
     }
 
-    if let Some(d) = active_suspension(evidence, issuer, input) {
+    if let Some(d) = verified.suspensions.iter().find(|d| {
+        d.payload.until_secs.is_none_or(|u| input.now_secs < u)
+            && applies(&d.payload.scope, input.offering)
+    }) {
         return MembershipVerdict::Suspended {
-            decision_record_id: d.record_id,
-            scope: d.payload.scope,
-            rule: d.payload.rule,
-            reason: d.payload.reason,
+            decision_record_id: d.record_id.clone(),
+            scope: d.payload.scope.clone(),
+            rule: d.payload.rule.clone(),
+            reason: d.payload.reason.clone(),
             since_secs: d.issued_at_secs,
             until_secs: d.payload.until_secs,
         };
@@ -553,6 +587,14 @@ pub fn evaluate(evidence: &MembershipEvidence, input: &CheckInput<'_>) -> Member
         expires_at_secs: cred.expires_at_secs,
         revocations_checked_as_of_secs: input.evidence_as_of_secs,
     }
+}
+
+pub fn evaluate(evidence: &MembershipEvidence, input: &CheckInput<'_>) -> MembershipVerdict {
+    let Some(issuer) = input.pinned_issuer else {
+        return MembershipVerdict::Unknown { reason: "issuer-not-pinned".to_string() };
+    };
+    let verified = verify_evidence(evidence, issuer, input.member_did, input.now_secs);
+    judge(&verified, input)
 }
 
 /// The time window in which one offering of this member may appear in

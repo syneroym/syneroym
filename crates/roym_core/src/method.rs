@@ -34,6 +34,7 @@ pub mod shop;
 pub mod storefront;
 #[cfg(test)]
 mod tests;
+pub mod trust;
 pub mod widget;
 
 pub type Reply<T> = Result<T, Response>;

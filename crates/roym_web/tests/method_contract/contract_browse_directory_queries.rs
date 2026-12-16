@@ -192,10 +192,12 @@ async fn directory_browse_sends_each_issuers_evidence_once() {
     assert_eq!(bw, bn);
     let r = &bw["result"];
     assert_eq!(r["results"].as_array().unwrap().len(), 3, "{r}");
-    let issuers = r["issuers"].as_object().unwrap();
-    assert_eq!(issuers.len(), 2, "each issuer's evidence must be sent once: {r}");
-    assert!(issuers.contains_key(&owner_did()));
-    assert!(issuers.contains_key(&peer));
+    let memberships = r["memberships"].as_array().unwrap();
+    assert_eq!(memberships.len(), 2, "each member's pair must be sent once: {r}");
+    let members: Vec<&str> = memberships.iter().filter_map(|p| p["member_did"].as_str()).collect();
+    assert!(members.contains(&owner_did().as_str()));
+    assert!(members.contains(&peer.as_str()));
+    assert!(memberships.iter().all(|p| p["issuer_did"] == json!(owner_did())), "{r}");
 }
 
 #[tokio::test]
@@ -239,7 +241,11 @@ async fn directory_browse_leaves_out_a_suspended_member() {
     assert_eq!(bw, bn);
     let r = &bw["result"];
     assert_eq!(titles(r), vec!["Visible Owner"]);
-    assert!(!r["issuers"].as_object().unwrap().contains_key(&stranger));
+    let memberships = r.get("memberships").and_then(|v| v.as_array());
+    assert!(
+        memberships.is_none_or(|list| list.iter().all(|p| p["member_did"] != json!(stranger))),
+        "{r}"
+    );
 }
 
 #[tokio::test]
@@ -253,7 +259,7 @@ async fn directory_browse_with_kind_want_answers_an_empty_page() {
     let (bw, bn) = both_rpc(&h, "directory.browse", json!({ "kind": "want" })).await;
     assert_eq!(bw, bn);
     assert_eq!(bw["result"]["results"], json!([]));
-    assert!(bw["result"].get("issuers").is_none(), "{bw}");
+    assert!(bw["result"].get("memberships").is_none(), "{bw}");
     assert_eq!(bw["result"]["truncated"]["results"], false);
 }
 
@@ -419,7 +425,7 @@ async fn the_largest_query_compiles_and_answers() {
     let (plain_w, _) = both_rpc(&h, "directory.browse", json!({ "category": "clothing" })).await;
     let r = &plain_w["result"];
     let one_result_bytes = serde_json::to_vec(&r["results"][0]).unwrap().len();
-    let one_issuer_bytes = serde_json::to_vec(&r["issuers"]).unwrap().len();
+    let one_issuer_bytes = serde_json::to_vec(&r["memberships"]).unwrap().len();
     eprintln!(
         "typical BrowseResult without thumb: {one_result_bytes} bytes; 1 issuer evidence: \
          {one_issuer_bytes} bytes"

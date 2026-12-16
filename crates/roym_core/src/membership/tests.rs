@@ -2,10 +2,13 @@
 
 use std::{fs, path::PathBuf};
 
+use serde_json::json;
 use syneroym_identity::{Identity, substrate};
 use syneroym_signed_record::{Envelope, RecordDraft};
 
 use super::*;
+
+mod label;
 
 fn generate() -> (Identity, String) {
     let key = Identity::generate().unwrap();

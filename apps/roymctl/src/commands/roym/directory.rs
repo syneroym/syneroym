@@ -9,10 +9,10 @@ use anyhow::{Context, Result};
 use clap::Subcommand;
 use serde_json::{Value, json};
 
-use super::trust::CredentialCommands;
+use super::credential::CredentialCommands;
 use crate::{
     DEFAULT_GATEWAY_URL,
-    commands::{self, roym::trust, session},
+    commands::{self, roym::credential, session},
 };
 
 #[derive(Subcommand, Debug, Clone)]
@@ -29,10 +29,6 @@ pub enum DirectoryCommands {
         did: String,
         #[arg(long)]
         label: Option<String>,
-        /// Pin the SynOrg's issuer DID now, rather than trusting whatever
-        /// this directory's `info` claims.
-        #[arg(long)]
-        issuer: Option<String>,
         #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
         gateway_url: String,
         #[arg(long)]
@@ -53,15 +49,15 @@ pub enum DirectoryCommands {
     Find {
         #[arg(long)]
         text: Option<String>,
-        #[arg(long = "category")]
-        categories: Vec<String>,
+        #[arg(long)]
+        category: Option<String>,
         /// `lat,lon,radius_m` in decimal degrees and metres; converted to
         /// integer micro-degrees at this boundary, never signed as a
         /// decimal.
         #[arg(long)]
         near: Option<String>,
         #[arg(long, default_value_t = 50)]
-        limit: u32,
+        size: u32,
         #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
         gateway_url: String,
         #[arg(long)]
@@ -115,10 +111,11 @@ pub enum DirectoryCommands {
         #[command(subcommand)]
         command: CredentialCommands,
     },
-    /// Fetch a member's standing from a source and check it on this node.
+    /// Fetch a member's status from a trusted authority and check it on this
+    /// node.
     Standing {
         #[arg(long)]
-        source: String,
+        issuer: String,
         #[arg(long)]
         member: String,
         #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
@@ -243,13 +240,10 @@ pub(super) async fn handle_directory(
             call_and_print(ctx, gateway_url, host.as_deref(), "directory.sources", json!({}))
                 .await?;
         }
-        DirectoryCommands::Add { did, label, issuer, gateway_url, host } => {
+        DirectoryCommands::Add { did, label, gateway_url, host } => {
             let mut params = json!({ "did": did });
             if let Some(l) = label {
                 params["label"] = json!(l);
-            }
-            if let Some(i) = issuer {
-                params["issuer_did"] = json!(i);
             }
             call_and_print(ctx, gateway_url, host.as_deref(), "directory.add-source", params)
                 .await?;
@@ -315,12 +309,12 @@ pub(super) async fn handle_directory(
         | DirectoryCommands::Memberships { .. } => {
             handle_directory_trust(command, dir, run_as, ucan_path).await?
         }
-        DirectoryCommands::Find { text, categories, near, limit, gateway_url, host } => {
+        DirectoryCommands::Find { text, category, near, size, gateway_url, host } => {
             let args = super::find::FindArgs {
                 text: text.as_deref(),
-                categories,
+                category: category.as_deref(),
                 near: near.as_deref(),
-                limit: *limit,
+                size: *size,
             };
             super::find::find(args, gateway_url, host.as_deref(), ctx).await?;
         }
@@ -342,11 +336,11 @@ async fn handle_directory_trust(
             handle_member(command, dir, run_as, ucan_path).await?
         }
         DirectoryCommands::Credential { command } => {
-            trust::handle_credential(command, dir, run_as, ucan_path).await?
+            credential::handle_credential(command, dir, run_as, ucan_path).await?
         }
-        DirectoryCommands::Standing { source, member, gateway_url, host } => {
-            trust::handle_standing(
-                source,
+        DirectoryCommands::Standing { issuer, member, gateway_url, host } => {
+            credential::handle_status(
+                issuer,
                 member,
                 gateway_url,
                 host.as_deref(),
@@ -357,7 +351,7 @@ async fn handle_directory_trust(
             .await?
         }
         DirectoryCommands::Memberships { member, gateway_url, host } => {
-            trust::handle_memberships(
+            credential::handle_memberships(
                 member.as_deref(),
                 gateway_url,
                 host.as_deref(),

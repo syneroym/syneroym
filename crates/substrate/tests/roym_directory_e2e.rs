@@ -129,6 +129,7 @@ async fn roym_directory_search_half_across_three_substrates() {
     let z_dir_did = node_z.dids["directory"].clone();
     let y_conv_did = node_y.dids["conversation"].clone();
     let owner_y_did = substrate::derive_did_key(&owner_y.public_key());
+    let owner_z_did = substrate::derive_did_key(&owner_z.public_key());
 
     // --- Step 2: Z creates the SynOrg; X reads it back over a real
     //     transport with directory.probe-info. ---------------------------
@@ -223,14 +224,16 @@ async fn roym_directory_search_half_across_three_substrates() {
     // --- Step 7: X adds Z as a source and runs the client loop. --------
     let x_add = node_x.rpc_ok("directory.add-source", json!({ "did": z_dir_did })).await;
     assert!(x_add["source"]["last_error"].is_null(), "X's probe of Z succeeded: {x_add}");
+    node_x.rpc_ok("trust.add", json!({ "address": z_dir_did, "issuer_did": owner_z_did })).await;
 
-    let (run_id, merged) = run_client_loop(&node_x, json!({ "categories": ["cycling"] })).await;
+    let (run_id, merged) = run_client_loop(&node_x, json!({ "category": "cycling" })).await;
     let merged_hits = hits(&merged);
     assert_eq!(merged_hits.len(), 1, "one hit from Z: {merged}");
     let hit = merged_hits[0].clone();
     assert_eq!(hit["intent_id"], y_intent_id);
     assert_eq!(hit["issuer"], owner_y_did);
     assert_eq!(hit["revocation_status"], "unknown", "revocation renders unknown, never positive");
+    assert_eq!(hit["sources"][0]["membership"]["kind"], "verdict", "{hit}");
     assert_eq!(
         hit["sources"][0]["membership"]["state"], "valid",
         "X's own check of the credential Z issued Y in step 5: {hit}"
@@ -242,7 +245,7 @@ async fn roym_directory_search_half_across_three_substrates() {
     );
     let hit_sources = hit["sources"].as_array().cloned().unwrap_or_default();
     assert_eq!(hit_sources.len(), 1);
-    assert_eq!(hit_sources[0]["directory"], z_dir_did, "the source is Z: {hit}");
+    assert_eq!(hit_sources[0]["source"], z_dir_did, "the source is Z: {hit}");
     assert!(merged["refused"].as_array().is_none_or(|r| r.is_empty()), "nothing refused: {merged}");
 
     let record_id = hit["record_id"].as_str().unwrap().to_string();
@@ -270,12 +273,12 @@ async fn roym_directory_search_half_across_three_substrates() {
         &shared_registry,
         &z_dir_did,
         DIRECTORY_INTERFACE,
-        "directory.search",
-        json!({ "categories": ["cycling"] }),
+        "directory.browse",
+        json!({ "category": "cycling" }),
     )
     .await;
     assert!(
-        stranger_search["result"]["hits"].as_array().is_some(),
+        stranger_search["result"]["results"].as_array().is_some(),
         "a stranger may read a directory: {stranger_search}"
     );
     let stranger_members = stranger_wire_invoke(
@@ -346,7 +349,7 @@ async fn roym_directory_search_half_across_three_substrates() {
     // --- Step 11: Z unpublishes Y's offering; X's next search no longer
     //     returns it, and X's already-held copy is untouched. ----------
     node_z.rpc_ok("directory.unpublish", json!({ "intent_id": y_intent_id })).await;
-    let (_, after_unpublish) = run_client_loop(&node_x, json!({ "categories": ["cycling"] })).await;
+    let (_, after_unpublish) = run_client_loop(&node_x, json!({ "category": "cycling" })).await;
     assert!(
         hits(&after_unpublish).is_empty(),
         "the unpublished offering is gone from Z's search: {after_unpublish}"
@@ -428,7 +431,7 @@ async fn roym_directory_search_half_across_three_substrates() {
     let y_dir_did = node_y.dids["directory"].clone();
     node_x.rpc_ok("directory.add-source", json!({ "did": z_dir_did })).await;
     node_x.rpc_ok("directory.add-source", json!({ "did": y_dir_did })).await;
-    let (_, two_dir) = run_client_loop(&node_x, json!({ "categories": ["cycling"] })).await;
+    let (_, two_dir) = run_client_loop(&node_x, json!({ "category": "cycling" })).await;
     let two_hits = hits(&two_dir);
     assert_eq!(two_hits.len(), 1, "the two directories merge to one hit: {two_dir}");
     assert_eq!(two_hits[0]["versions_differ"], true, "the disagreement is surfaced: {two_dir}");
@@ -445,7 +448,7 @@ async fn roym_directory_search_half_across_three_substrates() {
             .rpc_ok("directory.add-source", json!({ "did": bogus, "label": format!("bogus-{i}") }))
             .await;
     }
-    let (_, ceiling_run) = run_client_loop(&node_x, json!({ "categories": ["cycling"] })).await;
+    let (_, ceiling_run) = run_client_loop(&node_x, json!({ "category": "cycling" })).await;
     assert_eq!(
         hits(&ceiling_run).len(),
         1,
@@ -465,15 +468,15 @@ async fn roym_directory_search_half_across_three_substrates() {
 
     // --- Step 14: export / import of Z's directory bundles, then
     //     reindex, then an identical search. ---------------------------
-    let z_before = node_z.rpc_ok("directory.search", json!({ "categories": ["cycling"] })).await;
+    let z_before = node_z.rpc_ok("directory.browse", json!({ "category": "cycling" })).await;
     let z_bundle = node_z.rpc_ok("directory.export", json!({})).await;
     node_z.rpc_ok("directory.import", json!({ "bundle": z_bundle })).await;
     node_z.rpc_ok("directory.reindex", json!({})).await;
-    let z_after = node_z.rpc_ok("directory.search", json!({ "categories": ["cycling"] })).await;
+    let z_after = node_z.rpc_ok("directory.browse", json!({ "category": "cycling" })).await;
     assert_eq!(
-        hits(&z_before).len(),
-        hits(&z_after).len(),
-        "search returns the same after export/import/reindex: {z_after}"
+        z_before["results"].as_array().map(Vec::len),
+        z_after["results"].as_array().map(Vec::len),
+        "browse returns the same after export/import/reindex: {z_after}"
     );
 
     // --- Step 7b: the certificate dependency, over a real transport.
