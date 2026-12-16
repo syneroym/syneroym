@@ -10,7 +10,7 @@ This is round 1, so there are no earlier items to re-check.
 
 **Change docs.** The prompt lists `roym-exchange-membership` (the "EM doc") and `roym-value-exchange` (the "VX doc"). I read both. [task.md](task.md) also names `roym-intent-matching`, `roym-intents` and `roym-agreements` for the M08F program. I read the parts of those three that touch F1a. None of them defines a criterion that F1a builds (the inbox, wants and refusals belong to F2 and F4). So no criterion is missing from the plan. The owner may still want to add them to the prompt's list for later slices.
 
-**Summary:** 0 blockers, 7 major, 7 minor (P1 to P14). All 14 are open.
+**Summary:** 0 blockers, 7 major, 7 minor (P1 to P14). All 14 fixed in `8c06511e` by Claude Opus 5.5 (Claude Code); P2, P4 and P11 with a change to the proposed fix (see each status). P1, P2 and P4 change the EM doc's design and are recorded there as D-EM-5 to D-EM-7.
 
 ### What was checked and found correct
 
@@ -47,7 +47,7 @@ All five questions are already decided. I give a view on each decision. I raise 
 
 *Fix.* (1) Bound one drive by work and by time: stop after about 3 s measured with `clock::now_ms()` (it exists), and save the cursor after each page, never only at the end of the call. (2) Size a page by work, for example at most 20 members rewritten per round when a member has many index rows, or stop at the time bound inside a page and save the cursor at the last member done. (3) In `exchange.import`, read at most one page or one time slice, and leave the rest to the drive. Then change T29 so that "lists again" means "after the drive has run", not "in the same call". (4) Keep `timeout_ms` at or below 5 000 so the manifest does not promise more than the sandbox gives. (5) Add a test on the WASM build with a cache of several thousand members that checks the drive makes progress over several calls. (6) The EM doc has the same numbers ("drive's order and time"). Record the change as a deviation.
 
-*Status:* Open
+*Status:* Fixed (8c06511e). D-F1a-6 "The time bound": the drive stops starting new work after 3 s (`DRIVE_WORK_MS`), checks after each member, and saves its cursor after each page and when it stops; `exchange.import` runs one bounded drive. Fix (4) changed: the wake's `timeout_ms` is 5 000 (not 10 000 like the other two drives), so the manifest promises no more than the sandbox gives. T29 changed, T54 added (3 000 members, WASM build). EM doc: D-EM-5, deviation 9.
 
 #### P2 — major — The feed cursor has no rule for how it moves, so a change can be missed
 
@@ -59,7 +59,7 @@ All five questions are already decided. I give a view on each decision. I raise 
 
 *Fix.* Write the rule in D-F1a-6: after a complete pass the reader stores `since_secs = max(seen updated_at_secs) - 60` and `after_member = None`. During a pass it stores the `next` it was given. After a `reload` or at the start of a full read it sets `since_secs = 0`, and moves back to the change cursor when the full read ends. Skip the cache write and the index rewrite when the evidence did not change, because the 60 s overlap makes every read return the same members again. Add a test with two reads in the same second and a smaller `member_did` written between them.
 
-*Status:* Open
+*Status:* Fixed (8c06511e). D-F1a-6 "The cursor rule". One change to the proposed fix: the next pass starts at the first page's `answered_at_secs` minus 60 s, not at the largest seen `updated_at_secs` minus 60 s. The largest seen time can be more than 60 s past a write in the cursor's second when a pass spans several drives. The full read deletes only rows it did not return and that were last read before it started. Unchanged evidence skips the index rewrite (and the authority keeps `updated_at_secs` for an unchanged write, D-F1a-5). T53 added, T10 extended. EM doc: D-EM-6, deviation 10.
 
 #### P3 — major — The publish-time read is an unmetered write path for any verified caller
 
@@ -71,7 +71,7 @@ All five questions are already decided. I give a view on each decision. I raise 
 
 *Fix.* (1) Do the publish-time read after `check_rate_limit`, and count a refused publish in the limit, or use a separate small counter for it. (2) Read only when the row is missing, or when the authority's `last_ok_secs` is older than `status_cache_secs`; do not use the row's own `read_at_secs` for this. (3) Do not store a row from a publish-time read when the evidence is empty, or cap the number of such rows and delete them at the end of the drive. (4) Say that a publish-time read sets `read_at_secs`. (5) Test it: 100 refused publishes for fresh DIDs write no more than the cap and are counted against the limit.
 
-*Status:* Open
+*Status:* Fixed (8c06511e). D-F1a-6 "The publish-time read": admission runs after `check_rate_limit`, and a refused publish is counted in the publication log (the EM doc already said it counts, EM doc:316). The read happens when the publisher's row is missing or empty, or the authority's `last_ok_secs` is absent or older than `status_cache_secs`; never by the row's own `read_at_secs`. An empty answer is not stored. Note: the limit counts the verified caller (`published_by`, `publication_ops.rs:328`), so a fresh signing key per call does not get around it. T55 added; audit B13.
 
 #### P4 — major — The client's pair check has no cap, so a hostile exchange can make `find` trap
 
@@ -83,7 +83,7 @@ All five questions are already decided. I give a view on each decision. I raise 
 
 *Fix.* (1) The client keeps at most 2 pairs per member, after removing duplicates by `(member_did, issuer_did)`, and prefers a trusted issuer. (2) Add a cap on evaluations for one `find` (for example 160). A result that would pass the cap gets `NoCredential`-like label `unchecked`, or is left out; say which. (3) T9 must include a hostile page with pairs for all trusted issuers, and check the find completes and the remaining labels are right. (4) Update the F0 fact-22 arithmetic in the EM doc for 2 pairs.
 
-*Status:* Open
+*Status:* Fixed (8c06511e). D-F1a-2 label rules: duplicates removed by `(member_did, issuer_did)`; at most 2 trusted pairs verified per member, stopping at the first `Valid`; at most 70 pair checks per find (`MAX_PAIR_CHECKS`). Past the cap a result gets the existing verdict `Unknown { reason: "check-limit" }`, so no new label kind. A hostile page then costs at most 70 evidence plus 70 envelope checks, below the 80 of fact 22. T5 and T9 (hostile case) extended. EM doc: D-EM-7, deviation 11.
 
 #### P5 — major — "Each pair is verified once per page" needs a change to `membership::evaluate` that the plan does not list
 
@@ -95,7 +95,7 @@ All five questions are already decided. I give a view on each decision. I raise 
 
 *Fix.* Add to S1: split `evaluate` into `verify_evidence(pair, issuer) -> VerifiedEvidence` (checks signatures, once) and `judge(&VerifiedEvidence, intent_ref, now) -> MembershipVerdict` (no signature work). Keep `evaluate` as the two calls in a row for the old callers. The label function calls `verify_evidence` once per `(member_did, issuer_did)` and `judge` once per result. Add a unit test that counts signature checks.
 
-*Status:* Open
+*Status:* Fixed (8c06511e). S1 splits `evaluate` into `verify_evidence` and `judge`; `evaluate` stays as the two calls for its callers. The page keeps a `PairChecks` table (D-F1a-2). T7 extended; T57 added (`evaluate` equals the split on every fixture, and `judge` takes no envelope string, so it cannot check a signature).
 
 #### P6 — major — What the Hub's find shows after the merge is not stated
 
@@ -109,7 +109,7 @@ Each source sorts its own page by `sort`, but the merge takes the results in tur
 
 *Fix.* Decide and write: (1) the find screen shows no facets and no sort control, or it sorts the merged page in the client for `newest` and `price-*` and says "per page"; (2) `page.cursor` is refused with `-32602` for a find and `page.size` is clamped to 50; (3) the "How this is shown" bullet says what Carol sees; (4) add a behaviour-audit row for the missing facets, the cursor and the sort across sources, and say whether a backlog row covers it.
 
-*Status:* Open
+*Status:* Fixed (8c06511e). D-F1a-2 bullet "What a find across sources does with the page fields": `page.cursor` refused with `cursor-not-supported`, `page.size` clamped to 50, `sort` sent on to each source with no sort across sources. The Hub's find screen keeps today's text box and one category; browsing one source keeps the full panel. The end-user bullet, S6, audit B5b, a backlog row (target F3) and T58 changed or added.
 
 #### P7 — major — S8 and S9 cannot build as two separate steps, and part 2 grows a capped parity file
 
@@ -121,7 +121,7 @@ Each source sorts its own page by `sort`, but the merge takes the results in tur
 
 *Fix.* Make S8 additive: build the `membership` crate as a copy, wire it, route only `membership.*`, and leave `directory`'s own code and routes alone. S9 then removes the old code and routes in the same step that adds the cache, and so is the step where `member.*`, `credential.*` and `revocation.*` change owner. Say so. Say where the part 2 scenarios go: new files under `dual_build_parity/` (for example `membership.rs` and `exchange_status.rs`), and do not add a line to `directory.rs`. The same holds for `helpers.rs` (D-F1a-11 first).
 
-*Status:* Open
+*Status:* Fixed (8c06511e). S8 is now additive (copy, route only `membership.*`); S9 removes the old code and moves `member.`, `credential.`, `revocation.` in the same step. New parity scenarios go in new `membership.rs` and `directory_status.rs`; S9 moves the `standing` scenarios out of `directory.rs` and lowers its cap. Size table updated.
 
 #### P8 — minor — A trusted authority's identity and address have no uniqueness rule, and part 2 reworks part 1 without a step
 
@@ -133,7 +133,7 @@ Each source sorts its own page by `sort`, but the merge takes the results in tur
 
 *Fix.* (1) Make `issuer_did` the key and refuse a second row for the same issuer (replace the address). (2) In S9 list the change of `trust.add` to call `membership.info` at the authority's own address, and of `check-status` to call `membership.status`. (3) In the Hub's offer, show the full DID and let the person confirm it; in part 2 take the name from the authority's own `membership.info`, not from the exchange.
 
-*Status:* Open
+*Status:* Fixed (8c06511e). S4: the trust row key is `issuer_did`; a second `add` replaces the address. S9: `trust.add` asks the authority's own `membership.info` (address from the exchange's `info.policy`), and `check-status` calls `membership.status`. S6: the offer shows the full DID and says the name is self-reported; the person ticks to confirm. Audit B7.
 
 #### P9 — minor — A change of policy does not rewrite the stored index windows, and `set-settings` has no rules for other authorities
 
@@ -145,7 +145,7 @@ Each source sorts its own page by `sort`, but the merge takes the results in tur
 
 *Fix.* Say that `set-settings` with a changed policy runs one rewrite pass over the index in the next drive (with the P1 time bound), or that `listed()` always checks the policy at read time. Say that F1a accepts only the own authority in `policy.authorities`, and name the code for a refusal. Add a test for the switch.
 
-*Status:* Open
+*Status:* Fixed (8c06511e). D-F1a-6 "A change of policy": `policy_rewrite_after` makes the drive rewrite every window under the time bound, and `listed()` applies the current policy meanwhile. F1a accepts only the own authority (`authority-not-supported`). Audit B32, B33; T51, T56.
 
 #### P10 — minor — Bulk writes in `membership` have no stated event or row rule
 
@@ -157,7 +157,7 @@ Each source sorts its own page by `sort`, but the merge takes the results in tur
 
 *Fix.* A bulk pass records one `membership.status` event with no subject, and the exchange treats a no-subject event as "read the feed". Write what `exchange.reindex` and `membership.import` do to rows, and change the `reindex` output (drop `standing`, or keep it with a new meaning).
 
-*Status:* Open
+*Status:* Fixed (8c06511e). D-F1a-5: a bulk pass records one `membership.status` event with no subject; an unchanged write records none; `membership` has no `reindex` and its import runs `rebuild_all`. S9 and audit B31: `reindex` rebuilds the index and windows from the cache and answers `{ rebuilt }`. T52 added.
 
 #### P11 — minor — "A `directory` bundle is refused by name" has no mechanism
 
@@ -169,7 +169,7 @@ Each source sorts its own page by `sort`, but the merge takes the results in tur
 
 *Fix.* Add a `service` field to the manifest and refuse a mismatch, or say in T36 which section makes each wrong-way import fail. Test three cases: an old `directory` bundle into each new service, a `membership` bundle into `exchange`, and an `exchange` bundle into `membership`. Say that the check runs before the first write.
 
-*Status:* Open
+*Status:* Fixed (8c06511e), with a different mechanism. No `service` field is added. Each import already refuses an unknown section and a wrong schema version before its first write (`roym_directory/src/app/backup.rs:82-94`), and every export writes all its sections. S11 removes the shared names (`authority_settings`, `authority_decisions`, `exchange_settings`, `hide_decisions`), so each wrong-way bundle has a section the target does not know. T36 now has the three cases and checks the target's rows are unchanged; EM-40 and B30 say "by its section names".
 
 #### P12 — minor — Wiring facts: `ROYM_BINDINGS`, the native event bus, and a test that runs only on `TestHost`
 
@@ -181,7 +181,7 @@ Each source sorts its own page by `sort`, but the merge takes the results in tur
 
 *Fix.* Correct the `ROYM_BINDINGS` line. Say in D-F1a-10 that every native factory that records events takes the bus. Add a parity scenario in `events.rs` that checks both builds record `membership.status` after a credential is issued.
 
-*Status:* Open
+*Status:* Fixed (8c06511e). (1) S8 and S9: `web`'s edge comes from the `SIBLINGS` loop; `ROYM_BINDINGS` gains only `(directory, membership)`. (2) Checked: all eight native factories already take the bus (`runtime/roym.rs`), and so does the parity harness (`helpers.rs:978-992`); D-F1a-10 now says the generic init keeps it. (3) T52 added in `events.rs`, both builds; T16 stays as the unit test.
 
 #### P13 — minor — Small gaps in the behaviour audit and the code layout
 
@@ -193,7 +193,7 @@ Each source sorts its own page by `sort`, but the merge takes the results in tur
 
 *Fix.* Add one table to section 4 or 6: new type, file; `roymctl` command group, file; and one row on `directory.drive` routing.
 
-*Status:* Open
+*Status:* Fixed (8c06511e). New D-F1a-15, a table of new types and `roymctl` groups to files (today's `roymctl` `trust.rs` is renamed `credential.rs` first). The routing note on `directory.drive` is in D-F1a-15 and B17.
 
 #### P14 — minor — The change-doc mapping misses two items
 
@@ -205,4 +205,4 @@ Each source sorts its own page by `sort`, but the merge takes the results in tur
 
 *Fix.* Add the two changes to the EM doc's Deviations list, and add the living-doc files that name `ThumbSource` and `issuers` to section 9.
 
-*Status:* Open
+*Status:* Fixed (8c06511e). Plan deviation 5 now also lists `issuers` to `memberships`. The EM doc's "Differences from the overview and sibling changes" table has two new rows (the `ThumbSource` value and `sources[].source`; `issuers` to `memberships`). Section 9 names the developer guide's browse paragraphs (`developer-guide.md:1869-1871`) for part 1 and the thumbnail value for part 3.
