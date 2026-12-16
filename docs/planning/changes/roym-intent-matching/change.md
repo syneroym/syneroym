@@ -57,8 +57,8 @@ Today's directory search keeps an ASCII-folded `text` field and filters with SQL
 | IM-1 | An offering carries in-return terms (`accepts`): currency with payment method codes and a payee, EEPs (yes or no), and goods or services by category code. A want carries `gives` with the same shape but no payee, and an optional budget in one currency. | Through IN-4 (D1b). |
 | IM-2 | A want carries 1 to 8 categories, optional required attribute values, an approximate area, a time window and a close time. | Through IN-5 (D1b). |
 | **Hard filters** | | |
-| IM-3 | A want W and an offering O match only when all of these hold: one of O's categories is one of W's 1 to 8 categories or under it; O, or one of its variants, has every attribute value W requires; O's service area overlaps W's area, or O is remote; O is active and not withdrawn or expired before W's time window starts; O's price is within W's budget when both are stated in the same currency, or O is quote-only; and W's `gives` and O's `accepts` share at least one resource kind. | |
-| IM-21 | The time filter checks only what the exchange holds: the offering's status against the want's window. The intent record has no validity or expiry field; only `deal_terms` has a validity, and it belongs to a quote built from the offering. M08F adds a field or drops the rule. Whether a slot is free in that window is checked by the offerer's node when it writes a bid or a quote (the scheduling extension). The exchange never claims a slot is free. | |
+| IM-3 | A want W and an offering O match only when all of these hold: one of O's categories is one of W's 1 to 8 categories or under it; O, or one of its variants, has every attribute value W requires; O's service area overlaps W's area, or O is remote; O is active and not withdrawn (question 13 of the exchange and membership change dropped the offering side of the time rule); O's price is within W's budget when both are stated in the same currency, or O is quote-only; and W's `gives` and O's `accepts` share at least one resource kind. | |
+| IM-21 | The time filter checks only what the exchange holds: the offering's status against the want's window. The intent record has no validity or expiry field; only `deal_terms` has a validity, and it belongs to a quote built from the offering. M08F adds no field: the offering side of the validity rule is dropped (Decided by the owner on 2026-12-16 ([exchange and membership](../roym-exchange-membership/change.md), question 13)). Whether a slot is free in that window is checked by the offerer's node when it writes a bid or a quote (the scheduling extension). The exchange never claims a slot is free. | |
 | IM-4 | For goods and services in return, the kinds are shared when a category in W's `gives` is the same as, or under, a category in O's `accepts`. | |
 | IM-5 | A pair that fails a hard filter is never returned, whatever its text score. | |
 | **Ranking** | | |
@@ -145,9 +145,9 @@ The cost is bounded: an offering change is matched against the standing wants in
 
 ## Open questions
 
-- **Opt-in default for offerer notifications.** Recommendation: off by default, turned on per offering.
-- **Rate limits.** A first value: 20 match notifications per exchange per receiver per day.
-- **Eligibility.** An offering open only to members of a group (`open_to = members`) cannot be checked at the exchange unless the wanter's credential is known there. Recommendation: the exchange checks it when the wanter is its own member, and otherwise the wanter's node checks it before a bid or enquiry.
+- **Opt-in default for offerer notifications.** Recommendation: off by default, turned on per offering. Decided by the owner on 2026-12-16 ([exchange and membership](../roym-exchange-membership/change.md), question 10): off. An offering opts in by carrying a signed `inbox_address`.
+- **Rate limits.** A first value: 20 match notifications per exchange per receiver per day. Decided by the owner on 2026-12-16 ([exchange and membership](../roym-exchange-membership/change.md), question 11): 20 a day, counted at the receiver's `inbox` and at the sending exchange.
+- **Eligibility.** An offering open only to members of a group (`open_to = members`) cannot be checked at the exchange unless the wanter's credential is known there. Recommendation: the exchange checks it when the wanter is its own member, and otherwise the wanter's node checks it before a bid or enquiry. Decided by the owner on 2026-12-16 ([exchange and membership](../roym-exchange-membership/change.md), question 12): as recommended, for now. Reaching non-members later goes through the exchange's want-reach policy.
 
 ## Tasks
 
@@ -165,12 +165,18 @@ The cost is bounded: an offering change is matched against the standing wants in
 Written when M08D closed out (2026-12-06). M08D built the intent fields through the [intents](../roym-intents/change.md) change; the rows below are its differences from this document.
 
 - **IM-1: an offering's `currency` entry also carries the payee.** The payee was on the old `PaymentTerms` and moved there. A want's `currency` entry has no payee.
-- **IM-2 and IM-3: a want carries 1 to 8 categories**, the common field of every intent, not one category. M08F decides whether one matching category is enough for IM-3.
+- **IM-2 and IM-3: a want carries 1 to 8 categories**, the common field of every intent, not one category. M08F decides whether one matching category is enough for IM-3. Decided by the owner on 2026-12-16 ([exchange and membership](../roym-exchange-membership/change.md), question 14): one category is enough.
 - **IM-2 is met for the record only.** The want record and its refusals are built (IN-5). A want stays on its owner's node (IN-6). Publishing wants and matching are M08F.
-- **IM-3 and IM-21: the intent record has no validity or expiry field.** Only `deal_terms` has a validity, and it is the validity of a quote built from the offering. M08F adds a field or drops the time rule on the offering side.
+- **IM-3 and IM-21: the intent record has no validity or expiry field.** Only `deal_terms` has a validity, and it is the validity of a quote built from the offering. M08F adds a field or drops the time rule on the offering side. Decided by the owner on 2026-12-16 ([exchange and membership](../roym-exchange-membership/change.md), question 13): the rule is dropped on the offering side.
 - **IM-3: the shared browse query has no `include_unpriced` or `include_remote` option.** The browse evaluator drops an offering with no price from a price filter, and a remote offering from an area filter. IM-3 needs a quote-only offering to pass a budget test and a remote offering to pass an area test, so M08F adds these two optional query fields (shop change, IM-3 note; backlog row).
 - **"Why not `catalog`": `catalog` is already deployed `public`.** The gate is the admit check (`roym_core::admit::admit`), and no `catalog` method is mailbox-eligible. M08D opens three read-only methods (`shop.image`, `shop.resolve`, `shop.browse`) and no mailbox path. The reason for a separate `inbox` service stays: `notify` writes, and these methods only read.
 - **The browse query is the base of the hard filters.** `roym_core::browse` (category with sub-categories, attribute filters, price range, area, text, kind, sort, cursor) runs at one shop and at one directory. M08F reuses it at the exchange.
+
+Added when the [exchange and membership](../roym-exchange-membership/change.md) change was decided (2026-12-16):
+
+- **IM-18: the event kind is `inbox.match`**, because every event kind has its service's prefix.
+- **IM-16: the exchange list is built by the node.** It holds every exchange that the person searches or published to. The person manages nothing.
+- **IM-11 and IM-12: one want-reach policy** at the exchange decides which friends get a want and which offerers are notified. M08F ships only the default policy, which does what IM-11 and IM-12 say.
 
 ## Close-out
 
