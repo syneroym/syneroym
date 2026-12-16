@@ -20,15 +20,19 @@
         }
       ]
     },
-    "issuers": {
-      "did:key:h7wyt195mrxos3bj1a4ihoq843ixkxnp6bt5mfrodgob3z6wm8w5e4ae": {
-        "credentials": [
-          "string"
-        ],
-        "decisions": [],
-        "revocations": []
+    "memberships": [
+      {
+        "evidence": {
+          "credentials": [
+            "string"
+          ],
+          "decisions": [],
+          "revocations": []
+        },
+        "issuer_did": "string",
+        "member_did": "string"
       }
-    },
+    ],
     "results": [
       {
         "area_match": {
@@ -70,6 +74,7 @@
         "credential_record_id": "string",
         "expires_at_secs": "number",
         "issuer": "string",
+        "kind": "verdict",
         "revocations_checked_as_of_secs": "number",
         "scope": {
           "area": [],

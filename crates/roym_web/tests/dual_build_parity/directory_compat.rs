@@ -3,7 +3,11 @@
 
 use serde_json::{Value, json};
 
-use super::{fixtures::*, helpers::*, trust_harness::offering_owner_did};
+use super::{
+    fixtures::*,
+    helpers::*,
+    trust_harness::{claimed_issuer_did, offering_owner_did},
+};
 
 #[tokio::test]
 async fn scenario_229_a_newer_node_answer_with_unknown_keys_is_read_parity() {
@@ -11,6 +15,8 @@ async fn scenario_229_a_newer_node_answer_with_unknown_keys_is_read_parity() {
 
     let (aw, an) = both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hNewer" })).await;
     assert_eq!(stripped(&aw), stripped(&an));
+    add_trust(&h, "did:key:hNewer").await;
+    let issuer = claimed_issuer_did("did:key:hTrustValid");
 
     let (pw, pn) = both_rpc(&h, "directory.probe-info", json!({ "did": "did:key:hNewer" })).await;
     assert_eq!(stripped(&pw), stripped(&pn));
@@ -30,12 +36,12 @@ async fn scenario_229_a_newer_node_answer_with_unknown_keys_is_read_parity() {
 
     let (cw, cn) = both_rpc(
         &h,
-        "directory.check-standing",
-        json!({ "source": "did:key:hNewer", "member_did": offering_owner_did() }),
+        "directory.check-status",
+        json!({ "issuer_did": issuer, "member_did": offering_owner_did() }),
     )
     .await;
     assert_eq!(stripped(&cw), stripped(&cn));
-    assert_eq!(cw["result"]["refreshed"], true, "check-standing must be refreshed: {cw}");
+    assert_eq!(cw["result"]["refreshed"], true, "check-status must be refreshed: {cw}");
     assert!(cw["result"].get("extra").is_none(), "extra key must be dropped: {cw}");
 
     enrol_signing(&h, "catalog").await;

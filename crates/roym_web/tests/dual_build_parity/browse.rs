@@ -6,13 +6,13 @@ use syneroym_roym_core::{disclosure::encode_base64url, services};
 
 use super::{
     fixtures::{
-        both_rpc, enrol_signing, ensure_dir2_synorg, ensure_synorg, env, full_offering_params,
-        publish_offering_to_primary, set_and_get,
+        add_trust, both_rpc, enrol_signing, ensure_dir2_synorg, ensure_synorg, env,
+        full_offering_params, publish_offering_to_primary, set_and_get,
     },
     fixtures_variants::variant_offering_params,
     helpers::{Harness, anon_wire_caller, harness, owner_did},
     image_fixtures::{jpeg, named, offering_with_images, uploaded},
-    trust_fixtures::{dir2_owner_did, fixture_credential_expires_at_secs},
+    trust_fixtures::fixture_credential_expires_at_secs,
 };
 
 async fn browse(h: &Harness, query: Value) -> (Value, Value) {
@@ -136,9 +136,9 @@ async fn scenario_324_directory_search_finds_children_of_a_group_parity() {
     publish_offering_to_primary(&h, "group-search", "Hedge trimming").await;
 
     let (wasm, native) =
-        both_rpc(&h, "directory.search", json!({ "categories": ["agriculture"] })).await;
-    assert_eq!(wasm, native, "directory.search group parity");
-    assert_eq!(wasm["result"]["hits"].as_array().unwrap().len(), 1, "{wasm}");
+        both_rpc(&h, "directory.browse", json!({ "category": "agriculture" })).await;
+    assert_eq!(wasm, native, "directory.browse group parity");
+    assert_eq!(wasm["result"]["results"].as_array().unwrap().len(), 1, "{wasm}");
 }
 
 #[tokio::test]
@@ -221,7 +221,7 @@ async fn scenario_325_directory_browse_with_facets_and_issuers_parity() {
         .await;
     assert_eq!(wasm, native, "directory.browse parity");
     assert_eq!(wasm["result"]["results"].as_array().unwrap().len(), 1, "{wasm}");
-    assert_eq!(wasm["result"]["issuers"].as_object().unwrap().len(), 1, "{wasm}");
+    assert_eq!(wasm["result"]["memberships"].as_array().unwrap().len(), 1, "{wasm}");
 }
 
 #[tokio::test]
@@ -230,12 +230,8 @@ async fn scenario_327_directory_browse_source_to_second_directory_parity() {
     ensure_synorg(&h).await;
     ensure_dir2_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    both_rpc(
-        &h,
-        "directory.add-source",
-        json!({ "did": "did:key:hForeignWire2", "issuer_did": dir2_owner_did() }),
-    )
-    .await;
+    both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeignWire2" })).await;
+    add_trust(&h, "did:key:hForeignWire2").await;
 
     let params = full_offering_params("dir2-browse-src", "Second Dir Roses");
     let (_, gw, _) = set_and_get(&h, params).await;
@@ -256,6 +252,7 @@ async fn scenario_327_directory_browse_source_to_second_directory_parity() {
     let checks = wasm["result"]["checks"].as_array().unwrap();
     assert_eq!(checks.len(), 1, "{wasm}");
     assert_eq!(checks[0]["verified"], true, "{wasm}");
+    assert_eq!(checks[0]["membership"]["kind"], "verdict", "{wasm}");
     assert_eq!(checks[0]["membership"]["state"], "valid", "{wasm}");
 }
 

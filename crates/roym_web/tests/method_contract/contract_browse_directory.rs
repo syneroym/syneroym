@@ -13,7 +13,6 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    browse_canned::lying_browse_issuer_did,
     contract_images::png,
     fixtures::{
         both_rpc, enrol_signing, ensure_synorg, full_offering_params, peer_did, resign_bundle,
@@ -479,15 +478,8 @@ async fn reindex_fills_the_new_columns() {
 async fn browse_source_checks_each_result() {
     let h = harness().await;
     ensure_synorg(&h).await;
-    both_rpc(
-        &h,
-        "directory.add-source",
-        json!({
-            "did": "did:key:hLyingBrowse",
-            "issuer_did": lying_browse_issuer_did()
-        }),
-    )
-    .await;
+    both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hLyingBrowse" })).await;
+    both_rpc(&h, "trust.add", json!({ "address": "did:key:hLyingBrowse" })).await;
 
     let (bw, bn) = both_rpc(
         &h,

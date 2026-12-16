@@ -381,7 +381,7 @@ async fn directory_import_refuses_a_bundle_with_a_want() {
     let (refused, _) = post_rpc(&h, "directory.import", Some(json!({ "bundle": bundle }))).await;
     assert_eq!(code(&refused), "want-not-published", "{refused}");
 
-    let (found, _) = post_rpc(&h, "directory.search", Some(json!({}))).await;
-    let hits = found["result"]["hits"].as_array().expect("hits");
+    let (found, _) = post_rpc(&h, "directory.browse", Some(json!({}))).await;
+    let hits = found["result"]["results"].as_array().expect("results");
     assert_eq!(hits.len(), 1, "the refused import stores and indexes nothing: {found}");
 }

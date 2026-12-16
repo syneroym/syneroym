@@ -1,0 +1,334 @@
+//! Canned ceiling and limited-result source pages for the find fan-out tests.
+
+use std::sync::OnceLock;
+
+use serde_json::{Value, json};
+use syneroym_identity::{
+    Identity,
+    substrate::{self, derive_did_key},
+};
+use syneroym_roym_core::{
+    intent,
+    membership::{
+        MAX_REASON_LEN, MEMBERSHIP_CREDENTIAL_VERSION, MODERATION_DECISION_VERSION,
+        MembershipCredentialPayload, MembershipScope, ModerationAction, ModerationDecisionPayload,
+        ModerationScope, REVOCATION_VERSION, RevocationPayload,
+    },
+    record,
+};
+use syneroym_signed_record::{Envelope, RecordDraft};
+
+use super::trust_harness::{
+    CANNED_ISSUED_AT_SECS, CANNED_VALID_UNTIL_SECS, browse_page, offering_owner_did,
+    offering_owner_identity, sign_claiming,
+};
+
+/// Returns the 0-based index for `did:key:hCeiling1` .. `did:key:hCeiling8`.
+pub(crate) fn ceiling_source_index(target: &str) -> Option<usize> {
+    let suffix = target.strip_prefix("did:key:hCeiling")?;
+    let num: usize = suffix.parse().ok()?;
+    if (1..=8).contains(&num) { Some(num - 1) } else { None }
+}
+
+pub(crate) fn ceiling_issuer_identity(idx: usize) -> Identity {
+    Identity::from_bytes(&[81 + idx as u8; 32])
+}
+
+pub(crate) fn ceiling_issuer_did(idx: usize) -> String {
+    derive_did_key(&ceiling_issuer_identity(idx).public_key())
+}
+
+static CEILING_RESPONSES: OnceLock<[String; 8]> = OnceLock::new();
+static FIFTY_HITS_RESPONSE: OnceLock<String> = OnceLock::new();
+
+pub(crate) fn warm_ceiling_responses() {
+    let _ = get_ceiling_response(0);
+    let _ = fifty_hits_search_response();
+}
+
+pub(crate) fn get_ceiling_response(idx: usize) -> String {
+    let responses = CEILING_RESPONSES.get_or_init(build_all_ceiling_responses);
+    responses[idx].clone()
+}
+
+pub(crate) fn fifty_hits_search_response() -> String {
+    FIFTY_HITS_RESPONSE
+        .get_or_init(|| {
+            let member_did = offering_owner_did();
+            let ceiling_summary = "text \"quoted\" \\n ".repeat(2000 / 18);
+            let issuer_key = ceiling_issuer_identity(0);
+            let issuer_did = ceiling_issuer_did(0);
+
+            let results: Vec<Value> = (0..50)
+                .map(|h| {
+                    let slug = format!("fifty-offering-{h}");
+                    let lid =
+                        intent::derive_intent_id(&member_did, intent::IntentKind::Offer, &slug)
+                            .unwrap();
+                    let (rec_id, env_json) = signed_canned_offering(
+                        &slug,
+                        &format!("Fifty Title {h}"),
+                        &ceiling_summary,
+                        CANNED_ISSUED_AT_SECS,
+                        None,
+                        true,
+                    );
+                    json!({
+                        "intent_id": lid,
+                        "record_id": rec_id,
+                        "envelope": env_json,
+                        "issued_at_secs": CANNED_ISSUED_AT_SECS,
+                        "variant_ids": [],
+                        "area_match": { "kind": "not-queried" },
+                    })
+                })
+                .collect();
+            let evidence =
+                build_ceiling_evidence(&issuer_key, &issuer_did, &member_did, "int_x", 0, 0);
+            let memberships = vec![json!({
+                "member_did": member_did,
+                "issuer_did": issuer_did,
+                "evidence": evidence,
+            })];
+            json!({ "result": browse_page(results, memberships, true) }).to_string()
+        })
+        .clone()
+}
+
+fn build_ceiling_evidence(
+    issuer_key: &Identity,
+    issuer_did: &str,
+    member_did: &str,
+    intent_id: &str,
+    src_idx: usize,
+    hit_idx: usize,
+) -> Value {
+    let mut credentials = Vec::with_capacity(4);
+    for c in 0..4 {
+        let payload = MembershipCredentialPayload {
+            synorg_name: "Ceiling Guild".to_string(),
+            member_did: member_did.to_string(),
+            scope: MembershipScope {
+                categories: vec!["gardening".to_string(), format!("extra-{c}")],
+                area: vec![],
+            },
+        };
+        credentials.push(sign_claiming(
+            issuer_key,
+            issuer_did,
+            RecordDraft {
+                version: MEMBERSHIP_CREDENTIAL_VERSION,
+                record_type: record::RECORD_MEMBERSHIP_CREDENTIAL.to_string(),
+                subject: member_did.to_string(),
+                payload: serde_json::to_value(&payload).unwrap(),
+                expires_at_secs: Some(CANNED_VALID_UNTIL_SECS),
+                supersedes: None,
+            },
+        ));
+    }
+
+    let mut revocations = Vec::with_capacity(4);
+    for r in 0..4 {
+        let mut fake_cred_bytes = [0u8; 32];
+        fake_cred_bytes[0] = 0xfd;
+        fake_cred_bytes[1] = src_idx as u8;
+        fake_cred_bytes[2] = hit_idx as u8;
+        fake_cred_bytes[3] = r as u8;
+        let other_id = format!("rec_{}", z32::encode(&fake_cred_bytes));
+        let payload = RevocationPayload {
+            credential_record_id: other_id.clone(),
+            member_did: member_did.to_string(),
+            reason: "x".repeat(MAX_REASON_LEN),
+        };
+        revocations.push(sign_claiming(
+            issuer_key,
+            issuer_did,
+            RecordDraft {
+                version: REVOCATION_VERSION,
+                record_type: record::RECORD_REVOCATION.to_string(),
+                subject: other_id,
+                payload: serde_json::to_value(&payload).unwrap(),
+                expires_at_secs: None,
+                supersedes: None,
+            },
+        ));
+    }
+
+    let mut decisions = Vec::with_capacity(8);
+    for d in 0..8 {
+        let mut fake_bytes = [0u8; 32];
+        fake_bytes[0] = 0xfe;
+        fake_bytes[1] = src_idx as u8;
+        fake_bytes[2] = hit_idx as u8;
+        fake_bytes[3] = d as u8;
+        let fake_rec_id = format!("rec_{}", z32::encode(&fake_bytes));
+        let payload = ModerationDecisionPayload {
+            action: ModerationAction::Lift,
+            member_did: member_did.to_string(),
+            scope: ModerationScope::Intent { intent_id: intent_id.to_string() },
+            rule: String::new(),
+            reason: "m".repeat(MAX_REASON_LEN),
+            until_secs: None,
+        };
+        decisions.push(sign_claiming(
+            issuer_key,
+            issuer_did,
+            RecordDraft {
+                version: MODERATION_DECISION_VERSION,
+                record_type: record::RECORD_MODERATION_DECISION.to_string(),
+                subject: member_did.to_string(),
+                payload: serde_json::to_value(&payload).unwrap(),
+                expires_at_secs: None,
+                supersedes: Some(fake_rec_id),
+            },
+        ));
+    }
+
+    json!({
+        "credentials": credentials,
+        "revocations": revocations,
+        "decisions": decisions,
+    })
+}
+
+fn signed_canned_offering(
+    slug: &str,
+    title: &str,
+    summary: &str,
+    issued_at: u64,
+    supersedes: Option<String>,
+    max_payload: bool,
+) -> (String, String) {
+    let member_key = offering_owner_identity();
+    let member_did = offering_owner_did();
+    let lid = intent::derive_intent_id(&member_did, intent::IntentKind::Offer, slug).unwrap();
+    let mut payload = json!({
+        "intent_id": lid,
+        "kind": "offer",
+        "slug": slug,
+        "title": title,
+        "summary": summary,
+        "lang": "en",
+        "categories": ["gardening"],
+        "conversation_address": "did:key:zConv",
+        "status": "active",
+        "booking": {
+            "lead_time_secs": 0,
+            "cancellation_window_secs": 0,
+            "max_per_booking": 1,
+        },
+    });
+    if max_payload {
+        payload["description"] = json!("");
+        let base_bytes = substrate::canonicalize_json_value(&payload).to_string().len();
+        let quotes_count = 65_000usize.saturating_sub(base_bytes) / 2;
+        payload["description"] = json!("\"".repeat(quotes_count));
+        let canonical_len = substrate::canonicalize_json_value(&payload).to_string().len();
+        assert!(
+            canonical_len > 64_000 && canonical_len <= 65_536,
+            "canonical payload length must be between 64,000 and 65,536 bytes, got {canonical_len}"
+        );
+    }
+    let (mut env, bytes) = Envelope::unsigned(
+        RecordDraft {
+            version: intent::INTENT_VERSION,
+            record_type: record::RECORD_INTENT.to_string(),
+            subject: member_did.clone(),
+            payload,
+            expires_at_secs: None,
+            supersedes,
+        },
+        member_did,
+        None,
+        issued_at,
+    )
+    .unwrap();
+    env.attach_signature(z32::encode(&member_key.sign(&bytes).to_bytes())).unwrap();
+    let rec_id = env.record_id().unwrap();
+    let env_json = env.to_json().unwrap();
+    (rec_id, env_json)
+}
+
+fn build_all_ceiling_responses() -> [String; 8] {
+    let member_did = offering_owner_did();
+    let ceiling_summary = "Neat hedges, fortnightly.";
+
+    core::array::from_fn(|idx| {
+        let issuer_key = ceiling_issuer_identity(idx);
+        let issuer_did = ceiling_issuer_did(idx);
+
+        let results: Vec<Value> = (0..50)
+            .map(|h| {
+                let slug = format!("ceiling-offering-{idx}-{h}");
+                let lid = intent::derive_intent_id(&member_did, intent::IntentKind::Offer, &slug)
+                    .unwrap();
+                let (rec_id, env_json) = signed_canned_offering(
+                    &slug,
+                    &format!("Ceiling Title {idx}-{h}"),
+                    ceiling_summary,
+                    CANNED_ISSUED_AT_SECS,
+                    None,
+                    false,
+                );
+                json!({
+                    "intent_id": lid,
+                    "record_id": rec_id,
+                    "envelope": env_json,
+                    "issued_at_secs": CANNED_ISSUED_AT_SECS,
+                    "variant_ids": [],
+                    "area_match": { "kind": "not-queried" },
+                })
+            })
+            .collect();
+        let evidence =
+            build_ceiling_evidence(&issuer_key, &issuer_did, &member_did, "int_x", idx, 0);
+        let memberships = vec![json!({
+            "member_did": member_did,
+            "issuer_did": issuer_did,
+            "evidence": evidence,
+        })];
+        json!({ "result": browse_page(results, memberships, false) }).to_string()
+    })
+}
+
+pub(crate) fn two_versions_search_response() -> String {
+    let slug = "two-versions-hedge";
+    let lid =
+        intent::derive_intent_id(&offering_owner_did(), intent::IntentKind::Offer, slug).unwrap();
+
+    let (rec1, env1_json) = signed_canned_offering(
+        slug,
+        "Hedge trimming v1",
+        "Neat hedges, fortnightly.",
+        CANNED_ISSUED_AT_SECS,
+        None,
+        false,
+    );
+
+    let (rec2, env2_json) = signed_canned_offering(
+        slug,
+        "Hedge trimming v2",
+        "Neat hedges, fortnightly.",
+        CANNED_ISSUED_AT_SECS + 10,
+        Some(rec1.clone()),
+        false,
+    );
+
+    let hit1 = json!({
+        "intent_id": lid,
+        "record_id": rec1,
+        "envelope": env1_json,
+        "issued_at_secs": CANNED_ISSUED_AT_SECS,
+        "variant_ids": [],
+        "area_match": { "kind": "not-queried" },
+    });
+    let hit2 = json!({
+        "intent_id": lid,
+        "record_id": rec2,
+        "envelope": env2_json,
+        "issued_at_secs": CANNED_ISSUED_AT_SECS + 10,
+        "variant_ids": [],
+        "area_match": { "kind": "not-queried" },
+    });
+    json!({ "result": browse_page(vec![hit1, hit2], Vec::new(), false) }).to_string()
+}

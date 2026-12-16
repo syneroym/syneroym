@@ -5,7 +5,7 @@ use syneroym_core::config::AppSandboxRole;
 use syneroym_roym_core::{
     directory::{
         DIRECTORY_SCHEMA_VERSION, DISPATCH_HEADROOM_MS, FIND_SOURCE_TIMEOUT_MS,
-        MAX_HITS_PER_SOURCE, MAX_REFUSED_RESULTS, MAX_SOURCES,
+        MAX_REFUSED_RESULTS, MAX_SOURCES,
     },
     services,
 };
@@ -90,9 +90,9 @@ async fn scenario_79_publish_from_verified_wire_caller_stores_the_envelope_byte_
     assert_eq!(pw, pn);
     assert!(pw["result"]["intent_id"].is_string(), "{pw}");
 
-    let (sw, sn) = wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
+    let (sw, sn) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&sw), stripped(&sn));
-    let hits = sw["result"]["hits"].as_array().unwrap();
+    let hits = sw["result"]["results"].as_array().unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0]["envelope"], json!(envelope), "the directory must store the exact bytes");
 }
@@ -183,9 +183,9 @@ async fn scenario_84_a_withdrawn_publication_consumes_no_budget_and_clears_the_i
     assert_eq!(pw, pn);
     assert_eq!(pw["result"]["withdrawn"], true);
 
-    let (sw, sn) = wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
+    let (sw, sn) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&sw), stripped(&sn));
-    assert_eq!(sw["result"]["hits"].as_array().unwrap().len(), 0);
+    assert_eq!(sw["result"]["results"].as_array().unwrap().len(), 0);
 }
 
 #[tokio::test]
@@ -213,14 +213,14 @@ async fn scenario_84b_republishing_with_fewer_service_areas_leaves_no_stale_inde
     let (sw, sn) = wire_invoke(
         &h,
         services::DIRECTORY,
-        &env("directory.search", json!({ "area": { "kind": "bbox", "min_lat_e6": 0, "min_lon_e6": 0, "max_lat_e6": 90_000_000, "max_lon_e6": 90_000_000 } })),
+        &env("directory.browse", json!({ "area": { "kind": "bbox", "min_lat_e6": 0, "min_lon_e6": 0, "max_lat_e6": 90_000_000, "max_lon_e6": 90_000_000 } })),
     )
     .await;
     assert_eq!(stripped(&sw), stripped(&sn));
     // One offering, whatever the surviving area count -- if a stale row
     // referencing the old record_id survived, this would either double the
-    // hit or leave a dangling reference `directory.search` cannot resolve.
-    assert_eq!(sw["result"]["hits"].as_array().unwrap().len(), 1);
+    // hit or leave a dangling reference `directory.browse` cannot resolve.
+    assert_eq!(sw["result"]["results"].as_array().unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -250,20 +250,20 @@ async fn scenario_86_search_by_category_parity() {
     let (hit_w, hit_n) = wire_invoke(
         &h,
         services::DIRECTORY,
-        &env("directory.search", json!({ "categories": ["gardening"] })),
+        &env("directory.browse", json!({ "category": "gardening" })),
     )
     .await;
     assert_eq!(stripped(&hit_w), stripped(&hit_n));
-    assert_eq!(hit_w["result"]["hits"].as_array().unwrap().len(), 1);
+    assert_eq!(hit_w["result"]["results"].as_array().unwrap().len(), 1);
 
     let (miss_w, miss_n) = wire_invoke(
         &h,
         services::DIRECTORY,
-        &env("directory.search", json!({ "categories": ["plumbing"] })),
+        &env("directory.browse", json!({ "category": "plumbing" })),
     )
     .await;
     assert_eq!(stripped(&miss_w), stripped(&miss_n));
-    assert_eq!(miss_w["result"]["hits"].as_array().unwrap().len(), 0);
+    assert_eq!(miss_w["result"]["results"].as_array().unwrap().len(), 0);
 }
 
 #[tokio::test]
@@ -277,10 +277,10 @@ async fn scenario_87_search_by_free_text_case_insensitive_parity() {
     publish_signed_offering(&h, &e).await;
 
     let (w, n) =
-        wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({ "text": "HEDGE" })))
+        wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({ "text": "HEDGE" })))
             .await;
     assert_eq!(stripped(&w), stripped(&n));
-    assert_eq!(w["result"]["hits"].as_array().unwrap().len(), 1);
+    assert_eq!(w["result"]["results"].as_array().unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -299,14 +299,14 @@ async fn scenario_88_89_geometric_search_refines_exactly_parity() {
         &h,
         services::DIRECTORY,
         &env(
-            "directory.search",
+            "directory.browse",
             json!({ "area": { "kind": "bbox", "min_lat_e6": 51_990_000, "min_lon_e6": 12_990_000, "max_lat_e6": 52_010_000, "max_lon_e6": 13_010_000 } }),
         ),
     )
     .await;
     assert_eq!(stripped(&hit_w), stripped(&hit_n));
-    assert_eq!(hit_w["result"]["hits"].as_array().unwrap().len(), 1);
-    assert_eq!(hit_w["result"]["hits"][0]["area_match"]["kind"], "geometric");
+    assert_eq!(hit_w["result"]["results"].as_array().unwrap().len(), 1);
+    assert_eq!(hit_w["result"]["results"][0]["area_match"]["kind"], "geometric");
 
     // A box inside the circle's over-covering bounding box corner, but far
     // outside the true 5 km circle -- the exact refinement, not the sieve.
@@ -314,14 +314,14 @@ async fn scenario_88_89_geometric_search_refines_exactly_parity() {
         &h,
         services::DIRECTORY,
         &env(
-            "directory.search",
+            "directory.browse",
             json!({ "area": { "kind": "bbox", "min_lat_e6": 52_040_000, "min_lon_e6": 13_060_000, "max_lat_e6": 52_041_000, "max_lon_e6": 13_061_000 } }),
         ),
     )
     .await;
     assert_eq!(stripped(&miss_w), stripped(&miss_n));
     assert_eq!(
-        miss_w["result"]["hits"].as_array().unwrap().len(),
+        miss_w["result"]["results"].as_array().unwrap().len(),
         0,
         "the sieve's over-coverage must be refined away: {miss_w}"
     );
@@ -341,12 +341,12 @@ async fn scenario_90_a_named_area_offering_matches_only_by_label_parity() {
     let (geo_w, geo_n) = wire_invoke(
         &h,
         services::DIRECTORY,
-        &env("directory.search", json!({ "area": { "kind": "bbox", "min_lat_e6": 0, "min_lon_e6": 0, "max_lat_e6": 90_000_000, "max_lon_e6": 90_000_000 } })),
+        &env("directory.browse", json!({ "area": { "kind": "bbox", "min_lat_e6": 0, "min_lon_e6": 0, "max_lat_e6": 90_000_000, "max_lon_e6": 90_000_000 } })),
     )
     .await;
     assert_eq!(stripped(&geo_w), stripped(&geo_n));
     assert_eq!(
-        geo_w["result"]["hits"].as_array().unwrap().len(),
+        geo_w["result"]["results"].as_array().unwrap().len(),
         0,
         "a named-only area must not match a geometric query"
     );
@@ -354,12 +354,12 @@ async fn scenario_90_a_named_area_offering_matches_only_by_label_parity() {
     let (label_w, label_n) = wire_invoke(
         &h,
         services::DIRECTORY,
-        &env("directory.search", json!({ "area": { "kind": "named", "label": "bengaluru" } })),
+        &env("directory.browse", json!({ "area": { "kind": "named", "label": "bengaluru" } })),
     )
     .await;
     assert_eq!(stripped(&label_w), stripped(&label_n));
-    assert_eq!(label_w["result"]["hits"].as_array().unwrap().len(), 1);
-    assert_eq!(label_w["result"]["hits"][0]["area_match"]["kind"], "named");
+    assert_eq!(label_w["result"]["results"].as_array().unwrap().len(), 1);
+    assert_eq!(label_w["result"]["results"][0]["area_match"]["kind"], "named");
 }
 
 #[tokio::test]
@@ -374,19 +374,19 @@ async fn scenario_91_no_location_block_shows_only_under_a_no_area_query_parity()
     publish_signed_offering(&h, &e).await;
 
     let (none_w, none_n) =
-        wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
+        wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&none_w), stripped(&none_n));
-    assert_eq!(none_w["result"]["hits"].as_array().unwrap().len(), 1);
-    assert_eq!(none_w["result"]["hits"][0]["area_match"]["kind"], "no-area-stated");
+    assert_eq!(none_w["result"]["results"].as_array().unwrap().len(), 1);
+    assert_eq!(none_w["result"]["results"][0]["area_match"]["kind"], "no-area-stated");
 
     let (geo_w, geo_n) = wire_invoke(
         &h,
         services::DIRECTORY,
-        &env("directory.search", json!({ "area": { "kind": "bbox", "min_lat_e6": 0, "min_lon_e6": 0, "max_lat_e6": 90_000_000, "max_lon_e6": 90_000_000 } })),
+        &env("directory.browse", json!({ "area": { "kind": "bbox", "min_lat_e6": 0, "min_lon_e6": 0, "max_lat_e6": 90_000_000, "max_lon_e6": 90_000_000 } })),
     )
     .await;
     assert_eq!(stripped(&geo_w), stripped(&geo_n));
-    assert_eq!(geo_w["result"]["hits"].as_array().unwrap().len(), 0);
+    assert_eq!(geo_w["result"]["results"].as_array().unwrap().len(), 0);
 }
 
 #[tokio::test]
@@ -399,9 +399,9 @@ async fn scenario_93_a_search_response_carries_no_verification_verdict_parity() 
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
     publish_signed_offering(&h, &e).await;
 
-    let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
+    let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&w), stripped(&n));
-    assert_hit_carries_no_verdict(&w["result"]["hits"][0], &w);
+    assert_browse_carries_no_verdict(&w["result"], &w);
 }
 
 #[tokio::test]
@@ -417,12 +417,12 @@ async fn scenario_94_search_over_the_wire_anonymous_succeeds_parity() {
     let (w, n) = wire_invoke_as(
         &h,
         services::DIRECTORY,
-        &env("directory.search", json!({})),
+        &env("directory.browse", json!({})),
         AuthLevel::System,
     )
     .await;
     assert_eq!(stripped(&w), stripped(&n));
-    assert_eq!(w["result"]["hits"].as_array().unwrap().len(), 1);
+    assert_eq!(w["result"]["results"].as_array().unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -484,7 +484,7 @@ async fn scenario_106b_every_client_half_verb_is_refused_over_the_wire_parity() 
         assert_eq!(lw, ln, "{method}");
         assert_eq!(lw["error"]["code"], -32601, "{method}: {lw}");
     }
-    let (sw, sn) = h.wire_invoke(services::DIRECTORY, &env("directory.search", json!({}))).await;
+    let (sw, sn) = h.wire_invoke(services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&sw), stripped(&sn));
     assert_ne!(sw["error"]["code"].as_i64(), Some(-32013));
 }
@@ -511,12 +511,12 @@ async fn scenario_109_no_wire_reachable_method_calls_a_sibling_parity() {
     let (sw, _sn) = wire_invoke_as(
         &h,
         services::DIRECTORY,
-        &env("directory.search", json!({})),
+        &env("directory.browse", json!({})),
         AuthLevel::System,
     )
     .await;
     assert!(
-        !sw["result"]["hits"].as_array().unwrap().is_empty(),
+        !sw["result"]["results"].as_array().unwrap().is_empty(),
         "the search must actually return a hit for this to prove anything: {sw}"
     );
     h.wire_invoke(services::DIRECTORY, &env("directory.info", json!({}))).await;
@@ -582,7 +582,7 @@ async fn scenario_110_search_with_an_extreme_radius_is_refused_not_a_crash_parit
         &h,
         services::DIRECTORY,
         &env(
-            "directory.search",
+            "directory.browse",
             json!({ "area": { "kind": "circle", "lat_e6": 1, "lon_e6": 1, "radius_m": u64::MAX } }),
         ),
         AuthLevel::System,
@@ -593,13 +593,12 @@ async fn scenario_110_search_with_an_extreme_radius_is_refused_not_a_crash_parit
 }
 
 #[tokio::test]
-async fn scenario_111_search_with_too_many_categories_is_refused_parity() {
+async fn scenario_111_a_browse_query_with_a_bad_category_is_refused_parity() {
     let h = harness().await;
-    let categories: Vec<String> = (0..1000).map(|i| format!("cat{i}")).collect();
     let (w, n) = wire_invoke_as(
         &h,
         services::DIRECTORY,
-        &env("directory.search", json!({ "categories": categories })),
+        &env("directory.browse", json!({ "category": "A".repeat(100) })),
         AuthLevel::System,
     )
     .await;
@@ -642,29 +641,6 @@ async fn scenario_113_a_local_publish_uses_this_installations_own_owner_as_publi
     let pubs = lw["result"]["publications"].as_array().unwrap();
     assert_eq!(pubs.len(), 1);
     assert_eq!(pubs[0]["published_by"], h.owner_did);
-}
-
-#[tokio::test]
-async fn scenario_114_search_filters_by_the_serde_spelling_of_a_multi_word_enum_value_parity() {
-    let h = harness().await;
-    enrol_signing(&h, "catalog").await;
-    ensure_synorg(&h).await;
-    let mut params = full_offering_params("hedge-trimming-114", "Hedge trimming");
-    params["relationship"] = json!({ "open_to": "past-counterparties" });
-    let (_id, gw, _gn) = set_and_get(&h, params).await;
-    let e = gw["result"]["envelope"].as_str().unwrap().to_string();
-    publish_signed_offering(&h, &e).await;
-
-    // Before the fix this indexed as `Debug`'s "pastcounterparties" and a
-    // query for the documented, serde-spelled value matched nothing.
-    let (w, n) = wire_invoke(
-        &h,
-        services::DIRECTORY,
-        &env("directory.search", json!({ "open_to": "past-counterparties" })),
-    )
-    .await;
-    assert_eq!(stripped(&w), stripped(&n));
-    assert_eq!(w["result"]["hits"].as_array().unwrap().len(), 1, "{w}");
 }
 
 #[tokio::test]
@@ -725,9 +701,9 @@ async fn scenario_117_directory_export_import_round_trip_reindexes_and_carries_t
 
     // The imported state must still answer a search -- proving the
     // projection, not just the publication row, survived the round trip.
-    let (sw, sn) = wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
+    let (sw, sn) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&sw), stripped(&sn));
-    assert_eq!(sw["result"]["hits"].as_array().unwrap().len(), 1, "{sw}");
+    assert_eq!(sw["result"]["results"].as_array().unwrap().len(), 1, "{sw}");
 }
 
 // ---------------- directory: the two-directory scenarios ----------------
@@ -790,7 +766,7 @@ async fn scenario_98_two_directories_disagreeing_about_a_version_merge_to_one_hi
 }
 
 #[tokio::test]
-async fn scenario_102c_a_source_is_capped_at_its_per_source_share_of_the_merged_page_parity() {
+async fn scenario_102c_a_source_over_ten_results_keeps_all_of_them_on_the_merged_page_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     ensure_dir2_synorg(&h).await;
@@ -800,7 +776,7 @@ async fn scenario_102c_a_source_is_capped_at_its_per_source_share_of_the_merged_
     // source is allowed to contribute to a merged page; the primary holds
     // two. Splitting the stores alone does not bound one source's share
     // of the page -- only the per-source cap in `merge` does.
-    let over = MAX_HITS_PER_SOURCE as usize + 1;
+    let over = 11;
     for i in 0..over {
         publish_offering_to_dir2(&h, &format!("crowd-{i}"), &format!("Crowd {i}")).await;
     }
@@ -814,16 +790,16 @@ async fn scenario_102c_a_source_is_capped_at_its_per_source_share_of_the_merged_
 
     let from = |dir: &str| {
         hits.iter()
-            .filter(|hit| hit["sources"].as_array().unwrap().iter().any(|s| s["directory"] == dir))
+            .filter(|hit| hit["sources"].as_array().unwrap().iter().any(|s| s["source"] == dir))
             .count()
     };
     assert_eq!(
         from("did:key:hForeignWire2"),
-        MAX_HITS_PER_SOURCE as usize,
-        "the crowding source contributes exactly its share, not all {over}: {mw}"
+        over,
+        "a source over ten results is no longer cut to ten: {mw}"
     );
     assert_eq!(from("did:key:hForeignWire"), 2, "the other source's results all survive: {mw}");
-    assert_eq!(hits.len(), MAX_HITS_PER_SOURCE as usize + 2);
+    assert_eq!(hits.len(), over + 2);
 }
 
 #[tokio::test]
@@ -884,9 +860,8 @@ async fn scenario_119_merged_page_is_round_robin_order_not_intent_id_order_parit
     let hits = mw["result"]["hits"].as_array().unwrap();
     assert_eq!(hits.len(), 5, "all five offerings make the page: {mw}");
 
-    let source_of = |hit: &Value| {
-        hit["sources"].as_array().unwrap()[0]["directory"].as_str().unwrap().to_string()
-    };
+    let source_of =
+        |hit: &Value| hit["sources"].as_array().unwrap()[0]["source"].as_str().unwrap().to_string();
     let sequence: Vec<String> = hits.iter().map(source_of).collect();
     assert_eq!(
         sequence,
@@ -955,11 +930,11 @@ async fn scenario_121_a_named_area_query_discriminates_by_label_parity() {
     let (w, n) = wire_invoke(
         &h,
         services::DIRECTORY,
-        &env("directory.search", json!({ "area": { "kind": "named", "label": "BENGALURU" } })),
+        &env("directory.browse", json!({ "area": { "kind": "named", "label": "BENGALURU" } })),
     )
     .await;
     assert_eq!(stripped(&w), stripped(&n));
-    let hits = w["result"]["hits"].as_array().unwrap();
+    let hits = w["result"]["results"].as_array().unwrap();
     assert_eq!(hits.len(), 1, "only the Bengaluru offering matches: {w}");
     assert_eq!(hits[0]["intent_id"], blr_id, "{w}");
     assert_eq!(hits[0]["area_match"]["kind"], "named");

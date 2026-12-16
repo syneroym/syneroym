@@ -16,6 +16,8 @@ pub(crate) mod fixtures_variants;
 pub(crate) mod helpers;
 #[path = "dual_build_parity/image_fixtures.rs"]
 pub(crate) mod image_fixtures;
+#[path = "dual_build_parity/trust_ceiling.rs"]
+pub(crate) mod trust_ceiling;
 #[path = "dual_build_parity/trust_fixtures.rs"]
 pub(crate) mod trust_fixtures;
 #[path = "dual_build_parity/trust_harness.rs"]
@@ -49,8 +51,6 @@ mod demand;
 mod directory;
 #[path = "dual_build_parity/directory_compat.rs"]
 mod directory_compat;
-#[path = "dual_build_parity/directory_extension.rs"]
-mod directory_extension;
 #[path = "dual_build_parity/directory_find.rs"]
 mod directory_find;
 #[path = "dual_build_parity/disclosure.rs"]
@@ -107,6 +107,8 @@ mod translation;
 mod trust;
 #[path = "dual_build_parity/trust_evidence_cap.rs"]
 mod trust_evidence_cap;
+#[path = "dual_build_parity/trust_hostile.rs"]
+pub(crate) mod trust_hostile;
 #[path = "dual_build_parity/trust_sources.rs"]
 mod trust_sources;
 #[path = "dual_build_parity/variants.rs"]

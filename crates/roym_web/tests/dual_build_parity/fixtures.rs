@@ -595,6 +595,18 @@ pub(crate) async fn ensure_synorg(h: &Harness) {
     }
 }
 
+/// Adds one trusted authority on both builds (its `directory.info` probe
+/// decides the issuer DID and name).
+pub(crate) async fn add_trust(h: &Harness, address: &str) {
+    let (w, n) = both_rpc(h, "trust.add", json!({ "address": address })).await;
+    assert_eq!(stripped(&w), stripped(&n));
+    assert!(w["result"]["authority"]["issuer_did"].is_string(), "trust.add wasm at {address}: {w}");
+    assert!(
+        n["result"]["authority"]["issuer_did"].is_string(),
+        "trust.add native at {address}: {n}"
+    );
+}
+
 /// `wire_invoke` is a `Harness` method; this free function exists only so
 /// the helper above can call it with the same signature as `h.wire_invoke`
 /// without borrowing conflicts inside this module's scenario functions.

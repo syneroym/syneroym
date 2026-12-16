@@ -628,9 +628,9 @@ async fn publication_name(h: &Harness) -> Option<String> {
 }
 
 async fn search_hits(h: &Harness, text: &str) -> usize {
-    let (w, n) = both_rpc(h, "directory.search", json!({ "text": text })).await;
+    let (w, n) = both_rpc(h, "directory.browse", json!({ "text": text })).await;
     assert_eq!(w, n);
-    w["result"]["hits"].as_array().map_or(0, Vec::len)
+    w["result"]["results"].as_array().map_or(0, Vec::len)
 }
 
 #[tokio::test]

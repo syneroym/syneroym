@@ -8,7 +8,8 @@
     "publications": "number",
     "revocations": "number",
     "settings": "number",
-    "sources": "number"
+    "sources": "number",
+    "trusted_authorities": "number"
   },
   "reindexed": "number",
   "standing": "number"

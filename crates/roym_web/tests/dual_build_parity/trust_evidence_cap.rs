@@ -43,10 +43,10 @@ async fn scenario_194_an_unlifted_suspension_survives_past_the_decision_cap_pari
         both_rpc(&h, "member.lift", json!({ "decision_record_id": id2, "reason": "ok" })).await;
     }
 
-    let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
+    let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&w), stripped(&n));
     assert_eq!(
-        w["result"]["hits"].as_array().unwrap().len(),
+        w["result"]["results"].as_array().unwrap().len(),
         0,
         "the never-lifted suspension must still hide the offering: {w}"
     );
@@ -162,10 +162,10 @@ async fn scenario_198_a_membership_wide_suspension_survives_many_concurrent_offe
 
     // The membership-wide suspension alone must still hide every offering,
     // however many offering-scoped suspensions also exist.
-    let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
+    let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&w), stripped(&n));
     assert_eq!(
-        w["result"]["hits"].as_array().unwrap().len(),
+        w["result"]["results"].as_array().unwrap().len(),
         0,
         "the membership-wide suspension must still hide every offering: {w}"
     );
@@ -293,7 +293,7 @@ async fn scenario_200_a_timed_membership_suspension_outranks_newer_offering_susp
 
     // While it holds, the member must be hidden entirely, not just from
     // the offerings suspended individually.
-    let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.search", json!({}))).await;
+    let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
     assert_eq!(stripped(&w), stripped(&n));
-    assert_eq!(w["result"]["hits"].as_array().unwrap().len(), 0, "{w}");
+    assert_eq!(w["result"]["results"].as_array().unwrap().len(), 0, "{w}");
 }

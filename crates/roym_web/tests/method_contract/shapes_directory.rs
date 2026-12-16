@@ -76,9 +76,6 @@ async fn server_shapes() {
     let pubs_empty = rpc(&h, "directory.publications", json!({})).await;
     assert_shape("directory_publications_empty", &pubs_empty);
 
-    let search_no_hit = rpc(&h, "directory.search", json!({})).await;
-    assert_shape("directory_search_no_hit", &search_no_hit);
-
     let _ = rpc(
         &h,
         "credential.issue",
@@ -102,9 +99,6 @@ async fn server_shapes() {
 
     let pubs_row = rpc(&h, "directory.publications", json!({})).await;
     assert_shape("directory_publications_with_row", &pubs_row);
-
-    let search_with_hit = rpc(&h, "directory.search", json!({})).await;
-    assert_shape("directory_search_with_hit", &search_with_hit);
 
     let reindex = rpc(&h, "directory.reindex", json!({})).await;
     assert_shape("directory_reindex", &reindex);
@@ -318,7 +312,7 @@ async fn client_shapes() {
     let add_note = rpc(
         &h,
         "directory.add-source",
-        json!({ "did": "did:key:hForeignWire2", "issuer_did": owner_did() }),
+        json!({ "did": "did:key:hForeignWire2", "label": "Second Guild" }),
     )
     .await;
     assert_shape("directory_add_source_with_note", &add_note);
@@ -380,44 +374,28 @@ async fn standing_shapes() {
     ensure_synorg(&h).await;
 
     rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeignWire" })).await;
+    let trust_add = rpc(&h, "trust.add", json!({ "address": "did:key:hForeignWire" })).await;
+    assert_shape("trust_add", &trust_add);
 
     let standing = rpc(&h, "directory.standing", json!({ "member_did": owner_did() })).await;
     assert_shape("directory_standing", &standing);
 
     let cs_refreshed = rpc(
         &h,
-        "directory.check-standing",
-        json!({ "source": "did:key:hForeignWire", "member_did": owner_did() }),
+        "directory.check-status",
+        json!({ "issuer_did": owner_did(), "member_did": owner_did() }),
     )
     .await;
-    assert_shape("directory_check_standing_refreshed", &cs_refreshed);
-
-    rpc(
-        &h,
-        "directory.add-source",
-        json!({ "did": "did:key:hForeignWire", "issuer_did": stranger_did() }),
-    )
-    .await;
-    let cs_issuer = rpc(
-        &h,
-        "directory.check-standing",
-        json!({ "source": "did:key:hForeignWire", "member_did": owner_did() }),
-    )
-    .await;
-    assert_shape("directory_check_standing_issuer_changed", &cs_issuer);
-
-    rpc(&h, "directory.add-source", json!({ "did": "did:key:zUnbound" })).await;
-
-    let cs_stale = rpc(
-        &h,
-        "directory.check-standing",
-        json!({ "source": "did:key:zUnbound", "member_did": owner_did() }),
-    )
-    .await;
-    assert_shape("directory_check_standing_stale", &cs_stale);
+    assert_shape("directory_check_status_refreshed", &cs_refreshed);
 
     let memberships = rpc(&h, "directory.memberships", json!({})).await;
     assert_shape("directory_memberships", &memberships);
+
+    let trust_list = rpc(&h, "trust.list", json!({})).await;
+    assert_shape("trust_list", &trust_list);
+
+    let trust_remove = rpc(&h, "trust.remove", json!({ "issuer_did": owner_did() })).await;
+    assert_shape("trust_remove", &trust_remove);
 }
 
 async fn setup_browse_synorgs(h: &Harness) {
@@ -497,12 +475,8 @@ async fn browse_shapes() {
         .dir2_local("directory.publish", json!({ "envelope": envelope, "thumbnail": thumb_b64 }))
         .await;
     assert!(pw["result"]["record_id"].is_string() && pn["result"]["record_id"].is_string());
-    let _ = rpc(
-        &h,
-        "directory.add-source",
-        json!({ "did": "did:key:hForeignWire2", "issuer_did": dir2_owner_did() }),
-    )
-    .await;
+    let _ = rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeignWire2" })).await;
+    let _ = rpc(&h, "trust.add", json!({ "address": "did:key:hForeignWire2" })).await;
     let browse_src = rpc(
         &h,
         "directory.browse-source",
