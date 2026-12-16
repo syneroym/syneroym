@@ -1,0 +1,208 @@
+# M08F slice F1a — review
+
+*Reader: the developer who fixes the F1a implementation plan, the developers who build F1a, and the project owner. This file holds the review findings for slice F1a. Plan review findings are P1, P2, …. Code review findings are R1, R2, …. Ids are never renumbered. Every item has a status: `Open`, `Fixed (<sha>)`, `Rejected: <reason>` or `Deferred: <backlog link>`.*
+
+## Plan review round 1 — Claude Sonnet 5.5 (Claude Code), 2026-12-16
+
+Plan reviewed: [slice-f1a-implementation-plan.md](slice-f1a-implementation-plan.md) (written by Claude Opus 5.5, 1 202 lines), on branch `feat/m08f-f1a-split-directory` at `c68d9b6d`. The code facts are checked on that commit. Its code is the same as `main` at `263142aa` (the branch changes only docs).
+Checkout: the main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktree. `git pull` said "Already up to date".
+This is round 1, so there are no earlier items to re-check.
+
+**Change docs.** The prompt lists `roym-exchange-membership` (the "EM doc") and `roym-value-exchange` (the "VX doc"). I read both. [task.md](task.md) also names `roym-intent-matching`, `roym-intents` and `roym-agreements` for the M08F program. I read the parts of those three that touch F1a. None of them defines a criterion that F1a builds (the inbox, wants and refusals belong to F2 and F4). So no criterion is missing from the plan. The owner may still want to add them to the prompt's list for later slices.
+
+**Summary:** 0 blockers, 7 major, 7 minor (P1 to P14). All 14 are open.
+
+### What was checked and found correct
+
+- **The code links in the plan.** I printed the target line of each of the 60 distinct `#L` links. Each one points at the named code, or within one or two lines of it (for example `publication_ops.rs:316` is a blank line inside the loopback block that spans 316 to 327, and `app.rs:112` is blank). No link points at the wrong function.
+- **The file-size table (section 7.4).** The numbers are right: `runtime/roym.rs` 715, `helpers.rs` 1 145 (capped), `dual_build_parity/directory.rs` 981 (capped), `trust_harness.rs` 800, `contract.rs` 765, `common/roym.rs` 795, `fixtures.rs` 762, `publication_ops.rs` 685, `search_ops.rs` 682, `federated_query/tests/helpers.rs` 572, `screens/directory.ts` 725. `contract.rs` has 39 directory rows today. There are 45 `directory_*` shape files.
+- **Q2 (a), the sibling call is local.** A call from one service to another in the same app instance arrives as `Internal` in both builds (`InvocationOrigin::Local` becomes `CallerOrigin::Internal`), so `membership.changes` and `membership.status` can admit only `Internal` and still be reached by `exchange`. `admit::require_internal` and `admit::admit` are as the plan describes ([admit.rs](../../../../crates/roym_core/src/admit.rs)).
+- **The wake path.** The wake worker ticks every second ([wake.rs](../../../../crates/substrate/src/runtime/wake.rs)). A wake event is app-instance wide and cross-service (`transaction` already wakes on `conversation.message`) and is matched by event `kind` only. So "an event wakes the exchange within 5 s" (EM-12) is reachable. The limits in `WakeSpec` are as the plan says: `every_secs` 5 to 86 400, at most 8 event kinds, `timeout_ms` up to 30 000 (see P1 for what that number does not buy).
+- **The feed read orders (D-F1a-4).** The data layer returns rows in `id` order only, with an `id > cursor` cursor ([data-layer.wit](../../../../crates/wit_interfaces/wit/data-layer.wit), [query.rs](../../../../crates/data_db/src/sqlite/query.rs)). It has a numeric index and a `$gte` filter. So the full read by `member_did` and the change read with a guest-side sort both work, and plan point 2.2-1 is right that there is no server-side sort.
+- **The events.** Events are in memory (window 10 000 events or 24 hours) and the feed is owner-only, so a member DID as event subject does not leak. `AppEvents::record_event` is used the same way by `emit_card_event` ([cards.rs](../../../../crates/roym_transaction/src/app/cards.rs)).
+- **`ROYM_BINDINGS`.** The test that compares it with the manifest exists (T31). The route table has no prefix collision for `trust.` and `membership.`. The `check-roym-deps` list in `xtask` needs the three new crates, and the plan lists it.
+- **The backlog rows** named in section 8 all exist.
+- **The owner decisions.** Q1 to Q5 in the plan match D-EM-1 to D-EM-4 in the EM doc. The Tasks rows for F1a and F1b in the EM doc (EM doc:843-844) match the plan's move of EM-17 and part of EM-13.
+- **Parity harness.** It has `native_event_bus` and an `events.rs` scenario for `conversation.message`. This matters for P12.
+
+### Owner questions: reviewer view
+
+All five questions are already decided. I give a view on each decision. I raise no new owner question.
+
+- **Q1 (two PRs: parts 1 and 2 in PR 439, part 3 in a second PR).** Agree. The survey of about 120 files makes one PR too large. Inside PR 439 the order of S8 and S9 must be fixed first (P7), because S8 as written does not build alone.
+- **Q2 (a), a sibling call to `membership`.** Agree. The call arrives as `Internal` in both builds. The EM doc's text must say it (the plan's deviation 1 does).
+- **Q3 (a), a publish-time read of a missing row.** Agree with the aim: a member who gets a credential can publish at once, as today. But the read must be metered and must not write rows for strangers. Without that it is a write path open to every verified caller (P3).
+- **Q4 (a), `check-status` in F1a.** Agree. The old method has no issuer to judge with after the pin goes, so the replacement belongs in the same slice.
+- **Q5 (a), drop `open_to` and `extension`.** Agree. No Hub or `roymctl` caller sent them. Add the backlog row, and remove the scenario that tests them (the plan says so for `directory_extension.rs`).
+
+### Findings
+
+#### P1 — major — The drive's time budget is longer than a guest may run
+
+*Where:* D-F1a-6 ("`exchange.drive` … Start no new round after 20 s", [plan:647](slice-f1a-implementation-plan.md#L647)), B17 ([plan:512](slice-f1a-implementation-plan.md#L512), "timeout 30 s"), `exchange.import` ([plan:686](slice-f1a-implementation-plan.md#L686)); [sandbox.rs:68](../../../../crates/core/src/config/sandbox.rs#L68); [service.rs:109](../../../../crates/app_supervisor/src/service.rs#L109); [saga/types.rs:23](../../../../crates/async_queue/src/saga/types.rs#L23).
+
+*Problem.* The plan lets one drive run up to 5 rounds and start no new round after 20 s. It sets the wake `timeout_ms` to 30 000. But every guest dispatch in the WASM build is stopped by a wall-clock epoch of `dispatch_epoch_timeout_secs`, which is 5 s by default. The `timeout_ms` of a wake or a schedule does not extend it. The code says so in its own comments: "a budget above the guest's own `dispatch_epoch_timeout_secs` (5s) buys no extra work". The existing drives do not use a time limit. They use a count (`MAX_DRIVE_CONVERSATIONS` = 8, [drive.rs:22](../../../../crates/roym_transaction/src/app/drive.rs#L22)). The native build has no epoch, so the two builds would also behave differently.
+
+*Failure case.* The own authority has 5 000 members and the exchange starts with an empty cache. One round reads a page of 100 members. For each one it writes a cache row and then calls `rewrite_listed_windows`, which reads every index row of that member and rewrites it ([search_ops.rs:580](../../../../crates/roym_directory/src/app/search_ops.rs#L580)). A page that takes more than 5 s traps the guest in the middle of the page. The cursor is saved only after the page, so the next drive starts at the same page and traps again, for ever. The same holds for `exchange.import`, which runs a full read to its end in one call. Both builds pass in the parity harness (native has no epoch), so no test would show it.
+
+*Fix.* (1) Bound one drive by work and by time: stop after about 3 s measured with `clock::now_ms()` (it exists), and save the cursor after each page, never only at the end of the call. (2) Size a page by work, for example at most 20 members rewritten per round when a member has many index rows, or stop at the time bound inside a page and save the cursor at the last member done. (3) In `exchange.import`, read at most one page or one time slice, and leave the rest to the drive. Then change T29 so that "lists again" means "after the drive has run", not "in the same call". (4) Keep `timeout_ms` at or below 5 000 so the manifest does not promise more than the sandbox gives. (5) Add a test on the WASM build with a cache of several thousand members that checks the drive makes progress over several calls. (6) The EM doc has the same numbers ("drive's order and time"). Record the change as a deviation.
+
+*Status:* Open
+
+#### P2 — major — The feed cursor has no rule for how it moves, so a change can be missed
+
+*Where:* D-F1a-4 ([plan:605](slice-f1a-implementation-plan.md#L605)) and D-F1a-6 (`authority_state` has `since_secs`, `after_member`, `full_after_member`; no rule); EM doc:272 and :318 (the reader asks "from `since_secs - 60`"); T10 ([plan:1001](slice-f1a-implementation-plan.md#L1001)).
+
+*Problem.* The EM doc says the reader asks again from its last seen time minus 60 s, and that this loses nothing when a clock steps back a little. The plan does not copy that rule. It never says what the reader stores after the last page (`next` is absent), what `since_secs` and `after_member` become, or what happens after the first full pass, after a `reload`, or when a drive stops in the middle of a pass.
+
+*Failure case.* A reader stores `(T, last_member)` after its last page. In the same second T the authority writes a credential for a member whose DID sorts before `last_member`. The reader's next call starts after `(T, last_member)` and skips that member. It stays skipped until the 24-hour full read. The member is shown as not admitted, or (worse) a revocation is not seen for up to 24 hours. T10 tests only the paging inside one read. It does not test two reads in the same second. The event-woken drive makes this case likely: two credentials issued together for two members wake the drive twice in the same second.
+
+*Fix.* Write the rule in D-F1a-6: after a complete pass the reader stores `since_secs = max(seen updated_at_secs) - 60` and `after_member = None`. During a pass it stores the `next` it was given. After a `reload` or at the start of a full read it sets `since_secs = 0`, and moves back to the change cursor when the full read ends. Skip the cache write and the index rewrite when the evidence did not change, because the 60 s overlap makes every read return the same members again. Add a test with two reads in the same second and a smaller `member_did` written between them.
+
+*Status:* Open
+
+#### P3 — major — The publish-time read is an unmetered write path for any verified caller
+
+*Where:* Q3 (a) and S9 ([plan:232](slice-f1a-implementation-plan.md#L232), [plan:908](slice-f1a-implementation-plan.md#L908)); [publication_ops.rs:204](../../../../crates/roym_directory/src/app/publication_ops.rs#L204) (`require_member`) and [:217](../../../../crates/roym_directory/src/app/publication_ops.rs#L217) (`check_rate_limit`).
+
+*Problem.* In `publish` the member check runs before the rate limit, and only accepted publishes are counted in `publication_log`. A refused publish costs the caller nothing today, because the check reads a local row. After F1a the same check makes a sibling call to `membership.status` and writes a `status_cache` row for the publisher. The plan also says the read happens when the row is "missing or older than `status_cache_secs`". The row's `read_at_secs` is set only when the feed returns the row, and the change feed returns only changed members. So a member whose status is stable looks stale again after `status_cache_secs`, and every publish of theirs reads again, unless the publish-time read also sets `read_at_secs` (the plan does not say it does).
+
+*Failure case.* A verified peer signs an offering with a fresh `did:key` for each call. Each call is refused with `not-admitted`, is never counted, and still costs one sibling call (up to 16 signature checks inside `membership.status`) and one new cache row, with empty evidence. The cache grows without limit, and the 30-day prune rule covers only the authority's own rows, not the exchange's.
+
+*Fix.* (1) Do the publish-time read after `check_rate_limit`, and count a refused publish in the limit, or use a separate small counter for it. (2) Read only when the row is missing, or when the authority's `last_ok_secs` is older than `status_cache_secs`; do not use the row's own `read_at_secs` for this. (3) Do not store a row from a publish-time read when the evidence is empty, or cap the number of such rows and delete them at the end of the drive. (4) Say that a publish-time read sets `read_at_secs`. (5) Test it: 100 refused publishes for fresh DIDs write no more than the cap and are counted against the limit.
+
+*Status:* Open
+
+#### P4 — major — The client's pair check has no cap, so a hostile exchange can make `find` trap
+
+*Where:* D-F1a-2 ([plan:543](slice-f1a-implementation-plan.md#L543), steps 1 to 3 of the label function); T7 ([plan:998](slice-f1a-implementation-plan.md#L998)) and T9 ([plan:1000](slice-f1a-implementation-plan.md#L1000)); F0 review P1 ([slice-f0-review.md](slice-f0-review.md)).
+
+*Problem.* The label function evaluates every pair of a member whose issuer is trusted. A member's evaluation checks up to 4 credentials and 8 decisions, each a signature check. The plan caps the envelope checks (70) but not the pair checks. It also says "at most one pair per member" only for the plan's own exchange (D-F1a-6, "in F1a that is at most one pair per member"). A hostile or buggy exchange is not bound by this.
+
+*Failure case.* The person trusts 16 authorities (the plan's maximum). A hostile exchange puts 16 pairs on each of 70 results, one for each public issuer DID (DIDs of trusted authorities are public). That is 1 120 evaluations of up to 16 signature checks each. The measurement in the EM doc (fact 22) put 80 results with one full evidence each at about 73 % of the instruction budget of one WASM call. So `find` runs out of fuel and traps, and the person's find is denied for as long as that exchange is in the source list. Even with honest exchanges, two pairs per member (F1b) doubles the arithmetic of EM doc fact 22.
+
+*Fix.* (1) The client keeps at most 2 pairs per member, after removing duplicates by `(member_did, issuer_did)`, and prefers a trusted issuer. (2) Add a cap on evaluations for one `find` (for example 160). A result that would pass the cap gets `NoCredential`-like label `unchecked`, or is left out; say which. (3) T9 must include a hostile page with pairs for all trusted issuers, and check the find completes and the remaining labels are right. (4) Update the F0 fact-22 arithmetic in the EM doc for 2 pairs.
+
+*Status:* Open
+
+#### P5 — major — "Each pair is verified once per page" needs a change to `membership::evaluate` that the plan does not list
+
+*Where:* D-F1a-2 ([plan:587](slice-f1a-implementation-plan.md#L587)); S1 and S2 ([plan:832](slice-f1a-implementation-plan.md#L832)); T5 and T7; [membership.rs:488](../../../../crates/roym_core/src/membership.rs#L488); [merge.rs](../../../../crates/roym_federated_query/src/merge.rs) (`membership_of`).
+
+*Problem.* `membership::evaluate` checks every signature again on each call. Today `membership_of` in `merge.rs` calls it once for each (hit, source row). The plan says the pairs of one member are "verified once for one page, not once per result" and T7 tests "each pair verified once per page". But S1 lists only new types, and S2 only the rewrite of `gather.rs`, `verify.rs` and `merge.rs`. Nothing splits the signature check (once per pair) from the judgement against one offering (once per result: categories, areas, time windows).
+
+*Failure case.* The implementer builds the label function as written. A member with 30 results is judged 30 times, and each judgement repeats up to 16 signature checks. T7 then fails, or (if it counts differently) the budget in T9 fails on the WASM build only after the code is written.
+
+*Fix.* Add to S1: split `evaluate` into `verify_evidence(pair, issuer) -> VerifiedEvidence` (checks signatures, once) and `judge(&VerifiedEvidence, intent_ref, now) -> MembershipVerdict` (no signature work). Keep `evaluate` as the two calls in a row for the old callers. The label function calls `verify_evidence` once per `(member_did, issuer_did)` and `judge` once per result. Add a unit test that counts signature checks.
+
+*Status:* Open
+
+#### P6 — major — What the Hub's find shows after the merge is not stated
+
+*Where:* "How this is shown to an end user" ([plan:155](slice-f1a-implementation-plan.md#L155)); D-F1a-2; S6 ([plan:871](slice-f1a-implementation-plan.md#L871)); the behaviour audit (section 4); [directory_browse.ts](../../../../crates/roym_web/ui/src/shop/directory_browse.ts), [screens/directory.ts](../../../../crates/roym_web/ui/src/screens/directory.ts).
+
+*Problem.* The Hub's Directory tab has two modes today. The multi-source find has a text box and a category picker and no filter panel. Browsing one source has the filter panel (facets, sort, cursor). The plan says Carol "searches with the same filter panel she uses at a shop". But the merged page that the library returns has no facets and no cursor, and the round-robin merge ignores `sort`. So a `price-asc` sort would show a list that is not sorted, and a facet count would have nothing to count. The plan does not say what `find` does with `page.cursor`, with `page.size` above `MAX_SEARCH_RESULTS` (50), or with `sort`.
+
+Each source sorts its own page by `sort`, but the merge takes the results in turns from each source, so the merged list is not sorted across sources. I checked the read limits too: `directory.search` and `directory.browse` both look at up to 200 distinct offerings ([search_ops.rs:317](../../../../crates/roym_directory/src/app/search_ops.rs#L317), `DIRECTORY_READ_LIMIT`), so the recall of one source does not change. The change is in what the screen can show.
+
+*Failure case.* Carol picks "price, low to high" with three sources. Each source's results are in price order, but the merged list jumps up and down. Or Carol asks for page 2 and the screen has nothing to send as `page.cursor`, because the merged page has none.
+
+*Fix.* Decide and write: (1) the find screen shows no facets and no sort control, or it sorts the merged page in the client for `newest` and `price-*` and says "per page"; (2) `page.cursor` is refused with `-32602` for a find and `page.size` is clamped to 50; (3) the "How this is shown" bullet says what Carol sees; (4) add a behaviour-audit row for the missing facets, the cursor and the sort across sources, and say whether a backlog row covers it.
+
+*Status:* Open
+
+#### P7 — major — S8 and S9 cannot build as two separate steps, and part 2 grows a capped parity file
+
+*Where:* S8 and S9 ([plan:892](slice-f1a-implementation-plan.md#L892)); the rule at [plan:811](slice-f1a-implementation-plan.md#L811) ("Each step builds, and its tests pass, before the next starts"); T14, T17, T20 to T25, T27, T29; [dual_build_parity/directory.rs](../../../../crates/roym_web/tests/dual_build_parity/directory.rs) (981 lines, capped).
+
+*Problem.* S8 says "**Move** `credential_ops.rs`, `moderation_ops.rs`, `standing.rs` → `status.rs`" and re-routes `member.`, `credential.` and `revocation.` to `membership`. S9 then says "Remove the authority code and collections from `directory`". After S8 alone, `directory` has lost the code that `publication_ops`, `search_ops` and `synorg.rs` call (`own_verdict`, `listed_window_for`, `rebuild_for`), so it does not build. The directory's parity and substrate flows (credential, then publish, then search) cannot pass either, because the method moved before the cache exists. Also, the parity scenarios for T14, T17, T20 to T25, T27 and T29 are part 2, but the plan splits `dual_build_parity/directory.rs` only in S13 (part 3). The file is capped at 981, and part 2 adds at least eight scenarios to the area it covers.
+
+*Failure case.* The implementer follows S8, then S9, with a green build at each step as the plan requires. They cannot. Or they merge the two steps and break the rule that each step is small. Or they add the new scenarios to `directory.rs` and the size gate fails.
+
+*Fix.* Make S8 additive: build the `membership` crate as a copy, wire it, route only `membership.*`, and leave `directory`'s own code and routes alone. S9 then removes the old code and routes in the same step that adds the cache, and so is the step where `member.*`, `credential.*` and `revocation.*` change owner. Say so. Say where the part 2 scenarios go: new files under `dual_build_parity/` (for example `membership.rs` and `exchange_status.rs`), and do not add a line to `directory.rs`. The same holds for `helpers.rs` (D-F1a-11 first).
+
+*Status:* Open
+
+#### P8 — minor — A trusted authority's identity and address have no uniqueness rule, and part 2 reworks part 1 without a step
+
+*Where:* S4 and S6 ([plan:852](slice-f1a-implementation-plan.md#L852), [plan:871](slice-f1a-implementation-plan.md#L871)); S8 and S9; Q4 (a).
+
+*Problem.* In part 1 `trust.add` calls `directory.info` at an address and pins the `issuer_did` that the exchange reports. In part 2 the authority has its own address (`membership.info`) and `check-status` calls `membership.status`. S8 and S9 do not list the change of `trust.add`, `trust.list`, `check-status` or the Hub's offer, so the part 1 code is left pointing at the exchange. The plan does not say what the key of a `trusted_authorities` row is (the address or the `issuer_did`). `check-status { issuer_did, … }` names an issuer, and two rows with one issuer and two addresses make this ambiguous. In part 1 the Hub's offer shows the `issuer_did` and a label that the exchange itself reports, so a look-alike label can lead the person to trust the wrong DID.
+
+*Failure case.* The person adds exchange X, which reports the `issuer_did` and the name of a well-known SynOrg. They tick "trust". They now trust a DID they did not check, on the word of X.
+
+*Fix.* (1) Make `issuer_did` the key and refuse a second row for the same issuer (replace the address). (2) In S9 list the change of `trust.add` to call `membership.info` at the authority's own address, and of `check-status` to call `membership.status`. (3) In the Hub's offer, show the full DID and let the person confirm it; in part 2 take the name from the authority's own `membership.info`, not from the exchange.
+
+*Status:* Open
+
+#### P9 — minor — A change of policy does not rewrite the stored index windows, and `set-settings` has no rules for other authorities
+
+*Where:* B12 to B14 and D-F1a-6 (`listed_window_for`, [plan:670](slice-f1a-implementation-plan.md#L670)); S9.
+
+*Problem.* The listed window of an offering is written into its index row when the cache row changes (`rewrite_listed_windows`). If the owner changes the policy (mode `members` to `open`, or the list of authorities), the stored windows do not change, and `listed()` reads them. The plan does not say that `exchange.set-settings` rewrites all windows or that the window is computed at read time. It also does not say what `set-settings` accepts in F1a for an authority that is not the own one (F1b has no `add-authority`), nor what it does when the own authority's `issuer_did` does not match the address.
+
+*Failure case.* The owner switches from `open` to `members`. Offerings from non-members stay listed, because their stored window is still `(0, OPEN_LISTED_UNTIL_SECS)`.
+
+*Fix.* Say that `set-settings` with a changed policy runs one rewrite pass over the index in the next drive (with the P1 time bound), or that `listed()` always checks the policy at read time. Say that F1a accepts only the own authority in `policy.authorities`, and name the code for a refusal. Add a test for the switch.
+
+*Status:* Open
+
+#### P10 — minor — Bulk writes in `membership` have no stated event or row rule
+
+*Where:* D-F1a-5 ([plan:625](slice-f1a-implementation-plan.md#L625)); B22; `reindex` ([plan:762](slice-f1a-implementation-plan.md#L762)); [standing.rs](../../../../crates/roym_directory/src/app/standing.rs) (`rebuild_all`).
+
+*Problem.* `rebuild_all` rewrites every member today, and `directory.reindex` calls it and returns `{ rebuilt, standing }` ([search_ops.rs:635](../../../../crates/roym_directory/src/app/search_ops.rs#L635)). The plan says each status write records one event and that an empty-evidence row replaces a delete, but not what happens in bulk: one event per member for 5 000 members, or one event for the pass? After the split `rebuild_all` lives in `membership`, and the exchange cannot call it. The plan does not say what `exchange.reindex` does instead (rebuild the index and the windows from the cache rows?), what its `standing` output field means, or whether `membership.import` writes status rows and events.
+
+*Failure case.* A `membership.import` of 5 000 rows records 5 000 events (the in-memory event window is 10 000), wakes the drive many times, and pushes older events out of the window. And `exchange.reindex` has no code to call after the move.
+
+*Fix.* A bulk pass records one `membership.status` event with no subject, and the exchange treats a no-subject event as "read the feed". Write what `exchange.reindex` and `membership.import` do to rows, and change the `reindex` output (drop `standing`, or keep it with a new meaning).
+
+*Status:* Open
+
+#### P11 — minor — "A `directory` bundle is refused by name" has no mechanism
+
+*Where:* EM-40 and T36 ([plan:460](slice-f1a-implementation-plan.md#L460), [plan:1027](slice-f1a-implementation-plan.md#L1027)); B30; [backup.rs](../../../../crates/roym_core/src/backup.rs) (the `Bundle` manifest).
+
+*Problem.* The bundle manifest holds the `subject_did` and a schema version per section ([backup.rs](../../../../crates/roym_core/src/backup.rs)). It has no service name. So nothing can refuse a bundle "by name". Also the `membership` and `exchange` bundles of B22 share two section names: `synorg` (settings) and `moderation_decisions`. A wrong-service bundle is refused only through the other sections, and only if the import refuses unknown sections before it writes anything.
+
+*Failure case.* An old `directory` bundle carries all nine sections. Imported into `membership`, it must be refused for `publications`; imported into `exchange`, for `credentials`. If one import path skips that check, the service takes the shared `synorg` and `moderation_decisions` rows and silently ignores the rest, and the person thinks the restore worked.
+
+*Fix.* Add a `service` field to the manifest and refuse a mismatch, or say in T36 which section makes each wrong-way import fail. Test three cases: an old `directory` bundle into each new service, a `membership` bundle into `exchange`, and an `exchange` bundle into `membership`. Say that the check runs before the first write.
+
+*Status:* Open
+
+#### P12 — minor — Wiring facts: `ROYM_BINDINGS`, the native event bus, and a test that runs only on `TestHost`
+
+*Where:* S8 ([plan:902](slice-f1a-implementation-plan.md#L902)); D-F1a-10; T16 ([plan:1007](slice-f1a-implementation-plan.md#L1007)); [runtime/roym.rs](../../../../crates/substrate/src/runtime/roym.rs); [helpers.rs](../../../../crates/roym_web/tests/dual_build_parity/helpers.rs).
+
+*Problem.* (1) S8 says `ROYM_BINDINGS` gets `web → membership`. `web` is not in that table; its edges come from the `SIBLINGS` loop. Only `directory → membership` (part 3: `exchange → membership`) belongs there. (2) The native `membership` factory must be built with the event bus (`with_event_bus`), or its `membership.status` event goes nowhere in the native build. D-F1a-10 and D-F1a-11 do not say it. (3) T16 uses `TestHost`, so it shows the event in neither real build.
+
+*Failure case.* The native build records no event. The drive wakes only on its 60 s tick, so a revocation takes up to a minute to show. The parity harness has no wake worker and so does not see it. Only T44 (5 s, through the real wake) fails, late, in the e2e stage after all the code is written.
+
+*Fix.* Correct the `ROYM_BINDINGS` line. Say in D-F1a-10 that every native factory that records events takes the bus. Add a parity scenario in `events.rs` that checks both builds record `membership.status` after a credential is issued.
+
+*Status:* Open
+
+#### P13 — minor — Small gaps in the behaviour audit and the code layout
+
+*Where:* Section 4; D-F1a-12 ([plan:753](slice-f1a-implementation-plan.md#L753)); S3, S8; [roymctl trust.rs](../../../../apps/roymctl/src/commands/roym/trust.rs).
+
+*Problem.* (1) In part 2 the route prefix `directory.` still reaches `directory.drive` from an owner call, although the EM doc says the drive is not routed. It is harmless, but the audit should say so. (2) The plan does not say in which `roym_core` files the new types go (`AuthoritySettings`, `PublishingPolicy`, the `changes` input and output, the hides). Without it the implementer may grow `directory.rs` in `roym_core`. (3) `roymctl` already has `trust.rs` with the credential, standing and memberships handlers, while part 1 adds a `roym trust` group and B29 moves `status` and `memberships` to `roym exchange`. The plan does not say which file holds which group.
+
+*Failure case.* Two implementers add the same handler to two files, or a type lands in a file that then passes 800 lines.
+
+*Fix.* Add one table to section 4 or 6: new type, file; `roymctl` command group, file; and one row on `directory.drive` routing.
+
+*Status:* Open
+
+#### P14 — minor — The change-doc mapping misses two items
+
+*Where:* Section 2.3 deviation 5 ([plan:426](slice-f1a-implementation-plan.md#L426)); section 9 ([plan:1143](slice-f1a-implementation-plan.md#L1143)); the EM doc's `## Differences` section.
+
+*Problem.* Deviation 5 changes the `ThumbSource` wire value `"directory"` to `"exchange"` and the merged hit's `sources[].directory` to `sources[].source`. The value was set by the shop change doc (already `done`), and the EM doc does not list either change. The living-docs list in section 9 has no entry for the shop and browse text that names the value. The EM doc's `issuers` to `memberships` change on `BrowseOutput` is also not listed.
+
+*Failure case.* The close-out check passes (it checks only front matter), and the living docs and the shop doc still describe the old value.
+
+*Fix.* Add the two changes to the EM doc's Deviations list, and add the living-doc files that name `ThumbSource` and `issuers` to section 9.
+
+*Status:* Open
