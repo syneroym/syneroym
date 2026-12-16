@@ -53,6 +53,7 @@ Where this is tracked:
 - **Allow** moves the conversation to the normal list. Later messages from that sender arrive normally.
 - **Block as spam** adds the sender to the block list (the existing "Safety & Blocklist" screen). The request goes away, and the sender is not told.
 - When the receiver has no mailbox, the first message waits until both phones are online, as today. It is still shown as a request.
+- The receiver's answer goes to the first sender's mailbox when the first sender is asleep. So a first contact that works with neither phone ever online at the same time needs a mailbox on both sides.
 
 How a developer sees it work:
 
@@ -70,6 +71,7 @@ How a developer sees it work:
   - An amendment to ADR-0026.
 - Not in scope:
   - **Knocks** (a later, separate mailbox mode for calls that return data). Not this change.
+  - **One-time keys given out by the mailbox.** The receiver's node could upload a batch of signed one-time keys to its mailbox, and the mailbox would give each one out once, as WhatsApp's server does. The first message would then keep full forward secrecy. It needs a mailbox call that returns data, so it waits for knocks. A record cannot do it: every reader gets the same bytes. A backlog row is added at close-out.
   - Any change in `transaction`, `obligation`, `exchange` or `inbox`. They send through Conversation, so they get the new path with no change.
   - Reporting spam to anyone else (a SynOrg, a reputation system). "Block as spam" is local to the person.
   - Timed rotation of the published key. The key changes only when the record is signed again (see [The published key](#the-published-key)).
@@ -195,11 +197,23 @@ The sender does what it does today. The live call fails, the outbox defers the r
 
    Recommendation: (a). `update-record` is also the verb that backlog rows 152 and 170 are missing.
 
+   **Decided 2026-12-16, owner:** as recommended.
+
 2. **Is a bid or a quote card from a new party also a request?** The wanter published the want and asked for bids. The holder sent the demand and asked for a quote.
    - (a) Yes. Every first message from an unknown sender is a request. The request shows the card, so the person sees the bid and can allow it. Simplest.
    - (b) No. A card that answers something the person published or sent (a want, a demand) is accepted at once. Plain chat from a stranger is still a request.
 
    Recommendation: (a) for this change, because it is one rule. If wanters find many bids tiring to allow one by one, (b) can follow as a Roym change.
+
+   **Decided 2026-12-16, owner:** as recommended.
+
+3. **Hold a stranger's message, or deliver it with Block beside it?** (New, from the review talk.)
+   - (a) Hold it as a request until the person presses Allow (this document's design).
+   - (b) Deliver it to the chat list at once, with Block and Report beside it, as WhatsApp does.
+
+   Recommendation: (a). A stranger can now reach a sleeping person through the mailbox, so the person decides before the message joins the chat list. Question 2 assumes (a).
+
+   **Decided 2026-12-16, owner:** as recommended.
 
 ## Tasks
 
@@ -227,6 +241,6 @@ Before merge, update the living docs so they describe the result. Then set `stat
 - `docs/developer-guide.md`: the service record fields and the deploy step.
 - `docs/TERMINOLOGY.md`: published bundle, message request.
 - `docs/planning/traceability-matrix.md`: the `FC-*` rows.
-- `docs/planning/deferred-backlog.md`: move "Conversation first contact with an offline receiver" and "A demand carries no prekey bundle" to "Recently resolved". Add a row for a first message on a key two redeploys old.
+- `docs/planning/deferred-backlog.md`: move "Conversation first contact with an offline receiver" and "A demand carries no prekey bundle" to "Recently resolved". Add rows for a first message on a key two redeploys old, and for one-time keys given out by the mailbox.
 
 Record anything postponed in [deferred-backlog.md](../../deferred-backlog.md).
