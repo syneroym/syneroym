@@ -91,6 +91,7 @@ fn every_production_factory_in_runtime_is_fully_wired() {
     let runtime_dir = manifest_dir.join("src").join("runtime");
 
     let mut factory_new_count = 0;
+    let mut roym_service_init_count = 0;
     let mut with_call_all_count = 0;
     let mut with_event_bus_count = 0;
 
@@ -103,14 +104,15 @@ fn every_production_factory_in_runtime_is_fully_wired() {
         {
             let content = fs::read_to_string(&path).expect("read file");
             factory_new_count += content.matches("NativeHostFactory::new(").count();
+            roym_service_init_count += content.matches("init_roym_service(").count();
             with_call_all_count += content.matches(".with_call_all(").count();
             with_event_bus_count += content.matches(".with_event_bus(").count();
         }
     }
 
     assert_eq!(
-        factory_new_count, 9,
-        "expected exactly 9 NativeHostFactory::new sites in runtime, found {factory_new_count}"
+        roym_service_init_count, 9,
+        "expected exactly 9 init_roym_service calls in runtime, found {roym_service_init_count}"
     );
     assert_eq!(
         with_call_all_count, factory_new_count,
