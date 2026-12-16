@@ -255,3 +255,176 @@ Checkout: the main checkout, not a git worktree. `git pull` said "Already up to 
 *Fix.* Write in S9 and B7: input is the exchange's address; the row stores the authority's own address and DID from `membership.info`; `trust.list` shows both. Say in B21 that each entry of `policy.authorities` has `{ issuer_did, address }`.
 
 *Status:* Fixed (b6b43231), with a small change: the input of `trust.add { address }` is always the authority's address, not the exchange's. In part 1 they are the same, because `directory` is the authority; in part 2 the Hub takes it from the exchange's `info.policy.authorities[].address`. So `trust.add` needs no extra call to the exchange. The row stores `{ issuer_did, address, name }` with the authority's own address, and `trust.list` shows all three. S4, S9, B7 and B21 (each `policy.authorities` entry is `{ issuer_did, address }`) say so.
+
+## Code review round 1 — Claude Opus 5.5 (Claude Code), 2026-12-16
+
+Reviewed: part 1 of F1a (S0 to S6: one query and trusted authorities), [PR #439](https://github.com/syneroym/syneroym/pull/439), `git diff origin/main...HEAD` at `4743cf31`. Base `origin/main` is `263142aa`. The part 1 code is in `7f86349d..ce2fcf6f`. `4743cf31` also merges `2bd3931f`, a first contact change doc that is not part of F1a; I did not review it.
+Checkout: the main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktree. `git pull` said "Already up to date".
+This is the first code review round, so there are no earlier R items to re-check. Every P item is a plan item and was closed in plan review round 2.
+
+**Summary:** 0 blockers, 3 major, 9 minor (R1 to R12). 12 open.
+
+### What was checked and found correct
+
+- **CI.** `gh pr checks 439` passes on `4743cf31`: lints, the six test shards, Playwright E2E and the CLA check. I did not run the full suite.
+- **Test counts.** `cargo nextest list` gives 365 `dual_build_parity` tests (plus the 1 ignored measurement), 187 `method_contract` tests, and 1 230 for `syneroym-roym-core`, `-federated-query`, `-directory` and `roymctl`. They match status.md.
+- **The split of `membership::evaluate`** ([membership.rs](../../../../crates/roym_core/src/membership.rs)). `verify_evidence` does every signature check once. `judge` takes no envelope string and checks no signature. `evaluate` is the two calls in a row. The old `evaluate` tests in `membership/tests.rs` are unchanged and pass against it, so behaviour is the same. (T57 itself compares `evaluate` with the same two calls, so it cannot fail; see R12.)
+- **The request.** `build_requests` calls `directory.browse` with `thumbnails: false`, `idempotent: true` and `FIND_SOURCE_TIMEOUT_MS`. The size cap is `BROWSE_CALL_CAP_BYTES`. With no remote source no call is made. The dispatch time rule is unchanged (D-F1a-3).
+- **The page fields of a find (B5b).** `page.cursor` is refused with `cursor-not-supported`, `page.size` is clamped to 50, and `sort` is sent on (T58).
+- **The envelope bound (EM-19).** At most 70 envelope checks, 50 hits and 20 refused; a source is no longer cut to 10 (T4).
+- **The label rules (D-F1a-2, D-EM-7).** A trusted verdict, else `unknown-authority`, else `no-credential`; an untrusted pair is never verified; at most 2 trusted pairs for one result, stopping at the first `Valid`; past 70 pair checks the label is `Unknown { reason: "check-limit" }` (T5, T7). `MembershipLabel` has the JSON shape of T6.
+- **`fill_directory_page`** counts each new pair against the cap once and drops it with its result (T1).
+- **The directory.** `directory.search`, `SearchQuery`, `SearchHit` and `SearchOutput` are gone, and `directory.search` left `WIRE_REACHABLE`. `trust.list`, `.add` and `.remove` are routed `Owner` under `trust.` and are not wire-reachable. `directory.add-source` refuses `issuer_did` with `-32602` (`deny_unknown_fields`). `check-status` refuses an issuer that is not trusted with `-32602` and calls the trusted row's address. The schema version is 11 and the bundle has a `trusted_authorities` section. `browse` still prunes expired publications, as `search` did.
+- **The Hub.** The find sends the text and one category. The trusted authorities list exists. The offer after adding a source starts unticked, shows the full DID and says the name is self-reported (but see R3).
+- **`roymctl`.** `find --category` once and `--size`; `standing --issuer --member`; `add` without `--issuer`; `roym trust list|add|remove`.
+- **Sizes and gates.** No production file passes 800 lines. `dual_build_parity/directory.rs` went from 981 to 956 lines, and its line in `xtask/oversized-test-files.txt` was lowered. The planning-ref gate passes. The diff adds no `TODO` or `FIXME`.
+- **Change docs.** D-EM-1 to D-EM-7 in the EM doc match the plan's Q2 to Q5 and P1, P2, P4 (same numbers, same meaning). The part 1 Deviations are written there. The VX-32 Test cell points to the EM rows. The EM doc stays `draft`.
+- **Backlog.** The four part 1 rows moved to "Recently resolved", the trust-on-first-use row was edited, and the two new rows (Q5 (a) and B5b) exist (gaps in R8).
+- **What I ran.** Three temporary unit tests in `roym_federated_query` to prove R1 and R2, and one temporary parity run of the ceiling with the old 2 000-character summary (R4). I removed both changes; the tree is clean.
+- **Process notes, no finding.** D-F1a-15 asked for the rename of `roymctl`'s `trust.rs` to `credential.rs` in its own commit; it is in `71c343b5` with the new `trust.rs`. The S0 greps are summarised in `7f86349d`'s message, not pasted.
+
+### Findings
+
+#### R1 — major — The library groups results by what a source claims, and checks only the first copy
+
+*Where:* [verify.rs:62-90](../../../../crates/roym_federated_query/src/verify.rs#L62) (only `group.occurrences.first()` is checked; a failure refuses the whole group, with every source's name); [merge.rs:179](../../../../crates/roym_federated_query/src/merge.rs#L179) and [:212](../../../../crates/roym_federated_query/src/merge.rs#L212) (the group key is the claimed `result.intent_id`, the order is the claimed `result.issued_at_secs`); [verify.rs:202](../../../../crates/roym_federated_query/src/verify.rs#L202) (no check that the verified `intent_id` equals the group key).
+
+*Problem.* On `main`, the library verified each source's rows first, and merged on the verified `intent_id` and `issued_at_secs`. Now it groups the unchecked rows by their claimed `intent_id`, sorts each group by the claimed `issued_at_secs`, and verifies only the first copy. When that copy fails, the whole group goes to `refused`, and the copies from other sources are never tried. When it passes, nothing compares the verified payload's `intent_id`, `record_id` and `issued_at_secs` with the row's claims.
+
+*Failure case.* I proved both cases with a temporary unit test. (1) Carol searches exchange A (honest) and exchange H. A returns offering X. H returns a row with X's `intent_id`, `issued_at_secs` 9 999 and the envelope `"garbage"`. X is not shown. It is listed in `refused` with sources `[A, H]`, so A looks as if it served a broken record. (2) H returns X's `intent_id` with the valid envelope of another offering Y. X disappears and Y is shown in its place. Intent ids are public (every browse page carries them), so one exchange on Carol's list can hide any honest offering of every other exchange. On `main` this was not possible.
+
+*Fix.* (1) A copy becomes the winner only after it verifies and its verified `intent_id`, `record_id` and `issued_at_secs` equal its row's claims. (2) A copy that fails is refused for its own source only, and the next copy of the same group is tried, newest claimed first. Every try counts against `MAX_ENVELOPE_CHECKS`. (3) A refused row names only the sources whose copy failed. (4) Add the two cases above as tests in `tests/verify.rs`. (5) Write the rule in the EM doc's Deviations; the plan says "verify candidates in merge order" and does not say which copy of a candidate is checked.
+
+*Status:* Open
+
+#### R2 — major — One pair-check table for all sources, so one exchange's evidence decides another exchange's label
+
+*Where:* [trust.rs:143-160](../../../../crates/roym_federated_query/src/trust.rs#L143) (the table key is `(member_did, issuer_did)`); [verify.rs:46](../../../../crates/roym_federated_query/src/verify.rs#L46) (one `Labeler` for the whole find); `build_verified_hit` labels each source's copy with it; the EM doc's first Deviations entry ("once per pair per find").
+
+*Problem.* D-F1a-2 keeps one `PairChecks` table for a page and removes duplicate pairs in page order. The code keeps one table for the whole find, keyed only by `(member_did, issuer_did)`. Two exchanges can carry different evidence for the same pair: one has the revocation, the other is stale or leaves it out. The first one verified is then reused for the other exchange's copy. The `JudgedPair` returned for that copy holds evidence that was never verified.
+
+*Failure case.* I proved it with a temporary unit test. Exchange `s0` carries Asha's credential from Bob's guild without the revocation. Exchange `sA` carries the credential and the revocation. Both list Asha's offering, and Carol trusts Bob's guild. `s0`'s copy is labelled first (address order), so its `Valid` result is cached. The Hub's line for `sA` also says "valid member", although `sA`'s own signed evidence shows the revocation. Carol never sees the revocation that the honest exchange sent.
+
+*Fix.* Key the table by `(source, member_did, issuer_did)`, or add a digest of the evidence to the key. Every check still counts against `MAX_PAIR_CHECKS`. Inside one source, a pair is still verified once (T7). Add a test with two sources that carry different evidence for one pair, in both orders. Correct the Deviations text.
+
+*Status:* Open
+
+#### R3 — major — Trust is not bound to the DID the person confirmed, and any exchange can move a trusted authority's address
+
+*Where:* the Hub's [directory.ts:255-262](../../../../crates/roym_web/ui/src/screens/directory.ts#L255) (the offer reads `directory.probe-info`); [trusted_authorities.ts:107](../../../../crates/roym_web/ui/src/screens/trusted_authorities.ts#L107) (`trust.add { address }`, no DID); [trust.rs:65-84](../../../../crates/roym_directory/src/app/trust.rs#L65) (`trust.add` asks `directory.info` again, stores the DID of that second answer, and replaces the address of a known issuer); [held.rs:126](../../../../crates/roym_directory/src/app/held.rs#L126) (`check-status` calls the stored address).
+
+*Problem.* (a) The offer shows the DID from one `directory.info` answer. The tick calls `trust.add`, which asks again and stores whatever DID the second answer names. The Hub does not compare the stored DID with the one it showed. So the confirmation that P8 asked for is not bound to what is stored. (b) An exchange that names a DID the person already trusts gets the offer again, and a tick replaces the stored address (the rule of B7). From then on `check-status` for that issuer asks the new exchange.
+
+*Failure case.* (a) Exchange X answers Bob's guild's DID the first time and its own DID the second time. Carol confirms Bob's guild's DID, but she now trusts X's DID under the name "Bob's guild". X signs credentials for anyone, and they show as valid. (b) Carol already trusts Bob's guild at Bob's address. She adds exchange X, which claims Bob's guild's DID. She ticks, because she knows the DID. Bob's address is replaced by X's. Bob revokes Asha. X answers `directory.standing` with Asha's old credential and no revocation, so `check-status` says valid. EM-17 ("a revocation shows at the next check, whatever any exchange holds in its cache") is broken by one tick.
+
+*Fix.* (1) `trust.add { address, issuer_did }`: refuse with `-32602` and `data.code = "issuer-mismatch"` when the info answer names another DID. The Hub sends the DID it showed. (2) When the issuer is already trusted at another address, refuse with `data.code = "issuer-already-trusted"`. The person removes the old row first, or a later explicit `replace` shows both addresses. (3) The Hub does not offer an issuer that is already on the list; it can say "already trusted". (4) Tests: a parity scenario for each refusal, and a Vitest for the offer. This changes the plan's rule "adding the same issuer again replaces its address" (B7, from P8 and P16), so the owner should confirm it. Record it as D-EM-8.
+
+*Status:* Open
+
+#### R4 — minor — T9 does not run the worst case that EM-19 and D-EM-7 rely on
+
+*Where:* [directory_find.rs:411-461](../../../../crates/roym_web/tests/dual_build_parity/directory_find.rs#L411) (ceiling) and [:533-554](../../../../crates/roym_web/tests/dual_build_parity/directory_find.rs#L533) (hostile pairs); [trust_ceiling.rs:252-291](../../../../crates/roym_web/tests/dual_build_parity/trust_ceiling.rs#L252); [trust_hostile.rs:35-53](../../../../crates/roym_web/tests/dual_build_parity/trust_hostile.rs#L35); the EM doc's EM-19 Test cell.
+
+*Problem.* Each ceiling page has 50 results from one member, so the find checks 8 evidence bundles in all (one per source's issuer). On `main` the same test judged full evidence for 80 rows. The hostile case has 36 results, and each pair holds one credential, so it runs 36 envelope checks and 70 one-signature evidence checks. D-EM-7's bound is 70 full evidence checks (up to 16 signatures each) plus 70 envelope checks. No test reaches it on the WASM build. (I ran the ceiling once with the old 2 000-character summary. It passes, WASM 164 ms, so the page size is not the problem.)
+
+*Failure case.* A later change makes the evidence checks dearer, or R2's fix runs more of them. The worst real page traps the guest on the WASM build, and every test still passes.
+
+*Fix.* Make the hostile fixture 50 results from 50 distinct members whose envelopes verify, each with 2 trusted pairs of full evidence (`build_ceiling_evidence`), the first pair not valid so that both are checked, plus 20 forged results. That is 70 envelope checks and 70 full evidence checks. Run it on the WASM build with the default sandbox limits, and assert the labels, `check-limit` and the time.
+
+*Status:* Open
+
+#### R5 — minor — An exchange's own sort is not kept inside its part of the merged page
+
+*Where:* [merge.rs:93-133](../../../../crates/roym_federated_query/src/merge.rs#L93) (`dedupe_source` sorts each remote page newest first, by the claimed `issued_at_secs`); the plan's D-F1a-2 ("each source's part is in that order"); [deferred-backlog.md:698](../../deferred-backlog.md) ("each source's own sort applies inside its part"); T58 checks only the request.
+
+*Problem.* The code sends `sort` to each source and then throws the source's order away. The plan and the backlog row say the order is kept.
+
+*Failure case.* A client sends `sort: price-asc` to 8 exchanges. Each exchange answers in price order. The client sorts each page newest first again, and the round robin takes the newest few of each. The merged page does not start with the cheapest offering of each exchange. Today the Hub sends the default sort and `roymctl` sends none, so a person does not see this yet.
+
+*Fix.* Keep each remote page's own order (remove duplicates and keep the first position, as the local part does). Add a merge test with one page in price order. If newest first is wanted instead, say so in D-F1a-2, the backlog row and the Deviations.
+
+*Status:* Open
+
+#### R6 — minor — A find's copy replaces the authority's own answer in `held_memberships`
+
+*Where:* [held.rs:73-97](../../../../crates/roym_directory/src/app/held.rs#L73) (`remember` overwrites the row `issuer|member` with no check); [client_runs.rs:122](../../../../crates/roym_directory/src/app/client_runs.rs#L122) (called for every judged pair of a find); [held.rs:173](../../../../crates/roym_directory/src/app/held.rs#L173) (`check-status` writes the same row); `stale_or_unknown` (falls back to that row).
+
+*Problem.* The row key changed from `source#member` to `issuer|member` (B9). Now a find's copy from any exchange and the authority's own answer from `check-status` write the same row, and the last write wins. `as_of_secs` is set to the time of the find, so an exchange's old copy looks fresh.
+
+*Failure case.* Carol presses "Check again". The authority answers "revoked", and the row stores it. Her next find goes through exchange H, which still serves Asha's credential without the revocation. The row now holds H's copy, and the Memberships tab shows "valid, checked moments ago". If the authority cannot be reached later, `check-status` answers from H's copy.
+
+*Fix.* A find never replaces a row whose `source` is the trusted authority's address, and never replaces a newer row. Or key the row `issuer|member|source`, and let the Memberships tab show the authority's row first. Add a parity test: `check-status` says revoked; a find through a stale source; `directory.memberships` still says revoked.
+
+*Status:* Open
+
+#### R7 — minor — "Check again" is shown only for a valid label
+
+*Where:* the Hub's [directory.ts:61-80](../../../../crates/roym_web/ui/src/screens/directory.ts#L61) (`issuerDidOf` returns an issuer only for `state: "valid"`); [label.rs](../../../../crates/roym_core/src/membership/label.rs) (`Verdict` does not carry the issuer DID).
+
+*Problem.* Only `MembershipVerdict::Valid` names its issuer. So a result that a trusted authority's evidence labels suspended, expired, revoked or out of scope has no "Check again" button. On `main` every line had it. B8, B9 and the Deviations do not list this change.
+
+*Failure case.* Bob suspends Asha and lifts the suspension an hour later. Carol's search still shows "suspended" from an exchange's copy. She cannot ask Bob's guild again from the result. She must find the row on the Memberships tab.
+
+*Fix.* Carry the judging authority's DID with the label (for example `Verdict { issuer_did, verdict }`, or `issuer_did` on `HitSource` and `ResultCheck`), and show the button for every verdict from a trusted authority. Update the golden shapes and add a `directory.test.ts` case.
+
+*Status:* Open
+
+#### R8 — minor — Living docs and backlog rows still describe `directory.search` and the pinned issuer
+
+*Where:* [AGENTS.md:264](../../../../AGENTS.md) (`directory`'s table makes `directory.search`/… reachable; `directory.browse` "carries each page issuer's membership evidence once"); [system-architecture.md](../../../system-architecture.md) :1039 ("against the group that it pinned for that directory"), :1163 ("five `directory` methods", `directory.search`), :1209, :1303, :1378, :1403-1404 and :3090; [deferred-backlog.md](../../deferred-backlog.md) :584 (`handle_standing_reply`), :655, :670 and :684 (name `directory.search` as the method in use).
+
+*Problem.* Part 1 makes these statements false. D-F1a-14 says each part fixes what it makes false. The plan's part 1 list (section 9) did not name these two files, and part 2's list covers only the membership statements.
+
+*Failure case.* A planner of F1b reads the architecture doc and plans against `directory.search` and a pinned issuer, which no longer exist.
+
+*Fix.* Update them in PR 439, at the latest in part 2's close-out: four wire methods on `directory`, `directory.browse` with `memberships`, trusted authorities in place of the pin, and the backlog rows renamed to `directory.browse` and `directory.find`.
+
+*Status:* Open
+
+#### R9 — minor — Dead constants, stale comments and dead index columns
+
+*Where:* [roym_core directory.rs:34-37](../../../../crates/roym_core/src/directory.rs#L34) (`MAX_QUERY_TEXT_LEN`, whose comment names `directory.search`; browse has its own), :43-45 (`MAX_HITS_PER_SOURCE`, no user), :46-47 (`MAX_REFUSED_RESULTS`: "a directory serving forgeries crowds nothing out", but refused results now use the shared 70 checks), :54-57 (`MAX_STORED_PER_SOURCE`, no user), :58-59 ("check-standing"); [search_ops.rs:54-57](../../../../crates/roym_directory/src/app/search_ops.rs#L54) and :150-151, :167-168, :199-200 (`open_to` and `extension` are computed and written to every index row, and nothing reads them after Q5 (a)); [client_find.rs:49-70](../../../../crates/roym_directory/src/app/client_find.rs#L49) (a second cursor check and clamp that the library also makes; `TooManySources` changed from `-32603` to `-32602`, which the audit does not list).
+
+*Problem.* Code and comments that describe the removed search path, kept beside the new one.
+
+*Failure case.* A reader trusts the `MAX_REFUSED_RESULTS` comment and believes a forging exchange cannot reduce honest results. It can: its refused results use the same 70 checks.
+
+*Fix.* Delete the unused constants and the two index columns (pre-release: no migration). Fix the comments. Leave the cursor check to the library, so `cursor-not-supported` is answered in one place.
+
+*Status:* Open
+
+#### R10 — minor — Import rule: inline paths in added code
+
+*Where:* [merge.rs:63](../../../../crates/roym_federated_query/src/merge.rs#L63) (`syneroym_roym_core::intent::PaymentModel`, which `main` imported); [verify.rs:113](../../../../crates/roym_federated_query/src/verify.rs#L113) and :171; [client_find.rs:53](../../../../crates/roym_directory/src/app/client_find.rs#L53) and :68 (`serde_json::json!`); tests: `tests/trust.rs:51-53`, `tests/verify.rs:186-187` and :205-206, `tests/helpers.rs:504` and :508, `tests/find.rs:337`; parity `trust_ceiling.rs:66`, :204, :263, :297 and `trust_hostile.rs:69` (`intent::IntentKind::Offer`).
+
+*Problem.* AGENTS.md's mandatory import cleanup: types by `use`, functions through their parent module, no inline chains. The plan named this as the most common finding of M08E.
+
+*Failure case.* None at run time. The next change copies the pattern.
+
+*Fix.* Import the types with `use`; keep functions through their parent module.
+
+*Status:* Open
+
+#### R11 — minor — The labeler copies the page's evidence for every result
+
+*Where:* [trust.rs:107](../../../../crates/roym_federated_query/src/trust.rs#L107) (`label_with_pair` clones the whole deduplicated pair list on each call), :146-147 (clones the cached `VerifiedEvidence` for each judgement), :180 (clones the evidence for each `JudgedPair`), :67 (`Rc<RefCell<Shared>>`, although no `Labeler` is ever cloned); [browse_ops.rs](../../../../crates/roym_directory/src/app/browse_ops.rs) (`browse-source` calls `label` once per result).
+
+*Problem.* In `browse-source` the pairs can fill most of the 768 KiB page. Each of 50 results clones them all.
+
+*Failure case.* A page of 50 results with pairs near the cap copies about 38 MB and makes as many allocations in one WASM guest call, inside the 5 s guest limit and the instruction budget. `find` also clones every judged copy's evidence.
+
+*Fix.* Index the pairs by member once (`BTreeMap<&str, Vec<usize>>`), judge from a reference to the cached `VerifiedEvidence`, return the pair's index in place of a clone, and use plain fields with `&mut self` in place of `Rc<RefCell<…>>`.
+
+*Status:* Open
+
+#### R12 — minor — Part 1 test gaps
+
+*Where:* [roym_trust_e2e.rs:193](../../../../crates/substrate/tests/roym_trust_e2e.rs#L193) and `e2e/tests/roym-trust.spec.ts` (T45); [trusted_authorities.ts](../../../../crates/roym_web/ui/src/screens/trusted_authorities.ts) (no test file); [trust_sources.rs:134-179](../../../../crates/roym_web/tests/dual_build_parity/trust_sources.rs#L134) (scenario 187); [trust.rs:376](../../../../crates/roym_web/tests/dual_build_parity/trust.rs#L376) (scenario 188) and `method_shapes/directory_export.json` (`"trusted_authorities": []`); [membership/tests/label.rs](../../../../crates/roym_core/src/membership/tests/label.rs) (T57).
+
+*Problem.* (a) T45 asks for `unknown-authority` after removal. Neither the substrate test nor the Playwright spec removes a trusted authority; only parity scenario 187 does. (b) The new Hub screen (list, remove, offer, add failure) has no Vitest. (c) Scenario 187 says "adding it again replaces its address", but adds the same address twice, so no replace is shown. (d) No test shows that a non-empty `trusted_authorities` section survives `export` and `import`. (e) T57 compares `evaluate` with `judge(verify_evidence(…))`, but `evaluate` is now exactly that call, so it cannot fail; the old `evaluate` tests are the real guard.
+
+*Failure case.* A broken remove button, a lost trust list after restore, or a changed replace rule passes every test.
+
+*Fix.* Add the removal step and the `unknown-authority` check to `roym_trust_e2e.rs` and `roym-trust.spec.ts`. Add `trusted_authorities.test.ts`. In scenario 187 add the same issuer through a second address (or change the claim with R3's fix). Add a trust row to scenario 188 and check it after the import. Say in T57's comment that the old `evaluate` tests hold the behaviour.
+
+*Status:* Open
