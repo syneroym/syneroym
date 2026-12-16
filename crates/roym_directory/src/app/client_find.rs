@@ -2,10 +2,9 @@
 
 use federated_query::{FindError, Page, Source};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use syneroym_app_host::AppHost;
-use syneroym_roym_core::{
-    browse::BrowseQuery, directory::MAX_SEARCH_RESULTS, envelope::Response, method::Reply, paging,
-};
+use syneroym_roym_core::{browse::BrowseQuery, envelope::Response, method::Reply, paging};
 use syneroym_roym_federated_query as federated_query;
 
 use super::{
@@ -47,28 +46,21 @@ pub(crate) async fn find<H: AppHost>(host: &H, input: FindInput) -> Reply<FindOu
         Ok(v) => v,
         Err(e) => return Err(Response::internal_error(e)),
     };
-    let mut query = input.query;
-    if query.page.cursor.is_some() {
-        return Err(Response::invalid_params("a find across sources does not support a cursor")
-            .with_data(serde_json::json!({ "code": "cursor-not-supported" })));
-    }
-    if let Some(size) = query.page.size {
-        query.page.size = Some(size.min(MAX_SEARCH_RESULTS));
-    }
-    if let Err(error) = query.check() {
+    if let Err(error) = input.query.check() {
         return Err(error.response());
     }
 
-    let gathered = match federated_query::find(host, None, &sources, &query, &trusted, now).await {
-        Ok(g) => g,
-        Err(FindError::CursorNotSupported) => {
-            return Err(Response::invalid_params(
-                "a find across sources does not support a cursor",
-            )
-            .with_data(serde_json::json!({ "code": "cursor-not-supported" })));
-        }
-        Err(e) => return Err(Response::invalid_params(e.to_string())),
-    };
+    let gathered =
+        match federated_query::find(host, None, &sources, &input.query, &trusted, now).await {
+            Ok(g) => g,
+            Err(FindError::CursorNotSupported) => {
+                return Err(Response::invalid_params(
+                    "a find across sources does not support a cursor",
+                )
+                .with_data(json!({ "code": "cursor-not-supported" })));
+            }
+            Err(e) => return Err(Response::internal_error(e.to_string())),
+        };
 
     persist_find_results(
         host,

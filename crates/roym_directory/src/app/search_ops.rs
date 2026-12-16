@@ -22,7 +22,7 @@ use syneroym_roym_core::{
 
 use super::{
     PUBLICATIONS, SEARCH_INDEX, ensure_search_index, issuer_did, publication_ops::PublicationRow,
-    put_json, serde_str, standing,
+    put_json, standing,
 };
 
 #[cfg(test)]
@@ -50,10 +50,6 @@ pub(in crate::app) struct BrowseIndexRow {
     pub(in crate::app) text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(in crate::app) area_label: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::app) open_to: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(in crate::app) extension: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(in crate::app) min_lat_e6: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -147,8 +143,6 @@ pub(in crate::app) fn build_index_rows(
     let columns = BrowseColumns::from_payload(payload);
     let browse = BrowseItem::from_payload(payload, issued_at_secs);
     let text = index_text(payload, shop_name);
-    let open_to = payload.relationship.as_ref().map(|r| serde_str(&r.open_to));
-    let extension = payload.extension.as_ref().map(|e| e.id.clone());
 
     let areas: Vec<Area> =
         payload.location.as_ref().map(|l| l.service_area.clone()).unwrap_or_default();
@@ -164,8 +158,6 @@ pub(in crate::app) fn build_index_rows(
             columns,
             text,
             area_label: None,
-            open_to,
-            extension,
             min_lat_e6: None,
             max_lat_e6: None,
             min_lon_e6: None,
@@ -196,8 +188,6 @@ pub(in crate::app) fn build_index_rows(
                 columns: columns.clone(),
                 text: text.clone(),
                 area_label,
-                open_to: open_to.clone(),
-                extension: extension.clone(),
                 min_lat_e6: bbox.map(|b| b.min_lat_e6),
                 max_lat_e6: bbox.map(|b| b.max_lat_e6),
                 min_lon_e6: bbox.map(|b| b.min_lon_e6),

@@ -66,10 +66,12 @@ fn held_key(issuer_did: &str, member_did: &str) -> String {
     format!("{issuer_did}|{member_did}")
 }
 
-/// Upserts the held copy for `(issuer_did, member_did)`. Best-effort: a
-/// caller that cannot afford to lose the search hit it came from ignores
-/// this call's own error. Skipped when `evidence` is empty and no row
-/// exists yet -- a non-member produces no cached copy.
+/// Upserts the held copy for `(issuer_did, member_did)` from a find.
+/// Best-effort: a caller that cannot afford to lose the search hit it came
+/// from ignores this call's own error. Skipped when `evidence` is empty and
+/// no row exists yet -- a non-member produces no cached copy. A search
+/// never replaces a row written by `check-status` at the trusted
+/// authority's own address, nor a newer row.
 pub(in crate::app) async fn remember<H: AppHost>(
     host: &H,
     source: &str,
@@ -80,12 +82,59 @@ pub(in crate::app) async fn remember<H: AppHost>(
 ) -> Result<(), String> {
     ensure_coll(host, HELD_MEMBERSHIPS, &[]).await?;
     let key = held_key(issuer_did, member_did);
+    let existing = get_json::<H, HeldMembershipRow>(host, HELD_MEMBERSHIPS, &key).await?;
     let is_empty = evidence.credentials.is_empty()
         && evidence.revocations.is_empty()
         && evidence.decisions.is_empty();
-    if is_empty && get_json::<H, HeldMembershipRow>(host, HELD_MEMBERSHIPS, &key).await?.is_none() {
+    if is_empty && existing.is_none() {
         return Ok(());
     }
+    if let Some(row) = &existing {
+        let authority = get_json::<H, TrustedAuthority>(host, TRUSTED_AUTHORITIES, issuer_did)
+            .await
+            .ok()
+            .flatten();
+        if authority.is_some_and(|trusted| trusted.address == row.source) {
+            return Ok(());
+        }
+        if row.as_of_secs > now {
+            return Ok(());
+        }
+    }
+    write_row(host, &key, source, member_did, issuer_did, evidence, now).await
+}
+
+/// Upserts the held copy from `check-status`, the trusted authority's own
+/// answer. That copy always wins over a search copy.
+pub(in crate::app) async fn remember_authority<H: AppHost>(
+    host: &H,
+    source: &str,
+    member_did: &str,
+    issuer_did: &str,
+    evidence: &MembershipEvidence,
+    now: u64,
+) -> Result<(), String> {
+    ensure_coll(host, HELD_MEMBERSHIPS, &[]).await?;
+    let key = held_key(issuer_did, member_did);
+    let existing = get_json::<H, HeldMembershipRow>(host, HELD_MEMBERSHIPS, &key).await?;
+    let is_empty = evidence.credentials.is_empty()
+        && evidence.revocations.is_empty()
+        && evidence.decisions.is_empty();
+    if is_empty && existing.is_none() {
+        return Ok(());
+    }
+    write_row(host, &key, source, member_did, issuer_did, evidence, now).await
+}
+
+async fn write_row<H: AppHost>(
+    host: &H,
+    key: &str,
+    source: &str,
+    member_did: &str,
+    issuer_did: &str,
+    evidence: &MembershipEvidence,
+    now: u64,
+) -> Result<(), String> {
     let row = HeldMembershipRow {
         source: source.to_string(),
         member_did: member_did.to_string(),
@@ -94,7 +143,7 @@ pub(in crate::app) async fn remember<H: AppHost>(
         as_of_secs: now,
         last_error: None,
     };
-    put_json(host, HELD_MEMBERSHIPS, &key, &row).await
+    put_json(host, HELD_MEMBERSHIPS, key, &row).await
 }
 
 pub(crate) async fn check_status<H: AppHost>(
@@ -170,7 +219,9 @@ async fn handle_status_reply<H: AppHost>(
             }
         };
     let now = clock::now_secs();
-    let _ = remember(host, &trusted.address, member_did, &trusted.issuer_did, &evidence, now).await;
+    let _ =
+        remember_authority(host, &trusted.address, member_did, &trusted.issuer_did, &evidence, now)
+            .await;
     let verdict = membership::evaluate(
         &evidence,
         &CheckInput {

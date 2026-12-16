@@ -219,10 +219,6 @@ pub(in crate::app) async fn issuer_did<H: AppHost>(host: &H) -> Option<String> {
 /// variants; a multi-word one indexes under a string nothing else in the
 /// product ever produces, and a query for the documented value silently
 /// matches nothing.
-pub(in crate::app) fn serde_str<T: Serialize>(v: &T) -> String {
-    serde_json::to_value(v).ok().and_then(|j| j.as_str().map(str::to_string)).unwrap_or_default()
-}
-
 pub async fn invoke<H: AppHost>(host: &H, req: Request) -> Response {
     if let Err(resp) = admit::admit(host, api::WIRE_REACHABLE, &req.method).await {
         return resp;

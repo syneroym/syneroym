@@ -31,32 +31,23 @@ pub const MAX_DISPUTE_PATH_LEN: usize = 2048;
 pub const MAX_CATEGORIES: usize = 32;
 pub const MAX_CATEGORY_LEN: usize = 64;
 pub const MAX_AREAS: usize = 8;
-/// A search query's own free-text field. Bounded because `directory.search`
-/// is reachable by an anonymous stranger, and an unbounded string turns
-/// into an unbounded `LIKE` bind parameter.
-pub const MAX_QUERY_TEXT_LEN: usize = 256;
 pub const MIN_RETENTION_SECS: u64 = 3600;
 pub const MAX_RETENTION_SECS: u64 = 5 * 365 * 24 * 3600;
 
 /// The **merged** page cap.
 pub const MAX_SEARCH_RESULTS: u32 = 50;
-/// What any one directory may contribute to a merged page, however many
-/// validly signed recent offerings it holds.
-pub const MAX_HITS_PER_SOURCE: u32 = 10;
-/// Refused hits are carried and capped separately, so a directory serving
-/// forgeries crowds nothing out.
+/// Refused hits are carried and capped separately, so a source serving
+/// forgeries cannot fill the shown page. Both caps share one `find`
+/// envelope budget of 70 checks, so a source with many forgeries can still
+/// spend the refused slots.
 pub const MAX_REFUSED_RESULTS: u32 = 20;
 /// Directories one person may add, and therefore the maximum number of
 /// calls one `directory.find` fan-out makes.
 pub const MAX_SOURCES: usize = 8;
 /// Authorities one person may trust.
 pub const MAX_TRUSTED_AUTHORITIES: usize = 16;
-/// Verified hits stored per source in memory before merging. Matches the
-/// per-source page cap `MAX_HITS_PER_SOURCE` (10) to keep signature
-/// verification instruction fuel within WASM sandbox limits.
-pub const MAX_STORED_PER_SOURCE: u32 = MAX_HITS_PER_SOURCE;
 /// Per-source deadline for single directory operations (probe, publish,
-/// and check-standing).
+/// and check-status).
 pub const DEFAULT_SOURCE_TIMEOUT_MS: u32 = 2_000;
 /// Per-source deadline for each parallel source call `directory.find`
 /// makes via `call-all`. Derived from the guest dispatch epoch, not chosen: the
