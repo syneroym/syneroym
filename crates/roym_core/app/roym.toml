@@ -10,7 +10,7 @@ description = "Roym"
 service_type = "wasm"
 source = "target/wasm32-wasip2/release/syneroym_roym_web.wasm"
 interfaces = ["syneroym-roym:web/api@0.1.0"]
-depends_on = ["conversation", "profile", "catalog", "transaction", "scheduling", "directory", "obligation", "membership"]
+depends_on = ["conversation", "profile", "catalog", "transaction", "scheduling", "exchange", "obligation", "membership", "inbox"]
 visibility = "internal"
 # `/rpc` is public at the stream boundary so an unauthenticated request
 # can reach `web` at all -- the login screen and the policy statement are
@@ -107,10 +107,10 @@ visibility = "private"
 interface = "syneroym-roym:scheduling/api@0.1.0"
 method = "status"
 
-[services.directory]
+[services.exchange]
 service_type = "wasm"
-source = "target/wasm32-wasip2/release/syneroym_roym_directory.wasm"
-interfaces = ["syneroym-roym:directory/api@0.1.0"]
+source = "target/wasm32-wasip2/release/syneroym_roym_exchange.wasm"
+interfaces = ["syneroym-roym:exchange/api@0.1.0"]
 visibility = "public"
 topology_visibility = "open"
 # The offering owner publishes their own offering to the exchange, so the
@@ -118,14 +118,14 @@ topology_visibility = "open"
 # own node's membership authority as a sibling.
 depends_on = ["catalog", "membership"]
 
-[services.directory.health_check.rpc]
-interface = "syneroym-roym:directory/api@0.1.0"
+[services.exchange.health_check.rpc]
+interface = "syneroym-roym:exchange/api@0.1.0"
 method = "status"
 
-[services.directory.wake]
-interface = "syneroym-roym:directory/api@0.1.0"
+[services.exchange.wake]
+interface = "syneroym-roym:exchange/api@0.1.0"
 method = "invoke"
-params = '[ "{\"method\":\"directory.drive\",\"params\":{}}" ]'
+params = '[ "{\"method\":\"exchange.drive\",\"params\":{}}" ]'
 on_events = ["membership.status"]
 every_secs = 60
 timeout_ms = 5000
@@ -161,4 +161,15 @@ topology_visibility = "open"
 
 [services.membership.health_check.rpc]
 interface = "syneroym-roym:membership/api@0.1.0"
+method = "status"
+
+
+[services.inbox]
+service_type = "wasm"
+source = "target/wasm32-wasip2/release/syneroym_roym_inbox.wasm"
+interfaces = ["syneroym-roym:inbox/api@0.1.0"]
+visibility = "public"
+
+[services.inbox.health_check.rpc]
+interface = "syneroym-roym:inbox/api@0.1.0"
 method = "status"

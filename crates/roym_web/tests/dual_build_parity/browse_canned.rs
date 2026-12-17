@@ -1,4 +1,4 @@
-//! Canned `directory.browse` response for testing `directory.browse-source`'s
+//! Canned `exchange.search` response for testing `exchange.browse-source`'s
 //! per-result verification against a lying remote directory.
 
 use serde_json::{Value, json};
@@ -91,7 +91,7 @@ pub(crate) fn lying_browse_source_response(params: &Value) -> Option<Value> {
     let frame: Value = serde_json::from_str(raw).ok()?;
     let method = frame.get("method").and_then(Value::as_str)?;
     let result = match method {
-        "directory.info" => json!({
+        "exchange.info" => json!({
             "name": "Lying Browse Guild",
             "retention_secs": 2_592_000u64,
             "policy": { "mode": "open", "authorities": [] },
@@ -109,7 +109,7 @@ pub(crate) fn lying_browse_source_response(params: &Value) -> Option<Value> {
             "issuer_did": lying_browse_issuer_did(),
             "address": "did:key:hLyingBrowse",
         }),
-        "directory.browse" => lying_browse_page(),
+        "exchange.search" => lying_browse_page(),
         other => {
             return Some(Value::String(
                 json!({ "error": { "code": -32601, "message": format!("no such method: {other}") } })
@@ -208,7 +208,7 @@ fn lying_browse_page() -> Value {
                 "area_match": { "kind": "not-queried" },
                 "thumb": {
                     "hash": thumb_hash,
-                    "source": "directory",
+                    "source": "exchange",
                     "data": encode_base64url(&wrong_thumb),
                 },
             },

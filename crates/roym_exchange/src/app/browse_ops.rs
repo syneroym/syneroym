@@ -1,0 +1,424 @@
+//! `exchange.search` (wire-reachable) and `exchange.browse-source` (local,
+//! owner-only).
+//!
+//! `exchange.search` reuses the shared browse reads and evaluator over
+//! `search_index` (`BrowseIndexRow`), attaches stored envelopes from
+//! `publications` and stored thumbnails from `thumbnails`, and sends each
+//! page issuer's membership evidence once. `exchange.browse-source` calls one
+//! remote directory and checks every returned result on this node.
+
+use std::collections::HashMap;
+
+use serde_json::{Value, json};
+use syneroym_app_host::{AppHost, types::data_layer::DataLayerError};
+use syneroym_roym_core::{
+    area::Area,
+    browse::{
+        self, BrowseItem, BrowseOutput, BrowseQuery, BrowseResult, EXCHANGE_PAGE_SIZE,
+        EXCHANGE_READ_LIMIT, EXCHANGE_ROW_LIMIT, FacetRow, MAX_SKIPPED_CURRENCY, Matched,
+        PagedResult, ResultCheck, ResultThumb, Skip, SkippedCurrency, ThumbSource, Truncated,
+        Verdict,
+    },
+    clock,
+    envelope::Response,
+    exchange::AreaMatch,
+    intent::{self, IntentKind, MAX_SHOP_ADDRESS_LEN},
+    membership::{IntentRef, MembershipPair},
+    method::{
+        Reply,
+        exchange::{BrowseSourceInput, BrowseSourceOutput, ExchangeSettings, SearchInput},
+    },
+    paging, person, services,
+    taxonomy::{self, Taxonomy},
+};
+use syneroym_roym_federated_query::Labeler;
+
+use super::{
+    PUBLICATIONS, checked_page, ensure_coll, ensure_search_index,
+    publication_ops::{self, PublicationRow},
+    remote_call,
+    search_ops::{self, BrowseIndexRow, CandidateError},
+    status_cache, synorg, thumbnail_ops, trust,
+};
+
+type SourceMap = HashMap<String, (String, String, AreaMatch, usize)>;
+type PagedItem = (PagedResult, Option<MembershipPair>);
+
+struct BrowseContext<'a> {
+    query: &'a BrowseQuery,
+    taxonomy: &'a Taxonomy,
+    settings: &'a ExchangeSettings,
+    now: u64,
+}
+
+pub(crate) async fn browse<H: AppHost>(host: &H, input: SearchInput) -> Reply<BrowseOutput> {
+    let query = input.query;
+    query.check().map_err(|error| error.response())?;
+    let now = clock::now_secs();
+    if query.kind() == IntentKind::Want {
+        return Ok(empty_page(now));
+    }
+    let Some(taxonomy) = taxonomy::base() else {
+        return Err(Response::internal_error("the base taxonomy did not load"));
+    };
+    if let Err(e) = ensure_search_index(host).await {
+        return Err(Response::internal_error(e));
+    }
+    if let Err(e) = ensure_coll(host, PUBLICATIONS, &[]).await {
+        return Err(Response::internal_error(e));
+    }
+    let settings = match synorg::load_settings(host).await {
+        Ok(Some(settings)) => settings,
+        Ok(None) => return Ok(empty_page(now)),
+        Err(e) => return Err(Response::internal_error(e)),
+    };
+    let _ = publication_ops::prune_expired_publications(host, settings.retention_secs).await;
+
+    let ctx = BrowseContext { query: &query, taxonomy, settings: &settings, now };
+    let reads = browse::reads(&query, taxonomy);
+    let (matched, sources, results_truncated) = scan_matches(host, &reads.results, &ctx).await?;
+
+    let (facets, facets_truncated) =
+        compute_facets(host, reads.facets.as_ref(), &ctx, &matched, results_truncated).await?;
+
+    let skipped_currency = match &reads.other_currency {
+        Some(filter) => count_other_currency(host, filter, &ctx).await?,
+        None => SkippedCurrency::default(),
+    };
+
+    let selection = browse::page(&query, &matched);
+    let paged =
+        page_results(host, &query, &selection, &matched, &sources, ctx.settings, now).await?;
+    let output = BrowseOutput {
+        results: Vec::new(),
+        facets,
+        memberships: Vec::new(),
+        next_cursor: None,
+        truncated: Truncated { results: results_truncated, facets: facets_truncated },
+        skipped_currency,
+        answered_at_secs: now,
+    };
+    Ok(browse::fill_directory_page(output, paged, selection.next_cursor))
+}
+
+async fn compute_facets<H: AppHost>(
+    host: &H,
+    facet_filter: Option<&Value>,
+    ctx: &BrowseContext<'_>,
+    matched: &[Matched],
+    results_truncated: bool,
+) -> Result<(browse::Facets, bool), Response> {
+    let Some(filter) = facet_filter else {
+        let refs: Vec<FacetRow> = matched
+            .iter()
+            .map(|matched| FacetRow { item: &matched.item, areas: &matched.areas })
+            .collect();
+        return Ok((browse::facets(ctx.query, ctx.taxonomy, &refs), results_truncated));
+    };
+    let (listed_rows, truncated) =
+        read_listed(host, filter, ctx, EXCHANGE_READ_LIMIT, EXCHANGE_PAGE_SIZE).await?;
+    let items: Vec<(BrowseItem, Vec<Area>)> = listed_rows
+        .into_iter()
+        .map(|(row, _)| (row.browse, row.area.into_iter().collect()))
+        .collect();
+    let refs: Vec<FacetRow> = items.iter().map(|(item, areas)| FacetRow { item, areas }).collect();
+    Ok((browse::facets(ctx.query, ctx.taxonomy, &refs), truncated))
+}
+
+fn empty_page(now: u64) -> BrowseOutput {
+    BrowseOutput { answered_at_secs: now, ..Default::default() }
+}
+
+fn directory_filter(query_part: &Value, query: &BrowseQuery, now: u64) -> Value {
+    let mut clauses = search_ops::listed_clauses(now);
+    if query_part.as_object().is_some_and(|object| !object.is_empty()) {
+        clauses.push(query_part.clone());
+    }
+    clauses.extend(search_ops::area_and_text_clauses(query.area.as_ref(), query.text.as_deref()));
+    json!({ "$and": clauses })
+}
+
+async fn read_listed<H: AppHost>(
+    host: &H,
+    query_part: &Value,
+    ctx: &BrowseContext<'_>,
+    ceiling: usize,
+    page_size: u32,
+) -> Result<(Vec<(BrowseIndexRow, AreaMatch)>, bool), Response> {
+    let filter = directory_filter(query_part, ctx.query, ctx.now);
+    let (candidates, truncated) = match search_ops::collect_search_candidates::<H, BrowseIndexRow>(
+        host,
+        &filter,
+        ceiling,
+        Some(EXCHANGE_ROW_LIMIT),
+        page_size,
+    )
+    .await
+    {
+        Ok(v) => v,
+        Err(CandidateError::Refused(m)) => return Err(Response::invalid_params(m)),
+        Err(CandidateError::Host(e)) => return Err(Response::internal_error(e)),
+    };
+    let by_offering = search_ops::refine_by_offering(candidates, ctx.query.area.as_ref());
+    let mut listed_rows = Vec::new();
+    for (row, area_match) in by_offering.into_values() {
+        let keep = status_cache::listed(
+            host,
+            ctx.settings,
+            &row.issuer,
+            &row.intent_id,
+            row.listed_from_secs,
+            row.listed_until_secs,
+            ctx.now,
+        )
+        .await
+        .map_err(Response::internal_error)?;
+        if keep {
+            listed_rows.push((row, area_match));
+        }
+    }
+    Ok((listed_rows, truncated))
+}
+
+async fn scan_matches<H: AppHost>(
+    host: &H,
+    filter: &Value,
+    ctx: &BrowseContext<'_>,
+) -> Result<(Vec<Matched>, SourceMap, bool), Response> {
+    let (rows, truncated) =
+        read_listed(host, filter, ctx, EXCHANGE_READ_LIMIT, EXCHANGE_PAGE_SIZE).await?;
+    let mut matched = Vec::new();
+    let mut sources = HashMap::new();
+    for (row, area_match) in rows {
+        let areas: Vec<Area> = row.area.into_iter().collect();
+        let verdict = browse::evaluate(ctx.query, ctx.taxonomy, &row.browse, &areas, Skip::Nothing);
+        if verdict.is_match() {
+            sources.insert(
+                row.intent_id.clone(),
+                (row.record_id, row.issuer, area_match, matched.len()),
+            );
+            matched.push(Matched { item: row.browse, areas, verdict });
+        }
+    }
+    Ok((matched, sources, truncated))
+}
+
+async fn count_other_currency<H: AppHost>(
+    host: &H,
+    filter: &Value,
+    ctx: &BrowseContext<'_>,
+) -> Result<SkippedCurrency, Response> {
+    let (rows, truncated) =
+        read_listed(host, filter, ctx, MAX_SKIPPED_CURRENCY as usize, MAX_SKIPPED_CURRENCY).await?;
+    let mut without_price = ctx.query.clone();
+    without_price.price = None;
+    let mut count = 0u32;
+    for (row, _) in rows {
+        let areas: Vec<Area> = row.area.into_iter().collect();
+        if browse::evaluate(&without_price, ctx.taxonomy, &row.browse, &areas, Skip::Nothing)
+            .is_match()
+        {
+            count += 1;
+        }
+    }
+    let capped = count.min(MAX_SKIPPED_CURRENCY);
+    let at_least = truncated || count > MAX_SKIPPED_CURRENCY;
+    Ok(SkippedCurrency { count: capped, at_least })
+}
+
+async fn load_publications<H: AppHost>(
+    host: &H,
+    record_ids: &[String],
+) -> Result<HashMap<String, PublicationRow>, Response> {
+    if record_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let filter = json!({ "record_id": { "$in": record_ids } }).to_string();
+    match paging::query_all_typed::<H, PublicationRow>(host, PUBLICATIONS, Some(filter)).await {
+        Ok(rows) => Ok(rows.into_iter().map(|row| (row.record_id.clone(), row)).collect()),
+        Err(DataLayerError::CollectionNotFound) => Ok(HashMap::new()),
+        Err(e) => Err(Response::internal_error(e.to_string())),
+    }
+}
+
+async fn page_results<H: AppHost>(
+    host: &H,
+    query: &BrowseQuery,
+    selection: &browse::PageSelection,
+    matched: &[Matched],
+    sources: &SourceMap,
+    settings: &ExchangeSettings,
+    now: u64,
+) -> Result<Vec<PagedItem>, Response> {
+    let record_ids: Vec<String> = selection
+        .ids
+        .iter()
+        .filter_map(|intent_id| {
+            sources.get(intent_id).map(|(record_id, _, _, _)| record_id.clone())
+        })
+        .collect();
+    let pubs = load_publications(host, &record_ids).await?;
+    let mut paged = Vec::new();
+    for (index, intent_id) in selection.ids.iter().enumerate() {
+        let Some((record_id, issuer, area_match, source_index)) = sources.get(intent_id) else {
+            continue;
+        };
+        let Some(pub_row) = pubs.get(record_id) else { continue };
+        if pub_row.intent_id != *intent_id || pub_row.record_id != *record_id {
+            continue;
+        }
+        let Some(matched_row) = matched.get(*source_index) else { continue };
+        let result = build_result(
+            host,
+            &pub_row.envelope,
+            record_id,
+            &matched_row.item,
+            &matched_row.verdict,
+            area_match.clone(),
+            query.thumbnails,
+        )
+        .await;
+        let mut pairs = status_cache::valid_pairs_for(host, &settings.policy, issuer, now)
+            .await
+            .map_err(Response::internal_error)?;
+        let pair = pairs.drain(..).next().map(|(authority, evidence)| MembershipPair {
+            member_did: issuer.clone(),
+            issuer_did: authority.issuer_did,
+            evidence,
+        });
+        paged.push((PagedResult { result, cursor: selection.cursors[index].clone() }, pair));
+    }
+    Ok(paged)
+}
+
+async fn build_result<H: AppHost>(
+    host: &H,
+    envelope: &str,
+    record_id: &str,
+    item: &BrowseItem,
+    verdict: &Verdict,
+    area_match: AreaMatch,
+    want_thumb: bool,
+) -> BrowseResult {
+    let variant_ids = match verdict {
+        Verdict::Match { variant_ids, .. } => variant_ids.clone(),
+        _ => Vec::new(),
+    };
+    let thumb = match &item.thumb_hash {
+        Some(hash) => Some(resolve_thumb(host, &item.intent_id, hash, want_thumb).await),
+        None => None,
+    };
+    BrowseResult {
+        intent_id: item.intent_id.clone(),
+        record_id: record_id.to_string(),
+        envelope: envelope.to_string(),
+        issued_at_secs: item.issued_at_secs,
+        variant_ids,
+        area_match,
+        thumb,
+    }
+}
+
+async fn resolve_thumb<H: AppHost>(
+    host: &H,
+    intent_id: &str,
+    hash: &str,
+    want_thumb: bool,
+) -> ResultThumb {
+    if want_thumb && let Some(data) = thumbnail_ops::get_data(host, intent_id, hash).await {
+        return ResultThumb {
+            hash: hash.to_string(),
+            source: ThumbSource::Exchange,
+            data: Some(data),
+        };
+    }
+    ResultThumb { hash: hash.to_string(), source: ThumbSource::Shop, data: None }
+}
+
+/// Calls `exchange.search` on one remote directory and verifies every result
+/// and its membership evidence on this node.
+pub(crate) async fn browse_source<H: AppHost>(
+    host: &H,
+    input: BrowseSourceInput,
+) -> Reply<BrowseSourceOutput> {
+    if !person::is_did_key(&input.source) || input.source.len() > MAX_SHOP_ADDRESS_LEN {
+        return Err(Response::invalid_params("source must be a did:key within the length limit"));
+    }
+    input.query.check().map_err(|error| error.response())?;
+    let Some(taxonomy) = taxonomy::base() else {
+        return Err(Response::internal_error("the base taxonomy did not load"));
+    };
+    let trusted = match trust::load_trusted_issuers(host).await {
+        Ok(v) => v,
+        Err(e) => return Err(Response::internal_error(e)),
+    };
+    let now = clock::now_secs();
+    let source = input.source.as_str();
+    let frame =
+        json!({ "method": "exchange.search", "params": { "query": input.query } }).to_string();
+    let raw = match remote_call::call_remote(host, source, services::EXCHANGE, &frame, true).await {
+        Ok(raw) => raw,
+        Err(e) => {
+            let reason = remote_call::unreachable_reason(&e);
+            return Err(Response::internal_error(format!(
+                "the exchange could not be reached: {reason}"
+            ))
+            .with_data(json!({ "code": "source-unreachable", "reason": reason })));
+        }
+    };
+    let mut labeler: Option<Labeler<'_>> = None;
+    checked_page::checked_page(
+        &raw,
+        &input.query,
+        taxonomy,
+        "source-answer-too-large",
+        "the exchange answered more than this method may",
+        |query, taxonomy, answer, result| {
+            let labeler = labeler.get_or_insert_with(|| {
+                let mut labeler = Labeler::new(&trusted);
+                labeler.add_source(source, &answer.memberships);
+                labeler
+            });
+            check_source_result(query, taxonomy, source, result, labeler, now)
+        },
+    )
+}
+
+fn check_source_result(
+    query: &BrowseQuery,
+    taxonomy: &Taxonomy,
+    source: &str,
+    result: &BrowseResult,
+    labeler: &mut Labeler<'_>,
+    now: u64,
+) -> ResultCheck {
+    let verdict = intent::verify_envelope(&result.envelope, now);
+    if !verdict.verified {
+        return ResultCheck::unverified(result.intent_id.clone());
+    }
+    let (Some(payload), Some(issuer), Some(issued_at_secs)) =
+        (verdict.payload, verdict.issuer, verdict.issued_at_secs)
+    else {
+        return ResultCheck::unverified(result.intent_id.clone());
+    };
+    let mut check =
+        browse::check_result(query, taxonomy, &payload, issued_at_secs, result, Some(&issuer));
+    let areas = payload.location.as_ref().map(|loc| loc.service_area.clone()).unwrap_or_default();
+    let label = labeler
+        .label(
+            source,
+            &issuer,
+            IntentRef {
+                intent_id: &payload.intent_id,
+                categories: Some(&payload.categories),
+                areas: Some(&areas),
+            },
+            now,
+        )
+        .label;
+    check.membership = Some(label);
+    check
+}
+
+#[cfg(test)]
+mod tests;

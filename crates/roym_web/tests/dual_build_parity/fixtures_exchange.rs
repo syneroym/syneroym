@@ -4,7 +4,7 @@ use syneroym_roym_core::services;
 use super::{both_rpc, enrol_signing, env, peer_did};
 use crate::{helpers::*, trust_fixtures};
 
-/// `directory.publish` refuses on a node that has never declared itself a
+/// `exchange.publish` refuses on a node that has never declared itself a
 /// SynOrg (no `settings` row) -- call this before publishing in any
 /// scenario that expects the publish to succeed. A publish also needs a
 /// membership credential: this enrols the directory's own signing
@@ -49,7 +49,7 @@ pub(crate) async fn exchange_set_settings(h: &Harness, mut settings: Value) -> (
     if settings.get("status_cache_secs").is_none() {
         settings["status_cache_secs"] = json!(900);
     }
-    both_rpc(h, "directory.set-settings", settings).await
+    both_rpc(h, "exchange.set-settings", settings).await
 }
 
 pub(crate) async fn ensure_synorg(h: &Harness) {
@@ -57,7 +57,7 @@ pub(crate) async fn ensure_synorg(h: &Harness) {
     let policy = members_policy(h).await;
     both_rpc(
         h,
-        "directory.set-settings",
+        "exchange.set-settings",
         json!({
             "name": "Guild", "rules": "r", "area": [], "categories": trust_fixtures::FIXTURE_CATEGORIES,
             "support_contact": "s@example.org", "dispute_path": "d",
@@ -68,32 +68,32 @@ pub(crate) async fn ensure_synorg(h: &Harness) {
         }),
     )
     .await;
-    enrol_signing(h, "directory").await;
+    enrol_signing(h, "exchange").await;
     for member in [owner_did(), peer_did()] {
         trust_fixtures::issue_credential(h, &member).await;
     }
 }
 
-/// Adds one trusted authority on both builds: probes its `directory.info`
+/// Adds one trusted authority on both builds: probes its `exchange.info`
 /// for the DID the person would confirm, then adds that exact DID.
 pub(crate) async fn add_trust(h: &Harness, exchange_address: &str) {
-    let (pw, pn) = both_rpc(h, "directory.probe-info", json!({ "did": exchange_address })).await;
+    let (pw, pn) = both_rpc(h, "exchange.probe-info", json!({ "did": exchange_address })).await;
     assert_eq!(stripped(&pw), stripped(&pn));
     let authority = pw["result"]["policy"]["authorities"][0].as_object();
     let (address, issuer_did) = match authority {
         Some(authority) => {
             let address = authority["address"]
                 .as_str()
-                .unwrap_or_else(|| panic!("directory.probe-info at {exchange_address}: {pw}"));
+                .unwrap_or_else(|| panic!("exchange.probe-info at {exchange_address}: {pw}"));
             let issuer_did = authority["issuer_did"]
                 .as_str()
-                .unwrap_or_else(|| panic!("directory.probe-info at {exchange_address}: {pw}"));
+                .unwrap_or_else(|| panic!("exchange.probe-info at {exchange_address}: {pw}"));
             (address.to_string(), issuer_did.to_string())
         }
         None => {
             let issuer_did = pw["result"]["issuer_did"]
                 .as_str()
-                .unwrap_or_else(|| panic!("directory.probe-info at {exchange_address}: {pw}"));
+                .unwrap_or_else(|| panic!("exchange.probe-info at {exchange_address}: {pw}"));
             (exchange_address.to_string(), issuer_did.to_string())
         }
     };
@@ -110,8 +110,8 @@ pub(crate) async fn add_trust(h: &Harness, exchange_address: &str) {
     );
 }
 
-/// `directory.set-settings` on the second directory, so its `directory.info`
-/// probe answers and `directory.publish` is not refused as "no SynOrg".
+/// `exchange.set-settings` on the second directory, so its `exchange.info`
+/// probe answers and `exchange.publish` is not refused as "no SynOrg".
 /// Also enrols its signing certificate and issues membership credentials
 /// the same way `ensure_synorg` does for the primary directory. The
 /// second directory has its own owner (`trust_fixtures::dir2_owner_did`),
@@ -131,7 +131,7 @@ pub(crate) async fn ensure_dir2_synorg(h: &Harness) {
         "policy": { "mode": "members", "authorities": [authority] },
         "status_cache_secs": 900,
     });
-    let (w, n) = h.dir2_local("directory.set-settings", settings).await;
+    let (w, n) = h.dir2_local("exchange.set-settings", settings).await;
     assert!(w["result"].is_object(), "dir2 set-settings wasm: {w}");
     assert!(n["result"].is_object(), "dir2 set-settings native: {n}");
     trust_fixtures::dir2_enrol_signing(h).await;
@@ -141,7 +141,7 @@ pub(crate) async fn ensure_dir2_synorg(h: &Harness) {
 }
 
 pub(crate) async fn drive_exchange(h: &Harness) {
-    let (w, n) = h.local_invoke(services::DIRECTORY, &env("directory.drive", json!({}))).await;
-    assert!(w["result"].is_object(), "directory.drive wasm: {w}");
-    assert!(n["result"].is_object(), "directory.drive native: {n}");
+    let (w, n) = h.local_invoke(services::EXCHANGE, &env("exchange.drive", json!({}))).await;
+    assert!(w["result"].is_object(), "exchange.drive wasm: {w}");
+    assert!(n["result"].is_object(), "exchange.drive native: {n}");
 }

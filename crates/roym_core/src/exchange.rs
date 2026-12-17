@@ -1,0 +1,190 @@
+//! Shared vocabulary for the SynOrg / Directory service's two halves: the
+//! server half (a SynOrg's own settings, roster, publications and search)
+//! and the client half (this person's list of directories, the fan-out,
+//! and the merge). Every number here is an integer, because `settings` is
+//! unsigned today and might not stay that way.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{area::Area, intent};
+
+pub const MAX_SYNORG_NAME_LEN: usize = 128;
+pub const MAX_RULES_LEN: usize = 8192;
+pub const MAX_CONTACT_LEN: usize = 256;
+pub const MAX_DISPUTE_PATH_LEN: usize = 2048;
+pub const MAX_CATEGORIES: usize = 32;
+pub const MAX_CATEGORY_LEN: usize = 64;
+pub const MAX_AREAS: usize = 8;
+pub const MIN_RETENTION_SECS: u64 = 3600;
+pub const MAX_RETENTION_SECS: u64 = 5 * 365 * 24 * 3600;
+
+/// The **merged** page cap.
+pub const MAX_SEARCH_RESULTS: u32 = 50;
+/// Refused hits are carried and capped separately, so a source serving
+/// forgeries cannot fill the shown page. Both caps share one `find`
+/// envelope budget of 70 checks, so a source with many forgeries can still
+/// spend the refused slots.
+pub const MAX_REFUSED_RESULTS: u32 = 20;
+/// Directories one person may add, and therefore the maximum number of
+/// calls one `exchange.find` fan-out makes.
+pub const MAX_SOURCES: usize = 8;
+/// Authorities one person may trust.
+pub const MAX_TRUSTED_AUTHORITIES: usize = 16;
+/// Per-source deadline for single directory operations (probe, publish,
+/// and check-status).
+pub const DEFAULT_SOURCE_TIMEOUT_MS: u32 = 2_000;
+/// Per-source deadline for each parallel source call `exchange.find`
+/// makes via `call-all`. Derived from the guest dispatch epoch, not chosen: the
+/// dispatch traps after `dispatch_epoch_timeout_secs` of wall clock -- 5s by
+/// default -- and that budget is spent while waiting on the calls. The
+/// `waves * (FIND_SOURCE_TIMEOUT_MS + 250) + DISPATCH_HEADROOM_MS < epoch`
+/// relationship is asserted host-side, against the real `AppSandboxRole`
+/// default rather than a literal copied here.
+pub const FIND_SOURCE_TIMEOUT_MS: u32 = 1_700;
+/// Headroom the host-side assertion reserves for verifying a full page of
+/// envelopes and writing the run rows.
+pub const DISPATCH_HEADROOM_MS: u32 = 3_000;
+/// A search run's rows are pruned once older than this. Runs are working
+/// state, not a cache.
+pub const RUN_RETENTION_SECS: u64 = 3_600;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SynOrgSettingsError {
+    #[error("name is empty or over {MAX_SYNORG_NAME_LEN} bytes")]
+    NameShape,
+    #[error("rules text is over {MAX_RULES_LEN} bytes")]
+    RulesTooLong,
+    #[error("support_contact is over {MAX_CONTACT_LEN} bytes")]
+    ContactTooLong,
+    #[error("dispute_path is over {MAX_DISPUTE_PATH_LEN} bytes")]
+    DisputePathTooLong,
+    #[error("more than {MAX_CATEGORIES} categories")]
+    TooManyCategories,
+    #[error("category '{0}' is not 1..={MAX_CATEGORY_LEN} chars of [a-z0-9-]")]
+    CategoryShape(String),
+    #[error("more than {MAX_AREAS} areas")]
+    TooManyAreas,
+    #[error("area: {0}")]
+    Area(#[from] crate::area::AreaError),
+    #[error("retention_secs must be between {MIN_RETENTION_SECS} and {MAX_RETENTION_SECS}")]
+    RetentionOutOfBounds,
+    #[error("publication_limits: {0}")]
+    PublicationLimits(#[from] crate::safety::LimitsError),
+}
+
+/// Validation shared by the authority settings and the exchange settings,
+/// which carry the same SynOrg identity fields.
+pub fn validate_authority_fields(
+    name: &str,
+    rules: &str,
+    area: &[Area],
+    categories: &[String],
+    support_contact: &str,
+    dispute_path: &str,
+) -> Result<(), SynOrgSettingsError> {
+    if name.trim().is_empty() || name.len() > MAX_SYNORG_NAME_LEN {
+        return Err(SynOrgSettingsError::NameShape);
+    }
+    if rules.len() > MAX_RULES_LEN {
+        return Err(SynOrgSettingsError::RulesTooLong);
+    }
+    if support_contact.len() > MAX_CONTACT_LEN {
+        return Err(SynOrgSettingsError::ContactTooLong);
+    }
+    if dispute_path.len() > MAX_DISPUTE_PATH_LEN {
+        return Err(SynOrgSettingsError::DisputePathTooLong);
+    }
+    if categories.len() > MAX_CATEGORIES {
+        return Err(SynOrgSettingsError::TooManyCategories);
+    }
+    for c in categories {
+        if !intent::valid_token(c, MAX_CATEGORY_LEN) {
+            return Err(SynOrgSettingsError::CategoryShape(c.clone()));
+        }
+    }
+    if area.len() > MAX_AREAS {
+        return Err(SynOrgSettingsError::TooManyAreas);
+    }
+    for a in area {
+        a.validate()?;
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Member {
+    pub did: String,
+    #[serde(default)]
+    pub note: String,
+    pub added_at_secs: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum AreaMatch {
+    NotQueried,
+    Geometric { area_index: u32 },
+    Named { label: String },
+    NoAreaStated,
+}
+
+/// Why one source contributed nothing. `NotStarted` is the node's own
+/// refusal to begin the call -- e.g. a refusal from `call-all` batch
+/// admission or node concurrency limits -- and is deliberately not folded
+/// into `TimedOut`: one says this installation was busy, the other says that
+/// directory did not answer, and only the second is the directory's fault.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum SourceError {
+    NotFound,
+    TimedOut,
+    NotStarted,
+    Refused { code: i64, message: String },
+    Unreadable { reason: String },
+}
+
+/// Lowercased, `[a-z0-9-]` only, everything else dropped -- the same
+/// alphabet `IntentPayload`'s own categories are constrained to, applied
+/// to a query-supplied category so a wildcard character cannot reach the
+/// `LIKE` pattern `category_tokens` builds from it.
+#[must_use]
+pub fn normalize_category(input: &str) -> String {
+    input.to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect()
+}
+
+/// The delimited token string `$regex: "|token|"` matches exactly.
+/// Categories are already constrained to `[a-z0-9-]` by `IntentPayload`,
+/// so nothing here needs escaping.
+#[must_use]
+pub fn category_tokens(categories: &[String]) -> String {
+    if categories.is_empty() {
+        return String::new();
+    }
+    format!("|{}|", categories.join("|"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_category_strips_wildcards() {
+        assert_eq!(normalize_category("Plumbing"), "plumbing");
+        assert_eq!(normalize_category("50%_off"), "50off");
+    }
+
+    #[test]
+    fn category_tokens_shape() {
+        assert_eq!(category_tokens(&[]), "");
+        assert_eq!(
+            category_tokens(&["plumbing".to_string(), "emergency".to_string()]),
+            "|plumbing|emergency|"
+        );
+    }
+
+    // `waves * (FIND_SOURCE_TIMEOUT_MS + 250) + DISPATCH_HEADROOM_MS < dispatch
+    // epoch` is asserted in
+    // `roym_web/tests/dual_build_parity/directory.rs`, which links the real
+    // `AppSandboxRole` defaults. A copy of those literals here would pass
+    // even after the node default moved.
+}

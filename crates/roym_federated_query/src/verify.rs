@@ -6,7 +6,7 @@ use serde::Serialize;
 use syneroym_roym_core::{
     as_listed::as_listed_ready,
     browse::{BrowseOutput, BrowseResult},
-    directory::{MAX_REFUSED_RESULTS, MAX_SEARCH_RESULTS},
+    exchange::{MAX_REFUSED_RESULTS, MAX_SEARCH_RESULTS},
     intent::{self, IntentKind, IntentStatus, IntentVerdict},
     membership::{IntentRef, MembershipEvidence},
 };

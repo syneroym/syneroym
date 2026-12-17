@@ -359,7 +359,7 @@ mod tests {
 
     #[test]
     fn bounding_box_does_not_overflow_on_an_unvalidated_extreme_radius() {
-        // `directory.search` is reachable by an anonymous stranger and,
+        // `exchange.search` is reachable by an anonymous stranger and,
         // before this fix, did not call `Area::validate()` on the query's
         // area -- so `bounding_box`/`areas_intersect` had to survive
         // whatever `radius_m` arrived, not just a validated one. A

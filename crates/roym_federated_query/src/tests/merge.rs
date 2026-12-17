@@ -1,6 +1,6 @@
 use syneroym_roym_core::{
     browse::{BrowseOutput, BrowseQuery, BrowseResult},
-    directory::AreaMatch,
+    exchange::AreaMatch,
 };
 
 use crate::{LocalPart, merge::build_order};

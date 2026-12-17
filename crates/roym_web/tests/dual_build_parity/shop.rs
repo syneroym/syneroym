@@ -37,11 +37,11 @@ async fn scenario_298_an_image_read_through_the_shop_call_parity() {
 
     let (w, n) = both_rpc(
         &h,
-        "directory.shop-call",
+        "exchange.shop-call",
         shop_call("did:key:hForeignShop", "shop.image", json!({ "hash": hash, "offset": 0 })),
     )
     .await;
-    assert_eq!(w, n, "directory.shop-call parity");
+    assert_eq!(w, n, "exchange.shop-call parity");
     let data = w["result"]["data"].as_str().unwrap_or_else(|| panic!("shop answer: {w}"));
     assert_eq!(decode_base64url(data).unwrap(), image);
     assert_eq!(w["result"]["done"], true);
@@ -55,11 +55,11 @@ async fn scenario_299_a_shop_read_admits_an_anonymous_wire_caller_parity() {
 
     let (w, n) = both_rpc(
         &h,
-        "directory.shop-call",
+        "exchange.shop-call",
         shop_call("did:key:hForeignShopAnon", "shop.image", json!({ "hash": hash, "offset": 0 })),
     )
     .await;
-    assert_eq!(w, n, "directory.shop-call parity");
+    assert_eq!(w, n, "exchange.shop-call parity");
     let data = w["result"]["data"].as_str().unwrap_or_else(|| panic!("shop answer: {w}"));
     assert_eq!(decode_base64url(data).unwrap(), image);
 }
@@ -71,7 +71,7 @@ async fn scenario_300_an_unknown_shop_method_makes_no_call_parity() {
     // `shop-unreachable` instead of the method refusal.
     let (w, n) = both_rpc(
         &h,
-        "directory.shop-call",
+        "exchange.shop-call",
         shop_call("did:key:shop-unbound", "shop.not-a-read", json!({})),
     )
     .await;
@@ -84,7 +84,7 @@ async fn scenario_301_an_answer_over_the_cap_is_refused_parity() {
     let h = harness().await;
     let (w, n) = both_rpc(
         &h,
-        "directory.shop-call",
+        "exchange.shop-call",
         shop_call("did:key:hOversizedShop", "shop.image", json!({ "hash": "a".repeat(64) })),
     )
     .await;
@@ -100,7 +100,7 @@ async fn scenario_302_a_shop_that_does_not_answer_is_unreachable_parity() {
     {
         let (w, n) = both_rpc(
             &h,
-            "directory.shop-call",
+            "exchange.shop-call",
             shop_call(target, "shop.image", json!({ "hash": "a".repeat(64) })),
         )
         .await;
@@ -115,7 +115,7 @@ async fn scenario_303_a_remote_refusal_comes_back_unchanged_parity() {
     let h = harness().await;
     let (w, n) = both_rpc(
         &h,
-        "directory.shop-call",
+        "exchange.shop-call",
         shop_call(
             "did:key:hForeignShop",
             "shop.image",
@@ -194,7 +194,7 @@ async fn scenario_315_a_hidden_record_answers_not_found_through_the_shop_call_pa
 
     let (w, n) = both_rpc(
         &h,
-        "directory.shop-call",
+        "exchange.shop-call",
         shop_call("did:key:hForeignShop", "shop.resolve", json!({ "link": link })),
     )
     .await;

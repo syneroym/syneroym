@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     area::{Area, AreaError, areas_intersect, labels_match},
-    directory, person, record,
+    exchange, person, record,
 };
 
 pub mod label;
@@ -23,7 +23,7 @@ pub const MAX_CREDENTIAL_LIFETIME_SECS: u64 = 2 * 365 * 24 * 3600;
 pub const MAX_REASON_LEN: usize = 2048;
 pub const MAX_RULE_LEN: usize = 256;
 /// Evidence one member's standing carries. Bounded because
-/// `directory.standing` and every search hit are anonymous-reachable.
+/// `exchange.standing` and every search hit are anonymous-reachable.
 pub const MAX_EVIDENCE_CREDENTIALS: usize = 4;
 pub const MAX_EVIDENCE_DECISIONS: usize = 8;
 
@@ -40,11 +40,11 @@ pub const WITHHELD_REVOCATION_NOTICE: &str = "This shows every withdrawal the gr
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MembershipScope {
-    /// 1..=`directory::MAX_CATEGORIES`, each normalized with
-    /// `directory::normalize_category`. Never empty: a credential always
+    /// 1..=`exchange::MAX_CATEGORIES`, each normalized with
+    /// `exchange::normalize_category`. Never empty: a credential always
     /// names what it covers.
     pub categories: Vec<String>,
-    /// Empty = no area restriction. At most `directory::MAX_AREAS`.
+    /// Empty = no area restriction. At most `exchange::MAX_AREAS`.
     #[serde(default)]
     pub area: Vec<Area>,
 }
@@ -176,9 +176,9 @@ pub enum MembershipError {
     NotDidKey(String),
     #[error("scope carries no categories")]
     NoCategories,
-    #[error("more than {max} categories", max = directory::MAX_CATEGORIES)]
+    #[error("more than {max} categories", max = exchange::MAX_CATEGORIES)]
     TooManyCategories,
-    #[error("category '{0}' is not 1..={max} bytes", max = directory::MAX_CATEGORY_LEN)]
+    #[error("category '{0}' is not 1..={max} bytes", max = exchange::MAX_CATEGORY_LEN)]
     CategoryShape(String),
     #[error("more than {max} areas", max = crate::area::MAX_AREAS)]
     TooManyAreas,
@@ -201,12 +201,12 @@ impl MembershipScope {
         if self.categories.is_empty() {
             return Err(MembershipError::NoCategories);
         }
-        if self.categories.len() > directory::MAX_CATEGORIES {
+        if self.categories.len() > exchange::MAX_CATEGORIES {
             return Err(MembershipError::TooManyCategories);
         }
         for c in &self.categories {
-            let normalized = directory::normalize_category(c);
-            if &normalized != c || c.is_empty() || c.len() > directory::MAX_CATEGORY_LEN {
+            let normalized = exchange::normalize_category(c);
+            if &normalized != c || c.is_empty() || c.len() > exchange::MAX_CATEGORY_LEN {
                 return Err(MembershipError::CategoryShape(c.clone()));
             }
         }
@@ -466,7 +466,7 @@ fn scope_violations(cred_scope: &MembershipScope, offering: IntentRef<'_>) -> Ve
     let mut outside = Vec::new();
     if let Some(cats) = offering.categories {
         for c in cats {
-            let normalized = directory::normalize_category(c);
+            let normalized = exchange::normalize_category(c);
             if !cred_scope.categories.iter().any(|sc| sc == &normalized) {
                 outside.push(c.clone());
             }

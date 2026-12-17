@@ -1,7 +1,7 @@
 //! Cross-installation trust fixtures: membership credentials, the second
 //! directory's signing enrolment, and the directory verb lists scenario
 //! 118 checks. Kept apart from the general fixtures in `fixtures.rs` and the
-//! directory scenarios in `directory.rs`.
+//! directory scenarios in `exchange.rs`.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -12,7 +12,7 @@ use syneroym_identity::{
     delegation::{DelegationCertificate, SCOPE_RECORD_SIGNING},
     substrate::{derive_did_key, resolve_did_key},
 };
-use syneroym_roym_directory::api as directory_api;
+use syneroym_roym_exchange::api as exchange_api;
 
 use super::{fixtures::*, helpers::*};
 
@@ -90,7 +90,7 @@ pub(crate) async fn issue_credential(h: &Harness, member: &str) -> (Value, Value
 /// `dir2_owner_identity()`: the signing host refuses a certificate whose
 /// master is not the instance's own recorded owner.
 pub(crate) async fn dir2_enrol_signing(h: &Harness) {
-    let (w, _) = h.dir2_local("directory.signing-status", json!({})).await;
+    let (w, _) = h.dir2_local("exchange.signing-status", json!({})).await;
     let signing_did = w["result"]["signing_did"]
         .as_str()
         .unwrap_or_else(|| panic!("no signing_did from dir2 directory.signing-status: {w}"));
@@ -104,7 +104,7 @@ pub(crate) async fn dir2_enrol_signing(h: &Harness) {
     .unwrap();
     let (iw, inat) = h
         .dir2_local(
-            "directory.install-signing-certificate",
+            "exchange.install-signing-certificate",
             json!({ "certificate": cert.to_json().unwrap() }),
         )
         .await;
@@ -114,14 +114,14 @@ pub(crate) async fn dir2_enrol_signing(h: &Harness) {
 
 /// Every method of `directory`'s method table, so a new row is tested here at
 /// once.
-pub(crate) fn all_directory_verbs() -> Vec<String> {
-    directory_api::method_table().into_iter().map(|m| m.name.to_string()).collect()
+pub(crate) fn all_exchange_verbs() -> Vec<String> {
+    exchange_api::method_table().into_iter().map(|m| m.name.to_string()).collect()
 }
 
 /// The whole security claim of this wire surface: only these verbs answer
 /// anything other than `-32013` over the wire.
-pub(crate) const WIRE_REACHABLE_DIRECTORY_VERBS: &[&str] =
-    &["directory.info", "directory.publish", "directory.browse"];
+pub(crate) const WIRE_REACHABLE_EXCHANGE_VERBS: &[&str] =
+    &["exchange.info", "exchange.publish", "exchange.search"];
 
 /// A directory's own browse answer must carry no verification verdict: each
 /// result has no `verified`/`revocation_status`/`credential`, and each
@@ -143,9 +143,9 @@ pub(crate) fn assert_browse_carries_no_verdict(answer: &Value, context: &Value) 
     }
 }
 
-/// Every section name `directory.export`'s manifest carries -- `standing`
+/// Every section name `exchange.export`'s manifest carries -- `standing`
 /// is derived and not exported.
-pub(crate) const DIRECTORY_BUNDLE_SECTIONS: &[&str] = &[
+pub(crate) const EXCHANGE_BUNDLE_SECTIONS: &[&str] = &[
     "exchange_settings",
     "publications",
     "publication_log",

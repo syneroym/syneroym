@@ -1,0 +1,389 @@
+//! Server half: search index and directory browse reads.
+
+use std::{
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
+    slice,
+};
+
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::DataLayerError};
+use syneroym_roym_core::{
+    area::{self, Area},
+    browse::{self, BrowseColumns, BrowseItem},
+    clock,
+    envelope::Response,
+    exchange::AreaMatch,
+    intent::{self, IntentStatus},
+    method::{NoParams, Reply, exchange::ExchangeSettings},
+    paging::{self, Pages},
+};
+
+use super::{
+    PUBLICATIONS, SEARCH_INDEX, ensure_search_index, publication_ops::PublicationRow, put_json,
+    status_cache, synorg,
+};
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct ReindexOutput {
+    pub rebuilt: u64,
+}
+
+/// The full index row written by every index writer and read by
+/// `exchange.search`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(in crate::app) struct BrowseIndexRow {
+    pub(in crate::app) intent_id: String,
+    pub(in crate::app) record_id: String,
+    pub(in crate::app) area_index: u32,
+    pub(in crate::app) issuer: String,
+    pub(in crate::app) status: String,
+    pub(in crate::app) issued_at_secs: u64,
+    pub(in crate::app) received_at_secs: u64,
+    #[serde(flatten)]
+    pub(in crate::app) columns: BrowseColumns,
+    pub(in crate::app) text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in crate::app) area_label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in crate::app) min_lat_e6: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in crate::app) max_lat_e6: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in crate::app) min_lon_e6: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in crate::app) max_lon_e6: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in crate::app) area: Option<Area>,
+    pub(in crate::app) listed_from_secs: u64,
+    pub(in crate::app) listed_until_secs: u64,
+    pub(in crate::app) browse: BrowseItem,
+}
+
+pub(in crate::app) trait IndexRow {
+    fn intent_id(&self) -> &str;
+    fn area_index(&self) -> u32;
+    fn area(&self) -> Option<&Area>;
+}
+
+impl IndexRow for BrowseIndexRow {
+    fn intent_id(&self) -> &str {
+        &self.intent_id
+    }
+
+    fn area_index(&self) -> u32 {
+        self.area_index
+    }
+
+    fn area(&self) -> Option<&Area> {
+        self.area.as_ref()
+    }
+}
+
+pub(in crate::app) fn index_text(
+    payload: &intent::IntentPayload,
+    shop_name: Option<&str>,
+) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    if let Some(name) = shop_name.filter(|name| !name.is_empty()) {
+        parts.push(name);
+    }
+    if !payload.title.is_empty() {
+        parts.push(&payload.title);
+    }
+    if !payload.summary.is_empty() {
+        parts.push(&payload.summary);
+    }
+    for cat in &payload.categories {
+        if !cat.is_empty() {
+            parts.push(cat);
+        }
+    }
+    for trans in &payload.translations {
+        if !trans.title.is_empty() {
+            parts.push(&trans.title);
+        }
+        if !trans.summary.is_empty() {
+            parts.push(&trans.summary);
+        }
+    }
+    parts.join(" ")
+}
+
+pub(in crate::app) fn search_index_key(intent_id: &str, area_index: u32) -> String {
+    format!("{intent_id}#{area_index}")
+}
+
+pub(in crate::app) fn build_index_rows(
+    payload: &intent::IntentPayload,
+    record_id: &str,
+    issuer: &str,
+    issued_at_secs: u64,
+    received_at_secs: u64,
+    shop_name: Option<&str>,
+    listed_window: (u64, u64),
+) -> Vec<BrowseIndexRow> {
+    let (listed_from_secs, listed_until_secs) = listed_window;
+    let status = match payload.status {
+        IntentStatus::Active => "active",
+        IntentStatus::Withdrawn => "withdrawn",
+        IntentStatus::Draft => "draft",
+    }
+    .to_string();
+    let columns = BrowseColumns::from_payload(payload);
+    let browse = BrowseItem::from_payload(payload, issued_at_secs);
+    let text = index_text(payload, shop_name);
+
+    let areas: Vec<Area> =
+        payload.location.as_ref().map(|l| l.service_area.clone()).unwrap_or_default();
+    if areas.is_empty() {
+        return vec![BrowseIndexRow {
+            intent_id: payload.intent_id.clone(),
+            record_id: record_id.to_string(),
+            area_index: 0,
+            issuer: issuer.to_string(),
+            status,
+            issued_at_secs,
+            received_at_secs,
+            columns,
+            text,
+            area_label: None,
+            min_lat_e6: None,
+            max_lat_e6: None,
+            min_lon_e6: None,
+            max_lon_e6: None,
+            area: None,
+            listed_from_secs,
+            listed_until_secs,
+            browse,
+        }];
+    }
+    areas
+        .into_iter()
+        .enumerate()
+        .map(|(i, a)| {
+            let bbox = area::bounding_box(&a);
+            let area_label = match &a {
+                Area::Named { label, .. } => Some(area::normalize_label(label)),
+                _ => None,
+            };
+            BrowseIndexRow {
+                intent_id: payload.intent_id.clone(),
+                record_id: record_id.to_string(),
+                area_index: i as u32,
+                issuer: issuer.to_string(),
+                status: status.clone(),
+                issued_at_secs,
+                received_at_secs,
+                columns: columns.clone(),
+                text: text.clone(),
+                area_label,
+                min_lat_e6: bbox.map(|b| b.min_lat_e6),
+                max_lat_e6: bbox.map(|b| b.max_lat_e6),
+                min_lon_e6: bbox.map(|b| b.min_lon_e6),
+                max_lon_e6: bbox.map(|b| b.max_lon_e6),
+                area: Some(a),
+                listed_from_secs,
+                listed_until_secs,
+                browse: browse.clone(),
+            }
+        })
+        .collect()
+}
+
+fn area_match_precedence(m: &AreaMatch) -> u8 {
+    match m {
+        AreaMatch::Geometric { .. } => 0,
+        AreaMatch::Named { .. } => 1,
+        AreaMatch::NoAreaStated => 2,
+        AreaMatch::NotQueried => 3,
+    }
+}
+
+pub(in crate::app) fn listed_clauses(now: u64) -> Vec<Value> {
+    vec![
+        json!({ "status": "active" }),
+        json!({ "listed_from_secs": { "$lte": now } }),
+        json!({ "listed_until_secs": { "$gt": now } }),
+    ]
+}
+
+pub(in crate::app) fn area_and_text_clauses(area: Option<&Area>, text: Option<&str>) -> Vec<Value> {
+    let mut clauses = Vec::new();
+    if let Some(text) = text
+        && !text.trim().is_empty()
+    {
+        clauses.push(json!({ "text": { "$search": text } }));
+    }
+    let geometric_query = matches!(area, Some(Area::Bbox { .. }) | Some(Area::Circle { .. }));
+    if let Some(q_area) = area
+        && geometric_query
+        && let Some(bbox) = area::bounding_box(q_area)
+    {
+        clauses.push(json!({ "min_lat_e6": { "$lte": bbox.max_lat_e6 } }));
+        clauses.push(json!({ "max_lat_e6": { "$gte": bbox.min_lat_e6 } }));
+        clauses.push(json!({ "min_lon_e6": { "$lte": bbox.max_lon_e6 } }));
+        clauses.push(json!({ "max_lon_e6": { "$gte": bbox.min_lon_e6 } }));
+    }
+    // A named-area query narrows the sieve by label, the way a geometric
+    // one narrows it by bounding box -- so a directory with more matching
+    // offerings than the candidate ceiling cannot truncate the wanted
+    // label away in hash order.
+    if let Some(Area::Named { label, .. }) = area {
+        clauses.push(json!({ "area_label": area::normalize_label(label) }));
+    }
+    clauses
+}
+
+pub(in crate::app) enum CandidateError {
+    Refused(String),
+    Host(String),
+}
+
+/// Pages through `search_index` rows matching `filter` until either the
+/// host runs out of pages, distinct offerings reach `ceiling`, or rows read
+/// reach `max_rows`.
+pub(in crate::app) async fn collect_search_candidates<
+    H: AppHost,
+    R: DeserializeOwned + IndexRow,
+>(
+    host: &H,
+    filter: &Value,
+    ceiling: usize,
+    max_rows: Option<usize>,
+    page_size: u32,
+) -> Result<(Vec<R>, bool), CandidateError> {
+    let mut candidates: Vec<R> = Vec::new();
+    let mut distinct_intents: BTreeSet<String> = BTreeSet::new();
+    let mut rows_seen = 0usize;
+    let mut truncated = false;
+    let mut pages =
+        Pages::new(host, SEARCH_INDEX, Some(filter.to_string())).with_page_size(page_size);
+    loop {
+        let records_opt = match pages.next_page_typed().await {
+            Ok(opt) => opt,
+            Err(DataLayerError::SchemaViolation(msg)) => {
+                return Err(CandidateError::Refused(msg));
+            }
+            Err(e) => return Err(CandidateError::Host(e.to_string())),
+        };
+        let Some(records) = records_opt else {
+            break;
+        };
+        for r in records {
+            rows_seen += 1;
+            if let Ok(row) = serde_json::from_slice::<R>(&r.payload) {
+                distinct_intents.insert(row.intent_id().to_string());
+                candidates.push(row);
+            }
+        }
+        let hit_rows = max_rows.is_some_and(|limit| rows_seen >= limit);
+        if distinct_intents.len() >= ceiling || hit_rows {
+            truncated = if max_rows.is_some() { !pages.is_done() } else { true };
+            break;
+        }
+    }
+    Ok((candidates, truncated))
+}
+
+/// Refines candidates to exactly one row per offering and computes each
+/// one's `AreaMatch`. A geometric query keeps only rows whose stored area
+/// actually intersects; a named-area query keeps only matching labels; no
+/// area at all keeps everything the filter already admitted. Among a
+/// offering's several rows the more specific `AreaMatch` wins (see
+/// `area_match_precedence`).
+pub(in crate::app) fn refine_by_offering<R: IndexRow>(
+    candidates: Vec<R>,
+    query_area: Option<&Area>,
+) -> BTreeMap<String, (R, AreaMatch)> {
+    let mut by_offering: BTreeMap<String, (R, AreaMatch)> = BTreeMap::new();
+    for row in candidates {
+        // One index row holds one area; the shared rule reports the row's own
+        // area index, which is what the hit carries.
+        let one_area = row.area().map(slice::from_ref).unwrap_or_default();
+        let effective = match browse::area_match(query_area, one_area) {
+            Some(AreaMatch::Geometric { .. }) => {
+                AreaMatch::Geometric { area_index: row.area_index() }
+            }
+            Some(other) => other,
+            None => continue,
+        };
+        let entry = by_offering.entry(row.intent_id().to_string());
+        match entry {
+            Entry::Vacant(v) => {
+                v.insert((row, effective));
+            }
+            Entry::Occupied(mut o) => {
+                if area_match_precedence(&effective) < area_match_precedence(&o.get().1) {
+                    o.insert((row, effective));
+                }
+            }
+        }
+    }
+    by_offering
+}
+
+pub(crate) async fn reindex<H: AppHost>(host: &H, _input: NoParams) -> Reply<ReindexOutput> {
+    let settings = match synorg::load_settings(host).await {
+        Ok(s) => s,
+        Err(e) => return Err(Response::internal_error(e)),
+    };
+    match rebuild_search_index(host, settings.as_ref()).await {
+        Ok(rebuilt) => Ok(ReindexOutput { rebuilt }),
+        Err(e) => Err(Response::internal_error(e)),
+    }
+}
+
+/// Drops and rebuilds `search_index` from `publications`. Shared by the
+/// `exchange.reindex` verb and `import()`: an imported bundle writes
+/// `publications` directly and nothing else would ever populate the
+/// projection from it, so `exchange.search` would answer zero hits for
+/// offerings that are demonstrably present until an owner happened to
+/// notice and reindex by hand.
+pub(in crate::app) async fn rebuild_search_index<H: AppHost>(
+    host: &H,
+    settings: Option<&ExchangeSettings>,
+) -> Result<u64, String> {
+    ensure_search_index(host).await?;
+    AppDataLayer::delete_many(host, SEARCH_INDEX.to_string(), json!({}).to_string())
+        .await
+        .map_err(|e| e.to_string())?;
+    let rows: Vec<PublicationRow> = paging::query_all(host, PUBLICATIONS, None).await?;
+    let mut rebuilt = 0u64;
+    for row in rows {
+        let verdict = intent::verify_envelope(&row.envelope, clock::now_secs());
+        let Some(payload) = verdict.payload else { continue };
+        let now = clock::now_secs();
+        let listed_window = match settings {
+            Some(settings) => {
+                status_cache::listed_window_for(
+                    host,
+                    settings,
+                    &row.issuer,
+                    &payload.intent_id,
+                    now,
+                )
+                .await?
+            }
+            None => (0, 0),
+        };
+        for index_row in build_index_rows(
+            &payload,
+            &row.record_id,
+            &row.issuer,
+            row.issued_at_secs,
+            row.received_at_secs,
+            row.shop_name.as_deref(),
+            listed_window,
+        ) {
+            let key = search_index_key(&index_row.intent_id, index_row.area_index);
+            if put_json(host, SEARCH_INDEX, &key, &index_row).await.is_ok() {
+                rebuilt += 1;
+            }
+        }
+    }
+    Ok(rebuilt)
+}

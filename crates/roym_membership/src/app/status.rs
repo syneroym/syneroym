@@ -15,7 +15,7 @@ use syneroym_roym_core::{
     membership::{self, CheckInput, IntentRef, MembershipEvidence, MembershipVerdict},
     method::{
         Reply,
-        directory::{StandingInput, StandingOutput},
+        exchange::{StandingInput, StandingOutput},
     },
     paging, person,
 };

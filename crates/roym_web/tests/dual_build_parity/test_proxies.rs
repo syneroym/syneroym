@@ -48,8 +48,8 @@ pub(crate) fn anon_wire_caller() -> CallerContext {
 /// unchanged.
 pub(crate) fn foreign_wire_route(target: &str) -> Option<(String, bool)> {
     match target {
-        "did:key:hForeignWire" => Some((did_for_service("directory"), false)),
-        "did:key:hForeignAnon" => Some((did_for_service("directory"), true)),
+        "did:key:hForeignWire" => Some((did_for_service("exchange"), false)),
+        "did:key:hForeignAnon" => Some((did_for_service("exchange"), true)),
         "did:key:hForeignWire2" => Some((did_for_service("directory2"), false)),
         "did:key:hForeignWire2Anon" => Some((did_for_service("directory2"), true)),
         "did:key:hForeignShop" => Some((did_for_service("catalog"), false)),
@@ -96,7 +96,7 @@ impl ServiceProxy for TestWasmServiceProxy {
         }
 
         let service_id = if target == "did:key:hForeign" {
-            did_for_service("directory")
+            did_for_service("exchange")
         } else {
             target.to_string()
         };
@@ -164,7 +164,7 @@ impl ServiceProxy for TestNativeServiceProxy {
             } else if service_id == did_for_service("directory2") {
                 &self.wires["directory2"]
             } else {
-                &self.wires["directory"]
+                &self.wires["exchange"]
             };
             let caller = if anon { anon_wire_caller() } else { foreign_searcher_caller() };
             let inv = NativeInvocation {
@@ -190,7 +190,7 @@ impl ServiceProxy for TestNativeServiceProxy {
         }
 
         let svc: Arc<dyn NativeService> = if target == "did:key:hForeign" {
-            self.services["directory"].clone()
+            self.services["exchange"].clone()
         } else {
             self.services
                 .iter()

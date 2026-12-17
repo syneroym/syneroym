@@ -61,7 +61,7 @@ pub(crate) fn owner_did() -> String {
     derive_did_key(&owner_identity().public_key())
 }
 
-/// `directory.publish`'s ledger row id is `<published_by>:<now_secs>:
+/// `exchange.publish`'s ledger row id is `<published_by>:<now_secs>:
 /// <record_id>` -- `now_secs` is the one clock the two builds cannot share
 /// a reading of, unlike the signed envelope's own pinned `issued_at_secs`.
 /// A same-named field would already be caught by the removals below, but
@@ -82,7 +82,7 @@ pub(crate) fn normalize_ledger_row_id(id: &str) -> Option<String> {
 }
 
 /// The rate limiter's `retry_after_secs` (see the removal below) is a
-/// difference of two unpinned wall-clock reads, and `directory.publish`
+/// difference of two unpinned wall-clock reads, and `exchange.publish`
 /// folds the same number into this human-readable error `message`, not
 /// just the named field. Picks out `retry in <digits>s` and blanks the
 /// digits; returns `None` for every other message, which is untouched.
@@ -164,7 +164,7 @@ pub(crate) fn strip_volatile(val: &mut Value) {
             map.remove("age_secs");
             map.remove("last_ok_secs");
             // A membership verdict's own "as of" clock read:
-            // `directory.standing`/`directory.search`/`directory.
+            // `exchange.standing`/`exchange.search`/`exchange.
             // memberships` all stamp it with `clock::now_secs()` at
             // request time, which the two builds read a beat apart.
             map.remove("as_of_secs");
@@ -407,7 +407,7 @@ pub(crate) struct Harness {
     pub(crate) native_http: NativeHttpDriver,
     /// The second directory's local (`host_for`) native instance -- used
     /// only by test setup helpers that must reach a local-only verb
-    /// (`directory.set-settings`) or seed its store directly. The fan-out
+    /// (`exchange.set-settings`) or seed its store directly. The fan-out
     /// path reaches it over the wire through the proxies.
     pub(crate) native_directory2: Arc<dyn NativeService>,
     pub(crate) native_factories: Vec<Arc<NativeHostFactory>>,
@@ -544,7 +544,7 @@ impl Harness {
             .engine
             .execute_wasm_json(
                 &did_for_service("directory2"),
-                services::DIRECTORY.interface,
+                services::EXCHANGE.interface,
                 &req,
                 Some(dir2_owner_caller()),
             )
@@ -553,7 +553,7 @@ impl Harness {
         let native = self
             .native_directory2
             .dispatch(NativeInvocation {
-                interface: services::DIRECTORY.interface.to_string(),
+                interface: services::EXCHANGE.interface.to_string(),
                 method: "invoke".to_string(),
                 params: json!([env_str]),
                 caller: dir2_owner_caller(),
@@ -743,7 +743,7 @@ async fn configure_service_registry(
     reg.set_app_context(
         did_for_service("directory2"),
         app_instance.to_string(),
-        "directory".to_string(),
+        "exchange".to_string(),
     )
     .await
     .unwrap();

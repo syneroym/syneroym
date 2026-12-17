@@ -54,7 +54,7 @@ fn method_names() -> Vec<String> {
         syneroym_roym_catalog::api::method_table(),
         syneroym_roym_transaction::api::method_table(),
         syneroym_roym_scheduling::api::method_table(),
-        syneroym_roym_directory::api::method_table(),
+        syneroym_roym_exchange::api::method_table(),
         syneroym_roym_membership::api::method_table(),
         syneroym_roym_obligation::api::method_table(),
     ];

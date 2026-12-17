@@ -10,7 +10,7 @@
 //! Two independent `syneroym-substrate` instances, each running the full Roym
 //! SynApp: A saves a want, and Z runs a directory. Publishing the want through
 //! A's own directory refuses before any call, and a hand-made
-//! `directory.publish` of the signed want is refused by Z.
+//! `exchange.publish` of the signed want is refused by Z.
 //!
 //! Skips when the Roym wasm artifacts or the UI bundle are absent
 //! (`mise run build:roym` / `mise run build:roym-ui`).
@@ -26,7 +26,7 @@ mod common;
 use common::{
     roym::{RoymNode as Node, fast_conversation_role, roym_artifacts_present},
     roym_exchange::establish_synorg,
-    roym_flow::{DIRECTORY_INTERFACE, stranger_wire_invoke},
+    roym_flow::{EXCHANGE_INTERFACE, stranger_wire_invoke},
 };
 
 struct Pair {
@@ -122,14 +122,14 @@ async fn publish_to_source_refuses_a_want_with_no_network_call() {
     }
 
     let pair = boot_pair().await;
-    let z_directory_did = pair.node_z.dids["directory"].clone();
+    let z_directory_did = pair.node_z.dids["exchange"].clone();
 
     let want = pair.node_a.rpc_ok("intent.set", want_params("want-publish-source")).await;
     let want_id = want["intent_id"].as_str().unwrap().to_string();
 
     pair.node_a
         .rpc_ok(
-            "directory.add-source",
+            "exchange.add-source",
             json!({ "did": z_directory_did, "label": "Want Test Guild" }),
         )
         .await;
@@ -137,13 +137,13 @@ async fn publish_to_source_refuses_a_want_with_no_network_call() {
     let refused = pair
         .node_a
         .rpc_err(
-            "directory.publish-to-source",
+            "exchange.publish-to-source",
             json!({ "source": z_directory_did, "intent_id": want_id }),
         )
         .await;
     assert_eq!(refused["data"]["code"], "want-not-published", "{refused}");
 
-    let z_publications = pair.node_z.rpc_ok("directory.publications", json!({})).await;
+    let z_publications = pair.node_z.rpc_ok("exchange.publications", json!({})).await;
     assert_eq!(
         z_publications["publications"].as_array().map(Vec::len),
         Some(0),
@@ -161,7 +161,7 @@ async fn a_directory_refuses_a_signed_want() {
     }
 
     let pair = boot_pair().await;
-    let z_directory_did = pair.node_z.dids["directory"].clone();
+    let z_directory_did = pair.node_z.dids["exchange"].clone();
 
     let want = pair.node_a.rpc_ok("intent.set", want_params("want-raw-publish")).await;
     let want_id = want["intent_id"].as_str().unwrap().to_string();
@@ -171,8 +171,8 @@ async fn a_directory_refuses_a_signed_want() {
     let refused = stranger_wire_invoke(
         &pair.registry_url,
         &z_directory_did,
-        DIRECTORY_INTERFACE,
-        "directory.publish",
+        EXCHANGE_INTERFACE,
+        "exchange.publish",
         json!({ "envelope": envelope }),
     )
     .await;
@@ -181,7 +181,7 @@ async fn a_directory_refuses_a_signed_want() {
         "a hand-made publish of a want is refused: {refused}"
     );
 
-    let z_publications = pair.node_z.rpc_ok("directory.publications", json!({})).await;
+    let z_publications = pair.node_z.rpc_ok("exchange.publications", json!({})).await;
     assert_eq!(
         z_publications["publications"].as_array().map(Vec::len),
         Some(0),

@@ -12,7 +12,7 @@ use syneroym_roym_core::{
     area::Area,
     browse::{BrowseOutput, BrowseResult, Facets, Truncated},
     deal::LocalText,
-    directory::AreaMatch,
+    exchange::AreaMatch,
     image::{ImageRef, MediaType},
     intent::{
         AcceptEntry, Acceptance, Budget, DEFAULT_INSTANT_CAP, GiveEntry, INTENT_VERSION,

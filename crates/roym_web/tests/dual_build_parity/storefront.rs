@@ -81,7 +81,7 @@ async fn scenario_311_a_storefront_image_is_served_parity() {
         "shop.image",
         json!({ "hash": reference["hash"], "offset": 0 }),
     );
-    let (w, n) = both_rpc(&h, "directory.shop-call", call).await;
+    let (w, n) = both_rpc(&h, "exchange.shop-call", call).await;
     assert_eq!(w, n, "the storefront image read through the shop call");
     let data = w["result"]["data"].as_str().unwrap_or_else(|| panic!("shop answer: {w}"));
     assert_eq!(decode_base64url(data).unwrap(), image);
@@ -118,11 +118,11 @@ async fn scenario_313_an_offering_resolved_through_the_shop_call_parity() {
 
     let (w, n) = both_rpc(
         &h,
-        "directory.shop-call",
+        "exchange.shop-call",
         shop_call("did:key:hForeignShop", "shop.resolve", json!({ "link": link })),
     )
     .await;
-    assert_eq!(w, n, "directory.shop-call shop.resolve parity");
+    assert_eq!(w, n, "exchange.shop-call shop.resolve parity");
     let envelope = w["result"]["envelope"].as_str().unwrap_or_else(|| panic!("{w}"));
     assert_eq!(envelope, gw["result"]["envelope"]);
 
@@ -144,7 +144,7 @@ async fn scenario_314_the_storefront_resolved_through_the_shop_call_parity() {
     let link = format!("roym:{}/storefront/main", owner_did());
     let (w, n) = both_rpc(
         &h,
-        "directory.shop-call",
+        "exchange.shop-call",
         shop_call("did:key:hForeignShop", "shop.resolve", json!({ "link": link })),
     )
     .await;

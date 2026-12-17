@@ -53,7 +53,7 @@ pub const MAX_IN_VALUES: usize = 32;
 pub const MAX_PAGE_SIZE: u32 = 50;
 /// A page holds this many results when the caller names no size.
 pub const DEFAULT_PAGE_SIZE: u32 = 20;
-/// The longest query text, as `directory.search`.
+/// The longest query text, as `exchange.search`.
 pub const MAX_QUERY_TEXT_LEN: usize = 256;
 /// The longest cursor. It holds a sort, a number and an intent id.
 pub const MAX_CURSOR_LEN: usize = 160;
@@ -63,12 +63,12 @@ pub const MAX_CURSOR_LEN: usize = 160;
 /// stops at the limit rather than after one more page.
 pub const SHOP_READ_LIMIT: usize = 50;
 /// The most distinct offerings one directory browse read holds.
-pub const DIRECTORY_READ_LIMIT: usize = 200;
+pub const EXCHANGE_READ_LIMIT: usize = 200;
 /// The most index rows one directory browse read holds.
-pub const DIRECTORY_ROW_LIMIT: usize = 800;
+pub const EXCHANGE_ROW_LIMIT: usize = 800;
 /// Rows per page in a directory browse read.
-pub const DIRECTORY_PAGE_SIZE: u32 = 100;
-/// The raw JSON-RPC cap for `shop.browse` and `directory.browse-source`.
+pub const EXCHANGE_PAGE_SIZE: u32 = 100;
+/// The raw JSON-RPC cap for `shop.browse` and `exchange.browse-source`.
 pub const BROWSE_CALL_CAP_BYTES: usize = 800 * 1024;
 /// The most distinct offerings the other-currency count reads.
 pub const MAX_SKIPPED_CURRENCY: u32 = 50;
@@ -88,7 +88,7 @@ pub struct BrowseQuery {
     pub attributes: Vec<AttributeFilter>,
     /// Read only these offerings, at most [`MAX_IN_VALUES`]. The filter matches
     /// the `intent_id` alone, not the pair `(issuer, intent_id)`, because both
-    /// `shop.browse` and `directory.browse` share this query.
+    /// `shop.browse` and `exchange.search` share this query.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub intent_ids: Vec<String>,
     #[serde(default)]
@@ -407,7 +407,7 @@ impl BrowseQuery {
 }
 
 /// The area bounds a query must keep before it reaches arithmetic or a
-/// filter document. Shared by `directory.search` and the browse methods.
+/// filter document. Shared by `exchange.search` and the browse methods.
 pub fn validate_area(query_area: &Area) -> Result<(), area::AreaError> {
     query_area.validate()
 }

@@ -1,7 +1,7 @@
 //! Method prefix routing table.
 
 use crate::services::{
-    CATALOG, CONVERSATION, DIRECTORY, MEMBERSHIP, OBLIGATION, PROFILE, SCHEDULING, Service,
+    CATALOG, CONVERSATION, EXCHANGE, INBOX, MEMBERSHIP, OBLIGATION, PROFILE, SCHEDULING, Service,
     TRANSACTION,
 };
 
@@ -67,8 +67,38 @@ pub(crate) const ROUTES: &[(&str, Service, MethodAuth)] = &[
     ("membership.import", MEMBERSHIP, MethodAuth::Owner),
     ("membership.signing-status", MEMBERSHIP, MethodAuth::Owner),
     ("membership.install-signing-certificate", MEMBERSHIP, MethodAuth::Owner),
-    ("trust.", DIRECTORY, MethodAuth::Owner),
-    ("directory.", DIRECTORY, MethodAuth::Owner),
+    ("trust.", EXCHANGE, MethodAuth::Owner),
+    ("inbox.ping", INBOX, MethodAuth::Owner),
+    ("exchange.ping", EXCHANGE, MethodAuth::Owner),
+    ("exchange.settings", EXCHANGE, MethodAuth::Owner),
+    ("exchange.set-settings", EXCHANGE, MethodAuth::Owner),
+    ("exchange.info", EXCHANGE, MethodAuth::Owner),
+    ("exchange.hide", EXCHANGE, MethodAuth::Owner),
+    ("exchange.unhide", EXCHANGE, MethodAuth::Owner),
+    ("exchange.decisions", EXCHANGE, MethodAuth::Owner),
+    ("exchange.publish", EXCHANGE, MethodAuth::Owner),
+    ("exchange.unpublish", EXCHANGE, MethodAuth::Owner),
+    ("exchange.publications", EXCHANGE, MethodAuth::Owner),
+    ("exchange.search", EXCHANGE, MethodAuth::Owner),
+    ("exchange.browse-source", EXCHANGE, MethodAuth::Owner),
+    ("exchange.shop-browse", EXCHANGE, MethodAuth::Owner),
+    ("exchange.shop-call", EXCHANGE, MethodAuth::Owner),
+    ("exchange.limits", EXCHANGE, MethodAuth::Owner),
+    ("exchange.set-limits", EXCHANGE, MethodAuth::Owner),
+    ("exchange.reindex", EXCHANGE, MethodAuth::Owner),
+    ("exchange.export", EXCHANGE, MethodAuth::Owner),
+    ("exchange.import", EXCHANGE, MethodAuth::Owner),
+    ("exchange.add-source", EXCHANGE, MethodAuth::Owner),
+    ("exchange.probe-info", EXCHANGE, MethodAuth::Owner),
+    ("exchange.remove-source", EXCHANGE, MethodAuth::Owner),
+    ("exchange.sources", EXCHANGE, MethodAuth::Owner),
+    ("exchange.find", EXCHANGE, MethodAuth::Owner),
+    ("exchange.run-envelope", EXCHANGE, MethodAuth::Owner),
+    ("exchange.check-status", EXCHANGE, MethodAuth::Owner),
+    ("exchange.memberships", EXCHANGE, MethodAuth::Owner),
+    ("exchange.publish-to-source", EXCHANGE, MethodAuth::Owner),
+    ("exchange.signing-status", EXCHANGE, MethodAuth::Owner),
+    ("exchange.install-signing-certificate", EXCHANGE, MethodAuth::Owner),
     ("member.", MEMBERSHIP, MethodAuth::Owner),
     ("credential.", MEMBERSHIP, MethodAuth::Owner),
     ("revocation.", MEMBERSHIP, MethodAuth::Owner),
@@ -104,13 +134,18 @@ const WEB_ROUTES: &[(&str, MethodAuth)] = &[("translation.", MethodAuth::Owner)]
 /// methods nobody has written yet.
 const PUBLIC_METHODS: &[&str] = &["profile.policy"];
 
+/// A row ending in `.` is a prefix; any other row names one exact method.
+fn row_matches(pattern: &str, method: &str) -> bool {
+    if pattern.ends_with('.') { method.starts_with(pattern) } else { method == pattern }
+}
+
 pub fn route(method: &str) -> Option<Service> {
-    ROUTES.iter().find(|(p, _, _)| method.starts_with(p)).map(|(_, s, _)| *s)
+    ROUTES.iter().find(|(p, _, _)| row_matches(p, method)).map(|(_, s, _)| *s)
 }
 
 /// True for a method `web` answers itself (see `WEB_ROUTES`).
 pub fn answered_by_web(method: &str) -> bool {
-    WEB_ROUTES.iter().any(|(p, _)| method.starts_with(p))
+    WEB_ROUTES.iter().any(|(p, _)| row_matches(p, method))
 }
 
 pub fn method_auth(method: &str) -> Option<MethodAuth> {
@@ -119,9 +154,9 @@ pub fn method_auth(method: &str) -> Option<MethodAuth> {
     }
     ROUTES
         .iter()
-        .find(|(p, _, _)| method.starts_with(p))
+        .find(|(p, _, _)| row_matches(p, method))
         .map(|(_, _, a)| *a)
-        .or_else(|| WEB_ROUTES.iter().find(|(p, _)| method.starts_with(p)).map(|(_, a)| *a))
+        .or_else(|| WEB_ROUTES.iter().find(|(p, _)| row_matches(p, method)).map(|(_, a)| *a))
 }
 
 #[cfg(test)]
@@ -147,10 +182,7 @@ mod tests {
         for (i, &(p1, _, _)) in ROUTES.iter().enumerate() {
             for (j, &(p2, _, _)) in ROUTES.iter().enumerate() {
                 if i != j {
-                    assert!(
-                        !p1.starts_with(p2),
-                        "Prefix '{p1}' is a prefix of or shadowed by prefix '{p2}'"
-                    );
+                    assert!(!row_matches(p2, p1), "Route '{p1}' is shadowed by route '{p2}'");
                 }
             }
         }
@@ -230,28 +262,29 @@ mod tests {
                 }
             }
         }
-        for svc in ["conversation", "catalog"] {
+        for svc in ["conversation", "catalog", "exchange"] {
             let deps: Vec<&str> = services[svc]["depends_on"]
                 .as_array()
                 .unwrap_or_else(|| panic!("'{svc}' must declare depends_on"))
                 .iter()
                 .map(|v| v.as_str().unwrap())
                 .collect();
-            assert!(deps.contains(&"profile"), "'{svc}' must declare a dependency on 'profile'");
+            let want = if svc == "exchange" { "membership" } else { "profile" };
+            assert!(deps.contains(&want), "'{svc}' must declare a dependency on '{want}'");
         }
-        let directory_deps: Vec<&str> = services["directory"]["depends_on"]
+        let exchange_deps: Vec<&str> = services["exchange"]["depends_on"]
             .as_array()
-            .unwrap_or_else(|| panic!("'directory' must declare depends_on"))
+            .unwrap_or_else(|| panic!("'exchange' must declare depends_on"))
             .iter()
             .map(|v| v.as_str().unwrap())
             .collect();
         assert!(
-            directory_deps.contains(&"catalog"),
-            "'directory' must declare a dependency on 'catalog'"
+            exchange_deps.contains(&"catalog"),
+            "'exchange' must declare a dependency on 'catalog'"
         );
         assert!(
-            directory_deps.contains(&"membership"),
-            "'directory' must declare a dependency on 'membership'"
+            exchange_deps.contains(&"membership"),
+            "'exchange' must declare a dependency on 'membership'"
         );
         let transaction_deps: Vec<&str> = services["transaction"]["depends_on"]
             .as_array()
@@ -301,9 +334,10 @@ mod tests {
 
     #[test]
     fn every_route_prefix_has_an_auth_classification() {
-        for &(prefix, _, auth) in ROUTES {
-            let sample_method = format!("{prefix}test");
-            assert_eq!(method_auth(&sample_method), Some(auth));
+        for &(pattern, _, auth) in ROUTES {
+            let sample_method =
+                if pattern.ends_with('.') { format!("{pattern}test") } else { pattern.to_string() };
+            assert_eq!(method_auth(&sample_method), Some(auth), "{sample_method}");
         }
     }
 
@@ -405,7 +439,7 @@ mod tests {
             "conversation",
             "transaction",
             "scheduling",
-            "directory",
+            "exchange",
             "obligation",
             "membership",
         ];

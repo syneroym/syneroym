@@ -7,8 +7,8 @@ use syneroym_app_host::{
 };
 use syneroym_roym_core::{
     browse::{BROWSE_CALL_CAP_BYTES, BrowseOutput, BrowseQuery},
-    directory::{FIND_SOURCE_TIMEOUT_MS, SourceError},
     envelope::Response,
+    exchange::{FIND_SOURCE_TIMEOUT_MS, SourceError},
     services,
 };
 
@@ -27,13 +27,14 @@ pub enum SourceOutcome {
 pub fn build_requests(sources: &[Source], query: &BrowseQuery) -> Vec<CallRequest> {
     let mut bound_query = query.clone();
     bound_query.thumbnails = false;
-    let params_str = json!({ "method": "directory.browse", "params": bound_query }).to_string();
+    let params_str =
+        json!({ "method": "exchange.search", "params": { "query": bound_query } }).to_string();
     let body = json!([params_str]).to_string();
     sources
         .iter()
         .map(|s| CallRequest {
             target: CallTarget::Service(s.address.clone()),
-            interface: services::DIRECTORY.interface.to_string(),
+            interface: services::EXCHANGE.interface.to_string(),
             method: "invoke".to_string(),
             params: body.clone(),
             options: Some(CallOptions {

@@ -44,7 +44,9 @@ async fn scenario_194_an_unlifted_suspension_survives_past_the_decision_cap_pari
     }
     drive_exchange(&h).await;
 
-    let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
+    let (w, n) =
+        wire_invoke(&h, services::EXCHANGE, &env("exchange.search", json!({ "query": json!({}) })))
+            .await;
     assert_eq!(stripped(&w), stripped(&n));
     assert_eq!(
         w["result"]["results"].as_array().unwrap().len(),
@@ -159,7 +161,9 @@ async fn scenario_198_a_membership_wide_suspension_survives_many_concurrent_offe
     }
     drive_exchange(&h).await;
 
-    let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
+    let (w, n) =
+        wire_invoke(&h, services::EXCHANGE, &env("exchange.search", json!({ "query": json!({}) })))
+            .await;
     assert_eq!(stripped(&w), stripped(&n));
     assert_eq!(
         w["result"]["results"].as_array().unwrap().len(),
@@ -274,7 +278,9 @@ async fn scenario_200_a_timed_membership_suspension_outranks_newer_offering_susp
     assert!(membership_present, "the timed membership suspension must outrank newer ones: {stw}");
 
     drive_exchange(&h).await;
-    let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
+    let (w, n) =
+        wire_invoke(&h, services::EXCHANGE, &env("exchange.search", json!({ "query": json!({}) })))
+            .await;
     assert_eq!(stripped(&w), stripped(&n));
     assert_eq!(w["result"]["results"].as_array().unwrap().len(), 0, "{w}");
 }

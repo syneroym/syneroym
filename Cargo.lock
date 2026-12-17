@@ -8184,7 +8184,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "syneroym-roym-directory"
+name = "syneroym-roym-exchange"
 version = "0.1.0"
 dependencies = [
  "async-trait",
@@ -8214,6 +8214,23 @@ dependencies = [
  "syneroym-signed-record",
  "thiserror 2.0.21",
  "tokio",
+ "z32",
+]
+
+[[package]]
+name = "syneroym-roym-inbox"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "serde",
+ "serde_json",
+ "syneroym-app-host",
+ "syneroym-identity",
+ "syneroym-roym-core",
+ "syneroym-rpc",
+ "syneroym-wit-interfaces",
+ "tokio",
+ "wit-bindgen",
  "z32",
 ]
 
@@ -8323,7 +8340,8 @@ dependencies = [
  "syneroym-roym-catalog",
  "syneroym-roym-conversation",
  "syneroym-roym-core",
- "syneroym-roym-directory",
+ "syneroym-roym-exchange",
+ "syneroym-roym-inbox",
  "syneroym-roym-membership",
  "syneroym-roym-obligation",
  "syneroym-roym-profile",
@@ -8525,7 +8543,8 @@ dependencies = [
  "syneroym-roym-catalog",
  "syneroym-roym-conversation",
  "syneroym-roym-core",
- "syneroym-roym-directory",
+ "syneroym-roym-exchange",
+ "syneroym-roym-inbox",
  "syneroym-roym-membership",
  "syneroym-roym-obligation",
  "syneroym-roym-profile",

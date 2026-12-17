@@ -7,7 +7,8 @@ use syneroym_app_host_native::{NativeAppHost, NativeHostFactory};
 use syneroym_core::test_constants;
 use syneroym_roym_catalog::native::NativeCatalog;
 use syneroym_roym_conversation::native::NativeConversation;
-use syneroym_roym_directory::native::NativeDirectory;
+use syneroym_roym_exchange::native::NativeExchange;
+use syneroym_roym_inbox::native::NativeInbox;
 use syneroym_roym_membership::native::NativeMembership;
 use syneroym_roym_obligation::native::NativeObligation;
 use syneroym_roym_profile::native::NativeProfile;
@@ -43,8 +44,9 @@ basic_native!(
     NativeTransaction,
     NativeScheduling,
     NativeObligation,
-    NativeDirectory,
+    NativeExchange,
     NativeMembership,
+    NativeInbox,
 );
 
 impl NativeCtor for NativeWeb<NativeAppHost> {
@@ -114,10 +116,10 @@ pub(crate) const SERVICE_ROWS: &[ServiceRow] = &[
         build: via::<NativeScheduling<NativeAppHost>>,
     },
     ServiceRow {
-        name: "directory",
-        base: "directory",
-        wasm_path: test_constants::roym_directory_wasm_path,
-        build: via::<NativeDirectory<NativeAppHost>>,
+        name: "exchange",
+        base: "exchange",
+        wasm_path: test_constants::roym_exchange_wasm_path,
+        build: via::<NativeExchange<NativeAppHost>>,
     },
     ServiceRow {
         name: "obligation",
@@ -132,10 +134,16 @@ pub(crate) const SERVICE_ROWS: &[ServiceRow] = &[
         build: via::<NativeMembership<NativeAppHost>>,
     },
     ServiceRow {
+        name: "inbox",
+        base: "inbox",
+        wasm_path: test_constants::roym_inbox_wasm_path,
+        build: via::<NativeInbox<NativeAppHost>>,
+    },
+    ServiceRow {
         name: "directory2",
-        base: "directory",
-        wasm_path: test_constants::roym_directory_wasm_path,
-        build: via::<NativeDirectory<NativeAppHost>>,
+        base: "exchange",
+        wasm_path: test_constants::roym_exchange_wasm_path,
+        build: via::<NativeExchange<NativeAppHost>>,
     },
 ];
 

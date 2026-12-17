@@ -363,7 +363,7 @@ async fn directory_import_refuses_a_bundle_with_a_want() {
     let (got, _) = post_rpc(&h, "intent.get", Some(json!({ "intent_id": want_id }))).await;
     let want_env = got["result"]["envelope"].as_str().unwrap().to_string();
 
-    let (exported, _) = post_rpc(&h, "directory.export", Some(json!({}))).await;
+    let (exported, _) = post_rpc(&h, "exchange.export", Some(json!({}))).await;
     let mut bundle: Bundle = serde_json::from_value(exported["result"].clone()).expect("a bundle");
     let schema = bundle.manifest.sections["publications"].schema_version;
     let digest = {
@@ -378,10 +378,10 @@ async fn directory_import_refuses_a_bundle_with_a_want() {
     bundle.manifest.sections.insert("publications".to_string(), digest);
     resign_bundle(&mut bundle, &h.owner, now);
 
-    let (refused, _) = post_rpc(&h, "directory.import", Some(json!({ "bundle": bundle }))).await;
+    let (refused, _) = post_rpc(&h, "exchange.import", Some(json!({ "bundle": bundle }))).await;
     assert_eq!(code(&refused), "want-not-published", "{refused}");
 
-    let (found, _) = post_rpc(&h, "directory.browse", Some(json!({}))).await;
+    let (found, _) = post_rpc(&h, "exchange.search", Some(json!({ "query": json!({}) }))).await;
     let hits = found["result"]["results"].as_array().expect("results");
     assert_eq!(hits.len(), 1, "the refused import stores and indexes nothing: {found}");
 }

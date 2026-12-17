@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use syneroym_app_host::AppProxy;
 use syneroym_roym_core::{
     browse::{BrowseOutput, BrowseQuery},
-    directory::{MAX_SEARCH_RESULTS, MAX_SOURCES, SourceError},
+    exchange::{MAX_SEARCH_RESULTS, MAX_SOURCES, SourceError},
 };
 use thiserror::Error;
 pub use trust::{JudgedPair, JudgedPairRef, LabelOutcome, Labeler, TrustedIssuer};

@@ -69,7 +69,7 @@ async fn scenario_322_shop_browse_through_the_buyers_node_parity() {
     save_kurta(&h).await;
     let (wasm, native) = both_rpc(
         &h,
-        "directory.shop-call",
+        "exchange.shop-call",
         json!({
             "shop_address": "did:key:hForeignShop",
             "method": "shop.browse",
@@ -77,7 +77,7 @@ async fn scenario_322_shop_browse_through_the_buyers_node_parity() {
         }),
     )
     .await;
-    assert_eq!(wasm, native, "directory.shop-call parity");
+    assert_eq!(wasm, native, "exchange.shop-call parity");
     let results = wasm["result"]["results"].as_array().unwrap();
     assert_eq!(results.len(), 1, "{wasm}");
 }
@@ -137,8 +137,9 @@ async fn scenario_324_directory_search_finds_children_of_a_group_parity() {
     publish_offering_to_primary(&h, "group-search", "Hedge trimming").await;
 
     let (wasm, native) =
-        both_rpc(&h, "directory.browse", json!({ "category": "agriculture" })).await;
-    assert_eq!(wasm, native, "directory.browse group parity");
+        both_rpc(&h, "exchange.search", json!({ "query": json!({ "category": "agriculture" }) }))
+            .await;
+    assert_eq!(wasm, native, "exchange.browse group parity");
     assert_eq!(wasm["result"]["results"].as_array().unwrap().len(), 1, "{wasm}");
 }
 
@@ -154,7 +155,7 @@ async fn scenario_326_a_wrong_thumbnail_is_refused_parity() {
 
     let (wasm, native) = both_rpc(
         &h,
-        "directory.publish",
+        "exchange.publish",
         json!({ "envelope": envelope, "thumbnail": encode_base64url(&jpeg(4, 4)) }),
     )
     .await;
@@ -199,28 +200,28 @@ async fn scenario_325_directory_browse_with_facets_and_issuers_parity() {
     let cotton =
         variant_offering_params("dir-browse-cotton", "confirm-first", "did:key:zPeerConversation");
     let (_, cgw, _) = set_and_get(&h, cotton).await;
-    both_rpc(&h, "directory.publish", json!({ "envelope": cgw["result"]["envelope"] })).await;
+    both_rpc(&h, "exchange.publish", json!({ "envelope": cgw["result"]["envelope"] })).await;
 
     let mut silk =
         variant_offering_params("dir-browse-silk", "confirm-first", "did:key:zPeerConversation");
     silk["attributes"] = json!([{ "code": "fabric", "value": "silk" }]);
     let (_, sgw, _) = set_and_get(&h, silk).await;
-    both_rpc(&h, "directory.publish", json!({ "envelope": sgw["result"]["envelope"] })).await;
+    both_rpc(&h, "exchange.publish", json!({ "envelope": sgw["result"]["envelope"] })).await;
 
     let (wasm, native) = h
         .wire_invoke_as(
-            services::DIRECTORY,
+            services::EXCHANGE,
             &env(
-                "directory.browse",
-                json!({
+                "exchange.search",
+                json!({ "query": json!({
                     "category": "clothing",
                     "attributes": [{ "op": "eq", "code": "fabric", "value": "cotton" }]
-                }),
+                }) }),
             ),
             anon_wire_caller(),
         )
         .await;
-    assert_eq!(wasm, native, "directory.browse parity");
+    assert_eq!(wasm, native, "exchange.browse parity");
     assert_eq!(wasm["result"]["results"].as_array().unwrap().len(), 1, "{wasm}");
     assert_eq!(wasm["result"]["memberships"].as_array().unwrap().len(), 1, "{wasm}");
 }
@@ -231,25 +232,25 @@ async fn scenario_327_directory_browse_source_to_second_directory_parity() {
     ensure_synorg(&h).await;
     ensure_dir2_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeignWire2" })).await;
+    both_rpc(&h, "exchange.add-source", json!({ "did": "did:key:hForeignWire2" })).await;
     add_trust(&h, "did:key:hForeignWire2").await;
 
     let params = full_offering_params("dir2-browse-src", "Second Dir Roses");
     let (_, gw, _) = set_and_get(&h, params).await;
     let env_str = gw["result"]["envelope"].as_str().unwrap().to_string();
-    let (pw, pn) = h.dir2_local("directory.publish", json!({ "envelope": env_str })).await;
+    let (pw, pn) = h.dir2_local("exchange.publish", json!({ "envelope": env_str })).await;
     assert!(pw["result"]["record_id"].is_string() && pn["result"]["record_id"].is_string());
 
     let (wasm, native) = both_rpc(
         &h,
-        "directory.browse-source",
+        "exchange.browse-source",
         json!({
             "source": "did:key:hForeignWire2",
             "query": { "category": "gardening" }
         }),
     )
     .await;
-    assert_eq!(wasm, native, "directory.browse-source parity");
+    assert_eq!(wasm, native, "exchange.browse-source parity");
     let checks = wasm["result"]["checks"].as_array().unwrap();
     assert_eq!(checks.len(), 1, "{wasm}");
     assert_eq!(checks[0]["verified"], true, "{wasm}");
@@ -265,7 +266,7 @@ async fn scenario_329_intent_ids_at_a_shop_and_a_directory_parity() {
     let params = full_offering_params("intent-ids-hedge", "Intent ids hedge");
     let (id, gateway, _) = set_and_get(&h, params).await;
     let envelope = gateway["result"]["envelope"].as_str().unwrap().to_string();
-    both_rpc(&h, "directory.publish", json!({ "envelope": envelope })).await;
+    both_rpc(&h, "exchange.publish", json!({ "envelope": envelope })).await;
 
     let query = json!({ "intent_ids": [id, "int_other"] });
     let (shop_wasm, shop_native) = browse(&h, query.clone()).await;
@@ -273,9 +274,13 @@ async fn scenario_329_intent_ids_at_a_shop_and_a_directory_parity() {
     assert_eq!(shop_wasm["result"]["results"].as_array().unwrap().len(), 1, "{shop_wasm}");
 
     let (dir_wasm, dir_native) = h
-        .wire_invoke_as(services::DIRECTORY, &env("directory.browse", query), anon_wire_caller())
+        .wire_invoke_as(
+            services::EXCHANGE,
+            &env("exchange.search", json!({ "query": query })),
+            anon_wire_caller(),
+        )
         .await;
-    assert_eq!(dir_wasm, dir_native, "directory.browse intent_ids parity");
+    assert_eq!(dir_wasm, dir_native, "exchange.browse intent_ids parity");
     assert_eq!(dir_wasm["result"]["results"].as_array().unwrap().len(), 1, "{dir_wasm}");
 }
 
@@ -289,14 +294,14 @@ async fn scenario_330_directory_shop_browse_one_page_parity() {
 
     let (wasm, native) = both_rpc(
         &h,
-        "directory.shop-browse",
+        "exchange.shop-browse",
         json!({
             "shop_address": "did:key:hForeignShop",
             "query": { "intent_ids": [id] },
         }),
     )
     .await;
-    assert_eq!(wasm, native, "directory.shop-browse parity");
+    assert_eq!(wasm, native, "exchange.shop-browse parity");
     let checks = wasm["result"]["checks"].as_array().unwrap();
     assert_eq!(checks.len(), 1, "{wasm}");
     assert_eq!(checks[0]["verified"], true, "{wasm}");
@@ -308,14 +313,14 @@ async fn scenario_331_a_shop_that_answers_more_results_than_asked_parity() {
     let h = harness().await;
     let (wasm, native) = both_rpc(
         &h,
-        "directory.shop-browse",
+        "exchange.shop-browse",
         json!({
             "shop_address": "did:key:hGreedyShop",
             "query": { "page": { "size": 1 } },
         }),
     )
     .await;
-    assert_eq!(wasm, native, "directory.shop-browse parity");
+    assert_eq!(wasm, native, "exchange.shop-browse parity");
     assert_eq!(wasm["error"]["data"]["code"], "shop-answer-too-large", "{wasm}");
     assert_eq!(wasm["error"]["data"]["reason"], "results", "{wasm}");
 }
@@ -325,14 +330,14 @@ async fn scenario_332_an_unreachable_shop_parity() {
     let h = harness().await;
     let (wasm, native) = both_rpc(
         &h,
-        "directory.shop-browse",
+        "exchange.shop-browse",
         json!({
             "shop_address": "did:key:hunboundShop",
             "query": {},
         }),
     )
     .await;
-    assert_eq!(wasm, native, "directory.shop-browse parity");
+    assert_eq!(wasm, native, "exchange.shop-browse parity");
     assert_eq!(wasm["error"]["data"]["code"], "shop-unreachable", "{wasm}");
     assert_eq!(wasm["error"]["data"]["reason"], "not-found", "{wasm}");
 }
@@ -343,7 +348,7 @@ async fn scenario_328_directory_browse_source_unreachable_parity() {
     ensure_synorg(&h).await;
     let (wasm, native) = both_rpc(
         &h,
-        "directory.browse-source",
+        "exchange.browse-source",
         json!({
             "source": "did:key:hunboundDirectory",
             "query": {}

@@ -168,7 +168,7 @@ async fn scenario_74_synorg_settings_round_trip_parity() {
     let (sw, sn) = exchange_set_settings(&h, settings.clone()).await;
     assert_eq!(sw, sn);
     assert!(sw["result"]["name"].is_string(), "{sw}");
-    let (gw, gn) = both_rpc(&h, "directory.settings", json!({})).await;
+    let (gw, gn) = both_rpc(&h, "exchange.settings", json!({})).await;
     assert_eq!(gw, gn);
     assert_eq!(gw["result"]["retention_secs"], 2_592_000);
     assert_eq!(gw["result"]["categories"], json!(["plumbing", "gardening"]));
@@ -187,7 +187,7 @@ async fn scenario_75_synorg_settings_validation_refuses_bad_input_parity() {
         "retention_secs": 2_592_000,
         "publication_limits": { "window_secs": 86400, "max_per_window": 20 }
     });
-    let (w, n) = both_rpc(&h, "directory.set-settings", bad).await;
+    let (w, n) = both_rpc(&h, "exchange.set-settings", bad).await;
     assert_eq!(w, n);
     assert!(is_err(&w, -32602), "{w}");
 }

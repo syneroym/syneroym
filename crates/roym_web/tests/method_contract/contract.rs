@@ -11,7 +11,8 @@ use syneroym_roym_core::{
     method::check::{assert_service_table, assert_service_table_with_unrouted},
     router, services,
 };
-use syneroym_roym_directory::api as directory_api;
+use syneroym_roym_exchange::api as exchange_api;
+use syneroym_roym_inbox::api as inbox_api;
 use syneroym_roym_membership::api as membership_api;
 use syneroym_roym_obligation::api as obligation_api;
 use syneroym_roym_profile::api as profile_api;
@@ -133,41 +134,6 @@ fn every_transaction_method_has_typed_input_and_output() {
 }
 
 #[test]
-fn every_directory_method_has_typed_input_and_output() {
-    let table = directory_api::method_table();
-    assert_eq!(table.len(), 35);
-    let wire: Vec<&str> = directory_api::WIRE_REACHABLE.iter().map(|(n, _)| *n).collect();
-    let mut sorted_wire = wire.clone();
-    sorted_wire.sort();
-    let mut expected_wire = trust_fixtures::WIRE_REACHABLE_DIRECTORY_VERBS.to_vec();
-    expected_wire.sort();
-    assert_eq!(sorted_wire, expected_wire);
-    assert_service_table(
-        services::DIRECTORY,
-        &table,
-        &wire,
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../roym_directory/src"),
-    );
-}
-
-#[test]
-fn every_membership_method_has_typed_input_and_output() {
-    let table = membership_api::method_table();
-    assert_eq!(table.len(), 20);
-    let wire: Vec<&str> = membership_api::WIRE_REACHABLE.iter().map(|(n, _)| *n).collect();
-    let mut sorted_wire = wire.clone();
-    sorted_wire.sort();
-    assert_eq!(sorted_wire, ["membership.changes", "membership.info", "membership.status"]);
-    assert_service_table_with_unrouted(
-        services::MEMBERSHIP,
-        &table,
-        &wire,
-        &["membership.changes"],
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../roym_membership/src"),
-    );
-}
-
-#[test]
 fn agreement_accept_viewed_fields_contract() {
     let table = transaction_api::method_table();
     let probe = |method: &str, params: Value| {
@@ -219,9 +185,10 @@ async fn every_listed_method_is_dispatched() {
         (services::CATALOG, catalog_api::method_table()),
         (services::TRANSACTION, transaction_api::method_table()),
         (services::SCHEDULING, scheduling_api::method_table()),
-        (services::DIRECTORY, directory_api::method_table()),
+        (services::EXCHANGE, exchange_api::method_table()),
         (services::OBLIGATION, obligation_api::method_table()),
         (services::MEMBERSHIP, membership_api::method_table()),
+        (services::INBOX, inbox_api::method_table()),
     ];
     for (service, table) in tables {
         for row in table {
@@ -280,10 +247,11 @@ async fn every_method_answers_off_the_node_as_its_wire_rule_says() {
     // A service with an admit table answers each table method for a verified
     // and for an anonymous caller, and refuses every other method.
     let admitted = [
-        (services::DIRECTORY, directory_api::method_table(), directory_api::WIRE_REACHABLE),
+        (services::EXCHANGE, exchange_api::method_table(), exchange_api::WIRE_REACHABLE),
         (services::CATALOG, catalog_api::method_table(), catalog_api::WIRE_REACHABLE),
         (services::OBLIGATION, obligation_api::method_table(), obligation_api::WIRE_REACHABLE),
         (services::MEMBERSHIP, membership_api::method_table(), membership_api::WIRE_REACHABLE),
+        (services::INBOX, inbox_api::method_table(), inbox_api::WIRE_REACHABLE),
     ];
     for (service, table, wire) in admitted {
         for row in &table {

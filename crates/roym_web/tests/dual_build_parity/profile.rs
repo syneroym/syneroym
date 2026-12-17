@@ -225,7 +225,7 @@ async fn scenario_10_directory_service_call_target() {
     let req_body = json!({
         "jsonrpc": "2.0",
         "id": 1,
-        "method": "directory.ping",
+        "method": "exchange.ping",
         "params": {}
     })
     .to_string()
@@ -236,7 +236,7 @@ async fn scenario_10_directory_service_call_target() {
 
     assert_eq!(wasm_resp.body, native_resp.body);
     let val: Value = serde_json::from_slice(&wasm_resp.body).unwrap();
-    assert_eq!(val["result"]["service"], "directory");
+    assert_eq!(val["result"]["service"], "exchange");
 }
 
 #[tokio::test]
@@ -1079,7 +1079,7 @@ async fn the_parity_comparison_detects_a_divergence() {
         services::CONVERSATION.name,
         services::CATALOG.name,
         services::TRANSACTION.name,
-        services::DIRECTORY.name,
+        services::EXCHANGE.name,
     ];
     for svc_name in all_services {
         let wasm_status = h.wasm.status(svc_name).await.unwrap();

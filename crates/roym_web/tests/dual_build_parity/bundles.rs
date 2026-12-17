@@ -293,7 +293,7 @@ async fn scenario_170_directory_export_is_signed_and_imports_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
 
-    let (exp_w, exp_n) = both_rpc(&h, "directory.export", json!({})).await;
+    let (exp_w, exp_n) = both_rpc(&h, "exchange.export", json!({})).await;
     let bundle_w = exp_w["result"].clone();
     let bundle_n = exp_n["result"].clone();
 
@@ -304,15 +304,15 @@ async fn scenario_170_directory_export_is_signed_and_imports_parity() {
         serde_json::from_str(bundle_w["manifest_signature"].as_str().unwrap()).unwrap();
     assert_eq!(sig_env_w.issuer, owner_did());
 
-    let imp_w = one_rpc(&h, true, "directory.import", json!({ "bundle": bundle_w.clone() })).await;
-    let imp_n = one_rpc(&h, false, "directory.import", json!({ "bundle": bundle_n })).await;
+    let imp_w = one_rpc(&h, true, "exchange.import", json!({ "bundle": bundle_w.clone() })).await;
+    let imp_n = one_rpc(&h, false, "exchange.import", json!({ "bundle": bundle_n })).await;
     assert!(!is_err(&imp_w, -32602), "wasm: {imp_w}");
     assert!(!is_err(&imp_n, -32602), "native: {imp_n}");
 
     // An unsigned copy is refused.
     let mut unsigned_bundle = bundle_w;
     unsigned_bundle.as_object_mut().unwrap().remove("manifest_signature");
-    let bad_w = one_rpc(&h, true, "directory.import", json!({ "bundle": unsigned_bundle })).await;
+    let bad_w = one_rpc(&h, true, "exchange.import", json!({ "bundle": unsigned_bundle })).await;
     assert!(is_err(&bad_w, -32602), "wasm: {bad_w}");
 }
 
@@ -333,7 +333,7 @@ async fn membership_and_exchange_bundles_carry_their_own_sections_and_restore_pa
     publish_offering_to_primary(&h, "hedge-restore-bundle", "Hedge trimming").await;
 
     let (mw, mn) = both_rpc(&h, "membership.export", json!({})).await;
-    let (dw, dn) = both_rpc(&h, "directory.export", json!({})).await;
+    let (dw, dn) = both_rpc(&h, "exchange.export", json!({})).await;
     assert_eq!(stripped(&mw), stripped(&mn));
     assert_eq!(stripped(&dw), stripped(&dn));
     assert_eq!(
@@ -357,13 +357,13 @@ async fn membership_and_exchange_bundles_carry_their_own_sections_and_restore_pa
     let (imw, imn) = both_rpc(&h2, "membership.import", json!({ "bundle": mw["result"] })).await;
     assert_eq!(stripped(&imw), stripped(&imn));
     assert!(imw["result"].is_object(), "membership import wasm: {imw}");
-    let (idw, idn) = both_rpc(&h2, "directory.import", json!({ "bundle": dw["result"] })).await;
+    let (idw, idn) = both_rpc(&h2, "exchange.import", json!({ "bundle": dw["result"] })).await;
     assert_eq!(stripped(&idw), stripped(&idn));
     assert!(idw["result"]["reindexed"].as_u64().unwrap() >= 1, "{idw}");
     let (browse, _) = wire_invoke(
         &h2,
-        syneroym_roym_core::services::DIRECTORY,
-        &env("directory.browse", json!({})),
+        syneroym_roym_core::services::EXCHANGE,
+        &env("exchange.search", json!({ "query": json!({}) })),
     )
     .await;
     assert_eq!(browse["result"]["results"].as_array().unwrap().len(), 1, "{browse}");
@@ -375,12 +375,12 @@ async fn wrong_service_bundles_are_refused_before_writing_parity() {
     ensure_synorg(&h).await;
 
     let (mw, _) = both_rpc(&h, "membership.export", json!({})).await;
-    let (dw, _) = both_rpc(&h, "directory.export", json!({})).await;
+    let (dw, _) = both_rpc(&h, "exchange.export", json!({})).await;
     let before_membership =
         both_rpc(&h, "membership.settings", json!({})).await.0["result"].clone();
-    let before_exchange = both_rpc(&h, "directory.settings", json!({})).await.0["result"].clone();
+    let before_exchange = both_rpc(&h, "exchange.settings", json!({})).await.0["result"].clone();
 
-    let (wb, wb_n) = both_rpc(&h, "directory.import", json!({ "bundle": mw["result"] })).await;
+    let (wb, wb_n) = both_rpc(&h, "exchange.import", json!({ "bundle": mw["result"] })).await;
     assert_eq!(stripped(&wb), stripped(&wb_n));
     assert_eq!(wb["error"]["code"], -32602, "{wb}");
     assert!(wb["error"]["message"].as_str().unwrap().contains("unknown section"), "{wb}");
@@ -403,7 +403,7 @@ async fn wrong_service_bundles_are_refused_before_writing_parity() {
     resign_bundle(&mut old_bundle, &h.owner, wall_now());
     let old_value = serde_json::to_value(&old_bundle).unwrap();
 
-    for method in ["directory.import", "membership.import"] {
+    for method in ["exchange.import", "membership.import"] {
         let (w, n) = both_rpc(&h, method, json!({ "bundle": old_value })).await;
         assert_eq!(stripped(&w), stripped(&n), "{method}");
         assert_eq!(w["error"]["code"], -32602, "{method}: {w}");
@@ -414,7 +414,7 @@ async fn wrong_service_bundles_are_refused_before_writing_parity() {
     }
 
     let after_membership = both_rpc(&h, "membership.settings", json!({})).await.0["result"].clone();
-    let after_exchange = both_rpc(&h, "directory.settings", json!({})).await.0["result"].clone();
+    let after_exchange = both_rpc(&h, "exchange.settings", json!({})).await.0["result"].clone();
     assert_eq!(after_membership, before_membership);
     assert_eq!(after_exchange, before_exchange);
 }

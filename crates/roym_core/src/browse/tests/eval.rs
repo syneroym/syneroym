@@ -5,7 +5,7 @@ use crate::{
         AttributeFilter, BrowseQuery, PriceFilter, Skip, Verdict, area_match, evaluate,
         item::text_contains,
     },
-    directory::AreaMatch,
+    exchange::AreaMatch,
     intent::{IntentKind, IntentPayload, IntentTranslation, attributes::AttributeScalar},
     lang::LangTag,
 };

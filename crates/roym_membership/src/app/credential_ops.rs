@@ -5,9 +5,9 @@ use std::collections::BTreeSet;
 use serde::Deserialize;
 use syneroym_roym_core::{
     area::Area,
-    clock, directory,
+    clock,
     envelope::Response,
-    membership,
+    exchange, membership,
     method::{Reply, membership::AuthoritySettings},
     paging,
     record::{self, Envelope},
@@ -39,9 +39,9 @@ fn validate_categories_within_synorg(
     settings: &AuthoritySettings,
 ) -> Result<(), Response> {
     let own: BTreeSet<String> =
-        settings.categories.iter().map(|c| directory::normalize_category(c)).collect();
+        settings.categories.iter().map(|c| exchange::normalize_category(c)).collect();
     for c in categories {
-        let normalized = directory::normalize_category(c);
+        let normalized = exchange::normalize_category(c);
         if !own.contains(&normalized) {
             return Err(Response::invalid_params(format!(
                 "category '{c}' is not one of this SynOrg's own categories"
@@ -60,8 +60,8 @@ async fn upsert_member<H: AppHost>(
     now: u64,
 ) -> Result<(), String> {
     ensure_coll(host, MEMBERS, &[]).await?;
-    let existing: Option<directory::Member> = get_json(host, MEMBERS, member_did).await?;
-    let member = directory::Member {
+    let existing: Option<exchange::Member> = get_json(host, MEMBERS, member_did).await?;
+    let member = exchange::Member {
         did: member_did.to_string(),
         note: if note.is_empty() {
             existing.as_ref().map(|m| m.note.clone()).unwrap_or_default()
@@ -93,7 +93,7 @@ pub(crate) async fn issue<H: AppHost>(
     };
 
     let normalized_categories: Vec<String> =
-        categories.iter().map(|c| directory::normalize_category(c)).collect();
+        categories.iter().map(|c| exchange::normalize_category(c)).collect();
     let scope = membership::MembershipScope { categories: normalized_categories, area };
     let payload = membership::MembershipCredentialPayload {
         synorg_name: settings.name.clone(),
@@ -158,16 +158,31 @@ pub(crate) async fn issue<H: AppHost>(
     Ok(app::SignedRecordOutput { record_id, envelope })
 }
 
+fn current_credential_id_from_rows(rows: &[IssuedRecordRow]) -> Option<String> {
+    let superseded: BTreeSet<String> = rows
+        .iter()
+        .filter_map(|row| {
+            serde_json::from_str::<Envelope>(&row.envelope).ok().and_then(|env| env.supersedes)
+        })
+        .collect();
+    let mut current: Vec<&IssuedRecordRow> =
+        rows.iter().filter(|r| !superseded.contains(&r.record_id)).collect();
+    if current.is_empty() {
+        current.extend(rows.iter());
+    }
+    current.sort_by(|a, b| {
+        b.issued_at_secs.cmp(&a.issued_at_secs).then(a.record_id.cmp(&b.record_id))
+    });
+    current.first().map(|r| r.record_id.clone())
+}
+
 async fn current_credential_id<H: AppHost>(
     host: &H,
     member_did: &str,
 ) -> Result<Option<String>, String> {
     let filter = json!({ "member_did": member_did }).to_string();
-    let mut rows: Vec<IssuedRecordRow> = paging::query_all(host, CREDENTIALS, Some(filter)).await?;
-    rows.sort_by(|a, b| {
-        b.issued_at_secs.cmp(&a.issued_at_secs).then(a.record_id.cmp(&b.record_id))
-    });
-    Ok(rows.into_iter().next().map(|r| r.record_id))
+    let rows: Vec<IssuedRecordRow> = paging::query_all(host, CREDENTIALS, Some(filter)).await?;
+    Ok(current_credential_id_from_rows(&rows))
 }
 
 pub(crate) async fn revoke<H: AppHost>(
@@ -308,4 +323,44 @@ pub(crate) async fn list_revocations<H: AppHost>(
     input: app::MemberFilterInput,
 ) -> Reply<app::IssuedRecordsOutput> {
     list_issued(host, REVOCATIONS, input).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(record_id: &str, issued_at_secs: u64, supersedes: Option<&str>) -> IssuedRecordRow {
+        let envelope = Envelope {
+            envelope_version: 1,
+            version: 1,
+            record_type: record::RECORD_MEMBERSHIP_CREDENTIAL.to_string(),
+            issuer: "did:key:zIssuer".to_string(),
+            subject: "did:key:zMember".to_string(),
+            issued_at_secs,
+            expires_at_secs: None,
+            supersedes: supersedes.map(str::to_string),
+            payload: json!({}),
+            delegation: None,
+            signature: String::new(),
+        };
+        IssuedRecordRow {
+            record_id: record_id.to_string(),
+            member_did: "did:key:zMember".to_string(),
+            about: String::new(),
+            issued_at_secs,
+            until_secs: None,
+            is_membership_scope: false,
+            envelope: serde_json::to_string(&envelope).unwrap(),
+        }
+    }
+
+    #[test]
+    fn same_second_supersedes_chain_picks_the_latest_credential() {
+        let rows = vec![
+            row("rec_a", 10, None),
+            row("rec_z", 10, Some("rec_a")),
+            row("rec_m", 10, Some("rec_z")),
+        ];
+        assert_eq!(current_credential_id_from_rows(&rows).as_deref(), Some("rec_m"));
+    }
 }

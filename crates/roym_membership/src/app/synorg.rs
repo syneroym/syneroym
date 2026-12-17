@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use syneroym_app_host::{AppDataLayer, AppHost, AppSigning};
 use syneroym_roym_core::{
     admit, clock,
-    directory::Member,
     envelope::Response,
+    exchange::Member,
     membership::MembershipVerdict,
     method::{
         NoParams, Reply, WireNoParams,

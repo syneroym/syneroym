@@ -1,10 +1,10 @@
 //! The one pure function that says whether an offering matches a browse
-//! query, and the area rule it shares with `directory.search`.
+//! query, and the area rule it shares with `exchange.search`.
 
 use crate::{
     area::{self, Area},
     browse::{AttributeFilter, BrowseItem, BrowseQuery, ItemVariant, PriceFilter},
-    directory::AreaMatch,
+    exchange::AreaMatch,
     intent::{AttributeValue, IntentKind, IntentStatus, attributes::AttributeScalar},
     taxonomy::Taxonomy,
 };

@@ -618,17 +618,17 @@ async fn publish(h: &Harness, envelope: &str, storefront: Option<&str>) -> (Valu
     if let Some(storefront) = storefront {
         params["storefront"] = json!(storefront);
     }
-    both_rpc(h, "directory.publish", params).await
+    both_rpc(h, "exchange.publish", params).await
 }
 
 async fn publication_name(h: &Harness) -> Option<String> {
-    let (w, n) = both_rpc(h, "directory.publications", json!({})).await;
+    let (w, n) = both_rpc(h, "exchange.publications", json!({})).await;
     assert_eq!(w, n);
     w["result"]["publications"][0]["shop_name"].as_str().map(str::to_string)
 }
 
 async fn search_hits(h: &Harness, text: &str) -> usize {
-    let (w, n) = both_rpc(h, "directory.browse", json!({ "text": text })).await;
+    let (w, n) = both_rpc(h, "exchange.search", json!({ "query": json!({ "text": text }) })).await;
     assert_eq!(w, n);
     w["result"]["results"].as_array().map_or(0, Vec::len)
 }
@@ -688,7 +688,7 @@ async fn a_republish_of_the_same_version_with_a_new_shop_name_is_not_rate_limite
     let h = harness_with_system_clock().await;
     enrol_signing(&h, "catalog").await;
     ensure_synorg(&h).await;
-    both_rpc(&h, "directory.set-limits", json!({ "window_secs": 86_400, "max_per_window": 1 }))
+    both_rpc(&h, "exchange.set-limits", json!({ "window_secs": 86_400, "max_per_window": 1 }))
         .await;
 
     save_storefront(&h, storefront_params("First name")).await;
@@ -711,7 +711,7 @@ async fn a_same_version_republish_without_a_newer_storefront_spends_the_budget()
     let h = harness().await;
     enrol_signing(&h, "catalog").await;
     ensure_synorg(&h).await;
-    both_rpc(&h, "directory.set-limits", json!({ "window_secs": 86_400, "max_per_window": 1 }))
+    both_rpc(&h, "exchange.set-limits", json!({ "window_secs": 86_400, "max_per_window": 1 }))
         .await;
 
     save_storefront(&h, storefront_params("Name")).await;
@@ -752,7 +752,7 @@ async fn a_new_version_still_spends_the_budget() {
     let h = harness().await;
     enrol_signing(&h, "catalog").await;
     ensure_synorg(&h).await;
-    both_rpc(&h, "directory.set-limits", json!({ "window_secs": 86_400, "max_per_window": 1 }))
+    both_rpc(&h, "exchange.set-limits", json!({ "window_secs": 86_400, "max_per_window": 1 }))
         .await;
 
     let (_, gw, _) = set_and_get(&h, full_offering_params("spends-budget", "One")).await;
@@ -775,7 +775,7 @@ async fn reindex_keeps_the_shop_name() {
     let envelope = gw["result"]["envelope"].as_str().unwrap().to_string();
     publish(&h, &envelope, Some(&storefront)).await;
 
-    let (w, n) = both_rpc(&h, "directory.reindex", json!({})).await;
+    let (w, n) = both_rpc(&h, "exchange.reindex", json!({})).await;
     assert!(w["result"]["rebuilt"].is_number(), "{w}");
     assert_eq!(w, n);
     assert_eq!(publication_name(&h).await.as_deref(), Some("Indexed name"));

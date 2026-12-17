@@ -62,7 +62,7 @@ pub async fn serve_exchange(
     policy: Value,
 ) -> Value {
     node.rpc_ok(
-        "directory.set-settings",
+        "exchange.set-settings",
         json!({
             "name": name,
             "rules": rules,

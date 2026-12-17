@@ -20,29 +20,40 @@ pub const TRANSACTION: Service =
     Service { name: "transaction", interface: "syneroym-roym:transaction/api@0.1.0" };
 pub const SCHEDULING: Service =
     Service { name: "scheduling", interface: "syneroym-roym:scheduling/api@0.1.0" };
-pub const DIRECTORY: Service =
-    Service { name: "directory", interface: "syneroym-roym:directory/api@0.1.0" };
+pub const EXCHANGE: Service =
+    Service { name: "exchange", interface: "syneroym-roym:exchange/api@0.1.0" };
 pub const OBLIGATION: Service =
     Service { name: "obligation", interface: "syneroym-roym:obligation/api@0.1.0" };
 pub const MEMBERSHIP: Service =
     Service { name: "membership", interface: "syneroym-roym:membership/api@0.1.0" };
+pub const INBOX: Service = Service { name: "inbox", interface: "syneroym-roym:inbox/api@0.1.0" };
 
 /// Every service, in manifest order. `web` first.
-pub const ALL: [Service; 9] = [
+pub const ALL: [Service; 10] = [
     WEB,
     CONVERSATION,
     PROFILE,
     CATALOG,
     TRANSACTION,
     SCHEDULING,
-    DIRECTORY,
+    EXCHANGE,
     OBLIGATION,
     MEMBERSHIP,
+    INBOX,
 ];
 
-/// The seven `web` declares `depends_on` (everything but itself).
-pub const SIBLINGS: [Service; 8] =
-    [CONVERSATION, PROFILE, CATALOG, TRANSACTION, SCHEDULING, DIRECTORY, OBLIGATION, MEMBERSHIP];
+/// The nine `web` declares `depends_on` (everything but itself).
+pub const SIBLINGS: [Service; 9] = [
+    CONVERSATION,
+    PROFILE,
+    CATALOG,
+    TRANSACTION,
+    SCHEDULING,
+    EXCHANGE,
+    OBLIGATION,
+    MEMBERSHIP,
+    INBOX,
+];
 
 /// The service with this name, if it is one of [`ALL`].
 pub fn by_name(name: &str) -> Option<Service> {

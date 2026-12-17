@@ -1,4 +1,4 @@
-//! Contract rows for `directory.shop-browse`: one shop page checked on the
+//! Contract rows for `exchange.shop-browse`: one shop page checked on the
 //! buyer's node, with no membership step.
 
 use serde_json::json;
@@ -17,11 +17,11 @@ async fn checks_each_result_of_a_shop_page() {
 
     let (wasm, native) = both_rpc(
         &h,
-        "directory.shop-browse",
+        "exchange.shop-browse",
         json!({ "shop_address": "did:key:hForeignShop", "query": {} }),
     )
     .await;
-    assert_eq!(wasm, native, "directory.shop-browse parity");
+    assert_eq!(wasm, native, "exchange.shop-browse parity");
     let checks = wasm["result"]["checks"].as_array().expect("checks");
     assert_eq!(checks.len(), 1, "{wasm}");
     assert_eq!(checks[0]["verified"], true, "{wasm}");
@@ -36,14 +36,14 @@ async fn a_result_from_another_owner_is_named_by_its_issuer() {
     let h = harness().await;
     let (wasm, native) = both_rpc(
         &h,
-        "directory.shop-browse",
+        "exchange.shop-browse",
         json!({
             "shop_address": "did:key:hAnotherOwnerShop",
             "query": { "page": { "size": 5 } },
         }),
     )
     .await;
-    assert_eq!(wasm, native, "directory.shop-browse parity");
+    assert_eq!(wasm, native, "exchange.shop-browse parity");
     let checks = wasm["result"]["checks"].as_array().expect("checks");
     assert_eq!(checks.len(), 1, "{wasm}");
     assert_eq!(checks[0]["verified"], true, "{wasm}");
@@ -55,14 +55,14 @@ async fn more_results_than_asked_are_refused() {
     let h = harness().await;
     let (wasm, native) = both_rpc(
         &h,
-        "directory.shop-browse",
+        "exchange.shop-browse",
         json!({
             "shop_address": "did:key:hGreedyShop",
             "query": { "page": { "size": 1 } },
         }),
     )
     .await;
-    assert_eq!(wasm, native, "directory.shop-browse parity");
+    assert_eq!(wasm, native, "exchange.shop-browse parity");
     assert_eq!(wasm["error"]["data"]["code"], "shop-answer-too-large", "{wasm}");
     assert_eq!(wasm["error"]["data"]["reason"], "results", "{wasm}");
 }
@@ -72,14 +72,14 @@ async fn an_unreachable_shop_answers_shop_unreachable() {
     let h = harness().await;
     let (wasm, native) = both_rpc(
         &h,
-        "directory.shop-browse",
+        "exchange.shop-browse",
         json!({
             "shop_address": "did:key:hunboundShop",
             "query": {},
         }),
     )
     .await;
-    assert_eq!(wasm, native, "directory.shop-browse parity");
+    assert_eq!(wasm, native, "exchange.shop-browse parity");
     assert_eq!(wasm["error"]["data"]["code"], "shop-unreachable", "{wasm}");
     assert_eq!(wasm["error"]["data"]["reason"], "not-found", "{wasm}");
 }

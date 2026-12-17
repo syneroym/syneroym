@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    directory::category_tokens,
+    exchange::category_tokens,
     intent::{
         IntentPayload,
         attributes::{AttributeScalar, AttributeValue, MAX_ATTRIBUTE_VALUE_LEN},

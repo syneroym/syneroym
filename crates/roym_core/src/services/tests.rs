@@ -8,15 +8,17 @@
 
 use std::{fs, path::PathBuf};
 
-use super::{ALL, Service, WEB};
+use super::{ALL, INBOX, Service, WEB};
 
 fn read(relative: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(relative);
     fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()))
 }
 
-fn without_web() -> Vec<Service> {
-    ALL.iter().copied().filter(|s| *s != WEB).collect()
+/// Services with durable state worth backing up. `inbox` keeps only
+/// notification hints and is not backed up or signed.
+fn backed_up_services() -> Vec<Service> {
+    ALL.iter().copied().filter(|s| *s != WEB && *s != INBOX).collect()
 }
 
 /// The text between the first `[` after `marker` and `=`, and the next `]`.
@@ -96,8 +98,8 @@ fn every_service_has_a_wasm_path_in_the_test_constants() {
 #[test]
 fn every_service_but_web_is_in_the_cli_backup_orders() {
     let file = "../../apps/roymctl/src/commands/roym/backup.rs";
-    require_in_list(file, "const EXPORT_SERVICES", &without_web());
-    require_in_list(file, "const IMPORT_ORDER", &without_web());
+    require_in_list(file, "const EXPORT_SERVICES", &backed_up_services());
+    require_in_list(file, "const IMPORT_ORDER", &backed_up_services());
 }
 
 /// A restore keeps every agreed seat only when the seats are exported after
@@ -126,7 +128,7 @@ fn the_backup_orders_put_scheduling_around_transaction() {
 
 #[test]
 fn every_service_but_web_has_a_backup_line_in_the_hub() {
-    require_text("../roym_web/ui/src/screens/backup.ts", &without_web(), |name| {
+    require_text("../roym_web/ui/src/screens/backup.ts", &backed_up_services(), |name| {
         format!("exportMethod: \"{name}.export\"")
     });
 }
@@ -180,33 +182,37 @@ fn the_test_harness_visibility_matches_the_manifest() {
 #[test]
 fn every_service_but_web_is_in_the_restore_test_orders() {
     let file = "../substrate/tests/roym_restore_e2e.rs";
-    require_in_list(file, "const EXPORT_SERVICES", &without_web());
-    require_in_list(file, "const IMPORT_ORDER", &without_web());
+    require_in_list(file, "const EXPORT_SERVICES", &backed_up_services());
+    require_in_list(file, "const IMPORT_ORDER", &backed_up_services());
 }
 
 #[test]
 fn every_service_but_web_is_in_the_trust_test_data_list() {
-    require_in_list("../substrate/tests/roym_trust_e2e.rs", "const DATA_SERVICES", &without_web());
+    require_in_list(
+        "../substrate/tests/roym_trust_e2e.rs",
+        "const DATA_SERVICES",
+        &backed_up_services(),
+    );
 }
 
 /// A service that exports a bundle signs it as the person, so it needs a
-/// certificate. Every service but `web` signs.
+/// certificate. Every backed-up service signs; `inbox` holds no keys.
 #[test]
 fn every_service_but_web_is_in_each_signing_list() {
     require_in_list(
         "../../apps/roymctl/src/commands/roym/signing.rs",
         "const SIGNING_SERVICES",
-        &without_web(),
+        &backed_up_services(),
     );
     require_in_list(
         "../substrate/tests/common/roym.rs",
         "pub const SIGNING_SERVICES",
-        &without_web(),
+        &backed_up_services(),
     );
     require_in_list(
         "../roym_web/ui/src/session/enrolment.ts",
         "export const SIGNING_SERVICES",
-        &without_web(),
+        &backed_up_services(),
     );
 }
 

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     browse::{Facets, ItemPrice},
-    directory::AreaMatch,
+    exchange::AreaMatch,
     membership::{MembershipLabel, MembershipPair},
 };
 
@@ -55,7 +55,7 @@ pub struct ResultThumb {
 #[serde(rename_all = "kebab-case")]
 pub enum ThumbSource {
     Shop,
-    Directory,
+    Exchange,
 }
 
 /// Which reads stopped at their limit, so the answer covers only that part.

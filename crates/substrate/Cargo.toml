@@ -45,7 +45,8 @@ syneroym-roym-profile = { workspace = true, optional = true }
 syneroym-roym-catalog = { workspace = true, optional = true }
 syneroym-roym-transaction = { workspace = true, optional = true }
 syneroym-roym-scheduling = { workspace = true, optional = true }
-syneroym-roym-directory = { workspace = true, optional = true }
+syneroym-roym-exchange = { workspace = true, optional = true }
+syneroym-roym-inbox = { workspace = true, optional = true }
 syneroym-roym-membership = { workspace = true, optional = true }
 syneroym-roym-obligation = { workspace = true, optional = true }
 tracing.workspace = true
@@ -112,7 +113,8 @@ roym = [
     "dep:syneroym-roym-catalog",
     "dep:syneroym-roym-transaction",
     "dep:syneroym-roym-scheduling",
-    "dep:syneroym-roym-directory",
+    "dep:syneroym-roym-exchange",
+    "dep:syneroym-roym-inbox",
     "dep:syneroym-roym-membership",
     "dep:syneroym-roym-obligation",
 ]

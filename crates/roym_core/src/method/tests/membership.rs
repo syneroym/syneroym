@@ -1,6 +1,6 @@
 use crate::{
     area::Area,
-    directory::{
+    exchange::{
         MAX_AREAS, MAX_CATEGORIES, MAX_CATEGORY_LEN, MAX_SYNORG_NAME_LEN, SynOrgSettingsError,
     },
     method::membership::AuthoritySettings,

@@ -32,7 +32,7 @@ async fn canned_verdicts(h: &Harness, target: &str) -> (Value, Value) {
 
     let (cw, cn) = both_rpc(
         h,
-        "directory.check-status",
+        "exchange.check-status",
         json!({
             "issuer_did": claimed_issuer_did(target),
             "member_did": offering_owner_did(),
@@ -72,7 +72,7 @@ async fn scenario_182_a_searcher_sees_valid_membership_per_source_parity() {
         "both exchanges on this node read the same membership authority"
     );
 
-    let (sw, sn) = both_rpc(&h, "directory.sources", json!({})).await;
+    let (sw, sn) = both_rpc(&h, "exchange.sources", json!({})).await;
     assert_eq!(stripped(&sw), stripped(&sn));
     for row in sw["result"]["sources"].as_array().unwrap() {
         assert!(row.get("issuer_did").is_none(), "a source has no pinned issuer: {row}");
@@ -143,12 +143,12 @@ async fn scenario_187_a_source_has_no_pinned_issuer_and_trust_is_keyed_by_issuer
     let second = "did:key:hForeignWire2";
 
     let (aw, an) =
-        both_rpc(&h, "directory.add-source", json!({ "did": second, "issuer_did": owner_did() }))
+        both_rpc(&h, "exchange.add-source", json!({ "did": second, "issuer_did": owner_did() }))
             .await;
     assert_eq!(stripped(&aw), stripped(&an));
     assert!(is_err(&aw, -32602), "{aw}");
 
-    let (aw2, an2) = both_rpc(&h, "directory.add-source", json!({ "did": second })).await;
+    let (aw2, an2) = both_rpc(&h, "exchange.add-source", json!({ "did": second })).await;
     assert_eq!(stripped(&aw2), stripped(&an2));
     assert!(aw2["result"]["source"].get("issuer_did").is_none(), "{aw2}");
 

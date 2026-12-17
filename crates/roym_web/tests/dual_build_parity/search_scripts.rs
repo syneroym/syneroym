@@ -71,8 +71,8 @@ async fn scenario_231_directory_finds_titles_in_every_script_parity() {
     for query_text in ["nal wala", "नल वाला", "naal waala"] {
         let (sw, sn) = wire_invoke(
             &h,
-            services::DIRECTORY,
-            &env("directory.browse", json!({ "text": query_text })),
+            services::EXCHANGE,
+            &env("exchange.search", json!({ "query": json!({ "text": query_text }) })),
         )
         .await;
         assert_eq!(stripped(&sw), stripped(&sn));
@@ -88,8 +88,8 @@ async fn scenario_231_directory_finds_titles_in_every_script_parity() {
     for query_text in ["பிளம்பர்", "senai"] {
         let (sw, sn) = wire_invoke(
             &h,
-            services::DIRECTORY,
-            &env("directory.browse", json!({ "text": query_text })),
+            services::EXCHANGE,
+            &env("exchange.search", json!({ "query": json!({ "text": query_text }) })),
         )
         .await;
         assert_eq!(stripped(&sw), stripped(&sn));
@@ -101,16 +101,22 @@ async fn scenario_231_directory_finds_titles_in_every_script_parity() {
     }
 
     // Author translation search
-    let (sw_trans, sn_trans) =
-        wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({ "text": "lawn" })))
-            .await;
+    let (sw_trans, sn_trans) = wire_invoke(
+        &h,
+        services::EXCHANGE,
+        &env("exchange.search", json!({ "query": json!({ "text": "lawn" }) })),
+    )
+    .await;
     assert_eq!(stripped(&sw_trans), stripped(&sn_trans));
     assert_eq!(extract_hit_ids(&sw_trans), vec![id4.clone()]);
 
     // Short term query "ek"
-    let (sw_ek, sn_ek) =
-        wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({ "text": "ek" })))
-            .await;
+    let (sw_ek, sn_ek) = wire_invoke(
+        &h,
+        services::EXCHANGE,
+        &env("exchange.search", json!({ "query": json!({ "text": "ek" }) })),
+    )
+    .await;
     assert_eq!(stripped(&sw_ek), stripped(&sn_ek));
     assert_eq!(extract_hit_ids(&sw_ek), vec![id5.clone()]);
 }
@@ -120,9 +126,12 @@ async fn scenario_232_directory_accepts_a_query_in_any_script_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
 
-    let (sw, sn) =
-        wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({ "text": "ನಲ್ಲಿ" })))
-            .await;
+    let (sw, sn) = wire_invoke(
+        &h,
+        services::EXCHANGE,
+        &env("exchange.search", json!({ "query": json!({ "text": "ನಲ್ಲಿ" }) })),
+    )
+    .await;
     assert_eq!(stripped(&sw), stripped(&sn));
     assert!(sw.get("error").is_none(), "unexpected error: {sw}");
     assert_eq!(extract_hit_ids(&sw), Vec::<String>::new());
@@ -137,8 +146,8 @@ async fn scenario_233_directory_refuses_more_than_16_words_parity() {
                            lima mike november oscar papa quebec";
     let (sw17, sn17) = wire_invoke(
         &h,
-        services::DIRECTORY,
-        &env("directory.browse", json!({ "text": seventeen_words })),
+        services::EXCHANGE,
+        &env("exchange.search", json!({ "query": json!({ "text": seventeen_words }) })),
     )
     .await;
     assert_eq!(sw17, sn17);
@@ -152,16 +161,19 @@ async fn scenario_233_directory_refuses_more_than_16_words_parity() {
                          mike november oscar papa";
     let (sw16, sn16) = wire_invoke(
         &h,
-        services::DIRECTORY,
-        &env("directory.browse", json!({ "text": sixteen_words })),
+        services::EXCHANGE,
+        &env("exchange.search", json!({ "query": json!({ "text": sixteen_words }) })),
     )
     .await;
     assert_eq!(stripped(&sw16), stripped(&sn16));
     assert!(sw16.get("error").is_none(), "unexpected error: {sw16}");
 
-    let (sw_punct, sn_punct) =
-        wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({ "text": "!!!" })))
-            .await;
+    let (sw_punct, sn_punct) = wire_invoke(
+        &h,
+        services::EXCHANGE,
+        &env("exchange.search", json!({ "query": json!({ "text": "!!!" }) })),
+    )
+    .await;
     assert_eq!(sw_punct, sn_punct);
     assert_eq!(sw_punct["error"]["code"], -32602);
     assert!(
@@ -351,16 +363,14 @@ async fn scenario_316_directory_finds_an_offering_by_its_shop_name_in_another_sc
     let (_id, gw, _) =
         set_and_get(&h, full_offering_params("shop-name-search", "किराना का सामान")).await;
     let envelope = gw["result"]["envelope"].as_str().unwrap().to_string();
-    let (pw, pn) = both_rpc(
-        &h,
-        "directory.publish",
-        json!({ "envelope": envelope, "storefront": storefront }),
-    )
-    .await;
+    let (pw, pn) =
+        both_rpc(&h, "exchange.publish", json!({ "envelope": envelope, "storefront": storefront }))
+            .await;
     assert_eq!(pw, pn, "publish with a storefront parity");
     let intent_id = pw["result"]["intent_id"].as_str().unwrap().to_string();
 
-    let (sw, sn) = both_rpc(&h, "directory.browse", json!({ "text": "ram qirana" })).await;
+    let (sw, sn) =
+        both_rpc(&h, "exchange.search", json!({ "query": json!({ "text": "ram qirana" }) })).await;
     assert_eq!(sw, sn);
     assert!(
         extract_hit_ids(&sw).contains(&intent_id),
@@ -371,7 +381,7 @@ async fn scenario_316_directory_finds_an_offering_by_its_shop_name_in_another_sc
     let value: Value = serde_json::from_str(get["result"]["envelope"].as_str().unwrap()).unwrap();
     assert_eq!(value["payload"]["name"], name, "the name is stored as written");
 
-    let (pubw, pubn) = both_rpc(&h, "directory.publications", json!({})).await;
+    let (pubw, pubn) = both_rpc(&h, "exchange.publications", json!({})).await;
     assert_eq!(pubw, pubn);
     assert_eq!(
         pubw["result"]["publications"][0]["shop_name"], name,
@@ -401,21 +411,22 @@ async fn scenario_317_publish_to_source_sends_the_shop_name_parity() {
     let (id, _, _) = set_and_get(&h, full_offering_params("source-shop-name", "किराना")).await;
     let (pw, pn) = both_rpc(
         &h,
-        "directory.publish-to-source",
+        "exchange.publish-to-source",
         json!({ "source": "did:key:hForeignWire", "intent_id": id }),
     )
     .await;
     assert_eq!(stripped(&pw), stripped(&pn), "publish-to-source parity");
     assert!(pw["result"]["record_id"].is_string(), "the publish reached the source: {pw}");
 
-    let (pubw, pubn) = both_rpc(&h, "directory.publications", json!({})).await;
+    let (pubw, pubn) = both_rpc(&h, "exchange.publications", json!({})).await;
     assert_eq!(pubw, pubn);
     assert_eq!(
         pubw["result"]["publications"][0]["shop_name"], name,
         "the source keeps the name that travelled with the publish"
     );
 
-    let (sw, sn) = both_rpc(&h, "directory.browse", json!({ "text": "ram kirana" })).await;
+    let (sw, sn) =
+        both_rpc(&h, "exchange.search", json!({ "query": json!({ "text": "ram kirana" }) })).await;
     assert_eq!(sw, sn);
     assert!(extract_hit_ids(&sw).contains(&id), "the name finds the offering at the source: {sw}");
 }
@@ -430,14 +441,14 @@ async fn scenario_318_publish_to_source_with_no_storefront_sends_none_parity() {
         set_and_get(&h, full_offering_params("source-without-storefront", "No storefront")).await;
     let (pw, pn) = both_rpc(
         &h,
-        "directory.publish-to-source",
+        "exchange.publish-to-source",
         json!({ "source": "did:key:hForeignWire", "intent_id": id }),
     )
     .await;
     assert_eq!(stripped(&pw), stripped(&pn));
     assert!(pw["result"]["record_id"].is_string(), "the publish succeeds: {pw}");
 
-    let (pubw, pubn) = both_rpc(&h, "directory.publications", json!({})).await;
+    let (pubw, pubn) = both_rpc(&h, "exchange.publications", json!({})).await;
     assert_eq!(pubw, pubn);
     assert!(
         pubw["result"]["publications"][0].get("shop_name").is_none(),

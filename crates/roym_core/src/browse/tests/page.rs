@@ -5,7 +5,7 @@ use crate::{
         FacetCount, Facets, MAX_ANSWER_BYTES, Matched, PageRequest, PagedResult, ResultThumb,
         SkippedCurrency, ThumbSource, Truncated, Verdict, fill_directory_page, fill_page, page,
     },
-    directory::AreaMatch,
+    exchange::AreaMatch,
     membership::{
         MAX_EVIDENCE_CREDENTIALS, MAX_EVIDENCE_DECISIONS, MembershipEvidence, MembershipPair,
     },

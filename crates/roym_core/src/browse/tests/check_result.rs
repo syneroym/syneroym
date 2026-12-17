@@ -9,7 +9,7 @@ use crate::{
         ThumbSource, check_result,
     },
     deal::LocalText,
-    directory::AreaMatch,
+    exchange::AreaMatch,
     image::{ImageRef, MediaType},
     intent::{
         AcceptEntry, IntentKind, IntentStatus, OfferingDealTerms, attributes::AttributeScalar,
@@ -86,7 +86,7 @@ fn check_result_flags_a_thumbnail_that_does_not_hash() {
     let mut result = result("int_x");
     result.thumb = Some(ResultThumb {
         hash,
-        source: ThumbSource::Directory,
+        source: ThumbSource::Exchange,
         data: Some(encode_base64url(b"another picture")),
     });
     let check =
@@ -112,7 +112,7 @@ fn check_result_accepts_a_thumbnail_that_hashes() {
     let mut result = result("int_x");
     result.thumb = Some(ResultThumb {
         hash,
-        source: ThumbSource::Directory,
+        source: ThumbSource::Exchange,
         data: Some(encode_base64url(&good)),
     });
     let check =

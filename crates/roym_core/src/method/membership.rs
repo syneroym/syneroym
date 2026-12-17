@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     area::Area,
-    directory::{SynOrgSettingsError, validate_authority_fields},
+    exchange::{SynOrgSettingsError, validate_authority_fields},
     membership::MembershipEvidence,
 };
 

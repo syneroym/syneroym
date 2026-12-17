@@ -9,7 +9,7 @@ use crate::{
         BrowseItem, BrowseQuery, BrowseResult, ItemPrice, ResultCheck, Skip, Verdict, area_match,
         evaluate,
     },
-    directory::AreaMatch,
+    exchange::AreaMatch,
     image,
     intent::IntentPayload,
     taxonomy::Taxonomy,

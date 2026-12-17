@@ -8,7 +8,6 @@ use syneroym_identity::{
 };
 use syneroym_roym_core::{
     backup::{BUNDLE_MANIFEST_VERSION, Bundle},
-    directory::DIRECTORY_SCHEMA_VERSION,
     record::RECORD_BUNDLE_MANIFEST,
     services, transaction,
 };
@@ -158,13 +157,17 @@ pub(crate) fn transaction_schema_version() -> u32 {
     syneroym_roym_transaction::app::SCHEMA_VERSION
 }
 
+pub(crate) fn exchange_schema_version() -> u32 {
+    syneroym_roym_exchange::app::SCHEMA_VERSION
+}
+
 /// The storage schema version each service reports in its status. Profile,
-/// catalog, conversation, transaction, scheduling and directory carry real
+/// catalog, conversation, transaction, scheduling and exchange carry real
 /// state; the others report 1.
 pub(crate) fn expected_schema_version(service: &str) -> u32 {
     match service {
         "transaction" => transaction_schema_version(),
-        "directory" => DIRECTORY_SCHEMA_VERSION,
+        "exchange" => exchange_schema_version(),
         "conversation" => 6,
         "catalog" => catalog_schema_version(),
         "profile" => 4,
@@ -493,13 +496,13 @@ pub(crate) const WIRE_REFUSED_VERBS: [(services::Service, &str); 9] = [
     (services::CATALOG, "intent.get"),
     (services::TRANSACTION, "enquiry.ping"),
     (services::SCHEDULING, "scheduling.ping"),
-    (services::DIRECTORY, "directory.ping"),
+    (services::EXCHANGE, "exchange.ping"),
     (services::OBLIGATION, "obligation.ping"),
     (services::MEMBERSHIP, "membership.ping"),
 ];
 
 /// `wire_invoke` with a caller other than the module's verified owner --
-/// for proving `directory.publish`'s `VerifiedOnly` rule refuses an
+/// for proving `exchange.publish`'s `VerifiedOnly` rule refuses an
 /// anonymous wire caller. `AuthLevel::System` maps to `CallerOrigin::
 /// Anonymous` (only `Delegated`/`Ucan` map to `Verified`).
 pub(crate) async fn wire_invoke_as(
@@ -572,7 +575,7 @@ pub(crate) async fn wire_invoke_with(
 }
 
 pub(crate) async fn publish_signed_offering(h: &Harness, envelope: &str) -> (Value, Value) {
-    wire_invoke(h, services::DIRECTORY, &env("directory.publish", json!({ "envelope": envelope })))
+    wire_invoke(h, services::EXCHANGE, &env("exchange.publish", json!({ "envelope": envelope })))
         .await
 }
 
@@ -589,12 +592,12 @@ pub(crate) async fn wire_invoke(
 
 /// Signs one offering on this node and publishes it into the **second**
 /// directory (a local dispatch on that instance -- this is setup, not the
-/// path under test, and `directory.publish` over the wire needs a verified
+/// path under test, and `exchange.publish` over the wire needs a verified
 /// caller). Returns the signed envelope string.
 pub(crate) async fn publish_offering_to_dir2(h: &Harness, slug: &str, title: &str) -> String {
     let (_id, gw, _gn) = set_and_get(h, full_offering_params(slug, title)).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
-    let (pw, pn) = h.dir2_local("directory.publish", json!({ "envelope": e })).await;
+    let (pw, pn) = h.dir2_local("exchange.publish", json!({ "envelope": e })).await;
     assert!(pw["result"]["intent_id"].is_string(), "dir2 publish wasm: {pw}");
     assert!(pn["result"]["intent_id"].is_string(), "dir2 publish native: {pn}");
     e
@@ -610,10 +613,10 @@ pub(crate) async fn publish_offering_to_primary(h: &Harness, slug: &str, title: 
     e
 }
 
-/// One build's full fan-out: drive one `directory.find` call and return
+/// One build's full fan-out: drive one `exchange.find` call and return
 /// `(run_id, find_reply)`. Each build mints and uses its own run id.
 pub(crate) async fn fan_out_one(h: &Harness, wasm: bool, sources: &[&str]) -> (String, Value) {
-    let sources_reply = one_rpc(h, wasm, "directory.sources", json!({})).await;
+    let sources_reply = one_rpc(h, wasm, "exchange.sources", json!({})).await;
     let actual_sources: Vec<&str> = sources_reply["result"]["sources"]
         .as_array()
         .map(|arr| arr.iter().filter_map(|s| s["did"].as_str()).collect())
@@ -627,7 +630,7 @@ pub(crate) async fn fan_out_one(h: &Harness, wasm: bool, sources: &[&str]) -> (S
         "directory sources must match requested sources"
     );
 
-    let mut find_res = one_rpc(h, wasm, "directory.find", json!({})).await;
+    let mut find_res = one_rpc(h, wasm, "exchange.find", json!({})).await;
     let run_id = find_res["result"]["run_id"].as_str().unwrap().to_string();
     if let Some(res_obj) = find_res.get_mut("result").and_then(Value::as_object_mut) {
         res_obj.remove("run_id");
@@ -638,16 +641,16 @@ pub(crate) async fn fan_out_one(h: &Harness, wasm: bool, sources: &[&str]) -> (S
 /// Adds the sources, then runs `fan_out_one` on each build. Returns each
 /// build's run id and merged response.
 pub(crate) async fn fan_out(h: &Harness, sources: &[&str]) -> (String, String, Value, Value) {
-    let (sw, _) = both_rpc(h, "directory.sources", json!({})).await;
+    let (sw, _) = both_rpc(h, "exchange.sources", json!({})).await;
     if let Some(list) = sw["result"]["sources"].as_array() {
         for s in list.iter().filter_map(|s| s["did"].as_str()) {
             if !sources.contains(&s) {
-                both_rpc(h, "directory.remove-source", json!({ "did": s })).await;
+                both_rpc(h, "exchange.remove-source", json!({ "did": s })).await;
             }
         }
     }
     for did in sources {
-        both_rpc(h, "directory.add-source", json!({ "did": did })).await;
+        both_rpc(h, "exchange.add-source", json!({ "did": did })).await;
     }
     let (rw, mw) = fan_out_one(h, true, sources).await;
     let (rn, mn) = fan_out_one(h, false, sources).await;

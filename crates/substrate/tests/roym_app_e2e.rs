@@ -274,7 +274,7 @@ async fn deploy_roym_app() -> RoymDeployment {
     let dir_svc = new_plan
         .services
         .iter()
-        .find(|s| s.logical_ref.service_name.as_str() == "directory")
+        .find(|s| s.logical_ref.service_name.as_str() == "exchange")
         .unwrap();
     let dir_did = dir_svc.service_id.as_str().to_string();
 
