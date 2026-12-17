@@ -823,3 +823,122 @@ Reviewed: the fix for R32 in `d7084c8b` and `1f1ff244`, as `git diff dd6dd388..1
 ### Findings
 
 None.
+
+## Code review round 1 of part 3 — Claude Opus 5.5 (Claude Code), 2026-12-17
+
+Reviewed: part 3 (S13 to S19) as `git diff origin/main...HEAD` at `cef94663`, [PR #451](https://github.com/syneroym/syneroym/pull/451) (branch `feat/m08f-f1a3-rename-directory`; the prompt named `feat/m08f-f1a-split-directory`, which is the branch of the merged PRs #439 and #440). Checkout: the main checkout, not a git worktree; the branch matches `origin`. The owner asked me to also review an uncommitted change in the working tree (a `cargo update` and two fixes for it); it is R40.
+
+**Summary:** the rename, the `inbox` shell and the two EM-3 checks do what the plan says. Most findings are about words left behind by the rename. 8 new findings: 0 blockers, 1 major, 7 minor (R33 to R40). 8 open.
+
+### What I checked and found correct
+
+- **Server and library code.** I compared each renamed file in `crates/roym_exchange/src/app/` with its `crates/roym_directory` version on `main` (`browse_ops`, `client_sources`, `publication_ops`, `synorg`, `search_ops`, `backup`). The only changes are names, error texts and the request frames. No check moved, no error was added, and no "why" comment was lost. `exchange.search` takes `SearchInput { query }` without `deny_unknown_fields`, so `hops`, `budget_ms` and `visited` pass (B25). The library (`gather.rs`) and `exchange.browse-source` both send `{ "method": "exchange.search", "params": { "query": … } }`. `ThumbSource::Exchange` is `"exchange"` (B27).
+- **Routing (D-F1a-12).** `ROUTES` has exact rows for every person-facing `exchange.*` name, and no row for `exchange.drive` or `membership.changes`. `trust.`, `member.`, `credential.` and `revocation.` stay prefixes. `inbox.ping` is one exact row. The new `row_matches` makes a row without a trailing `.` match only that exact name. This is stricter for the older exact `obligation.*` and `membership.*` rows too (`obligation.demand-x` no longer reaches `obligation`); no caller is affected. `no_prefix_is_a_prefix_of_another` now uses the same rule.
+- **Manifest, services and wiring.** `roym.toml`, `services::ALL` and `SIBLINGS` (10 and 9 entries), `ROYM_BINDINGS` (`exchange`→`catalog`, `exchange`→`membership`), the native init row for `inbox`, `mise.toml`, `test_constants.rs`, `check-roym-deps`, the signing lists (`inbox` is not in them), the Hub `BUNDLES`, and `roymctl`'s `EXPORT_SERVICES`/`IMPORT_ORDER` (`membership` before `exchange`; no `inbox`) all match S13 and S14.
+- **`inbox` (S14, B26).** `public`, no `depends_on`, no mailbox, empty `WIRE_REACHABLE`, only `inbox.ping`; `status` answers schema version 1; the unit test asserts no outbound call (T18).
+- **EM-3 checks (S15, T42, T43).** `cargo xtask check-outbound-calls` is in `GATES`. The source scan covers each `crates/roym_*/src` except the three allowed crates, skips `bindings.rs`, `tests.rs`, `tests/` and `roym_core::testing`, and matches both forms. The `cargo metadata` check allows only `syneroym-roym-exchange` to depend on `syneroym-roym-federated-query`. I ran the gate: it passes. A check of this kind cannot see a helper in `roym_core` that builds a `CallTarget::Service` for another crate. Today `roym_core` has no such helper outside `testing.rs`.
+- **Guards (T40, exit criterion 4).** `old_service_word.rs` reads all ten method tables, every shape file, the production string literals of every Roym crate and `roymctl`, and every `rs`/`ts`/`toml`/`sh`/`json` file for `services::DIRECTORY` and `roym:directory`. `old_service_word.test.ts` checks the Hub's wire strings and both Fluent catalogs. The Hindi catalog no longer has `डायरेक्टरी` (it had 30). `rg -n 'services::DIRECTORY|roym:directory|roym_directory|"directory\.'` over `crates apps xtask mise.toml` finds nothing.
+- **Tests named by the plan.** T35 (`exchange_search_ignores_unknown_wire_fields_parity`), T41 (`old_directory_method_names_answer_method_not_found_locally_parity`), T32 (`exchange_settings_only_info_answers_null_and_credential_issue_answers_no_authority_parity`), T47 (`exchange_serve_without_open_needs_authority_settings`), T48 (story 90) and the unknown-field contract test exist and assert what the plan says.
+- **`roymctl` (B29).** `roym exchange` has `sources`, `add`, `remove`, `find`, `publish`, `info`, `serve`, `hide`, `unhide`, `status`, `publications` and `memberships`; `roym membership` has `serve`, `member`, `credential`, `revocation` and `status`; `credential.rs` is gone.
+- **Sizes and ratchets.** The `dual_build_parity/directory.rs` entry is gone from `xtask/oversized-test-files.txt`; `exchange.rs` is 732 lines and `exchange_status.rs` 750. `runtime/roym.rs` is 499. No Rust file passes its limit.
+- **Change docs.** The VX-30 to VX-32 cells name the new files. The EM doc's Tasks box ticks F1a. The part 3 Deviation names the rename, `--exchange` on `roymctl roym browse`, the Hub ids, the `inbox` shell and the gate.
+- **CI.** `gh pr checks 451` at `cef94663` when I wrote this round: "Lints, licenses & checks" and CLA pass; Playwright E2E and the six test shards were still pending; Benchmarks and Coverage are skipped. The fix session or the slice closure must check that every shard passes before merge.
+- **What I ran.** `cargo xtask check-outbound-calls` (passes). I did not run nextest, because the owner's build with the changed `.cargo/config.toml` was running in the same target folder. I changed no code file.
+
+### Findings
+
+#### R33 — major — The living docs and AGENTS.md name `exchange.browse`, which does not exist
+
+*Where:* `exchange.browse` (not `exchange.browse-source`) at [AGENTS.md:264](../../../../AGENTS.md#L264) (three times, including its wire table "`exchange.browse`/`.info` Open"); [system-requirements-spec.md:711](../../../system-requirements-spec.md#L711) (the `WireRule::Open` list); [system-architecture.md](../../../system-architecture.md) lines 559, 932, 1039, 1165, 1213, 1382, 1407, 1408, 3094, 3206; [developer-guide.md:1890](../../../developer-guide.md#L1890) (twice); [TERMINOLOGY.md:211](../../../TERMINOLOGY.md#L211); [roym-integrated-experience-spec.md](../../../roym-integrated-experience-spec.md) lines 106, 247; [traceability-matrix.md:58](../../traceability-matrix.md#L58); [deferred-backlog.md](../../deferred-backlog.md) lines 655, 670, 683, 698. Also: "an `exchange` exchange" at system-architecture.md:1382 and "the Roym `exchange` exchange side" at :3094; the backlog row at deferred-backlog.md:696 says the `open_to` and `extension` filters "went with `exchange.search`"; the comments at [membership.rs:26](../../../../crates/roym_core/src/membership.rs#L26) and [trust_harness.rs:144](../../../../crates/roym_web/tests/dual_build_parity/trust_harness.rs#L144) name `exchange.standing`.
+
+*Problem.* The rename replaced the word `directory` with `exchange`, but `directory.browse` became `exchange.search` (D-F1a-12), not `exchange.browse`. So about 28 sentences name a method that answers `-32601`. AGENTS.md is read by every agent session, and its wire table and the requirements spec's `WireRule::Open` list now name a wire method that does not exist. The developer guide also does not say that `exchange.search` takes `{ query }` and not a bare browse query (B25), so a client written from the guide's text sends the old shape and gets `-32602`. The backlog row is wrong about history: the filters went with `directory.search`, which part 1 removed; `exchange.search` is the browse method. `exchange.standing` does not exist either; it is `membership.status`.
+
+*Failure case.* A developer reads the developer guide and calls `exchange.browse` with a browse query: `-32601`. They change it to `exchange.search` with the same bare query: `-32602`, because `query` is missing. An agent that trusts AGENTS.md adds `exchange.browse` to a wire table or a test.
+
+*Fix.* (1) Replace every `exchange.browse` that is not `exchange.browse-source` with `exchange.search` in the files above. (2) In developer-guide.md:1890, say that `exchange.search` takes `{ query }`, where `query` is the browse query, and that it ignores unknown fields. (3) "an `exchange` exchange" → "an `exchange` service"; "the Roym `exchange` exchange side" → "the Roym `exchange` service". (4) In the backlog row at :696, write "went with `directory.search` (removed in F1a part 1)". (5) `exchange.standing` → `membership.status` in the two comments. (6) Optional, to stop this coming back: a test in `method_contract/old_service_word.rs` that reads AGENTS.md and the five living docs, collects each backticked `exchange.<name>` and `membership.<name>`, and asserts that each one is in the method tables (allowing `exchange.browse-source` and the planned names listed in the change docs).
+
+*Status:* Open.
+
+#### R34 — minor — Code names and comments still say "directory", and one comment links a deleted file
+
+*Where:* `fill_directory_page` ([page.rs:88](../../../../crates/roym_core/src/browse/page.rs#L88)) and its callers; `directory_filter` ([browse_ops.rs:132](../../../../crates/roym_exchange/src/app/browse_ops.rs#L132)); the module comment at browse_ops.rs:7 ("calls one remote directory"); comments in `client_sources.rs:260`, `publication_ops.rs:34,39,142`, `search_ops.rs:232`, `roym_core/src/method/exchange.rs:25-27`, `roym_core/src/intent.rs:202,384`, `roym_core/src/membership.rs:109`, `roym_core/src/browse/output.rs:17,100`, `roym_federated_query/src/merge.rs:40`, `verify.rs:283`; [roym_core/src/exchange.rs:187](../../../../crates/roym_core/src/exchange.rs#L187) links `roym_web/tests/dual_build_parity/directory.rs`, which part 3 split and deleted; the comments "directory.browse over wire…", "directory.standing over wire…" in [contract_exchange.rs:126-148](../../../../crates/roym_web/tests/method_contract/contract_exchange.rs#L126). Hub: `renderDirectory` ([directory.ts:124](../../../../crates/roym_web/ui/src/screens/directory.ts#L124)), `createDirectoryBrowse`/`DirectoryBrowseOptions`/`DirectoryBrowseView` (`shop/directory_browse.ts`), `publishToDirectory` and the class `publish-to-directory` (`screens/listings.ts:160,239,241`), and the file names `ui/src/directory/`, `screens/directory*.ts`, `shop/directory_browse.ts`.
+
+*Problem.* The plan says every method, Hub screen and test moves to the new names (section 1, S13, S16). The guards check wire strings only, by design, so these were missed. A comment that says "the directory" now describes a service that does not exist, and the link at exchange.rs:187 points at no file.
+
+*Failure case.* A reader of `exchange.rs:187` looks for `dual_build_parity/directory.rs` and finds nothing. A developer who searches the Hub for the Exchanges screen finds `renderDirectory` in `screens/directory.ts`.
+
+*Fix.* Rename `fill_directory_page` → `fill_exchange_page` and `directory_filter` → `listed_filter` (or `exchange_filter`). Rename the Hub files and symbols (`screens/exchanges.ts`, `renderExchanges`, `shop/exchange_browse.ts`, `createExchangeBrowse`, `publishToExchange`, class `publish-to-exchange`, folder `ui/src/exchanges/`), with their tests and imports. Change the comments to say "exchange", and point exchange.rs:187 at `dual_build_parity/exchange.rs`. If the owner prefers to keep the Hub file names, write that in the EM doc's part 3 Deviation and do only the Rust names and the comments.
+
+*Status:* Open.
+
+#### R35 — minor — `membership` imports its own types from the exchange modules, and `AreaMatch`/`SourceError` did not move to `browse`
+
+*Where:* `Member` ([exchange.rs:115](../../../../crates/roym_core/src/exchange.rs#L115)), `normalize_category` (:151) and the category and area caps (`MAX_CATEGORIES`, `MAX_CATEGORY_LEN`, `MAX_AREAS`) in `roym_core::exchange`; `StandingInput`/`StandingOutput` ([method/exchange.rs:47](../../../../crates/roym_core/src/method/exchange.rs#L47)). They are used by `roym_membership` (`api.rs:9,39`, `app/status.rs:18`, `app/synorg.rs:10`, `app/credential_ops.rs:10`, `app/moderation_ops.rs:9`) and by `roym_core::membership`. `AreaMatch` (exchange.rs:124) and `SourceError` (:138) stayed in `roym_core::exchange`.
+
+*Problem.* S13 says to move the `roym_core::directory` items to `roym_core::exchange` and `method::exchange`. Done literally, this put the authority's member row, the input and output of `membership.status`, and the category rule of a credential under the exchange's name. So the authority, which the EM doc keeps apart from the exchange, now reads the exchange's modules for its own types. S1 also says `AreaMatch` and `SourceError` move to `roym_core::browse` in part 3; they did not, and no Deviation says so.
+
+*Failure case.* F1b changes `StandingInput` for remote authorities and must edit `method::exchange` to change a `membership` method. A reader of `roym_membership/src/api.rs` sees `membership.status` typed with `exchange::StandingInput` and thinks the exchange owns it.
+
+*Fix.* Move `Member` to `roym_core::membership` (or a small `synorg` module), `StandingInput`/`StandingOutput` to `method::membership` (as `StatusInput`/`StatusOutput`, to match the method name), and `normalize_category` with the category caps to a module both use (for example `roym_core::category`, or `taxonomy`). Move `AreaMatch` and `SourceError` to `roym_core::browse` as S1 says, or record in the EM doc's part 3 Deviation why they stay.
+
+*Status:* Open.
+
+#### R36 — minor — A behaviour fix rides in the rename commit, and its test is inline
+
+*Where:* [credential_ops.rs:161-186](../../../../crates/roym_membership/src/app/credential_ops.rs#L161) and the inline `mod tests` at :327, in commit `43cbe758` ("feat(roym): rename directory service to exchange").
+
+*Problem.* `current_credential_id` now leaves out every credential that another credential names in `supersedes`, before it picks the newest. I checked the logic: it fixes the same-second chain (the old sort picked the smallest `record_id`, which could be an already superseded row), and the fallback to all rows covers a cycle. The EM doc records it as a Deviation. But part 3 is the mass rename, which the owner split out so a reviewer can read it quickly (Q1); a change to how `credential.issue` and `revocation` pick the credential is hidden in it, and the commit message does not name it. The new test is an inline `mod tests` in a production file, while the plan puts unit tests in `<file>/tests.rs` (section 7.1) and the rest of `roym_membership` does that.
+
+*Failure case.* A reader who bisects a credential problem skips `43cbe758` as "a rename". The next test added for `credential_ops` goes into a second place.
+
+*Fix.* Move the test to `crates/roym_membership/src/app/credential_ops/tests.rs` (with `#[cfg(test)] mod tests;` in `credential_ops.rs`). Name the fix in the PR description under its own heading. If the history is cleaned before merge, put the fix in its own `fix(roym-membership): …` commit.
+
+*Status:* Open.
+
+#### R37 — minor — Story 90 differs from D-F1a-13 with no Deviation, and one "screen" step is an RPC call
+
+*Where:* [90-roym-exchange.spec.ts:40-47](../../../../crates/substrate/tests/e2e/demo/90-roym-exchange.spec.ts#L40); [demo.md:1417-1424](../../../demo/demo.md#L1417).
+
+*Problem.* (1) D-F1a-13 has Carol, a third person, add Bob's exchange, tick the guild and search. The demo nodes have only Alice and Bob, so Bob searches his own exchange. That is a sensible change, but no Deviation records it. (2) The step "Bob's screen: issue Alice a credential" calls `rpcCall(page, 'credential.issue', …)`, so a viewer of the demo sees nothing on Bob's screen in that step. The Membership part of the SynOrg screen has a credential panel (S12) that the story could use. (3) demo.md says "one Hub … issues a member credential, publishes an offering", but Alice's Hub publishes, and the CLI part below it says "Alice runs a SynOrg; bob searches it", the opposite of the story.
+
+*Failure case.* A person who watches story 90 sees a credential appear with no click. A reader compares the story with D-F1a-13 and cannot tell whether Carol was dropped on purpose.
+
+*Fix.* Issue the credential through the Membership part's credential panel. Add one line to the EM doc's part 3 Deviation: story 90 runs on the two demo nodes, so Bob, the exchange's owner, is the searcher. Make demo.md say who does each step (Bob sets up and issues, Alice publishes, Bob searches) and say in the CLI part that it uses other roles than the story.
+
+*Status:* Open.
+
+#### R38 — minor — Two Test cells of the EM doc are wrong or empty
+
+*Where:* [change.md:119](../../changes/roym-exchange-membership/change.md#L119) (EM-3) and [:167](../../changes/roym-exchange-membership/change.md#L167) (EM-41).
+
+*Problem.* The EM-3 cell names `crates/../xtask/src/outbound_calls.rs`, which is not a repository path. The EM-41 cell is empty, though story 90 is built and section 9 of the plan says to fill the Test cells of the rows F1a builds; story 91 stays for F2.
+
+*Failure case.* `cargo xtask check-change-docs` does not check the cells. A reader of the EM doc cannot find the story 90 test from EM-41.
+
+*Fix.* EM-3: `xtask/src/outbound_calls.rs`. EM-41: "Story 90: `crates/substrate/tests/e2e/demo/90-roym-exchange.spec.ts` (F1a). Story 91: F2."
+
+*Status:* Open.
+
+#### R39 — minor — Small leftovers in the new check and test code
+
+*Where:* [outbound_calls.rs:45,70](../../../../xtask/src/outbound_calls.rs#L45); [old_service_word.rs:250](../../../../crates/roym_web/tests/method_contract/old_service_word.rs#L250); [router.rs:265-288](../../../../crates/roym_core/src/router.rs#L265); [roym.toml:165-166](../../../../crates/roym_core/app/roym.toml#L165).
+
+*Problem.* (1) `walk_src` takes `crate_name` and then throws it away with `let _ = crate_name;`. (2) `old_service_word.rs` imports `services` only to write `let _ = services::EXCHANGE;`. (3) The router test loops over `exchange` with a special case (`want = if svc == "exchange" …`) and then checks `exchange`'s two edges again right after. (4) `roym.toml` has two blank lines before `[services.inbox]`. (5) The outbound-call unit tests check `scan_source_text` and `metadata_violations`, but nothing checks that `check_source` skips the three allowed crates and scans the others.
+
+*Failure case.* No wrong result today. A reader of `walk_src` looks for what `crate_name` is used for.
+
+*Fix.* Remove the parameter and the `let _` lines and the unused import. Take `exchange` out of the loop, since the next block checks it. Remove one blank line. Make `check_source` take the crate list (or the root) so a test can run it on a temporary tree with one allowed and one other crate, each with a `CallTarget::Service` line.
+
+*Status:* Open.
+
+#### R40 — minor — The owner's uncommitted dependency update: the TLS fix is right; keep the other two changes apart
+
+*Where:* the working tree at review time (not in the PR): `test-components/miniapp-demo1-web/src/lib.rs:381-388`, `.cargo/config.toml:12-16`, `Cargo.lock`.
+
+*Problem and check.* (1) **TLS fix: correct.** The workspace turns on `rustls` with `aws-lc-rs`, and `ring` is also on through other crates, so `ServerConfig::builder()` cannot pick a provider by itself; it needs a process default. `main.rs` installs one, but `crates/substrate/tests/basic_lifecycle.rs:418` calls `run_server` directly and installs none. `builder_with_provider(aws_lc_rs::default_provider())` with `with_safe_default_protocol_versions()` gives the same versions as `builder()` and no longer depends on the process default. (2) **`.cargo/config.toml`: works, but it is not part of F1a.** `[target.'cfg(target_os = "macos")'] rustflags = ["-C", "link-arg=-Wl,-no_compact_unwind"]` applies to every macOS build, release builds too, not only the debug substrate binary that the comment names. It only removes a linker warning. A `RUSTFLAGS` variable in the environment replaces it with no message, and changing it rebuilds the whole local target folder once. It has no effect on CI (Linux) or on the `wasm32-wasip2` builds. (3) **`Cargo.lock`.** The update moves about 80 crates. It overlaps the open dependabot branches for `tokio` 1.54.2 and `webrtc` 0.21.4, and it adds new crates (`ml-kem`, `kem`, `sha3`, `keccak`, `shake`, `sponge-cursor`, `module-lattice`, `manyhow`, `proc-macro-utils`). I could not run `cargo deny check licenses` or `cargo audit` on it: the sandbox has no network.
+
+*Failure case.* If all three go into a part 3 commit, a reviewer of the rename also reviews an 80-crate update and a linker flag. A later `git bisect` for a TLS or WebRTC change lands on a rename commit.
+
+*Fix.* Commit the three as their own commits, not mixed with a review fix: `build(deps): update Cargo.lock`, `fix(test-components): give the demo server its own crypto provider`, and, if the owner wants it, `build: silence the macOS compact unwind warning`. Better still, put the lock update and the linker flag in a separate small PR and close the two dependabot PRs it replaces. Run `cargo deny check licenses` and `cargo audit` on the new lock before pushing.
+
+*Status:* Open.
