@@ -812,7 +812,7 @@ Live `TODO`/`FIXME` markers that encode a real deferral. Remove both the code ma
 
 ## Recently resolved
 
-| **A crash between the membership status write and the index rewrite leaves a stale listed window** | Resolved in M08F F1a part 2: the exchange writes its cache row first, then the drive rewrites the listed windows; a crash is repaired by the next feed read and `membership.changes` is local-only to that drive. |
+| **A crash between the membership status write and the index rewrite leaves a stale listed window** | Resolved in M08F F1a part 2: the exchange marks the cache row `listed_windows_synced = false` before the rewrite and `true` after it, so a crash between the two writes is repaired by the next feed read; a full read also rewrites the windows of deleted rows. `membership.changes` is local-only to that drive. |
 | **The federated query library runs only `directory.search`** | Resolved in M08F F1a part 1 (PR #439): the library calls `directory.browse` with the shared browse query. |
 | **`directory.search` has no answer byte cap** | Resolved in M08F F1a part 1: `directory.search` is removed; `directory.browse` and the library use the 768/800 KiB caps. |
 | **A search reply repeats one issuer's full evidence once per hit, instead of once per issuer** | Resolved in M08F F1a part 1: the browse page carries `memberships` pairs once per `(member_did, issuer_did)`. |
