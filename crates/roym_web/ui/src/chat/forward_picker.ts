@@ -22,6 +22,7 @@ export async function openForwardPicker(
 
   const dialog = document.createElement("div");
   dialog.className = "forward-picker";
+  dialog.addEventListener("click", (event) => event.stopPropagation());
   dialog.appendChild(text("h4", t("forward-picker-title"), "forward-picker-title"));
   const list = document.createElement("div");
   list.className = "forward-picker-list";
@@ -29,6 +30,7 @@ export async function openForwardPicker(
   const close = text("button", t("common-cancel"), "button forward-picker-close") as HTMLButtonElement;
   close.onclick = () => dialog.remove();
   dialog.append(list, err, close);
+  anchor.appendChild(dialog);
 
   const buttons: HTMLButtonElement[] = [];
   const setDisabled = (disabled: boolean) => {
@@ -62,5 +64,4 @@ export async function openForwardPicker(
     list.appendChild(text("p", t("forward-picker-load-failed", { detail: errText(e) }), "forward-picker-load-failed"));
   }
 
-  anchor.appendChild(dialog);
 }

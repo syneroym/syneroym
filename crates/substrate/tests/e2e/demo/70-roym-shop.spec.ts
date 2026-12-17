@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readDemoEnv } from '../demo-nodes';
 import {
-  directoryAddedStatus,
+  exchangeAddedStatus,
   ensureOwnSynOrg,
   fillAsListedSection,
   hubMessage,
@@ -53,14 +53,14 @@ test('Roym shop story: Bob adds a photo and Alice sees it', async ({ browser, pa
   const alice = {
     hub: need('ALICE_HUB_URL'),
     key: need('ALICE_KEY'),
-    directoryDid: need('ALICE_DIRECTORY_DID'),
+    exchangeDid: need('ALICE_EXCHANGE_DID'),
   };
   const bob = {
     hub: need('BOB_HUB_URL'),
     key: need('BOB_KEY'),
     addr: need('BOB_ADDR'),
     shopAddr: need('BOB_SHOP_ADDR'),
-    directoryDid: need('BOB_DIRECTORY_DID'),
+    exchangeDid: need('BOB_EXCHANGE_DID'),
   };
   const runTag = Date.now().toString(36);
   listingTitle = `Cotton kurta ${runTag}`;
@@ -147,10 +147,10 @@ test('Roym shop story: Bob adds a photo and Alice sees it', async ({ browser, pa
 
       // A publish needs Bob's own SynOrg and a membership credential for the
       // category; the Hub has a screen for the first and none for the second.
-      await ensureOwnSynOrg(page, bob.directoryDid, 'clothing', 'en');
+      await ensureOwnSynOrg(page, bob.exchangeDid, 'clothing', 'en');
       await issueOwnCredential(page, 'clothing');
       await page.getByRole('button', { name: hubMessage('en', 'tab-listings'), exact: true }).click();
-      await publishExistingListing(page, listingTitle, bob.directoryDid!, 'en');
+      await publishExistingListing(page, listingTitle, bob.exchangeDid!, 'en');
     });
 
     await step(page, "Bob's screen: edit the summary and keep the kinds", async () => {
@@ -181,14 +181,14 @@ test('Roym shop story: Bob adds a photo and Alice sees it', async ({ browser, pa
       await alicePage.waitForLoadState('networkidle');
       await loginWithDelegatedKey(alicePage, alice.key);
       await alicePage
-        .getByRole('button', { name: hubMessage('en', 'tab-directory'), exact: true })
+        .getByRole('button', { name: hubMessage('en', 'tab-exchanges'), exact: true })
         .click();
-      await alicePage.locator('.add-source-did').fill(bob.directoryDid);
+      await alicePage.locator('.add-source-did').fill(bob.exchangeDid);
       await alicePage
-        .getByRole('button', { name: hubMessage('en', 'directory-add-button') })
+        .getByRole('button', { name: hubMessage('en', 'exchanges-add-button') })
         .click();
       await expect(alicePage.locator('.add-source-status')).toHaveText(
-        directoryAddedStatus('en'),
+        exchangeAddedStatus('en'),
         { timeout: 15_000 },
       );
       const tick = alicePage.locator('.trust-offer-tick');
@@ -202,7 +202,7 @@ test('Roym shop story: Bob adds a photo and Alice sees it', async ({ browser, pa
       }
       await pickCategory(alicePage.locator('.search-categories'), 'clothing', 'en');
       await alicePage
-        .getByRole('button', { name: hubMessage('en', 'directory-search-button'), exact: true })
+        .getByRole('button', { name: hubMessage('en', 'exchanges-search-button'), exact: true })
         .click();
 
       const hit = alicePage.locator(`.search-hit[data-listing-id="${listingId}"]`);
@@ -222,20 +222,20 @@ test('Roym shop story: Bob adds a photo and Alice sees it', async ({ browser, pa
   }
 });
 
-test("Roym shop story, terminal: Alice browses Bob's shop and directory with roymctl", async ({
+test("Roym shop story, terminal: Alice browses Bob's shop and exchange with roymctl", async ({
   page,
 }) => {
   test.skip(!listingId, 'the listing test above did not run');
   const env = readDemoEnv();
   const need = (key: string) => requireEnv(env, key, SCRIPT);
   const bobShop = need('BOB_SHOP_ADDR');
-  const bobDir = need('BOB_DIRECTORY_DID');
+  const bobDir = need('BOB_EXCHANGE_DID');
   const bobAuthority = need('BOB_MEMBERSHIP_DID');
   const bobIssuer = need('BOB_DID');
   const aliceHost = hubHost(need('ALICE_HUB_URL'));
   const aliceGateway = `http://127.0.0.1:${need('S1_GW')}`;
 
-  await step(page, "Alice's terminal: browse Bob's shop and directory with roymctl", async () => {
+  await step(page, "Alice's terminal: browse Bob's shop and exchange with roymctl", async () => {
     const output = roymctlAs(env, 'S1', [
       'roym',
       'browse',
@@ -267,7 +267,7 @@ test("Roym shop story, terminal: Alice browses Bob's shop and directory with roy
     const dirOutput = roymctlAs(env, 'S1', [
       'roym',
       'browse',
-      '--directory',
+      '--exchange',
       bobDir,
       '--category',
       'clothing',
@@ -280,7 +280,7 @@ test("Roym shop story, terminal: Alice browses Bob's shop and directory with roy
     console.log(dirOutput);
     expect(dirOutput).toContain(listingTitle);
     expect(dirOutput).toContain('fabric: cotton (1)');
-    expect(dirOutput).toContain('picture: directory');
+    expect(dirOutput).toContain('picture: exchange');
     expect(dirOutput).toContain('membership: valid');
   });
 });
@@ -297,7 +297,7 @@ test('Roym shop story: Bob names his shop and Alice finds it by the name', async
     hub: need('BOB_HUB_URL'),
     key: need('BOB_KEY'),
     shopAddr: need('BOB_SHOP_ADDR'),
-    directoryDid: need('BOB_DIRECTORY_DID'),
+    exchangeDid: need('BOB_EXCHANGE_DID'),
   };
   const shopName = SHOP_NAME;
 
@@ -340,7 +340,7 @@ test('Roym shop story: Bob names his shop and Alice finds it by the name', async
   await step(page, "Bob's screen: publish the offering again with its shop name", async () => {
     await page.getByRole('button', { name: hubMessage('en', 'tab-listings'), exact: true }).click();
     const row = page.locator('.listing-row', { hasText: listingTitle }).first();
-    await row.locator('.publish-directory-did').fill(bob.directoryDid);
+    await row.locator('.publish-exchanges-did').fill(bob.exchangeDid);
     await row.locator('.publish-listing').click();
     await expect(row.locator('.publish-status')).toContainText(
       hubMessage('en', 'listing-published'),
@@ -357,7 +357,7 @@ test('Roym shop story: Bob names his shop and Alice finds it by the name', async
       await loginWithDelegatedKey(alicePage, alice.key);
 
       const link = `roym:${bobDid}/storefront/main`;
-      const call = await rpcCall(alicePage, 'directory.shop-call', {
+      const call = await rpcCall(alicePage, 'exchange.shop-call', {
         shop_address: bob.shopAddr,
         method: 'shop.resolve',
         input: { link },
@@ -379,11 +379,11 @@ test('Roym shop story: Bob names his shop and Alice finds it by the name', async
 
     await step(alicePage, "Alice's screen: find the kurta by the shop name", async () => {
       await alicePage
-        .getByRole('button', { name: hubMessage('en', 'tab-directory'), exact: true })
+        .getByRole('button', { name: hubMessage('en', 'tab-exchanges'), exact: true })
         .click();
       await alicePage.locator('.search-text-input').fill('bob ke kurte');
       await alicePage
-        .getByRole('button', { name: hubMessage('en', 'directory-search-button'), exact: true })
+        .getByRole('button', { name: hubMessage('en', 'exchanges-search-button'), exact: true })
         .click();
       const hit = alicePage.locator(`.search-hit[data-listing-id="${listingId}"]`);
       await expect(hit).toHaveCount(1, { timeout: 20_000 });
@@ -407,11 +407,11 @@ test('Roym shop story: Alice filters by size and agrees on size M', async ({ bro
       await alicePage.waitForLoadState('networkidle');
       await loginWithDelegatedKey(alicePage, alice.key);
       await alicePage
-        .getByRole('button', { name: hubMessage('en', 'tab-directory'), exact: true })
+        .getByRole('button', { name: hubMessage('en', 'tab-exchanges'), exact: true })
         .click();
       await alicePage.locator('.search-text-input').fill('bob ke kurte');
       await alicePage
-        .getByRole('button', { name: hubMessage('en', 'directory-search-button'), exact: true })
+        .getByRole('button', { name: hubMessage('en', 'exchanges-search-button'), exact: true })
         .click();
       const hit = alicePage.locator(`.search-hit[data-listing-id="${listingId}"]`);
       await expect(hit).toHaveCount(1, { timeout: 20_000 });
@@ -478,11 +478,11 @@ test('Roym shop story: Alice asks about size M', async ({ browser }) => {
       await alicePage.waitForLoadState('networkidle');
       await loginWithDelegatedKey(alicePage, alice.key);
       await alicePage
-        .getByRole('button', { name: hubMessage('en', 'tab-directory'), exact: true })
+        .getByRole('button', { name: hubMessage('en', 'tab-exchanges'), exact: true })
         .click();
       await alicePage.locator('.search-text-input').fill('bob ke kurte');
       await alicePage
-        .getByRole('button', { name: hubMessage('en', 'directory-search-button'), exact: true })
+        .getByRole('button', { name: hubMessage('en', 'exchanges-search-button'), exact: true })
         .click();
       const hit = alicePage.locator(`.search-hit[data-listing-id="${listingId}"]`);
       await expect(hit).toHaveCount(1, { timeout: 20_000 });

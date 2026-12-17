@@ -26,7 +26,7 @@ use crate::{
 pub mod catalog;
 pub mod check;
 pub mod conversation;
-pub mod directory;
+pub mod exchange;
 pub mod membership;
 pub mod obligation;
 pub mod profile;
@@ -46,11 +46,11 @@ pub type Reply<T> = Result<T, Response>;
 pub struct NoParams {}
 
 /// An empty input that ignores unknown fields, for wire-reachable methods
-/// that take no parameters (such as `directory.info`).
+/// that take no parameters (such as `exchange.info`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireNoParams {}
 
-/// Publication rate limits input for catalog and directory services.
+/// Publication rate limits input for catalog and exchange services.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublicationLimitsInput {

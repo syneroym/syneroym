@@ -10,9 +10,8 @@ use syneroym_app_host::{
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     area::Area,
-    browse::{BrowseOutput, BrowseResult, Facets, Truncated},
+    browse::{AreaMatch, BrowseOutput, BrowseResult, Facets, Truncated},
     deal::LocalText,
-    directory::AreaMatch,
     image::{ImageRef, MediaType},
     intent::{
         AcceptEntry, Acceptance, Budget, DEFAULT_INSTANT_CAP, GiveEntry, INTENT_VERSION,
@@ -216,7 +215,7 @@ pub fn sign_offering_without_money(slug: &str, title: &str, now: u64) -> (String
     sign_payload(&key, &issuer, intent_id, payload, now)
 }
 
-/// A signed want, for the tests that need a record a directory must refuse.
+/// A signed want, for the tests that need a record an exchange must refuse.
 pub fn sign_test_want(slug: &str, title: &str, now: u64) -> (String, String, String) {
     let key = Identity::generate().unwrap();
     let issuer = substrate::derive_did_key(&key.public_key());

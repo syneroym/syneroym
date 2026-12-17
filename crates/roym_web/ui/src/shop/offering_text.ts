@@ -40,7 +40,7 @@ export function drawOfferingText(
     (version) => {
       const title = text(
         titleTag,
-        version.fields.title || t("directory-untitled"),
+        version.fields.title || t("exchanges-untitled"),
         `${prefix}-title`,
       );
       if (version.fields.title) title.setAttribute("lang", langAttr(version.lang));

@@ -18,6 +18,7 @@ mod duplication;
 mod file_lengths;
 mod lint_suppressions;
 mod module_layout;
+mod outbound_calls;
 mod verify;
 mod workspace_lints;
 
@@ -160,9 +161,10 @@ fn check_roym_deps() -> Result<()> {
         "syneroym-roym-catalog",
         "syneroym-roym-transaction",
         "syneroym-roym-scheduling",
-        "syneroym-roym-directory",
+        "syneroym-roym-exchange",
         "syneroym-roym-membership",
         "syneroym-roym-obligation",
+        "syneroym-roym-inbox",
     ];
 
     let workspace_root = get_workspace_root();
@@ -431,6 +433,7 @@ fn main() -> Result<()> {
         Some("check-file-lengths") => file_lengths::check_file_lengths(),
         Some("check-lint-suppressions") => lint_suppressions::check_lint_suppressions(),
         Some("check-module-layout") => module_layout::check_module_layout(),
+        Some("check-outbound-calls") => outbound_calls::check_outbound_calls(),
         Some("check-change-docs") => change_docs::check_change_docs(),
         Some("check-duplication") => duplication::check_duplication(),
         Some("check-dep-versions") => dep_versions::check_dep_versions(),

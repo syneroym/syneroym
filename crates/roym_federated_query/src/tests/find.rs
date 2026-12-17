@@ -2,8 +2,10 @@ use serde_json::json;
 use syneroym_app_host::types::proxy::{CallTarget, CalleeError, ProxyError};
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
-    browse::{BROWSE_CALL_CAP_BYTES, BrowseQuery, BrowseSort, PageRequest, PriceFilter},
-    directory::{FIND_SOURCE_TIMEOUT_MS, SourceError},
+    browse::{
+        BROWSE_CALL_CAP_BYTES, BrowseQuery, BrowseSort, PageRequest, PriceFilter, SourceError,
+    },
+    exchange::FIND_SOURCE_TIMEOUT_MS,
     services,
 };
 
@@ -37,15 +39,15 @@ async fn each_call_is_built_like_a_browse_source() {
         CallTarget::Service(did) => assert_eq!(did, "did:key:s1"),
         other => panic!("expected Service target, got {other:?}"),
     }
-    assert_eq!(req.interface, services::DIRECTORY.interface);
+    assert_eq!(req.interface, services::EXCHANGE.interface);
     assert_eq!(req.method, "invoke");
 
     let params_val: serde_json::Value = serde_json::from_str(&req.params).unwrap();
     let inner_str = params_val[0].as_str().unwrap();
     let inner: serde_json::Value = serde_json::from_str(inner_str).unwrap();
-    assert_eq!(inner["method"], "directory.browse");
-    assert_eq!(inner["params"]["text"], "plumber");
-    assert_eq!(inner["params"]["thumbnails"], false);
+    assert_eq!(inner["method"], "exchange.search");
+    assert_eq!(inner["params"]["query"]["text"], "plumber");
+    assert_eq!(inner["params"]["query"]["thumbnails"], false);
 
     let opts = req.options.as_ref().unwrap();
     assert!(opts.idempotent);
@@ -344,7 +346,7 @@ async fn find_refuses_a_cursor_with_cursor_not_supported_and_clamps_page_size_an
     let calls = proxy.calls();
     let params_val: serde_json::Value = serde_json::from_str(&calls[0].params).unwrap();
     let inner: serde_json::Value = serde_json::from_str(params_val[0].as_str().unwrap()).unwrap();
-    assert_eq!(inner["params"]["page"]["size"], 50);
-    assert_eq!(inner["params"]["sort"], "price-desc");
-    assert_eq!(inner["params"]["thumbnails"], false);
+    assert_eq!(inner["params"]["query"]["page"]["size"], 50);
+    assert_eq!(inner["params"]["query"]["sort"], "price-desc");
+    assert_eq!(inner["params"]["query"]["thumbnails"], false);
 }

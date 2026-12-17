@@ -33,7 +33,7 @@ neighbourhood.
 | **Control Plane** | The per-substrate RPC surface for `deploy` / `undeploy` / `list` and secret management. `crates/control_plane`. | The App Supervisor, which is a *client* of this. |
 | **Controller** | The owning entity (person or organization) that controls a substrate, established by a `ControllerAgreement`. A principal, never a process. | The App Supervisor. Do **not** call the supervisor a controller. |
 | **Orchestrator** | The native service on each substrate that manages that substrate's deployed-app catalog and runs its services. `crates/app_orchestration` + `crates/sandbox_wasm`. | The App Supervisor, which spans substrates and drives orchestrators. |
-| **App Supervisor** | The component that holds an app's desired state across substrates and keeps it true: deploy-time checks and retries, health monitoring, bounded remediation, alerting, and pushing dependency bindings into services. Exposes one interface, `supervisor`, consumed by `roymctl` and by callers that resolve a logical service. | Everything above. Do **not** call the supervisor a "controller" or "stateful controller". It has an operator-facing read surface (status, alerts, convergence). It also has one `resolve` verb. `resolve` answers a caller that holds the grant (or any caller, if the service is open) with a signed topology document: the member master DIDs of one logical service. It is a signed read of the supervisor's state, not a live directory service. The SDK calls it from the client side. The supervisor pushes dependency bindings into services, so they do not call it to find each other. See [ADR-0022](decisions/0022-two-tier-logical-service-discovery.md). |
+| **App Supervisor** | The component that holds an app's desired state across substrates and keeps it true: deploy-time checks and retries, health monitoring, bounded remediation, alerting, and pushing dependency bindings into services. Exposes one interface, `supervisor`, consumed by `roymctl` and by callers that resolve a logical service. | Everything above. Do **not** call the supervisor a "controller" or "stateful controller". It has an operator-facing read surface (status, alerts, convergence). It also has one `resolve` verb. `resolve` answers a caller that holds the grant (or any caller, if the service is open) with a signed topology document: the member master DIDs of one logical service. It is a signed read of the supervisor's state, not a live discovery service. The SDK calls it from the client side. The supervisor pushes dependency bindings into services, so they do not call it to find each other. See [ADR-0022](decisions/0022-two-tier-logical-service-discovery.md). |
 | **App Inventory** | What is deployed for an app instance: services, placement, current bindings, health. Held by the App Supervisor. | Substrate Inventory. |
 | **Substrate Inventory** | The operator's list of *target* substrates — reachability, capabilities, and the deploy capability held on each. Held by the App Supervisor. | App Inventory. |
 | **Master DID (member)** | The stable identity of **one member** of a logical service — one per member, not one per service, so that round-robin and sharding have distinct principals to select over (a three-member redundant service has three). What FDAE policy, stored row attribution, and capability audiences all key on. Survives that member being relocated, restarted, or crash-recovered. See [ADR-0020](decisions/0020-stable-logical-service-identity.md). | Instance DID; and a single identity for the whole logical service, which is the granularity ADR-0020 §1 rejects. |
@@ -41,7 +41,7 @@ neighbourhood.
 | **Instance DID** | The transport-level identity of one physical service instance, delegated from its master DID. Appears in the route preamble and the hosting substrate's keystore, never in the application model. See [ADR-0020](decisions/0020-stable-logical-service-identity.md). | Master DID. |
 | **Home relay** | The one Iroh relay that a substrate endpoint stays connected to, providing fallback connectivity when direct peer-to-peer connections fail. Its URL is advertised in the node's signed endpoint record. It comes from `parent_coordinator.iroh.url`, or the substrate picks it from the coordinator list of its registry. Confirmation by net-report probe means Iroh selected the relay, but does not prove the relay admits this node. | The relay server running locally on a coordinator. |
 | **Degraded mode** | Operating mode where a substrate runs with an empty relay map and no home relay. It happens when `parent_coordinator.iroh.url` is not set and the coordinator list of the registry gives no usable relay (or `substrate.registry_url` is not set). A node with a `registry_url` keeps asking for a relay in the background. It can dial peers through their relays, but peers cannot reach it through a relay, and it defers publishing its endpoint record until a home relay is confirmed. | Normal operating mode with a confirmed home relay. |
-| **Curated list** | A hand-written list in the registry config that the registry serves over HTTP; the coordinator list and the open mailbox list are two. | Dynamic or self-registered directory entries. |
+| **Curated list** | A hand-written list in the registry config that the registry serves over HTTP; the coordinator list and the open mailbox list are two. | Dynamic or self-registered registry entries. |
 | **Passport** | A signed, time-limited UCAN token issued by an infrastructure service operator to a user or organization DID, granting an ability (such as `relay/home` or `mailbox/use`) with optional signed use limits (such as `max_nodes` for a relay, or `max_services` and `max_messages` for a mailbox). | A session token or delegation certificate. |
 | **Child token** | A UCAN token signed by a passport holder that re-delegates the passport's ability to a specific subject (such as a substrate node DID for a relay, or a member master DID for a mailbox). Presented during registration with proof of possession. | The parent passport token. |
 | **Lease** | A time-bounded grant recorded in a service's local database after successful registration, permitting the subject (a node for a relay, a member master for a mailbox) to use the restricted service until expiry. A mailbox lease also holds the signed limits of the passport. | A registry registration or permanent admission. |
@@ -81,7 +81,7 @@ neighbourhood.
 | **In-return terms** | What an intent takes or gives back. An offering lists what it **accepts**; a want lists what its author **gives**. Each entry names one resource kind: currency (with methods and, on an offering, a payee), an EEP, or goods and services by category. | The price, which is the value of what an offering gives. |
 | **Price** | The value of what an offering gives, in one currency as the unit of account: a model, an optional amount, whether tax is included, and optional fees. It is separate from "accepts currency". | A commitment's declared value, which is one side of a deal. |
 | **Agree as listed** | A person's consent to one signed version of a listing's own deal terms, carried in an enquiry. Both nodes build the quote terms from that version. An `instant` listing accepts the matching quote on the counterparty's node with no person at the screen; `confirm-first` waits for the listing owner. | A hand-written quote, which starts from a request, not from a listing. |
-| **Searcher** | The participant who searches directories and reads the results. Not a deal role. | Counterparty. |
+| **Searcher** | The participant who searches exchanges and reads the results. Not a deal role. | Counterparty. |
 | **String catalog (Hub)** | The file of all Hub text for one language, in `crates/roym_web/ui/src/i18n/` (`en.ftl`, `hi.ftl`). A message in it has an id, and the Hub looks up its text by that id. | The `catalog` Roym service (listings). |
 | **Taxonomy (Roym)** | The base lists of category, unit, payment-method and attribute codes in `base.json`; their labels are in the Hub's taxonomy label files. | Free-text categories. |
 | **Attribute value** | One `{ code, value }` pair on an offering or a variant. The value is a string (a choice code or a text), an integer (a number) or a boolean (a yes-or-no). A want states its required values the same way. | A variant's label, which is text and part of the deal's scope. |
@@ -164,7 +164,7 @@ neighbourhood.
 - **Shop address (`shop_address`):** the routing id of a person's own
   `catalog` service. The profile carries it, and every offering copies it
   under the owner's signature, so another node can read the shop with no
-  directory. The person pastes it from `roymctl roym address`.
+  exchange. The person pastes it from `roymctl roym address`.
 - **Image reference (`ImageRef`):** the signed description of one picture on
   an offering: the SHA-256 of the stored bytes, the media type, the width,
   the height, the size, the thumbnail's hash, and optional alt text with its
@@ -186,30 +186,31 @@ neighbourhood.
 - **Offering page:** the Hub screen for one offering: its pictures,
   attributes, variants, unit, price and links, with "Agree as listed" and
   "Ask". It always loads the current version from the owner's shop.
-- **Find hit:** one merged result of `directory.find`, the search across every
-  directory a person added. A hit is not a shop page; it opens one.
+- **Find hit:** one merged result of `exchange.find`, the search across every
+  exchange a person added. A hit is not a shop page; it opens one.
 - **Trusted authorities:** the person's own list of membership authorities
   whose credentials count as positive (at most 16, keyed by issuer DID),
-  kept apart from the list of directory sources. A result's **membership
+  kept apart from the list of exchange sources. A result's **membership
   label** is the trusted authority's verdict, `unknown-authority` when the
   page carries only an untrusted issuer, or `no-credential` when it carries
   none. Neither of the last two is ever positive.
+- **Exchange:** the SynOrg role that holds published listings and answers searches. Its server half is the index; its client half is a person's own list of exchanges and trusted authorities. It runs as the `exchange` service on the node and reads its own membership authority through sibling calls. A SynOrg can run an authority, an exchange, or both. One owner runs each.
 - **Membership authority:** the SynOrg role that signs credentials, revocations and membership-wide moderation decisions for its members. It runs as the `membership` service on the node and depends on no other service. A SynOrg can run an authority, an exchange, or both. One owner runs each.
 - **Membership status:** the signed evidence a membership authority holds about one member (credentials, revocations and moderation decisions), and the verdict a node computes from it for one intent or for the member alone. The verdict is `valid`, `expired`, `out-of-scope`, `revoked`, `suspended`, `refused`, `unknown` or `none`; it is not reputation. The `membership.status` method answers it, and a search hit carries its label against the reader's trusted authorities.
 - **Status cache:** the exchange's copy of each member's membership status from each authority in its publishing policy, stored with the time it was read (`status_cache`, keyed `<issuer_did>|<member_did>`). The exchange refreshes it on its drive through the authority's `membership.changes` feed and with a full read; it never calls an authority during a search.
-- **Publishing policy:** the exchange setting that decides who may publish there: mode `open` (any verified caller within the publication limits) or mode `members` (a valid membership from at least one listed authority covering the listing). Each authority entry names its routing address and pinned issuer DID; the policy has no default.
+- **Publishing policy:** the exchange setting that decides who may publish there: mode `open` (any verified caller within the publication limits) or mode `members` (a valid membership from at least one listed authority covering the listing). Each authority entry names its routing address, issuer DID and label; the policy has no default.
 - **Trusted authority:** one membership authority a person chose to trust, kept in a list apart from the list of exchanges and keyed by issuer DID. A result whose evidence comes from an authority not on the list shows `unknown-authority`.
 - **Record link:** a text that names one signed record:
   `roym:<owner-did>/<record-type>/<record-id>`. It names no host and no
   address, so it stays valid when the owner moves to another node. The record
   id is the stable id: an `intent_id`, or `main` for a storefront.
-- **Browse query:** the one query shape that lists offerings at a shop or a
-  directory: a category with its sub-categories, typed attribute filters, a
+- **Browse query:** the one query shape that lists offerings at a shop or an
+  exchange: a category with its sub-categories, typed attribute filters, a
   price range in one currency, an area, text, at most 32 named offering ids
   (`intent_ids`), a kind, a sort, a page size and a cursor. Both `shop.browse`
-  and `directory.browse` answer it, and the intent matching change reuses it
+  and `exchange.search` answer it, and the intent matching change reuses it
   as its hard filter. A buyer's node checks one shop's answer with the local
-  `directory.shop-browse` method.
+  `exchange.shop-browse` method.
 - **Facet:** a count of the matching offerings for each value of one
   attribute or each sub-category. A browse answer carries facets so a client
   can show filter choices with numbers. Each facet ignores its own filter, so

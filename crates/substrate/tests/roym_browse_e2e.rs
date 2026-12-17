@@ -133,7 +133,7 @@ async fn node_b_browses_node_a_shop_and_the_answer_fits_the_hub_route() {
 
     let (answer, sent, answered) = node_b
         .rpc_sized(
-            "directory.shop-call",
+            "exchange.shop-call",
             json!({
                 "shop_address": node_a.dids["catalog"],
                 "method": "shop.browse",
@@ -165,7 +165,7 @@ async fn shop_browse_reads_a_collection_with_intent_ids() {
 
     let (answer, sent, answered) = node_b
         .rpc_sized(
-            "directory.shop-browse",
+            "exchange.shop-browse",
             json!({
                 "shop_address": node_a.dids["catalog"],
                 "query": {
@@ -297,7 +297,7 @@ async fn shop_browse_of_the_read_limit_of_large_offerings_answers_inside_the_cal
     let started = Instant::now();
     let (answer, _sent, answered) = node_b
         .rpc_sized(
-            "directory.shop-call",
+            "exchange.shop-call",
             json!({
                 "shop_address": node_a.dids["catalog"],
                 "method": "shop.browse",
@@ -338,15 +338,15 @@ async fn setup_clothing_directory(dir_node: &RoymNode, max_per_window: u32) {
 /// has refreshed the exchange's status cache for this member.
 async fn publish_after_lift(node: &RoymNode, envelope: &str) {
     for _ in 0..20 {
-        let resp = node.rpc("directory.publish", json!({ "envelope": envelope })).await;
+        let resp = node.rpc("exchange.publish", json!({ "envelope": envelope })).await;
         if resp.get("error").is_none() {
             return;
         }
         let not_admitted = resp["error"]["data"]["admission"] == "not-admitted";
-        assert!(not_admitted, "directory.publish failed unexpectedly: {resp}");
+        assert!(not_admitted, "exchange.publish failed unexpectedly: {resp}");
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
-    panic!("directory.publish stayed not-admitted after the lift");
+    panic!("exchange.publish stayed not-admitted after the lift");
 }
 
 async fn issue_clothing_credential(dir_node: &RoymNode, member_did: &str) {
@@ -404,10 +404,10 @@ async fn the_directory_answers_with_the_thumbnail_while_the_owner_is_stopped() {
         )
         .await;
     let intent_id = saved["intent_id"].as_str().unwrap().to_string();
-    shop.rpc_ok("directory.add-source", json!({ "did": dir_node.dids["directory"] })).await;
+    shop.rpc_ok("exchange.add-source", json!({ "did": dir_node.dids["exchange"] })).await;
     shop.rpc_ok(
-        "directory.publish-to-source",
-        json!({ "source": dir_node.dids["directory"], "intent_id": intent_id }),
+        "exchange.publish-to-source",
+        json!({ "source": dir_node.dids["exchange"], "intent_id": intent_id }),
     )
     .await;
 
@@ -416,7 +416,7 @@ async fn the_directory_answers_with_the_thumbnail_while_the_owner_is_stopped() {
 
     let authority = dir_node.rpc_ok("membership.info", json!({})).await;
     let authority_address = authority["address"].as_str().unwrap().to_string();
-    buyer.rpc_ok("directory.add-source", json!({ "did": dir_node.dids["directory"] })).await;
+    buyer.rpc_ok("exchange.add-source", json!({ "did": dir_node.dids["exchange"] })).await;
     buyer
         .rpc_ok(
             "trust.add",
@@ -425,9 +425,9 @@ async fn the_directory_answers_with_the_thumbnail_while_the_owner_is_stopped() {
         .await;
     let reply = buyer
         .rpc_ok(
-            "directory.browse-source",
+            "exchange.browse-source",
             json!({
-                "source": dir_node.dids["directory"],
+                "source": dir_node.dids["exchange"],
                 "query": { "category": "clothing", "thumbnails": true }
             }),
         )
@@ -436,7 +436,7 @@ async fn the_directory_answers_with_the_thumbnail_while_the_owner_is_stopped() {
     let answer = &reply["answer"];
     assert_eq!(answer["results"].as_array().unwrap().len(), 1, "{reply}");
     let thumb = &answer["results"][0]["thumb"];
-    assert_eq!(thumb["source"], "directory", "{reply}");
+    assert_eq!(thumb["source"], "exchange", "{reply}");
     let decoded = decode_base64url(thumb["data"].as_str().unwrap()).unwrap();
     assert_eq!(image::sha256_hex(&decoded), expected_thumb_hash);
     assert_eq!(reply["checks"][0]["verified"], true, "{reply}");
@@ -499,7 +499,7 @@ async fn a_full_browse_source_page_from_many_issuers_fits_the_time_and_the_hub_r
 
     let authority = node_a.rpc_ok("membership.info", json!({})).await;
     let authority_address = authority["address"].as_str().unwrap().to_string();
-    node_b.rpc_ok("directory.add-source", json!({ "did": node_a.dids["directory"] })).await;
+    node_b.rpc_ok("exchange.add-source", json!({ "did": node_a.dids["exchange"] })).await;
     node_b
         .rpc_ok(
             "trust.add",
@@ -510,9 +510,9 @@ async fn a_full_browse_source_page_from_many_issuers_fits_the_time_and_the_hub_r
     let started = Instant::now();
     let (resp, _sent, answered) = node_b
         .rpc_sized(
-            "directory.browse-source",
+            "exchange.browse-source",
             json!({
-                "source": node_a.dids["directory"],
+                "source": node_a.dids["exchange"],
                 "query": { "category": "clothing", "page": { "size": 50 } }
             }),
         )
@@ -520,7 +520,7 @@ async fn a_full_browse_source_page_from_many_issuers_fits_the_time_and_the_hub_r
     let elapsed = started.elapsed();
     let reply = &resp["result"];
     eprintln!(
-        "directory.browse-source 50 offerings from 50 issuers answered in {elapsed:?}, {answered} \
+        "exchange.browse-source 50 offerings from 50 issuers answered in {elapsed:?}, {answered} \
          bytes"
     );
     assert_eq!(reply["answer"]["results"].as_array().unwrap().len(), 50, "{resp}");

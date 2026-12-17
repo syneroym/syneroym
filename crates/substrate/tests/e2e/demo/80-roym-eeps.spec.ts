@@ -15,11 +15,11 @@ test('Roym EEP story: Alice pays part of a deal with an EEP and both wallets sho
   const need = (key: string) => requireEnv(env, key, SCRIPT);
   const alice = {
     hub: need('ALICE_HUB_URL'), key: need('ALICE_KEY'), did: need('ALICE_DID'), addr: need('ALICE_ADDR'),
-    shopAddr: need('ALICE_SHOP_ADDR'), directoryDid: need('ALICE_DIRECTORY_DID'),
+    shopAddr: need('ALICE_SHOP_ADDR'), exchangeDid: need('ALICE_EXCHANGE_DID'),
   };
   const bob = {
     hub: need('BOB_HUB_URL'), key: need('BOB_KEY'), did: need('BOB_DID'), addr: need('BOB_ADDR'),
-    directoryDid: need('BOB_DIRECTORY_DID'), shopAddr: need('BOB_SHOP_ADDR'),
+    exchangeDid: need('BOB_EXCHANGE_DID'), shopAddr: need('BOB_SHOP_ADDR'),
   };
 
   const runTag = Date.now().toString(36);
@@ -51,18 +51,18 @@ test('Roym EEP story: Alice pays part of a deal with an EEP and both wallets sho
     await step(page, "Alice's screen: publish an active offering, so she may issue an EEP", async () => {
       // Alice publishes to her own directory: only a member may publish into
       // another person's.
-      await ensureOwnSynOrg(page, alice.directoryDid, 'language-lessons', 'en');
+      await ensureOwnSynOrg(page, alice.exchangeDid, 'language-lessons', 'en');
       aliceListingId = await publishListing(
-        page, aliceTitle, 'language-lessons', alice.directoryDid, 'en', undefined, alice.addr,
+        page, aliceTitle, 'language-lessons', alice.exchangeDid, 'en', undefined, alice.addr,
         undefined, alice.shopAddr,
       );
     });
 
     let bobListingId = '';
     await step(bobPage, "Bob's screen: publish an offering that accepts EEPs", async () => {
-      await ensureOwnSynOrg(bobPage, bob.directoryDid, 'language-lessons', 'en');
+      await ensureOwnSynOrg(bobPage, bob.exchangeDid, 'language-lessons', 'en');
       bobListingId = await publishListing(
-        bobPage, bobTitle, 'language-lessons', bob.directoryDid, 'en', undefined, bob.addr,
+        bobPage, bobTitle, 'language-lessons', bob.exchangeDid, 'en', undefined, bob.addr,
         {
           acceptance: 'confirm-first',
           notLimited: true,
@@ -80,7 +80,7 @@ test('Roym EEP story: Alice pays part of a deal with an EEP and both wallets sho
 
     await step(page, "Alice's screen: find Bob's offering and tap Ask", async () => {
       const hit = await findListingHit(
-        page, bob.directoryDid, 'language-lessons', bobListingId, bobTitle, 'en',
+        page, bob.exchangeDid, 'language-lessons', bobListingId, bobTitle, 'en',
       );
       await askFromHit(page, hit, bobListingId, 'language-lessons');
     });
@@ -155,7 +155,7 @@ test('Roym EEP story: Alice pays part of a deal with an EEP and both wallets sho
     await step(bobPage, "Bob's screen: send Alice a normal enquiry to redeem her promise", async () => {
       await bobPage.getByRole('button', { name: 'Messages', exact: true }).click();
       const hit = await findListingHit(
-        bobPage, alice.directoryDid, 'language-lessons', aliceListingId, aliceTitle, 'en',
+        bobPage, alice.exchangeDid, 'language-lessons', aliceListingId, aliceTitle, 'en',
       );
       await askFromHit(bobPage, hit, aliceListingId, 'language-lessons');
       await sendRequestFromForm(bobPage, redemptionEnquiry);

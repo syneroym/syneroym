@@ -42,7 +42,7 @@ with friends, buy something, offer a service, or help run a local group.
   with the people who ask them for work, manages bookings or orders, and keeps
   those relationships.
 - **SynOrg Owner:** Runs a local group (guild, union, cooperative). Approves
-  member listing owners, runs a directory, sets group rules, and handles
+  member listing owners, runs an exchange, sets group rules, and handles
   complaints inside the group.
 
 Every person is a participant. Roym has no fixed seller and buyer roles. The
@@ -68,7 +68,7 @@ overturned an ADR is kept at the end, under
 
 | # | Decision | Why |
 |---|---|---|
-| D1 | **Search in the first release is one SynOrg directory service.** No distributed shard index, no rendezvous hashing, no signed publications. | The Distributed Matching Fabric (`[P2P-DSC]`) is M8 work. It is not needed to show search working across independent installations — see [Scope R3](#r3--cross-installation-trust). |
+| D1 | **Search in the first release is one SynOrg exchange service.** No distributed shard index, no rendezvous hashing, no signed publications. | The Distributed Matching Fabric (`[P2P-DSC]`) is M8 work. It is not needed to show search working across independent installations — see [Scope R3](#r3--cross-installation-trust). |
 | D2 | **Roym has one source tree with two build targets.** It compiles to `wasm32-wasip2` and runs in the sandbox, or it compiles into the `syneroym-substrate` binary. Both builds call only host interfaces. | Keeps one codebase and one security boundary. See [Packaging](#packaging-one-source-two-builds). |
 | D3 | **The native build must not touch host crates directly.** It goes through the same host interfaces as the WASM build, via an in-process shim. Existing native services (such as the control plane) call `syneroym-data-db` directly; Roym must not. | If the native build could take shortcuts, the two builds would drift and the WASM build would quietly become second-class. |
 | D4 | **A message waits in the sender's own outbox, and at the receiver's mailbox when the receiver names one.** A message waits in the sender's own outbox until one of the recipient's substrates is reachable. A receiver that names a mailbox ([ADR-0026](decisions/0026-receiver-chosen-mailbox.md)) can also receive it there while it sleeps. The mailbox sees only metadata. | This is [ADR-0013](decisions/0013-p2p-messaging-architecture.md) §3, already decided. Mailboxes would need their own ADR covering encryption, retention, abuse, deletion, and operator-visible metadata. That is not first-release work. |
@@ -102,8 +102,8 @@ through shared database access.
 | **Obligation** | Every participant's substrate | The EEPs this person issued and holds: the signed versions, the acknowledgements, and the queued records that carry them. The only writer of an EEP. | `obligation.issue`, `.receive`, `.can-issue`, `.held-check`, `.claim`, `.claim-confirm`, `.claim-release`, `.resolve-return`, `.drive`, `demand.send`, `.get`, `.list`, `.decline`, `.answered`, `split.request`, `holdings.request`, `eep.get`, `.list`, `.verify`, `.fork-proof`, `evidence.verify`, `limit.set`, `.list`, `.check`, `obligation.outstanding`, `eeplog.list`, `.rebuild`, `obligation.statement-part` (`transaction` only), `.export`, `.import`; five wire methods from another node (`demand`, `split`, `acknowledge`, `holdings`, `deliver`) |
 | **Scheduling** | The substrate of the party that gives a slot | Availability slots and the seat reservations on them. Only `transaction` calls the reservation hooks, and no other node can | `availability.*`, `export`/`import` (the hooks `reservation.prepare`, `.reserve`, `.confirm` and `.release` are local calls with no route from the Hub) |
 | **Transaction** | Quote author's substrate | Enquiries, quotes/offers, agreements, commitments, settlements, event log, statements. Changes appear on the host event feed (`/_syneroym/events`, ADR-0027) | `enquiry.*`, `quote.*`, `agreement.*`, `payment.*`, `fulfilment.*`, `step.*`, `eventlog.*`, `statement.*`, `deal.*` |
-| **Membership** | SynOrg's substrate, on every installation (deployed everywhere the SynApp is) | Member list, signed membership credentials, revocations and membership-wide moderation decisions, and the authority's changes feed | Authority half: `membership.info`, `membership.status`, `membership.changes` (same-node in F1a), `member.*`, `credential.*`, `revocation.*`. Local authority settings: `membership.settings`/`set-settings`; `export`/`import` |
-| **Directory** | SynOrg's substrate, on every installation (deployed everywhere the SynApp is; the column names where the server half *matters*, not where the component lives) — and, on a searcher's own node, that person's list of directories and trusted authorities | Publishing policy and exchange settings, published listings, search index, stored 32 KB thumbnails, own hides, membership status cache, trusted authorities, client sources and held memberships | Server half: `directory.browse`, `directory.info`, `directory.publish`, `directory.unpublish`, `directory.hide`/`unhide`/`decisions`, `directory.drive`. Client half (local-only, one node's own list of directories, trusted authorities and search runs): `directory.add-source`/`remove-source`/`sources`, `trust.list`/`add`/`remove`, `directory.find`, `directory.browse-source`, `directory.run-envelope`, `directory.check-status` |
+| **Membership** | SynOrg's substrate, on every installation (deployed everywhere the SynApp is) | Member list, signed membership credentials, revocations and membership-wide moderation decisions, and the authority's changes feed | Authority half: `membership.info`, `membership.status`, `membership.changes` (same-node), `member.*`, `credential.*`, `revocation.*`. Local authority settings: `membership.settings`/`set-settings`; `export`/`import` |
+| **Exchange** | SynOrg's substrate, on every installation (deployed everywhere the SynApp is; the column names where the server half *matters*, not where the component lives) — and, on a searcher's own node, that person's list of exchanges and trusted authorities | Publishing policy and exchange settings, published listings, search index, stored 32 KB thumbnails, own hides, membership status cache, trusted authorities, client sources and held memberships | Server half: `exchange.search`, `exchange.info`, `exchange.publish`, `exchange.unpublish`, `exchange.hide`/`unhide`/`decisions`, `exchange.drive`. Client half (local-only, one node's own list of exchanges, trusted authorities and search runs): `exchange.add-source`/`remove-source`/`sources`, `trust.list`/`add`/`remove`, `exchange.find`, `exchange.browse-source`, `exchange.run-envelope`, `exchange.check-status` |
 
 Four rules follow from this split:
 
@@ -111,9 +111,9 @@ Four rules follow from this split:
    on the quote author's substrate, because the quote author owns the offer. The
    counterparty's actions reach it as requests, not as direct writes. This is what
    the requirements mean by "a single writer per service resolves this".
-2. **The Directory is optional.** A searcher can reach a listing owner by direct
-   link or referral with no directory involved. A listing owner can be live and
-   sell without joining any SynOrg. The Directory adds reach and trust
+2. **The exchange is optional.** A searcher can reach a listing owner by direct
+   link or referral with no exchange involved. A listing owner can be live and
+   sell without joining any SynOrg. The exchange adds reach and trust
    evidence; it is not a required step in any protocol.
 3. **The Conversation service is symmetric.** Every participant, including a SynOrg
    owner, runs the same one. There is no "customer support" variant.
@@ -222,7 +222,7 @@ tests before the next begins.
 >
 > | Release | Slices |
 > |---|---|
-> | R1 — a usable local guild | **Passed (2026-09-08)**. **C4** (identity, profile, contacts, safety), **C5** (catalog, conversation), **C6** (directory search), **C7** (request → quote → agreement, cards). R1's gate closed at the end of C7 |
+> | R1 — a usable local guild | **Passed (2026-09-08)**. **C4** (identity, profile, contacts, safety), **C5** (catalog, conversation), **C6** (exchange search), **C7** (request → quote → agreement, cards). R1's gate closed at the end of C7 |
 > | R2 — the transaction vertical | **Passed (2026-09-24). C8** |
 > | R3 — cross-installation trust | **Passed (2026-09-29). C9** |
 > | R4 — private group chat | **Passed (2026-09-30). C10** |
@@ -232,9 +232,9 @@ tests before the next begins.
 > SynApp skeleton and the Hub shell, and **C3** builds the signing interface
 > and the signed-record envelope every row below depends on.
 >
-> **The Directory service deliberately spans two releases** — its search half
+> **The exchange service deliberately spans two releases** — its search half
 > is R1 and its trust half is R3, and R2 has none of it (M06C `D-06C-6`).
-> That split is what keeps "the Directory is optional" enforceable rather
+> That split is what keeps "the exchange is optional" enforceable rather
 > than aspirational.
 
 ### R1 — A usable local guild (**Passed 2026-09-08**)
@@ -244,11 +244,11 @@ tests before the next begins.
 | A person can be a participant without running a full install of their own | Device-bound participant key with encrypted backup and import (`[FND-IDT]` Lightweight Participant Identity) | A participant sets up, backs up, then restores on a clean machine | Recovery by an operator; social recovery | **Passed (C4, C5).** Restore on a clean node reproduces identity and history; no operator can impersonate |
 | A listing owner can publish what they offer | Versioned listing schema covering booking, payment, product, service, location, relationship, service-record, and the agree-as-listed terms (acceptance, instant limit, cancellation, refund and dispute texts, quote lifetime) | Listing owner publishes a listing and edits it | Media galleries; stock counting | **Passed (C5).** Listing round-trips through export/import with schema version preserved; the agree-as-listed fields are optional, so a listing that names none signs the same bytes as before |
 | A listing owner can show photos, and a searcher can see them | Up to 8 images on an offering, stored in the owner's encrypted blob store, each named in the signed record by hash, type, size, sides and thumbnail hash; the node refuses a picture that carries metadata, and a reader shows one only when its bytes match the signed hash | Listing owner adds a photo to a listing; a searcher taps "Show photo" on a search result and sees the pictures on the shop and offering pages | Video; a picture from a seller whose node is offline | **Passed 2026-12-02.** A phone photo with a GPS block is redrawn in the browser before the upload, and the stored bytes hold no metadata; an active listing's photo is read from its owner's node through the buyer's own node; a changed byte is never shown. An `active` listing, and its images, can be read by anyone who has the owner's `shop_address`. A search result loads a photo from the seller's node only when the person taps "Show photo"; that node then learns that this node looked. **Passed 2026-12-06:** the shop page and the offering page draw their pictures, each on a tap |
-| A searcher can browse one shop or one directory with a filter | One shared browse query: a category with its sub-categories, typed attribute filters, a price range in one currency, an area, text, a kind, a sort, a page size and a cursor. A page is at most 768 KiB of JSON, ends before the result that would pass the cap, and carries facets, stored 32 KB thumbnails (at a directory even when the owner's node is offline), and a cursor | A searcher filters a shop or directory by category, fabric and price, and sees verified results, thumbnails and standing | Browsing many directories at once | **Passed 2026-12-05.** `shop.browse` (through `directory.shop-call`) and `directory.browse` (through `directory.browse-source`) answer the query; directories store validated JPEG thumbnails from `directory.publish`; `roymctl roym browse` checks every result, thumbnail hash and membership verdict. **Passed 2026-12-06:** the Hub draws a shop page, an offering page, a filter side panel and a results list from that JSON; the Directory tab can browse one source with the same panel |
-| A listing owner can describe their shop | One signed `storefront` record per person: a name in any script, an about text, a language tag, up to 8 images, up to 16 named collections of the owner's active offerings, up to 8 featured offerings, and `shop_address`; the shop name travels with each publish so a directory search finds the offering in any script | Listing owner names the shop and adds a section; a searcher finds the offering by the shop name | A shop page for a visitor who has no node; video | **Passed 2026-12-04.** The Hub's "Your shop" panel saves the record; the listing editor links to the owner's own offerings; `shop.resolve` serves the storefront or an active offering by record link; the directory indexes the verified name, so `bob ke kurte` finds the kurta. **Passed 2026-12-06:** a buyer opens the shop page, sees its sections and featured offerings, and the shop's about text and section names have author translation rows in the panel |
+| A searcher can browse one shop or one exchange with a filter | One shared browse query: a category with its sub-categories, typed attribute filters, a price range in one currency, an area, text, a kind, a sort, a page size and a cursor. A page is at most 768 KiB of JSON, ends before the result that would pass the cap, and carries facets, stored 32 KB thumbnails (at an exchange even when the owner's node is offline), and a cursor | A searcher filters a shop or exchange by category, fabric and price, and sees verified results, thumbnails and standing | Browsing many exchanges at once | **Passed 2026-12-05.** `shop.browse` (through `exchange.shop-call`) and `exchange.search` (through `exchange.browse-source`) answer the query; exchanges store validated JPEG thumbnails from `exchange.publish`; `roymctl roym browse` checks every result, thumbnail hash and membership verdict. **Passed 2026-12-06:** the Hub draws a shop page, an offering page, a filter side panel and a results list from that JSON; the Exchanges tab can browse one source with the same panel |
+| A listing owner can describe their shop | One signed `storefront` record per person: a name in any script, an about text, a language tag, up to 8 images, up to 16 named collections of the owner's active offerings, up to 8 featured offerings, and `shop_address`; the shop name travels with each publish so an exchange search finds the offering in any script | Listing owner names the shop and adds a section; a searcher finds the offering by the shop name | A shop page for a visitor who has no node; video | **Passed 2026-12-04.** The Hub's "Your shop" panel saves the record; the listing editor links to the owner's own offerings; `shop.resolve` serves the storefront or an active offering by record link; the exchange indexes the verified name, so `bob ke kurte` finds the kurta. **Passed 2026-12-06:** a buyer opens the shop page, sees its sections and featured offerings, and the shop's about text and section names have author translation rows in the panel |
 | Two people can talk | 1:1 text with X3DH + Double Ratchet; durable outbox with `pending`/`delivered`/`failed` visible to the user | Searcher messages an offline listing owner; listing owner comes online and sees it | Attachments; voice; video; group chat | **Passed (C5).** Message survives a process restart on both sides and is never shown as delivered while pending |
 | A need becomes an offer | Versioned enquiry → quote → agreement records, each signed | Counterparty describes a need, quote author quotes, counterparty accepts | Negotiation history rendering; templates | **Passed (C7).** Accepting a quote produces a signed agreement receipt containing every field listed in [Records](#records-and-what-each-one-proves) |
-| A person can find a listing owner through a group | Directory `search` by category, area, and filters, returning source and freshness; a hit says whether it can be agreed as listed | Searcher searches, sees results with trust evidence, and taps "Agree as listed" or "Ask" | Ranking; paid placement; free-text intent parsing | **Passed (C6).** Results state their source and age; missing evidence shows as unknown, never as positive. A hit whose terms are complete shows both actions; one that books a slot shows "Ask" alone |
+| A person can find a listing owner through a group | Exchange search by category, area, and filters, returning source and freshness; a hit says whether it can be agreed as listed | Searcher searches, sees results with trust evidence, and taps "Agree as listed" or "Ask" | Ranking; paid placement; free-text intent parsing | **Passed (C6).** Results state their source and age; missing evidence shows as unknown, never as positive. A hit whose terms are complete shows both actions; one that books a slot shows "Ask" alone |
 | People are safe from unwanted contact | Block, report, per-sender contact rate limits, listing publication limits | Searcher blocks a listing owner and reports a listing | Automated moderation; appeals workflow | **Passed (C4, C5).** A blocked sender's messages never reach the recipient's inbox; the recipient keeps its transaction records |
 
 ### R2 — The transaction vertical (**Passed 2026-09-24**)
@@ -265,9 +265,9 @@ tests before the next begins.
 
 | Goal | Required contract | User scenario | Excluded | Acceptance test |
 |---|---|---|---|---|
-| A searcher can transact with a listing owner on a different install | Endpoint resolution through the discovery overlay ([ADR-0022](decisions/0022-two-tier-logical-service-discovery.md)) | Searcher on install X hires a listing owner on install Z | Automatic discovery between SynOrgs | Full R1+R2 flow passes end to end with the three parties on three separate installs. **Passed (C9).** One test walks X from Z's directory address alone, through the registry, to a finished signed booking with Y on a third installation |
-| Group membership means something checkable | Signed membership credential with issuer, scope, and expiry; signed revocation list | Searcher checks a listing owner's guild membership | Trade licences; third-party credentials | The searcher's own node verifies signature, issuer, scope, and expiry — never the directory that served the result. **Passed (C9).** The verdict is computed on the searcher's node from the group's signed evidence. A directory serving a forged, expired, out-of-scope or wrong-group credential does not win; the searcher keeps its own trusted authorities list, keyed by issuer DID, and a trust add confirms the displayed DID and refuses an issuer already trusted at another address until its old row is removed |
-| A group can enforce its rules | Signed, scoped moderation decision with source and timestamp | SynOrg suspends a member | Cross-group propagation; global blocklists | A suspended member vanishes from that directory's results; already-cached copies show the revocation on next check, and the document does not claim instant removal. **Passed (C9).** A suspended member's listings leave that directory's search at once; a held copy reads as it did until the searcher checks again, and the Hub says so in the same words on the Memberships screen and beside the group owner's suspend and revoke controls |
+| A searcher can transact with a listing owner on a different install | Endpoint resolution through the discovery overlay ([ADR-0022](decisions/0022-two-tier-logical-service-discovery.md)) | Searcher on install X hires a listing owner on install Z | Automatic discovery between SynOrgs | Full R1+R2 flow passes end to end with the three parties on three separate installs. **Passed (C9).** One test walks X from Z's exchange address alone, through the registry, to a finished signed booking with Y on a third installation |
+| Group membership means something checkable | Signed membership credential with issuer, scope, and expiry; signed revocation list | Searcher checks a listing owner's guild membership | Trade licences; third-party credentials | The searcher's own node verifies signature, issuer, scope, and expiry — never the exchange that served the result. **Passed (C9).** The verdict is computed on the searcher's node from the group's signed evidence. A exchange serving a forged, expired, out-of-scope or wrong-group credential does not win; the searcher keeps its own trusted authorities list, keyed by issuer DID, and a trust add confirms the displayed DID and refuses an issuer already trusted at another address until its old row is removed |
+| A group can enforce its rules | Signed, scoped moderation decision with source and timestamp | SynOrg suspends a member | Cross-group propagation; global blocklists | A suspended member vanishes from that exchange's results; already-cached copies show the revocation on next check, and the document does not claim instant removal. **Passed (C9).** A suspended member's listings leave that exchange's search at once; a held copy reads as it did until the searcher checks again, and the Hub says so in the same words on the Memberships screen and beside the group owner's suspend and revoke controls |
 
 ### R4 — Private group chat (**Passed 2026-09-30**)
 
@@ -323,7 +323,7 @@ P3.  Listing owner creates a catalog of services or products
          size) and up to 32 kinds, each with its own label, amount and values
 P4.  Listing owner sets availability (appointment slots or supply schedule)
 P5.  Listing owner is live and can be reached by direct link or referral
-       — being listed in a SynOrg directory is optional and comes next
+       — being listed in a SynOrg exchange is optional and comes next
 ```
 
 ### Phase 2 — SynOrg owner sets up a local group
@@ -331,13 +331,13 @@ P5.  Listing owner is live and can be reached by direct link or referral
 ```
 S1.  SynOrg Owner installs a Syneroym substrate with the Roym SynApp
 S2.  SynOrg Owner creates the SynOrg: name, rules, area, categories,
-       support contact, dispute path, directory policy, retention policy
-S3.  SynOrg Owner runs the Directory service on their own node
+       support contact, dispute path, exchange policy, retention policy
+S3.  SynOrg owner runs the exchange service on their own node
 S4.  Listing owner applies to join
 S5.  SynOrg Owner reviews the listing owner against group rules
 S6.  SynOrg Owner approves and issues a signed membership credential
        — scoped, with an expiry date
-S7.  Listing owner chooses to publish listings to that directory
+S7.  Listing owner chooses to publish listings to that exchange
        — publishing is the listing owner's action, not the SynOrg's
 S8.  Listing owner receives SynOrg announcements and updates
 ```
@@ -353,7 +353,7 @@ S12.  Receives a complaint forwarded from a conversation, reviews it
         with both sides, and acts under group rules
 S13.  Removes a repeat offender: revokes the membership credential and
         publishes the revocation
-        — the member disappears from this directory's results
+        — the member disappears from this exchange's results
         — copies already cached elsewhere show the revocation when
           they are next checked; nobody can promise instant removal
 ```
@@ -364,7 +364,7 @@ S13.  Removes a repeat offender: revokes the membership credential and
 C1.  Searcher installs Roym and creates a device-bound identity
 C2.  Searcher is prompted to back it up, after seeing some value first
 C3.  Searcher creates a profile
-C4.  Searcher adds one or more SynOrg directories to search
+C4.  Searcher adds one or more SynOrg exchanges to search
 ```
 
 > **How does a searcher find a SynOrg?** Out of band: word of mouth, a shared
@@ -375,10 +375,10 @@ Finding a listing owner:
 
 ```
 C5.  Searcher searches by category, area, and filters
-C6.  The search goes to each directory the searcher has added
+C6.  The search goes to each exchange the searcher has added
        — directly, from the searcher's node
-       — a directory is a query target, not a required hub
-C7.  Each directory returns matching listings with their source and age
+       — an exchange is a query target, not a required hub
+C7.  Each exchange returns matching listings with their source and age
 C8.  Searcher's own node combines and verifies results
        — checks each listing signature
        — checks each membership credential: signature, issuer, scope,
@@ -442,7 +442,7 @@ C21.  Searcher may recommend the listing owner to a contact, in a private
 
 ### Later: discovery volunteers
 
-Not first-release work. As a network grows, volunteers can run directory
+Not first-release work. As a network grows, volunteers can run exchange
 capacity for a SynOrg instead of the SynOrg running it all itself. The
 mechanism for associating a volunteer node with a SynOrg is undesigned, and is
 sequenced with the Matching Fabric in M8.
@@ -454,7 +454,7 @@ sequenced with the Matching Fabric in M8.
   │      SynOrg      │   announcements            │  Listing owner   │
   │                  │◀──────────────────────────▶│                  │
   │  • members       │   owner publishes          │  • catalog       │
-  │  • directory     │   listings by choice       │  • availability  │
+  │  • exchange     │   listings by choice       │  • availability  │
   │  • rules         │                            │  • transactions  │
   │  • revocations   │                            │                  │
   └────────┬─────────┘                            └────────▲─────────┘
@@ -472,8 +472,8 @@ sequenced with the Matching Fabric in M8.
                           └──────────────────┘
 ```
 
-The searcher queries directories directly and verifies every result on its own
-node. A directory can be skipped entirely when the searcher already has a link
+The searcher queries exchanges directly and verifies every result on its own
+node. A exchange can be skipped entirely when the searcher already has a link
 or a referral.
 
 ---
@@ -608,7 +608,7 @@ person's own device state and chat metadata, and nothing else in Roym.
 | **The group owner** | Yes — they generate and distribute the key (D5) | Yes, plus the full membership history |
 | A removed group member | No, from the next epoch onward | Sees nothing new |
 | Relay / coordinator node | **No** | Sees that two endpoints exchanged traffic, sizes, and timing |
-| Directory service | **No** — it never carries conversations | Sees search queries and which listings were returned |
+| Exchange service | **No** — it never carries conversations | Sees search queries and which listings were returned |
 | The host operator of a listing owner's substrate | **Yes**, if the listing owner does not run their own machine. A compromised host can read plaintext in use | Everything on that node |
 | Backup destination | No, if backups are encrypted before they leave | Sizes and timing |
 | The device itself | Yes | Yes |
@@ -660,7 +660,7 @@ These are requirements, not polish, and they are in R1.
   An unverified allegation is never published as fact.
 - **Contact rate limits:** unsolicited first contact is rate-limited per
   sender and controllable by the recipient.
-- **Publication limits:** a listing owner cannot flood a directory with listings.
+- **Publication limits:** a listing owner cannot flood an exchange with listings.
 - **Policy disclosure:** a SynOrg's rules, retention policy, dispute path, and
   support contact are visible before a listing owner joins or a searcher searches
   through it.
@@ -709,8 +709,8 @@ Syneroym.
   built. A **declared dependency** (`Bind`) is fixed at deploy time and resolved
   against Roym's own app instance — right for Roym's six services calling each
   other. A **direct service call** names a DID at runtime — the only shape that
-  fits a directory the *user* chose after deployment, since a deploy-time
-  binding cannot express "the directories this person added last week".
+  fits an exchange the *user* chose after deployment, since a deploy-time
+  binding cannot express "the exchanges this person added last week".
 - Roym therefore needs no cross-app `Bind`. Its own services are one app
   instance, and everything outside it is user-chosen at runtime. What it does
   need is for a remote service to be *resolvable* by a caller its operator never
@@ -862,9 +862,9 @@ A conversation may contain interactive widgets such as single-choice polls (`pol
 
 For the first release (D1):
 
-- The Directory service holds the listings its members published to it, and
+- The exchange service holds the listings its members published to it, and
   answers queries by category, area, and filters.
-- A searcher's node queries each directory it has been given, in parallel,
+- A searcher's node queries each exchange it has been given, in parallel,
   and merges the answers.
 - Text search works in every script and across scripts. A word in Latin
   letters finds the same word written in Devanagari or Tamil, and common
@@ -873,9 +873,9 @@ For the first release (D1):
 - Results carry their source and their age. The searcher's node verifies every
   signature, credential, expiry, and revocation before showing anything as
   trusted evidence.
-- **Finding is separate from trusting.** The directory helps find candidates.
+- **Finding is separate from trusting.** The exchange helps find candidates.
   It never declares them trustworthy, and the searcher's node never takes the
-  directory's word for a verification result.
+  exchange's word for a verification result.
 - **Trusted authorities are the person's own list.** A searcher keeps a list
   of membership authorities they trust, apart from the list of exchanges. A
   result's membership label is the trusted authority's verdict when one
@@ -887,9 +887,9 @@ For the first release (D1):
   no sort across sources and no next page. Browsing one exchange on its own
   keeps the full filter panel with facets, sort and paging.
 
-The M8 Matching Fabric replaces the "which directories do I ask" step with
+The M8 Matching Fabric replaces the "which exchanges do I ask" step with
 deterministic placement and shard lookup. It does not change the verification
-rule above, which is why building the directory first does not create rework.
+rule above, which is why building the exchange first does not create rework.
 
 ### Languages
 
@@ -999,12 +999,12 @@ pre-installed `resolve_ucan` token, app-scoped hostnames "will be refused by any
 supervisor they reach"; with only the same-node gate they resolve "only for apps
 supervised by this node"
 ([gateway.rs](../crates/client_gateway/src/gateway.rs#L128)). So a searcher
-reaching a listing owner's Roym app, or querying a SynOrg's Directory on another
+reaching a listing owner's Roym app, or querying a SynOrg's exchange on another
 node, is cleanly refused unless an operator installed a token in advance. The
 fix is [ADR-0022](decisions/0022-two-tier-logical-service-discovery.md) §5's
 per-logical-service "open to all" declaration. **Rescheduled 2026-08-18** from
 M05C slice S4 to **M06B slice B2**, so that one slice owns both layers of this
-question; S4 keeps cross-app `Bind` only. **This blocks R1's directory search
+question; S4 keeps cross-app `Bind` only. **This blocks R1's exchange search
 and all of R3.**
 
 **Does this service's record get published?** [ADR-0018](decisions/0018-service-record-visibility.md),
@@ -1012,7 +1012,7 @@ and all of R3.**
 a certificate flag was passed, so "deployed but deliberately private" and
 "undiscoverable by accident" are the same state from outside. Roym needs this
 for a listing owner being live but unlisted (P5) and for publishing to a chosen
-directory (S7). Its three-valued `visibility` enum already exists on both sides
+exchange (S7). Its three-valued `visibility` enum already exists on both sides
 of the WIT boundary — M06A slice A1 defined it for asset readability, a
 different question — so **B2 owes the `service-config` field and the
 publication path that honours it**, not the enum.
@@ -1153,17 +1153,17 @@ flowchart TD
     end
 
     subgraph Remote Node A
-        S1 -->|Pushdown via QUIC| E1[Edge Transform / Directory Index]
+        S1 -->|Pushdown via QUIC| E1[Edge Transform / Exchange Index]
         E1 -->|Stream Records / Listings| G
     end
 
     subgraph Remote Node B
-        S2 -->|Pushdown via QUIC| E2[Edge Transform / Directory Index]
+        S2 -->|Pushdown via QUIC| E2[Edge Transform / Exchange Index]
         E2 -->|Stream Records / Listings| G
     end
 
     subgraph Remote Node N
-        SN -->|Pushdown via QUIC| EN[Edge Transform / Directory Index]
+        SN -->|Pushdown via QUIC| EN[Edge Transform / Exchange Index]
         EN -->|Stream Records / Listings| G
     end
 ```
@@ -1174,8 +1174,8 @@ The two subsystems share a unified four-stage execution pipeline:
 
 | Pipeline Stage | Federated Query Orchestrator (`[PLT-DAP-02]`) | Universal Search / Matching Node (`[P2P-DSC]`) | Common Abstraction |
 |---|---|---|---|
-| **1. Planning & Placement** | DataFusion generates a logical plan, identifies physical partitions across DIDs, and splits the query into Substrait plan fragments. | Searcher node resolves search tags (category, spatial geohash) against known directories or rendezvous-hashed shard holders. | **Scatter Planner:** Maps a logical intent to a set of physical node targets and builds per-node query payloads. |
-| **2. Edge Pushdown (ELT)** | Edge node executes `syneroym:data/transform` inside a sandboxed WASM guest directly against local SQLite storage. | Directory/index node runs structured query filtering over local member listings and published intents. | **Edge Evaluation:** Pushes filtering logic to where data lives instead of pulling raw databases over the wire. |
+| **1. Planning & Placement** | DataFusion generates a logical plan, identifies physical partitions across DIDs, and splits the query into Substrait plan fragments. | Searcher node resolves search tags (category, spatial geohash) against known exchanges or rendezvous-hashed shard holders. | **Scatter Planner:** Maps a logical intent to a set of physical node targets and builds per-node query payloads. |
+| **2. Edge Pushdown (ELT)** | Edge node executes `syneroym:data/transform` inside a sandboxed WASM guest directly against local SQLite storage. | Exchange/index node runs structured query filtering over local member listings and published intents. | **Edge Evaluation:** Pushes filtering logic to where data lives instead of pulling raw databases over the wire. |
 | **3. Streamed Exchange** | Edge nodes stream Arrow record batches back over multiplexed Iroh QUIC streams (`syneroym:data/stream`) with backpressure. | Target nodes stream matching listing records over multiplexed QUIC streams with response paging. | **Framed Data Stream:** Point-to-point, backpressured transport of typed record batches over QUIC. |
 | **4. Ingestion & Merging** | Orchestrator merges streams, executes remaining non-pushable operations (cross-node joins, global sorting, top-$k$). | Searcher node merges parallel results, ranks listings by trust/relevance, and presents them to the UI. | **Gather & Reduction:** Merging, ranking, and deduplication of parallel result streams. |
 
@@ -1187,11 +1187,11 @@ While their pipeline shapes match, the two systems serve fundamentally different
 
 #### A. Zero-Trust Verification vs. Relational Correctness
 * **Federated SQL (`[PLT-DAP-02]`):** Operates in a **closed or semi-trusted administrative domain** (e.g. across nodes belonging to one SynApp deployment). The engine assumes that an edge node's returned numbers and aggregations are mathematically honest if the DID transport is authorized.
-* **Universal Search (`[P2P-DSC]`):** Operates in an **open, adversarial zero-trust network**. The search node **cannot trust** the directory's assertions. Every individual listing must carry independent cryptographic proofs (ed25519 author signatures, verifiable credentials, unexpired timestamps, non-revocation proofs). The gather stage is fundamentally a *cryptographic verification engine* first, and a *record merger* second.
+* **Universal Search (`[P2P-DSC]`):** Operates in an **open, adversarial zero-trust network**. The search node **cannot trust** the exchange's assertions. Every individual listing must carry independent cryptographic proofs (ed25519 author signatures, verifiable credentials, unexpired timestamps, non-revocation proofs). The gather stage is fundamentally a *cryptographic verification engine* first, and a *record merger* second.
 
 #### B. Complete Sets vs. Best-Effort Top-$k$ Ranking
 * **Federated SQL:** Relational queries demand **exact completeness and sound semantics**. If one partition fails or times out during a `SUM()` or `JOIN`, the entire query fails or returns an explicit error.
-* **Universal Search:** Search operates under **best-effort, loss-tolerant semantics**. If 3 out of 10 directories are offline or slow, the search yields partial results from the remaining 7, ranking candidates by freshness, reputation score (`[P2P-REP]`), and proximity without failing the user request.
+* **Universal Search:** Search operates under **best-effort, loss-tolerant semantics**. If 3 out of 10 exchanges are offline or slow, the search yields partial results from the remaining 7, ranking candidates by freshness, reputation score (`[P2P-REP]`), and proximity without failing the user request.
 
 #### C. Schema Uniformity vs. Heterogeneous Extensible Schemas
 * **Federated SQL:** Relies on strict, compile-time relational schemas (Arrow schemas, SQL table column types) known to the DataFusion planner.
@@ -1258,7 +1258,7 @@ flowchart TD
         Merger[Reduction & Cryptographic Evidence Verifier]
         
         Intent --> Planner
-        Planner -->|Structured Intent Payload| NodeA[Node A: Directory]
+        Planner -->|Structured Intent Payload| NodeA[Node A: Exchange]
         Planner -->|Vector Cosine Spec| NodeB[Node B: Vector Index]
         Planner -->|JSON Filter / Match Doc| NodeC[Node C: Service Store]
         
@@ -1315,7 +1315,7 @@ Rather than embedding a monolithic analytical framework or writing naive ad-hoc 
 | **Cross-Node Service Dispatch** | Structured JSON Aggregation / Intent Documents (`data-layer`, `[P2P-DSC]`) | Multiplexed Iroh QUIC streams |
 | **Cross-Node Reducer & Verification** | Streaming In-Memory Aggregator (Merge Sort, Top-$k$, Evidence Verification) | Substrate In-Memory Reducer |
 
-1. **Unified Storage & Security Boundary:** All local state (relational data, FTS5 text indexes, `sqlite-vec` embeddings, and directory listings) is hosted in single-file, DEK-encrypted SQLite databases.
+1. **Unified Storage & Security Boundary:** All local state (relational data, FTS5 text indexes, `sqlite-vec` embeddings, and exchange listings) is hosted in single-file, DEK-encrypted SQLite databases.
 2. **Shared Transport Foundation:** All cross-node scatter-gather queries use the same underlying Iroh QUIC multiplexed streams (`[PLT-DAP-05]`), connection pooling, and token-based DID authentication.
 3. **Lightweight Topology-Aware Planner:** A bespoke, lightweight rule-based planner inspired by Volcano/Calcite that translates queries into structured intent pushdowns and maps them to target DIDs based on live Registry state.
 4. **Decoupled Application Logic:**

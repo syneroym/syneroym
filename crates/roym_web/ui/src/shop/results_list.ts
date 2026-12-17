@@ -18,7 +18,7 @@ export interface ResultActions {
   onOpen: (shown: ShownResult, payload: Payload) => void;
   onOpenShop?: (shown: ShownResult, payload: Payload) => void;
   onMore?: () => void;
-  /// Extra lines a caller needs under one card (the directory's membership
+  /// Extra lines a caller needs under one card (the exchange's membership
   /// verdict, for example).
   extra?: (shown: ShownResult, card: HTMLElement) => void;
 }
@@ -69,7 +69,7 @@ function resultCard(shown: ShownResult, actions: ResultActions): HTMLElement {
   const actionsRow = document.createElement("div");
   actionsRow.className = "shop-result-actions";
   const openShop = actions.onOpenShop
-    ? (text("button", t("directory-open-shop-button"), "button shop-result-open-shop") as HTMLButtonElement)
+    ? (text("button", t("exchanges-open-shop-button"), "button shop-result-open-shop") as HTMLButtonElement)
     : null;
   if (openShop && actions.onOpenShop) {
     openShop.onclick = () => actions.onOpenShop?.(shown, payload);

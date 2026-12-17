@@ -6,10 +6,9 @@ use syneroym_signed_record::decode_base64url;
 use crate::{
     as_listed::as_listed_ready,
     browse::{
-        BrowseItem, BrowseQuery, BrowseResult, ItemPrice, ResultCheck, Skip, Verdict, area_match,
-        evaluate,
+        AreaMatch, BrowseItem, BrowseQuery, BrowseResult, ItemPrice, ResultCheck, Skip, Verdict,
+        area_match, evaluate,
     },
-    directory::AreaMatch,
     image,
     intent::IntentPayload,
     taxonomy::Taxonomy,

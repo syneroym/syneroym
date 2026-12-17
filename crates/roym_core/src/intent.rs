@@ -52,7 +52,7 @@ pub const MAX_SLUG_LEN: usize = 64;
 pub const MAX_CATEGORY_LEN: usize = 64;
 pub use crate::area::MAX_AREAS;
 
-/// A stranger's offering is stored on a directory owner's disk, so every field
+/// A stranger's offering is stored on an exchange owner's disk, so every field
 /// has a bound.
 pub const MAX_PAYEE_LEN: usize = 256;
 /// The routing id of the owner's `catalog`, signed with the offering.
@@ -199,7 +199,7 @@ pub struct IntentPayload {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub categories: Vec<String>,
     /// Under the offering owner's own signature, so a stranger who verifies
-    /// this offering can start a conversation with no directory and no
+    /// this offering can start a conversation with no exchange and no
     /// prior contact entry.
     pub conversation_address: String,
     /// The routing id of the owner's `catalog`. Offerings only. Optional until
@@ -381,7 +381,7 @@ impl IntentPayload {
         Ok(())
     }
 
-    /// The shape of the extension an offering names. A stranger's directory
+    /// The shape of the extension an offering names. A stranger's exchange
     /// runs this too, so it needs no registry: the one rule on an id is a
     /// constant.
     fn validate_extension(&self) -> Result<(), IntentError> {
@@ -484,7 +484,7 @@ pub fn slug_from_title(title: &str) -> Option<String> {
 pub use area::bounding_box;
 
 /// One verification body, shared by `catalog.intent.verify` and the
-/// directory client -- so a stranger's offering is never verified twice by
+/// exchange client -- so a stranger's offering is never verified twice by
 /// two copies of the same logic that could quietly disagree. Pure: no
 /// host, no storage.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -556,7 +556,7 @@ pub fn revocation_status_word(status: crate::record::RevocationStatus) -> String
 
 /// Checks a signed `offering` envelope on the caller's own node: signature,
 /// record shape, `intent_id` derivability, and payload validity. Never
-/// consults a directory's own claim about any of this -- the searcher's
+/// consults an exchange's own claim about any of this -- the searcher's
 /// own node is the only party whose verdict counts.
 #[must_use]
 pub fn verify_envelope(envelope: &str, now_secs: u64) -> IntentVerdict {

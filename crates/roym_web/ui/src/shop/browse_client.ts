@@ -7,7 +7,7 @@
 
 import { base64urlToBytes, dataUrl } from "../images/codec";
 import { call } from "../rpc";
-import type { MembershipLabel } from "../directory/membership";
+import type { MembershipLabel } from "../exchanges/membership";
 
 export interface BrowseQuery {
   kind?: "offer" | "want";
@@ -40,7 +40,7 @@ export interface BrowseResult {
   issued_at_secs: number;
   variant_ids?: string[];
   area_match: { kind: string };
-  thumb?: { hash: string; source: "shop" | "directory"; data?: string } | null;
+  thumb?: { hash: string; source: "shop" | "exchange"; data?: string } | null;
 }
 
 export interface ResultCheck {
@@ -105,18 +105,18 @@ export async function shopBrowse(
   shopAddress: string,
   query: BrowseQuery,
 ): Promise<CheckedAnswer> {
-  return call<CheckedAnswer>("directory.shop-browse", {
+  return call<CheckedAnswer>("exchange.shop-browse", {
     shop_address: shopAddress,
     query,
   });
 }
 
-/// One checked page from a directory, made by this node.
+/// One checked page from an exchange, made by this node.
 export async function sourceBrowse(
   source: string,
   query: BrowseQuery,
 ): Promise<CheckedAnswer> {
-  return call<CheckedAnswer>("directory.browse-source", {
+  return call<CheckedAnswer>("exchange.browse-source", {
     source,
     query,
   });
@@ -124,7 +124,7 @@ export async function sourceBrowse(
 
 /// Pairs each result with its check and keeps only the results this person can
 /// trust. A shop result must also be the owner's and name the shop asked; a
-/// directory result may be any verified owner's.
+/// exchange result may be any verified owner's.
 export function shownResults(
   answer: BrowseAnswer,
   checks: ResultCheck[],

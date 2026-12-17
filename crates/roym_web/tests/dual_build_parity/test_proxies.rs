@@ -40,18 +40,18 @@ pub(crate) fn anon_wire_caller() -> CallerContext {
 
 /// Maps a fan-out source DID onto the instance it stands for and whether the
 /// call arrives anonymously. `hForeignWire` / `hForeignAnon` reach this
-/// node's own directory over a genuine wire round trip; `hForeignWire2`
-/// reaches the second, independently-stored directory; `hForeignShop` and
+/// node's own exchange over a genuine wire round trip; `hForeignWire2`
+/// reaches the second, independently-stored exchange; `hForeignShop` and
 /// `hForeignShopAnon` reach this node's own `catalog`, as a buyer's node
 /// reaches a shop. `hForeign` is intentionally absent: it keeps its existing
 /// local routing so the earlier client-half scenarios that use it are
 /// unchanged.
 pub(crate) fn foreign_wire_route(target: &str) -> Option<(String, bool)> {
     match target {
-        "did:key:hForeignWire" => Some((did_for_service("directory"), false)),
-        "did:key:hForeignAnon" => Some((did_for_service("directory"), true)),
-        "did:key:hForeignWire2" => Some((did_for_service("directory2"), false)),
-        "did:key:hForeignWire2Anon" => Some((did_for_service("directory2"), true)),
+        "did:key:hForeignWire" => Some((did_for_service("exchange"), false)),
+        "did:key:hForeignAnon" => Some((did_for_service("exchange"), true)),
+        "did:key:hForeignWire2" => Some((did_for_service("exchange2"), false)),
+        "did:key:hForeignWire2Anon" => Some((did_for_service("exchange2"), true)),
         "did:key:hForeignShop" => Some((did_for_service("catalog"), false)),
         "did:key:hForeignShopAnon" => Some((did_for_service("catalog"), true)),
         _ => None,
@@ -96,7 +96,7 @@ impl ServiceProxy for TestWasmServiceProxy {
         }
 
         let service_id = if target == "did:key:hForeign" {
-            did_for_service("directory")
+            did_for_service("exchange")
         } else {
             target.to_string()
         };
@@ -161,10 +161,10 @@ impl ServiceProxy for TestNativeServiceProxy {
         if let Some((service_id, anon)) = foreign_wire_route(target) {
             let svc = if service_id == did_for_service("catalog") {
                 &self.wires["catalog"]
-            } else if service_id == did_for_service("directory2") {
-                &self.wires["directory2"]
+            } else if service_id == did_for_service("exchange2") {
+                &self.wires["exchange2"]
             } else {
-                &self.wires["directory"]
+                &self.wires["exchange"]
             };
             let caller = if anon { anon_wire_caller() } else { foreign_searcher_caller() };
             let inv = NativeInvocation {
@@ -190,7 +190,7 @@ impl ServiceProxy for TestNativeServiceProxy {
         }
 
         let svc: Arc<dyn NativeService> = if target == "did:key:hForeign" {
-            self.services["directory"].clone()
+            self.services["exchange"].clone()
         } else {
             self.services
                 .iter()

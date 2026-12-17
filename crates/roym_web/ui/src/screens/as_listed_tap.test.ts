@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { MergedHit } from "../directory/search";
+import type { MergedHit } from "../exchanges/search";
 import { activate } from "../i18n/i18n";
 import { RpcError } from "../rpc";
 import { stubRpc } from "../testing/stub-rpc";
@@ -70,7 +70,7 @@ describe("agree as listed tap", () => {
   it("shows every term and sends the consent with no description", async () => {
     let sent: Record<string, unknown> | undefined;
     stubRpc({
-      "directory.run-envelope": () => ({ envelope: "{}" }),
+      "exchange.run-envelope": () => ({ envelope: "{}" }),
       "intent.verify": () => ({ verified: true, payload: PAYLOAD }),
       "conversation.open": () => ({ conversation_id: "conv_1" }),
       "enquiry.set": (params) => {
@@ -113,7 +113,7 @@ describe("agree as listed tap", () => {
     };
     let sent: Record<string, unknown> | undefined;
     stubRpc({
-      "directory.run-envelope": () => ({ envelope: "{}" }),
+      "exchange.run-envelope": () => ({ envelope: "{}" }),
       "intent.verify": () => ({ verified: true, payload: translated }),
       "conversation.open": () => ({ conversation_id: "conv_1" }),
       "enquiry.set": (params) => {
@@ -137,7 +137,7 @@ describe("agree as listed tap", () => {
     setTargetsForTest(["hi"]);
     let sent: Record<string, unknown> | undefined;
     stubRpc({
-      "directory.run-envelope": () => ({ envelope: "{}" }),
+      "exchange.run-envelope": () => ({ envelope: "{}" }),
       "intent.verify": () => ({ verified: true, payload: PAYLOAD }),
       "conversation.open": () => ({ conversation_id: "conv_1" }),
       "translation.translate": fakeEngine([]),
@@ -165,7 +165,7 @@ describe("agree as listed tap", () => {
 
   it("shows Ask alone on an offering that books a slot", async () => {
     stubRpc({
-      "directory.run-envelope": () => ({ envelope: "{}" }),
+      "exchange.run-envelope": () => ({ envelope: "{}" }),
       "intent.verify": () => ({
         verified: true,
         payload: { ...PAYLOAD, extension: { id: "scheduling", version: 1 } },
@@ -179,7 +179,7 @@ describe("agree as listed tap", () => {
 
   it("says not complete when the offering takes no currency", async () => {
     stubRpc({
-      "directory.run-envelope": () => ({ envelope: "{}" }),
+      "exchange.run-envelope": () => ({ envelope: "{}" }),
       "intent.verify": () => ({
         verified: true,
         payload: { ...PAYLOAD, accepts: [] },
@@ -195,7 +195,7 @@ describe("agree as listed tap", () => {
 
   it("says not complete when the currency entry has no payee", async () => {
     stubRpc({
-      "directory.run-envelope": () => ({ envelope: "{}" }),
+      "exchange.run-envelope": () => ({ envelope: "{}" }),
       "intent.verify": () => ({
         verified: true,
         payload: {
@@ -214,7 +214,7 @@ describe("agree as listed tap", () => {
 
   it("shows not complete when the node refuses no-currency-accepted", async () => {
     stubRpc({
-      "directory.run-envelope": () => ({ envelope: "{}" }),
+      "exchange.run-envelope": () => ({ envelope: "{}" }),
       "intent.verify": () => ({ verified: true, payload: PAYLOAD }),
       "conversation.open": () => ({ conversation_id: "conv_1" }),
       "enquiry.set": () =>

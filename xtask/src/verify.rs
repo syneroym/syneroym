@@ -94,6 +94,12 @@ const GATES: &[Gate] = &[
         commands: &[&["cargo", "xtask", "check-roym-deps"]],
     },
     Gate {
+        name: "outbound-calls",
+        skip_on_docs_only: false,
+        docs_paths_that_run: &[],
+        commands: &[&["cargo", "xtask", "check-outbound-calls"]],
+    },
+    Gate {
         name: "planning-refs",
         skip_on_docs_only: false,
         docs_paths_that_run: &[],

@@ -163,11 +163,11 @@ async fn set_up_synorg_and_offering_owner(t: &Trio) -> (String, String) {
 /// issues Y a credential, the same publish is accepted. Returns the
 /// credential's record id and the expiry Z set.
 async fn admit_the_offering_owner(t: &Trio, intent_id: &str) -> (String, u64) {
-    let z_dir = &t.z.dids["directory"];
-    t.y.rpc_ok("directory.add-source", json!({ "did": z_dir, "label": "Cycling Guild" })).await;
+    let z_dir = &t.z.dids["exchange"];
+    t.y.rpc_ok("exchange.add-source", json!({ "did": z_dir, "label": "Cycling Guild" })).await;
     let publish = json!({ "source": z_dir, "intent_id": intent_id });
 
-    let refused = t.y.rpc_err("directory.publish-to-source", publish.clone()).await;
+    let refused = t.y.rpc_err("exchange.publish-to-source", publish.clone()).await;
     assert_eq!(refused["data"]["admission"], "not-admitted", "a non-member is refused: {refused}");
     let verdicts = refused["data"]["verdicts"].as_array().expect("verdicts in refusal");
     assert!(!verdicts.is_empty(), "the refusal names each authority: {refused}");
@@ -184,7 +184,7 @@ async fn admit_the_offering_owner(t: &Trio, intent_id: &str) -> (String, u64) {
             }),
         )
         .await;
-    let published = t.y.rpc_ok("directory.publish-to-source", publish).await;
+    let published = t.y.rpc_ok("exchange.publish-to-source", publish).await;
     assert_eq!(published["intent_id"], intent_id, "a member's publish is accepted: {published}");
     (issued["record_id"].as_str().unwrap().to_string(), expires_at_secs)
 }
@@ -193,8 +193,8 @@ async fn admit_the_offering_owner(t: &Trio, intent_id: &str) -> (String, u64) {
 /// service X will later dial (Y's catalog and conversation, Z's directory)
 /// has a registry record it can resolve. Returns Z's issuer as X pinned it.
 async fn searcher_adds_the_directory(t: &Trio) -> String {
-    let z_dir = &t.z.dids["directory"];
-    let added = t.x.rpc_ok("directory.add-source", json!({ "did": z_dir })).await;
+    let z_dir = &t.z.dids["exchange"];
+    let added = t.x.rpc_ok("exchange.add-source", json!({ "did": z_dir })).await;
     assert!(added["source"]["last_error"].is_null(), "X's probe of Z succeeded: {added}");
     assert!(added["source"].get("issuer_did").is_none(), "a source has no pinned issuer: {added}");
     let (_run, untrusted) = run_client_loop(&t.x, json!({ "category": "cycling" })).await;
@@ -329,10 +329,10 @@ async fn hire_the_offering_owner(t: &Trio, hit: &Value, intent_id: &str, slot_id
     quote
 }
 
-/// The verdict X's node holds for Y from Z's directory, as `directory.
+/// The verdict X's node holds for Y from Z's directory, as `exchange.
 /// memberships` reports it: `(verdict state, as_of_secs)`.
 async fn held_verdict(t: &Trio) -> (String, u64) {
-    let held = t.x.rpc_ok("directory.memberships", json!({ "member_did": t.y_owner_did })).await;
+    let held = t.x.rpc_ok("exchange.memberships", json!({ "member_did": t.y_owner_did })).await;
     let row = &held["memberships"][0];
     (row["verdict"]["state"].as_str().unwrap().to_string(), row["as_of_secs"].as_u64().unwrap())
 }
@@ -350,7 +350,9 @@ async fn suspension_reaches_the_searcher_only_on_check(t: &Trio) {
     )
     .await;
     let removed = wait_until(Duration::from_secs(5), || async {
-        let b = t.z.rpc_ok("directory.browse", json!({ "category": "cycling" })).await;
+        let b =
+            t.z.rpc_ok("exchange.search", json!({ "query": json!({ "category": "cycling" }) }))
+                .await;
         b["results"].as_array().is_some_and(Vec::is_empty)
     })
     .await;
@@ -365,7 +367,7 @@ async fn suspension_reaches_the_searcher_only_on_check(t: &Trio) {
 
     let checked =
         t.x.rpc_ok(
-            "directory.check-status",
+            "exchange.check-status",
             json!({ "issuer_did": t.z_owner_did, "member_did": t.y_owner_did }),
         )
         .await;
@@ -382,7 +384,7 @@ async fn revocation_reaches_the_searcher_on_check(t: &Trio, credential_id: &str)
     .await;
     let checked =
         t.x.rpc_ok(
-            "directory.check-status",
+            "exchange.check-status",
             json!({ "issuer_did": t.z_owner_did, "member_did": t.y_owner_did }),
         )
         .await;
@@ -396,7 +398,7 @@ const DATA_SERVICES: &[&str] = &[
     "transaction",
     "scheduling",
     "membership",
-    "directory",
+    "exchange",
     "obligation",
 ];
 
@@ -422,7 +424,7 @@ async fn searcher_leaves_with_their_data(t: &Trio, dir: &Path, quote_record_id: 
         assert!(imported.get("error").is_none(), "{svc} import onto the clean node: {imported}");
     }
 
-    let held = x2.rpc_ok("directory.memberships", json!({ "member_did": t.y_owner_did })).await;
+    let held = x2.rpc_ok("exchange.memberships", json!({ "member_did": t.y_owner_did })).await;
     assert_eq!(held["memberships"][0]["verdict"]["state"], "revoked", "{held}");
 
     let agreement = x2.rpc_ok("agreement.get", json!({ "quote_record_id": quote_record_id })).await;
@@ -534,8 +536,9 @@ async fn revocation_removes_the_offering_from_search_within_five_seconds() {
     let intent_id = offering["intent_id"].as_str().unwrap().to_string();
     let got = node.rpc_ok("intent.get", json!({ "intent_id": intent_id })).await;
     let envelope = got["envelope"].as_str().unwrap().to_string();
-    node.rpc_ok("directory.publish", json!({ "envelope": envelope })).await;
-    let before = node.rpc_ok("directory.browse", json!({ "category": "cycling" })).await;
+    node.rpc_ok("exchange.publish", json!({ "envelope": envelope })).await;
+    let before =
+        node.rpc_ok("exchange.search", json!({ "query": json!({ "category": "cycling" }) })).await;
     assert_eq!(before["results"].as_array().map(Vec::len), Some(1), "{before}");
 
     node.rpc_ok(
@@ -544,12 +547,15 @@ async fn revocation_removes_the_offering_from_search_within_five_seconds() {
     )
     .await;
     let removed = wait_until(Duration::from_secs(5), || async {
-        let b = node.rpc_ok("directory.browse", json!({ "category": "cycling" })).await;
+        let b = node
+            .rpc_ok("exchange.search", json!({ "query": json!({ "category": "cycling" }) }))
+            .await;
         b["results"].as_array().is_some_and(Vec::is_empty)
     })
     .await;
     assert!(removed, "revocation must remove the offering from search within 5s");
-    let after = node.rpc_ok("directory.browse", json!({ "category": "cycling" })).await;
+    let after =
+        node.rpc_ok("exchange.search", json!({ "query": json!({ "category": "cycling" }) })).await;
     assert_eq!(after["results"].as_array().map(Vec::len), Some(0), "{after}");
     node.teardown().await;
 }

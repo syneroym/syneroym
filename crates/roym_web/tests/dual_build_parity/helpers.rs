@@ -61,7 +61,7 @@ pub(crate) fn owner_did() -> String {
     derive_did_key(&owner_identity().public_key())
 }
 
-/// `directory.publish`'s ledger row id is `<published_by>:<now_secs>:
+/// `exchange.publish`'s ledger row id is `<published_by>:<now_secs>:
 /// <record_id>` -- `now_secs` is the one clock the two builds cannot share
 /// a reading of, unlike the signed envelope's own pinned `issued_at_secs`.
 /// A same-named field would already be caught by the removals below, but
@@ -82,7 +82,7 @@ pub(crate) fn normalize_ledger_row_id(id: &str) -> Option<String> {
 }
 
 /// The rate limiter's `retry_after_secs` (see the removal below) is a
-/// difference of two unpinned wall-clock reads, and `directory.publish`
+/// difference of two unpinned wall-clock reads, and `exchange.publish`
 /// folds the same number into this human-readable error `message`, not
 /// just the named field. Picks out `retry in <digits>s` and blanks the
 /// digits; returns `None` for every other message, which is untouched.
@@ -143,7 +143,7 @@ pub(crate) fn strip_volatile(val: &mut Value) {
             // raw bundle's own `check_integrity` runs before any strip.
             map.remove("digest");
             map.remove("sender_timestamp_ms");
-            // The directory's own clock (`received_at_secs`,
+            // The exchange's own clock (`received_at_secs`,
             // `answered_at_secs`) and anything computed from a difference
             // of two wall-clock reads across the two builds
             // (`retry_after_secs`, `age_secs`) -- neither build's clock is
@@ -151,7 +151,7 @@ pub(crate) fn strip_volatile(val: &mut Value) {
             // is, so these can legitimately differ by the odd second.
             //
             // `age_secs` could in principle be value-asserted (it must be
-            // `searcher_now - issued_at_secs`, never the directory's own
+            // `searcher_now - issued_at_secs`, never the exchange's own
             // `received_at_secs`), but not in this harness: the signing
             // clock is pinned 240 s in the *future* (for certificate
             // freshness), so `now - issued_at` saturates to 0 on both
@@ -164,7 +164,7 @@ pub(crate) fn strip_volatile(val: &mut Value) {
             map.remove("age_secs");
             map.remove("last_ok_secs");
             // A membership verdict's own "as of" clock read:
-            // `directory.standing`/`directory.search`/`directory.
+            // `membership.status`/`exchange.search`/`exchange.
             // memberships` all stamp it with `clock::now_secs()` at
             // request time, which the two builds read a beat apart.
             map.remove("as_of_secs");
@@ -195,7 +195,7 @@ pub(crate) fn strip_volatile(val: &mut Value) {
 /// `strip_volatile` as a value-returning helper over a borrow, for a
 /// comparison written as `assert_eq!(stripped(&w), stripped(&n))` without
 /// giving up the original value for later use in the same test --
-/// directory responses carry each build's own unsynchronized wall clock
+/// exchange responses carry each build's own unsynchronized wall clock
 /// (`received_at_secs`, `answered_at_secs`, `age_secs`) or a value derived
 /// from two such reads (`retry_after_secs`), any of which can legitimately
 /// differ by the odd second between the two builds' calls.
@@ -213,7 +213,7 @@ pub(crate) fn custom_caller(did: &str) -> CallerContext {
     CallerContext::verified(did, AuthLevel::Delegated, Vec::new())
 }
 
-/// The second directory's own owner, presented on its local dispatches:
+/// The second exchange's own owner, presented on its local dispatches:
 /// its record-signing certificate must chain to the caller's own subject.
 pub(crate) fn dir2_owner_caller() -> CallerContext {
     custom_caller(&trust_fixtures::dir2_owner_did())
@@ -405,11 +405,11 @@ pub(crate) struct Harness {
     pub(crate) native: NativeDriver,
     pub(crate) wasm_http: WasmHttpDriver,
     pub(crate) native_http: NativeHttpDriver,
-    /// The second directory's local (`host_for`) native instance -- used
+    /// The second exchange's local (`host_for`) native instance -- used
     /// only by test setup helpers that must reach a local-only verb
-    /// (`directory.set-settings`) or seed its store directly. The fan-out
+    /// (`exchange.set-settings`) or seed its store directly. The fan-out
     /// path reaches it over the wire through the proxies.
-    pub(crate) native_directory2: Arc<dyn NativeService>,
+    pub(crate) native_exchange2: Arc<dyn NativeService>,
     pub(crate) native_factories: Vec<Arc<NativeHostFactory>>,
     pub(crate) wasm_proxy: Arc<TestWasmServiceProxy>,
     pub(crate) native_proxy: Arc<TestNativeServiceProxy>,
@@ -528,7 +528,7 @@ impl Harness {
         (wasm, native)
     }
 
-    /// Drives one local verb on the **second** directory in both builds, to
+    /// Drives one local verb on the **second** exchange in both builds, to
     /// seed its store through a local-only method such as `set-settings`.
     pub(crate) async fn dir2_local(&self, method: &str, params: Value) -> (Value, Value) {
         let env_str = env(method, params).to_string();
@@ -543,17 +543,17 @@ impl Harness {
             .wasm
             .engine
             .execute_wasm_json(
-                &did_for_service("directory2"),
-                services::DIRECTORY.interface,
+                &did_for_service("exchange2"),
+                services::EXCHANGE.interface,
                 &req,
                 Some(dir2_owner_caller()),
             )
             .await
             .expect("wasm dir2 local invoke");
         let native = self
-            .native_directory2
+            .native_exchange2
             .dispatch(NativeInvocation {
-                interface: services::DIRECTORY.interface.to_string(),
+                interface: services::EXCHANGE.interface.to_string(),
                 method: "invoke".to_string(),
                 params: json!([env_str]),
                 caller: dir2_owner_caller(),
@@ -741,13 +741,13 @@ async fn configure_service_registry(
         reg.set_instance_cert(service_id, cert).await.unwrap();
     }
     reg.set_app_context(
-        did_for_service("directory2"),
+        did_for_service("exchange2"),
         app_instance.to_string(),
-        "directory".to_string(),
+        "exchange".to_string(),
     )
     .await
     .unwrap();
-    reg.set_owner(did_for_service("directory2"), trust_fixtures::dir2_owner_did()).await.unwrap();
+    reg.set_owner(did_for_service("exchange2"), trust_fixtures::dir2_owner_did()).await.unwrap();
 }
 
 pub(crate) async fn harness_with_unbound(skip: Option<&'static str>) -> Harness {
@@ -961,7 +961,7 @@ async fn harness_with_unbound_offset(
         wires: native_wires,
         invocations: AtomicUsize::new(0),
     });
-    let native_directory2 = native_services["directory2"].clone();
+    let native_exchange2 = native_services["exchange2"].clone();
 
     for f in &native_factories {
         f.set_service_proxy(Arc::downgrade(&native_proxy) as Weak<dyn ServiceProxy>);
@@ -986,7 +986,7 @@ async fn harness_with_unbound_offset(
         native: NativeDriver { web: native_web.clone(), services: native_services },
         wasm_http: WasmHttpDriver { engine: wasm_engine.clone() },
         native_http: NativeHttpDriver { adapter: native_http_adapter },
-        native_directory2: native_directory2.clone(),
+        native_exchange2: native_exchange2.clone(),
         native_factories,
         wasm_proxy,
         native_proxy,

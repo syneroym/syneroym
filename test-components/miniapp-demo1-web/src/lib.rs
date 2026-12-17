@@ -378,10 +378,14 @@ pub async fn run_server(
     let key = PrivateKeyDer::from_pem_reader(&mut key_reader)
         .map_err(|e| format!("no private key found in test_key.pem: {e}"))?;
 
-    let tls_config = ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(certs, key)
-        .map_err(|e| format!("invalid certificate: {e}"))?;
+    let tls_config = ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(|e| format!("invalid TLS protocol versions: {e}"))?
+    .with_no_client_auth()
+    .with_single_cert(certs, key)
+    .map_err(|e| format!("invalid certificate: {e}"))?;
 
     let tls_acceptor = TlsAcceptor::from(Arc::new(tls_config));
 

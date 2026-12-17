@@ -107,7 +107,7 @@ export function localPart(hash: string): FetchPart {
 /// so a caller contacts it only when the person asks.
 export function shopPart(shopAddress: string, hash: string): FetchPart {
   return (offset) =>
-    call<ImagePartAnswer>("directory.shop-call", {
+    call<ImagePartAnswer>("exchange.shop-call", {
       shop_address: shopAddress,
       method: "shop.image",
       input: { hash, offset },

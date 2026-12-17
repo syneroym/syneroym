@@ -207,7 +207,7 @@ fn credential_signed_by_a_different_master_is_refused() {
     assert!(matches!(evaluate(&evidence, &input), MembershipVerdict::Refused { .. }));
 }
 
-/// The attack a dishonest directory would try: a credential whose issuer
+/// The attack a dishonest exchange would try: a credential whose issuer
 /// field *is* the pinned DID, signed by some other key. Comparing the
 /// issuer string alone would accept it.
 #[test]

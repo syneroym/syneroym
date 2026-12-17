@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readDemoEnv } from '../demo-nodes';
 import {
-  addListingTranslation, addMessageLanguage, askFromHit, chooseHubLanguage, directoryAddedStatus,
+  addListingTranslation, addMessageLanguage, askFromHit, chooseHubLanguage, exchangeAddedStatus,
   ensureOwnSynOrg, findListingHit, hubMessage, loginWithDelegatedKey, openConversation,
   openMessages, pickCategory, publishListing, rpcCall, sendMessage, sendQuote, sendRequest,
   sendRequestFromForm, threadMessage,
@@ -21,7 +21,7 @@ test('Roym languages story: Alice reads her Hub in Hindi, and it stays Hindi', a
   const key = requireEnv(env, 'ALICE_KEY', SCRIPT);
   const bobAddr = requireEnv(env, 'BOB_ADDR', SCRIPT);
   const aliceShopAddr = requireEnv(env, 'ALICE_SHOP_ADDR', SCRIPT);
-  const aliceDirectoryDid = requireEnv(env, 'ALICE_DIRECTORY_DID', SCRIPT);
+  const aliceDirectoryDid = requireEnv(env, 'ALICE_EXCHANGE_DID', SCRIPT);
   const profileTab = page.locator('.tab-button').first();
 
   await step(page, "Alice's screen: sign in", async () => {
@@ -94,15 +94,15 @@ test('Roym languages story: Alice reads her Hub in Hindi, and it stays Hindi', a
       page, title, 'gardening', aliceDirectoryDid, 'hi', undefined, undefined, undefined, aliceShopAddr,
     );
 
-    await page.getByRole('button', { name: hubMessage('hi', 'tab-directory'), exact: true }).click();
+    await page.getByRole('button', { name: hubMessage('hi', 'tab-exchanges'), exact: true }).click();
     await page.locator('.add-source-did').fill(aliceDirectoryDid);
-    await page.getByRole('button', { name: hubMessage('hi', 'directory-add-button') }).click();
-    await expect(page.locator('.add-source-status')).toHaveText(directoryAddedStatus('hi'), {
+    await page.getByRole('button', { name: hubMessage('hi', 'exchanges-add-button') }).click();
+    await expect(page.locator('.add-source-status')).toHaveText(exchangeAddedStatus('hi'), {
       timeout: 15_000,
     });
 
     await page.locator('.search-text-input').fill(`nal wala ${runTag}`);
-    await page.getByRole('button', { name: hubMessage('hi', 'directory-search-button'), exact: true }).click();
+    await page.getByRole('button', { name: hubMessage('hi', 'exchanges-search-button'), exact: true }).click();
     await expect(page.locator('.search-hit', { hasText: title })).toHaveCount(1, { timeout: 20_000 });
   });
 });
@@ -144,7 +144,7 @@ test('Roym languages story: Alice, in Hindi, finds an English listing and accept
   };
   const bob = {
     hub: need('BOB_HUB_URL'), key: need('BOB_KEY'), did: need('BOB_DID'), addr: need('BOB_ADDR'),
-    directoryDid: need('BOB_DIRECTORY_DID'), shopAddr: need('BOB_SHOP_ADDR'),
+    exchangeDid: need('BOB_EXCHANGE_DID'), shopAddr: need('BOB_SHOP_ADDR'),
   };
   // A new tag in each text keeps an earlier run on the same nodes from matching.
   const runTag = Date.now().toString(36);
@@ -166,10 +166,10 @@ test('Roym languages story: Alice, in Hindi, finds an English listing and accept
     });
 
     await step(bobPage, "Bob's screen: publish an English listing about garden work", async () => {
-      await ensureOwnSynOrg(bobPage, bob.directoryDid, 'gardening', 'en');
+      await ensureOwnSynOrg(bobPage, bob.exchangeDid, 'gardening', 'en');
       // The listing's conversation address is Bob's own, so a person who finds it can write to him.
       listingId = await publishListing(
-        bobPage, listingTitle, 'gardening', bob.directoryDid, 'en', undefined, bob.addr, undefined,
+        bobPage, listingTitle, 'gardening', bob.exchangeDid, 'en', undefined, bob.addr, undefined,
         bob.shopAddr,
       );
     });
@@ -182,7 +182,7 @@ test('Roym languages story: Alice, in Hindi, finds an English listing and accept
     });
 
     await step(page, "Alice's screen: find Bob's listing by the Hindi name of its category", async () => {
-      const hit = await findListingHit(page, bob.directoryDid, 'gardening', listingId, listingTitle, 'hi');
+      const hit = await findListingHit(page, bob.exchangeDid, 'gardening', listingId, listingTitle, 'hi');
       await expect(hit.locator('.hit-title')).toHaveAttribute('lang', 'en');
       await expect(hit.locator('.hit-categories')).toContainText(hubMessage('hi', 'taxonomy-category-gardening'));
     });

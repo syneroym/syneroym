@@ -4,9 +4,9 @@ use serde::Deserialize;
 use serde_json::json;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
-    clock, directory,
+    clock,
     envelope::Response,
-    membership::{self, ModerationAction, ModerationScope},
+    membership::{self, Member, ModerationAction, ModerationScope},
     method::Reply,
     paging,
     record::{self, VerifyOptions},
@@ -57,7 +57,7 @@ pub(crate) async fn suspend<H: AppHost>(
     if let Err(e) = ensure_coll(host, MEMBERS, &[]).await {
         return Err(Response::internal_error(e));
     }
-    let is_member: Option<directory::Member> = match get_json(host, MEMBERS, &member_did).await {
+    let is_member: Option<Member> = match get_json(host, MEMBERS, &member_did).await {
         Ok(v) => v,
         Err(e) => return Err(Response::internal_error(e)),
     };

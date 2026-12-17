@@ -4,8 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    browse::{Facets, ItemPrice},
-    directory::AreaMatch,
+    browse::{AreaMatch, Facets, ItemPrice},
     membership::{MembershipLabel, MembershipPair},
 };
 
@@ -14,7 +13,7 @@ use crate::{
 pub struct BrowseOutput {
     pub results: Vec<BrowseResult>,
     pub facets: Facets,
-    /// A directory sends each member's evidence from each authority once.
+    /// An exchange sends each member's evidence from each authority once.
     /// A shop sends none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub memberships: Vec<MembershipPair>,
@@ -55,7 +54,7 @@ pub struct ResultThumb {
 #[serde(rename_all = "kebab-case")]
 pub enum ThumbSource {
     Shop,
-    Directory,
+    Exchange,
 }
 
 /// Which reads stopped at their limit, so the answer covers only that part.
@@ -97,7 +96,7 @@ pub struct ResultCheck {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variant_ids: Vec<String>,
     pub thumb_ok: bool,
-    /// This node's membership label from the directory's signed evidence.
+    /// This node's membership label from the exchange's signed evidence.
     /// Absent for a shop browse.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub membership: Option<MembershipLabel>,

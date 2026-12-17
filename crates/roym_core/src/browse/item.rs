@@ -1,5 +1,5 @@
 //! The part of an offering a browse evaluator reads. One function builds it
-//! from the signed payload, so the shop and the directory cannot disagree
+//! from the signed payload, so the shop and the exchange cannot disagree
 //! about which fields matter.
 
 use serde::{Deserialize, Serialize};

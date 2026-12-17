@@ -1,11 +1,10 @@
 use super::payload;
 use crate::{
     browse::{
-        AttributeFacet, BrowseItem, BrowseOutput, BrowseQuery, BrowseResult, BrowseSort,
+        AreaMatch, AttributeFacet, BrowseItem, BrowseOutput, BrowseQuery, BrowseResult, BrowseSort,
         FacetCount, Facets, MAX_ANSWER_BYTES, Matched, PageRequest, PagedResult, ResultThumb,
-        SkippedCurrency, ThumbSource, Truncated, Verdict, fill_directory_page, fill_page, page,
+        SkippedCurrency, ThumbSource, Truncated, Verdict, fill_exchange_page, fill_page, page,
     },
-    directory::AreaMatch,
     membership::{
         MAX_EVIDENCE_CREDENTIALS, MAX_EVIDENCE_DECISIONS, MembershipEvidence, MembershipPair,
     },
@@ -195,7 +194,7 @@ fn paged_result(id: &str) -> PagedResult {
 }
 
 #[test]
-fn fill_directory_page_adds_each_members_pair_once() {
+fn fill_exchange_page_adds_each_members_pair_once() {
     let member = "did:key:zMember";
     let issuer = "did:key:zIssuer";
     let items = vec![
@@ -203,7 +202,7 @@ fn fill_directory_page_adds_each_members_pair_once() {
         (paged_result("int_b"), Some(pair(member, issuer, 100))),
         (paged_result("int_c"), Some(pair("did:key:zOther", issuer, 100))),
     ];
-    let filled = fill_directory_page(empty_output(), items, None);
+    let filled = fill_exchange_page(empty_output(), items, None);
     assert_eq!(filled.results.len(), 3);
     assert_eq!(filled.memberships.len(), 2);
     assert_eq!(filled.memberships[0].member_did, member);
@@ -211,7 +210,7 @@ fn fill_directory_page_adds_each_members_pair_once() {
 }
 
 #[test]
-fn fill_directory_page_counts_a_new_pair_against_the_cap_and_drops_it_with_its_result() {
+fn fill_exchange_page_counts_a_new_pair_against_the_cap_and_drops_it_with_its_result() {
     let big = 900_000;
     let items = vec![
         (paged_result("int_a"), Some(pair("did:key:zA", "did:key:zI", 100))),
@@ -219,7 +218,7 @@ fn fill_directory_page_counts_a_new_pair_against_the_cap_and_drops_it_with_its_r
         (paged_result("int_c"), Some(pair("did:key:zC", "did:key:zI", big))),
         (paged_result("int_d"), Some(pair("did:key:zD", "did:key:zI", 100))),
     ];
-    let filled = fill_directory_page(empty_output(), items, None);
+    let filled = fill_exchange_page(empty_output(), items, None);
     let ids: Vec<&str> = filled.results.iter().map(|r| r.intent_id.as_str()).collect();
     assert!(!ids.contains(&"int_c"));
     assert_eq!(filled.memberships.len(), 2);

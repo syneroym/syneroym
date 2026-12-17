@@ -3,12 +3,12 @@ import {
   membershipWords,
   type CheckStatusReply,
   type MembershipVerdict,
-} from "../directory/membership";
+} from "../exchanges/membership";
 import { errText, text } from "../dom";
 import { t } from "../i18n/i18n";
 import { call } from "../rpc";
 
-/// One check this node has made, as `directory.memberships` returns it. The
+/// One check this node has made, as `exchange.memberships` returns it. The
 /// verdict is worked out from the stored evidence at the moment of the
 /// call, never read from a stored verdict.
 interface HeldMembership {
@@ -23,7 +23,7 @@ interface HeldMembership {
 async function sourceLabels(): Promise<Map<string, string>> {
   const labels = new Map<string, string>();
   try {
-    const res = await call<{ sources: Array<{ did: string; label: string }> }>("directory.sources");
+    const res = await call<{ sources: Array<{ did: string; label: string }> }>("exchange.sources");
     for (const s of res.sources ?? []) labels.set(s.did, s.label);
   } catch {
     /* a DID is a fine label */
@@ -50,7 +50,7 @@ export async function renderMemberships(container: HTMLElement) {
 
   let rows: HeldMembership[] = [];
   try {
-    rows = (await call<{ memberships: HeldMembership[] }>("directory.memberships")).memberships ?? [];
+    rows = (await call<{ memberships: HeldMembership[] }>("exchange.memberships")).memberships ?? [];
   } catch (err) {
     list.appendChild(text("p", t("memberships-load-failed", { detail: errText(err) })));
     return;
@@ -87,7 +87,7 @@ function buildRow(row: HeldMembership, label: string): HTMLElement {
     again.disabled = true;
     status.textContent = "";
     try {
-      const res = await call<CheckStatusReply>("directory.check-status", {
+      const res = await call<CheckStatusReply>("exchange.check-status", {
         issuer_did: row.issuer_did,
         member_did: row.member_did,
       });

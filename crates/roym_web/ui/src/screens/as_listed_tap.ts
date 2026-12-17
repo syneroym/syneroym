@@ -150,11 +150,11 @@ export function renderAsListedTap(
     try {
       envelope = await source.loadEnvelope();
     } catch {
-      panel.textContent = t("directory-engage-failed", { detail: "" });
+      panel.textContent = t("exchanges-engage-failed", { detail: "" });
       return;
     }
     if (!envelope) {
-      panel.textContent = t("directory-engage-gone");
+      panel.textContent = t("exchanges-engage-gone");
       return;
     }
     let verdict: VerifyAnswer;

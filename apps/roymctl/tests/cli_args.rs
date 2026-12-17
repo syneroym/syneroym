@@ -778,7 +778,7 @@ fn roym_browse_help_lists_the_filters() -> Result<(), Box<dyn Error>> {
         .assert()
         .success()
         .stdout(contains("--shop"))
-        .stdout(contains("--directory"))
+        .stdout(contains("--exchange"))
         .stdout(contains("--category"))
         .stdout(contains("--attr"))
         .stdout(contains("--attr-in"))

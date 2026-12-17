@@ -311,7 +311,7 @@ fn the_extension_has_a_shape() {
     p.extension = Some(ExtensionRef { id: "one-shot".to_string(), version: 0 });
     assert!(matches!(p.validate(), Err(IntentError::ExtensionShape(_))));
     // A shape that no registry knows is still a valid offering: a stranger's
-    // directory checks shape only.
+    // exchange checks shape only.
     p.extension = Some(ExtensionRef { id: "future".to_string(), version: 7 });
     assert!(p.validate().is_ok());
 }

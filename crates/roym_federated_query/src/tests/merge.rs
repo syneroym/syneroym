@@ -1,7 +1,4 @@
-use syneroym_roym_core::{
-    browse::{BrowseOutput, BrowseQuery, BrowseResult},
-    directory::AreaMatch,
-};
+use syneroym_roym_core::browse::{AreaMatch, BrowseOutput, BrowseQuery, BrowseResult};
 
 use crate::{LocalPart, merge::build_order};
 

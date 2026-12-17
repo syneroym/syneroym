@@ -1,4 +1,4 @@
-//! One browse query for a shop and a directory: the query shape, the stored
+//! One browse query for a shop and an exchange: the query shape, the stored
 //! columns that narrow a read, the pure evaluator, facets, paging and the
 //! check a client runs on an answer.
 //!
@@ -40,7 +40,7 @@ pub use output::{
     BrowseOutput, BrowseResult, ResultCheck, ResultThumb, SkippedCurrency, ThumbSource, Truncated,
 };
 pub use page::{
-    MAX_ANSWER_BYTES, Matched, PageSelection, PagedResult, fill_directory_page, fill_page, page,
+    MAX_ANSWER_BYTES, Matched, PageSelection, PagedResult, fill_exchange_page, fill_page, page,
     serialized_len,
 };
 pub use reads::{category_clause_filter, reads};
@@ -53,7 +53,7 @@ pub const MAX_IN_VALUES: usize = 32;
 pub const MAX_PAGE_SIZE: u32 = 50;
 /// A page holds this many results when the caller names no size.
 pub const DEFAULT_PAGE_SIZE: u32 = 20;
-/// The longest query text, as `directory.search`.
+/// The longest query text, as `exchange.search`.
 pub const MAX_QUERY_TEXT_LEN: usize = 256;
 /// The longest cursor. It holds a sort, a number and an intent id.
 pub const MAX_CURSOR_LEN: usize = 160;
@@ -62,16 +62,40 @@ pub const MAX_CURSOR_LEN: usize = 160;
 /// on the WASM build. It is a multiple of the shop's read page, so a read
 /// stops at the limit rather than after one more page.
 pub const SHOP_READ_LIMIT: usize = 50;
-/// The most distinct offerings one directory browse read holds.
-pub const DIRECTORY_READ_LIMIT: usize = 200;
-/// The most index rows one directory browse read holds.
-pub const DIRECTORY_ROW_LIMIT: usize = 800;
-/// Rows per page in a directory browse read.
-pub const DIRECTORY_PAGE_SIZE: u32 = 100;
-/// The raw JSON-RPC cap for `shop.browse` and `directory.browse-source`.
+/// The most distinct offerings one exchange browse read holds.
+pub const EXCHANGE_READ_LIMIT: usize = 200;
+/// The most index rows one exchange browse read holds.
+pub const EXCHANGE_ROW_LIMIT: usize = 800;
+/// Rows per page in an exchange browse read.
+pub const EXCHANGE_PAGE_SIZE: u32 = 100;
+/// The raw JSON-RPC cap for `shop.browse` and `exchange.browse-source`.
 pub const BROWSE_CALL_CAP_BYTES: usize = 800 * 1024;
 /// The most distinct offerings the other-currency count reads.
 pub const MAX_SKIPPED_CURRENCY: u32 = 50;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum AreaMatch {
+    NotQueried,
+    Geometric { area_index: u32 },
+    Named { label: String },
+    NoAreaStated,
+}
+
+/// Why one source contributed nothing. `NotStarted` is the node's own
+/// refusal to begin the call -- e.g. a refusal from `call-all` batch
+/// admission or node concurrency limits -- and is deliberately not folded
+/// into `TimedOut`: one says this installation was busy, the other says that
+/// exchange did not answer, and only the second is the exchange's fault.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum SourceError {
+    NotFound,
+    TimedOut,
+    NotStarted,
+    Refused { code: i64, message: String },
+    Unreadable { reason: String },
+}
 
 /// One browse query. Every field is optional; an empty query lists the
 /// newest active offerings. It is a wire input, so it ignores unknown fields.
@@ -88,7 +112,7 @@ pub struct BrowseQuery {
     pub attributes: Vec<AttributeFilter>,
     /// Read only these offerings, at most [`MAX_IN_VALUES`]. The filter matches
     /// the `intent_id` alone, not the pair `(issuer, intent_id)`, because both
-    /// `shop.browse` and `directory.browse` share this query.
+    /// `shop.browse` and `exchange.search` share this query.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub intent_ids: Vec<String>,
     #[serde(default)]
@@ -96,7 +120,7 @@ pub struct BrowseQuery {
     #[serde(default)]
     pub area: Option<Area>,
     /// At a shop: a lowercase substring over titles and summaries. At a
-    /// directory: the folded text search over the index.
+    /// exchange: the folded text search over the index.
     #[serde(default)]
     pub text: Option<String>,
     #[serde(default)]
@@ -407,7 +431,7 @@ impl BrowseQuery {
 }
 
 /// The area bounds a query must keep before it reaches arithmetic or a
-/// filter document. Shared by `directory.search` and the browse methods.
+/// filter document. Shared by `exchange.search` and the browse methods.
 pub fn validate_area(query_area: &Area) -> Result<(), area::AreaError> {
     query_area.validate()
 }

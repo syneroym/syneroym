@@ -135,7 +135,7 @@ export default async function globalSetup() {
   // --mint-masters writes one member master per service to
   // <dir>/identities/member-roym#<service>-0.key; the manifest's
   // source/assets paths are workspace-root-relative, hence cwd: WORKSPACE_DIR.
-  console.log('Deploying the Roym app (nine services)...');
+  console.log('Deploying the Roym app (ten services)...');
   node.owner(
     `app deploy roym crates/roym_core/app/roym.toml ` +
     `--mint-masters --registry-url ${registryUrl} ` +
@@ -144,14 +144,16 @@ export default async function globalSetup() {
   const roymWebDid = didOf(node, 'member-roym#web-0');
   console.log('Roym Web DID:', roymWebDid);
 
-  // The Roym directory service's own DID. The Hub's Directory tab has no
-  // way to learn its own node's directory address, so the browser suite
+  // The Roym exchange service's own DID. The Hub's Exchanges tab has no
+  // way to learn its own node's exchange address, so the browser suite
   // adds it as a source itself (a single-node loopback: the proxy resolves
   // a service hosted on this node through the local endpoint registry, no
-  // network hop) to exercise search, publish-to-a-directory, and the
+  // network hop) to exercise search, publishing to a shop's exchange, and the
   // publication limit against a real SynOrg.
-  const roymDirectoryDid = didOf(node, 'member-roym#directory-0');
-  console.log('Roym Directory DID:', roymDirectoryDid);
+  const roymExchangeDid = didOf(node, 'member-roym#exchange-0');
+  console.log('Roym Exchange DID:', roymExchangeDid);
+  const roymMembershipDid = didOf(node, 'member-roym#membership-0');
+  console.log('Roym Membership DID:', roymMembershipDid);
 
   // `app deploy` registers the member master with no nickname (a separate,
   // operator-set annotation); add the one the gateway hostname scheme needs.
@@ -185,7 +187,8 @@ export default async function globalSetup() {
   process.env.WASM_APP_DID = wasmDid;
   process.env.WASM_APP_ALIAS = wasmAlias;
   process.env.ROYM_WEB_DID = roymWebDid;
-  process.env.ROYM_DIRECTORY_DID = roymDirectoryDid;
+  process.env.ROYM_EXCHANGE_DID = roymExchangeDid;
+  process.env.ROYM_MEMBERSHIP_DID = roymMembershipDid;
   process.env.ROYM_WEB_ALIAS = roymWebAlias;
   process.env.ROYM_HUB_URL = `http://${roymWebAlias}:${ports.gatewayPort}`;
   process.env.ROYM_SESSION_KEY_FILE = sessionKeyFile;

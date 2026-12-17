@@ -6,7 +6,7 @@ use anyhow::Result;
 use clap::Subcommand;
 use serde_json::json;
 
-use super::directory::{RpcCtx, call_and_print};
+use super::exchange::{RpcCtx, call_and_print};
 use crate::DEFAULT_GATEWAY_URL;
 
 #[derive(Subcommand, Debug, Clone)]

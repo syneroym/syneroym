@@ -43,10 +43,10 @@ const BUNDLES: Array<{ label: () => string; exportMethod: string; importMethod: 
     file: "roym-membership-bundle.json",
   },
   {
-    label: () => t("backup-bundle-directory"),
-    exportMethod: "directory.export",
-    importMethod: "directory.import",
-    file: "roym-directory-bundle.json",
+    label: () => t("backup-bundle-exchange"),
+    exportMethod: "exchange.export",
+    importMethod: "exchange.import",
+    file: "roym-exchange-bundle.json",
   },
   {
     label: () => t("backup-bundle-obligation"),
@@ -57,7 +57,7 @@ const BUNDLES: Array<{ label: () => string; exportMethod: string; importMethod: 
 ];
 
 /// What the services answer to an import: a map of counts (conversation,
-/// catalog, directory), a flag (transaction), or other fields (profile).
+/// catalog, exchange), a flag (transaction), or other fields (profile).
 interface ImportReply {
   imported_records?: unknown;
   imported?: unknown;

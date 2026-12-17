@@ -41,7 +41,7 @@ pub const SIGNING_SERVICES: &[&str] = &[
     "conversation",
     "transaction",
     "scheduling",
-    "directory",
+    "exchange",
     "obligation",
     "membership",
 ];

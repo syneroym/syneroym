@@ -153,12 +153,12 @@ mod tests {
     }
 
     const TABLE: &[(&str, WireRule)] =
-        &[("directory.search", WireRule::Open), ("directory.publish", WireRule::VerifiedOnly)];
+        &[("exchange.search", WireRule::Open), ("exchange.publish", WireRule::VerifiedOnly)];
 
     #[tokio::test]
     async fn internal_admits_for_a_method_absent_from_the_table() {
         let host = TestHost::default();
-        assert_eq!(admit(&host, TABLE, "directory.unpublish").await, Ok(Caller::Internal));
+        assert_eq!(admit(&host, TABLE, "exchange.unpublish").await, Ok(Caller::Internal));
     }
 
     #[tokio::test]
@@ -166,12 +166,12 @@ mod tests {
         let host = TestHost::default();
         host.set_caller_origin(CallerOrigin::Verified("did:key:zStranger".to_string()));
         assert_eq!(
-            admit(&host, TABLE, "directory.unpublish").await.unwrap_err().error.unwrap().code,
+            admit(&host, TABLE, "exchange.unpublish").await.unwrap_err().error.unwrap().code,
             NOT_LOCAL
         );
         host.set_caller_origin(CallerOrigin::Anonymous);
         assert_eq!(
-            admit(&host, TABLE, "directory.unpublish").await.unwrap_err().error.unwrap().code,
+            admit(&host, TABLE, "exchange.unpublish").await.unwrap_err().error.unwrap().code,
             NOT_LOCAL
         );
     }
@@ -181,11 +181,11 @@ mod tests {
         let host = TestHost::default();
         host.set_caller_origin(CallerOrigin::Verified("did:key:zStranger".to_string()));
         assert_eq!(
-            admit(&host, TABLE, "directory.search").await,
+            admit(&host, TABLE, "exchange.search").await,
             Ok(Caller::Verified("did:key:zStranger".to_string()))
         );
         host.set_caller_origin(CallerOrigin::Anonymous);
-        assert_eq!(admit(&host, TABLE, "directory.search").await, Ok(Caller::Anonymous));
+        assert_eq!(admit(&host, TABLE, "exchange.search").await, Ok(Caller::Anonymous));
     }
 
     #[tokio::test]
@@ -193,12 +193,12 @@ mod tests {
         let host = TestHost::default();
         host.set_caller_origin(CallerOrigin::Verified("did:key:zStranger".to_string()));
         assert_eq!(
-            admit(&host, TABLE, "directory.publish").await,
+            admit(&host, TABLE, "exchange.publish").await,
             Ok(Caller::Verified("did:key:zStranger".to_string()))
         );
         host.set_caller_origin(CallerOrigin::Anonymous);
         assert_eq!(
-            admit(&host, TABLE, "directory.publish").await.unwrap_err().error.unwrap().code,
+            admit(&host, TABLE, "exchange.publish").await.unwrap_err().error.unwrap().code,
             NOT_LOCAL
         );
     }
@@ -207,8 +207,8 @@ mod tests {
     async fn anonymous_refusal_on_verified_only_matches_unlisted_refusal_byte_for_byte() {
         let host = TestHost::default();
         host.set_caller_origin(CallerOrigin::Anonymous);
-        let a = admit(&host, TABLE, "directory.publish").await.unwrap_err();
-        let b = admit(&host, TABLE, "directory.unpublish").await.unwrap_err();
+        let a = admit(&host, TABLE, "exchange.publish").await.unwrap_err();
+        let b = admit(&host, TABLE, "exchange.unpublish").await.unwrap_err();
         assert_eq!(a, b);
     }
 

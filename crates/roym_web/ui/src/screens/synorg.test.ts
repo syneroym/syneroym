@@ -15,11 +15,11 @@ describe("the SynOrg screen", () => {
     } = { authority: null, exchange: null, info: null };
     const calls = stubRpc({
       "membership.settings": () => state.authority,
-      "directory.settings": () => state.exchange,
+      "exchange.settings": () => state.exchange,
       "membership.info": () => state.info,
-      "directory.limits": () => ({ window_secs: 86400, max_per_window: 20 }),
-      "directory.publications": () => ({ publications: [] }),
-      "directory.decisions": () => ({ decisions: [] }),
+      "exchange.limits": () => ({ window_secs: 86400, max_per_window: 20 }),
+      "exchange.publications": () => ({ publications: [] }),
+      "exchange.decisions": () => ({ decisions: [] }),
       "member.list": () => ({ members: [] }),
       "credential.list": () => ({ records: [] }),
       "revocation.list": () => ({ records: [] }),
@@ -34,7 +34,7 @@ describe("the SynOrg screen", () => {
         };
         return params;
       },
-      "directory.set-settings": (params) => {
+      "exchange.set-settings": (params) => {
         state.exchange = params;
         return params;
       },
@@ -53,15 +53,15 @@ describe("the SynOrg screen", () => {
     const setIndex = calls.findIndex((c) => c.method === "membership.set-settings");
     const infoIndex = calls.findIndex((c, i) => i > setIndex && c.method === "membership.info");
     const exchangeIndex = calls.findIndex(
-      (c, i) => i > infoIndex && c.method === "directory.set-settings",
+      (c, i) => i > infoIndex && c.method === "exchange.set-settings",
     );
     expect(setIndex).toBeGreaterThanOrEqual(0);
     expect(infoIndex).toBeGreaterThan(setIndex);
     expect(exchangeIndex).toBeGreaterThan(infoIndex);
-    const directorySettings = calls[exchangeIndex].params;
-    expect(directorySettings.name).toBe("Test Guild");
-    expect(directorySettings.rules).toBe("Be kind.");
-    expect(directorySettings.policy).toEqual({
+    const exchangeSettings = calls[exchangeIndex].params;
+    expect(exchangeSettings.name).toBe("Test Guild");
+    expect(exchangeSettings.rules).toBe("Be kind.");
+    expect(exchangeSettings.policy).toEqual({
       mode: "members",
       authorities: [
         { address: "did:key:zAuthority", issuer_did: "did:key:zIssuer", label: "Test Guild" },

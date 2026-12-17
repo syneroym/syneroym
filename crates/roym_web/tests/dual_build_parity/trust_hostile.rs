@@ -166,7 +166,7 @@ pub(crate) fn hostile_target_response(target: &str, params: &Value) -> Option<Va
     for idx in 0..HOSTILE_TRUSTED_ISSUERS {
         if target == hostile_issuer_did(idx) {
             let method = inner_method(params)?;
-            if method == "directory.info" {
+            if method == "exchange.info" {
                 return Some(Value::String(
                     json!({
                         "result": {
@@ -206,7 +206,7 @@ pub(crate) fn hostile_target_response(target: &str, params: &Value) -> Option<Va
     }
     if target == "did:key:hHostilePairs" {
         let method = inner_method(params)?;
-        if method == "directory.browse" {
+        if method == "exchange.search" {
             return Some(Value::String(hostile_pairs_response()));
         }
         return Some(Value::String(

@@ -79,13 +79,13 @@ pub fn fill_page(
     full_next_cursor: Option<String>,
 ) -> BrowseOutput {
     let items = results.into_iter().map(|paged| (paged, None)).collect();
-    fill_directory_page(output, items, full_next_cursor)
+    fill_exchange_page(output, items, full_next_cursor)
 }
 
-/// Directory variant of [`fill_page`]: inserts each kept result's membership
+/// Exchange variant of [`fill_page`]: inserts each kept result's membership
 /// pair once into `output.memberships`, counting new pairs against the byte
 /// cap so dropped results never leave unused evidence behind.
-pub fn fill_directory_page(
+pub fn fill_exchange_page(
     mut output: BrowseOutput,
     items: Vec<(PagedResult, Option<MembershipPair>)>,
     full_next_cursor: Option<String>,

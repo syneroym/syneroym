@@ -10,7 +10,7 @@ export const SIGNING_SERVICES = [
   "conversation",
   "transaction",
   "scheduling",
-  "directory",
+  "exchange",
   "obligation",
   "membership",
 ] as const;

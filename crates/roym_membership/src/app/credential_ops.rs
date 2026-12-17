@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use serde::Deserialize;
 use syneroym_roym_core::{
     area::Area,
-    clock, directory,
+    category, clock,
     envelope::Response,
     membership,
     method::{Reply, membership::AuthoritySettings},
@@ -16,6 +16,9 @@ use syneroym_roym_core::{
 
 use super::*;
 use crate::app::{self, no_authority, status::IssuedRecordRow};
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,9 +42,9 @@ fn validate_categories_within_synorg(
     settings: &AuthoritySettings,
 ) -> Result<(), Response> {
     let own: BTreeSet<String> =
-        settings.categories.iter().map(|c| directory::normalize_category(c)).collect();
+        settings.categories.iter().map(|c| category::normalize_category(c)).collect();
     for c in categories {
-        let normalized = directory::normalize_category(c);
+        let normalized = category::normalize_category(c);
         if !own.contains(&normalized) {
             return Err(Response::invalid_params(format!(
                 "category '{c}' is not one of this SynOrg's own categories"
@@ -60,8 +63,8 @@ async fn upsert_member<H: AppHost>(
     now: u64,
 ) -> Result<(), String> {
     ensure_coll(host, MEMBERS, &[]).await?;
-    let existing: Option<directory::Member> = get_json(host, MEMBERS, member_did).await?;
-    let member = directory::Member {
+    let existing: Option<membership::Member> = get_json(host, MEMBERS, member_did).await?;
+    let member = membership::Member {
         did: member_did.to_string(),
         note: if note.is_empty() {
             existing.as_ref().map(|m| m.note.clone()).unwrap_or_default()
@@ -93,7 +96,7 @@ pub(crate) async fn issue<H: AppHost>(
     };
 
     let normalized_categories: Vec<String> =
-        categories.iter().map(|c| directory::normalize_category(c)).collect();
+        categories.iter().map(|c| category::normalize_category(c)).collect();
     let scope = membership::MembershipScope { categories: normalized_categories, area };
     let payload = membership::MembershipCredentialPayload {
         synorg_name: settings.name.clone(),
@@ -158,16 +161,31 @@ pub(crate) async fn issue<H: AppHost>(
     Ok(app::SignedRecordOutput { record_id, envelope })
 }
 
+fn current_credential_id_from_rows(rows: &[IssuedRecordRow]) -> Option<String> {
+    let superseded: BTreeSet<String> = rows
+        .iter()
+        .filter_map(|row| {
+            serde_json::from_str::<Envelope>(&row.envelope).ok().and_then(|env| env.supersedes)
+        })
+        .collect();
+    let mut current: Vec<&IssuedRecordRow> =
+        rows.iter().filter(|r| !superseded.contains(&r.record_id)).collect();
+    if current.is_empty() {
+        current.extend(rows.iter());
+    }
+    current.sort_by(|a, b| {
+        b.issued_at_secs.cmp(&a.issued_at_secs).then(a.record_id.cmp(&b.record_id))
+    });
+    current.first().map(|r| r.record_id.clone())
+}
+
 async fn current_credential_id<H: AppHost>(
     host: &H,
     member_did: &str,
 ) -> Result<Option<String>, String> {
     let filter = json!({ "member_did": member_did }).to_string();
-    let mut rows: Vec<IssuedRecordRow> = paging::query_all(host, CREDENTIALS, Some(filter)).await?;
-    rows.sort_by(|a, b| {
-        b.issued_at_secs.cmp(&a.issued_at_secs).then(a.record_id.cmp(&b.record_id))
-    });
-    Ok(rows.into_iter().next().map(|r| r.record_id))
+    let rows: Vec<IssuedRecordRow> = paging::query_all(host, CREDENTIALS, Some(filter)).await?;
+    Ok(current_credential_id_from_rows(&rows))
 }
 
 pub(crate) async fn revoke<H: AppHost>(

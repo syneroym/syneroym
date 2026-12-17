@@ -72,7 +72,7 @@ fail() { echo "$*" >&2; return 1; }
 
 trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
 
-caption "Set-up, not part of the guide: a directory on Bob's node, and the nickname of Alice's Hub"
+caption "Set-up, not part of the guide: an exchange on Bob's node, and the nickname of Alice's Hub"
 mkdir -p "$WORK"
 printf 'Be kind. Keep your listings honest.\n' > "$WORK/rules.txt"
 BOB_HUB_HOST=${BOB_HUB_URL#http://}
@@ -80,10 +80,10 @@ BOB_HUB_HOST=${BOB_HUB_HOST%:*}
 run rc2 roym membership serve --name "Bob's guild" --rules-file "$WORK/rules.txt" \
   --category gardening --support support@example.org --dispute "Write to support." \
   --gateway-url "http://127.0.0.1:$S2_GW" --host "$BOB_HUB_HOST"
-run rc2 roym directory serve --name "Bob's guild" --rules-file "$WORK/rules.txt" \
+run rc2 roym exchange serve --name "Bob's guild" --rules-file "$WORK/rules.txt" \
   --category gardening --support support@example.org --dispute "Write to support." \
   --gateway-url "http://127.0.0.1:$S2_GW" --host "$BOB_HUB_HOST"
-DIRECTORY_DID=$(did_of "$S2_DIR" "member-roym#directory-0")
+EXCHANGE_DID=$(did_of "$S2_DIR" "member-roym#exchange-0")
 # Story 20 registered Alice's Hub with this nickname.
 HUB_NICKNAME=roym
 SESSION_KEY=$ALICE_KEY
@@ -153,9 +153,9 @@ kill $(jobs -p) 2>/dev/null || true
 
 caption "Search"
 run_block search
-roym directory.find '{"query":{"text":"plumber"}}' \
-  | jq -e --arg d "$DIRECTORY_DID" '.result.outcomes | length == 1 and .[0].source == $d and .[0].error == null' \
-    > /dev/null || fail "search: expected one outcome for $DIRECTORY_DID with error null"
+roym exchange.find '{"query":{"text":"plumber"}}' \
+  | jq -e --arg d "$EXCHANGE_DID" '.result.outcomes | length == 1 and .[0].source == $d and .[0].error == null' \
+    > /dev/null || fail "search: expected one outcome for $EXCHANGE_DID with error null"
 
 caption "Show cards"
 run_block cards

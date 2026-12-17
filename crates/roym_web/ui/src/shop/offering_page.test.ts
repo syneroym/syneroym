@@ -31,7 +31,7 @@ function verify(payload: object, canAgree = true) {
 describe("the offering page", () => {
   it("loads the current version when opened with an id", async () => {
     stubRpc({
-      "directory.shop-call": (params) => {
+      "exchange.shop-call": (params) => {
         if ((params as { method: string }).method === "shop.resolve") {
           return { envelope: envelopeFor(offerPayload()) };
         }
@@ -47,7 +47,7 @@ describe("the offering page", () => {
   it("makes no resolve call when a result passes its envelope", async () => {
     let calls = 0;
     stubRpc({
-      "directory.shop-call": () => {
+      "exchange.shop-call": () => {
         calls += 1;
         throw new Error("should not resolve");
       },
@@ -61,7 +61,7 @@ describe("the offering page", () => {
 
   it("says a withdrawn offering is no longer offered", async () => {
     stubRpc({
-      "directory.shop-call": () =>
+      "exchange.shop-call": () =>
         new RpcError(-32602, "not found", "Other", { code: "record-not-found" }),
     });
     const host = document.createElement("div");
@@ -126,7 +126,7 @@ describe("the offering page", () => {
     let reads = 0;
     stubRpc({
       "intent.verify": () => verify(payload),
-      "directory.shop-call": () => {
+      "exchange.shop-call": () => {
         reads += 1;
         return {
           hash,
@@ -163,7 +163,7 @@ describe("the offering page", () => {
         const envelope = (params as { envelope: string }).envelope;
         return verify(envelope.includes("int_target") ? target : payload);
       },
-      "directory.shop-call": () => {
+      "exchange.shop-call": () => {
         calls += 1;
         return { envelope: envelopeFor(target) };
       },
@@ -211,7 +211,7 @@ describe("the offering page", () => {
       price: { currency: "INR", model: "fixed", amount_minor: 120_000, tax_included: false },
     });
     stubRpc({
-      "directory.shop-call": (params) => {
+      "exchange.shop-call": (params) => {
         if ((params as { method: string }).method === "shop.resolve") {
           return { envelope: envelopeFor(payload) };
         }
@@ -385,7 +385,7 @@ describe("the offering page", () => {
       "intent.list": () => ({ intents: [ownListing("int_mine", "My scarf", "active")] }),
       "intent.get": () => ({ envelope: envelopeFor(mine) }),
       "intent.set": () => ({ intent_id: "int_mine", record_id: "r2", version_count: 2 }),
-      "directory.publications": () => ({
+      "exchange.publications": () => ({
         publications: [{ intent_id: "int_mine" }],
       }),
     });

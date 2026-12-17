@@ -122,7 +122,7 @@ The identity system MUST support exporting person master keys as versioned, auth
 
 - **Versioned Encrypted Master Key Backup:** Master identity keys MUST export as versioned `IdentityBackup` payloads (`IDENTITY_BACKUP_VERSION = 1`). The system encrypts the backup under a 32-byte z-base-32 recovery key using HKDF-SHA256 and AES-256-GCM (`crates/identity/src/backup.rs:22`).
 - **Cryptographic Binding:** The public person DID MUST be authenticated as additional authenticated data (AAD) in the AEAD cipher. This binding prevents relabeling or tampering without causing decryption failure (`crates/identity/src/backup.rs:37`).
-- **Sealed Disaster Recovery Archives:** Applications and operator tools (`roymctl roym backup`) MUST package application databases alongside the encrypted identity backup into sealed archives (`RoymArchive`). The system MUST verify complete data restoration on clean substrate nodes (`crates/roym_directory/src/app/backup.rs:25`, `apps/roymctl/src/commands/roym/backup.rs:37`, `crates/substrate/tests/roym_restore_e2e.rs:49`).
+- **Sealed Disaster Recovery Archives:** Applications and operator tools (`roymctl roym backup`) MUST package application databases alongside the encrypted identity backup into sealed archives (`RoymArchive`). The system MUST verify complete data restoration on clean substrate nodes (`crates/roym_exchange/src/app/backup.rs:25`, `apps/roymctl/src/commands/roym/backup.rs:37`, `crates/substrate/tests/roym_restore_e2e.rs:49`).
 
 ---
 
@@ -134,7 +134,7 @@ The following table lists key personas in the Syneroym ecosystem. A single perso
 |---|---|---|
 | **Individual Listing Owner** | Publish an offering, receive qualified local work, serve repeat counterparties, and retain business history. | Limited time and technical skill; intermittent connectivity. (Note: mobile phone substrate operation is an Envisioned capability; today substrates execute on desktop and server platforms, while phone users participate via web browsers or client gateways). |
 | **Self-hosting Listing Owner / Node Owner** | Run the digital business without depending on an aggregator. | Needs safe defaults, understandable health, backups, and recovery. Must not require specialized site reliability engineering skills. |
-| **Guild or Listing Aggregator** | Operate a directory-type SynOrg to aggregate listings, offer local discovery, and curate community trust signals. | Must earn trust without acquiring irrevocable control over the identity, data, or hosting infrastructure of listing owners. |
+| **Guild or Listing Aggregator** | Operate an exchange-type SynOrg to aggregate listings, offer local discovery, and curate community trust signals. | Must earn trust without acquiring irrevocable control over the identity, data, or hosting infrastructure of listing owners. |
 | **Infrastructure Provider** | Offer bounded compute, storage, and connectivity with auditable usage and responsibilities. | Needs isolation, quotas, abuse controls, and an explicit service agreement. |
 | **Searcher** | Find a suitable listing owner, understand why they are trustworthy, agree on terms, communicate, pay, and keep records. | Will not install infrastructure or learn federation concepts before receiving value. |
 | **SynApp Developer** | Build once against stable contracts, test locally, distribute safely, and interoperate with other apps. | Needs concise contracts, compatibility signals, examples, and conformance tooling. |
@@ -146,7 +146,7 @@ The following table lists key personas in the Syneroym ecosystem. A single perso
 <a id="glossary--terminology"></a>
 ## Glossary / Terminology
 
-**Aggregator.** A directory-type SynOrg service that aggregates listings and credentials. It does not host or control the infrastructure of listing owners (such as a guild directory or trade cooperative).
+**Aggregator.** A exchange-type SynOrg service that aggregates listings and credentials. It does not host or control the infrastructure of listing owners (such as a guild exchange or trade cooperative).
 
 **App Developer.** A person or organization that builds SynApps and publishes them for others to deploy. An App Developer does not necessarily host or operate any infrastructure.
 
@@ -167,13 +167,13 @@ The following table lists key personas in the Syneroym ecosystem. A single perso
 
 **P2P.** Peer-to-peer. Denotes direct interaction between two entities without an intermediate broker service.
 
-**Listing Owner.** The participant who publishes a listing: a person or business offering services to others (such as a plumber, photographer, or consultant). A listing owner may self-host infrastructure or publish listings through an Aggregator directory. A listing exists before any deal, so this is not a deal role.
+**Listing Owner.** The participant who publishes a listing: a person or business offering services to others (such as a plumber, photographer, or consultant). A listing owner may self-host infrastructure or publish listings through an Aggregator exchange. A listing exists before any deal, so this is not a deal role.
 
 **Participant.** Any person or business that takes part in Roym. Roym has no fixed seller and buyer roles; the role of a participant is named where it applies: *Listing Owner*, *Searcher*, *Quote Author* or *Counterparty*.
 
 **Quote Author.** The participant who writes and signs the quote of a deal. Today this is the owner of the listing. The quote author is the only writer of the booking.
 
-**Searcher.** The participant who searches directories and reads the results. Not a deal role.
+**Searcher.** The participant who searches exchanges and reads the results. Not a deal role.
 
 **Relay.** A service or coordinator node that provides encrypted transport fallback for substrates and services that cannot accept inbound connections directly (such as nodes behind symmetric NAT or firewalls). The relay coordinates direct P2P connectivity when possible, and forwards encrypted traffic when direct connections fail.
 
@@ -195,7 +195,7 @@ The following table lists key personas in the Syneroym ecosystem. A single perso
 
 **Syneroym Service (SYN-SVC).** A running instance of a module executing within a SVC-SANDBOX on a Node. It is the foundational zero-trust execution primitive of the Syneroym Substrate. The Substrate manages and proxies the service.
 
-**Verifiable Credential / Signed Record.** A cryptographically signed attestation issued by an entity (such as a listing owner, trade authority, or community directory) using canonical signed Roym record envelopes (`crates/signed_record/`). The consuming party decides which credential issuers they trust.
+**Verifiable Credential / Signed Record.** A cryptographically signed attestation issued by an entity (such as a listing owner, trade authority, or community exchange) using canonical signed Roym record envelopes (`crates/signed_record/`). The consuming party decides which credential issuers they trust.
 > **Envisioned.** Not built yet. Generic W3C VC 2.0 envelope schemas and SSI wallet integration. Today credentials use canonical JSON signed records with Ed25519 signatures.
 
 **Vouching.** A trust mechanism where entities issue signed endorsements for other entities in their network, creating a verifiable web of trust.
@@ -218,7 +218,7 @@ config:
 flowchart TD
     Searcher([Searcher])
     ListingOwner([Listing Owner])
-    Aggregator([Aggregator: Directory SynOrg])
+    Aggregator([Aggregator: Exchange SynOrg])
     InfraProv([Infrastructure Provider])
     
     ParticipantApp[Participant App]
@@ -260,7 +260,7 @@ These requirements apply to all business domains and SynApps.
   > **Envisioned.** Not built yet. Incident-to-obligation impact mapping and automated SLA tracking during outages. Today health metrics are recorded in memory and node access is governed by UCAN delegation.
 - App Developers package SynApps as WASM modules or OCI images (`crates/app_orchestration/src/models/manifest.rs:16`). SynApp Owners deploy these SynApps to matching container infrastructure, such as a WASM runtime or Podman/Docker (`crates/sandbox_wasm/src/engine.rs:84`, `crates/sandbox_podman/src/engine.rs:238`).
 - Searchers and counterparties access the services of a listing owner through options that the listing owner makes available: an application user interface, a web browser, an API, or command-line tools (`crates/roym_web/ui/`, `crates/client_gateway/src/gateway.rs:73`, `apps/roymctl/src/commands/`).
-- SynApp Owners export and restore all in-scope data, configuration, grants, and signed history using documented, versioned formats (`ARCHIVE_VERSION = 1`). Each export contains a manifest and a completeness report. Secrets transfer inside encrypted archives (`crates/roym_directory/src/app/backup.rs:25`).
+- SynApp Owners export and restore all in-scope data, configuration, grants, and signed history using documented, versioned formats (`ARCHIVE_VERSION = 1`). Each export contains a manifest and a completeness report. Secrets transfer inside encrypted archives (`crates/roym_exchange/src/app/backup.rs:25`).
   > **Envisioned.** Not built yet. Cross-version migration test fixtures for exported data archives. Today same-version export and clean-node restore are verified by automated tests.
 - Every production profile supports encrypted backup and verified restore. The operator selects the backup destination. Peer backup pools are optional. The system must not require peer backup pools for portability (`apps/roymctl/src/commands/roym/backup.rs:25`).
 - The system must never treat an upload success as proof of a successful backup. Automated integration test suites verify data restoration on clean nodes (`crates/substrate/tests/roym_restore_e2e.rs:49`).
@@ -311,7 +311,7 @@ The reference client uses these measurable baselines unless a vertical requireme
 - **Interoperability:** WIT interfaces define versioned semver contracts (`crates/wit_interfaces/wit/`). The network handshake rejects unsupported protocol versions. Unknown optional capabilities fail gracefully. The system rejects incompatible mandatory capabilities before a workflow begins.
   > **Envisioned.** Not built yet. Published public protocol conformance test suites. Today interface compatibility is verified through Cargo test suites and WIT interface definitions.
 - **Privacy:** The system minimises observable metadata and documents every operator-visible data category (`crates/fdae/src/policy.rs`). The system defines purpose, retention, export, and deletion rules for personal data. Telemetry is stored locally in memory by default (`crates/observability/src/recorder.rs`).
-- **Portability:** Export and import formats and identity-linked history are documented, versioned, and verified for integrity (`crates/roym_directory/src/app/backup.rs`, `apps/roymctl/src/commands/roym/backup.rs`).
+- **Portability:** Export and import formats and identity-linked history are documented, versioned, and verified for integrity (`crates/roym_exchange/src/app/backup.rs`, `apps/roymctl/src/commands/roym/backup.rs`).
   > **Envisioned.** Not built yet. Cross-version migration test fixtures for data archives. Today same-version export and clean-node restore are verified by automated tests.
 
 ### [TST-PRT] Dynamic Port Allocation Contract in Test Harnesses
@@ -340,7 +340,7 @@ Integration and end-to-end test harnesses MUST dynamically allocate network port
 
 ### Data rights and lifecycle
 
-- Every durable record has a documented owner or controller, permitted writers, retention policy, export representation, and deletion or tombstone behaviour. FDAE policies enforce permissions (`crates/fdae/src/policy.rs`). Directory publications enforce retention pruning (`crates/roym_directory/src/app/publication_ops.rs`). Deleted messages leave tombstones in the conversation DAG (`crates/conversation/src/host_impl.rs:333`).
+- Every durable record has a documented owner or controller, permitted writers, retention policy, export representation, and deletion or tombstone behaviour. FDAE policies enforce permissions (`crates/fdae/src/policy.rs`). Exchange publications enforce retention pruning (`crates/roym_exchange/src/app/publication_ops.rs`). Deleted messages leave tombstones in the conversation DAG (`crates/conversation/src/host_impl.rs:333`).
 - A single party cannot rewrite shared records such as agreements, receipts, and revocations. These records are tamper-proof canonical signed Roym records (`crates/signed_record/`). A participant may remove their local copy or personal display when law permits. The protocol preserves the other party's signed record and stores later corrections separately.
   > **Envisioned.** Not built yet. Public reviews, reputation ratings, and generic W3C Verifiable Credentials 2.0 envelopes. Today shared records use canonical signed Roym records and bilateral agreement receipts.
 - Access grants have limited purpose and scope. Grants expire by default for sensitive data. Grants can be revoked through UCAN tokens (`crates/ucan/src/token.rs`), delegation certificates (`crates/identity/src/delegation.rs`), and Master Anchor deny lists (`crates/core/src/dht_registry/master_anchor.rs`).
@@ -366,7 +366,7 @@ Integration and end-to-end test harnesses MUST dynamically allocate network port
 
 *Reader: developers and system architects.*
 
-- The minimum federation contract includes versioned identity resolution, endpoint discovery, listing and catalog publication, service requests, agreements, receipts, trust signals, and backup archive export schemas (`crates/roym_directory/src/app/backup.rs`).
+- The minimum federation contract includes versioned identity resolution, endpoint discovery, listing and catalog publication, service requests, agreements, receipts, trust signals, and backup archive export schemas (`crates/roym_exchange/src/app/backup.rs`).
   > **Envisioned.** Not built yet. Dynamic protocol capability negotiation and cross-vendor federation testing suites. Today protocols bind fixed ALPN `syneroym/0.1` and typed WIT interface packages.
 - Normative contracts use stable identifiers in versioned WIT interface packages (`crates/wit_interfaces/wit/`) and dual-build parity tests.
   > **Envisioned.** Not built yet. Standalone third-party test vectors and an executable public conformance test suite. Today compatibility is verified via cargo test suites and dual-build parity tests.
@@ -377,7 +377,7 @@ Integration and end-to-end test harnesses MUST dynamically allocate network port
   > **Envisioned.** Not built yet. A formal third-party capability certification and labeling program. Today compatibility is verified against versioned WIT package definitions.
 - SynApp manifests declare the publisher, interfaces, dependencies, resource limits, FDAE policies, and lifecycle hooks. Deployment requires owner UCAN authorization.
   > **Envisioned.** Not built yet. Standalone publisher-signed package distribution archives and interactive UI prompts for capability expansion during updates. Today SynApp components deploy via manifests and roymctl.
-- SynOrgs operate as single-owner root entities. They manage membership credentials, directory listings, and revocation lists (`crates/roym_directory/src/app.rs`).
+- SynOrgs operate as single-owner root entities. They manage membership credentials, exchange listings, and revocation lists (`crates/roym_exchange/src/app.rs`).
   > **Envisioned.** Not built yet. Multi-signature voting, token governance, and weighted community consensus. Today SynOrgs operate under single-owner cryptographic controller authority.
 - The business model may charge fees for hosting, support, certification, or optional services. However, protocol participation and data export must not require a mandatory Syneroym fee. Substrate runtime execution, P2P networking, and SQLite storage run locally with zero licensing checks and zero network fees.
 - The project provides a private vulnerability reporting channel through GitHub Security Advisories (`SECURITY.md`). Cryptographic key revocations publish to Master Anchor deny lists.
@@ -385,11 +385,11 @@ Integration and end-to-end test harnesses MUST dynamically allocate network port
 
 ### [DIR-SYN] SynOrg Membership Authority, Exchange & Trusted Authorities
 
-A SynOrg runs a membership authority (`membership`) and an exchange side (`directory` until the exchange rename). The authority MUST manage signed membership credentials, suspensions, and revocations for community members; the exchange MUST apply its publishing policy and keep a status cache refreshed from the authority's changes feed.
+A SynOrg runs a membership authority (`membership`) and an exchange side (`exchange`). The authority MUST manage signed membership credentials, suspensions, and revocations for community members; the exchange MUST apply its publishing policy and keep a status cache refreshed from the authority's changes feed.
 
-- **Credential and Revocation Lifecycle:** The `membership` service issues canonical signed membership credentials (`credential.issue`) and revocations (`revocation.issue`). These carry subject DIDs, authorized categories, and expiration timestamps. Membership-wide suspensions and lifts are signed `moderation-decision` records of scope `membership`; an `intent` scope is refused. Clients can read a member's signed evidence through `membership.status` (open on the wire) and the authority's own address through `membership.info`. An exchange's own hides are signed `moderation-decision` records of scope `intent` on `directory.hide`/`.unhide`/`.decisions`.
-- **Publication Admission Gating:** In `members` mode, the exchange's `directory.publish` accepts an intent only when a valid cached membership status from a listed authority covers its owner, categories and service areas; a refusal carries `not-admitted` and each authority's verdict. In `open` mode any verified caller may publish within the publication limits. A missing or stale own-authority row is read at publish time after the rate limit, and `directory.find` never calls an authority. The exchange wakes `directory.drive` every 60 s and on the `membership.status` event, reading `membership.changes` (local-only in F1a) under a 3 s budget.
-- **Trusted Authorities:** Searcher and listing owner nodes MUST maintain an explicit list of directory sources (`SourceRow`) and a separate list of trusted membership authorities keyed by issuer DID (`trusted_authorities`), apart from their sources. Each trusted row stores `{ issuer_did, address, name }`; `trust.add` probes `membership.info` at the authority address and refuses a mismatched issuer DID or another address for an already-trusted issuer. Client discovery queries query only configured sources. Clients verify returned listing credentials against authorities on the trusted list: a trusted authority's verdict, `unknown-authority` for a pair from another issuer, or `no-credential` when none is shown. Neither of the last two labels is ever positive.
+- **Credential and Revocation Lifecycle:** The `membership` service issues canonical signed membership credentials (`credential.issue`) and revocations (`revocation.issue`). These carry subject DIDs, authorized categories, and expiration timestamps. Membership-wide suspensions and lifts are signed `moderation-decision` records of scope `membership`; an `intent` scope is refused. Clients can read a member's signed evidence through `membership.status` (open on the wire) and the authority's own address through `membership.info`. An exchange's own hides are signed `moderation-decision` records of scope `intent` on `exchange.hide`/`.unhide`/`.decisions`.
+- **Publication Admission Gating:** In `members` mode, the exchange's `exchange.publish` accepts an intent only when a valid cached membership status from a listed authority covers its owner, categories and service areas; a refusal carries `not-admitted` and each authority's verdict. In `open` mode any verified caller may publish within the publication limits. A missing or stale own-authority row is read at publish time after the rate limit, and `exchange.find` never calls an authority. The exchange wakes `exchange.drive` every 60 s and on the `membership.status` event, reading `membership.changes` (local-only) under a 3 s budget.
+- **Trusted Authorities:** Searcher and listing owner nodes MUST maintain an explicit list of exchange sources (`SourceRow`) and a separate list of trusted membership authorities keyed by issuer DID (`trusted_authorities`), apart from their sources. Each trusted row stores `{ issuer_did, address, name }`; `trust.add` probes `membership.info` at the authority address and refuses a mismatched issuer DID or another address for an already-trusted issuer. Client discovery queries query only configured sources. Clients verify returned listing credentials against authorities on the trusted list: a trusted authority's verdict, `unknown-authority` for a pair from another issuer, or `no-credential` when none is shown. Neither of the last two labels is ever positive.
 
 ---
 
@@ -408,7 +408,7 @@ Minimum requirements at transaction time:
 - Before accepting an agreement, the searcher can inspect the listing owner's stable identity, the provenance and freshness of trust signals, material terms in agreement terms (`DealTerms`), the payment recipient, and dispute or cancellation paths. The system displays missing trust signals as unknown. It never converts a missing signal into a positive default.
 - The product avoids collecting stronger identity details than risk warrants. Searchers use lightweight device-bound Ed25519 session keys. Listing owners configure contact rate limits and block lists (`crates/roym_core/src/safety.rs`).
   > **Envisioned.** Not built yet. Dynamic configuration, by listing owners, of searcher-side gates (mandatory deposits, required prior receipts, verified external contacts, or named facilitators). Today searchers use lightweight session identities with recipient-configurable rate limits and block lists.
-- Trust displays present separate facts (credentials, receipts from completed interactions, recency) rather than hiding facts behind a single score. Directory search ranking uses open, explainable deterministic recency and round-robin merging (`crates/roym_federated_query/src/merge.rs`).
+- Trust displays present separate facts (credentials, receipts from completed interactions, recency) rather than hiding facts behind a single score. Exchange search ranking uses open, explainable deterministic recency and round-robin merging (`crates/roym_federated_query/src/merge.rs`).
   > **Envisioned.** Not built yet. Joint DHT reputation records, exponential moving average (EMA) score formulas, and participant vouch graphs are unbuilt. Today trust relies on independent credentials and bilateral receipts without numerical reputation scores.
 
 ### Trust Layers
@@ -423,7 +423,7 @@ Trust in the Syneroym ecosystem operates across multiple layers:
 
 > **Envisioned.** Not built yet. Participant referral vouches, recommendation statements, web-of-trust vouching graphs, and vouch decay formulas are unbuilt. Today trust relies on signed SynOrg membership credentials and revocations.
 
-**Layer 3: Verifiable credentials.** Listing owners attach credentials (such as guild membership or trade certification) packaged as canonical signed Roym records (`crates/signed_record/`). Verification checks Ed25519 signatures, the issuer DID, scope, expiration timestamps, and issuer revocation lists (`crates/roym_directory/src/app/credential_ops.rs`). The consuming party or community decides which issuers to trust. The user interface does not reduce a valid signature to a trusted claim.
+**Layer 3: Verifiable credentials.** Listing owners attach credentials (such as guild membership or trade certification) packaged as canonical signed Roym records (`crates/signed_record/`). Verification checks Ed25519 signatures, the issuer DID, scope, expiration timestamps, and issuer revocation lists (`crates/roym_membership/src/app/credential_ops.rs`). The consuming party or community decides which issuers to trust. The user interface does not reduce a valid signature to a trusted claim.
 
 > **Envisioned.** Not built yet. Generic W3C Verifiable Credentials 2.0 envelopes and external credential library integrations are unbuilt. Today all credentials use canonical signed Roym records.
 
@@ -445,9 +445,9 @@ The system does not provide legal liability protection like centralized platform
 
 Requirements:
 
-- The substrate allows a Listing owner or Aggregator (directory-type SynOrg) to show terms of service, cancellation policies, and refund rules to searchers through agreement terms (`DealTerms`) structures.
+- The substrate allows a Listing owner or Aggregator (exchange-type SynOrg) to show terms of service, cancellation policies, and refund rules to searchers through agreement terms (`DealTerms`) structures.
 - The substrate must not state or imply to searchers that the Syneroym project vetted a federated node.
-- A separate document will outline recommended legal structures for Directory SynOrgs and Aggregators operating at scale. [Legal guidance: Out of scope for this spec]
+- A separate document will outline recommended legal structures for Exchange SynOrgs and Aggregators operating at scale. [Legal guidance: Out of scope for this spec]
 
 ---
 
@@ -508,7 +508,7 @@ erDiagram
     RELAY[COORDINATOR-RELAY]{}
     BOOTSTRAP[BOOTSTRAP-SERVER]{}
     LISTING-OWNER[LISTING-OWNER]{}
-    AGGREGATOR[DIRECTORY-SYNORG]{}
+    AGGREGATOR[EXCHANGE-SYNORG]{}
     CATALOG[CATALOG-OR-LISTING]{}
     SEARCHER[SEARCHER]{}
     PARTICIPANT-APP[PARTICIPANT-APP]{}
@@ -517,7 +517,7 @@ erDiagram
 
 Operators place a SynApp on one or more substrates. Each service inside a SynApp defines its own execution artifact (`ServiceDefinition::source`, such as a WebAssembly component or container image). The service runs inside a sandbox or native host runner. Stale entity concepts (`SYN-MOD`, `Space`, and `Space Manager`) do not exist in code. Services manage catalogs and listings directly. Listing owners transact with searchers through structured quote and booking workflows.
 
-An Aggregator is a directory-type SynOrg service (`crates/roym_directory/src/app.rs`) that aggregates listings and credentials. Aggregators do not manage infrastructure or host services for listing owners. Node operators claim substrate ownership through a mutually signed `ControllerAgreement`.
+An Aggregator is an exchange-type SynOrg service (`crates/roym_exchange/src/app.rs`) that aggregates listings and credentials. Aggregators do not manage infrastructure or host services for listing owners. Node operators claim substrate ownership through a mutually signed `ControllerAgreement`.
 
 Substrates connect to a coordinator relay: the one in `parent_coordinator.iroh.url`, or one from the coordinator list of the registry. They publish signed endpoint records to the Community Registry and the Mainline DHT. Trust evidence uses canonical signed Roym records (such as guild membership credentials and bilateral agreement receipts). Trust evidence does not use centralized reputation scores or generic W3C VC 2.0 envelopes.
 
@@ -569,7 +569,7 @@ Substrate nodes boot in an unowned state. They fail closed on privileged operati
 **Messaging.** The substrate supplies secure, typed, and durable delivery primitives through an embedded MQTT broker (`crates/mqtt_broker`). It also supplies Double Ratchet end-to-end encrypted conversation primitives (`crates/conversation/`, ADR-0013). Chat, groups, and conversation products are SynApps built on these primitives.
 > **Envisioned.** Not built yet. Social feeds and collaborative editing SynApps.
 
-**Discovery.** The substrate provides capability and endpoint discovery through the Community Registry and pkarr Mainline DHT. Guild directories, referrals, and ranking are replaceable SynApps or services (`crates/roym_directory`). They implement shared publication and query contracts with client-side merging. The system does not require a single global index.
+**Discovery.** The substrate provides capability and endpoint discovery through the Community Registry and pkarr Mainline DHT. Guild exchanges, referrals, and ranking are replaceable SynApps or services (`crates/roym_exchange`). They implement shared publication and query contracts with client-side merging. The system does not require a single global index.
 
 **Identity.** The substrate manages protected key storage (SQLCipher and `mlock` KEK protection), key rotation, key revocation, and delegation. It separates stable master DIDs from ephemeral routing keys (ADR-0020). Master Anchor DHT records publish cryptographic revocation deny lists. Credentials use canonical signed Roym records.
 
@@ -610,10 +610,10 @@ Substrate nodes boot in an unowned state. They fail closed on privileged operati
 
 > This section clarifies participant aggregation. Centralized platforms give participants a single app. In Syneroym, listing owners run on different substrates run by different entities. The participant experience remains coherent.
 
-- An Aggregator is a directory-type SynOrg service (`crates/roym_directory/src/app.rs`) that aggregates listings and credentials. Aggregators do not manage hosting or infrastructure for listing owners.
+- An Aggregator is an exchange-type SynOrg service (`crates/roym_exchange/src/app.rs`) that aggregates listings and credentials. Aggregators do not manage hosting or infrastructure for listing owners.
 - A Participant App (such as the Roym Hub browser web application) allows participants to discover, browse, and transact with listing owners across multiple substrates and SynApps from a single interface.
-- The Participant App queries one or more community directories. It merges results with deterministic round-robin client-side merging (`crates/roym_federated_query/src/merge.rs`). Results display clear source attribution, freshness timestamps, and refusal reasons.
-  > **Envisioned.** Not built yet. Peer referral links and vouching graphs. Today participants discover listing owners via direct listing IDs or directory queries.
+- The Participant App queries one or more community exchanges. It merges results with deterministic round-robin client-side merging (`crates/roym_federated_query/src/merge.rs`). Results display clear source attribution, freshness timestamps, and refusal reasons.
+  > **Envisioned.** Not built yet. Peer referral links and vouching graphs. Today participants discover listing owners via direct listing IDs or exchange queries.
 - A participant controls portable identity keys, signed receipts, grants, and preferences from their own device or designated store. Running a personal substrate is optional. Participants can connect through the Client Gateway.
 - The Participant App is a thin client. Business logic runs on the substrates of listing owners. The Participant App is not a privileged participant in the ecosystem.
 
@@ -680,7 +680,7 @@ Reference SynApps validate shared ecosystem contracts without forcing different 
 
 #### Listing owner and guild setup
 
-- A guild operator deploys a signed release profile. The operator creates a guild with public identity, service area, membership policy, support contact, dispute path, directory policy, and data retention policy.
+- A guild operator deploys a signed release profile. The operator creates a guild with public identity, service area, membership policy, support contact, dispute path, exchange policy, and data retention policy.
 - A listing owner controls a stable master DID. The listing owner proves guild membership and standing with signed credentials (`crates/roym_core/src/membership.rs`). The listing owner does not grant guild administration rights through a `DelegationCertificate`.
   > **Envisioned.** Not built yet. Interactive invitation and application vetting workflows. Today operators manage members directly via roster administration.
 - A listing owner publishes name, description, service categories (codes from the base taxonomy or a group's own code), service area, availability, price style (fixed, range, or quote), cancellation policy, supported payment rails, and trust evidence. Required fields and provenance information are machine-readable.
@@ -689,8 +689,8 @@ Reference SynApps validate shared ecosystem contracts without forcing different 
 
 #### Deal workflow
 
-- **Discover.** Searchers find a listing owner through a direct link or guild directory queries with client-side deterministic merging. Results display data source, freshness, and active filters. Paid placement is absent.
-  > **Envisioned.** Not built yet. Peer referral links and vouching graphs. Today searchers discover listing owners via direct listing IDs or directory queries.
+- **Discover.** Searchers find a listing owner through a direct link or guild exchange queries with client-side deterministic merging. Results display data source, freshness, and active filters. Paid placement is absent.
+  > **Envisioned.** Not built yet. Peer referral links and vouching graphs. Today searchers discover listing owners via direct listing IDs or exchange queries.
 - **Assess.** Searchers review services, price basis, availability, listing owner identity continuity, trust evidence, guild relationship, and material policies before sharing personal details.
 - **Enquiry and clarify.** An enquiry captures category, description, approximate area, preferred window, attachments, and a data-use notice. Machine-readable policy withholds exact address disclosure until both parties agree to a quote. Parties clarify details in the linked conversation.
 - **Quote and agree.** A versioned quote states scope, price, taxes or fees, schedule, location, payment method, cancellation/refund terms, expiration time, and dispute path. When both parties accept, the system creates a signed agreement receipt.
@@ -707,9 +707,9 @@ Private SynApp services enforce an application-tier admission firewall on all in
 
 - **Caller Origin Inspection:** Inbound method dispatch inspects caller origin through the invocation host interface (`syneroym:invocation/invocation`). Calls originating from inside the local substrate installation resolve to `CallerOrigin::Internal`.
 - **Fail-Closed Rejection (`NOT_LOCAL`):** The firewall rejects inbound calls from remote nodes (`CallerOrigin::Verified` or `CallerOrigin::Anonymous`) with JSON-RPC error code `-32013` (`NOT_LOCAL`: "this method is reachable only from inside this installation"). This refusal reveals no internal service identifiers or caller DIDs to unauthorized callers.
-- **Explicit Wire Exceptions:** A service may define an explicit wire exception table (`WireRule`) for foreign callers. `directory`, `membership` and `catalog` each have one:
-  - `WireRule::Open`: Permits unauthenticated foreign callers for public read operations (`directory.browse`, `directory.info`, `membership.info`, `membership.status`, `catalog`'s `shop.image`, `shop.resolve` and `shop.browse`).
-  - `WireRule::VerifiedOnly`: Permits remote callers whose identity was verified by the router for authenticated operations (`directory.publish`). `membership.changes` is listed `VerifiedOnly` and in F1a admits only a same-node (`Caller::Internal`) caller.
+- **Explicit Wire Exceptions:** A service may define an explicit wire exception table (`WireRule`) for foreign callers. `exchange`, `membership` and `catalog` each have one:
+  - `WireRule::Open`: Permits unauthenticated foreign callers for public read operations (`exchange.search`, `exchange.info`, `membership.info`, `membership.status`, `catalog`'s `shop.image`, `shop.resolve` and `shop.browse`).
+  - `WireRule::VerifiedOnly`: Permits remote callers whose identity was verified by the router for authenticated operations (`exchange.publish`). `membership.changes` is listed `VerifiedOnly` and admits only a same-node (`Caller::Internal`) caller.
 - **Default Isolation:** Services without explicit wire exception tables (such as `profile`, `transaction`, `scheduling`, `conversation` and `web`) remain internal and reject all off-node calls.
 
 ### [TXN-SLT] First-Claim Slot Reservation Concurrency Fence
@@ -1161,7 +1161,7 @@ Resolve logical service names in multi-substrate deployments through a two-tier 
 
 - **Topology Document Structure:** The signed `TopologyDocument` specifies the application instance DID (`app_did`), logical service name, topology mode (`singleton`, `redundant`, or `sharded`), ordered member service master DIDs, sharding strategy (such as range sharding or rendezvous hashing), topology epoch, generation, issuance timestamp, validity window (`not_after`), and suggested cache TTL (`cache_ttl_ms`).
 - **Signature Verification & Caching:** Callers outside the application instance verify the document signature against the application master DID. Callers then route requests to member service DIDs. Member service DIDs resolve to transport endpoints through community registry lookups on each call. Any node can relay the signed document, and recipients cache it until `not_after`.
-- **Authorization & Visibility:** The App Supervisor verifies caller capabilities (`supervisor/resolve`) before returning a topology document for private or internal services. Requests to unpublished services without valid authorization fail closed without disclosing whether the application exists. Services that declare open visibility (`topology_visibility = "open"`, such as public directory services) are resolvable without capability grants.
+- **Authorization & Visibility:** The App Supervisor verifies caller capabilities (`supervisor/resolve`) before returning a topology document for private or internal services. Requests to unpublished services without valid authorization fail closed without disclosing whether the application exists. Services that declare open visibility (`topology_visibility = "open"`, such as public exchange services) are resolvable without capability grants.
 
 ### [APP-DUL] Dual-Build Application Execution Model
 
@@ -1261,7 +1261,7 @@ The project defers all advanced AI capabilities and concierge agent workflows to
   >
   > A core agentic `SynSvc` runs natively on the substrate. Frontend clients (such as Trusted Rooms) send natural language intent directly to this agent.
 - **Dynamic Tool Retrieval Loop:**
-  > **Envisioned.** Not built yet. Dynamic tool retrieval loop with `search_ecosystem_tools` and semantic vector search. Today services are discovered via directory listings and explicit RPC method calls.
+  > **Envisioned.** Not built yet. Dynamic tool retrieval loop with `search_ecosystem_tools` and semantic vector search. Today services are discovered via exchange listings and explicit RPC method calls.
   >
   > The agent uses dynamic tool retrieval to avoid large context sizes:
   > 1. The loop starts by giving the LLM one meta-tool: `search_ecosystem_tools`.
@@ -1310,23 +1310,23 @@ The project defers all advanced AI capabilities and concierge agent workflows to
 Syneroym can serve as a general open cloud. This section separates foundational low-level network connectivity (`[TOP]`) from higher-level community peer networking primitives.
 
 ### [P2P-DSC] Distributed Matching Fabric
-Discovery uses a SynOrg's membership authority (`syneroym-roym-membership`) and exchange side (`syneroym-roym-directory` until the exchange rename). Clients, SynOrgs, and exchanges choose what they query and publish. Listing owners publish signed publication records (listings and profiles) to selected exchanges. Clients fan out queries across designated exchange sources, then merge and verify results locally.
+Discovery uses a SynOrg's membership authority (`syneroym-roym-membership`) and exchange side (`syneroym-roym-exchange`). Clients, SynOrgs, and exchanges choose what they query and publish. Listing owners publish signed publication records (listings and profiles) to selected exchanges. Clients fan out queries across designated exchange sources, then merge and verify results locally.
 
-- **Publications, not a global index:** Participants and services publish signed publication records (`SignedRecord` envelopes carrying listings, profiles, and intents). Client applications query designated exchange sources with bounded fan-out. Clients merge results and verify cryptographic signatures, timestamps, and validity windows before use. An exchange's `directory.drive` refreshes its membership status cache from the authority's `membership.changes` feed under a 3 s budget and rewrites each member's search window; search itself makes no outbound call.
-- **Credential and hide records:** Membership credentials, revocations, and membership-wide suspensions live on the `membership` authority; an exchange hides one intent with its own signed moderation decision (`directory.hide`/`.unhide`). Searchers keep trusted authorities apart from their exchange source list.
+- **Publications, not a global index:** Participants and services publish signed publication records (`SignedRecord` envelopes carrying listings, profiles, and intents). Client applications query designated exchange sources with bounded fan-out. Clients merge results and verify cryptographic signatures, timestamps, and validity windows before use. An exchange's `exchange.drive` refreshes its membership status cache from the authority's `membership.changes` feed under a 3 s budget and rewrites each member's search window; search itself makes no outbound call.
+- **Credential and hide records:** Membership credentials, revocations, and membership-wide suspensions live on the `membership` authority; an exchange hides one intent with its own signed moderation decision (`exchange.hide`/`.unhide`). Searchers keep trusted authorities apart from their exchange source list.
   > **Envisioned.** Not built yet. Fully decentralized P2P index caches across arbitrary peer nodes. Today discovery uses client queries fanned out across designated exchange sides of SynOrgs, with client-side verification and merging.
   >
   > Distributed index caches match records across peer substrates. These indexes act as distributed non-authoritative caches. Clients verify every result before use.
 - **Deterministic placement:**
-  > **Envisioned.** Not built yet. Deterministic routing schema and rendezvous hashing onto leaf index shards. Today listing owners publish directly to chosen directory exchange services.
+  > **Envisioned.** Not built yet. Deterministic routing schema and rendezvous hashing onto leaf index shards. Today listing owners publish directly to chosen exchange services.
   >
   > A protocol-defined Routing Schema (spatial cell, category, and attributes) and rendezvous hashing map each publication onto leaf index shards. Listing owners compute their own placement without coordinators.
-- **Aggregators as directory services:** Directory applications ("Aggregators") operate as exchange sides of directory-type SynOrgs (`syneroym-roym-directory`). They index listings and credentials without privileged substrate status. No aggregator is a required or privileged intermediary.
+- **Aggregators as exchange services:** Exchange applications ("Aggregators") operate as exchange sides of exchange-type SynOrgs (`syneroym-roym-exchange`). They index listings and credentials without privileged substrate status. No aggregator is a required or privileged intermediary.
   > **Envisioned.** Not built yet. Leaf index shard opt-in and federation protocol. Today exchange services run as standard SynApps, and clients configure which sources they query.
   >
-  > Directory applications can join as leaf index shards in a decentralized matching fabric. They present the same standard interface as any other peer.
+  > Exchange applications can join as leaf index shards in a decentralized matching fabric. They present the same standard interface as any other peer.
 - **Hierarchical synopsis trees and query planning:**
-  > **Envisioned.** Not built yet. Hierarchical synopsis trees, query planners, and cross-shard ranking. Today directories execute local SQL searches and clients merge results.
+  > **Envisioned.** Not built yet. Hierarchical synopsis trees, query planners, and cross-shard ranking. Today exchanges execute local SQL searches and clients merge results.
   >
   > The system can add hierarchical synopsis trees and query planners when high shard counts make flat lookups slow. Composite routing descriptors and cross-shard ranking layer on top without changing the publication or placement contract.
 
@@ -1361,7 +1361,7 @@ Discovery uses a SynOrg's membership authority (`syneroym-roym-membership`) and 
 
 *Reader: developers and system architects.*
 
-Roym is the only SynApp built so far. It combines directory discovery, catalog listings, bookings, encrypted messaging, professional guilds, and trust verification into actor-focused workflows. The system does not build separate standalone mini-apps (such as independent Ledger or Marketplace applications).
+Roym is the only SynApp built so far. It combines exchange discovery, catalog listings, bookings, encrypted messaging, professional guilds, and trust verification into actor-focused workflows. The system does not build separate standalone mini-apps (such as independent Ledger or Marketplace applications).
 
 ### The Syneroym Hub (Core Client Application)
 *The universal shell connects the user to their local substrate and coordinates all ecosystem activities.* The Hub runs as a browser web application and progressive web application (`crates/roym_web/ui`). The client gateway serves it over HTTP and JSON-RPC (`POST /rpc`).
@@ -1375,8 +1375,8 @@ Roym is the only SynApp built so far. It combines directory discovery, catalog l
   > **Envisioned.** Not built yet. Text or voice AI concierge. Today all Hub interactions use deterministic UI workflows without AI models.
   >
   > A text or voice interface powered by a local or user-selected AI service. It remains subordinate to deterministic workflows, explicit user consent, and a fully functional non-AI path.
-- **The Opportunity & Discovery Radar:** Directory search supports geographic radius filtering (`--near`) to discover local listing owners and listings.
-  > **Envisioned.** Not built yet. Visual map-based radar, mesh network browsing, and real-time opportunity streams. Today discovery uses directory search with text and radius parameters.
+- **The Opportunity & Discovery Radar:** Exchange search supports geographic radius filtering (`--near`) to discover local listing owners and listings.
+  > **Envisioned.** Not built yet. Visual map-based radar, mesh network browsing, and real-time opportunity streams. Today discovery uses exchange search with text and radius parameters.
   >
   > A visual map interface allows users to browse local mesh networks, check neighborhood trust proximity, and view localized opportunity streams.
 - **The Web Client and Action Card Renderer (`[HUB-APP]`):** A lightweight client runs in a browser without business logic or private keys. It renders versioned JSON Action Cards and communicates with the substrate over JSON-RPC.
@@ -1388,9 +1388,9 @@ Roym is the only SynApp built so far. It combines directory discovery, catalog l
 *User activities for social connection, service discovery, secure negotiation, and payments.*
 - **Social & Group Messaging:** Users chat with friends, family, or local community groups using an encrypted messaging interface to share messages, media, and recommendations.
 - **AI-Assisted Discovery:**
-  > **Envisioned.** Not built yet. AI assistant searching community directories. Today searchers search directories directly through text queries and location radius filters.
+  > **Envisioned.** Not built yet. AI assistant searching community exchanges. Today searchers search exchanges directly through text queries and location radius filters.
   >
-  > A personal AI assistant finds local services (such as a plumber or doctor) by searching community directories and matching listing owner offerings.
+  > A personal AI assistant finds local services (such as a plumber or doctor) by searching community exchanges and matching listing owner offerings.
 - **Service Bundling:**
   > **Envisioned.** Not built yet. Multi-service bundling into a single coordinated request. Today each service request is created and agreed independently.
   >
@@ -1405,7 +1405,7 @@ Roym is the only SynApp built so far. It combines directory discovery, catalog l
 
 ### Service Creators (Listing Owners)
 *Listing owner activities for setting up shop, generating leads, and delivering services.*
-- **Digital Storefront Setup:** Listing owners create a business profile and publish service listings and catalogs to discovery directories.
+- **Digital Storefront Setup:** Listing owners create a business profile and publish service listings and catalogs to discovery exchanges.
 - **Advertising & Outreach (evidence-gated):** Any cold outreach or paid placement requires recipient controls, rate limits, disclosure, and community policy. Digital stamps remain an idea for later evaluation, not a default mechanism.
 - **Lead Engagement:** Listing owners receive requests and reply by sending interactive quote Action Cards into the conversation.
   > **Envisioned.** Not built yet. Network-wide live feed of public requests. Today listing owners receive requests sent directly to them by counterparties.
@@ -1422,12 +1422,12 @@ Roym is the only SynApp built so far. It combines directory discovery, catalog l
   > Listing owners collect portable, receipt-linked feedback and signed trust evidence that preserve provenance across hosts.
 
 ### Network Enablers (Aggregators & Facilitators)
-*Participant activities for market operation, infrastructure, and dispute handling.* An Aggregator is a directory-type SynOrg service (`syneroym-roym-directory`) that aggregates listings and credentials. It does not provide hosting.
+*Participant activities for market operation, infrastructure, and dispute handling.* An Aggregator is an exchange-type SynOrg service (`syneroym-roym-exchange`) that aggregates listings and credentials. It does not provide hosting.
 
-- **Discovery Directories (Aggregator):** Operators run search services and community directories that collect and index listings. This helps users discover services.
+- **Discovery Exchanges (Aggregator):** Operators run search services and community exchanges that collect and index listings. This helps users discover services.
 - **Spam Prevention (Aggregator):** Operators enforce declared publication rate limits, recipient block controls, and abuse response policies. Fuel quotas and economic costs remain optional mechanisms.
-- **Trust Summaries (Aggregator):** Directory services serve sourced membership credentials and verify trust records under a declared community policy.
-  > **Envisioned.** Not built yet. Computed opinion scores and automated trust summary ratings. Today directory services return verified membership credentials and revocations without computing numerical scores.
+- **Trust Summaries (Aggregator):** Exchange services serve sourced membership credentials and verify trust records under a declared community policy.
+  > **Envisioned.** Not built yet. Computed opinion scores and automated trust summary ratings. Today exchange services return verified membership credentials and revocations without computing numerical scores.
   >
   > An aggregator output is an opinion or calculation, not a guaranteed objective truth score.
 - **Financial Gateways (Facilitator):**
@@ -1442,7 +1442,7 @@ Roym is the only SynApp built so far. It combines directory discovery, catalog l
 - **Profile languages:** `ProfilePayload` supports `languages`, an ordered list of up to 8 language tags (`Vec<String>`).
 - **Hub localisation:** The Roym Hub has a string catalog for English and Hindi, a language setting in the session bar that is kept in the browser, and local formats for money, numbers, dates and times. Error messages come from the string catalog by error code. Every Hub screen takes its text from the string catalog. The Hub build fails when a source file sets visible text outside it. Listing and request categories, units and payment methods are codes of `[a-z0-9-]`; the Hub offers the base taxonomy kept in the repository, and shows their labels in English or Hindi. No node checks a code against the taxonomy, so a group can use its own codes.
 - **Language-tagged records and chat:** Every signed `profile`, `intent`, `request` and quote terms carry a language tag, the author may add up to 4 translations, and the Hub shows the best version for the reader with a way to open the original. A chat message carries up to 3 language tags, main language first; the Hub sets them from a list in each chat box, marks the message text with the main language, and shows "Language not stated" for a message without one.
-- **Search and names in every script:** Directory search, chat search and contact search work in every script. A word is found in the script it was written in. A word in Devanagari or Tamil script and the same word in Latin letters also find each other, and common Latin spelling variants match. The Hub sorts names by script, with the script of the Hub language first.
+- **Search and names in every script:** Exchange search, chat search and contact search work in every script. A word is found in the script it was written in. A word in Devanagari or Tamil script and the same word in Latin letters also find each other, and common Latin spelling variants match. The Hub sorts names by script, with the script of the Hub language first.
 - **Translation interface (no engine):** The substrate has a host interface for machine translation (`syneroym:translation`, ADR-0029). A Roym service can call it, and the Hub reaches it through two local-only `web` methods. This version has no engine: the interface lists no target language and answers `unavailable`, so the Hub shows no translate action. The Hub has the code to offer one at four places (the search box, record text, chat messages and a quote before acceptance) and to label every machine translation with its engine. Each party's signed acceptance of a quote records the language of the text it read and whether that text was a machine translation. Before an acceptance of terms read through machine translation, the Hub warns that the original binds.
 
 > **Envisioned.** Not built yet. A machine translation engine, local or remote, and the translate action for users.
@@ -1517,7 +1517,7 @@ This appendix defines envisioned extensions to substrate and application contrac
 | **[FND-CFG] Service Config (Secrets)** | **Roym Services** | Retrieves secrets dynamically from the encrypted vault via `syneroym:vault/reveal` (`crates/sandbox_wasm`). |
 | **[FND-DEP] App Deployment** | **roymctl** | Compiles and deploys WASM SynApp components into the sandboxed Wasmtime runtime (`apps/roymctl`, `crates/app_orchestration`). |
 | **[FND-VER] Schema Migrations** | **Substrate Runtime** | Executes stateful `init()` and `migrate()` SQL DDL lifecycle hooks (`crates/sandbox_wasm/src/engine/lifecycle.rs`). |
-| **[P2P-DSC] Directory Search** | **Roym Directory** | Publishes signed offering records and resolves local listing owners via directory queries and deterministic client-side merging (`crates/roym_directory`). |
+| **[P2P-DSC] Exchange Search** | **Roym Exchange** | Publishes signed offering records and resolves local listing owners via exchange queries and deterministic client-side merging (`crates/roym_exchange`). |
 | **[P2P-REP] Bilateral Receipts** | **Roym Transaction** | Generates signed bilateral agreement and fulfilment receipts and renders credential trust summaries in Roym Hub (`crates/roym_core/src/transaction.rs`, `crates/roym_web/ui`). |
 | **[FND-OBS] Metrics Recording** | **Substrate Core** | Records in-memory metrics with `MemoryRecorder` and exposes them over HTTP `/metrics` (`crates/observability`). |
 | **[LFC-*] Deploy Rollback** | **Control Plane** | Rolls back configuration generations, asset bundles, and FDAE policies atomically upon deployment failure (`crates/control_plane`). |
@@ -1535,7 +1535,7 @@ This appendix defines envisioned extensions to substrate and application contrac
 > - **Dynamic Node Leasing:** Dynamically leasing external substrate nodes to handle flash traffic spikes (`[FND-LEA]`). Today substrate resources use static local host configurations.
 > - **Resource Utilization Billing:** Tracking exact resource utilization to bill storefront owners (`[FND-OBS]`). Today metrics record in-memory operational counters without billing logs.
 > - **External Gateway Secret Integrations:** Dynamically fetching third-party shipping and fiat payment gateway API keys from the vault (`[FND-CFG]`). Today services retrieve internal service credentials only.
-> - **Mesh Matching Fabric:** Placing and resolving signed publications across a rendezvous-hashed leaf shard mesh (`[P2P-DSC]`). Today discovery uses direct queries to directory SynOrgs.
+> - **Mesh Matching Fabric:** Placing and resolving signed publications across a rendezvous-hashed leaf shard mesh (`[P2P-DSC]`). Today discovery uses direct queries to exchange SynOrgs.
 > - **Peer Reputation Scoring:** Peer reputation scoring algorithms, time decay formulas, and rolling trust summaries (`[P2P-REP]`). Today trust is verified via signed SynOrg credentials and bilateral receipts.
 > - **Automated Version Rollback:** Automated rollback of failed application version updates and SQLite filesystem snapshots (`[LFC-*]`). Today rollback is limited to control-plane deploy-time metadata.
 > - **Mobile Push Wakeups:** Waking suspended iOS or Android clients via out-of-band push (APN/FCM) to receive incoming quotes (`[EDG-MOB]`). Today the Hub is a web application running in a browser.

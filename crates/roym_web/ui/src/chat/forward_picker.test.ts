@@ -83,4 +83,28 @@ describe("the forward picker", () => {
       "There is no other chat to forward to.",
     );
   });
+
+  it("opens before the conversation list answers", async () => {
+    let answer!: (value: unknown) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      ),
+    );
+    const host = document.createElement("div");
+    const pending = openForwardPicker(host, async () => {});
+    expect(host.querySelector(".forward-picker")).not.toBeNull();
+    answer({
+      ok: true,
+      json: async () => ({ result: { conversations: [] } }),
+    });
+    await pending;
+    expect(host.querySelector(".forward-picker-empty")?.textContent).toBe(
+      "There is no other chat to forward to.",
+    );
+  });
 });

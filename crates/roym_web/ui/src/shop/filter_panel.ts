@@ -1,4 +1,4 @@
-// The shop and directory filter side panel: category, attribute facets,
+// The shop and exchange filter side panel: category, attribute facets,
 // price, sort and a search box. Every action makes one browse call; typing
 // never calls until Search is pressed.
 
@@ -12,7 +12,7 @@ export interface FilterPanelInput {
   answer: BrowseAnswer;
   query: BrowseQuery;
   onQuery: (query: BrowseQuery) => void;
-  /// The caller may hold its own search box (the Directory tab does), so the
+  /// The caller may hold its own search box (the Exchanges tab does), so the
   /// panel can leave its own out.
   search?: boolean;
 }

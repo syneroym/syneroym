@@ -225,7 +225,7 @@ export function buildExchangePanel(
           : state.authorities;
       const authorities =
         state.mode === "members" || state.own_authority ? ownRef : [];
-      await call("directory.set-settings", {
+      await call("exchange.set-settings", {
         name: state.name,
         rules: state.rules,
         area: state.area,
@@ -306,7 +306,7 @@ function buildLimitEditor(limits: { window_secs: number; max_per_window: number 
     }
     saveBtn.disabled = true;
     try {
-      await call("directory.set-limits", { window_secs: w, max_per_window: m });
+      await call("exchange.set-limits", { window_secs: w, max_per_window: m });
       status.textContent = t("common-saved");
     } catch (err) {
       status.textContent = t("common-save-failed", { detail: errText(err) });
@@ -323,7 +323,7 @@ async function fillPublications(wrap: HTMLElement): Promise<void> {
   try {
     const res = await call<{
       publications: Array<{ intent_id: string; issuer: string; published_by: string }>;
-    }>("directory.publications");
+    }>("exchange.publications");
     if (res.publications.length === 0) {
       wrap.appendChild(text("p", t("synorg-published-empty")));
     }
@@ -336,7 +336,7 @@ async function fillPublications(wrap: HTMLElement): Promise<void> {
       );
       const rm = text("button", t("common-remove"), "button unpublish") as HTMLButtonElement;
       rm.onclick = async () => {
-        await call("directory.unpublish", { intent_id: p.intent_id });
+        await call("exchange.unpublish", { intent_id: p.intent_id });
         rm.disabled = true;
         line.appendChild(text("span", t("synorg-unpublished"), "publication-removed"));
       };
@@ -368,7 +368,7 @@ async function fillHides(wrap: HTMLElement): Promise<void> {
   const reload = async () => {
     list.replaceChildren();
     try {
-      const res = await call<{ decisions: HideDecisionRow[] }>("directory.decisions");
+      const res = await call<{ decisions: HideDecisionRow[] }>("exchange.decisions");
       const views = hideViews(res.decisions ?? []);
       if (views.length === 0) {
         list.appendChild(text("p", t("synorg-hidden-empty"), "hide-empty"));
@@ -395,7 +395,7 @@ async function fillHides(wrap: HTMLElement): Promise<void> {
             undo.disabled = true;
             error.textContent = "";
             try {
-              await call("directory.unhide", { decision_record_id: view.row.record_id });
+              await call("exchange.unhide", { decision_record_id: view.row.record_id });
               await reload();
             } catch (err) {
               undo.disabled = false;
@@ -434,7 +434,7 @@ async function fillHides(wrap: HTMLElement): Promise<void> {
     }
     hideBtn.disabled = true;
     try {
-      await call("directory.hide", params);
+      await call("exchange.hide", params);
       status.textContent = t("synorg-hide-done");
       intent.value = "";
       reason.value = "";

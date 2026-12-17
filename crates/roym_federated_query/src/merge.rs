@@ -37,7 +37,7 @@ pub struct MergedHit {
     pub lang: String,
     pub translations: Vec<IntentTranslation>,
     /// Whether "Agree as listed" can succeed for this offering without a
-    /// slot. A directory computes it; a searcher only shows the action then.
+    /// slot. An exchange computes it; a searcher only shows the action then.
     #[serde(default)]
     pub can_agree_as_listed: bool,
     /// The shop address the signed offering carries, so a client can read the

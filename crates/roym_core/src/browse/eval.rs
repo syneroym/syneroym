@@ -1,10 +1,9 @@
 //! The one pure function that says whether an offering matches a browse
-//! query, and the area rule it shares with `directory.search`.
+//! query, and the area rule it shares with `exchange.search`.
 
 use crate::{
     area::{self, Area},
-    browse::{AttributeFilter, BrowseItem, BrowseQuery, ItemVariant, PriceFilter},
-    directory::AreaMatch,
+    browse::{AreaMatch, AttributeFilter, BrowseItem, BrowseQuery, ItemVariant, PriceFilter},
     intent::{AttributeValue, IntentKind, IntentStatus, attributes::AttributeScalar},
     taxonomy::Taxonomy,
 };
@@ -14,7 +13,7 @@ use crate::{
 /// answer.
 ///
 /// A query with no area reports `NotQueried` for an offering that states an
-/// area, and `NoAreaStated` for one that does not. The directory passes the
+/// area, and `NoAreaStated` for one that does not. The exchange passes the
 /// single area of one index row; a shop passes every area of the offering.
 pub fn area_match(query_area: Option<&Area>, areas: &[Area]) -> Option<AreaMatch> {
     let Some(query_area) = query_area else {

@@ -35,7 +35,7 @@ const EXPORT_SERVICES: &[&str] = &[
     "transaction",
     "scheduling",
     "membership",
-    "directory",
+    "exchange",
     "obligation",
 ];
 /// Scheduling is imported before transaction, so the transaction import
@@ -47,7 +47,7 @@ const IMPORT_ORDER: &[&str] = &[
     "scheduling",
     "transaction",
     "membership",
-    "directory",
+    "exchange",
     "obligation",
 ];
 
@@ -84,7 +84,7 @@ async fn import_transaction_before_scheduling(
         "transaction",
         "scheduling",
         "membership",
-        "directory",
+        "exchange",
         "obligation",
     ] {
         if let Some(bundle) = bundles.get(svc) {

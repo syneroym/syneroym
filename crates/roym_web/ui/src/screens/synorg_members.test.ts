@@ -121,7 +121,7 @@ describe("the SynOrg members panel", () => {
     expect(Math.round(days)).toBe(30);
   });
 
-  it("shows a refusal from the directory beside the button, in its own words", async () => {
+  it("shows a refusal from the exchange beside the button, in its own words", async () => {
     stubRpc({
       "credential.list": () => ({ records: [] }),
       "revocation.list": () => ({ records: [] }),

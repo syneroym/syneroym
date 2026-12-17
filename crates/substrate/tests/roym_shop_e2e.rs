@@ -8,7 +8,7 @@
 //! Images between two independent substrate nodes.
 //!
 //! Node A holds an offering with an image. Node B reads it in parts through
-//! its own `directory.shop-call`, joins the bytes, and checks the signed
+//! its own `exchange.shop-call`, joins the bytes, and checks the signed
 //! hash. The same test measures the two calls the Hub's route carries, so a
 //! part is proven to fit the 1 MiB limit on the real path.
 //!
@@ -91,7 +91,7 @@ async fn read_from(node: &Node, shop_address: &str, hash: &str) -> Vec<u8> {
     loop {
         let answer = node
             .rpc_ok(
-                "directory.shop-call",
+                "exchange.shop-call",
                 json!({
                     "shop_address": shop_address,
                     "method": "shop.image",
@@ -202,7 +202,7 @@ async fn a_full_read_part_of_another_node_fits_the_hub_route() {
     let hash = reference["hash"].as_str().unwrap().to_string();
     let (answer, sent, answered) = node_b
         .rpc_sized(
-            "directory.shop-call",
+            "exchange.shop-call",
             json!({
                 "shop_address": node_a.dids["catalog"],
                 "method": "shop.image",
@@ -345,7 +345,7 @@ async fn a_link_to_another_persons_offering_resolves_and_verifies() {
 
     let answer = node_a
         .rpc_ok(
-            "directory.shop-call",
+            "exchange.shop-call",
             json!({
                 "shop_address": node_b.dids["catalog"],
                 "method": "shop.resolve",
@@ -374,7 +374,7 @@ async fn a_wrong_hint_finds_no_record() {
 
     let refused = node_a
         .rpc_err(
-            "directory.shop-call",
+            "exchange.shop-call",
             json!({
                 "shop_address": node_a.dids["catalog"],
                 "method": "shop.resolve",

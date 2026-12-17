@@ -8,7 +8,7 @@ import { languagePicker } from "./i18n/picker";
 import { startFeed } from "./events";
 import { renderBackup } from "./screens/backup";
 import { renderContacts } from "./screens/contacts";
-import { renderDirectory } from "./screens/directory";
+import { renderExchanges } from "./screens/exchanges";
 import { renderGroups } from "./screens/groups";
 import { renderMemberships } from "./screens/memberships";
 import {
@@ -174,7 +174,7 @@ async function renderTabs(container: HTMLElement, did: string) {
     messages: (host, initial) => renderMessages(host, undefined, initial),
     groups: renderGroups,
     listings: (host) => import("./screens/listings").then((m) => m.renderListings(host, did)),
-    directory: renderDirectory,
+    exchanges: renderExchanges,
     shop: (host, initial) => import("./screens/shop").then((m) => m.renderShop(host, initial)),
     memberships: renderMemberships,
     synorg: renderSynOrg,
@@ -206,7 +206,7 @@ async function renderTabs(container: HTMLElement, did: string) {
     [t("tab-messages"), "messages"],
     [t("tab-groups"), "groups"],
     [t("tab-listings"), "listings"],
-    [t("tab-directory"), "directory"],
+    [t("tab-exchanges"), "exchanges"],
     [t("tab-memberships"), "memberships"],
     [t("tab-synorg"), "synorg"],
     [t("tab-safety"), "safety"],

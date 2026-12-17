@@ -10,7 +10,7 @@ use clap::Subcommand;
 use serde_json::{Value, json};
 use syneroym_roym_core::progress;
 
-use super::directory::{RpcCtx, call_and_print};
+use super::exchange::{RpcCtx, call_and_print};
 use crate::{DEFAULT_GATEWAY_URL, commands::session};
 
 #[derive(Subcommand, Debug, Clone)]

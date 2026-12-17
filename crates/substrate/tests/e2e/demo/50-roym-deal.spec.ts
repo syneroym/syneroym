@@ -26,7 +26,7 @@ test('Roym deal story: Alice and Bob form an agreement and decline a quote with 
   };
   const bob = {
     hub: need('BOB_HUB_URL'), key: need('BOB_KEY'), did: need('BOB_DID'), addr: need('BOB_ADDR'),
-    directoryDid: need('BOB_DIRECTORY_DID'), shopAddr: need('BOB_SHOP_ADDR'),
+    exchangeDid: need('BOB_EXCHANGE_DID'), shopAddr: need('BOB_SHOP_ADDR'),
   };
 
   const runTag = Date.now().toString(36);
@@ -57,9 +57,9 @@ test('Roym deal story: Alice and Bob form an agreement and decline a quote with 
     });
 
     await step(bobPage, "Bob's screen: publish a listing for Hindi lessons", async () => {
-      await ensureOwnSynOrg(bobPage, bob.directoryDid, 'language-lessons', 'en');
+      await ensureOwnSynOrg(bobPage, bob.exchangeDid, 'language-lessons', 'en');
       listingId = await publishListing(
-        bobPage, listingTitle, 'language-lessons', bob.directoryDid, 'en', undefined, bob.addr,
+        bobPage, listingTitle, 'language-lessons', bob.exchangeDid, 'en', undefined, bob.addr,
         {
           acceptance: 'confirm-first',
           notLimited: true,
@@ -74,8 +74,8 @@ test('Roym deal story: Alice and Bob form an agreement and decline a quote with 
       );
     });
 
-    await step(page, "Alice's screen: find Bob's listing in the directory and tap Ask", async () => {
-      const hit = await findListingHit(page, bob.directoryDid, 'language-lessons', listingId, listingTitle, 'en');
+    await step(page, "Alice's screen: find Bob's listing in the exchange and tap Ask", async () => {
+      const hit = await findListingHit(page, bob.exchangeDid, 'language-lessons', listingId, listingTitle, 'en');
       await askFromHit(page, hit, listingId, 'language-lessons');
     });
 
@@ -237,7 +237,7 @@ test('Roym deal story: Alice agrees as listed and both Hubs see the agreement', 
   };
   const bob = {
     hub: need('BOB_HUB_URL'), key: need('BOB_KEY'), did: need('BOB_DID'), addr: need('BOB_ADDR'),
-    directoryDid: need('BOB_DIRECTORY_DID'), shopAddr: need('BOB_SHOP_ADDR'),
+    exchangeDid: need('BOB_EXCHANGE_DID'), shopAddr: need('BOB_SHOP_ADDR'),
   };
 
   const runTag = Date.now().toString(36);
@@ -261,9 +261,9 @@ test('Roym deal story: Alice agrees as listed and both Hubs see the agreement', 
     });
 
     await step(bobPage, "Bob's screen: publish an instant offering with its own terms", async () => {
-      await ensureOwnSynOrg(bobPage, bob.directoryDid, 'language-lessons', 'en');
+      await ensureOwnSynOrg(bobPage, bob.exchangeDid, 'language-lessons', 'en');
       listingId = await publishListing(
-        bobPage, listingTitle, 'language-lessons', bob.directoryDid, 'en', undefined, bob.addr,
+        bobPage, listingTitle, 'language-lessons', bob.exchangeDid, 'en', undefined, bob.addr,
         {
           acceptance: 'instant',
           notLimited: true,
@@ -279,7 +279,7 @@ test('Roym deal story: Alice agrees as listed and both Hubs see the agreement', 
     });
 
     await step(page, "Alice's screen: find the offering and open the agree-as-listed panel", async () => {
-      const hit = await findListingHit(page, bob.directoryDid, 'language-lessons', listingId, listingTitle, 'en');
+      const hit = await findListingHit(page, bob.exchangeDid, 'language-lessons', listingId, listingTitle, 'en');
       await expect(hit.locator('.hit-agree-as-listed')).toBeVisible();
       await hit.locator('.hit-agree-as-listed').click();
       const panel = hit.locator('.hit-as-listed');
@@ -335,7 +335,7 @@ test('Roym deal story: Bob offers a lesson for wheat and money, Alice agrees, bo
   };
   const bob = {
     hub: need('BOB_HUB_URL'), key: need('BOB_KEY'), did: need('BOB_DID'), addr: need('BOB_ADDR'),
-    directoryDid: need('BOB_DIRECTORY_DID'), shopAddr: need('BOB_SHOP_ADDR'),
+    exchangeDid: need('BOB_EXCHANGE_DID'), shopAddr: need('BOB_SHOP_ADDR'),
   };
 
   const runTag = Date.now().toString(36);
@@ -361,15 +361,15 @@ test('Roym deal story: Bob offers a lesson for wheat and money, Alice agrees, bo
     });
 
     await step(bobPage, "Bob's screen: publish a listing for Hindi lessons", async () => {
-      await ensureOwnSynOrg(bobPage, bob.directoryDid, 'language-lessons', 'en');
+      await ensureOwnSynOrg(bobPage, bob.exchangeDid, 'language-lessons', 'en');
       listingId = await publishListing(
-        bobPage, listingTitle, 'language-lessons', bob.directoryDid, 'en', undefined, bob.addr,
+        bobPage, listingTitle, 'language-lessons', bob.exchangeDid, 'en', undefined, bob.addr,
         undefined, bob.shopAddr,
       );
     });
 
-    await step(page, "Alice's screen: find Bob's listing in the directory and tap Ask", async () => {
-      const hit = await findListingHit(page, bob.directoryDid, 'language-lessons', listingId, listingTitle, 'en');
+    await step(page, "Alice's screen: find Bob's listing in the exchange and tap Ask", async () => {
+      const hit = await findListingHit(page, bob.exchangeDid, 'language-lessons', listingId, listingTitle, 'en');
       await askFromHit(page, hit, listingId, 'language-lessons');
     });
 

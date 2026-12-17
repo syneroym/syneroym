@@ -47,14 +47,6 @@ mod conversation;
 mod deal;
 #[path = "dual_build_parity/demand.rs"]
 mod demand;
-#[path = "dual_build_parity/directory.rs"]
-mod directory;
-#[path = "dual_build_parity/directory_compat.rs"]
-mod directory_compat;
-#[path = "dual_build_parity/directory_find.rs"]
-mod directory_find;
-#[path = "dual_build_parity/directory_status.rs"]
-mod directory_status;
 #[path = "dual_build_parity/disclosure.rs"]
 mod disclosure;
 #[path = "dual_build_parity/eep_issue.rs"]
@@ -65,6 +57,16 @@ mod eep_log;
 mod eep_return;
 #[path = "dual_build_parity/events.rs"]
 mod events;
+#[path = "dual_build_parity/exchange.rs"]
+mod exchange;
+#[path = "dual_build_parity/exchange_compat.rs"]
+mod exchange_compat;
+#[path = "dual_build_parity/exchange_find.rs"]
+mod exchange_find;
+#[path = "dual_build_parity/exchange_publish.rs"]
+mod exchange_publish;
+#[path = "dual_build_parity/exchange_status.rs"]
+mod exchange_status;
 #[path = "dual_build_parity/forward.rs"]
 mod forward;
 #[path = "dual_build_parity/forward_record.rs"]

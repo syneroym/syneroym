@@ -35,12 +35,12 @@ pub(crate) mod trust_hostile;
 mod contract;
 #[path = "method_contract/contract_browse.rs"]
 mod contract_browse;
-#[path = "method_contract/contract_browse_directory.rs"]
-mod contract_browse_directory;
-#[path = "method_contract/contract_browse_directory_queries.rs"]
-mod contract_browse_directory_queries;
-#[path = "method_contract/contract_directory.rs"]
-mod contract_directory;
+#[path = "method_contract/contract_browse_exchange.rs"]
+mod contract_browse_exchange;
+#[path = "method_contract/contract_browse_exchange_queries.rs"]
+mod contract_browse_exchange_queries;
+#[path = "method_contract/contract_exchange.rs"]
+mod contract_exchange;
 #[path = "method_contract/contract_image_limits.rs"]
 mod contract_image_limits;
 #[path = "method_contract/contract_images.rs"]
@@ -49,6 +49,8 @@ mod contract_images;
 mod contract_intents;
 #[path = "method_contract/contract_links.rs"]
 mod contract_links;
+#[path = "method_contract/contract_membership.rs"]
+mod contract_membership;
 #[path = "method_contract/contract_refusals.rs"]
 mod contract_refusals;
 #[path = "method_contract/contract_shop_browse.rs"]
@@ -61,8 +63,8 @@ mod contract_variants;
 mod shapes;
 #[path = "method_contract/shapes_catalog.rs"]
 mod shapes_catalog;
-#[path = "method_contract/shapes_directory.rs"]
-mod shapes_directory;
+#[path = "method_contract/shapes_exchange.rs"]
+mod shapes_exchange;
 #[path = "method_contract/shapes_obligation.rs"]
 mod shapes_obligation;
 #[path = "method_contract/shapes_scheduling.rs"]
@@ -72,3 +74,5 @@ mod shapes_transaction;
 
 #[path = "method_contract/old_record_word.rs"]
 mod old_record_word;
+#[path = "method_contract/old_service_word.rs"]
+mod old_service_word;

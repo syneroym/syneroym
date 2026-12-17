@@ -1,5 +1,5 @@
-//! `roymctl roym directory find`: fan out a search across every added
-//! directory via one `directory.find` call, and print the merged, verified
+//! `roymctl roym exchange find`: fan out a search across every added
+//! exchange via one `exchange.find` call, and print the merged, verified
 //! result.
 
 use std::io::{self, Write};
@@ -15,10 +15,10 @@ use crate::commands::session;
 pub(crate) fn source_error_words(kind: &str) -> &'static str {
     match kind {
         "not-started" => "this installation was busy and did not start the call",
-        "timed-out" => "the directory did not answer in time",
-        "not-found" => "no directory answers at that address",
-        "refused" => "the directory refused the request",
-        _ => "the directory's answer could not be read",
+        "timed-out" => "the exchange did not answer in time",
+        "not-found" => "no exchange answers at that address",
+        "refused" => "the exchange refused the request",
+        _ => "the exchange's answer could not be read",
     }
 }
 
@@ -31,7 +31,7 @@ pub(crate) fn source_note(outcome: &Value) -> Option<String> {
         return Some(source_error_words(kind).to_string());
     }
     if outcome.get("truncated").and_then(Value::as_bool).unwrap_or(false) {
-        return Some("this directory had more matches than it would return".to_string());
+        return Some("this exchange had more matches than it would return".to_string());
     }
     None
 }
@@ -97,8 +97,8 @@ pub(crate) fn print_find_reply<W: Write>(mut out: W, reply: &Value) -> Result<()
     let outcomes = reply.get("outcomes").and_then(|v| v.as_array()).unwrap_or(&empty_vec);
 
     if outcomes.is_empty() {
-        writeln!(out, "No directories added. Add one with `roymctl roym directory add <did>`,")?;
-        writeln!(out, "or reach an offering owner directly by link -- a directory is optional.")?;
+        writeln!(out, "No exchanges added. Add one with `roymctl roym exchange add <did>`,")?;
+        writeln!(out, "or reach an offering owner directly by link -- an exchange is optional.")?;
     }
 
     for outcome in outcomes {
@@ -122,9 +122,9 @@ pub(crate) fn print_find_reply<W: Write>(mut out: W, reply: &Value) -> Result<()
         )?;
         let empty_sources = vec![];
         for source in hit.get("sources").and_then(|v| v.as_array()).unwrap_or(&empty_sources) {
-            let directory = source.get("source").and_then(|v| v.as_str()).unwrap_or("?");
+            let exchange = source.get("source").and_then(|v| v.as_str()).unwrap_or("?");
             let words = membership_words(source.get("membership"));
-            writeln!(out, "  source {directory}: membership {words}")?;
+            writeln!(out, "  source {exchange}: membership {words}")?;
         }
     }
 
@@ -132,7 +132,7 @@ pub(crate) fn print_find_reply<W: Write>(mut out: W, reply: &Value) -> Result<()
     if !refused.is_empty() {
         writeln!(
             out,
-            "\n{} refused (never trusted, shown so you know a directory served them):",
+            "\n{} refused (never trusted, shown so you know an exchange served them):",
             refused.len()
         )?;
         for r in refused {
@@ -153,7 +153,7 @@ pub(super) async fn find(
     args: FindArgs<'_>,
     gateway_url: &str,
     host: Option<&str>,
-    ctx: super::directory::RpcCtx<'_>,
+    ctx: super::exchange::RpcCtx<'_>,
 ) -> Result<()> {
     let query = build_find_query(args.text, args.category, args.near, args.size)?;
     let result = session::rpc_call(
@@ -162,7 +162,7 @@ pub(super) async fn find(
         ctx.run_as,
         ctx.ucan_path,
         ctx.dir,
-        "directory.find",
+        "exchange.find",
         json!({ "query": query }),
     )
     .await;
@@ -196,7 +196,7 @@ mod tests {
         let mut out = Vec::new();
         print_find_reply(&mut out, &reply).unwrap();
         let s = String::from_utf8(out).unwrap();
-        assert!(s.contains("source did:key:s1: the directory did not answer in time"));
+        assert!(s.contains("source did:key:s1: the exchange did not answer in time"));
         assert!(s.contains("0 result(s):"));
     }
 
@@ -219,7 +219,7 @@ mod tests {
         print_find_reply(&mut out, &reply).unwrap();
         let s = String::from_utf8(out).unwrap();
         assert!(
-            s.contains("source did:key:s2: this directory had more matches than it would return")
+            s.contains("source did:key:s2: this exchange had more matches than it would return")
         );
     }
 
@@ -278,7 +278,7 @@ mod tests {
         print_find_reply(&mut out, &reply).unwrap();
         let s = String::from_utf8(out).unwrap();
         assert!(
-            s.contains("1 refused (never trusted, shown so you know a directory served them):")
+            s.contains("1 refused (never trusted, shown so you know an exchange served them):")
         );
         assert!(s.contains("int_bad"));
     }

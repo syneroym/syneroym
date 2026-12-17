@@ -1,8 +1,8 @@
-//! Cross-installation trust: the directory's own signed credential,
+//! Cross-installation trust: the exchange's own signed credential,
 //! revocation and moderation-decision verbs, and the search filter they
 //! drive. This file covers the credential lifecycle, the publish gate, the
 //! search filter, and the searcher's own held-copy re-evaluation on the
-//! single directory the harness gives every other scenario. Scenarios that
+//! single exchange the harness gives every other scenario. Scenarios that
 //! need a second SynOrg, or a canned source serving defective evidence, are
 //! in `trust_sources.rs`; the member-standing decision cap has its own
 //! scenarios in `trust_evidence_cap.rs`.
@@ -65,7 +65,7 @@ async fn scenario_174_credential_issue_refuses_bad_input_parity() {
     let h2 = harness().await;
     both_rpc(
         &h2,
-        "directory.set-settings",
+        "exchange.set-settings",
         json!({
             "name": "Guild", "rules": "r", "area": [], "categories": FIXTURE_CATEGORIES,
             "support_contact": "s@example.org", "dispute_path": "d",
@@ -235,7 +235,9 @@ async fn scenario_179_revocation_removes_the_member_from_search_parity() {
     enrol_signing(&h, "catalog").await;
     publish_offering_to_primary(&h, "hedge-trimming-179", "Hedge trimming").await;
 
-    let (sw, sn) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
+    let (sw, sn) =
+        wire_invoke(&h, services::EXCHANGE, &env("exchange.search", json!({ "query": json!({}) })))
+            .await;
     assert_eq!(stripped(&sw), stripped(&sn));
     assert_eq!(sw["result"]["results"].as_array().unwrap().len(), 1, "{sw}");
 
@@ -253,7 +255,8 @@ async fn scenario_179_revocation_removes_the_member_from_search_parity() {
     drive_exchange(&h).await;
 
     let (sw2, sn2) =
-        wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
+        wire_invoke(&h, services::EXCHANGE, &env("exchange.search", json!({ "query": json!({}) })))
+            .await;
     assert_eq!(stripped(&sw2), stripped(&sn2));
     assert_eq!(sw2["result"]["results"].as_array().unwrap().len(), 0, "{sw2}");
 
@@ -283,7 +286,9 @@ async fn scenario_180_suspend_hides_and_lift_restores_parity() {
     let decision_id = sw["result"]["record_id"].as_str().unwrap().to_string();
     drive_exchange(&h).await;
 
-    let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
+    let (w, n) =
+        wire_invoke(&h, services::EXCHANGE, &env("exchange.search", json!({ "query": json!({}) })))
+            .await;
     assert_eq!(stripped(&w), stripped(&n));
     assert_eq!(
         w["result"]["results"].as_array().unwrap().len(),
@@ -298,7 +303,9 @@ async fn scenario_180_suspend_hides_and_lift_restores_parity() {
     assert!(lw["result"]["record_id"].is_string(), "{lw}");
     drive_exchange(&h).await;
 
-    let (w2, n2) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
+    let (w2, n2) =
+        wire_invoke(&h, services::EXCHANGE, &env("exchange.search", json!({ "query": json!({}) })))
+            .await;
     assert_eq!(stripped(&w2), stripped(&n2));
     assert_eq!(
         w2["result"]["results"].as_array().unwrap().len(),
@@ -330,7 +337,9 @@ async fn scenario_181_an_offering_scoped_suspension_hides_only_that_offering_par
     assert_eq!(sw["error"]["data"]["code"], "scope-not-supported", "{sw}");
 
     drive_exchange(&h).await;
-    let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
+    let (w, n) =
+        wire_invoke(&h, services::EXCHANGE, &env("exchange.search", json!({ "query": json!({}) })))
+            .await;
     assert_eq!(stripped(&w), stripped(&n));
     let hits = w["result"]["results"].as_array().unwrap();
     assert_eq!(hits.len(), 2, "an authority cannot hide one intent: {w}");
@@ -343,7 +352,7 @@ async fn scenario_186_a_held_copy_shows_the_withdrawal_on_next_check_parity() {
     enrol_signing(&h, "catalog").await;
     publish_offering_to_primary(&h, "hedge-trimming-186", "Hedge trimming").await;
 
-    both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeignWire" })).await;
+    both_rpc(&h, "exchange.add-source", json!({ "did": "did:key:hForeignWire" })).await;
     add_trust(&h, "did:key:hForeignWire").await;
     let (run_w, mw) = fan_out_one(&h, true, &["did:key:hForeignWire"]).await;
     let (run_n, mn) = fan_out_one(&h, false, &["did:key:hForeignWire"]).await;
@@ -361,13 +370,13 @@ async fn scenario_186_a_held_copy_shows_the_withdrawal_on_next_check_parity() {
 
     // The held copy does not change by itself.
     let (mem_w, mem_n) =
-        both_rpc(&h, "directory.memberships", json!({ "member_did": owner_did() })).await;
+        both_rpc(&h, "exchange.memberships", json!({ "member_did": owner_did() })).await;
     assert_eq!(stripped(&mem_w), stripped(&mem_n));
     assert_eq!(mem_w["result"]["memberships"][0]["verdict"]["state"], "valid", "{mem_w}");
 
     let (chk_w, chk_n) = both_rpc(
         &h,
-        "directory.check-status",
+        "exchange.check-status",
         json!({ "issuer_did": owner_did(), "member_did": owner_did() }),
     )
     .await;
@@ -380,7 +389,7 @@ async fn scenario_186_a_held_copy_shows_the_withdrawal_on_next_check_parity() {
 async fn check_status_answer_is_not_replaced_by_a_find_through_a_stale_source_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
-    both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeignWire" })).await;
+    both_rpc(&h, "exchange.add-source", json!({ "did": "did:key:hForeignWire" })).await;
     add_trust(&h, "did:key:hForeignWire").await;
 
     let (cw, _) = both_rpc(&h, "credential.list", json!({ "member_did": owner_did() })).await;
@@ -394,15 +403,15 @@ async fn check_status_answer_is_not_replaced_by_a_find_through_a_stale_source_pa
 
     let (chk_w, chk_n) = both_rpc(
         &h,
-        "directory.check-status",
+        "exchange.check-status",
         json!({ "issuer_did": owner_did(), "member_did": owner_did() }),
     )
     .await;
     assert_eq!(stripped(&chk_w), stripped(&chk_n));
     assert_eq!(chk_w["result"]["verdict"]["state"], "revoked", "{chk_w}");
 
-    both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hStaleAuthority" })).await;
-    let (fw, fn_res) = both_rpc(&h, "directory.find", json!({})).await;
+    both_rpc(&h, "exchange.add-source", json!({ "did": "did:key:hStaleAuthority" })).await;
+    let (fw, fn_res) = both_rpc(&h, "exchange.find", json!({})).await;
     assert_eq!(stripped(&fw), stripped(&fn_res));
     let hits = fw["result"]["hits"].as_array().unwrap();
     assert_eq!(hits.len(), 1, "the stale source serves one hit: {fw}");
@@ -419,7 +428,7 @@ async fn check_status_answer_is_not_replaced_by_a_find_through_a_stale_source_pa
     assert_eq!(stale["sources"][0]["membership"]["state"], "valid", "{stale}");
 
     let (mem_w, mem_n) =
-        both_rpc(&h, "directory.memberships", json!({ "member_did": owner_did() })).await;
+        both_rpc(&h, "exchange.memberships", json!({ "member_did": owner_did() })).await;
     assert_eq!(stripped(&mem_w), stripped(&mem_n));
     assert_eq!(mem_w["result"]["memberships"].as_array().unwrap().len(), 1, "{mem_w}");
     assert_eq!(mem_w["result"]["memberships"][0]["verdict"]["state"], "revoked", "{mem_w}");
@@ -451,7 +460,7 @@ async fn scenario_188_trust_state_round_trips_through_a_signed_export_parity() {
 
     let (mxw, mxn) = both_rpc(&h, "membership.export", json!({})).await;
     assert_eq!(stripped(&mxw), stripped(&mxn));
-    let (dxw, dxn) = both_rpc(&h, "directory.export", json!({})).await;
+    let (dxw, dxn) = both_rpc(&h, "exchange.export", json!({})).await;
     assert_eq!(stripped(&dxw), stripped(&dxn));
 
     // Import into a second, empty installation -- re-importing into the
@@ -461,7 +470,7 @@ async fn scenario_188_trust_state_round_trips_through_a_signed_export_parity() {
     let (mw, mn) = both_rpc(&h2, "membership.import", json!({ "bundle": mxw["result"] })).await;
     assert_eq!(stripped(&mw), stripped(&mn));
     assert!(mw["result"].is_object(), "membership import: {mw}");
-    let (iw, in_) = both_rpc(&h2, "directory.import", json!({ "bundle": dxw["result"] })).await;
+    let (iw, in_) = both_rpc(&h2, "exchange.import", json!({ "bundle": dxw["result"] })).await;
     assert_eq!(stripped(&iw), stripped(&in_));
     assert!(iw["result"]["reindexed"].as_u64().unwrap() >= 1, "{iw}");
 
@@ -483,8 +492,12 @@ async fn scenario_188_trust_state_round_trips_through_a_signed_export_parity() {
 
     // The fresh installation's own search hides the suspended member --
     // the imported membership status was rebuilt and read at the drive.
-    let (sw2, sn2) =
-        wire_invoke(&h2, services::DIRECTORY, &env("directory.browse", json!({}))).await;
+    let (sw2, sn2) = wire_invoke(
+        &h2,
+        services::EXCHANGE,
+        &env("exchange.search", json!({ "query": json!({}) })),
+    )
+    .await;
     assert_eq!(stripped(&sw2), stripped(&sn2));
     assert_eq!(sw2["result"]["results"].as_array().unwrap().len(), 0, "{sw2}");
 }
@@ -553,7 +566,7 @@ async fn scenario_191_search_reply_with_full_page_of_evidence_fits_the_proxy_lim
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
-    both_rpc(&h, "directory.set-limits", json!({ "window_secs": 86400, "max_per_window": 200 }))
+    both_rpc(&h, "exchange.set-limits", json!({ "window_secs": 86400, "max_per_window": 200 }))
         .await;
     both_rpc(&h, "intent.set-limits", json!({ "window_secs": 86400, "max_per_window": 200 })).await;
     // Pad the owner up to the credential cap so each hit's own evidence is
@@ -581,8 +594,8 @@ async fn scenario_191_search_reply_with_full_page_of_evidence_fits_the_proxy_lim
     }
     let (w, _) = wire_invoke(
         &h,
-        services::DIRECTORY,
-        &env("directory.browse", json!({ "page": { "size": MAX_PAGE_SIZE } })),
+        services::EXCHANGE,
+        &env("exchange.search", json!({ "query": json!({ "page": { "size": MAX_PAGE_SIZE } }) })),
     )
     .await;
     let hits = w["result"]["results"].as_array().unwrap();
@@ -620,7 +633,7 @@ async fn scenario_192_a_suspended_members_index_rows_are_not_listed_parity() {
     publish_offering_to_primary(&h, "hedge-trimming-192", "Hedge trimming").await;
 
     for wasm in [true, false] {
-        let rows = service_rows(&h, wasm, "directory", "search_index").await;
+        let rows = service_rows(&h, wasm, "exchange", "search_index").await;
         assert!(!rows.is_empty(), "wasm={wasm}");
         for row in &rows {
             assert!(row["listed_until_secs"].as_u64().unwrap() > 0, "{row}");
@@ -637,7 +650,7 @@ async fn scenario_192_a_suspended_members_index_rows_are_not_listed_parity() {
     drive_exchange(&h).await;
 
     for wasm in [true, false] {
-        let rows = service_rows(&h, wasm, "directory", "search_index").await;
+        let rows = service_rows(&h, wasm, "exchange", "search_index").await;
         for row in &rows {
             assert_eq!(row["listed_until_secs"], json!(0), "wasm={wasm} {row}");
         }
@@ -646,7 +659,7 @@ async fn scenario_192_a_suspended_members_index_rows_are_not_listed_parity() {
     both_rpc(&h, "member.lift", json!({ "decision_record_id": decision_id, "reason": "ok" })).await;
     drive_exchange(&h).await;
     for wasm in [true, false] {
-        let rows = service_rows(&h, wasm, "directory", "search_index").await;
+        let rows = service_rows(&h, wasm, "exchange", "search_index").await;
         for row in &rows {
             assert!(row["listed_until_secs"].as_u64().unwrap() > 0, "wasm={wasm} {row}");
         }
@@ -662,14 +675,16 @@ async fn scenario_192_a_suspended_members_index_rows_are_not_listed_parity() {
     .await;
     drive_exchange(&h).await;
     for wasm in [true, false] {
-        let rows = service_rows(&h, wasm, "directory", "search_index").await;
+        let rows = service_rows(&h, wasm, "exchange", "search_index").await;
         for row in &rows {
             assert_eq!(row["listed_until_secs"], json!(0), "wasm={wasm} {row}");
         }
     }
 
     // A plain search afterwards is a smoke check only.
-    let (w, n) = wire_invoke(&h, services::DIRECTORY, &env("directory.browse", json!({}))).await;
+    let (w, n) =
+        wire_invoke(&h, services::EXCHANGE, &env("exchange.search", json!({ "query": json!({}) })))
+            .await;
     assert_eq!(stripped(&w), stripped(&n));
     assert_eq!(w["result"]["results"].as_array().unwrap().len(), 0, "{w}");
 }
@@ -679,7 +694,7 @@ async fn check_status_refuses_an_issuer_not_on_the_trust_list_parity() {
     let h = harness().await;
     let (w, n) = both_rpc(
         &h,
-        "directory.check-status",
+        "exchange.check-status",
         json!({ "issuer_did": "did:key:zUnknownAuthority", "member_did": owner_did() }),
     )
     .await;
@@ -693,7 +708,7 @@ async fn check_status_shows_a_revocation_after_it_happens_parity() {
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
     publish_offering_to_primary(&h, "hedge-trimming-check-status", "Hedge trimming").await;
-    both_rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeignWire" })).await;
+    both_rpc(&h, "exchange.add-source", json!({ "did": "did:key:hForeignWire" })).await;
     add_trust(&h, "did:key:hForeignWire").await;
     let (cw, _) = both_rpc(&h, "credential.list", json!({ "member_did": owner_did() })).await;
     let record_id = cw["result"]["records"][0]["record_id"].as_str().unwrap().to_string();
@@ -705,7 +720,7 @@ async fn check_status_shows_a_revocation_after_it_happens_parity() {
     .await;
     let (w, n) = both_rpc(
         &h,
-        "directory.check-status",
+        "exchange.check-status",
         json!({ "issuer_did": owner_did(), "member_did": owner_did() }),
     )
     .await;

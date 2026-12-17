@@ -2,10 +2,9 @@ use super::{attribute, base_taxonomy, item, payload, variant};
 use crate::{
     area::Area,
     browse::{
-        AttributeFilter, BrowseQuery, PriceFilter, Skip, Verdict, area_match, evaluate,
+        AreaMatch, AttributeFilter, BrowseQuery, PriceFilter, Skip, Verdict, area_match, evaluate,
         item::text_contains,
     },
-    directory::AreaMatch,
     intent::{IntentKind, IntentPayload, IntentTranslation, attributes::AttributeScalar},
     lang::LangTag,
 };

@@ -17,7 +17,7 @@ use super::{
     roym_mailbox::RoymMailbox,
 };
 
-pub const DIRECTORY_INTERFACE: &str = "syneroym-roym:directory/api@0.1.0";
+pub const EXCHANGE_INTERFACE: &str = "syneroym-roym:exchange/api@0.1.0";
 pub const CATALOG_INTERFACE: &str = "syneroym-roym:catalog/api@0.1.0";
 
 /// One JSON-RPC `invoke` frame delivered to `target_did`'s `interface`
@@ -57,9 +57,9 @@ pub fn hits(result: &Value) -> Vec<Value> {
 }
 
 /// Drive the searcher client loop the way `roymctl roym directory find` and
-/// the Hub do: `directory.find`. Returns `(run_id, merge_result)`.
+/// the Hub do: `exchange.find`. Returns `(run_id, merge_result)`.
 pub async fn run_client_loop(node: &Node, query: Value) -> (String, Value) {
-    let find_res = node.rpc_ok("directory.find", json!({ "query": query })).await;
+    let find_res = node.rpc_ok("exchange.find", json!({ "query": query })).await;
     let run_id = find_res["run_id"].as_str().unwrap().to_string();
     (run_id, find_res)
 }
@@ -263,7 +263,7 @@ pub async fn accept_quote_with(counterparty: &Node, conversation: &str, params: 
 
 pub async fn assert_no_directory(nodes: &[&Node]) {
     for node in nodes {
-        let sources = node.rpc_ok("directory.sources", json!({})).await;
+        let sources = node.rpc_ok("exchange.sources", json!({})).await;
         let empty = sources["sources"].as_array().map(Vec::is_empty).unwrap_or(true);
         assert!(empty, "{} has no directory sources", node.label);
     }

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     area::Area,
-    directory::{SynOrgSettingsError, validate_authority_fields},
+    exchange::{SynOrgSettingsError, validate_authority_fields},
     membership::MembershipEvidence,
 };
 
@@ -59,6 +59,21 @@ pub struct MembershipInfoOutput {
     pub signing_did: Option<String>,
     #[serde(default)]
     pub address: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusInput {
+    pub member_did: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusOutput {
+    #[serde(default)]
+    pub issuer_did: Option<String>,
+    pub member_did: String,
+    #[serde(default)]
+    pub evidence: MembershipEvidence,
+    pub answered_at_secs: u64,
 }
 
 /// `membership.changes` input. One pass pages through the status rows.

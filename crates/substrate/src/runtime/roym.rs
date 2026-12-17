@@ -86,9 +86,40 @@ pub(super) async fn init_roym(
     config: &SubstrateConfig,
 ) -> anyhow::Result<Vec<Arc<NativeHostFactory>>> {
     use syneroym_identity::substrate;
+
+    let factories = init_roym_services(shared, endpoint_registry, node_service_id).await?;
+
+    // 2. App context and dependency bindings.
+    let web_id = roym_dispatch_id(services::WEB.name);
+    wire_roym_topology(shared, endpoint_registry, &web_id).await?;
+
+    // 3. The UI bundle.
+    load_roym_ui_bundle(shared, &web_id, config).await;
+
+    for factory in &factories {
+        factory.set_record_signer(shared.record_signer().clone());
+    }
+
+    if let Some(owner_did) = config.roles.roym.as_ref().and_then(|r| r.owner_did.as_ref()) {
+        substrate::resolve_did_key(owner_did)
+            .map_err(|e| anyhow::anyhow!("invalid roym.owner_did '{owner_did}': {e}"))?;
+        for svc in services::ALL {
+            endpoint_registry.set_owner(roym_dispatch_id(svc.name), owner_did.clone()).await?;
+        }
+    }
+
+    Ok(factories)
+}
+
+/// Builds one factory and NativeService for every Roym service.
+#[cfg(feature = "roym")]
+async fn init_roym_services(
+    shared: &SharedNodeHandles,
+    endpoint_registry: &EndpointRegistry,
+    node_service_id: &str,
+) -> anyhow::Result<Vec<Arc<NativeHostFactory>>> {
     use syneroym_rpc::NativeService;
 
-    // 1. One factory + one NativeService per service (web includes HTTP surface).
     let factory_web = init_roym_web(shared, endpoint_registry, node_service_id).await?;
     let factory_profile =
         init_roym_service(shared, endpoint_registry, services::PROFILE, |factory, id| {
@@ -137,9 +168,9 @@ pub(super) async fn init_roym(
         })
         .await?;
     let factory_dir =
-        init_roym_service(shared, endpoint_registry, services::DIRECTORY, |factory, id| {
+        init_roym_service(shared, endpoint_registry, services::EXCHANGE, |factory, id| {
             let f = factory.clone();
-            Arc::new(syneroym_roym_directory::native::NativeDirectory::new(id, move |caller| {
+            Arc::new(syneroym_roym_exchange::native::NativeExchange::new(id, move |caller| {
                 f.host_for(caller)
             })) as Arc<dyn NativeService>
         })
@@ -160,8 +191,16 @@ pub(super) async fn init_roym(
             })) as Arc<dyn NativeService>
         })
         .await?;
+    let factory_inbox =
+        init_roym_service(shared, endpoint_registry, services::INBOX, |factory, id| {
+            let f = factory.clone();
+            Arc::new(syneroym_roym_inbox::native::NativeInbox::new(id, move |caller| {
+                f.host_for(caller)
+            })) as Arc<dyn NativeService>
+        })
+        .await?;
 
-    let factories = vec![
+    Ok(vec![
         factory_web,
         factory_profile,
         factory_conv,
@@ -171,28 +210,8 @@ pub(super) async fn init_roym(
         factory_dir,
         factory_obl,
         factory_membership,
-    ];
-
-    // 2. App context and dependency bindings.
-    let web_id = roym_dispatch_id(services::WEB.name);
-    wire_roym_topology(shared, endpoint_registry, &web_id).await?;
-
-    // 3. The UI bundle.
-    load_roym_ui_bundle(shared, &web_id, config).await;
-
-    for factory in &factories {
-        factory.set_record_signer(shared.record_signer().clone());
-    }
-
-    if let Some(owner_did) = config.roles.roym.as_ref().and_then(|r| r.owner_did.as_ref()) {
-        substrate::resolve_did_key(owner_did)
-            .map_err(|e| anyhow::anyhow!("invalid roym.owner_did '{owner_did}': {e}"))?;
-        for svc in services::ALL {
-            endpoint_registry.set_owner(roym_dispatch_id(svc.name), owner_did.clone()).await?;
-        }
-    }
-
-    Ok(factories)
+        factory_inbox,
+    ])
 }
 
 /// Builds one Roym service's native factory, instance and endpoint entry.
@@ -323,8 +342,8 @@ fn singleton_entry(name: &str) -> syneroym_app_orchestration::TopologyEntry {
 pub(crate) const ROYM_BINDINGS: &[(&str, &str)] = &[
     (services::CONVERSATION.name, services::PROFILE.name),
     (services::CATALOG.name, services::PROFILE.name),
-    (services::DIRECTORY.name, services::CATALOG.name),
-    (services::DIRECTORY.name, services::MEMBERSHIP.name),
+    (services::EXCHANGE.name, services::CATALOG.name),
+    (services::EXCHANGE.name, services::MEMBERSHIP.name),
     (services::TRANSACTION.name, services::CONVERSATION.name),
     (services::TRANSACTION.name, services::SCHEDULING.name),
     (services::TRANSACTION.name, services::CATALOG.name),

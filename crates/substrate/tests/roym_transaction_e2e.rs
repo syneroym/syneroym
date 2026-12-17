@@ -353,7 +353,7 @@ async fn an_offer_is_agreed_across_two_installations() {
 
     // Step 14: No directory source configured on either installation; sources is
     // empty.
-    let dir_sources = node_x.rpc_ok("directory.sources", json!({})).await;
+    let dir_sources = node_x.rpc_ok("exchange.sources", json!({})).await;
     let empty_sources = dir_sources["sources"].as_array().map(Vec::is_empty).unwrap_or(true);
     assert!(empty_sources, "no directory sources on X");
 

@@ -15,7 +15,7 @@ pub use syneroym_signed_record::{
 ///
 /// `profile` proves who published a person's card and the conversation
 /// address they claim. It is how a stranger reached by direct link gets
-/// an address they can attribute, with no directory involved.
+/// an address they can attribute, with no exchange involved.
 pub const RECORD_TYPES: &[(&str, u32)] = &[
     ("profile", 1),
     ("intent", 1),

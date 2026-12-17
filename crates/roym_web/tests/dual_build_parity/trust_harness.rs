@@ -1,8 +1,8 @@
-//! Canned fake directories the searcher's fan-out talks to instead of a real
-//! second directory: hostile sources that serve forgeries, and a trust
+//! Canned fake exchanges the searcher's fan-out talks to instead of a real
+//! second exchange: hostile sources that serve forgeries, and a trust
 //! source that serves a validly signed offering with membership evidence of
-//! a chosen defect. A real directory cannot serve either -- its own
-//! `directory.publish` verifies every envelope at the door.
+//! a chosen defect. A real exchange cannot serve either -- its own
+//! `exchange.publish` verifies every envelope at the door.
 
 use std::time::Duration;
 
@@ -48,13 +48,13 @@ pub(crate) const FORGED_ENVELOPE_SHAPES: &[&str] = &[
 
 /// Canned response for the hostile fake sources `did:key:hForge1` /
 /// `did:key:hForge2`, and the `did:key:hTrunc` source that answers with
-/// no hits but `truncated: true`. A real second directory cannot serve
-/// forgeries -- its own `directory.publish` verifies every envelope at
+/// no hits but `truncated: true`. A real second exchange cannot serve
+/// forgeries -- its own `exchange.publish` verifies every envelope at
 /// the door -- so a canned page is the only way to drive "a source that
 /// returns nothing but forgeries" or "a source that had more matches
-/// The searcher's own verification in `directory.find`, not the source, is
+/// The searcher's own verification in `exchange.find`, not the source, is
 /// what must reject a forgery. Returned as the `Value::String` shape both
-/// real directory calls produce, so the two builds see byte-identical input.
+/// real exchange calls produce, so the two builds see byte-identical input.
 pub(crate) fn browse_page(results: Vec<Value>, memberships: Vec<Value>, truncated: bool) -> Value {
     json!({
         "results": results,
@@ -114,7 +114,7 @@ pub(crate) const CANNED_VALID_UNTIL_SECS: u64 = 4_000_000_000;
 pub(crate) const CANNED_EXPIRED_AT_SECS: u64 = CANNED_ISSUED_AT_SECS + 100;
 
 /// The person a trust source lists. Not `owner_did()` or `peer_did()`:
-/// nothing about this member is known to any real directory in the run.
+/// nothing about this member is known to any real exchange in the run.
 pub(crate) fn offering_owner_identity() -> Identity {
     Identity::from_bytes(&[61; 32])
 }
@@ -141,9 +141,9 @@ pub(crate) fn trust_issuer_did(target: &str) -> String {
     derive_did_key(&trust_issuer_identity(target).public_key())
 }
 
-/// The issuer a trust source's `directory.info` and `directory.standing`
+/// The issuer a trust source's `exchange.info` and `membership.status`
 /// claim: its own key, except the wrong-SynOrg source, which claims the
-/// second directory's owner.
+/// second exchange's owner.
 pub(crate) fn claimed_issuer_did(target: &str) -> String {
     if target == "did:key:hTrustWrongSynOrg" { dir2_owner_did() } else { trust_issuer_did(target) }
 }
@@ -361,7 +361,7 @@ fn canned_browse_page(target: &str) -> Value {
     browse_page(vec![canned_result()], vec![canned_membership(target)], false)
 }
 
-/// The JSON-RPC frame a `directory.*` proxy call carries: `params` is
+/// The JSON-RPC frame a `exchange.*` proxy call carries: `params` is
 /// `[ "<json>" ]` (possibly still a JSON string of that array), and the
 /// element inside is the JSON-RPC request frame.
 fn inner_frame(params: &Value) -> Option<Value> {
@@ -393,7 +393,7 @@ fn published_ids(params: &Value) -> Option<(String, String)> {
 fn newer_source_response(params: &Value) -> Option<Value> {
     let method = inner_method(params)?;
     let result = match method.as_str() {
-        "directory.info" => {
+        "exchange.info" => {
             let mut policy = canned_policy("did:key:hTrustValid");
             policy["future_policy_field"] = json!(true);
             policy["authorities"][0]["future_authority_field"] = json!(1);
@@ -406,7 +406,7 @@ fn newer_source_response(params: &Value) -> Option<Value> {
                 "extra": 1,
             })
         }
-        "directory.browse" => {
+        "exchange.search" => {
             let mut page = canned_browse_page("did:key:hTrustValid");
             page["results"][0]["extra_hit_field"] = json!("newer-hit-v2");
             page["ranking"] = json!("v2");
@@ -420,7 +420,7 @@ fn newer_source_response(params: &Value) -> Option<Value> {
             "answered_at_secs": CANNED_ISSUED_AT_SECS,
             "extra": 1,
         }),
-        "directory.publish" => match published_ids(params) {
+        "exchange.publish" => match published_ids(params) {
             Some((intent_id, record_id)) => json!({
                 "intent_id": intent_id,
                 "record_id": record_id,
@@ -440,9 +440,9 @@ fn newer_source_response(params: &Value) -> Option<Value> {
 }
 
 /// Canned replies for `TRUST_SOURCES`, as the `Value::String` shape a real
-/// directory call produces (so both builds see identical bytes):
-/// `directory.info` names the claimed issuer, `directory.browse` serves one
-/// genuine offering with this source's evidence, `directory.standing`
+/// exchange call produces (so both builds see identical bytes):
+/// `exchange.info` names the claimed issuer, `exchange.search` serves one
+/// genuine offering with this source's evidence, `membership.status`
 /// serves the same evidence. Anything else answers method-not-found.
 pub(crate) fn trust_source_response(target: &str, params: &Value) -> Option<Value> {
     if !TRUST_SOURCES.contains(&target) {
@@ -450,7 +450,7 @@ pub(crate) fn trust_source_response(target: &str, params: &Value) -> Option<Valu
     }
     let method = inner_method(params)?;
     let result = match method.as_str() {
-        "directory.info" => {
+        "exchange.info" => {
             json!({
                 "name": "Canned Guild",
                 "retention_secs": 2_592_000u64,
@@ -460,7 +460,7 @@ pub(crate) fn trust_source_response(target: &str, params: &Value) -> Option<Valu
             })
         }
         "membership.info" => canned_membership_info(target),
-        "directory.browse" => canned_browse_page(target),
+        "exchange.search" => canned_browse_page(target),
         "membership.status" => canned_standing(target),
         other => {
             let error = json!({ "code": -32601, "message": format!("no such method: {other}") });
@@ -471,7 +471,7 @@ pub(crate) fn trust_source_response(target: &str, params: &Value) -> Option<Valu
 }
 
 fn browse_or_info(params: &Value, browse: impl FnOnce() -> String, info: Value) -> Option<Value> {
-    if inner_method(params).as_deref() == Some("directory.browse") {
+    if inner_method(params).as_deref() == Some("exchange.search") {
         return Some(Value::String(browse()));
     }
     Some(Value::String(json!({ "result": info }).to_string()))
@@ -553,7 +553,7 @@ fn stale_authority_response(target: &str, params: &Value) -> Option<Value> {
     }
     let method = inner_method(params)?;
     let result = match method.as_str() {
-        "directory.info" => json!({
+        "exchange.info" => json!({
             "name": "Stale Guild",
             "retention_secs": 2_592_000u64,
             "policy": { "mode": "members", "authorities": [
@@ -562,7 +562,7 @@ fn stale_authority_response(target: &str, params: &Value) -> Option<Value> {
             "status_cache_secs": 900u64,
             "issuer_did": owner_did(),
         }),
-        "directory.browse" => stale_authority_page(),
+        "exchange.search" => stale_authority_page(),
         other => {
             let error = json!({ "code": -32601, "message": format!("no such method: {other}") });
             return Some(Value::String(json!({ "error": error }).to_string()));
@@ -573,7 +573,7 @@ fn stale_authority_response(target: &str, params: &Value) -> Option<Value> {
 
 async fn slow_or_oversized_response(target: &str, params: &Value) -> Option<Value> {
     if target == "did:key:hSlow" {
-        if inner_method(params).as_deref() == Some("directory.browse") {
+        if inner_method(params).as_deref() == Some("exchange.search") {
             time::sleep(Duration::from_secs(5)).await;
             return Some(Value::String(
                 json!({ "result": browse_page(Vec::new(), Vec::new(), false) }).to_string(),
@@ -597,7 +597,7 @@ async fn slow_or_oversized_response(target: &str, params: &Value) -> Option<Valu
         ));
     }
     if target == "did:key:hOversized" {
-        if inner_method(params).as_deref() == Some("directory.browse") {
+        if inner_method(params).as_deref() == Some("exchange.search") {
             let padding = "x".repeat(2 * 1024 * 1024 + 1024);
             return Some(Value::String(
                 json!({ "result": { "results": [], "padding": padding } }).to_string(),
@@ -690,7 +690,7 @@ pub(crate) async fn canned_source_response(target: &str, params: &Value) -> Opti
 
 fn ceiling_source_response(target: &str, idx: usize, method: &str) -> Value {
     let result = match method {
-        "directory.info" => json!({
+        "exchange.info" => json!({
             "name": format!("Ceiling Guild {}", idx + 1),
             "retention_secs": 2_592_000u64,
             "policy": { "mode": "open", "authorities": [] },
@@ -708,7 +708,7 @@ fn ceiling_source_response(target: &str, idx: usize, method: &str) -> Value {
             "issuer_did": ceiling_issuer_did(idx),
             "address": target,
         }),
-        "directory.browse" => return Value::String(get_ceiling_response(idx)),
+        "exchange.search" => return Value::String(get_ceiling_response(idx)),
         "membership.status" => json!({
             "issuer_did": ceiling_issuer_did(idx),
             "member_did": offering_owner_did(),

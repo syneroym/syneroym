@@ -40,7 +40,7 @@ use crate::{
     },
 };
 
-mod directory;
+mod exchange;
 mod membership;
 
 #[derive(Debug, Deserialize, Serialize)]

@@ -5,9 +5,8 @@ use serde_json::json;
 
 use super::*;
 use crate::commands::roym::{
-    credential::RevocationCommands,
-    directory::DirectoryCommands,
-    membership::{MemberCommands, MembershipCommands},
+    exchange::ExchangeCommands,
+    membership::{CredentialCommands, MemberCommands, MembershipCommands, RevocationCommands},
 };
 
 /// A minimal `Parser` wrapper so a bare `Subcommand` enum can be exercised
@@ -18,10 +17,10 @@ struct Wrapper<T: clap::Subcommand> {
     command: T,
 }
 
-fn parse_directory(args: &[&str]) -> Result<DirectoryCommands, clap::Error> {
+fn parse_exchange(args: &[&str]) -> Result<ExchangeCommands, clap::Error> {
     let mut full = vec!["roymctl"];
     full.extend_from_slice(args);
-    Wrapper::<DirectoryCommands>::try_parse_from(full).map(|w| w.command)
+    Wrapper::<ExchangeCommands>::try_parse_from(full).map(|w| w.command)
 }
 
 fn parse_member(args: &[&str]) -> Result<MemberCommands, clap::Error> {
@@ -55,15 +54,21 @@ fn parse_group(args: &[&str]) -> Result<GroupCommands, clap::Error> {
 }
 
 #[test]
-fn parse_directory_find() {
-    let cmd = parse_directory(&["find", "--category", "cycling", "--size", "10"]).unwrap();
-    assert!(matches!(cmd, DirectoryCommands::Find { .. }));
-    assert!(parse_directory(&["find", "--category", "a", "--category", "b"]).is_err());
+fn parse_exchange_find() {
+    let cmd = parse_exchange(&["find", "--category", "cycling", "--size", "10"]).unwrap();
+    assert!(matches!(cmd, ExchangeCommands::Find { .. }));
+    assert!(parse_exchange(&["find", "--category", "a", "--category", "b"]).is_err());
 }
 
 #[test]
-fn parse_directory_serve() {
-    let cmd = parse_directory(&[
+fn parse_exchange_publications() {
+    let cmd = parse_exchange(&["publications"]).unwrap();
+    assert!(matches!(cmd, ExchangeCommands::Publications { .. }));
+}
+
+#[test]
+fn parse_exchange_serve() {
+    let cmd = parse_exchange(&[
         "serve",
         "--name",
         "Guild",
@@ -77,8 +82,8 @@ fn parse_directory_serve() {
         "none",
     ])
     .unwrap();
-    assert!(matches!(cmd, DirectoryCommands::Serve { open: false, .. }));
-    let cmd = parse_directory(&[
+    assert!(matches!(cmd, ExchangeCommands::Serve { open: false, .. }));
+    let cmd = parse_exchange(&[
         "serve",
         "--name",
         "Guild",
@@ -91,17 +96,16 @@ fn parse_directory_serve() {
         "--open",
     ])
     .unwrap();
-    assert!(matches!(cmd, DirectoryCommands::Serve { open: true, .. }));
+    assert!(matches!(cmd, ExchangeCommands::Serve { open: true, .. }));
 }
 
 #[test]
-fn parse_directory_hide_and_unhide() {
-    let cmd =
-        parse_directory(&["hide", "--intent-id", "int_1", "--rule", "r1", "--reason", "test"])
-            .unwrap();
-    assert!(matches!(cmd, DirectoryCommands::Hide { .. }));
-    let cmd = parse_directory(&["unhide", "--decision", "rec_1"]).unwrap();
-    assert!(matches!(cmd, DirectoryCommands::Unhide { .. }));
+fn parse_exchange_hide_and_unhide() {
+    let cmd = parse_exchange(&["hide", "--intent-id", "int_1", "--rule", "r1", "--reason", "test"])
+        .unwrap();
+    assert!(matches!(cmd, ExchangeCommands::Hide { .. }));
+    let cmd = parse_exchange(&["unhide", "--decision", "rec_1"]).unwrap();
+    assert!(matches!(cmd, ExchangeCommands::Unhide { .. }));
 }
 
 #[test]
@@ -132,17 +136,17 @@ fn parse_membership_serve_and_status() {
 }
 
 #[test]
-fn parse_directory_add_refuses_issuer() {
-    assert!(parse_directory(&["add", "did:key:zDir", "--issuer", "did:key:zOwner"]).is_err());
-    let cmd = parse_directory(&["add", "did:key:zDir"]).unwrap();
-    assert!(matches!(cmd, DirectoryCommands::Add { .. }));
+fn parse_exchange_add_refuses_issuer() {
+    assert!(parse_exchange(&["add", "did:key:zDir", "--issuer", "did:key:zOwner"]).is_err());
+    let cmd = parse_exchange(&["add", "did:key:zDir"]).unwrap();
+    assert!(matches!(cmd, ExchangeCommands::Add { .. }));
 }
 
 #[test]
-fn parse_directory_standing_takes_issuer() {
-    let cmd = parse_directory(&["standing", "--issuer", "did:key:zDir", "--member", "did:key:zY"])
-        .unwrap();
-    assert!(matches!(cmd, DirectoryCommands::Standing { .. }));
+fn parse_exchange_status_takes_issuer() {
+    let cmd =
+        parse_exchange(&["status", "--issuer", "did:key:zDir", "--member", "did:key:zY"]).unwrap();
+    assert!(matches!(cmd, ExchangeCommands::Status { .. }));
 }
 
 #[test]
@@ -166,11 +170,11 @@ fn parse_trust_commands() {
 }
 
 #[test]
-fn parse_directory_memberships() {
-    let cmd = parse_directory(&["memberships"]).unwrap();
-    assert!(matches!(cmd, DirectoryCommands::Memberships { member: None, .. }));
-    let cmd = parse_directory(&["memberships", "--member", "did:key:zY"]).unwrap();
-    assert!(matches!(cmd, DirectoryCommands::Memberships { member: Some(_), .. }));
+fn parse_exchange_memberships() {
+    let cmd = parse_exchange(&["memberships"]).unwrap();
+    assert!(matches!(cmd, ExchangeCommands::Memberships { member: None, .. }));
+    let cmd = parse_exchange(&["memberships", "--member", "did:key:zY"]).unwrap();
+    assert!(matches!(cmd, ExchangeCommands::Memberships { member: Some(_), .. }));
 }
 
 #[test]
@@ -298,8 +302,8 @@ fn find_roym_service_matches_by_app_interface() {
 
 #[test]
 fn find_roym_service_errors_when_absent() {
-    let err = find_roym_service(&roym_svcs(), "directory").unwrap_err().to_string();
-    assert!(err.contains("no Roym 'directory' service is deployed"), "{err}");
+    let err = find_roym_service(&roym_svcs(), "exchange").unwrap_err().to_string();
+    assert!(err.contains("no Roym 'exchange' service is deployed"), "{err}");
 }
 
 #[test]
@@ -765,4 +769,10 @@ fn address_lines_name_both_ids_by_their_fixed_prefix() {
     assert_eq!(catalog, "did:key:zShop");
     assert!(out.lines().any(|l| l.starts_with("Hub gateway host:")));
     assert!(out.contains("profile.set as `shop_address`"));
+}
+
+#[test]
+fn exchange_serve_without_open_needs_authority_settings() {
+    let err = super::exchange::exchange_policy_for_info(&json!(null), "Guild").unwrap_err();
+    assert!(err.to_string().contains("no membership authority settings"), "{err}");
 }

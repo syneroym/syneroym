@@ -50,7 +50,7 @@ impl ContactLimits {
 }
 
 /// Same shape for offering publication. No writer in this slice: the
-/// producer is the catalog's publish path and the directory's admission,
+/// producer is the catalog's publish path and the exchange's admission,
 /// neither of which exists yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PublicationLimits {
