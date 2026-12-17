@@ -153,7 +153,7 @@ describe("findListings", () => {
       method: string;
       params: { query: { text: string } };
     };
-    expect(body.method).toBe("directory.find");
+    expect(body.method).toBe("exchange.find");
     expect(body.params.query.text).toBe("cycling");
   });
 });

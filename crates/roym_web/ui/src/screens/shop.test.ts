@@ -38,7 +38,7 @@ interface StubShop {
 function stubShop(shop: StubShop) {
   let browses = 0;
   stubRpc({
-    "directory.shop-call": () => {
+    "exchange.shop-call": () => {
       if (shop.storefront === "not-found") {
         return new RpcError(-32602, "not found", "Other", { code: "record-not-found" });
       }
@@ -49,7 +49,7 @@ function stubShop(shop: StubShop) {
       issuer: OWNER,
       payload: typeof shop.storefront === "object" ? shop.storefront : storefront(),
     }),
-    "directory.shop-browse": (params) => {
+    "exchange.shop-browse": (params) => {
       browses += 1;
       return shop.browse((params as { query: Record<string, unknown> }).query);
     },
@@ -190,7 +190,7 @@ describe("the shop page", () => {
     let resolves = 0;
     const payload = offerPayload({ intent_id: "int_1" });
     stubRpc({
-      "directory.shop-call": (params) => {
+      "exchange.shop-call": (params) => {
         if ((params as { method: string }).method === "shop.resolve") {
           resolves += 1;
           return { envelope: envelopeFor(payload) };
@@ -203,7 +203,7 @@ describe("the shop page", () => {
         payload,
         can_agree_as_listed: true,
       }),
-      "directory.shop-browse": () => {
+      "exchange.shop-browse": () => {
         browses += 1;
         return page([]);
       },
@@ -220,7 +220,7 @@ describe("the shop page", () => {
     let resolves = 0;
     const payload = offerPayload({ intent_id: "int_1" });
     stubRpc({
-      "directory.shop-call": () => {
+      "exchange.shop-call": () => {
         resolves += 1;
         return { envelope: envelopeFor(payload) };
       },
@@ -294,9 +294,9 @@ describe("the shop page", () => {
 
   it("says a storefront could not be checked when its signature fails", async () => {
     stubRpc({
-      "directory.shop-call": () => ({ envelope: envelopeFor(storefront()) }),
+      "exchange.shop-call": () => ({ envelope: envelopeFor(storefront()) }),
       "storefront.verify": () => ({ verified: false }),
-      "directory.shop-browse": () => page([resultFor("int_1")]),
+      "exchange.shop-browse": () => page([resultFor("int_1")]),
     });
     const host = document.createElement("div");
     await renderShop(host, STATE);

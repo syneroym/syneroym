@@ -23,14 +23,14 @@ function handlers(
   verifyAnswer: Record<string, unknown> | RpcError = verdict(),
 ) {
   return {
-    "directory.shop-call": () => shopAnswer,
+    "exchange.shop-call": () => shopAnswer,
     "intent.verify": () => verifyAnswer,
     "storefront.verify": () => verifyAnswer,
   };
 }
 
 function shopAddress(calls: RecordedCall[]): unknown {
-  return calls.find((c) => c.method === "directory.shop-call")?.params.shop_address;
+  return calls.find((c) => c.method === "exchange.shop-call")?.params.shop_address;
 }
 
 afterEach(() => {
@@ -57,7 +57,7 @@ describe("resolving a link to an offering", () => {
   it("sends the link text to shop.resolve", async () => {
     const calls = stubRpc(handlers({ envelope: ENVELOPE }));
     await resolveIntentLink(LINK, "did:key:zShop", OWN);
-    const call = calls.find((c) => c.method === "directory.shop-call");
+    const call = calls.find((c) => c.method === "exchange.shop-call");
     expect(call?.params.method).toBe("shop.resolve");
     expect(call?.params.input).toEqual({ link: "roym:did:key:zBob/intent/int_1" });
   });
@@ -119,7 +119,7 @@ describe("resolving a storefront", () => {
     const calls = stubRpc(handlers({ envelope: ENVELOPE }, storefrontVerdict));
     const result = await resolveStorefront(BOB, "did:key:zShop");
     expect(result).toEqual({ envelope: ENVELOPE, verdict: storefrontVerdict });
-    const call = calls.find((c) => c.method === "directory.shop-call");
+    const call = calls.find((c) => c.method === "exchange.shop-call");
     expect(call?.params.input).toEqual({
       link: `roym:${BOB}/storefront/${storefrontLink(BOB).id}`,
     });

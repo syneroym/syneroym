@@ -241,8 +241,8 @@ function publishToDirectory(listingId: string): HTMLElement {
   wrap.className = "publish-to-directory";
   wrap.appendChild(text("h4", t("listing-publish-heading")));
 
-  const didInput = input(t("listing-placeholder-directory-did"));
-  didInput.className = "publish-directory-did";
+  const didInput = input(t("listing-placeholder-exchanges-did"));
+  didInput.className = "publish-exchanges-did";
   const btn = text("button", t("listing-publish-button"), "button publish-listing") as HTMLButtonElement;
   const status = text("p", "", "publish-status");
 
@@ -252,7 +252,7 @@ function publishToDirectory(listingId: string): HTMLElement {
     if (!source) return;
     btn.disabled = true;
     try {
-      await call("directory.publish-to-source", { source, intent_id: listingId });
+      await call("exchange.publish-to-source", { source, intent_id: listingId });
       status.textContent = t("listing-published");
     } catch (err) {
       status.textContent = t("listing-not-published", {

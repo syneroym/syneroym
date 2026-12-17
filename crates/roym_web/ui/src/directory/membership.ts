@@ -152,7 +152,7 @@ export function checkedWords(asOfSecs: number, nowSecs: number = Math.floor(Date
   return t("membership-checked", { age: formatAge(Math.max(0, nowSecs - asOfSecs)) });
 }
 
-/// What `directory.check-status` answers. `refreshed: false` means the
+/// What `exchange.check-status` answers. `refreshed: false` means the
 /// verdict is not fresh: the authority could not be reached and the held
 /// copy is shown, with `error`.
 export interface CheckStatusReply {

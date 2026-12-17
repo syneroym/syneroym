@@ -111,7 +111,7 @@ describe("a search card's membership line", () => {
       since_secs: NOW - 60,
     };
     const calls = stubRpc({
-      "directory.check-status": () => ({
+      "exchange.check-status": () => ({
         verdict: { ...suspended, state: "valid", credential_record_id: "rec_c", issuer: "did:key:zGuild", synorg_name: "Guild", scope: { categories: ["gardening"], area: [] }, expires_at_secs: NOW + 86400, revocations_checked_as_of_secs: NOW },
         as_of_secs: NOW,
         refreshed: true,
@@ -123,19 +123,19 @@ describe("a search card's membership line", () => {
     );
     expect(line.querySelector(".evidence-membership")?.textContent).toContain("Membership suspended");
     await clickCheck(line);
-    const call = calls.find((c) => c.method === "directory.check-status");
+    const call = calls.find((c) => c.method === "exchange.check-status");
     expect(call?.params).toEqual({ issuer_did: "did:key:zGuild", member_did: HIT.issuer });
     expect(line.querySelector(".evidence-membership-fresh")?.textContent).toContain("Member of");
   });
 
-  it("still says the directory could not be reached when it could not", async () => {
+  it("still says the exchange could not be reached when it could not", async () => {
     stubCheckStatus({ verdict: VALID, as_of_secs: NOW - 7200, refreshed: false, error: "timed out" });
     const line = validCardLine();
 
     await clickCheck(line);
 
     expect(line.querySelector(".membership-check-status")?.textContent).toContain(
-      "Could not reach this directory. Showing what was checked 2 hours ago.",
+      "Could not reach this exchange. Showing what was checked 2 hours ago.",
     );
   });
 });
@@ -147,8 +147,8 @@ describe("the revocation line of a search hit", () => {
 
   async function revocationLine(status: string): Promise<string> {
     stubRpc({
-      "directory.sources": () => ({ sources: [] }),
-      "directory.find": () => ({
+      "exchange.sources": () => ({ sources: [] }),
+      "exchange.find": () => ({
         run_id: "run",
         outcomes: [],
         hits: [{ ...HIT, revocation_status: status }],
@@ -191,8 +191,8 @@ describe("category search and hit display", () => {
 
     // English
     stubRpc({
-      "directory.sources": () => ({ sources: [] }),
-      "directory.find": (params) => {
+      "exchange.sources": () => ({ sources: [] }),
+      "exchange.find": (params) => {
         capturedQueryEn = params as Record<string, unknown>;
         return {
           run_id: "run-en",
@@ -219,8 +219,8 @@ describe("category search and hit display", () => {
     // Hindi
     await activate("hi");
     stubRpc({
-      "directory.sources": () => ({ sources: [] }),
-      "directory.find": (params) => {
+      "exchange.sources": () => ({ sources: [] }),
+      "exchange.find": (params) => {
         capturedQueryHi = params as Record<string, unknown>;
         return {
           run_id: "run-hi",
@@ -249,8 +249,8 @@ describe("category search and hit display", () => {
 
   it("shows hit categories as labels and an own code as it came", async () => {
     stubRpc({
-      "directory.sources": () => ({ sources: [] }),
-      "directory.find": () => ({
+      "exchange.sources": () => ({ sources: [] }),
+      "exchange.find": () => ({
         run_id: "run-labels",
         outcomes: [],
         hits: [{ ...HIT, categories: ["bicycle-repair", "my-own-category"] }],
@@ -268,10 +268,10 @@ describe("category search and hit display", () => {
     );
   });
 
-  it("a directory hit with a translation shows the best version and the note; a hit without one shows no note", async () => {
+  it("an exchange hit with a translation shows the best version and the note; a hit without one shows no note", async () => {
     stubRpc({
-      "directory.sources": () => ({ sources: [] }),
-      "directory.find": () => ({
+      "exchange.sources": () => ({ sources: [] }),
+      "exchange.find": () => ({
         run_id: "run-trans",
         outcomes: [],
         hits: [
@@ -343,13 +343,13 @@ describe("category search and hit display", () => {
     setTabOpener(openedTab);
 
     stubRpc({
-      "directory.sources": () => ({ sources: [] }),
-      "directory.run-envelope": () => ({ envelope: "signed-env" }),
+      "exchange.sources": () => ({ sources: [] }),
+      "exchange.run-envelope": () => ({ envelope: "signed-env" }),
       "conversation.open": (params) => {
         openedAddress = (params as { address: string }).address;
         return { conversation_id: "conv-1" };
       },
-      "directory.find": () => ({
+      "exchange.find": () => ({
         run_id: "run-ask",
         outcomes: [],
         hits: [HIT],
@@ -389,10 +389,10 @@ describe("category search and hit display", () => {
     });
 
     stubRpc({
-      "directory.sources": () => ({ sources: [] }),
-      "directory.run-envelope": () => ({ envelope: "signed-env" }),
+      "exchange.sources": () => ({ sources: [] }),
+      "exchange.run-envelope": () => ({ envelope: "signed-env" }),
       "conversation.open": () => openPromise,
-      "directory.find": () => ({
+      "exchange.find": () => ({
         run_id: "run-disable",
         outcomes: [],
         hits: [HIT],
@@ -419,9 +419,9 @@ describe("category search and hit display", () => {
 
   it("hit-engage shows gone message if envelope is missing", async () => {
     stubRpc({
-      "directory.sources": () => ({ sources: [] }),
-      "directory.run-envelope": () => ({ envelope: null }),
-      "directory.find": () => ({
+      "exchange.sources": () => ({ sources: [] }),
+      "exchange.run-envelope": () => ({ envelope: null }),
+      "exchange.find": () => ({
         run_id: "run-gone",
         outcomes: [],
         hits: [HIT],
@@ -447,10 +447,10 @@ describe("category search and hit display", () => {
 
   it("hit-engage shows failure message if conversation.open fails", async () => {
     stubRpc({
-      "directory.sources": () => ({ sources: [] }),
-      "directory.run-envelope": () => ({ envelope: "signed-env" }),
+      "exchange.sources": () => ({ sources: [] }),
+      "exchange.run-envelope": () => ({ envelope: "signed-env" }),
       "conversation.open": () => new Error("peer unreachable"),
-      "directory.find": () => ({
+      "exchange.find": () => ({
         run_id: "run-failed",
         outcomes: [],
         hits: [HIT],
@@ -474,8 +474,8 @@ describe("category search and hit display", () => {
 
   it("unverified hit has no Ask action button", async () => {
     stubRpc({
-      "directory.sources": () => ({ sources: [] }),
-      "directory.find": () => ({
+      "exchange.sources": () => ({ sources: [] }),
+      "exchange.find": () => ({
         run_id: "run-unverified",
         outcomes: [],
         hits: [{ ...HIT, verified: false }],
@@ -537,7 +537,7 @@ describe("a hit's photo", () => {
 
   async function search(handlers: Record<string, (params: Record<string, unknown>) => unknown>) {
     const hit = await hitWithPhoto();
-    const calls = stubRpc({ "directory.find": () => findReply(hit), ...handlers });
+    const calls = stubRpc({ "exchange.find": () => findReply(hit), ...handlers });
     const host = document.createElement("div");
     await renderDirectory(host);
     host.querySelector<HTMLButtonElement>("button.run-search")!.click();
@@ -547,14 +547,14 @@ describe("a hit's photo", () => {
 
   it("a hit makes no call before the tap", async () => {
     const { host, calls } = await search({});
-    expect(calls.some((c) => c.method === "directory.shop-call")).toBe(false);
+    expect(calls.some((c) => c.method === "exchange.shop-call")).toBe(false);
     expect(host.querySelector(".search-hit img")).toBeNull();
     expect(host.querySelector("button.hit-show-photo")).not.toBeNull();
   });
 
   it("a tap shows the image when the hash matches", async () => {
     const { host, hit } = await search({
-      "directory.shop-call": () => answer(hit_hash(hit)),
+      "exchange.shop-call": () => answer(hit_hash(hit)),
     });
     host.querySelector<HTMLButtonElement>("button.hit-show-photo")!.click();
     await vi.waitFor(() =>
@@ -566,7 +566,7 @@ describe("a hit's photo", () => {
 
   it("a tap shows photo not available when the hash differs", async () => {
     const { host, hit } = await search({
-      "directory.shop-call": () => answer(hit_hash(hit), new Uint8Array([1, 2, 3])),
+      "exchange.shop-call": () => answer(hit_hash(hit), new Uint8Array([1, 2, 3])),
     });
     host.querySelector<HTMLButtonElement>("button.hit-show-photo")!.click();
     await vi.waitFor(() =>
@@ -576,14 +576,14 @@ describe("a hit's photo", () => {
 
   it("a second tap on the same photo makes no call", async () => {
     const { host, calls, hit } = await search({
-      "directory.shop-call": () => answer(hit_hash(hit)),
+      "exchange.shop-call": () => answer(hit_hash(hit)),
     });
     const button = host.querySelector<HTMLButtonElement>("button.hit-show-photo")!;
     button.click();
     await vi.waitFor(() => expect(host.querySelector(".hit-photo-img")).not.toBeNull());
     button.click();
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(calls.filter((c) => c.method === "directory.shop-call")).toHaveLength(1);
+    expect(calls.filter((c) => c.method === "exchange.shop-call")).toHaveLength(1);
   });
 });
 
@@ -591,12 +591,12 @@ describe("the trust offer after adding an exchange", () => {
   it("shows the name from the authority's own membership.info and the exchange label separately", async () => {
     let sources: Array<{ did: string; label: string }> = [];
     const calls = stubRpc({
-      "directory.sources": () => ({ sources }),
-      "directory.add-source": () => {
+      "exchange.sources": () => ({ sources }),
+      "exchange.add-source": () => {
         sources = [{ did: "did:key:zExchange", label: "Exchange" }];
         return { source: sources[0], probe: null };
       },
-      "directory.probe-info": () => ({
+      "exchange.probe-info": () => ({
         name: "Exchange Reported Name",
         issuer_did: "did:key:zIssuer",
         policy: {

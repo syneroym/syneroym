@@ -555,10 +555,10 @@ describe("the directory screens, in Hindi", () => {
 
   it("draws the directories, a search with hits, refusals and source errors", async () => {
     stubRpc({
-      "directory.sources": () => ({ sources: SOURCES }),
-      "directory.run-envelope": () => ({ envelope: "Zq-envelope" }),
+      "exchange.sources": () => ({ sources: SOURCES }),
+      "exchange.run-envelope": () => ({ envelope: "Zq-envelope" }),
       "conversation.open": () => ({ conversation_id: "conv-1" }),
-      "directory.find": () => ({
+      "exchange.find": () => ({
         run_id: "Zq-run",
         outcomes: [
           { source: "did:key:zZqDirA", verified: 0, refused: 0, error: { kind: "timed-out" } },
@@ -608,8 +608,8 @@ describe("the directory screens, in Hindi", () => {
       reason: "Zq-reason",
     };
     stubRpc({
-      "directory.sources": () => ({ sources: [] }),
-      "directory.memberships": () => ({
+      "exchange.sources": () => ({ sources: [] }),
+      "exchange.memberships": () => ({
         memberships: [
           { source: "did:key:zZqDirA", member_did: ME, issuer_did: "did:key:zZqIssuer", as_of_secs: NOW - 100, verdict: VALID_VERDICT },
           { source: "did:key:zZqDirB", member_did: PEER, issuer_did: "did:key:zZqIssuer2", as_of_secs: 0, last_error: "Zq-error", verdict: revoked },
@@ -674,17 +674,17 @@ describe("the SynOrg screen, in Hindi", () => {
   it("draws the settings, the members panel and the publications", async () => {
     stubRpc({
       "membership.settings": () => SETTINGS,
-      "directory.settings": () => SETTINGS,
+      "exchange.settings": () => SETTINGS,
       "membership.info": () => ({
         ...SETTINGS,
         member_count: 1,
         issuer_did: "Zq-issuer",
         address: "Zq-address",
       }),
-      "directory.limits": () => SETTINGS.publication_limits,
-      "directory.decisions": () => ({ decisions: [] }),
+      "exchange.limits": () => SETTINGS.publication_limits,
+      "exchange.decisions": () => ({ decisions: [] }),
       "member.list": () => ({ members: [{ did: PEER, note: "Zq-note" }] }),
-      "directory.publications": () => ({
+      "exchange.publications": () => ({
         publications: [{ intent_id: "Zq-listing", issuer: PEER, published_by: ME }],
       }),
       "credential.list": () => ({
@@ -707,11 +707,11 @@ describe("the SynOrg screen, in Hindi", () => {
   it("draws the empty form for an installation with no SynOrg", async () => {
     stubRpc({
       "membership.settings": () => null,
-      "directory.settings": () => null,
+      "exchange.settings": () => null,
       "membership.info": () => null,
-      "directory.limits": () => ({ window_secs: 86400, max_per_window: 20 }),
-      "directory.publications": () => ({ publications: [] }),
-      "directory.decisions": () => ({ decisions: [] }),
+      "exchange.limits": () => ({ window_secs: 86400, max_per_window: 20 }),
+      "exchange.publications": () => ({ publications: [] }),
+      "exchange.decisions": () => ({ decisions: [] }),
     });
     const host = document.createElement("div");
     await renderSynOrg(host);
@@ -1074,7 +1074,7 @@ describe("translation, in Hindi", () => {
     readerReads(["hi"]);
     setTargetsForTest(["hi", "en"]);
     stubRpc({
-      "directory.sources": () => ({ sources: [] }),
+      "exchange.sources": () => ({ sources: [] }),
       "translation.translate": fakeEngine([]),
     });
     const host = document.createElement("div");

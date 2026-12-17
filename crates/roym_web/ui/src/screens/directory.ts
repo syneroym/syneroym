@@ -43,8 +43,8 @@ import {
 /// The word for a revocation status. A status this table does not know is
 /// shown as it came.
 const REVOCATION_LABELS = new Map<string, string>([
-  ["good", messageId("directory-revocation-good")],
-  ["unknown", messageId("directory-revocation-unknown")],
+  ["good", messageId("exchanges-revocation-good")],
+  ["unknown", messageId("exchanges-revocation-unknown")],
 ]);
 
 interface SourceRow {
@@ -76,21 +76,21 @@ export function membershipLine(source: MergedHit["sources"][number], hit: Merged
   const status = text("div", "", "membership-check-status");
   const issuerDid = issuerDidOf(source.membership);
   if (issuerDid) {
-    const again = text("button", t("directory-check-again"), "button check-membership") as HTMLButtonElement;
+    const again = text("button", t("exchanges-check-again"), "button check-membership") as HTMLButtonElement;
     again.onclick = async () => {
       again.disabled = true;
       status.textContent = "";
       try {
-        const res = await call<CheckStatusReply>("directory.check-status", {
+        const res = await call<CheckStatusReply>("exchange.check-status", {
           issuer_did: issuerDid,
           member_did: hit.issuer,
         });
-        fresh.textContent = t("directory-membership-alone", {
+        fresh.textContent = t("exchanges-membership-alone", {
           words: membershipWords(res.verdict, label),
         });
         status.textContent = checkOutcomeWords(res);
       } catch (err) {
-        status.textContent = t("directory-check-failed", { detail: errText(err) });
+        status.textContent = t("exchanges-check-failed", { detail: errText(err) });
       }
       again.disabled = false;
     };
@@ -102,34 +102,34 @@ export function membershipLine(source: MergedHit["sources"][number], hit: Merged
 }
 
 function checkOutcomeWords(res: CheckStatusReply): string {
-  if (res.refreshed) return t("directory-checked-now");
-  return t("directory-unreachable", { checked: checkedWords(res.as_of_secs ?? 0) });
+  if (res.refreshed) return t("exchanges-checked-now");
+  return t("exchanges-unreachable", { checked: checkedWords(res.as_of_secs ?? 0) });
 }
 
 function sourceErrorWords(kind: string): string {
   switch (kind) {
     case "not-started":
-      return t("directory-source-error-not-started");
+      return t("exchanges-source-error-not-started");
     case "timed-out":
-      return t("directory-source-error-timed-out");
+      return t("exchanges-source-error-timed-out");
     case "not-found":
-      return t("directory-source-error-not-found");
+      return t("exchanges-source-error-not-found");
     case "refused":
-      return t("directory-source-error-refused");
+      return t("exchanges-source-error-refused");
     default:
-      return t("directory-source-error-unreadable");
+      return t("exchanges-source-error-unreadable");
   }
 }
 
 export async function renderDirectory(container: HTMLElement) {
   container.replaceChildren();
   const box = document.createElement("div");
-  box.className = "directory-screen";
-  box.appendChild(text("h2", t("directory-title")));
-  box.appendChild(text("p", t("directory-intro"), "directory-intro"));
+  box.className = "exchanges-screen";
+  box.appendChild(text("h2", t("exchanges-title")));
+  box.appendChild(text("p", t("exchanges-intro"), "exchanges-intro"));
 
   const sourcesHost = document.createElement("div");
-  sourcesHost.className = "directory-sources";
+  sourcesHost.className = "exchanges-sources";
   box.appendChild(sourcesHost);
   const trustHost = document.createElement("div");
   trustHost.className = "trusted-authorities";
@@ -153,48 +153,48 @@ export async function renderDirectory(container: HTMLElement) {
   let refreshMode: () => void = () => {};
 
   const reloadSources = refiller(sourcesHost, async (into) => {
-    into.appendChild(text("h3", t("directory-yours-heading")));
+    into.appendChild(text("h3", t("exchanges-yours-heading")));
     let rows: SourceRow[] = [];
     try {
-      const res = await call<{ sources: SourceRow[] }>("directory.sources");
+      const res = await call<{ sources: SourceRow[] }>("exchange.sources");
       rows = res.sources ?? [];
       sources = rows;
     } catch (err) {
-      into.appendChild(text("p", t("directory-load-failed", { detail: errText(err) })));
+      into.appendChild(text("p", t("exchanges-load-failed", { detail: errText(err) })));
       return;
     }
     refreshMode();
     if (rows.length === 0) {
-      into.appendChild(text("p", t("directory-empty"), "directory-empty"));
+      into.appendChild(text("p", t("exchanges-empty"), "exchanges-empty"));
       return;
     }
     for (const row of rows) {
       sourceLabels.set(row.did, row.label);
       const line = document.createElement("div");
-      line.className = "directory-source-row";
+      line.className = "exchanges-source-row";
       line.appendChild(text("span", row.label || row.did, "source-label"));
       line.appendChild(text("span", row.did, "source-did"));
       if (row.last_error) {
         line.appendChild(
           text(
             "span",
-            t("directory-last-error", { reason: sourceErrorWords(row.last_error.kind) }),
+            t("exchanges-last-error", { reason: sourceErrorWords(row.last_error.kind) }),
             "source-last-error",
           ),
         );
       } else if (row.last_ok_secs) {
-        line.appendChild(text("span", t("directory-answered-recently"), "source-last-ok"));
+        line.appendChild(text("span", t("exchanges-answered-recently"), "source-last-ok"));
       }
       const rm = text("button", t("common-remove"), "button remove-source") as HTMLButtonElement;
       rm.onclick = async () => {
         rm.disabled = true;
         try {
-          await call("directory.remove-source", { did: row.did });
+          await call("exchange.remove-source", { did: row.did });
           await reloadSources();
         } catch (err) {
           rm.disabled = false;
           line.appendChild(
-            text("p", t("directory-remove-failed", { detail: errText(err) }), "row-error"),
+            text("p", t("exchanges-remove-failed", { detail: errText(err) }), "row-error"),
           );
         }
       };
@@ -228,15 +228,15 @@ function buildAddSource(
 ): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "add-source";
-  wrap.appendChild(text("h3", t("directory-add-heading")));
-  wrap.appendChild(text("p", t("directory-add-help")));
+  wrap.appendChild(text("h3", t("exchanges-add-heading")));
+  wrap.appendChild(text("p", t("exchanges-add-help")));
   const didInput = document.createElement("input");
   didInput.className = "add-source-did";
-  didInput.placeholder = t("directory-add-did-placeholder");
+  didInput.placeholder = t("exchanges-add-did-placeholder");
   const labelInput = document.createElement("input");
   labelInput.className = "add-source-label";
-  labelInput.placeholder = t("directory-add-label-placeholder");
-  const addBtn = text("button", t("directory-add-button"), "button add-source-btn") as HTMLButtonElement;
+  labelInput.placeholder = t("exchanges-add-label-placeholder");
+  const addBtn = text("button", t("exchanges-add-button"), "button add-source-btn") as HTMLButtonElement;
   const status = text("p", "", "add-source-status");
 
   addBtn.onclick = async () => {
@@ -245,7 +245,7 @@ function buildAddSource(
     if (!did) return;
     addBtn.disabled = true;
     try {
-      const res = await call<{ source: SourceRow; probe: string | null }>("directory.add-source", {
+      const res = await call<{ source: SourceRow; probe: string | null }>("exchange.add-source", {
         did,
         label: labelInput.value.trim() || undefined,
       });
@@ -253,11 +253,11 @@ function buildAddSource(
         // A probe that answered but returned no SynOrg -- stored anyway
         // (the SynOrg may be created later) but the person is told, so
         // they do not sit waiting for results that will never come.
-        status.textContent = t("directory-added-note", { probe: res.probe });
+        status.textContent = t("exchanges-added-note", { probe: res.probe });
       } else if (res.source.last_error) {
-        status.textContent = t("directory-added-silent");
+        status.textContent = t("exchanges-added-silent");
       } else {
-        status.textContent = t("directory-added");
+        status.textContent = t("exchanges-added");
       }
       didInput.value = "";
       labelInput.value = "";
@@ -267,7 +267,7 @@ function buildAddSource(
           name: string;
           issuer_did?: string | null;
           policy?: { authorities?: Array<{ address: string; issuer_did: string; label: string }> };
-        } | null>("directory.probe-info", { did });
+        } | null>("exchange.probe-info", { did });
         const authority = info?.policy?.authorities?.[0];
         if (info?.issuer_did && authority?.address && authority.issuer_did) {
           const probed = await call<{
@@ -284,7 +284,7 @@ function buildAddSource(
         /* the authority can be added from the trusted list instead */
       }
     } catch (err) {
-      status.textContent = t("directory-add-failed", { detail: errText(err) });
+      status.textContent = t("exchanges-add-failed", { detail: errText(err) });
     }
     addBtn.disabled = false;
   };
@@ -298,8 +298,8 @@ function buildSearch(
   onModeReady: (refresh: () => void) => void,
 ): HTMLElement {
   const wrap = document.createElement("div");
-  wrap.className = "directory-search";
-  wrap.appendChild(text("h3", t("directory-search-heading")));
+  wrap.className = "exchanges-search";
+  wrap.appendChild(text("h3", t("exchanges-search-heading")));
 
   const mode = select([]);
   const fillMode = () => {
@@ -307,7 +307,7 @@ function buildSearch(
     mode.replaceChildren();
     const all = document.createElement("option");
     all.value = "";
-    all.textContent = t("directory-search-in-all");
+    all.textContent = t("exchanges-search-in-all");
     mode.appendChild(all);
     for (const row of getSources()) {
       const option = document.createElement("option");
@@ -319,18 +319,18 @@ function buildSearch(
   };
   fillMode();
   onModeReady(fillMode);
-  mode.className = "directory-search-in";
-  wrap.appendChild(field(t("directory-search-in"), mode));
+  mode.className = "exchanges-search-in";
+  wrap.appendChild(field(t("exchanges-search-in"), mode));
 
   const textInput = document.createElement("input");
   textInput.className = "search-text search-text-input";
-  textInput.placeholder = t("directory-search-text-placeholder");
+  textInput.placeholder = t("exchanges-search-text-placeholder");
   const catPicker = categoryPicker({
     className: "search-categories",
     max: 1,
   });
-  const help = text("p", t("directory-search-help"), "search-help");
-  const goBtn = text("button", t("directory-search-button"), "button run-search") as HTMLButtonElement;
+  const help = text("p", t("exchanges-search-help"), "search-help");
+  const goBtn = text("button", t("exchanges-search-button"), "button run-search") as HTMLButtonElement;
   const progress = text("p", "", "search-progress");
   const results = document.createElement("div");
   results.className = "search-results";
@@ -340,7 +340,7 @@ function buildSearch(
   errorsHost.className = "search-source-errors";
 
   const browseHost = document.createElement("div");
-  browseHost.className = "directory-browse";
+  browseHost.className = "exchanges-browse";
   browseHost.hidden = true;
   const browsePanel = document.createElement("div");
   const browseResults = document.createElement("div");
@@ -406,7 +406,7 @@ function buildSearch(
     results.replaceChildren();
     refusedHost.replaceChildren();
     errorsHost.replaceChildren();
-    progress.textContent = t("directory-searching");
+    progress.textContent = t("exchanges-searching");
     goBtn.disabled = true;
 
     const query: Record<string, unknown> = {};
@@ -417,15 +417,15 @@ function buildSearch(
     try {
       const res = await findListings(query);
       if (res.outcomes.length > 0 && res.outcomes.every((o) => o.kind === "not-started")) {
-        progress.textContent = t("directory-search-not-started", {
-          button: t("directory-search-button"),
+        progress.textContent = t("exchanges-search-not-started", {
+          button: t("exchanges-search-button"),
         });
         return;
       }
       progress.textContent =
         res.outcomes.length === 0
-          ? t("directory-no-sources")
-          : t("directory-searched", { count: res.outcomes.length });
+          ? t("exchanges-no-sources")
+          : t("exchanges-searched", { count: res.outcomes.length });
       results.replaceChildren();
       refusedHost.replaceChildren();
       errorsHost.replaceChildren();
@@ -438,9 +438,9 @@ function buildSearch(
       progress.textContent =
         err instanceof Error
           ? errText(err)
-          : t("directory-search-failed", {
+          : t("exchanges-search-failed", {
               detail: String(err),
-              button: t("directory-search-button"),
+              button: t("exchanges-search-button"),
             });
     } finally {
       goBtn.disabled = false;
@@ -463,7 +463,7 @@ function searchTranslateControls(textInput: HTMLInputElement): HTMLElement[] {
 
   const select = document.createElement("select");
   select.className = "search-translate-target";
-  select.setAttribute("aria-label", t("directory-search-translate-target"));
+  select.setAttribute("aria-label", t("exchanges-search-translate-target"));
   for (const target of targets) {
     const option = document.createElement("option");
     option.value = target;
@@ -472,7 +472,7 @@ function searchTranslateControls(textInput: HTMLInputElement): HTMLElement[] {
   }
 
   const note = text("span", "", "search-translate-note");
-  const button = text("button", t("directory-search-translate-button"), "button search-translate") as HTMLButtonElement;
+  const button = text("button", t("exchanges-search-translate-button"), "button search-translate") as HTMLButtonElement;
   button.type = "button";
   button.onclick = async () => {
     const words = textInput.value.trim();
@@ -504,23 +504,23 @@ function renderSourceOutcome(
   line.appendChild(text("span", outcome.source, "source-error-did"));
   const reason =
     outcome.kind === "ok"
-      ? t("directory-more-than-returned")
+      ? t("exchanges-more-than-returned")
       : sourceErrorWords(outcome.kind);
   line.appendChild(text("span", reason, "source-error-reason"));
   host.appendChild(line);
 }
 
 function renderHits(host: HTMLElement, hits: MergedHit[], truncated: boolean, runId: string) {
-  host.appendChild(text("h3", t("directory-results-heading")));
+  host.appendChild(text("h3", t("exchanges-results-heading")));
   if (hits.length === 0) {
-    host.appendChild(text("p", t("directory-no-results"), "no-results"));
+    host.appendChild(text("p", t("exchanges-no-results"), "no-results"));
     return;
   }
   for (const hit of hits) {
     host.appendChild(renderHitCard(hit, runId));
   }
   if (truncated) {
-    host.appendChild(text("p", t("directory-truncated"), "hits-truncated"));
+    host.appendChild(text("p", t("exchanges-truncated"), "hits-truncated"));
   }
 }
 
@@ -534,14 +534,14 @@ function hitPriceLine(hit: MergedHit): HTMLElement | null {
     return text(
       "div",
       hit.unit
-        ? t("directory-hit-price-unit", { amount, unit: unitLabel(hit.unit) })
-        : t("directory-hit-price", { amount }),
+        ? t("exchanges-hit-price-unit", { amount, unit: unitLabel(hit.unit) })
+        : t("exchanges-hit-price", { amount }),
       "hit-price",
     );
   }
   return text(
     "div",
-    t("directory-hit-price-model", { model: modelWords(price.model) }),
+    t("exchanges-hit-price-model", { model: modelWords(price.model) }),
     "hit-price",
   );
 }
@@ -552,7 +552,7 @@ function shopButtons(hit: MergedHit): HTMLElement[] {
   if (!hit.verified || !hit.shop_address) return [];
   const openShop = text(
     "button",
-    t("directory-open-shop-button"),
+    t("exchanges-open-shop-button"),
     "button hit-open-shop",
   ) as HTMLButtonElement;
   openShop.onclick = () => {
@@ -561,7 +561,7 @@ function shopButtons(hit: MergedHit): HTMLElement[] {
       shopAddress: hit.shop_address!,
     });
   };
-  const open = text("button", t("directory-open-button"), "button hit-open") as HTMLButtonElement;
+  const open = text("button", t("exchanges-open-button"), "button hit-open") as HTMLButtonElement;
   open.onclick = () => {
     void openTab("shop", {
       ownerDid: hit.issuer,
@@ -606,7 +606,7 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
       titleEl = text("div", v.fields.title, "hit-title");
       titleEl.setAttribute("lang", langAttr(v.lang));
     } else {
-      titleEl = text("div", t("directory-untitled"), "hit-title");
+      titleEl = text("div", t("exchanges-untitled"), "hit-title");
     }
 
     const summaryEl = text("div", v.fields.summary, "hit-summary");
@@ -617,13 +617,13 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
   if (hit.categories.length) {
     const labels = hit.categories.map((c) => categoryLabel(c)).join(", ");
     card.appendChild(
-      text("div", t("directory-hit-categories", { categories: labels }), "hit-categories"),
+      text("div", t("exchanges-hit-categories", { categories: labels }), "hit-categories"),
     );
   }
   const price = hitPriceLine(hit);
   if (price) card.appendChild(price);
-  card.appendChild(text("div", t("directory-hit-offered-by", { issuer: hit.issuer }), "hit-issuer"));
-  card.appendChild(text("div", t("directory-signed-age", { age: formatAge(hit.age_secs) }), "hit-age"));
+  card.appendChild(text("div", t("exchanges-hit-offered-by", { issuer: hit.issuer }), "hit-issuer"));
+  card.appendChild(text("div", t("exchanges-signed-age", { age: formatAge(hit.age_secs) }), "hit-age"));
 
   const evidence = document.createElement("div");
   evidence.className = "hit-evidence";
@@ -634,15 +634,15 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
     text(
       "div",
       hit.verified
-        ? t("directory-signature-ok")
-        : t("directory-signature-bad"),
+        ? t("exchanges-signature-ok")
+        : t("exchanges-signature-bad"),
       "evidence-signature",
     ),
   );
   evidence.appendChild(
     text(
       "div",
-      t("directory-revocation", {
+      t("exchanges-revocation", {
         status: codeWord(REVOCATION_LABELS, hit.revocation_status),
       }),
       "evidence-revocation",
@@ -652,10 +652,10 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
   card.appendChild(evidence);
 
   const from = hit.sources.map((s) => s.source).join(", ");
-  card.appendChild(text("div", t("directory-seen-at", { from }), "hit-sources"));
+  card.appendChild(text("div", t("exchanges-seen-at", { from }), "hit-sources"));
   if (hit.versions_differ) {
     card.appendChild(
-      text("div", t("directory-versions-differ"), "hit-versions-differ"),
+      text("div", t("exchanges-versions-differ"), "hit-versions-differ"),
     );
   }
 
@@ -666,7 +666,7 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
   }
 
   if (hit.verified) {
-    const engage = text("button", t("directory-engage-button"), "button hit-engage") as HTMLButtonElement;
+    const engage = text("button", t("exchanges-engage-button"), "button hit-engage") as HTMLButtonElement;
     const engageOut = text("div", "", "hit-engage-out");
     engage.onclick = async () => {
       engageOut.textContent = "";
@@ -674,7 +674,7 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
       try {
         const envelope = await runEnvelope(runId, hit.record_id);
         if (!envelope) {
-          engageOut.textContent = t("directory-engage-gone");
+          engageOut.textContent = t("exchanges-engage-gone");
           return;
         }
         await askOwner({
@@ -684,7 +684,7 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
           title: hit.title,
         });
       } catch (err) {
-        engageOut.textContent = t("directory-engage-failed", { detail: errText(err) });
+        engageOut.textContent = t("exchanges-engage-failed", { detail: errText(err) });
       } finally {
         engage.disabled = false;
       }
@@ -698,7 +698,7 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
       }),
     );
     if (hit.can_agree_as_listed) {
-      const agree = text("button", t("directory-agree-as-listed-button"), "button hit-agree-as-listed") as HTMLButtonElement;
+      const agree = text("button", t("exchanges-agree-as-listed-button"), "button hit-agree-as-listed") as HTMLButtonElement;
       const tapHost = document.createElement("div");
       tapHost.className = "hit-as-listed";
       agree.onclick = () => {
@@ -727,7 +727,7 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
 function photoAction(shopAddress: string, thumbHash: string, title: string): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "hit-photo";
-  const button = text("button", t("directory-hit-show-photo"), "button hit-show-photo") as HTMLButtonElement;
+  const button = text("button", t("exchanges-hit-show-photo"), "button hit-show-photo") as HTMLButtonElement;
   const out = document.createElement("div");
   out.className = "hit-photo-out";
   button.onclick = async () => {
@@ -745,7 +745,7 @@ function photoAction(shopAddress: string, thumbHash: string, title: string): HTM
         exactBytes: false,
       });
       if (!url) {
-        out.replaceChildren(text("p", t("directory-hit-photo-unavailable"), "hit-photo-unavailable"));
+        out.replaceChildren(text("p", t("exchanges-hit-photo-unavailable"), "hit-photo-unavailable"));
         return;
       }
       rememberImage(thumbHash, url);
@@ -768,18 +768,18 @@ function showPhoto(host: HTMLElement, url: string, title: string) {
 
 function renderRefused(host: HTMLElement, refused: RefusedHit[], truncated: boolean) {
   if (refused.length === 0) return;
-  host.appendChild(text("h3", t("directory-refused-heading")));
-  host.appendChild(text("p", t("directory-refused-intro"), "refused-intro"));
+  host.appendChild(text("h3", t("exchanges-refused-heading")));
+  host.appendChild(text("p", t("exchanges-refused-intro"), "refused-intro"));
   for (const r of refused) {
     const line = document.createElement("div");
     line.className = "refused-hit";
-    line.appendChild(text("div", r.reason || t("directory-refused-fallback"), "refused-reason"));
+    line.appendChild(text("div", r.reason || t("exchanges-refused-fallback"), "refused-reason"));
     line.appendChild(
-      text("div", t("directory-served-by", { sources: r.sources.join(", ") }), "refused-sources"),
+      text("div", t("exchanges-served-by", { sources: r.sources.join(", ") }), "refused-sources"),
     );
     host.appendChild(line);
   }
   if (truncated) {
-    host.appendChild(text("p", t("directory-refused-truncated"), "refused-truncated"));
+    host.appendChild(text("p", t("exchanges-refused-truncated"), "refused-truncated"));
   }
 }

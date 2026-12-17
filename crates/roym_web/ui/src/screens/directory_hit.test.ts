@@ -33,8 +33,8 @@ afterEach(async () => {
 describe("a search hit's actions", () => {
   it("a hit shows its price and product unit", async () => {
     stubRpc({
-      "directory.sources": () => ({ sources: [] }),
-      "directory.find": () => ({
+      "exchange.sources": () => ({ sources: [] }),
+      "exchange.find": () => ({
         run_id: "run-price",
         outcomes: [],
         hits: [
@@ -62,8 +62,8 @@ describe("a search hit's actions", () => {
     const opened = vi.fn().mockResolvedValue(undefined);
     setTabOpener(opened);
     stubRpc({
-      "directory.sources": () => ({ sources: [] }),
-      "directory.find": () => ({
+      "exchange.sources": () => ({ sources: [] }),
+      "exchange.find": () => ({
         run_id: "run-open",
         outcomes: [],
         hits: [{ ...HIT, shop_address: "did:key:zShop" }],

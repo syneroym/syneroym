@@ -90,8 +90,8 @@ export function createDirectoryBrowse(options: DirectoryBrowseOptions): Director
       results.replaceChildren(
         text(
           "p",
-          t("directory-browse-failed", { detail: errText(err) }),
-          "directory-browse-error",
+          t("exchanges-browse-failed", { detail: errText(err) }),
+          "exchanges-browse-error",
         ),
       );
     } finally {

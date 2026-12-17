@@ -121,7 +121,7 @@ export async function openLinkFromListing(
 async function showRepublishNotice(result: HTMLElement, intentId: string): Promise<void> {
   try {
     const answer = await call<{ publications: Array<{ intent_id: string }> }>(
-      "directory.publications",
+      "exchange.publications",
     );
     if (answer.publications.some((publication) => publication.intent_id === intentId)) {
       result.textContent = `${result.textContent} ${t("shop-link-republish")}`;

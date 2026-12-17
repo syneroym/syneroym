@@ -3,7 +3,7 @@ import { bytesToBase64url } from "../images/codec";
 import { answerFor, checkFor, resultFor } from "../testing/shop";
 import { shownResults } from "./browse_client";
 
-function thumb(hash: string, data?: string, source: "shop" | "directory" = "shop") {
+function thumb(hash: string, data?: string, source: "shop" | "exchange" = "shop") {
   return { hash, source, ...(data === undefined ? {} : { data }) };
 }
 
@@ -64,7 +64,7 @@ describe("shownResults", () => {
   it("always draws an inline thumbnail as image/jpeg", () => {
     const bytes = bytesToBase64url(new Uint8Array([9, 8, 7]));
     const result = resultFor("int_1", {
-      thumb: thumb("b".repeat(64), bytes, "directory"),
+      thumb: thumb("b".repeat(64), bytes, "exchange"),
     });
     const page = shownResults(answerFor([result]), [checkFor("int_1")]);
     expect(page.shown[0]?.thumbDataUrl?.startsWith("data:image/jpeg;base64,")).toBe(true);

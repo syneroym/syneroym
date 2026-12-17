@@ -26,7 +26,7 @@ export interface TabStateMap {
   messages: MessagesInitialState | undefined;
   groups: void;
   listings: void;
-  directory: void;
+  exchanges: void;
   shop: ShopTabState;
   memberships: void;
   synorg: void;

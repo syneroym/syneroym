@@ -63,9 +63,9 @@ async function shopHost(): Promise<HTMLElement> {
     shop_address: SHOP,
   };
   stubRpc({
-    "directory.shop-call": () => ({ envelope: envelopeFor(storefront) }),
+    "exchange.shop-call": () => ({ envelope: envelopeFor(storefront) }),
     "storefront.verify": () => ({ verified: true, issuer: OWNER, payload: storefront }),
-    "directory.shop-browse": () => ({
+    "exchange.shop-browse": () => ({
       answer: answerFor([]),
       checks: [],
     }),

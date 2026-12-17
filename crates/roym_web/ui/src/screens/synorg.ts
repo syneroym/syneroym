@@ -77,7 +77,7 @@ export async function renderSynOrg(container: HTMLElement) {
     box.appendChild(text("p", t("synorg-settings-load-failed", { detail: errText(err) })));
   }
   try {
-    exchange = await call<ExchangeSettings | null>("directory.settings");
+    exchange = await call<ExchangeSettings | null>("exchange.settings");
   } catch (err) {
     box.appendChild(text("p", t("synorg-settings-load-failed", { detail: errText(err) })));
   }
@@ -87,7 +87,7 @@ export async function renderSynOrg(container: HTMLElement) {
     info = null;
   }
   try {
-    limits = await call<{ window_secs: number; max_per_window: number }>("directory.limits");
+    limits = await call<{ window_secs: number; max_per_window: number }>("exchange.limits");
   } catch {
     /* keep the default limit shown before an exchange exists */
   }
@@ -171,7 +171,7 @@ export async function renderSynOrg(container: HTMLElement) {
         throw new Error(t("synorg-setup-both-missing-authority"));
       }
       const useOwnExchange = state.name !== "";
-      await call("directory.set-settings", {
+      await call("exchange.set-settings", {
         name: useOwnExchange ? state.name : member.name,
         rules: useOwnExchange ? state.rules : member.rules,
         area: state.area,

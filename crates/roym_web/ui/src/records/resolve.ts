@@ -1,6 +1,6 @@
 /// Resolving a record link at its owner's node.
 ///
-/// The client calls its own `directory.shop-call` with `shop.resolve`, then
+/// The client calls its own `exchange.shop-call` with `shop.resolve`, then
 /// checks the answer: the signature, the issuer and the id. A wrong address
 /// can only make this fail.
 
@@ -49,7 +49,7 @@ async function fetchEnvelope(
   if (!shopAddress.trim()) return { failed: "unreachable" };
   let answer: { envelope?: unknown };
   try {
-    answer = await call<{ envelope?: unknown }>("directory.shop-call", {
+    answer = await call<{ envelope?: unknown }>("exchange.shop-call", {
       shop_address: shopAddress,
       method: "shop.resolve",
       input: { link: formatLink(link) },

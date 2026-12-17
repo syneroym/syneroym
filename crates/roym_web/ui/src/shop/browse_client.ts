@@ -40,7 +40,7 @@ export interface BrowseResult {
   issued_at_secs: number;
   variant_ids?: string[];
   area_match: { kind: string };
-  thumb?: { hash: string; source: "shop" | "directory"; data?: string } | null;
+  thumb?: { hash: string; source: "shop" | "exchange"; data?: string } | null;
 }
 
 export interface ResultCheck {
@@ -105,7 +105,7 @@ export async function shopBrowse(
   shopAddress: string,
   query: BrowseQuery,
 ): Promise<CheckedAnswer> {
-  return call<CheckedAnswer>("directory.shop-browse", {
+  return call<CheckedAnswer>("exchange.shop-browse", {
     shop_address: shopAddress,
     query,
   });
@@ -116,7 +116,7 @@ export async function sourceBrowse(
   source: string,
   query: BrowseQuery,
 ): Promise<CheckedAnswer> {
-  return call<CheckedAnswer>("directory.browse-source", {
+  return call<CheckedAnswer>("exchange.browse-source", {
     source,
     query,
   });

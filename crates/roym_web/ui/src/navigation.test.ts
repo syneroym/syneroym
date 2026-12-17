@@ -10,7 +10,7 @@ describe("navigation", () => {
     expect(opener).toHaveBeenCalledWith("messages", { conversationId: "c1" });
 
     setTabOpener(null);
-    await openTab("directory");
+    await openTab("exchanges");
     expect(opener).toHaveBeenCalledTimes(1);
   });
 });

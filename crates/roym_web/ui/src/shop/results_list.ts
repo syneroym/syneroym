@@ -69,7 +69,7 @@ function resultCard(shown: ShownResult, actions: ResultActions): HTMLElement {
   const actionsRow = document.createElement("div");
   actionsRow.className = "shop-result-actions";
   const openShop = actions.onOpenShop
-    ? (text("button", t("directory-open-shop-button"), "button shop-result-open-shop") as HTMLButtonElement)
+    ? (text("button", t("exchanges-open-shop-button"), "button shop-result-open-shop") as HTMLButtonElement)
     : null;
   if (openShop && actions.onOpenShop) {
     openShop.onclick = () => actions.onOpenShop?.(shown, payload);

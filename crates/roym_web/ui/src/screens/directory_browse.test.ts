@@ -31,10 +31,10 @@ afterEach(() => {
 function stubDirectory() {
   let browses = 0;
   stubRpc({
-    "directory.sources": () => ({
+    "exchange.sources": () => ({
       sources: [{ did: SOURCE, label: "Canned Guild" }],
     }),
-    "directory.browse-source": () => {
+    "exchange.browse-source": () => {
       browses += 1;
       const result = resultFor("int_1");
       return {
@@ -48,7 +48,7 @@ function stubDirectory() {
 
 async function openBrowse(host: HTMLElement): Promise<void> {
   await renderDirectory(host);
-  const select = host.querySelector<HTMLSelectElement>(".directory-search-in")!;
+  const select = host.querySelector<HTMLSelectElement>(".exchanges-search-in")!;
   select.value = SOURCE;
   select.dispatchEvent(new Event("change"));
   await vi.waitFor(() => expect(host.querySelector(".shop-result")).not.toBeNull());
@@ -59,8 +59,8 @@ describe("directory browse", () => {
     stubDirectory();
     const host = document.createElement("div");
     await renderDirectory(host);
-    const select = host.querySelector<HTMLSelectElement>(".directory-search-in")!;
-    expect(select.textContent).toContain("All my directories");
+    const select = host.querySelector<HTMLSelectElement>(".exchanges-search-in")!;
+    expect(select.textContent).toContain("All my exchanges");
     expect(select.textContent).toContain("Canned Guild");
   });
 
@@ -73,30 +73,30 @@ describe("directory browse", () => {
     expect(host.querySelector(".shop-filter-panel")).not.toBeNull();
   });
 
-  it("offers a newly added directory in the Search in choice", async () => {
+  it("offers a newly added exchange in the Search in choice", async () => {
     let sources: Array<{ did: string; label: string }> = [];
     stubRpc({
-      "directory.sources": () => ({ sources }),
-      "directory.add-source": () => {
+      "exchange.sources": () => ({ sources }),
+      "exchange.add-source": () => {
         sources = [{ did: SOURCE, label: "Canned Guild" }];
         return { source: sources[0], probe: null };
       },
     });
     const host = document.createElement("div");
     await renderDirectory(host);
-    expect(host.querySelector(".directory-search-in")?.textContent).not.toContain("Canned Guild");
+    expect(host.querySelector(".exchanges-search-in")?.textContent).not.toContain("Canned Guild");
     host.querySelector<HTMLInputElement>(".add-source-did")!.value = SOURCE;
     host.querySelector<HTMLButtonElement>(".add-source-btn")!.click();
     await vi.waitFor(() =>
-      expect(host.querySelector(".directory-search-in")?.textContent).toContain("Canned Guild"),
+      expect(host.querySelector(".exchanges-search-in")?.textContent).toContain("Canned Guild"),
     );
   });
 
-  it("keeps the chosen facets when Search runs in one directory", async () => {
+  it("keeps the chosen facets when Search runs in one exchange", async () => {
     const queries: Array<Record<string, unknown>> = [];
     stubRpc({
-      "directory.sources": () => ({ sources: [{ did: SOURCE, label: "Canned Guild" }] }),
-      "directory.browse-source": (params) => {
+      "exchange.sources": () => ({ sources: [{ did: SOURCE, label: "Canned Guild" }] }),
+      "exchange.browse-source": (params) => {
         const query = (params as { query: Record<string, unknown> }).query;
         queries.push(query);
         const result = resultFor("int_1");

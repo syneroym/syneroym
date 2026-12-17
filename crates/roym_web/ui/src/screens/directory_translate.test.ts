@@ -40,8 +40,8 @@ const HINDI_HIT = {
 async function drawn(extra: Record<string, (p: Record<string, unknown>) => unknown> = {}) {
   const queries: Record<string, unknown>[] = [];
   const calls = stubRpc({
-    "directory.sources": () => ({ sources: [] }),
-    "directory.find": (params) => {
+    "exchange.sources": () => ({ sources: [] }),
+    "exchange.find": (params) => {
       queries.push(params);
       return FOUND;
     },
@@ -112,7 +112,7 @@ describe("the search box with a translation engine", () => {
 describe("a search hit with a translation engine", () => {
   async function withHit(extra: Record<string, (p: Record<string, unknown>) => unknown> = {}) {
     const found = { ...FOUND, hits: [HINDI_HIT] };
-    const { host, calls } = await drawn({ "directory.find": () => found, ...extra });
+    const { host, calls } = await drawn({ "exchange.find": () => found, ...extra });
     host.querySelector<HTMLButtonElement>("button.run-search")!.click();
     await vi.waitFor(() => expect(host.querySelectorAll(".search-hit")).toHaveLength(1));
     return { host, calls };

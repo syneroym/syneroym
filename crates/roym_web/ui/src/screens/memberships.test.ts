@@ -35,21 +35,21 @@ async function render(): Promise<HTMLElement> {
 
 describe("the Memberships screen", () => {
   it("keeps both notices on screen even with nothing held", async () => {
-    stubRpc({ "directory.memberships": () => ({ memberships: [] }), "directory.sources": () => ({ sources: [] }) });
+    stubRpc({ "exchange.memberships": () => ({ memberships: [] }), "exchange.sources": () => ({ sources: [] }) });
     const host = await render();
     expect(host.querySelector(".no-instant-removal-notice")?.textContent).toBe(t("membership-no-instant-removal"));
     expect(host.querySelector(".withheld-revocation-notice")?.textContent).toBe(t("membership-withheld-revocation"));
     expect(host.querySelector(".memberships-empty")).not.toBeNull();
   });
 
-  it("shows the held copy with its age and the issuer as the directory first said it", async () => {
+  it("shows the held copy with its age and the issuer as the exchange first said it", async () => {
     stubRpc({
-      "directory.memberships": () => ({ memberships: [HELD] }),
-      "directory.sources": () => ({ sources: [{ did: HELD.source, label: "Guild directory" }] }),
+      "exchange.memberships": () => ({ memberships: [HELD] }),
+      "exchange.sources": () => ({ sources: [{ did: HELD.source, label: "Guild exchange" }] }),
     });
     const host = await render();
     const row = host.querySelector(".membership-row") as HTMLElement;
-    expect(row.querySelector(".membership-source")?.textContent).toContain("Guild directory");
+    expect(row.querySelector(".membership-source")?.textContent).toContain("Guild exchange");
     expect(row.querySelector(".membership-words")?.textContent).toContain("Member of Cycling Guild");
     expect(row.querySelector(".membership-checked")?.textContent).toBe("checked 2 hours ago");
     expect(row.querySelector(".membership-issuer")?.textContent).toBe(
@@ -60,9 +60,9 @@ describe("the Memberships screen", () => {
 
   it("re-reads the group on Check again and shows the new verdict as of now", async () => {
     const calls = stubRpc({
-      "directory.memberships": () => ({ memberships: [HELD] }),
-      "directory.sources": () => ({ sources: [] }),
-      "directory.check-status": () => ({
+      "exchange.memberships": () => ({ memberships: [HELD] }),
+      "exchange.sources": () => ({ sources: [] }),
+      "exchange.check-status": () => ({
         verdict: {
           state: "suspended",
           decision_record_id: "rec_d",
@@ -80,7 +80,7 @@ describe("the Memberships screen", () => {
     (row.querySelector(".check-again") as HTMLButtonElement).click();
     await vi.waitFor(() => expect(row.dataset.state).toBe("suspended"));
 
-    expect(calls.find((c) => c.method === "directory.check-status")?.params).toEqual({
+    expect(calls.find((c) => c.method === "exchange.check-status")?.params).toEqual({
       issuer_did: HELD.issuer_did,
       member_did: HELD.member_did,
     });
@@ -89,11 +89,11 @@ describe("the Memberships screen", () => {
     expect(row.querySelector(".membership-check-status")?.textContent).toBe("Checked just now.");
   });
 
-  it("says the old copy was kept when the directory could not be reached", async () => {
+  it("says the old copy was kept when the exchange could not be reached", async () => {
     stubRpc({
-      "directory.memberships": () => ({ memberships: [HELD] }),
-      "directory.sources": () => ({ sources: [] }),
-      "directory.check-status": () => ({ verdict: VALID, as_of_secs: HELD.as_of_secs, refreshed: false }),
+      "exchange.memberships": () => ({ memberships: [HELD] }),
+      "exchange.sources": () => ({ sources: [] }),
+      "exchange.check-status": () => ({ verdict: VALID, as_of_secs: HELD.as_of_secs, refreshed: false }),
     });
     const host = await render();
     const row = host.querySelector(".membership-row") as HTMLElement;
@@ -107,8 +107,8 @@ describe("the Memberships screen", () => {
   it("renders a hostile group name as text, never as markup", async () => {
     const hostile = { ...VALID, synorg_name: "<img src=x onerror=window.evil=1>" };
     stubRpc({
-      "directory.memberships": () => ({ memberships: [{ ...HELD, verdict: hostile }] }),
-      "directory.sources": () => ({ sources: [] }),
+      "exchange.memberships": () => ({ memberships: [{ ...HELD, verdict: hostile }] }),
+      "exchange.sources": () => ({ sources: [] }),
     });
     const host = await render();
     expect(host.querySelector("img")).toBeNull();

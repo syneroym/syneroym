@@ -40,7 +40,7 @@ describe("the import line of each bundle", () => {
       "scheduling.import": () => REPLIES[3],
       "transaction.import": () => REPLIES[4],
       "membership.import": () => REPLIES[5],
-      "directory.import": () => REPLIES[6],
+      "exchange.import": () => REPLIES[6],
       "obligation.import": () => REPLIES[7],
     });
     const host = document.createElement("div");
@@ -78,7 +78,7 @@ describe("the bundle rows", () => {
       "scheduling.export",
       "transaction.export",
       "membership.export",
-      "directory.export",
+      "exchange.export",
       "obligation.export",
     ]);
   });

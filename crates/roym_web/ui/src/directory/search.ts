@@ -10,7 +10,7 @@ export interface ListingTranslation {
   summary?: string | null;
 }
 
-/// One merged search hit, as `directory.find` returns it. Every field the
+/// One merged search hit, as `exchange.find` returns it. Every field the
 /// directory could not vouch for is still present -- an absent field is
 /// what a UI turns into a positive default, so the node fills all of them.
 export interface MergedHit {
@@ -113,15 +113,15 @@ export async function findListings(
 ): Promise<FindResult> {
   let reply: FindReply;
   try {
-    reply = await call<FindReply>("directory.find", { query });
+    reply = await call<FindReply>("exchange.find", { query });
   } catch (err) {
     if (err instanceof RpcError && err.code === 503) {
-      throw new HubError(t("directory-search-not-started", { button: t("directory-search-button") }));
+      throw new HubError(t("exchanges-search-not-started", { button: t("exchanges-search-button") }));
     }
     throw new HubError(
-      t("directory-search-failed", {
+      t("exchanges-search-failed", {
         detail: errText(err),
-        button: t("directory-search-button"),
+        button: t("exchanges-search-button"),
       }),
     );
   }
@@ -154,7 +154,7 @@ export async function findListings(
 }
 
 export async function runEnvelope(runId: string, recordId: string): Promise<string | null> {
-  const res = await call<{ envelope?: string } | null>("directory.run-envelope", {
+  const res = await call<{ envelope?: string } | null>("exchange.run-envelope", {
     run_id: runId,
     record_id: recordId,
   });
