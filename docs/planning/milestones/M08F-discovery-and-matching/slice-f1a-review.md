@@ -942,3 +942,63 @@ Reviewed: part 3 (S13 to S19) as `git diff origin/main...HEAD` at `cef94663`, [P
 *Fix.* Commit the three as their own commits, not mixed with a review fix: `build(deps): update Cargo.lock`, `fix(test-components): give the demo server its own crypto provider`, and, if the owner wants it, `build: silence the macOS compact unwind warning`. Better still, put the lock update and the linker flag in a separate small PR and close the two dependabot PRs it replaces. Run `cargo deny check licenses` and `cargo audit` on the new lock before pushing.
 
 *Status:* Fixed (11683061, 28442dd2). Split the owner's dependency update into `build(deps): update Cargo.lock` and `fix(test-components): use own TLS provider in demo`; the linker flag was dropped because `rustflags = ["-C", "link-arg=-Wl,-no_compact_unwind"]` broke panic unwinding on macOS: with it the should_panic test `check_fails_on_duplicate_name` aborted with `failed to initiate panic, error 5`, and without it passed. `cargo deny check licenses` and `cargo audit` both passed on the new lock.
+
+## Code review round 2 of part 3 — Claude Opus 5.5 (Claude Code), 2026-12-17
+
+Reviewed: the fix commits `11683061..733a2e9e` on [PR #451](https://github.com/syneroym/syneroym/pull/451) (branch `feat/m08f-f1a3-rename-directory`), against the open items R33 to R40. Checkout: the main checkout, not a worktree.
+
+**Summary:** all 8 round 1 items are fixed. CI at `733a2e9e` shows two failures: one is a real test failure that part 3 added and round 1 missed (R41); the cause of the other is not known yet (R42). 3 new findings: 0 blockers, 1 major, 2 minor (R41 to R43). 3 open.
+
+### Round 1 items confirmed
+
+- **R33 — Fixed.** No living doc, AGENTS.md or the backlog names a bare `exchange.browse`, or says "`exchange` exchange" or `exchange.standing`. [developer-guide.md:1890](../../../developer-guide.md#L1890) says `exchange.search` takes `{ query }` and ignores unknown fields. The backlog row at [deferred-backlog.md:696](../../deferred-backlog.md#L696) now says the filters went with `directory.search`. The new guard `living_docs_only_name_methods_in_the_tables` passes.
+- **R34 — Fixed** for every place R34 listed: `fill_exchange_page`, `exchange_filter`, `renderExchanges`, `shop/exchange_browse.ts`, `screens/exchanges.ts`, `ui/src/exchanges/`, `publishToExchange` and the comments. `roym_core/src/exchange.rs:139` links `dual_build_parity/exchange.rs`, which exists. The production code under `crates/roym_*/src` and the Hub source has no "directory" left. The test code still has some (R43).
+- **R35 — Fixed.** `Member` is in `roym_core::membership`, `StatusInput`/`StatusOutput` are in `method::membership`, `AreaMatch` and `SourceError` are in `roym_core::browse`, and `normalize_category` with its caps is in the new `roym_core::category`, with its test in `category/tests.rs`. Nothing imports these from `exchange` any more.
+- **R36 — Fixed.** The test is in `credential_ops/tests.rs`. The PR description names the supersession fix in its own paragraph, and the EM doc's Deviations has the entry "Same-second credential supersession".
+- **R37 — Fixed.** Story 90 issues the credential through the Membership panel (`.issue-member-did`, `.issue-days`, `.issue-credential`) and checks the current credential row; it no longer imports `rpcCall`. `demo.md` names who does each step and says the CLI part uses other roles. The EM doc's part 3 Deviation names the two demo nodes. Story 90 passed in CI.
+- **R38 — Fixed.** The EM-3 cell names `xtask/src/outbound_calls.rs`; the EM-41 cell names story 90 (F1a) and story 91 (F2).
+- **R39 — Fixed.** `walk_src` has no unused parameter, `old_service_word.rs` has no `let _ = services::EXCHANGE`, the router test checks `exchange` only in its own block, and `roym.toml` has no double blank line. The new test `source_scan_skips_allowed_crates_and_scans_the_rest` covers the allowed-crate skip.
+- **R40 — Fixed.** The lock update (`11683061`) and the TLS fix (`28442dd2`) are separate commits. `.cargo/config.toml` is the same as on `main`. Dropping the linker flag is right, given the panic-unwind failure the fix session reports.
+
+### CI and what I ran
+
+- **CI.** `gh pr checks 451` at `733a2e9e` (run 50051495807), when I wrote this: Test 2/6, 3/6 and 6/6 pass; **Test 1/6 fails** (R41); **Playwright E2E fails** (R42); Test 4/6, 5/6 and "Lints, licenses & checks" are still running; CLA passes; Benchmarks and Coverage are skipped. The CI runs at `cef94663`, `5242015f` and `b6d4995b` were all cancelled by later pushes, so `733a2e9e` is the first commit of part 3 whose shards ran to the end.
+- **What I ran.** `cargo nextest run -p syneroym-roym-web --test method_contract living_docs old_service` (5 passed). `cargo nextest run -p syneroym-substrate --lib every_production_factory_in_runtime_is_fully_wired` (fails as in CI; see R41). I changed no code file.
+
+### Findings
+
+#### R41 — major — The runtime wiring test expects 9 Roym services and fails in CI
+
+*Where:* [crates/substrate/src/runtime/tests.rs:113](../../../../crates/substrate/src/runtime/tests.rs#L113) (`every_production_factory_in_runtime_is_fully_wired`).
+
+*Problem.* The test counts `init_roym_service(` calls in `crates/substrate/src/runtime/` and asserts exactly 9. Part 3 added the `inbox` init call in `runtime/roym.rs` (commit `43cbe758`), so the count is 10. The fix session's targeted nextest did not include `syneroym-substrate`, and round 1 missed this because the shards were still pending. The number is also a second copy of the service count, so it drifts each time a service is added.
+
+*Failure case.* CI "Test 1/6" fails at `733a2e9e`: `expected exactly 9 init_roym_service calls in runtime, found 10`. The same failure happens locally. The PR cannot merge while this fails.
+
+*Fix.* Compare against `syneroym_roym_core::services::ALL.len()` if the substrate test can name it (it is behind the `roym` feature), so the next service needs no edit. Otherwise change 9 to 10. Then run `cargo nextest run -p syneroym-substrate --lib runtime::tests`.
+
+*Status:* Open.
+
+#### R42 — minor — Demo story 50 fails in CI at the forward picker; the cause is not known
+
+*Where:* [crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts:138](../../../../crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts#L138), step "Alice's screen: the Hub warns that a forwarded quote shows both people of the deal".
+
+*Problem.* In the Playwright job of run 50051495807, `.forward-picker` was not visible within 15 s after `.record-forward-continue`. The picker appears only after `conversation.list` answers ([forward_picker.ts:38](../../../../crates/roym_web/ui/src/chat/forward_picker.ts#L38)). None of the fix commits changes this path: `record_forward.ts` and `dom.ts` changed only in comments. The fix session reports that `mise run demo` passed all 20 stories locally. So it is a timing flake, or it comes from the lock update (`11683061` moves `iroh`, `tokio` and `webrtc`). The last `main` CI run (`8283a16e`) also failed Playwright, but in a different test (`webrtc.spec.ts` "File Upload and Download").
+
+*Failure case.* The Playwright job stays red, and the PR cannot merge. If the lock update caused it, a person who forwards a quote sees no chat list.
+
+*Fix.* Rerun the Playwright job. If story 50 passes, write "flake" here with the run id. If it fails again, read `e2e-server-logs` from the run for the `conversation.list` call. Then run story 50 locally with and without `11683061` to see whether the lock update causes it.
+
+*Status:* Open.
+
+#### R43 — minor — The parity tests still say "directory" in test names, a service id and comments
+
+*Where:* test names such as `scenario_328_directory_browse_source_unreachable_parity`, `scenario_327_directory_browse_source_to_second_directory_parity`, `scenario_324_…`, `scenario_325_…`, `scenario_330_…` ([browse.rs:133-346](../../../../crates/roym_web/tests/dual_build_parity/browse.rs#L133)), `scenario_170_directory_export_is_signed_and_imports_parity` (`bundles.rs:292`), `scenario_10_directory_service_call_target` (`profile.rs:223`), `directory_import_refuses_a_bundle_with_a_want` (`method_contract/contract_intents.rs:349`) and `a_storefront_of_another_person_is_refused_by_the_directory` (`contract_storefront.rs:786`); the second exchange's service id `"directory2"` and the field `native_directory2` ([test_proxies.rs:53](../../../../crates/roym_web/tests/dual_build_parity/test_proxies.rs#L53), `native_wiring.rs:143`, `helpers.rs:412,546`); comments in about 20 files under `dual_build_parity/`. Also `style.css:147` ("Directory & SynOrg"), `roym_core/src/intent/tests.rs:314`, and `use std::collections::HashSet;` inside the body of `living_docs_only_name_methods_in_the_tables` ([old_service_word.rs:286](../../../../crates/roym_web/tests/method_contract/old_service_word.rs#L286)) instead of in the file's top `use std::{…}`.
+
+*Problem.* S16 moves the tests to the new names. R34 listed the production places only, so these stayed. The tests whose names keep "directory" on purpose (`old_directory_method_names_…`, the old-word guards) are fine.
+
+*Failure case.* A developer who looks for the parity test of `exchange.browse-source` runs `cargo nextest run … exchange_browse_source` and finds nothing, because the test is named `scenario_328_directory_browse_source_unreachable_parity`.
+
+*Fix.* Rename the test functions and the `directory2`/`native_directory2` names to `exchange…`/`exchange2`, and change the comments to say "exchange". Keep the names that test the old word on purpose. Move the `HashSet` import to the top of `old_service_word.rs`.
+
+*Status:* Open.
