@@ -289,7 +289,7 @@ async fn scenario_169_signed_export_manifest_tampering_refused_parity() {
 }
 
 #[tokio::test]
-async fn scenario_170_directory_export_is_signed_and_imports_parity() {
+async fn scenario_170_exchange_export_is_signed_and_imports_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
 

@@ -611,7 +611,7 @@ async fn shop_resolve_answers_not_found_for_each_hidden_case() {
     }
 }
 
-// ----------------------------------------------------- directory shop name
+// ----------------------------------------------------- exchange shop name
 
 async fn publish(h: &Harness, envelope: &str, storefront: Option<&str>) -> (Value, Value) {
     let mut params = json!({ "envelope": envelope });
@@ -783,7 +783,7 @@ async fn reindex_keeps_the_shop_name() {
 }
 
 #[tokio::test]
-async fn a_storefront_of_another_person_is_refused_by_the_directory() {
+async fn a_storefront_of_another_person_is_refused_by_the_exchange() {
     let h = harness().await;
     enrol_signing(&h, "catalog").await;
     ensure_synorg(&h).await;

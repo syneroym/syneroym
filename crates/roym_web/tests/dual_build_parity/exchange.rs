@@ -6,24 +6,24 @@ use syneroym_rpc::AuthLevel;
 
 use super::{fixtures::*, helpers::*, trust_fixtures::*};
 
-// ---------------- directory ----------------
+// ---------------- exchange ----------------
 //
-// A note on coverage. Directory scenarios run against three shapes of
+// A note on coverage. Exchange scenarios run against three shapes of
 // source:
 //   - `wire_invoke` / `wire_invoke_as` -- a genuine
 //     `execute_wasm_json_from_wire` / `host_for_wire` round trip into this
-//     node's own directory, proving the admission table on both builds.
+//     node's own exchange, proving the admission table on both builds.
 //   - `did:key:hForeignWire` and `did:key:hForeignWire2` -- two
-//     independently-stored directories (`directory` and `directory2`) reached
+//     independently-stored exchanges (`exchange` and `exchange2`) reached
 //     through the wire-flavoured proxy target, so a merge scenario can show two
-//     directories disagreeing about a version and that one source's results
+//     exchanges disagreeing about a version and that one source's results
 //     survive another's forgeries.
 //   - `did:key:hForeign` -- the degenerate loopback, routed back to this same
-//     directory over the local dispatch path, kept for the earlier client-half
+//     exchange over the local dispatch path, kept for the earlier client-half
 //     scenarios that a real second store would not change.
 
 #[tokio::test]
-async fn scenario_76_directory_info_over_the_wire_has_no_roster_parity() {
+async fn scenario_76_exchange_info_over_the_wire_has_no_roster_parity() {
     let h = harness().await;
     set_membership_authority(&h).await;
     exchange_set_settings(
@@ -70,7 +70,7 @@ async fn scenario_79_publish_from_verified_wire_caller_stores_the_envelope_byte_
     assert_eq!(stripped(&sw), stripped(&sn));
     let hits = sw["result"]["results"].as_array().unwrap();
     assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0]["envelope"], json!(envelope), "the directory must store the exact bytes");
+    assert_eq!(hits[0]["envelope"], json!(envelope), "the exchange must store the exact bytes");
 }
 
 #[tokio::test]
@@ -485,7 +485,7 @@ async fn scenario_109_no_wire_reachable_method_calls_a_sibling_parity() {
     both_rpc(&h, "member.add", json!({ "did": "did:key:zMember109" })).await;
     enrol_signing(&h, "catalog").await;
 
-    // Real state, not an empty directory: a published offering search can
+    // Real state, not an empty exchange: a published offering search can
     // return, settings info can read, and a valid envelope publish can
     // reach the handler body -- so the proxy counter has a genuine chance
     // to move if any handler were to call a sibling.
@@ -516,17 +516,17 @@ async fn scenario_109_no_wire_reachable_method_calls_a_sibling_parity() {
     assert_eq!(
         h.wasm_proxy.invocations.load(Ordering::SeqCst),
         before_w,
-        "a wire-reachable directory method made a wasm proxy call"
+        "a wire-reachable exchange method made a wasm proxy call"
     );
     assert_eq!(
         h.native_proxy.invocations.load(Ordering::SeqCst),
         before_n,
-        "a wire-reachable directory method made a native proxy call"
+        "a wire-reachable exchange method made a native proxy call"
     );
 }
 
 #[tokio::test]
-async fn scenario_118_directory_verbs_match_their_wire_reach_parity() {
+async fn scenario_118_exchange_verbs_match_their_wire_reach_parity() {
     let h = harness().await;
     for method in &all_exchange_verbs() {
         // Every listed verb must be a real dispatch arm, not a stale or
@@ -536,7 +536,7 @@ async fn scenario_118_directory_verbs_match_their_wire_reach_parity() {
             assert_ne!(
                 v["error"]["code"].as_i64(),
                 Some(-32601),
-                "{label} {method} is in directory table but dispatch does not know it: {v}"
+                "{label} {method} is in exchange table but dispatch does not know it: {v}"
             );
         }
 
@@ -664,7 +664,7 @@ async fn scenario_115_a_replayed_older_envelope_is_refused_while_a_same_second_e
     assert_eq!(rw["error"]["code"], -32602, "a replayed older envelope must be refused: {rw}");
 }
 #[tokio::test]
-async fn scenario_117_directory_export_import_round_trip_reindexes_and_carries_the_bumped_schema_version_parity()
+async fn scenario_117_exchange_export_import_round_trip_reindexes_and_carries_the_bumped_schema_version_parity()
  {
     let h = harness().await;
     ensure_synorg(&h).await;

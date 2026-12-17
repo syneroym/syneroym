@@ -220,7 +220,7 @@ async fn scenario_9_websocket_lifecycle_fires() {
 }
 
 #[tokio::test]
-async fn scenario_10_directory_service_call_target() {
+async fn scenario_10_exchange_service_call_target() {
     let h = harness().await;
     let req_body = json!({
         "jsonrpc": "2.0",

@@ -275,7 +275,7 @@ async fn a_stored_thumbnail_is_deleted_by_unpublish_prune_and_import() {
 }
 
 #[tokio::test]
-async fn directory_browse_ignores_unknown_input_fields() {
+async fn exchange_browse_ignores_unknown_input_fields() {
     let h = harness().await;
     let (bw, bn) = both_rpc(
         &h,
@@ -303,7 +303,7 @@ async fn directory_browse_ignores_unknown_input_fields() {
 }
 
 #[tokio::test]
-async fn directory_browse_with_thumbnails_on_a_fresh_directory_answers() {
+async fn exchange_browse_with_thumbnails_on_a_fresh_exchange_answers() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;

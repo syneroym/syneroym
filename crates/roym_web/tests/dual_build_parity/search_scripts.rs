@@ -13,7 +13,7 @@ fn extract_hit_ids(res: &Value) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn scenario_231_directory_finds_titles_in_every_script_parity() {
+async fn scenario_231_exchange_finds_titles_in_every_script_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
@@ -122,7 +122,7 @@ async fn scenario_231_directory_finds_titles_in_every_script_parity() {
 }
 
 #[tokio::test]
-async fn scenario_232_directory_accepts_a_query_in_any_script_parity() {
+async fn scenario_232_exchange_accepts_a_query_in_any_script_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
 
@@ -138,7 +138,7 @@ async fn scenario_232_directory_accepts_a_query_in_any_script_parity() {
 }
 
 #[tokio::test]
-async fn scenario_233_directory_refuses_more_than_16_words_parity() {
+async fn scenario_233_exchange_refuses_more_than_16_words_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
 
@@ -336,7 +336,7 @@ async fn scenario_234_contacts_list_text_finds_names_across_scripts_parity() {
 }
 
 #[tokio::test]
-async fn scenario_316_directory_finds_an_offering_by_its_shop_name_in_another_script_parity() {
+async fn scenario_316_exchange_finds_an_offering_by_its_shop_name_in_another_script_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
@@ -385,7 +385,7 @@ async fn scenario_316_directory_finds_an_offering_by_its_shop_name_in_another_sc
     assert_eq!(pubw, pubn);
     assert_eq!(
         pubw["result"]["publications"][0]["shop_name"], name,
-        "the directory keeps the name's exact bytes"
+        "the exchange keeps the name's exact bytes"
     );
 }
 

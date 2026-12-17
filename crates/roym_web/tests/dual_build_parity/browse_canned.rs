@@ -1,5 +1,5 @@
 //! Canned `exchange.search` response for testing `exchange.browse-source`'s
-//! per-result verification against a lying remote directory.
+//! per-result verification against a lying remote exchange.
 
 use serde_json::{Value, json};
 use syneroym_identity::{Identity, substrate::derive_did_key};

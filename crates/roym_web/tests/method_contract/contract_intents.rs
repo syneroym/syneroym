@@ -346,7 +346,7 @@ async fn a_want_closing_after_ninety_days_is_refused_on_save() {
 }
 
 #[tokio::test]
-async fn directory_import_refuses_a_bundle_with_a_want() {
+async fn exchange_import_refuses_a_bundle_with_a_want() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;

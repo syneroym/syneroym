@@ -7,7 +7,7 @@ use crate::{helpers::*, trust_fixtures};
 /// `exchange.publish` refuses on a node that has never declared itself a
 /// SynOrg (no `settings` row) -- call this before publishing in any
 /// scenario that expects the publish to succeed. A publish also needs a
-/// membership credential: this enrols the directory's own signing
+/// membership credential: this enrols the exchange's own signing
 /// certificate and issues one to `owner_did()` and `peer_did()`, covering
 /// `trust_fixtures::FIXTURE_CATEGORIES`.
 pub(crate) async fn set_membership_authority_with(h: &Harness, name: &str, categories: &[&str]) {
@@ -110,11 +110,11 @@ pub(crate) async fn add_trust(h: &Harness, exchange_address: &str) {
     );
 }
 
-/// `exchange.set-settings` on the second directory, so its `exchange.info`
+/// `exchange.set-settings` on the second exchange, so its `exchange.info`
 /// probe answers and `exchange.publish` is not refused as "no SynOrg".
 /// Also enrols its signing certificate and issues membership credentials
-/// the same way `ensure_synorg` does for the primary directory. The
-/// second directory has its own owner (`trust_fixtures::dir2_owner_did`),
+/// the same way `ensure_synorg` does for the primary exchange. The
+/// second exchange has its own owner (`trust_fixtures::dir2_owner_did`),
 /// so it issues as a different SynOrg, and this is a local dispatch
 /// through `dir2_local` rather than `both_rpc`.
 pub(crate) async fn ensure_dir2_synorg(h: &Harness) {

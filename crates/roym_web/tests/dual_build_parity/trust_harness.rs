@@ -1,7 +1,7 @@
-//! Canned fake directories the searcher's fan-out talks to instead of a real
-//! second directory: hostile sources that serve forgeries, and a trust
+//! Canned fake exchanges the searcher's fan-out talks to instead of a real
+//! second exchange: hostile sources that serve forgeries, and a trust
 //! source that serves a validly signed offering with membership evidence of
-//! a chosen defect. A real directory cannot serve either -- its own
+//! a chosen defect. A real exchange cannot serve either -- its own
 //! `exchange.publish` verifies every envelope at the door.
 
 use std::time::Duration;
@@ -48,13 +48,13 @@ pub(crate) const FORGED_ENVELOPE_SHAPES: &[&str] = &[
 
 /// Canned response for the hostile fake sources `did:key:hForge1` /
 /// `did:key:hForge2`, and the `did:key:hTrunc` source that answers with
-/// no hits but `truncated: true`. A real second directory cannot serve
+/// no hits but `truncated: true`. A real second exchange cannot serve
 /// forgeries -- its own `exchange.publish` verifies every envelope at
 /// the door -- so a canned page is the only way to drive "a source that
 /// returns nothing but forgeries" or "a source that had more matches
 /// The searcher's own verification in `exchange.find`, not the source, is
 /// what must reject a forgery. Returned as the `Value::String` shape both
-/// real directory calls produce, so the two builds see byte-identical input.
+/// real exchange calls produce, so the two builds see byte-identical input.
 pub(crate) fn browse_page(results: Vec<Value>, memberships: Vec<Value>, truncated: bool) -> Value {
     json!({
         "results": results,
@@ -114,7 +114,7 @@ pub(crate) const CANNED_VALID_UNTIL_SECS: u64 = 4_000_000_000;
 pub(crate) const CANNED_EXPIRED_AT_SECS: u64 = CANNED_ISSUED_AT_SECS + 100;
 
 /// The person a trust source lists. Not `owner_did()` or `peer_did()`:
-/// nothing about this member is known to any real directory in the run.
+/// nothing about this member is known to any real exchange in the run.
 pub(crate) fn offering_owner_identity() -> Identity {
     Identity::from_bytes(&[61; 32])
 }
@@ -143,7 +143,7 @@ pub(crate) fn trust_issuer_did(target: &str) -> String {
 
 /// The issuer a trust source's `exchange.info` and `membership.status`
 /// claim: its own key, except the wrong-SynOrg source, which claims the
-/// second directory's owner.
+/// second exchange's owner.
 pub(crate) fn claimed_issuer_did(target: &str) -> String {
     if target == "did:key:hTrustWrongSynOrg" { dir2_owner_did() } else { trust_issuer_did(target) }
 }
@@ -440,7 +440,7 @@ fn newer_source_response(params: &Value) -> Option<Value> {
 }
 
 /// Canned replies for `TRUST_SOURCES`, as the `Value::String` shape a real
-/// directory call produces (so both builds see identical bytes):
+/// exchange call produces (so both builds see identical bytes):
 /// `exchange.info` names the claimed issuer, `exchange.search` serves one
 /// genuine offering with this source's evidence, `membership.status`
 /// serves the same evidence. Anything else answers method-not-found.

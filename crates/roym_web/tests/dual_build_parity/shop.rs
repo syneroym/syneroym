@@ -1,4 +1,4 @@
-//! Dual-build parity: the shop reads a buyer's node makes. `directory` makes
+//! Dual-build parity: the shop reads a buyer's node makes. `exchange` makes
 //! one bounded outbound call and passes the answer back unchanged; the client
 //! checks the hash and the signature.
 

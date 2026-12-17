@@ -591,7 +591,7 @@ pub(crate) async fn wire_invoke(
 }
 
 /// Signs one offering on this node and publishes it into the **second**
-/// directory (a local dispatch on that instance -- this is setup, not the
+/// exchange (a local dispatch on that instance -- this is setup, not the
 /// path under test, and `exchange.publish` over the wire needs a verified
 /// caller). Returns the signed envelope string.
 pub(crate) async fn publish_offering_to_dir2(h: &Harness, slug: &str, title: &str) -> String {
@@ -603,7 +603,7 @@ pub(crate) async fn publish_offering_to_dir2(h: &Harness, slug: &str, title: &st
     e
 }
 
-/// The same, into this node's own (primary) directory over the wire.
+/// The same, into this node's own (primary) exchange over the wire.
 pub(crate) async fn publish_offering_to_primary(h: &Harness, slug: &str, title: &str) -> String {
     let (_id, gw, _gn) = set_and_get(h, full_offering_params(slug, title)).await;
     let e = gw["result"]["envelope"].as_str().unwrap().to_string();
@@ -627,7 +627,7 @@ pub(crate) async fn fan_out_one(h: &Harness, wasm: bool, sources: &[&str]) -> (S
     assert_eq!(
         actual_sources.len(),
         sources.len(),
-        "directory sources must match requested sources"
+        "exchange sources must match requested sources"
     );
 
     let mut find_res = one_rpc(h, wasm, "exchange.find", json!({})).await;

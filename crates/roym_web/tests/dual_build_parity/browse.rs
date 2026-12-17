@@ -130,7 +130,7 @@ async fn scenario_323_shop_facets_ignore_their_own_filter_parity() {
 }
 
 #[tokio::test]
-async fn scenario_324_directory_search_finds_children_of_a_group_parity() {
+async fn scenario_324_exchange_search_finds_children_of_a_group_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
@@ -166,7 +166,7 @@ async fn scenario_326_a_wrong_thumbnail_is_refused_parity() {
 }
 
 #[tokio::test]
-async fn scenario_325_directory_browse_with_facets_and_issuers_parity() {
+async fn scenario_325_exchange_browse_with_facets_and_issuers_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     let cats = json!(["clothing", "gardening"]);
@@ -227,7 +227,7 @@ async fn scenario_325_directory_browse_with_facets_and_issuers_parity() {
 }
 
 #[tokio::test]
-async fn scenario_327_directory_browse_source_to_second_directory_parity() {
+async fn scenario_327_exchange_browse_source_to_second_exchange_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     ensure_dir2_synorg(&h).await;
@@ -259,7 +259,7 @@ async fn scenario_327_directory_browse_source_to_second_directory_parity() {
 }
 
 #[tokio::test]
-async fn scenario_329_intent_ids_at_a_shop_and_a_directory_parity() {
+async fn scenario_329_intent_ids_at_a_shop_and_a_exchange_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
@@ -285,7 +285,7 @@ async fn scenario_329_intent_ids_at_a_shop_and_a_directory_parity() {
 }
 
 #[tokio::test]
-async fn scenario_330_directory_shop_browse_one_page_parity() {
+async fn scenario_330_exchange_shop_browse_one_page_parity() {
     let h = harness().await;
     enrol_signing(&h, "catalog").await;
     let params =
@@ -343,14 +343,14 @@ async fn scenario_332_an_unreachable_shop_parity() {
 }
 
 #[tokio::test]
-async fn scenario_328_directory_browse_source_unreachable_parity() {
+async fn scenario_328_exchange_browse_source_unreachable_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     let (wasm, native) = both_rpc(
         &h,
         "exchange.browse-source",
         json!({
-            "source": "did:key:hunboundDirectory",
+            "source": "did:key:hunboundExchange",
             "query": {}
         }),
     )

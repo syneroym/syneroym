@@ -1,7 +1,7 @@
 //! Cross-installation trust fixtures: membership credentials, the second
-//! directory's signing enrolment, and the directory verb lists scenario
+//! exchange's signing enrolment, and the exchange verb lists scenario
 //! 118 checks. Kept apart from the general fixtures in `fixtures.rs` and the
-//! directory scenarios in `exchange.rs`.
+//! exchange scenarios in `exchange.rs`.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -43,8 +43,8 @@ pub(crate) fn stranger_did() -> String {
     derive_did_key(&stranger_identity().public_key())
 }
 
-/// The second directory's own owner: a distinct SynOrg, so a credential
-/// one directory issues is provably not the other's. `directory2` is
+/// The second exchange's own owner: a distinct SynOrg, so a credential
+/// one exchange issues is provably not the other's. `exchange2` is
 /// registered under this DID (`helpers.rs`), which is also the master its
 /// signing certificate must chain to. Fixed bytes so both builds mint the
 /// same DID.
@@ -56,7 +56,7 @@ pub(crate) fn dir2_owner_did() -> String {
     derive_did_key(&dir2_owner_identity().public_key())
 }
 
-/// Enrols the primary directory's signing certificate and issues
+/// Enrols the primary exchange's signing certificate and issues
 /// `owner_did()` a `FIXTURE_CATEGORIES` credential on it -- the one-liner
 /// a scenario that builds its own (non-`ensure_synorg`) settings needs
 /// before its first publish.
@@ -66,7 +66,7 @@ pub(crate) async fn grant_owner_credential(h: &Harness) {
 }
 
 /// Issues a `FIXTURE_CATEGORIES` credential to `member` on the primary
-/// directory, through `both_rpc` (asserting it succeeded on both builds).
+/// exchange, through `both_rpc` (asserting it succeeded on both builds).
 pub(crate) async fn issue_credential(h: &Harness, member: &str) -> (Value, Value) {
     let (w, n) = both_rpc(
         h,
@@ -85,7 +85,7 @@ pub(crate) async fn issue_credential(h: &Harness, member: &str) -> (Value, Value
 
 /// `enrol_signing`'s own shape (mint against the signing key `<service>.
 /// signing-status` reports, install through `both_rpc`), but through
-/// `dir2_local` since the second directory is a separate instance, not
+/// `dir2_local` since the second exchange is a separate instance, not
 /// reachable through `both_rpc`'s single `/rpc` per stack, and minted by
 /// `dir2_owner_identity()`: the signing host refuses a certificate whose
 /// master is not the instance's own recorded owner.
@@ -93,7 +93,7 @@ pub(crate) async fn dir2_enrol_signing(h: &Harness) {
     let (w, _) = h.dir2_local("exchange.signing-status", json!({})).await;
     let signing_did = w["result"]["signing_did"]
         .as_str()
-        .unwrap_or_else(|| panic!("no signing_did from dir2 directory.signing-status: {w}"));
+        .unwrap_or_else(|| panic!("no signing_did from dir2 exchange.signing-status: {w}"));
     let signing_pubkey = resolve_did_key(signing_did).unwrap();
     let cert = DelegationCertificate::issue(
         &dir2_owner_identity(),
@@ -112,7 +112,7 @@ pub(crate) async fn dir2_enrol_signing(h: &Harness) {
     assert!(inat["result"].is_object(), "dir2 install-signing-certificate native: {inat}");
 }
 
-/// Every method of `directory`'s method table, so a new row is tested here at
+/// Every method of `exchange`'s method table, so a new row is tested here at
 /// once.
 pub(crate) fn all_exchange_verbs() -> Vec<String> {
     exchange_api::method_table().into_iter().map(|m| m.name.to_string()).collect()
@@ -123,7 +123,7 @@ pub(crate) fn all_exchange_verbs() -> Vec<String> {
 pub(crate) const WIRE_REACHABLE_EXCHANGE_VERBS: &[&str] =
     &["exchange.info", "exchange.publish", "exchange.search"];
 
-/// A directory's own browse answer must carry no verification verdict: each
+/// A exchange's own browse answer must carry no verification verdict: each
 /// result has no `verified`/`revocation_status`/`credential`, and each
 /// membership pair's evidence is arrays of envelope strings, never a
 /// computed `state`.
@@ -132,7 +132,7 @@ pub(crate) fn assert_browse_carries_no_verdict(answer: &Value, context: &Value) 
     for key in ["verified", "revocation_status", "credential", "membership"] {
         assert!(
             result.get(key).is_none(),
-            "a directory's own answer must carry no '{key}': {context}"
+            "a exchange's own answer must carry no '{key}': {context}"
         );
     }
     let pair = &answer["memberships"][0];

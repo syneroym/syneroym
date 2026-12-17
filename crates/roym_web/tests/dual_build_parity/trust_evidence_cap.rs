@@ -118,7 +118,7 @@ async fn scenario_196_a_non_numeric_until_secs_is_refused_not_silently_permanent
 }
 
 #[tokio::test]
-async fn scenario_197_directory_standing_refuses_a_member_did_that_is_not_a_did_key_parity() {
+async fn scenario_197_exchange_standing_refuses_a_member_did_that_is_not_a_did_key_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
 

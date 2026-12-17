@@ -1,4 +1,4 @@
-//! Parity tests for directory compatibility: newer node answers with
+//! Parity tests for exchange compatibility: newer node answers with
 //! extra unknown keys, and a remote source running no SynOrg.
 
 use serde_json::{Value, json};

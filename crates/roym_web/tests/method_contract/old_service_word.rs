@@ -2,6 +2,7 @@
 //! repository service constant still names the old `directory` service.
 
 use std::{
+    collections::HashSet,
     fs,
     path::{Path, PathBuf},
 };
@@ -283,8 +284,6 @@ fn check_token_files(dir: &Path, checked: &mut usize) {
 /// the rename cannot leave a doc naming a method off the wire.
 #[test]
 fn living_docs_only_name_methods_in_the_tables() {
-    use std::collections::HashSet;
-
     let root = workspace_root();
     let docs = [
         "AGENTS.md",

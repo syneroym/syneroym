@@ -1,7 +1,7 @@
 //! The searcher's own verdict on membership evidence a source serves, when
-//! the source is a *second* SynOrg (a real directory with its own owner) or
+//! the source is a *second* SynOrg (a real exchange with its own owner) or
 //! a canned trust source whose evidence has one chosen defect. Everything a
-//! directory says about itself is a claim; each scenario here is a claim
+//! exchange says about itself is a claim; each scenario here is a claim
 //! that must not become a verdict on the searcher's node.
 
 use serde_json::{Value, json};
@@ -108,7 +108,7 @@ async fn scenario_183_a_forged_credential_is_refused_on_the_searchers_node_parit
 }
 
 #[tokio::test]
-async fn scenario_184_a_directory_asserting_an_expired_credential_does_not_win_parity() {
+async fn scenario_184_a_exchange_asserting_an_expired_credential_does_not_win_parity() {
     let h = harness().await;
     let target = "did:key:hTrustExpired";
     let (search, standing) = canned_verdicts(&h, target).await;
@@ -120,7 +120,7 @@ async fn scenario_184_a_directory_asserting_an_expired_credential_does_not_win_p
 }
 
 #[tokio::test]
-async fn scenario_185_a_directory_asserting_an_out_of_scope_credential_does_not_win_parity() {
+async fn scenario_185_a_exchange_asserting_an_out_of_scope_credential_does_not_win_parity() {
     let h = harness().await;
     let target = "did:key:hTrustOutOfScope";
     let (search, standing) = canned_verdicts(&h, target).await;
@@ -207,7 +207,7 @@ async fn scenario_187_a_source_has_no_pinned_issuer_and_trust_is_keyed_by_issuer
 }
 
 #[tokio::test]
-async fn scenario_193_a_credential_from_one_synorg_served_by_another_directory_is_refused_parity() {
+async fn scenario_193_a_credential_from_one_synorg_served_by_another_exchange_is_refused_parity() {
     let h = harness().await;
     let target = "did:key:hTrustWrongSynOrg";
     // The source claims the second SynOrg's owner, but serves a

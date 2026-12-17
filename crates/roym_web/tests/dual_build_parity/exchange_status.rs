@@ -334,13 +334,13 @@ async fn drive_wasm_timed(h: &Harness) -> (serde_json::Value, Duration) {
             Some(caller()),
         )
         .await
-        .expect("wasm directory.drive");
+        .expect("wasm exchange.drive");
     (unwrap_payload(raw), started.elapsed())
 }
 
 async fn drive_native_local(h: &Harness) -> serde_json::Value {
     let env_str = env("exchange.drive", json!({})).to_string();
-    let svc = h.native.services.get("exchange").expect("native directory");
+    let svc = h.native.services.get("exchange").expect("native exchange");
     let raw = svc
         .dispatch(NativeInvocation {
             interface: services::EXCHANGE.interface.to_string(),
@@ -349,7 +349,7 @@ async fn drive_native_local(h: &Harness) -> serde_json::Value {
             caller: caller(),
         })
         .await
-        .expect("native directory.drive");
+        .expect("native exchange.drive");
     unwrap_payload(raw.payload)
 }
 

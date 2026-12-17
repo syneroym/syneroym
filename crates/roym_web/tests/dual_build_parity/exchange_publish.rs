@@ -7,29 +7,29 @@ use syneroym_roym_core::{
 
 use super::{fixtures::*, helpers::*};
 
-// ---------------- directory: the two-directory scenarios ----------------
+// ---------------- exchange: the two-exchange scenarios ----------------
 //
-// These need a *second*, independently-stored directory -- one this node
+// These need a *second*, independently-stored exchange -- one this node
 // does not own and cannot reach by a local dispatch. `did:key:hForeignWire`
 // routes, over a genuine `execute_wasm_json_from_wire` / `host_for_wire`
-// round trip with a verified caller, to this node's own directory;
-// `did:key:hForeignWire2` routes the same way to a second directory
+// round trip with a verified caller, to this node's own exchange;
+// `did:key:hForeignWire2` routes the same way to a second exchange
 // instance holding its own store. `did:key:hForge1` / `hForge2` are canned
 // hostile sources that serve forgeries the searcher's own verification
-// rejects. Without this a merge scenario can only drive one directory
+// rejects. Without this a merge scenario can only drive one exchange
 // against itself, which never disagrees with itself about a version and
 // never crowds its own page.
 
 #[tokio::test]
-async fn scenario_98_two_directories_disagreeing_about_a_version_merge_to_one_hit_parity() {
+async fn scenario_98_two_exchanges_disagreeing_about_a_version_merge_to_one_hit_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     ensure_dir2_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
 
-    // Version one into the second directory; version two (same slug -> same
+    // Version one into the second exchange; version two (same slug -> same
     // intent_id, superseding version one) into the primary. The two
-    // directories now genuinely hold different current versions of one
+    // exchanges now genuinely hold different current versions of one
     // offering.
     let e1 = publish_offering_to_dir2(&h, "hedge-trimming-98", "Version one").await;
     let e2 = publish_offering_to_primary(&h, "hedge-trimming-98", "Version two").await;
@@ -44,7 +44,7 @@ async fn scenario_98_two_directories_disagreeing_about_a_version_merge_to_one_hi
     assert_eq!(
         hits[0]["sources"].as_array().unwrap().len(),
         2,
-        "both directories must be listed as sources: {mw}"
+        "both exchanges must be listed as sources: {mw}"
     );
 
     // Whichever version won the merge, its bytes must be retrievable and be
@@ -73,7 +73,7 @@ async fn scenario_102c_a_source_over_ten_results_keeps_all_of_them_on_the_merged
     ensure_dir2_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
 
-    // The second directory holds more valid, recent offerings than one
+    // The second exchange holds more valid, recent offerings than one
     // source is allowed to contribute to a merged page; the primary holds
     // two. Splitting the stores alone does not bound one source's share
     // of the page -- only the per-source cap in `merge` does.
@@ -143,7 +143,7 @@ async fn scenario_119_merged_page_is_round_robin_order_not_intent_id_order_parit
     ensure_dir2_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
 
-    // Three offerings in one directory, two in the other. `merge` visits
+    // Three offerings in one exchange, two in the other. `merge` visits
     // sources in DID order (`hForeignWire` < `hForeignWire2`), so
     // round-robin produces exactly [W, W2, W, W2, W]. The two Dir2 slugs
     // are chosen so their ids sort below all three primary ids, so a page
@@ -206,7 +206,7 @@ async fn scenario_120_a_source_that_truncates_says_so_per_source_parity() {
     assert_eq!(outcome["verified"], 0, "{fw}");
     assert_eq!(
         outcome["truncated"], true,
-        "the directory's truncated flag must reach the per-source outcome: {fw}"
+        "the exchange's truncated flag must reach the per-source outcome: {fw}"
     );
 }
 

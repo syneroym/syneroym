@@ -127,7 +127,7 @@ fn facet_count(answer: &Value, attr_code: &str, val_code: &str) -> u64 {
 }
 
 #[tokio::test]
-async fn directory_browse_filters_by_price_and_counts_other_currencies() {
+async fn exchange_browse_filters_by_price_and_counts_other_currencies() {
     let h = harness().await;
     setup_clothing_synorg(&h, &[]).await;
     save_and_publish_clothing(&h, "eur-cheap", "Cheap EUR", "cotton", 2_500, "EUR").await;
@@ -150,7 +150,7 @@ async fn directory_browse_filters_by_price_and_counts_other_currencies() {
 }
 
 #[tokio::test]
-async fn directory_browse_facets_count_without_their_own_filter() {
+async fn exchange_browse_facets_count_without_their_own_filter() {
     let h = harness().await;
     setup_clothing_synorg(&h, &[]).await;
     save_and_publish_clothing(&h, "fac-cotton", "Cotton Kurta", "cotton", 3_000, "EUR").await;
@@ -175,7 +175,7 @@ async fn directory_browse_facets_count_without_their_own_filter() {
 }
 
 #[tokio::test]
-async fn directory_browse_sends_each_issuers_evidence_once() {
+async fn exchange_browse_sends_each_issuers_evidence_once() {
     let h = harness().await;
     let peer = peer_did();
     setup_clothing_synorg(&h, &[&peer]).await;
@@ -208,7 +208,7 @@ async fn directory_browse_sends_each_issuers_evidence_once() {
 }
 
 #[tokio::test]
-async fn directory_browse_leaves_out_a_suspended_member() {
+async fn exchange_browse_leaves_out_a_suspended_member() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
@@ -259,7 +259,7 @@ async fn directory_browse_leaves_out_a_suspended_member() {
 }
 
 #[tokio::test]
-async fn directory_browse_with_kind_want_answers_an_empty_page() {
+async fn exchange_browse_with_kind_want_answers_an_empty_page() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
@@ -275,7 +275,7 @@ async fn directory_browse_with_kind_want_answers_an_empty_page() {
 }
 
 #[tokio::test]
-async fn directory_browse_filters_by_area() {
+async fn exchange_browse_filters_by_area() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
@@ -313,7 +313,7 @@ async fn directory_browse_filters_by_area() {
     assert_eq!(two_res["area_match"], json!({ "kind": "named", "label": "bengaluru" }));
 }
 
-async fn seed_directory_clones(
+async fn seed_exchange_clones(
     h: &Harness,
     template_intent_id: &str,
     template_record_id: &str,
@@ -362,7 +362,7 @@ async fn seed_directory_clones(
 }
 
 #[tokio::test]
-async fn directory_browse_stops_at_the_read_limit_and_says_so() {
+async fn exchange_browse_stops_at_the_read_limit_and_says_so() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
@@ -371,7 +371,7 @@ async fn directory_browse_stops_at_the_read_limit_and_says_so() {
         both_rpc(&h, "exchange.publish", json!({ "envelope": gw["result"]["envelope"] })).await;
     let rec_id = pw["result"]["record_id"].as_str().unwrap().to_string();
 
-    seed_directory_clones(&h, &id, &rec_id, 1, EXCHANGE_READ_LIMIT + 20).await;
+    seed_exchange_clones(&h, &id, &rec_id, 1, EXCHANGE_READ_LIMIT + 20).await;
 
     let (bw, bn) =
         both_rpc(&h, "exchange.search", json!({ "query": json!({ "page": { "size": 50 } }) }))
@@ -384,7 +384,7 @@ async fn directory_browse_stops_at_the_read_limit_and_says_so() {
 }
 
 #[tokio::test]
-async fn directory_browse_stops_at_the_row_limit_with_multi_area_offerings() {
+async fn exchange_browse_stops_at_the_row_limit_with_multi_area_offerings() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
@@ -398,7 +398,7 @@ async fn directory_browse_stops_at_the_row_limit_with_multi_area_offerings() {
     let rec_id = pw["result"]["record_id"].as_str().unwrap().to_string();
 
     // 105 offerings * 8 areas = 840 rows (> 800 row ceiling, < 200 distinct limit).
-    seed_directory_clones(&h, &id, &rec_id, 8, 105).await;
+    seed_exchange_clones(&h, &id, &rec_id, 8, 105).await;
 
     let (bw, bn) = both_rpc(&h, "exchange.search", json!({ "query": json!({}) })).await;
     assert_eq!(bw, bn);
@@ -432,7 +432,7 @@ async fn the_largest_query_compiles_and_answers() {
     let elapsed_ms = t.elapsed().as_millis();
     assert_eq!(bw, bn);
     assert!(bw["result"].is_object(), "{bw}");
-    eprintln!("largest directory.browse query (wasm+native): {elapsed_ms} ms");
+    eprintln!("largest exchange.search query (wasm+native): {elapsed_ms} ms");
 
     // Measure one result and typical MembershipEvidence bytes cleanly.
     let (plain_w, _) =
