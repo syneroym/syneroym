@@ -1415,12 +1415,14 @@ and `60-roym-step-start.sh`. They are the reference for the clicks and commands.
 Exchanges are optional.
 
 Story 90 (`crates/substrate/tests/e2e/demo/90-roym-exchange.spec.ts`) runs the browser
-flow: one Hub sets up both the authority and the exchange, issues a member credential,
-publishes an offering to the exchange, and ticks the guild's authority in **Exchanges**.
-The search labels the offering as a member's; after the authority is removed from the
-trusted list, the label changes to `unknown-authority`.
+flow on the two demo nodes. Bob's Hub sets up both the membership authority and the
+exchange, and issues Alice a member credential from the Membership panel. Alice's Hub
+publishes an offering to Bob's exchange. Bob's Hub then adds the exchange, ticks the
+guild's authority in **Exchanges**, and searches. The search labels the offering as a
+member's; after the authority is removed from the trusted list, the label changes to
+`unknown-authority`.
 
-Alice runs a SynOrg; bob searches it.
+The CLI part below uses other roles than the story: Alice runs a SynOrg; Bob searches it.
 
 ```bash
 printf 'Be kind. Keep your listings honest.\n' > "$DEMO_HOME/tmp/rules.txt"

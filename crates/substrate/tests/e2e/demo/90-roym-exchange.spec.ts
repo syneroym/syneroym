@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { readDemoEnv } from '../demo-nodes';
 import {
   ensureOwnSynOrg, exchangeAddedStatus, hubMessage, loginWithDelegatedKey, pickCategory,
-  publishListing, rpcCall,
+  publishListing,
 } from '../hub-helpers';
 import { newSession, requireEnv, step } from './steps';
 
@@ -38,12 +38,16 @@ test('Roym exchange story: Alice publishes to Bob\'s exchange and Bob finds her 
     });
 
     await step(page, "Bob's screen: issue Alice a credential", async () => {
-      const issued = await rpcCall(page, 'credential.issue', {
-        member_did: alice.did,
-        categories: [category],
-        expires_at_secs: Math.floor(Date.now() / 1000) + 365 * 24 * 3600,
+      await expect(page.locator('.synorg-members')).toBeVisible({ timeout: 15_000 });
+      await page.locator('.issue-member-did').fill(alice.did);
+      await page.locator('.issue-days').fill('365');
+      await page.locator('.issue-credential').click();
+      await expect(page.locator('.issue-status')).toHaveText(hubMessage('en', 'synorg-issued'), {
+        timeout: 15_000,
       });
-      expect(issued.result?.record_id).toBeTruthy();
+      await expect(
+        page.locator(`.credential-row[data-status="current"][data-member="${alice.did}"]`),
+      ).toHaveCount(1, { timeout: 15_000 });
     });
 
     await step(alicePage, "Alice's screen: publish an offering to Bob's exchange", async () => {
