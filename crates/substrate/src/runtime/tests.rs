@@ -7,6 +7,7 @@ use syneroym_app_orchestration::{
 };
 use syneroym_core::storage::MockStorage;
 use syneroym_identity::{DelegationCertificate, delegation::SCOPE_SERVICE_INSTANCE};
+use syneroym_roym_core::services;
 
 use super::*;
 
@@ -110,9 +111,11 @@ fn every_production_factory_in_runtime_is_fully_wired() {
         }
     }
 
+    let expected_services = services::ALL.len();
     assert_eq!(
-        roym_service_init_count, 9,
-        "expected exactly 9 init_roym_service calls in runtime, found {roym_service_init_count}"
+        roym_service_init_count, expected_services,
+        "expected exactly {expected_services} init_roym_service calls in runtime, found \
+         {roym_service_init_count}"
     );
     assert_eq!(
         with_call_all_count, factory_new_count,
