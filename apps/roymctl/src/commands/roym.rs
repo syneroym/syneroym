@@ -12,8 +12,7 @@ pub mod address;
 pub mod agreement;
 pub mod backup;
 pub mod browse;
-pub mod credential;
-pub mod directory;
+pub mod exchange;
 pub mod find;
 pub mod group;
 pub mod membership;
@@ -33,10 +32,9 @@ pub use agreement::{AgreementCommands, FulfilmentCommands, PaymentCommands};
 pub use backup::{
     ARCHIVE_INFO, ARCHIVE_VERSION, BackupCommands, RESTORE_DATA_SUCCESS_NOTICE, RoymArchive,
 };
-pub use credential::CredentialCommands;
-pub use directory::DirectoryCommands;
+pub use exchange::ExchangeCommands;
 pub use group::GroupCommands;
-pub use membership::{MemberCommands, MembershipCommands};
+pub use membership::{CredentialCommands, MemberCommands, MembershipCommands, RevocationCommands};
 pub use statement::{DefaultsCommands, EventlogCommands, StatementArgs};
 pub use step::StepCommands;
 #[cfg(test)]
@@ -82,12 +80,12 @@ pub enum RoymCommands {
     },
     /// Browse one shop with a filter, and print the verified results.
     Browse(browse::BrowseArgs),
-    /// The exchange (still called Directory in this build): publishing an
-    /// offering, adding sources, and searching -- the same JSON-RPC API the
-    /// Hub drives, through the gateway, with no browser involved.
-    Directory {
+    /// The exchange: publishing an offering, adding sources, and searching --
+    /// the same JSON-RPC API the Hub drives, through the gateway, with no
+    /// browser involved.
+    Exchange {
         #[command(subcommand)]
-        command: DirectoryCommands,
+        command: ExchangeCommands,
     },
     /// The membership authority: settings, roster, credentials,
     /// revocations and status.
@@ -132,7 +130,7 @@ pub enum RoymCommands {
 /// micro-degrees: nothing decimal reaches a signed payload, and this is
 /// the one place a person's decimal input becomes that integer.
 ///
-/// Shared by `directory` and `transaction`: both accept a `--near` filter in
+/// Shared by `exchange` and `transaction`: both accept a `--near` filter in
 /// the same format.
 pub(super) fn parse_near(input: &str) -> Result<serde_json::Value> {
     let parts: Vec<&str> = input.split(',').collect();
@@ -177,8 +175,8 @@ pub async fn handle(
                 .await
         }
         RoymCommands::Browse(args) => browse::browse(args.clone(), dir, run_as, ucan_path).await,
-        RoymCommands::Directory { command } => {
-            directory::handle_directory(command, dir, run_as, ucan_path).await
+        RoymCommands::Exchange { command } => {
+            exchange::handle_exchange(command, dir, run_as, ucan_path).await
         }
         RoymCommands::Membership { command } => {
             membership::handle_membership(command, dir, run_as, ucan_path).await

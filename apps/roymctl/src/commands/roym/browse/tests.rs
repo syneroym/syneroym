@@ -3,11 +3,11 @@ use std::path::Path;
 use serde_json::{Value, json};
 use syneroym_roym_core::{
     browse::{ItemPrice, ResultCheck},
-    directory::AreaMatch,
+    exchange::AreaMatch,
 };
 
 use super::{
-    BrowseArgs, BrowseSortArg, Rpc, build_query, handle_browse_reply, handle_directory_reply,
+    BrowseArgs, BrowseSortArg, Rpc, build_query, handle_browse_reply, handle_exchange_reply,
     print_browse_reply, print_checked_reply,
 };
 use crate::DEFAULT_GATEWAY_URL;
@@ -15,7 +15,7 @@ use crate::DEFAULT_GATEWAY_URL;
 fn args() -> BrowseArgs {
     BrowseArgs {
         shop: Some("did:key:zShop".to_string()),
-        directory: None,
+        exchange: None,
         category: None,
         attr: Vec::new(),
         attr_in: Vec::new(),
@@ -291,7 +291,7 @@ fn a_text_value_keeps_its_bytes() {
 fn directory_reply_prints_membership_and_json() {
     let mut args = args();
     args.shop = None;
-    args.directory = Some("did:key:zDir".to_string());
+    args.exchange = Some("did:key:zDir".to_string());
     let reply = json!({
         "answer": answer(),
         "checks": [{
@@ -318,13 +318,13 @@ fn directory_reply_prints_membership_and_json() {
         }]
     });
     let mut out = Vec::new();
-    handle_directory_reply(&mut out, Ok(reply.clone()), &args).unwrap();
+    handle_exchange_reply(&mut out, Ok(reply.clone()), &args).unwrap();
     let text = String::from_utf8(out).unwrap();
     assert!(text.contains("membership: valid"), "{text}");
 
     args.json = true;
     let mut json_out = Vec::new();
-    handle_directory_reply(&mut json_out, Ok(reply), &args).unwrap();
+    handle_exchange_reply(&mut json_out, Ok(reply), &args).unwrap();
     let parsed: Value = serde_json::from_slice(&json_out).unwrap();
     assert!(parsed["answer"].is_object());
     assert!(parsed["checks"].is_array());

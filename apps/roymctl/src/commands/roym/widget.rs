@@ -7,7 +7,7 @@ use clap::Subcommand;
 use serde_json::{Value, json};
 use syneroym_roym_core::widget::poll_definition;
 
-use super::directory::{RpcCtx, call_and_print};
+use super::exchange::{RpcCtx, call_and_print};
 use crate::DEFAULT_GATEWAY_URL;
 
 #[derive(Subcommand, Debug, Clone)]

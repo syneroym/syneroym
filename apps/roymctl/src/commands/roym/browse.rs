@@ -1,4 +1,4 @@
-//! `roymctl roym browse`: one query against a shop or directory, printed with
+//! `roymctl roym browse`: one query against a shop or exchange, printed with
 //! the verified payload rather than the source's claims.
 
 use std::{
@@ -22,11 +22,11 @@ use crate::{DEFAULT_GATEWAY_URL, commands::session};
 #[derive(Args, Debug, Clone)]
 pub struct BrowseArgs {
     /// The routing id of a shop's catalog service.
-    #[arg(long, conflicts_with = "directory")]
+    #[arg(long, conflicts_with = "exchange")]
     pub shop: Option<String>,
-    /// The routing id of a directory service.
+    /// The routing id of an exchange service.
     #[arg(long, conflicts_with = "shop")]
-    pub directory: Option<String>,
+    pub exchange: Option<String>,
     #[arg(long = "category")]
     pub category: Option<String>,
     #[arg(long = "attr", value_name = "CODE=VALUE")]
@@ -216,15 +216,15 @@ pub(super) async fn browse(
     ucan_path: Option<&Path>,
 ) -> Result<()> {
     let query = build_query(&args)?;
-    let (method, params) = match (args.shop.as_deref(), args.directory.as_deref()) {
+    let (method, params) = match (args.shop.as_deref(), args.exchange.as_deref()) {
         (Some(shop), None) => (
-            "directory.shop-call",
+            "exchange.shop-call",
             json!({ "shop_address": shop, "method": "shop.browse", "input": query }),
         ),
-        (None, Some(directory)) => {
-            ("directory.browse-source", json!({ "source": directory, "query": query }))
+        (None, Some(exchange)) => {
+            ("exchange.browse-source", json!({ "source": exchange, "query": query }))
         }
-        _ => bail!("name either --shop or --directory"),
+        _ => bail!("name either --shop or --exchange"),
     };
     let result = session::rpc_call(
         &args.gateway_url,
@@ -240,11 +240,11 @@ pub(super) async fn browse(
         let rpc = Rpc { dir, run_as, ucan_path };
         handle_browse_reply(io::stdout(), result, &query, &args, rpc).await
     } else {
-        handle_directory_reply(io::stdout(), result, &args)
+        handle_exchange_reply(io::stdout(), result, &args)
     }
 }
 
-fn handle_directory_reply<W: Write>(
+fn handle_exchange_reply<W: Write>(
     mut out: W,
     result: Result<Value>,
     args: &BrowseArgs,
@@ -256,7 +256,7 @@ fn handle_directory_reply<W: Write>(
     }
     let answer = &reply["answer"];
     let checks: Vec<ResultCheck> = serde_json::from_value(reply["checks"].clone())
-        .context("directory.browse-source reply did not carry checks")?;
+        .context("exchange.browse-source reply did not carry checks")?;
     print_browse_reply(out, answer, &checks, None)
 }
 

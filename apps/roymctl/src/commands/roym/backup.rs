@@ -41,7 +41,7 @@ const EXPORT_SERVICES: &[&str] = &[
     "transaction",
     "scheduling",
     "membership",
-    "directory",
+    "exchange",
     "obligation",
 ];
 /// Scheduling is imported before transaction, so the transaction import
@@ -53,7 +53,7 @@ const IMPORT_ORDER: &[&str] = &[
     "scheduling",
     "transaction",
     "membership",
-    "directory",
+    "exchange",
     "obligation",
 ];
 

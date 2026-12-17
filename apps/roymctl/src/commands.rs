@@ -256,7 +256,7 @@ pub(crate) fn write_secret_file(path: &Path, contents: &[u8], what: &str) -> any
 }
 
 /// Pretty-print `v` as JSON to stdout -- the shared tail every
-/// `directory`/`member`/`transaction`/`supervisor` subcommand that just
+/// `exchange`/`member`/`transaction`/`supervisor` subcommand that just
 /// echoes its server response back verbatim ends with.
 pub(crate) fn print_json_result(v: &Value) -> anyhow::Result<()> {
     println!("{}", serde_json::to_string_pretty(v)?);

@@ -15,7 +15,7 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    directory::{RpcCtx, call_and_print},
+    exchange::{RpcCtx, call_and_print},
     parse_near,
 };
 use crate::{DEFAULT_GATEWAY_URL, commands::session};

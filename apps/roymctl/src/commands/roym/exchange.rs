@@ -1,4 +1,4 @@
-//! Directory subcommands for Roym.
+//! Exchange subcommands for Roym.
 
 use std::{
     fs,
@@ -11,11 +11,11 @@ use serde_json::{Value, json};
 
 use crate::{
     DEFAULT_GATEWAY_URL,
-    commands::{self, roym::credential, session},
+    commands::{self, session},
 };
 
 #[derive(Subcommand, Debug, Clone)]
-pub enum DirectoryCommands {
+pub enum ExchangeCommands {
     /// List the directories this installation has been given.
     Sources {
         #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
@@ -23,7 +23,7 @@ pub enum DirectoryCommands {
         #[arg(long)]
         host: Option<String>,
     },
-    /// Add a directory by its Roym Directory service DID.
+    /// Add an exchange by its exchange service DID.
     Add {
         did: String,
         #[arg(long)]
@@ -33,7 +33,7 @@ pub enum DirectoryCommands {
         #[arg(long)]
         host: Option<String>,
     },
-    /// Remove a directory.
+    /// Remove an exchange.
     Remove {
         did: String,
         #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
@@ -41,7 +41,7 @@ pub enum DirectoryCommands {
         #[arg(long)]
         host: Option<String>,
     },
-    /// Search every added directory, in parallel, and merge the answers.
+    /// Search every added exchange, in parallel, and merge the answers.
     /// Prints the verified hits, the refused evidence, and any source
     /// errors as their own blocks -- a CLI that prints only the good news
     /// hides exactly what the Hub is required to show.
@@ -63,7 +63,7 @@ pub enum DirectoryCommands {
         host: Option<String>,
     },
     /// Publish one of this installation's own offerings to a chosen
-    /// directory.
+    /// exchange.
     Publish {
         intent_id: String,
         #[arg(long)]
@@ -73,7 +73,7 @@ pub enum DirectoryCommands {
         #[arg(long)]
         host: Option<String>,
     },
-    /// Read a directory's own public statement about itself.
+    /// Read an exchange's own public statement about itself.
     Info {
         did: String,
         #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
@@ -129,11 +129,18 @@ pub enum DirectoryCommands {
     },
     /// Fetch a member's status from a trusted authority and check it on this
     /// node.
-    Standing {
+    Status {
         #[arg(long)]
         issuer: String,
         #[arg(long)]
         member: String,
+        #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
+        gateway_url: String,
+        #[arg(long)]
+        host: Option<String>,
+    },
+    /// List the offerings this exchange currently publishes.
+    Publications {
         #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
         gateway_url: String,
         #[arg(long)]
@@ -151,7 +158,7 @@ pub enum DirectoryCommands {
 }
 
 /// The identity/gateway parameters shared by every subcommand call within
-/// one `handle_directory`/`handle_transaction` invocation
+/// one `handle_exchange`/`handle_transaction` invocation
 /// -- bundled so a call site names only what actually varies (the URL,
 /// method, and params) instead of repeating all three on every line. Plain
 /// `Copy` references, so passing it by value never fights the borrow
@@ -164,7 +171,7 @@ pub(super) struct RpcCtx<'a> {
 }
 
 /// Call `method` over the client gateway with `params`, and pretty-print
-/// the JSON result -- the shape most `directory`/`member`/`transaction`
+/// the JSON result -- the shape most `exchange`/`member`/`transaction`
 /// subcommands follow, `find` (which streams its own summary) and
 /// `thread`/`quote` (which build a non-trivial params object or report
 /// beyond one pretty-printed blob) aside.
@@ -181,57 +188,57 @@ pub(super) async fn call_and_print(
     commands::print_json_result(&v)
 }
 
-pub(super) async fn handle_directory(
-    command: &DirectoryCommands,
+pub(super) async fn handle_exchange(
+    command: &ExchangeCommands,
     dir: &Path,
     run_as: Option<&str>,
     ucan_path: Option<&Path>,
 ) -> Result<()> {
     let ctx = RpcCtx { run_as, ucan_path, dir };
     match command {
-        DirectoryCommands::Sources { gateway_url, host } => {
-            call_and_print(ctx, gateway_url, host.as_deref(), "directory.sources", json!({}))
+        ExchangeCommands::Sources { gateway_url, host } => {
+            call_and_print(ctx, gateway_url, host.as_deref(), "exchange.sources", json!({}))
                 .await?;
         }
-        DirectoryCommands::Add { did, label, gateway_url, host } => {
+        ExchangeCommands::Add { did, label, gateway_url, host } => {
             let mut params = json!({ "did": did });
             if let Some(l) = label {
                 params["label"] = json!(l);
             }
-            call_and_print(ctx, gateway_url, host.as_deref(), "directory.add-source", params)
+            call_and_print(ctx, gateway_url, host.as_deref(), "exchange.add-source", params)
                 .await?;
         }
-        DirectoryCommands::Remove { did, gateway_url, host } => {
+        ExchangeCommands::Remove { did, gateway_url, host } => {
             call_and_print(
                 ctx,
                 gateway_url,
                 host.as_deref(),
-                "directory.remove-source",
+                "exchange.remove-source",
                 json!({ "did": did }),
             )
             .await?;
         }
-        DirectoryCommands::Publish { intent_id, to, gateway_url, host } => {
+        ExchangeCommands::Publish { intent_id, to, gateway_url, host } => {
             call_and_print(
                 ctx,
                 gateway_url,
                 host.as_deref(),
-                "directory.publish-to-source",
+                "exchange.publish-to-source",
                 json!({ "intent_id": intent_id, "source": to }),
             )
             .await?;
         }
-        DirectoryCommands::Info { did, gateway_url, host } => {
+        ExchangeCommands::Info { did, gateway_url, host } => {
             call_and_print(
                 ctx,
                 gateway_url,
                 host.as_deref(),
-                "directory.probe-info",
+                "exchange.probe-info",
                 json!({ "did": did }),
             )
             .await?;
         }
-        DirectoryCommands::Serve {
+        ExchangeCommands::Serve {
             name,
             rules_file,
             categories,
@@ -257,16 +264,20 @@ pub(super) async fn handle_directory(
                 "policy": policy,
                 "status_cache_secs": 900,
             });
-            call_and_print(ctx, gateway_url, host.as_deref(), "directory.set-settings", params)
+            call_and_print(ctx, gateway_url, host.as_deref(), "exchange.set-settings", params)
                 .await?;
         }
-        DirectoryCommands::Hide { .. } | DirectoryCommands::Unhide { .. } => {
-            handle_directory_moderation(command, dir, run_as, ucan_path).await?
+        ExchangeCommands::Hide { .. } | ExchangeCommands::Unhide { .. } => {
+            handle_exchange_moderation(command, dir, run_as, ucan_path).await?
         }
-        DirectoryCommands::Standing { .. } | DirectoryCommands::Memberships { .. } => {
-            handle_directory_trust(command, dir, run_as, ucan_path).await?
+        ExchangeCommands::Status { .. } | ExchangeCommands::Memberships { .. } => {
+            handle_exchange_trust(command, dir, run_as, ucan_path).await?
         }
-        DirectoryCommands::Find { text, category, near, size, gateway_url, host } => {
+        ExchangeCommands::Publications { gateway_url, host } => {
+            call_and_print(ctx, gateway_url, host.as_deref(), "exchange.publications", json!({}))
+                .await?;
+        }
+        ExchangeCommands::Find { text, category, near, size, gateway_url, host } => {
             let args = super::find::FindArgs {
                 text: text.as_deref(),
                 category: category.as_deref(),
@@ -300,6 +311,13 @@ async fn exchange_policy(
     )
     .await
     .context("reading this node's membership authority")?;
+    exchange_policy_for_info(&info, name)
+}
+
+/// Builds the own-authority policy from the authority's `membership.info`
+/// answer. A node with no authority settings is an error unless `--open` was
+/// passed.
+pub(super) fn exchange_policy_for_info(info: &Value, name: &str) -> Result<Value> {
     let address = info.get("address").and_then(Value::as_str).unwrap_or_default();
     let issuer_did = info.get("issuer_did").and_then(Value::as_str).unwrap_or_default();
     if address.is_empty() || issuer_did.is_empty() {
@@ -319,69 +337,63 @@ async fn exchange_policy(
     }))
 }
 
-async fn handle_directory_moderation(
-    command: &DirectoryCommands,
+async fn handle_exchange_moderation(
+    command: &ExchangeCommands,
     dir: &Path,
     run_as: Option<&str>,
     ucan_path: Option<&Path>,
 ) -> Result<()> {
     let ctx = RpcCtx { run_as, ucan_path, dir };
     match command {
-        DirectoryCommands::Hide { intent_id, rule, reason, until_secs, gateway_url, host } => {
+        ExchangeCommands::Hide { intent_id, rule, reason, until_secs, gateway_url, host } => {
             let mut params = json!({ "intent_id": intent_id, "rule": rule, "reason": reason });
             if let Some(u) = until_secs {
                 params["until_secs"] = json!(u);
             }
-            call_and_print(ctx, gateway_url, host.as_deref(), "directory.hide", params).await
+            call_and_print(ctx, gateway_url, host.as_deref(), "exchange.hide", params).await
         }
-        DirectoryCommands::Unhide { decision, gateway_url, host } => {
+        ExchangeCommands::Unhide { decision, gateway_url, host } => {
             call_and_print(
                 ctx,
                 gateway_url,
                 host.as_deref(),
-                "directory.unhide",
+                "exchange.unhide",
                 json!({ "decision_record_id": decision }),
             )
             .await
         }
-        _ => unreachable!("handle_directory_moderation handles Hide and Unhide only"),
+        _ => unreachable!("handle_exchange_moderation handles Hide and Unhide only"),
     }
 }
 
-/// The four `DirectoryCommands` variants that are cross-installation
-/// trust surfaces, kept apart from the general directory commands in
-/// `handle_directory`.
-async fn handle_directory_trust(
-    command: &DirectoryCommands,
+/// The cross-installation trust commands, kept apart from the general
+/// exchange commands in `handle_exchange`.
+async fn handle_exchange_trust(
+    command: &ExchangeCommands,
     dir: &Path,
     run_as: Option<&str>,
     ucan_path: Option<&Path>,
 ) -> Result<()> {
     match command {
-        DirectoryCommands::Standing { issuer, member, gateway_url, host } => {
-            credential::handle_status(
-                issuer,
-                member,
+        ExchangeCommands::Status { issuer, member, gateway_url, host } => {
+            let ctx = RpcCtx { run_as, ucan_path, dir };
+            call_and_print(
+                ctx,
                 gateway_url,
                 host.as_deref(),
-                dir,
-                run_as,
-                ucan_path,
+                "exchange.check-status",
+                json!({ "issuer_did": issuer, "member_did": member }),
             )
-            .await?
+            .await
         }
-        DirectoryCommands::Memberships { member, gateway_url, host } => {
-            credential::handle_memberships(
-                member.as_deref(),
-                gateway_url,
-                host.as_deref(),
-                dir,
-                run_as,
-                ucan_path,
-            )
-            .await?
+        ExchangeCommands::Memberships { member, gateway_url, host } => {
+            let ctx = RpcCtx { run_as, ucan_path, dir };
+            let mut params = json!({});
+            if let Some(m) = member {
+                params["member_did"] = json!(m);
+            }
+            call_and_print(ctx, gateway_url, host.as_deref(), "exchange.memberships", params).await
         }
-        _ => unreachable!("handle_directory_trust is only called for its own variants"),
+        _ => unreachable!("handle_exchange_trust is only called for its own variants"),
     }
-    Ok(())
 }
