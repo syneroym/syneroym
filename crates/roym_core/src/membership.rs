@@ -23,7 +23,7 @@ pub const MAX_CREDENTIAL_LIFETIME_SECS: u64 = 2 * 365 * 24 * 3600;
 pub const MAX_REASON_LEN: usize = 2048;
 pub const MAX_RULE_LEN: usize = 256;
 /// Evidence one member's standing carries. Bounded because
-/// `exchange.standing` and every search hit are anonymous-reachable.
+/// `membership.status` and every search hit are anonymous-reachable.
 pub const MAX_EVIDENCE_CREDENTIALS: usize = 4;
 pub const MAX_EVIDENCE_DECISIONS: usize = 8;
 

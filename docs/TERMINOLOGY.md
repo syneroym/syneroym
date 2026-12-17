@@ -208,7 +208,7 @@ neighbourhood.
   exchange: a category with its sub-categories, typed attribute filters, a
   price range in one currency, an area, text, at most 32 named offering ids
   (`intent_ids`), a kind, a sort, a page size and a cursor. Both `shop.browse`
-  and `exchange.browse` answer it, and the intent matching change reuses it
+  and `exchange.search` answer it, and the intent matching change reuses it
   as its hard filter. A buyer's node checks one shop's answer with the local
   `exchange.shop-browse` method.
 - **Facet:** a count of the matching offerings for each value of one

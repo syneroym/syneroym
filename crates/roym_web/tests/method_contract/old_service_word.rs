@@ -279,3 +279,44 @@ fn check_token_files(dir: &Path, checked: &mut usize) {
         }
     }
 }
+
+/// Every method name the living docs and AGENTS.md name as a backticked
+/// `exchange.*` or `membership.*` token must exist in the method tables, so
+/// the rename cannot leave a doc naming a method off the wire.
+#[test]
+fn living_docs_only_name_methods_in_the_tables() {
+    use std::collections::HashSet;
+
+    let root = workspace_root();
+    let docs = [
+        "AGENTS.md",
+        "docs/system-requirements-spec.md",
+        "docs/system-architecture.md",
+        "docs/developer-guide.md",
+        "docs/TERMINOLOGY.md",
+        "docs/roym-integrated-experience-spec.md",
+    ];
+    let known: HashSet<String> = method_names().into_iter().collect();
+    let mut seen = 0;
+    for rel in docs {
+        let text = fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
+        for token in text.split('`').skip(1).step_by(2) {
+            let Some(rest) =
+                token.strip_prefix("exchange.").or_else(|| token.strip_prefix("membership."))
+            else {
+                continue;
+            };
+            if rest.is_empty()
+                || !rest.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+            {
+                continue;
+            }
+            seen += 1;
+            assert!(
+                known.contains(token),
+                "{rel} names `{token}`, which is not in any Roym method table"
+            );
+        }
+    }
+    assert!(seen >= 20, "the living docs must name exchange/membership methods ({seen} seen)");
+}

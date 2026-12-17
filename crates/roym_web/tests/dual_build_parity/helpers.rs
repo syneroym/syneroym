@@ -164,7 +164,7 @@ pub(crate) fn strip_volatile(val: &mut Value) {
             map.remove("age_secs");
             map.remove("last_ok_secs");
             // A membership verdict's own "as of" clock read:
-            // `exchange.standing`/`exchange.search`/`exchange.
+            // `membership.status`/`exchange.search`/`exchange.
             // memberships` all stamp it with `clock::now_secs()` at
             // request time, which the two builds read a beat apart.
             map.remove("as_of_secs");

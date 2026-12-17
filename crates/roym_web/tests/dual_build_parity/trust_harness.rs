@@ -141,7 +141,7 @@ pub(crate) fn trust_issuer_did(target: &str) -> String {
     derive_did_key(&trust_issuer_identity(target).public_key())
 }
 
-/// The issuer a trust source's `exchange.info` and `exchange.standing`
+/// The issuer a trust source's `exchange.info` and `membership.status`
 /// claim: its own key, except the wrong-SynOrg source, which claims the
 /// second directory's owner.
 pub(crate) fn claimed_issuer_did(target: &str) -> String {
@@ -442,7 +442,7 @@ fn newer_source_response(params: &Value) -> Option<Value> {
 /// Canned replies for `TRUST_SOURCES`, as the `Value::String` shape a real
 /// directory call produces (so both builds see identical bytes):
 /// `exchange.info` names the claimed issuer, `exchange.search` serves one
-/// genuine offering with this source's evidence, `exchange.standing`
+/// genuine offering with this source's evidence, `membership.status`
 /// serves the same evidence. Anything else answers method-not-found.
 pub(crate) fn trust_source_response(target: &str, params: &Value) -> Option<Value> {
     if !TRUST_SOURCES.contains(&target) {
