@@ -5,7 +5,7 @@
 //! `search_index` (`BrowseIndexRow`), attaches stored envelopes from
 //! `publications` and stored thumbnails from `thumbnails`, and sends each
 //! page issuer's membership evidence once. `exchange.browse-source` calls one
-//! remote directory and checks every returned result on this node.
+//! remote exchange and checks every returned result on this node.
 
 use std::collections::HashMap;
 
@@ -98,7 +98,7 @@ pub(crate) async fn browse<H: AppHost>(host: &H, input: SearchInput) -> Reply<Br
         skipped_currency,
         answered_at_secs: now,
     };
-    Ok(browse::fill_directory_page(output, paged, selection.next_cursor))
+    Ok(browse::fill_exchange_page(output, paged, selection.next_cursor))
 }
 
 async fn compute_facets<H: AppHost>(
@@ -129,7 +129,7 @@ fn empty_page(now: u64) -> BrowseOutput {
     BrowseOutput { answered_at_secs: now, ..Default::default() }
 }
 
-fn directory_filter(query_part: &Value, query: &BrowseQuery, now: u64) -> Value {
+fn exchange_filter(query_part: &Value, query: &BrowseQuery, now: u64) -> Value {
     let mut clauses = search_ops::listed_clauses(now);
     if query_part.as_object().is_some_and(|object| !object.is_empty()) {
         clauses.push(query_part.clone());
@@ -145,7 +145,7 @@ async fn read_listed<H: AppHost>(
     ceiling: usize,
     page_size: u32,
 ) -> Result<(Vec<(BrowseIndexRow, AreaMatch)>, bool), Response> {
-    let filter = directory_filter(query_part, ctx.query, ctx.now);
+    let filter = exchange_filter(query_part, ctx.query, ctx.now);
     let (candidates, truncated) = match search_ops::collect_search_candidates::<H, BrowseIndexRow>(
         host,
         &filter,
@@ -335,7 +335,7 @@ async fn resolve_thumb<H: AppHost>(
     ResultThumb { hash: hash.to_string(), source: ThumbSource::Shop, data: None }
 }
 
-/// Calls `exchange.search` on one remote directory and verifies every result
+/// Calls `exchange.search` on one remote exchange and verifies every result
 /// and its membership evidence on this node.
 pub(crate) async fn browse_source<H: AppHost>(
     host: &H,

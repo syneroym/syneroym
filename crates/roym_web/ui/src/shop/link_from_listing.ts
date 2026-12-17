@@ -116,7 +116,7 @@ export async function openLinkFromListing(
   updateSummary();
 }
 
-/// A published offering keeps the older version at a directory until the
+/// A published offering keeps the older version at an exchange until the
 /// owner publishes the new one.
 async function showRepublishNotice(result: HTMLElement, intentId: string): Promise<void> {
   try {
@@ -127,6 +127,6 @@ async function showRepublishNotice(result: HTMLElement, intentId: string): Promi
       result.textContent = `${result.textContent} ${t("shop-link-republish")}`;
     }
   } catch {
-    // No local directory, or an older node: the save still succeeded.
+    // No local exchange, or an older node: the save still succeeded.
   }
 }

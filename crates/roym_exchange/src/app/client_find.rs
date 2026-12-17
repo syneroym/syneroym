@@ -1,4 +1,4 @@
-//! Client half: federated find across registered directory sources.
+//! Client half: federated find across registered exchange sources.
 
 use federated_query::{FindError, Page, Source};
 use serde::{Deserialize, Serialize};

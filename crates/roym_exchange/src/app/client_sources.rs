@@ -1,4 +1,4 @@
-//! Client half: directory sources and publication to source.
+//! Client half: exchange sources and publication to source.
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -59,7 +59,7 @@ pub(crate) struct PublishToSourceInput {
     pub intent_id: String,
 }
 
-/// One `invoke` reply from a remote directory: its result read as `O`,
+/// One `invoke` reply from a remote exchange: its result read as `O`,
 /// or its error returned unchanged.
 pub(in crate::app) fn remote_reply<O: DeserializeOwned>(raw: &str) -> Reply<O> {
     match method::read_reply::<O>(raw) {
@@ -75,7 +75,7 @@ pub(in crate::app) fn remote_reply<O: DeserializeOwned>(raw: &str) -> Reply<O> {
 /// One `exchange.info` call at a chosen address, over the wire, with no
 /// side effect. What `add_source`'s own probe does; also its own verb, for
 /// a caller (`roymctl roym exchange info`) that wants to read a
-/// directory's public statement without adding it as a source.
+/// exchange's public statement without adding it as a source.
 async fn probe_info<H: AppHost>(host: &H, did: &str) -> Result<String, ProxyError> {
     let probe_params = json!({ "method": "exchange.info", "params": {} }).to_string();
     remote_call::call_remote(host, did, services::EXCHANGE, &probe_params, true).await
@@ -216,10 +216,10 @@ pub(crate) async fn sources<H: AppHost>(host: &H, _input: NoParams) -> Reply<Sou
     Ok(SourcesOutput { sources })
 }
 
-/// Push one of this installation's own offerings to a directory. The
+/// Push one of this installation's own offerings to an exchange. The
 /// `source` is not required to be a registered search source: publishing
-/// to a directory and searching one are two separate lists on purpose --
-/// an offering owner may publish to a guild directory they never search, and
+/// to an exchange and searching one are two separate lists on purpose --
+/// an offering owner may publish to a guild exchange they never search, and
 /// search directories they never publish to. The target is dialled
 /// directly; the far end's `exchange.publish` verifies the envelope and
 /// enforces its own rate limit, so an unknown target costs this node
@@ -257,7 +257,7 @@ pub(crate) async fn publish_to_source<H: AppHost>(
 
     // The shop name travels with each publish. A refusal (a catalog older
     // than this build) or no storefront sends none, so the publish still
-    // succeeds and the directory keeps the name it held.
+    // succeeds and the exchange keeps the name it held.
     let storefront = match call_sibling::<_, NoParams, Option<StorefrontGetOutput>>(
         host,
         services::CATALOG,

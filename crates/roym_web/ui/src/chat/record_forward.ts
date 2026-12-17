@@ -324,7 +324,7 @@ export interface RecordForwardActionOptions {
   statusHost?: HTMLElement;
 }
 
-/** The "Forward" button for a quote card, a directory hit or a profile. */
+/** The "Forward" button for a quote card, an exchange hit or a profile. */
 export function recordForwardAction(options: RecordForwardActionOptions): HTMLElement {
   const box = document.createElement("div");
   box.className = "record-forward-actions";

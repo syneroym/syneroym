@@ -63,7 +63,7 @@ async fn exchange_parameter_errors() {
     assert_eq!(w["error"]["code"], -32602);
     assert_eq!(w["error"]["data"]["field"], "until_secs");
 
-    // directory.set-settings: unknown top-level key rejected, unknown key inside
+    // exchange.set-settings: unknown top-level key rejected, unknown key inside
     // publication_limits accepted
     let valid_settings = json!({
         "name": "Guild",
@@ -92,7 +92,7 @@ async fn exchange_parameter_errors() {
     assert!(w.get("error").is_none(), "nested unknown key should be accepted: {w}");
     assert!(w.get("result").is_some());
 
-    // directory.find with invalid open_to in query
+    // exchange.find with an invalid page.size in query
     let (aw, an) =
         post_rpc(&h, "exchange.add-source", Some(json!({ "did": "did:key:hTrustValid" }))).await;
     assert_eq!(stripped(&aw), stripped(&an));
@@ -123,7 +123,7 @@ async fn exchange_parameter_errors() {
 async fn exchange_wire_unknown_fields_and_parameters() {
     let h = harness().await;
 
-    // directory.browse over wire ignores unknown input fields.
+    // exchange.search over wire ignores unknown input fields.
     let (w, n) = h
         .wire_invoke(
             services::EXCHANGE,
@@ -134,7 +134,7 @@ async fn exchange_wire_unknown_fields_and_parameters() {
     assert!(w.get("error").is_none(), "wire browse with extra field should succeed: {w}");
     assert!(w.get("result").is_some());
 
-    // directory.browse over wire refuses a query with an invalid field value.
+    // exchange.search over wire refuses a query with an invalid field value.
     let (w, n) = h
         .wire_invoke(
             services::EXCHANGE,
@@ -145,7 +145,7 @@ async fn exchange_wire_unknown_fields_and_parameters() {
     assert_eq!(w["error"]["code"], -32602);
     assert_eq!(w["error"]["data"]["field"], "page.size");
 
-    // directory.standing over wire with member_did and "zz": 1
+    // membership.status over wire with member_did and "zz": 1
     let (w, n) = h
         .wire_invoke(
             services::MEMBERSHIP,
@@ -156,13 +156,13 @@ async fn exchange_wire_unknown_fields_and_parameters() {
     assert!(w.get("error").is_none(), "wire standing with extra field should succeed: {w}");
     assert!(w.get("result").is_some());
 
-    // directory.info over wire with "zz": 1
+    // exchange.info over wire with "zz": 1
     let (w, n) = h.wire_invoke(services::EXCHANGE, &env("exchange.info", json!({ "zz": 1 }))).await;
     assert_eq!(w, n);
     assert!(w.get("error").is_none(), "wire info with extra field should succeed: {w}");
     assert!(w.get("result").is_some());
 
-    // directory.publish over wire with valid envelope and "zz": 1
+    // exchange.publish over wire with valid envelope and "zz": 1
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
     let (lw, _) = post_rpc(
@@ -251,7 +251,7 @@ async fn a_wire_publish_is_recorded_under_the_verified_caller() {
     assert_eq!(pw1, pn1);
     assert!(pw1.get("result").is_some(), "first publish by foreign searcher should succeed: {pw1}");
 
-    // Local directory.publications: published_by is did:key:zForeignSearcher
+    // Local exchange.publications: published_by is did:key:zForeignSearcher
     let (pubs_w, pubs_n) = post_rpc(&h, "exchange.publications", None).await;
     assert_eq!(pubs_w, pubs_n);
     let rows = pubs_w["result"]["publications"].as_array().unwrap();

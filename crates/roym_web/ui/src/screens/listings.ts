@@ -1,4 +1,4 @@
-import { publishRefusalWords } from "../directory/membership";
+import { publishRefusalWords } from "../exchanges/membership";
 import { storefrontEditor } from "../listings/storefront_editor";
 import { buildEditor, type ListingEditor } from "../listings/form";
 import { STATUS_LABELS } from "../listings/labels";
@@ -157,13 +157,13 @@ function listingRow(
   };
   wrap.append(historyBtn, withdrawBtn, editBtn, historyHost);
   wrap.appendChild(asListedStatus(row.intent_id));
-  wrap.appendChild(publishToDirectory(row.intent_id));
+  wrap.appendChild(publishToExchange(row.intent_id));
   wrap.appendChild(availabilityEditor(row.intent_id));
   return wrap;
 }
 
-/// The listing owner chooses a directory and publishes this listing to it.
-/// Publishing is always the listing owner's own action -- a directory never
+/// The listing owner chooses an exchange and publishes this listing to it.
+/// Publishing is always the listing owner's own action -- an exchange never
 /// pulls. A refusal (over the limit, or a draft) is shown with its reason.
 
 interface AsListedStatus {
@@ -236,9 +236,9 @@ function asListedStatus(listingId: string): HTMLElement {
   return wrap;
 }
 
-function publishToDirectory(listingId: string): HTMLElement {
+function publishToExchange(listingId: string): HTMLElement {
   const wrap = document.createElement("div");
-  wrap.className = "publish-to-directory";
+  wrap.className = "publish-to-exchange";
   wrap.appendChild(text("h4", t("listing-publish-heading")));
 
   const didInput = input(t("listing-placeholder-exchanges-did"));

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { MergedHit } from "../directory/search";
+import type { MergedHit } from "../exchanges/search";
 import { activate } from "../i18n/i18n";
 import { RpcError } from "../rpc";
 import { stubRpc } from "../testing/stub-rpc";

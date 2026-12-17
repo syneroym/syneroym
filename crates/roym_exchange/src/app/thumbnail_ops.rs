@@ -1,4 +1,4 @@
-//! Server half: offering thumbnails stored at the directory.
+//! Server half: offering thumbnails stored at the exchange.
 //!
 //! Each offering keeps at most one thumbnail (for its first image), validated
 //! against the signed `thumb_hash`, the 32 KiB cap, and the JPEG header walk.

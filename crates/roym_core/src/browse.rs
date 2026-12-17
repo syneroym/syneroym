@@ -1,4 +1,4 @@
-//! One browse query for a shop and a directory: the query shape, the stored
+//! One browse query for a shop and an exchange: the query shape, the stored
 //! columns that narrow a read, the pure evaluator, facets, paging and the
 //! check a client runs on an answer.
 //!
@@ -40,7 +40,7 @@ pub use output::{
     BrowseOutput, BrowseResult, ResultCheck, ResultThumb, SkippedCurrency, ThumbSource, Truncated,
 };
 pub use page::{
-    MAX_ANSWER_BYTES, Matched, PageSelection, PagedResult, fill_directory_page, fill_page, page,
+    MAX_ANSWER_BYTES, Matched, PageSelection, PagedResult, fill_exchange_page, fill_page, page,
     serialized_len,
 };
 pub use reads::{category_clause_filter, reads};
@@ -62,11 +62,11 @@ pub const MAX_CURSOR_LEN: usize = 160;
 /// on the WASM build. It is a multiple of the shop's read page, so a read
 /// stops at the limit rather than after one more page.
 pub const SHOP_READ_LIMIT: usize = 50;
-/// The most distinct offerings one directory browse read holds.
+/// The most distinct offerings one exchange browse read holds.
 pub const EXCHANGE_READ_LIMIT: usize = 200;
-/// The most index rows one directory browse read holds.
+/// The most index rows one exchange browse read holds.
 pub const EXCHANGE_ROW_LIMIT: usize = 800;
-/// Rows per page in a directory browse read.
+/// Rows per page in an exchange browse read.
 pub const EXCHANGE_PAGE_SIZE: u32 = 100;
 /// The raw JSON-RPC cap for `shop.browse` and `exchange.browse-source`.
 pub const BROWSE_CALL_CAP_BYTES: usize = 800 * 1024;
@@ -96,7 +96,7 @@ pub struct BrowseQuery {
     #[serde(default)]
     pub area: Option<Area>,
     /// At a shop: a lowercase substring over titles and summaries. At a
-    /// directory: the folded text search over the index.
+    /// exchange: the folded text search over the index.
     #[serde(default)]
     pub text: Option<String>,
     #[serde(default)]

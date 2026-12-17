@@ -50,7 +50,7 @@ pub struct NoParams {}
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireNoParams {}
 
-/// Publication rate limits input for catalog and directory services.
+/// Publication rate limits input for catalog and exchange services.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublicationLimitsInput {

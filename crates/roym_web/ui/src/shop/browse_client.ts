@@ -7,7 +7,7 @@
 
 import { base64urlToBytes, dataUrl } from "../images/codec";
 import { call } from "../rpc";
-import type { MembershipLabel } from "../directory/membership";
+import type { MembershipLabel } from "../exchanges/membership";
 
 export interface BrowseQuery {
   kind?: "offer" | "want";
@@ -111,7 +111,7 @@ export async function shopBrowse(
   });
 }
 
-/// One checked page from a directory, made by this node.
+/// One checked page from an exchange, made by this node.
 export async function sourceBrowse(
   source: string,
   query: BrowseQuery,
@@ -124,7 +124,7 @@ export async function sourceBrowse(
 
 /// Pairs each result with its check and keeps only the results this person can
 /// trust. A shop result must also be the owner's and name the shop asked; a
-/// directory result may be any verified owner's.
+/// exchange result may be any verified owner's.
 export function shownResults(
   answer: BrowseAnswer,
   checks: ResultCheck[],

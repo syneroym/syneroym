@@ -1,4 +1,4 @@
-//! Bounded outbound calls from `directory` to another node's service.
+//! Bounded outbound calls from `exchange` to another node's service.
 
 use serde_json::{Value, json};
 use syneroym_app_host::{
@@ -37,7 +37,7 @@ pub(in crate::app) async fn call_remote<H: AppHost>(
     .await
 }
 
-/// Maps a proxy error to the reason word a directory source already uses.
+/// Maps a proxy error to the reason word an exchange source already uses.
 pub(in crate::app) fn unreachable_reason(error: &ProxyError) -> String {
     let source = federated_query::map_proxy_error(error);
     serde_json::to_value(&source)

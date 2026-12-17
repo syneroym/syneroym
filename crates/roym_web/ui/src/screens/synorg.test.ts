@@ -58,10 +58,10 @@ describe("the SynOrg screen", () => {
     expect(setIndex).toBeGreaterThanOrEqual(0);
     expect(infoIndex).toBeGreaterThan(setIndex);
     expect(exchangeIndex).toBeGreaterThan(infoIndex);
-    const directorySettings = calls[exchangeIndex].params;
-    expect(directorySettings.name).toBe("Test Guild");
-    expect(directorySettings.rules).toBe("Be kind.");
-    expect(directorySettings.policy).toEqual({
+    const exchangeSettings = calls[exchangeIndex].params;
+    expect(exchangeSettings.name).toBe("Test Guild");
+    expect(exchangeSettings.rules).toBe("Be kind.");
+    expect(exchangeSettings.policy).toEqual({
       mode: "members",
       authorities: [
         { address: "did:key:zAuthority", issuer_did: "did:key:zIssuer", label: "Test Guild" },

@@ -16,7 +16,7 @@ export interface MembershipScope {
 }
 
 /// The verdict *this installation* reached from a group's signed evidence.
-/// Never a claim the directory made about itself.
+/// Never a claim the exchange made about itself.
 export type MembershipVerdict =
   | { state: "none" }
   | {

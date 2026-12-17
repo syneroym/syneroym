@@ -2,11 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import HINDI from "../i18n/hi.ftl?raw";
 import { activate, activateWith } from "../i18n/i18n";
 import { stubRpc } from "../testing/stub-rpc";
-import type { MergedHit } from "../directory/search";
+import type { MergedHit } from "../exchanges/search";
 import { setTabOpener } from "../navigation";
 import { bytesToBase64url } from "../images/codec";
 import { clearImageCache } from "../images/cache";
-import { membershipLine, renderDirectory } from "./directory";
+import { membershipLine, renderExchanges } from "./exchanges";
 
 const NOW = Math.floor(Date.now() / 1000);
 
@@ -49,7 +49,7 @@ function stubCheckStatus(reply: unknown) {
 
 function validCardLine(): HTMLElement {
   return membershipLine(
-    { source: "did:key:zDirectory", record_id: "rec_1", received_at_secs: NOW, membership: VALID },
+    { source: "did:key:zExchange", record_id: "rec_1", received_at_secs: NOW, membership: VALID },
     HIT,
   );
 }
@@ -88,7 +88,7 @@ describe("a search card's membership line", () => {
   it("reads an unknown authority label without a check button", () => {
     const line = membershipLine(
       {
-        source: "did:key:zDirectory",
+        source: "did:key:zExchange",
         record_id: "rec_1",
         received_at_secs: NOW,
         membership: { kind: "unknown-authority", issuer_did: "did:key:zIssuer" },
@@ -118,7 +118,7 @@ describe("a search card's membership line", () => {
       }),
     });
     const line = membershipLine(
-      { source: "did:key:zDirectory", record_id: "rec_1", received_at_secs: NOW, membership: suspended },
+      { source: "did:key:zExchange", record_id: "rec_1", received_at_secs: NOW, membership: suspended },
       HIT,
     );
     expect(line.querySelector(".evidence-membership")?.textContent).toContain("Membership suspended");
@@ -158,7 +158,7 @@ describe("the revocation line of a search hit", () => {
       }),
     });
     const host = document.createElement("div");
-    await renderDirectory(host);
+    await renderExchanges(host);
     host.querySelector<HTMLButtonElement>("button.run-search")!.click();
     await vi.waitFor(() => expect(host.querySelector(".evidence-revocation")).not.toBeNull());
     return host.querySelector(".evidence-revocation")!.textContent ?? "";
@@ -205,7 +205,7 @@ describe("category search and hit display", () => {
       },
     });
     const hostEn = document.createElement("div");
-    await renderDirectory(hostEn);
+    await renderExchanges(hostEn);
     const filterEn = hostEn.querySelector<HTMLInputElement>(".search-categories .picker-filter")!;
     filterEn.value = "Bicycle repair";
     filterEn.dispatchEvent(new Event("input"));
@@ -233,7 +233,7 @@ describe("category search and hit display", () => {
       },
     });
     const hostHi = document.createElement("div");
-    await renderDirectory(hostHi);
+    await renderExchanges(hostHi);
     const filterHi = hostHi.querySelector<HTMLInputElement>(".search-categories .picker-filter")!;
     filterHi.value = "साइकिल";
     filterHi.dispatchEvent(new Event("input"));
@@ -260,7 +260,7 @@ describe("category search and hit display", () => {
       }),
     });
     const host = document.createElement("div");
-    await renderDirectory(host);
+    await renderExchanges(host);
     host.querySelector<HTMLButtonElement>("button.run-search")!.click();
     await vi.waitFor(() => expect(host.querySelector(".hit-categories")).not.toBeNull());
     expect(host.querySelector(".hit-categories")!.textContent).toBe(
@@ -312,7 +312,7 @@ describe("category search and hit display", () => {
       }),
     });
     const host = document.createElement("div");
-    await renderDirectory(host);
+    await renderExchanges(host);
     host.querySelector<HTMLButtonElement>("button.run-search")!.click();
     await vi.waitFor(() => expect(host.querySelectorAll(".search-hit")).toHaveLength(3));
 
@@ -360,7 +360,7 @@ describe("category search and hit display", () => {
     });
 
     const host = document.createElement("div");
-    await renderDirectory(host);
+    await renderExchanges(host);
     host.querySelector<HTMLButtonElement>("button.run-search")!.click();
     await vi.waitFor(() => expect(host.querySelector(".search-hit")).not.toBeNull());
 
@@ -403,7 +403,7 @@ describe("category search and hit display", () => {
     });
 
     const host = document.createElement("div");
-    await renderDirectory(host);
+    await renderExchanges(host);
     host.querySelector<HTMLButtonElement>("button.run-search")!.click();
     await vi.waitFor(() => expect(host.querySelector(".search-hit")).not.toBeNull());
 
@@ -432,7 +432,7 @@ describe("category search and hit display", () => {
     });
 
     const host = document.createElement("div");
-    await renderDirectory(host);
+    await renderExchanges(host);
     host.querySelector<HTMLButtonElement>("button.run-search")!.click();
     await vi.waitFor(() => expect(host.querySelector(".search-hit")).not.toBeNull());
 
@@ -461,7 +461,7 @@ describe("category search and hit display", () => {
     });
 
     const host = document.createElement("div");
-    await renderDirectory(host);
+    await renderExchanges(host);
     host.querySelector<HTMLButtonElement>("button.run-search")!.click();
     await vi.waitFor(() => expect(host.querySelector(".search-hit")).not.toBeNull());
 
@@ -486,7 +486,7 @@ describe("category search and hit display", () => {
     });
 
     const host = document.createElement("div");
-    await renderDirectory(host);
+    await renderExchanges(host);
     host.querySelector<HTMLButtonElement>("button.run-search")!.click();
     await vi.waitFor(() => expect(host.querySelector(".search-hit")).not.toBeNull());
 
@@ -539,7 +539,7 @@ describe("a hit's photo", () => {
     const hit = await hitWithPhoto();
     const calls = stubRpc({ "exchange.find": () => findReply(hit), ...handlers });
     const host = document.createElement("div");
-    await renderDirectory(host);
+    await renderExchanges(host);
     host.querySelector<HTMLButtonElement>("button.run-search")!.click();
     await vi.waitFor(() => expect(host.querySelectorAll(".search-hit")).toHaveLength(1));
     return { host, calls, hit };
@@ -616,7 +616,7 @@ describe("the trust offer after adding an exchange", () => {
       }),
     });
     const host = document.createElement("div");
-    await renderDirectory(host);
+    await renderExchanges(host);
     host.querySelector<HTMLInputElement>(".add-source-did")!.value = "did:key:zExchange";
     host.querySelector<HTMLButtonElement>(".add-source-btn")!.click();
     await vi.waitFor(() => expect(host.querySelector(".trust-offer-line")).not.toBeNull());

@@ -3,7 +3,7 @@ import {
   membershipWords,
   type CheckStatusReply,
   type MembershipVerdict,
-} from "../directory/membership";
+} from "../exchanges/membership";
 import { errText, text } from "../dom";
 import { t } from "../i18n/i18n";
 import { call } from "../rpc";

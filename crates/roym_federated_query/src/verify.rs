@@ -280,7 +280,7 @@ fn check_claims(verdict: IntentVerdict, result: &BrowseResult) -> Result<IntentV
 
 fn verify_candidate(envelope: &str, now_secs: u64) -> IntentVerdict {
     let mut verdict = intent::verify_envelope(envelope, now_secs);
-    // A hit is an offering by contract. A hostile or broken directory can
+    // A hit is an offering by contract. A hostile or broken exchange can
     // still return a want, so refuse it here instead of drawing it as an
     // offering with no price.
     if verdict.verified && verdict.payload.as_ref().is_some_and(|p| p.kind == IntentKind::Want) {

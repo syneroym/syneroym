@@ -4,7 +4,7 @@ import {
   type MergedHit,
   type RefusedHit,
   type SourceOutcome,
-} from "../directory/search";
+} from "../exchanges/search";
 import { errText, field, refiller, select, text } from "../dom";
 import { codeWord, messageId, t } from "../i18n/i18n";
 import {
@@ -13,7 +13,7 @@ import {
   membershipWords,
   type CheckStatusReply,
   type MembershipLabel,
-} from "../directory/membership";
+} from "../exchanges/membership";
 import { formatAge } from "../i18n/format";
 import { langAttr, languageName } from "../i18n/text_lang";
 import { recordText, textFields, type TextVersion } from "../records/record_text";
@@ -54,8 +54,8 @@ interface SourceRow {
   last_error?: { kind: string; message?: string } | null;
 }
 
-/// Each directory's label as the person chose it, so a membership line
-/// names the directory the way the person knows it.
+/// Each exchange's label as the person chose it, so a membership line
+/// names the exchange the way the person knows it.
 const sourceLabels = new Map<string, string>();
 
 function issuerDidOf(label: MembershipLabel | null | undefined): string | undefined {
@@ -121,7 +121,7 @@ function sourceErrorWords(kind: string): string {
   }
 }
 
-export async function renderDirectory(container: HTMLElement) {
+export async function renderExchanges(container: HTMLElement) {
   container.replaceChildren();
   const box = document.createElement("div");
   box.className = "exchanges-screen";
@@ -349,9 +349,9 @@ function buildSearch(
   let browseSource = "";
 
   const startBrowse = async (source: string, text: string | undefined) => {
-    const { createDirectoryBrowse } = await import("../shop/directory_browse");
+    const { createExchangeBrowse } = await import("../shop/exchange_browse");
     browseSource = source;
-    browseView = createDirectoryBrowse({
+    browseView = createExchangeBrowse({
       source,
       panel: browsePanel,
       results: browseResults,

@@ -18,7 +18,7 @@ export interface ResultActions {
   onOpen: (shown: ShownResult, payload: Payload) => void;
   onOpenShop?: (shown: ShownResult, payload: Payload) => void;
   onMore?: () => void;
-  /// Extra lines a caller needs under one card (the directory's membership
+  /// Extra lines a caller needs under one card (the exchange's membership
   /// verdict, for example).
   extra?: (shown: ShownResult, card: HTMLElement) => void;
 }

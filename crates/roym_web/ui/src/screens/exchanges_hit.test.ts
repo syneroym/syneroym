@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { MergedHit } from "../directory/search";
+import type { MergedHit } from "../exchanges/search";
 import { activate } from "../i18n/i18n";
 import { setTabOpener } from "../navigation";
 import { stubRpc } from "../testing/stub-rpc";
-import { renderDirectory } from "./directory";
+import { renderExchanges } from "./exchanges";
 
 const HIT: MergedHit = {
   intent_id: "int_1",
@@ -50,7 +50,7 @@ describe("a search hit's actions", () => {
       }),
     });
     const host = document.createElement("div");
-    await renderDirectory(host);
+    await renderExchanges(host);
     host.querySelector<HTMLButtonElement>("button.run-search")!.click();
     await vi.waitFor(() => expect(host.querySelector(".hit-price")).not.toBeNull());
     const price = host.querySelector(".hit-price")?.textContent ?? "";
@@ -73,7 +73,7 @@ describe("a search hit's actions", () => {
       }),
     });
     const host = document.createElement("div");
-    await renderDirectory(host);
+    await renderExchanges(host);
     host.querySelector<HTMLButtonElement>("button.run-search")!.click();
     await vi.waitFor(() => expect(host.querySelector(".hit-open-shop")).not.toBeNull());
 

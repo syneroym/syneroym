@@ -66,11 +66,11 @@ fn facets_count_only_the_listed_ids() {
     assert_eq!(count("silk"), 0);
 }
 
-/// A directory browse uses the same read builder as a shop browse, so the id
-/// clause must reach every read the directory makes: the results, the facets
+/// An exchange browse uses the same read builder as a shop browse, so the id
+/// clause must reach every read the exchange makes: the results, the facets
 /// and the other-currency count.
 #[test]
-fn a_directory_browse_reads_only_the_listed_ids() {
+fn an_exchange_browse_reads_only_the_listed_ids() {
     let query = BrowseQuery {
         category: Some("clothing".to_string()),
         price: Some(PriceFilter { currency: "INR".to_string(), min_minor: None, max_minor: None }),

@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activate } from "../i18n/i18n";
 import { stubRpc } from "../testing/stub-rpc";
-import { renderDirectory } from "./directory";
+import { renderExchanges } from "./exchanges";
 import { answerFor, checkFor, resultFor } from "../testing/shop";
 
-const SOURCE = "did:key:zDirectory";
+const SOURCE = "did:key:zExchange";
 const NOW = Math.floor(Date.now() / 1000);
 
 const VERDICT = {
@@ -28,7 +28,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function stubDirectory() {
+function stubExchange() {
   let browses = 0;
   stubRpc({
     "exchange.sources": () => ({
@@ -47,25 +47,25 @@ function stubDirectory() {
 }
 
 async function openBrowse(host: HTMLElement): Promise<void> {
-  await renderDirectory(host);
+  await renderExchanges(host);
   const select = host.querySelector<HTMLSelectElement>(".exchanges-search-in")!;
   select.value = SOURCE;
   select.dispatchEvent(new Event("change"));
   await vi.waitFor(() => expect(host.querySelector(".shop-result")).not.toBeNull());
 }
 
-describe("directory browse", () => {
+describe("exchange browse", () => {
   it("offers each source in a Search in choice", async () => {
-    stubDirectory();
+    stubExchange();
     const host = document.createElement("div");
-    await renderDirectory(host);
+    await renderExchanges(host);
     const select = host.querySelector<HTMLSelectElement>(".exchanges-search-in")!;
     expect(select.textContent).toContain("All my exchanges");
     expect(select.textContent).toContain("Canned Guild");
   });
 
   it("draws a source's results with their membership lines", async () => {
-    stubDirectory();
+    stubExchange();
     const host = document.createElement("div");
     await openBrowse(host);
     expect(host.querySelector(".shop-result")).not.toBeNull();
@@ -83,7 +83,7 @@ describe("directory browse", () => {
       },
     });
     const host = document.createElement("div");
-    await renderDirectory(host);
+    await renderExchanges(host);
     expect(host.querySelector(".exchanges-search-in")?.textContent).not.toContain("Canned Guild");
     host.querySelector<HTMLInputElement>(".add-source-did")!.value = SOURCE;
     host.querySelector<HTMLButtonElement>(".add-source-btn")!.click();
@@ -133,7 +133,7 @@ describe("directory browse", () => {
   });
 
   it("makes no call while typing until Search is pressed", async () => {
-    const calls = stubDirectory();
+    const calls = stubExchange();
     const host = document.createElement("div");
     await openBrowse(host);
     expect(calls()).toBe(1);

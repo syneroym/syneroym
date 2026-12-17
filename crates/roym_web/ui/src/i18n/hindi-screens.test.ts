@@ -10,7 +10,7 @@ import { renderRequest } from "../cards/templates/enquiry";
 import { RpcError } from "../rpc";
 import { renderBackup } from "../screens/backup";
 import { renderContacts } from "../screens/contacts";
-import { renderDirectory } from "../screens/directory";
+import { renderExchanges } from "../screens/exchanges";
 import { renderGroups } from "../screens/groups";
 import { renderListings } from "../screens/listings";
 import { renderMemberships } from "../screens/memberships";
@@ -547,7 +547,7 @@ describe("the listing screen, in Hindi", () => {
   });
 });
 
-describe("the directory screens, in Hindi", () => {
+describe("the exchange screens, in Hindi", () => {
   const SOURCES = [
     { did: "did:key:zZqDirA", label: "Zq-A", last_error: { kind: "timed-out" } },
     { did: "did:key:zZqDirB", label: "Zq-B", last_ok_secs: NOW },
@@ -591,7 +591,7 @@ describe("the directory screens, in Hindi", () => {
       }),
     });
     const host = document.createElement("div");
-    await renderDirectory(host);
+    await renderExchanges(host);
     host.querySelector<HTMLButtonElement>("button.run-search")!.click();
     await vi.waitFor(() => expect(host.querySelector(".search-hit")).not.toBeNull());
     host.querySelector<HTMLButtonElement>("button.hit-engage")!.click();
@@ -1078,7 +1078,7 @@ describe("translation, in Hindi", () => {
       "translation.translate": fakeEngine([]),
     });
     const host = document.createElement("div");
-    await renderDirectory(host);
+    await renderExchanges(host);
     expect(host.querySelector(".search-translate")).not.toBeNull();
     host.querySelector<HTMLInputElement>(".search-text-input")!.value = "Zq-words";
     host.querySelector<HTMLButtonElement>(".search-translate")!.click();

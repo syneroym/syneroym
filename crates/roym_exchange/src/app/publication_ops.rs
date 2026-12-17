@@ -31,12 +31,12 @@ pub(crate) struct PublicationRow {
     pub(crate) intent_id: String,
     pub(crate) issuer: String,
     pub(crate) published_by: String,
-    /// The envelope's own signed clock -- never the directory's
+    /// The envelope's own signed clock -- never the exchange's
     /// `received_at_secs` -- so a later publish can tell whether an
     /// incoming envelope is actually newer.
     pub(crate) issued_at_secs: u64,
     pub(crate) received_at_secs: u64,
-    /// The verified shop name the offering's owner last sent. The directory
+    /// The verified shop name the offering's owner last sent. The exchange
     /// stores only the name, never the storefront.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) shop_name: Option<String>,
@@ -139,7 +139,7 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
 
     validate_publishable(&payload)?;
 
-    // A directory that has never declared itself (no `settings` row) is
+    // An exchange that has never declared itself (no `settings` row) is
     // not a SynOrg -- `exchange.info` already answers `null` for it, and
     // `exchange.publish` must refuse rather than silently accept a
     // stranger's bytes onto a disk with no stated retention policy to
@@ -225,7 +225,7 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
     Ok(PublishOutput { intent_id: payload.intent_id, record_id: Some(record_id), withdrawn: None })
 }
 
-/// The name a directory indexes next to an offering. A publish with no
+/// The name an exchange indexes next to an offering. A publish with no
 /// storefront keeps the stored name: a storefront cannot be removed, so "no
 /// storefront" only means this publisher did not send one. A storefront older
 /// than the stored one is ignored, so a replay cannot bring an old name back.
@@ -330,7 +330,7 @@ fn validate_publishable(payload: &intent::IntentPayload) -> Result<(), Response>
 }
 
 /// Refuses an envelope that is neither strictly newer than, nor a
-/// declared edit of, whatever this directory already holds for the
+/// declared edit of, whatever this exchange already holds for the
 /// offering. Without this, replaying an old signed envelope -- of any
 /// status, withdrawal included -- silently rewrites or deletes a
 /// offering owner's current, live offering. Strict `issued_at_secs` alone is
@@ -526,7 +526,7 @@ async fn store_publication_and_index<H: AppHost>(
 /// retention window -- but at most once per `PRUNE_MIN_INTERVAL_SECS`,
 /// gated by a `node_state` marker, so it is cheap to call on every read
 /// path (`info`, `publications`, `search`) including the
-/// anonymous-reachable ones and a quiet directory still ages its rows
+/// anonymous-reachable ones and a quiet exchange still ages its rows
 /// out. `publish` prunes unconditionally instead: that path is
 /// owner-gated and already writing.
 pub(in crate::app) async fn prune_expired_publications<H: AppHost>(

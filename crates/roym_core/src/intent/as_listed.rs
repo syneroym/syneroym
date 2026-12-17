@@ -130,7 +130,7 @@ impl NotComplete {
     }
 }
 
-/// The offering-only part: what a directory can decide without a slot or a
+/// The offering-only part: what an exchange can decide without a slot or a
 /// clock. It runs the same first refusals as [`terms_from_offering`].
 pub fn as_listed_ready(offering: &IntentPayload) -> Result<(), NotComplete> {
     ready(offering).map(|_| ())

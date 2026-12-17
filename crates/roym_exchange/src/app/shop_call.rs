@@ -1,7 +1,7 @@
 //! `exchange.shop-call`: the one local method that calls another person's
 //! shop.
 //!
-//! `directory` is already the only Roym service that talks to a stranger's
+//! `exchange` is already the only Roym service that talks to a stranger's
 //! node, so the outbound call lives here. The method is owner-only: it is not
 //! in the service's admit table, so another node cannot use this one to make
 //! this node call out.
@@ -50,7 +50,7 @@ pub(crate) async fn shop_call<H: AppHost>(host: &H, input: ShopCallInput) -> Rep
     remote_reply::<ShopAnswer>(&raw)
 }
 
-/// The call did not reach a shop. `reason` is the word a directory source
+/// The call did not reach a shop. `reason` is the word an exchange source
 /// already uses for the same failure.
 pub(crate) fn unreachable(error: &ProxyError) -> Response {
     let reason = remote_call::unreachable_reason(error);

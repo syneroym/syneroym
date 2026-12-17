@@ -1,4 +1,4 @@
-//! Contract rows for directory thumbnails and `exchange.search`.
+//! Contract rows for exchange thumbnails and `exchange.search`.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

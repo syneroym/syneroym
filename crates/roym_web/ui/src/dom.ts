@@ -2,7 +2,7 @@ import { HubError } from "./hub-error";
 import { codeWord, lookupText, messageId, t } from "./i18n/i18n";
 import { RpcError } from "./rpc";
 
-/// A stranger's directory label, listing text or error string is only ever
+/// A stranger's exchange label, listing text or error string is only ever
 /// a text node -- never markup, never a URL turned into a link.
 export function text(tag: string, value: string, className?: string): HTMLElement {
   const el = document.createElement(tag);

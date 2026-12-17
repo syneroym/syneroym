@@ -1,4 +1,4 @@
-// The browse view of the Directory tab: one source's results, its filter
+// The browse view of the Exchanges tab: one source's results, its filter
 // panel and the two actions on a result. The main script loads this chunk the
 // first time the person picks a source.
 
@@ -19,7 +19,7 @@ import { renderResults } from "./results_list";
 
 const PAGE_SIZE = 20;
 
-export interface DirectoryBrowseOptions {
+export interface ExchangeBrowseOptions {
   source: string;
   panel: HTMLElement;
   results: HTMLElement;
@@ -28,7 +28,7 @@ export interface DirectoryBrowseOptions {
   extra?: (shown: ShownResult, card: HTMLElement, answer: BrowseAnswer) => void;
 }
 
-export interface DirectoryBrowseView {
+export interface ExchangeBrowseView {
   /// Runs a first page with the filters already chosen and `text`.
   setText(text: string | undefined): Promise<void>;
 }
@@ -50,7 +50,7 @@ function openResult(shown: ShownResult, shopOnly: boolean): void {
   void openTab("shop", state);
 }
 
-export function createDirectoryBrowse(options: DirectoryBrowseOptions): DirectoryBrowseView {
+export function createExchangeBrowse(options: ExchangeBrowseOptions): ExchangeBrowseView {
   const { source, panel, results, onBusy, extra } = options;
   let query: BrowseQuery = { thumbnails: true, page: { size: PAGE_SIZE } };
   let page: ShownPage = emptyPage();

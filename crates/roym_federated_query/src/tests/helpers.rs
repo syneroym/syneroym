@@ -216,7 +216,7 @@ pub fn sign_offering_without_money(slug: &str, title: &str, now: u64) -> (String
     sign_payload(&key, &issuer, intent_id, payload, now)
 }
 
-/// A signed want, for the tests that need a record a directory must refuse.
+/// A signed want, for the tests that need a record an exchange must refuse.
 pub fn sign_test_want(slug: &str, title: &str, now: u64) -> (String, String, String) {
     let key = Identity::generate().unwrap();
     let issuer = substrate::derive_did_key(&key.public_key());

@@ -1,6 +1,6 @@
 //! A SynOrg's signed statements about one member -- credential,
 //! revocation, moderation decision -- and the one function that turns a
-//! bundle of them into a verdict. The directory uses it on its own
+//! bundle of them into a verdict. The exchange uses it on its own
 //! records; a searcher uses it on records it received. Neither ever takes
 //! the other's verdict.
 
@@ -106,7 +106,7 @@ pub struct MembershipEvidence {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "kebab-case")]
 pub enum MembershipVerdict {
-    /// The directory presented no credential for this member.
+    /// The exchange presented no credential for this member.
     None,
     Valid {
         credential_record_id: String,
@@ -152,7 +152,7 @@ pub enum MembershipVerdict {
 }
 
 /// What is being judged. `categories`/`areas` are `None` when the caller
-/// does not judge scope (the directory's search filter, and a
+/// does not judge scope (the exchange's search filter, and a
 /// offering-free membership check).
 #[derive(Debug, Clone, Copy)]
 pub struct IntentRef<'a> {
@@ -598,8 +598,8 @@ pub fn evaluate(evidence: &MembershipEvidence, input: &CheckInput<'_>) -> Member
 }
 
 /// The time window in which one offering of this member may appear in
-/// this directory's search, as `(listed_from_secs, listed_until_secs)`.
-/// `(0, 0)` means "not listed". Used only by the directory on its own
+/// this exchange's search, as `(listed_from_secs, listed_until_secs)`.
+/// `(0, 0)` means "not listed". Used only by the exchange on its own
 /// evidence, so the search filter can run at the host.
 pub fn listed_window(
     evidence: &MembershipEvidence,
@@ -641,7 +641,7 @@ pub fn listed_window(
 }
 
 /// Words for `roymctl` and a Rust-side assertion; the Hub has its own
-/// copy (`crates/roym_web/ui/src/directory/membership.ts`, with the
+/// copy (`crates/roym_web/ui/src/exchanges/membership.ts`, with the
 /// sentences in the string catalog).
 pub fn verdict_word(v: &MembershipVerdict) -> &'static str {
     match v {

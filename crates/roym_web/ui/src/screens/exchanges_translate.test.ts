@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { stubRpc } from "../testing/stub-rpc";
 import { ENGINE, fakeEngine, readerReads, unavailableEngine } from "../testing/translation";
 import { setTargetsForTest } from "../translation/translation";
-import { renderDirectory } from "./directory";
+import { renderExchanges } from "./exchanges";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -48,7 +48,7 @@ async function drawn(extra: Record<string, (p: Record<string, unknown>) => unkno
     ...extra,
   });
   const host = document.createElement("div");
-  await renderDirectory(host);
+  await renderExchanges(host);
   return { host, queries, calls };
 }
 

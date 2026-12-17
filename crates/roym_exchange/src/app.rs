@@ -1,4 +1,4 @@
-//! Directory/exchange service application logic, target-independent.
+//! Exchange service application logic, target-independent.
 //!
 //! One service, two halves, never sharing a collection: the **server**
 //! half (an exchange's own settings, publications and browse index) and the
@@ -175,7 +175,7 @@ pub(in crate::app) async fn owner_did_or_node<H: AppHost>(host: &H) -> String {
 
 /// The DID this SynOrg's signed statements are issued under: the
 /// installation's recorded owner. `None` when there is no owner -- such a
-/// node can run a directory but can issue nothing.
+/// node can run an exchange but can issue nothing.
 pub(in crate::app) async fn issuer_did<H: AppHost>(host: &H) -> Option<String> {
     signing::owner_did(host).await.ok()
 }

@@ -11,7 +11,7 @@ export interface ListingTranslation {
 }
 
 /// One merged search hit, as `exchange.find` returns it. Every field the
-/// directory could not vouch for is still present -- an absent field is
+/// exchange could not vouch for is still present -- an absent field is
 /// what a UI turns into a positive default, so the node fills all of them.
 export interface MergedHit {
   intent_id: string;
@@ -64,7 +64,7 @@ export interface RefusedHit {
 /// Why one source contributed nothing, as the client saw it. `not-started`
 /// means this node refused to start the batch (e.g. proxy call-all busy)
 /// -- deliberately not folded into `timed-out`, because this node being
-/// busy is not that directory's fault.
+/// busy is not that exchange's fault.
 export type SourceOutcomeKind =
   | "ok"
   | "not-started"
@@ -78,7 +78,7 @@ export interface SourceOutcome {
   kind: SourceOutcomeKind;
   verified: number;
   refused: number;
-  /// The directory said it had more matches for this query than it would
+  /// The exchange said it had more matches for this query than it would
   /// return -- its own statement, distinct from the merged page cap.
   truncated: boolean;
   message?: string;

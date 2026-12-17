@@ -1,4 +1,4 @@
-//! Server half: search index and directory browse reads.
+//! Server half: search index and exchange browse reads.
 
 use std::{
     collections::{BTreeMap, BTreeSet, btree_map::Entry},
@@ -229,7 +229,7 @@ pub(in crate::app) fn area_and_text_clauses(area: Option<&Area>, text: Option<&s
         clauses.push(json!({ "max_lon_e6": { "$gte": bbox.min_lon_e6 } }));
     }
     // A named-area query narrows the sieve by label, the way a geometric
-    // one narrows it by bounding box -- so a directory with more matching
+    // one narrows it by bounding box -- so an exchange with more matching
     // offerings than the candidate ceiling cannot truncate the wanted
     // label away in hash order.
     if let Some(Area::Named { label, .. }) = area {

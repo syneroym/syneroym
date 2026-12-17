@@ -16,7 +16,7 @@ const VALID = {
 };
 
 const HELD = {
-  source: "did:key:zDirectory",
+  source: "did:key:zExchange",
   member_did: "did:key:zListingOwner",
   issuer_did: "did:key:zIssuer",
   as_of_secs: NOW - 7200,

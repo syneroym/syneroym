@@ -2,7 +2,7 @@
 //! result on this node.
 //!
 //! The Hub has no copy of the browse evaluator. It asks its own node, which
-//! makes the outbound call through `directory`, then verifies each signed
+//! makes the outbound call through `exchange`, then verifies each signed
 //! offering and runs the shared check. The method is owner-only: it is not
 //! in the service's admit table.
 

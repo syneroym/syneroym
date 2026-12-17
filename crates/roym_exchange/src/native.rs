@@ -1,5 +1,5 @@
 #![cfg(not(target_arch = "wasm32"))]
-//! Native service wiring for directory service.
+//! Native service wiring for exchange service.
 
 use std::fmt;
 

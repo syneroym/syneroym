@@ -13,7 +13,7 @@ pub const LON_E6_MAX: i64 = 180_000_000;
 /// Half the earth's circumference: a larger radius covers the whole globe,
 /// so anything beyond this is a mistake, not a wider area.
 pub const MAX_RADIUS_M: u64 = 40_075_000;
-/// N-2: a stranger's bytes sit on a SynOrg owner's disk once a directory
+/// N-2: a stranger's bytes sit on a SynOrg owner's disk once an exchange
 /// replicates an offering, and an unbounded label is an unbounded field like
 /// any other.
 pub const MAX_NAMED_LABEL_LEN: usize = 128;

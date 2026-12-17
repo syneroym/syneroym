@@ -43,7 +43,7 @@ pub const MANIFESTS: &[&str] = &[
     include_str!("../extensions/poll.json"),
 ];
 
-/// Whether `id` has the shape of an extension id. A directory uses this to
+/// Whether `id` has the shape of an extension id. An exchange uses this to
 /// check a search filter without loading the registry.
 pub fn is_extension_id(id: &str) -> bool {
     intent::valid_token(id, MAX_EXTENSION_ID_LEN)

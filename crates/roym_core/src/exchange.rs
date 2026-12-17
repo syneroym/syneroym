@@ -1,6 +1,6 @@
-//! Shared vocabulary for the SynOrg / Directory service's two halves: the
+//! Shared vocabulary for the SynOrg exchange service's two halves: the
 //! server half (a SynOrg's own settings, roster, publications and search)
-//! and the client half (this person's list of directories, the fan-out,
+//! and the client half (this person's list of exchanges, the fan-out,
 //! and the merge). Every number here is an integer, because `settings` is
 //! unsigned today and might not stay that way.
 
@@ -25,12 +25,12 @@ pub const MAX_SEARCH_RESULTS: u32 = 50;
 /// envelope budget of 70 checks, so a source with many forgeries can still
 /// spend the refused slots.
 pub const MAX_REFUSED_RESULTS: u32 = 20;
-/// Directories one person may add, and therefore the maximum number of
+/// Exchanges one person may add, and therefore the maximum number of
 /// calls one `exchange.find` fan-out makes.
 pub const MAX_SOURCES: usize = 8;
 /// Authorities one person may trust.
 pub const MAX_TRUSTED_AUTHORITIES: usize = 16;
-/// Per-source deadline for single directory operations (probe, publish,
+/// Per-source deadline for single exchange operations (probe, publish,
 /// and check-status).
 pub const DEFAULT_SOURCE_TIMEOUT_MS: u32 = 2_000;
 /// Per-source deadline for each parallel source call `exchange.find`
@@ -132,7 +132,7 @@ pub enum AreaMatch {
 /// refusal to begin the call -- e.g. a refusal from `call-all` batch
 /// admission or node concurrency limits -- and is deliberately not folded
 /// into `TimedOut`: one says this installation was busy, the other says that
-/// directory did not answer, and only the second is the directory's fault.
+/// exchange did not answer, and only the second is the exchange's fault.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum SourceError {
@@ -184,7 +184,7 @@ mod tests {
 
     // `waves * (FIND_SOURCE_TIMEOUT_MS + 250) + DISPATCH_HEADROOM_MS < dispatch
     // epoch` is asserted in
-    // `roym_web/tests/dual_build_parity/directory.rs`, which links the real
+    // `roym_web/tests/dual_build_parity/exchange.rs`, which links the real
     // `AppSandboxRole` defaults. A copy of those literals here would pass
     // even after the node default moved.
 }
