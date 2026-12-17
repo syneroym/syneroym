@@ -205,15 +205,35 @@ async fn read_one_change_page<H: AppHost>(
             state.full_read_started_secs = Some(clock::now_secs());
             state.full_after_member = None;
         }
-        store_members(host, settings, &authority.issuer_did, &resp.members, deadline_ms).await?;
+        if let Err(e) =
+            store_members(host, settings, &authority.issuer_did, &resp.members, deadline_ms).await
+        {
+            state.last_error = Some(e.clone());
+            save_state(host, &authority.issuer_did, state).await?;
+            return Err(e);
+        }
         save_state(host, &authority.issuer_did, state).await?;
         return Ok(true);
     }
     if state.pass_started_at.is_none() {
         state.pass_started_at = Some(resp.answered_at_secs);
     }
-    let done =
-        store_members(host, settings, &authority.issuer_did, &resp.members, deadline_ms).await?;
+    let done = match store_members(
+        host,
+        settings,
+        &authority.issuer_did,
+        &resp.members,
+        deadline_ms,
+    )
+    .await
+    {
+        Ok(done) => done,
+        Err(e) => {
+            state.last_error = Some(e.clone());
+            save_state(host, &authority.issuer_did, state).await?;
+            return Err(e);
+        }
+    };
     let more = update_pass_after_page(state, &resp, done);
     save_state(host, &authority.issuer_did, state).await?;
     Ok(more)

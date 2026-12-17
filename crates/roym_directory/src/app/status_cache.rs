@@ -327,7 +327,7 @@ pub(in crate::app) async fn read_member_status<H: AppHost>(
             evidence: out.evidence.clone(),
             authority_updated_at_secs: out.answered_at_secs,
             read_at_secs: now,
-            listed_windows_synced: true,
+            listed_windows_synced: false,
         },
     )
     .await?;

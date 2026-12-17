@@ -483,3 +483,126 @@ async fn a_failed_full_page_keeps_the_change_page_cursor_and_error() {
     assert!(saved.last_error.as_deref().is_some_and(|e| e.contains("full page failed")));
     assert!(saved.last_full_secs.is_some());
 }
+
+#[tokio::test]
+async fn publish_time_read_leaves_windows_unsynced_until_the_feed_rewrites_them() {
+    let host = TestHost::default();
+    host.set_caller_origin(CallerOrigin::Internal);
+    let key = Identity::generate().unwrap();
+    let issuer = member_did(&key);
+    let member = "did:key:zMember".to_string();
+    let old_evidence = MembershipEvidence {
+        credentials: vec![signed_credential(&key, &issuer, &member, 2_000, 1_000)],
+        ..Default::default()
+    };
+    let new_evidence = MembershipEvidence {
+        credentials: vec![signed_credential(&key, &issuer, &member, 9_000, 1_000)],
+        ..Default::default()
+    };
+    let settings: ExchangeSettings = serde_json::from_value(json!({
+        "name": "Guild", "rules": "r", "area": [], "categories": ["gardening"],
+        "support_contact": "s@example.org", "dispute_path": "d",
+        "retention_secs": 2_592_000,
+        "publication_limits": { "window_secs": 86400, "max_per_window": 20 },
+        "policy": { "mode": "members", "authorities": [
+            { "address": issuer, "issuer_did": issuer, "label": "Guild" }
+        ]},
+        "status_cache_secs": 900
+    }))
+    .unwrap();
+    let authority = settings.policy.authorities[0].clone();
+    ensure_status_cache(&host).await.unwrap();
+    put_json(
+        &host,
+        STATUS_CACHE,
+        &cache_key(&issuer, &member),
+        &cache_row(&issuer, &member, old_evidence, 1_000),
+    )
+    .await
+    .unwrap();
+    ensure_coll(&host, SEARCH_INDEX, &[]).await.unwrap();
+    let mut index = index_row_json(&member);
+    index["listed_from_secs"] = json!(0);
+    index["listed_until_secs"] = json!(2_000);
+    put_json(&host, SEARCH_INDEX, "row-id", &index).await.unwrap();
+
+    let issuer_for_call = issuer.clone();
+    let member_for_call = member.clone();
+    let answer = new_evidence.clone();
+    let host_for_call = host.clone();
+    host_for_call.on_call("membership", "membership.status", move |_params: String| {
+        let out = StandingOutput {
+            issuer_did: Some(issuer_for_call.clone()),
+            member_did: member_for_call.clone(),
+            evidence: answer.clone(),
+            answered_at_secs: 5_000,
+        };
+        Ok(serde_json::to_string(&out).unwrap())
+    });
+    let read = read_member_status(&host, &authority, &member, 6_000).await.unwrap();
+    assert_eq!(read, Some(new_evidence.clone()));
+    let stored: CacheRow = serde_json::from_slice(&host.stored_rows(STATUS_CACHE)[0].1).unwrap();
+    assert!(!stored.listed_windows_synced, "publish-time read must leave windows unsynced");
+
+    let member_row = MemberStatusRow {
+        member_did: member.clone(),
+        evidence: new_evidence,
+        updated_at_secs: 5_000,
+    };
+    store_member_row(&host, &settings, &issuer, &member_row, 6_000).await.unwrap();
+    let stored: CacheRow = serde_json::from_slice(&host.stored_rows(STATUS_CACHE)[0].1).unwrap();
+    assert!(stored.listed_windows_synced);
+    let index: Value = serde_json::from_slice(&host.stored_rows(SEARCH_INDEX)[0].1).unwrap();
+    assert_eq!(index["listed_until_secs"], 9_000);
+}
+
+#[tokio::test]
+async fn a_failed_change_page_store_keeps_state_and_error() {
+    let host = TestHost::default();
+    host.set_caller_origin(CallerOrigin::Internal);
+    host.set_service_id("did:key:zExchange");
+    let now = clock::now_secs();
+    host.set_now(now);
+    let issuer = "did:key:zAuthority".to_string();
+    let settings: ExchangeSettings = serde_json::from_value(json!({
+        "name": "Guild", "rules": "r", "area": [], "categories": ["gardening"],
+        "support_contact": "s@example.org", "dispute_path": "d",
+        "retention_secs": 2_592_000,
+        "publication_limits": { "window_secs": 86400, "max_per_window": 20 },
+        "policy": { "mode": "members", "authorities": [
+            { "address": issuer, "issuer_did": issuer, "label": "Guild" }
+        ]},
+        "status_cache_secs": 900
+    }))
+    .unwrap();
+    let authority = settings.policy.authorities[0].clone();
+    ensure_status_cache(&host).await.unwrap();
+    let mut state = AuthorityState::new(&issuer);
+    state.since_secs = 100;
+    state.last_full_secs = Some(now);
+    put_json(&host, AUTHORITY_STATE, &issuer, &state).await.unwrap();
+    assert!(load_state(&host, &issuer).await.unwrap().is_some());
+    host.on_call("membership", "membership.changes", move |_params: String| {
+        let out = MembershipChangesOutput {
+            issuer_did: "did:key:zAuthority".to_string(),
+            members: vec![MemberStatusRow {
+                member_did: "did:key:zB".to_string(),
+                evidence: MembershipEvidence::default(),
+                updated_at_secs: 1_000,
+            }],
+            next: Some(MembershipChangesNext {
+                since_secs: 1_000,
+                after_member: Some("did:key:zB".to_string()),
+            }),
+            reload: false,
+            answered_at_secs: 1_000,
+        };
+        Ok(serde_json::to_string(&out).unwrap())
+    });
+    host.fail_write(STATUS_CACHE, "*");
+    let deadline = clock::now_ms() as u64 + 60_000;
+    assert!(read_feed_round(&host, &settings, &authority, deadline).await.is_err());
+    let saved = load_state(&host, &issuer).await.unwrap().unwrap();
+    assert!(saved.last_ok_secs.is_some());
+    assert!(saved.last_error.as_deref().is_some_and(|e| e.contains("injected write failure")));
+}

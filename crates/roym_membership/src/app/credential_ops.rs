@@ -205,8 +205,8 @@ pub(crate) async fn revoke<H: AppHost>(
         // Idempotent retry after a partial failure: the record already
         // exists, but the status rebuild that should have followed it may
         // not have run. Always re-run it before returning early, or a retry
-        // after `rewrite_listed_windows` failed leaves the member looking
-        // unrevoked until someone runs `directory.reindex` by hand.
+        // after the rebuild failed leaves the member's status row without
+        // the revocation, and the exchange's feed never sees it.
         if let Err(e) = status::rebuild_for(host, &row.member_did).await {
             return Err(Response::internal_error(e));
         }
