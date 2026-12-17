@@ -60,6 +60,17 @@ fn has_time_for_call(deadline_ms: u64) -> bool {
     clock::now_ms() as u64 + u64::from(DEFAULT_SOURCE_TIMEOUT_MS) <= deadline_ms
 }
 
+async fn record_error<H: AppHost>(
+    host: &H,
+    issuer_did: &str,
+    state: &mut AuthorityState,
+    error: String,
+) -> Result<String, String> {
+    state.last_error = Some(error.clone());
+    save_state(host, issuer_did, state).await?;
+    Ok(error)
+}
+
 fn page_position(members: &[MemberStatusRow], done: usize) -> Option<(u64, String)> {
     if done == 0 {
         return None;
@@ -90,9 +101,7 @@ pub(in crate::app) async fn read_one_full_page<H: AppHost>(
         {
             Ok(resp) => resp,
             Err(e) => {
-                state.last_error = Some(e.clone());
-                save_state(host, &authority.issuer_did, state).await?;
-                return Err(e);
+                return Err(record_error(host, &authority.issuer_did, state, e).await?);
             }
         };
     let done = match store_members(
@@ -106,9 +115,7 @@ pub(in crate::app) async fn read_one_full_page<H: AppHost>(
     {
         Ok(done) => done,
         Err(e) => {
-            state.last_error = Some(e.clone());
-            save_state(host, &authority.issuer_did, state).await?;
-            return Err(e);
+            return Err(record_error(host, &authority.issuer_did, state, e).await?);
         }
     };
     let finished = done == resp.members.len();
@@ -183,17 +190,20 @@ async fn read_one_change_page<H: AppHost>(
         return Ok(true);
     }
     let target = own_membership_target();
-    let resp =
-        match call_changes(host, &target, state.since_secs, state.after_member.as_deref(), 100)
-            .await
-        {
-            Ok(resp) => resp,
-            Err(e) => {
-                state.last_error = Some(e.clone());
-                save_state(host, &authority.issuer_did, state).await?;
-                return Err(e);
-            }
-        };
+    let resp = match call_changes(
+        host,
+        &target,
+        state.since_secs,
+        state.after_member.as_deref(),
+        FEED_PAGE_LIMIT,
+    )
+    .await
+    {
+        Ok(resp) => resp,
+        Err(e) => {
+            return Err(record_error(host, &authority.issuer_did, state, e).await?);
+        }
+    };
     state.last_ok_secs = Some(clock::now_secs());
     state.last_error = None;
     if resp.reload {
@@ -208,9 +218,7 @@ async fn read_one_change_page<H: AppHost>(
         if let Err(e) =
             store_members(host, settings, &authority.issuer_did, &resp.members, deadline_ms).await
         {
-            state.last_error = Some(e.clone());
-            save_state(host, &authority.issuer_did, state).await?;
-            return Err(e);
+            return Err(record_error(host, &authority.issuer_did, state, e).await?);
         }
         save_state(host, &authority.issuer_did, state).await?;
         return Ok(true);
@@ -229,9 +237,7 @@ async fn read_one_change_page<H: AppHost>(
     {
         Ok(done) => done,
         Err(e) => {
-            state.last_error = Some(e.clone());
-            save_state(host, &authority.issuer_did, state).await?;
-            return Err(e);
+            return Err(record_error(host, &authority.issuer_did, state, e).await?);
         }
     };
     let more = update_pass_after_page(state, &resp, done);
@@ -257,12 +263,10 @@ pub(in crate::app) async fn read_feed_round<H: AppHost>(
         None => {
             let mut fresh = AuthorityState::new(&authority.address);
             let target = own_membership_target();
-            let resp = match call_changes(host, &target, 0, None, 100).await {
+            let resp = match call_changes(host, &target, 0, None, FEED_PAGE_LIMIT).await {
                 Ok(resp) => resp,
                 Err(e) => {
-                    fresh.last_error = Some(e.clone());
-                    save_state(host, &authority.issuer_did, &fresh).await?;
-                    return Err(e);
+                    return Err(record_error(host, &authority.issuer_did, &mut fresh, e).await?);
                 }
             };
             fresh.address = authority.address.clone();
@@ -288,9 +292,7 @@ pub(in crate::app) async fn read_feed_round<H: AppHost>(
             {
                 Ok(done) => done,
                 Err(e) => {
-                    fresh.last_error = Some(e.clone());
-                    save_state(host, &authority.issuer_did, &fresh).await?;
-                    return Err(e);
+                    return Err(record_error(host, &authority.issuer_did, &mut fresh, e).await?);
                 }
             };
             if done < resp.members.len()
