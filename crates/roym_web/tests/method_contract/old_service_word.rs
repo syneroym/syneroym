@@ -7,7 +7,6 @@ use std::{
 };
 
 use serde_json::Value;
-use syneroym_roym_core::services;
 
 const OLD_WORD: &str = "directory";
 
@@ -247,7 +246,6 @@ fn no_service_constant_or_interface_name_holds_the_old_service_word() {
         }
     }
     assert!(checked > 50, "the workspace source files must be read");
-    let _ = services::EXCHANGE;
 }
 
 fn check_token_files(dir: &Path, checked: &mut usize) {

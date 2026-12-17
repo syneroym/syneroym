@@ -163,7 +163,6 @@ topology_visibility = "open"
 interface = "syneroym-roym:membership/api@0.1.0"
 method = "status"
 
-
 [services.inbox]
 service_type = "wasm"
 source = "target/wasm32-wasip2/release/syneroym_roym_inbox.wasm"

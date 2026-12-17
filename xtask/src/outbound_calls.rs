@@ -42,12 +42,7 @@ fn scan_source_text(rel: &Path, content: &str) -> Vec<String> {
     violations
 }
 
-fn walk_src(
-    crate_name: &str,
-    rel_dir: &Path,
-    root: &Path,
-    violations: &mut Vec<String>,
-) -> Result<()> {
+fn walk_src(rel_dir: &Path, root: &Path, violations: &mut Vec<String>) -> Result<()> {
     let dir = root.join(rel_dir);
     if !dir.exists() {
         return Ok(());
@@ -61,17 +56,16 @@ fn walk_src(
             if path.file_name().and_then(|n| n.to_str()) == Some("tests") {
                 continue;
             }
-            walk_src(crate_name, &rel, root, violations)?;
+            walk_src(&rel, root, violations)?;
         } else if path.extension().is_some_and(|e| e == "rs") {
             let content = fs::read_to_string(&path)?;
             violations.extend(scan_source_text(&rel, &content));
         }
     }
-    let _ = crate_name;
     Ok(())
 }
 
-fn check_source(root: &Path) -> Result<()> {
+fn roym_crate_names(root: &Path) -> Result<Vec<String>> {
     let crates_dir = root.join("crates");
     let mut roym_crates: Vec<String> = fs::read_dir(&crates_dir)?
         .filter_map(|e| e.ok())
@@ -82,14 +76,23 @@ fn check_source(root: &Path) -> Result<()> {
     if roym_crates.is_empty() {
         bail!("no roym_* crate folders found under {}", crates_dir.display());
     }
+    Ok(roym_crates)
+}
+
+fn scan_source_crates(root: &Path, roym_crates: &[String]) -> Result<Vec<String>> {
     let mut violations = Vec::new();
     for name in roym_crates {
         if ALLOWED_OUTBOUND_CRATES.contains(&name.as_str()) {
             continue;
         }
-        let rel_src = Path::new("crates").join(&name).join("src");
-        walk_src(&name, &rel_src, root, &mut violations)?;
+        let rel_src = Path::new("crates").join(name).join("src");
+        walk_src(&rel_src, root, &mut violations)?;
     }
+    Ok(violations)
+}
+
+fn check_source(root: &Path, roym_crates: &[String]) -> Result<()> {
+    let violations = scan_source_crates(root, roym_crates)?;
     if !violations.is_empty() {
         for v in &violations {
             eprintln!("ERROR: {v}");
@@ -144,7 +147,8 @@ fn check_metadata(root: &Path) -> Result<()> {
 pub fn check_outbound_calls() -> Result<()> {
     println!("Checking outbound-call source scan and federated-query dependency rule...");
     let root = crate::get_workspace_root();
-    check_source(&root)?;
+    let roym_crates = roym_crate_names(&root)?;
+    check_source(&root, &roym_crates)?;
     check_metadata(&root)?;
     println!("Outbound-call and federated-query checks passed.");
     Ok(())
@@ -204,5 +208,29 @@ mod tests {
         assert!(is_skipped_path(Path::new("roym_core/src/testing.rs")));
         assert!(is_skipped_path(Path::new("roym_core/src/app/tests.rs")));
         assert!(!is_skipped_path(Path::new("roym_core/src/app.rs")));
+    }
+
+    #[test]
+    fn source_scan_skips_allowed_crates_and_scans_the_rest() -> Result<()> {
+        let root =
+            std::env::temp_dir().join(format!("xtask_outbound_calls_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let allowed_src = root.join("crates/roym_exchange/src");
+        let other_src = root.join("crates/roym_membership/src");
+        fs::create_dir_all(&allowed_src)?;
+        fs::create_dir_all(&other_src)?;
+        fs::write(allowed_src.join("lib.rs"), "let t = CallTarget::Service(addr);")?;
+        fs::write(other_src.join("lib.rs"), "let t = CallTarget::Service(addr);")?;
+        let names = vec!["roym_exchange".to_string(), "roym_membership".to_string()];
+        let violations = scan_source_crates(&root, &names)?;
+        assert!(!violations.is_empty(), "the other crate must be scanned");
+        assert!(
+            violations.iter().all(|v| v.contains("roym_membership")),
+            "the allowed crate must be skipped: {violations:?}"
+        );
+        assert!(check_source(&root, &names).is_err());
+        assert!(check_source(&root, &["roym_exchange".to_string()]).is_ok());
+        let _ = fs::remove_dir_all(&root);
+        Ok(())
     }
 }

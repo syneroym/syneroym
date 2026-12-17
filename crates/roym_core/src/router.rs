@@ -262,15 +262,14 @@ mod tests {
                 }
             }
         }
-        for svc in ["conversation", "catalog", "exchange"] {
+        for svc in ["conversation", "catalog"] {
             let deps: Vec<&str> = services[svc]["depends_on"]
                 .as_array()
                 .unwrap_or_else(|| panic!("'{svc}' must declare depends_on"))
                 .iter()
                 .map(|v| v.as_str().unwrap())
                 .collect();
-            let want = if svc == "exchange" { "membership" } else { "profile" };
-            assert!(deps.contains(&want), "'{svc}' must declare a dependency on '{want}'");
+            assert!(deps.contains(&"profile"), "'{svc}' must declare a dependency on 'profile'");
         }
         let exchange_deps: Vec<&str> = services["exchange"]["depends_on"]
             .as_array()
