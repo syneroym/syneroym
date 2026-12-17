@@ -1,0 +1,248 @@
+# M08F slice F1b — review
+
+*Reader: the developer who fixes the F1b implementation plan, the developers who build F1b, and the project owner. This file holds the review findings for slice F1b. Plan review findings are P1, P2, …. Code review findings are R1, R2, …. Ids are never renumbered. Every item has a status: `Open`, `Fixed (<sha>)`, `Rejected: <reason>` or `Deferred: <backlog link>`.*
+
+## Plan review round 1 — Claude Sonnet 5.5 (Claude Code), 2026-12-17
+
+Plan reviewed: [slice-f1b-implementation-plan.md](slice-f1b-implementation-plan.md) (written by Claude Opus 5.5, 1 053 lines), on branch `feat/m08f-f1b-membership-status` at `98b751c1`. The code facts are checked on that commit. Its code is the same as `main` (`origin/main` is also `98b751c1`).
+Checkout: the main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktree. `git pull` said the branch has no upstream (it was never pushed). `git fetch` found nothing new. The plan, the EM doc edits (D-EM-9 to D-EM-12) and the F1b row of status.md were uncommitted when I started. I committed them as the author's work first, then this review.
+This is round 1, so there are no earlier items to re-check.
+
+**Change docs.** The prompt lists `roym-exchange-membership` (the "EM doc") and `roym-value-exchange` (the "VX doc"). I read both. [task.md](task.md) also names `roym-intent-matching`, `roym-intents` and `roym-agreements` for M08F as a whole. I searched those three for anything F1b builds (reader list, authority, stale, status cache). They define no criterion for F1b. So no criterion is missing from the plan, and I add no doc to the list.
+
+**Summary:** 0 blockers, 7 major, 12 minor (P1 to P19). All 19 are Open.
+
+### What was checked and found correct
+
+- **The code links.** I printed the target line of each distinct `#L` link in the plan (about 55). Each one points at the named code, or within one or two lines of it. No link points at the wrong function. The facts behind them hold: `TestHost::call_all` is `unimplemented!()` ([testing.rs:571](../../../../crates/roym_core/src/testing.rs#L571)); `call_all` takes 16 calls, runs 8 at once, and 4 guests may wait on a node ([sandbox.rs:97-119](../../../../crates/core/src/config/sandbox.rs#L97)); the wake re-runs a drive within one second when it answers `again` ([wake.rs:98](../../../../crates/substrate/src/runtime/wake.rs#L98), [:268](../../../../crates/substrate/src/runtime/wake.rs#L268)); `membership.changes` is checked after `admit::admit` and before dispatch ([roym_membership/src/app.rs:97-108](../../../../crates/roym_membership/src/app.rs#L97)).
+- **The file-size table (section 7.4).** The numbers are right: `exchange_status.rs` 750, `helpers.rs` 1 009 (capped), `fixtures.rs` 719, `contract.rs` 755, roymctl `tests.rs` 778, `common/roym.rs` 778, `status_cache.rs` 594, `status_cache/tests.rs` 579, `publication_ops.rs` 654, `synorg_exchange.ts` 459. P19 lists what the table leaves out.
+- **Who the reader is.** A verified caller's DID is the calling service's member master DID, and that is the service's routing id ([admit.rs:97](../../../../crates/roym_core/src/admit.rs#L97), EM doc:520). So a reader list of routing ids works, and T25 proves it on two real nodes.
+- **The owner's answers.** Q1 to Q4 in the plan match D-EM-9 to D-EM-12 in the EM doc. The Tasks row for F1b (EM-9 to EM-11, EM-13, EM-14; VX-30 to VX-32) matches section 3.1 of the plan. EM-7 is built here and the plan says so.
+- **No manifest change is needed.** Collections are created in code (`ensure_coll`), so `readers` needs no manifest line. The router table is a list of exact names ([router.rs:61-69](../../../../crates/roym_core/src/router.rs#L61)), so the three reader methods need three rows. The plan says so.
+- **`PublishingPolicy::validate`** does not refuse a duplicate issuer ([method/exchange.rs:103-138](../../../../crates/roym_core/src/method/exchange.rs#L103)). Point 2.2-9 is right.
+- **Point 2.2-11** (the second exchange reaches the first one's authority through a local route in the parity harness) is right: `exchange2` is registered in the same app instance as the primary services, so its sibling `membership` is the primary one ([helpers.rs:744-750](../../../../crates/roym_web/tests/dual_build_parity/helpers.rs#L744)). P7 is about what the plan does not add.
+- **Backlog.** The rows named in section 8 exist ([deferred-backlog.md:711](../../deferred-backlog.md#L711), `:684`, `:685`). The existing parity test that expects `authority-not-supported` ([exchange_status.rs:177](../../../../crates/roym_web/tests/dual_build_parity/exchange_status.rs#L177)) is the only test or code that uses the word besides [synorg.rs:108](../../../../crates/roym_exchange/src/app/synorg.rs#L108).
+- **The Playwright helpers** do not use any class of the own-authority box that S7 moves (`ensureOwnSynOrg` uses `.setup-both`), so the move breaks no existing spec.
+
+### Owner questions: reviewer view
+
+The owner has decided all four. I give a view on each decision. I raise no new owner question.
+
+- **Q1 (a), a stale rule per authority.** Agree. A per-row rule unlists every stable member once a day (F1a R16). Two things must be fixed for (a) to work as written: the 24 hours must start at the first try, also when it fails (P6), and the rule must not fail when `status_cache_secs` is near 24 hours (P9). Also say in the developer guide that an authority which removes an exchange from its reader list leaves that exchange blind to revocations for up to 24 hours.
+- **Q2 (a), remote authorities through `exchange.set-settings`.** Agree. One write path is simpler than two. The save now makes outbound calls, so it needs the same busy handling as the drive (P1) and an honest error word (P17).
+- **Q3 (a), prove EM-11 with an aged state and a real two-node test.** Agree. The test as planned has only 5 seconds of margin on a bound of 120 seconds (P9). Give it 150 seconds, and fix the rule that causes the missing margin.
+- **Q4 (a), a new story 92.** Agree. The env key it needs already exists (P13), and its last step needs a drive, which can take up to 60 seconds (P13).
+
+### Findings
+
+#### P1 — major — The publish-time batch holds one of the node's four `call-all` slots on a path that any verified caller can reach
+
+*Where:* D-F1b-2 ([plan:512-536](slice-f1b-implementation-plan.md#L512)); B7 ([plan:470](slice-f1b-implementation-plan.md#L470)); section 7.3, row "An unmetered call path for a stranger" ([plan:924](slice-f1b-implementation-plan.md#L924)); [admission.rs:41-66](../../../../crates/roym_exchange/src/app/admission.rs#L41) (today's loop); [capabilities_call_all.rs:152-182](../../../../crates/sandbox_wasm/src/host_capabilities/capabilities_call_all.rs#L152); [sandbox.rs:117](../../../../crates/core/src/config/sandbox.rs#L117); EM doc:194 (fact 20) and :607 (security note); F0 review P6.
+
+*Problem.* Today the publish-time read is one plain sibling call, and it takes no slot. In F1b, `call_many` sends two or more calls through one `call_all`. B7 makes the publish-time read such a batch whenever two listed authorities need a read, for example the own authority and one remote one. A `call_all` holds one of the 4 waiting slots of the whole node until its slowest call ends. `exchange.publish` is open to any verified caller, and the plan's only protection is the per-caller rate limit. F0 review P6 already decided that a per-caller limit is not enough for work that holds a node-wide slot: a verified caller is only a caller with a key, and anyone can make many keys. The EM doc's security note says the same. A dead remote authority makes every batch last the full 2 s call timeout. And the batch is started again and again for the same member, because `cache_needs_read` ([status_cache.rs:433](../../../../crates/roym_exchange/src/app/status_cache.rs#L433)) tests the authority's `last_ok_secs`, not the row. So a valid cached row does not stop the read while the authority is down.
+
+*Failure case.* The authority on another node is offline. A stranger uses 3 keys and publishes twice a second. Each publish is refused, but each one runs a batch of two calls and holds a slot for 2 s. All 4 slots are full. Now every other `call_all` on the node gets "call-all busy": the drive's remote batch (D-F1b-3), the owner's `exchange.find`, and every other app. `call_many` turns a whole-batch error into the same error in every slot, so the drive reads nothing and records an error for each authority. After 24 hours of this, every remote authority is stale (Q1), and all its members leave the search. Honest members are also refused: their publish-time read fails, the error is ignored ([admission.rs:56](../../../../crates/roym_exchange/src/app/admission.rs#L56)), the row is missing, and the verdict is `not-admitted`.
+
+*Fix.* (1) Make the publish-time read use no `call_all`. Read the own authority with a plain sibling call, then each remote authority that needs a read with a plain `call`, one after another in policy order, stop at the first `Valid` verdict, and start no call with less than 2 s left. A plain call takes no slot (the plan says so in point 2.2-3). Or, if you want the batch, start at most one publish-time batch each second for the whole exchange, with a conditional write on a `node_state` row as EM-37 does for forwarded searches, and decide from the cache when over the limit. (2) Do not read an authority at publish time when its last drive try failed less than 60 s ago (`last_error` is set): decide from the cached row. (3) In the drive, when `call_all` answers busy, read the remote authorities of this round with plain calls instead of failing every slot. (4) Add the test: a burst of publishes from many verified callers, with one dead authority, leaves a slot free and the drive still reads the live authorities. Put the new limit in the backlog if you choose the one-per-second rule.
+
+*Status:* Open
+
+#### P2 — major — Answers from a remote authority are stored with no bound
+
+*Where:* D-F1b-2, D-F1b-3 ([plan:512-596](slice-f1b-implementation-plan.md#L512)), point 2.2-7 ([plan:332-340](slice-f1b-implementation-plan.md#L332)); [status_cache.rs:250-279](../../../../crates/roym_exchange/src/app/status_cache.rs#L250) (`call_membership`), [:357-431](../../../../crates/roym_exchange/src/app/status_cache.rs#L357) (`store_member_row`, `store_members`); [feed.rs:157-180](../../../../crates/roym_exchange/src/app/status_cache/feed.rs#L157) (`update_pass_after_page`); [remote_call.rs:50](../../../../crates/roym_exchange/src/app/remote_call.rs#L50) (`check_answer_cap`); [membership.rs:35-36](../../../../crates/roym_core/src/membership.rs#L35).
+
+*Problem.* In F1a the feed came from the sibling `membership`, which obeys its own limits (100 members, 512 KiB, 4 credentials, 8 decisions). In F1b the feed comes from any node whose address the operator listed, and the plan checks only the issuer. The exchange parses the whole raw answer with no size cap (`check_answer_cap`, which `shop_call.rs` uses for other remote answers, is not used here). It does not check that the page has at most the `limit` it asked for. It stores each member's evidence strings whole: `evaluate` takes only the first 4 credentials, 4 revocations and 8 decisions, but the store keeps every string at any size. It stores `next` without checking that it moves forward. There is no bound on the rows per authority or on the pages in one pass.
+
+*Failure case.* A compromised or faulty authority answers every `membership.changes` with `next` equal to the position it was asked for. The pass never ends, so the authority stays due. Each drive makes 5 rounds, `again` re-wakes it every second, and the exchange makes about 10 calls a second to that node and writes up to 500 rows a second, for ever. A second case: a page of 100 members with 2 MiB of evidence each is parsed in the guest (200 MiB) and stored. The first case needs no attack, only a bug in the authority.
+
+*Fix.* Add one function `check_feed_page(resp, requested_limit, pinned_issuer, asked_position)` that runs before any apply, and put the numbers in `roym_core::exchange`: the raw answer at most 768 KiB (use `check_answer_cap`, code word `answer-too-large`); `members.len()` at most the `limit` sent; each member's evidence within `MAX_EVIDENCE_CREDENTIALS`, the same number of revocations, `MAX_EVIDENCE_DECISIONS`, and each envelope string within the record size limit; `next` strictly after the asked position; `updated_at_secs` at most one day in the future; at most `MAX_CACHE_ROWS_PER_AUTHORITY` rows (for example 50 000) and at most a fixed number of pages in one pass. When a check fails, store nothing, write the code word to `last_error`, and do not set `again`. Use the same size and evidence checks on the `membership.status` answer of the publish-time read. Add a hostile-feed test: oversize answer, repeating `next`, too many members, large evidence. Each stores nothing and ends with `again` false.
+
+*Status:* Open
+
+#### P3 — major — A failing remote authority is not defined as harmless: as written, the rotation stops and later authorities starve
+
+*Where:* D-F1b-3 ([plan:538-596](slice-f1b-implementation-plan.md#L538)), B12 ([plan:475](slice-f1b-implementation-plan.md#L475)), T19 ([plan:895](slice-f1b-implementation-plan.md#L895)); [feed.rs:90-110](../../../../crates/roym_exchange/src/app/status_cache/feed.rs#L90) and [:190-200](../../../../crates/roym_exchange/src/app/status_cache/feed.rs#L190) (`Err(record_error(…).await?)`); [drive.rs:42-44](../../../../crates/roym_exchange/src/app/drive.rs#L42) (`.map_err(…)?`).
+
+*Problem.* Today every feed failure leaves `read_feed_round` as `Err`, and `drive_until` returns it with `?`: the drive stops and answers an error. That is fine for the node's own authority. A remote authority fails in normal life: it is offline, it answers `not-a-reader`, its issuer changed, a call times out. The plan keeps the shape `apply_*(…) -> Result<bool, String>` and the pseudo-code says only "for each authority in rotation order, apply its results". It does not say what an `Err` does. If the port keeps `?`, the first failing authority ends the drive, the pages already fetched for the later authorities are dropped, and the last line of the pseudo-code ("advance `feed_rotation` by one") is never reached.
+
+*Failure case.* The policy has R1 (offline) and R2 (live, many changes). The rotation starts at R1. Each drive: apply R1 gives `Err`, the drive returns, R2's page is never stored, and the rotation never moves, so R2 starves for ever. R2's `last_ok_secs` is not renewed, so after 24 hours R2 is stale and its members leave the search. The wake also logs "wake call failed" every minute. B12 says "a failed feed call no longer sets `again`", but today it does not either (the drive returns `Err`, so there is no `again`). The real change is that a failure must not stop the drive.
+
+*Fix.* Write the rule in D-F1b-3: an authority's failure is recorded by `fail_page` (code word of D-F1b-6) and is not an error of the drive. The apply functions return a value for "more work" and "failed", and the loop goes on to the next authority. The drive returns `Err` only when its own settings, views or rotation row cannot be read or written. The rotation always advances. Change B12 to say this. Extend T19: the first authority in the rotation fails, the second is stored, the rotation advances, and the drive answers `Ok` without `again` for the failed one.
+
+*Status:* Open
+
+#### P4 — major — With 8 remote authorities the full reads never run, and the drive re-wakes every second for ever
+
+*Where:* D-F1b-3 ([plan:573-574](slice-f1b-implementation-plan.md#L573), "first the change (or initial) page of each due authority, then full pages while slots are left"); D-F1b-4 ([plan:600-610](slice-f1b-implementation-plan.md#L600)); [feed.rs:250-324](../../../../crates/roym_exchange/src/app/status_cache/feed.rs#L250) (`read_feed_round` reads a change page every round).
+
+*Problem.* "Due" includes "a full read is in progress". So an authority in the middle of its full read asks for a change page and a full page in each round, and the change pages take the first slots. A policy may hold 8 authorities, and an exchange with no own authority of its own has 8 remote ones. Then 8 change pages fill the 8 slots of every round, and no full page ever gets a slot. With 5 to 7 remote authorities the full pages share the leftover slots, and they always go to the authorities first in the order, so the later ones wait for the earlier ones to finish (the rotation changes the order only once per drive).
+
+*Failure case.* A new exchange lists 8 authorities with 300 members each. The first answer of each authority is page 1 of its full read, and it leaves `full_read_started_secs` set. After that every round is 8 empty change pages and no full page. The full reads never end, so the members after page 1 are never cached by the drive. As work remains, `again` is set, the drive re-wakes each second and makes 5 rounds of 8 calls: about 40 calls a second to 8 nodes, for ever.
+
+*Fix.* Ask for a change page only when the change feed is due (`now + slack ≥ last_ok + status_cache_secs`, or a change pass is open). An authority whose only open work is the full read asks for the full page alone. Then give every authority with open work a slot in turn (round robin by the rotation), not "all change pages first". Add the test: 8 remote authorities with 250 members each; all full reads end within a stated number of drives, then `again` is false and the last drive makes no call.
+
+*Status:* Open
+
+#### P5 — major — The search guard runs on up to 200 offerings, not 50, so the cost estimate and test T18 measure the wrong thing
+
+*Where:* point 2.2-15 ([plan:391-397](slice-f1b-implementation-plan.md#L391)); T18 ([plan:894](slice-f1b-implementation-plan.md#L894)); section 7.4 "Search cost" ([plan:949-951](slice-f1b-implementation-plan.md#L949)); [browse_ops.rs:140-175](../../../../crates/roym_exchange/src/app/browse_ops.rs#L140) (`read_listed`); [browse.rs:66-70](../../../../crates/roym_core/src/browse.rs#L66) (`EXCHANGE_READ_LIMIT` 200, `EXCHANGE_ROW_LIMIT` 800); [status_cache.rs:170-199](../../../../crates/roym_exchange/src/app/status_cache.rs#L170) (`listed`); [membership.rs:512](../../../../crates/roym_core/src/membership.rs#L512) (`evaluate`).
+
+*Problem.* The plan sizes the cost as "8 authorities and 50 hits: up to 400 reads". But `read_listed` calls `listed()` for every candidate offering, up to 200 of them, before the page is cut to 50. So the worst case is 200 × 8 = 1 600 cache reads. Each existing row also goes through `member_verdict`, which verifies up to 16 signatures (4 credentials, 4 revocations, 8 decisions). `exchange.search` is open to anonymous callers. T18 builds "50 hits", so it measures a quarter of the real worst case, and the stop value in section 7.4 would pass although the real case may not.
+
+*Failure case.* An anonymous search returns 200 candidate offerings from 200 members. Each member has a row at every one of the 8 authorities (a row exists for any member the authority's feed lists, valid or not), and the valid one is the last in policy order. The guest reads 1 600 rows and runs `evaluate` on up to 1 400 of them. That can pass the 5 s limit of the guest, and the caller pays nothing.
+
+*Fix.* (1) Size T18 as 200 candidate offerings and 8 authorities, with a row at each authority and a valid one only at the last, and a second case with no valid row. Measure time and instructions on the WASM build. (2) Choose the fix before building, not after the measurement: store on the index row which authority gave its listed window (`listed_by`, the issuer DID, written by `rewrite_listed_windows`), so `listed()` checks that one row; or at least keep a per-call map of loaded rows, so a member with several offerings is read once. (3) Say in section 7.4 which of these the stop value leads to.
+
+*Status:* Open
+
+#### P6 — major — An authority whose first call fails is never stale, so its members cannot be removed
+
+*Where:* D-F1b-3 ([plan:548-551](slice-f1b-implementation-plan.md#L548): "`apply_initial_page` also sets `first_seen_secs = now`"); D-F1b-5 ([plan:620-624](slice-f1b-implementation-plan.md#L620), `is_stale`); [feed.rs:263-306](../../../../crates/roym_exchange/src/app/status_cache/feed.rs#L263), [:63-72](../../../../crates/roym_exchange/src/app/status_cache/feed.rs#L63) (`record_error`); [status_cache.rs:288-336](../../../../crates/roym_exchange/src/app/status_cache.rs#L288).
+
+*Problem.* `first_seen_secs` is set only inside `apply_initial_page`. An authority whose first call fails (offline, `not-a-reader`, `issuer-mismatch`) never reaches it. Today the failing first call saves a fresh state through `record_error` with no times at all. For such a state, `is_stale` computes `now − last_ok_secs.or(first_seen_secs).unwrap_or(now)`, which is 0. The authority is never stale.
+
+*Failure case.* Bob adds Alice's guild before Alice adds his exchange as a reader. This is a likely order, because the operators talk first. Every drive gets `not-a-reader`, and the state has no `last_ok_secs` and no `first_seen_secs`. A member of Alice's guild publishes. The publish-time read works (`membership.status` is open), and it stores a row. The next day Alice revokes the member. Bob's feed is still refused, so nothing renews the row, and the authority is never stale. The offering stays listed for ever. This is the hole Q1 and EM-14 are meant to close.
+
+*Fix.* Set `first_seen_secs = now` when the state row is created, by the first try, whatever its result. For example `AuthorityState::new(address, now)`, saved in the same write as `last_error`. In `is_stale`, treat a state with neither time as `first_seen = now` and save it, instead of answering false. Add to T14: the first call fails, the state has `first_seen_secs`, and 24 hours and 1 s later the authority is stale. Add a parity case: `not-a-reader` from the start, a publish-time row, the state aged by 24 hours: the offering is no longer listed.
+
+*Status:* Open
+
+#### P7 — major — The parity harness has one authority, so T15, T18 and T20 cannot be built as written; and the step order contradicts itself
+
+*Where:* S6 ([plan:820-831](slice-f1b-implementation-plan.md#L820)); T15 ([plan:891](slice-f1b-implementation-plan.md#L891)); T18 ([plan:894](slice-f1b-implementation-plan.md#L894)); T20 ([plan:896](slice-f1b-implementation-plan.md#L896)); [native_wiring.rs:143](../../../../crates/roym_web/tests/dual_build_parity/native_wiring.rs#L143); [helpers.rs:546-553](../../../../crates/roym_web/tests/dual_build_parity/helpers.rs#L546) and [:744-750](../../../../crates/roym_web/tests/dual_build_parity/helpers.rs#L744); [fixtures_exchange.rs:117-141](../../../../crates/roym_web/tests/dual_build_parity/fixtures_exchange.rs#L117); [trust_fixtures.rs:47-55](../../../../crates/roym_web/tests/dual_build_parity/trust_fixtures.rs#L47).
+
+*Problem.* In the harness `exchange2` has its own owner (`dir2_owner_did`) but no authority of its own: its sibling `membership` is the primary one, whose issuer is the primary owner. So for `exchange2` the primary authority is the only authority there is, and after F1b it is remote. S6 adds one route, for that authority. T20 says "`exchange2` lists two authorities (the remote one and its own)". There is no "own" one: an own authority of `exchange2` needs the issuer `dir2_owner_did` and a sibling that reports it, and the own-authority check of `set-settings` would refuse any entry the sibling does not confirm. T15 ("another listed authority's members stay listed") needs a second authority with its own signed evidence. T18 needs 8. The order is also unclear: section 6 says each step builds and its tests pass before the next starts, but S6 says "build S6 right after S3", because the parity tests of S4 and S5 need it.
+
+*Failure case.* The implementer reaches S4, finds that T15 and T20 have no second authority, and has to add harness work that the plan neither sizes nor places. S4's tests (all parity) cannot pass at the end of S4 either.
+
+*Fix.* Say how the harness gets more authorities, and add that work to S6. Choose one: (a) add `membership2` (a `SERVICE_ROWS` row, a WASM and a native instance, owner `dir2_owner_did`, a second wire route), make the sibling of `exchange2` resolve to it, and update `ensure_dir2_synorg` to name the primary authority through the wire route; this gives T15 and T20 a real own and a real remote authority; or (b) keep one sibling and seed the extra authorities' `status_cache` and `authority_state` rows directly, with credentials signed by test keys (a helper in `fixtures_status.rs`), and answer their feed calls from canned replies; this is enough for T15 and T18 but not for T20's "own". Then renumber the steps so that the order in the list is the build order (S6 before S4).
+
+*Status:* Open
+
+#### P8 — minor — The publish-time read overwrites the feed's `last_error` and saves the whole state row
+
+*Where:* [status_cache.rs:288-336](../../../../crates/roym_exchange/src/app/status_cache.rs#L288) (lines 303-314: `state.last_error = …`, `state.address = …`, `save_state`); D-F1b-6 ([plan:644-659](slice-f1b-implementation-plan.md#L644)); B10 ([plan:473](slice-f1b-implementation-plan.md#L473)); T25 ([plan:901](slice-f1b-implementation-plan.md#L901)).
+
+*Problem.* `read_member_status` loads the authority's feed state, sets `last_error` to `None` on success or to the debug text of the error on failure, and saves the whole row. `membership.status` is open, so it succeeds even while the feed answers `not-a-reader`. The plan builds the operator's view on `last_error` and says it holds one of six code words. This path writes another kind of value (raw text) and it clears the feed's word. It also saves the cursor it loaded earlier: the drive runs in another guest instance at the same time and may have saved a newer cursor, so the cursor can go back (the page is then read again, which is harmless but wasteful).
+
+*Failure case.* Alice has not added Bob's exchange as a reader. The drive records `not-a-reader`. A member publishes. The publish-time read succeeds and clears the word. Bob's screen now shows no error and no read time, and Bob cannot tell why the guild is never read.
+
+*Fix.* The publish-time read never writes `authority_state`; its own comment says it "neither advances nor creates feed state". Remove the two writes (`last_error` and `address`). Add a test: after a publish-time read, the state row is unchanged.
+
+*Status:* Open
+
+#### P9 — minor — The "due" rule leaves no margin on EM-11's bound, and `status_cache_secs` near 24 hours makes every authority flip stale
+
+*Where:* D-F1b-4 ([plan:607-610](slice-f1b-implementation-plan.md#L607)); D-F1b-5 `is_stale` ([plan:623-624](slice-f1b-implementation-plan.md#L623)); Q3 and T25 ([plan:239-260](slice-f1b-implementation-plan.md#L239), [:901](slice-f1b-implementation-plan.md#L901)); EM doc:130 (EM-11); [wake.rs:98](../../../../crates/substrate/src/runtime/wake.rs#L98); [method/exchange.rs:69-71](../../../../crates/roym_core/src/method/exchange.rs#L69) (`status_cache_secs` 60 to 86 400); [nextest.toml](../../../../.config/nextest.toml) (CI retries substrate tests twice).
+
+*Problem.* (a) A remote authority is due when `now − last_ok_secs ≥ status_cache_secs`. Drives run about 60 s apart, and `last_ok_secs` is a whole second written when the read ends. When a read ends in the second after its drive started, the check made `status_cache_secs / 60` drives later sees `status_cache_secs − 1` and fails, and the authority waits one more drive. So the read interval is `status_cache_secs` or `status_cache_secs + 60`, and a revocation made just after a read shows `status_cache_secs + 60` seconds plus the drive time later. EM-11's bound is exactly that number, so it has no margin. T25 polls for 125 s on a bound of 120 s. A slow CI machine fails it, and CI runs it again twice. (b) `status_cache_secs` may be 86 400, which equals `STATUS_STALE_SECS`. With a value above about 86 340 an authority is stale at the start of the drive, before the drive reads it. It flips to stale, every index row is rewritten, it is read, it flips back, and every row is rewritten again. Its members leave the search between the two rewrites. This happens every day.
+
+*Fix.* (a) Make an authority due when `now + 5 ≥ last_ok + status_cache_secs` (name the 5 as a constant), and give T25 150 s. Keep EM-11's words ("plus 60 s"). (b) Make the stale limit `max(STATUS_STALE_SECS, 2 × status_cache_secs)` and write this as part of Deviation 1; or lower the upper limit of `status_cache_secs` for every exchange.
+
+*Status:* Open
+
+#### P10 — minor — A stale flag is cleared one drive late and the window rewrite starts one drive after that; T15 gives too few drives
+
+*Where:* D-F1b-3 pseudo-code ([plan:560-565](slice-f1b-implementation-plan.md#L560)); D-F1b-5 ([plan:631-640](slice-f1b-implementation-plan.md#L631)); T15 ([plan:891](slice-f1b-implementation-plan.md#L891)).
+
+*Problem.* The order in a drive is: `finish_policy_rewrite`, `remove_dropped_authorities`, `refresh_staleness`, then the reads. `refresh_staleness` runs before the reads. So an authority that answers in drive N is still marked stale in drive N. Drive N + 1 clears the flag and calls `mark_policy_rewrite`, but `finish_policy_rewrite` has already run in that drive, and `again` is false. The rewrite starts in drive N + 2, 60 s later. Until then the host filter keeps the members out of the search (the guest guard can only remove hits, not add them). T15 says "after the authority answers again and one more drive, they are back". That needs two more drives.
+
+*Fix.* Run `refresh_staleness` first and again after the reads, so an answer in this drive clears the flag at once. Run `finish_policy_rewrite` last, with the time that is left. When `refresh_staleness` marks a rewrite, set `again`. Change T15 to the number of drives that holds, or assert it after the fix.
+
+*Status:* Open
+
+#### P11 — minor — The list of callers that must take the authority views is incomplete
+
+*Where:* S0 ([plan:779-786](slice-f1b-implementation-plan.md#L779)); D-F1b-5 ([plan:625-630](slice-f1b-implementation-plan.md#L625)); [publication_ops.rs:509](../../../../crates/roym_exchange/src/app/publication_ops.rs#L509), [hide_ops.rs:177](../../../../crates/roym_exchange/src/app/hide_ops.rs#L177), [search_ops.rs:361](../../../../crates/roym_exchange/src/app/search_ops.rs#L361), [browse_ops.rs:164](../../../../crates/roym_exchange/src/app/browse_ops.rs#L164) and [:280](../../../../crates/roym_exchange/src/app/browse_ops.rs#L280), [drive.rs:36](../../../../crates/roym_exchange/src/app/drive.rs#L36), [admission.rs:47-61](../../../../crates/roym_exchange/src/app/admission.rs#L47).
+
+*Problem.* D-F1b-5 says the views go to `listed_window_for`, `listed`, `valid_pairs_for`, `rewrite_listed_windows`, `rewrite_intent_windows`, `finish_policy_rewrite` and admission. It does not say who loads them. Seven call sites use these functions: a new publication writes its window (`publication_ops`), hide and unhide rewrite an intent's windows (`hide_ops`), the reindex (`search_ops`), the search guard and the pairs (`browse_ops`), the drive, and admission. The S0 grep lists only `own_membership_target`, `own_authority`, `authority-not-supported` and `require_internal_method`, which does not find them. If a caller loads the views for each member, `store_members` makes up to 800 state reads for one page (100 members, 8 states).
+
+*Fix.* Add `listed_window_for|rewrite_listed_windows|rewrite_intent_windows|valid_pairs_for|status_cache::listed|cache_needs_read|read_member_status` to the S0 grep. In D-F1b-5 say: the entry point of each guest call loads the views once (at most 8 state reads) and passes them down, also through `store_members`, and list the seven call sites.
+
+*Status:* Open
+
+#### P12 — minor — `TestHost::call_all` as planned cannot show the batch shape that T12, T16 and T19 assert
+
+*Where:* S1 ([plan:788-790](slice-f1b-implementation-plan.md#L788)); T1, T12, T16, T19 ([plan:877](slice-f1b-implementation-plan.md#L877), [:888](slice-f1b-implementation-plan.md#L888), [:892](slice-f1b-implementation-plan.md#L892), [:895](slice-f1b-implementation-plan.md#L895)); [testing.rs:571-576](../../../../crates/roym_core/src/testing.rs#L571).
+
+*Problem.* S1 makes `call_all` run each call through `call`, in order. After that, a batch of three calls and three plain calls leave the same trace (`last_call` only keeps the last one). T12 asserts "exactly one batch with two calls", T16 "3 calls: one `call_all`", T19 "the own authority is called alone before the batch". None of this can be seen. T16 also needs a whole-batch error ("a whole-batch error fills every slot"), and `TestHost` cannot make `call_all` fail as a whole. No test shows that EM-12 (the same-node removal within 5 s) still holds when the policy also lists a dead remote authority, which is the reason for "own first".
+
+*Fix.* In S1, give `TestHost` a log of calls with their kind (`Single` or `Batch(n)`) and a way to make the next `call_all` fail as a whole (`fail_call_all(ProxyError)`). Rewrite T1, T12, T16 and T19 to assert on that log. Add one case to the parity or the trust substrate test: a policy with the own authority and a dead remote one, a revocation of an own member, and the offering gone within 5 s.
+
+*Status:* Open
+
+#### P13 — minor — Story 92: the env key already exists, and its last step needs a drive that may be 60 s away
+
+*Where:* D-F1b-10 ([plan:726-749](slice-f1b-implementation-plan.md#L726)); S10 ([plan:859-860](slice-f1b-implementation-plan.md#L859)); [20-roym-setup.sh:36-37](../../../../crates/substrate/tests/e2e/demo/20-roym-setup.sh#L36).
+
+*Problem.* (a) The plan says `20-roym-setup.sh` must write `ALICE_MEMBERSHIP_DID`. The script already writes `${upper}_MEMBERSHIP_DID` for both nodes. S10 has nothing to add there. (b) Step 6 says the authority row shows a "last read" time. Bob's exchange reads Alice's feed in its next drive. Drives run every 60 s, and the `membership.status` event wakes only an exchange on the same node as the authority. Nothing starts a drive when `exchange.set-settings` adds an authority. So step 6 can wait up to 60 s, or fail with a short wait. The Hub's authority row also shows "not read yet" for up to a minute after the operator adds it. (c) `hub-helpers.ts` has 690 lines and has no helper for "set up Membership only", "add a reader" or "add an authority". Story 92 needs them.
+
+*Fix.* Remove the env step from D-F1b-10 and S10. For (b), either make step 6 wait up to 70 s for the time, or let `exchange.set-settings` run one bounded drive when the policy gains an authority (as `exchange.import` does), which also gives the Hub a read time at once; write the choice in the plan. For (c), name the new helpers and the file they go in (a new `hub-helpers-synorg.ts` keeps `hub-helpers.ts` under 800 lines).
+
+*Status:* Open
+
+#### P14 — minor — "Own or remote" is decided by the issuer, so one owner's authority on another of their own nodes cannot be listed
+
+*Where:* D-F1b-1 ([plan:489-510](slice-f1b-implementation-plan.md#L489)); D-F1b-9 step 3 ([plan:712-715](slice-f1b-implementation-plan.md#L712)); EM doc:332; [roym_exchange/src/app.rs:179](../../../../crates/roym_exchange/src/app.rs#L179) (`issuer_did` is the installation's owner); [status_cache.rs:424](../../../../crates/roym_exchange/src/app/status_cache.rs#L424).
+
+*Problem.* An authority is "own" when its issuer DID equals the exchange's owner DID. A person who owns two nodes with one identity, and runs the authority on one and the exchange on the other, gets the authority treated as own on the exchange's node. `set-settings` then asks the sibling `membership.info`, which has no settings or another address, and refuses with `not-own-authority`. The message does not say why, and the person cannot list their own guild at all.
+
+*Fix.* Decide the rule on purpose. Either (a) keep the issuer rule, say in the plan and the developer guide that the own authority is the one on the same node, and make the `not-own-authority` message say "an authority of your own identity must run on this node"; add a backlog row. Or (b) decide by address: an authority is own when its address equals the address in the sibling's `membership.info` (one sibling call per drive), and anything else is remote even with the same issuer. (b) costs one call and needs the same pin check. Record the choice as a Deviation.
+
+*Status:* Open
+
+#### P15 — minor — `roymctl` cannot make an exchange that has only remote authorities
+
+*Where:* B14 ([plan:477](slice-f1b-implementation-plan.md#L477)); S8, T28 ([plan:851-853](slice-f1b-implementation-plan.md#L851), [:904](slice-f1b-implementation-plan.md#L904)); [roymctl exchange.rs:293-326](../../../../apps/roymctl/src/commands/roym/exchange.rs#L293).
+
+*Problem.* B14 says `--authority` is "added to the own authority, or to the `--open` policy". A node with no authority settings and no `--open` is still an error ("this node has no membership authority settings … or pass --open"). So the main case of VX-30 and EM-9, an exchange that runs no authority and accepts the members of another SynOrg (mode `members`, only remote authorities), cannot be made with `roymctl`. Only the Hub or raw JSON-RPC can do it.
+
+*Fix.* Let `--authority` alone build mode `members` with those authorities (and no own one). With own authority settings, the own authority comes first. With `--open`, mode `open` with the authorities. Add the case to T28.
+
+*Status:* Open
+
+#### P16 — minor — A feed page has a fixed 2 s limit, so a slow link never gets a page through
+
+*Where:* D-F1b-2 ([plan:526-531](slice-f1b-implementation-plan.md#L526), `membership_call` copies today's options); [status_cache.rs:263-271](../../../../crates/roym_exchange/src/app/status_cache.rs#L263) (`timeout_ms: DEFAULT_SOURCE_TIMEOUT_MS`, 2 000); [feed.rs:59](../../../../crates/roym_exchange/src/app/status_cache/feed.rs#L59) (`has_time_for_call`); [method/membership.rs:76-82](../../../../crates/roym_core/src/method/membership.rs#L76) (`limit` is an input).
+
+*Problem.* A feed page may hold 100 members and 512 KiB. On a link of 2 Mbit/s it needs about 2 s, plus the time to connect through a relay. The call times out every time, the state stays at the same position, `last_error` says `timed-out`, and after 24 hours the authority is stale although it works. Search sources have the same 2 s, but nobody needs their pages to be complete.
+
+*Fix.* Keep a page size in the authority state (`page_limit`, 100 at the start). After a `timed-out` answer, halve it down to 10; after a success, double it back up to 100. The input `limit` already exists. Add a test where the handler times out for 100 and answers for 25.
+
+*Status:* Open
+
+#### P17 — minor — Small gaps in the audit and in the outputs
+
+*Where:* B10 ([plan:473](slice-f1b-implementation-plan.md#L473)); B12 ([plan:475](slice-f1b-implementation-plan.md#L475)); point 2.2-7 ([plan:332-340](slice-f1b-implementation-plan.md#L332)); D-F1b-9 ([plan:702-724](slice-f1b-implementation-plan.md#L702)); the section "How this is shown to an end user" ([plan:138-167](slice-f1b-implementation-plan.md#L138)); [method/membership.rs:66-72](../../../../crates/roym_core/src/method/membership.rs#L66).
+
+*Problem.* (a) B10 lists a field `reading` and nothing says what it means. The fields of `AuthorityStatusView` are given only for `exchange.info`, not for `exchange.authority-states`. (b) B12 says a failed feed call "no longer sets `again`". It does not today either (see P3). (c) `check_issuer` is given the issuer of the answer. `StatusOutput.issuer_did` and `MembershipInfoOutput.issuer_did` are `Option`. The plan does not say that `None` is a mismatch. (d) `exchange.import` ends with one bounded drive. With remote authorities that drive makes outbound calls (up to 2 s) inside an owner call. The audit does not list it, and it does not say that the restored policy is not probed (its pins come from the bundle). (e) When `call_all` is busy or too large, `set-settings` answers `authority-unreachable`, which hides the cause. (f) The bullets for the end user use "node", "cache time" and "read": "Meera's node stays offline", "(Bob's cache time)". AGENTS.md asks for words a person who is not technical can follow.
+
+*Fix.* (a) Define `reading` (a full read or a change pass is open) and write the output types in full. (b) Reword B12 and merge it with the P3 fix. (c) Write: an answer with no issuer, or another one, is a mismatch. (d) Add B16 for `exchange.import`. (e) Give the error a `data.reason` (`unreachable`, `busy`, `too-many`). (f) Use "Meera's guild cannot be reached" and "(the time Bob chose)".
+
+*Status:* Open
+
+#### P18 — minor — Living-docs close-out misses a false sentence in AGENTS.md and the in-place marks in the EM doc
+
+*Where:* section 9 ([plan:997-1021](slice-f1b-implementation-plan.md#L997)); AGENTS.md, the Roym paragraph under "Architecture"; the EM doc, EM-14 (:132), :296, :312, :326, :332; F1a review P15.
+
+*Problem.* (a) Section 9 names the AGENTS.md sentence about `membership.changes` ("admits only a same-node sibling call"). The same paragraph has a second sentence that becomes false: "`exchange.drive` wakes every 60 s and on `membership.status` with a 5 s timeout, reads the own authority's changes feed under a 3 s budget". (b) D-EM-9 to D-EM-12 are in the EM doc, but the old rules stay in the body without a mark: EM-14's text ("a status row that could not be read again"), `exchange.add-authority` (:296), the per-row stale text and "F1a has no stale guard" (:326), the `authority_address` field (:312), and "the authority whose issuer is this installation's owner" (:332). F1a review P15 asked for an in-place mark such as "(replaced by D-EM-9)", and it was done for D-EM-5 to D-EM-7. A reader who reads only the body is told the old rule.
+
+*Fix.* (a) Add the second sentence to the AGENTS.md item in section 9. (b) Add to S11: mark each replaced rule in place, naming those lines, as D-EM-5 to D-EM-7 were marked.
+
+*Status:* Open
+
+#### P19 — minor — Size and helper gaps in the test files
+
+*Where:* T2, T3 ([plan:878-879](slice-f1b-implementation-plan.md#L878)); section 7.4 table ([plan:956-969](slice-f1b-implementation-plan.md#L956)); [method/tests.rs](../../../../crates/roym_core/src/method/tests.rs) (776 lines); [common/roym_exchange.rs:58-82](../../../../crates/substrate/tests/common/roym_exchange.rs#L58) (`serve_exchange` fixes `status_cache_secs` at 900); [hub-helpers.ts](../../../../crates/substrate/tests/e2e/hub-helpers.ts) (690 lines).
+
+*Problem.* T2 and T3 go to `roym_core/src/method/tests.rs`, which has 776 lines and is not on the oversized list. Two tests of about 20 lines each pass 800 and fail `check-file-lengths`. The folder `method/tests/` already has `exchange.rs` (298) and `membership.rs` (81) for these topics. T25 needs `status_cache_secs: 60`, but `serve_exchange` fixes it at 900, so the helper needs a parameter, and its other callers change. The size table lacks these files.
+
+*Fix.* Put T2, T3 and the reader-type tests in `method/tests/exchange.rs` and `method/tests/membership.rs`. Add a `status_cache_secs` parameter to `serve_exchange` (or a second helper) and list its callers. Add the three files to the size table.
+
+*Status:* Open
+
+### Also checked, nothing to change
+
+- **The reader list holds at most 32 exchanges and each reader may call as often as it likes.** `membership.changes` sorts a whole change window in the guest on each call (backlog row at `deferred-backlog.md`, "sorts the change read in the guest"). With 32 readers the cost grows. This is acceptable for a list the operator keeps, and the first new backlog row of section 8 can say so.
+- **`exchange.info` is open and now shows `address`, `last_ok_secs` and `stale`.** EM doc:539 already says the info lists the authorities with `last_ok_secs`. `last_error` stays local (D-F1b-6), which is right.
+- **`membership` still makes no outbound call.** The reader list only reads and writes local rows.
