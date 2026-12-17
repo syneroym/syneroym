@@ -25,7 +25,7 @@ async fn scenario_68_every_service_invoke_locally_is_not_wire_refused_parity() {
 
 // Scenario 69 (`same_verbs_locally_are_admitted`) was folded into
 // scenario 68, which now drives `local_invoke` for a verb of every one of
-// the eight services and asserts not-`-32013`.
+// the nine services and asserts not-`-32013`.
 
 #[tokio::test]
 async fn scenario_70_local_call_with_delegated_caller_admitted_on_both_builds() {
@@ -164,7 +164,8 @@ async fn scenario_74_synorg_settings_round_trip_parity() {
         "retention_secs": 2_592_000,
         "publication_limits": { "window_secs": 86400, "max_per_window": 20 }
     });
-    let (sw, sn) = both_rpc(&h, "directory.set-settings", settings.clone()).await;
+    set_membership_authority(&h).await;
+    let (sw, sn) = exchange_set_settings(&h, settings.clone()).await;
     assert_eq!(sw, sn);
     assert!(sw["result"]["name"].is_string(), "{sw}");
     let (gw, gn) = both_rpc(&h, "directory.settings", json!({})).await;

@@ -142,7 +142,7 @@ describe("publishRefusalWords", () => {
   it("turns a not-admitted refusal into a sentence about the person's own membership", () => {
     const err = new RpcError(-32602, "this SynOrg does not admit this listing: none", "Other", {
       admission: "not-admitted",
-      membership: { state: "none" },
+      verdicts: [{ authority: {}, verdict: { state: "none" } }],
     });
     expect(publishRefusalWords(err, "raw")).toBe(
       "this group did not admit this listing. This group has no membership on record for you.",
@@ -152,7 +152,7 @@ describe("publishRefusalWords", () => {
   it("carries a revoked membership's own words", () => {
     const err = new RpcError(-32602, "x", "Other", {
       admission: "not-admitted",
-      membership: VERDICTS.revoked,
+      verdicts: [{ authority: {}, verdict: VERDICTS.revoked }],
     });
     expect(publishRefusalWords(err, "raw")).toContain("Membership revoked");
   });

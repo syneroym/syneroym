@@ -7,7 +7,7 @@
 //! page issuer's membership evidence once. `directory.browse-source` calls one
 //! remote directory and checks every returned result on this node.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use serde_json::{Value, json};
 use syneroym_app_host::{AppHost, types::data_layer::DataLayerError};
@@ -23,10 +23,10 @@ use syneroym_roym_core::{
     directory::AreaMatch,
     envelope::Response,
     intent::{self, IntentKind, MAX_SHOP_ADDRESS_LEN},
-    membership::{IntentRef, MembershipEvidence, MembershipPair},
+    membership::{IntentRef, MembershipPair},
     method::{
         Reply,
-        directory::{BrowseSourceInput, BrowseSourceOutput},
+        directory::{BrowseSourceInput, BrowseSourceOutput, ExchangeSettings},
     },
     paging, person, services,
     taxonomy::{self, Taxonomy},
@@ -34,21 +34,20 @@ use syneroym_roym_core::{
 use syneroym_roym_federated_query::Labeler;
 
 use super::{
-    PUBLICATIONS, checked_page, ensure_coll, ensure_search_index, issuer_did,
+    PUBLICATIONS, checked_page, ensure_coll, ensure_search_index,
     publication_ops::{self, PublicationRow},
     remote_call,
     search_ops::{self, BrowseIndexRow, CandidateError},
-    synorg, thumbnail_ops, trust,
+    status_cache, synorg, thumbnail_ops, trust,
 };
 
-type StandingMap = BTreeMap<String, MembershipEvidence>;
 type SourceMap = HashMap<String, (String, String, AreaMatch, usize)>;
 type PagedItem = (PagedResult, Option<MembershipPair>);
 
 struct BrowseContext<'a> {
     query: &'a BrowseQuery,
     taxonomy: &'a Taxonomy,
-    own_issuer: Option<&'a str>,
+    settings: &'a ExchangeSettings,
     now: u64,
 }
 
@@ -67,16 +66,16 @@ pub(crate) async fn browse<H: AppHost>(host: &H, query: BrowseQuery) -> Reply<Br
     if let Err(e) = ensure_coll(host, PUBLICATIONS, &[]).await {
         return Err(Response::internal_error(e));
     }
-    if let Ok(Some(settings)) = synorg::load_settings(host).await {
-        let _ = publication_ops::prune_expired_publications(host, settings.retention_secs).await;
-    }
+    let settings = match synorg::load_settings(host).await {
+        Ok(Some(settings)) => settings,
+        Ok(None) => return Ok(empty_page(now)),
+        Err(e) => return Err(Response::internal_error(e)),
+    };
+    let _ = publication_ops::prune_expired_publications(host, settings.retention_secs).await;
 
-    let own_issuer = issuer_did(host).await;
-    let authority_issuer = own_issuer.clone().unwrap_or_default();
-    let ctx = BrowseContext { query: &query, taxonomy, own_issuer: own_issuer.as_deref(), now };
+    let ctx = BrowseContext { query: &query, taxonomy, settings: &settings, now };
     let reads = browse::reads(&query, taxonomy);
-    let (matched, sources, result_standing, results_truncated) =
-        scan_matches(host, &reads.results, &ctx).await?;
+    let (matched, sources, results_truncated) = scan_matches(host, &reads.results, &ctx).await?;
 
     let (facets, facets_truncated) =
         compute_facets(host, reads.facets.as_ref(), &ctx, &matched, results_truncated).await?;
@@ -87,16 +86,8 @@ pub(crate) async fn browse<H: AppHost>(host: &H, query: BrowseQuery) -> Reply<Br
     };
 
     let selection = browse::page(&query, &matched);
-    let paged = page_results(
-        host,
-        &query,
-        &selection,
-        &matched,
-        &sources,
-        &result_standing,
-        &authority_issuer,
-    )
-    .await?;
+    let paged =
+        page_results(host, &query, &selection, &matched, &sources, ctx.settings, now).await?;
     let output = BrowseOutput {
         results: Vec::new(),
         facets,
@@ -123,7 +114,7 @@ async fn compute_facets<H: AppHost>(
             .collect();
         return Ok((browse::facets(ctx.query, ctx.taxonomy, &refs), results_truncated));
     };
-    let (listed_rows, _, truncated) =
+    let (listed_rows, truncated) =
         read_listed(host, filter, ctx, DIRECTORY_READ_LIMIT, DIRECTORY_PAGE_SIZE).await?;
     let items: Vec<(BrowseItem, Vec<Area>)> = listed_rows
         .into_iter()
@@ -152,7 +143,7 @@ async fn read_listed<H: AppHost>(
     ctx: &BrowseContext<'_>,
     ceiling: usize,
     page_size: u32,
-) -> Result<(Vec<(BrowseIndexRow, AreaMatch)>, StandingMap, bool), Response> {
+) -> Result<(Vec<(BrowseIndexRow, AreaMatch)>, bool), Response> {
     let filter = directory_filter(query_part, ctx.query, ctx.now);
     let (candidates, truncated) = match search_ops::collect_search_candidates::<H, BrowseIndexRow>(
         host,
@@ -168,22 +159,32 @@ async fn read_listed<H: AppHost>(
         Err(CandidateError::Host(e)) => return Err(Response::internal_error(e)),
     };
     let by_offering = search_ops::refine_by_offering(candidates, ctx.query.area.as_ref());
-    let standing = search_ops::standing_by_issuer(host, by_offering.values())
+    let mut listed_rows = Vec::new();
+    for (row, area_match) in by_offering.into_values() {
+        let keep = status_cache::listed(
+            host,
+            ctx.settings,
+            &row.issuer,
+            &row.intent_id,
+            row.listed_from_secs,
+            row.listed_until_secs,
+            ctx.now,
+        )
         .await
         .map_err(Response::internal_error)?;
-    let listed_rows = by_offering
-        .into_values()
-        .filter(|(row, _)| search_ops::listed(&standing, row, ctx.own_issuer, ctx.now))
-        .collect();
-    Ok((listed_rows, standing, truncated))
+        if keep {
+            listed_rows.push((row, area_match));
+        }
+    }
+    Ok((listed_rows, truncated))
 }
 
 async fn scan_matches<H: AppHost>(
     host: &H,
     filter: &Value,
     ctx: &BrowseContext<'_>,
-) -> Result<(Vec<Matched>, SourceMap, StandingMap, bool), Response> {
-    let (rows, standing, truncated) =
+) -> Result<(Vec<Matched>, SourceMap, bool), Response> {
+    let (rows, truncated) =
         read_listed(host, filter, ctx, DIRECTORY_READ_LIMIT, DIRECTORY_PAGE_SIZE).await?;
     let mut matched = Vec::new();
     let mut sources = HashMap::new();
@@ -198,7 +199,7 @@ async fn scan_matches<H: AppHost>(
             matched.push(Matched { item: row.browse, areas, verdict });
         }
     }
-    Ok((matched, sources, standing, truncated))
+    Ok((matched, sources, truncated))
 }
 
 async fn count_other_currency<H: AppHost>(
@@ -206,7 +207,7 @@ async fn count_other_currency<H: AppHost>(
     filter: &Value,
     ctx: &BrowseContext<'_>,
 ) -> Result<SkippedCurrency, Response> {
-    let (rows, _, truncated) =
+    let (rows, truncated) =
         read_listed(host, filter, ctx, MAX_SKIPPED_CURRENCY as usize, MAX_SKIPPED_CURRENCY).await?;
     let mut without_price = ctx.query.clone();
     without_price.price = None;
@@ -245,8 +246,8 @@ async fn page_results<H: AppHost>(
     selection: &browse::PageSelection,
     matched: &[Matched],
     sources: &SourceMap,
-    standing: &StandingMap,
-    authority_issuer: &str,
+    settings: &ExchangeSettings,
+    now: u64,
 ) -> Result<Vec<PagedItem>, Response> {
     let record_ids: Vec<String> = selection
         .ids
@@ -276,13 +277,15 @@ async fn page_results<H: AppHost>(
             query.thumbnails,
         )
         .await;
-        let evidence = standing.get(issuer).cloned().unwrap_or_default();
-        let pair = MembershipPair {
+        let mut pairs = status_cache::valid_pairs_for(host, &settings.policy, issuer, now)
+            .await
+            .map_err(Response::internal_error)?;
+        let pair = pairs.drain(..).next().map(|(authority, evidence)| MembershipPair {
             member_did: issuer.clone(),
-            issuer_did: authority_issuer.to_string(),
+            issuer_did: authority.issuer_did,
             evidence,
-        };
-        paged.push((PagedResult { result, cursor: selection.cursors[index].clone() }, Some(pair)));
+        });
+        paged.push((PagedResult { result, cursor: selection.cursors[index].clone() }, pair));
     }
     Ok(paged)
 }
@@ -415,3 +418,6 @@ fn check_source_result(
     check.membership = Some(label);
     check
 }
+
+#[cfg(test)]
+mod tests;

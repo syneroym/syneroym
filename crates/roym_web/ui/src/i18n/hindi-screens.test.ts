@@ -632,6 +632,12 @@ describe("the SynOrg screen, in Hindi", () => {
     dispute_path: "Zq-dispute",
     retention_secs: 30 * 86400,
     publication_limits: { window_secs: 86400, max_per_window: 20 },
+    policy: {
+      mode: "members",
+      authorities: [{ address: "Zq-address", issuer_did: "Zq-issuer", label: "Zq-authority" }],
+    },
+    status_cache_secs: 900,
+    friends: [],
   };
 
   function credential(id: string, issuedAt: number) {
@@ -667,7 +673,16 @@ describe("the SynOrg screen, in Hindi", () => {
 
   it("draws the settings, the members panel and the publications", async () => {
     stubRpc({
+      "membership.settings": () => SETTINGS,
       "directory.settings": () => SETTINGS,
+      "membership.info": () => ({
+        ...SETTINGS,
+        member_count: 1,
+        issuer_did: "Zq-issuer",
+        address: "Zq-address",
+      }),
+      "directory.limits": () => SETTINGS.publication_limits,
+      "directory.decisions": () => ({ decisions: [] }),
       "member.list": () => ({ members: [{ did: PEER, note: "Zq-note" }] }),
       "directory.publications": () => ({
         publications: [{ intent_id: "Zq-listing", issuer: PEER, published_by: ME }],
@@ -690,7 +705,14 @@ describe("the SynOrg screen, in Hindi", () => {
   });
 
   it("draws the empty form for an installation with no SynOrg", async () => {
-    stubRpc({ "directory.settings": () => null });
+    stubRpc({
+      "membership.settings": () => null,
+      "directory.settings": () => null,
+      "membership.info": () => null,
+      "directory.limits": () => ({ window_secs: 86400, max_per_window: 20 }),
+      "directory.publications": () => ({ publications: [] }),
+      "directory.decisions": () => ({ decisions: [] }),
+    });
     const host = document.createElement("div");
     await renderSynOrg(host);
     expect(english(host)).toEqual([]);

@@ -1,52 +1,44 @@
-//! Directory service application logic, target-independent.
+//! Directory/exchange service application logic, target-independent.
 //!
 //! One service, two halves, never sharing a collection: the **server**
-//! half (a SynOrg's own settings, roster, publications and search) and the
-//! **client** half (this person's own list of directories, the fan-out,
+//! half (an exchange's own settings, publications and browse index) and the
+//! **client** half (this person's own list of exchanges, the fan-out,
 //! and the merge). The server half admits a stranger's signed bytes; the
 //! client half never talks to a stranger directly -- it asks the node to
-//! make one bounded call per directory and reads back what the node
+//! make one bounded call per exchange and reads back what the node
 //! verified.
 
+pub mod admission;
 pub mod backup;
 pub mod browse_ops;
 mod checked_page;
 pub mod client_find;
 pub mod client_runs;
 pub mod client_sources;
-pub mod credential_ops;
+pub mod drive;
 pub mod held;
-pub mod moderation_ops;
+pub mod hide_ops;
 pub mod publication_ops;
 mod remote_call;
 pub mod search_ops;
 pub mod shop_browse;
 pub mod shop_call;
-pub mod standing;
+pub mod status_cache;
 pub mod synorg;
 mod thumbnail_ops;
 pub mod trust;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use syneroym_app_host::{
     AppDataLayer, AppHost, AppSigning,
-    types::{
-        data_layer::{CollectionSchema, IndexDefinition, IndexType, RecordWriteValue},
-        signing::RecordDraft,
-    },
+    types::data_layer::{CollectionSchema, IndexDefinition, IndexType},
 };
 use syneroym_roym_core::{
     admit,
-    area::Area,
-    clock,
-    directory::{self, DIRECTORY_SCHEMA_VERSION},
+    directory::DIRECTORY_SCHEMA_VERSION,
     envelope::{Request, Response},
-    membership::{self, CheckInput, IntentRef, MembershipVerdict},
-    paging, person,
-    record::{self, Envelope},
-    services,
-    signing::{self, CertificateError},
+    services, signing, store,
 };
 
 use crate::api;
@@ -54,7 +46,6 @@ use crate::api;
 pub const SCHEMA_VERSION: u32 = DIRECTORY_SCHEMA_VERSION;
 
 pub const SETTINGS: &str = "settings";
-pub const MEMBERS: &str = "members";
 pub const PUBLICATIONS: &str = "publications";
 pub const SEARCH_INDEX: &str = "search_index";
 pub const THUMBNAILS: &str = "thumbnails";
@@ -62,16 +53,15 @@ pub const PUBLICATION_LOG: &str = "publication_log";
 pub const SOURCES: &str = "sources";
 pub const SEARCH_RUNS: &str = "search_runs";
 pub const RUNS: &str = "runs";
-pub const CREDENTIALS: &str = "credentials";
-pub const REVOCATIONS: &str = "revocations";
-pub const DECISIONS: &str = "moderation_decisions";
-pub const STANDING: &str = "standing";
 pub const HELD_MEMBERSHIPS: &str = "held_memberships";
 pub const TRUSTED_AUTHORITIES: &str = "trusted_authorities";
-/// Transient per-node bookkeeping (the retention-prune rate marker).
-/// Deliberately its own collection: it must never ride into an
-/// `export` bundle, where a stale or future `at_secs` from another node
-/// would skew the importing node's prune schedule.
+pub const STATUS_CACHE: &str = "status_cache";
+pub const AUTHORITY_STATE: &str = "authority_state";
+pub const DECISIONS: &str = "decisions";
+/// Transient per-node bookkeeping (the retention-prune rate marker and the
+/// pending policy rewrite cursor). Deliberately its own collection: it must
+/// never ride into an `export` bundle, where a stale or future `at_secs`
+/// from another node would skew the importing node's prune schedule.
 pub const NODE_STATE: &str = "node_state";
 
 pub(in crate::app) const SETTINGS_KEY: &str = "synorg";
@@ -99,11 +89,6 @@ pub(crate) struct SignedRecordOutput {
     pub envelope: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct IssuedRecordsOutput {
-    pub records: Vec<standing::IssuedRecordRow>,
-}
-
 pub async fn status<H: AppHost>(_host: &H) -> Result<String, String> {
     Ok(json!({
         "service": services::DIRECTORY.name,
@@ -117,12 +102,28 @@ pub(in crate::app) async fn ensure_coll<H: AppHost>(
     name: &str,
     indexes: &[IndexDefinition],
 ) -> Result<(), String> {
-    AppDataLayer::create_collection(
-        host,
-        CollectionSchema { name: name.to_string(), indexes: indexes.to_vec(), text_fields: vec![] },
-    )
-    .await
-    .map_err(|e| e.to_string())
+    store::ensure_coll(host, name, indexes).await
+}
+
+pub(in crate::app) fn idx(field: &str, ty: IndexType) -> IndexDefinition {
+    store::idx(field, ty)
+}
+
+pub(in crate::app) async fn put_json<H: AppHost>(
+    host: &H,
+    collection: &str,
+    id: &str,
+    value: &impl Serialize,
+) -> Result<(), String> {
+    store::put_json(host, collection, id, value).await
+}
+
+pub(in crate::app) async fn get_json<H: AppHost, T: for<'de> Deserialize<'de>>(
+    host: &H,
+    collection: &str,
+    id: &str,
+) -> Result<Option<T>, String> {
+    store::get_json(host, collection, id).await
 }
 
 pub(in crate::app) const SEARCH_TEXT_FIELDS: [&str; 1] = ["text"];
@@ -140,10 +141,6 @@ pub(in crate::app) async fn ensure_search_index<H: AppHost>(host: &H) -> Result<
     )
     .await
     .map_err(|e| e.to_string())
-}
-
-pub(in crate::app) fn idx(field: &str, ty: IndexType) -> IndexDefinition {
-    IndexDefinition { field_name: field.to_string(), type_: ty }
 }
 
 /// `search_runs` rows are per-run working state. `run_id` is the filter
@@ -168,36 +165,6 @@ pub(in crate::app) fn search_index_indexes() -> [IndexDefinition; 4] {
     ]
 }
 
-pub(in crate::app) async fn put_json<H: AppHost>(
-    host: &H,
-    collection: &str,
-    id: &str,
-    value: &impl Serialize,
-) -> Result<(), String> {
-    let bytes = serde_json::to_vec(value).map_err(|e| e.to_string())?;
-    AppDataLayer::put(
-        host,
-        collection.to_string(),
-        RecordWriteValue { id: id.to_string(), payload: bytes },
-    )
-    .await
-    .map_err(|e| e.to_string())
-}
-
-pub(in crate::app) async fn get_json<H: AppHost, T: for<'de> Deserialize<'de>>(
-    host: &H,
-    collection: &str,
-    id: &str,
-) -> Result<Option<T>, String> {
-    let row = AppDataLayer::get(host, collection.to_string(), id.to_string())
-        .await
-        .map_err(|e| e.to_string())?;
-    match row {
-        Some(r) => serde_json::from_slice(&r.payload).map(Some).map_err(|e| e.to_string()),
-        None => Ok(None),
-    }
-}
-
 pub(in crate::app) async fn owner_did_or_node<H: AppHost>(host: &H) -> String {
     match AppSigning::signing_identity(host).await {
         Ok(id) => id.owner_did.unwrap_or(id.signing_did),
@@ -212,14 +179,16 @@ pub(in crate::app) async fn issuer_did<H: AppHost>(host: &H) -> Option<String> {
     signing::owner_did(host).await.ok()
 }
 
+pub(crate) fn no_exchange() -> Response {
+    Response::invalid_params("no-exchange").with_data(json!({ "code": "no-exchange" }))
+}
+
 pub async fn invoke<H: AppHost>(host: &H, req: Request) -> Response {
     if let Err(resp) = admit::admit(host, api::WIRE_REACHABLE, &req.method).await {
         return resp;
     }
-
     if let Some(resp) = api::dispatch(host, &req).await {
         return resp;
     }
-
     Response::method_not_found(&req.method)
 }

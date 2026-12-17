@@ -1,6 +1,5 @@
 //! Shared Roym test harness for substrate integration tests.
 
-use core::future::Future;
 use std::{
     collections::BTreeMap,
     fs, mem,
@@ -36,8 +35,16 @@ use tokio::time;
 
 use super::session;
 
-pub const SIGNING_SERVICES: &[&str] =
-    &["profile", "catalog", "conversation", "transaction", "scheduling", "directory", "obligation"];
+pub const SIGNING_SERVICES: &[&str] = &[
+    "profile",
+    "catalog",
+    "conversation",
+    "transaction",
+    "scheduling",
+    "directory",
+    "obligation",
+    "membership",
+];
 pub const SESSION_COOKIE_NAME: &str = "syneroym_session";
 
 /// Boots two ready nodes that share the first node's registry. The second
@@ -768,28 +775,4 @@ pub fn history_messages(result: &Value) -> Vec<Value> {
     result["messages"].as_array().cloned().unwrap_or_default()
 }
 
-pub async fn wait_until<F, Fut>(budget: Duration, mut check: F) -> bool
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = bool>,
-{
-    let deadline = Instant::now() + budget;
-    while Instant::now() < deadline {
-        if check().await {
-            return true;
-        }
-        time::sleep(Duration::from_millis(500)).await;
-    }
-    false
-}
-
-pub async fn wait_delivered(node: &RoymNode, message_id: &str) -> bool {
-    let _ = node.rpc("conversation.retry", json!({ "message_id": message_id })).await;
-    wait_until(Duration::from_secs(90), || async {
-        let _ = node.rpc("conversation.retry", json!({ "message_id": message_id })).await;
-        let s =
-            node.rpc_ok("conversation.delivery-status", json!({ "message_id": message_id })).await;
-        s["state"] == "delivered"
-    })
-    .await
-}
+pub use super::roym_wait::{wait_delivered, wait_until};

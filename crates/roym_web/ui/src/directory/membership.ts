@@ -120,10 +120,9 @@ export function labelWords(
   }
 }
 
-/// Why a publish was refused, from the refusal's own `data.membership`.
-/// The person publishing is asking a different question from a searcher
-/// reading a result: not "who shows a membership" but "does this group
-/// admit me".
+/// Why a publish was refused, from the refusal's own `data.verdicts`. The
+/// person publishing is asking a different question from a searcher reading
+/// a result: not "who shows a membership" but "does this group admit me".
 export function refusalWords(v: MembershipVerdict | null | undefined): string {
   if (!v || v.state === "none") return t("membership-refusal-none");
   return membershipWords(v, t("membership-this-group"));
@@ -135,9 +134,13 @@ export function refusalWords(v: MembershipVerdict | null | undefined): string {
 /// text `otherwise` carries.
 export function publishRefusalWords(err: unknown, otherwise: string): string {
   if (err instanceof RpcError) {
-    const data = err.data as { admission?: string; membership?: MembershipVerdict } | undefined;
+    const data = err.data as
+      | { admission?: string; verdicts?: Array<{ verdict?: MembershipVerdict }> }
+      | undefined;
     if (data?.admission === "not-admitted") {
-      return t("membership-publish-not-admitted", { why: refusalWords(data.membership) });
+      return t("membership-publish-not-admitted", {
+        why: refusalWords(data.verdicts?.[0]?.verdict),
+      });
     }
   }
   return otherwise;

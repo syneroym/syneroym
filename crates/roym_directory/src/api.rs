@@ -5,17 +5,18 @@ use syneroym_roym_core::{
     admit::WireRule,
     backup::{Bundle, ImportInput},
     browse::{BrowseOutput, BrowseQuery},
-    directory::{Member, SynOrgSettings},
     method::{
         MethodInfo, NoParams, PingOutput, PublicationLimitsInput, Reply, WireNoParams,
         catalog::IntentKeyInput,
         directory::{
-            BrowseSourceInput, BrowseSourceOutput, DirectoryInfoOutput, PublishInput,
-            PublishOutput, ShopBrowseInput, StandingInput, StandingOutput,
+            BrowseSourceInput, BrowseSourceOutput, DirectoryInfoOutput, ExchangeSettings,
+            HideDecisionsInput, HideInput, PublishInput, PublishOutput, ShopBrowseInput,
+            UnhideInput,
         },
         shop::{ShopAnswer, ShopCallInput},
         trust::{
-            TrustAddInput, TrustAddOutput, TrustListOutput, TrustRemoveInput, TrustRemoveOutput,
+            TrustAddInput, TrustAddOutput, TrustListOutput, TrustProbeInput, TrustProbeOutput,
+            TrustRemoveInput, TrustRemoveOutput,
         },
     },
     safety::PublicationLimits,
@@ -27,21 +28,19 @@ use syneroym_roym_core::{
 };
 
 use crate::app::{
-    self, backup, browse_ops, client_find, client_runs, client_sources, credential_ops, held,
-    moderation_ops, publication_ops, search_ops, shop_browse, shop_call, standing, synorg, trust,
+    self, backup, browse_ops, client_find, client_runs, client_sources, drive, held, hide_ops,
+    publication_ops, search_ops, shop_browse, shop_call, synorg, trust,
 };
 
-/// The wire-reachable directory methods. `directory.browse`,
-/// `directory.info` and `directory.standing` admit a
-/// stranger with no identity at all -- reading something this installation
-/// publishes on purpose (including a member's own signed evidence) costs
-/// nothing to leave open. `directory.publish` records who asked, because a
-/// publication is durable and must name a party.
+/// The wire-reachable directory methods. `directory.browse` and
+/// `directory.info` admit a stranger with no identity at all -- reading
+/// something this installation publishes on purpose costs nothing to leave
+/// open. `directory.publish` records who asked, because a publication is
+/// durable and must name a party.
 pub const WIRE_REACHABLE: &[(&str, WireRule)] = &[
     ("directory.browse", WireRule::Open),
     ("directory.info", WireRule::Open),
     ("directory.publish", WireRule::VerifiedOnly),
-    ("directory.standing", WireRule::Open),
 ];
 
 async fn ping<H: AppHost>(_host: &H, _: NoParams) -> Reply<PingOutput> {
@@ -50,12 +49,13 @@ async fn ping<H: AppHost>(_host: &H, _: NoParams) -> Reply<PingOutput> {
 
 syneroym_roym_core::service_methods! {
     "directory.ping": ping [NoParams => PingOutput],
-    "directory.settings": synorg::get_settings [NoParams => Option<SynOrgSettings>],
-    "directory.set-settings": synorg::set_settings [synorg::SynOrgSettingsInput => SynOrgSettings],
+    "directory.settings": synorg::get_settings [NoParams => Option<ExchangeSettings>],
+    "directory.set-settings": synorg::set_settings [synorg::ExchangeSettingsInput => ExchangeSettings],
     "directory.info": synorg::info [WireNoParams => Option<DirectoryInfoOutput>],
-    "member.add": synorg::member_add [synorg::MemberAddInput => Member],
-    "member.remove": synorg::member_remove [app::DidInput => app::RemovedOutput],
-    "member.list": synorg::member_list [NoParams => synorg::MemberListOutput],
+    "directory.drive": drive::drive [NoParams => drive::DriveOutput],
+    "directory.hide": hide_ops::hide [HideInput => app::SignedRecordOutput],
+    "directory.unhide": hide_ops::unhide [UnhideInput => app::SignedRecordOutput],
+    "directory.decisions": hide_ops::decisions [HideDecisionsInput => hide_ops::HideDecisionsOutput],
     "directory.publish": publication_ops::publish [PublishInput => PublishOutput],
     "directory.unpublish": publication_ops::unpublish [IntentKeyInput => publication_ops::UnpublishOutput],
     "directory.publications": publication_ops::publications [NoParams => publication_ops::PublicationsOutput],
@@ -68,14 +68,7 @@ syneroym_roym_core::service_methods! {
     "directory.reindex": search_ops::reindex [NoParams => search_ops::ReindexOutput],
     "directory.export": backup::export [NoParams => Bundle],
     "directory.import": backup::import [ImportInput => backup::DirectoryImportOutput],
-    "credential.issue": credential_ops::issue [credential_ops::CredentialIssueInput => app::SignedRecordOutput],
-    "credential.list": credential_ops::list [app::MemberFilterInput => app::IssuedRecordsOutput],
-    "revocation.issue": credential_ops::revoke [credential_ops::RevokeInput => app::SignedRecordOutput],
-    "revocation.list": credential_ops::list_revocations [app::MemberFilterInput => app::IssuedRecordsOutput],
-    "member.suspend": moderation_ops::suspend [moderation_ops::SuspendInput => app::SignedRecordOutput],
-    "member.lift": moderation_ops::lift [moderation_ops::LiftInput => app::SignedRecordOutput],
-    "member.decisions": moderation_ops::list [app::MemberFilterInput => app::IssuedRecordsOutput],
-    "directory.standing": standing::standing_verb [StandingInput => StandingOutput],
+
     "directory.add-source": client_sources::add_source [client_sources::AddSourceInput => client_sources::AddSourceOutput],
     "directory.probe-info": client_sources::probe_info_verb [app::DidInput => Option<DirectoryInfoOutput>],
     "directory.remove-source": client_sources::remove_source [app::DidInput => app::RemovedOutput],
@@ -89,6 +82,7 @@ syneroym_roym_core::service_methods! {
     // `publication_ops::publish` is the inbound side that remote call lands on.
     "directory.publish-to-source": client_sources::publish_to_source [client_sources::PublishToSourceInput => PublishOutput],
     "trust.list": trust::list [NoParams => TrustListOutput],
+    "trust.probe": trust::probe [TrustProbeInput => TrustProbeOutput],
     "trust.add": trust::add [TrustAddInput => TrustAddOutput],
     "trust.remove": trust::remove [TrustRemoveInput => TrustRemoveOutput],
     "directory.signing-status": signing_status [NoParams => SigningStatusOutput],

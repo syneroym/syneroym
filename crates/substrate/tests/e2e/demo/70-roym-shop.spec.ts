@@ -8,6 +8,7 @@ import {
   issueOwnCredential,
   loginWithDelegatedKey,
   pickCategory,
+  publishExistingListing,
   rpcCall,
 } from '../hub-helpers';
 import { DELIVERY_WAIT_MS, hubHost, requireEnv, roymctlAs, runScript, step } from './steps';
@@ -72,7 +73,7 @@ test('Roym shop story: Bob adds a photo and Alice sees it', async ({ browser, pa
       await page.goto(bob.hub);
       await page.waitForLoadState('networkidle');
       await loginWithDelegatedKey(page, bob.key);
-      await page.getByRole('button', { name: hubMessage('en', 'tab-listings') }).click();
+      await page.getByRole('button', { name: hubMessage('en', 'tab-listings'), exact: true }).click();
       await page.locator('.listing-title-input').fill(listingTitle);
       await pickCategory(page.locator('.listing-categories-input'), 'clothing', 'en');
       await page.locator('.block-price .block-enabled').check();
@@ -148,14 +149,8 @@ test('Roym shop story: Bob adds a photo and Alice sees it', async ({ browser, pa
       // category; the Hub has a screen for the first and none for the second.
       await ensureOwnSynOrg(page, bob.directoryDid, 'clothing', 'en');
       await issueOwnCredential(page, 'clothing');
-      await page.getByRole('button', { name: hubMessage('en', 'tab-listings') }).click();
-      const rowAgain = page.locator('.listing-row', { hasText: listingTitle }).first();
-      await rowAgain.locator('.publish-directory-did').fill(bob.directoryDid);
-      await rowAgain.locator('.publish-listing').click();
-      await expect(rowAgain.locator('.publish-status')).toContainText(
-        hubMessage('en', 'listing-published'),
-        { timeout: 20_000 },
-      );
+      await page.getByRole('button', { name: hubMessage('en', 'tab-listings'), exact: true }).click();
+      await publishExistingListing(page, listingTitle, bob.directoryDid!, 'en');
     });
 
     await step(page, "Bob's screen: edit the summary and keep the kinds", async () => {
@@ -235,6 +230,7 @@ test("Roym shop story, terminal: Alice browses Bob's shop and directory with roy
   const need = (key: string) => requireEnv(env, key, SCRIPT);
   const bobShop = need('BOB_SHOP_ADDR');
   const bobDir = need('BOB_DIRECTORY_DID');
+  const bobAuthority = need('BOB_MEMBERSHIP_DID');
   const bobIssuer = need('BOB_DID');
   const aliceHost = hubHost(need('ALICE_HUB_URL'));
   const aliceGateway = `http://127.0.0.1:${need('S1_GW')}`;
@@ -260,7 +256,7 @@ test("Roym shop story, terminal: Alice browses Bob's shop and directory with roy
       'roym',
       'trust',
       'add',
-      bobDir,
+      bobAuthority,
       '--issuer',
       bobIssuer,
       '--gateway-url',
@@ -309,7 +305,7 @@ test('Roym shop story: Bob names his shop and Alice finds it by the name', async
     await page.goto(bob.hub);
     await page.waitForLoadState('networkidle');
     await loginWithDelegatedKey(page, bob.key);
-    await page.getByRole('button', { name: hubMessage('en', 'tab-listings') }).click();
+    await page.getByRole('button', { name: hubMessage('en', 'tab-listings'), exact: true }).click();
     await expect(
       page.locator(`.storefront-featured-listing[value="${listingId}"]`),
     ).toBeVisible({ timeout: 20_000 });
@@ -342,7 +338,7 @@ test('Roym shop story: Bob names his shop and Alice finds it by the name', async
   });
 
   await step(page, "Bob's screen: publish the offering again with its shop name", async () => {
-    await page.getByRole('button', { name: hubMessage('en', 'tab-listings') }).click();
+    await page.getByRole('button', { name: hubMessage('en', 'tab-listings'), exact: true }).click();
     const row = page.locator('.listing-row', { hasText: listingTitle }).first();
     await row.locator('.publish-directory-did').fill(bob.directoryDid);
     await row.locator('.publish-listing').click();

@@ -1,83 +1,80 @@
-//! Server half: settings, roster.
+//! Exchange settings and public information.
 
 #[cfg(test)]
 mod tests;
 
 use serde::{Deserialize, Serialize};
-use syneroym_app_host::{AppDataLayer, AppHost, AppSigning};
+use serde_json::json;
+use syneroym_app_host::{AppHost, AppSigning};
 use syneroym_roym_core::{
     area::Area,
-    clock,
-    directory::{Member, SynOrgSettings},
     envelope::Response,
-    membership::MembershipVerdict,
-    method::{NoParams, Reply, WireNoParams, directory::DirectoryInfoOutput},
-    paging,
+    method::{
+        NoParams, Reply, SiblingError, WireNoParams, call_sibling,
+        directory::{
+            DEFAULT_STATUS_CACHE_SECS, DirectoryInfoOutput, ExchangeSettings, FriendRef,
+            PublishingPolicy,
+        },
+        membership::MembershipInfoOutput,
+    },
     safety::PublicationLimits,
+    services,
 };
 
 use super::{
-    MEMBERS, SETTINGS, SETTINGS_KEY, ensure_coll, get_json, issuer_did, publication_ops, put_json,
-    standing,
+    SETTINGS, SETTINGS_KEY, ensure_coll, get_json, issuer_did, publication_ops, put_json,
+    status_cache,
 };
-use crate::app;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct SynOrgSettingsInput {
+pub(crate) struct ExchangeSettingsInput {
     pub name: String,
+    #[serde(default)]
     pub rules: String,
     #[serde(default)]
     pub area: Vec<Area>,
     #[serde(default)]
     pub categories: Vec<String>,
+    #[serde(default)]
     pub support_contact: String,
+    #[serde(default)]
     pub dispute_path: String,
     pub retention_secs: u64,
     #[serde(default)]
     pub publication_limits: PublicationLimits,
+    pub policy: PublishingPolicy,
+    #[serde(default = "default_status_cache_secs")]
+    pub status_cache_secs: u64,
+    #[serde(default)]
+    pub friends: Vec<FriendRef>,
 }
 
-impl SynOrgSettingsInput {
-    pub(crate) fn into_settings(self) -> SynOrgSettings {
-        let Self {
-            name,
-            rules,
-            area,
-            categories,
-            support_contact,
-            dispute_path,
-            retention_secs,
-            publication_limits,
-        } = self;
-        SynOrgSettings {
-            name,
-            rules,
-            area,
-            categories,
-            support_contact,
-            dispute_path,
-            retention_secs,
-            publication_limits,
+fn default_status_cache_secs() -> u64 {
+    DEFAULT_STATUS_CACHE_SECS
+}
+
+impl ExchangeSettingsInput {
+    pub(crate) fn into_settings(self) -> ExchangeSettings {
+        ExchangeSettings {
+            name: self.name,
+            rules: self.rules,
+            area: self.area,
+            categories: self.categories,
+            support_contact: self.support_contact,
+            dispute_path: self.dispute_path,
+            retention_secs: self.retention_secs,
+            publication_limits: self.publication_limits,
+            policy: self.policy,
+            status_cache_secs: self.status_cache_secs,
+            friends: self.friends,
         }
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct MemberAddInput {
-    pub did: String,
-    pub note: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct MemberListOutput {
-    pub members: Vec<Member>,
-}
-
 pub(in crate::app) async fn load_settings<H: AppHost>(
     host: &H,
-) -> Result<Option<SynOrgSettings>, String> {
+) -> Result<Option<ExchangeSettings>, String> {
     ensure_coll(host, SETTINGS, &[]).await?;
     get_json(host, SETTINGS, SETTINGS_KEY).await
 }
@@ -85,30 +82,69 @@ pub(in crate::app) async fn load_settings<H: AppHost>(
 pub(crate) async fn get_settings<H: AppHost>(
     host: &H,
     _input: NoParams,
-) -> Reply<Option<SynOrgSettings>> {
+) -> Reply<Option<ExchangeSettings>> {
     load_settings(host).await.map_err(Response::internal_error)
+}
+
+async fn own_membership_info<H: AppHost>(host: &H) -> Reply<Option<MembershipInfoOutput>> {
+    match call_sibling::<_, WireNoParams, Option<MembershipInfoOutput>>(
+        host,
+        services::MEMBERSHIP,
+        "membership.info",
+        &WireNoParams {},
+    )
+    .await
+    {
+        Ok(info) => Ok(info),
+        Err(SiblingError::Refused(e)) => Err(Response { result: None, error: Some(e) }),
+        Err(SiblingError::Transport(e) | SiblingError::BadReply(e)) => {
+            Err(Response::internal_error(e))
+        }
+    }
+}
+
+fn authority_not_supported() -> Response {
+    Response::invalid_params("this authority is not the node's own membership authority")
+        .with_data(json!({ "code": "authority-not-supported" }))
 }
 
 pub(crate) async fn set_settings<H: AppHost>(
     host: &H,
-    input: SynOrgSettingsInput,
-) -> Reply<SynOrgSettings> {
+    input: ExchangeSettingsInput,
+) -> Reply<ExchangeSettings> {
     let settings = input.into_settings();
     if let Err(e) = settings.validate() {
-        return Err(Response::invalid_params(e.to_string()));
+        return Err(Response::invalid_params(e));
     }
-    if let Err(e) = ensure_coll(host, SETTINGS, &[]).await {
-        return Err(Response::internal_error(e));
+    if !settings.policy.authorities.is_empty() {
+        let own = match own_membership_info(host).await {
+            Ok(own) => own,
+            Err(resp) => return Err(resp),
+        };
+        for authority in &settings.policy.authorities {
+            let matches = own.as_ref().is_some_and(|info| {
+                info.issuer_did.as_deref() == Some(authority.issuer_did.as_str())
+                    && !info.address.is_empty()
+                    && info.address == authority.address
+            });
+            if !matches {
+                return Err(authority_not_supported());
+            }
+        }
     }
+    let existing = match load_settings(host).await {
+        Ok(v) => v,
+        Err(e) => return Err(Response::internal_error(e)),
+    };
     if let Err(e) = put_json(host, SETTINGS, SETTINGS_KEY, &settings).await {
         return Err(Response::internal_error(e));
     }
+    if existing.is_some_and(|old| old.policy != settings.policy)
+        && let Err(e) = status_cache::mark_policy_rewrite(host).await
+    {
+        return Err(Response::internal_error(e));
+    }
     Ok(settings)
-}
-
-async fn member_count<H: AppHost>(host: &H) -> Result<u64, String> {
-    ensure_coll(host, MEMBERS, &[]).await?;
-    Ok(paging::count(host, MEMBERS, None).await? as u64)
 }
 
 pub(crate) async fn info<H: AppHost>(
@@ -116,22 +152,18 @@ pub(crate) async fn info<H: AppHost>(
     _input: WireNoParams,
 ) -> Reply<Option<DirectoryInfoOutput>> {
     let settings = match load_settings(host).await {
-        Ok(s) => s,
+        Ok(Some(s)) => s,
+        Ok(None) => {
+            // Refusing would be indistinguishable from a network fault, which
+            // is worse for the case this is actually about: someone adding an
+            // address a friend gave them.
+            return Ok(None);
+        }
         Err(e) => return Err(Response::internal_error(e)),
-    };
-    let Some(settings) = settings else {
-        // Refusing would be indistinguishable from a network fault, which
-        // is worse for the case this is actually about: someone adding an
-        // address a friend gave them.
-        return Ok(None);
     };
     // Best-effort: a retention prune that fails must not fail the probe a
     // stranger makes while deciding whether to trust this group.
     let _ = publication_ops::prune_expired_publications(host, settings.retention_secs).await;
-    let count = match member_count(host).await {
-        Ok(c) => c,
-        Err(e) => return Err(Response::internal_error(e)),
-    };
     let issuer = issuer_did(host).await;
     let signing_did = AppSigning::signing_identity(host).await.ok().map(|id| id.signing_did);
     Ok(Some(DirectoryInfoOutput {
@@ -142,61 +174,9 @@ pub(crate) async fn info<H: AppHost>(
         support_contact: settings.support_contact,
         dispute_path: settings.dispute_path,
         retention_secs: settings.retention_secs,
-        member_count: count,
+        policy: settings.policy,
+        status_cache_secs: settings.status_cache_secs,
         issuer_did: issuer,
         signing_did,
     }))
-}
-
-pub(crate) async fn member_add<H: AppHost>(host: &H, input: MemberAddInput) -> Reply<Member> {
-    if input.did.is_empty() {
-        return Err(Response::invalid_params("did is required"));
-    }
-    let did = input.did;
-    let note = input.note.unwrap_or_default();
-    if let Err(e) = ensure_coll(host, MEMBERS, &[]).await {
-        return Err(Response::internal_error(e));
-    }
-    let member = Member { did: did.clone(), note, added_at_secs: clock::now_secs() };
-    if let Err(e) = put_json(host, MEMBERS, &did, &member).await {
-        return Err(Response::internal_error(e));
-    }
-    Ok(member)
-}
-
-pub(crate) async fn member_remove<H: AppHost>(
-    host: &H,
-    input: app::DidInput,
-) -> Reply<app::RemovedOutput> {
-    let did = input.did;
-    if let Err(e) = ensure_coll(host, MEMBERS, &[]).await {
-        return Err(Response::internal_error(e));
-    }
-    let now = clock::now_secs();
-    let verdict = match standing::own_verdict(host, &did, None, now).await {
-        Ok(v) => v,
-        Err(e) => return Err(Response::internal_error(e)),
-    };
-    if matches!(verdict, MembershipVerdict::Valid { .. } | MembershipVerdict::Suspended { .. }) {
-        return Err(Response::invalid_params("revoke this member's credential first"));
-    }
-    let existed = AppDataLayer::get(host, MEMBERS.to_string(), did.clone())
-        .await
-        .map(|o| o.is_some())
-        .unwrap_or(false);
-    if existed && let Err(e) = AppDataLayer::delete(host, MEMBERS.to_string(), did).await {
-        return Err(Response::internal_error(e.to_string()));
-    }
-    Ok(app::RemovedOutput { removed: existed })
-}
-
-pub(crate) async fn member_list<H: AppHost>(host: &H, _input: NoParams) -> Reply<MemberListOutput> {
-    if let Err(e) = ensure_coll(host, MEMBERS, &[]).await {
-        return Err(Response::internal_error(e));
-    }
-    let members: Vec<Member> = match paging::query_all(host, MEMBERS, None).await {
-        Ok(v) => v,
-        Err(e) => return Err(Response::internal_error(e)),
-    };
-    Ok(MemberListOutput { members })
 }

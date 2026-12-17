@@ -41,6 +41,7 @@ pub use output::{
 };
 pub use page::{
     MAX_ANSWER_BYTES, Matched, PageSelection, PagedResult, fill_directory_page, fill_page, page,
+    serialized_len,
 };
 pub use reads::{category_clause_filter, reads};
 

@@ -32,9 +32,9 @@ use super::{fixtures::*, helpers::*, trust_fixtures::*};
 #[tokio::test]
 async fn scenario_76_directory_info_over_the_wire_has_no_roster_parity() {
     let h = harness().await;
-    both_rpc(
+    set_membership_authority(&h).await;
+    exchange_set_settings(
         &h,
-        "directory.set-settings",
         json!({
             "name": "Guild", "rules": "Rules text", "area": [], "categories": [],
             "support_contact": "s@example.org", "dispute_path": "d",
@@ -50,31 +50,12 @@ async fn scenario_76_directory_info_over_the_wire_has_no_roster_parity() {
             wire_invoke_as(&h, services::DIRECTORY, &env("directory.info", json!({})), auth).await;
         assert_eq!(w, n);
         assert_eq!(w["result"]["name"], "Guild");
-        assert_eq!(w["result"]["member_count"], 1);
+        assert!(
+            w["result"].get("member_count").is_none(),
+            "exchange info has no member count: {w}"
+        );
         assert!(w["result"].get("members").is_none(), "info leaked a roster: {w}");
     }
-}
-
-#[tokio::test]
-async fn scenario_77_member_add_list_remove_round_trip_parity() {
-    let h = harness().await;
-    let (aw, an) =
-        both_rpc(&h, "member.add", json!({ "did": "did:key:zM", "note": "trusted" })).await;
-    assert_eq!(stripped(&aw), stripped(&an));
-    let (lw, ln) = both_rpc(&h, "member.list", json!({})).await;
-    assert_eq!(stripped(&lw), stripped(&ln));
-    assert_eq!(lw["result"]["members"][0]["note"], "trusted");
-    let (rw, rn) = both_rpc(&h, "member.remove", json!({ "did": "did:key:zM" })).await;
-    assert_eq!(rw, rn);
-    assert_eq!(rw["result"]["removed"], true);
-}
-
-#[tokio::test]
-async fn scenario_78_member_list_over_the_wire_is_refused_parity() {
-    let h = harness().await;
-    let (w, n) = h.wire_invoke(services::DIRECTORY, &env("member.list", json!({}))).await;
-    assert_eq!(w, n);
-    assert_eq!(w["error"]["code"], -32013);
 }
 
 #[tokio::test]
@@ -137,9 +118,9 @@ async fn scenario_83_publication_limiter_refuses_past_the_budget_with_a_usable_r
  {
     let h = harness().await;
     enrol_signing(&h, "catalog").await;
-    both_rpc(
+    set_membership_authority(&h).await;
+    exchange_set_settings(
         &h,
-        "directory.set-settings",
         json!({
             "name": "Guild", "rules": "r", "area": [], "categories": FIXTURE_CATEGORIES,
             "support_contact": "s", "dispute_path": "d",
@@ -501,7 +482,7 @@ async fn scenario_109_no_wire_reachable_method_calls_a_sibling_parity() {
     // reach the handler body -- so the proxy counter has a genuine chance
     // to move if any handler were to call a sibling.
     let e = publish_offering_to_primary(&h, "hedge-109", "Hedge 109").await;
-
+    drive_exchange(&h).await;
     let before_w = h.wasm_proxy.invocations.load(Ordering::SeqCst);
     let before_n = h.native_proxy.invocations.load(Ordering::SeqCst);
 
@@ -618,7 +599,7 @@ async fn scenario_112_publish_is_refused_on_a_node_with_no_synorg_parity() {
     let (w, n) = publish_signed_offering(&h, &e).await;
     assert_eq!(w, n);
     assert_eq!(w["error"]["code"], -32602, "{w}");
-    assert!(w["error"]["message"].as_str().unwrap().contains("no SynOrg"), "{w}");
+    assert_eq!(w["error"]["data"]["code"], "no-exchange", "{w}");
 }
 
 #[tokio::test]
@@ -939,7 +920,6 @@ async fn scenario_121_a_named_area_query_discriminates_by_label_parity() {
     assert_eq!(hits[0]["intent_id"], blr_id, "{w}");
     assert_eq!(hits[0]["area_match"]["kind"], "named");
 }
-
 #[test]
 fn find_time_fits_the_real_sandbox_defaults() {
     let defaults = AppSandboxRole::default();

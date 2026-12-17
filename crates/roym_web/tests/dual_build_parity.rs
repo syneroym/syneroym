@@ -53,6 +53,8 @@ mod directory;
 mod directory_compat;
 #[path = "dual_build_parity/directory_find.rs"]
 mod directory_find;
+#[path = "dual_build_parity/directory_status.rs"]
+mod directory_status;
 #[path = "dual_build_parity/disclosure.rs"]
 mod disclosure;
 #[path = "dual_build_parity/eep_issue.rs"]
@@ -75,6 +77,8 @@ mod group;
 mod group_lifecycle;
 #[path = "dual_build_parity/intent.rs"]
 mod intent;
+#[path = "dual_build_parity/membership.rs"]
+mod membership;
 #[path = "dual_build_parity/obligation.rs"]
 mod obligation;
 #[path = "dual_build_parity/payment.rs"]

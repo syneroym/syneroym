@@ -2,8 +2,12 @@ use serde_json::{Value, json};
 use syneroym_roym_core::disclosure::encode_base64url;
 
 use super::{
-    fixtures::{ensure_dir2_synorg, ensure_synorg, full_offering_params, jpeg, peer_did},
-    helpers::{Driver, Harness, HttpDriver, harness, owner_did},
+    fixtures::{
+        add_trust, both_rpc, ensure_dir2_synorg, ensure_synorg, exchange_set_settings,
+        full_offering_params, jpeg, members_policy, peer_did, set_membership_authority,
+        set_membership_authority_with,
+    },
+    helpers::{Driver, Harness, HttpDriver, harness, owner_did, stripped},
     shapes::{assert_shape, enrol_native_signing, rpc, shape},
     trust_fixtures::{
         FIXTURE_CATEGORIES, dir2_owner_did, fixture_credential_expires_at_secs, stranger_did,
@@ -23,6 +27,8 @@ async fn server_shapes() {
     let info_none = rpc(&h, "directory.info", json!({})).await;
     assert_shape("directory_info_no_synorg", &info_none);
 
+    set_membership_authority(&h).await;
+    let policy = members_policy(&h).await;
     let set_settings = rpc(
         &h,
         "directory.set-settings",
@@ -34,7 +40,9 @@ async fn server_shapes() {
             "support_contact": "s@example.org",
             "dispute_path": "d",
             "retention_secs": 2_592_000,
-            "publication_limits": { "window_secs": 86400, "max_per_window": 20 }
+            "publication_limits": { "window_secs": 86400, "max_per_window": 20 },
+            "policy": policy,
+            "status_cache_secs": 900
         }),
     )
     .await;
@@ -374,15 +382,16 @@ async fn standing_shapes() {
     ensure_synorg(&h).await;
 
     rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeignWire" })).await;
-    let trust_add = rpc(
-        &h,
-        "trust.add",
-        json!({ "address": "did:key:hForeignWire", "issuer_did": owner_did() }),
-    )
-    .await;
+    let (info, _) = super::fixtures::both_rpc(&h, "membership.info", json!({})).await;
+    let address = info["result"]["address"].as_str().unwrap().to_string();
+    let trust_probe = rpc(&h, "trust.probe", json!({ "address": address })).await;
+    assert_shape("trust_probe", &trust_probe);
+
+    let trust_add =
+        rpc(&h, "trust.add", json!({ "address": address, "issuer_did": owner_did() })).await;
     assert_shape("trust_add", &trust_add);
 
-    let standing = rpc(&h, "directory.standing", json!({ "member_did": owner_did() })).await;
+    let standing = rpc(&h, "membership.status", json!({ "member_did": owner_did() })).await;
     assert_shape("directory_standing", &standing);
 
     let cs_refreshed = rpc(
@@ -407,6 +416,8 @@ async fn setup_browse_synorgs(h: &Harness) {
     ensure_synorg(h).await;
     ensure_dir2_synorg(h).await;
     let cats = json!(["clothing", "gardening"]);
+    set_membership_authority_with(h, "Guild", &["clothing", "gardening"]).await;
+    let policy = members_policy(h).await;
     let settings = json!({
         "name": "Guild",
         "rules": "r",
@@ -415,17 +426,22 @@ async fn setup_browse_synorgs(h: &Harness) {
         "support_contact": "s@example.org",
         "dispute_path": "d",
         "retention_secs": 2_592_000,
-        "publication_limits": { "window_secs": 86400, "max_per_window": 50 }
+        "publication_limits": { "window_secs": 86400, "max_per_window": 50 },
+        "policy": policy,
+        "status_cache_secs": 900
     });
     let cred = json!({
         "member_did": owner_did(),
         "categories": cats,
         "expires_at_secs": fixture_credential_expires_at_secs(),
     });
-    let _ = rpc(h, "directory.set-settings", settings.clone()).await;
-    let _ = rpc(h, "credential.issue", cred.clone()).await;
-    let _ = h.dir2_local("directory.set-settings", settings).await;
-    let _ = h.dir2_local("credential.issue", cred).await;
+    let (sw, sn) = both_rpc(h, "directory.set-settings", settings.clone()).await;
+    assert_eq!(stripped(&sw), stripped(&sn), "exchange settings parity");
+    let (cw, cn) = both_rpc(h, "credential.issue", cred).await;
+    assert_eq!(stripped(&cw), stripped(&cn), "credential issue parity");
+    assert!(cw["result"]["record_id"].is_string(), "credential.issue wasm: {cw}");
+    let (dw, dn) = h.dir2_local("directory.set-settings", settings).await;
+    assert_eq!(stripped(&dw), stripped(&dn), "dir2 settings parity");
     let _ = enrol_native_signing(h, "catalog").await;
 }
 
@@ -479,14 +495,12 @@ async fn browse_shapes() {
     let (pw, pn) = h
         .dir2_local("directory.publish", json!({ "envelope": envelope, "thumbnail": thumb_b64 }))
         .await;
-    assert!(pw["result"]["record_id"].is_string() && pn["result"]["record_id"].is_string());
+    assert!(
+        pw["result"]["record_id"].is_string() && pn["result"]["record_id"].is_string(),
+        "dir2 publish wasm: {pw}; native: {pn}"
+    );
     let _ = rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeignWire2" })).await;
-    let _ = rpc(
-        &h,
-        "trust.add",
-        json!({ "address": "did:key:hForeignWire2", "issuer_did": dir2_owner_did() }),
-    )
-    .await;
+    add_trust(&h, "did:key:hForeignWire2").await;
     let browse_src = rpc(
         &h,
         "directory.browse-source",

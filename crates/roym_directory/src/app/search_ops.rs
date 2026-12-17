@@ -15,14 +15,13 @@ use syneroym_roym_core::{
     directory::AreaMatch,
     envelope::Response,
     intent::{self, IntentStatus},
-    membership::{self, CheckInput, IntentRef, MembershipEvidence, MembershipVerdict},
-    method::{NoParams, Reply},
+    method::{NoParams, Reply, directory::ExchangeSettings},
     paging::{self, Pages},
 };
 
 use super::{
-    PUBLICATIONS, SEARCH_INDEX, ensure_search_index, issuer_did, publication_ops::PublicationRow,
-    put_json, standing,
+    PUBLICATIONS, SEARCH_INDEX, ensure_search_index, publication_ops::PublicationRow, put_json,
+    status_cache, synorg,
 };
 
 #[cfg(test)]
@@ -31,7 +30,6 @@ mod tests;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ReindexOutput {
     pub rebuilt: u64,
-    pub standing: u64,
 }
 
 /// The full index row written by every index writer and read by
@@ -68,7 +66,6 @@ pub(in crate::app) struct BrowseIndexRow {
 pub(in crate::app) trait IndexRow {
     fn intent_id(&self) -> &str;
     fn area_index(&self) -> u32;
-    fn issuer(&self) -> &str;
     fn area(&self) -> Option<&Area>;
 }
 
@@ -79,10 +76,6 @@ impl IndexRow for BrowseIndexRow {
 
     fn area_index(&self) -> u32 {
         self.area_index
-    }
-
-    fn issuer(&self) -> &str {
-        &self.issuer
     }
 
     fn area(&self) -> Option<&Area> {
@@ -333,86 +326,13 @@ pub(in crate::app) fn refine_by_offering<R: IndexRow>(
     by_offering
 }
 
-/// One `get` per distinct issuer among the candidates, never per row.
-pub(in crate::app) async fn standing_by_issuer<'a, H: AppHost, R: IndexRow + 'a>(
-    host: &H,
-    rows: impl Iterator<Item = &'a (R, AreaMatch)>,
-) -> Result<BTreeMap<String, MembershipEvidence>, String> {
-    let issuers: BTreeSet<String> = rows.map(|(row, _)| row.issuer().to_string()).collect();
-    let mut out = BTreeMap::new();
-    for issuer in issuers {
-        let evidence = standing::load(host, &issuer).await?;
-        out.insert(issuer, evidence);
-    }
-    Ok(out)
-}
-
-/// Membership only, offering-scoped suspension included, scope not
-/// judged (the index row carries no payload to judge it against). This
-/// is the guest-side second guard: the host filter has already removed
-/// rows outside their listed window, so this re-checks the returned hits
-/// against the signed evidence the hit will carry, and the stored window
-/// can never admit a hit the evidence does not support.
-pub(in crate::app) fn listed<R: IndexRow>(
-    standing: &BTreeMap<String, MembershipEvidence>,
-    row: &R,
-    issuer: Option<&str>,
-    now: u64,
-) -> bool {
-    let Some(ev) = standing.get(row.issuer()) else { return false };
-    matches!(
-        membership::evaluate(
-            ev,
-            &CheckInput {
-                pinned_issuer: issuer,
-                member_did: row.issuer(),
-                offering: Some(IntentRef {
-                    intent_id: row.intent_id(),
-                    categories: None,
-                    areas: None
-                }),
-                now_secs: now,
-                evidence_as_of_secs: now,
-            },
-        ),
-        MembershipVerdict::Valid { .. }
-    )
-}
-
-/// Recomputes the listed window on every index row of `member_did`'s
-/// offerings. Rows are rewritten with `put` (same key), never deleted, so
-/// a crash half-way leaves some rows with an old window and a later
-/// rebuild fixes them.
-pub(in crate::app) async fn rewrite_listed_windows<H: AppHost>(
-    host: &H,
-    member_did: &str,
-    evidence: &MembershipEvidence,
-    now: u64,
-) -> Result<(), String> {
-    let Some(issuer) = issuer_did(host).await else { return Ok(()) };
-    ensure_search_index(host).await?;
-    let filter = json!({ "issuer": member_did }).to_string();
-    let rows: Vec<(String, BrowseIndexRow)> =
-        paging::query_all_with_ids(host, SEARCH_INDEX, Some(filter)).await?;
-    for (key, mut row) in rows {
-        let (from, until) =
-            membership::listed_window(evidence, &issuer, member_did, &row.intent_id, now);
-        if row.listed_from_secs != from || row.listed_until_secs != until {
-            row.listed_from_secs = from;
-            row.listed_until_secs = until;
-            put_json(host, SEARCH_INDEX, &key, &row).await?;
-        }
-    }
-    Ok(())
-}
-
 pub(crate) async fn reindex<H: AppHost>(host: &H, _input: NoParams) -> Reply<ReindexOutput> {
-    let standing_rebuilt = match standing::rebuild_all(host).await {
-        Ok(n) => n,
+    let settings = match synorg::load_settings(host).await {
+        Ok(s) => s,
         Err(e) => return Err(Response::internal_error(e)),
     };
-    match rebuild_search_index(host).await {
-        Ok(rebuilt) => Ok(ReindexOutput { rebuilt, standing: standing_rebuilt }),
+    match rebuild_search_index(host, settings.as_ref()).await {
+        Ok(rebuilt) => Ok(ReindexOutput { rebuilt }),
         Err(e) => Err(Response::internal_error(e)),
     }
 }
@@ -423,7 +343,10 @@ pub(crate) async fn reindex<H: AppHost>(host: &H, _input: NoParams) -> Reply<Rei
 /// projection from it, so `directory.browse` would answer zero hits for
 /// offerings that are demonstrably present until an owner happened to
 /// notice and reindex by hand.
-pub(in crate::app) async fn rebuild_search_index<H: AppHost>(host: &H) -> Result<u64, String> {
+pub(in crate::app) async fn rebuild_search_index<H: AppHost>(
+    host: &H,
+    settings: Option<&ExchangeSettings>,
+) -> Result<u64, String> {
     ensure_search_index(host).await?;
     AppDataLayer::delete_many(host, SEARCH_INDEX.to_string(), json!({}).to_string())
         .await
@@ -434,9 +357,19 @@ pub(in crate::app) async fn rebuild_search_index<H: AppHost>(host: &H) -> Result
         let verdict = intent::verify_envelope(&row.envelope, clock::now_secs());
         let Some(payload) = verdict.payload else { continue };
         let now = clock::now_secs();
-        let listed_window = standing::listed_window_for(host, &row.issuer, &payload.intent_id, now)
-            .await
-            .unwrap_or((0, 0));
+        let listed_window = match settings {
+            Some(settings) => {
+                status_cache::listed_window_for(
+                    host,
+                    settings,
+                    &row.issuer,
+                    &payload.intent_id,
+                    now,
+                )
+                .await?
+            }
+            None => (0, 0),
+        };
         for index_row in build_index_rows(
             &payload,
             &row.record_id,

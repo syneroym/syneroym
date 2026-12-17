@@ -1,0 +1,97 @@
+//! Types for the membership authority service.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    area::Area,
+    directory::{SynOrgSettingsError, validate_authority_fields},
+    membership::MembershipEvidence,
+};
+
+/// A SynOrg's own statement about itself as a membership authority.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuthoritySettings {
+    pub name: String,
+    #[serde(default)]
+    pub rules: String,
+    #[serde(default)]
+    pub area: Vec<Area>,
+    #[serde(default)]
+    pub categories: Vec<String>,
+    #[serde(default)]
+    pub support_contact: String,
+    #[serde(default)]
+    pub dispute_path: String,
+}
+
+impl AuthoritySettings {
+    pub fn validate(&self) -> Result<(), SynOrgSettingsError> {
+        validate_authority_fields(
+            &self.name,
+            &self.rules,
+            &self.area,
+            &self.categories,
+            &self.support_contact,
+            &self.dispute_path,
+        )
+    }
+}
+
+/// `membership.info` answer. `None` when this node runs no authority.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MembershipInfoOutput {
+    pub name: String,
+    #[serde(default)]
+    pub rules: String,
+    #[serde(default)]
+    pub area: Vec<Area>,
+    #[serde(default)]
+    pub categories: Vec<String>,
+    #[serde(default)]
+    pub support_contact: String,
+    #[serde(default)]
+    pub dispute_path: String,
+    pub member_count: u64,
+    #[serde(default)]
+    pub issuer_did: Option<String>,
+    #[serde(default)]
+    pub signing_did: Option<String>,
+    #[serde(default)]
+    pub address: String,
+}
+
+/// `membership.changes` input. One pass pages through the status rows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MembershipChangesInput {
+    pub since_secs: u64,
+    #[serde(default)]
+    pub after_member: Option<String>,
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MembershipChangesNext {
+    pub since_secs: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_member: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemberStatusRow {
+    pub member_did: String,
+    #[serde(default)]
+    pub evidence: MembershipEvidence,
+    pub updated_at_secs: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MembershipChangesOutput {
+    pub issuer_did: String,
+    pub members: Vec<MemberStatusRow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<MembershipChangesNext>,
+    pub reload: bool,
+    pub answered_at_secs: u64,
+}

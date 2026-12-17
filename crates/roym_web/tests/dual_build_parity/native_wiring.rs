@@ -1,15 +1,14 @@
-//! The native half of the parity harness: one `Native*` service per Roym
-//! service, built over the shared `NativeHostFactory` handles.
-//!
-//! This lives apart from `helpers.rs` so that adding a service adds its
-//! wiring here and does not grow the harness builder.
+//! The native half of the parity harness: one service row per Roym service
+//! instance, built over the shared `NativeHostFactory` handles.
 
-use std::sync::Arc;
+use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
 use syneroym_app_host_native::{NativeAppHost, NativeHostFactory};
+use syneroym_core::test_constants;
 use syneroym_roym_catalog::native::NativeCatalog;
 use syneroym_roym_conversation::native::NativeConversation;
 use syneroym_roym_directory::native::NativeDirectory;
+use syneroym_roym_membership::native::NativeMembership;
 use syneroym_roym_obligation::native::NativeObligation;
 use syneroym_roym_profile::native::NativeProfile;
 use syneroym_roym_scheduling::native::NativeScheduling;
@@ -19,118 +18,170 @@ use syneroym_rpc::NativeService;
 
 use super::did_for_service;
 
-/// One factory per service instance, made by the harness builder.
-pub(crate) struct Factories {
-    pub(crate) web: Arc<NativeHostFactory>,
-    pub(crate) profile: Arc<NativeHostFactory>,
-    pub(crate) conversation: Arc<NativeHostFactory>,
-    pub(crate) catalog: Arc<NativeHostFactory>,
-    pub(crate) transaction: Arc<NativeHostFactory>,
-    pub(crate) scheduling: Arc<NativeHostFactory>,
-    pub(crate) obligation: Arc<NativeHostFactory>,
-    pub(crate) directory: Arc<NativeHostFactory>,
-    pub(crate) directory2: Arc<NativeHostFactory>,
+/// One native service constructor, abstracted over its concrete type.
+pub(crate) trait NativeCtor: NativeService + Sized {
+    fn from_factory(id: String, factory: Arc<NativeHostFactory>, wire: bool) -> Self;
 }
 
-/// Every native service the harness can dispatch to.
+macro_rules! basic_native {
+    ($($native:ident),+ $(,)?) => {
+        $(
+            impl NativeCtor for $native<NativeAppHost> {
+                fn from_factory(id: String, factory: Arc<NativeHostFactory>, wire: bool) -> Self {
+                    let f = factory;
+                    Self::new(id, move |caller| if wire { f.host_for_wire(caller) } else { f.host_for(caller) })
+                }
+            }
+        )+
+    };
+}
+
+basic_native!(
+    NativeProfile,
+    NativeConversation,
+    NativeCatalog,
+    NativeTransaction,
+    NativeScheduling,
+    NativeObligation,
+    NativeDirectory,
+    NativeMembership,
+);
+
+impl NativeCtor for NativeWeb<NativeAppHost> {
+    fn from_factory(id: String, factory: Arc<NativeHostFactory>, wire: bool) -> Self {
+        let host = factory.clone();
+        let http = factory;
+        Self::new(
+            id,
+            move |caller| if wire { host.host_for_wire(caller) } else { host.host_for(caller) },
+            move |caller| http.host_for_wire(caller),
+        )
+    }
+}
+
+fn via<T: NativeCtor + 'static>(
+    id: String,
+    factory: Arc<NativeHostFactory>,
+    wire: bool,
+) -> Arc<dyn NativeService> {
+    Arc::new(T::from_factory(id, factory, wire))
+}
+
+/// One table row per service instance: its name, the base service whose
+/// interface it serves, its wasm path and its native constructor.
+pub(crate) struct ServiceRow {
+    pub(crate) name: &'static str,
+    pub(crate) base: &'static str,
+    pub(crate) wasm_path: fn() -> PathBuf,
+    pub(crate) build: fn(String, Arc<NativeHostFactory>, bool) -> Arc<dyn NativeService>,
+}
+
+pub(crate) const SERVICE_ROWS: &[ServiceRow] = &[
+    ServiceRow {
+        name: "web",
+        base: "web",
+        wasm_path: test_constants::roym_web_wasm_path,
+        build: via::<NativeWeb<NativeAppHost>>,
+    },
+    ServiceRow {
+        name: "profile",
+        base: "profile",
+        wasm_path: test_constants::roym_profile_wasm_path,
+        build: via::<NativeProfile<NativeAppHost>>,
+    },
+    ServiceRow {
+        name: "conversation",
+        base: "conversation",
+        wasm_path: test_constants::roym_conversation_wasm_path,
+        build: via::<NativeConversation<NativeAppHost>>,
+    },
+    ServiceRow {
+        name: "catalog",
+        base: "catalog",
+        wasm_path: test_constants::roym_catalog_wasm_path,
+        build: via::<NativeCatalog<NativeAppHost>>,
+    },
+    ServiceRow {
+        name: "transaction",
+        base: "transaction",
+        wasm_path: test_constants::roym_transaction_wasm_path,
+        build: via::<NativeTransaction<NativeAppHost>>,
+    },
+    ServiceRow {
+        name: "scheduling",
+        base: "scheduling",
+        wasm_path: test_constants::roym_scheduling_wasm_path,
+        build: via::<NativeScheduling<NativeAppHost>>,
+    },
+    ServiceRow {
+        name: "directory",
+        base: "directory",
+        wasm_path: test_constants::roym_directory_wasm_path,
+        build: via::<NativeDirectory<NativeAppHost>>,
+    },
+    ServiceRow {
+        name: "obligation",
+        base: "obligation",
+        wasm_path: test_constants::roym_obligation_wasm_path,
+        build: via::<NativeObligation<NativeAppHost>>,
+    },
+    ServiceRow {
+        name: "membership",
+        base: "membership",
+        wasm_path: test_constants::roym_membership_wasm_path,
+        build: via::<NativeMembership<NativeAppHost>>,
+    },
+    ServiceRow {
+        name: "directory2",
+        base: "directory",
+        wasm_path: test_constants::roym_directory_wasm_path,
+        build: via::<NativeDirectory<NativeAppHost>>,
+    },
+];
+
 pub(crate) struct NativeServices {
     pub(crate) web: Arc<NativeWeb<NativeAppHost>>,
-    pub(crate) profile: Arc<NativeProfile<NativeAppHost>>,
-    pub(crate) conversation: Arc<NativeConversation<NativeAppHost>>,
-    pub(crate) catalog: Arc<NativeCatalog<NativeAppHost>>,
-    pub(crate) transaction: Arc<NativeTransaction<NativeAppHost>>,
-    pub(crate) scheduling: Arc<NativeScheduling<NativeAppHost>>,
-    pub(crate) obligation: Arc<NativeObligation<NativeAppHost>>,
-    pub(crate) directory: Arc<NativeDirectory<NativeAppHost>>,
-    /// The second directory instance. Its local build serves test setup; the
-    /// fan-out path reaches it through a `host_for_wire` build held below.
-    pub(crate) directory2: Arc<NativeDirectory<NativeAppHost>>,
-    pub(crate) directory_wire: Arc<dyn NativeService>,
-    pub(crate) directory2_wire: Arc<dyn NativeService>,
-    pub(crate) catalog_wire: Arc<dyn NativeService>,
+    pub(crate) services: HashMap<&'static str, Arc<dyn NativeService>>,
+    pub(crate) wires: HashMap<&'static str, Arc<dyn NativeService>>,
 }
 
-pub(crate) fn build(f: Factories) -> NativeServices {
-    let f_web_cl = f.web.clone();
-    let f_web_http = f.web.clone();
-    let web = Arc::new(NativeWeb::new(
-        did_for_service("web"),
-        move |caller| f_web_cl.host_for(caller),
-        move |caller| f_web_http.host_for_wire(caller),
-    ));
+pub(crate) fn build(factories: &HashMap<&'static str, Arc<NativeHostFactory>>) -> NativeServices {
+    let mut services: HashMap<&'static str, Arc<dyn NativeService>> = HashMap::new();
+    let mut web: Option<Arc<NativeWeb<NativeAppHost>>> = None;
 
-    let f_prof_cl = f.profile.clone();
-    let profile = Arc::new(NativeProfile::new(did_for_service("profile"), move |caller| {
-        f_prof_cl.host_for(caller)
-    }));
+    for row in SERVICE_ROWS {
+        let factory = factories[row.name].clone();
+        let id = did_for_service(row.name);
+        if row.name == "web" {
+            let f = factory.clone();
+            let f_http = factory;
+            let built = Arc::new(NativeWeb::new(
+                id,
+                move |caller| f.host_for(caller),
+                move |caller| f_http.host_for_wire(caller),
+            ));
+            services.insert(row.name, built.clone() as Arc<dyn NativeService>);
+            web = Some(built);
+        } else if row.name == "conversation" {
+            use std::sync::Weak;
 
-    let f_conv_cl = f.conversation.clone();
-    let conversation =
-        Arc::new(NativeConversation::new(did_for_service("conversation"), move |caller| {
-            f_conv_cl.host_for(caller)
-        }));
-
-    let f_cat_cl = f.catalog.clone();
-    let catalog = Arc::new(NativeCatalog::new(did_for_service("catalog"), move |caller| {
-        f_cat_cl.host_for(caller)
-    }));
-
-    let f_sched_cl = f.scheduling.clone();
-    let scheduling =
-        Arc::new(NativeScheduling::new(did_for_service("scheduling"), move |caller| {
-            f_sched_cl.host_for(caller)
-        }));
-
-    let f_tx_cl = f.transaction.clone();
-    let transaction =
-        Arc::new(NativeTransaction::new(did_for_service("transaction"), move |caller| {
-            f_tx_cl.host_for(caller)
-        }));
-
-    let f_obl_cl = f.obligation.clone();
-    let obligation =
-        Arc::new(NativeObligation::new(did_for_service("obligation"), move |caller| {
-            f_obl_cl.host_for(caller)
-        }));
-
-    let f_dir_cl = f.directory.clone();
-    let directory = Arc::new(NativeDirectory::new(did_for_service("directory"), move |caller| {
-        f_dir_cl.host_for(caller)
-    }));
-
-    let f_dir2_cl = f.directory2.clone();
-    let directory2 = Arc::new(NativeDirectory::new(did_for_service("directory2"), move |caller| {
-        f_dir2_cl.host_for(caller)
-    }));
-
-    let f_dir2_wire = f.directory2.clone();
-    let directory2_wire: Arc<dyn NativeService> =
-        Arc::new(NativeDirectory::new(did_for_service("directory2"), move |caller| {
-            f_dir2_wire.host_for_wire(caller)
-        }));
-    let f_dir_wire = f.directory.clone();
-    let directory_wire: Arc<dyn NativeService> =
-        Arc::new(NativeDirectory::new(did_for_service("directory"), move |caller| {
-            f_dir_wire.host_for_wire(caller)
-        }));
-    let f_catalog_wire = f.catalog.clone();
-    let catalog_wire: Arc<dyn NativeService> =
-        Arc::new(NativeCatalog::new(did_for_service("catalog"), move |caller| {
-            f_catalog_wire.host_for_wire(caller)
-        }));
-
-    NativeServices {
-        web,
-        profile,
-        conversation,
-        catalog,
-        transaction,
-        scheduling,
-        obligation,
-        directory,
-        directory2,
-        directory_wire,
-        directory2_wire,
-        catalog_wire,
+            use syneroym_app_host_native::ConversationSink;
+            let f = factory.clone();
+            let built = Arc::new(NativeConversation::new(id, move |caller| f.host_for(caller)));
+            factory.set_conversation_sink(Arc::downgrade(&built) as Weak<dyn ConversationSink>);
+            services.insert(row.name, built as Arc<dyn NativeService>);
+        } else {
+            services.insert(row.name, (row.build)(id, factory, false));
+        }
     }
+
+    let wires = SERVICE_ROWS
+        .iter()
+        .map(|row| {
+            let factory = factories[row.name].clone();
+            (row.name, (row.build)(did_for_service(row.name), factory, true))
+        })
+        .collect();
+
+    NativeServices { web: web.expect("the service table has a web row"), services, wires }
 }

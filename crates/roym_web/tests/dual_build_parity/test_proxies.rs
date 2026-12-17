@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -7,15 +8,6 @@ use std::{
 };
 
 use serde_json::Value;
-use syneroym_app_host_native::NativeAppHost;
-use syneroym_roym_catalog::native::NativeCatalog;
-use syneroym_roym_conversation::native::NativeConversation;
-use syneroym_roym_directory::native::NativeDirectory;
-use syneroym_roym_obligation::native::NativeObligation;
-use syneroym_roym_profile::native::NativeProfile;
-use syneroym_roym_scheduling::native::NativeScheduling;
-use syneroym_roym_transaction::native::NativeTransaction;
-use syneroym_roym_web::native::NativeWeb;
 use syneroym_rpc::{
     AuthLevel, CallerContext, JsonRpcRequest, NativeInvocation, NativeService, ProxyError,
     ProxyRequest, ServiceProxy, SessionContext,
@@ -142,22 +134,18 @@ impl ServiceProxy for TestWasmServiceProxy {
     }
 }
 
-#[derive(Debug)]
 pub(crate) struct TestNativeServiceProxy {
-    pub(crate) web: Arc<NativeWeb<NativeAppHost>>,
-    pub(crate) profile: Arc<NativeProfile<NativeAppHost>>,
-    pub(crate) conversation: Arc<NativeConversation<NativeAppHost>>,
-    pub(crate) catalog: Arc<NativeCatalog<NativeAppHost>>,
-    pub(crate) transaction: Arc<NativeTransaction<NativeAppHost>>,
-    pub(crate) scheduling: Arc<NativeScheduling<NativeAppHost>>,
-    pub(crate) obligation: Arc<NativeObligation<NativeAppHost>>,
-    pub(crate) directory: Arc<NativeDirectory<NativeAppHost>>,
+    pub(crate) services: HashMap<&'static str, Arc<dyn NativeService>>,
     /// `host_for_wire`-built instances the foreign-wire targets route to,
     /// so a fan-out call is a real wire round trip on the native stack too.
-    pub(crate) directory_wire: Arc<dyn NativeService>,
-    pub(crate) directory2_wire: Arc<dyn NativeService>,
-    pub(crate) catalog_wire: Arc<dyn NativeService>,
+    pub(crate) wires: HashMap<&'static str, Arc<dyn NativeService>>,
     pub(crate) invocations: AtomicUsize,
+}
+
+impl std::fmt::Debug for TestNativeServiceProxy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TestNativeServiceProxy").field("invocations", &self.invocations).finish()
+    }
 }
 
 #[async_trait::async_trait]
@@ -172,11 +160,11 @@ impl ServiceProxy for TestNativeServiceProxy {
 
         if let Some((service_id, anon)) = foreign_wire_route(target) {
             let svc = if service_id == did_for_service("catalog") {
-                &self.catalog_wire
+                &self.wires["catalog"]
             } else if service_id == did_for_service("directory2") {
-                &self.directory2_wire
+                &self.wires["directory2"]
             } else {
-                &self.directory_wire
+                &self.wires["directory"]
             };
             let caller = if anon { anon_wire_caller() } else { foreign_searcher_caller() };
             let inv = NativeInvocation {
@@ -202,25 +190,13 @@ impl ServiceProxy for TestNativeServiceProxy {
         }
 
         let svc: Arc<dyn NativeService> = if target == "did:key:hForeign" {
-            self.directory.clone()
-        } else if target == did_for_service("profile") {
-            self.profile.clone()
-        } else if target == did_for_service("conversation") {
-            self.conversation.clone()
-        } else if target == did_for_service("catalog") {
-            self.catalog.clone()
-        } else if target == did_for_service("transaction") {
-            self.transaction.clone()
-        } else if target == did_for_service("scheduling") {
-            self.scheduling.clone()
-        } else if target == did_for_service("obligation") {
-            self.obligation.clone()
-        } else if target == did_for_service("directory") {
-            self.directory.clone()
-        } else if target == did_for_service("web") {
-            self.web.clone()
+            self.services["directory"].clone()
         } else {
-            return Err(ProxyError::ServiceNotFound(target.to_string()));
+            self.services
+                .iter()
+                .find(|(name, _)| did_for_service(name) == target)
+                .map(|(_, svc)| svc.clone())
+                .ok_or_else(|| ProxyError::ServiceNotFound(target.to_string()))?
         };
 
         let inv = NativeInvocation {

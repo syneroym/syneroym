@@ -35,16 +35,21 @@ test.describe('Roym Hub: cross-installation trust', () => {
   /// The SynOrg screen, with a SynOrg created first when this node runs none.
   async function openSynOrg(page: Page) {
     await page.getByRole('button', { name: 'SynOrg', exact: true }).click();
-    const status = await page.locator('.synorg-status').innerText();
-    if (status.includes('runs no SynOrg')) {
-      await page.locator('.synorg-name').fill('E2E Trades');
-      await page.locator('.synorg-rules').fill('Be honest. Show up.');
-      await pickCategory(page.locator('.synorg-categories'), 'bicycle-repair');
-      await page.locator('.synorg-support').fill('help@example.org');
-      await page.locator('.synorg-dispute').fill('Email support.');
-      await page.locator('.synorg-retention-days').fill('30');
-      await page.getByRole('button', { name: 'Save settings' }).click();
-      await expect(page.locator('.synorg-save-status')).toHaveText('Saved.', { timeout: 15_000 });
+    const screen = page.locator('.synorg-screen');
+    await expect(screen).toBeVisible({ timeout: 15_000 });
+    const hasAuthority = (await screen.getAttribute('data-authority')) === 'true';
+    const hasExchange = (await screen.getAttribute('data-exchange')) === 'true';
+    if (!hasAuthority || !hasExchange) {
+      if (!hasAuthority) {
+        await page.locator('.synorg-name').fill('E2E Trades');
+        await page.locator('.synorg-rules').fill('Be honest. Show up.');
+        await pickCategory(page.locator('.synorg-categories'), 'bicycle-repair');
+        await page.locator('.synorg-support').fill('help@example.org');
+        await page.locator('.synorg-dispute').fill('Email support.');
+        await page.locator('.synorg-retention-days').fill('30');
+      }
+      await page.locator('.setup-both').click();
+      await expect(page.locator('.setup-both-status')).toHaveText('Saved.', { timeout: 15_000 });
       await page.getByRole('button', { name: 'SynOrg', exact: true }).click();
     }
     await expect(page.locator('.synorg-members')).toBeVisible({ timeout: 15_000 });
@@ -123,11 +128,33 @@ test.describe('Roym Hub: cross-installation trust', () => {
     await expect(page.locator('.search-progress')).toContainText('searched', { timeout: 30_000 });
   }
 
+  /// Polls the exchange's browse read until the wake's drive has refreshed
+  /// the owner's status cache, so the listed window matches this state.
+  async function waitForOwnListed(page: Page, listed: boolean) {
+    await expect
+      .poll(
+        async () => {
+          const res = await rpcCall(page, 'directory.browse', {
+            text: LISTING_TITLE,
+            page: { size: 50 },
+          });
+          expect(res.error, JSON.stringify(res)).toBeUndefined();
+          return (res.result?.results ?? []).length;
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(listed ? 1 : 0);
+  }
+
   test('a listing from someone the group does not admit is refused with the reason in words', async ({ page }) => {
     const did = await signIn(page);
     await openSynOrg(page);
     if ((await currentCredential(page, did).count()) === 0) await issueCredential(page, did);
+    expect(await publish(page)).toBe('Published.');
+    await page.getByRole('button', { name: 'SynOrg', exact: true }).click();
+    await expect(page.locator('.synorg-members')).toBeVisible({ timeout: 15_000 });
     await revokeCurrentCredential(page, did);
+    await waitForOwnListed(page, false);
 
     const status = await publish(page);
     expect(status).toContain('Not published: this group did not admit this listing.');
@@ -140,6 +167,7 @@ test.describe('Roym Hub: cross-installation trust', () => {
     await openSynOrg(page);
     await issueCredential(page, did);
     await expect(page.locator('.no-instant-removal-notice').first()).toHaveText(NO_INSTANT_REMOVAL_NOTICE);
+    await waitForOwnListed(page, true);
     expect(await publish(page)).toBe('Published.');
 
     await searchOwnDirectory(page);
@@ -160,6 +188,7 @@ test.describe('Roym Hub: cross-installation trust', () => {
     await page.locator('.suspend-member').click();
     await expect(page.locator('.suspend-status')).toHaveText('Suspended.', { timeout: 15_000 });
     await expect(page.locator('.decision-row[data-status="active"]')).toHaveCount(1);
+    await waitForOwnListed(page, false);
 
     await searchOwnDirectory(page);
     await expect(page.locator('.search-hit', { hasText: LISTING_TITLE })).toHaveCount(0);
@@ -181,6 +210,7 @@ test.describe('Roym Hub: cross-installation trust', () => {
     await openSynOrg(page);
     await page.locator('.decision-row[data-status="active"] .lift-suspension').click();
     await expect(page.locator('.decision-row[data-status="active"]')).toHaveCount(0, { timeout: 15_000 });
+    await waitForOwnListed(page, true);
 
     await searchOwnDirectory(page);
     const hit = page.locator('.search-hit', { hasText: LISTING_TITLE });
@@ -205,6 +235,7 @@ test.describe('Roym Hub: cross-installation trust', () => {
     const did = await signIn(page);
     await openSynOrg(page);
     await issueCredential(page, did);
+    await waitForOwnListed(page, true);
     await searchOwnDirectory(page);
     const hit = page.locator('.search-hit', { hasText: LISTING_TITLE });
     await expect(hit).toHaveCount(1, { timeout: 20_000 });
@@ -222,6 +253,7 @@ test.describe('Roym Hub: cross-installation trust', () => {
     const did = await signIn(page);
     await openSynOrg(page);
     await issueCredential(page, did);
+    await waitForOwnListed(page, true);
     expect(await publish(page)).toBe('Published.');
     await searchOwnDirectory(page);
     const hit = page.locator('.search-hit', { hasText: LISTING_TITLE });

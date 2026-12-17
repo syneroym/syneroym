@@ -9,7 +9,6 @@ use anyhow::{Context, Result};
 use clap::Subcommand;
 use serde_json::{Value, json};
 
-use super::credential::CredentialCommands;
 use crate::{
     DEFAULT_GATEWAY_URL,
     commands::{self, roym::credential, session},
@@ -96,20 +95,37 @@ pub enum DirectoryCommands {
         dispute: String,
         #[arg(long, default_value_t = 30)]
         retention_days: u64,
+        /// Publish to anyone, with no membership authority in the policy.
+        #[arg(long)]
+        open: bool,
         #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
         gateway_url: String,
         #[arg(long)]
         host: Option<String>,
     },
-    /// The SynOrg's own roster: add, remove, and list members.
-    Member {
-        #[command(subcommand)]
-        command: MemberCommands,
+    /// Hide one listing with a signed moderation decision.
+    Hide {
+        #[arg(long)]
+        intent_id: String,
+        #[arg(long)]
+        rule: String,
+        #[arg(long)]
+        reason: String,
+        #[arg(long)]
+        until_secs: Option<u64>,
+        #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
+        gateway_url: String,
+        #[arg(long)]
+        host: Option<String>,
     },
-    /// Issue, list, or revoke membership credentials (SynOrg owner).
-    Credential {
-        #[command(subcommand)]
-        command: CredentialCommands,
+    /// Lift an earlier listing hide.
+    Unhide {
+        #[arg(long)]
+        decision: String,
+        #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
+        gateway_url: String,
+        #[arg(long)]
+        host: Option<String>,
     },
     /// Fetch a member's status from a trusted authority and check it on this
     /// node.
@@ -134,71 +150,8 @@ pub enum DirectoryCommands {
     },
 }
 
-#[derive(Subcommand, Debug, Clone)]
-pub enum MemberCommands {
-    Add {
-        did: String,
-        #[arg(long, default_value = "")]
-        note: String,
-        #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
-        gateway_url: String,
-        #[arg(long)]
-        host: Option<String>,
-    },
-    Remove {
-        did: String,
-        #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
-        gateway_url: String,
-        #[arg(long)]
-        host: Option<String>,
-    },
-    List {
-        #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
-        gateway_url: String,
-        #[arg(long)]
-        host: Option<String>,
-    },
-    /// Suspend a member -- membership-wide, or scoped to one offering.
-    Suspend {
-        #[arg(long)]
-        member: String,
-        #[arg(long)]
-        rule: String,
-        #[arg(long)]
-        reason: String,
-        #[arg(long)]
-        intent: Option<String>,
-        #[arg(long)]
-        until_secs: Option<u64>,
-        #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
-        gateway_url: String,
-        #[arg(long)]
-        host: Option<String>,
-    },
-    /// Lift an earlier suspension.
-    Lift {
-        #[arg(long)]
-        decision: String,
-        #[arg(long)]
-        reason: String,
-        #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
-        gateway_url: String,
-        #[arg(long)]
-        host: Option<String>,
-    },
-    /// This SynOrg's moderation decision history.
-    Decisions {
-        #[arg(long)]
-        member: Option<String>,
-        #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
-        gateway_url: String,
-        #[arg(long)]
-        host: Option<String>,
-    },
-}
-
 /// The identity/gateway parameters shared by every subcommand call within
-/// one `handle_directory`/`handle_member`/`handle_transaction` invocation
+/// one `handle_directory`/`handle_transaction` invocation
 /// -- bundled so a call site names only what actually varies (the URL,
 /// method, and params) instead of repeating all three on every line. Plain
 /// `Copy` references, so passing it by value never fights the borrow
@@ -285,11 +238,13 @@ pub(super) async fn handle_directory(
             support,
             dispute,
             retention_days,
+            open,
             gateway_url,
             host,
         } => {
             let rules = fs::read_to_string(rules_file)
                 .with_context(|| format!("reading {}", rules_file.display()))?;
+            let policy = exchange_policy(ctx, gateway_url, host.as_deref(), *open, name).await?;
             let params = json!({
                 "name": name,
                 "rules": rules,
@@ -299,14 +254,16 @@ pub(super) async fn handle_directory(
                 "dispute_path": dispute,
                 "retention_secs": retention_days * 24 * 3600,
                 "publication_limits": { "window_secs": 24 * 3600, "max_per_window": 20 },
+                "policy": policy,
+                "status_cache_secs": 900,
             });
             call_and_print(ctx, gateway_url, host.as_deref(), "directory.set-settings", params)
                 .await?;
         }
-        DirectoryCommands::Member { .. }
-        | DirectoryCommands::Credential { .. }
-        | DirectoryCommands::Standing { .. }
-        | DirectoryCommands::Memberships { .. } => {
+        DirectoryCommands::Hide { .. } | DirectoryCommands::Unhide { .. } => {
+            handle_directory_moderation(command, dir, run_as, ucan_path).await?
+        }
+        DirectoryCommands::Standing { .. } | DirectoryCommands::Memberships { .. } => {
             handle_directory_trust(command, dir, run_as, ucan_path).await?
         }
         DirectoryCommands::Find { text, category, near, size, gateway_url, host } => {
@@ -322,6 +279,75 @@ pub(super) async fn handle_directory(
     Ok(())
 }
 
+async fn exchange_policy(
+    ctx: RpcCtx<'_>,
+    gateway_url: &str,
+    host: Option<&str>,
+    open: bool,
+    name: &str,
+) -> Result<Value> {
+    if open {
+        return Ok(json!({ "mode": "open", "authorities": [] }));
+    }
+    let info = session::rpc_call(
+        gateway_url,
+        host,
+        ctx.run_as,
+        ctx.ucan_path,
+        ctx.dir,
+        "membership.info",
+        json!({}),
+    )
+    .await
+    .context("reading this node's membership authority")?;
+    let address = info.get("address").and_then(Value::as_str).unwrap_or_default();
+    let issuer_did = info.get("issuer_did").and_then(Value::as_str).unwrap_or_default();
+    if address.is_empty() || issuer_did.is_empty() {
+        anyhow::bail!(
+            "this node has no membership authority settings; run `roymctl roym membership serve \
+             ...` first or pass --open"
+        );
+    }
+    let label = info.get("name").and_then(Value::as_str).unwrap_or(name);
+    Ok(json!({
+        "mode": "members",
+        "authorities": [{
+            "address": address,
+            "issuer_did": issuer_did,
+            "label": label,
+        }],
+    }))
+}
+
+async fn handle_directory_moderation(
+    command: &DirectoryCommands,
+    dir: &Path,
+    run_as: Option<&str>,
+    ucan_path: Option<&Path>,
+) -> Result<()> {
+    let ctx = RpcCtx { run_as, ucan_path, dir };
+    match command {
+        DirectoryCommands::Hide { intent_id, rule, reason, until_secs, gateway_url, host } => {
+            let mut params = json!({ "intent_id": intent_id, "rule": rule, "reason": reason });
+            if let Some(u) = until_secs {
+                params["until_secs"] = json!(u);
+            }
+            call_and_print(ctx, gateway_url, host.as_deref(), "directory.hide", params).await
+        }
+        DirectoryCommands::Unhide { decision, gateway_url, host } => {
+            call_and_print(
+                ctx,
+                gateway_url,
+                host.as_deref(),
+                "directory.unhide",
+                json!({ "decision_record_id": decision }),
+            )
+            .await
+        }
+        _ => unreachable!("handle_directory_moderation handles Hide and Unhide only"),
+    }
+}
+
 /// The four `DirectoryCommands` variants that are cross-installation
 /// trust surfaces, kept apart from the general directory commands in
 /// `handle_directory`.
@@ -332,12 +358,6 @@ async fn handle_directory_trust(
     ucan_path: Option<&Path>,
 ) -> Result<()> {
     match command {
-        DirectoryCommands::Member { command } => {
-            handle_member(command, dir, run_as, ucan_path).await?
-        }
-        DirectoryCommands::Credential { command } => {
-            credential::handle_credential(command, dir, run_as, ucan_path).await?
-        }
         DirectoryCommands::Standing { issuer, member, gateway_url, host } => {
             credential::handle_status(
                 issuer,
@@ -361,75 +381,7 @@ async fn handle_directory_trust(
             )
             .await?
         }
-        _ => unreachable!("handle_directory_trust is only called for its own four variants"),
-    }
-    Ok(())
-}
-
-async fn handle_member(
-    command: &MemberCommands,
-    dir: &Path,
-    run_as: Option<&str>,
-    ucan_path: Option<&Path>,
-) -> Result<()> {
-    let ctx = RpcCtx { run_as, ucan_path, dir };
-    match command {
-        MemberCommands::Add { did, note, gateway_url, host } => {
-            call_and_print(
-                ctx,
-                gateway_url,
-                host.as_deref(),
-                "member.add",
-                json!({ "did": did, "note": note }),
-            )
-            .await?;
-        }
-        MemberCommands::Remove { did, gateway_url, host } => {
-            call_and_print(
-                ctx,
-                gateway_url,
-                host.as_deref(),
-                "member.remove",
-                json!({ "did": did }),
-            )
-            .await?;
-        }
-        MemberCommands::List { gateway_url, host } => {
-            call_and_print(ctx, gateway_url, host.as_deref(), "member.list", json!({})).await?;
-        }
-        MemberCommands::Suspend { member, rule, reason, intent, until_secs, gateway_url, host } => {
-            let scope = match intent {
-                Some(l) => json!({ "kind": "intent", "intent_id": l }),
-                None => json!({ "kind": "membership" }),
-            };
-            let mut params = json!({
-                "member_did": member,
-                "rule": rule,
-                "reason": reason,
-                "scope": scope,
-            });
-            if let Some(u) = until_secs {
-                params["until_secs"] = json!(u);
-            }
-            call_and_print(ctx, gateway_url, host.as_deref(), "member.suspend", params).await?;
-        }
-        MemberCommands::Lift { decision, reason, gateway_url, host } => {
-            call_and_print(
-                ctx,
-                gateway_url,
-                host.as_deref(),
-                "member.lift",
-                json!({ "decision_record_id": decision, "reason": reason }),
-            )
-            .await?;
-        }
-        MemberCommands::Decisions { member, gateway_url, host } => {
-            let mut params = json!({});
-            if let Some(m) = member {
-                params["member_did"] = json!(m);
-            }
-            call_and_print(ctx, gateway_url, host.as_deref(), "member.decisions", params).await?;
-        }
+        _ => unreachable!("handle_directory_trust is only called for its own variants"),
     }
     Ok(())
 }

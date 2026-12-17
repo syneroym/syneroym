@@ -168,12 +168,12 @@ pub(crate) async fn check_status<H: AppHost>(
         return Err(Response::invalid_params("issuer is not in this person's trusted authorities"));
     };
     let params =
-        json!({ "method": "directory.standing", "params": { "member_did": input.member_did } })
+        json!({ "method": "membership.status", "params": { "member_did": input.member_did } })
             .to_string();
     let call_result = host
         .call(
             CallTarget::Service(trusted.address.clone()),
-            services::DIRECTORY.interface.to_string(),
+            services::MEMBERSHIP.interface.to_string(),
             "invoke".to_string(),
             json!([params]).to_string(),
             Some(CallOptions {

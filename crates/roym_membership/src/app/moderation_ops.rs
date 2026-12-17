@@ -1,5 +1,4 @@
-//! Server half: `member.suspend` / `member.lift` / `member.decisions` --
-//! a SynOrg's signed moderation decisions about its own members.
+//! Authority moderation decisions about members.
 
 use serde::Deserialize;
 use serde_json::json;
@@ -9,12 +8,13 @@ use syneroym_roym_core::{
     envelope::Response,
     membership::{self, ModerationAction, ModerationScope},
     method::Reply,
+    paging,
     record::{self, VerifyOptions},
     signing,
 };
 
 use super::*;
-use crate::app::{self, credential_ops::sign_as_synorg, standing::IssuedRecordRow};
+use crate::app::{self, status::IssuedRecordRow};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -40,6 +40,7 @@ pub(crate) async fn suspend<H: AppHost>(
     host: &H,
     input: SuspendInput,
 ) -> Reply<app::SignedRecordOutput> {
+    app::require_authority(host).await?;
     if input.member_did.is_empty() {
         return Err(Response::invalid_params("member_did is required"));
     }
@@ -48,6 +49,10 @@ pub(crate) async fn suspend<H: AppHost>(
     let reason = input.reason.unwrap_or_default();
     let until_secs = input.until_secs;
     let scope = input.scope.unwrap_or(ModerationScope::Membership);
+    if !matches!(scope, ModerationScope::Membership) {
+        return Err(Response::invalid_params("scope-not-supported")
+            .with_data(json!({ "code": "scope-not-supported" })));
+    }
 
     if let Err(e) = ensure_coll(host, MEMBERS, &[]).await {
         return Err(Response::internal_error(e));
@@ -60,7 +65,6 @@ pub(crate) async fn suspend<H: AppHost>(
         return Err(Response::invalid_params("not a member of this SynOrg"));
     }
 
-    let is_membership_scope = matches!(scope, ModerationScope::Membership);
     let now = clock::now_secs();
     let payload = membership::ModerationDecisionPayload {
         action: ModerationAction::Suspend,
@@ -75,11 +79,11 @@ pub(crate) async fn suspend<H: AppHost>(
     }
 
     for c in [CREDENTIALS, DECISIONS] {
-        if let Err(e) = ensure_coll(host, c, &standing::issued_record_indexes()).await {
+        if let Err(e) = ensure_coll(host, c, &status::issued_record_indexes()).await {
             return Err(Response::internal_error(e));
         }
     }
-    let (envelope, record_id, issued_at_secs) = match sign_as_synorg(
+    let (envelope, record_id, issued_at_secs) = match signing::sign_synorg_record(
         host,
         record::RECORD_MODERATION_DECISION,
         membership::MODERATION_DECISION_VERSION,
@@ -99,26 +103,27 @@ pub(crate) async fn suspend<H: AppHost>(
         about: String::new(),
         issued_at_secs,
         until_secs,
-        is_membership_scope,
+        is_membership_scope: true,
         envelope: envelope.clone(),
     };
     if let Err(e) = put_json(host, DECISIONS, &record_id, &row).await {
         return Err(Response::internal_error(e));
     }
-    if let Err(e) = standing::rebuild_for(host, &member_did).await {
+    if let Err(e) = status::rebuild_for(host, &member_did).await {
         return Err(Response::internal_error(e));
     }
     Ok(app::SignedRecordOutput { record_id, envelope })
 }
 
 pub(crate) async fn lift<H: AppHost>(host: &H, input: LiftInput) -> Reply<app::SignedRecordOutput> {
+    app::require_authority(host).await?;
     if input.decision_record_id.is_empty() {
         return Err(Response::invalid_params("decision_record_id is required"));
     }
     let decision_record_id = input.decision_record_id;
     let reason = input.reason.unwrap_or_default();
 
-    if let Err(e) = ensure_coll(host, DECISIONS, &standing::issued_record_indexes()).await {
+    if let Err(e) = ensure_coll(host, DECISIONS, &status::issued_record_indexes()).await {
         return Err(Response::internal_error(e));
     }
     let row: Option<IssuedRecordRow> = match get_json(host, DECISIONS, &decision_record_id).await {
@@ -162,7 +167,7 @@ pub(crate) async fn lift<H: AppHost>(host: &H, input: LiftInput) -> Reply<app::S
         // Same idempotent-retry rationale as `credential_ops::revoke`: the
         // lift record already exists, but the rebuild that should follow
         // it may not have run yet.
-        if let Err(e) = standing::rebuild_for(host, &row.member_did).await {
+        if let Err(e) = status::rebuild_for(host, &row.member_did).await {
             return Err(Response::internal_error(e));
         }
         return Ok(app::SignedRecordOutput {
@@ -179,7 +184,7 @@ pub(crate) async fn lift<H: AppHost>(host: &H, input: LiftInput) -> Reply<app::S
         reason,
         until_secs: None,
     };
-    let (envelope, record_id, issued_at_secs) = match sign_as_synorg(
+    let (envelope, record_id, issued_at_secs) = match signing::sign_synorg_record(
         host,
         record::RECORD_MODERATION_DECISION,
         membership::MODERATION_DECISION_VERSION,
@@ -205,7 +210,7 @@ pub(crate) async fn lift<H: AppHost>(host: &H, input: LiftInput) -> Reply<app::S
     if let Err(e) = put_json(host, DECISIONS, &record_id, &out_row).await {
         return Err(Response::internal_error(e));
     }
-    if let Err(e) = standing::rebuild_for(host, &row.member_did).await {
+    if let Err(e) = status::rebuild_for(host, &row.member_did).await {
         return Err(Response::internal_error(e));
     }
     Ok(app::SignedRecordOutput { record_id, envelope })

@@ -16,8 +16,8 @@ use super::{
     browse_canned::lying_browse_issuer_did,
     contract_images::png,
     fixtures::{
-        both_rpc, enrol_signing, ensure_synorg, full_offering_params, peer_did, resign_bundle,
-        set_and_get, sign_as_peer,
+        both_rpc, enrol_signing, ensure_synorg, exchange_set_settings, full_offering_params,
+        peer_did, resign_bundle, set_and_get, set_membership_authority_with, sign_as_peer,
     },
     helpers::{Harness, did_for_service, harness, owner_did},
     image_fixtures::{jpeg, jpeg_of_size, named, offering_with_images, part, put, uploaded},
@@ -325,9 +325,9 @@ async fn a_standing_change_keeps_the_browse_columns() {
     let h = harness().await;
     ensure_synorg(&h).await;
     let cats = json!(["clothing", "gardening"]);
-    both_rpc(
+    set_membership_authority_with(&h, "Guild", &["clothing", "gardening"]).await;
+    exchange_set_settings(
         &h,
-        "directory.set-settings",
         json!({
             "name": "Guild",
             "rules": "r",
@@ -394,9 +394,9 @@ async fn reindex_fills_the_new_columns() {
     let h = harness().await;
     ensure_synorg(&h).await;
     let cats = json!(["clothing", "gardening"]);
-    both_rpc(
+    set_membership_authority_with(&h, "Guild", &["clothing", "gardening"]).await;
+    exchange_set_settings(
         &h,
-        "directory.set-settings",
         json!({
             "name": "Guild",
             "rules": "r",

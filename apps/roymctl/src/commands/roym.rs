@@ -16,6 +16,7 @@ pub mod credential;
 pub mod directory;
 pub mod find;
 pub mod group;
+pub mod membership;
 pub mod signing;
 pub mod statement;
 pub mod step;
@@ -33,8 +34,9 @@ pub use backup::{
     ARCHIVE_INFO, ARCHIVE_VERSION, BackupCommands, RESTORE_DATA_SUCCESS_NOTICE, RoymArchive,
 };
 pub use credential::CredentialCommands;
-pub use directory::{DirectoryCommands, MemberCommands};
+pub use directory::DirectoryCommands;
 pub use group::GroupCommands;
+pub use membership::{MemberCommands, MembershipCommands};
 pub use statement::{DefaultsCommands, EventlogCommands, StatementArgs};
 pub use step::StepCommands;
 #[cfg(test)]
@@ -80,12 +82,18 @@ pub enum RoymCommands {
     },
     /// Browse one shop with a filter, and print the verified results.
     Browse(browse::BrowseArgs),
-    /// The SynOrg / Directory service: publishing an offering, adding
-    /// sources, and searching -- the same JSON-RPC API the Hub drives,
-    /// through the gateway, with no browser involved.
+    /// The exchange (still called Directory in this build): publishing an
+    /// offering, adding sources, and searching -- the same JSON-RPC API the
+    /// Hub drives, through the gateway, with no browser involved.
     Directory {
         #[command(subcommand)]
         command: DirectoryCommands,
+    },
+    /// The membership authority: settings, roster, credentials,
+    /// revocations and status.
+    Membership {
+        #[command(subcommand)]
+        command: MembershipCommands,
     },
     /// The person's trusted membership authorities.
     Trust {
@@ -171,6 +179,9 @@ pub async fn handle(
         RoymCommands::Browse(args) => browse::browse(args.clone(), dir, run_as, ucan_path).await,
         RoymCommands::Directory { command } => {
             directory::handle_directory(command, dir, run_as, ucan_path).await
+        }
+        RoymCommands::Membership { command } => {
+            membership::handle_membership(command, dir, run_as, ucan_path).await
         }
         RoymCommands::Trust { command } => {
             trust::handle_trust(command, dir, run_as, ucan_path).await

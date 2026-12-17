@@ -8,10 +8,10 @@ use syneroym_roym_core::{
     intent::MAX_SHOP_ADDRESS_LEN,
     method::{
         NoParams, Reply,
-        directory::DirectoryInfoOutput,
+        membership::MembershipInfoOutput,
         trust::{
-            TrustAddInput, TrustAddOutput, TrustListOutput, TrustRemoveInput, TrustRemoveOutput,
-            TrustedAuthority,
+            TrustAddInput, TrustAddOutput, TrustListOutput, TrustProbeInput, TrustProbeOutput,
+            TrustRemoveInput, TrustRemoveOutput, TrustedAuthority,
         },
     },
     paging, person, services,
@@ -39,14 +39,14 @@ async fn probe_authority<H: AppHost>(
     host: &H,
     address: &str,
 ) -> Result<TrustedAuthority, Response> {
-    let frame = json!({ "method": "directory.info", "params": {} }).to_string();
+    let frame = json!({ "method": "membership.info", "params": {} }).to_string();
     let raw =
-        remote_call::call_remote(host, address, services::DIRECTORY, &frame, true).await.map_err(
+        remote_call::call_remote(host, address, services::MEMBERSHIP, &frame, true).await.map_err(
             |e| Response::invalid_params(format!("the authority could not be reached: {e:?}")),
         )?;
-    let info = remote_reply::<Option<DirectoryInfoOutput>>(&raw)?;
+    let info = remote_reply::<Option<MembershipInfoOutput>>(&raw)?;
     let Some(info) = info else {
-        return Err(Response::invalid_params("this address runs no directory"));
+        return Err(Response::invalid_params("this address runs no membership authority"));
     };
     let Some(issuer_did) = info.issuer_did else {
         return Err(Response::invalid_params("this authority reports no issuer DID"));
@@ -54,12 +54,23 @@ async fn probe_authority<H: AppHost>(
     Ok(TrustedAuthority { issuer_did, address: address.to_string(), name: info.name })
 }
 
+fn validate_address(address: &str) -> Result<(), Response> {
+    if address.is_empty() || address.len() > MAX_SHOP_ADDRESS_LEN || !person::is_did_key(address) {
+        return Err(Response::invalid_params("address must be a did:key within the length limit"));
+    }
+    Ok(())
+}
+
+pub(crate) async fn probe<H: AppHost>(host: &H, input: TrustProbeInput) -> Reply<TrustProbeOutput> {
+    validate_address(&input.address)?;
+    let authority = probe_authority(host, &input.address).await?;
+    Ok(TrustProbeOutput { authority })
+}
+
 pub(crate) async fn add<H: AppHost>(host: &H, input: TrustAddInput) -> Reply<TrustAddOutput> {
     let address = input.address;
     let expected_issuer = input.issuer_did;
-    if address.is_empty() || address.len() > MAX_SHOP_ADDRESS_LEN || !person::is_did_key(&address) {
-        return Err(Response::invalid_params("address must be a did:key within the length limit"));
-    }
+    validate_address(&address)?;
     if expected_issuer.is_empty()
         || expected_issuer.len() > MAX_SHOP_ADDRESS_LEN
         || !person::is_did_key(&expected_issuer)

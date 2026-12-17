@@ -62,6 +62,7 @@ mod common;
 
 use common::{
     roym::{RoymNode as Node, roym_artifacts_present},
+    roym_exchange::{establish_synorg, own_authority_policy, serve_exchange, serve_membership},
     roym_flow::{
         DIRECTORY_INTERFACE, deliver_one_message, hits, offering_envelope, run_client_loop,
         stranger_wire_invoke,
@@ -133,17 +134,17 @@ async fn roym_directory_search_half_across_three_substrates() {
 
     // --- Step 2: Z creates the SynOrg; X reads it back over a real
     //     transport with directory.probe-info. ---------------------------
-    let settings = json!({
-        "name": "South Bengaluru Trades",
-        "rules": "Be honest. Show up. Fix what you break.",
-        "area": [],
-        "categories": ["cycling", "plumbing"],
-        "support_contact": "help@example.org",
-        "dispute_path": "Email support; unresolved after 14 days goes to arbitration.",
-        "retention_secs": 30 * 24 * 3600,
-        "publication_limits": { "window_secs": 24 * 3600, "max_per_window": 20 },
-    });
-    node_z.rpc_ok("directory.set-settings", settings).await;
+    establish_synorg(
+        &node_z,
+        "South Bengaluru Trades",
+        "Be honest. Show up. Fix what you break.",
+        &["cycling", "plumbing"],
+        "help@example.org",
+        "Email support; unresolved after 14 days goes to arbitration.",
+        30 * 24 * 3600,
+        json!({ "window_secs": 24 * 3600, "max_per_window": 20 }),
+    )
+    .await;
 
     let z_info = node_x.rpc_ok("directory.probe-info", json!({ "did": z_dir_did })).await;
     assert_eq!(
@@ -152,7 +153,7 @@ async fn roym_directory_search_half_across_three_substrates() {
     );
     assert_eq!(z_info["retention_secs"], 30 * 24 * 3600);
     assert!(z_info.get("members").is_none(), "directory.info carries no roster: {z_info}");
-    assert_eq!(z_info["member_count"], 0);
+    assert_eq!(z_info["policy"]["mode"], "members", "{z_info}");
 
     // --- Step 3: Y creates a profile and a signed offering, in no
     //     directory. -----------------------------------------------------
@@ -184,7 +185,7 @@ async fn roym_directory_search_half_across_three_substrates() {
         .rpc_ok("member.add", json!({ "did": owner_y_did, "note": "verified offering owner" }))
         .await;
     assert_eq!(member["did"], owner_y_did);
-    let z_info_after = node_x.rpc_ok("directory.probe-info", json!({ "did": z_dir_did })).await;
+    let z_info_after = node_z.rpc_ok("membership.info", json!({})).await;
     assert_eq!(z_info_after["member_count"], 1, "info reports the roster size, not the roster");
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
     let credential = node_z
@@ -224,7 +225,16 @@ async fn roym_directory_search_half_across_three_substrates() {
     // --- Step 7: X adds Z as a source and runs the client loop. --------
     let x_add = node_x.rpc_ok("directory.add-source", json!({ "did": z_dir_did })).await;
     assert!(x_add["source"]["last_error"].is_null(), "X's probe of Z succeeded: {x_add}");
-    node_x.rpc_ok("trust.add", json!({ "address": z_dir_did, "issuer_did": owner_z_did })).await;
+    let z_authority = node_z.rpc_ok("membership.info", json!({})).await;
+    let z_authority_did = z_authority["address"].as_str().unwrap().to_string();
+    let z_authority_issuer = z_authority["issuer_did"].as_str().unwrap().to_string();
+    assert_eq!(z_authority_issuer, owner_z_did);
+    node_x
+        .rpc_ok(
+            "trust.add",
+            json!({ "address": z_authority_did, "issuer_did": z_authority_issuer }),
+        )
+        .await;
 
     let (run_id, merged) = run_client_loop(&node_x, json!({ "category": "cycling" })).await;
     let merged_hits = hits(&merged);
@@ -375,21 +385,28 @@ async fn roym_directory_search_half_across_three_substrates() {
     //     becomes a second SynOrg holding the older version of Y's
     //     offering; a search over both merges to one hit with
     //     versions_differ. ---------------------------------------------
-    node_y
-        .rpc_ok(
-            "directory.set-settings",
-            json!({
-                "name": "Yara's picks",
-                "rules": "personal recommendations",
-                "area": [],
-                "categories": ["cycling"],
-                "support_contact": "yara@example.org",
-                "dispute_path": "n/a",
-                "retention_secs": 30 * 24 * 3600,
-                "publication_limits": { "window_secs": 24 * 3600, "max_per_window": 20 },
-            }),
-        )
-        .await;
+    serve_membership(
+        &node_y,
+        "Yara's picks",
+        "personal recommendations",
+        &["cycling"],
+        "yara@example.org",
+        "n/a",
+    )
+    .await;
+    let y_policy = own_authority_policy(&node_y).await;
+    serve_exchange(
+        &node_y,
+        "Yara's picks",
+        "personal recommendations",
+        &["cycling"],
+        "yara@example.org",
+        "n/a",
+        30 * 24 * 3600,
+        json!({ "window_secs": 24 * 3600, "max_per_window": 20 }),
+        y_policy,
+    )
+    .await;
     // Y issues itself a credential from its own new SynOrg -- a publish
     // needs one even for the owner's own directory.
     let y_now =

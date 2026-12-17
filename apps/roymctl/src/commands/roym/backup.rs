@@ -34,12 +34,28 @@ pub const RESTORE_DATA_SUCCESS_NOTICE: &str =
 /// made between the two exports then has its seat in the archive and no
 /// agreement, which only leaves one seat taken. The other order would archive
 /// an agreement whose seat is missing.
-const EXPORT_SERVICES: &[&str] =
-    &["profile", "catalog", "conversation", "transaction", "scheduling", "directory", "obligation"];
+const EXPORT_SERVICES: &[&str] = &[
+    "profile",
+    "catalog",
+    "conversation",
+    "transaction",
+    "scheduling",
+    "membership",
+    "directory",
+    "obligation",
+];
 /// Scheduling is imported before transaction, so the transaction import
 /// finds each agreed seat already held.
-const IMPORT_ORDER: &[&str] =
-    &["profile", "catalog", "conversation", "scheduling", "transaction", "directory", "obligation"];
+const IMPORT_ORDER: &[&str] = &[
+    "profile",
+    "catalog",
+    "conversation",
+    "scheduling",
+    "transaction",
+    "membership",
+    "directory",
+    "obligation",
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RoymArchive {

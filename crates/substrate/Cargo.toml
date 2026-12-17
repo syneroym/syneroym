@@ -46,6 +46,7 @@ syneroym-roym-catalog = { workspace = true, optional = true }
 syneroym-roym-transaction = { workspace = true, optional = true }
 syneroym-roym-scheduling = { workspace = true, optional = true }
 syneroym-roym-directory = { workspace = true, optional = true }
+syneroym-roym-membership = { workspace = true, optional = true }
 syneroym-roym-obligation = { workspace = true, optional = true }
 tracing.workspace = true
 rustls.workspace = true
@@ -112,6 +113,7 @@ roym = [
     "dep:syneroym-roym-transaction",
     "dep:syneroym-roym-scheduling",
     "dep:syneroym-roym-directory",
+    "dep:syneroym-roym-membership",
     "dep:syneroym-roym-obligation",
 ]
 

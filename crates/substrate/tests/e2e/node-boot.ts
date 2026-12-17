@@ -37,6 +37,7 @@ const ROYM_SERVICES = [
   'scheduling',
   'directory',
   'obligation',
+  'membership',
   'web',
 ];
 
@@ -64,7 +65,7 @@ export interface BuildOptions {
   miniappClient?: boolean;
   /** Client bundle and WASM component of the mini-app that runs in the sandbox. */
   miniappWasm?: boolean;
-  /** Roym Hub bundle and the eight Roym service components. */
+  /** Roym Hub bundle and the nine Roym service components. */
   roym?: boolean;
   /** The greeter component used by the substrate demo story. */
   greeter?: boolean;

@@ -1,17 +1,29 @@
-//! Server half: one member's derived standing -- the evidence bytes a
-//! searcher would receive for them, rebuilt whenever one of their signed
-//! records changes -- and the two ways the directory judges it itself
-//! (`directory.standing`'s answer, and its own membership verdict on a
-//! publish or search).
+//! One member's membership status row, rebuilt from the authority's signed
+//! records whenever one of them changes.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use syneroym_roym_core::method::{
-    Reply,
-    directory::{StandingInput, StandingOutput},
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use syneroym_app_host::{
+    AppDataLayer, AppHost,
+    types::data_layer::{IndexDefinition, IndexType},
+};
+use syneroym_roym_core::{
+    clock,
+    envelope::Response,
+    membership::{self, CheckInput, IntentRef, MembershipEvidence, MembershipVerdict},
+    method::{
+        Reply,
+        directory::{StandingInput, StandingOutput},
+    },
+    paging, person,
 };
 
 use super::*;
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct IssuedRecordRow {
@@ -27,7 +39,7 @@ pub(crate) struct IssuedRecordRow {
     /// for every other record type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) until_secs: Option<u64>,
-    /// A suspend decision whose scope is `Membership`, not one `Offering`.
+    /// A suspend decision whose scope is `Membership`, not one `Intent`.
     /// False for every other record type. `applies(Membership, _)` is
     /// always true, so an active one of these makes every other
     /// suspension -- active or not -- redundant to `evaluate`.
@@ -37,17 +49,24 @@ pub(crate) struct IssuedRecordRow {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(in crate::app) struct StandingRow {
+pub(in crate::app) struct StatusRow {
     pub(in crate::app) member_did: String,
-    pub(in crate::app) evidence: membership::MembershipEvidence,
+    pub(in crate::app) evidence: MembershipEvidence,
     pub(in crate::app) updated_at_secs: u64,
+    /// When the row became empty, so pruning can select only empty rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(in crate::app) empty_since_secs: Option<u64>,
 }
 
 pub(in crate::app) fn issued_record_indexes() -> [IndexDefinition; 2] {
     [idx("member_did", IndexType::String), idx("issued_at_secs", IndexType::Numeric)]
 }
 
-/// Picks which decisions ride in a member's standing bytes, always at
+pub(in crate::app) fn status_indexes() -> [IndexDefinition; 2] {
+    [idx("updated_at_secs", IndexType::Numeric), idx("empty_since_secs", IndexType::Numeric)]
+}
+
+/// Picks which decisions ride in a member's status evidence, always at
 /// most `MAX_EVIDENCE_DECISIONS` -- the reader (`membership::
 /// suspend_decisions`) takes only that many off the front of the array,
 /// so the selection here must never exceed it, or an entry past the cap
@@ -139,18 +158,23 @@ fn select_evidence_decisions(all: &[IssuedRecordRow], now: u64) -> Vec<IssuedRec
     selected
 }
 
-/// Rebuilds `STANDING[member_did]` from the three issued-record
-/// collections, then rewrites that member's `search_index` listed
-/// windows so a standing change and the index it drives land in
-/// the same call.
+/// Rebuilds `status[member_did]` from the authority's signed records.
 pub(in crate::app) async fn rebuild_for<H: AppHost>(
     host: &H,
     member_did: &str,
 ) -> Result<(), String> {
+    rebuild_for_with_event(host, member_did, true).await
+}
+
+async fn rebuild_for_with_event<H: AppHost>(
+    host: &H,
+    member_did: &str,
+    emit_event: bool,
+) -> Result<(), String> {
     for c in [CREDENTIALS, REVOCATIONS, DECISIONS] {
         ensure_coll(host, c, &issued_record_indexes()).await?;
     }
-    ensure_coll(host, STANDING, &[]).await?;
+    ensure_coll(host, STATUS, &status_indexes()).await?;
     let now = clock::now_secs();
 
     let member_filter = json!({ "member_did": member_did }).to_string();
@@ -164,7 +188,7 @@ pub(in crate::app) async fn rebuild_for<H: AppHost>(
 
     // At most one revocation per credential: two `revocation.issue` calls
     // racing on the same credential (a read-then-write, like the
-    // `standing` rebuild itself) can each pass the "already revoked?"
+    // `status` rebuild itself) can each pass the "already revoked?"
     // check and store a separate row. Keeping every row here would let
     // the surviving credentials' true revocations be outnumbered and
     // pushed past `evaluate`'s own per-reply cap by such a duplicate.
@@ -190,61 +214,66 @@ pub(in crate::app) async fn rebuild_for<H: AppHost>(
         paging::query_all(host, DECISIONS, Some(member_filter)).await?;
     let decs = select_evidence_decisions(&all_decs, now);
 
-    if creds.is_empty() && revs.is_empty() && decs.is_empty() {
-        AppDataLayer::delete(host, STANDING.to_string(), member_did.to_string())
-            .await
-            .map_err(|e| e.to_string())?;
-    } else {
-        let evidence = membership::MembershipEvidence {
-            credentials: creds.into_iter().map(|c| c.envelope).collect(),
-            revocations: revs.into_iter().map(|r| r.envelope).collect(),
-            decisions: decs.into_iter().map(|d| d.envelope).collect(),
-        };
-        let row = StandingRow {
-            member_did: member_did.to_string(),
-            evidence: evidence.clone(),
-            updated_at_secs: now,
-        };
-        put_json(host, STANDING, member_did, &row).await?;
+    let evidence = MembershipEvidence {
+        credentials: creds.into_iter().map(|c| c.envelope).collect(),
+        revocations: revs.into_iter().map(|r| r.envelope).collect(),
+        decisions: decs.into_iter().map(|d| d.envelope).collect(),
+    };
+    let existing: Option<StatusRow> = get_json(host, STATUS, member_did).await?;
+    if existing.as_ref().is_some_and(|row| row.evidence == evidence) {
+        return Ok(());
     }
-
-    let evidence = load(host, member_did).await?;
-    search_ops::rewrite_listed_windows(host, member_did, &evidence, now).await
+    let empty = evidence.credentials.is_empty()
+        && evidence.revocations.is_empty()
+        && evidence.decisions.is_empty();
+    let row = StatusRow {
+        member_did: member_did.to_string(),
+        evidence,
+        updated_at_secs: now,
+        empty_since_secs: empty.then_some(now),
+    };
+    put_json(host, STATUS, member_did, &row).await?;
+    if emit_event {
+        let _ =
+            host.record_event("membership.status".to_string(), member_did.to_string(), None).await;
+    }
+    Ok(())
 }
 
-/// Rebuilds every member's standing -- called from `import` and
-/// `directory.reindex`, always **before** `search_ops::rebuild_search_index`
-/// (the index rows read the standing to compute their window).
+/// Rebuilds every member's status row. Records one event with no subject.
+/// Always **before** any index rebuild: the index rows read the status to
+/// compute their window.
 pub(in crate::app) async fn rebuild_all<H: AppHost>(host: &H) -> Result<u64, String> {
     for c in [CREDENTIALS, REVOCATIONS, DECISIONS] {
         ensure_coll(host, c, &issued_record_indexes()).await?;
     }
-    ensure_coll(host, STANDING, &[]).await?;
-    AppDataLayer::delete_many(host, STANDING.to_string(), json!({}).to_string())
+    ensure_coll(host, STATUS, &status_indexes()).await?;
+    AppDataLayer::delete_many(host, STATUS.to_string(), json!({}).to_string())
         .await
         .map_err(|e| e.to_string())?;
 
     let mut members: BTreeSet<String> = BTreeSet::new();
     for c in [CREDENTIALS, REVOCATIONS, DECISIONS] {
-        for v in paging::query_all::<_, Value>(host, c, None).await? {
-            if let Some(m) = v.get("member_did").and_then(Value::as_str) {
+        for v in paging::query_all::<_, serde_json::Value>(host, c, None).await? {
+            if let Some(m) = v.get("member_did").and_then(serde_json::Value::as_str) {
                 members.insert(m.to_string());
             }
         }
     }
     let count = members.len() as u64;
     for m in members {
-        rebuild_for(host, &m).await?;
+        rebuild_for_with_event(host, &m, false).await?;
     }
+    let _ = host.record_event("membership.status".to_string(), "*".to_string(), None).await;
     Ok(count)
 }
 
 pub(in crate::app) async fn load<H: AppHost>(
     host: &H,
     member_did: &str,
-) -> Result<membership::MembershipEvidence, String> {
-    ensure_coll(host, STANDING, &[]).await?;
-    Ok(get_json::<H, StandingRow>(host, STANDING, member_did)
+) -> Result<MembershipEvidence, String> {
+    ensure_coll(host, STATUS, &status_indexes()).await?;
+    Ok(get_json::<H, StatusRow>(host, STATUS, member_did)
         .await?
         .map(|r| r.evidence)
         .unwrap_or_default())
@@ -271,8 +300,7 @@ pub(crate) async fn standing_verb<H: AppHost>(
     })
 }
 
-/// The directory judging its own member: the owner is the
-/// issuer.
+/// The authority judging its own member: the owner is the issuer.
 pub(in crate::app) async fn own_verdict<H: AppHost>(
     host: &H,
     member_did: &str,
@@ -294,21 +322,3 @@ pub(in crate::app) async fn own_verdict<H: AppHost>(
         },
     ))
 }
-
-/// `load` + `membership::listed_window` with the own issuer; `(0, 0)`
-/// when this node has no owner.
-pub(in crate::app) async fn listed_window_for<H: AppHost>(
-    host: &H,
-    member_did: &str,
-    intent_id: &str,
-    now: u64,
-) -> Result<(u64, u64), String> {
-    let Some(issuer) = issuer_did(host).await else {
-        return Ok((0, 0));
-    };
-    let evidence = load(host, member_did).await?;
-    Ok(membership::listed_window(&evidence, &issuer, member_did, intent_id, now))
-}
-
-#[cfg(test)]
-mod tests;

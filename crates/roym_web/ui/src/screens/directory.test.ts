@@ -587,6 +587,47 @@ describe("a hit's photo", () => {
   });
 });
 
+describe("the trust offer after adding an exchange", () => {
+  it("shows the name from the authority's own membership.info and the exchange label separately", async () => {
+    let sources: Array<{ did: string; label: string }> = [];
+    const calls = stubRpc({
+      "directory.sources": () => ({ sources }),
+      "directory.add-source": () => {
+        sources = [{ did: "did:key:zExchange", label: "Exchange" }];
+        return { source: sources[0], probe: null };
+      },
+      "directory.probe-info": () => ({
+        name: "Exchange Reported Name",
+        issuer_did: "did:key:zIssuer",
+        policy: {
+          mode: "members",
+          authorities: [
+            { address: "did:key:zAuthority", issuer_did: "did:key:zIssuer", label: "Exchange Label" },
+          ],
+        },
+      }),
+      "trust.list": () => ({ authorities: [] }),
+      "trust.probe": (params) => ({
+        authority: {
+          address: params.address,
+          issuer_did: "did:key:zIssuer",
+          name: "Authority Reported Name",
+        },
+      }),
+    });
+    const host = document.createElement("div");
+    await renderDirectory(host);
+    host.querySelector<HTMLInputElement>(".add-source-did")!.value = "did:key:zExchange";
+    host.querySelector<HTMLButtonElement>(".add-source-btn")!.click();
+    await vi.waitFor(() => expect(host.querySelector(".trust-offer-line")).not.toBeNull());
+    expect(host.querySelector(".trust-offer-line")?.textContent).toContain("Authority Reported Name");
+    expect(host.querySelector(".trust-offer-exchange-label")?.textContent).toContain("Exchange Label");
+    expect(calls.find((c) => c.method === "trust.probe")?.params).toEqual({
+      address: "did:key:zAuthority",
+    });
+  });
+});
+
 function hit_hash(hit: MergedHit): string {
   return hit.thumb_hash ?? "";
 }

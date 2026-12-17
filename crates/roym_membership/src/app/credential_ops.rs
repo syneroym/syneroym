@@ -1,13 +1,21 @@
-//! Server half: `credential.*` and `revocation.*` -- a SynOrg issuing and
-//! withdrawing signed membership statements about its own members
-//! its own members.
+//! Authority credentials and revocations.
 
 use std::collections::BTreeSet;
 
-use syneroym_roym_core::method::Reply;
+use serde::Deserialize;
+use syneroym_roym_core::{
+    area::Area,
+    clock, directory,
+    envelope::Response,
+    membership,
+    method::{Reply, membership::AuthoritySettings},
+    paging,
+    record::{self, Envelope},
+    signing,
+};
 
 use super::*;
-use crate::app::{self, standing::IssuedRecordRow};
+use crate::app::{self, no_authority, status::IssuedRecordRow};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,58 +34,9 @@ pub(crate) struct RevokeInput {
     pub reason: Option<String>,
 }
 
-/// Signs `payload` as this SynOrg (the installation's owner).
-/// Returns the envelope JSON, its derived record id, and the
-/// `issued_at_secs` the envelope itself carries -- a stored row uses
-/// this, never a separate `clock::now_secs()` call, so the row and the
-/// signed bytes can never disagree.
-pub(in crate::app) async fn sign_as_synorg<H: AppHost>(
-    host: &H,
-    record_type: &str,
-    version: u32,
-    subject: &str,
-    payload: &impl Serialize,
-    expires_at_secs: Option<u64>,
-    supersedes: Option<String>,
-) -> Result<(String, String, u64), Response> {
-    let now = clock::now_secs();
-    let (principal, _owner) = match signing::person_principal(host, now).await {
-        Ok(v) => v,
-        Err(CertificateError::NotEnrolled) => {
-            return Err(Response::invalid_params("signing-not-enrolled"));
-        }
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    let payload_json = match serde_json::to_string(payload) {
-        Ok(s) => s,
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    let draft = RecordDraft {
-        version,
-        record_type: record_type.to_string(),
-        subject: subject.to_string(),
-        payload: payload_json,
-        expires_at_secs,
-        supersedes,
-    };
-    let envelope = match AppSigning::sign_record(host, draft, principal).await {
-        Ok(e) => e,
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    let parsed = match Envelope::from_json(&envelope) {
-        Ok(e) => e,
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    let record_id = match parsed.record_id() {
-        Ok(id) => id,
-        Err(e) => return Err(Response::internal_error(e.to_string())),
-    };
-    Ok((envelope, record_id, parsed.issued_at_secs))
-}
-
 fn validate_categories_within_synorg(
     categories: &[String],
-    settings: &directory::SynOrgSettings,
+    settings: &AuthoritySettings,
 ) -> Result<(), Response> {
     let own: BTreeSet<String> =
         settings.categories.iter().map(|c| directory::normalize_category(c)).collect();
@@ -92,7 +51,7 @@ fn validate_categories_within_synorg(
     Ok(())
 }
 
-/// Upserts `MEMBERS[member_did]`, keeping its existing note and
+/// Upserts `MEMBERS[member_did]`, keeping its existing `note` and
 /// `added_at_secs` when the caller supplies neither.
 async fn upsert_member<H: AppHost>(
     host: &H,
@@ -118,6 +77,7 @@ pub(crate) async fn issue<H: AppHost>(
     host: &H,
     input: CredentialIssueInput,
 ) -> Reply<app::SignedRecordOutput> {
+    app::require_authority(host).await?;
     if input.member_did.is_empty() {
         return Err(Response::invalid_params("member_did is required"));
     }
@@ -126,9 +86,9 @@ pub(crate) async fn issue<H: AppHost>(
     let area = input.area.unwrap_or_default();
     let expires_at_secs = input.expires_at_secs;
 
-    let settings = match synorg::load_settings(host).await {
+    let settings = match app::synorg::load_settings(host).await {
         Ok(Some(s)) => s,
-        Ok(None) => return Err(Response::invalid_params("this installation runs no SynOrg yet")),
+        Ok(None) => return Err(no_authority()),
         Err(e) => return Err(Response::internal_error(e)),
     };
 
@@ -152,7 +112,7 @@ pub(crate) async fn issue<H: AppHost>(
     }
 
     for c in [CREDENTIALS, REVOCATIONS, DECISIONS] {
-        if let Err(e) = ensure_coll(host, c, &standing::issued_record_indexes()).await {
+        if let Err(e) = ensure_coll(host, c, &status::issued_record_indexes()).await {
             return Err(Response::internal_error(e));
         }
     }
@@ -161,7 +121,7 @@ pub(crate) async fn issue<H: AppHost>(
         Ok(id) => id,
         Err(e) => return Err(Response::internal_error(e)),
     };
-    let (envelope, record_id, issued_at_secs) = match sign_as_synorg(
+    let (envelope, record_id, issued_at_secs) = match signing::sign_synorg_record(
         host,
         record::RECORD_MEMBERSHIP_CREDENTIAL,
         membership::MEMBERSHIP_CREDENTIAL_VERSION,
@@ -192,7 +152,7 @@ pub(crate) async fn issue<H: AppHost>(
     if let Err(e) = upsert_member(host, &member_did, note, now).await {
         return Err(Response::internal_error(e));
     }
-    if let Err(e) = standing::rebuild_for(host, &member_did).await {
+    if let Err(e) = status::rebuild_for(host, &member_did).await {
         return Err(Response::internal_error(e));
     }
     Ok(app::SignedRecordOutput { record_id, envelope })
@@ -214,6 +174,7 @@ pub(crate) async fn revoke<H: AppHost>(
     host: &H,
     input: RevokeInput,
 ) -> Reply<app::SignedRecordOutput> {
+    app::require_authority(host).await?;
     if input.credential_record_id.is_empty() {
         return Err(Response::invalid_params("credential_record_id is required"));
     }
@@ -221,7 +182,7 @@ pub(crate) async fn revoke<H: AppHost>(
     let reason = input.reason.unwrap_or_default();
 
     for c in [CREDENTIALS, REVOCATIONS] {
-        if let Err(e) = ensure_coll(host, c, &standing::issued_record_indexes()).await {
+        if let Err(e) = ensure_coll(host, c, &status::issued_record_indexes()).await {
             return Err(Response::internal_error(e));
         }
     }
@@ -242,11 +203,11 @@ pub(crate) async fn revoke<H: AppHost>(
         };
     if let Some(existing) = existing.into_iter().next() {
         // Idempotent retry after a partial failure: the record already
-        // exists, but the standing rebuild that should have followed it
-        // may not have run. Always re-run it before returning early, or a
-        // retry after `rewrite_listed_windows` failed leaves the member
-        // looking unrevoked until someone runs `directory.reindex` by hand.
-        if let Err(e) = standing::rebuild_for(host, &row.member_did).await {
+        // exists, but the status rebuild that should have followed it may
+        // not have run. Always re-run it before returning early, or a retry
+        // after the rebuild failed leaves the member's status row without
+        // the revocation, and the exchange's feed never sees it.
+        if let Err(e) = status::rebuild_for(host, &row.member_did).await {
             return Err(Response::internal_error(e));
         }
         return Ok(app::SignedRecordOutput {
@@ -284,7 +245,7 @@ pub(crate) async fn revoke<H: AppHost>(
     if let Err(e) = payload.validate() {
         return Err(Response::invalid_params(e.to_string()));
     }
-    let (envelope, record_id, issued_at_secs) = match sign_as_synorg(
+    let (envelope, record_id, issued_at_secs) = match signing::sign_synorg_record(
         host,
         record::RECORD_REVOCATION,
         membership::REVOCATION_VERSION,
@@ -310,7 +271,7 @@ pub(crate) async fn revoke<H: AppHost>(
     if let Err(e) = put_json(host, REVOCATIONS, &record_id, &out_row).await {
         return Err(Response::internal_error(e));
     }
-    if let Err(e) = standing::rebuild_for(host, &row.member_did).await {
+    if let Err(e) = status::rebuild_for(host, &row.member_did).await {
         return Err(Response::internal_error(e));
     }
     Ok(app::SignedRecordOutput { record_id, envelope })
@@ -323,7 +284,8 @@ pub(in crate::app) async fn list_issued<H: AppHost>(
     collection: &str,
     input: app::MemberFilterInput,
 ) -> Reply<app::IssuedRecordsOutput> {
-    if let Err(e) = ensure_coll(host, collection, &standing::issued_record_indexes()).await {
+    app::require_authority(host).await?;
+    if let Err(e) = ensure_coll(host, collection, &status::issued_record_indexes()).await {
         return Err(Response::internal_error(e));
     }
     let filter = input.member_did.as_deref().map(|m| json!({ "member_did": m }).to_string());

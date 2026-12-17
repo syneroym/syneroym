@@ -7,7 +7,8 @@ use syneroym_roym_core::{disclosure::encode_base64url, services};
 use super::{
     fixtures::{
         add_trust, both_rpc, enrol_signing, ensure_dir2_synorg, ensure_synorg, env,
-        full_offering_params, publish_offering_to_primary, set_and_get,
+        exchange_set_settings, full_offering_params, publish_offering_to_primary, set_and_get,
+        set_membership_authority_with,
     },
     fixtures_variants::variant_offering_params,
     helpers::{Harness, anon_wire_caller, harness, owner_did},
@@ -168,9 +169,9 @@ async fn scenario_325_directory_browse_with_facets_and_issuers_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
     let cats = json!(["clothing", "gardening"]);
-    both_rpc(
+    set_membership_authority_with(&h, "Guild", &["clothing", "gardening"]).await;
+    exchange_set_settings(
         &h,
-        "directory.set-settings",
         json!({
             "name": "Guild",
             "rules": "r",

@@ -6,8 +6,8 @@ use syneroym_roym_core::services;
 use super::{
     contract::post_rpc,
     fixtures::{
-        both_rpc, enrol_signing, ensure_synorg, env, full_offering_params, one_rpc,
-        wire_invoke_with,
+        both_rpc, enrol_signing, ensure_synorg, env, exchange_set_settings, full_offering_params,
+        one_rpc, set_membership_authority, wire_invoke_with,
     },
     helpers::{HttpDriver, foreign_searcher_caller, harness, owner_did, stripped},
     trust_fixtures::{FIXTURE_CATEGORIES, grant_owner_credential, stranger_did},
@@ -72,6 +72,8 @@ async fn directory_parameter_errors() {
     });
     let mut bad_settings = valid_settings.clone();
     bad_settings["unknown_top"] = json!("bad");
+    let policy = super::fixtures::members_policy(&h).await;
+    bad_settings["policy"] = policy.clone();
     let (w, n) = post_rpc(&h, "directory.set-settings", Some(bad_settings)).await;
     assert_eq!(w, n);
     assert_eq!(w["error"]["code"], -32602);
@@ -79,6 +81,7 @@ async fn directory_parameter_errors() {
 
     let mut nested_unknown = valid_settings.clone();
     nested_unknown["publication_limits"]["unknown_nested"] = json!("accepted");
+    nested_unknown["policy"] = policy;
     let (w, n) = post_rpc(&h, "directory.set-settings", Some(nested_unknown)).await;
     assert_eq!(w, n);
     assert!(w.get("error").is_none(), "nested unknown key should be accepted: {w}");
@@ -140,8 +143,8 @@ async fn directory_wire_unknown_fields_and_parameters() {
     // directory.standing over wire with member_did and "zz": 1
     let (w, n) = h
         .wire_invoke(
-            services::DIRECTORY,
-            &env("directory.standing", json!({ "member_did": owner_did(), "zz": 1 })),
+            services::MEMBERSHIP,
+            &env("membership.status", json!({ "member_did": owner_did(), "zz": 1 })),
         )
         .await;
     assert_eq!(w, n);
@@ -202,9 +205,9 @@ async fn a_wire_publish_is_recorded_under_the_verified_caller() {
     let h = harness().await;
 
     // Set limit to 1 per window
-    let (w, n) = both_rpc(
+    set_membership_authority(&h).await;
+    let (w, n) = exchange_set_settings(
         &h,
-        "directory.set-settings",
         json!({
             "name": "RateLimitedGuild",
             "rules": "r",
@@ -279,4 +282,34 @@ async fn a_wire_publish_is_recorded_under_the_verified_caller() {
     let (pw3, pn3) = post_rpc(&h, "directory.publish", Some(json!({ "envelope": env2 }))).await;
     assert_eq!(pw3, pn3);
     assert!(pw3.get("result").is_some(), "local publish by owner should succeed: {pw3}");
+}
+
+#[tokio::test]
+async fn directory_policy_requires_mode_and_ignores_unknown_info_policy_fields() {
+    let h = harness().await;
+    let valid_settings = json!({
+        "name": "Guild",
+        "rules": "r",
+        "area": [],
+        "categories": FIXTURE_CATEGORIES,
+        "support_contact": "s@example.org",
+        "dispute_path": "d",
+        "retention_secs": 2_592_000,
+        "publication_limits": { "window_secs": 86400, "max_per_window": 20 },
+        "policy": { "authorities": [] }
+    });
+    let (w, n) = post_rpc(&h, "directory.set-settings", Some(valid_settings)).await;
+    assert_eq!(w, n);
+    assert_eq!(w["error"]["code"], -32602, "{w}");
+    assert!(w["error"]["message"].as_str().unwrap().contains("mode"), "{w}");
+
+    let (probe_w, probe_n) =
+        both_rpc(&h, "directory.probe-info", json!({ "did": "did:key:hNewer" })).await;
+    assert_eq!(stripped(&probe_w), stripped(&probe_n));
+    assert_eq!(probe_w["result"]["policy"]["mode"], "members", "{probe_w}");
+    assert!(probe_w["result"]["policy"].get("future_policy_field").is_none(), "{probe_w}");
+    assert!(
+        probe_w["result"]["policy"]["authorities"][0].get("future_authority_field").is_none(),
+        "{probe_w}"
+    );
 }

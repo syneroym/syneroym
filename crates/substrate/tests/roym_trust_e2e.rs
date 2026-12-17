@@ -29,7 +29,7 @@
 
 use std::{
     path::Path,
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use rustls::crypto::aws_lc_rs;
@@ -41,13 +41,16 @@ use syneroym_sdk::SyneroymClient;
 mod common;
 
 use common::{
-    roym::{RoymNode as Node, fast_conversation_role, roym_artifacts_present},
+    roym::{RoymNode as Node, fast_conversation_role, roym_artifacts_present, wait_until},
+    roym_exchange::establish_synorg,
     roym_flow::{
-        DIRECTORY_INTERFACE, accept_quote, complete_winner_lifecycle, hits, open_request_conv,
-        quote_author_conv_for, quote_terms, request_record_on_quote_author, run_client_loop,
-        send_quote, stranger_wire_invoke, wait_and_verify_winner_scheduled,
+        accept_quote, complete_winner_lifecycle, hits, open_request_conv, quote_author_conv_for,
+        quote_terms, request_record_on_quote_author, run_client_loop, send_quote,
+        stranger_wire_invoke, wait_and_verify_winner_scheduled,
     },
 };
+
+const MEMBERSHIP_INTERFACE: &str = "syneroym-roym:membership/api@0.1.0";
 
 const CREDENTIAL_DAYS: u64 = 30;
 const PAYEE: &str = "Y Cycles";
@@ -114,18 +117,15 @@ fn now_secs() -> u64 {
 /// Steps 1-2: Z declares its SynOrg; Y has a profile, a `cycling` offering
 /// and one bookable slot. Returns `(intent_id, slot_id)`.
 async fn set_up_synorg_and_offering_owner(t: &Trio) -> (String, String) {
-    t.z.rpc_ok(
-        "directory.set-settings",
-        json!({
-            "name": "Cycling Guild",
-            "rules": "Be honest. Show up. Fix what you break.",
-            "area": [],
-            "categories": ["cycling"],
-            "support_contact": "help@example.org",
-            "dispute_path": "Email support; unresolved after 14 days goes to arbitration.",
-            "retention_secs": 30 * 24 * 3600,
-            "publication_limits": { "window_secs": 24 * 3600, "max_per_window": 20 },
-        }),
+    establish_synorg(
+        &t.z,
+        "Cycling Guild",
+        "Be honest. Show up. Fix what you break.",
+        &["cycling"],
+        "help@example.org",
+        "Email support; unresolved after 14 days goes to arbitration.",
+        30 * 24 * 3600,
+        json!({ "window_secs": 24 * 3600, "max_per_window": 20 }),
     )
     .await;
 
@@ -169,7 +169,9 @@ async fn admit_the_offering_owner(t: &Trio, intent_id: &str) -> (String, u64) {
 
     let refused = t.y.rpc_err("directory.publish-to-source", publish.clone()).await;
     assert_eq!(refused["data"]["admission"], "not-admitted", "a non-member is refused: {refused}");
-    assert_eq!(refused["data"]["membership"]["state"], "none", "and told why: {refused}");
+    let verdicts = refused["data"]["verdicts"].as_array().expect("verdicts in refusal");
+    assert!(!verdicts.is_empty(), "the refusal names each authority: {refused}");
+    assert_eq!(verdicts[0]["verdict"]["state"], "none", "and told why: {refused}");
 
     let expires_at_secs = now_secs() + CREDENTIAL_DAYS * 24 * 3600;
     let issued =
@@ -201,8 +203,12 @@ async fn searcher_adds_the_directory(t: &Trio) -> String {
         "unknown-authority",
         "before the trust tick, the label is unknown-authority: {untrusted}"
     );
-    let trusted =
-        t.x.rpc_ok("trust.add", json!({ "address": z_dir, "issuer_did": t.z_owner_did })).await;
+    let z_info = t.z.rpc_ok("membership.info", json!({})).await;
+    let authority_address = z_info["address"].as_str().unwrap().to_string();
+    let trusted = t
+        .x
+        .rpc_ok("trust.add", json!({ "address": authority_address, "issuer_did": t.z_owner_did }))
+        .await;
     let issuer = trusted["authority"]["issuer_did"].as_str().unwrap().to_string();
     assert_eq!(issuer, t.z_owner_did, "X trusts the issuer Z's info named: {trusted}");
 
@@ -221,11 +227,12 @@ async fn searcher_adds_the_directory(t: &Trio) -> String {
 /// a local-only verb, and cannot resolve a service that publishes no record.
 async fn a_stranger_resolves_only_what_is_published(t: &Trio) {
     let registry = t.z.registry_url.clone();
+    let membership_did = t.z.dids["membership"].clone();
     let standing = stranger_wire_invoke(
         &registry,
-        &t.z.dids["directory"],
-        DIRECTORY_INTERFACE,
-        "directory.standing",
+        &membership_did,
+        MEMBERSHIP_INTERFACE,
+        "membership.status",
         json!({ "member_did": t.y_owner_did }),
     )
     .await;
@@ -236,8 +243,8 @@ async fn a_stranger_resolves_only_what_is_published(t: &Trio) {
     );
     let offering = stranger_wire_invoke(
         &registry,
-        &t.z.dids["directory"],
-        DIRECTORY_INTERFACE,
+        &membership_did,
+        MEMBERSHIP_INTERFACE,
         "credential.list",
         json!({}),
     )
@@ -287,11 +294,11 @@ async fn removing_the_authority_makes_the_label_unknown(t: &Trio, intent_id: &st
         "untrusted evidence is labelled unknown-authority: {merged}"
     );
 
-    let trusted =
-        t.x.rpc_ok(
-            "trust.add",
-            json!({ "address": t.z.dids["directory"], "issuer_did": t.z_owner_did }),
-        )
+    let z_info = t.z.rpc_ok("membership.info", json!({})).await;
+    let authority_address = z_info["address"].as_str().unwrap().to_string();
+    let trusted = t
+        .x
+        .rpc_ok("trust.add", json!({ "address": authority_address, "issuer_did": t.z_owner_did }))
         .await;
     assert_eq!(trusted["authority"]["issuer_did"], t.z_owner_did, "{trusted}");
 }
@@ -342,6 +349,12 @@ async fn suspension_reaches_the_searcher_only_on_check(t: &Trio) {
         json!({ "member_did": t.y_owner_did, "rule": "r1", "reason": "test" }),
     )
     .await;
+    let removed = wait_until(Duration::from_secs(5), || async {
+        let b = t.z.rpc_ok("directory.browse", json!({ "category": "cycling" })).await;
+        b["results"].as_array().is_some_and(Vec::is_empty)
+    })
+    .await;
+    assert!(removed, "the same-node drive removed the suspended member within 5s");
 
     let (_run, merged) = run_client_loop(&t.x, json!({ "category": "cycling" })).await;
     assert!(hits(&merged).is_empty(), "the suspended member's offering is gone: {merged}");
@@ -376,8 +389,16 @@ async fn revocation_reaches_the_searcher_on_check(t: &Trio, credential_id: &str)
     assert_eq!(checked["verdict"]["state"], "revoked", "{checked}");
 }
 
-const DATA_SERVICES: &[&str] =
-    &["profile", "catalog", "conversation", "transaction", "scheduling", "directory", "obligation"];
+const DATA_SERVICES: &[&str] = &[
+    "profile",
+    "catalog",
+    "conversation",
+    "transaction",
+    "scheduling",
+    "membership",
+    "directory",
+    "obligation",
+];
 
 /// Step 13: X's data goes onto a clean installation under X's own owner
 /// identity. The held membership for Y still evaluates `revoked` there --
@@ -443,4 +464,92 @@ async fn a_searcher_hires_a_member_found_through_a_synorg_on_a_third_installatio
     t.x.teardown().await;
     t.y.teardown().await;
     t.z.teardown().await;
+}
+
+#[tokio::test]
+async fn revocation_removes_the_offering_from_search_within_five_seconds() {
+    let _guard = common::serial_guard().await;
+    let _ = aws_lc_rs::default_provider().install_default();
+    if !roym_artifacts_present() {
+        eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let owner = Identity::generate().unwrap();
+    let node = Node::boot_ready(
+        "node-revoke",
+        dir.path().to_path_buf(),
+        None,
+        Identity::from_bytes(&owner.to_bytes()),
+        fast_conversation_role(3600),
+    )
+    .await;
+    let owner_did = node.owner_did();
+    node.rpc_ok(
+        "profile.set",
+        json!({
+            "display_name": "Revocation Owner",
+            "conversation_address": node.dids["conversation"],
+            "lang": "en",
+        }),
+    )
+    .await;
+    establish_synorg(
+        &node,
+        "Revocation Guild",
+        "Be honest.",
+        &["cycling"],
+        "help@example.org",
+        "Write first.",
+        30 * 24 * 3600,
+        json!({ "window_secs": 24 * 3600, "max_per_window": 20 }),
+    )
+    .await;
+    let expires_at_secs = now_secs() + CREDENTIAL_DAYS * 24 * 3600;
+    let credential = node
+        .rpc_ok(
+            "credential.issue",
+            json!({
+                "member_did": owner_did,
+                "categories": ["cycling"],
+                "expires_at_secs": expires_at_secs,
+            }),
+        )
+        .await;
+    let credential_id = credential["record_id"].as_str().unwrap().to_string();
+    let offering = node
+        .rpc_ok(
+            "intent.set",
+            json!({
+                "title": "Revocation bike repair",
+                "summary": "Same-day, at your door.",
+                "lang": "en",
+                "categories": ["cycling"],
+                "shop_address": node.dids["catalog"],
+                "price": { "currency": "EUR", "model": "fixed", "amount_minor": 6000, "tax_included": true },
+                "accepts": [{ "kind": "currency", "payee": PAYEE }]
+            }),
+        )
+        .await;
+    let intent_id = offering["intent_id"].as_str().unwrap().to_string();
+    let got = node.rpc_ok("intent.get", json!({ "intent_id": intent_id })).await;
+    let envelope = got["envelope"].as_str().unwrap().to_string();
+    node.rpc_ok("directory.publish", json!({ "envelope": envelope })).await;
+    let before = node.rpc_ok("directory.browse", json!({ "category": "cycling" })).await;
+    assert_eq!(before["results"].as_array().map(Vec::len), Some(1), "{before}");
+
+    node.rpc_ok(
+        "revocation.issue",
+        json!({ "credential_record_id": credential_id, "reason": "left the guild" }),
+    )
+    .await;
+    let removed = wait_until(Duration::from_secs(5), || async {
+        let b = node.rpc_ok("directory.browse", json!({ "category": "cycling" })).await;
+        b["results"].as_array().is_some_and(Vec::is_empty)
+    })
+    .await;
+    assert!(removed, "revocation must remove the offering from search within 5s");
+    let after = node.rpc_ok("directory.browse", json!({ "category": "cycling" })).await;
+    assert_eq!(after["results"].as_array().map(Vec::len), Some(0), "{after}");
+    node.teardown().await;
 }

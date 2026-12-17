@@ -77,6 +77,9 @@ mkdir -p "$WORK"
 printf 'Be kind. Keep your listings honest.\n' > "$WORK/rules.txt"
 BOB_HUB_HOST=${BOB_HUB_URL#http://}
 BOB_HUB_HOST=${BOB_HUB_HOST%:*}
+run rc2 roym membership serve --name "Bob's guild" --rules-file "$WORK/rules.txt" \
+  --category gardening --support support@example.org --dispute "Write to support." \
+  --gateway-url "http://127.0.0.1:$S2_GW" --host "$BOB_HUB_HOST"
 run rc2 roym directory serve --name "Bob's guild" --rules-file "$WORK/rules.txt" \
   --category gardening --support support@example.org --dispute "Write to support." \
   --gateway-url "http://127.0.0.1:$S2_GW" --host "$BOB_HUB_HOST"

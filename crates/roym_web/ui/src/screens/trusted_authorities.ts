@@ -67,14 +67,15 @@ export async function refreshTrusted(host: HTMLElement): Promise<void> {
   await renderTrustedAuthorities(host);
 }
 
-/// Offers the authority a newly added exchange reports about itself. The
-/// box starts unticked and shows the authority's full DID; the name is
-/// labelled as what the exchange reports about itself. An issuer already on
-/// the trusted list is not offered again.
+/// Offers an authority found through a newly added exchange. The box starts
+/// unticked and shows the authority's full DID; the name comes from the
+/// authority's own `membership.info`, and the exchange's own label is shown
+/// separately as what the exchange calls it. An issuer already on the
+/// trusted list is not offered again.
 export async function offerAuthority(
   host: HTMLElement,
   address: string,
-  info: { name: string; issuer_did: string },
+  info: { name: string; issuer_did: string; exchange_label?: string },
   onTrusted: () => Promise<void>,
 ): Promise<void> {
   host.replaceChildren();
@@ -100,6 +101,15 @@ export async function offerAuthority(
       "trust-offer-line",
     ),
   );
+  if (info.exchange_label) {
+    box.appendChild(
+      text(
+        "p",
+        t("directory-trust-offer-exchange-label", { label: info.exchange_label }),
+        "trust-offer-exchange-label",
+      ),
+    );
+  }
   box.appendChild(
     text(
       "p",

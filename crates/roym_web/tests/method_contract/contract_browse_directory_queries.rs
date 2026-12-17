@@ -15,8 +15,8 @@ use syneroym_signed_record::RecordDraft;
 
 use super::{
     fixtures::{
-        both_rpc, enrol_signing, ensure_synorg, full_offering_params, peer_did, set_and_get,
-        sign_as_peer,
+        both_rpc, drive_exchange, enrol_signing, ensure_synorg, exchange_set_settings,
+        full_offering_params, peer_did, set_and_get, set_membership_authority_with, sign_as_peer,
     },
     helpers::{Harness, did_for_service, harness, owner_did},
     trust_fixtures::{
@@ -33,9 +33,14 @@ async fn publish(h: &Harness, env: &str) {
 async fn setup_clothing_synorg(h: &Harness, extra_members: &[&str]) {
     ensure_synorg(h).await;
     let cats = json!(["clothing", "gardening", "outdoor", "tools"]);
-    both_rpc(
+    set_membership_authority_with(
         h,
-        "directory.set-settings",
+        "Clothing Guild",
+        &["clothing", "gardening", "outdoor", "tools"],
+    )
+    .await;
+    exchange_set_settings(
+        h,
         json!({
             "name": "Clothing Guild",
             "rules": "r",
@@ -236,6 +241,7 @@ async fn directory_browse_leaves_out_a_suspended_member() {
         json!({ "member_did": stranger, "rule": "conduct", "reason": "test" }),
     )
     .await;
+    drive_exchange(&h).await;
 
     let (bw, bn) = both_rpc(&h, "directory.browse", json!({ "category": "gardening" })).await;
     assert_eq!(bw, bn);

@@ -142,8 +142,8 @@ export async function renderDirectory(container: HTMLElement) {
   offerHost.className = "trusted-authority-offer";
   const addHost = buildAddSource(
     () => reloadSources(),
-    (address, info) => {
-      void offerAuthority(offerHost, address, info, () => reloadTrust());
+    (info) => {
+      void offerAuthority(offerHost, info.address, info, () => reloadTrust());
     },
   );
   box.appendChild(addHost);
@@ -215,9 +215,16 @@ export async function renderDirectory(container: HTMLElement) {
   container.appendChild(box);
 }
 
+interface TrustOffer {
+  address: string;
+  issuer_did: string;
+  name: string;
+  exchange_label?: string;
+}
+
 function buildAddSource(
   onAdded: () => Promise<void>,
-  onOffer: (address: string, info: { name: string; issuer_did: string }) => void,
+  onOffer: (info: TrustOffer) => void,
 ): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "add-source";
@@ -256,12 +263,22 @@ function buildAddSource(
       labelInput.value = "";
       await onAdded();
       try {
-        const info = await call<{ name: string; issuer_did?: string | null } | null>(
-          "directory.probe-info",
-          { did },
-        );
-        if (info?.issuer_did) {
-          onOffer(did, { name: info.name, issuer_did: info.issuer_did });
+        const info = await call<{
+          name: string;
+          issuer_did?: string | null;
+          policy?: { authorities?: Array<{ address: string; issuer_did: string; label: string }> };
+        } | null>("directory.probe-info", { did });
+        const authority = info?.policy?.authorities?.[0];
+        if (info?.issuer_did && authority?.address && authority.issuer_did) {
+          const probed = await call<{
+            authority: { address: string; issuer_did: string; name: string };
+          }>("trust.probe", { address: authority.address });
+          onOffer({
+            address: probed.authority.address,
+            issuer_did: probed.authority.issuer_did,
+            name: probed.authority.name,
+            exchange_label: authority.label || info.name,
+          });
         }
       } catch {
         /* the authority can be added from the trusted list instead */

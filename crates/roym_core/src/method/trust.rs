@@ -11,6 +11,17 @@ pub struct TrustedAuthority {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct TrustProbeInput {
+    pub address: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrustProbeOutput {
+    pub authority: TrustedAuthority,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TrustAddInput {
     pub address: String,
     /// The issuer DID the person confirmed, so the answer is bound to it.

@@ -9,7 +9,7 @@
 
 use syneroym_app_host::{AppHost, AppInvocation, types::invocation::CallerOrigin};
 
-use crate::envelope::Response;
+use crate::envelope::{Request, Response};
 
 /// Returned to a caller that did not arrive through a local dispatch path.
 pub const NOT_LOCAL: i64 = -32013;
@@ -27,6 +27,20 @@ pub async fn require_internal<H: AppHost>(host: &H) -> Option<Response> {
             "this method is reachable only from inside this installation",
         )),
     }
+}
+
+/// Refuses a named method unless the caller is local. Used for a method
+/// whose wire rule is decided by the handler's caller context, so the
+/// refusal comes before its input is parsed.
+pub async fn require_internal_method<H: AppHost>(
+    host: &H,
+    request: &Request,
+    methods: &[&str],
+) -> Option<Response> {
+    if !methods.contains(&request.method.as_str()) {
+        return None;
+    }
+    require_internal(host).await
 }
 
 /// What a method allows from off this node. Absent from a service's table
