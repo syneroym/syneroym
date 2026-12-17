@@ -802,4 +802,4 @@ Reviewed: the fixes for R30 and R31 in `76856093` and `e0ab66e8`, as `git diff 9
 
 *Fix.* (1) Add one helper in `feed.rs`, for example `async fn record_error(host, issuer_did, state, e) -> String` that writes `last_error`, saves the state and returns `e` (or returns the save error), and use it at all seven places; the matches shrink to `.map_err` or a short `match`. (2) Use `FEED_PAGE_LIMIT` in both change-page calls. (3) Give `test_settings` an authority parameter (or add `members_settings(issuer)`) and use it in the seven tests. (4) Add a test for a failed store in the reload branch, checking `last_error` and that the saved state has `full_read_started_secs` set.
 
-*Status:* Open.
+*Status:* Fixed (d7084c8b). All seven feed error paths now call `record_error`; both change-page calls use `FEED_PAGE_LIMIT`; `test_settings` takes an authority list and all seven members-mode tests use it; the new reload-branch test checks `last_error` and `full_read_started_secs`. Proof: reverting the reload store handler to `?` failed `a_failed_reload_page_store_keeps_error_and_started_full_read`; restoring the helper path passed.
