@@ -857,7 +857,7 @@ Reviewed: part 3 (S13 to S19) as `git diff origin/main...HEAD` at `cef94663`, [P
 
 *Fix.* (1) Replace every `exchange.browse` that is not `exchange.browse-source` with `exchange.search` in the files above. (2) In developer-guide.md:1890, say that `exchange.search` takes `{ query }`, where `query` is the browse query, and that it ignores unknown fields. (3) "an `exchange` exchange" → "an `exchange` service"; "the Roym `exchange` exchange side" → "the Roym `exchange` service". (4) In the backlog row at :696, write "went with `directory.search` (removed in F1a part 1)". (5) `exchange.standing` → `membership.status` in the two comments. (6) Optional, to stop this coming back: a test in `method_contract/old_service_word.rs` that reads AGENTS.md and the five living docs, collects each backticked `exchange.<name>` and `membership.<name>`, and asserts that each one is in the method tables (allowing `exchange.browse-source` and the planned names listed in the change docs).
 
-*Status:* Open.
+*Status:* Fixed (bc23c4f0). Replaced every standalone `exchange.browse` with `exchange.search` in AGENTS.md and the living docs, said `exchange.search` takes `{ query }` and ignores unknown fields in the developer guide, fixed the "exchange exchange" prose and the backlog history row, changed the stale `exchange.standing` comments to `membership.status`, and added `living_docs_only_name_methods_in_the_tables` in `old_service_word.rs` (it passed in the 194-test `method_contract` run). Proof: adding a temporary `exchange.browse` token to `developer-guide.md` failed that test naming the token; restoring the doc passed.
 
 #### R34 — minor — Code names and comments still say "directory", and one comment links a deleted file
 
@@ -869,7 +869,7 @@ Reviewed: part 3 (S13 to S19) as `git diff origin/main...HEAD` at `cef94663`, [P
 
 *Fix.* Rename `fill_directory_page` → `fill_exchange_page` and `directory_filter` → `listed_filter` (or `exchange_filter`). Rename the Hub files and symbols (`screens/exchanges.ts`, `renderExchanges`, `shop/exchange_browse.ts`, `createExchangeBrowse`, `publishToExchange`, class `publish-to-exchange`, folder `ui/src/exchanges/`), with their tests and imports. Change the comments to say "exchange", and point exchange.rs:187 at `dual_build_parity/exchange.rs`. If the owner prefers to keep the Hub file names, write that in the EM doc's part 3 Deviation and do only the Rust names and the comments.
 
-*Status:* Open.
+*Status:* Fixed (029762a2). Renamed `fill_directory_page` to `fill_exchange_page`, `directory_filter` to `exchange_filter`, the Hub files and symbols (`screens/exchanges.ts`, `exchanges/`, `shop/exchange_browse.ts`, `renderExchanges`, `createExchangeBrowse`, `publishToExchange`, `publish-to-exchange`) and updated imports, tests and comments; `exchange.rs` now links `dual_build_parity/exchange.rs`. Hub UI 107 files / 1,088 tests passed; eslint and `tsc --noEmit` clean.
 
 #### R35 — minor — `membership` imports its own types from the exchange modules, and `AreaMatch`/`SourceError` did not move to `browse`
 
@@ -881,7 +881,7 @@ Reviewed: part 3 (S13 to S19) as `git diff origin/main...HEAD` at `cef94663`, [P
 
 *Fix.* Move `Member` to `roym_core::membership` (or a small `synorg` module), `StandingInput`/`StandingOutput` to `method::membership` (as `StatusInput`/`StatusOutput`, to match the method name), and `normalize_category` with the category caps to a module both use (for example `roym_core::category`, or `taxonomy`). Move `AreaMatch` and `SourceError` to `roym_core::browse` as S1 says, or record in the EM doc's part 3 Deviation why they stay.
 
-*Status:* Open.
+*Status:* Fixed (c3d34691). Moved `Member` to `roym_core::membership`, `StandingInput`/`StandingOutput` to `method::membership` as `StatusInput`/`StatusOutput` (with their test), `AreaMatch` and `SourceError` to `roym_core::browse`, and `normalize_category` with `MAX_CATEGORIES`/`MAX_CATEGORY_LEN` to the new `roym_core::category`; `exchange` uses `area::MAX_AREAS`. Updated all callers and imports; targeted nextest 1,354 passed and clippy `-D warnings` is clean.
 
 #### R36 — minor — A behaviour fix rides in the rename commit, and its test is inline
 
@@ -893,7 +893,7 @@ Reviewed: part 3 (S13 to S19) as `git diff origin/main...HEAD` at `cef94663`, [P
 
 *Fix.* Move the test to `crates/roym_membership/src/app/credential_ops/tests.rs` (with `#[cfg(test)] mod tests;` in `credential_ops.rs`). Name the fix in the PR description under its own heading. If the history is cleaned before merge, put the fix in its own `fix(roym-membership): …` commit.
 
-*Status:* Open.
+*Status:* Fixed (8349ec5b). Moved the inline test to `crates/roym_membership/src/app/credential_ops/tests.rs` with `#[cfg(test)] mod tests;`, and imported `json`/`to_string` there; targeted nextest includes it (1,354 passed).
 
 #### R37 — minor — Story 90 differs from D-F1a-13 with no Deviation, and one "screen" step is an RPC call
 
@@ -905,7 +905,7 @@ Reviewed: part 3 (S13 to S19) as `git diff origin/main...HEAD` at `cef94663`, [P
 
 *Fix.* Issue the credential through the Membership part's credential panel. Add one line to the EM doc's part 3 Deviation: story 90 runs on the two demo nodes, so Bob, the exchange's owner, is the searcher. Make demo.md say who does each step (Bob sets up and issues, Alice publishes, Bob searches) and say in the CLI part that it uses other roles than the story.
 
-*Status:* Open.
+*Status:* Fixed (2f8df1f6). Story 90 now issues Alice's credential through the Membership panel (`.issue-member-did`, `.issue-days`, `.issue-credential`) and checks the current row; `demo.md` says Bob sets up and issues, Alice publishes and Bob searches, and says the CLI part uses other roles; the EM doc's part 3 Deviation records story 90 on the two demo nodes with Bob as searcher. `mise run demo` passed: 20 stories passed (story 90 included).
 
 #### R38 — minor — Two Test cells of the EM doc are wrong or empty
 
@@ -917,7 +917,7 @@ Reviewed: part 3 (S13 to S19) as `git diff origin/main...HEAD` at `cef94663`, [P
 
 *Fix.* EM-3: `xtask/src/outbound_calls.rs`. EM-41: "Story 90: `crates/substrate/tests/e2e/demo/90-roym-exchange.spec.ts` (F1a). Story 91: F2."
 
-*Status:* Open.
+*Status:* Fixed (2f8df1f6). EM-3's test cell names `xtask/src/outbound_calls.rs`; EM-41's Test cell now names story 90 (`90-roym-exchange.spec.ts`, F1a) and story 91 (F2).
 
 #### R39 — minor — Small leftovers in the new check and test code
 
@@ -929,7 +929,7 @@ Reviewed: part 3 (S13 to S19) as `git diff origin/main...HEAD` at `cef94663`, [P
 
 *Fix.* Remove the parameter and the `let _` lines and the unused import. Take `exchange` out of the loop, since the next block checks it. Remove one blank line. Make `check_source` take the crate list (or the root) so a test can run it on a temporary tree with one allowed and one other crate, each with a `CallTarget::Service` line.
 
-*Status:* Open.
+*Status:* Fixed (426b3eae). Removed the unused `crate_name` walk parameter and `services` import, took `exchange` out of the router's shared loop, removed the extra blank line in `roym.toml`, and split `check_source`/`scan_source_crates` so a temp-tree unit test proves allowed crates are skipped and other crates are scanned. Proof: removing the allowed-crate skip made `source_scan_skips_allowed_crates_and_scans_the_rest` fail with the `roym_exchange` violations; restoring passed. `xtask` 68 tests passed; clippy `-D warnings` clean.
 
 #### R40 — minor — The owner's uncommitted dependency update: the TLS fix is right; keep the other two changes apart
 
@@ -941,4 +941,4 @@ Reviewed: part 3 (S13 to S19) as `git diff origin/main...HEAD` at `cef94663`, [P
 
 *Fix.* Commit the three as their own commits, not mixed with a review fix: `build(deps): update Cargo.lock`, `fix(test-components): give the demo server its own crypto provider`, and, if the owner wants it, `build: silence the macOS compact unwind warning`. Better still, put the lock update and the linker flag in a separate small PR and close the two dependabot PRs it replaces. Run `cargo deny check licenses` and `cargo audit` on the new lock before pushing.
 
-*Status:* Open.
+*Status:* Fixed (11683061, 28442dd2). Split the owner's dependency update into `build(deps): update Cargo.lock` and `fix(test-components): use own TLS provider in demo`; the linker flag was dropped because `rustflags = ["-C", "link-arg=-Wl,-no_compact_unwind"]` broke panic unwinding on macOS: with it the should_panic test `check_fails_on_duplicate_name` aborted with `failed to initiate panic, error 5`, and without it passed. `cargo deny check licenses` and `cargo audit` both passed on the new lock.
