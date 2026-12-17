@@ -1,7 +1,10 @@
 //! `membership.changes`: pages of members whose status changed.
 
 use serde_json::json;
-use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::QueryOptions};
+use syneroym_app_host::{
+    AppDataLayer, AppHost,
+    types::data_layer::{QueryOptions, RecordReadValue},
+};
 use syneroym_roym_core::{
     browse::serialized_len,
     clock,
@@ -27,9 +30,7 @@ pub(in crate::app) const PAGE_LIMIT: u32 = 100;
 pub(in crate::app) const PAGE_MAX_BYTES: usize = 512 * 1024;
 pub(in crate::app) const RELOAD_AGE_SECS: u64 = 30 * 24 * 3600;
 
-fn decode_rows(
-    records: Vec<syneroym_app_host::types::data_layer::RecordReadValue>,
-) -> Vec<StatusRow> {
+fn decode_rows(records: Vec<RecordReadValue>) -> Vec<StatusRow> {
     records
         .into_iter()
         .filter_map(|r| serde_json::from_slice::<StatusRow>(&r.payload).ok())
@@ -38,23 +39,23 @@ fn decode_rows(
 
 async fn prune_empty_rows<H: AppHost>(host: &H, now: u64) -> Result<(), String> {
     let floor = now.saturating_sub(RELOAD_AGE_SECS);
-    let rows: Vec<(String, StatusRow)> = paging::query_all_with_ids(
+    let filter = json!({ "empty_since_secs": { "$lte": floor } }).to_string();
+    let page = AppDataLayer::query(
         host,
-        STATUS,
-        Some(json!({ "updated_at_secs": { "$lte": floor } }).to_string()),
+        STATUS.to_string(),
+        QueryOptions { filter: Some(filter), limit: Some(100), cursor: None },
     )
-    .await?;
-    let mut deleted = 0usize;
-    for (id, row) in rows {
-        if deleted >= 100 {
-            break;
-        }
-        if row.evidence.credentials.is_empty()
+    .await
+    .map_err(|e| e.to_string())?;
+    for record in page.records {
+        if let Ok(row) = serde_json::from_slice::<StatusRow>(&record.payload)
+            && row.evidence.credentials.is_empty()
             && row.evidence.revocations.is_empty()
             && row.evidence.decisions.is_empty()
         {
-            AppDataLayer::delete(host, STATUS.to_string(), id).await.map_err(|e| e.to_string())?;
-            deleted += 1;
+            AppDataLayer::delete(host, STATUS.to_string(), record.id)
+                .await
+                .map_err(|e| e.to_string())?;
         }
     }
     Ok(())
@@ -130,9 +131,10 @@ pub(crate) async fn changes<H: AppHost>(
             MembershipChangesNext { since_secs: updated_at_secs, after_member: Some(member_did) }
         });
     }
-    if let Err(e) = prune_empty_rows(host, now).await {
-        return Err(Response::internal_error(e));
-    }
+    // Pruning is best effort: a prune failure must not fail a page that is
+    // already built. Guests have no logging interface, so the error is
+    // dropped; the next read tries again.
+    let _ = prune_empty_rows(host, now).await;
     Ok(output)
 }
 

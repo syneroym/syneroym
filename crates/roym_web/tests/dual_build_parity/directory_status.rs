@@ -1,12 +1,13 @@
 use std::time::{Duration, Instant};
 
-use serde_json::json;
+use serde_json::{Value, json};
 use syneroym_data_db::host_store::{Mutation, QueryOptions, RecordWriteValue};
 use syneroym_identity::{Identity, substrate::derive_did_key};
 use syneroym_roym_core::{
+    clock,
     intent::{self, IntentKind},
-    membership::MembershipEvidence,
-    method::directory::{DEFAULT_STATUS_CACHE_SECS, PolicyMode, PublishingPolicy},
+    membership::{self, MembershipCredentialPayload, MembershipEvidence, MembershipScope},
+    method::directory::DEFAULT_STATUS_CACHE_SECS,
     record, services,
 };
 use syneroym_rpc::{JsonRpcRequest, NativeInvocation};
@@ -210,7 +211,7 @@ async fn authority_settings_only_info_answers_and_publish_answers_no_exchange_pa
     assert_eq!(stripped(&pw), stripped(&pn));
     assert_eq!(pw["error"]["code"], -32602, "{pw}");
     assert_eq!(pw["error"]["data"]["code"], "no-exchange", "{pw}");
-    let _ = (MembershipEvidence::default(), PolicyMode::Open, PublishingPolicy::default());
+    let _ = MembershipEvidence::default();
 }
 
 #[tokio::test]
@@ -338,30 +339,137 @@ async fn drive_native_local(h: &Harness) -> serde_json::Value {
     unwrap_payload(raw.payload)
 }
 
-async fn seed_membership_statuses(h: &Harness, wasm: bool, count: usize, updated_at_secs: u64) {
-    let (storage, ks) =
-        if wasm { (&h.wasm_storage, &h.wasm_ks) } else { (&h.native_storage, &h.native_ks) };
-    let db = storage.open_service_db(&did_for_service("membership"), ks).await.unwrap();
-    db.delete_many("status", None, None).await.unwrap();
-    let mut mutations = Vec::with_capacity(count);
+fn drive_credential(
+    key: &Identity,
+    issuer_did: &str,
+    member_did: &str,
+    issued_at_secs: u64,
+    expires_at_secs: u64,
+) -> String {
+    let payload = MembershipCredentialPayload {
+        synorg_name: "Guild".to_string(),
+        member_did: member_did.to_string(),
+        scope: MembershipScope { categories: vec!["gardening".to_string()], area: Vec::new() },
+    };
+    let draft = RecordDraft {
+        version: membership::MEMBERSHIP_CREDENTIAL_VERSION,
+        record_type: record::RECORD_MEMBERSHIP_CREDENTIAL.to_string(),
+        subject: member_did.to_string(),
+        payload: serde_json::to_value(&payload).unwrap(),
+        expires_at_secs: Some(expires_at_secs),
+        supersedes: None,
+    };
+    let (mut env, bytes) =
+        Envelope::unsigned(draft, issuer_did.to_string(), None, issued_at_secs).unwrap();
+    env.attach_signature(z32::encode(&key.sign(&bytes).to_bytes())).unwrap();
+    env.to_json().unwrap()
+}
+
+fn drive_index_row(member_did: &str, intent_id: &str, record_id: &str, now: u64) -> Value {
+    let issued = now.saturating_sub(100);
+    json!({
+        "intent_id": intent_id,
+        "record_id": record_id,
+        "area_index": 0,
+        "issuer": member_did,
+        "status": "active",
+        "issued_at_secs": issued,
+        "received_at_secs": issued,
+        "text": "drive seed",
+        "listed_from_secs": 0,
+        "listed_until_secs": 0,
+        "browse": {
+            "intent_id": intent_id,
+            "issued_at_secs": issued,
+            "kind": "offer",
+            "status": "active",
+            "categories": ["gardening"],
+            "price": null,
+            "attributes": [],
+            "variants": [],
+            "thumb_hash": null,
+        }
+    })
+}
+
+type SeedRows = Vec<(String, Vec<u8>)>;
+
+fn drive_seed_rows(
+    h: &Harness,
+    issuer_did: &str,
+    count: usize,
+    updated_at_secs: u64,
+    now: u64,
+    expires_at_secs: u64,
+) -> (SeedRows, SeedRows) {
+    let mut status_rows = Vec::with_capacity(count);
+    let mut index_rows = Vec::with_capacity(count);
     for i in 0..count {
         let member_did = format!("did:key:zMember{i:04}");
+        let envelope = drive_credential(
+            &h.owner,
+            issuer_did,
+            &member_did,
+            updated_at_secs.saturating_sub(100),
+            expires_at_secs,
+        );
         let row = json!({
             "member_did": member_did,
-            "evidence": { "credentials": [], "revocations": [], "decisions": [] },
+            "evidence": { "credentials": [envelope], "revocations": [], "decisions": [] },
             "updated_at_secs": updated_at_secs,
         });
-        mutations.push(Mutation::Put(RecordWriteValue {
-            id: format!("did:key:zMember{i:04}"),
-            payload: serde_json::to_vec(&row).unwrap(),
-        }));
+        status_rows.push((member_did.clone(), serde_json::to_vec(&row).unwrap()));
+        let intent_id = format!("int_drive_{i:04}");
+        let record_id = format!("rec_drive_{i:04}");
+        let index = drive_index_row(&member_did, &intent_id, &record_id, now);
+        index_rows.push((format!("{intent_id}#0"), serde_json::to_vec(&index).unwrap()));
     }
+    (status_rows, index_rows)
+}
+
+async fn seed_drive_rows(
+    h: &Harness,
+    wasm: bool,
+    status_rows: &[(String, Vec<u8>)],
+    index_rows: &[(String, Vec<u8>)],
+) {
+    let (storage, ks) =
+        if wasm { (&h.wasm_storage, &h.wasm_ks) } else { (&h.native_storage, &h.native_ks) };
+    let status_db = storage.open_service_db(&did_for_service("membership"), ks).await.unwrap();
+    status_db.delete_many("status", None, None).await.unwrap();
+    let mutations: Vec<Mutation> = status_rows
+        .iter()
+        .map(|(id, payload)| {
+            Mutation::Put(RecordWriteValue { id: id.clone(), payload: payload.clone() })
+        })
+        .collect();
     for chunk in mutations.chunks(200) {
-        db.batch_mutate("status", chunk, "seed", None).await.unwrap();
+        status_db.batch_mutate("status", chunk, "seed", None).await.unwrap();
+    }
+    let dir_db = storage.open_service_db(&did_for_service("directory"), ks).await.unwrap();
+    dir_db.delete_many("search_index", None, None).await.unwrap();
+    let mutations: Vec<Mutation> = index_rows
+        .iter()
+        .map(|(id, payload)| {
+            Mutation::Put(RecordWriteValue { id: id.clone(), payload: payload.clone() })
+        })
+        .collect();
+    for chunk in mutations.chunks(200) {
+        dir_db.batch_mutate("search_index", chunk, "seed", None).await.unwrap();
     }
 }
 
 async fn service_row_count(h: &Harness, wasm: bool, service: &str, collection: &str) -> usize {
+    service_row_count_where(h, wasm, service, collection, None).await
+}
+
+async fn service_row_count_where(
+    h: &Harness,
+    wasm: bool,
+    service: &str,
+    collection: &str,
+    filter: Option<String>,
+) -> usize {
     let (storage, ks) =
         if wasm { (&h.wasm_storage, &h.wasm_ks) } else { (&h.native_storage, &h.native_ks) };
     let db = storage.open_service_db(&did_for_service(service), ks).await.unwrap();
@@ -371,7 +479,7 @@ async fn service_row_count(h: &Harness, wasm: bool, service: &str, collection: &
         let page = db
             .query(
                 collection,
-                &QueryOptions { filter: None, limit: Some(1000), cursor: cursor.clone() },
+                &QueryOptions { filter: filter.clone(), limit: Some(1000), cursor: cursor.clone() },
                 None,
             )
             .await
@@ -404,9 +512,16 @@ fn full_read_done(state: &serde_json::Value) -> bool {
 async fn a_drive_over_three_thousand_members_stays_within_the_time_bound_parity() {
     let h = harness().await;
     ensure_synorg(&h).await;
-    let now = syneroym_roym_core::clock::now_secs();
+    let (info, _) = both_rpc(&h, "membership.info", json!({})).await;
+    let issuer_did = info["result"]["issuer_did"].as_str().unwrap().to_string();
+    let browse = both_rpc(&h, "directory.browse", json!({})).await;
+    assert!(browse.0["result"].is_object(), "browse wasm: {}", browse.0);
+    let now = clock::now_secs();
+    let expires_at_secs = fixture_credential_expires_at_secs();
+    let (status_rows, index_rows) =
+        drive_seed_rows(&h, &issuer_did, 3_000, now - 10_000, now, expires_at_secs);
     for wasm in [true, false] {
-        seed_membership_statuses(&h, wasm, 3_000, now - 10_000).await;
+        seed_drive_rows(&h, wasm, &status_rows, &index_rows).await;
     }
     let mut wasm_done = false;
     let mut native_done = false;
@@ -463,6 +578,18 @@ async fn a_drive_over_three_thousand_members_stays_within_the_time_bound_parity(
             service_row_count(&h, wasm, "directory", "status_cache").await,
             3_000,
             "wasm={wasm} every member must be cached"
+        );
+        let listed = service_row_count_where(
+            &h,
+            wasm,
+            "directory",
+            "search_index",
+            Some(json!({ "listed_until_secs": { "$gt": now } }).to_string()),
+        )
+        .await;
+        assert_eq!(
+            listed, 3_000,
+            "wasm={wasm} every member's offering index window must be rewritten"
         );
     }
 }
@@ -544,6 +671,30 @@ async fn one_hundred_refused_publishes_write_no_cache_row_and_count_against_the_
             service_row_count(&h, wasm, "directory", "publication_log").await,
             100,
             "wasm={wasm} every refused publish spends one publication limit unit"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_open_publish_makes_no_membership_status_call_parity() {
+    let h = harness().await;
+    setup_open_exchange_only(&h).await;
+    issue_credential(&h, &owner_did()).await;
+    enrol_signing(&h, "catalog").await;
+    let (_id, gw, _gn) =
+        set_and_get(&h, full_offering_params("hedge-open-no-read", "Hedge trimming")).await;
+    let envelope = gw["result"]["envelope"].as_str().unwrap().to_string();
+    let (pw, pn) = publish_signed_offering(&h, &envelope).await;
+    assert_eq!(stripped(&pw), stripped(&pn));
+    assert!(pw["result"]["intent_id"].is_string(), "{pw}");
+    for wasm in [true, false] {
+        assert!(
+            service_rows(&h, wasm, "directory", "status_cache").await.is_empty(),
+            "wasm={wasm}: open publish must not read membership.status or cache evidence"
+        );
+        assert!(
+            service_rows(&h, wasm, "directory", "authority_state").await.is_empty(),
+            "wasm={wasm}: open publish must not create authority state"
         );
     }
 }

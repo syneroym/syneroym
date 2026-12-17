@@ -5,7 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use syneroym_app_host::AppHost;
+use syneroym_app_host::{
+    AppDataLayer, AppHost,
+    types::data_layer::{IndexDefinition, IndexType},
+};
 use syneroym_roym_core::{
     clock,
     envelope::Response,
@@ -14,7 +17,7 @@ use syneroym_roym_core::{
         Reply,
         directory::{StandingInput, StandingOutput},
     },
-    paging,
+    paging, person,
 };
 
 use super::*;
@@ -26,11 +29,20 @@ mod tests;
 pub(crate) struct IssuedRecordRow {
     pub(crate) record_id: String,
     pub(crate) member_did: String,
+    /// `credential_record_id` for a revocation, the superseded decision's
+    /// `record_id` for a lift; empty otherwise (a credential, or a suspend
+    /// decision).
     #[serde(default)]
     pub(crate) about: String,
     pub(crate) issued_at_secs: u64,
+    /// A suspend decision's `until_secs` (`None` = until lifted). Absent
+    /// for every other record type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) until_secs: Option<u64>,
+    /// A suspend decision whose scope is `Membership`, not one `Intent`.
+    /// False for every other record type. `applies(Membership, _)` is
+    /// always true, so an active one of these makes every other
+    /// suspension -- active or not -- redundant to `evaluate`.
     #[serde(default)]
     pub(crate) is_membership_scope: bool,
     pub(crate) envelope: String,
@@ -41,22 +53,26 @@ pub(in crate::app) struct StatusRow {
     pub(in crate::app) member_did: String,
     pub(in crate::app) evidence: MembershipEvidence,
     pub(in crate::app) updated_at_secs: u64,
+    /// When the row became empty, so pruning can select only empty rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(in crate::app) empty_since_secs: Option<u64>,
 }
 
-pub(in crate::app) fn issued_record_indexes()
--> [syneroym_app_host::types::data_layer::IndexDefinition; 2] {
-    use syneroym_app_host::types::data_layer::IndexType;
-
+pub(in crate::app) fn issued_record_indexes() -> [IndexDefinition; 2] {
     [idx("member_did", IndexType::String), idx("issued_at_secs", IndexType::Numeric)]
 }
 
-pub(in crate::app) fn status_indexes() -> [syneroym_app_host::types::data_layer::IndexDefinition; 1]
-{
-    use syneroym_app_host::types::data_layer::IndexType;
-
-    [idx("updated_at_secs", IndexType::Numeric)]
+pub(in crate::app) fn status_indexes() -> [IndexDefinition; 2] {
+    [idx("updated_at_secs", IndexType::Numeric), idx("empty_since_secs", IndexType::Numeric)]
 }
 
+/// Picks which decisions ride in a member's status evidence, always at
+/// most `MAX_EVIDENCE_DECISIONS` -- the reader (`membership::
+/// suspend_decisions`) takes only that many off the front of the array,
+/// so the selection here must never exceed it, or an entry past the cap
+/// is silently invisible to `evaluate`/`listed_window` regardless of how
+/// it got there. A suspend and its lift are always kept or dropped
+/// together, so a lift never rides without the decision it lifts.
 fn select_evidence_decisions(all: &[IssuedRecordRow], now: u64) -> Vec<IssuedRecordRow> {
     let lifts_by_target: BTreeMap<&str, &IssuedRecordRow> =
         all.iter().filter(|d| !d.about.is_empty()).map(|d| (d.about.as_str(), d)).collect();
@@ -82,12 +98,30 @@ fn select_evidence_decisions(all: &[IssuedRecordRow], now: u64) -> Vec<IssuedRec
     });
 
     let mut selected: Vec<IssuedRecordRow> = Vec::new();
+    // An active membership-scope suspension with no end date makes every
+    // other suspension redundant for as long as it holds -- `applies(
+    // Membership, _)` is always true, and it never stops applying on its
+    // own. Keeping just this one guarantees it a slot no matter how many
+    // other suspensions also exist (the exact way a bare age-based cap
+    // used to lose it). A *timed* membership suspension does not qualify
+    // for this shortcut, even if it is the newest or the only one active
+    // right now: it stops applying at its own `until_secs`, and whatever
+    // it would have shadowed -- an older permanent suspension, or another
+    // decision that outlasts it -- needs its own slot to still be seen
+    // once it does.
     if let Some(g) = groups
         .iter()
         .find(|g| g.active && g.suspend.is_membership_scope && g.suspend.until_secs.is_none())
     {
         selected.push(g.suspend.clone());
     } else {
+        // No permanent membership suspension exists, so nothing here is
+        // provably redundant on its own: a *timed* membership suspension
+        // still covers every offering for as long as it lasts, and one
+        // that ends later matters more than one that ends sooner. Rank
+        // both ahead of plain age, or a cap-forced drop could lose an
+        // active membership suspension while several newer offering-scope
+        // ones survive instead.
         let mut active: Vec<&Group<'_>> = groups.iter().filter(|g| g.active).collect();
         active.sort_by(|a, b| {
             let key = |g: &&Group<'_>| {
@@ -152,6 +186,12 @@ async fn rebuild_for_with_event<H: AppHost>(
     creds.truncate(membership::MAX_EVIDENCE_CREDENTIALS);
     let cred_ids: BTreeSet<String> = creds.iter().map(|c| c.record_id.clone()).collect();
 
+    // At most one revocation per credential: two `revocation.issue` calls
+    // racing on the same credential (a read-then-write, like the
+    // `status` rebuild itself) can each pass the "already revoked?"
+    // check and store a separate row. Keeping every row here would let
+    // the surviving credentials' true revocations be outnumbered and
+    // pushed past `evaluate`'s own per-reply cap by such a duplicate.
     let mut revs_by_credential: BTreeMap<String, IssuedRecordRow> = BTreeMap::new();
     let all_revs: Vec<IssuedRecordRow> =
         paging::query_all(host, REVOCATIONS, Some(member_filter.clone())).await?;
@@ -183,7 +223,15 @@ async fn rebuild_for_with_event<H: AppHost>(
     if existing.as_ref().is_some_and(|row| row.evidence == evidence) {
         return Ok(());
     }
-    let row = StatusRow { member_did: member_did.to_string(), evidence, updated_at_secs: now };
+    let empty = evidence.credentials.is_empty()
+        && evidence.revocations.is_empty()
+        && evidence.decisions.is_empty();
+    let row = StatusRow {
+        member_did: member_did.to_string(),
+        evidence,
+        updated_at_secs: now,
+        empty_since_secs: empty.then_some(now),
+    };
     put_json(host, STATUS, member_did, &row).await?;
     if emit_event {
         let _ =
@@ -193,12 +241,14 @@ async fn rebuild_for_with_event<H: AppHost>(
 }
 
 /// Rebuilds every member's status row. Records one event with no subject.
+/// Always **before** any index rebuild: the index rows read the status to
+/// compute their window.
 pub(in crate::app) async fn rebuild_all<H: AppHost>(host: &H) -> Result<u64, String> {
     for c in [CREDENTIALS, REVOCATIONS, DECISIONS] {
         ensure_coll(host, c, &issued_record_indexes()).await?;
     }
     ensure_coll(host, STATUS, &status_indexes()).await?;
-    syneroym_app_host::AppDataLayer::delete_many(host, STATUS.to_string(), json!({}).to_string())
+    AppDataLayer::delete_many(host, STATUS.to_string(), json!({}).to_string())
         .await
         .map_err(|e| e.to_string())?;
 
@@ -233,7 +283,7 @@ pub(crate) async fn standing_verb<H: AppHost>(
     host: &H,
     input: StandingInput,
 ) -> Reply<StandingOutput> {
-    if !syneroym_roym_core::person::is_did_key(&input.member_did) {
+    if !person::is_did_key(&input.member_did) {
         return Err(Response::invalid_params("member_did must be a did:key"));
     }
     let member_did = input.member_did;
@@ -250,6 +300,7 @@ pub(crate) async fn standing_verb<H: AppHost>(
     })
 }
 
+/// The authority judging its own member: the owner is the issuer.
 pub(in crate::app) async fn own_verdict<H: AppHost>(
     host: &H,
     member_did: &str,

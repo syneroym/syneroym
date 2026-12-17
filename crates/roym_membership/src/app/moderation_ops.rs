@@ -22,6 +22,9 @@ pub(crate) struct SuspendInput {
     pub member_did: String,
     pub rule: Option<String>,
     pub reason: Option<String>,
+    // A string or a float silently becoming "until lifted" would
+    // turn a requested timed suspension into a permanent one with
+    // no error at all.
     pub until_secs: Option<u64>,
     pub scope: Option<ModerationScope>,
 }
@@ -136,6 +139,8 @@ pub(crate) async fn lift<H: AppHost>(host: &H, input: LiftInput) -> Reply<app::S
         Ok(o) => o,
         Err(e) => return Err(Response::internal_error(e.to_string())),
     };
+    // Scoped so the non-`Send` `VerifyOptions` (it carries `&dyn
+    // RevocationSource`) does not live across a later `.await`.
     let payload_value = {
         let opts = VerifyOptions::new(now).expecting(&owner);
         match record::verify_json(&row.envelope, &opts) {
@@ -159,6 +164,9 @@ pub(crate) async fn lift<H: AppHost>(host: &H, input: LiftInput) -> Reply<app::S
         Err(e) => return Err(Response::internal_error(e)),
     };
     if let Some(existing) = existing.into_iter().next() {
+        // Same idempotent-retry rationale as `credential_ops::revoke`: the
+        // lift record already exists, but the rebuild that should follow
+        // it may not have run yet.
         if let Err(e) = status::rebuild_for(host, &row.member_did).await {
             return Err(Response::internal_error(e));
         }

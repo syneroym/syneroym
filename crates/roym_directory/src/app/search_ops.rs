@@ -11,6 +11,7 @@ use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::DataLayerError
 use syneroym_roym_core::{
     area::{self, Area},
     browse::{self, BrowseColumns, BrowseItem},
+    clock,
     directory::AreaMatch,
     envelope::Response,
     intent::{self, IntentStatus},
@@ -353,9 +354,9 @@ pub(in crate::app) async fn rebuild_search_index<H: AppHost>(
     let rows: Vec<PublicationRow> = paging::query_all(host, PUBLICATIONS, None).await?;
     let mut rebuilt = 0u64;
     for row in rows {
-        let verdict = intent::verify_envelope(&row.envelope, syneroym_roym_core::clock::now_secs());
+        let verdict = intent::verify_envelope(&row.envelope, clock::now_secs());
         let Some(payload) = verdict.payload else { continue };
-        let now = syneroym_roym_core::clock::now_secs();
+        let now = clock::now_secs();
         let listed_window = match settings {
             Some(settings) => {
                 status_cache::listed_window_for(

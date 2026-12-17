@@ -1,4 +1,12 @@
 //! Directory/exchange service application logic, target-independent.
+//!
+//! One service, two halves, never sharing a collection: the **server**
+//! half (an exchange's own settings, publications and browse index) and the
+//! **client** half (this person's own list of exchanges, the fan-out,
+//! and the merge). The server half admits a stranger's signed bytes; the
+//! client half never talks to a stranger directly -- it asks the node to
+//! make one bounded call per exchange and reads back what the node
+//! verified.
 
 pub mod admission;
 pub mod backup;
@@ -30,7 +38,7 @@ use syneroym_roym_core::{
     admit,
     directory::DIRECTORY_SCHEMA_VERSION,
     envelope::{Request, Response},
-    services, signing,
+    services, signing, store,
 };
 
 use crate::api;
@@ -52,7 +60,8 @@ pub const AUTHORITY_STATE: &str = "authority_state";
 pub const DECISIONS: &str = "decisions";
 /// Transient per-node bookkeeping (the retention-prune rate marker and the
 /// pending policy rewrite cursor). Deliberately its own collection: it must
-/// never ride into an `export` bundle.
+/// never ride into an `export` bundle, where a stale or future `at_secs`
+/// from another node would skew the importing node's prune schedule.
 pub const NODE_STATE: &str = "node_state";
 
 pub(in crate::app) const SETTINGS_KEY: &str = "synorg";
@@ -93,11 +102,11 @@ pub(in crate::app) async fn ensure_coll<H: AppHost>(
     name: &str,
     indexes: &[IndexDefinition],
 ) -> Result<(), String> {
-    syneroym_roym_core::store::ensure_coll(host, name, indexes).await
+    store::ensure_coll(host, name, indexes).await
 }
 
 pub(in crate::app) fn idx(field: &str, ty: IndexType) -> IndexDefinition {
-    syneroym_roym_core::store::idx(field, ty)
+    store::idx(field, ty)
 }
 
 pub(in crate::app) async fn put_json<H: AppHost>(
@@ -106,7 +115,7 @@ pub(in crate::app) async fn put_json<H: AppHost>(
     id: &str,
     value: &impl Serialize,
 ) -> Result<(), String> {
-    syneroym_roym_core::store::put_json(host, collection, id, value).await
+    store::put_json(host, collection, id, value).await
 }
 
 pub(in crate::app) async fn get_json<H: AppHost, T: for<'de> Deserialize<'de>>(
@@ -114,7 +123,7 @@ pub(in crate::app) async fn get_json<H: AppHost, T: for<'de> Deserialize<'de>>(
     collection: &str,
     id: &str,
 ) -> Result<Option<T>, String> {
-    syneroym_roym_core::store::get_json(host, collection, id).await
+    store::get_json(host, collection, id).await
 }
 
 pub(in crate::app) const SEARCH_TEXT_FIELDS: [&str; 1] = ["text"];
@@ -134,10 +143,19 @@ pub(in crate::app) async fn ensure_search_index<H: AppHost>(host: &H) -> Result<
     .map_err(|e| e.to_string())
 }
 
+/// `search_runs` rows are per-run working state. `run_id` is the filter
+/// `run-envelope` narrows on; `at_secs` is the field
+/// `begin_run` prunes by. Both halves of the service that touch this
+/// collection create it with the same indexes.
 pub(in crate::app) fn search_runs_indexes() -> [IndexDefinition; 2] {
     [idx("run_id", IndexType::String), idx("at_secs", IndexType::Numeric)]
 }
 
+/// `SEARCH_INDEX` is created with these everywhere it is created (a
+/// literal list here would let one call site's indexes drift from
+/// another's). `issuer` backs `rewrite_listed_windows`'s per-member
+/// query, `intent_id`/`status` back the plain offering lookups, and
+/// `listed_until_secs` backs the host-side listed-window filter.
 pub(in crate::app) fn search_index_indexes() -> [IndexDefinition; 4] {
     [
         idx("intent_id", IndexType::String),
@@ -154,7 +172,9 @@ pub(in crate::app) async fn owner_did_or_node<H: AppHost>(host: &H) -> String {
     }
 }
 
-/// The DID this SynOrg's signed statements are issued under.
+/// The DID this SynOrg's signed statements are issued under: the
+/// installation's recorded owner. `None` when there is no owner -- such a
+/// node can run a directory but can issue nothing.
 pub(in crate::app) async fn issuer_did<H: AppHost>(host: &H) -> Option<String> {
     signing::owner_did(host).await.ok()
 }

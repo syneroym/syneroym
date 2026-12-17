@@ -23,7 +23,15 @@ fn host() -> TestHost {
 use super::*;
 
 fn row(member: &str, updated_at_secs: u64, evidence: MembershipEvidence) -> StatusRow {
-    StatusRow { member_did: member.to_string(), evidence, updated_at_secs }
+    let empty = evidence.credentials.is_empty()
+        && evidence.revocations.is_empty()
+        && evidence.decisions.is_empty();
+    StatusRow {
+        member_did: member.to_string(),
+        evidence,
+        updated_at_secs,
+        empty_since_secs: empty.then_some(updated_at_secs),
+    }
 }
 
 #[tokio::test]
@@ -96,6 +104,7 @@ async fn full_read_walks_member_order_and_returns_empty_rows() {
     let names: Vec<&str> = out.members.iter().map(|m| m.member_did.as_str()).collect();
     assert_eq!(names, ["did:key:zA", "did:key:zB"]);
     assert!(out.members.iter().all(|m| m.evidence == MembershipEvidence::default()));
+    assert_no_outbound(&host);
 }
 
 #[tokio::test]
@@ -113,6 +122,7 @@ async fn reload_is_true_for_an_old_cursor_and_empty_old_rows_are_pruned() {
             .unwrap();
     assert!(out.reload);
     assert!(host.stored_rows(STATUS).is_empty(), "old empty rows are pruned");
+    assert_no_outbound(&host);
 }
 
 #[tokio::test]
@@ -132,6 +142,7 @@ async fn a_large_page_is_cut_before_512_kib() {
     assert!(out.members.len() < 20);
     assert!(out.next.is_some());
     assert!(serialized_len(&out) <= PAGE_MAX_BYTES);
+    assert_no_outbound(&host);
 }
 
 #[tokio::test]
@@ -149,4 +160,40 @@ async fn case_one_hundred_members_is_one_page() {
             .unwrap();
     assert_eq!(out.members.len(), 100);
     assert!(out.next.is_some());
+    assert_no_outbound(&host);
+}
+
+#[tokio::test]
+async fn old_non_empty_rows_are_not_read_or_pruned() {
+    let host = host();
+    let old = clock::now_secs() - RELOAD_AGE_SECS - 10;
+    let evidence = MembershipEvidence { credentials: vec!["{}".to_string()], ..Default::default() };
+    for i in 0..150 {
+        let did = format!("did:key:zNonEmpty{i:03}");
+        host.set_storage_row(STATUS, &did, &row(&did, old, evidence.clone()));
+    }
+    for i in 0..101 {
+        let did = format!("did:key:zEmpty{i:03}");
+        host.set_storage_row(STATUS, &did, &row(&did, old, MembershipEvidence::default()));
+    }
+    let out = changes(
+        &host,
+        MembershipChangesInput { since_secs: old, after_member: None, limit: Some(1) },
+    )
+    .await
+    .unwrap();
+    assert_eq!(out.members.len(), 1);
+    let remaining = host.stored_rows(STATUS);
+    assert_eq!(remaining.len(), 150 + 1, "at most 100 old empty rows are deleted");
+    assert!(
+        host.queries().iter().any(|(collection, opts)| {
+            collection == STATUS
+                && opts.limit == Some(100)
+                && opts.filter.as_deref().is_some_and(|f| {
+                    f.contains("empty_since_secs") && !f.contains("updated_at_secs")
+                })
+        }),
+        "the prune must query only empty rows with a bounded page"
+    );
+    assert_no_outbound(&host);
 }

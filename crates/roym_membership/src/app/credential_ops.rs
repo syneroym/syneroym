@@ -51,6 +51,8 @@ fn validate_categories_within_synorg(
     Ok(())
 }
 
+/// Upserts `MEMBERS[member_did]`, keeping its existing `note` and
+/// `added_at_secs` when the caller supplies neither.
 async fn upsert_member<H: AppHost>(
     host: &H,
     member_did: &str,
@@ -200,6 +202,11 @@ pub(crate) async fn revoke<H: AppHost>(
             Err(e) => return Err(Response::internal_error(e)),
         };
     if let Some(existing) = existing.into_iter().next() {
+        // Idempotent retry after a partial failure: the record already
+        // exists, but the status rebuild that should have followed it may
+        // not have run. Always re-run it before returning early, or a retry
+        // after `rewrite_listed_windows` failed leaves the member looking
+        // unrevoked until someone runs `directory.reindex` by hand.
         if let Err(e) = status::rebuild_for(host, &row.member_did).await {
             return Err(Response::internal_error(e));
         }
@@ -209,6 +216,10 @@ pub(crate) async fn revoke<H: AppHost>(
         });
     }
 
+    // A credential another one of the member's credentials `supersedes`
+    // is already ignored by `pick_current`, so revoking it would sign a
+    // real record that changes no verdict anywhere. Refuse and name the
+    // credential that actually needs revoking.
     let member_filter = json!({ "member_did": row.member_did }).to_string();
     let siblings: Vec<IssuedRecordRow> =
         match paging::query_all(host, CREDENTIALS, Some(member_filter)).await {
@@ -266,6 +277,8 @@ pub(crate) async fn revoke<H: AppHost>(
     Ok(app::SignedRecordOutput { record_id, envelope })
 }
 
+/// Every record `collection` holds, or only one member's when the request
+/// names `member_did`.
 pub(in crate::app) async fn list_issued<H: AppHost>(
     host: &H,
     collection: &str,

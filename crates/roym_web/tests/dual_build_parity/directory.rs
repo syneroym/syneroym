@@ -482,7 +482,7 @@ async fn scenario_109_no_wire_reachable_method_calls_a_sibling_parity() {
     // reach the handler body -- so the proxy counter has a genuine chance
     // to move if any handler were to call a sibling.
     let e = publish_offering_to_primary(&h, "hedge-109", "Hedge 109").await;
-
+    drive_exchange(&h).await;
     let before_w = h.wasm_proxy.invocations.load(Ordering::SeqCst);
     let before_n = h.native_proxy.invocations.load(Ordering::SeqCst);
 

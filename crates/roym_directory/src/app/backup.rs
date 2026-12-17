@@ -1,4 +1,6 @@
-//! Export and import of the exchange's own collections.
+//! Server half: export and import. The bundle is signed: an exchange's
+//! own statements about its listings are as much this installation's
+//! signed word as anything else it produces.
 
 use std::collections::BTreeMap;
 
@@ -12,13 +14,14 @@ use syneroym_roym_core::{
     backup::{self, Bundle, ImportInput},
     clock,
     envelope::Response,
+    intent,
     method::{NoParams, Reply},
 };
 
 use super::{
     AUTHORITY_STATE, DECISIONS, HELD_MEMBERSHIPS, PUBLICATION_LOG, PUBLICATIONS, SCHEMA_VERSION,
-    SETTINGS, SOURCES, TRUSTED_AUTHORITIES, drive, ensure_coll, owner_did_or_node, search_ops,
-    status_cache, synorg, thumbnail_ops,
+    SETTINGS, SOURCES, TRUSTED_AUTHORITIES, drive, ensure_coll, owner_did_or_node, publication_ops,
+    search_ops, status_cache, synorg, thumbnail_ops,
 };
 
 pub(crate) const SECTION_EXCHANGE_SETTINGS: &str = "exchange_settings";
@@ -35,6 +38,10 @@ pub(crate) struct DirectoryImportOutput {
     pub reindexed: u64,
 }
 
+/// Each bundle section and the collection it is read from and restored
+/// into. `search_index`, `status_cache`, `authority_state`, `node_state`,
+/// `thumbnails`, `search_runs` and `runs` are derived or transient, so none
+/// is here.
 const SECTIONS: [(&str, &str); 7] = [
     (SECTION_EXCHANGE_SETTINGS, SETTINGS),
     (SECTION_PUBLICATIONS, PUBLICATIONS),
@@ -70,6 +77,7 @@ pub(crate) async fn import<H: AppHost>(
 ) -> Reply<DirectoryImportOutput> {
     let bundle = input.bundle;
     let now = clock::now_secs();
+    let deadline = clock::now_ms() as u64 + status_cache::DRIVE_WORK_MS;
     let owner = owner_did_or_node(host).await;
     if let Err(e) = backup::check_signed_bundle(&bundle, &owner, now) {
         return Err(Response::invalid_params(e.to_string()));
@@ -127,7 +135,6 @@ pub(crate) async fn import<H: AppHost>(
                 return Err(Response::internal_error(e.to_string()));
             }
         }
-        let deadline = clock::now_ms() as u64 + status_cache::DRIVE_WORK_MS;
         if let Err(e) = drive::drive_until(host, deadline).await {
             return Err(Response { result: None, error: e.error });
         }
@@ -157,7 +164,7 @@ fn prepare_sections(
             if name == SECTION_PUBLICATIONS
                 && let Some(env_str) = payload_val.get("envelope").and_then(Value::as_str)
             {
-                let verdict = syneroym_roym_core::intent::verify_envelope(env_str, now);
+                let verdict = intent::verify_envelope(env_str, now);
                 if !verdict.verified {
                     return Err(Response::invalid_params(format!(
                         "publication record '{id}' failed verification: {}",
@@ -165,7 +172,7 @@ fn prepare_sections(
                     )));
                 }
                 if let Some(payload) = &verdict.payload {
-                    super::publication_ops::refuse_want(payload)?;
+                    publication_ops::refuse_want(payload)?;
                 }
             }
             let payload_bytes = match serde_json::to_vec(&payload_val) {

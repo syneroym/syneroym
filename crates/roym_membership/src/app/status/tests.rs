@@ -47,6 +47,7 @@ async fn an_unchanged_status_write_keeps_the_row_and_records_no_event() {
     status::rebuild_for(&host, member).await.unwrap();
     assert_eq!(host.stored_rows(STATUS), first);
     assert_eq!(host.events().len(), before);
+    assert_no_outbound(&host);
 }
 
 #[tokio::test]
@@ -59,6 +60,8 @@ async fn empty_evidence_stays_as_a_row() {
     assert_eq!(rows.len(), 1);
     let row: StatusRow = serde_json::from_slice(&rows[0].1).unwrap();
     assert_eq!(row.evidence, MembershipEvidence::default());
+    assert!(row.empty_since_secs.is_some());
+    assert_no_outbound(&host);
 }
 
 #[tokio::test]
@@ -72,4 +75,5 @@ async fn bulk_rebuild_records_one_event_with_no_subject() {
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].kind, "membership.status");
     assert_eq!(events[0].subject, "*");
+    assert_no_outbound(&host);
 }

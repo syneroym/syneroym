@@ -117,6 +117,7 @@ async fn load_intent_decisions<H: AppHost>(
     host: &H,
     intent_id: &str,
 ) -> Result<Vec<HideDecisionRow>, String> {
+    ensure_coll(host, DECISIONS, &[]).await?;
     let filter = json!({ "intent_id": intent_id }).to_string();
     paging::query_all(host, DECISIONS, Some(filter)).await
 }
@@ -134,7 +135,7 @@ pub(in crate::app) async fn cut<H: AppHost>(
     base: (u64, u64),
     now: u64,
 ) -> Result<(u64, u64), String> {
-    let rows = load_intent_decisions_best_effort(host, intent_id).await;
+    let rows = load_intent_decisions(host, intent_id).await?;
     if rows.is_empty() {
         return Ok(base);
     }

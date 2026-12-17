@@ -16,17 +16,17 @@ use syneroym_roym_core::{
     envelope::Response,
     membership::{self, CheckInput, IntentRef, MembershipEvidence, MembershipVerdict},
     method::{
-        directory::{AuthorityRef, ExchangeSettings, PolicyMode, PublishingPolicy},
-        membership::{MemberStatusRow, MembershipChangesNext, MembershipChangesOutput},
+        directory::{AuthorityRef, ExchangeSettings, PolicyMode, PublishingPolicy, StandingOutput},
+        membership::{MemberStatusRow, MembershipChangesOutput},
     },
     paging, services,
 };
 
 use super::{
-    AUTHORITY_STATE, NODE_STATE, SEARCH_INDEX, STATUS_CACHE, ensure_coll, get_json, put_json,
+    AUTHORITY_STATE, NODE_STATE, SEARCH_INDEX, STATUS_CACHE, ensure_coll, get_json, hide_ops,
+    put_json, search_ops,
 };
 
-pub(in crate::app) const STATUS_STALE_SECS: u64 = 86_400;
 pub(in crate::app) const DRIVE_WORK_MS: u64 = 3_000;
 pub(in crate::app) const MAX_DRIVE_ROUNDS: u32 = 5;
 pub(in crate::app) const FULL_READ_INTERVAL_SECS: u64 = 86_400;
@@ -34,6 +34,10 @@ pub(in crate::app) const FULL_READ_INTERVAL_SECS: u64 = 86_400;
 pub(in crate::app) const OPEN_LISTED_UNTIL_SECS: u64 = (1u64 << 53) - 1;
 const FEED_PAGE_LIMIT: u32 = 100;
 const POLICY_REWRITE_KEY: &str = "policy_rewrite";
+
+mod feed;
+
+pub(in crate::app) use feed::{AuthorityState, read_feed_round};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(in crate::app) struct CacheRow {
@@ -43,43 +47,11 @@ pub(in crate::app) struct CacheRow {
     pub(in crate::app) evidence: MembershipEvidence,
     pub(in crate::app) authority_updated_at_secs: u64,
     pub(in crate::app) read_at_secs: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(in crate::app) struct AuthorityState {
-    pub(in crate::app) address: String,
+    /// False until the index windows for this evidence have been written.
+    /// A crash between the cache write and the rewrite leaves it false, so
+    /// the next read of the same evidence finishes the rewrite.
     #[serde(default)]
-    pub(in crate::app) since_secs: u64,
-    #[serde(default)]
-    pub(in crate::app) after_member: Option<String>,
-    #[serde(default)]
-    pub(in crate::app) full_after_member: Option<String>,
-    #[serde(default)]
-    pub(in crate::app) last_ok_secs: Option<u64>,
-    #[serde(default)]
-    pub(in crate::app) last_error: Option<String>,
-    #[serde(default)]
-    pub(in crate::app) last_full_secs: Option<u64>,
-    #[serde(default)]
-    pub(in crate::app) pass_started_at: Option<u64>,
-    #[serde(default)]
-    pub(in crate::app) full_read_started_secs: Option<u64>,
-}
-
-impl AuthorityState {
-    fn new(address: &str) -> Self {
-        Self {
-            address: address.to_string(),
-            since_secs: 0,
-            after_member: None,
-            full_after_member: None,
-            last_ok_secs: None,
-            last_error: None,
-            last_full_secs: None,
-            pass_started_at: None,
-            full_read_started_secs: None,
-        }
-    }
+    pub(in crate::app) listed_windows_synced: bool,
 }
 
 pub(in crate::app) fn cache_key(issuer_did: &str, member_did: &str) -> String {
@@ -122,10 +94,6 @@ fn evidence_is_empty(evidence: &MembershipEvidence) -> bool {
         && evidence.decisions.is_empty()
 }
 
-pub(in crate::app) fn row_is_fresh(row: &CacheRow, now: u64) -> bool {
-    now.saturating_sub(row.read_at_secs) <= STATUS_STALE_SECS
-}
-
 fn member_verdict(
     evidence: &MembershipEvidence,
     issuer_did: &str,
@@ -153,9 +121,6 @@ fn window_for_authority(
     intent_id: &str,
     now: u64,
 ) -> Option<(u64, u64)> {
-    if !row_is_fresh(row, now) {
-        return None;
-    }
     let window = membership::listed_window(&row.evidence, issuer_did, member_did, intent_id, now);
     (window.0 < window.1).then_some(window)
 }
@@ -193,9 +158,15 @@ pub(in crate::app) async fn listed_window_for<H: AppHost>(
                 .unwrap_or_default()
         }
     };
-    crate::app::hide_ops::cut(host, intent_id, base, now).await
+    hide_ops::cut(host, intent_id, base, now).await
 }
 
+/// Membership only, offering-scoped suspension included, scope not judged
+/// (the index row carries no payload to judge it against). This is the
+/// guest-side second guard: the host filter has already removed rows
+/// outside their listed window, so this re-checks the returned hits against
+/// the cached signed evidence the hit will carry, and the stored window can
+/// never admit a hit the evidence does not support.
 pub(in crate::app) async fn listed<H: AppHost>(
     host: &H,
     settings: &ExchangeSettings,
@@ -209,9 +180,7 @@ pub(in crate::app) async fn listed<H: AppHost>(
         return Ok(listed_from_secs <= now && now < listed_until_secs);
     }
     for authority in &settings.policy.authorities {
-        if let Some(row) = load_cache_row(host, &authority.issuer_did, issuer).await?
-            && row_is_fresh(&row, now)
-        {
+        if let Some(row) = load_cache_row(host, &authority.issuer_did, issuer).await? {
             let offering = IntentRef { intent_id, categories: None, areas: None };
             let verdict = member_verdict(
                 &row.evidence,
@@ -229,7 +198,10 @@ pub(in crate::app) async fn listed<H: AppHost>(
     Ok(false)
 }
 
-/// Recomputes the listed window on every index row of `member_did`.
+/// Recomputes the listed window on every index row of `member_did`'s
+/// offerings. Rows are rewritten with `put` (same key), never deleted, so
+/// a crash half-way leaves some rows with an old window and a later pass or
+/// rebuild fixes them.
 pub(in crate::app) async fn rewrite_listed_windows<H: AppHost>(
     host: &H,
     settings: &ExchangeSettings,
@@ -238,7 +210,7 @@ pub(in crate::app) async fn rewrite_listed_windows<H: AppHost>(
 ) -> Result<(), String> {
     ensure_coll(host, SEARCH_INDEX, &[]).await?;
     let filter = json!({ "issuer": member_did }).to_string();
-    let rows: Vec<(String, crate::app::search_ops::BrowseIndexRow)> =
+    let rows: Vec<(String, search_ops::BrowseIndexRow)> =
         paging::query_all_with_ids(host, SEARCH_INDEX, Some(filter)).await?;
     for (key, mut row) in rows {
         let (from, until) =
@@ -261,7 +233,7 @@ pub(in crate::app) async fn rewrite_intent_windows<H: AppHost>(
 ) -> Result<(), String> {
     ensure_coll(host, SEARCH_INDEX, &[]).await?;
     let filter = json!({ "intent_id": intent_id }).to_string();
-    let rows: Vec<(String, crate::app::search_ops::BrowseIndexRow)> =
+    let rows: Vec<(String, search_ops::BrowseIndexRow)> =
         paging::query_all_with_ids(host, SEARCH_INDEX, Some(filter)).await?;
     for (key, mut row) in rows {
         let (from, until) =
@@ -312,13 +284,14 @@ fn own_membership_target() -> CallTarget {
 
 /// Reads one member's membership status at its authority for publish-time
 /// admission. Stores a cache row only when the answer carries evidence.
+/// This read is not the feed: it neither advances nor creates feed state.
 pub(in crate::app) async fn read_member_status<H: AppHost>(
     host: &H,
     authority: &AuthorityRef,
     member_did: &str,
     now: u64,
 ) -> Result<Option<MembershipEvidence>, String> {
-    let out: syneroym_roym_core::method::directory::StandingOutput = match call_membership(
+    let out: StandingOutput = match call_membership(
         host,
         &own_membership_target(),
         "membership.status",
@@ -328,21 +301,18 @@ pub(in crate::app) async fn read_member_status<H: AppHost>(
     {
         Ok(out) => out,
         Err(e) => {
-            let mut state = load_state(host, &authority.issuer_did)
-                .await?
-                .unwrap_or_else(|| AuthorityState::new(&authority.address));
-            state.last_error = Some(e);
-            save_state(host, &authority.issuer_did, &state).await?;
+            if let Some(mut state) = load_state(host, &authority.issuer_did).await? {
+                state.last_error = Some(e);
+                save_state(host, &authority.issuer_did, &state).await?;
+            }
             return Err("membership.status failed".to_string());
         }
     };
-    let mut state = load_state(host, &authority.issuer_did)
-        .await?
-        .unwrap_or_else(|| AuthorityState::new(&authority.address));
-    state.address = authority.address.clone();
-    state.last_ok_secs = Some(now);
-    state.last_error = None;
-    save_state(host, &authority.issuer_did, &state).await?;
+    if let Some(mut state) = load_state(host, &authority.issuer_did).await? {
+        state.address = authority.address.clone();
+        state.last_error = None;
+        save_state(host, &authority.issuer_did, &state).await?;
+    }
     if evidence_is_empty(&out.evidence) {
         return Ok(None);
     }
@@ -357,6 +327,7 @@ pub(in crate::app) async fn read_member_status<H: AppHost>(
             evidence: out.evidence.clone(),
             authority_updated_at_secs: out.answered_at_secs,
             read_at_secs: now,
+            listed_windows_synced: true,
         },
     )
     .await?;
@@ -395,30 +366,37 @@ async fn store_member_row<H: AppHost>(
     if let Some(mut row) = existing {
         if row.evidence == member.evidence {
             row.read_at_secs = now;
+            if row.listed_windows_synced {
+                put_json(host, STATUS_CACHE, &key, &row).await?;
+                return Ok(());
+            }
+            rewrite_listed_windows(host, settings, &member.member_did, now).await?;
+            row.listed_windows_synced = true;
             put_json(host, STATUS_CACHE, &key, &row).await?;
             return Ok(());
         }
         row.evidence = member.evidence.clone();
         row.authority_updated_at_secs = member.updated_at_secs;
         row.read_at_secs = now;
+        row.listed_windows_synced = false;
         put_json(host, STATUS_CACHE, &key, &row).await?;
         rewrite_listed_windows(host, settings, &member.member_did, now).await?;
+        row.listed_windows_synced = true;
+        put_json(host, STATUS_CACHE, &key, &row).await?;
         return Ok(());
     }
-    put_json(
-        host,
-        STATUS_CACHE,
-        &key,
-        &CacheRow {
-            issuer_did: issuer_did.to_string(),
-            member_did: member.member_did.clone(),
-            evidence: member.evidence.clone(),
-            authority_updated_at_secs: member.updated_at_secs,
-            read_at_secs: now,
-        },
-    )
-    .await?;
-    rewrite_listed_windows(host, settings, &member.member_did, now).await
+    let mut row = CacheRow {
+        issuer_did: issuer_did.to_string(),
+        member_did: member.member_did.clone(),
+        evidence: member.evidence.clone(),
+        authority_updated_at_secs: member.updated_at_secs,
+        read_at_secs: now,
+        listed_windows_synced: false,
+    };
+    put_json(host, STATUS_CACHE, &key, &row).await?;
+    rewrite_listed_windows(host, settings, &member.member_did, now).await?;
+    row.listed_windows_synced = true;
+    put_json(host, STATUS_CACHE, &key, &row).await
 }
 
 /// Stores one page of members while the time budget allows. Returns how
@@ -439,183 +417,6 @@ async fn store_members<H: AppHost>(
         done += 1;
     }
     Ok(done)
-}
-
-fn page_position(members: &[MemberStatusRow], done: usize) -> Option<(u64, String)> {
-    if done == 0 {
-        return None;
-    }
-    let last = &members[done - 1];
-    Some((last.updated_at_secs, last.member_did.clone()))
-}
-
-async fn read_one_full_page<H: AppHost>(
-    host: &H,
-    settings: &ExchangeSettings,
-    authority: &AuthorityRef,
-    state: &mut AuthorityState,
-    deadline_ms: u64,
-) -> Result<bool, String> {
-    let now = clock::now_secs();
-    if state.full_read_started_secs.is_none() {
-        state.full_read_started_secs = Some(now);
-        state.full_after_member = None;
-    }
-    let target = own_membership_target();
-    let resp =
-        call_changes(host, &target, 0, state.full_after_member.as_deref(), FEED_PAGE_LIMIT).await?;
-    let done =
-        store_members(host, settings, &authority.issuer_did, &resp.members, deadline_ms).await?;
-    let finished = done == resp.members.len();
-    if !finished {
-        if let Some((_, member_did)) = page_position(&resp.members, done) {
-            state.full_after_member = Some(member_did);
-        }
-        return Ok(true);
-    }
-    match resp.next {
-        Some(next) => {
-            state.full_after_member = next.after_member;
-            Ok(true)
-        }
-        None => {
-            let started = state.full_read_started_secs.unwrap_or(now);
-            let filter =
-                json!({ "issuer_did": authority.issuer_did, "read_at_secs": { "$lt": started } })
-                    .to_string();
-            AppDataLayer::delete_many(host, STATUS_CACHE.to_string(), filter)
-                .await
-                .map_err(|e| e.to_string())?;
-            state.full_read_started_secs = None;
-            state.full_after_member = None;
-            state.last_full_secs = Some(now);
-            Ok(false)
-        }
-    }
-}
-
-async fn update_pass_after_page<H: AppHost>(
-    host: &H,
-    settings: &ExchangeSettings,
-    authority: &AuthorityRef,
-    state: &mut AuthorityState,
-    resp: &MembershipChangesOutput,
-    done: usize,
-    deadline_ms: u64,
-) -> Result<bool, String> {
-    let all_done = done == resp.members.len();
-    if !all_done {
-        if let Some((updated_at, member_did)) = page_position(&resp.members, done) {
-            state.since_secs = updated_at;
-            state.after_member = Some(member_did);
-        }
-        return Ok(true);
-    }
-    if let Some(MembershipChangesNext { since_secs, after_member }) = &resp.next {
-        state.since_secs = *since_secs;
-        state.after_member = after_member.clone();
-        return Ok(true);
-    }
-    let pass_started = state.pass_started_at.unwrap_or(resp.answered_at_secs);
-    state.since_secs = pass_started.saturating_sub(60);
-    state.after_member = None;
-    state.pass_started_at = None;
-    let _ = (host, settings, authority, deadline_ms);
-    Ok(false)
-}
-
-async fn read_one_change_page<H: AppHost>(
-    host: &H,
-    settings: &ExchangeSettings,
-    authority: &AuthorityRef,
-    state: &mut AuthorityState,
-    deadline_ms: u64,
-) -> Result<bool, String> {
-    let target = own_membership_target();
-    let resp =
-        call_changes(host, &target, state.since_secs, state.after_member.as_deref(), 100).await?;
-    state.last_ok_secs = Some(clock::now_secs());
-    state.last_error = None;
-    if resp.reload {
-        let start = resp.answered_at_secs.saturating_sub(60);
-        state.since_secs = start;
-        state.after_member = None;
-        state.pass_started_at = None;
-        if state.full_read_started_secs.is_none() {
-            state.full_read_started_secs = Some(clock::now_secs());
-            state.full_after_member = None;
-        }
-        let done = store_members(host, settings, &authority.issuer_did, &resp.members, deadline_ms)
-            .await?;
-        let _ = done;
-        return Ok(true);
-    }
-    if state.pass_started_at.is_none() {
-        state.pass_started_at = Some(resp.answered_at_secs);
-    }
-    let done =
-        store_members(host, settings, &authority.issuer_did, &resp.members, deadline_ms).await?;
-    update_pass_after_page(host, settings, authority, state, &resp, done, deadline_ms).await
-}
-
-/// One feed round for one authority: a change page and, when due, one full
-/// read page. Returns whether more work remains.
-pub(in crate::app) async fn read_feed_round<H: AppHost>(
-    host: &H,
-    settings: &ExchangeSettings,
-    authority: &AuthorityRef,
-    deadline_ms: u64,
-) -> Result<bool, String> {
-    ensure_status_cache(host).await?;
-    let now = clock::now_secs();
-    let mut state = match load_state(host, &authority.issuer_did).await? {
-        Some(state) => state,
-        None => {
-            let mut fresh = AuthorityState::new(&authority.address);
-            let target = own_membership_target();
-            let resp = call_changes(host, &target, 0, None, 100).await?;
-            fresh.address = authority.address.clone();
-            fresh.last_ok_secs = Some(now);
-            fresh.since_secs = resp.answered_at_secs.saturating_sub(60);
-            fresh.after_member = None;
-            fresh.full_read_started_secs = Some(now);
-            fresh.full_after_member = None;
-            if let Some(next) = &resp.next {
-                fresh.full_after_member = next.after_member.clone();
-            } else {
-                fresh.last_full_secs = Some(now);
-                fresh.full_read_started_secs = None;
-            }
-            let done =
-                store_members(host, settings, &authority.issuer_did, &resp.members, deadline_ms)
-                    .await?;
-            if done < resp.members.len()
-                && let Some((_, member_did)) = page_position(&resp.members, done)
-            {
-                fresh.full_after_member = Some(member_did);
-                fresh.full_read_started_secs = Some(now);
-            }
-            save_state(host, &authority.issuer_did, &fresh).await?;
-            fresh
-        }
-    };
-    state.address = authority.address.clone();
-    let mut more = read_one_change_page(host, settings, authority, &mut state, deadline_ms).await?;
-    if clock::now_ms() < deadline_ms as i64 {
-        let full_due = state.full_read_started_secs.is_some()
-            || state
-                .last_full_secs
-                .is_none_or(|at| now.saturating_sub(at) >= FULL_READ_INTERVAL_SECS);
-        if full_due
-            && read_one_full_page(host, settings, authority, &mut state, deadline_ms).await?
-        {
-            more = true;
-        }
-    } else if state.full_read_started_secs.is_some() {
-        more = true;
-    }
-    save_state(host, &authority.issuer_did, &state).await?;
-    Ok(more)
 }
 
 /// The authorities the drive reads in F1a: the own authority when it is in
@@ -685,9 +486,6 @@ pub(in crate::app) async fn valid_pairs_for<H: AppHost>(
         let Some(row) = load_cache_row(host, &authority.issuer_did, member_did).await? else {
             continue;
         };
-        if !row_is_fresh(&row, now) {
-            continue;
-        }
         let verdict = member_verdict(
             &row.evidence,
             &authority.issuer_did,
@@ -749,7 +547,7 @@ pub(in crate::app) async fn finish_policy_rewrite<H: AppHost>(
                 break;
             }
             if let Ok(mut row) =
-                serde_json::from_slice::<crate::app::search_ops::BrowseIndexRow>(&record.payload)
+                serde_json::from_slice::<search_ops::BrowseIndexRow>(&record.payload)
             {
                 let (from, until) = listed_window_for(
                     host,

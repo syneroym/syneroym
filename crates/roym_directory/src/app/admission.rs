@@ -20,7 +20,9 @@ fn intent_areas(payload: &IntentPayload) -> Vec<Area> {
     }
 }
 
-/// Checks the publishing policy after the rate limit has been spent.
+/// Checks the publishing policy after the rate limit has been spent. A
+/// withdrawal never reaches here: a suspended member must still be able to
+/// take an offering down.
 pub(in crate::app) async fn admit_publish<H: AppHost>(
     host: &H,
     settings: &ExchangeSettings,
@@ -28,6 +30,9 @@ pub(in crate::app) async fn admit_publish<H: AppHost>(
     payload: &IntentPayload,
     now: u64,
 ) -> Result<(), Response> {
+    if settings.policy.mode == PolicyMode::Open {
+        return Ok(());
+    }
     let areas = intent_areas(payload);
     let offering = IntentRef {
         intent_id: &payload.intent_id,
@@ -61,14 +66,9 @@ pub(in crate::app) async fn admit_publish<H: AppHost>(
             now,
         );
         verdicts.push(json!({ "authority": authority, "verdict": verdict }));
-        if matches!(verdict, MembershipVerdict::Valid { .. })
-            && settings.policy.mode == PolicyMode::Members
-        {
+        if matches!(verdict, MembershipVerdict::Valid { .. }) {
             return Ok(());
         }
-    }
-    if settings.policy.mode == PolicyMode::Open {
-        return Ok(());
     }
     Err(Response::invalid_params("this SynOrg does not admit this intent")
         .with_data(json!({ "admission": "not-admitted", "verdicts": verdicts })))
