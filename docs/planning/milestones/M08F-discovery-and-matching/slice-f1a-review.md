@@ -512,3 +512,207 @@ Reviewed: the round 2 fixes in `716c4c7f`, `53d8c8fb`, `341f7f56` and `5810a910`
 - **CI.** `gh pr checks 439` on `5810a910`: every check passes, Playwright E2E included. The first run of Test 6/6 failed in `keyed_call_in_batch_timing_out_within_grace_records_dead_letter` (`crates/router/tests/proxy_call_all.rs:212`, "expected 1 dead letter"). This PR does not change `crates/router` or `crates/rpc`, the test passed on `66743bd7`, and it passed 5 of 5 times locally. It waits for a row on a loaded runner, so it is a timing flake that this PR does not cause. I re-ran only that job, and it passed.
 - **No new problems** in the four commits.
 - **Still open for the owner:** D-EM-8 changes the plan's B7 rule (a second add for the same issuer no longer replaces its address). The owner should confirm it before merge.
+
+## Code review round 1 of part 2 — Claude Opus 5.5 (Claude Code), 2026-12-17
+
+Reviewed: part 2 of F1a (S7 to S12: the `membership` authority, the exchange status cache and drive, policy admission and the publish-time read, hides, split backups, the Hub SynOrg screen and `roymctl membership`). [PR #440](https://github.com/syneroym/syneroym/pull/440), `git diff 3fb59f60...e8b5dc1d`. `3fb59f60` is the merge of part 1 ([PR #439](https://github.com/syneroym/syneroym/pull/439)) on `main`. The part 2 commits are `f13ae67e`, `d234346b`, `b0352b8d`, `5905f46a`, `1e277a60`, `e6f3c34a` and `e8b5dc1d`.
+Checkout: the main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktree. `git pull` said "Already up to date".
+This is the first round for part 2, so there are no open R items to re-check. R1 to R15 are part 1 items and were closed in round 3.
+
+**Summary:** 0 blockers, 3 major, 11 minor (R16 to R29). 14 open.
+
+### What was checked and found correct
+
+- **CI.** `gh pr checks 440` passes on `e8b5dc1d`: CI Pipeline, Lints, Playwright E2E, the six test shards and the CLA check. Benchmarks and Coverage are skipped, as usual. I did not run the full suite or `mise run verify`.
+- **Test counts.** `cargo nextest list -p syneroym-roym-web` gives 575 tests (381 `dual_build_parity`, 188 `method_contract`, 6 lib) and 1 ignored measurement. This matches status.md. I did not count the Hub UI (1,084) or the workspace nextest total (6,446).
+- **Access control.** `membership.invoke` runs the admit wire table first, then `admit::require_internal_method(&["membership.changes"])`, then dispatch. `WIRE_REACHABLE` has `membership.info` and `.status` Open and `.changes` VerifiedOnly, and a wire caller of `.changes` gets `-32013` (T15, scenarios 77 and 78). The `web` routes send `membership.*` by exact rows (no `.changes`) and `member.`, `credential.`, `revocation.` by prefix to `membership`. The directory reads `membership` through `CallTarget::Dependency("membership")`, so the call arrives as `Caller::Internal`.
+- **Wiring (D-F1a-10, D-F1a-11).** `roym.toml` has the `membership` service. `directory` has `depends_on = ["catalog", "membership"]` and the wake `on_events = ["membership.status"]`, `every_secs = 60`, `timeout_ms = 5000`. `ROYM_BINDINGS` has the `(directory, membership)` edge. The generic init in `runtime/roym.rs` keeps `.with_event_bus`.
+- **The feed (D-F1a-4).** A change read orders by `(updated_at_secs, member_did)` with the cursor; a full read (`since_secs` 0) orders by member and returns `next.since_secs` 0. A `since` older than 30 days answers `reload`. The change read still sorts in the guest; the backlog has that row.
+- **Status rows and events (D-F1a-5).** Unchanged evidence writes nothing and records no event. `membership.import` rebuilds the rows and records one bulk `membership.status` event with subject `"*"` (T52, two tests in `events.rs`).
+- **The cursor and the time bound (D-EM-5, D-EM-6).** `drive_until(now + 3000)`, the policy rewrite finishes first, at most 5 rounds. A page cut by the time bound keeps the position of the last finished member. The next pass starts 60 s before the earlier pass started.
+- **Publish-time read (D-EM-2).** A member with no cache row is read once from `membership.status` at publish. A refusal is `{admission: "not-admitted", verdicts}`. A publish that `refuse_if_hidden` refuses is checked before the rate limit.
+- **The listed window (D-F1a-6).** `listed_window_for` takes the union of the authority windows; a missing row gives `(0, 0)`; Open mode gives `(0, OPEN_LISTED_UNTIL_SECS)`; the hide cut is applied last. But see R16 for a rule that the plan does not have.
+- **Hides (D-F1a-8).** `directory.hide`, `.unhide` and `.decisions` are owner-only; the hide window is cut from the listed window; scope is checked.
+- **Backups.** The directory refuses an unknown section before any write, rebuilds the index, and resets the authority state. `membership` export and import carry their own sections (T29, T36 in `bundles.rs`).
+- **The proofs in parity.** T20, T51, T24, T56, T17, T27, T22, T23, T54 and T55 in `directory_status.rs` run on both builds. T44 in `roym_trust_e2e.rs` waits 5 s for the wake, which is inside the 60 s interval.
+- **Sizes.** No production file passes 800 lines. In `xtask/oversized-test-files.txt`, `directory.rs` went from 956 to 936 and `helpers.rs` from 1 145 to 1 009. The duplication ceiling went from 6.8 to 6.7. The diff adds no `TODO` or `FIXME`.
+- **Change docs.** D-EM-1 to D-EM-8 in the EM doc are unchanged. The part 2 Deviations are written there, including "friends to empty". The EM doc stays `draft`, as part 3 is still to come.
+- **What I ran.** `mise run build:roym` (172 s, it rebuilt the WASM, the artifacts were older than the commits). One temporary unit test in `status_cache/tests.rs` (R16). One temporary parity test with 3 000 members in `directory_status.rs`, on the WASM build (R17). I removed both; the tree is clean.
+- **Process note, no finding.** Q1 said parts 1 and 2 go in PR 439. PR 439 merged with part 1 only, and part 2 is in draft PR 440 on the same branch. Both PRs are reviewed, so nothing is lost, but status.md still says "Q1 two PRs: parts 1 and 2 in PR 439" (R29).
+
+### Findings
+
+#### R16 — major — A rule that is not in the plan unlists valid members for part of every day
+
+*Where:* [status_cache.rs:29](../../../../crates/roym_directory/src/app/status_cache.rs#L29) (`STATUS_STALE_SECS` 86 400) and [:125-127](../../../../crates/roym_directory/src/app/status_cache.rs#L125) (`row_is_fresh` on `row.read_at_secs`); it is used in `window_for_authority` [:156](../../../../crates/roym_directory/src/app/status_cache.rs#L156), in `listed()` [:213](../../../../crates/roym_directory/src/app/status_cache.rs#L213) and in `valid_pairs_for` [:688](../../../../crates/roym_directory/src/app/status_cache.rs#L688). The full read runs every `FULL_READ_INTERVAL_SECS` 86 400 [:32](../../../../crates/roym_directory/src/app/status_cache.rs#L32), and `last_full_secs` is set when the full read ends [:491](../../../../crates/roym_directory/src/app/status_cache.rs#L491).
+
+*Problem.* D-F1a-6 says a missing row gives `(0, 0)` and says nothing about an old row. The rule for stale rows is EM-14, and it is in F1b. The code treats a row older than 24 h as missing. A change read returns only the members whose row changed, so the `read_at_secs` of a stable member moves only at a full read. A full read starts 24 h after the last one ended. So each row is older than 24 h for the time of one full read plus the next drive. In that time the member is unlisted, and browse pages carry no `memberships` pair for them. With many members, or with a full read cut by the 3 s budget, the gap grows.
+
+*Failure case.* I proved it with a temporary unit test. A member has a valid cache row with `read_at_secs` = now − 86 401. The authority state has `last_ok_secs` = now − 60 and `last_full_secs` = now − 86 300, so no full read is due. One `read_feed_round` with an empty change page runs. Then `listed()` does not return the member. The authority answered a minute ago, and the member is valid. Every member of a SynOrg whose status did not change disappears from the exchange's browse once a day.
+
+*Fix.* Remove `row_is_fresh` from the three call sites in F1a, so a row counts until a read replaces it, as D-F1a-6 says. Keep the stale rule for F1b, and there base it on the authority's `last_ok_secs` (the feed answered) and not on the row's own read time. Add the case above as a unit test. If you want to keep a stale rule in F1a, write it as a Deviation in the EM doc with its reason, and make the full read start before any row can pass the limit (for example, full read every 12 h with a 24 h limit), with the same test.
+
+*Status:* Open.
+
+#### R17 — major — Every `membership.changes` call reads every stable row older than 30 days
+
+*Where:* [changes.rs:39-61](../../../../crates/roym_membership/src/app/changes.rs#L39) (`prune_empty_rows`: `query_all_with_ids` with `updated_at_secs <= now − 30 days`, then at most 100 deletes); [:133-135](../../../../crates/roym_membership/src/app/changes.rs#L133) (it runs on every call, and its error fails the call).
+
+*Problem.* The prune wants to delete empty rows older than 30 days. But the filter selects every row older than 30 days, empty or not, and decodes all of them with their evidence. A SynOrg where most members are stable has most rows in that set. The exchange calls `membership.changes` at least once a minute and once per page of a full read. So each call pays a full scan of the stable rows. The plan's 7.3 says full scans on every drive are avoided. Also, a prune error answers `internal_error` for the whole changes read, though the pages were already built.
+
+*Failure case.* Measured on the WASM build with a temporary parity test: 3 000 members, each with about 1.5 KB of evidence. When the rows are older than 30 days, a drive that does a full read takes about 0.92 to 1.05 s, and a steady drive takes 66 ms. With recent rows, the same drives take 0.54 to 0.63 s and 27 ms. The extra time grows with the number of stable members times their evidence size, and it eats into the 3 s drive budget and the 2 s call timeout. At about 10 000 members the full read cannot finish a page.
+
+*Fix.* Select only empty rows. For example, store `empty_since_secs` (set when the evidence becomes empty, cleared when it is not), index it, and query `empty_since_secs <= now − 30 days` with a limit of 100. Or prune in the wake of `membership`, not in the read. Log a prune error and still answer the page. Add a test that a changes call with many old non-empty rows reads no more than the page.
+
+*Status:* Open.
+
+#### R18 — major — Moved and changed code lost its "why" comments
+
+*Where:* (lines at `origin/main` → now)
+- `standing.rs` → [status.rs](../../../../crates/roym_membership/src/app/status.rs): the invariant of the cap in `select_evidence_decisions` (main :57, now :60) and the reasons of its two branches; the revocation dedupe note; the field docs of `IssuedRecordRow` (main :17, now :26); the order note of `rebuild_all` (main :218, now :196).
+- `credential_ops.rs`, `moderation_ops.rs` (moved to `roym_membership`): the two "idempotent retry after a partial failure" notes, the reason for refusing a supersede, why `until_secs` has its type, why `VerifyOptions` is scoped (it is not `Send`), and the docs of `upsert_member` and `list_issued`.
+- `search_ops.rs`: `listed` (main :356) and `rewrite_listed_windows` (main :386) moved into `status_cache.rs` without their notes (why the second guard exists; why a rewrite puts and does not delete, for a crash).
+- `publication_ops.rs`: the note on `require_member` (a withdrawal never reaches it, so a suspended member can still take an offering down).
+- directory `synorg.rs`: in `info`, why a refusal must look like a network fault, and why the prune is best effort.
+- directory `app.rs`, `api.rs`, `backup.rs`: the module doc on the two halves, the full reason for `NODE_STATE`, the index docs of `search_runs` and `search_index`, what `issuer_did` `None` means, the reason for `WIRE_REACHABLE`, and the note that `SECTIONS` is derived.
+- Hub `synorg.ts` and `synorg_exchange.ts`: the reason for the roster refusal and the doc of `buildLimitEditor`.
+
+*Problem.* The review rules ask for function bodies moved without lost "why" comments. These comments hold invariants (the decision cap, the idempotent retry, the non-`Send` scope, the crash note) that a later change will break when nobody can read them.
+
+*Failure case.* A developer changes `select_evidence_decisions` to cap after the dedupe. Without the comment, nothing says that the cap must keep the newest decision per subject, so a suspension can drop out of the evidence and a suspended member reads as valid.
+
+*Fix.* Restore each comment from `origin/main` next to the moved code, reworded only where a name changed. Run `git diff origin/main...HEAD -M --stat` and, for each moved file, `git diff -M origin/main...HEAD -- <old> <new>` and check every removed `//` and `///` line.
+
+*Status:* Open.
+
+#### R19 — minor — A crash between the cache write and the index rewrite is not repaired, and the backlog says it is
+
+*Where:* [status_cache.rs:386-422](../../../../crates/roym_directory/src/app/status_cache.rs#L386) (`store_member_row` writes the cache row first, then calls `rewrite_listed_windows`; when the evidence is unchanged it only updates `read_at_secs` and returns); [:474-492](../../../../crates/roym_directory/src/app/status_cache.rs#L474) (the end of a full read deletes cache rows with `read_at_secs < started` and rewrites no window); the "crash between standing write and index rewrite" row in `deferred-backlog.md` "Recently resolved"; the plan's 7.3 ("a crash leaves an old window that the next read fixes").
+
+*Problem.* If the node stops after the cache write and before the rewrite, the next read finds the same evidence in the cache and skips the rewrite. The index keeps the old window until the evidence changes again. And when a full read deletes a member's cache row, the member's index window stays, though D-F1a-6 says a missing row is `(0, 0)`.
+
+*Failure case.* A member is suspended. The drive writes the new evidence to the cache, and the node stops before the rewrite. After restart, every read sees unchanged evidence. The suspended member stays listed until their credential ends.
+
+*Fix.* Rewrite the windows first and write the cache row last, or compare the stored index window with the computed one when the evidence is unchanged. After the delete at the end of a full read, rewrite the windows of the deleted members. Move the backlog row back to the open list until this is fixed, and add a test that stops between the two writes (a test hook or a direct write of only the cache row).
+
+*Status:* Open.
+
+#### R20 — minor — The policy wire types break their module's rules
+
+*Where:* [method/directory.rs:3-7](../../../../crates/roym_core/src/method/directory.rs#L3) (module rule: never `deny_unknown_fields`); `AuthorityRef` [:104-111](../../../../crates/roym_core/src/method/directory.rs#L104) and `PublishingPolicy` [:113-120](../../../../crates/roym_core/src/method/directory.rs#L113) use `deny_unknown_fields`, and so do `FriendRef` (:164) and `ExchangeSettings` (:172); `PublishingPolicy.mode` has `#[serde(default)]` and `PolicyMode` defaults to `Open` [:96-103](../../../../crates/roym_core/src/method/directory.rs#L96); `DirectoryInfoOutput.policy` has `#[serde(default)]` [:76-77](../../../../crates/roym_core/src/method/directory.rs#L76) under the comment "a default here would make a false claim"; `label` has no length bound.
+
+*Problem.* EM-10 (F0 P18) says the policy has no default. With the default, `policy: {}` or `{authorities: [...]}` without `mode` becomes Open without an error. And a `directory.info` answer from a newer node that adds a field to the policy fails to parse on this node, because the parse refuses unknown fields. A missing policy in an info answer is read as "open", which is the false claim the comment warns about.
+
+*Failure case.* An operator sets `{"policy": {"authorities": [A]}}` and forgets `mode`. The exchange becomes open to everyone, and nothing tells them.
+
+*Fix.* Make `mode` required in the settings input and in `DirectoryInfoOutput`; make `policy` required in `DirectoryInfoOutput`. Keep `deny_unknown_fields` only on the input types that `set-settings` parses, and remove it from the types read from another node. Bound `label` (for example 64 characters) with a `-32602` refusal. Add method-contract tests for a missing `mode` and for an unknown policy field in an info answer.
+
+*Status:* Open.
+
+#### R21 — minor — The drive keeps its state too late and loses errors
+
+*Where:* [status_cache.rs:563-617](../../../../crates/roym_directory/src/app/status_cache.rs#L563) (`read_feed_round` saves the state once, at the end; a call error returns with `?`); [:527-560](../../../../crates/roym_directory/src/app/status_cache.rs#L527) (`read_one_change_page` starts a call without checking the deadline, and drops `done` on a reload page: `let _ = done;`); [:523](../../../../crates/roym_directory/src/app/status_cache.rs#L523) (`let _ = (host, settings, authority, deadline_ms);`); [:315-364](../../../../crates/roym_directory/src/app/status_cache.rs#L315) (`read_member_status`).
+
+*Problem.* (1) D-EM-6 says the cursor is saved after each page. Here a round reads a change page and a full page and saves once. If the full page call fails, the `?` returns before the save, so the change page's progress is lost and is read again. (2) On the drive path a feed error is never written to `last_error`, so `directory.info` and the Hub cannot show that the authority does not answer. (3) A call starts even when the 3 s budget is almost spent; with the 2 s call timeout the drive can run past the 5 s wake timeout. (4) `read_member_status`, the publish-time read, sets `last_ok_secs` and, when no state exists, creates one with `since_secs` 0. The next drive's change pass with `since` 0 is then a full read in member order. (5) Two `let _ =` lines are dead code.
+
+*Failure case.* The full page call times out on every drive (a large SynOrg). The change page is read and stored, but its cursor is never saved, so every drive reads the same change page again, and `last_error` stays empty.
+
+*Fix.* Save the state after each page and before any `?`. Write `last_error` when a feed call fails, then save. Check `clock::now_ms() + DEFAULT_SOURCE_TIMEOUT_MS <= deadline` before each call. In `read_member_status`, do not touch `last_ok_secs` of the feed and do not create a feed state. Remove the dead lines and the unused parameters. Add a test where the full page fails after a change page.
+
+*Status:* Open.
+
+#### R22 — minor — The import's drive budget starts after the unbounded rebuild
+
+*Where:* [backup.rs:114-131](../../../../crates/roym_directory/src/app/backup.rs#L114).
+
+*Problem.* The import rebuilds the whole search index, deletes the authority states, and only then computes `deadline` for `drive_until`. The rebuild has no bound, so the import can take much longer than 3 s, and the drive still gets a full 3 s after it.
+
+*Failure case.* An import with 5 000 publications takes 4 s to rebuild, then the drive adds 3 s. A caller with a 5 s timeout sees the import fail, though it finished.
+
+*Fix.* Compute the deadline once at the start of the import, or do not drive in the import and record the wake event, so the normal drive does the work.
+
+*Status:* Open.
+
+#### R23 — minor — Admission reads membership also when the policy is Open
+
+*Where:* [admission.rs:38-51](../../../../crates/roym_directory/src/app/admission.rs#L38) (the loop over authorities and the publish-time read run before [:70](../../../../crates/roym_directory/src/app/admission.rs#L70) checks `PolicyMode::Open`).
+
+*Problem.* In Open mode the verdicts are not used, but each publish still calls `membership.status` for each listed authority and can write the cache and the authority state. This is work and writes that D-EM-2 does not ask for.
+
+*Failure case.* An Open exchange with an authority in its list makes one sibling call per publish, and a slow `membership` slows every publish.
+
+*Fix.* Return early for Open mode before the loop. Add a parity check that an Open publish makes no `membership.status` call.
+
+*Status:* Open.
+
+#### R24 — minor — A failed read of hide decisions lists a hidden offering
+
+*Where:* [hide_ops.rs:124-139](../../../../crates/roym_directory/src/app/hide_ops.rs#L124) (`load_intent_decisions_best_effort` turns a read error into no rows; `cut` then returns the base window); also used in `active_hide_for_intent` [:344-349](../../../../crates/roym_directory/src/app/hide_ops.rs#L344).
+
+*Problem.* A hide is a moderation decision. If the decisions read fails, the window is written as if there were no hide, and the index keeps it until the next rewrite.
+
+*Failure case.* The owner hides an offering. Later a data-layer error happens during a rewrite of that member's windows. The offering is listed again.
+
+*Fix.* Return the error from `cut` (the rewrite then fails and is tried again), or return `(0, 0)` on an error. Keep best effort only where the answer is shown and not stored.
+
+*Status:* Open.
+
+#### R25 — minor — The `friends` field and the Hub Friends editor belong to F5
+
+*Where:* `ExchangeSettingsInput.friends` in directory [synorg.rs:44](../../../../crates/roym_directory/src/app/synorg.rs#L44) and :64; `MAX_FRIENDS` in [method/directory.rs:90](../../../../crates/roym_core/src/method/directory.rs#L90); the Friends editor in the Hub `synorg_exchange.ts`.
+
+*Problem.* The plan's B12 settings do not have friends. The Deviations say "friends to empty", but the Hub shows an editor that saves a list with no effect, so an operator can think that friends work.
+
+*Failure case.* An operator adds a friend exchange and expects its offerings to show. Nothing changes, and nothing says why.
+
+*Fix.* Remove the Hub editor in F1a (keep the field empty on the wire if the schema needs it), or label it "not used yet". Write the reason in the Deviations entry.
+
+*Status:* Open.
+
+#### R26 — minor — The Hub names an authority by the exchange's label
+
+*Where:* [screens/directory.ts:267](../../../../crates/roym_web/ui/src/screens/directory.ts#L267) (`name: authority.label || info.name`).
+
+*Problem.* Part 1 (P8 fix 3, R3) shows an authority's name as self-reported by the authority. Here the offer shows the label from the exchange's policy, which the exchange wrote. The stored name in `trust.add` comes from the authority's own `membership.info`, so the offer and the stored row can differ.
+
+*Failure case.* An exchange labels a stranger's authority "City Plumbers Guild". The person trusts it under that name, and the list later shows a different name.
+
+*Fix.* Show the name from the authority's own `membership.info`, and show the exchange's label only as "the exchange calls it …". Add a Vitest case.
+
+*Status:* Open.
+
+#### R27 — minor — Settings tests were deleted and not replaced, and two proofs are weaker than the plan
+
+*Where:* `roym_core/src/directory.rs` (the five `SynOrgSettings` validation tests were deleted with the type); `roym_membership` unit tests (`assert_no_outbound` is called in only 3 of them); T54 in `dual_build_parity/directory_status.rs`.
+
+*Problem.* There are no tests for the validation of `ExchangeSettings` and `AuthoritySettings`: name bounds, retention bounds, category codes, area caps, `status_cache_secs` bounds, members mode without an authority, `MAX_POLICY_AUTHORITIES`, `MAX_FRIENDS`. T18 says every `membership` module checks, at the end, that it made no outbound call. T54 seeds only members with empty evidence and no offerings, so the cost of the per-member index rewrite is never measured.
+
+*Failure case.* A change drops the check for members mode without an authority. No test fails, and an exchange can be set to admit nobody.
+
+*Fix.* Port the five deleted tests to the two new settings types and add the bounds above. Call `assert_no_outbound` at the end of every `membership` unit test. Give T54's members valid evidence and one offering each.
+
+*Status:* Open.
+
+#### R28 — minor — Inline paths and a duplicate settings type
+
+*Where:* [changes.rs:31](../../../../crates/roym_membership/src/app/changes.rs#L31) (`syneroym_app_host::types::data_layer::RecordReadValue`); `status.rs` (`syneroym_app_host::types::data_layer::IndexDefinition`, `syneroym_app_host::AppDataLayer::delete_many`, `syneroym_roym_core::person::is_did_key`); membership [synorg.rs](../../../../crates/roym_membership/src/app/synorg.rs) (`syneroym_roym_core::method::membership::AuthoritySettings`, `::directory::Member`, `::area::Area`) and `AuthoritySettingsInput` [:21-60](../../../../crates/roym_membership/src/app/synorg.rs#L21), which copies `AuthoritySettings` field for field; [status_cache.rs:241](../../../../crates/roym_directory/src/app/status_cache.rs#L241), :264, :321, :752; directory [synorg.rs:44](../../../../crates/roym_directory/src/app/synorg.rs#L44); `search_ops.rs` (`syneroym_roym_core::clock::now_secs()`); `backup.rs` (`syneroym_roym_core::intent::verify_envelope`, `super::publication_ops::refuse_want`).
+
+*Problem.* AGENTS.md asks for types by `use` and functions through their parent module, with no lines that chain many `::`. `main` had imports for several of these. The input type duplicates the wire type, so a new field must be added twice.
+
+*Failure case.* A new field is added to `AuthoritySettings` and not to `AuthoritySettingsInput`. `set-settings` refuses it with `-32602`, though the type allows it.
+
+*Fix.* Import the types and parent modules. Parse `AuthoritySettings` directly (it already has `deny_unknown_fields`), or derive the input from it.
+
+*Status:* Open.
+
+#### R29 — minor — Status and task text do not match the work
+
+*Where:* the F1a row in `status.md` (sizes `directory` 1,942,310, `membership` 897,087, `web` 313,021, `obligation` 2,056,588; "Q1 two PRs: parts 1 and 2 in PR 439"); the F1a row in [task.md:26](task.md).
+
+*Problem.* My `mise run build:roym` at `e8b5dc1d` gives `directory` 1,998,026, `membership` 922,061, `web` 318,597 and `obligation` 2,115,018. All four are larger than status.md says. The `directory` stop limit (2,290,640) still holds. Part 2 is in PR 440, not PR 439. The task row says part 1 holds "the `membership` split", but the split is part 2.
+
+*Failure case.* The next slice measures its size against a base that is 56 KB too small for `directory`.
+
+*Fix.* Measure the sizes again on the head commit with a fresh `mise run build:roym` and record them, with the commit. Add a note to status.md that part 2 is PR 440. Fix the task row: part 1 is one query and trust; part 2 is the `membership` split and the rest.
+
+*Status:* Open.
