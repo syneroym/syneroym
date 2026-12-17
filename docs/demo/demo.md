@@ -1145,9 +1145,10 @@ kill -USR1 $(pgrep syneroym-substrate)     # on the machine that holds the cert
 
 ## 4. Roym
 
-**Message:** Roym is a product built on Syneroym. It is nine services that work
-together: profile, conversation, catalog, transaction, scheduling, directory and a web Hub. One
-person can offer a service, another can find it, talk, get a quote and agree.
+**Message:** Roym is a product built on Syneroym. It is ten services that work
+together: profile, conversation, catalog, transaction, scheduling, exchange,
+obligation, membership, inbox and a web Hub. One person can offer a service,
+another can find it, talk, get a quote and agree.
 
 Two installations: **alice** on S1 and **bob** on S2. They talk to each other through
 the cloud registry and relay.
@@ -1250,16 +1251,16 @@ kinds shows "from 1200".
 name (for example "बॉब के कुर्ते"), an about text and optional photos. Press **Add
 section**, name it "Summer", and tick the kurta in it. Tick the kurta as featured too,
 then **Save shop**. **Expect:** the panel says the shop is saved, and the name is visible
-to anyone who has the shop address. After publishing the kurta to a directory, a search
-for `bob ke kurte` finds the kurta, because the directory indexes the shop name next to
+to anyone who has the shop address. After publishing the kurta to an exchange, a search
+for `bob ke kurte` finds the kurta, because the exchange indexes the shop name next to
 the offering.
 
 **Edit a saved listing.** In Bob's **Listings** tab, press **Edit** on the kurta's row. The form fills with the saved title, summary, fabric and both kinds. Change the summary and save.
 **Expect:** the record has the new summary and the same kind ids (`size-m` and `size-l`), so an enquiry that names a size still finds it.
 
-**Open the shop, filter and agree.** In Alice's Hub, open **Directory**, add Bob's directory and search for the kurta. Under the hit, press **Open shop**. **Expect:** Bob's shop name, his "Summer" section and his offerings appear. Tick **Size: Medium** in the filter panel: the list shows only the kurta and the facet shows its count. Open the kurta. The page shows its picture, fabric, sizes and "₹1,200 per piece". Choose **Size M**, press **Agree as listed**, read the terms and press **Send**. **Expect:** the message thread shows the deal at ₹1,200 on size M. Press **Ask** on the kurta instead and **Expect:** the enquiry form already names the kurta and size M.
+**Open the shop, filter and agree.** In Alice's Hub, open **Exchanges**, add Bob's exchange and search for the kurta. Under the hit, press **Open shop**. **Expect:** Bob's shop name, his "Summer" section and his offerings appear. Tick **Size: Medium** in the filter panel: the list shows only the kurta and the facet shows its count. Open the kurta. The page shows its picture, fabric, sizes and "₹1,200 per piece". Choose **Size M**, press **Agree as listed**, read the terms and press **Send**. **Expect:** the message thread shows the deal at ₹1,200 on size M. Press **Ask** on the kurta instead and **Expect:** the enquiry form already names the kurta and size M.
 
-**Browse the shop and directory from the terminal.** Alice can browse Bob's shop directly or browse Bob's directory without opening the Hub. Each command sends one filter and checks every returned result on Alice's node:
+**Browse the shop and exchange from the terminal.** Alice can browse Bob's shop directly or browse Bob's exchange without opening the Hub. Each command sends one filter and checks every returned result on Alice's node:
 ```bash
 HOST="${ALICE_HUB_URL#http://}"; HOST="${HOST%:*}"
 roymctl --dir "$S1_DIR" --api-url "$REGISTRY" --substrate "$S1_DID" --as owner \
@@ -1267,11 +1268,11 @@ roymctl --dir "$S1_DIR" --api-url "$REGISTRY" --substrate "$S1_DID" --as owner \
   --gateway-url "http://127.0.0.1:$S1_GW" --host "$HOST"
 
 roymctl --dir "$S1_DIR" --api-url "$REGISTRY" --substrate "$S1_DID" --as owner \
-  roym browse --directory "$BOB_DIRECTORY_DID" --category clothing --thumbnails \
+  roym browse --exchange "$BOB_EXCHANGE_DID" --category clothing --thumbnails \
   --gateway-url "http://127.0.0.1:$S1_GW" --host "$HOST"
 ```
 
-**Expect:** one line for the kurta with its price and kinds, `membership: valid` and `picture: directory` when browsing the directory with `--thumbnails`, the `fabric: cotton (1)` facet line under "counts as the source says", and a next-page line when the answer was cut.
+**Expect:** one line for the kurta with its price and kinds, `membership: valid` and `picture: exchange` when browsing the exchange with `--thumbnails`, the `fabric: cotton (1)` facet line under "counts as the source says", and a next-page line when the answer was cut.
 
 ### R3 Messages between two installations
 
@@ -1323,15 +1324,15 @@ exact text and carries `lang="hi"` for its main language. Money shows with India
 grouping (for example `₹1,00,000.50`), and dates show in the Hindi style. Your own data
 (names, listing titles, message text) stays as it was written. Reload the page: it stays in Hindi.
 
-Then open **Listings** and publish a listing titled `नल वाला` to your own directory. Open
-**Directory**, add your own directory as a source, and search for `nal wala` in Latin letters.
+Then open **Listings** and publish a listing titled `नल वाला` to your own exchange. Open
+**Exchanges**, add your own exchange as a source, and search for `nal wala` in Latin letters.
 The Devanagari listing is in the results. A search finds a word in the script it was written
 in, and also the same word written in Latin letters.
 
 The story has a second part, with both people. In bob's Hub, in English, publish a listing
-`Hedge trimming` in the category **Gardening** to bob's own directory, with bob's
-conversation address on it. In alice's Hub, still in Hindi, open **Directory**, add bob's
-directory as a source, pick the category **बागवानी** and search. Bob's listing is in the
+`Hedge trimming` in the category **Gardening** to bob's own exchange, with bob's
+conversation address on it. In alice's Hub, still in Hindi, open **Exchanges**, add bob's
+exchange as a source, pick the category **बागवानी** and search. Bob's listing is in the
 results. Its title stays in English, as bob wrote it, and its category shows in Hindi. Press
 **इस लिस्टिंग के मालिक को संदेश भेजें** to see bob's address. Open a chat with bob and send him
 a request written in Hindi, in the same category. The request names the category only. It does
@@ -1351,7 +1352,7 @@ Alice finds Bob's listing and asks for lessons. Bob answers with an offer. Alice
 
 Automated: `crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts` (run with `mise run demo`). The three cases:
 1. Formation and decline: Alice asks for lessons, Bob makes an offer giving one lesson for ₹100, Alice agrees. Alice then asks for advanced lessons, Bob offers, and Alice declines with a note.
-2. Agree as listed: Bob publishes an instant offering with its own terms, Alice agrees as listed from the directory, and the agreement forms at once.
+2. Agree as listed: Bob publishes an instant offering with its own terms, Alice agrees as listed from the exchange, and the agreement forms at once.
 3. Mixed exchange, settlements and statement: Bob offers a lesson (₹600) for a sack of wheat (₹400) plus ₹100, Alice sees the live totals and agrees, Alice confirms receipt of the lesson, Bob uses "I received everything" to close his receiver side, both see the agreement closed with all commitments settled, and Alice downloads her statement as CSV and JSON.
 
 In the Hub **Messages** tab: Alice sends an **enquiry** card; Bob sends an **offer**
@@ -1407,10 +1408,17 @@ what the deal is."
 The scripts are `crates/substrate/tests/e2e/demo/60-roym-step.spec.ts`, `60-roym-step-quote.sh`
 and `60-roym-step-start.sh`. They are the reference for the clicks and commands.
 
-### R5 Directory and SynOrg (a group of providers)
+### R5 Exchange and SynOrg (a group of providers)
 
-**Message:** A *SynOrg* is a guild or association. It runs a *Directory*. People add a
-directory as a source and search many directories at once. Directories are optional.
+**Message:** A *SynOrg* is a guild or association. It runs a membership authority and an
+*Exchange*. People add an exchange as a source and search many exchanges at once.
+Exchanges are optional.
+
+Story 90 (`crates/substrate/tests/e2e/demo/90-roym-exchange.spec.ts`) runs the browser
+flow: one Hub sets up both the authority and the exchange, issues a member credential,
+publishes an offering to the exchange, and ticks the guild's authority in **Exchanges**.
+The search labels the offering as a member's; after the authority is removed from the
+trusted list, the label changes to `unknown-authority`.
 
 Alice runs a SynOrg; bob searches it.
 
@@ -1420,23 +1428,22 @@ roymctl --dir "$S1_DIR" --as owner roym membership serve \
   --name "Garden Guild" --rules-file "$DEMO_HOME/tmp/rules.txt" \
   --category gardening --support support@example.org --dispute "Write to support." \
   --gateway-url "http://127.0.0.1:$S1_GW" --host "$ROYM1_HOST"
-roymctl --dir "$S1_DIR" --as owner roym directory serve \
+roymctl --dir "$S1_DIR" --as owner roym exchange serve \
   --name "Garden Guild" --rules-file "$DEMO_HOME/tmp/rules.txt" \
   --category gardening --support support@example.org --dispute "Write to support." \
   --gateway-url "http://127.0.0.1:$S1_GW" --host "$ROYM1_HOST"
 
-ROYM1_DIRECTORY_DID=$(did_of "$S1_DIR" "member-roym#directory-0")
-roymctl --dir "$S1_DIR" --as owner roym directory publish <INTENT-ID> --to "$ROYM1_DIRECTORY_DID" \
-  --gateway-url "http://127.0.0.1:$S1_GW" --host "$ROYM1_HOST"
-
-roymctl --dir "$S2_DIR" --as owner roym directory add "$ROYM1_DIRECTORY_DID" --label "Garden Guild" \
+ROYM1_EXCHANGE_DID=$(did_of "$S1_DIR" "member-roym#exchange-0")
+roymctl --dir "$S2_DIR" --as owner roym exchange add "$ROYM1_EXCHANGE_DID" --label "Garden Guild" \
   --gateway-url "http://127.0.0.1:$S2_GW" --host "$ROYM2_HOST"
-roymctl --dir "$S2_DIR" --as owner roym directory find --category gardening \
+roymctl --dir "$S2_DIR" --as owner roym exchange find --category gardening \
   --gateway-url "http://127.0.0.1:$S2_GW" --host "$ROYM2_HOST"
 ```
 
-**Expect:** bob's search shows alice's listing, its source, its age, and two honest
-"unknown" lines: `revocation: unknown`, `membership: not checked`.
+**Expect:** bob's search shows alice's listing, its source, its age and one membership
+line for each source: `valid` once bob trusts the guild's authority and the publisher has
+a credential for the category, otherwise `unknown-authority` or `no-credential`. The hit
+line also shows `revocation: unknown` until revocation checking is added.
 **Say:** "The tool tells you what it could and could not check. It never says 'verified'
 when it did not verify."
 
@@ -1444,14 +1451,18 @@ Membership (optional): alice issues a credential to a member, and bob sees the
 membership checked on his own node:
 
 ```bash
-roymctl --dir "$S1_DIR" --as owner roym membership credential issue --help
-roymctl --dir "$S1_DIR" --as owner roym membership member add <BOB-PERSON-DID> \
-  --gateway-url "http://127.0.0.1:$S1_GW" --host "$ROYM1_HOST"
+roymctl --dir "$S1_DIR" --as owner roym membership credential issue --member "$ALICE_DID" \
+  --category gardening --gateway-url "http://127.0.0.1:$S1_GW" --host "$ROYM1_HOST"
+roymctl --dir "$S1_DIR" --as owner roym exchange probe-info "$ROYM1_EXCHANGE_DID"
+# -> policy.authorities[] carries the authority's address and issuer_did
+roymctl --dir "$S2_DIR" --as owner roym trust add \
+  --address <AUTHORITY-ADDRESS> --issuer-did <AUTHORITY-ISSUER-DID> \
+  --gateway-url "http://127.0.0.1:$S2_GW" --host "$ROYM2_HOST"
 ```
 
-**Rehearse:** `credential issue` flags (run `--help`). The browser version of this is
-in `crates/substrate/tests/e2e/tests/roym-trust.spec.ts`. The Hub also has **Directory** and
-**SynOrg** tabs that do the same thing.
+**Rehearse:** `credential issue` and `trust add` flags (run `--help`). The browser
+version of this is in `crates/substrate/tests/e2e/tests/roym-trust.spec.ts`. The Hub also
+has **Exchanges** and **SynOrg** tabs that do the same thing.
 
 ### R6 Group chat
 
