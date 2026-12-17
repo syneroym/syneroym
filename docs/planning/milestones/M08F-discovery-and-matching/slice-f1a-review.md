@@ -803,3 +803,23 @@ Reviewed: the fixes for R30 and R31 in `76856093` and `e0ab66e8`, as `git diff 9
 *Fix.* (1) Add one helper in `feed.rs`, for example `async fn record_error(host, issuer_did, state, e) -> String` that writes `last_error`, saves the state and returns `e` (or returns the save error), and use it at all seven places; the matches shrink to `.map_err` or a short `match`. (2) Use `FEED_PAGE_LIMIT` in both change-page calls. (3) Give `test_settings` an authority parameter (or add `members_settings(issuer)`) and use it in the seven tests. (4) Add a test for a failed store in the reload branch, checking `last_error` and that the saved state has `full_read_started_secs` set.
 
 *Status:* Fixed (d7084c8b). All seven feed error paths now call `record_error`; both change-page calls use `FEED_PAGE_LIMIT`; `test_settings` takes an authority list and all seven members-mode tests use it; the new reload-branch test checks `last_error` and `full_read_started_secs`. Proof: reverting the reload store handler to `?` failed `a_failed_reload_page_store_keeps_error_and_started_full_read`; restoring the helper path passed.
+
+## Code review round 4 of part 2 — Claude Opus 5.5 (Claude Code), 2026-12-17
+
+Reviewed: the fix for R32 in `d7084c8b` and `1f1ff244`, as `git diff dd6dd388..1f1ff244`. [PR #440](https://github.com/syneroym/syneroym/pull/440). Checkout: the main checkout, not a git worktree; both commits were already local and match `origin`.
+
+**Summary:** R32 is confirmed fixed. No new findings: 0 blockers, 0 major, 0 minor. 0 open.
+
+### Part 2 round 3 items, confirmed
+
+- **R32.** (1) `record_error` in [feed.rs](../../../../crates/roym_directory/src/app/status_cache/feed.rs#L63) writes `last_error`, saves the state and returns the error. All seven error paths use it, and none still sets `last_error` by hand. A failed save still returns the save error, as before. (2) Every `call_changes` call passes `FEED_PAGE_LIMIT`. (3) `test_settings` takes the authority list, and the seven tests use it; no settings block is copied in `status_cache/tests.rs` now. (4) `a_failed_reload_page_store_keeps_error_and_started_full_read` covers a failed store on the reload branch: it checks `last_error`, the restarted cursor (`answered_at_secs - 60`) and that the full read has started.
+
+### Also checked
+
+- **CI.** `gh pr checks 440` on `1f1ff244` when I committed this round: Lints, licenses & checks, Playwright E2E and CLA pass; the six test shards had not started yet; Benchmarks and Coverage are skipped. The slice closure must check that the six test shards pass on the final commit before merge.
+- **What I ran.** `cargo nextest run -p syneroym-roym-directory -p syneroym-roym-membership -p syneroym-roym-core`: 962 passed. I changed no file.
+- **Sizes.** `feed.rs` is 324 lines and `status_cache/tests.rs` 579. No file passes its limit. The change is a refactor plus one test, so the WASM sizes in status.md still hold.
+
+### Findings
+
+None.
