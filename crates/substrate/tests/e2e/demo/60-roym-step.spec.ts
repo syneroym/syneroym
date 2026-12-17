@@ -38,7 +38,7 @@ test('Roym step story: the giver marks work started and both Hubs show the card'
   const need = (key: string) => requireEnv(env, key, SCRIPT);
   const alice = {
     hub: need('ALICE_HUB_URL'), key: need('ALICE_KEY'), addr: need('ALICE_ADDR'),
-    directoryDid: need('ALICE_DIRECTORY_DID'), shopAddr: need('ALICE_SHOP_ADDR'),
+    exchangeDid: need('ALICE_EXCHANGE_DID'), shopAddr: need('ALICE_SHOP_ADDR'),
   };
   const bob = {
     hub: need('BOB_HUB_URL'), key: need('BOB_KEY'), did: need('BOB_DID'), addr: need('BOB_ADDR'),
@@ -66,9 +66,9 @@ test('Roym step story: the giver marks work started and both Hubs show the card'
     });
 
     await step(page, "Alice's screen: publish a listing and add one time slot for tomorrow", async () => {
-      await ensureOwnSynOrg(page, alice.directoryDid, 'language-lessons', 'en');
+      await ensureOwnSynOrg(page, alice.exchangeDid, 'language-lessons', 'en');
       const listingId = await publishListing(
-        page, listingTitle, 'language-lessons', alice.directoryDid, 'en', undefined, alice.addr,
+        page, listingTitle, 'language-lessons', alice.exchangeDid, 'en', undefined, alice.addr,
         undefined, alice.shopAddr,
       );
       const slot = await tomorrowSlot(page);

@@ -89,11 +89,11 @@ export async function issueOwnCredential(page: Page, category: string) {
 /** Ensure the signed-in person's node runs a SynOrg with generous limits. */
 export async function ensureOwnSynOrg(
   page: Page,
-  directoryDid?: string,
+  exchangeDid?: string,
   category = 'bicycle-repair',
   lang = 'en',
 ) {
-  void directoryDid;
+  void exchangeDid;
   await page.getByRole('button', { name: hubMessage(lang, 'tab-synorg'), exact: true }).click();
   const screen = page.locator('.synorg-screen');
   await expect(screen).toBeVisible({ timeout: 15_000 });
@@ -127,10 +127,10 @@ export async function ensureOwnSynOrg(
   await page.getByRole('button', { name: hubMessage(lang, 'synorg-limit-save') }).click();
   await expect(page.locator('.limit-status')).toHaveText(hubMessage(lang, 'common-saved'), { timeout: 15_000 });
 
-  // The catalog's own save limiter is separate from the directory's
+  // The catalog's own save limiter is separate from the exchange's
   // publication limit. This suite shares one node and saves many listings
   // across tests, so both limits must stay generous. The SynOrg screen
-  // edits only the directory limit.
+  // edits only the exchange limit.
   const saved = await rpcCall(page, 'intent.set-limits', { window_secs: 86400, max_per_window: 1000 });
   expect(saved.result?.max_per_window).toBe(1000);
 
@@ -139,8 +139,8 @@ export async function ensureOwnSynOrg(
 }
 
 /**
- * Publish a listing to the directory under a SynOrg, and return its id. The listing's
- * conversation address is `conversationAddress`; it defaults to the directory DID, which is
+ * Publish a listing to the exchange under a SynOrg, and return its id. The listing's
+ * conversation address is `conversationAddress`; it defaults to the exchange DID, which is
  * enough when no test opens a chat from the listing.
  */
 export interface AsListedListing {
@@ -190,11 +190,11 @@ export async function fillAsListedSection(
 export async function publishExistingListing(
   page: Page,
   title: string,
-  directoryDid: string,
+  exchangeDid: string,
   lang = 'en',
 ): Promise<void> {
   const row = page.locator('.listing-row', { hasText: title }).first();
-  await row.locator('.publish-directory-did').fill(directoryDid);
+  await row.locator('.publish-exchanges-did').fill(exchangeDid);
   const status = row.locator('.publish-status');
   const published = hubMessage(lang, 'listing-published');
   for (let attempt = 0; attempt < 20; attempt++) {
@@ -211,10 +211,10 @@ export async function publishListing(
   page: Page,
   title: string,
   category = 'bicycle-repair',
-  directoryDid = '',
+  exchangeDid = '',
   lang = 'en',
   textLang?: string,
-  conversationAddress = directoryDid,
+  conversationAddress = exchangeDid,
   asListed?: AsListedListing,
   shopAddress: string = E2E_SHOP_ADDRESS,
 ): Promise<string> {
@@ -238,7 +238,7 @@ export async function publishListing(
   const listingId = saved.match(/int_[a-z0-9]+/)?.[0];
   expect(listingId, 'the save result shows the listing id').toBeTruthy();
 
-  await publishExistingListing(page, title, directoryDid, lang);
+  await publishExistingListing(page, title, exchangeDid, lang);
   return listingId!;
 }
 
@@ -384,29 +384,29 @@ export async function sendRequestFromForm(page: Page, description: string) {
 }
 
 /**
- * In the directory, add a source, search for a category, and return the hit matching the listing id.
+ * In the exchange, add a source, search for a category, and return the hit matching the listing id.
  */
 export async function findListingHit(
   page: Page,
-  directoryDid: string,
+  exchangeDid: string,
   category: string,
   listingId: string,
   listingTitle: string,
   lang = 'en',
 ): Promise<Locator> {
   await page.bringToFront();
-  await page.getByRole('button', { name: hubMessage(lang, 'tab-directory'), exact: true }).click();
-  await page.locator('.add-source-did').fill(directoryDid);
-  await page.getByRole('button', { name: hubMessage(lang, 'directory-add-button') }).click();
-  await expect(page.locator('.add-source-status')).toHaveText(directoryAddedStatus(lang), {
+  await page.getByRole('button', { name: hubMessage(lang, 'tab-exchanges'), exact: true }).click();
+  await page.locator('.add-source-did').fill(exchangeDid);
+  await page.getByRole('button', { name: hubMessage(lang, 'exchanges-add-button') }).click();
+  await expect(page.locator('.add-source-status')).toHaveText(exchangeAddedStatus(lang), {
     timeout: 15_000,
   });
 
   await pickCategory(page.locator('.search-categories'), category, lang);
   const found = page.waitForResponse(
-    (res) => res.url().includes('/rpc') && res.request().postData()?.includes('directory.find') === true,
+    (res) => res.url().includes('/rpc') && res.request().postData()?.includes('exchange.find') === true,
   );
-  await page.getByRole('button', { name: hubMessage(lang, 'directory-search-button'), exact: true }).click();
+  await page.getByRole('button', { name: hubMessage(lang, 'exchanges-search-button'), exact: true }).click();
   const answer = (await (await found).json()) as { result?: { hits?: Array<{ intent_id: string }> } };
   expect((answer.result?.hits ?? []).map((h) => h.intent_id)).toContain(listingId);
 
@@ -417,7 +417,7 @@ export async function findListingHit(
 }
 
 /**
- * Tap "Ask" on a directory hit, assert navigation to Messages, and assert the request form
+ * Tap "Ask" on an exchange hit, assert navigation to Messages, and assert the request form
  * has the listing id and category pre-filled and a description that names the offering.
  */
 export async function askFromHit(
@@ -479,16 +479,16 @@ export async function sendQuote(
 }
 
 /**
- * The text of the status line after "Add directory" succeeds, in the Hub language `tag`: `Added`,
+ * The text of the status line after "Add exchange" succeeds, in the Hub language `tag`: `Added`,
  * `Added` with the probe note, or `Added` with the silent note. The note has an argument, so only
  * the text before the first `{` is known.
  */
-export function directoryAddedStatus(tag: string): RegExp {
+export function exchangeAddedStatus(tag: string): RegExp {
   const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const note = hubMessage(tag, 'directory-added-note').split('{')[0].trim();
+  const note = hubMessage(tag, 'exchanges-added-note').split('{')[0].trim();
   const alternatives = [
-    hubMessage(tag, 'directory-added'),
-    hubMessage(tag, 'directory-added-silent'),
+    hubMessage(tag, 'exchanges-added'),
+    hubMessage(tag, 'exchanges-added-silent'),
     note,
   ];
   return new RegExp(`^(?:${alternatives.map(escape).join('|')})`);

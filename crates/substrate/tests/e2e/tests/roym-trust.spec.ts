@@ -16,11 +16,11 @@ const LISTING_TITLE = 'Trust spec chain service';
 
 test.describe('Roym Hub: cross-installation trust', () => {
   let HUB_URL: string;
-  const DIRECTORY_DID = process.env.ROYM_DIRECTORY_DID;
+  const EXCHANGE_DID = process.env.ROYM_EXCHANGE_DID;
 
   test.beforeAll(() => {
     HUB_URL = process.env.ROYM_HUB_URL || `http://127.0.0.1:${readE2EPorts().gatewayPort}`;
-    expect(DIRECTORY_DID, 'ROYM_DIRECTORY_DID must be set by global-setup').toBeTruthy();
+    expect(EXCHANGE_DID, 'ROYM_EXCHANGE_DID must be set by global-setup').toBeTruthy();
   });
 
   async function signIn(page: Page): Promise<string> {
@@ -85,7 +85,7 @@ test.describe('Roym Hub: cross-installation trust', () => {
     if ((await page.locator('.listing-row', { hasText: LISTING_TITLE }).count()) > 0) return;
     await page.locator('.listing-title-input').fill(LISTING_TITLE);
     await pickCategory(page.locator('.listing-categories-input'), 'bicycle-repair');
-    await page.locator('.listing-address-input').fill(DIRECTORY_DID!);
+    await page.locator('.listing-address-input').fill(EXCHANGE_DID!);
     await page.locator('.block-price .block-enabled').check();
     await page.locator('.price-amount-input').fill('40');
     await page.locator('.listing-shop-address-input').fill('iroh://e2e-shop');
@@ -97,7 +97,7 @@ test.describe('Roym Hub: cross-installation trust', () => {
   async function publish(page: Page): Promise<string> {
     await ensureListing(page);
     const row = page.locator('.listing-row', { hasText: LISTING_TITLE }).first();
-    await row.locator('.publish-directory-did').fill(DIRECTORY_DID!);
+    await row.locator('.publish-exchanges-did').fill(EXCHANGE_DID!);
     await row.locator('.publish-listing').click();
     const status = row.locator('.publish-status');
     await expect(status).not.toHaveText('', { timeout: 15_000 });
@@ -105,16 +105,16 @@ test.describe('Roym Hub: cross-installation trust', () => {
   }
 
   /// Searches the node's own directory, as the only source, for `cycling`.
-  async function searchOwnDirectory(page: Page) {
-    await page.getByRole('button', { name: 'Directory', exact: true }).click();
-    await expect(page.locator('.directory-sources h3')).toBeVisible({ timeout: 15_000 });
-    for (let i = 0; i < 12 && (await page.locator('.directory-source-row').count()) > 0; i++) {
-      const n = await page.locator('.directory-source-row').count();
-      await page.locator('.directory-source-row').first().locator('.remove-source').click();
-      await expect(page.locator('.directory-source-row')).toHaveCount(n - 1, { timeout: 10_000 });
+  async function searchOwnExchange(page: Page) {
+    await page.getByRole('button', { name: 'Exchanges', exact: true }).click();
+    await expect(page.locator('.exchanges-sources h3')).toBeVisible({ timeout: 15_000 });
+    for (let i = 0; i < 12 && (await page.locator('.exchanges-source-row').count()) > 0; i++) {
+      const n = await page.locator('.exchanges-source-row').count();
+      await page.locator('.exchanges-source-row').first().locator('.remove-source').click();
+      await expect(page.locator('.exchanges-source-row')).toHaveCount(n - 1, { timeout: 10_000 });
     }
-    await page.locator('.add-source-did').fill(DIRECTORY_DID!);
-    await page.getByRole('button', { name: 'Add directory' }).click();
+    await page.locator('.add-source-did').fill(EXCHANGE_DID!);
+    await page.getByRole('button', { name: 'Add exchange' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
     const tick = page.locator('.trust-offer-tick');
     const already = page.locator('.trust-offer-already');
@@ -134,9 +134,11 @@ test.describe('Roym Hub: cross-installation trust', () => {
     await expect
       .poll(
         async () => {
-          const res = await rpcCall(page, 'directory.browse', {
-            text: LISTING_TITLE,
-            page: { size: 50 },
+          const res = await rpcCall(page, 'exchange.search', {
+            query: {
+              text: LISTING_TITLE,
+              page: { size: 50 },
+            },
           });
           expect(res.error, JSON.stringify(res)).toBeUndefined();
           return (res.result?.results ?? []).length;
@@ -170,7 +172,7 @@ test.describe('Roym Hub: cross-installation trust', () => {
     await waitForOwnListed(page, true);
     expect(await publish(page)).toBe('Published.');
 
-    await searchOwnDirectory(page);
+    await searchOwnExchange(page);
     const hit = page.locator('.search-hit', { hasText: LISTING_TITLE });
     await expect(hit).toHaveCount(1, { timeout: 20_000 });
     const membership = hit.locator('.evidence-membership');
@@ -190,7 +192,7 @@ test.describe('Roym Hub: cross-installation trust', () => {
     await expect(page.locator('.decision-row[data-status="active"]')).toHaveCount(1);
     await waitForOwnListed(page, false);
 
-    await searchOwnDirectory(page);
+    await searchOwnExchange(page);
     await expect(page.locator('.search-hit', { hasText: LISTING_TITLE })).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Memberships', exact: true }).click();
@@ -212,7 +214,7 @@ test.describe('Roym Hub: cross-installation trust', () => {
     await expect(page.locator('.decision-row[data-status="active"]')).toHaveCount(0, { timeout: 15_000 });
     await waitForOwnListed(page, true);
 
-    await searchOwnDirectory(page);
+    await searchOwnExchange(page);
     const hit = page.locator('.search-hit', { hasText: LISTING_TITLE });
     await expect(hit).toHaveCount(1, { timeout: 20_000 });
     await expect(hit.locator('.evidence-membership')).toContainText('Member of');
@@ -236,7 +238,7 @@ test.describe('Roym Hub: cross-installation trust', () => {
     await openSynOrg(page);
     await issueCredential(page, did);
     await waitForOwnListed(page, true);
-    await searchOwnDirectory(page);
+    await searchOwnExchange(page);
     const hit = page.locator('.search-hit', { hasText: LISTING_TITLE });
     await expect(hit).toHaveCount(1, { timeout: 20_000 });
     const lines = [await hit.locator('.evidence-membership').innerText()];
@@ -255,7 +257,7 @@ test.describe('Roym Hub: cross-installation trust', () => {
     await issueCredential(page, did);
     await waitForOwnListed(page, true);
     expect(await publish(page)).toBe('Published.');
-    await searchOwnDirectory(page);
+    await searchOwnExchange(page);
     const hit = page.locator('.search-hit', { hasText: LISTING_TITLE });
     await expect(hit).toHaveCount(1, { timeout: 20_000 });
     await expect(hit.locator('.evidence-membership')).toContainText('Member of');

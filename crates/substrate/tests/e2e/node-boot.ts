@@ -35,9 +35,10 @@ const ROYM_SERVICES = [
   'catalog',
   'transaction',
   'scheduling',
-  'directory',
+  'exchange',
   'obligation',
   'membership',
+  'inbox',
   'web',
 ];
 

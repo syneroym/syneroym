@@ -556,7 +556,7 @@ test.describe('Roym Hub', () => {
 
   // --- C6: the Directory and SynOrg surfaces -------------------------------
 
-  const DIRECTORY_DID = process.env.ROYM_DIRECTORY_DID;
+  const EXCHANGE_DID = process.env.ROYM_EXCHANGE_DID;
   // Six random-looking DIDs that resolve to nothing; used as unreachable
   // sources. `add-source` stores a source even when its probe fails.
   const bogusDid = (n: number) =>
@@ -566,25 +566,25 @@ test.describe('Roym Hub', () => {
   /// listing has been published to its own directory over the loopback
   /// path, so a search has something real to return.
   async function ensureSynOrgWithListing(page: Page, title: string) {
-    expect(DIRECTORY_DID, 'ROYM_DIRECTORY_DID must be set by global-setup').toBeTruthy();
-    await ensureOwnSynOrg(page, DIRECTORY_DID!, 'bicycle-repair', 'en');
-    await publishListing(page, title, 'bicycle-repair', DIRECTORY_DID!, 'en');
+    expect(EXCHANGE_DID, 'ROYM_EXCHANGE_DID must be set by global-setup').toBeTruthy();
+    await ensureOwnSynOrg(page, EXCHANGE_DID!, 'bicycle-repair', 'en');
+    await publishListing(page, title, 'bicycle-repair', EXCHANGE_DID!, 'en');
   }
 
   async function removeAllSources(page: Page) {
-    await page.getByRole('button', { name: 'Directory', exact: true }).click();
+    await page.getByRole('button', { name: 'Exchanges', exact: true }).click();
     // Wait for the sources and trusted authorities lists to finish their
     // first async render.
-    await expect(page.locator('.directory-sources h3')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.exchanges-sources h3')).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('.trusted-authorities h3')).toBeVisible({ timeout: 15_000 });
     for (let i = 0; i < 12; i++) {
-      const rows = page.locator('.directory-source-row');
+      const rows = page.locator('.exchanges-source-row');
       const n = await rows.count();
       if (n === 0) break;
       await rows.first().locator('.remove-source').click();
-      await expect(page.locator('.directory-source-row')).toHaveCount(n - 1, { timeout: 10_000 });
+      await expect(page.locator('.exchanges-source-row')).toHaveCount(n - 1, { timeout: 10_000 });
     }
-    await expect(page.locator('.directory-source-row')).toHaveCount(0);
+    await expect(page.locator('.exchanges-source-row')).toHaveCount(0);
     for (let i = 0; i < 16; i++) {
       const rows = page.locator('.trust-authority-row');
       const n = await rows.count();
@@ -602,7 +602,7 @@ test.describe('Roym Hub', () => {
     await expect(page.locator('.trust-offer-status')).toContainText('Trusted', { timeout: 15_000 });
   }
 
-  test('13. Directory tab: adding a source by DID lists it; removing it empties the list', async ({ page }) => {
+  test('13. Exchanges tab: adding a source by DID lists it; removing it empties the list', async ({ page }) => {
     await page.goto(HUB_URL);
     await page.waitForLoadState('networkidle');
     await loginWithDelegatedKey(page);
@@ -611,27 +611,27 @@ test.describe('Roym Hub', () => {
     const did = bogusDid(9);
     await page.locator('.add-source-did').fill(did);
     await page.locator('.add-source-label').fill('a friend gave me this');
-    await page.getByRole('button', { name: 'Add directory' }).click();
+    await page.getByRole('button', { name: 'Add exchange' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
 
-    const row = page.locator('.directory-source-row', { hasText: did });
+    const row = page.locator('.exchanges-source-row', { hasText: did });
     await expect(row).toHaveCount(1);
     await expect(row.locator('.source-label')).toHaveText('a friend gave me this');
 
     await row.locator('.remove-source').click();
-    await expect(page.locator('.directory-source-row')).toHaveCount(0);
-    await expect(page.locator('.directory-empty')).toBeVisible();
+    await expect(page.locator('.exchanges-source-row')).toHaveCount(0);
+    await expect(page.locator('.exchanges-empty')).toBeVisible();
   });
 
-  test('14. Directory tab: a result shows its source, age in words, and both unknowns as words, never bare "verified"', async ({ page }) => {
+  test('14. Exchanges tab: a result shows its source, age in words, and both unknowns as words, never bare "verified"', async ({ page }) => {
     await page.goto(HUB_URL);
     await page.waitForLoadState('networkidle');
     await loginWithDelegatedKey(page);
     await ensureSynOrgWithListing(page, 'Wheel truing service');
 
     await removeAllSources(page);
-    await page.locator('.add-source-did').fill(DIRECTORY_DID!);
-    await page.getByRole('button', { name: 'Add directory' }).click();
+    await page.locator('.add-source-did').fill(EXCHANGE_DID!);
+    await page.getByRole('button', { name: 'Add exchange' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
     await tickTrustOffer(page);
 
@@ -640,7 +640,7 @@ test.describe('Roym Hub', () => {
 
     const hit = page.locator('.search-hit', { hasText: 'Wheel truing service' });
     await expect(hit).toHaveCount(1, { timeout: 20_000 });
-    await expect(hit.locator('.hit-sources')).toContainText(DIRECTORY_DID!);
+    await expect(hit.locator('.hit-sources')).toContainText(EXCHANGE_DID!);
     await expect(hit.locator('.hit-age')).toContainText('ago');
     await expect(hit.locator('.evidence-revocation')).toHaveText('revocation: unknown');
     await expect(hit.locator('.evidence-membership')).toContainText('Member of');
@@ -657,7 +657,7 @@ test.describe('Roym Hub', () => {
     expect(await hit.locator('.refused-hit').count()).toBe(0);
   });
 
-  test('16. Directory tab: a malicious listing title from a directory renders as literal text, no element, no request', async ({ page }) => {
+  test('16. Exchanges tab: a malicious listing title from an exchange renders as literal text, no element, no request', async ({ page }) => {
     const externalRequests: string[] = [];
     const hubOrigin = new URL(HUB_URL).origin;
     page.on('request', (req) => {
@@ -673,8 +673,8 @@ test.describe('Roym Hub', () => {
     await ensureSynOrgWithListing(page, '<img src=x onerror=window.dirEvil=true> bike wash');
 
     await removeAllSources(page);
-    await page.locator('.add-source-did').fill(DIRECTORY_DID!);
-    await page.getByRole('button', { name: 'Add directory' }).click();
+    await page.locator('.add-source-did').fill(EXCHANGE_DID!);
+    await page.getByRole('button', { name: 'Add exchange' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
     await tickTrustOffer(page);
 
@@ -688,33 +688,33 @@ test.describe('Roym Hub', () => {
     expect(externalRequests).toEqual([]);
   });
 
-  test('17. Directory tab: a search with no sources shows the empty state that a directory is optional', async ({ page }) => {
+  test('17. Exchanges tab: a search with no sources shows the empty state that an exchange is optional', async ({ page }) => {
     await page.goto(HUB_URL);
     await page.waitForLoadState('networkidle');
     await loginWithDelegatedKey(page);
     await removeAllSources(page);
 
     await page.getByRole('button', { name: 'Search', exact: true }).click();
-    await expect(page.locator('.search-progress')).toContainText('not added any directories', {
+    await expect(page.locator('.search-progress')).toContainText('not added any exchanges', {
       timeout: 15_000,
     });
     await expect(page.locator('.search-progress')).toContainText('direct link');
     await expect(page.locator('.search-results .no-results')).toBeVisible();
   });
 
-  test('18. Directory tab: a source that errored shows its error beside it and the other sources still render', async ({ page }) => {
+  test('18. Exchanges tab: a source that errored shows its error beside it and the other sources still render', async ({ page }) => {
     await page.goto(HUB_URL);
     await page.waitForLoadState('networkidle');
     await loginWithDelegatedKey(page);
     await ensureSynOrgWithListing(page, 'Chain lube special');
 
     await removeAllSources(page);
-    await page.locator('.add-source-did').fill(DIRECTORY_DID!);
-    await page.getByRole('button', { name: 'Add directory' }).click();
+    await page.locator('.add-source-did').fill(EXCHANGE_DID!);
+    await page.getByRole('button', { name: 'Add exchange' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
     await tickTrustOffer(page);
     await page.locator('.add-source-did').fill(bogusDid(1));
-    await page.getByRole('button', { name: 'Add directory' }).click();
+    await page.getByRole('button', { name: 'Add exchange' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
 
     await pickCategory(page.locator('.search-categories'), 'bicycle-repair');
@@ -769,14 +769,14 @@ test.describe('Roym Hub', () => {
     // A second listing is refused at publish, over the limit, with a reason.
     await page.getByRole('button', { name: 'Listings' }).click();
     await page.locator('.listing-title-input').fill('Over-the-limit listing');
-    await page.locator('.listing-address-input').fill(DIRECTORY_DID!);
+    await page.locator('.listing-address-input').fill(EXCHANGE_DID!);
     await page.locator('.block-price .block-enabled').check();
     await page.locator('.price-amount-input').fill('30');
     await page.locator('.listing-shop-address-input').fill('iroh://e2e-shop');
     await page.locator('.save-listing').click();
     await expect(page.locator('.listing-save-result')).toContainText('Saved int_', { timeout: 15_000 });
     const row = page.locator('.listing-row', { hasText: 'Over-the-limit listing' });
-    await row.locator('.publish-directory-did').fill(DIRECTORY_DID!);
+    await row.locator('.publish-exchanges-did').fill(EXCHANGE_DID!);
     await row.locator('.publish-listing').click();
     await expect(row.locator('.publish-status')).toContainText('Not published', { timeout: 15_000 });
     await expect(row.locator('.publish-status')).toContainText('rate limit');
@@ -791,12 +791,12 @@ test.describe('Roym Hub', () => {
 
     await page.getByRole('button', { name: 'Listings' }).click();
     const row2 = page.locator('.listing-row', { hasText: 'Over-the-limit listing' });
-    await row2.locator('.publish-directory-did').fill(DIRECTORY_DID!);
+    await row2.locator('.publish-exchanges-did').fill(EXCHANGE_DID!);
     await row2.locator('.publish-listing').click();
     await expect(row2.locator('.publish-status')).toContainText('Published', { timeout: 15_000 });
   });
 
-  test('21. Listings tab: a listing owner chooses a directory and publishes a listing to it, and a draft is refused with a reason', async ({ page }) => {
+  test('21. Listings tab: a listing owner chooses an exchange and publishes a listing to it, and a draft is refused with a reason', async ({ page }) => {
     await page.goto(HUB_URL);
     await page.waitForLoadState('networkidle');
     await loginWithDelegatedKey(page);
@@ -827,46 +827,46 @@ test.describe('Roym Hub', () => {
 
     // An active listing publishes.
     await page.locator('.listing-title-input').fill('Journey step S7 listing');
-    await page.locator('.listing-address-input').fill(DIRECTORY_DID!);
+    await page.locator('.listing-address-input').fill(EXCHANGE_DID!);
     await page.locator('.block-price .block-enabled').check();
     await page.locator('.price-amount-input').fill('25');
     await page.locator('.listing-shop-address-input').fill('iroh://e2e-shop');
     await page.locator('.save-listing').click();
     await expect(page.locator('.listing-save-result')).toContainText('Saved int_', { timeout: 15_000 });
     const active = page.locator('.listing-row', { hasText: 'Journey step S7 listing' });
-    await active.locator('.publish-directory-did').fill(DIRECTORY_DID!);
+    await active.locator('.publish-exchanges-did').fill(EXCHANGE_DID!);
     await active.locator('.publish-listing').click();
     await expect(active.locator('.publish-status')).toContainText('Published', { timeout: 15_000 });
 
-    // A draft listing is refused at the directory with a reason.
+    // A draft listing is refused at the exchange with a reason.
     await page.locator('.listing-title-input').fill('Draft that cannot publish');
-    await page.locator('.listing-address-input').fill(DIRECTORY_DID!);
+    await page.locator('.listing-address-input').fill(EXCHANGE_DID!);
     await page.locator('.listing-status-select').selectOption('draft');
     await page.locator('.block-price .block-enabled').check();
     await page.locator('.price-amount-input').fill('25');
     await page.locator('.save-listing').click();
     await expect(page.locator('.listing-save-result')).toContainText('Saved int_', { timeout: 15_000 });
     const draft = page.locator('.listing-row', { hasText: 'Draft that cannot publish' });
-    await draft.locator('.publish-directory-did').fill(DIRECTORY_DID!);
+    await draft.locator('.publish-exchanges-did').fill(EXCHANGE_DID!);
     await draft.locator('.publish-listing').click();
     await expect(draft.locator('.publish-status')).toContainText('Not published', { timeout: 15_000 });
     await expect(draft.locator('.publish-status')).toContainText('draft');
   });
 
-  test('22. Directory tab: the results view shows the loopback hit and names the unreachable sources', async ({ page }) => {
+  test('22. Exchanges tab: the results view shows the loopback hit and names the unreachable sources', async ({ page }) => {
     await page.goto(HUB_URL);
     await page.waitForLoadState('networkidle');
     await loginWithDelegatedKey(page);
     await ensureSynOrgWithListing(page, 'Progressive render listing');
 
     await removeAllSources(page);
-    await page.locator('.add-source-did').fill(DIRECTORY_DID!);
-    await page.getByRole('button', { name: 'Add directory' }).click();
+    await page.locator('.add-source-did').fill(EXCHANGE_DID!);
+    await page.getByRole('button', { name: 'Add exchange' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
     await tickTrustOffer(page);
     for (const n of [1, 2, 3]) {
       await page.locator('.add-source-did').fill(bogusDid(n));
-      await page.getByRole('button', { name: 'Add directory' }).click();
+      await page.getByRole('button', { name: 'Add exchange' }).click();
       await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
     }
 
@@ -877,7 +877,7 @@ test.describe('Roym Hub', () => {
     // as errors without replacing the results.
     const hit = page.locator('.search-hit', { hasText: 'Progressive render listing' });
     await expect(hit).toHaveCount(1, { timeout: 20_000 });
-    await expect(page.locator('.search-progress')).toContainText('4 directories searched', {
+    await expect(page.locator('.search-progress')).toContainText('4 exchanges searched', {
       timeout: 20_000,
     });
     await expect(hit).toHaveCount(1);
@@ -885,32 +885,32 @@ test.describe('Roym Hub', () => {
     expect(await page.locator('.search-source-errors .source-error-line').count()).toBeGreaterThan(0);
   });
 
-  test('23. Directory tab: a run at the full MAX_SOURCES completes with no 503 reaching the person', async ({ page }) => {
+  test('23. Exchanges tab: a run at the full MAX_SOURCES completes with no 503 reaching the person', async ({ page }) => {
     await page.goto(HUB_URL);
     await page.waitForLoadState('networkidle');
     await loginWithDelegatedKey(page);
     await ensureSynOrgWithListing(page, 'Ceiling run listing');
 
     await removeAllSources(page);
-    await page.locator('.add-source-did').fill(DIRECTORY_DID!);
-    await page.getByRole('button', { name: 'Add directory' }).click();
+    await page.locator('.add-source-did').fill(EXCHANGE_DID!);
+    await page.getByRole('button', { name: 'Add exchange' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
     await tickTrustOffer(page);
     for (const n of [1, 2, 3, 4, 5, 6, 7] as const) {
       await page.locator('.add-source-did').fill(bogusDid(n));
-      await page.getByRole('button', { name: 'Add directory' }).click();
+      await page.getByRole('button', { name: 'Add exchange' }).click();
       await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
     }
 
     await pickCategory(page.locator('.search-categories'), 'bicycle-repair');
     await page.getByRole('button', { name: 'Search', exact: true }).click();
-    await expect(page.locator('.search-progress')).toContainText('8 directories searched', {
+    await expect(page.locator('.search-progress')).toContainText('8 exchanges searched', {
       timeout: 40_000,
     });
 
     await expect(page.locator('.search-hit', { hasText: 'Ceiling run listing' })).toHaveCount(1);
     // No 503 and no "busy" wording reached the person, and every source that
-    // did not answer is shown as a directory problem, not this node's.
+    // did not answer is shown as an exchange problem, not this node's.
     const pageText = await page.innerText('body');
     expect(pageText).not.toContain('503');
     expect(pageText).not.toContain('This installation could not start the search');
@@ -1202,7 +1202,7 @@ test.describe('Roym Hub', () => {
     await expect(quoteCard.locator('.decline-quote-button')).toHaveCount(0);
   });
 
-  test('44. Directory and Messages: a verified hit forwards as itself and its row draws the listing, not raw JSON', async ({ page }) => {
+  test('44. Exchanges and Messages: a verified hit forwards as itself and its row draws the listing, not raw JSON', async ({ page }) => {
     await page.goto(HUB_URL);
     await page.waitForLoadState('networkidle');
     await loginWithDelegatedKey(page);
@@ -1214,11 +1214,11 @@ test.describe('Roym Hub', () => {
     await openMessages(page);
     await openConversation(page, peer);
 
-    await page.getByRole('button', { name: 'Directory', exact: true }).click();
-    await expect(page.locator('.directory-sources h3')).toBeVisible({ timeout: 15_000 });
-    if ((await page.locator('.directory-source-row').count()) === 0) {
-      await page.locator('.add-source-did').fill(DIRECTORY_DID!);
-      await page.getByRole('button', { name: 'Add directory' }).click();
+    await page.getByRole('button', { name: 'Exchanges', exact: true }).click();
+    await expect(page.locator('.exchanges-sources h3')).toBeVisible({ timeout: 15_000 });
+    if ((await page.locator('.exchanges-source-row').count()) === 0) {
+      await page.locator('.add-source-did').fill(EXCHANGE_DID!);
+      await page.getByRole('button', { name: 'Add exchange' }).click();
       await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
       await tickTrustOffer(page);
     }
@@ -1449,14 +1449,14 @@ test.describe('Roym Hub', () => {
     await ensureSynOrgWithListing(page, 'Multilingual bike repair listing');
 
     await removeAllSources(page);
-    await page.locator('.add-source-did').fill(DIRECTORY_DID!);
-    await page.getByRole('button', { name: 'Add directory' }).click();
+    await page.locator('.add-source-did').fill(EXCHANGE_DID!);
+    await page.getByRole('button', { name: 'Add exchange' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
     await tickTrustOffer(page);
 
     await pickCategory(page.locator('.search-categories'), 'bicycle-repair');
     const enResponsePromise = page.waitForResponse(
-      (res) => res.url().includes('/rpc') && res.request().postData()?.includes('directory.find') === true,
+      (res) => res.url().includes('/rpc') && res.request().postData()?.includes('exchange.find') === true,
     );
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     const hitEn = page.locator('.search-hit', { hasText: 'Multilingual bike repair listing' });
@@ -1467,12 +1467,12 @@ test.describe('Roym Hub', () => {
     expect(englishListingIds.length).toBeGreaterThan(0);
 
     await chooseHubLanguage(page, 'hi');
-    await page.getByRole('button', { name: hubMessage('hi', 'tab-directory'), exact: true }).click();
+    await page.getByRole('button', { name: hubMessage('hi', 'tab-exchanges'), exact: true }).click();
     await pickCategory(page.locator('.search-categories'), 'bicycle-repair', 'hi');
     const hiResponsePromise = page.waitForResponse(
-      (res) => res.url().includes('/rpc') && res.request().postData()?.includes('directory.find') === true,
+      (res) => res.url().includes('/rpc') && res.request().postData()?.includes('exchange.find') === true,
     );
-    await page.getByRole('button', { name: hubMessage('hi', 'directory-search-button'), exact: true }).click();
+    await page.getByRole('button', { name: hubMessage('hi', 'exchanges-search-button'), exact: true }).click();
 
     const hitHi = page.locator('.search-hit', { hasText: 'Multilingual bike repair listing' });
     await expect(hitHi).toHaveCount(1, { timeout: 20_000 });
@@ -1498,7 +1498,7 @@ test.describe('Roym Hub', () => {
     await page.locator('.listing-title-input').fill('झाड़ी कटाई');
     await page.locator('.listing-slug-input').fill('hedge-trimming');
     await pickCategory(page.locator('.listing-categories-input'), 'bicycle-repair');
-    await page.locator('.listing-address-input').fill(DIRECTORY_DID!);
+    await page.locator('.listing-address-input').fill(EXCHANGE_DID!);
     await page.locator('.block-price .block-enabled').check();
     await page.locator('.price-amount-input').fill('40');
     await addListingTranslation(page, 'en', 'Hedge trimming');
@@ -1511,13 +1511,13 @@ test.describe('Roym Hub', () => {
     const listingId = listingIdMatch![0];
 
     const row = page.locator('.listing-row', { hasText: 'झाड़ी कटाई' }).first();
-    await row.locator('.publish-directory-did').fill(DIRECTORY_DID!);
+    await row.locator('.publish-exchanges-did').fill(EXCHANGE_DID!);
     await row.locator('.publish-listing').click();
     await expect(row.locator('.publish-status')).toContainText('Published', { timeout: 15_000 });
 
     await removeAllSources(page);
-    await page.locator('.add-source-did').fill(DIRECTORY_DID!);
-    await page.getByRole('button', { name: 'Add directory' }).click();
+    await page.locator('.add-source-did').fill(EXCHANGE_DID!);
+    await page.getByRole('button', { name: 'Add exchange' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
     await tickTrustOffer(page);
 
@@ -1538,9 +1538,9 @@ test.describe('Roym Hub', () => {
     await expect(hit.locator('.record-text-note')).toHaveText('Original text, in Hindi.');
 
     await chooseHubLanguage(page, 'hi');
-    await page.getByRole('button', { name: hubMessage('hi', 'tab-directory'), exact: true }).click();
+    await page.getByRole('button', { name: hubMessage('hi', 'tab-exchanges'), exact: true }).click();
     await pickCategory(page.locator('.search-categories'), 'bicycle-repair', 'hi');
-    await page.getByRole('button', { name: hubMessage('hi', 'directory-search-button'), exact: true }).click();
+    await page.getByRole('button', { name: hubMessage('hi', 'exchanges-search-button'), exact: true }).click();
 
     const hitHi = page.locator(`.search-hit[data-listing-id="${listingId}"]`);
     await expect(hitHi).toHaveCount(1, { timeout: 20_000 });
@@ -1567,8 +1567,8 @@ test.describe('Roym Hub', () => {
     // hook points are covered by the unit tests: this browser reads English,
     // so no engine could offer an action there for the texts on screen.
     await removeAllSources(page);
-    await page.locator('.add-source-did').fill(DIRECTORY_DID!);
-    await page.getByRole('button', { name: 'Add directory' }).click();
+    await page.locator('.add-source-did').fill(EXCHANGE_DID!);
+    await page.getByRole('button', { name: 'Add exchange' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
     await tickTrustOffer(page);
     await page.getByRole('button', { name: 'Search', exact: true }).click();
@@ -1588,12 +1588,12 @@ test.describe('Roym Hub', () => {
     const title1 = `नल वाला ${tag1}`;
     const title2 = `nal wala ${tag2}`;
 
-    await publishListing(page, title1, 'bicycle-repair', DIRECTORY_DID!, 'en');
-    await publishListing(page, title2, 'bicycle-repair', DIRECTORY_DID!, 'en', 'hi-Latn');
+    await publishListing(page, title1, 'bicycle-repair', EXCHANGE_DID!, 'en');
+    await publishListing(page, title2, 'bicycle-repair', EXCHANGE_DID!, 'en', 'hi-Latn');
 
     await removeAllSources(page);
-    await page.locator('.add-source-did').fill(DIRECTORY_DID!);
-    await page.getByRole('button', { name: 'Add directory' }).click();
+    await page.locator('.add-source-did').fill(EXCHANGE_DID!);
+    await page.getByRole('button', { name: 'Add exchange' }).click();
     await expect(page.locator('.add-source-status')).toContainText('Added', { timeout: 15_000 });
     await tickTrustOffer(page);
 

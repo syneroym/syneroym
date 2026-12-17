@@ -15,11 +15,11 @@ test('Roym EEP demand story: Bob redeems a promise, and Alice answers with a quo
   const need = (key: string) => requireEnv(env, key, SCRIPT);
   const alice = {
     hub: need('ALICE_HUB_URL'), key: need('ALICE_KEY'), did: need('ALICE_DID'), addr: need('ALICE_ADDR'),
-    shopAddr: need('ALICE_SHOP_ADDR'), directoryDid: need('ALICE_DIRECTORY_DID'),
+    shopAddr: need('ALICE_SHOP_ADDR'), exchangeDid: need('ALICE_EXCHANGE_DID'),
   };
   const bob = {
     hub: need('BOB_HUB_URL'), key: need('BOB_KEY'), did: need('BOB_DID'), addr: need('BOB_ADDR'),
-    directoryDid: need('BOB_DIRECTORY_DID'), shopAddr: need('BOB_SHOP_ADDR'),
+    exchangeDid: need('BOB_EXCHANGE_DID'), shopAddr: need('BOB_SHOP_ADDR'),
   };
 
   const runTag = Date.now().toString(36);
@@ -49,18 +49,18 @@ test('Roym EEP demand story: Bob redeems a promise, and Alice answers with a quo
 
     let aliceListingId = '';
     await step(page, "Alice's screen: publish the lesson offering she will honour", async () => {
-      await ensureOwnSynOrg(page, alice.directoryDid, 'language-lessons', 'en');
+      await ensureOwnSynOrg(page, alice.exchangeDid, 'language-lessons', 'en');
       aliceListingId = await publishListing(
-        page, aliceTitle, 'language-lessons', alice.directoryDid, 'en', undefined, alice.addr,
+        page, aliceTitle, 'language-lessons', alice.exchangeDid, 'en', undefined, alice.addr,
         undefined, alice.shopAddr,
       );
     });
 
     let bobListingId = '';
     await step(bobPage, "Bob's screen: publish an offering that accepts a promise", async () => {
-      await ensureOwnSynOrg(bobPage, bob.directoryDid, 'language-lessons', 'en');
+      await ensureOwnSynOrg(bobPage, bob.exchangeDid, 'language-lessons', 'en');
       bobListingId = await publishListing(
-        bobPage, bobTitle, 'language-lessons', bob.directoryDid, 'en', undefined, bob.addr,
+        bobPage, bobTitle, 'language-lessons', bob.exchangeDid, 'en', undefined, bob.addr,
         {
           acceptance: 'confirm-first',
           notLimited: true,
@@ -78,7 +78,7 @@ test('Roym EEP demand story: Bob redeems a promise, and Alice answers with a quo
 
     await step(page, "Alice's screen: ask Bob for the lesson and give her promise", async () => {
       const hit = await findListingHit(
-        page, bob.directoryDid, 'language-lessons', bobListingId, bobTitle, 'en',
+        page, bob.exchangeDid, 'language-lessons', bobListingId, bobTitle, 'en',
       );
       await hit.locator('.hit-engage').click();
       await expect(page.locator('.request-form')).toBeVisible({ timeout: 15_000 });
@@ -157,7 +157,7 @@ test('Roym EEP demand story: Bob redeems a promise, and Alice answers with a quo
 
     await step(bobPage, "Bob's screen: redeem the promise from Alice's offering", async () => {
       const hit = await findListingHit(
-        bobPage, alice.directoryDid, 'language-lessons', aliceListingId, aliceTitle, 'en',
+        bobPage, alice.exchangeDid, 'language-lessons', aliceListingId, aliceTitle, 'en',
       );
       await hit.locator('.hit-open').click();
       await expect(bobPage.locator('.shop-offering-title')).toContainText(aliceTitle, {

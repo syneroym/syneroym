@@ -592,22 +592,22 @@ use this import to reach *another* service's native capabilities (`data-layer`,
 
 ##### Batched Outbound Calls (`call-all`)
 When a component must fan out to multiple services (for example, querying several
-directories during federated search), calling `proxy.call` sequentially can hit
+exchanges during federated search), calling `proxy.call` sequentially can hit
 the guest's 5s epoch deadline, because a plain `call` counts all elapsed
-wall-clock wait time against the budget. The `directory` service performs federated
+wall-clock wait time against the budget. The `exchange` service performs federated
 search this way through the `syneroym-roym-federated-query` library, and node
 operators should keep `call_all_max_concurrency >= 8` while users may add up to
-8 directories.
+8 exchanges.
 
 `proxy.call-all` accepts a list of `call-request` records and dispatches them
 concurrently on the host:
 ```rust
 let requests = vec![
     CallRequest {
-        target: CallTarget::Service("did:key:dir-a".to_string()),
-        interface: "directory".to_string(),
-        method: "search".to_string(),
-        params: query_json.clone(),
+        target: CallTarget::Service("did:key:exchange-a".to_string()),
+        interface: "syneroym-roym:exchange/api@0.1.0".to_string(),
+        method: "invoke".to_string(),
+        params: json!([json!({ "method": "exchange.search", "params": { "query": query_json } }).to_string()]).to_string(),
         options: Some(CallOptions {
             protocol: None,
             idempotent: false,
@@ -617,10 +617,10 @@ let requests = vec![
         }),
     },
     CallRequest {
-        target: CallTarget::Service("did:key:dir-b".to_string()),
-        interface: "directory".to_string(),
-        method: "search".to_string(),
-        params: query_json,
+        target: CallTarget::Service("did:key:exchange-b".to_string()),
+        interface: "syneroym-roym:exchange/api@0.1.0".to_string(),
+        method: "invoke".to_string(),
+        params: json!([json!({ "method": "exchange.search", "params": { "query": query_json } }).to_string()]).to_string(),
         options: Some(CallOptions {
             protocol: None,
             idempotent: false,
@@ -1661,9 +1661,9 @@ alternatives for the same case.
 
 #### The Roym Hub
 
-Deploying the Roym product (`crates/roym_core/app/roym.toml`, nine services:
+Deploying the Roym product (`crates/roym_core/app/roym.toml`, ten services:
 `web`, `profile`, `conversation`, `catalog`, `transaction`, `scheduling`,
-`directory`, `obligation`, `membership`)
+`exchange`, `obligation`, `membership`, `inbox`)
 reaches the Hub UI through the gateway hostname scheme above, in either
 form:
 
@@ -1696,7 +1696,7 @@ ui_bundle_path = "/path/to/bundle.tar.gz"
 ```
 
 `roles.roym` also needs the `roym` Cargo feature enabled at build time
-(`crates/substrate/Cargo.toml`); it links the nine services in natively
+(`crates/substrate/Cargo.toml`); it links the ten services in natively
 rather than deploying them as separate WASM components. Never enable it
 alongside a WASM deploy of the same app on the same node — the router warns
 if it sees both.
@@ -1706,7 +1706,7 @@ if it sees both.
 Before a person can sign a `profile` or an `intent` record, each Roym
 service that signs must hold a `record-signing` delegation certificate.
 One command enrols every service that signs — `profile`, `catalog`,
-`conversation`, `transaction`, `scheduling`, `directory`, `obligation`, and
+`conversation`, `transaction`, `scheduling`, `exchange`, `obligation`, and
 `membership` — minting one certificate per service against that
 service's own signing key, under the deployer's master key on the host:
 
@@ -1736,16 +1736,16 @@ roymctl --dir <DIR> roym address
 
 A Hub that was registered with a nickname is at `<nickname>-s<web-did-hash>.localhost`.
 
-##### The SynOrg, membership authority and directory: finding listing owners
+##### The SynOrg, membership authority and exchange: finding listing owners
 
 A SynOrg runs a `membership` authority (settings, roster, signed credentials,
-revocations and membership-wide moderation decisions) and a `directory`
-exchange side (settings with its publishing policy, publications, hides, the
-membership status cache and the drive). No service signs credentials or hides
-without an enrolled signing certificate, which `roymctl roym enrol-signing`
-installs for `membership` and `directory` along with the other signing
-services. `directory` reads its own membership authority through sibling calls
-to `membership.status` and `membership.changes`; `membership` calls no service.
+revocations and membership-wide moderation decisions) and an `exchange` side
+(settings with its publishing policy, publications, hides, the membership
+status cache and the drive). No service signs credentials or hides without an
+enrolled signing certificate, which `roymctl roym enrol-signing` installs for
+`membership` and `exchange` along with the other signing services. `exchange`
+reads its own membership authority through sibling calls to `membership.status`
+and `membership.changes`; `membership` calls no service.
 
 Create a SynOrg — journey step S2 — by setting up the membership authority and
 the exchange (the exchange accepts the authority's own members unless
@@ -1756,7 +1756,7 @@ roymctl --dir <DIR> --as owner roym membership serve \
   --name "Bengaluru Trades Guild" --rules-file ./rules.txt \
   --category plumbing --category gardening \
   --support support@example.org --dispute "Contact the owner."
-roymctl --dir <DIR> --as owner roym directory serve \
+roymctl --dir <DIR> --as owner roym exchange serve \
   --name "Bengaluru Trades Guild" --rules-file ./rules.txt \
   --category plumbing --category gardening \
   --support support@example.org --dispute "Contact the owner." \
@@ -1765,56 +1765,56 @@ roymctl --dir <DIR> --as owner roym membership member add did:key:z...
 roymctl --dir <DIR> --as owner roym membership member list
 roymctl --dir <DIR> --as owner roym membership credential issue --member did:key:z... --category plumbing
 roymctl --dir <DIR> --as owner roym membership revocation issue --credential rec_... --reason "left"
-roymctl --dir <DIR> --as owner roym directory hide --intent-id int_... --rule conduct --reason "breaks a rule"
+roymctl --dir <DIR> --as owner roym exchange hide --intent-id int_... --rule conduct --reason "breaks a rule"
 ```
 
 A `--category` is a code from the base taxonomy, or a group's own code of `[a-z0-9-]`.
-`roymctl roym directory hide` and `unhide` sign one listing's moderation
+`roymctl roym exchange hide` and `unhide` sign one listing's moderation
 decision; `membership member suspend` suspends a whole membership only and no
 longer takes `--intent`. `roymctl roym membership status --member <did>` reads a
 member's signed evidence from this node's authority.
 
-A person adds a directory by its Roym Directory service DID (found out of
-band — word of mouth, a shared link, a referral), then searches every
-directory they hold at once:
+A person adds an exchange by its exchange service DID (found out of band —
+word of mouth, a shared link, a referral), then searches every exchange they
+hold at once:
 
 ```bash
-roymctl --dir <DIR> --as owner roym directory add did:key:z... --label "Neighbour Guild"
-roymctl --dir <DIR> --as owner roym directory sources
-roymctl --dir <DIR> --as owner roym directory find --category plumbing --near 12.97,77.59,10000
+roymctl --dir <DIR> --as owner roym exchange add did:key:z... --label "Neighbour Guild"
+roymctl --dir <DIR> --as owner roym exchange sources
+roymctl --dir <DIR> --as owner roym exchange find --category plumbing --near 12.97,77.59,10000
 ```
 
 `find`'s output columns: the listing id and title, the issuer, the age
-computed on this node's own clock (never a directory's claim), and the
+computed on this node's own clock (never an exchange's claim), and the
 two honestly-unknown verdicts — `revocation: unknown`, `membership: not
 checked` — since C6 checks no revocation or credential source. Any
-per-source problems (a directory that timed out, was refused, was not
+per-source problems (an exchange that timed out, was refused, was not
 found, or that this node was too busy to call) print first, one line
 each, before the `N result(s):` header. Refused evidence (a forged or
-unparseable listing a directory served) prints in its own block after
+unparseable listing an exchange served) prints in its own block after
 the results. Neither is ever mixed into the result list. A listing owner
-publishes their own listing to a directory they chose:
+publishes their own listing to an exchange they chose:
 
 ```bash
-roymctl --dir <DIR> --as owner roym directory publish <intent-id> --to did:key:z...
-roymctl --dir <DIR> --as owner roym directory info did:key:z...
+roymctl --dir <DIR> --as owner roym exchange publish <intent-id> --to did:key:z...
+roymctl --dir <DIR> --as owner roym exchange info did:key:z...
 ```
 
-No Directory needs to be deployed anywhere for the rest of Roym's flow to
+No exchange needs to be deployed anywhere for the rest of Roym's flow to
 work — a searcher reaching a listing owner by direct link completes the whole
-find-and-engage path with `roym directory sources` returning nothing.
+find-and-engage path with `roym exchange sources` returning nothing.
 
-The Hub has a **Directory** tab (add a directory, search all sources, or
+The Hub has an **Exchanges** tab (add an exchange, search all sources, or
 browse one source with the same filter panel) and a **SynOrg** tab (settings
 and roster) that drive the same JSON-RPC API. This command group and the
-browser Hub are two clients of one service; both call `directory.find` to
+browser Hub are two clients of one service; both call `exchange.find` to
 perform federated fan-out across sources in parallel.
 
 The **Shop** tab opens one shop. Its page, offering page, filter panel and
 results list are one lazy chunk under `crates/roym_web/ui/src/shop/` and
 `screens/shop.ts`, loaded the first time a person opens a shop or a
-directory browse. The chunk calls the local `directory.shop-browse` for a
-shop and `directory.browse-source` for a directory, so the node checks
+exchange browse. The chunk calls the local `exchange.shop-browse` for a
+shop and `exchange.browse-source` for an exchange, so the node checks
 every result and the Hub keeps no copy of the evaluator. A section call
 names at most 32 offering ids (`intent_ids`). Opening a shop is the person's
 action: the page then calls the owner's node, a text search runs only on
@@ -1866,7 +1866,7 @@ The Hub picks its language from the saved choice (`localStorage` key `roym-hub-l
 
 Every Roym service has a method table in its `api.rs`. `web` lists its own `session.whoami`, `translation.targets` and `translation.translate`, and forwards every other method, with its `params` unchanged, to the service that owns it. Methods use typed input and output structs in Rust:
 
-1. **Write input and output structs.** Derive `serde::Deserialize` with `#[serde(deny_unknown_fields)]` on the input struct on a local-only method; leave it off on a wire-reachable method, and list that method in the check's wire list (a nested input struct needs `deny_unknown_fields` too; the check sees only the outer type). A local method that shares a wire method's input type follows that type's rule: the check allows the one type, and the local method does not add `deny_unknown_fields`. A wire-reachable method's input and output types go in `roym_core::method::directory` (or the module of their service there), because the other node reads them. A wire method with no params uses `WireNoParams`, not `NoParams`. An output that another node reads never has `deny_unknown_fields`. A record type inside an input (for example an intent's `price` block) has no `deny_unknown_fields`, because it also parses signed records from other nodes; an unknown key inside it is ignored and not signed. Derive `serde::Serialize` on the output struct. If a local method takes no parameters, use `NoParams`.
+1. **Write input and output structs.** Derive `serde::Deserialize` with `#[serde(deny_unknown_fields)]` on the input struct on a local-only method; leave it off on a wire-reachable method, and list that method in the check's wire list (a nested input struct needs `deny_unknown_fields` too; the check sees only the outer type). A local method that shares a wire method's input type follows that type's rule: the check allows the one type, and the local method does not add `deny_unknown_fields`. A wire-reachable method's input and output types go in `roym_core::method::exchange` (or the module of their service there), because the other node reads them. A wire method with no params uses `WireNoParams`, not `NoParams`. An output that another node reads never has `deny_unknown_fields`. A record type inside an input (for example an intent's `price` block) has no `deny_unknown_fields`, because it also parses signed records from other nodes; an unknown key inside it is ignored and not signed. Derive `serde::Serialize` on the output struct. If a local method takes no parameters, use `NoParams`.
 2. **Add a row to the method table.** In the service's `api.rs`, add an entry to the `service_methods!` macro:
    ```rust
    "service.method-name": handler_fn [InputStruct => OutputStruct],
@@ -1877,7 +1877,7 @@ Every Roym service has a method table in its `api.rs`. `web` lists its own `sess
 
 ##### The image methods
 
-An offering owner uploads pictures with `intent.image-part` and `intent.image-put`, and reads its own pictures, drafts included, with `intent.image-get`. One upload part is at most 512 KiB (`IMAGE_PART_BYTES`), one image is at most 2,000,000 bytes, and an image is joined from at most 4 parts. A read answers at most 256 KiB (`READ_PART_BYTES`), so the client asks again until `done` and checks the hash of the joined bytes. Another node reads a picture through its own `directory.shop-call`, which names only a shop read, has a 2-second limit (`DEFAULT_SOURCE_TIMEOUT_MS`) and accepts an answer of at most that method's cap (`SHOP_CALL_METHODS`). `shop.image`, `shop.resolve` and `shop.browse` are the three `catalog` methods that a stranger may call. `shop.image` serves a hash only while an active offering names it: a draft, a withdrawn offering, or a restored record that drops the image answers `image-not-found`. The owner's Hub re-encodes every picture in the browser before the upload, so the node's header walk and the browser's output together keep metadata out.
+An offering owner uploads pictures with `intent.image-part` and `intent.image-put`, and reads its own pictures, drafts included, with `intent.image-get`. One upload part is at most 512 KiB (`IMAGE_PART_BYTES`), one image is at most 2,000,000 bytes, and an image is joined from at most 4 parts. A read answers at most 256 KiB (`READ_PART_BYTES`), so the client asks again until `done` and checks the hash of the joined bytes. Another node reads a picture through its own `exchange.shop-call`, which names only a shop read, has a 2-second limit (`DEFAULT_SOURCE_TIMEOUT_MS`) and accepts an answer of at most that method's cap (`SHOP_CALL_METHODS`). `shop.image`, `shop.resolve` and `shop.browse` are the three `catalog` methods that a stranger may call. `shop.image` serves a hash only while an active offering names it: a draft, a withdrawn offering, or a restored record that drops the image answers `image-not-found`. The owner's Hub re-encodes every picture in the browser before the upload, so the node's header walk and the browser's output together keep metadata out.
 
 ##### The shop methods
 
@@ -1887,11 +1887,11 @@ The owner saves one storefront with `storefront.set`, reads it with `storefront.
 
 `shop.browse` is the wire read that lists offerings. Its input is a browse query: `kind` (an offering by default; `want` answers an empty page), `category` (a taxonomy code; a group also finds its children), `attributes` (up to 16 `eq`, `in` or `range` filters), `price` (one currency, optional lower and upper bounds), `area`, `text`, `intent_ids` (up to 32 offering ids, which also narrows the facets), `sort` (`newest`, `relevance`, `price-asc` or `price-desc`), `page` (`size` 1 to 50, and a cursor) and `thumbnails`. A bad bound answers `browse-query` with `data.field`. The answer has `results`, `facets`, `next_cursor`, `truncated`, `skipped_currency` and `answered_at_secs`; each result carries the signed offering, its matching variant ids, its area match and a thumbnail hash and source. On the owner's node, `text` is a lowercase substring test over the title, the summary and each translation, and `relevance` sorts as `newest`. A price filter names one currency; offerings in another currency are counted in `skipped_currency` instead of converted. The page ends before the result that would pass 768 KiB, and the cursor names the last result in the page. A client still checks each result against the verified envelope; see "Browse a shop from the terminal".
 
-`directory.browse` is the matching wire read on `directory`. It answers up to 200 distinct offerings or 800 index rows per read, expands category groups, indexes text with `$search`, sends each member's evidence from each authority once in `memberships` (a list of `{ member_did, issuer_did, evidence }`), and serves stored 32 KB JPEG thumbnails when `thumbnails` is true. `directory.browse-source` (`{ source, query }`) is the local owner-only method that calls `directory.browse` on one directory (800 KiB answer cap) and returns `{ answer, checks }` with one verified `ResultCheck` and `MembershipLabel` per result. A label is the trusted authority's verdict, `unknown-authority` when the page carries only untrusted authorities, or `no-credential` when it carries none. `directory.shop-browse` (`{ shop_address, query }`) is the local owner-only method for one shop: it calls that shop's `shop.browse` through the same wait and cap, refuses an answer with more results than `query.page.size`, and returns `{ answer, checks }` with one `ResultCheck` per result. A check names the verified issuer, the membership label from the trusted authorities list, and whether the offering can be agreed as listed, as a find hit does.
+`exchange.browse` is the matching wire read on `exchange`. It answers up to 200 distinct offerings or 800 index rows per read, expands category groups, indexes text with `$search`, sends each member's evidence from each authority once in `memberships` (a list of `{ member_did, issuer_did, evidence }`), and serves stored 32 KB JPEG thumbnails when `thumbnails` is true. `exchange.browse-source` (`{ source, query }`) is the local owner-only method that calls `exchange.browse` on one exchange (800 KiB answer cap) and returns `{ answer, checks }` with one verified `ResultCheck` and `MembershipLabel` per result. A label is the trusted authority's verdict, `unknown-authority` when the page carries only untrusted authorities, or `no-credential` when it carries none. `exchange.shop-browse` (`{ shop_address, query }`) is the local owner-only method for one shop: it calls that shop's `shop.browse` through the same wait and cap, refuses an answer with more results than `query.page.size`, and returns `{ answer, checks }` with one `ResultCheck` per result. A check names the verified issuer, the membership label from the trusted authorities list, and whether the offering can be agreed as listed, as a find hit does.
 
-`directory.publish` takes an optional `storefront` next to the offering and an optional JPEG `thumbnail` (at most 32 KiB, matching `images[0].thumb_hash`), and `directory.publish-to-source` fills both from the owner's node. A directory keeps only the verified name (`shop_name`) and its signed clock (`storefront_issued_at_secs`), and adds the name to the offering's search text. A publish with no storefront keeps the stored name, an older storefront never replaces a newer one, and a storefront this build cannot verify is ignored. A same-version republish refreshes the name without spending the publish budget only when it brings a newer storefront; every other publish spends one unit. A free refresh still restarts the retention clock, and it happens at most once for each storefront version the owner signs.
+`exchange.publish` takes an optional `storefront` next to the offering and an optional JPEG `thumbnail` (at most 32 KiB, matching `images[0].thumb_hash`), and `exchange.publish-to-source` fills both from the owner's node. An exchange keeps only the verified name (`shop_name`) and its signed clock (`storefront_issued_at_secs`), and adds the name to the offering's search text. A publish with no storefront keeps the stored name, an older storefront never replaces a newer one, and a storefront this build cannot verify is ignored. A same-version republish refreshes the name without spending the publish budget only when it brings a newer storefront; every other publish spends one unit. A free refresh still restarts the retention clock, and it happens at most once for each storefront version the owner signs.
 
-A **record link** is `roym:<owner-did>/<record-type>/<record-id>`, at most 256 bytes. The record id is the stable id: an `intent_id`, or `main` for a person's one storefront. It is not the id of one signed version. The grammar lives in `roym_core::link`, and one vectors file (`crates/roym_core/src/link/vectors.json`) drives the Rust parser and the Hub's parser. A client resolves a link at the owner's `catalog`, through its own `directory.shop-call` with the method `shop.resolve`, then verifies the answer and checks its issuer and id. In the Hub, `records/link.ts` parses and formats the link from the same vectors file, `records/resolve.ts` resolves and checks one, the "Your shop" panel saves a storefront with `storefront.set`, and the listing editor's "Related listings" part links to the owner's own offerings.
+A **record link** is `roym:<owner-did>/<record-type>/<record-id>`, at most 256 bytes. The record id is the stable id: an `intent_id`, or `main` for a person's one storefront. It is not the id of one signed version. The grammar lives in `roym_core::link`, and one vectors file (`crates/roym_core/src/link/vectors.json`) drives the Rust parser and the Hub's parser. A client resolves a link at the owner's `catalog`, through its own `exchange.shop-call` with the method `shop.resolve`, then verifies the answer and checks its issuer and id. In the Hub, `records/link.ts` parses and formats the link from the same vectors file, `records/resolve.ts` resolves and checks one, the "Your shop" panel saves a storefront with `storefront.set`, and the listing editor's "Related listings" part links to the owner's own offerings.
 
 ##### Bad input and parameter validation
 
@@ -1899,7 +1899,7 @@ When a client sends invalid parameters to a Roym method:
 
 - **Error code `-32602`.** The service answers with JSON-RPC error code `-32602` ("Invalid params").
 - **Error data.** The error object includes `data: { "field": "<field_name>" }` pointing to the first invalid, missing, or unknown field. When no field can be named, for example when `params` is not a JSON object, `data` is absent.
-- **Unknown fields.** Local-only methods refuse unknown fields with `-32602`. Wire-reachable methods ignore unknown fields so that a newer node can call an older one; a renamed or removed field still breaks the call. Record types inside an input (for example `BrowseQuery` inside `directory.find`'s `query`) ignore unknown keys, so a misspelled nested key is dropped, not refused. A remote reply is read with `method::read_reply` (or `call_sibling`), never by parsing it as `Response`, because a `null` result would be lost.
+- **Unknown fields.** Local-only methods refuse unknown fields with `-32602`. Wire-reachable methods ignore unknown fields so that a newer node can call an older one; a renamed or removed field still breaks the call. Record types inside an input (for example `BrowseQuery` inside `exchange.find`'s `query`) ignore unknown keys, so a misspelled nested key is dropped, not refused. A remote reply is read with `method::read_reply` (or `call_sibling`), never by parsing it as `Response`, because a `null` result would be lost.
 - **Nested blocks.** A wrong type inside a nested block is refused with `-32602`; `data.field` names the deepest field it can, which for a tagged block such as `area` is the block itself.
 - **Group alias key.** Group methods accept the group identifier under either the `conversation` key or the `group` alias key. Sending both keys in the same request is refused as a duplicate field with `-32602` (`data.field = "conversation"`).
 - **Profile envelope format.** When calling `contacts.upsert`, pass `profile_envelope` as a serialized JSON string, not a JSON object.
@@ -1987,7 +1987,7 @@ An agreement holds at most 64 step rows, of both parties together. A receiving n
 | `want-required`, `want-description`, `want-categories`, `want-gives`, `want-area`, `want-close-time`, `want-window`, `want-budget` | A want is missing its block, its description or categories, its gives list, or has an area, close time, window or budget outside the limits. |
 | `service-list-translation` | A translated `includes`, `excludes` or `prerequisites` list does not have the original's number of items. |
 | `intent-too-large` | The signed intent payload would pass 64 KiB. `data` carries `bytes` and `max`. |
-| `want-not-published` | A want was published to a directory, sent through `directory.publish-to-source`, or put in a record forward. |
+| `want-not-published` | A want was published to an exchange, sent through `exchange.publish-to-source`, or put in a record forward. |
 | `not-an-offering`, `no-currency-accepted` | Reasons (`data.reason`), not codes: an as-listed path (`enquiry.set`, the owner's answer, `quote.from-offering`) was given a want, or the offering accepts no currency. The code is `as-listed-not-complete` or `as-listed-waiting`. |
 | `widget-version` | A widget definition has an unsupported version. |
 | `widget-json` | A widget definition or answer is not valid JSON. |
@@ -2009,18 +2009,18 @@ An agreement holds at most 64 step rows, of both parties together. A receiving n
 | `storefront-name`, `storefront-about`, `collections-too-many`, `collection-shape`, `featured-shape` | A storefront's name is empty or over 128 bytes, its about text is invalid, it has more than 16 collections, a collection's name or ids break the shape, or its featured list breaks the shape. |
 | `storefront-too-large` | A storefront is over the 64 KiB signed limit. |
 | `storefront-intent-unknown` | `storefront.set` names an offering that is not one of the owner's active offerings. `data.intent_id` names it. |
-| `storefront-mismatch` | `directory.publish` carried a storefront that verifies and belongs to another person. A storefront this build cannot verify is ignored and does not block the publish. |
+| `storefront-mismatch` | `exchange.publish` carried a storefront that verifies and belongs to another person. A storefront this build cannot verify is ignored and does not block the publish. |
 | `link-shape`, `links-too-many` | An offering's link is not a record link, has an unbounded hint, repeats a relation and link, or there are more than 16. `data.link` names the link. |
 | `link-relation`, `link-target`, `link-hint-required`, `link-unknown` | `intent.set` refused a link at save: an unknown relation code, a target that is not another offering or is the offering itself, another person's link with no `shop_address`, or an own offering that is not active when the saved version is active. `data.relation`, `data.link` or `data.intent_id` names it. |
 | `record-not-found` | `shop.resolve` found no current active offering or current storefront for the link. Every hidden case gives this one answer. |
 | `storage-full` | The owner's blob store is full (`quota-exceeded`). |
 | `shop-address-required` | `intent.set` saved an offering with no `shop_address` in its input or its profile. |
-| `shop-method-not-allowed` | `directory.shop-call` named a `shop.*` method this build does not allow. No call is made. `data.method` names it. |
-| `shop-answer-too-large` | A shop's answer is over the method's cap: 768 KiB for `shop.image`, 256 KiB for `shop.resolve`, and 800 KiB for `shop.browse`, also when `directory.shop-browse` reads one page. |
-| `thumbnail-mismatch` | `directory.publish` received a `thumbnail` on an offering with no image (`no-image`), over 32,768 bytes (`too-large`), with a non-JPEG payload (`type`), or whose SHA-256 differs from `images[0].thumb_hash` (`hash`). `data.reason` names it. |
+| `shop-method-not-allowed` | `exchange.shop-call` named a `shop.*` method this build does not allow. No call is made. `data.method` names it. |
+| `shop-answer-too-large` | A shop's answer is over the method's cap: 768 KiB for `shop.image`, 256 KiB for `shop.resolve`, and 800 KiB for `shop.browse`, also when `exchange.shop-browse` reads one page. |
+| `thumbnail-mismatch` | `exchange.publish` received a `thumbnail` on an offering with no image (`no-image`), over 32,768 bytes (`too-large`), with a non-JPEG payload (`type`), or whose SHA-256 differs from `images[0].thumb_hash` (`hash`). `data.reason` names it. |
 | `browse-query` | A browse query breaks a bound: a category or attribute code is not a token, too many attribute filters or `in` values, a range has no bound or is reversed, a price currency or bound is bad, an area is out of range, text is too long, a price sort has no price filter, more than 32 `intent_ids`, a repeated or malformed id, or the page size or cursor is bad. `data.field` names the field. |
-| `shop-unreachable`, `source-unreachable` | The shop's or directory's node did not answer, or answered an error at the connection level. `data.reason` is `timed-out`, `not-found`, `refused`, `not-started` or `unreadable`. |
-| `source-answer-too-large` | A directory's answer to `directory.browse-source` exceeded the 800 KiB raw-JSON cap (`data.bytes`, `data.cap`) or returned more results than `query.page.size` (`data.reason = "results"`, `data.count`, `data.limit`). |
+| `shop-unreachable`, `source-unreachable` | The shop's or exchange's node did not answer, or answered an error at the connection level. `data.reason` is `timed-out`, `not-found`, `refused`, `not-started` or `unreadable`. |
+| `source-answer-too-large` | An exchange's answer to `exchange.browse-source` exceeded the 800 KiB raw-JSON cap (`data.bytes`, `data.cap`) or returned more results than `query.page.size` (`data.reason = "results"`, `data.count`, `data.limit`). |
 | `widget-not-found` | The widget id named in `widget.answer` was not found in the conversation. |
 | `widget-deleted` | The widget named in `widget.answer` was deleted. |
 | `answer-too-large` | A widget answer body is larger than 8 KiB. |
@@ -2541,7 +2541,7 @@ HUB_URL=http://s<web-did-hash>.localhost:7960   # the Hub host; the next block f
 HUB_NICKNAME=                                    # the nickname the Hub was registered with, if any
 SESSION_KEY=./session-key.json                  # from `roymctl session delegate`
 PEER_ADDR=did:key:z...                          # the other person's conversation service id
-DIRECTORY_DID=did:key:z...                      # a directory you trust (6.6)
+EXCHANGE_DID=did:key:z...                       # an exchange you trust (6.6)
 ```
 
 The next block finds the Hub host. `roymctl roym address` runs as the node owner, so it belongs on the machine of the node owner. A client on another machine gets the Hub host from the node owner (see 6.10). Add `--dir <DIR>` and the other `roymctl` flags that your node needs.
@@ -2765,18 +2765,18 @@ More things to know:
 
 ### 6.6. Search
 
-A person searches the directories they trust. A directory is a Roym service of a group (a SynOrg) that lists the services of its members. Add a directory by its service DID. You find the DID outside Roym: word of mouth, a link, a referral.
+A person searches the exchanges they trust. An exchange is a Roym service of a group (a SynOrg) that holds published listings and answers searches. Add an exchange by its service DID. You find the DID outside Roym: word of mouth, a link, a referral.
 
 ```bash roym-client=search
-roym directory.add-source "{\"did\":\"$DIRECTORY_DID\",\"label\":\"My guild\"}" | jq .result.source
-PROBE=$(roym directory.probe-info "{\"did\":\"$DIRECTORY_DID\"}")
+roym exchange.add-source "{\"did\":\"$EXCHANGE_DID\",\"label\":\"My guild\"}" | jq .result.source
+PROBE=$(roym exchange.probe-info "{\"did\":\"$EXCHANGE_DID\"}")
 AUTHORITY_ADDRESS=$(printf '%s' "$PROBE" | jq -r '.result.policy.authorities[0].address')
 AUTHORITY_ISSUER=$(printf '%s' "$PROBE" | jq -r '.result.policy.authorities[0].issuer_did')
 roym trust.add "{\"address\":\"$AUTHORITY_ADDRESS\",\"issuer_did\":\"$AUTHORITY_ISSUER\"}" | jq .result.authority
-roym directory.find '{"query":{"text":"plumber"}}' | jq '.result | {outcomes, hits}'
+roym exchange.find '{"query":{"text":"plumber"}}' | jq '.result | {outcomes, hits}'
 ```
 
-`directory.add-source` asks the exchange for its public information first, and returns the saved `source` and the `probe` answer. The answer carries `policy.authorities[]`, with each membership authority's `address`, `issuer_did` and `label`; a source row has no pinned issuer any more. `trust.add` takes `{ address, issuer_did }`: it asks the authority's `membership.info` and refuses an answer that names another issuer DID (`issuer-mismatch`), and it stores `{ issuer_did, address, name }`, keyed by issuer DID (at most 16). An issuer already trusted at another address is refused (`issuer-already-trusted`) until its old row is removed. `trust.list` and `trust.remove` manage that list; the Hub does not offer an authority already on it. `directory.find` asks every saved source at the same time, checks every answer on this node, and returns one merged page:
+`exchange.add-source` asks the exchange for its public information first, and returns the saved `source` and the `probe` answer. The answer carries `policy.authorities[]`, with each membership authority's `address`, `issuer_did` and `label`; a source row has no pinned issuer any more. `trust.add` takes `{ address, issuer_did }`: it asks the authority's `membership.info` and refuses an answer that names another issuer DID (`issuer-mismatch`), and it stores `{ issuer_did, address, name }`, keyed by issuer DID (at most 16). An issuer already trusted at another address is refused (`issuer-already-trusted`) until its old row is removed. `trust.list` and `trust.remove` manage that list; the Hub does not offer an authority already on it. `exchange.find` asks every saved source at the same time, checks every answer on this node, and returns one merged page:
 
 - `outcomes`: one entry for each source: `source`, `verified` (how many listings passed the checks), `refused` (how many did not), `truncated`, and `error`. `error` is `null` when the source answered. Otherwise it names why: `not-found` (the node of the source could not be reached or has no such service), `timed-out`, `not-started` (this node could not start the search), `refused` (the source refused the call), or `unreadable` (the answer was too large or not valid).
 - `hits`: the listings that passed the checks, from all sources, without duplicates. Show these to the person. Each hit has `lang` and `translations`; show the version that fits the reader and say when it is the author's translation. Each `sources[]` entry names its `source` exchange and carries this node's `membership` label. `hits_truncated` says that more existed than the page holds.
@@ -2787,27 +2787,27 @@ A source with no listings that match gives `error: null` and adds no hit. The qu
 
 `text` must have every word in the title, the summary, the categories or an author translation, in any order. It works in every script. A word in Latin letters also finds the same word written in Devanagari or Tamil, and common Latin spellings meet (`nal wala` finds `naal waala` and `नल वाला`). A word matches anywhere inside the text. Punctuation breaks a word, so a number matches as a substring (`50%` finds `500`). A `text` with no word (only punctuation), or with more than 16 words, is `-32602`.
 
-A directory that held listings before this search existed keeps their old text until the node owner rebuilds it. Run this once on that node, signed in as the owner:
+An exchange that held listings before this search existed keeps their old text until the node owner rebuilds it. Run this once on that node, signed in as the owner:
 
 ```bash
-roym directory.reindex | jq .result     # {"rebuilt": <rows>}
+roym exchange.reindex | jq .result     # {"rebuilt": <rows>}
 ```
 
 A result's membership label is judged only from authorities on the person's trust list. A pair from another authority shows `unknown-authority` and is not verified; a result with no pair shows `no-credential`.
 
-**Browse one shop or directory.** A person can browse one shop directly (`--shop`) or one directory (`--directory`) without opening the Hub. Each command sends the shared browse query through this node:
+**Browse one shop or exchange.** A person can browse one shop directly (`--shop`) or one exchange (`--exchange`) without opening the Hub. Each command sends the shared browse query through this node:
 
 ```bash
 roymctl roym browse --shop "$BOB_SHOP_ADDR" --category clothing \
   --gateway-url "http://127.0.0.1:$S1_GW" --host "$HUB_HOST"
 
-roymctl roym browse --directory "$BOB_DIR_DID" --category clothing --thumbnails \
+roymctl roym browse --exchange "$BOB_EXCHANGE_DID" --category clothing --thumbnails \
   --gateway-url "http://127.0.0.1:$S1_GW" --host "$HUB_HOST"
 ```
 
-`--shop` names the routing id of a shop's `catalog` service (`directory.shop-call` with `shop.browse`); `--directory` names the routing id of a `directory` service (`directory.browse-source`). The filters are `--category`, `--attr CODE=VALUE`, `--attr-in CODE=V1,V2`, `--attr-range CODE=MIN..MAX`, `--currency` with `--min` and `--max`, `--near lat,lon,radius_m`, `--text`, `--sort newest|relevance|price-asc|price-desc`, `--size`, `--cursor` and `--thumbnails`. The node checks the signature of every result and runs the same evaluator again, and `--directory` also verifies and prints each issuer's `membership` verdict, so it prints "not verified", "does not match the query" or "picture does not match" when a source claim fails. It prints the facet counts under "counts as the source says", because a facet count is the source's claim. `--json` prints the answer unchanged for scripts.
+`--shop` names the routing id of a shop's `catalog` service (`exchange.shop-call` with `shop.browse`); `--exchange` names the routing id of an exchange service (`exchange.browse-source`). The filters are `--category`, `--attr CODE=VALUE`, `--attr-in CODE=V1,V2`, `--attr-range CODE=MIN..MAX`, `--currency` with `--min` and `--max`, `--near lat,lon,radius_m`, `--text`, `--sort newest|relevance|price-asc|price-desc`, `--size`, `--cursor` and `--thumbnails`. The node checks the signature of every result and runs the same evaluator again, and `--exchange` also verifies and prints each issuer's `membership` verdict, so it prints "not verified", "does not match the query" or "picture does not match" when a source claim fails. It prints the facet counts under "counts as the source says", because a facet count is the source's claim. `--json` prints the answer unchanged for scripts.
 
-The query tells the asked shop or directory the buyer's `text` and `area`, so a client asks only after a person's action.
+The query tells the asked shop or exchange the buyer's `text` and `area`, so a client asks only after a person's action.
 
 ### 6.7. Show cards
 
@@ -2899,7 +2899,7 @@ Each participant node keeps a derived append-only `event_log` recording signific
 
 An HTTP `503` means the node has too many calls at the moment. Wait and try again. An HTTP `500` with the text "Native service not found" is described below, under "After a node restart".
 
-**Unknown fields.** A method that works only on the person's own node refuses a field it does not list. It answers `-32602` with `data.field` set to that field. So send only the fields that the method lists. Every method that signs a `profile`, `intent`, `request` or quote takes a required `lang` in canonical form, and a non-canonical tag answers `-32602` with the form to send. This rule assumes that a client and its node have the same version. A client for a newer node can fail on an older node. When that happens, read `data.field` and tell the person to update the node. A nested record, for example `query` in `directory.find`, ignores a key it does not know. See "Bad input and parameter validation" above for more.
+**Unknown fields.** A method that works only on the person's own node refuses a field it does not list. It answers `-32602` with `data.field` set to that field. So send only the fields that the method lists. Every method that signs a `profile`, `intent`, `request` or quote takes a required `lang` in canonical form, and a non-canonical tag answers `-32602` with the form to send. This rule assumes that a client and its node have the same version. A client for a newer node can fail on an older node. When that happens, read `data.field` and tell the person to update the node. A nested record, for example `query` in `exchange.find`, ignores a key it does not know. See "Bad input and parameter validation" above for more.
 
 **After a node restart.** The event feed starts empty, so an old cursor gets `reload` (6.5). A node that was only restarted, with no new deploy, may answer every `POST /rpc` with HTTP `500` and `{"error":{"code":-32603,"message":"Native service not found for did:key:…"},"id":null,"jsonrpc":"2.0"}`. The sign-in still works. The Roym services are not running on the node yet. Ask the node owner to deploy the Roym app again (`roymctl app deploy`, or `roymctl app reconcile` on a supervised app), then call again.
 
