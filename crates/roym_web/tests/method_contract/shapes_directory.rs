@@ -384,6 +384,9 @@ async fn standing_shapes() {
     rpc(&h, "directory.add-source", json!({ "did": "did:key:hForeignWire" })).await;
     let (info, _) = super::fixtures::both_rpc(&h, "membership.info", json!({})).await;
     let address = info["result"]["address"].as_str().unwrap().to_string();
+    let trust_probe = rpc(&h, "trust.probe", json!({ "address": address })).await;
+    assert_shape("trust_probe", &trust_probe);
+
     let trust_add =
         rpc(&h, "trust.add", json!({ "address": address, "issuer_did": owner_did() })).await;
     assert_shape("trust_add", &trust_add);

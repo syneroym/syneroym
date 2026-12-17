@@ -1,0 +1,7 @@
+{
+  "authority": {
+    "address": "string",
+    "issuer_did": "string",
+    "name": "string"
+  }
+}

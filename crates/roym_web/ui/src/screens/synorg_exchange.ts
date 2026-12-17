@@ -183,48 +183,6 @@ export function buildExchangePanel(
     );
   }
 
-  const friends: FriendRef[] = (current?.friends ?? []).map((f) => ({ ...f }));
-  const friendsWrap = document.createElement("div");
-  friendsWrap.className = "exchange-friends";
-  friendsWrap.appendChild(text("h4", t("synorg-friends-heading")));
-  const friendsList = document.createElement("div");
-  friendsList.className = "exchange-friends-list";
-  const drawFriends = () => {
-    friendsList.replaceChildren();
-    if (friends.length === 0) {
-      friendsList.appendChild(text("p", t("synorg-friends-empty"), "friends-empty"));
-      return;
-    }
-    friends.forEach((friend, index) => {
-      const line = document.createElement("div");
-      line.className = "friend-row";
-      line.appendChild(text("span", friend.label || friend.address, "friend-name"));
-      line.appendChild(text("span", friend.address, "friend-address"));
-      const remove = text("button", t("synorg-friend-remove"), "button remove-friend") as HTMLButtonElement;
-      remove.onclick = () => {
-        friends.splice(index, 1);
-        drawFriends();
-      };
-      line.appendChild(remove);
-      friendsList.appendChild(line);
-    });
-  };
-  const friendAddress = input(t("synorg-friend-address-placeholder"));
-  friendAddress.className = "friend-address-input";
-  const friendLabel = input(t("synorg-friend-label-placeholder"));
-  friendLabel.className = "friend-label-input";
-  const addFriend = text("button", t("synorg-friend-add"), "button add-friend") as HTMLButtonElement;
-  addFriend.onclick = () => {
-    const address = friendAddress.value.trim();
-    if (!address) return;
-    friends.push({ address, label: friendLabel.value.trim() });
-    friendAddress.value = "";
-    friendLabel.value = "";
-    drawFriends();
-  };
-  drawFriends();
-  friendsWrap.append(friendsList, friendAddress, friendLabel, addFriend);
-
   const saveBtn = text(
     "button",
     t("synorg-exchange-save-button"),
@@ -245,7 +203,7 @@ export function buildExchangePanel(
       mode: mode.value === "open" ? "open" : "members",
       own_authority: own.checked,
       authorities: existing,
-      friends: friends.map((f) => ({ ...f })),
+      friends: current?.friends ?? [],
       publication_limits: current?.publication_limits ?? limits ?? DEFAULT_LIMITS,
       status_cache_secs: current?.status_cache_secs ?? 900,
     };
@@ -301,7 +259,6 @@ export function buildExchangePanel(
     ownLabel,
     ownDid,
     existingHost,
-    friendsWrap,
     saveBtn,
     saveStatus,
   );
@@ -321,6 +278,10 @@ export function buildExchangePanel(
   return { root, read };
 }
 
+/// The publication limit, editable here rather than a hidden default: the
+/// likely case is a listing owner with a large catalogue joining and being
+/// refused partway through their first publish, and the group's owner is
+/// the person who should set the limit.
 function buildLimitEditor(limits: { window_secs: number; max_per_window: number }): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "synorg-limit-editor";

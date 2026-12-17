@@ -15,7 +15,8 @@ use syneroym_roym_core::{
         },
         shop::{ShopAnswer, ShopCallInput},
         trust::{
-            TrustAddInput, TrustAddOutput, TrustListOutput, TrustRemoveInput, TrustRemoveOutput,
+            TrustAddInput, TrustAddOutput, TrustListOutput, TrustProbeInput, TrustProbeOutput,
+            TrustRemoveInput, TrustRemoveOutput,
         },
     },
     safety::PublicationLimits,
@@ -32,8 +33,10 @@ use crate::app::{
 };
 
 /// The wire-reachable directory methods. `directory.browse` and
-/// `directory.info` admit a stranger with no identity at all. A publish
-/// records who asked, because a publication is durable and must name a party.
+/// `directory.info` admit a stranger with no identity at all -- reading
+/// something this installation publishes on purpose costs nothing to leave
+/// open. `directory.publish` records who asked, because a publication is
+/// durable and must name a party.
 pub const WIRE_REACHABLE: &[(&str, WireRule)] = &[
     ("directory.browse", WireRule::Open),
     ("directory.info", WireRule::Open),
@@ -79,6 +82,7 @@ syneroym_roym_core::service_methods! {
     // `publication_ops::publish` is the inbound side that remote call lands on.
     "directory.publish-to-source": client_sources::publish_to_source [client_sources::PublishToSourceInput => PublishOutput],
     "trust.list": trust::list [NoParams => TrustListOutput],
+    "trust.probe": trust::probe [TrustProbeInput => TrustProbeOutput],
     "trust.add": trust::add [TrustAddInput => TrustAddOutput],
     "trust.remove": trust::remove [TrustRemoveInput => TrustRemoveOutput],
     "directory.signing-status": signing_status [NoParams => SigningStatusOutput],

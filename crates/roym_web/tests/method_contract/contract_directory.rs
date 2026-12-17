@@ -283,3 +283,33 @@ async fn a_wire_publish_is_recorded_under_the_verified_caller() {
     assert_eq!(pw3, pn3);
     assert!(pw3.get("result").is_some(), "local publish by owner should succeed: {pw3}");
 }
+
+#[tokio::test]
+async fn directory_policy_requires_mode_and_ignores_unknown_info_policy_fields() {
+    let h = harness().await;
+    let valid_settings = json!({
+        "name": "Guild",
+        "rules": "r",
+        "area": [],
+        "categories": FIXTURE_CATEGORIES,
+        "support_contact": "s@example.org",
+        "dispute_path": "d",
+        "retention_secs": 2_592_000,
+        "publication_limits": { "window_secs": 86400, "max_per_window": 20 },
+        "policy": { "authorities": [] }
+    });
+    let (w, n) = post_rpc(&h, "directory.set-settings", Some(valid_settings)).await;
+    assert_eq!(w, n);
+    assert_eq!(w["error"]["code"], -32602, "{w}");
+    assert!(w["error"]["message"].as_str().unwrap().contains("mode"), "{w}");
+
+    let (probe_w, probe_n) =
+        both_rpc(&h, "directory.probe-info", json!({ "did": "did:key:hNewer" })).await;
+    assert_eq!(stripped(&probe_w), stripped(&probe_n));
+    assert_eq!(probe_w["result"]["policy"]["mode"], "members", "{probe_w}");
+    assert!(probe_w["result"]["policy"].get("future_policy_field").is_none(), "{probe_w}");
+    assert!(
+        probe_w["result"]["policy"]["authorities"][0].get("future_authority_field").is_none(),
+        "{probe_w}"
+    );
+}

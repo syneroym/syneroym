@@ -233,6 +233,8 @@ async function buildRoster(): Promise<HTMLElement> {
           try {
             await call("member.remove", { did: m.did });
           } catch (err) {
+            // Refused while the member's credential still stands: say why on
+            // this row, and leave the roster as it is.
             refusal.textContent = t("synorg-roster-not-removed", { detail: errText(err) });
             return;
           }

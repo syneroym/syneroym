@@ -108,6 +108,25 @@ describe("offering an authority found through an exchange", () => {
     expect(host.querySelector(".trust-offer-status")?.textContent).toContain("Trusted Cycling Guild");
   });
 
+  it("shows the authority's own name and the exchange label separately", async () => {
+    stubRpc({
+      "trust.list": () => ({ authorities: [] }),
+      "trust.add": (params) => ({
+        authority: { ...ROW, address: params.address as string, issuer_did: params.issuer_did as string },
+      }),
+    });
+    const host = document.createElement("div");
+    await offerAuthority(
+      host,
+      ROW.address,
+      { name: "Authority Reported Guild", issuer_did: ROW.issuer_did, exchange_label: "City Plumbers Guild" },
+      async () => {},
+    );
+    expect(host.querySelector(".trust-offer-line")?.textContent).toContain("Authority Reported Guild");
+    expect(host.querySelector(".trust-offer-line")?.textContent).not.toContain("City Plumbers Guild");
+    expect(host.querySelector(".trust-offer-exchange-label")?.textContent).toContain("City Plumbers Guild");
+  });
+
   it("does not offer an issuer already on the trusted list", async () => {
     const calls = stubRpc({
       "trust.list": () => ({ authorities: [ROW] }),
