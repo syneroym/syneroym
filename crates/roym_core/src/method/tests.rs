@@ -41,6 +41,7 @@ use crate::{
 };
 
 mod directory;
+mod membership;
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

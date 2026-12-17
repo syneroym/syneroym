@@ -172,6 +172,7 @@ pub(crate) fn hostile_target_response(target: &str, params: &Value) -> Option<Va
                         "result": {
                             "name": format!("Hostile Guild {}", idx),
                             "retention_secs": 2_592_000u64,
+                            "policy": { "mode": "open", "authorities": [] },
                             "member_count": 1u64,
                             "issuer_did": hostile_issuer_did(idx),
                         }

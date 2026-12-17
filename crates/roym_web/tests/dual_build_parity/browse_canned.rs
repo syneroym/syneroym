@@ -94,6 +94,7 @@ pub(crate) fn lying_browse_source_response(params: &Value) -> Option<Value> {
         "directory.info" => json!({
             "name": "Lying Browse Guild",
             "retention_secs": 2_592_000u64,
+            "policy": { "mode": "open", "authorities": [] },
             "member_count": 2u64,
             "issuer_did": lying_browse_issuer_did(),
         }),

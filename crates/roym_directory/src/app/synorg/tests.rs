@@ -1,5 +1,7 @@
 use syneroym_roym_core::{
-    area::Area, method::directory::PublishingPolicy, safety::PublicationLimits,
+    area::Area,
+    method::directory::{PolicyMode, PublishingPolicy},
+    safety::PublicationLimits,
 };
 
 use super::ExchangeSettingsInput;
@@ -15,7 +17,7 @@ fn exchange_settings_input_matches_settings_fields() {
         dispute_path: "disputes".to_string(),
         retention_secs: 86400,
         publication_limits: PublicationLimits { window_secs: 3600, max_per_window: 10 },
-        policy: PublishingPolicy::default(),
+        policy: PublishingPolicy { mode: PolicyMode::Open, authorities: Vec::new() },
         status_cache_secs: 900,
         friends: Vec::new(),
     };

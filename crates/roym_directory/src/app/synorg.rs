@@ -4,14 +4,20 @@
 mod tests;
 
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use syneroym_app_host::{AppHost, AppSigning};
 use syneroym_roym_core::{
+    area::Area,
     envelope::Response,
     method::{
         NoParams, Reply, SiblingError, WireNoParams, call_sibling,
-        directory::{DirectoryInfoOutput, ExchangeSettings},
+        directory::{
+            DEFAULT_STATUS_CACHE_SECS, DirectoryInfoOutput, ExchangeSettings, FriendRef,
+            PublishingPolicy,
+        },
         membership::MembershipInfoOutput,
     },
+    safety::PublicationLimits,
     services,
 };
 
@@ -27,7 +33,7 @@ pub(crate) struct ExchangeSettingsInput {
     #[serde(default)]
     pub rules: String,
     #[serde(default)]
-    pub area: Vec<syneroym_roym_core::area::Area>,
+    pub area: Vec<Area>,
     #[serde(default)]
     pub categories: Vec<String>,
     #[serde(default)]
@@ -36,16 +42,16 @@ pub(crate) struct ExchangeSettingsInput {
     pub dispute_path: String,
     pub retention_secs: u64,
     #[serde(default)]
-    pub publication_limits: syneroym_roym_core::safety::PublicationLimits,
-    pub policy: syneroym_roym_core::method::directory::PublishingPolicy,
+    pub publication_limits: PublicationLimits,
+    pub policy: PublishingPolicy,
     #[serde(default = "default_status_cache_secs")]
     pub status_cache_secs: u64,
     #[serde(default)]
-    pub friends: Vec<syneroym_roym_core::method::directory::FriendRef>,
+    pub friends: Vec<FriendRef>,
 }
 
 fn default_status_cache_secs() -> u64 {
-    syneroym_roym_core::method::directory::DEFAULT_STATUS_CACHE_SECS
+    DEFAULT_STATUS_CACHE_SECS
 }
 
 impl ExchangeSettingsInput {
@@ -99,7 +105,7 @@ async fn own_membership_info<H: AppHost>(host: &H) -> Reply<Option<MembershipInf
 
 fn authority_not_supported() -> Response {
     Response::invalid_params("this authority is not the node's own membership authority")
-        .with_data(serde_json::json!({ "code": "authority-not-supported" }))
+        .with_data(json!({ "code": "authority-not-supported" }))
 }
 
 pub(crate) async fn set_settings<H: AppHost>(
@@ -147,9 +153,16 @@ pub(crate) async fn info<H: AppHost>(
 ) -> Reply<Option<DirectoryInfoOutput>> {
     let settings = match load_settings(host).await {
         Ok(Some(s)) => s,
-        Ok(None) => return Ok(None),
+        Ok(None) => {
+            // Refusing would be indistinguishable from a network fault, which
+            // is worse for the case this is actually about: someone adding an
+            // address a friend gave them.
+            return Ok(None);
+        }
         Err(e) => return Err(Response::internal_error(e)),
     };
+    // Best-effort: a retention prune that fails must not fail the probe a
+    // stranger makes while deciding whether to trust this group.
     let _ = publication_ops::prune_expired_publications(host, settings.retention_secs).await;
     let issuer = issuer_did(host).await;
     let signing_did = AppSigning::signing_identity(host).await.ok().map(|id| id.signing_did);

@@ -34,7 +34,7 @@ async fn ping<H: AppHost>(_host: &H, _: NoParams) -> Reply<PingOutput> {
 syneroym_roym_core::service_methods! {
     "membership.ping": ping [NoParams => PingOutput],
     "membership.settings": synorg::get_settings [NoParams => Option<AuthoritySettings>],
-    "membership.set-settings": synorg::set_settings [synorg::AuthoritySettingsInput => AuthoritySettings],
+    "membership.set-settings": synorg::set_settings [AuthoritySettings => AuthoritySettings],
     "membership.info": synorg::info [WireNoParams => Option<MembershipInfoOutput>],
     "member.add": synorg::member_add [synorg::MemberAddInput => syneroym_roym_core::directory::Member],
     "member.remove": synorg::member_remove [app::DidInput => app::RemovedOutput],

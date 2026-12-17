@@ -73,7 +73,6 @@ pub struct DirectoryInfoOutput {
     #[serde(default)]
     pub dispute_path: String,
     pub retention_secs: u64,
-    #[serde(default)]
     pub policy: PublishingPolicy,
     #[serde(default = "default_status_cache_secs")]
     pub status_cache_secs: u64,
@@ -87,22 +86,21 @@ pub const MIN_STATUS_CACHE_SECS: u64 = 60;
 pub const MAX_STATUS_CACHE_SECS: u64 = 86_400;
 pub const DEFAULT_STATUS_CACHE_SECS: u64 = 900;
 pub const MAX_POLICY_AUTHORITIES: usize = 8;
+pub const MAX_POLICY_LABEL_LEN: usize = 64;
 pub const MAX_FRIENDS: usize = 4;
 
 fn default_status_cache_secs() -> u64 {
     DEFAULT_STATUS_CACHE_SECS
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PolicyMode {
-    #[default]
     Open,
     Members,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct AuthorityRef {
     pub address: String,
     pub issuer_did: String,
@@ -111,18 +109,10 @@ pub struct AuthorityRef {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct PublishingPolicy {
-    #[serde(default)]
     pub mode: PolicyMode,
     #[serde(default)]
     pub authorities: Vec<AuthorityRef>,
-}
-
-impl Default for PublishingPolicy {
-    fn default() -> Self {
-        Self { mode: PolicyMode::Open, authorities: Vec::new() }
-    }
 }
 
 impl PublishingPolicy {
@@ -154,13 +144,15 @@ impl PublishingPolicy {
                     "authority issuer_did must be a did:key within the length limit".to_string()
                 );
             }
+            if a.label.len() > MAX_POLICY_LABEL_LEN {
+                return Err(format!("authority label is over {MAX_POLICY_LABEL_LEN} bytes"));
+            }
         }
         Ok(())
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct FriendRef {
     pub address: String,
     #[serde(default)]
@@ -168,7 +160,6 @@ pub struct FriendRef {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct ExchangeSettings {
     pub name: String,
     #[serde(default)]

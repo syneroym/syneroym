@@ -7,44 +7,18 @@ use serde::{Deserialize, Serialize};
 use syneroym_app_host::{AppDataLayer, AppHost, AppSigning};
 use syneroym_roym_core::{
     admit, clock,
+    directory::Member,
     envelope::Response,
     membership::MembershipVerdict,
-    method::{NoParams, Reply, WireNoParams, membership::MembershipInfoOutput},
+    method::{
+        NoParams, Reply, WireNoParams,
+        membership::{AuthoritySettings, MembershipInfoOutput},
+    },
     paging,
 };
 
 use super::{MEMBERS, SETTINGS, SETTINGS_KEY, ensure_coll, get_json, issuer_did, put_json, status};
 use crate::app;
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct AuthoritySettingsInput {
-    pub name: String,
-    #[serde(default)]
-    pub rules: String,
-    #[serde(default)]
-    pub area: Vec<syneroym_roym_core::area::Area>,
-    #[serde(default)]
-    pub categories: Vec<String>,
-    #[serde(default)]
-    pub support_contact: String,
-    #[serde(default)]
-    pub dispute_path: String,
-}
-
-impl AuthoritySettingsInput {
-    pub(crate) fn into_settings(self) -> syneroym_roym_core::method::membership::AuthoritySettings {
-        let Self { name, rules, area, categories, support_contact, dispute_path } = self;
-        syneroym_roym_core::method::membership::AuthoritySettings {
-            name,
-            rules,
-            area,
-            categories,
-            support_contact,
-            dispute_path,
-        }
-    }
-}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -55,12 +29,12 @@ pub(crate) struct MemberAddInput {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct MemberListOutput {
-    pub members: Vec<syneroym_roym_core::directory::Member>,
+    pub members: Vec<Member>,
 }
 
 pub(in crate::app) async fn load_settings<H: AppHost>(
     host: &H,
-) -> Result<Option<syneroym_roym_core::method::membership::AuthoritySettings>, String> {
+) -> Result<Option<AuthoritySettings>, String> {
     ensure_coll(host, SETTINGS, &[]).await?;
     get_json(host, SETTINGS, SETTINGS_KEY).await
 }
@@ -68,15 +42,14 @@ pub(in crate::app) async fn load_settings<H: AppHost>(
 pub(crate) async fn get_settings<H: AppHost>(
     host: &H,
     _input: NoParams,
-) -> Reply<Option<syneroym_roym_core::method::membership::AuthoritySettings>> {
+) -> Reply<Option<AuthoritySettings>> {
     load_settings(host).await.map_err(Response::internal_error)
 }
 
 pub(crate) async fn set_settings<H: AppHost>(
     host: &H,
-    input: AuthoritySettingsInput,
-) -> Reply<syneroym_roym_core::method::membership::AuthoritySettings> {
-    let settings = input.into_settings();
+    settings: AuthoritySettings,
+) -> Reply<AuthoritySettings> {
     if let Err(e) = settings.validate() {
         return Err(Response::invalid_params(e.to_string()));
     }
@@ -103,6 +76,9 @@ pub(crate) async fn info<H: AppHost>(
         Err(e) => return Err(Response::internal_error(e)),
     };
     let Some(settings) = settings else {
+        // Refusing would be indistinguishable from a network fault, which
+        // is worse for the case this is actually about: someone adding an
+        // address a friend gave them.
         return Ok(None);
     };
     let count = match member_count(host).await {
@@ -126,10 +102,7 @@ pub(crate) async fn info<H: AppHost>(
     }))
 }
 
-pub(crate) async fn member_add<H: AppHost>(
-    host: &H,
-    input: MemberAddInput,
-) -> Reply<syneroym_roym_core::directory::Member> {
+pub(crate) async fn member_add<H: AppHost>(host: &H, input: MemberAddInput) -> Reply<Member> {
     app::require_authority(host).await?;
     if input.did.is_empty() {
         return Err(Response::invalid_params("did is required"));
@@ -139,11 +112,7 @@ pub(crate) async fn member_add<H: AppHost>(
     if let Err(e) = ensure_coll(host, MEMBERS, &[]).await {
         return Err(Response::internal_error(e));
     }
-    let member = syneroym_roym_core::directory::Member {
-        did: did.clone(),
-        note,
-        added_at_secs: clock::now_secs(),
-    };
+    let member = Member { did: did.clone(), note, added_at_secs: clock::now_secs() };
     if let Err(e) = put_json(host, MEMBERS, &did, &member).await {
         return Err(Response::internal_error(e));
     }
@@ -182,10 +151,9 @@ pub(crate) async fn member_list<H: AppHost>(host: &H, _input: NoParams) -> Reply
     if let Err(e) = ensure_coll(host, MEMBERS, &[]).await {
         return Err(Response::internal_error(e));
     }
-    let members: Vec<syneroym_roym_core::directory::Member> =
-        match paging::query_all(host, MEMBERS, None).await {
-            Ok(v) => v,
-            Err(e) => return Err(Response::internal_error(e)),
-        };
+    let members: Vec<Member> = match paging::query_all(host, MEMBERS, None).await {
+        Ok(v) => v,
+        Err(e) => return Err(Response::internal_error(e)),
+    };
     Ok(MemberListOutput { members })
 }

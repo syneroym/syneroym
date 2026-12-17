@@ -393,14 +393,19 @@ fn published_ids(params: &Value) -> Option<(String, String)> {
 fn newer_source_response(params: &Value) -> Option<Value> {
     let method = inner_method(params)?;
     let result = match method.as_str() {
-        "directory.info" => json!({
-            "name": "Newer Guild",
-            "retention_secs": 2_592_000u64,
-            "policy": canned_policy("did:key:hTrustValid"),
-            "status_cache_secs": 900u64,
-            "issuer_did": claimed_issuer_did("did:key:hTrustValid"),
-            "extra": 1,
-        }),
+        "directory.info" => {
+            let mut policy = canned_policy("did:key:hTrustValid");
+            policy["future_policy_field"] = json!(true);
+            policy["authorities"][0]["future_authority_field"] = json!(1);
+            json!({
+                "name": "Newer Guild",
+                "retention_secs": 2_592_000u64,
+                "policy": policy,
+                "status_cache_secs": 900u64,
+                "issuer_did": claimed_issuer_did("did:key:hTrustValid"),
+                "extra": 1,
+            })
+        }
         "directory.browse" => {
             let mut page = canned_browse_page("did:key:hTrustValid");
             page["results"][0]["extra_hit_field"] = json!("newer-hit-v2");
@@ -566,6 +571,50 @@ fn stale_authority_response(target: &str, params: &Value) -> Option<Value> {
     Some(Value::String(json!({ "result": result }).to_string()))
 }
 
+async fn slow_or_oversized_response(target: &str, params: &Value) -> Option<Value> {
+    if target == "did:key:hSlow" {
+        if inner_method(params).as_deref() == Some("directory.browse") {
+            time::sleep(Duration::from_secs(5)).await;
+            return Some(Value::String(
+                json!({ "result": browse_page(Vec::new(), Vec::new(), false) }).to_string(),
+            ));
+        }
+        return Some(Value::String(
+            json!({ "result": {
+                "name": "Slow Guild",
+                "retention_secs": 2_592_000u64,
+                "policy": { "mode": "open", "authorities": [] },
+            } })
+            .to_string(),
+        ));
+    }
+    if target == "did:key:hOversizedShop" {
+        // A shop answer just over the 768 KiB cap `shop.image` allows.
+        let padding = "x".repeat(800 * 1024);
+        return Some(Value::String(
+            json!({ "result": { "hash": "a".repeat(64), "data": padding, "done": true } })
+                .to_string(),
+        ));
+    }
+    if target == "did:key:hOversized" {
+        if inner_method(params).as_deref() == Some("directory.browse") {
+            let padding = "x".repeat(2 * 1024 * 1024 + 1024);
+            return Some(Value::String(
+                json!({ "result": { "results": [], "padding": padding } }).to_string(),
+            ));
+        }
+        return Some(Value::String(
+            json!({ "result": {
+                "name": "Oversized Guild",
+                "retention_secs": 2_592_000u64,
+                "policy": { "mode": "open", "authorities": [] },
+            } })
+            .to_string(),
+        ));
+    }
+    None
+}
+
 /// What both stacks' service proxies try before any real routing: the
 /// hostile forgers first, the `hNewer` source, then the trust sources.
 pub(crate) async fn canned_source_response(target: &str, params: &Value) -> Option<Value> {
@@ -584,31 +633,8 @@ pub(crate) async fn canned_source_response(target: &str, params: &Value) -> Opti
         }
         return None;
     }
-    if target == "did:key:hSlow" {
-        if inner_method(params).as_deref() == Some("directory.browse") {
-            time::sleep(Duration::from_secs(5)).await;
-            return Some(Value::String(
-                json!({ "result": browse_page(Vec::new(), Vec::new(), false) }).to_string(),
-            ));
-        }
-        return Some(Value::String(json!({ "result": { "name": "Slow Guild" } }).to_string()));
-    }
-    if target == "did:key:hOversizedShop" {
-        // A shop answer just over the 768 KiB cap `shop.image` allows.
-        let padding = "x".repeat(800 * 1024);
-        return Some(Value::String(
-            json!({ "result": { "hash": "a".repeat(64), "data": padding, "done": true } })
-                .to_string(),
-        ));
-    }
-    if target == "did:key:hOversized" {
-        if inner_method(params).as_deref() == Some("directory.browse") {
-            let padding = "x".repeat(2 * 1024 * 1024 + 1024);
-            return Some(Value::String(
-                json!({ "result": { "results": [], "padding": padding } }).to_string(),
-            ));
-        }
-        return Some(Value::String(json!({ "result": { "name": "Oversized Guild" } }).to_string()));
+    if let Some(resp) = slow_or_oversized_response(target, params).await {
+        return Some(resp);
     }
     if target == "did:key:hFiftyHits" {
         return browse_or_info(
@@ -617,6 +643,7 @@ pub(crate) async fn canned_source_response(target: &str, params: &Value) -> Opti
             json!({
                 "name": "Fifty Hits Guild",
                 "retention_secs": 2_592_000u64,
+                "policy": { "mode": "open", "authorities": [] },
                 "member_count": 1u64,
                 "issuer_did": ceiling_issuer_did(0),
             }),
@@ -629,6 +656,7 @@ pub(crate) async fn canned_source_response(target: &str, params: &Value) -> Opti
             json!({
                 "name": "Two Versions Guild",
                 "retention_secs": 2_592_000u64,
+                "policy": { "mode": "open", "authorities": [] },
                 "member_count": 1u64,
                 "issuer_did": claimed_issuer_did("did:key:hTrustValid"),
             }),
@@ -665,6 +693,7 @@ fn ceiling_source_response(target: &str, idx: usize, method: &str) -> Value {
         "directory.info" => json!({
             "name": format!("Ceiling Guild {}", idx + 1),
             "retention_secs": 2_592_000u64,
+            "policy": { "mode": "open", "authorities": [] },
             "member_count": 1u64,
             "issuer_did": ceiling_issuer_did(idx),
         }),
