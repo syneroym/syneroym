@@ -1002,3 +1002,20 @@ Reviewed: the fix commits `11683061..733a2e9e` on [PR #451](https://github.com/s
 *Fix.* Rename the test functions and the `directory2`/`native_directory2` names to `exchange…`/`exchange2`, and change the comments to say "exchange". Keep the names that test the old word on purpose. Move the `HashSet` import to the top of `old_service_word.rs`.
 
 *Status:* Fixed (a674fe4f). Renamed the parity and method-contract test functions, the `directory2` service id and `native_directory2` field to `exchange…`/`exchange2`, and updated comments; kept `old_directory_method_names_answer_method_not_found_locally_parity` and the old-word guard, moved the `HashSet` import to the top of `old_service_word.rs`, and changed the `style.css` and `intent/tests.rs` comments. `syneroym-roym-web` 585 tests passed (1 skipped).
+
+## Code review round 3 of part 3 — Claude Opus 5.5 (Claude Code), 2026-12-17
+
+Reviewed: the fix commits `e00caf31..8ee7eb50` on [PR #451](https://github.com/syneroym/syneroym/pull/451) (branch `feat/m08f-f1a3-rename-directory`), against the open items R41 to R43. Checkout: the main checkout, not a worktree.
+
+**Summary:** R41, R42 and R43 are fixed, and CI is green at `8ee7eb50`. No new findings. 0 open.
+
+### Round 2 items confirmed
+
+- **R41 — Fixed.** [runtime/tests.rs](../../../../crates/substrate/src/runtime/tests.rs) compares the `init_roym_service(` count against `services::ALL.len()`, so a new service needs no edit there. `every_production_factory_in_runtime_is_fully_wired` passes locally, and CI "Test 1/6" passes.
+- **R42 — Fixed.** [forward_picker.ts](../../../../crates/roym_web/ui/src/chat/forward_picker.ts) appends the dialog before `conversation.list` answers, and stops clicks inside the dialog from reaching the message around it. The new unit test `opens before the conversation list answers` passes (4 passed). The raise of `globalTimeout` from 300 000 to 600 000 ms in `playwright.config.ts` has a reason: the main suite alone took 4.7 min in this CI run, and global setup adds about 1.5 min, so 5 min was too short (the same failure as on `main`). Story 50 passed in CI (17.1 s). Note: the cause of the first story 50 failure (run 50051495807) is not proven. If `conversation.list` is slow, the story now waits at the row click instead, within the 60 s test timeout.
+- **R43 — Fixed.** The parity and method-contract test names, the `exchange2` service id and its field, and the comments say "exchange". In `dual_build_parity`, only `old_directory_method_names_answer_method_not_found_locally_parity` and the old-name value in `exchange.rs:725` keep the word, both on purpose. `HashSet` is imported at the top of `old_service_word.rs`.
+
+### CI and what I ran
+
+- **CI.** `gh pr checks 451` at `8ee7eb50` (run 50069194795): "Lints, licenses & checks", Test 1/6 to 6/6, Playwright E2E (main 84, multihop 4, demo 20) and the CI Pipeline pass; Benchmarks and Coverage are skipped.
+- **What I ran.** `cargo nextest run -p syneroym-substrate --lib every_production_factory_in_runtime_is_fully_wired` (1 passed), `npx vitest run src/chat/forward_picker.test.ts` (4 passed), and `cargo nextest list` on `dual_build_parity` to check the test names. I changed no code file.
