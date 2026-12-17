@@ -716,3 +716,59 @@ This is the first round for part 2, so there are no open R items to re-check. R1
 *Fix.* Measure the sizes again on the head commit with a fresh `mise run build:roym` and record them, with the commit. Add a note to status.md that part 2 is PR 440. Fix the task row: part 1 is one query and trust; part 2 is the `membership` split and the rest.
 
 *Status:* Fixed (f437ccb7). Sizes were measured on `4bc7dcc2` with a fresh `mise run build:roym` and recorded in status.md, part 2 is noted as PR #440, and the task row separates part 1 from part 2.
+
+## Code review round 2 of part 2 — Claude Opus 5.5 (Claude Code), 2026-12-17
+
+Reviewed: the fixes for R16 to R29 in `efa6d1ec`, `6429f824`, `4bc7dcc2`, `f437ccb7` and `baaf52a5`, as `git diff 71584720..baaf52a5`, and the code they touch. [PR #440](https://github.com/syneroym/syneroym/pull/440). Checkout: the main checkout, not a git worktree; the five commits were already local and match `origin`.
+
+**Summary:** R16 to R29 are confirmed fixed in the code. 2 new findings: 0 blockers, 1 major (R30), 1 minor (R31). 2 open.
+
+### Part 2 round 1 items, confirmed
+
+- **R16.** `row_is_fresh` and `STATUS_STALE_SECS` are gone from `status_cache.rs`. A row counts until a read replaces it. `an_old_cache_row_still_lists_a_valid_member` is my round 1 case. The EM doc now says F1a has no stale guard, and that F1b bases the stale rule on the authority's `last_ok_secs` (see "Also checked").
+- **R17.** A status row carries `empty_since_secs`, set when it is written empty, and `status_indexes` indexes it. `prune_empty_rows` queries `empty_since_secs <= now − 30 days` with `limit: Some(100)` ([changes.rs:40-61](../../../../crates/roym_membership/src/app/changes.rs#L40)), so it reads only empty rows. A prune error no longer fails the page. `old_non_empty_rows_are_not_read_or_pruned` covers it.
+- **R18.** The comments are back: the decision cap and its two branches, the revocation dedupe, the `IssuedRecordRow` field docs and the `rebuild_all` order note in `status.rs`; the idempotent-retry, supersede, `until_secs` and non-`Send` notes in `credential_ops.rs` and `moderation_ops.rs`; the second-guard and crash notes on `listed` and `rewrite_listed_windows`; the `require_member` note (now on `admit_publish`); the two `info` notes in directory `synorg.rs`; the module, index, `issuer_did`, `WIRE_REACHABLE` and `SECTIONS` docs; the Hub limit editor doc. One restored comment is now wrong in its new place (R31).
+- **R19.** `CacheRow.listed_windows_synced` is written `false` before the rewrite and `true` after it, and an unchanged read finishes a rewrite that did not finish. The end of a full read reads the rows it deletes and rewrites their windows. `an_unsynced_cache_row_repairs_its_index_window` covers it. The backlog row is updated. The publish-time read sets the marker without a rewrite (R30).
+- **R20.** `PolicyMode` has no default, and `PublishingPolicy.mode` and `DirectoryInfoOutput.policy` are required. No type in `method/directory.rs` uses `deny_unknown_fields`; `ExchangeSettingsInput` keeps it. `label` is bounded to 64 bytes. `directory_policy_requires_mode_and_ignores_unknown_info_policy_fields` covers both cases.
+- **R21.** The feed code is in `status_cache/feed.rs`. Each page saves the state; a failed feed call writes and saves `last_error`; `has_time_for_call` refuses to start a call unless 2 s of the budget is left; `read_member_status` neither creates nor advances feed state; the dead lines are gone. `a_failed_full_page_keeps_the_change_page_cursor_and_error` is my round 1 case. One error path is left (R31).
+- **R22.** `directory.import` computes its deadline once, before the rebuild ([backup.rs](../../../../crates/roym_directory/src/app/backup.rs)).
+- **R23.** `admit_publish` returns before the authority loop in Open mode ([admission.rs:33-35](../../../../crates/roym_directory/src/app/admission.rs#L33)). The parity test `an_open_publish_makes_no_membership_status_call_parity` covers it.
+- **R24.** `hide_ops::cut` returns the read error; best effort is left only in `active_hide_for_intent`, whose answer is shown and not stored.
+- **R25.** The Hub Friends editor and its strings are gone. The wire field stays, and the EM doc says why.
+- **R26.** The new owner-only method `trust.probe { address }` reads the authority's own `membership.info` and stores nothing. It is routed under `trust.` and is not in `WIRE_REACHABLE`. The offer shows that name and shows the exchange's label apart, as "what the exchange calls it". Vitest cases in `directory.test.ts` and `trusted_authorities.test.ts`, and a method-contract shape, cover it.
+- **R27.** Settings validation tests are in `method/tests/directory.rs` and `method/tests/membership.rs`, including the members-mode-needs-an-authority case. Every `membership` unit test calls `assert_no_outbound`. T54 seeds valid credentials and one offering per member and checks that all 3 000 windows are rewritten on both builds.
+- **R28.** The inline paths in the listed files are imports now. `membership.set-settings` parses `AuthoritySettings` directly, and `AuthoritySettingsInput` is gone. (`guest.rs` and `native.rs` keep the generated shim's paths, as every other service does.)
+- **R29.** Sizes were measured again at `4bc7dcc2`; `directory` 2,010,167 is under its stop limit of 2,290,640. status.md says part 2 is PR 440. The task row puts the split in part 2.
+
+### Also checked
+
+- **CI.** `gh pr checks 440` on `baaf52a5`: every check passes (CI Pipeline, Lints, Playwright E2E, the six test shards, CLA). Benchmarks and Coverage are skipped.
+- **What I ran.** `cargo nextest run -p syneroym-roym-directory -p syneroym-roym-membership -p syneroym-roym-core`: 959 passed. One temporary unit test in `status_cache/tests.rs` to prove R30, plus a control run of it; I removed it, and the tree is clean.
+- **Sizes.** `status_cache.rs` is 594 lines, `feed.rs` 302, `status_cache/tests.rs` 485, `directory_status.rs` 700. No file passes its limit.
+- **For the owner, no finding.** The fix rewrote the EM doc's EM-14 text for F1b: the stale rule will use the authority's `last_ok_secs`, not the row's `read_at_secs`. That is what R16 suggested, but it changes F1b's design while the EM doc's question 4 is open. The owner should confirm it when F1b is planned.
+
+### Findings
+
+#### R30 — major — The publish-time read marks a cache row "windows synced" without rewriting the windows
+
+*Where:* [status_cache.rs:288-334](../../../../crates/roym_directory/src/app/status_cache.rs#L288) (`read_member_status` writes the cache row with `listed_windows_synced: true` at :330 and does not call `rewrite_listed_windows`); `store_member_row` [:369](../../../../crates/roym_directory/src/app/status_cache.rs#L369) (unchanged evidence and a synced row: no rewrite).
+
+*Problem.* The field's doc says it is false until the index windows for this evidence are written. The publish-time read writes new evidence and sets it true, but the member's other offerings still have windows from the old evidence. Later the feed brings the same evidence. `store_member_row` sees equal evidence and a synced row, so it skips the rewrite. The old windows stay until the evidence changes again or the window ends. Admission calls this read when the row is missing or when the feed has not answered for `status_cache_secs` (`cache_needs_read`).
+
+*Failure case.* I proved it with a temporary unit test. A member's cache row and index row have a credential that ends at 2 000. The publish-time read returns a new credential that ends at 9 000. Then the feed stores the same new evidence. The index row still ends at 2 000. Without the publish-time read, the same feed store rewrites it to 9 000. The bad case is the reverse: the feed has not answered for 15 minutes, a suspended member tries to publish, and the publish-time read stores the suspension. The publish is refused, but the member's existing offerings stay listed, and the feed never fixes them.
+
+*Fix.* In `read_member_status`, write the row with `listed_windows_synced: false`. Then the next feed read rewrites the windows. Or rewrite the windows in the read. Writing `false` is simpler and keeps the publish path short. Add my case above as a unit test.
+
+*Status:* Open.
+
+#### R31 — minor — Two small gaps left by the fixes
+
+*Where:* [credential_ops.rs:204-209](../../../../crates/roym_membership/src/app/credential_ops.rs#L204); [feed.rs:208](../../../../crates/roym_directory/src/app/status_cache/feed.rs#L208) and [:216](../../../../crates/roym_directory/src/app/status_cache/feed.rs#L216).
+
+*Problem.* (1) The restored comment in `credential_ops.rs` says a failed retry "leaves the member looking unrevoked until someone runs `directory.reindex` by hand". In `membership` there is no `rewrite_listed_windows` and no `directory.reindex`: the retry rebuilds the status row, and the exchange's feed rewrites the windows. (2) In `read_one_change_page`, both `store_members` calls return with `?`. On an error the page's cursor and `last_ok_secs` are not saved and `last_error` is not written, though the R21 fix says every page saves its state before an error can drop it. `read_one_full_page` handles the same error.
+
+*Failure case.* (1) A reader of `revoke` looks for a `directory.reindex` step that this service does not have. (2) A data-layer error in the middle of a change page: the members already stored are read again (that is safe), but `directory.info` shows no error.
+
+*Fix.* (1) Reword: "or a retry after the rebuild failed leaves the member's status row without the revocation, and the exchange's feed never sees it." (2) Handle the `store_members` error as `read_one_full_page` does: write `last_error`, save the state, return the error.
+
+*Status:* Open.
