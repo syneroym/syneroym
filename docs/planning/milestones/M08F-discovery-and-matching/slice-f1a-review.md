@@ -772,3 +772,34 @@ Reviewed: the fixes for R16 to R29 in `efa6d1ec`, `6429f824`, `4bc7dcc2`, `f437c
 *Fix.* (1) Reword: "or a retry after the rebuild failed leaves the member's status row without the revocation, and the exchange's feed never sees it." (2) Handle the `store_members` error as `read_one_full_page` does: write `last_error`, save the state, return the error.
 
 *Status:* Fixed (76856093). The revocation retry comment now names the member's status row and the exchange feed, not `rewrite_listed_windows` or `directory.reindex`. In `read_one_change_page`, both `store_members` errors now write `last_error`, save the state and return the error; `a_failed_change_page_store_keeps_state_and_error` covers the change-page case. Proof: reverting the change-page store handler to `?` failed that test; restoring it passed.
+
+## Code review round 3 of part 2 — Claude Opus 5.5 (Claude Code), 2026-12-17
+
+Reviewed: the fixes for R30 and R31 in `76856093` and `e0ab66e8`, as `git diff 9d780883..e0ab66e8`, and the code they touch. [PR #440](https://github.com/syneroym/syneroym/pull/440). Checkout: the main checkout, not a git worktree; both commits were already local and match `origin`.
+
+**Summary:** R30 and R31 are confirmed fixed in the code. 1 new finding: 0 blockers, 0 major, 1 minor (R32). 1 open.
+
+### Part 2 round 2 items, confirmed
+
+- **R30.** `read_member_status` writes its cache row with `listed_windows_synced: false` ([status_cache.rs:330](../../../../crates/roym_directory/src/app/status_cache.rs#L330)), so the next feed read of the same evidence rewrites the member's index windows. `publish_time_read_leaves_windows_unsynced_until_the_feed_rewrites_them` is my round 2 case. I put `true` back for one run: the test failed. With the fix it passes. The EM doc's "Status cache and drive" text now says the publish-time read stores its row unsynced. A suspended member's other offerings are now cut at the next feed read that returns the suspension.
+- **R31.** (1) The revocation retry comment in `credential_ops.rs` now names the member's status row and the exchange's feed. (2) Both `store_members` errors in `read_one_change_page` write `last_error`, save the state and return the error. In the reload branch the saved state already holds the restarted cursor and the started full read, so the next round goes on with the full read and does not ask for the reload again; that is correct. `a_failed_change_page_store_keeps_state_and_error` covers the normal branch. The reload branch's store error has no test (R32).
+
+### Also checked
+
+- **CI.** `gh pr checks 440` on `e0ab66e8`: every check passes (CI Pipeline, Lints, Playwright E2E, the six test shards, CLA). Benchmarks and Coverage are skipped. The PR is still a draft.
+- **What I ran.** `cargo nextest run -p syneroym-roym-directory -p syneroym-roym-membership -p syneroym-roym-core`: 961 passed. The R30 test with the old line put back for one run, as above; I restored the file, and the tree is clean.
+- **Sizes.** `status_cache.rs` is 594 lines, `feed.rs` 322, `status_cache/tests.rs` 608. No file passes its limit. The author's `directory` size at `76856093` (2,010,995) is under its stop limit of 2,290,640; I did not rebuild it.
+
+### Findings
+
+#### R32 — minor — The feed's error handling is copied seven times, and the new tests copy the settings block again
+
+*Where:* [feed.rs](../../../../crates/roym_directory/src/app/status_cache/feed.rs): the same "write `last_error`, save the state, return the error" lines at :93, :109, :192, :211, :232, :263 and :291; the change-page calls pass the literal `100` at :187 and :260, while the full page uses `FEED_PAGE_LIMIT`. [status_cache/tests.rs](../../../../crates/roym_directory/src/app/status_cache/tests.rs): the same members-mode settings JSON at :124, :153, :357, :406, :441, :504 and :569, beside the `test_settings` helper at :23.
+
+*Problem.* Each new error path in the feed must copy the save-and-return lines again. R31(2) was exactly one missed copy. Two of the seven copies (the two `store_members` matches) take 15 lines each because of the call around them. The tests repeat a 12-line settings block seven times when `test_settings` builds the same value except the authority list. The page size is written two ways, so a change to `FEED_PAGE_LIMIT` would miss the change pages.
+
+*Failure case.* No wrong answer today. A future feed error path that forgets the save repeats R31(2): the drive fails and `authority_state.last_error` stays empty, so the owner sees no reason. The reload branch's store error is one of the paths with no test.
+
+*Fix.* (1) Add one helper in `feed.rs`, for example `async fn record_error(host, issuer_did, state, e) -> String` that writes `last_error`, saves the state and returns `e` (or returns the save error), and use it at all seven places; the matches shrink to `.map_err` or a short `match`. (2) Use `FEED_PAGE_LIMIT` in both change-page calls. (3) Give `test_settings` an authority parameter (or add `members_settings(issuer)`) and use it in the seven tests. (4) Add a test for a failed store in the reload branch, checking `last_error` and that the saved state has `full_read_started_secs` set.
+
+*Status:* Open.
