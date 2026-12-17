@@ -759,7 +759,7 @@ Reviewed: the fixes for R16 to R29 in `efa6d1ec`, `6429f824`, `4bc7dcc2`, `f437c
 
 *Fix.* In `read_member_status`, write the row with `listed_windows_synced: false`. Then the next feed read rewrites the windows. Or rewrite the windows in the read. Writing `false` is simpler and keeps the publish path short. Add my case above as a unit test.
 
-*Status:* Open.
+*Status:* Fixed (76856093). The publish-time read stores its cache row with `listed_windows_synced: false`, so the next feed read rewrites the member's existing index windows; the new test `publish_time_read_leaves_windows_unsynced_until_the_feed_rewrites_them` covers the case. Proof: restoring `listed_windows_synced: true` failed that test; restoring `false` passed it.
 
 #### R31 — minor — Two small gaps left by the fixes
 
@@ -771,4 +771,4 @@ Reviewed: the fixes for R16 to R29 in `efa6d1ec`, `6429f824`, `4bc7dcc2`, `f437c
 
 *Fix.* (1) Reword: "or a retry after the rebuild failed leaves the member's status row without the revocation, and the exchange's feed never sees it." (2) Handle the `store_members` error as `read_one_full_page` does: write `last_error`, save the state, return the error.
 
-*Status:* Open.
+*Status:* Fixed (76856093). The revocation retry comment now names the member's status row and the exchange feed, not `rewrite_listed_windows` or `directory.reindex`. In `read_one_change_page`, both `store_members` errors now write `last_error`, save the state and return the error; `a_failed_change_page_store_keeps_state_and_error` covers the change-page case. Proof: reverting the change-page store handler to `?` failed that test; restoring it passed.
