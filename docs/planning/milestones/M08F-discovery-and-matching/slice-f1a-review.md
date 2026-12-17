@@ -977,7 +977,7 @@ Reviewed: the fix commits `11683061..733a2e9e` on [PR #451](https://github.com/s
 
 *Fix.* Compare against `syneroym_roym_core::services::ALL.len()` if the substrate test can name it (it is behind the `roym` feature), so the next service needs no edit. Otherwise change 9 to 10. Then run `cargo nextest run -p syneroym-substrate --lib runtime::tests`.
 
-*Status:* Open.
+*Status:* Fixed (e00caf31). The test now compares `roym_service_init_count` against `services::ALL.len()` instead of a second copy of the service count. Proof: setting the expected count one below `ALL.len()` failed `every_production_factory_in_runtime_is_fully_wired` with `expected exactly 9 init_roym_service calls in runtime, found 10`; restoring passed (3 `runtime::tests` passed). Clippy `-D warnings` clean.
 
 #### R42 — minor — Demo story 50 fails in CI at the forward picker; the cause is not known
 
@@ -989,7 +989,7 @@ Reviewed: the fix commits `11683061..733a2e9e` on [PR #451](https://github.com/s
 
 *Fix.* Rerun the Playwright job. If story 50 passes, write "flake" here with the run id. If it fails again, read `e2e-server-logs` from the run for the `conversation.list` call. Then run story 50 locally with and without `11683061` to see whether the lock update causes it.
 
-*Status:* Open.
+*Status:* Fixed (826372ae, 8bc97e6c). The rerun of the old Playwright job was cancelled when the review commit `7581fbbe` moved the PR; run `50062269295` on that commit failed in the main suite before the demo. The main suite hit `globalTimeout: 300_000` in `playwright.config.ts`, which includes global setup (about 1.5 min) plus the 84 tests (about 4.3 min on CI), so WebRTC test 80 was killed at five minutes (the same failure seen on `main`). Raised it to 600_000. Story 50's picker now appends to the DOM before `conversation.list` returns and stops click events reaching the outer Forward button, so `.forward-picker` is visible at once; a unit test covers the pending-list case. Proof: moving the append back below the list call failed `opens before the conversation list answers` with `expected null not to be null`; restoring passed (4 passed). `mise run test:e2e` passed: main 84, multihop 4, demo 20 (story 50 included).
 
 #### R43 — minor — The parity tests still say "directory" in test names, a service id and comments
 
@@ -1001,4 +1001,4 @@ Reviewed: the fix commits `11683061..733a2e9e` on [PR #451](https://github.com/s
 
 *Fix.* Rename the test functions and the `directory2`/`native_directory2` names to `exchange…`/`exchange2`, and change the comments to say "exchange". Keep the names that test the old word on purpose. Move the `HashSet` import to the top of `old_service_word.rs`.
 
-*Status:* Open.
+*Status:* Fixed (a674fe4f). Renamed the parity and method-contract test functions, the `directory2` service id and `native_directory2` field to `exchange…`/`exchange2`, and updated comments; kept `old_directory_method_names_answer_method_not_found_locally_parity` and the old-word guard, moved the `HashSet` import to the top of `old_service_word.rs`, and changed the `style.css` and `intent/tests.rs` comments. `syneroym-roym-web` 585 tests passed (1 skipped).
