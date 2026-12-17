@@ -10,10 +10,9 @@ use serde_json::{Value, json};
 use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::DataLayerError};
 use syneroym_roym_core::{
     area::{self, Area},
-    browse::{self, BrowseColumns, BrowseItem},
+    browse::{self, AreaMatch, BrowseColumns, BrowseItem},
     clock,
     envelope::Response,
-    exchange::AreaMatch,
     intent::{self, IntentStatus},
     method::{NoParams, Reply, exchange::ExchangeSettings},
     paging::{self, Pages},

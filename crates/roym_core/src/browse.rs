@@ -73,6 +73,30 @@ pub const BROWSE_CALL_CAP_BYTES: usize = 800 * 1024;
 /// The most distinct offerings the other-currency count reads.
 pub const MAX_SKIPPED_CURRENCY: u32 = 50;
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum AreaMatch {
+    NotQueried,
+    Geometric { area_index: u32 },
+    Named { label: String },
+    NoAreaStated,
+}
+
+/// Why one source contributed nothing. `NotStarted` is the node's own
+/// refusal to begin the call -- e.g. a refusal from `call-all` batch
+/// admission or node concurrency limits -- and is deliberately not folded
+/// into `TimedOut`: one says this installation was busy, the other says that
+/// exchange did not answer, and only the second is the exchange's fault.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum SourceError {
+    NotFound,
+    TimedOut,
+    NotStarted,
+    Refused { code: i64, message: String },
+    Unreadable { reason: String },
+}
+
 /// One browse query. Every field is optional; an empty query lists the
 /// newest active offerings. It is a wire input, so it ignores unknown fields.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

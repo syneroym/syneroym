@@ -14,7 +14,6 @@ use crate::{
     exchange::{
         MAX_RETENTION_SECS, MIN_RETENTION_SECS, SynOrgSettingsError, validate_authority_fields,
     },
-    membership::MembershipEvidence,
     person,
     safety::PublicationLimits,
 };
@@ -41,21 +40,6 @@ pub struct PublishOutput {
     pub record_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub withdrawn: Option<bool>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StandingInput {
-    pub member_did: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StandingOutput {
-    #[serde(default)]
-    pub issuer_did: Option<String>,
-    pub member_did: String,
-    #[serde(default)]
-    pub evidence: MembershipEvidence,
-    pub answered_at_secs: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

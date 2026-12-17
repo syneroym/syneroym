@@ -16,8 +16,8 @@ use syneroym_roym_core::{
     exchange::DEFAULT_SOURCE_TIMEOUT_MS,
     membership::{self, CheckInput, IntentRef, MembershipEvidence, MembershipVerdict},
     method::{
-        exchange::{AuthorityRef, ExchangeSettings, PolicyMode, PublishingPolicy, StandingOutput},
-        membership::{MemberStatusRow, MembershipChangesOutput},
+        exchange::{AuthorityRef, ExchangeSettings, PolicyMode, PublishingPolicy},
+        membership::{MemberStatusRow, MembershipChangesOutput, StatusOutput},
     },
     paging, services,
 };
@@ -291,7 +291,7 @@ pub(in crate::app) async fn read_member_status<H: AppHost>(
     member_did: &str,
     now: u64,
 ) -> Result<Option<MembershipEvidence>, String> {
-    let out: StandingOutput = match call_membership(
+    let out: StatusOutput = match call_membership(
         host,
         &own_membership_target(),
         "membership.status",

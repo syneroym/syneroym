@@ -3,8 +3,7 @@
 
 use crate::{
     area::{self, Area},
-    browse::{AttributeFilter, BrowseItem, BrowseQuery, ItemVariant, PriceFilter},
-    exchange::AreaMatch,
+    browse::{AreaMatch, AttributeFilter, BrowseItem, BrowseQuery, ItemVariant, PriceFilter},
     intent::{AttributeValue, IntentKind, IntentStatus, attributes::AttributeScalar},
     taxonomy::Taxonomy,
 };

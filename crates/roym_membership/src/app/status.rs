@@ -15,7 +15,7 @@ use syneroym_roym_core::{
     membership::{self, CheckInput, IntentRef, MembershipEvidence, MembershipVerdict},
     method::{
         Reply,
-        exchange::{StandingInput, StandingOutput},
+        membership::{StatusInput, StatusOutput},
     },
     paging, person,
 };
@@ -279,10 +279,7 @@ pub(in crate::app) async fn load<H: AppHost>(
         .unwrap_or_default())
 }
 
-pub(crate) async fn standing_verb<H: AppHost>(
-    host: &H,
-    input: StandingInput,
-) -> Reply<StandingOutput> {
+pub(crate) async fn standing_verb<H: AppHost>(host: &H, input: StatusInput) -> Reply<StatusOutput> {
     if !person::is_did_key(&input.member_did) {
         return Err(Response::invalid_params("member_did must be a did:key"));
     }
@@ -292,7 +289,7 @@ pub(crate) async fn standing_verb<H: AppHost>(
         Ok(e) => e,
         Err(e) => return Err(Response::internal_error(e)),
     };
-    Ok(StandingOutput {
+    Ok(StatusOutput {
         issuer_did: issuer,
         member_did,
         evidence,

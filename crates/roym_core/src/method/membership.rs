@@ -61,6 +61,21 @@ pub struct MembershipInfoOutput {
     pub address: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusInput {
+    pub member_did: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusOutput {
+    #[serde(default)]
+    pub issuer_did: Option<String>,
+    pub member_did: String,
+    #[serde(default)]
+    pub evidence: MembershipEvidence,
+    pub answered_at_secs: u64,
+}
+
 /// `membership.changes` input. One pass pages through the status rows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MembershipChangesInput {

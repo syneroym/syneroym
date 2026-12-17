@@ -12,6 +12,7 @@ pub mod as_listed;
 pub mod backup;
 pub mod browse;
 pub mod card;
+pub mod category;
 pub mod chat;
 pub mod clock;
 pub mod commitment_failure;

@@ -5,11 +5,10 @@ use super::{base_taxonomy, payload, variant};
 use crate::{
     backup::bytes_to_hex,
     browse::{
-        AttributeFilter, BrowseQuery, BrowseResult, PriceFilter, ResultCheck, ResultThumb,
-        ThumbSource, check_result,
+        AreaMatch, AttributeFilter, BrowseQuery, BrowseResult, PriceFilter, ResultCheck,
+        ResultThumb, ThumbSource, check_result,
     },
     deal::LocalText,
-    exchange::AreaMatch,
     image::{ImageRef, MediaType},
     intent::{
         AcceptEntry, IntentKind, IntentStatus, OfferingDealTerms, attributes::AttributeScalar,

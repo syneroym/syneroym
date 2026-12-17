@@ -1,9 +1,10 @@
+use serde_json::json;
+
 use crate::{
-    area::Area,
-    exchange::{
-        MAX_AREAS, MAX_CATEGORIES, MAX_CATEGORY_LEN, MAX_SYNORG_NAME_LEN, SynOrgSettingsError,
-    },
-    method::membership::AuthoritySettings,
+    area::{Area, MAX_AREAS},
+    category::{MAX_CATEGORIES, MAX_CATEGORY_LEN},
+    exchange::{MAX_SYNORG_NAME_LEN, SynOrgSettingsError},
+    method::membership::{AuthoritySettings, StatusOutput},
 };
 
 fn settings() -> AuthoritySettings {
@@ -64,4 +65,17 @@ fn authority_category_and_area_caps() {
     s.area =
         (0..MAX_AREAS + 1).map(|_| Area::Named { label: "x".to_string(), code: None }).collect();
     assert_eq!(s.validate(), Err(SynOrgSettingsError::TooManyAreas));
+}
+
+#[test]
+fn status_output_reads_an_answer_with_an_extra_key() {
+    let val = json!({
+        "member_did": "did:key:zMember1",
+        "answered_at_secs": 1_700_000_000,
+        "unexpected_key": "hello"
+    });
+    let out: StatusOutput = serde_json::from_value(val).unwrap();
+    assert_eq!(out.member_did, "did:key:zMember1");
+    assert_eq!(out.answered_at_secs, 1_700_000_000);
+    assert_eq!(out.issuer_did, None);
 }

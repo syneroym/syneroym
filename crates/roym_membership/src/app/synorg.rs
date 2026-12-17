@@ -8,8 +8,7 @@ use syneroym_app_host::{AppDataLayer, AppHost, AppSigning};
 use syneroym_roym_core::{
     admit, clock,
     envelope::Response,
-    exchange::Member,
-    membership::MembershipVerdict,
+    membership::{Member, MembershipVerdict},
     method::{
         NoParams, Reply, WireNoParams,
         membership::{AuthoritySettings, MembershipInfoOutput},

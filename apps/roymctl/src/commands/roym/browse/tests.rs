@@ -1,10 +1,7 @@
 use std::path::Path;
 
 use serde_json::{Value, json};
-use syneroym_roym_core::{
-    browse::{ItemPrice, ResultCheck},
-    exchange::AreaMatch,
-};
+use syneroym_roym_core::browse::{AreaMatch, ItemPrice, ResultCheck};
 
 use super::{
     BrowseArgs, BrowseSortArg, Rpc, build_query, handle_browse_reply, handle_exchange_reply,

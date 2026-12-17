@@ -4,8 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    browse::{Facets, ItemPrice},
-    exchange::AreaMatch,
+    browse::{AreaMatch, Facets, ItemPrice},
     membership::{MembershipLabel, MembershipPair},
 };
 

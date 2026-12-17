@@ -474,7 +474,7 @@ async fn publish_time_read_leaves_windows_unsynced_until_the_feed_rewrites_them(
     let answer = new_evidence.clone();
     let host_for_call = host.clone();
     host_for_call.on_call("membership", "membership.status", move |_params: String| {
-        let out = StandingOutput {
+        let out = StatusOutput {
             issuer_did: Some(issuer_for_call.clone()),
             member_did: member_for_call.clone(),
             evidence: answer.clone(),

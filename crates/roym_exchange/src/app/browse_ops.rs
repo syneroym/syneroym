@@ -14,14 +14,13 @@ use syneroym_app_host::{AppHost, types::data_layer::DataLayerError};
 use syneroym_roym_core::{
     area::Area,
     browse::{
-        self, BrowseItem, BrowseOutput, BrowseQuery, BrowseResult, EXCHANGE_PAGE_SIZE,
+        self, AreaMatch, BrowseItem, BrowseOutput, BrowseQuery, BrowseResult, EXCHANGE_PAGE_SIZE,
         EXCHANGE_READ_LIMIT, EXCHANGE_ROW_LIMIT, FacetRow, MAX_SKIPPED_CURRENCY, Matched,
         PagedResult, ResultCheck, ResultThumb, Skip, SkippedCurrency, ThumbSource, Truncated,
         Verdict,
     },
     clock,
     envelope::Response,
-    exchange::AreaMatch,
     intent::{self, IntentKind, MAX_SHOP_ADDRESS_LEN},
     membership::{IntentRef, MembershipPair},
     method::{

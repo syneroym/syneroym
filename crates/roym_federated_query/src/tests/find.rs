@@ -2,8 +2,10 @@ use serde_json::json;
 use syneroym_app_host::types::proxy::{CallTarget, CalleeError, ProxyError};
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
-    browse::{BROWSE_CALL_CAP_BYTES, BrowseQuery, BrowseSort, PageRequest, PriceFilter},
-    exchange::{FIND_SOURCE_TIMEOUT_MS, SourceError},
+    browse::{
+        BROWSE_CALL_CAP_BYTES, BrowseQuery, BrowseSort, PageRequest, PriceFilter, SourceError,
+    },
+    exchange::FIND_SOURCE_TIMEOUT_MS,
     services,
 };
 

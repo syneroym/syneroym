@@ -5,9 +5,9 @@ use std::collections::BTreeSet;
 use serde::Deserialize;
 use syneroym_roym_core::{
     area::Area,
-    clock,
+    category, clock,
     envelope::Response,
-    exchange, membership,
+    membership,
     method::{Reply, membership::AuthoritySettings},
     paging,
     record::{self, Envelope},
@@ -39,9 +39,9 @@ fn validate_categories_within_synorg(
     settings: &AuthoritySettings,
 ) -> Result<(), Response> {
     let own: BTreeSet<String> =
-        settings.categories.iter().map(|c| exchange::normalize_category(c)).collect();
+        settings.categories.iter().map(|c| category::normalize_category(c)).collect();
     for c in categories {
-        let normalized = exchange::normalize_category(c);
+        let normalized = category::normalize_category(c);
         if !own.contains(&normalized) {
             return Err(Response::invalid_params(format!(
                 "category '{c}' is not one of this SynOrg's own categories"
@@ -60,8 +60,8 @@ async fn upsert_member<H: AppHost>(
     now: u64,
 ) -> Result<(), String> {
     ensure_coll(host, MEMBERS, &[]).await?;
-    let existing: Option<exchange::Member> = get_json(host, MEMBERS, member_did).await?;
-    let member = exchange::Member {
+    let existing: Option<membership::Member> = get_json(host, MEMBERS, member_did).await?;
+    let member = membership::Member {
         did: member_did.to_string(),
         note: if note.is_empty() {
             existing.as_ref().map(|m| m.note.clone()).unwrap_or_default()
@@ -93,7 +93,7 @@ pub(crate) async fn issue<H: AppHost>(
     };
 
     let normalized_categories: Vec<String> =
-        categories.iter().map(|c| exchange::normalize_category(c)).collect();
+        categories.iter().map(|c| category::normalize_category(c)).collect();
     let scope = membership::MembershipScope { categories: normalized_categories, area };
     let payload = membership::MembershipCredentialPayload {
         synorg_name: settings.name.clone(),

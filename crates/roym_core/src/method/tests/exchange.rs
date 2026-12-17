@@ -3,17 +3,16 @@ use std::{fs, panic};
 use serde_json::json;
 
 use crate::{
-    area::Area,
-    exchange::{
-        MAX_AREAS, MAX_CATEGORIES, MAX_RETENTION_SECS, MAX_SYNORG_NAME_LEN, MIN_RETENTION_SECS,
-    },
+    area::{Area, MAX_AREAS},
+    category::MAX_CATEGORIES,
+    exchange::{MAX_RETENTION_SECS, MAX_SYNORG_NAME_LEN, MIN_RETENTION_SECS},
     method::{
         MethodInfo, NoParams, SiblingError, WireNoParams,
         check::assert_service_table,
         exchange::{
             AuthorityRef, ExchangeInfoOutput, ExchangeSettings, FriendRef, MAX_FRIENDS,
             MAX_POLICY_AUTHORITIES, MAX_POLICY_LABEL_LEN, MAX_STATUS_CACHE_SECS,
-            MIN_STATUS_CACHE_SECS, PolicyMode, PublishOutput, PublishingPolicy, StandingOutput,
+            MIN_STATUS_CACHE_SECS, PolicyMode, PublishOutput, PublishingPolicy,
         },
         parse_value, read_reply,
     },
@@ -119,19 +118,6 @@ fn publish_output_writes_both_shapes_and_reads_them_back() {
     assert_eq!(val_withdrawn["withdrawn"], true);
     let read_withdrawn: PublishOutput = serde_json::from_value(val_withdrawn).unwrap();
     assert_eq!(read_withdrawn, p_withdrawn);
-}
-
-#[test]
-fn standing_output_reads_an_answer_with_an_extra_key() {
-    let val = json!({
-        "member_did": "did:key:zMember1",
-        "answered_at_secs": 1_700_000_000,
-        "unexpected_key": "hello"
-    });
-    let out: StandingOutput = serde_json::from_value(val).unwrap();
-    assert_eq!(out.member_did, "did:key:zMember1");
-    assert_eq!(out.answered_at_secs, 1_700_000_000);
-    assert_eq!(out.issuer_did, None);
 }
 
 #[test]

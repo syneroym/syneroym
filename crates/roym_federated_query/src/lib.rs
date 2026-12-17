@@ -15,8 +15,8 @@ pub use merge::{HitPrice, HitSource, MergedHit, RefusedHit};
 use serde::{Deserialize, Serialize};
 use syneroym_app_host::AppProxy;
 use syneroym_roym_core::{
-    browse::{BrowseOutput, BrowseQuery},
-    exchange::{MAX_SEARCH_RESULTS, MAX_SOURCES, SourceError},
+    browse::{BrowseOutput, BrowseQuery, SourceError},
+    exchange::{MAX_SEARCH_RESULTS, MAX_SOURCES},
 };
 use thiserror::Error;
 pub use trust::{JudgedPair, JudgedPairRef, LabelOutcome, Labeler, TrustedIssuer};

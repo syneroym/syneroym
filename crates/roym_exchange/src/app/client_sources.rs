@@ -4,9 +4,10 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use syneroym_app_host::{AppDataLayer, AppHost, types::proxy::ProxyError};
 use syneroym_roym_core::{
+    browse::SourceError,
     clock,
     envelope::Response,
-    exchange::{MAX_SOURCES, SourceError},
+    exchange::MAX_SOURCES,
     intent::{IntentKind, IntentPayload},
     method::{
         self, NoParams, Reply, SiblingError, call_sibling,

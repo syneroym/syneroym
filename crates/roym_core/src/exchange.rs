@@ -4,17 +4,16 @@
 //! and the merge). Every number here is an integer, because `settings` is
 //! unsigned today and might not stay that way.
 
-use serde::{Deserialize, Serialize};
-
-use crate::{area::Area, intent};
+use crate::{
+    area::{Area, MAX_AREAS},
+    category::{MAX_CATEGORIES, MAX_CATEGORY_LEN},
+    intent,
+};
 
 pub const MAX_SYNORG_NAME_LEN: usize = 128;
 pub const MAX_RULES_LEN: usize = 8192;
 pub const MAX_CONTACT_LEN: usize = 256;
 pub const MAX_DISPUTE_PATH_LEN: usize = 2048;
-pub const MAX_CATEGORIES: usize = 32;
-pub const MAX_CATEGORY_LEN: usize = 64;
-pub const MAX_AREAS: usize = 8;
 pub const MIN_RETENTION_SECS: u64 = 3600;
 pub const MAX_RETENTION_SECS: u64 = 5 * 365 * 24 * 3600;
 
@@ -111,47 +110,6 @@ pub fn validate_authority_fields(
     Ok(())
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Member {
-    pub did: String,
-    #[serde(default)]
-    pub note: String,
-    pub added_at_secs: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
-pub enum AreaMatch {
-    NotQueried,
-    Geometric { area_index: u32 },
-    Named { label: String },
-    NoAreaStated,
-}
-
-/// Why one source contributed nothing. `NotStarted` is the node's own
-/// refusal to begin the call -- e.g. a refusal from `call-all` batch
-/// admission or node concurrency limits -- and is deliberately not folded
-/// into `TimedOut`: one says this installation was busy, the other says that
-/// exchange did not answer, and only the second is the exchange's fault.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
-pub enum SourceError {
-    NotFound,
-    TimedOut,
-    NotStarted,
-    Refused { code: i64, message: String },
-    Unreadable { reason: String },
-}
-
-/// Lowercased, `[a-z0-9-]` only, everything else dropped -- the same
-/// alphabet `IntentPayload`'s own categories are constrained to, applied
-/// to a query-supplied category so a wildcard character cannot reach the
-/// `LIKE` pattern `category_tokens` builds from it.
-#[must_use]
-pub fn normalize_category(input: &str) -> String {
-    input.to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect()
-}
-
 /// The delimited token string `$regex: "|token|"` matches exactly.
 /// Categories are already constrained to `[a-z0-9-]` by `IntentPayload`,
 /// so nothing here needs escaping.
@@ -166,12 +124,6 @@ pub fn category_tokens(categories: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn normalize_category_strips_wildcards() {
-        assert_eq!(normalize_category("Plumbing"), "plumbing");
-        assert_eq!(normalize_category("50%_off"), "50off");
-    }
 
     #[test]
     fn category_tokens_shape() {

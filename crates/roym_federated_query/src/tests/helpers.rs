@@ -10,9 +10,8 @@ use syneroym_app_host::{
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     area::Area,
-    browse::{BrowseOutput, BrowseResult, Facets, Truncated},
+    browse::{AreaMatch, BrowseOutput, BrowseResult, Facets, Truncated},
     deal::LocalText,
-    exchange::AreaMatch,
     image::{ImageRef, MediaType},
     intent::{
         AcceptEntry, Acceptance, Budget, DEFAULT_INSTANT_CAP, GiveEntry, INTENT_VERSION,

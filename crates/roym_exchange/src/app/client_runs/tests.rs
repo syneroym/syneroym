@@ -1,4 +1,4 @@
-use syneroym_roym_core::exchange::SourceError;
+use syneroym_roym_core::browse::SourceError;
 use syneroym_roym_federated_query::SourceReport;
 
 use super::errors_to_record;

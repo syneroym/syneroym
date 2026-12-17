@@ -1,11 +1,10 @@
 use super::payload;
 use crate::{
     browse::{
-        AttributeFacet, BrowseItem, BrowseOutput, BrowseQuery, BrowseResult, BrowseSort,
+        AreaMatch, AttributeFacet, BrowseItem, BrowseOutput, BrowseQuery, BrowseResult, BrowseSort,
         FacetCount, Facets, MAX_ANSWER_BYTES, Matched, PageRequest, PagedResult, ResultThumb,
         SkippedCurrency, ThumbSource, Truncated, Verdict, fill_exchange_page, fill_page, page,
     },
-    exchange::AreaMatch,
     membership::{
         MAX_EVIDENCE_CREDENTIALS, MAX_EVIDENCE_DECISIONS, MembershipEvidence, MembershipPair,
     },
