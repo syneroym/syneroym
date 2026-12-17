@@ -552,7 +552,7 @@ This is the first round for part 2, so there are no open R items to re-check. R1
 
 *Fix.* Remove `row_is_fresh` from the three call sites in F1a, so a row counts until a read replaces it, as D-F1a-6 says. Keep the stale rule for F1b, and there base it on the authority's `last_ok_secs` (the feed answered) and not on the row's own read time. Add the case above as a unit test. If you want to keep a stale rule in F1a, write it as a Deviation in the EM doc with its reason, and make the full read start before any row can pass the limit (for example, full read every 12 h with a 24 h limit), with the same test.
 
-*Status:* Open.
+*Status:* Fixed (efa6d1ec). The 24 h stale guard is removed from the window lookup, browse listing and valid-pair checks. Proof: restoring the `read_at_secs` stale check failed `an_old_cache_row_still_lists_a_valid_member`; after removing it the test passed.
 
 #### R17 — major — Every `membership.changes` call reads every stable row older than 30 days
 
@@ -564,7 +564,7 @@ This is the first round for part 2, so there are no open R items to re-check. R1
 
 *Fix.* Select only empty rows. For example, store `empty_since_secs` (set when the evidence becomes empty, cleared when it is not), index it, and query `empty_since_secs <= now − 30 days` with a limit of 100. Or prune in the wake of `membership`, not in the read. Log a prune error and still answer the page. Add a test that a changes call with many old non-empty rows reads no more than the page.
 
-*Status:* Open.
+*Status:* Fixed (efa6d1ec). Status rows carry `empty_since_secs`; `membership.changes` queries only empty rows older than 30 days with limit 100, and a prune failure no longer fails the page. Proof: changing the prune filter back to `updated_at_secs` failed `old_non_empty_rows_are_not_read_or_pruned`; restoring the empty filter passed.
 
 #### R18 — major — Moved and changed code lost its "why" comments
 
@@ -583,7 +583,7 @@ This is the first round for part 2, so there are no open R items to re-check. R1
 
 *Fix.* Restore each comment from `origin/main` next to the moved code, reworded only where a name changed. Run `git diff origin/main...HEAD -M --stat` and, for each moved file, `git diff -M origin/main...HEAD -- <old> <new>` and check every removed `//` and `///` line.
 
-*Status:* Open.
+*Status:* Fixed (efa6d1ec, 6429f824, 4bc7dcc2). Restored the lost why comments from `origin/main` in the moved membership modules, the exchange app/api/backup/synorg/search files, the status cache, and the Hub screens.
 
 #### R19 — minor — A crash between the cache write and the index rewrite is not repaired, and the backlog says it is
 
@@ -595,7 +595,7 @@ This is the first round for part 2, so there are no open R items to re-check. R1
 
 *Fix.* Rewrite the windows first and write the cache row last, or compare the stored index window with the computed one when the evidence is unchanged. After the delete at the end of a full read, rewrite the windows of the deleted members. Move the backlog row back to the open list until this is fixed, and add a test that stops between the two writes (a test hook or a direct write of only the cache row).
 
-*Status:* Open.
+*Status:* Fixed (efa6d1ec). `CacheRow.listed_windows_synced` is written false before the index rewrite and true after it, so an unchanged read finishes a crashed rewrite; the full read also rewrites windows of deleted members. Backlog row updated in `f437ccb7`. Proof: ignoring the marker failed `an_unsynced_cache_row_repairs_its_index_window`; restoring the repair passed.
 
 #### R20 — minor — The policy wire types break their module's rules
 
@@ -607,7 +607,7 @@ This is the first round for part 2, so there are no open R items to re-check. R1
 
 *Fix.* Make `mode` required in the settings input and in `DirectoryInfoOutput`; make `policy` required in `DirectoryInfoOutput`. Keep `deny_unknown_fields` only on the input types that `set-settings` parses, and remove it from the types read from another node. Bound `label` (for example 64 characters) with a `-32602` refusal. Add method-contract tests for a missing `mode` and for an unknown policy field in an info answer.
 
-*Status:* Open.
+*Status:* Fixed (6429f824, 4bc7dcc2). `policy` and its `mode` are required, core wire types no longer use `deny_unknown_fields`, authority labels are bounded to 64 bytes, and method-contract tests cover missing mode and unknown info-policy fields. Proof: restoring the mode default and `deny_unknown_fields` failed `directory_policy_requires_mode_and_ignores_unknown_info_policy_fields`; restoring the fix passed.
 
 #### R21 — minor — The drive keeps its state too late and loses errors
 
@@ -619,7 +619,7 @@ This is the first round for part 2, so there are no open R items to re-check. R1
 
 *Fix.* Save the state after each page and before any `?`. Write `last_error` when a feed call fails, then save. Check `clock::now_ms() + DEFAULT_SOURCE_TIMEOUT_MS <= deadline` before each call. In `read_member_status`, do not touch `last_ok_secs` of the feed and do not create a feed state. Remove the dead lines and the unused parameters. Add a test where the full page fails after a change page.
 
-*Status:* Open.
+*Status:* Fixed (efa6d1ec). Each feed page saves its state before another call or error can drop it, feed failures write and save `last_error`, calls check the remaining budget first, `read_member_status` leaves feed state alone, and dead lines are removed; feed code moved to `status_cache/feed.rs`. Proof: removing the full-page error save failed `a_failed_full_page_keeps_the_change_page_cursor_and_error`; restoring it passed.
 
 #### R22 — minor — The import's drive budget starts after the unbounded rebuild
 
@@ -631,7 +631,7 @@ This is the first round for part 2, so there are no open R items to re-check. R1
 
 *Fix.* Compute the deadline once at the start of the import, or do not drive in the import and record the wake event, so the normal drive does the work.
 
-*Status:* Open.
+*Status:* Fixed (efa6d1ec). `directory.import` computes its drive deadline once at the start of the import, before the rebuild.
 
 #### R23 — minor — Admission reads membership also when the policy is Open
 
@@ -643,7 +643,7 @@ This is the first round for part 2, so there are no open R items to re-check. R1
 
 *Fix.* Return early for Open mode before the loop. Add a parity check that an Open publish makes no `membership.status` call.
 
-*Status:* Open.
+*Status:* Fixed (efa6d1ec). Open mode returns before the authority loop, so an open publish makes no membership call and writes no cache or authority state. Proof: putting the loop back in open mode failed `an_open_publish_makes_no_membership_status_call_parity`; the early return passed it.
 
 #### R24 — minor — A failed read of hide decisions lists a hidden offering
 
@@ -655,7 +655,7 @@ This is the first round for part 2, so there are no open R items to re-check. R1
 
 *Fix.* Return the error from `cut` (the rewrite then fails and is tried again), or return `(0, 0)` on an error. Keep best effort only where the answer is shown and not stored.
 
-*Status:* Open.
+*Status:* Fixed (efa6d1ec). `hide_ops::cut` propagates a decision read error (and ensures the decisions collection exists), so a failed rewrite is retried instead of listing the hidden offering; best effort remains only for the shown-not-stored check.
 
 #### R25 — minor — The `friends` field and the Hub Friends editor belong to F5
 
@@ -667,7 +667,7 @@ This is the first round for part 2, so there are no open R items to re-check. R1
 
 *Fix.* Remove the Hub editor in F1a (keep the field empty on the wire if the schema needs it), or label it "not used yet". Write the reason in the Deviations entry.
 
-*Status:* Open.
+*Status:* Fixed (4bc7dcc2). The Hub Friends editor and its six string ids are removed in F1a; the wire field is preserved and the reason is recorded in the EM change doc (`f437ccb7`).
 
 #### R26 — minor — The Hub names an authority by the exchange's label
 
@@ -679,7 +679,7 @@ This is the first round for part 2, so there are no open R items to re-check. R1
 
 *Fix.* Show the name from the authority's own `membership.info`, and show the exchange's label only as "the exchange calls it …". Add a Vitest case.
 
-*Status:* Open.
+*Status:* Fixed (4bc7dcc2). New local owner method `trust.probe { address }` asks the authority's own `membership.info` without storing; the offer shows that self-reported name and keeps the exchange label separate. Proof: using the exchange label as the name failed both the `trusted_authorities` and `directory` Vitest cases; restoring the fix passed them.
 
 #### R27 — minor — Settings tests were deleted and not replaced, and two proofs are weaker than the plan
 
@@ -691,7 +691,7 @@ This is the first round for part 2, so there are no open R items to re-check. R1
 
 *Fix.* Port the five deleted tests to the two new settings types and add the bounds above. Call `assert_no_outbound` at the end of every `membership` unit test. Give T54's members valid evidence and one offering each.
 
-*Status:* Open.
+*Status:* Fixed (efa6d1ec, 6429f824). Settings validation tests cover the ported checks and new bounds; every membership unit test calls `assert_no_outbound`; T54 seeds valid credentials and one offering per member and asserts the window rewrite. Proof: disabling the members-mode authority check failed `exchange_members_mode_needs_an_authority`, and skipping the window rewrite failed T54 with 0 of 3,000 windows rewritten; restoring both passed.
 
 #### R28 — minor — Inline paths and a duplicate settings type
 
@@ -703,7 +703,7 @@ This is the first round for part 2, so there are no open R items to re-check. R1
 
 *Fix.* Import the types and parent modules. Parse `AuthoritySettings` directly (it already has `deny_unknown_fields`), or derive the input from it.
 
-*Status:* Open.
+*Status:* Fixed (efa6d1ec, 6429f824). Inline paths in the listed files now use imports or parent modules, and `membership.set-settings` parses `AuthoritySettings` directly, removing the duplicate `AuthoritySettingsInput`.
 
 #### R29 — minor — Status and task text do not match the work
 
@@ -715,4 +715,4 @@ This is the first round for part 2, so there are no open R items to re-check. R1
 
 *Fix.* Measure the sizes again on the head commit with a fresh `mise run build:roym` and record them, with the commit. Add a note to status.md that part 2 is PR 440. Fix the task row: part 1 is one query and trust; part 2 is the `membership` split and the rest.
 
-*Status:* Open.
+*Status:* Fixed (f437ccb7). Sizes were measured on `4bc7dcc2` with a fresh `mise run build:roym` and recorded in status.md, part 2 is noted as PR #440, and the task row separates part 1 from part 2.
