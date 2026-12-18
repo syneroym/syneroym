@@ -234,7 +234,7 @@ fn note_answer_ok(state: &mut AuthorityState) {
     state.page_limit = state.page_limit.saturating_mul(2).min(FEED_PAGE_LIMIT);
 }
 
-async fn check_page_limits<H: AppHost>(
+pub(in crate::app) async fn check_page_limits<H: AppHost>(
     host: &H,
     issuer_did: &str,
     state: &mut AuthorityState,

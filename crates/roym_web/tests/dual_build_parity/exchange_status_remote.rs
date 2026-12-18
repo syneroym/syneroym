@@ -1,20 +1,11 @@
 //! Remote-authority exchange status parity scenarios.
 
+use std::time::Duration;
+
 use serde_json::{Value, json};
-use syneroym_roym_core::method::exchange::DEFAULT_STATUS_CACHE_SECS;
+use syneroym_roym_core::{clock, method::membership::MemberStatusRow};
 
-use super::{fixtures::*, fixtures_status::*, helpers::*, trust_fixtures::*};
-
-fn settings_body(policy: Value) -> Value {
-    json!({
-        "name": "Guild", "rules": "r", "area": [], "categories": FIXTURE_CATEGORIES,
-        "support_contact": "s@example.org", "dispute_path": "d",
-        "retention_secs": 2_592_000,
-        "publication_limits": { "window_secs": 86400, "max_per_window": 20 },
-        "policy": policy,
-        "status_cache_secs": DEFAULT_STATUS_CACHE_SECS,
-    })
-}
+use super::{fixtures::*, fixtures_status::*, helpers::*};
 
 fn remote_policy(authority: &FixtureAuthority, issuer_did: &str) -> Value {
     json!({
@@ -114,4 +105,173 @@ async fn set_settings_refuses_an_own_authority_at_a_wrong_address_parity() {
     assert_eq!(stripped(&w), stripped(&n));
     assert_eq!(w["error"]["code"], -32602, "{w}");
     assert_eq!(w["error"]["data"]["code"], "not-own-authority", "{w}");
+}
+
+fn member_dids(prefix: &str, count: usize) -> Vec<String> {
+    (0..count).map(|i| format!("did:key:z{prefix}{i:04}")).collect()
+}
+
+fn valid_rows(authority: &FixtureAuthority, members: &[String], now: u64) -> Vec<MemberStatusRow> {
+    members.iter().map(|m| valid_member_row(authority, m, now - 200, now - 100)).collect()
+}
+
+async fn cache_rows_on_both(h: &Harness) -> (usize, usize) {
+    (
+        service_row_count(h, true, "exchange", "status_cache").await,
+        service_row_count(h, false, "exchange", "status_cache").await,
+    )
+}
+
+#[tokio::test]
+async fn a_drive_reads_a_remote_feed_and_lists_the_members_offerings_parity() {
+    let h = harness().await;
+    let authority = FixtureAuthority::new("t10");
+    let now = clock::now_secs();
+    let members = member_dids("T10Member", 3);
+    authority.set_members(valid_rows(&authority, &members, now));
+    set_policy(&h, policy_of("members", &[&authority])).await;
+    seed_offerings(&h, "exchange", &members).await;
+    assert_eq!(listed_count(&h).await, 0, "nothing is listed before the feed is read");
+
+    drive_until_quiet(&h, "exchange", 5).await;
+    assert_eq!(cache_rows_on_both(&h).await, (3, 3));
+    for wasm in [true, false] {
+        let state = authority_state_of(&h, wasm, authority.issuer_did()).await;
+        assert!(state["last_ok_secs"].is_u64(), "wasm={wasm}: {state}");
+        assert!(state["last_error"].is_null(), "wasm={wasm}: {state}");
+    }
+    assert_eq!(listed_count(&h).await, 3);
+}
+
+#[tokio::test]
+async fn open_mode_lists_a_non_member_and_a_member_gets_the_remote_pair_parity() {
+    let h = harness().await;
+    let authority = FixtureAuthority::new("t21");
+    set_policy(&h, policy_of("open", &[&authority])).await;
+    enrol_signing(&h, "catalog").await;
+    publish_offering_to_primary(&h, "hedge-open-remote", "Hedge trimming").await;
+    drive_until_quiet(&h, "exchange", 5).await;
+    let before = search_answer(&h).await;
+    assert_eq!(before["results"].as_array().unwrap().len(), 1, "{before}");
+    assert!(
+        before["memberships"].as_array().is_none_or(Vec::is_empty),
+        "a non-member carries no pair: {before}"
+    );
+
+    let now = clock::now_secs();
+    authority.set_members(vec![valid_member_row(&authority, &owner_did(), now - 200, now - 10)]);
+    age_authority_state(&h, authority.issuer_did(), 1_000).await;
+    drive_until_quiet(&h, "exchange", 5).await;
+    let after = search_answer(&h).await;
+    assert_eq!(after["results"].as_array().unwrap().len(), 1, "{after}");
+    let pairs = after["memberships"].to_string();
+    assert!(pairs.contains(authority.issuer_did()), "{pairs}");
+}
+
+#[tokio::test]
+async fn a_revocation_at_a_remote_authority_removes_the_offering_and_a_regrant_restores_it_parity()
+{
+    let h = harness().await;
+    let authority = FixtureAuthority::new("t22");
+    set_policy(&h, policy_of("open", &[&authority])).await;
+    enrol_signing(&h, "catalog").await;
+    publish_offering_to_primary(&h, "hedge-revoked-remote", "Hedge trimming").await;
+    let now = clock::now_secs();
+    authority.set_members(vec![valid_member_row(&authority, &owner_did(), now - 200, now - 100)]);
+    drive_until_quiet(&h, "exchange", 5).await;
+    set_policy(&h, policy_of("members", &[&authority])).await;
+    drive_until_quiet(&h, "exchange", 5).await;
+    assert_eq!(listed_count(&h).await, 1, "a valid member is listed");
+
+    authority.set_members(vec![revoked_member_row(
+        &authority,
+        &owner_did(),
+        now - 200,
+        now - 50,
+        now - 50,
+    )]);
+    age_authority_state(&h, authority.issuer_did(), 1_000).await;
+    drive_until_quiet(&h, "exchange", 5).await;
+    assert_eq!(listed_count(&h).await, 0, "a revoked member leaves after one drive");
+
+    authority.set_members(vec![regranted_member_row(
+        &authority,
+        &owner_did(),
+        [now - 200, now - 50, now - 20, now - 20],
+    )]);
+    age_authority_state(&h, authority.issuer_did(), 1_000).await;
+    drive_until_quiet(&h, "exchange", 5).await;
+    assert_eq!(listed_count(&h).await, 1, "a new credential lists the member again");
+}
+
+#[tokio::test]
+async fn five_hundred_revoked_members_leave_within_a_few_short_drives_parity() {
+    let h = harness().await;
+    let authority = FixtureAuthority::new("t13");
+    let now = clock::now_secs();
+    let members = member_dids("T13Member", 500);
+    authority.set_members(valid_rows(&authority, &members, now));
+    set_policy(&h, policy_of("members", &[&authority])).await;
+    seed_offerings(&h, "exchange", &members).await;
+    drive_until_quiet(&h, "exchange", 30).await;
+    let listed_filter = || Some(json!({ "listed_until_secs": { "$gt": now } }).to_string());
+    for wasm in [true, false] {
+        let listed =
+            service_row_count_where(&h, wasm, "exchange", "search_index", listed_filter()).await;
+        assert_eq!(listed, 500, "wasm={wasm}: every member is listed after the first read");
+    }
+
+    let revoked = members
+        .iter()
+        .map(|m| revoked_member_row(&authority, m, now - 300, now - 60, now - 30))
+        .collect();
+    authority.set_members(revoked);
+    age_authority_state(&h, authority.issuer_did(), 1_000).await;
+    let (drives, slowest) = drive_until_quiet(&h, "exchange", 30).await;
+    assert!(slowest < Duration::from_secs(5), "a wasm drive took {slowest:?}");
+    assert!(drives <= 30, "{drives} drives");
+    for wasm in [true, false] {
+        let listed =
+            service_row_count_where(&h, wasm, "exchange", "search_index", listed_filter()).await;
+        assert_eq!(listed, 0, "wasm={wasm}: no revoked member stays listed");
+    }
+}
+
+#[tokio::test]
+async fn a_stale_authority_lists_nothing_and_the_others_stay_until_it_answers_again_parity() {
+    let h = harness().await;
+    let stale = FixtureAuthority::new("t15-stale");
+    let steady = FixtureAuthority::new("t15-steady");
+    let now = clock::now_secs();
+    let stale_members = member_dids("T15StaleMember", 3);
+    let steady_members = member_dids("T15SteadyMember", 3);
+    stale.set_members(valid_rows(&stale, &stale_members, now));
+    steady.set_members(valid_rows(&steady, &steady_members, now));
+    set_policy(&h, policy_of("members", &[&stale, &steady])).await;
+    let all: Vec<String> = stale_members.iter().chain(&steady_members).cloned().collect();
+    seed_offerings(&h, "exchange", &all).await;
+    drive_until_quiet(&h, "exchange", 5).await;
+    assert_eq!(listed_count(&h).await, 6);
+
+    // The stale authority refuses the feed and was last read over a day ago.
+    stale.set_feed_error(-32013, "not a reader", None);
+    age_authority_state(&h, stale.issuer_did(), 90_000).await;
+    drive_until_quiet(&h, "exchange", 5).await;
+    assert_eq!(listed_count(&h).await, 3, "only the other authority's members stay");
+    for wasm in [true, false] {
+        let state = authority_state_of(&h, wasm, stale.issuer_did()).await;
+        assert_eq!(state["stale"], json!(true), "wasm={wasm}: {state}");
+        assert_eq!(state["last_error"], json!("not-a-reader"), "wasm={wasm}: {state}");
+    }
+
+    // It answers again: the same drive clears the flag, and the members are
+    // back within one more drive.
+    stale.clear_feed_error();
+    drive_exchange(&h).await;
+    for wasm in [true, false] {
+        let state = authority_state_of(&h, wasm, stale.issuer_did()).await;
+        assert_eq!(state["stale"], json!(false), "wasm={wasm}: {state}");
+    }
+    drive_exchange(&h).await;
+    assert_eq!(listed_count(&h).await, 6, "the answering authority lists its members again");
 }

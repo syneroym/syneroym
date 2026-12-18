@@ -17,6 +17,8 @@ use super::{
 };
 
 mod rounds;
+#[cfg(test)]
+mod tests;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct DriveOutput {

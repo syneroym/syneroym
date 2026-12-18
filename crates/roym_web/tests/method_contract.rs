@@ -15,6 +15,7 @@ pub(crate) mod deal_fixtures;
 #[allow(dead_code)]
 #[path = "dual_build_parity/fixtures.rs"]
 pub(crate) mod fixtures;
+#[allow(dead_code)]
 #[path = "dual_build_parity/fixtures_status.rs"]
 pub(crate) mod fixtures_status;
 #[allow(dead_code)]

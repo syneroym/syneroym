@@ -27,6 +27,8 @@ use super::{
 };
 
 mod batch;
+mod feed;
+mod stale;
 
 fn test_settings(open: bool, authorities: &[&str]) -> ExchangeSettings {
     let mode = if open { "open" } else { "members" };

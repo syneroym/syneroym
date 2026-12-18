@@ -71,6 +71,8 @@ mod exchange_publish;
 mod exchange_status;
 #[path = "dual_build_parity/exchange_status_remote.rs"]
 mod exchange_status_remote;
+#[path = "dual_build_parity/exchange_status_remote_load.rs"]
+mod exchange_status_remote_load;
 #[path = "dual_build_parity/forward.rs"]
 mod forward;
 #[path = "dual_build_parity/forward_record.rs"]

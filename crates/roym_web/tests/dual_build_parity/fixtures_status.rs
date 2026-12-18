@@ -1,6 +1,3 @@
-// Fixture helpers land in S5 tests; keep them compiled until then.
-#![allow(dead_code)]
-
 //! Status-cache seeding, drive timing and canned remote authorities for the
 //! dual-build parity scenarios.
 
@@ -18,9 +15,12 @@ use syneroym_roym_core::{
     membership::{
         self, MembershipCredentialPayload, MembershipEvidence, MembershipScope, RevocationPayload,
     },
-    method::membership::{
-        MemberStatusRow, MembershipChangesNext, MembershipChangesOutput, MembershipInfoOutput,
-        StatusOutput,
+    method::{
+        exchange::DEFAULT_STATUS_CACHE_SECS,
+        membership::{
+            MemberStatusRow, MembershipChangesNext, MembershipChangesOutput, MembershipInfoOutput,
+            StatusOutput,
+        },
     },
     record, services,
 };
@@ -28,7 +28,10 @@ use syneroym_rpc::{JsonRpcRequest, NativeInvocation};
 use syneroym_signed_record::{Envelope, RecordDraft};
 
 use super::{
-    fixtures::*, helpers::*, trust_fixtures::FIXTURE_CATEGORIES, trust_harness::inner_frame,
+    fixtures::*,
+    helpers::*,
+    trust_fixtures::{FIXTURE_CATEGORIES, fixture_credential_expires_at_secs},
+    trust_harness::inner_frame,
 };
 
 pub(crate) type SeedRows = Vec<(String, Vec<u8>)>;
@@ -317,28 +320,6 @@ pub(crate) fn status_cache_row_json(
     (key, serde_json::to_vec(&row).unwrap())
 }
 
-pub(crate) fn authority_state_row_json(
-    issuer_did: &str,
-    address: &str,
-    since_secs: u64,
-    last_ok_secs: Option<u64>,
-    last_full_secs: Option<u64>,
-    last_error: Option<&str>,
-) -> (String, Vec<u8>) {
-    let row = json!({
-        "address": address,
-        "since_secs": since_secs,
-        "after_member": null,
-        "full_after_member": null,
-        "last_ok_secs": last_ok_secs,
-        "last_error": last_error,
-        "last_full_secs": last_full_secs,
-        "pass_started_at": null,
-        "full_read_started_secs": null,
-    });
-    (issuer_did.to_string(), serde_json::to_vec(&row).unwrap())
-}
-
 // --- canned remote authorities ---
 
 struct CannedAuthorityFeed {
@@ -414,6 +395,8 @@ impl FixtureAuthority {
         self.inner.feed.lock().unwrap().members = members;
     }
 
+    /// Makes `membership.changes` answer a JSON-RPC error; `membership.info`
+    /// and `membership.status` keep answering, as for a reader-list refusal.
     pub(crate) fn set_feed_error(&self, code: i64, message: &str, data: Option<Value>) {
         self.inner.feed.lock().unwrap().error = Some((code, message.to_string(), data));
     }
@@ -433,7 +416,9 @@ pub(crate) fn canned_authority_response(target: &str, params: &Value) -> Option<
     let method = frame.get("method")?.as_str()?;
     let params = frame.get("params").cloned().unwrap_or(json!({}));
     let feed = inner.feed.lock().unwrap();
-    if let Some((code, message, data)) = &feed.error {
+    if method == "membership.changes"
+        && let Some((code, message, data)) = &feed.error
+    {
         return Some(Value::String(
             json!({ "error": { "code": code, "message": message, "data": data } }).to_string(),
         ));
@@ -548,4 +533,252 @@ fn canned_changes_page(
         reload: false,
         answered_at_secs: clock::now_secs(),
     }
+}
+
+// --- remote-authority scenario helpers ---
+
+/// The whole `exchange.set-settings` body for a policy.
+pub(crate) fn settings_body(policy: Value) -> Value {
+    json!({
+        "name": "Guild", "rules": "r", "area": [], "categories": FIXTURE_CATEGORIES,
+        "support_contact": "s@example.org", "dispute_path": "d",
+        "retention_secs": 2_592_000,
+        "publication_limits": { "window_secs": 86400, "max_per_window": 20 },
+        "policy": policy,
+        "status_cache_secs": DEFAULT_STATUS_CACHE_SECS,
+    })
+}
+
+pub(crate) fn policy_of(mode: &str, authorities: &[&FixtureAuthority]) -> Value {
+    let entries: Vec<Value> = authorities
+        .iter()
+        .map(|a| {
+            json!({ "address": a.address(), "issuer_did": a.issuer_did(), "label": a.address() })
+        })
+        .collect();
+    json!({ "mode": mode, "authorities": entries })
+}
+
+/// Saves a policy on both builds and checks that both accepted it.
+pub(crate) async fn set_policy(h: &Harness, policy: Value) {
+    let (w, n) = both_rpc(h, "exchange.set-settings", settings_body(policy)).await;
+    assert!(w["result"].is_object(), "set-settings wasm: {w}");
+    assert!(n["result"].is_object(), "set-settings native: {n}");
+}
+
+fn row_with(
+    member_did: &str,
+    updated_at_secs: u64,
+    evidence: MembershipEvidence,
+) -> MemberStatusRow {
+    MemberStatusRow { member_did: member_did.to_string(), evidence, updated_at_secs }
+}
+
+fn credential_of(authority: &FixtureAuthority, member_did: &str, issued_at_secs: u64) -> String {
+    drive_credential(
+        &authority.identity(),
+        authority.issuer_did(),
+        member_did,
+        issued_at_secs,
+        fixture_credential_expires_at_secs(),
+    )
+}
+
+fn revocation_of(
+    authority: &FixtureAuthority,
+    credential: &str,
+    member_did: &str,
+    revoked_at_secs: u64,
+) -> String {
+    let record_id = Envelope::from_json(credential).unwrap().record_id().unwrap();
+    signed_revocation(
+        &authority.identity(),
+        authority.issuer_did(),
+        &record_id,
+        member_did,
+        "revoked",
+        revoked_at_secs,
+    )
+}
+
+/// A member the authority vouches for.
+pub(crate) fn valid_member_row(
+    authority: &FixtureAuthority,
+    member_did: &str,
+    issued_at_secs: u64,
+    updated_at_secs: u64,
+) -> MemberStatusRow {
+    let evidence = MembershipEvidence {
+        credentials: vec![credential_of(authority, member_did, issued_at_secs)],
+        ..Default::default()
+    };
+    row_with(member_did, updated_at_secs, evidence)
+}
+
+/// A member whose one credential the authority has revoked.
+pub(crate) fn revoked_member_row(
+    authority: &FixtureAuthority,
+    member_did: &str,
+    issued_at_secs: u64,
+    revoked_at_secs: u64,
+    updated_at_secs: u64,
+) -> MemberStatusRow {
+    let credential = credential_of(authority, member_did, issued_at_secs);
+    let revocation = revocation_of(authority, &credential, member_did, revoked_at_secs);
+    let evidence = MembershipEvidence {
+        credentials: vec![credential],
+        revocations: vec![revocation],
+        ..Default::default()
+    };
+    row_with(member_did, updated_at_secs, evidence)
+}
+
+/// A member whose first credential was revoked and who got a second one.
+pub(crate) fn regranted_member_row(
+    authority: &FixtureAuthority,
+    member_did: &str,
+    times: [u64; 4],
+) -> MemberStatusRow {
+    let [issued_at, revoked_at, regranted_at, updated_at] = times;
+    let first = credential_of(authority, member_did, issued_at);
+    let revocation = revocation_of(authority, &first, member_did, revoked_at);
+    let second = credential_of(authority, member_did, regranted_at);
+    let evidence = MembershipEvidence {
+        credentials: vec![first, second],
+        revocations: vec![revocation],
+        ..Default::default()
+    };
+    row_with(member_did, updated_at, evidence)
+}
+
+/// A search makes the exchange create its collections, so rows can be
+/// seeded into them.
+pub(crate) async fn create_exchange_collections(h: &Harness) {
+    let (w, n) = both_rpc(h, "exchange.search", json!({ "query": json!({}) })).await;
+    assert!(w["result"].is_object(), "warm-up search wasm: {w}");
+    assert!(n["result"].is_object(), "warm-up search native: {n}");
+}
+
+/// Index rows (one offering per member) on both builds.
+pub(crate) async fn seed_offerings(h: &Harness, exchange_service: &str, members: &[String]) {
+    create_exchange_collections(h).await;
+    let now = clock::now_secs();
+    let rows: SeedRows = members
+        .iter()
+        .enumerate()
+        .map(|(i, member)| {
+            let intent_id = format!("int_remote_{i:05}");
+            let record_id = format!("rec_remote_{i:05}");
+            let row = drive_index_row(member, &intent_id, &record_id, now);
+            (format!("{intent_id}#0"), serde_json::to_vec(&row).unwrap())
+        })
+        .collect();
+    for wasm in [true, false] {
+        seed_service_rows(h, wasm, exchange_service, "search_index", &rows).await;
+    }
+}
+
+/// Moves an authority's state times back, on both builds, as if the
+/// exchange had last read it that many seconds ago.
+pub(crate) async fn age_authority_state(h: &Harness, issuer_did: &str, secs: u64) {
+    for wasm in [true, false] {
+        let (storage, ks) =
+            if wasm { (&h.wasm_storage, &h.wasm_ks) } else { (&h.native_storage, &h.native_ks) };
+        let db = storage.open_service_db(&did_for_service("exchange"), ks).await.unwrap();
+        let read = db.get("authority_state", issuer_did, None).await.unwrap();
+        let stored = read.value.unwrap_or_else(|| panic!("wasm={wasm}: no state for {issuer_did}"));
+        let mut row: Value = serde_json::from_slice(&stored.payload).unwrap();
+        for field in ["last_ok_secs", "last_full_secs", "first_seen_secs"] {
+            if let Some(at) = row[field].as_u64() {
+                row[field] = json!(at.saturating_sub(secs));
+            }
+        }
+        let write = RecordWriteValue {
+            id: issuer_did.to_string(),
+            payload: serde_json::to_vec(&row).unwrap(),
+        };
+        db.put("authority_state", &write, "seed", None).await.unwrap();
+    }
+}
+
+/// One authority's stored state on a build, or `Null`.
+pub(crate) async fn authority_state_of(h: &Harness, wasm: bool, issuer_did: &str) -> Value {
+    let (storage, ks) =
+        if wasm { (&h.wasm_storage, &h.wasm_ks) } else { (&h.native_storage, &h.native_ks) };
+    let db = storage.open_service_db(&did_for_service("exchange"), ks).await.unwrap();
+    let read = db.get("authority_state", issuer_did, None).await.unwrap();
+    read.value.map_or(Value::Null, |stored| serde_json::from_slice(&stored.payload).unwrap())
+}
+
+/// `exchange.search` over the wire; both builds must answer the same.
+pub(crate) async fn search_answer(h: &Harness) -> Value {
+    let (w, n) =
+        wire_invoke(h, services::EXCHANGE, &env("exchange.search", json!({ "query": json!({}) })))
+            .await;
+    assert_eq!(stripped(&w), stripped(&n));
+    assert!(w["result"].is_object(), "search: {w}");
+    w["result"].clone()
+}
+
+/// Offerings the search guard lets through, counted from the category
+/// facets. A seeded index row has no publication row, so it never becomes a
+/// result, but it is still counted here.
+pub(crate) async fn listed_count(h: &Harness) -> usize {
+    let answer = search_answer(h).await;
+    let facets = answer["facets"]["categories"].as_array().cloned().unwrap_or_default();
+    facets.iter().filter_map(|facet| facet["count"].as_u64()).sum::<u64>() as usize
+}
+
+/// One `exchange.search` page on the WASM build only, with its run time.
+pub(crate) async fn wasm_search_timed(h: &Harness) -> (Value, Duration) {
+    let env_str = env("exchange.search", json!({ "query": json!({}) })).to_string();
+    let req = JsonRpcRequest {
+        jsonrpc: "2.0".to_string(),
+        method: "invoke".to_string(),
+        params: json!([env_str]),
+        id: None,
+        idempotency_key: None,
+    };
+    let started = Instant::now();
+    let raw = h
+        .wasm
+        .engine
+        .execute_wasm_json_from_wire(
+            &did_for_service("exchange"),
+            services::EXCHANGE.interface,
+            &req,
+            Some(caller()),
+        )
+        .await
+        .expect("wasm exchange.search");
+    (unwrap_payload(raw), started.elapsed())
+}
+
+/// Drives both builds until each answers `again: false`. Returns the drives
+/// the WASM build needed and its slowest drive.
+pub(crate) async fn drive_until_quiet(
+    h: &Harness,
+    exchange_service: &str,
+    max_drives: usize,
+) -> (usize, Duration) {
+    let mut wasm_drives = 0;
+    let mut slowest = Duration::ZERO;
+    loop {
+        let (w, elapsed) = drive_wasm_timed(h, exchange_service).await;
+        assert!(w["result"].is_object(), "wasm drive: {w}");
+        wasm_drives += 1;
+        slowest = slowest.max(elapsed);
+        assert!(wasm_drives <= max_drives, "wasm drive did not settle in {max_drives}: {w}");
+        if w["result"]["again"] == json!(false) {
+            break;
+        }
+    }
+    for _ in 0..max_drives {
+        let n = drive_native_local(h, exchange_service).await;
+        assert!(n["result"].is_object(), "native drive: {n}");
+        if n["result"]["again"] == json!(false) {
+            return (wasm_drives, slowest);
+        }
+    }
+    panic!("native drive did not settle in {max_drives}");
 }
