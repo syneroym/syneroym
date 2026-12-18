@@ -273,38 +273,7 @@ pub(super) async fn handle_exchange(
             )
             .await?;
         }
-        ExchangeCommands::Serve {
-            name,
-            rules_file,
-            categories,
-            support,
-            dispute,
-            retention_days,
-            open,
-            authorities,
-            gateway_url,
-            host,
-        } => {
-            let rules = fs::read_to_string(rules_file)
-                .with_context(|| format!("reading {}", rules_file.display()))?;
-            let policy =
-                exchange_policy(ctx, gateway_url, host.as_deref(), *open, name, authorities)
-                    .await?;
-            let params = json!({
-                "name": name,
-                "rules": rules,
-                "area": [],
-                "categories": categories,
-                "support_contact": support,
-                "dispute_path": dispute,
-                "retention_secs": retention_days * 24 * 3600,
-                "publication_limits": { "window_secs": 24 * 3600, "max_per_window": 20 },
-                "policy": policy,
-                "status_cache_secs": 900,
-            });
-            call_and_print(ctx, gateway_url, host.as_deref(), "exchange.set-settings", params)
-                .await?;
-        }
+        ExchangeCommands::Serve { .. } => serve_exchange(command, ctx).await?,
         ExchangeCommands::Authorities { gateway_url, host } => {
             call_and_print(
                 ctx,
@@ -336,6 +305,42 @@ pub(super) async fn handle_exchange(
         }
     }
     Ok(())
+}
+
+/// Writes this installation's exchange settings from the `serve` arguments.
+async fn serve_exchange(command: &ExchangeCommands, ctx: RpcCtx<'_>) -> Result<()> {
+    let ExchangeCommands::Serve {
+        name,
+        rules_file,
+        categories,
+        support,
+        dispute,
+        retention_days,
+        open,
+        authorities,
+        gateway_url,
+        host,
+    } = command
+    else {
+        unreachable!("serve_exchange handles Serve only");
+    };
+    let rules = fs::read_to_string(rules_file)
+        .with_context(|| format!("reading {}", rules_file.display()))?;
+    let policy =
+        exchange_policy(ctx, gateway_url, host.as_deref(), *open, name, authorities).await?;
+    let params = json!({
+        "name": name,
+        "rules": rules,
+        "area": [],
+        "categories": categories,
+        "support_contact": support,
+        "dispute_path": dispute,
+        "retention_secs": retention_days * 24 * 3600,
+        "publication_limits": { "window_secs": 24 * 3600, "max_per_window": 20 },
+        "policy": policy,
+        "status_cache_secs": 900,
+    });
+    call_and_print(ctx, gateway_url, host.as_deref(), "exchange.set-settings", params).await
 }
 
 async fn exchange_policy(
