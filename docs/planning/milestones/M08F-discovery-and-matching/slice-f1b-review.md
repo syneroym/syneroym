@@ -504,3 +504,54 @@ Reviewed: [PR #452](https://github.com/syneroym/syneroym/pull/452), `git diff or
 *Fix.* Fill the column with both tools and the steps each did (for example "DeepSeek v4.1 Flash (OpenCode) S0 to S4; Claude Sonnet 5.5 (Claude Code) S5 to S10"), after the owner confirms who built S0 to S4.
 
 *Status:* Fixed (a4fdaf68) — the Implemented by column reads `DeepSeek v4.1 Flash (OpenCode) S0 to S4; Claude Sonnet 5.5 (Claude Code) S5 to S10`.
+
+## Code review round 2 — Claude Opus 5.5 (Claude Code), 2026-12-18
+
+Reviewed: the round 1 fixes in `0658cc85`, `3dac90a5`, `1e2a7092`, `f38a62bb`, `a4fdaf68` and `4a7f2812`, as `git diff 3f8a1c70..4a7f2812`, and the code they touch. Also the owner's follow-up commit `0f97eba8` (T35 bound), which was made during this review and is not pushed yet. [PR #452](https://github.com/syneroym/syneroym/pull/452). Checkout: the main checkout, not a git worktree.
+
+**Summary:** R1 to R10 are confirmed fixed in the code. R7 is confirmed for T13 and the Deviation text. Its T35 part made CI fail (R11), and the follow-up `0f97eba8` makes the bound too loose to catch a one-round drive (R12). 2 new findings: 1 blocker (R11), 0 major, 1 minor (R12). **2 open.**
+
+### Round 1 items, confirmed
+
+- **R1.** `Cargo.toml` pins `wasmtime` and `wasmtime-wasi` to `48.0.12` with the three advisories in the `# patch-pin:` comment. All 15 `wasmtime-*` entries in `Cargo.lock` are `48.0.12`. There is no new ignore. CI "Lints, licenses & checks" passes on `4a7f2812`.
+- **R2.** `listed_window_for` ([status_cache.rs:187](../../../../crates/roym_exchange/src/app/status_cache.rs#L187)) folds an `Option<(u64, u64)>` from the first window, so a timed suspension keeps its start. `window_for_authority` drops windows that already ended. `listed_by` is chosen only among windows with `from <= now < until`. `tests/windows.rs` covers the suspended start, a later window and an ended one.
+- **R3.** A failed authority goes into `failed_this_drive` and `plan_remote_works` skips it for the rest of the drive. `fail_page` sets `last_error_secs`, and `in_retry_backoff` ([feed.rs:132](../../../../crates/roym_exchange/src/app/status_cache/feed.rs#L132)) keeps it out of `pending_for` and `any_remote_still_due` for `FAILED_AUTHORITY_RETRY_SECS` (60 s). So a drive does not answer `again: true` only because of an authority that waits. A new authority whose first call fails is saved, so it is not "new" on the next drive. `drive/tests.rs` checks 1 call in the drive, 0 in the next drive, and 1 more after the wait.
+- **R4.** Each cache row stores `valid_from_secs`, `valid_until_secs` and `intent_suspensions`, computed by `membership::listed_window_summary` when the row is written: by the feed, by a full read and by the publish-time read. `listed()` ([status_cache.rs:257](../../../../crates/roym_exchange/src/app/status_cache.rs#L257)) reads only those numbers. The old guard passed no categories or areas, so it never checked scope. The new guard gives the same answer: credential choice, revocation, membership and offering suspensions, and expiry. `valid_pairs_for` still checks the evidence of the pairs it sends. On CI, T18 passed under its 1.5 s page budget. The backlog row is in "Recently resolved".
+- **R5.** A pass is bounded by `MAX_FEED_MEMBERS_PER_PASS` members. `finish_limited_pass` ([feed.rs:249](../../../../crates/roym_exchange/src/app/status_cache/feed.rs#L249)) resets the cursor and counters, sets `last_ok_secs`, and moves the next try to the normal due time. So a limited authority is neither stuck nor called on every drive. `rows_counted` is counted once per pass and grows only for new keys. An update of an existing row is still stored at the cap. `tests/feed.rs` covers both.
+- **R6.** T31's burst runs together with the wait for the live authority's read. The stopped-authority case is its own test. Both authorities are stopped before any drive, and the publish must take at least 1.5 s and write no error state. The author's mutation proof shows that the lower bound catches a publish that skips the calls. The EM doc's EM-13 row and Deviation say what T31 proves and point to T12 for verified-caller calls.
+- **R7.** T13 asserts that both cursors move after every drive that answers `again: true`, on both builds. The Deviation is plain now. For the T35 bound, see R11 and R12.
+- **R8.** The `exchange.info` Deviation lists `authorities` (`issuer_did`, `label`, `last_ok_secs`, `stale`) and says "never `last_error`". The developer guide matches.
+- **R9.** The inline paths in `batch.rs` tests, `readers/tests.rs` and the roymctl test are imports now. `apply_page` with `PageWork` replaces the six copies in `rounds.rs`. For the full page, `asked_since` is 0, as before.
+- **R10.** The "Implemented by" column reads `DeepSeek v4.1 Flash (OpenCode) S0 to S4; Claude Sonnet 5.5 (Claude Code) S5 to S10`.
+
+### Also checked
+
+- **CI.** `gh pr checks 452` on `4a7f2812`: lints, Playwright E2E, Test 1/6 to 4/6, Test 6/6 and CLA pass. **Test 5/6 fails** in 3 of 3 tries at T35, so the CI Pipeline fails (R11). The other remote-status tests pass on CI: T18 (`a_search_page_over_two_hundred_offerings_…`), the `exchange_status_remote` scenarios, both `roym_membership_remote_e2e` tests and the new unit tests.
+- **Tests I ran.** `cargo nextest run` on `roym-core`, `roym-exchange` and `roym-membership`: 1 019 passed. `dual_build_parity exchange_status_remote`: 13 passed (T35 in 8.5 s). The WASM artifacts were built after `3dac90a5`. T35 at `0f97eba8`: 1 passed (7.1 s). I changed no code.
+- **Old cache rows.** A row written before `3dac90a5` has a zero window. It is rewritten only when its evidence changes, so such a member stays out of search until then. This needs no migration, because the product is not released. A node with old test data needs a fresh exchange.
+
+### Findings
+
+#### R11 — blocker — CI fails at T35 on the reviewed head
+
+*Where.* [exchange_status_remote_load.rs](../../../../crates/roym_web/tests/dual_build_parity/exchange_status_remote_load.rs) (`eight_authorities_with_many_members_settle_and_then_make_no_call_parity`) at `4a7f2812`. CI run 50303572812, job "Test 5/6".
+
+*Problem.* The R7 fix set T35's bound to the 2 drives measured locally, with at most 4 drives in each `drive_until_quiet` call. On CI the test takes 15 to 25 s, against 7 to 9 s locally. It failed in all 3 tries. Two tries failed with `native drive did not settle in 4`. One failed with `wasm drive did not settle in 4: {"result":{"again":false,"rounds":1}}`, which means 4 drives answered `again: true` first. Round 1 asked to measure the bound on CI, not locally.
+
+*Failure case.* Every CI run on a loaded runner fails Test 5/6, so the PR cannot merge.
+
+*Fix.* `0f97eba8` raises the bound to 8 WASM drives and lets the helper run up to 30 drives. That should pass on CI, but it is not pushed yet. Push it and wait for a full green CI run on the new head. Change the bound as R12 says, if possible in the same push.
+
+*Status:* Open
+
+#### R12 — minor — At 8 drives, T35 no longer catches a drive that stops after one round
+
+*Where.* [exchange_status_remote_load.rs:39-54](../../../../crates/roym_web/tests/dual_build_parity/exchange_status_remote_load.rs#L39) at `0f97eba8`. The R7 status line in this file. The T35 Deviation at [change.md:917](../../../changes/roym-exchange-membership/change.md#L917).
+
+*Problem.* Eight authorities with three pages each make 24 calls, sent in three waves of 8. A drive that runs only one round reads one wave, so it settles in 3 drives. The test's own comment and the Deviation say the bound catches "a regression that reads one page per drive (24 drives)". But the regression that matters here is a drive that stops after one round, so `MAX_DRIVE_ROUNDS` or the round loop is broken. The R7 status line still names the proof "T35 fail with `the full reads took 3 drives`". With a bound of 8, that same mutation now passes. A drive count cannot tell a slow machine from a broken loop.
+
+*Failure case.* A change makes `drive_until` stop after the first round, for example a wrong `did_work` or a wrong loop condition. T35 still passes with 3 drives. Only T13 might notice, and T13 checks that the cursor moves, not that rounds run.
+
+*Fix.* Bound the rounds, not the drives. `drive_until_quiet` already records each drive's answer and time. Assert that a WASM drive which answers `again: true` either ran at least 2 rounds or used at least 1 s, because only then can its budget have stopped it. Keep a loose drive bound (8) as a guard against hangs. Then run the one-round mutation again and record the new failure message in the R7 or R12 status. Fix the "24 drives" sentence in the test comment and in the Deviation.
+
+*Status:* Open
