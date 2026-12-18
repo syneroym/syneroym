@@ -90,6 +90,10 @@ fn clone_failure(failure: &CallFailure) -> CallFailure {
 }
 
 /// One `membership.<verb>` request in the shape every authority call uses.
+///
+/// It makes one try. The substrate retries an idempotent call, and three
+/// tries at a node that is down take longer than a guest may run. The next
+/// wake or the next publish is the retry.
 pub(in crate::app) fn membership_call(
     target: CallTarget,
     method: &str,
@@ -103,7 +107,7 @@ pub(in crate::app) fn membership_call(
         params: json!([frame]).to_string(),
         options: Some(CallOptions {
             protocol: None,
-            idempotent: true,
+            idempotent: false,
             timeout_ms: Some(DEFAULT_SOURCE_TIMEOUT_MS),
             routing_key: None,
             idempotency_key: None,
