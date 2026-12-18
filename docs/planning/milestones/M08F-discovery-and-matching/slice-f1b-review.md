@@ -117,7 +117,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 *Fix.* Say how the harness gets more authorities, and add that work to S6. Choose one: (a) add `membership2` (a `SERVICE_ROWS` row, a WASM and a native instance, owner `dir2_owner_did`, a second wire route), make the sibling of `exchange2` resolve to it, and update `ensure_dir2_synorg` to name the primary authority through the wire route; this gives T15 and T20 a real own and a real remote authority; or (b) keep one sibling and seed the extra authorities' `status_cache` and `authority_state` rows directly, with credentials signed by test keys (a helper in `fixtures_status.rs`), and answer their feed calls from canned replies; this is enough for T15 and T18 but not for T20's "own". Then renumber the steps so that the order in the list is the build order (S6 before S4).
 
-*Status:* Open (reopened in round 2: the fix puts the harness change in the wrong step; see "P7 reopened" in plan review round 2)
+*Status:* Fixed (c3dc1da9)
 
 #### P8 — minor — The publish-time read overwrites the feed's `last_error` and saves the whole state row
 
@@ -251,7 +251,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 Plan reviewed: [slice-f1b-implementation-plan.md](slice-f1b-implementation-plan.md) after the fix commit `8bf173c` (1 426 lines), with the EM doc change in the same commit, on branch `feat/m08f-f1b-membership-status` at `5d020e70`. Checkout: the main checkout, not a git worktree. `git fetch` found no new commits. The owner asked me to verify the fixes, so this round follows the plan review rule for a later round: check each item marked Fixed, then read the whole plan again for new items.
 
-**Summary:** 18 of the 19 items are confirmed fixed. P7 goes back to Open (major): the fix is right in content but puts the harness change in a step where it cannot pass. There are 3 new minor items (P20 to P22). **Open after this round: 4 (0 blockers, 1 major, 3 minor).**
+**Summary:** 18 of the 19 items are confirmed fixed. P7 goes back to Open (major): the fix is right in content but puts the harness change in a step where it cannot pass. There are 3 new minor items (P20 to P22). **Open after this round: 4 (0 blockers, 1 major, 3 minor).** All 4 (P7, P20, P21, P22) fixed in `c3dc1da9`.
 
 ### The fixes, checked against the plan text and the code
 
@@ -295,7 +295,7 @@ Plan reviewed: [slice-f1b-implementation-plan.md](slice-f1b-implementation-plan.
 
 *Fix.* Keep S4 to changes that alter no existing scenario: the `hForeignAuthority` route in both proxies, the `membership2` service row (present but not yet used), the moved seed helpers and the new `fixtures_status.rs` helpers. Move the rewiring (`roym2` app instance, `exchange2`'s logical `membership` mapped to `membership2`, `ensure_dir2_synorg` naming both authorities, `exchange2` added to the primary readers) to the start of S6, after S5 and with the remote publish-time read. Tests of S5 that need a second authority (T13, T15, T18, T35) use the seeded rows from `fixtures_status.rs`; they do not need `membership2`. State at the end of S4 and S6 that the whole parity suite passes. (Other way: move D-F1b-9 and the remote publish-time read before S4. That makes S4 bigger and S5 smaller, so I do not recommend it.)
 
-*Status:* Open
+*Status:* Fixed (c3dc1da9)
 
 ### New findings
 
@@ -309,7 +309,7 @@ Plan reviewed: [slice-f1b-implementation-plan.md](slice-f1b-implementation-plan.
 
 *Fix.* In T25, poll `exchange.authority-states` until `last_error` is empty and `last_ok_secs` is set, then publish. In T30, publish first, then drive, then age the state. Name the reason word of a skipped authority (for example `authority-unreadable`) in D-F1b-13, B7 and T12. In section 9 (developer guide) say that members of an authority cannot publish to an exchange while that authority refuses the exchange's feed reads.
 
-*Status:* Open
+*Status:* Fixed (c3dc1da9)
 
 #### P21 — minor — Tests that need a dead remote authority cannot save it, and T9 cannot make a whole batch fail
 
@@ -321,7 +321,7 @@ Plan reviewed: [slice-f1b-implementation-plan.md](slice-f1b-implementation-plan.
 
 *Fix.* (a) Say in T31 and T32: save the policy while the remote node is up, then stop it. (b) Move the `busy` and `too-many` cases of T9 to a `TestHost` unit test next to T12; keep `unreachable` in the parity test. (c) Add to T31 a second case: two remote authorities that were added and stopped before any drive, a publish that has to wait on both, and a check that the call ends in under 5 s on the WASM build.
 
-*Status:* Open
+*Status:* Fixed (c3dc1da9)
 
 #### P22 — minor — Small gaps in the pseudo-code, the tests and the numbers
 
@@ -337,4 +337,4 @@ Plan reviewed: [slice-f1b-implementation-plan.md](slice-f1b-implementation-plan.
 - (f) S9 says to add a `status_cache_secs` parameter to `serve_exchange` and update its callers in `roym_exchange_e2e.rs` ([plan:1178-1180](slice-f1b-implementation-plan.md#L1178)). `establish_synorg` in the same file ([roym_exchange.rs:97](../../../../crates/substrate/tests/common/roym_exchange.rs#L97)) also calls it, and many end-to-end tests call `establish_synorg`. Add a second helper (for example `serve_exchange_with_cache`) and leave the callers as they are.
 - (g) The F1b row in status.md still says "not committed yet (the F1a close-out is still being finished)". The plan is committed (`fbbc25fc`). Correct the sentence when the author next edits the row.
 
-*Status:* Open
+*Status:* Fixed (c3dc1da9)
