@@ -555,3 +555,19 @@ Reviewed: the round 1 fixes in `0658cc85`, `3dac90a5`, `1e2a7092`, `f38a62bb`, `
 *Fix.* Bound the rounds, not the drives. `drive_until_quiet` already records each drive's answer and time. Assert that a WASM drive which answers `again: true` either ran at least 2 rounds or used at least 1 s, because only then can its budget have stopped it. Keep a loose drive bound (8) as a guard against hangs. Then run the one-round mutation again and record the new failure message in the R7 or R12 status. Fix the "24 drives" sentence in the test comment and in the Deviation.
 
 *Status:* Fixed (04d68c1c) — T35 now asserts that a WASM drive which answers `again: true` ran at least two rounds or spent at least one second, keeps the 8-drive hang guard, and the comment and Deviation are corrected. Proof: temporarily setting `MAX_DRIVE_ROUNDS = 1` made the test fail with `wasm drive 1 answered again after 1 round(s) in 851.277917ms`; the mutation was reverted.
+
+## Code review round 3 — Claude Opus 5.5 (Claude Code), 2026-12-19
+
+Reviewed: the round 2 fixes in `0f97eba8`, `04d68c1c` and `c74aa181`, as `git diff 4a7f2812..c74aa181`, and the code they touch. [PR #452](https://github.com/syneroym/syneroym/pull/452). Checkout: the main checkout, not a git worktree. The three commits match `origin`.
+
+**Summary:** R11 and R12 are confirmed fixed. No new findings. **0 open (0 blockers, 0 major, 0 minor).**
+
+### Round 2 items, confirmed
+
+- **R11.** `gh pr checks 452` on `c74aa181` (run 50321654473): lints, Test 1/6 to 6/6, Playwright E2E, CLA and the CI Pipeline pass. T35 passed on its first try in 29.2 s, with no retry. T18 passed in 78.2 s under its 1.5 s page budget.
+- **R12.** T35 now drives the WASM build itself. Every drive that answers `again: true` must report `rounds >= 2` or a time of at least 1 s. The 1 s matches the code: `has_time_for_call` starts a call only when `DEFAULT_SOURCE_TIMEOUT_MS` (2 000 ms) fits in the 3 000 ms `DRIVE_WORK_MS`. So a drive with 1 round and less than 1 s spent stopped for another reason. The 8-drive bound on WASM and the 30-drive bound on native only guard against a hang. The test comment and the Deviation at [change.md:917](../../../changes/roym-exchange-membership/change.md#L917) no longer name 24 drives. The author's mutation proof (`MAX_DRIVE_ROUNDS = 1` gives `wasm drive 1 answered again after 1 round(s) in 851.277917ms`) shows that the check catches a one-round drive on a quiet machine.
+
+### Also checked
+
+- **Tests I ran.** `dual_build_parity exchange_status_remote` at `c74aa181`: 13 passed, T35 in 7.6 s. I changed no code.
+- **A limit of the check, not a finding.** On a machine so slow that one round takes 1 s, the rounds check cannot see a one-round drive. The quiet-machine run catches it. Also, if a feed call times out during T35, that authority waits 60 s (R3), the drive answers `again: false`, and the 2 000-row assert fails. That would be a flaky failure, not a code bug. It did not happen on CI. If it shows up, give the parity harness a longer call timeout before you loosen the assert.
