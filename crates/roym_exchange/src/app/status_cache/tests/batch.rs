@@ -17,6 +17,7 @@ use super::test_settings;
 use crate::app::{
     AUTHORITY_STATE, STATUS_CACHE,
     status_cache::{
+        self, AuthorityState, PageAsk,
         batch::{
             AnswerError, CallFailure, answer_error_code, call_many, check_issuer, membership_call,
             parse_membership_answer,
@@ -175,14 +176,14 @@ async fn another_issuer_stores_no_row_and_writes_the_issuer_word() {
     );
     let mut results = call_many(&host, vec![request]).await;
     let raw = results.pop().unwrap_or(Err(CallFailure::BatchBusy));
-    let mut state = crate::app::status_cache::AuthorityState::new(&authority.address, now);
-    let outcome = crate::app::status_cache::apply_initial_page(
+    let mut state = AuthorityState::new(&authority.address, now);
+    let outcome = status_cache::apply_initial_page(
         &host,
         &settings,
         &views,
         &authority,
         &mut state,
-        crate::app::status_cache::PageAsk {
+        PageAsk {
             limit: 100,
             since_secs: 0,
             after_member: None,

@@ -13,7 +13,7 @@ use syneroym_roym_core::{
 };
 
 use super::*;
-use crate::app::{READERS, SETTINGS, SETTINGS_KEY, tests::assert_no_outbound};
+use crate::app::{self, READERS, SETTINGS, SETTINGS_KEY, tests::assert_no_outbound};
 
 fn authority_host() -> TestHost {
     let host = TestHost::default();
@@ -145,7 +145,7 @@ async fn refused_caller_learns_nothing_from_malformed_params() {
         method: "membership.changes".to_string(),
         params: json!({ "since_secs": "not-a-number" }),
     };
-    let resp = crate::app::invoke(&host, malformed).await;
+    let resp = app::invoke(&host, malformed).await;
     assert_eq!(resp.error.unwrap().code, -32013);
 
     let internal = Request {
@@ -153,7 +153,7 @@ async fn refused_caller_learns_nothing_from_malformed_params() {
         params: json!({ "since_secs": "not-a-number" }),
     };
     host.set_caller_origin(CallerOrigin::Internal);
-    let resp = crate::app::invoke(&host, internal).await;
+    let resp = app::invoke(&host, internal).await;
     assert_eq!(resp.error.unwrap().code, -32602);
     assert_no_outbound(&host);
 }
