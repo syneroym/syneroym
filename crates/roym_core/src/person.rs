@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use syneroym_text_lang::{self, TagListError};
 
 use crate::{
-    intent::revocation_status_word,
+    intent::{MAX_SHOP_ADDRESS_LEN, revocation_status_word},
     lang::{LangTag, TranslationError, check_text, check_translation_langs},
     record::{self, RECORD_PROFILE, VerifyOptions},
     verdict::RecordVerdict,
@@ -124,7 +124,7 @@ pub fn is_did_key(s: &str) -> bool {
 /// A routing id or issuer DID is a `did:key` within the shared address
 /// length limit. One check for every list that holds addresses.
 pub fn is_did_key_address(s: &str) -> bool {
-    !s.is_empty() && s.len() <= crate::intent::MAX_SHOP_ADDRESS_LEN && is_did_key(s)
+    !s.is_empty() && s.len() <= MAX_SHOP_ADDRESS_LEN && is_did_key(s)
 }
 
 /// Checks a signed `profile` envelope: its signature, its record shape, the

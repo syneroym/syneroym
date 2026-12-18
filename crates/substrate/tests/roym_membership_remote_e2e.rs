@@ -15,10 +15,15 @@
 //! Skips when the Roym wasm artifacts or the UI bundle are absent
 //! (`mise run build:roym` / `mise run build:roym-ui`).
 
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::{
+    path::Path,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
 
+use futures::future;
 use rustls::crypto::aws_lc_rs;
 use serde_json::{Value, json};
+use tokio::time;
 
 mod common;
 
@@ -38,7 +43,7 @@ fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()
 }
 
-async fn boot(label: &'static str, dir: &std::path::Path, registry: Option<String>) -> Node {
+async fn boot(label: &'static str, dir: &Path, registry: Option<String>) -> Node {
     Node::boot_ready(
         label,
         dir.to_path_buf(),
@@ -96,7 +101,7 @@ async fn wait_for_state(
             "{} authority state never reached the wanted shape: {row}",
             exchange.label
         );
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        time::sleep(Duration::from_millis(500)).await;
     }
 }
 
@@ -265,7 +270,7 @@ async fn publishing_while_a_listed_authority_is_down_stays_fast_and_leaves_the_f
     let (took, refusal) = publish_refused(&b, &envelope).await;
     assert!(took < DEAD_PUBLISH_LIMIT, "a publish held by a dead authority took {took:?}");
     assert_eq!(refusal["data"]["admission"], "not-admitted", "{refusal}");
-    let burst = futures::future::join_all((0..BURST).map(|_| publish_refused(&b, &envelope))).await;
+    let burst = future::join_all((0..BURST).map(|_| publish_refused(&b, &envelope))).await;
     for (took, refusal) in &burst {
         assert!(*took < DEAD_PUBLISH_LIMIT, "a refused publish took {took:?}: {refusal}");
         assert_eq!(refusal["data"]["admission"], "not-admitted", "{refusal}");

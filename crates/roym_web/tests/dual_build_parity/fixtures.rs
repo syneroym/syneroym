@@ -11,6 +11,7 @@ use syneroym_roym_core::{
     record::RECORD_BUNDLE_MANIFEST,
     services, transaction,
 };
+use syneroym_roym_membership::app::SCHEMA_VERSION as MEMBERSHIP_SCHEMA_VERSION;
 use syneroym_rpc::{
     AuthLevel, CallerContext, ConversationDeliveryState, ConversationMessage, JsonRpcRequest,
     NativeInvocation, SessionContext, wasm_guest_error_code,
@@ -168,7 +169,7 @@ pub(crate) fn expected_schema_version(service: &str) -> u32 {
     match service {
         "transaction" => transaction_schema_version(),
         "exchange" => exchange_schema_version(),
-        "membership" => syneroym_roym_membership::app::SCHEMA_VERSION,
+        "membership" => MEMBERSHIP_SCHEMA_VERSION,
         "conversation" => 6,
         "catalog" => catalog_schema_version(),
         "profile" => 4,

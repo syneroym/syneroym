@@ -21,7 +21,7 @@ use crate::app::{
             AnswerError, CallFailure, answer_error_code, call_many, check_issuer, membership_call,
             parse_membership_answer,
         },
-        ensure_status_cache, load_state,
+        ensure_status_cache, load_state, load_views,
     },
 };
 
@@ -152,7 +152,7 @@ async fn another_issuer_stores_no_row_and_writes_the_issuer_word() {
     let issuer = "did:key:zAuthority".to_string();
     let settings = test_settings(false, &[issuer.as_str()]);
     let authority = settings.policy.authorities[0].clone();
-    let views = super::super::load_views(&host, &settings, now).await.unwrap();
+    let views = load_views(&host, &settings, now).await.unwrap();
     ensure_status_cache(&host).await.unwrap();
     host.on_call("membership", "membership.changes", move |_params: String| {
         let out = MembershipChangesOutput {

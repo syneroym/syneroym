@@ -198,9 +198,9 @@ fn fill_exchange_page_adds_each_members_pair_once() {
     let member = "did:key:zMember";
     let issuer = "did:key:zIssuer";
     let items = vec![
-        (paged_result("int_a"), Some(pair(member, issuer, 100))),
-        (paged_result("int_b"), Some(pair(member, issuer, 100))),
-        (paged_result("int_c"), Some(pair("did:key:zOther", issuer, 100))),
+        (paged_result("int_a"), vec![pair(member, issuer, 100)]),
+        (paged_result("int_b"), vec![pair(member, issuer, 100)]),
+        (paged_result("int_c"), vec![pair("did:key:zOther", issuer, 100)]),
     ];
     let filled = fill_exchange_page(empty_output(), items, None);
     assert_eq!(filled.results.len(), 3);
@@ -213,14 +213,29 @@ fn fill_exchange_page_adds_each_members_pair_once() {
 fn fill_exchange_page_counts_a_new_pair_against_the_cap_and_drops_it_with_its_result() {
     let big = 900_000;
     let items = vec![
-        (paged_result("int_a"), Some(pair("did:key:zA", "did:key:zI", 100))),
-        (paged_result("int_b"), Some(pair("did:key:zB", "did:key:zI", 100))),
-        (paged_result("int_c"), Some(pair("did:key:zC", "did:key:zI", big))),
-        (paged_result("int_d"), Some(pair("did:key:zD", "did:key:zI", 100))),
+        (paged_result("int_a"), vec![pair("did:key:zA", "did:key:zI", 100)]),
+        (paged_result("int_b"), vec![pair("did:key:zB", "did:key:zI", 100)]),
+        (paged_result("int_c"), vec![pair("did:key:zC", "did:key:zI", big)]),
+        (paged_result("int_d"), vec![pair("did:key:zD", "did:key:zI", 100)]),
     ];
     let filled = fill_exchange_page(empty_output(), items, None);
     let ids: Vec<&str> = filled.results.iter().map(|r| r.intent_id.as_str()).collect();
     assert!(!ids.contains(&"int_c"));
     assert_eq!(filled.memberships.len(), 2);
     assert_eq!(filled.next_cursor.as_deref(), Some("newest.1.int_b"));
+}
+
+#[test]
+fn fill_exchange_page_keeps_every_authoritys_pair_for_one_member() {
+    let member = "did:key:zMember";
+    let items = vec![
+        (
+            paged_result("int_a"),
+            vec![pair(member, "did:key:zFirst", 100), pair(member, "did:key:zSecond", 100)],
+        ),
+        (paged_result("int_b"), vec![pair(member, "did:key:zSecond", 100)]),
+    ];
+    let filled = fill_exchange_page(empty_output(), items, None);
+    let issuers: Vec<&str> = filled.memberships.iter().map(|p| p.issuer_did.as_str()).collect();
+    assert_eq!(issuers, ["did:key:zFirst", "did:key:zSecond"]);
 }

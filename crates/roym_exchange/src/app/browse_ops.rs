@@ -41,7 +41,7 @@ use super::{
 };
 
 type SourceMap = HashMap<String, (String, String, AreaMatch, usize)>;
-type PagedItem = (PagedResult, Option<MembershipPair>);
+type PagedItem = (PagedResult, Vec<MembershipPair>);
 
 struct BrowseContext<'a> {
     query: &'a BrowseQuery,
@@ -305,7 +305,7 @@ async fn page_results<H: AppHost>(
             ctx.query.thumbnails,
         )
         .await;
-        let mut pairs = status_cache::valid_pairs_for(
+        let pairs = status_cache::valid_pairs_for(
             host,
             &settings.policy,
             ctx.views,
@@ -315,12 +315,15 @@ async fn page_results<H: AppHost>(
         )
         .await
         .map_err(Response::internal_error)?;
-        let pair = pairs.drain(..).next().map(|(authority, evidence)| MembershipPair {
-            member_did: issuer.clone(),
-            issuer_did: authority.issuer_did,
-            evidence,
-        });
-        paged.push((PagedResult { result, cursor: selection.cursors[index].clone() }, pair));
+        let pairs = pairs
+            .into_iter()
+            .map(|(authority, evidence)| MembershipPair {
+                member_did: issuer.clone(),
+                issuer_did: authority.issuer_did,
+                evidence,
+            })
+            .collect();
+        paged.push((PagedResult { result, cursor: selection.cursors[index].clone() }, pairs));
     }
     Ok(paged)
 }

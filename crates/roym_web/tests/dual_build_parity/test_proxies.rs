@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
@@ -15,6 +15,7 @@ use syneroym_rpc::{
 use syneroym_sandbox_wasm::AppSandboxEngine;
 
 use super::{custom_caller, did_for_service, trust_harness};
+use crate::fixtures_status;
 
 /// The identity a fan-out `find` / `publish-to-source` call presents to a
 /// *foreign* node over the wire -- deliberately not this node's own owner,
@@ -83,7 +84,7 @@ pub(crate) fn foreign_wire_route(target: &str) -> Option<(String, ForeignCaller)
 pub(crate) struct TestWasmServiceProxy {
     pub(crate) engine: Arc<AppSandboxEngine>,
     pub(crate) invocations: AtomicUsize,
-    pub(crate) targets: std::sync::Mutex<HashMap<String, usize>>,
+    pub(crate) targets: Mutex<HashMap<String, usize>>,
 }
 
 impl TestWasmServiceProxy {
@@ -102,9 +103,7 @@ impl ServiceProxy for TestWasmServiceProxy {
         if let Some(canned) = trust_harness::canned_source_response(target, &request.params).await {
             return Ok(canned);
         }
-        if let Some(canned) =
-            crate::fixtures_status::canned_authority_response(target, &request.params)
-        {
+        if let Some(canned) = fixtures_status::canned_authority_response(target, &request.params) {
             return Ok(canned);
         }
 
@@ -174,7 +173,7 @@ pub(crate) struct TestNativeServiceProxy {
     /// so a fan-out call is a real wire round trip on the native stack too.
     pub(crate) wires: HashMap<&'static str, Arc<dyn NativeService>>,
     pub(crate) invocations: AtomicUsize,
-    pub(crate) targets: std::sync::Mutex<HashMap<String, usize>>,
+    pub(crate) targets: Mutex<HashMap<String, usize>>,
 }
 
 impl TestNativeServiceProxy {
@@ -199,9 +198,7 @@ impl ServiceProxy for TestNativeServiceProxy {
         if let Some(canned) = trust_harness::canned_source_response(target, &request.params).await {
             return Ok(canned);
         }
-        if let Some(canned) =
-            crate::fixtures_status::canned_authority_response(target, &request.params)
-        {
+        if let Some(canned) = fixtures_status::canned_authority_response(target, &request.params) {
             return Ok(canned);
         }
 
