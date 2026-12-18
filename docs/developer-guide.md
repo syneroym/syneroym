@@ -1745,7 +1745,9 @@ status cache and the drive). No service signs credentials or hides without an
 enrolled signing certificate, which `roymctl roym enrol-signing` installs for
 `membership` and `exchange` along with the other signing services. `exchange`
 reads its own membership authority through sibling calls to `membership.status`
-and `membership.changes`; `membership` calls no service.
+and `membership.changes`, and an authority on another node through calls to
+that node (see "Accept members of an authority on another node" below).
+`membership` calls no service.
 
 Create a SynOrg — journey step S2 — by setting up the membership authority and
 the exchange (the exchange accepts the authority's own members unless
@@ -1773,6 +1775,62 @@ A `--category` is a code from the base taxonomy, or a group's own code of `[a-z0
 decision; `membership member suspend` suspends a whole membership only and no
 longer takes `--intent`. `roymctl roym membership status --member <did>` reads a
 member's signed evidence from this node's authority.
+
+**Accept members of an authority on another node.** An exchange may list
+membership authorities that run on other nodes, next to its own. A person
+whose credential comes from any listed authority can publish to it.
+
+- *List the authority.* In the Hub, open SynOrg, then the Exchange part. Type
+  the authority's address and press the check button. The Hub asks the
+  authority for its name and issuer DID, shows both (the whole DID), and adds
+  the authority only after you confirm. With `roymctl`, pass
+  `--authority <address>=<issuer_did>` to `roym exchange serve` (repeat it for
+  more). The node's own authority, when it has settings, stays first. With no
+  own settings, the listed authorities alone make a `members` policy. With
+  `--open`, the policy is `open` and still lists them. A policy holds at most 8
+  authorities. `exchange.set-settings` asks each new remote authority for its
+  `membership.info` and refuses the save when the answer is missing
+  (`authority-unreachable`) or names another issuer (`issuer-mismatch`). A
+  duplicate issuer is refused as `duplicate-authority`.
+- *Own or remote.* The issuer DID decides. An authority whose issuer is this
+  node's owner is the own authority: it must run on this node and is read with
+  sibling calls. Every other authority is remote and is read with calls to its
+  address. An authority of the same owner identity on another node is refused as
+  `not-own-authority`.
+- *The authority lets the exchange read.* A remote authority answers
+  `membership.changes` only to exchanges on its **reader list**. Its owner adds
+  the exchange's address with `roym membership reader add --address <address>`
+  (list and remove work the same way), or in the Hub under Readers. The address
+  is the one `exchange.info` and the Hub's Exchange part show. At most 32
+  exchanges can be readers. Until the exchange is on the list, its read fails
+  with the code `not-a-reader`. `membership.status` and `membership.info` stay
+  open to anyone.
+- *How it is read.* The drive reads the own authority first, alone, then all
+  remote authorities in one batch of at most 8 calls, under its 3 s budget.
+  One authority that fails does not stop the others. A feed page asks for 100
+  changes. The page size halves after a timeout (down to 10) and grows back.
+  An answer that names another issuer, is too large (768 KiB), or breaks a
+  bound is refused and stored nowhere.
+- *Stale authorities.* An authority is stale when the exchange has not had a
+  good answer for `max(24 hours, 2 x status_cache_secs)`. The clock starts at
+  the last good answer, or at the first try if there never was one. A stale
+  authority admits no one and its members are not listed, so a revocation the
+  exchange could not read does not keep an offering alive. When the authority
+  answers again, the flag clears. An authority that removes an exchange from its
+  reader list leaves that exchange blind to new revocations, and the authority
+  turns stale within a day.
+- *Publishing.* A publish checks the cache first. A missing or expired row
+  causes plain calls to `membership.status`, own authority first, then in
+  policy order. A call is tried once. No call starts with less than 2 s left of
+  4 s. An authority that cannot be read (or is stale) gives the verdict
+  `Unknown` with reason `authority-unreadable` (`authority-stale`). A publish
+  never writes the read state.
+- *See it.* `exchange.authority-states` (owner only) shows each authority's
+  `last_ok_secs`, `last_full_secs`, `first_seen_secs`, `last_error` (one code
+  word such as `not-a-reader`, `issuer-mismatch`, `timed-out` or `unreachable`),
+  `stale` and `reading`. `roymctl roym exchange authorities` prints it. The
+  public `exchange.info` shows `address` and each authority with `last_ok_secs`
+  and `stale`, and never the error.
 
 A person adds an exchange by its exchange service DID (found out of band —
 word of mouth, a shared link, a referral), then searches every exchange they
