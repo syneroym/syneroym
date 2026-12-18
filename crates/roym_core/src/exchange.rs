@@ -6,6 +6,7 @@
 
 use crate::{
     area::{Area, MAX_AREAS},
+    card::MAX_CARD_BODY_BYTES,
     category::{MAX_CATEGORIES, MAX_CATEGORY_LEN},
     intent,
 };
@@ -46,6 +47,34 @@ pub const DISPATCH_HEADROOM_MS: u32 = 3_000;
 /// A search run's rows are pruned once older than this. Runs are working
 /// state, not a cache.
 pub const RUN_RETENTION_SECS: u64 = 3_600;
+
+/// An authority whose feed has not answered for longer than this is stale:
+/// its members stop being listed by it. A larger `status_cache_secs` raises
+/// the limit to twice that value.
+pub const STATUS_STALE_SECS: u64 = 86_400;
+/// Slack on the change-feed due check, so the drive one period later still
+/// reads an authority whose previous read finished just after the drive
+/// started.
+pub const STATUS_CACHE_DUE_SLACK_SECS: u64 = 5;
+/// Calls in one remote feed batch. Must stay at or below the host's default
+/// `call_all_max_concurrency` so one round is one wave.
+pub const MAX_FEED_CALLS_PER_ROUND: usize = 8;
+/// Raw answer cap for one feed or status call.
+pub const MAX_FEED_ANSWER_BYTES: usize = 768 * 1024;
+/// Page cap for one change or full pass.
+pub const MAX_FEED_PAGES_PER_PASS: u32 = 1_000;
+/// Cached member rows one authority may hold.
+pub const MAX_CACHE_ROWS_PER_AUTHORITY: usize = 50_000;
+/// One envelope string inside a member's evidence.
+pub const MAX_FEED_ENVELOPE_BYTES: usize = MAX_CARD_BODY_BYTES;
+/// How far ahead of this node's clock a feed answer may claim to be.
+pub const MAX_FEED_CLOCK_AHEAD_SECS: u64 = 86_400;
+/// Work budget of the publish-time status reads.
+pub const PUBLISH_READ_WORK_MS: u64 = 4_000;
+/// Smallest feed page limit after repeated timeouts.
+pub const MIN_FEED_PAGE_LIMIT: u32 = 10;
+/// Starting feed page limit, and the limit a successful call climbs back to.
+pub const FEED_PAGE_LIMIT: u32 = 100;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SynOrgSettingsError {

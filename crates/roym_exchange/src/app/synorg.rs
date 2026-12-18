@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use syneroym_app_host::{AppHost, AppSigning};
 use syneroym_roym_core::{
+    admit,
     area::Area,
     envelope::Response,
     method::{
@@ -166,6 +167,7 @@ pub(crate) async fn info<H: AppHost>(
     let _ = publication_ops::prune_expired_publications(host, settings.retention_secs).await;
     let issuer = issuer_did(host).await;
     let signing_did = AppSigning::signing_identity(host).await.ok().map(|id| id.signing_did);
+    let address = admit::service_id(host).await;
     Ok(Some(ExchangeInfoOutput {
         name: settings.name,
         rules: settings.rules,
@@ -178,5 +180,7 @@ pub(crate) async fn info<H: AppHost>(
         status_cache_secs: settings.status_cache_secs,
         issuer_did: issuer,
         signing_did,
+        address,
+        authorities: Vec::new(),
     }))
 }

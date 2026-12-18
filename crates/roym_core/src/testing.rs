@@ -53,6 +53,21 @@ pub struct RecordedCall {
     pub options: Option<CallOptions>,
 }
 
+/// Which host call a test observed: one plain `call`, or one `call_all`
+/// with this many requests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostCallKind {
+    Single,
+    Batch(usize),
+}
+
+/// One host call in order, with every request it carried.
+#[derive(Debug, Clone)]
+pub struct LoggedHostCall {
+    pub kind: HostCallKind,
+    pub calls: Vec<RecordedCall>,
+}
+
 type SignerFn =
     Box<dyn Fn(RecordDraft, Principal, u64) -> Result<String, SigningError> + Send + Sync>;
 type DepositProofCheckFn = Box<dyn Fn(&str, &str) -> Result<CheckedDeposit, String> + Send + Sync>;
@@ -86,6 +101,8 @@ pub struct TestHostInner {
     pub(crate) reads: Mutex<Vec<(String, String)>>,
     pub(crate) proxy_response: Mutex<Option<Result<String, ProxyError>>>,
     pub(crate) last_call: Mutex<Option<RecordedCall>>,
+    pub(crate) call_log: Mutex<Vec<LoggedHostCall>>,
+    pub(crate) fail_call_all: Mutex<Option<ProxyError>>,
     pub(crate) now_secs: Mutex<u64>,
     pub(crate) record_signer: Mutex<Option<SignerFn>>,
     pub(crate) crash_prefix: Mutex<Option<(String, String, usize)>>,
@@ -177,6 +194,15 @@ impl TestHost {
 
     pub fn last_call(&self) -> Option<RecordedCall> {
         self.last_call.lock().unwrap().clone()
+    }
+
+    pub fn call_log(&self) -> Vec<LoggedHostCall> {
+        self.call_log.lock().unwrap().clone()
+    }
+
+    /// Makes the next `call_all` fail as a whole, then clears the fault.
+    pub fn fail_call_all(&self, error: ProxyError) {
+        *self.fail_call_all.lock().unwrap() = Some(error);
     }
 
     pub fn set_proxy_response(&self, res: Result<String, ProxyError>) {
@@ -503,14 +529,80 @@ impl AppProxy for TestHost {
         params: String,
         opts: Option<CallOptions>,
     ) -> Result<String, ProxyError> {
-        *self.last_call.lock().unwrap() = Some(RecordedCall {
+        let recorded = RecordedCall {
             target: target.clone(),
-            interface: iface,
+            interface: iface.clone(),
             method: method.clone(),
             params: params.clone(),
-            options: opts,
-        });
+            options: opts.clone(),
+        };
+        *self.last_call.lock().unwrap() = Some(recorded.clone());
+        self.call_log
+            .lock()
+            .unwrap()
+            .push(LoggedHostCall { kind: HostCallKind::Single, calls: vec![recorded] });
+        self.dispatch_call(target, iface, method, params, opts).await
+    }
 
+    async fn call_all(
+        &self,
+        calls: Vec<CallRequest>,
+    ) -> Result<Vec<Result<String, ProxyError>>, ProxyError> {
+        let count = calls.len();
+        let recorded: Vec<RecordedCall> = calls
+            .iter()
+            .map(|c| RecordedCall {
+                target: c.target.clone(),
+                interface: c.interface.clone(),
+                method: c.method.clone(),
+                params: c.params.clone(),
+                options: c.options.clone(),
+            })
+            .collect();
+        self.call_log
+            .lock()
+            .unwrap()
+            .push(LoggedHostCall { kind: HostCallKind::Batch(count), calls: recorded });
+        if let Some(error) = self.fail_call_all.lock().unwrap().take() {
+            return Err(error);
+        }
+        let mut results = Vec::with_capacity(calls.len());
+        for c in calls {
+            *self.last_call.lock().unwrap() = Some(RecordedCall {
+                target: c.target.clone(),
+                interface: c.interface.clone(),
+                method: c.method.clone(),
+                params: c.params.clone(),
+                options: c.options.clone(),
+            });
+            let res =
+                self.dispatch_call(c.target, c.interface, c.method, c.params, c.options).await;
+            results.push(res);
+        }
+        Ok(results)
+    }
+
+    async fn enqueue(
+        &self,
+        _target: CallTarget,
+        _iface: String,
+        _method: String,
+        _params: String,
+        _opts: Option<CallOptions>,
+    ) -> Result<(), ProxyError> {
+        unimplemented!()
+    }
+}
+
+impl TestHost {
+    async fn dispatch_call(
+        &self,
+        target: CallTarget,
+        _iface: String,
+        method: String,
+        params: String,
+        _opts: Option<CallOptions>,
+    ) -> Result<String, ProxyError> {
         let service = match target {
             CallTarget::Dependency(ref s) | CallTarget::Service(ref s) => s.clone(),
         };
@@ -568,26 +660,6 @@ impl AppProxy for TestHost {
         unimplemented!("no proxy response or handler registered for {service}.{method_name}")
     }
 
-    async fn call_all(
-        &self,
-        _calls: Vec<CallRequest>,
-    ) -> Result<Vec<Result<String, ProxyError>>, ProxyError> {
-        unimplemented!()
-    }
-
-    async fn enqueue(
-        &self,
-        _target: CallTarget,
-        _iface: String,
-        _method: String,
-        _params: String,
-        _opts: Option<CallOptions>,
-    ) -> Result<(), ProxyError> {
-        unimplemented!()
-    }
-}
-
-impl TestHost {
     fn default_conversation_send(&self, inner_params: &str) -> Result<String, ProxyError> {
         if let Ok(val) = serde_json::from_str::<serde_json::Value>(inner_params)
             && let Some(body) = val.get("body").and_then(|b| b.as_str())

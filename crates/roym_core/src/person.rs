@@ -121,6 +121,12 @@ pub fn is_did_key(s: &str) -> bool {
     s.strip_prefix("did:key:").is_some_and(|r| !r.is_empty())
 }
 
+/// A routing id or issuer DID is a `did:key` within the shared address
+/// length limit. One check for every list that holds addresses.
+pub fn is_did_key_address(s: &str) -> bool {
+    !s.is_empty() && s.len() <= crate::intent::MAX_SHOP_ADDRESS_LEN && is_did_key(s)
+}
+
 /// Checks a signed `profile` envelope: its signature, its record shape, the
 /// subject and the payload. The caller stores the record; this function only
 /// checks it.

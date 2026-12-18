@@ -296,3 +296,29 @@ fn publishing_policy_requires_mode() {
     let err = serde_json::from_value::<PublishingPolicy>(without_mode).unwrap_err();
     assert!(err.to_string().contains("missing field `mode`"), "{err}");
 }
+
+#[test]
+fn exchange_info_output_reads_an_old_answer_without_address_or_authorities() {
+    let val = json!({
+        "name": "Coop Guild",
+        "retention_secs": 86400,
+        "policy": { "mode": "open", "authorities": [] },
+        "future_top_level": true
+    });
+    let out: ExchangeInfoOutput = serde_json::from_value(val).unwrap();
+    assert_eq!(out.address, "");
+    assert!(out.authorities.is_empty());
+}
+
+#[test]
+fn a_policy_with_one_issuer_twice_is_refused() {
+    let mut s = exchange_settings();
+    s.policy.mode = PolicyMode::Members;
+    s.policy.authorities = vec![
+        authority("did:key:zA", "did:key:zI", "Guild"),
+        authority("did:key:zB", "did:key:zI", "Guild"),
+    ];
+    let err = s.validate().unwrap_err();
+    assert!(err.contains("listed twice"), "{err}");
+    assert!(s.policy.validate().is_err());
+}
