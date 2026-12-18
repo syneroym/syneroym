@@ -36,22 +36,41 @@ async fn eight_authorities_with_many_members_settle_and_then_make_no_call_parity
     let refs: Vec<&FixtureAuthority> = set.iter().collect();
     set_policy(&h, policy_of("members", &refs)).await;
 
-    // Local runs settle in 2 WASM drives, and a loaded CI machine can need
-    // more because each drive stops at its 3 s budget. The bound still fails
-    // a regression that reads one page per drive (24 drives).
-    let mut drives = 0usize;
+    // Local runs settle in 2 WASM drives. A loaded CI machine can need more
+    // because a drive starts no round with under 2 s left of its 3 s budget,
+    // so a drive that answers again must show either at least two rounds or
+    // at least one second spent. A one-round regression fails that check.
+    // The loose 8-drive bound is only a guard against hangs.
+    let mut wasm_drives = 0usize;
     let mut slowest = Duration::ZERO;
-    while drives < 8 {
-        let (took, slow) = drive_until_quiet(&h, "exchange", 30).await;
-        drives += took;
-        slowest = slowest.max(slow);
-        if service_row_count(&h, true, "exchange", "status_cache").await == 2_000
-            && service_row_count(&h, false, "exchange", "status_cache").await == 2_000
-        {
+    loop {
+        let (w, elapsed) = drive_wasm_timed(&h, "exchange").await;
+        assert!(w["result"].is_object(), "wasm drive: {w}");
+        wasm_drives += 1;
+        slowest = slowest.max(elapsed);
+        if w["result"]["again"] == json!(true) {
+            let rounds = w["result"]["rounds"].as_u64().unwrap_or(0);
+            assert!(
+                rounds >= 2 || elapsed >= Duration::from_secs(1),
+                "wasm drive {wasm_drives} answered again after {rounds} round(s) in {elapsed:?}"
+            );
+        }
+        assert!(wasm_drives <= 8, "wasm drive did not settle in 8: {w}");
+        if w["result"]["again"] == json!(false) {
             break;
         }
     }
-    assert!(drives <= 8, "the full reads took {drives} drives");
+    let mut native_drives = 0usize;
+    loop {
+        let n = drive_native_local(&h, "exchange").await;
+        assert!(n["result"].is_object(), "native drive: {n}");
+        native_drives += 1;
+        assert!(native_drives <= 30, "native drive did not settle in 30: {n}");
+        if n["result"]["again"] == json!(false) {
+            break;
+        }
+    }
+    assert!(wasm_drives <= 8, "the full reads took {wasm_drives} drives");
     assert!(slowest < Duration::from_secs(5), "a wasm drive took {slowest:?}");
     for wasm in [true, false] {
         let rows = service_row_count(&h, wasm, "exchange", "status_cache").await;
