@@ -59,6 +59,9 @@ async fn server_shapes() {
     let info_found = rpc(&h, "exchange.info", json!({})).await;
     assert_shape("exchange_info_with_synorg", &info_found);
 
+    let states = rpc(&h, "exchange.authority-states", json!({})).await;
+    assert_shape("exchange_authority_states", &states);
+
     let mem_empty = rpc(&h, "member.list", json!({})).await;
     assert_shape("member_list_empty", &mem_empty);
 

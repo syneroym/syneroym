@@ -76,6 +76,7 @@ pub(crate) const ROUTES: &[(&str, Service, MethodAuth)] = &[
     ("exchange.settings", EXCHANGE, MethodAuth::Owner),
     ("exchange.set-settings", EXCHANGE, MethodAuth::Owner),
     ("exchange.info", EXCHANGE, MethodAuth::Owner),
+    ("exchange.authority-states", EXCHANGE, MethodAuth::Owner),
     ("exchange.hide", EXCHANGE, MethodAuth::Owner),
     ("exchange.unhide", EXCHANGE, MethodAuth::Owner),
     ("exchange.decisions", EXCHANGE, MethodAuth::Owner),

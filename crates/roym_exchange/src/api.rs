@@ -9,9 +9,9 @@ use syneroym_roym_core::{
         MethodInfo, NoParams, PingOutput, PublicationLimitsInput, Reply, WireNoParams,
         catalog::IntentKeyInput,
         exchange::{
-            BrowseSourceInput, BrowseSourceOutput, ExchangeInfoOutput, ExchangeSettings,
-            HideDecisionsInput, HideInput, PublishInput, PublishOutput, SearchInput,
-            ShopBrowseInput, UnhideInput,
+            AuthorityStatesOutput, BrowseSourceInput, BrowseSourceOutput, ExchangeInfoOutput,
+            ExchangeSettings, HideDecisionsInput, HideInput, PublishInput, PublishOutput,
+            SearchInput, ShopBrowseInput, UnhideInput,
         },
         shop::{ShopAnswer, ShopCallInput},
         trust::{
@@ -52,6 +52,7 @@ syneroym_roym_core::service_methods! {
     "exchange.settings": synorg::get_settings [NoParams => Option<ExchangeSettings>],
     "exchange.set-settings": synorg::set_settings [synorg::ExchangeSettingsInput => ExchangeSettings],
     "exchange.info": synorg::info [WireNoParams => Option<ExchangeInfoOutput>],
+    "exchange.authority-states": synorg::authority_states [NoParams => AuthorityStatesOutput],
     "exchange.drive": drive::drive [NoParams => drive::DriveOutput],
     "exchange.hide": hide_ops::hide [HideInput => app::SignedRecordOutput],
     "exchange.unhide": hide_ops::unhide [UnhideInput => app::SignedRecordOutput],

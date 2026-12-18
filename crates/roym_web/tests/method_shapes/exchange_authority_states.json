@@ -1,0 +1,15 @@
+{
+  "authorities": [
+    {
+      "address": "string",
+      "first_seen_secs": "null",
+      "issuer_did": "string",
+      "label": "string",
+      "last_error": "null",
+      "last_full_secs": "null",
+      "last_ok_secs": "null",
+      "reading": "boolean",
+      "stale": "boolean"
+    }
+  ]
+}

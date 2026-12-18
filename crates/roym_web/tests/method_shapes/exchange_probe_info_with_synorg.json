@@ -1,7 +1,14 @@
 {
   "address": "string",
   "area": [],
-  "authorities": [],
+  "authorities": [
+    {
+      "issuer_did": "string",
+      "label": "string",
+      "last_ok_secs": "null",
+      "stale": "boolean"
+    }
+  ],
   "categories": [
     "string"
   ],

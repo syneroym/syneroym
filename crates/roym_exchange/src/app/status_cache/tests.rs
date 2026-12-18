@@ -14,7 +14,9 @@ use syneroym_roym_core::{
     },
     method::{
         exchange::ExchangeSettings,
-        membership::{MemberStatusRow, MembershipChangesNext, MembershipChangesOutput},
+        membership::{
+            MemberStatusRow, MembershipChangesNext, MembershipChangesOutput, StatusOutput,
+        },
     },
     record,
     testing::TestHost,
@@ -28,6 +30,7 @@ use super::{
 
 mod batch;
 mod feed;
+mod publish_read;
 mod stale;
 
 fn test_settings(open: bool, authorities: &[&str]) -> ExchangeSettings {
@@ -51,7 +54,7 @@ fn test_settings(open: bool, authorities: &[&str]) -> ExchangeSettings {
     .unwrap()
 }
 
-fn signed_credential(
+pub(in crate::app) fn signed_credential(
     key: &Identity,
     issuer_did: &str,
     member_did: &str,
@@ -78,7 +81,7 @@ fn signed_credential(
     env.to_json().unwrap()
 }
 
-fn member_did(key: &Identity) -> String {
+pub(in crate::app) fn member_did(key: &Identity) -> String {
     syneroym_identity::substrate::derive_did_key(&key.public_key())
 }
 
@@ -585,7 +588,7 @@ async fn publish_time_read_leaves_windows_unsynced_until_the_feed_rewrites_them(
         };
         Ok(serde_json::to_string(&out).unwrap())
     });
-    let read = read_member_status(&host, &authority, &member, 6_000).await.unwrap();
+    let read = read_member_status(&host, &authority, Some(&issuer), &member, 6_000).await.unwrap();
     assert_eq!(read, Some(new_evidence.clone()));
     let stored: CacheRow = serde_json::from_slice(&host.stored_rows(STATUS_CACHE)[0].1).unwrap();
     assert!(!stored.listed_windows_synced, "publish-time read must leave windows unsynced");

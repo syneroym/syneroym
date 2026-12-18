@@ -1,15 +1,18 @@
 //! Exchange settings and public information.
 
 mod authorities;
+mod authority_views;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use authority_views::authority_states;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use syneroym_app_host::{AppHost, AppSigning};
 use syneroym_roym_core::{
     admit,
     area::Area,
+    clock,
     envelope::Response,
     method::{
         NoParams, Reply, SiblingError, WireNoParams, call_sibling,
@@ -162,6 +165,10 @@ pub(crate) async fn info<H: AppHost>(
     let issuer = issuer_did(host).await;
     let signing_did = AppSigning::signing_identity(host).await.ok().map(|id| id.signing_did);
     let address = admit::service_id(host).await;
+    let states = match authority_views::load(host, &settings, clock::now_secs()).await {
+        Ok(states) => states,
+        Err(e) => return Err(Response::internal_error(e)),
+    };
     Ok(Some(ExchangeInfoOutput {
         name: settings.name,
         rules: settings.rules,
@@ -175,6 +182,6 @@ pub(crate) async fn info<H: AppHost>(
         issuer_did: issuer,
         signing_did,
         address,
-        authorities: Vec::new(),
+        authorities: authority_views::status_views(&states),
     }))
 }

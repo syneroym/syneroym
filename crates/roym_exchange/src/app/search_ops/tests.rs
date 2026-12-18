@@ -20,7 +20,7 @@ use syneroym_roym_core::{
 
 use super::{build_index_rows, index_text};
 
-fn sample_payload() -> IntentPayload {
+pub(in crate::app) fn sample_payload() -> IntentPayload {
     IntentPayload {
         intent_id: derive_intent_id("did:key:zIssuer", IntentKind::Offer, "pipe-fix").unwrap(),
         kind: IntentKind::Offer,

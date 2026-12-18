@@ -24,7 +24,7 @@ use super::{
 };
 
 #[cfg(test)]
-mod tests;
+pub(in crate::app) mod tests;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ReindexOutput {

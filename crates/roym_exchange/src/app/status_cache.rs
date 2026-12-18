@@ -14,7 +14,7 @@ use syneroym_roym_core::{
     membership::{self, CheckInput, IntentRef, MembershipEvidence, MembershipVerdict},
     method::{
         exchange::{AuthorityRef, ExchangeSettings, PolicyMode, PublishingPolicy},
-        membership::{MemberStatusRow, StatusOutput},
+        membership::MemberStatusRow,
     },
     paging, services,
 };
@@ -33,16 +33,19 @@ const POLICY_REWRITE_KEY: &str = "policy_rewrite";
 
 pub(in crate::app) mod batch;
 mod feed;
+mod publish_read;
 mod stale;
 
 pub(in crate::app) use batch::call_membership;
-use batch::check_issuer;
 pub(in crate::app) use feed::{
     AuthorityState, FeedPage, PageAsk, apply_change_page, apply_full_page, apply_initial_page,
     change_due, change_request, full_due, full_request, has_time_for_call, initial_request,
     load_or_create_state, page_call,
 };
-pub(in crate::app) use stale::{AuthorityView, load_views, refresh_staleness, view_is_stale};
+pub(in crate::app) use publish_read::read_member_status;
+pub(in crate::app) use stale::{
+    AuthorityView, is_stale, load_views, refresh_staleness, view_is_stale,
+};
 
 pub(in crate::app) type CacheRowMap = HashMap<(String, String), Option<CacheRow>>;
 
@@ -313,61 +316,6 @@ pub(in crate::app) fn target_for(authority: &AuthorityRef, own_issuer: Option<&s
     }
 }
 
-/// Reads one member's membership status at its authority for publish-time
-/// admission. Stores a cache row only when the answer carries evidence.
-/// This read is not the feed: it neither advances nor creates feed state.
-pub(in crate::app) async fn read_member_status<H: AppHost>(
-    host: &H,
-    authority: &AuthorityRef,
-    member_did: &str,
-    now: u64,
-) -> Result<Option<MembershipEvidence>, String> {
-    let target = target_for(authority, Some(authority.issuer_did.as_str()));
-    let out: StatusOutput = match call_membership(
-        host,
-        &target,
-        "membership.status",
-        json!({ "member_did": member_did }),
-    )
-    .await
-    {
-        Ok(out) => out,
-        Err(e) => {
-            if let Some(mut state) = load_state(host, &authority.issuer_did).await? {
-                state.last_error = Some(e);
-                save_state(host, &authority.issuer_did, &state).await?;
-            }
-            return Err("membership.status failed".to_string());
-        }
-    };
-    check_issuer(out.issuer_did.as_deref(), &authority.issuer_did)
-        .map_err(|code| code.to_string())?;
-    if let Some(mut state) = load_state(host, &authority.issuer_did).await? {
-        state.address = authority.address.clone();
-        state.last_error = None;
-        save_state(host, &authority.issuer_did, &state).await?;
-    }
-    if evidence_is_empty(&out.evidence) {
-        return Ok(None);
-    }
-    let key = cache_key(&authority.issuer_did, member_did);
-    put_json(
-        host,
-        STATUS_CACHE,
-        &key,
-        &CacheRow {
-            issuer_did: authority.issuer_did.clone(),
-            member_did: member_did.to_string(),
-            evidence: out.evidence.clone(),
-            authority_updated_at_secs: out.answered_at_secs,
-            read_at_secs: now,
-            listed_windows_synced: false,
-        },
-    )
-    .await?;
-    Ok(Some(out.evidence))
-}
-
 async fn store_member_row<H: AppHost>(
     host: &H,
     settings: &ExchangeSettings,
@@ -608,4 +556,4 @@ pub(in crate::app) async fn finish_policy_rewrite<H: AppHost>(
 }
 
 #[cfg(test)]
-mod tests;
+pub(in crate::app) mod tests;
