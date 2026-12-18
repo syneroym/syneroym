@@ -344,6 +344,7 @@ pub(crate) fn authority_state_row_json(
 struct CannedAuthorityFeed {
     members: Vec<MemberStatusRow>,
     error: Option<(i64, String, Option<Value>)>,
+    info_issuer: Option<Option<String>>,
 }
 
 struct CannedAuthority {
@@ -387,7 +388,11 @@ impl FixtureAuthority {
             address: address.clone(),
             issuer_did,
             key_bytes,
-            feed: Mutex::new(CannedAuthorityFeed { members: Vec::new(), error: None }),
+            feed: Mutex::new(CannedAuthorityFeed {
+                members: Vec::new(),
+                error: None,
+                info_issuer: None,
+            }),
         });
         CANNED_AUTHORITIES.lock().unwrap().insert(address, inner.clone());
         Self { inner }
@@ -416,6 +421,10 @@ impl FixtureAuthority {
     pub(crate) fn clear_feed_error(&self) {
         self.inner.feed.lock().unwrap().error = None;
     }
+
+    pub(crate) fn set_info_issuer(&self, issuer: Option<&str>) {
+        self.inner.feed.lock().unwrap().info_issuer = Some(issuer.map(str::to_string));
+    }
 }
 
 pub(crate) fn canned_authority_response(target: &str, params: &Value) -> Option<Value> {
@@ -439,7 +448,10 @@ pub(crate) fn canned_authority_response(target: &str, params: &Value) -> Option<
                 support_contact: String::new(),
                 dispute_path: String::new(),
                 member_count: feed.members.len() as u64,
-                issuer_did: Some(inner.issuer_did.clone()),
+                issuer_did: match &feed.info_issuer {
+                    Some(issuer) => issuer.clone(),
+                    None => Some(inner.issuer_did.clone()),
+                },
                 signing_did: None,
                 address: inner.address.clone(),
             };

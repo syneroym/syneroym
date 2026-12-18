@@ -172,36 +172,6 @@ async fn revocation_and_regrant_show_after_drive_parity() {
 }
 
 #[tokio::test]
-async fn set_settings_refuses_an_authority_that_is_not_the_own_one_parity() {
-    let h = harness().await;
-    set_membership_authority(&h).await;
-    let policy = json!({
-        "mode": "members",
-        "authorities": [{
-            "address": "did:key:zOtherAuthority",
-            "issuer_did": "did:key:zOtherIssuer",
-            "label": "Other",
-        }],
-    });
-    let (w, n) = both_rpc(
-        &h,
-        "exchange.set-settings",
-        json!({
-            "name": "Guild", "rules": "r", "area": [], "categories": FIXTURE_CATEGORIES,
-            "support_contact": "s@example.org", "dispute_path": "d",
-            "retention_secs": 2_592_000,
-            "publication_limits": { "window_secs": 86400, "max_per_window": 20 },
-            "policy": policy,
-            "status_cache_secs": DEFAULT_STATUS_CACHE_SECS,
-        }),
-    )
-    .await;
-    assert_eq!(stripped(&w), stripped(&n));
-    assert_eq!(w["error"]["code"], -32602, "{w}");
-    assert_eq!(w["error"]["data"]["code"], "authority-not-supported", "{w}");
-}
-
-#[tokio::test]
 async fn authority_settings_only_info_answers_and_publish_answers_no_exchange_parity() {
     let h = harness().await;
     set_membership_authority(&h).await;

@@ -1,6 +1,8 @@
 //! The exchange's membership status cache, its changes-feed reads and
 //! listed-window rules.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use syneroym_app_host::{
@@ -12,7 +14,7 @@ use syneroym_roym_core::{
     membership::{self, CheckInput, IntentRef, MembershipEvidence, MembershipVerdict},
     method::{
         exchange::{AuthorityRef, ExchangeSettings, PolicyMode, PublishingPolicy},
-        membership::{MemberStatusRow, MembershipChangesOutput, StatusOutput},
+        membership::{MemberStatusRow, StatusOutput},
     },
     paging, services,
 };
@@ -27,15 +29,22 @@ pub(in crate::app) const MAX_DRIVE_ROUNDS: u32 = 5;
 pub(in crate::app) const FULL_READ_INTERVAL_SECS: u64 = 86_400;
 /// A listed window that ends below 2^53 so JSON keeps it exact.
 pub(in crate::app) const OPEN_LISTED_UNTIL_SECS: u64 = (1u64 << 53) - 1;
-const FEED_PAGE_LIMIT: u32 = 100;
 const POLICY_REWRITE_KEY: &str = "policy_rewrite";
 
-mod batch;
+pub(in crate::app) mod batch;
 mod feed;
+mod stale;
 
 pub(in crate::app) use batch::call_membership;
 use batch::check_issuer;
-pub(in crate::app) use feed::{AuthorityState, read_feed_round};
+pub(in crate::app) use feed::{
+    AuthorityState, FeedPage, apply_change_page, apply_full_page, apply_initial_page, change_due,
+    change_request, full_due, full_request, has_time_for_call, initial_request,
+    load_or_create_state, page_call,
+};
+pub(in crate::app) use stale::{AuthorityView, load_views, refresh_staleness, view_is_stale};
+
+pub(in crate::app) type CacheRowMap = HashMap<(String, String), Option<CacheRow>>;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(in crate::app) struct CacheRow {
@@ -126,17 +135,23 @@ fn window_for_authority(
 pub(in crate::app) async fn listed_window_for<H: AppHost>(
     host: &H,
     settings: &ExchangeSettings,
+    views: &[AuthorityView<'_>],
     member_did: &str,
     intent_id: &str,
     now: u64,
-) -> Result<(u64, u64), String> {
-    let base = match settings.policy.mode {
-        PolicyMode::Open => (0, OPEN_LISTED_UNTIL_SECS),
+) -> Result<((u64, u64), Option<String>), String> {
+    let (base, listed_by) = match settings.policy.mode {
+        PolicyMode::Open => ((0, OPEN_LISTED_UNTIL_SECS), None),
         PolicyMode::Members => {
-            let mut windows = Vec::new();
-            for authority in &settings.policy.authorities {
+            let mut from = 0u64;
+            let mut until = 0u64;
+            let mut best: Option<(u64, String)> = None;
+            for (authority, view) in settings.policy.authorities.iter().zip(views.iter()) {
+                if view.stale {
+                    continue;
+                }
                 if let Some(row) = load_cache_row(host, &authority.issuer_did, member_did).await?
-                    && let Some(window) = window_for_authority(
+                    && let Some((win_from, win_until)) = window_for_authority(
                         &row,
                         &authority.issuer_did,
                         member_did,
@@ -144,19 +159,35 @@ pub(in crate::app) async fn listed_window_for<H: AppHost>(
                         now,
                     )
                 {
-                    windows.push(window);
+                    from = from.min(win_from);
+                    until = until.max(win_until);
+                    if best.as_ref().is_none_or(|(best_until, _)| win_until > *best_until) {
+                        best = Some((win_until, authority.issuer_did.clone()));
+                    }
                 }
             }
-            windows
-                .into_iter()
-                .fold(None::<(u64, u64)>, |acc, win| match acc {
-                    None => Some(win),
-                    Some((from, until)) => Some((from.min(win.0), until.max(win.1))),
-                })
-                .unwrap_or_default()
+            let by = if from < until { best.map(|(_, issuer)| issuer) } else { None };
+            ((from, until), by)
         }
     };
-    hide_ops::cut(host, intent_id, base, now).await
+    let cut = hide_ops::cut(host, intent_id, base, now).await?;
+    let listed_by = if cut == (0, 0) { None } else { listed_by };
+    Ok((cut, listed_by))
+}
+
+async fn cached_row<H: AppHost>(
+    host: &H,
+    cache: &mut CacheRowMap,
+    issuer_did: &str,
+    member_did: &str,
+) -> Result<Option<CacheRow>, String> {
+    let key = (issuer_did.to_string(), member_did.to_string());
+    if let Some(row) = cache.get(&key) {
+        return Ok(row.clone());
+    }
+    let row = load_cache_row(host, issuer_did, member_did).await?;
+    cache.insert(key, row.clone());
+    Ok(row)
 }
 
 /// Membership only, offering-scoped suspension included, scope not judged
@@ -168,18 +199,45 @@ pub(in crate::app) async fn listed_window_for<H: AppHost>(
 pub(in crate::app) async fn listed<H: AppHost>(
     host: &H,
     settings: &ExchangeSettings,
+    views: &[AuthorityView<'_>],
     issuer: &str,
     intent_id: &str,
+    listed_by: Option<&str>,
     listed_from_secs: u64,
     listed_until_secs: u64,
     now: u64,
+    cache: &mut CacheRowMap,
 ) -> Result<bool, String> {
     if settings.policy.mode == PolicyMode::Open {
         return Ok(listed_from_secs <= now && now < listed_until_secs);
     }
+    let offering = IntentRef { intent_id, categories: None, areas: None };
+    if let Some(by) = listed_by {
+        let in_policy = settings.policy.authorities.iter().any(|a| a.issuer_did == by);
+        if in_policy && !view_is_stale(views, by) {
+            if let Some(row) = cached_row(host, cache, by, issuer).await? {
+                let verdict = member_verdict(
+                    &row.evidence,
+                    by,
+                    issuer,
+                    Some(offering),
+                    now,
+                    row.read_at_secs,
+                );
+                if matches!(verdict, MembershipVerdict::Valid { .. }) {
+                    return Ok(true);
+                }
+            }
+        }
+    }
     for authority in &settings.policy.authorities {
-        if let Some(row) = load_cache_row(host, &authority.issuer_did, issuer).await? {
-            let offering = IntentRef { intent_id, categories: None, areas: None };
+        if listed_by == Some(authority.issuer_did.as_str()) {
+            continue;
+        }
+        if view_is_stale(views, &authority.issuer_did) {
+            continue;
+        }
+        if let Some(row) = cached_row(host, cache, &authority.issuer_did, issuer).await? {
             let verdict = member_verdict(
                 &row.evidence,
                 &authority.issuer_did,
@@ -203,6 +261,7 @@ pub(in crate::app) async fn listed<H: AppHost>(
 pub(in crate::app) async fn rewrite_listed_windows<H: AppHost>(
     host: &H,
     settings: &ExchangeSettings,
+    views: &[AuthorityView<'_>],
     member_did: &str,
     now: u64,
 ) -> Result<(), String> {
@@ -211,11 +270,12 @@ pub(in crate::app) async fn rewrite_listed_windows<H: AppHost>(
     let rows: Vec<(String, search_ops::BrowseIndexRow)> =
         paging::query_all_with_ids(host, SEARCH_INDEX, Some(filter)).await?;
     for (key, mut row) in rows {
-        let (from, until) =
-            listed_window_for(host, settings, member_did, &row.intent_id, now).await?;
-        if row.listed_from_secs != from || row.listed_until_secs != until {
+        let ((from, until), by) =
+            listed_window_for(host, settings, views, member_did, &row.intent_id, now).await?;
+        if row.listed_from_secs != from || row.listed_until_secs != until || row.listed_by != by {
             row.listed_from_secs = from;
             row.listed_until_secs = until;
+            row.listed_by = by;
             put_json(host, SEARCH_INDEX, &key, &row).await?;
         }
     }
@@ -226,6 +286,7 @@ pub(in crate::app) async fn rewrite_listed_windows<H: AppHost>(
 pub(in crate::app) async fn rewrite_intent_windows<H: AppHost>(
     host: &H,
     settings: &ExchangeSettings,
+    views: &[AuthorityView<'_>],
     intent_id: &str,
     now: u64,
 ) -> Result<(), String> {
@@ -234,11 +295,12 @@ pub(in crate::app) async fn rewrite_intent_windows<H: AppHost>(
     let rows: Vec<(String, search_ops::BrowseIndexRow)> =
         paging::query_all_with_ids(host, SEARCH_INDEX, Some(filter)).await?;
     for (key, mut row) in rows {
-        let (from, until) =
-            listed_window_for(host, settings, &row.issuer, &row.intent_id, now).await?;
-        if row.listed_from_secs != from || row.listed_until_secs != until {
+        let ((from, until), by) =
+            listed_window_for(host, settings, views, &row.issuer, &row.intent_id, now).await?;
+        if row.listed_from_secs != from || row.listed_until_secs != until || row.listed_by != by {
             row.listed_from_secs = from;
             row.listed_until_secs = until;
+            row.listed_by = by;
             put_json(host, SEARCH_INDEX, &key, &row).await?;
         }
     }
@@ -308,38 +370,10 @@ pub(in crate::app) async fn read_member_status<H: AppHost>(
     Ok(Some(out.evidence))
 }
 
-async fn call_changes<H: AppHost>(
-    host: &H,
-    target: &CallTarget,
-    since_secs: u64,
-    after_member: Option<&str>,
-    limit: u32,
-    pinned_issuer: &str,
-) -> Result<MembershipChangesOutput, String> {
-    let out: MembershipChangesOutput = call_membership(
-        host,
-        target,
-        "membership.changes",
-        json!({
-            "since_secs": since_secs,
-            "after_member": after_member,
-            "limit": limit,
-        }),
-    )
-    .await?;
-    syneroym_roym_core::exchange::check_feed_page(
-        &out,
-        limit,
-        pinned_issuer,
-        (since_secs, after_member),
-    )
-    .map_err(|code| code.to_string())?;
-    Ok(out)
-}
-
 async fn store_member_row<H: AppHost>(
     host: &H,
     settings: &ExchangeSettings,
+    views: &[AuthorityView<'_>],
     issuer_did: &str,
     member: &MemberStatusRow,
     now: u64,
@@ -353,7 +387,7 @@ async fn store_member_row<H: AppHost>(
                 put_json(host, STATUS_CACHE, &key, &row).await?;
                 return Ok(());
             }
-            rewrite_listed_windows(host, settings, &member.member_did, now).await?;
+            rewrite_listed_windows(host, settings, views, &member.member_did, now).await?;
             row.listed_windows_synced = true;
             put_json(host, STATUS_CACHE, &key, &row).await?;
             return Ok(());
@@ -363,7 +397,7 @@ async fn store_member_row<H: AppHost>(
         row.read_at_secs = now;
         row.listed_windows_synced = false;
         put_json(host, STATUS_CACHE, &key, &row).await?;
-        rewrite_listed_windows(host, settings, &member.member_did, now).await?;
+        rewrite_listed_windows(host, settings, views, &member.member_did, now).await?;
         row.listed_windows_synced = true;
         put_json(host, STATUS_CACHE, &key, &row).await?;
         return Ok(());
@@ -377,7 +411,7 @@ async fn store_member_row<H: AppHost>(
         listed_windows_synced: false,
     };
     put_json(host, STATUS_CACHE, &key, &row).await?;
-    rewrite_listed_windows(host, settings, &member.member_did, now).await?;
+    rewrite_listed_windows(host, settings, views, &member.member_did, now).await?;
     row.listed_windows_synced = true;
     put_json(host, STATUS_CACHE, &key, &row).await
 }
@@ -387,6 +421,7 @@ async fn store_member_row<H: AppHost>(
 async fn store_members<H: AppHost>(
     host: &H,
     settings: &ExchangeSettings,
+    views: &[AuthorityView<'_>],
     issuer_did: &str,
     members: &[MemberStatusRow],
     deadline_ms: u64,
@@ -396,20 +431,10 @@ async fn store_members<H: AppHost>(
         if clock::now_ms() >= deadline_ms as i64 {
             break;
         }
-        store_member_row(host, settings, issuer_did, member, clock::now_secs()).await?;
+        store_member_row(host, settings, views, issuer_did, member, clock::now_secs()).await?;
         done += 1;
     }
     Ok(done)
-}
-
-/// The authorities the drive reads in F1a: the own authority when it is in
-/// the listed policy.
-pub(in crate::app) fn own_authority<'a>(
-    settings: &'a ExchangeSettings,
-    own_issuer: Option<&str>,
-) -> Option<&'a AuthorityRef> {
-    let own_issuer = own_issuer?;
-    settings.policy.authorities.iter().find(|a| a.issuer_did == own_issuer)
 }
 
 /// Has the authority's state gone stale for this member's cache row?
@@ -458,15 +483,20 @@ pub(in crate::app) fn policy_authority_verdict(
 pub(in crate::app) async fn valid_pairs_for<H: AppHost>(
     host: &H,
     policy: &PublishingPolicy,
+    views: &[AuthorityView<'_>],
     member_did: &str,
     now: u64,
+    cache: &mut CacheRowMap,
 ) -> Result<Vec<(AuthorityRef, MembershipEvidence)>, String> {
     let mut out = Vec::new();
     for authority in &policy.authorities {
         if out.len() >= 2 {
             break;
         }
-        let Some(row) = load_cache_row(host, &authority.issuer_did, member_did).await? else {
+        if view_is_stale(views, &authority.issuer_did) {
+            continue;
+        }
+        let Some(row) = cached_row(host, cache, &authority.issuer_did, member_did).await? else {
             continue;
         };
         let verdict = member_verdict(
@@ -499,6 +529,7 @@ pub(in crate::app) async fn mark_policy_rewrite<H: AppHost>(host: &H) -> Result<
 pub(in crate::app) async fn finish_policy_rewrite<H: AppHost>(
     host: &H,
     settings: &ExchangeSettings,
+    views: &[AuthorityView<'_>],
     deadline_ms: u64,
 ) -> Result<bool, String> {
     ensure_coll(host, NODE_STATE, &[]).await?;
@@ -532,17 +563,22 @@ pub(in crate::app) async fn finish_policy_rewrite<H: AppHost>(
             if let Ok(mut row) =
                 serde_json::from_slice::<search_ops::BrowseIndexRow>(&record.payload)
             {
-                let (from, until) = listed_window_for(
+                let ((from, until), by) = listed_window_for(
                     host,
                     settings,
+                    views,
                     &row.issuer,
                     &row.intent_id,
                     clock::now_secs(),
                 )
                 .await?;
-                if row.listed_from_secs != from || row.listed_until_secs != until {
+                if row.listed_from_secs != from
+                    || row.listed_until_secs != until
+                    || row.listed_by != by
+                {
                     row.listed_from_secs = from;
                     row.listed_until_secs = until;
+                    row.listed_by = by;
                     put_json(host, SEARCH_INDEX, &record.id, &row).await?;
                 }
             }

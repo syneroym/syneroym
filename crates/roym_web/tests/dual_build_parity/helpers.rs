@@ -860,6 +860,7 @@ async fn harness_with_unbound_offset(
     let wasm_proxy = Arc::new(TestWasmServiceProxy {
         engine: wasm_engine.clone(),
         invocations: AtomicUsize::new(0),
+        targets: std::sync::Mutex::new(HashMap::new()),
     });
     wasm_engine
         .service_proxy
@@ -968,6 +969,7 @@ async fn harness_with_unbound_offset(
         services: native_services.clone(),
         wires: native_wires,
         invocations: AtomicUsize::new(0),
+        targets: std::sync::Mutex::new(HashMap::new()),
     });
     let native_exchange2 = native_services["exchange2"].clone();
 
