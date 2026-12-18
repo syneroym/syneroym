@@ -395,7 +395,7 @@ Reviewed: [PR #452](https://github.com/syneroym/syneroym/pull/452), `git diff or
 
 *Fix.* Raise both pins to `48.0.12` (keep the `# patch-pin:` comment, and give the advisories as the reason), run `cargo update -p wasmtime -p wasmtime-wasi`, and check that every `wasmtime-*` crate in `Cargo.lock` moved together. Do not add an ignore to `.cargo/audit.toml`: a patched release exists. Then wait for the whole CI run, including the six test shards and Playwright, to pass on the new head.
 
-*Status:* Open
+*Status:* Fixed (0658cc85) — `cargo audit` passes and every `wasmtime-*` crate in `Cargo.lock` is `48.0.12`.
 
 #### R2 — major — The stored listed window always starts at 0, so a timed suspension no longer moves its start
 
@@ -407,7 +407,7 @@ Reviewed: [PR #452](https://github.com/syneroym/syneroym/pull/452), `git diff or
 
 *Fix.* Start from the first window again (for example `Option<(u64, u64)>` folded as on `main`, or `from = u64::MAX` and map "no window" to `(0, 0)`). Choose `listed_by` only among windows with `win_from <= now < win_until`, as D-F1b-14 says. Add the case above as a unit test in `status_cache/tests.rs`, plus one with two authorities where one window starts later.
 
-*Status:* Open
+*Status:* Fixed (3dac90a5) — the union folds from the first active window, `listed_by` is chosen only among windows active at the rewrite time, and `status_cache/tests/windows.rs` covers the suspended start, a later window, and an expired one.
 
 #### R3 — major — A failed remote authority is called again in every later round and on every re-wake
 
@@ -419,7 +419,7 @@ Reviewed: [PR #452](https://github.com/syneroym/syneroym/pull/452), `git diff or
 
 *Fix.* Keep a set of authorities whose call failed in this drive and leave them out of `plan_remote_works` for the rest of the drive. For re-wakes, store the time of the last failed try (for example `last_error_secs`) and treat an authority with `last_error` set as not due until 60 s after it (the wake interval). Add both cases to `drive/tests.rs`: the call count to A in one drive is 1, and a second drive right after makes no call to A.
 
-*Status:* Open
+*Status:* Fixed (3dac90a5) — a failed authority is skipped for the rest of the drive and for 60 s after `last_error_secs`; `drive/tests.rs` checks one call in the drive, none in the next drive right away, and a retry after the wait.
 
 #### R4 — major — The T18 stop value tripped, and the work went on without the owner's answer
 
@@ -431,7 +431,7 @@ Reviewed: [PR #452](https://github.com/syneroym/syneroym/pull/452), `git diff or
 
 *Fix.* Ask the owner now, before merge. My recommendation: do not re-verify signatures in the search guard. A cache row is written only after `check_feed_page`, and its verdict is computed when the window is rewritten. Store the per-authority verdict window in the cache row at write time (`valid_from_secs`, `valid_until_secs`, synced with `listed_windows_synced`), let `listed()` and `valid_pairs_for` read those numbers, and keep the signature checks for the pairs actually sent (at most 2 per member on the 50-row page). Then set the test budget back near the plan's 1 s. If the owner accepts the current cost instead, write that answer in the EM doc's Decisions and keep the backlog row.
 
-*Status:* Open
+*Status:* Fixed (3dac90a5, f38a62bb) — cache rows store their verdict window and the search guard reads it; T18 measured 659.97 ms and 726.58 ms locally (about 0.7 s, under the 1 s stop value) and its budget is 1.5 s; the backlog row moved to Recently resolved in `a4fdaf68`.
 
 #### R5 — minor — The page caps lock an authority for good, and they disagree with the row cap
 
@@ -443,7 +443,7 @@ Reviewed: [PR #452](https://github.com/syneroym/syneroym/pull/452), `git diff or
 
 *Fix.* Bound a pass by members, not pages (for example `MAX_CACHE_ROWS_PER_AUTHORITY` members per pass). When a pass passes its bound, end it: record the code word, reset the counter and the cursor, and start over at the next `FULL_READ_INTERVAL_SECS` (full) or next due time (change). Count only new keys for `too-many-rows`, or check the count once per pass. Add a test that a refused pass is not called again in the next drive, and that it starts over later.
 
-*Status:* Open
+*Status:* Fixed (3dac90a5) — passes are bounded by `MAX_FEED_MEMBERS_PER_PASS`, a limited pass ends and defers its next due time, and only new keys count toward the row cap; `status_cache/tests/feed.rs` covers both and `drive/tests.rs` covers the retry delay.
 
 #### R6 — minor — T31 does not show what the plan says it shows
 
@@ -455,7 +455,7 @@ Reviewed: [PR #452](https://github.com/syneroym/syneroym/pull/452), `git diff or
 
 *Fix.* For the second case, stop both authorities before the first drive can read them (for example `status_cache_secs` large and the policy saved just before stop, then publish at once), and check that the publish really called them: the elapsed time is over the call timeout, or B's `authority-states` still shows no `last_error` for them afterwards. For the burst, publish from other nodes' services (verified callers) and run the drive check while the burst is in flight (`join` both). If that is too heavy for a substrate test, say in the EM doc's Test cell what T31 proves, and rely on T12 for the call kinds.
 
-*Status:* Open
+*Status:* Fixed (f38a62bb, a4fdaf68) — the burst joins the live-authority wait and the EM doc says what T31 proves and relies on T12 for verified-caller call kinds; the stopped-authority case is its own test and checks the publish waited and wrote no error. Proof: temporarily making the publish-time read skip calls made the new test fail with `the publish did not wait on a stopped authority: 42.068167ms`; the mutation was reverted.
 
 #### R7 — minor — T13 and T35 are weaker than the plan, and the Deviation that says so is hard to read
 
@@ -467,7 +467,7 @@ Reviewed: [PR #452](https://github.com/syneroym/syneroym/pull/452), `git diff or
 
 *Fix.* Measure the real number of WASM drives T35 needs on CI and assert a bound close to it, with the reason in a comment (time budget, not rounds). Assert in T13 that `since_secs`/`after_member` of the authority state change on every drive that returns `again: true`. Rewrite the Deviation in plain terms: "T35 allows up to N drives because …; T13 checks …".
 
-*Status:* Open
+*Status:* Fixed (f38a62bb, a4fdaf68) — T35 measured 2 drives locally and asserts at most 2; T13 asserts both cursors move on every drive that returns `again: true`; the Deviation is rewritten in plain terms. Proof: temporary one-round drives and a frozen change cursor made T13 fail with `the wasm cursor must move on drive 1 that returns again` and T35 fail with `the full reads took 3 drives`; both mutations were reverted.
 
 #### R8 — minor — The `exchange.info` Deviation names a field that does not exist
 
@@ -479,7 +479,7 @@ Reviewed: [PR #452](https://github.com/syneroym/syneroym/pull/452), `git diff or
 
 *Fix.* Write `authorities` (`issuer_did`, `label`, `last_ok_secs`, `stale`), "never `last_error`". Check the developer guide's sentence on `exchange.info` for the same words.
 
-*Status:* Open
+*Status:* Fixed (a4fdaf68) — the Deviation lists `authorities` (`issuer_did`, `label`, `last_ok_secs`, `stale`) and says never `last_error`; the developer guide says the same.
 
 #### R9 — minor — Inline paths in tests, and three copies of the page apply call
 
@@ -491,7 +491,7 @@ Reviewed: [PR #452](https://github.com/syneroym/syneroym/pull/452), `git diff or
 
 *Fix.* Import `AuthorityState`, `PageAsk` and `status_cache` (call `status_cache::apply_initial_page`), `app` (call `app::invoke`), and `exchange` in the roymctl test. Add one `apply_page(kind, …)` in `feed.rs` that matches on `FeedPage` and calls the right apply function, and use it in both places.
 
-*Status:* Open
+*Status:* Fixed (3dac90a5, 1e2a7092) — inline paths import their module and types, and `apply_page` with `PageWork` is the one page apply call in both rounds.
 
 #### R10 — minor — The status.md row leaves the implementer column empty
 
@@ -503,4 +503,4 @@ Reviewed: [PR #452](https://github.com/syneroym/syneroym/pull/452), `git diff or
 
 *Fix.* Fill the column with both tools and the steps each did (for example "DeepSeek v4.1 Flash (OpenCode) S0 to S4; Claude Sonnet 5.5 (Claude Code) S5 to S10"), after the owner confirms who built S0 to S4.
 
-*Status:* Open
+*Status:* Fixed (a4fdaf68) — the Implemented by column reads `DeepSeek v4.1 Flash (OpenCode) S0 to S4; Claude Sonnet 5.5 (Claude Code) S5 to S10`.
