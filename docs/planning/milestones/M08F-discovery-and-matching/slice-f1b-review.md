@@ -117,7 +117,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 *Fix.* Say how the harness gets more authorities, and add that work to S6. Choose one: (a) add `membership2` (a `SERVICE_ROWS` row, a WASM and a native instance, owner `dir2_owner_did`, a second wire route), make the sibling of `exchange2` resolve to it, and update `ensure_dir2_synorg` to name the primary authority through the wire route; this gives T15 and T20 a real own and a real remote authority; or (b) keep one sibling and seed the extra authorities' `status_cache` and `authority_state` rows directly, with credentials signed by test keys (a helper in `fixtures_status.rs`), and answer their feed calls from canned replies; this is enough for T15 and T18 but not for T20's "own". Then renumber the steps so that the order in the list is the build order (S6 before S4).
 
-*Status:* Fixed (8bf173c)
+*Status:* Open (reopened in round 2: the fix puts the harness change in the wrong step; see "P7 reopened" in plan review round 2)
 
 #### P8 — minor — The publish-time read overwrites the feed's `last_error` and saves the whole state row
 
@@ -246,3 +246,95 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 - **The reader list holds at most 32 exchanges and each reader may call as often as it likes.** `membership.changes` sorts a whole change window in the guest on each call (backlog row at `deferred-backlog.md`, "sorts the change read in the guest"). With 32 readers the cost grows. This is acceptable for a list the operator keeps, and the first new backlog row of section 8 can say so.
 - **`exchange.info` is open and now shows `address`, `last_ok_secs` and `stale`.** EM doc:539 already says the info lists the authorities with `last_ok_secs`. `last_error` stays local (D-F1b-6), which is right.
 - **`membership` still makes no outbound call.** The reader list only reads and writes local rows.
+
+## Plan review round 2 (fixes confirmed) — Claude Sonnet 5.5 (Claude Code), 2026-12-18
+
+Plan reviewed: [slice-f1b-implementation-plan.md](slice-f1b-implementation-plan.md) after the fix commit `8bf173c` (1 426 lines), with the EM doc change in the same commit, on branch `feat/m08f-f1b-membership-status` at `5d020e70`. Checkout: the main checkout, not a git worktree. `git fetch` found no new commits. The owner asked me to verify the fixes, so this round follows the plan review rule for a later round: check each item marked Fixed, then read the whole plan again for new items.
+
+**Summary:** 18 of the 19 items are confirmed fixed. P7 goes back to Open (major): the fix is right in content but puts the harness change in a step where it cannot pass. There are 3 new minor items (P20 to P22). **Open after this round: 4 (0 blockers, 1 major, 3 minor).**
+
+### The fixes, checked against the plan text and the code
+
+| Item | Verdict | Where the fix is in the plan |
+| --- | --- | --- |
+| P1 | Fixed | D-F1b-13 (plain calls, policy order, stop at first `Valid`, 2 s rule inside a 4 s budget), point 2.2-17, D-F1b-3 (whole-batch busy falls back to plain calls), T12, T31. The skip rule it adds has gaps: P20 |
+| P2 | Fixed | D-F1b-12 (`check_feed_page` and all bounds), D-F1b-2 (size cap before parse), T33, T34 |
+| P3 | Fixed | D-F1b-3 (`ApplyOutcome { more, failed }`, failure is not a drive error, the rotation always advances), B12, T19 |
+| P4 | Fixed | D-F1b-4 (`change_due` and `full_due` are separate, one request per authority in turn), T35. Small gap in T35: P22 |
+| P5 | Fixed | D-F1b-14 (`listed_by`, per-call row map), point 2.2-15, T18 at 200 offerings and 8 authorities, section 7.4 stop value |
+| P6 | Fixed | D-F1b-3 and D-F1b-5 (`AuthorityState::new(address, now)` sets `first_seen_secs` before the first call), T14, T30 (order of its steps: P20) |
+| P7 | **Reopened** | Harness work is now named (S4, point 2.2-11), but S4 cannot pass. See below |
+| P8 | Fixed | D-F1b-13 (`read_member_status` never writes `authority_state`), T12, T34 |
+| P9 | Fixed | D-F1b-4 (5 s slack), D-F1b-5 and D-EM-9 (`max(STATUS_STALE_SECS, 2 × status_cache_secs)`), T25 and D-EM-11 at 150 s, Deviation 1 |
+| P10 | Fixed | D-F1b-3 pseudo-code (stale refresh before and after the reads, rewrite last), D-F1b-5, T15 |
+| P11 | Fixed | D-F1b-5 (views loaded once per guest call, the seven call sites named), S0 grep |
+| P12 | Fixed | S1 and point 2.2-1 (`Single` / `Batch(n)` log, `fail_call_all`), T1, T12, T16, T19, T32 (setup gap: P21) |
+| P13 | Fixed | D-F1b-10 (no env change, 70 s wait, `hub-helpers-synorg.ts`), S10, T27 |
+| P14 | Fixed | D-F1b-1 (rule stated, message, Deviation 10, backlog row in section 8) |
+| P15 | Fixed | B14, S8, T28 |
+| P16 | Fixed | D-F1b-16 (`page_limit` 100 down to 10 and back), B18, T29 |
+| P17 | Fixed | (a) `reading` in B10 and D-F1b-15, (b) B12, (c) point 2.2-7 and D-EM-10 ("or none"), (d) B16 and Deviation 15, (e) `data.reason` in B4, D-F1b-9 and D-EM-10, (f) the user bullets |
+| P18 | Fixed | Section 9 (both AGENTS.md sentences, in-place marks with line numbers) and S11 |
+| P19 | Fixed | T2, T3 and T36 in `method/tests/*.rs`, S9 and `serve_exchange` (caller gap: P22), the size table |
+
+### What else was checked and found correct
+
+- **Links.** I printed the target line of every distinct `#L` link again (about 55, including the new `synorg_exchange.ts:150` and `exchange_status.rs:317`). All point at the named code.
+- **File sizes in section 7.4.** All numbers match: `native_wiring.rs` 195, `test_proxies.rs` 215, `fixtures_exchange.rs` 147, `exchange_status.rs` 750, `helpers.rs` 1 009, `common/roym_exchange.rs` 109, `method/tests.rs` 776, `method/tests/exchange.rs` 298, `method/tests/membership.rs` 81, roymctl `tests.rs` 778, `hub-helpers.ts` 690, `synorg_exchange.ts` 459. The two 10 % stop values are right (2 213 934 and 1 021 791).
+- **EM doc.** Only D-EM-9, D-EM-10 and D-EM-11 changed in the fix commit. They now match the plan (the `2 ×` stale limit, `data.reason`, 150 s).
+- **Facts the fixes rely on.** `check_answer_cap` exists ([remote_call.rs:50](../../../../crates/roym_exchange/src/app/remote_call.rs#L50)); `MAX_CARD_BODY_BYTES` exists in `card.rs`; the evidence caps 4, 4 and 8 match [membership.rs](../../../../crates/roym_core/src/membership.rs) (revocations use `MAX_EVIDENCE_CREDENTIALS`); T6 can use `wire_invoke_as` with a verified caller as the F1a test does; every doc file named in section 9 exists (the matrix is `docs/planning/traceability-matrix.md`); `serve_exchange` and `establish_synorg` exist as described.
+- **Owner questions.** No new question. My round 1 views stand. D-EM-9 now carries the `2 ×` rule I asked for.
+
+### P7 reopened — the harness change is in a step that cannot pass
+
+*Where:* S4 ([plan:1115-1135](slice-f1b-implementation-plan.md#L1115)) and point 2.2-11 ([plan:364-386](slice-f1b-implementation-plan.md#L364)); S5 (set-settings with remote authorities, [plan:1137-1145](slice-f1b-implementation-plan.md#L1137)); S6 (remote publish-time read, [plan:1147-1150](slice-f1b-implementation-plan.md#L1147)); [fixtures_exchange.rs:120-147](../../../../crates/roym_web/tests/dual_build_parity/fixtures_exchange.rs#L120); [trust_fixtures.rs:70](../../../../crates/roym_web/tests/dual_build_parity/trust_fixtures.rs#L70); [synorg.rs:111-135](../../../../crates/roym_exchange/src/app/synorg.rs#L111).
+
+*Problem.* The content is now right: `membership2`, a second app instance, a wire route with a verified caller, and helpers that seed more authorities. The order is not. S4 says `ensure_dir2_synorg` must name both `exchange2`'s own authority (`membership2`) and the primary authority, and that "every `exchange2` scenario must pass" at the end of S4. But at S4 the code is still F1a code. F1a `set_settings` refuses any authority that is not the sibling's own one with `authority-not-supported`, and `ensure_dir2_synorg` asserts that `exchange.set-settings` succeeds. Remote authorities are accepted only from S5. Also, the members of `exchange2` get their credentials from the primary authority (`issue_credential` runs on the primary). Until S6 adds the remote publish-time read, an exchange that lists `membership2` as its own authority does not admit them. The plan's own rule ("each step builds, and its tests pass, before the next starts", [plan:1069](slice-f1b-implementation-plan.md#L1069)) cannot hold.
+
+*Failure case.* The implementer finishes S4 as written. Every parity scenario that calls `ensure_dir2_synorg` fails: `trust_sources.rs` (2 tests), `browse.rs`, `exchange_publish.rs` (3 tests). The implementer has to guess which later step to pull forward.
+
+*Fix.* Keep S4 to changes that alter no existing scenario: the `hForeignAuthority` route in both proxies, the `membership2` service row (present but not yet used), the moved seed helpers and the new `fixtures_status.rs` helpers. Move the rewiring (`roym2` app instance, `exchange2`'s logical `membership` mapped to `membership2`, `ensure_dir2_synorg` naming both authorities, `exchange2` added to the primary readers) to the start of S6, after S5 and with the remote publish-time read. Tests of S5 that need a second authority (T13, T15, T18, T35) use the seeded rows from `fixtures_status.rs`; they do not need `membership2`. State at the end of S4 and S6 that the whole parity suite passes. (Other way: move D-F1b-9 and the remote publish-time read before S4. That makes S4 bigger and S5 smaller, so I do not recommend it.)
+
+*Status:* Open
+
+### New findings
+
+#### P20 — minor — The publish-time skip rule ("`last_error` is set") is not carried into the tests, and its reason word is missing
+
+*Where:* D-F1b-13 ([plan:976-1004](slice-f1b-implementation-plan.md#L976)); T25 ([plan:1226](slice-f1b-implementation-plan.md#L1226)); T30 ([plan:1231](slice-f1b-implementation-plan.md#L1231)); B7 ([plan:531](slice-f1b-implementation-plan.md#L531)).
+
+*Problem.* The fix for P1 skips an authority at publish time whenever its `last_error` is set, and `last_error` is cleared only by the next successful drive read. For `not-a-reader` this is a long state, not a 60 s one. Three things follow. (1) T25 says: before A adds B as a reader, B shows `not-a-reader`; after, A's owner publishes and is admitted. Right after `add-reader` the state still has `not-a-reader` (the next drive may be 60 s away), so the publish skips A's authority and is refused. (2) T30 says: `not-a-reader` from the start, then a publish-time row, then age the state. After the first drive wrote `not-a-reader`, no publish-time row can be made, because the authority is skipped. The publish must come before the first drive. (3) A skipped authority gives a verdict, but the plan does not say which `reason` word. The refusal lists each authority's verdict (EM-9), so the owner and the publisher will see it.
+
+*Failure case.* The implementer writes T25 as it reads, and the test fails at the first publish. They then add a long wait or remove the skip rule, and P1's protection is lost.
+
+*Fix.* In T25, poll `exchange.authority-states` until `last_error` is empty and `last_ok_secs` is set, then publish. In T30, publish first, then drive, then age the state. Name the reason word of a skipped authority (for example `authority-unreadable`) in D-F1b-13, B7 and T12. In section 9 (developer guide) say that members of an authority cannot publish to an exchange while that authority refuses the exchange's feed reads.
+
+*Status:* Open
+
+#### P21 — minor — Tests that need a dead remote authority cannot save it, and T9 cannot make a whole batch fail
+
+*Where:* D-F1b-9 step 4 ([plan:872-878](slice-f1b-implementation-plan.md#L872)); T9 ([plan:1210](slice-f1b-implementation-plan.md#L1210)); T31, T32 ([plan:1232-1233](slice-f1b-implementation-plan.md#L1232)); D-F1b-13 ([plan:987-988](slice-f1b-implementation-plan.md#L987)).
+
+*Problem.* (a) `set-settings` refuses a new remote authority that does not answer (`authority-unreachable`). T31 and T32 both start from "a policy with … a dead remote one". They cannot get that policy through the method. (b) T9 is a parity test, and its list includes `data.reason` `busy` and `too-many`. A whole-batch failure can be made only by `TestHost::fail_call_all` (S1), not in the parity harness. (c) T31 uses one dead authority. After the first drive it has `last_error`, and publishes skip it, so T31 does not test the 4 s read budget against the guest's 5 s limit. That limit is the one place the plain-call design can still fail.
+
+*Failure case.* The implementer cannot build T31 or T32 as written, or builds them with a store write that bypasses the check and does not say so.
+
+*Fix.* (a) Say in T31 and T32: save the policy while the remote node is up, then stop it. (b) Move the `busy` and `too-many` cases of T9 to a `TestHost` unit test next to T12; keep `unreachable` in the parity test. (c) Add to T31 a second case: two remote authorities that were added and stopped before any drive, a publish that has to wait on both, and a check that the call ends in under 5 s on the WASM build.
+
+*Status:* Open
+
+#### P22 — minor — Small gaps in the pseudo-code, the tests and the numbers
+
+*Where:* as listed in each point.
+
+*Problem and fix, one line each.*
+
+- (a) D-F1b-3 pseudo-code ([plan:694](slice-f1b-implementation-plan.md#L694)): `again |= any authority still due at the end` can be read to include the own authority, which the pseudo-code calls "due (always)". Then `again` would be true on every drive and the wake would re-run it every second. Say "any remote authority".
+- (b) T35 ([plan:1236](slice-f1b-implementation-plan.md#L1236)) says "within a stated number of drives" and states none. Give it: 8 authorities × 3 pages is 24 requests, which is 3 rounds of 8, so at most 2 drives.
+- (c) T17 ([plan:1218](slice-f1b-implementation-plan.md#L1218)) expects `issuer-mismatch` for a feed answer with no `issuer_did`. In [method/membership.rs:105](../../../../crates/roym_core/src/method/membership.rs#L105) the field of `MembershipChangesOutput` is a plain `String`, so a missing field fails to parse and gives `bad-answer`. Only `StatusOutput` and `MembershipInfoOutput` have an optional issuer. Say so in point 2.2-7, D-F1b-6 and T17.
+- (d) The step texts miss two tests the table assigns to them: S2 omits T36 ([plan:1105-1107](slice-f1b-implementation-plan.md#L1105)), S6 omits T34 ([plan:1147-1150](slice-f1b-implementation-plan.md#L1147)).
+- (e) The header says "About 45 files change" ([plan:32](slice-f1b-implementation-plan.md#L32)); section 7.4 says "About 50". Use one number.
+- (f) S9 says to add a `status_cache_secs` parameter to `serve_exchange` and update its callers in `roym_exchange_e2e.rs` ([plan:1178-1180](slice-f1b-implementation-plan.md#L1178)). `establish_synorg` in the same file ([roym_exchange.rs:97](../../../../crates/substrate/tests/common/roym_exchange.rs#L97)) also calls it, and many end-to-end tests call `establish_synorg`. Add a second helper (for example `serve_exchange_with_cache`) and leave the callers as they are.
+- (g) The F1b row in status.md still says "not committed yet (the F1a close-out is still being finished)". The plan is committed (`fbbc25fc`). Correct the sentence when the author next edits the row.
+
+*Status:* Open
