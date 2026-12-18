@@ -338,3 +338,23 @@ Plan reviewed: [slice-f1b-implementation-plan.md](slice-f1b-implementation-plan.
 - (g) The F1b row in status.md still says "not committed yet (the F1a close-out is still being finished)". The plan is committed (`fbbc25fc`). Correct the sentence when the author next edits the row.
 
 *Status:* Fixed (c3dc1da9)
+
+## Plan review round 3 (fixes confirmed) — Claude Sonnet 5.5 (Claude Code), 2026-12-18
+
+Plan reviewed: [slice-f1b-implementation-plan.md](slice-f1b-implementation-plan.md) after the fix commit `c3dc1da9`, on branch `feat/m08f-f1b-membership-status` at `889ba8bb`. Main checkout, not a git worktree. I read the whole diff of the plan since round 2, and checked the new text against the code. I did not run any tests.
+
+**Summary:** all 4 open items (P7, P20, P21, P22) are confirmed fixed. No new findings. **0 open (0 blockers, 0 major, 0 minor).**
+
+### The fixes, checked
+
+| Item | Verdict | Where the fix is in the plan |
+| --- | --- | --- |
+| P7 | Fixed | S4 now adds only the unused `membership2` row, the `hForeignAuthority` route and the seed helpers, and says the parity suite passes at the end of S4. S5 uses seeded rows and does not need `membership2`. S6 starts with the `exchange2` rewiring, after S5 (remote `set-settings`) and before the remote publish-time read. Point 2.2-11 matches. I checked that the new row needs no `helpers.rs` line: WASM instances are loaded from `SERVICE_ROWS` ([helpers.rs:763](../../../../crates/roym_web/tests/dual_build_parity/helpers.rs#L763), [:941](../../../../crates/roym_web/tests/dual_build_parity/helpers.rs#L941)), and the registry lines that need the move are used only from S6 |
+| P20 | Fixed | `authority-unreadable` is named in D-F1b-13, B7, Deviation 11 and T12. T25 polls for `last_error` empty and `last_ok_secs` set before it publishes. T30 publishes before the first drive. Section 9 names the effect for the developer guide |
+| P21 | Fixed | T31 and T32 save the policy while the node is up, then stop it. T31 has a second case with two stopped authorities and a 5 s check. T9 keeps only `unreachable`; `busy` and `too-many` move to the new T37 (`TestHost`, S5) |
+| P22 | Fixed | (a) remote-only `again`, with a note for the own authority; (b) T35 says at most 2 drives; (c) changes feed missing issuer is `bad-answer`, optional issuer fields are `issuer-mismatch` (point 2.2-7, D-F1b-3, D-F1b-6, T17, Deviation 6); (d) S2 lists T36, S6 lists T34; (e) the file count is 50 in both places; (f) `serve_exchange_with_cache`, callers unchanged; (g) the status.md sentence is corrected |
+
+### New items
+
+None. The reorder keeps every test in a step that has what it needs: T9, T10, T13, T15, T21, T22, T30, T35 and T37 are in S5, T11, T12, T20, T24 and T34 are in S6, and the table and the step texts agree.
+
