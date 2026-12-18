@@ -1830,7 +1830,7 @@ whose credential comes from any listed authority can publish to it.
   word such as `not-a-reader`, `issuer-mismatch`, `timed-out` or `unreachable`),
   `stale` and `reading`. `roymctl roym exchange authorities` prints it. The
   public `exchange.info` shows `address` and each authority with `last_ok_secs`
-  and `stale`, and never the error.
+  and `stale`, and never `last_error`.
 
 A person adds an exchange by its exchange service DID (found out of band —
 word of mouth, a shared link, a referral), then searches every exchange they
