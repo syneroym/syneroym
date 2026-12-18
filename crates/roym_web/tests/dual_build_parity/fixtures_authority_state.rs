@@ -9,7 +9,7 @@ use super::helpers::*;
 /// exchange had last read it that many seconds ago.
 pub(crate) async fn age_authority_state(h: &Harness, issuer_did: &str, secs: u64) {
     edit_authority_state(h, issuer_did, |row| {
-        for field in ["last_ok_secs", "last_full_secs", "first_seen_secs"] {
+        for field in ["last_ok_secs", "last_full_secs", "first_seen_secs", "last_error_secs"] {
             if let Some(at) = row[field].as_u64() {
                 row[field] = json!(at.saturating_sub(secs));
             }

@@ -14,8 +14,9 @@ use super::{fixtures::*, fixtures_status::*, helpers::*};
 
 const OPEN_LISTED_UNTIL_SECS: u64 = (1u64 << 53) - 1;
 /// Under the guest's default 5 s dispatch limit, with room for the other
-/// tests that share the machine. On a quiet machine one page takes about 1.5 s.
-const SEARCH_PAGE_BUDGET: Duration = Duration::from_secs(4);
+/// tests that share the machine. One page takes about 0.7 s on a quiet
+/// machine after the cache row carries its verdict window.
+const SEARCH_PAGE_BUDGET: Duration = Duration::from_millis(1_500);
 
 fn authorities(prefix: &str, count: usize) -> Vec<FixtureAuthority> {
     (0..count).map(|i| FixtureAuthority::new(&format!("{prefix}-{i}"))).collect()
@@ -36,14 +37,13 @@ async fn eight_authorities_with_many_members_settle_and_then_make_no_call_parity
     set_policy(&h, policy_of("members", &refs)).await;
 
     // Eight authorities of three pages each are 24 requests, three rounds
-    // of 8. A drive stops starting calls when under 2 s of its 3 s budget
-    // is left, so a slow machine needs more drives, never more rounds.
-    // A call that times out on a loaded machine ends that authority's pass
-    // for the drive without more work, so a quiet drive may still leave
-    // rows to read. A later drive finishes them.
+    // of 8. Each drive ends when its 3 s budget leaves under 2 s, so a slow
+    // machine may need one more drive, but never more rounds.
+    let mut drives = 0usize;
     let mut slowest = Duration::ZERO;
-    for _ in 0..3 {
-        let (_drives, slow) = drive_until_quiet(&h, "exchange", 8).await;
+    while drives < 4 {
+        let (took, slow) = drive_until_quiet(&h, "exchange", 4).await;
+        drives += took;
         slowest = slowest.max(slow);
         if service_row_count(&h, true, "exchange", "status_cache").await == 2_000
             && service_row_count(&h, false, "exchange", "status_cache").await == 2_000
@@ -51,6 +51,10 @@ async fn eight_authorities_with_many_members_settle_and_then_make_no_call_parity
             break;
         }
     }
+    // Measured 2 drives: one drive's 3 s budget can hold two waves and the
+    // next drive finishes the third. A drive that stopped after one page
+    // per authority would take 3 drives and fail here.
+    assert!(drives <= 2, "the full reads took {drives} drives");
     assert!(slowest < Duration::from_secs(5), "a wasm drive took {slowest:?}");
     for wasm in [true, false] {
         let rows = service_row_count(&h, wasm, "exchange", "status_cache").await;

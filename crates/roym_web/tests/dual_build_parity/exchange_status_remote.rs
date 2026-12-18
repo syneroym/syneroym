@@ -227,14 +227,48 @@ async fn five_hundred_revoked_members_leave_within_a_few_short_drives_parity() {
         .collect();
     authority.set_members(revoked);
     age_authority_state(&h, authority.issuer_did(), 1_000).await;
-    let (drives, slowest) = drive_until_quiet(&h, "exchange", 30).await;
+    let mut drives = 0usize;
+    let mut slowest = Duration::ZERO;
+    loop {
+        let before_wasm = cursor_of(&authority_state_of(&h, true, authority.issuer_did()).await);
+        let before_native = cursor_of(&authority_state_of(&h, false, authority.issuer_did()).await);
+        let (w, elapsed) = drive_wasm_timed(&h, "exchange").await;
+        let n = drive_native_local(&h, "exchange").await;
+        assert!(w["result"].is_object(), "wasm drive: {w}");
+        assert!(n["result"].is_object(), "native drive: {n}");
+        slowest = slowest.max(elapsed);
+        drives += 1;
+        let after_wasm = authority_state_of(&h, true, authority.issuer_did()).await;
+        let after_native = authority_state_of(&h, false, authority.issuer_did()).await;
+        if w["result"]["again"] == json!(true) {
+            assert_ne!(
+                cursor_of(&after_wasm),
+                before_wasm,
+                "the wasm cursor must move on drive {drives} that returns again: {after_wasm}"
+            );
+        }
+        if n["result"]["again"] == json!(true) {
+            assert_ne!(
+                cursor_of(&after_native),
+                before_native,
+                "the native cursor must move on drive {drives} that returns again: {after_native}"
+            );
+        }
+        if w["result"]["again"] == json!(false) && n["result"]["again"] == json!(false) {
+            break;
+        }
+        assert!(drives <= 30, "{drives} drives did not settle");
+    }
     assert!(slowest < Duration::from_secs(5), "a wasm drive took {slowest:?}");
-    assert!(drives <= 30, "{drives} drives");
     for wasm in [true, false] {
         let listed =
             service_row_count_where(&h, wasm, "exchange", "search_index", listed_filter()).await;
         assert_eq!(listed, 0, "wasm={wasm}: no revoked member stays listed");
     }
+}
+
+fn cursor_of(state: &Value) -> Value {
+    json!([state["since_secs"], state["after_member"]])
 }
 
 #[tokio::test]
@@ -272,8 +306,15 @@ async fn a_stale_authority_lists_nothing_and_the_others_stay_until_it_answers_ag
     }
 
     // It answers again: the same drive clears the flag, and the members are
-    // back within one more drive.
+    // back within one more drive. The failed try was 61 s ago.
     stale.clear_feed_error();
+    set_authority_state_field(
+        &h,
+        stale.issuer_did(),
+        "last_error_secs",
+        json!(clock::now_secs().saturating_sub(61)),
+    )
+    .await;
     drive_exchange(&h).await;
     for wasm in [true, false] {
         let state = authority_state_of(&h, wasm, stale.issuer_did()).await;

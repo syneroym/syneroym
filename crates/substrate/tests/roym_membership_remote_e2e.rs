@@ -63,6 +63,11 @@ async fn serve_authority(node: &Node, name: &str) -> Value {
 
 /// B's exchange settings: `policy` and a one-minute cache.
 async fn serve_remote_exchange(exchange: &Node, policy: Value) {
+    serve_remote_exchange_with_cache(exchange, policy, 60).await;
+}
+
+/// Like [`serve_remote_exchange`], with the given cache time.
+async fn serve_remote_exchange_with_cache(exchange: &Node, policy: Value, status_cache_secs: u64) {
     serve_exchange_with_cache(
         exchange,
         "Remote Exchange",
@@ -73,7 +78,7 @@ async fn serve_remote_exchange(exchange: &Node, policy: Value) {
         30 * 24 * 3600,
         json!({ "window_secs": 24 * 3600, "max_per_window": 50 }),
         policy,
-        60,
+        status_cache_secs,
     )
     .await;
 }
@@ -248,7 +253,7 @@ async fn publishing_while_a_listed_authority_is_down_stays_fast_and_leaves_the_f
     let dirs =
         [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
     let b = boot("node-exchange", dirs[0].path(), None).await;
-    let mut live = boot("node-live", dirs[1].path(), Some(b.registry_url.clone())).await;
+    let live = boot("node-live", dirs[1].path(), Some(b.registry_url.clone())).await;
     let mut dead = boot("node-dead", dirs[2].path(), Some(b.registry_url.clone())).await;
 
     let live_policy = serve_authority(&live, "Live Guild").await;
@@ -258,11 +263,11 @@ async fn publishing_while_a_listed_authority_is_down_stays_fast_and_leaves_the_f
         "mode": "members",
         "authorities": [live_policy["authorities"][0], dead_policy["authorities"][0]],
     });
+    let (_, envelope) = make_offering(&b, "Burst Repair").await;
     serve_remote_exchange(&b, policy).await;
     let b_address =
         b.rpc_ok("exchange.info", json!({})).await["address"].as_str().unwrap().to_string();
     live.rpc_ok("membership.add-reader", json!({ "address": b_address, "label": "B" })).await;
-    let (_, envelope) = make_offering(&b, "Burst Repair").await;
 
     // Both authorities were up when the settings were saved. Now one is gone.
     dead.stop(None).await;
@@ -270,7 +275,13 @@ async fn publishing_while_a_listed_authority_is_down_stays_fast_and_leaves_the_f
     let (took, refusal) = publish_refused(&b, &envelope).await;
     assert!(took < DEAD_PUBLISH_LIMIT, "a publish held by a dead authority took {took:?}");
     assert_eq!(refusal["data"]["admission"], "not-admitted", "{refusal}");
-    let burst = future::join_all((0..BURST).map(|_| publish_refused(&b, &envelope))).await;
+    let (burst, read) = future::join(
+        future::join_all((0..BURST).map(|_| publish_refused(&b, &envelope))),
+        wait_for_state(&b, &live_issuer, |row| {
+            row["last_error"].is_null() && !row["last_ok_secs"].is_null()
+        }),
+    )
+    .await;
     for (took, refusal) in &burst {
         assert!(*took < DEAD_PUBLISH_LIMIT, "a refused publish took {took:?}: {refusal}");
         assert_eq!(refusal["data"]["admission"], "not-admitted", "{refusal}");
@@ -280,19 +291,57 @@ async fn publishing_while_a_listed_authority_is_down_stays_fast_and_leaves_the_f
         );
     }
 
-    // The burst took no slot the feed read needs: the live authority is read.
-    let read = wait_for_state(&b, &live_issuer, |row| {
-        row["last_error"].is_null() && !row["last_ok_secs"].is_null()
-    })
-    .await;
+    // The burst took no slot the feed read needs: the live authority is read
+    // while the burst is in flight.
     assert_eq!(read["stale"], false, "{read}");
 
-    // Both authorities down: one publish waits on both and still ends in time.
-    live.stop(None).await;
+    b.teardown().await;
+}
+
+#[tokio::test]
+async fn a_publish_waiting_on_two_stopped_authorities_ends_under_the_guest_limit() {
+    let _guard = common::serial_guard().await;
+    let _ = aws_lc_rs::default_provider().install_default();
+    if !roym_artifacts_present() {
+        eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
+        return;
+    }
+    let dirs =
+        [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+    let b = boot("node-exchange", dirs[0].path(), None).await;
+    let mut first = boot("node-first", dirs[1].path(), Some(b.registry_url.clone())).await;
+    let mut second = boot("node-second", dirs[2].path(), Some(b.registry_url.clone())).await;
+    let first_policy = serve_authority(&first, "First Guild").await;
+    let second_policy = serve_authority(&second, "Second Guild").await;
+    let first_issuer = first_policy["authorities"][0]["issuer_did"].as_str().unwrap().to_string();
+    let second_issuer = second_policy["authorities"][0]["issuer_did"].as_str().unwrap().to_string();
+    let policy = json!({
+        "mode": "members",
+        "authorities": [first_policy["authorities"][0], second_policy["authorities"][0]],
+    });
+    let (_, envelope) = make_offering(&b, "Stopped Repair").await;
+    // Save the policy while both authorities answer, then stop both before
+    // any drive can read them.
+    serve_remote_exchange_with_cache(&b, policy, 900).await;
+    first.stop(None).await;
+    second.stop(None).await;
+
     let (took, refusal) = publish_refused(&b, &envelope).await;
     assert!(took < DEAD_PUBLISH_LIMIT, "two dead authorities held a publish for {took:?}");
+    assert!(
+        took >= Duration::from_millis(1_500),
+        "the publish did not wait on a stopped authority: {took:?}"
+    );
+    assert_eq!(refusal["data"]["admission"], "not-admitted", "{refusal}");
     let all = reasons(&refusal);
     assert_eq!(all.iter().filter(|r| *r == "authority-unreadable").count(), 2, "{refusal}");
+    for issuer in [&first_issuer, &second_issuer] {
+        let row = state_of(&b, issuer).await;
+        assert!(
+            row.as_ref().is_none_or(|row| row["last_error"].is_null()),
+            "the publish wrote no error state: {row:?}"
+        );
+    }
 
     b.teardown().await;
 }

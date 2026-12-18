@@ -309,6 +309,7 @@ pub(crate) fn status_cache_row_json(
     read_at_secs: u64,
 ) -> (String, Vec<u8>) {
     let key = format!("{issuer_did}|{member_did}");
+    let summary = membership::listed_window_summary(evidence, issuer_did, member_did, read_at_secs);
     let row = json!({
         "issuer_did": issuer_did,
         "member_did": member_did,
@@ -316,6 +317,9 @@ pub(crate) fn status_cache_row_json(
         "authority_updated_at_secs": authority_updated_at_secs,
         "read_at_secs": read_at_secs,
         "listed_windows_synced": true,
+        "valid_from_secs": summary.valid_from_secs,
+        "valid_until_secs": summary.valid_until_secs,
+        "intent_suspensions": summary.intent_suspensions,
     });
     (key, serde_json::to_vec(&row).unwrap())
 }
