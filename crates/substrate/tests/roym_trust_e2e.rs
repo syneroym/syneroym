@@ -42,7 +42,7 @@ mod common;
 
 use common::{
     roym::{RoymNode as Node, fast_conversation_role, roym_artifacts_present, wait_until},
-    roym_exchange::establish_synorg,
+    roym_exchange::{establish_synorg, own_authority_policy, serve_exchange, serve_membership},
     roym_flow::{
         accept_quote, complete_winner_lifecycle, hits, open_request_conv, quote_author_conv_for,
         quote_terms, request_record_on_quote_author, run_client_loop, send_quote,
@@ -468,20 +468,19 @@ async fn a_searcher_hires_a_member_found_through_a_synorg_on_a_third_installatio
     t.z.teardown().await;
 }
 
-#[tokio::test]
-async fn revocation_removes_the_offering_from_search_within_five_seconds() {
-    let _guard = common::serial_guard().await;
-    let _ = aws_lc_rs::default_provider().install_default();
-    if !roym_artifacts_present() {
-        eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
-        return;
-    }
-    let dir = tempfile::tempdir().unwrap();
+/// Boots a node whose own authority and exchange are set up, whose owner is a
+/// member with one published offering that search lists. Returns the node
+/// and the owner's credential id.
+async fn node_with_a_published_member(
+    label: &'static str,
+    dir: &Path,
+    registry: Option<String>,
+) -> (Node, String) {
     let owner = Identity::generate().unwrap();
     let node = Node::boot_ready(
-        "node-revoke",
-        dir.path().to_path_buf(),
-        None,
+        label,
+        dir.to_path_buf(),
+        registry,
         Identity::from_bytes(&owner.to_bytes()),
         fast_conversation_role(3600),
     )
@@ -518,7 +517,6 @@ async fn revocation_removes_the_offering_from_search_within_five_seconds() {
             }),
         )
         .await;
-    let credential_id = credential["record_id"].as_str().unwrap().to_string();
     let offering = node
         .rpc_ok(
             "intent.set",
@@ -540,7 +538,12 @@ async fn revocation_removes_the_offering_from_search_within_five_seconds() {
     let before =
         node.rpc_ok("exchange.search", json!({ "query": json!({ "category": "cycling" }) })).await;
     assert_eq!(before["results"].as_array().map(Vec::len), Some(1), "{before}");
+    (node, credential["record_id"].as_str().unwrap().to_string())
+}
 
+/// Revokes the credential and expects search to stop listing the offering
+/// within five seconds.
+async fn revocation_empties_search_within_five_seconds(node: &Node, credential_id: &str) {
     node.rpc_ok(
         "revocation.issue",
         json!({ "credential_record_id": credential_id, "reason": "left the guild" }),
@@ -557,5 +560,72 @@ async fn revocation_removes_the_offering_from_search_within_five_seconds() {
     let after =
         node.rpc_ok("exchange.search", json!({ "query": json!({ "category": "cycling" }) })).await;
     assert_eq!(after["results"].as_array().map(Vec::len), Some(0), "{after}");
+}
+
+#[tokio::test]
+async fn revocation_removes_the_offering_from_search_within_five_seconds() {
+    let _guard = common::serial_guard().await;
+    let _ = aws_lc_rs::default_provider().install_default();
+    if !roym_artifacts_present() {
+        eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (node, credential_id) = node_with_a_published_member("node-revoke", dir.path(), None).await;
+    revocation_empties_search_within_five_seconds(&node, &credential_id).await;
+    node.teardown().await;
+}
+
+/// A remote authority that went down does not slow the own authority: the
+/// own authority is read alone, before the batch that holds the remote one.
+#[tokio::test]
+async fn revocation_at_the_own_authority_is_seen_within_five_seconds_with_a_remote_authority_down()
+{
+    let _guard = common::serial_guard().await;
+    let _ = aws_lc_rs::default_provider().install_default();
+    if !roym_artifacts_present() {
+        eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
+        return;
+    }
+    let (dir, remote_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (node, credential_id) =
+        node_with_a_published_member("node-own-authority", dir.path(), None).await;
+    let mut remote = Node::boot_ready(
+        "node-remote-authority",
+        remote_dir.path().to_path_buf(),
+        Some(node.registry_url.clone()),
+        Identity::generate().unwrap(),
+        fast_conversation_role(3600),
+    )
+    .await;
+    serve_membership(
+        &remote,
+        "Remote Guild",
+        "Be honest.",
+        &["cycling"],
+        "help@example.org",
+        "Write first.",
+    )
+    .await;
+    let own = own_authority_policy(&node).await;
+    let remote_policy = own_authority_policy(&remote).await;
+    serve_exchange(
+        &node,
+        "Revocation Guild",
+        "Be honest.",
+        &["cycling"],
+        "help@example.org",
+        "Write first.",
+        30 * 24 * 3600,
+        json!({ "window_secs": 24 * 3600, "max_per_window": 20 }),
+        json!({
+            "mode": "members",
+            "authorities": [own["authorities"][0], remote_policy["authorities"][0]],
+        }),
+    )
+    .await;
+    remote.stop(None).await;
+
+    revocation_empties_search_within_five_seconds(&node, &credential_id).await;
     node.teardown().await;
 }
