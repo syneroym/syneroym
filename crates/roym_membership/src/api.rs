@@ -8,7 +8,8 @@ use syneroym_roym_core::{
         MethodInfo, NoParams, PingOutput, Reply, WireNoParams,
         membership::{
             AuthoritySettings, MembershipChangesInput, MembershipChangesOutput,
-            MembershipInfoOutput, StatusInput, StatusOutput,
+            MembershipInfoOutput, ReaderAddInput, ReaderListOutput, ReaderRemoveInput,
+            ReaderRemoveOutput, ReaderRow, StatusInput, StatusOutput,
         },
     },
     services,
@@ -18,7 +19,7 @@ use syneroym_roym_core::{
     },
 };
 
-use crate::app::{self, backup, changes, credential_ops, moderation_ops, status, synorg};
+use crate::app::{self, backup, changes, credential_ops, moderation_ops, readers, status, synorg};
 
 pub const WIRE_REACHABLE: &[(&str, WireRule)] = &[
     ("membership.info", WireRule::Open),
@@ -47,6 +48,9 @@ syneroym_roym_core::service_methods! {
     "member.decisions": moderation_ops::list [app::MemberFilterInput => app::IssuedRecordsOutput],
     "membership.status": status::standing_verb [StatusInput => StatusOutput],
     "membership.changes": changes::changes [MembershipChangesInput => MembershipChangesOutput],
+    "membership.readers": readers::list [NoParams => ReaderListOutput],
+    "membership.add-reader": readers::add_reader [ReaderAddInput => ReaderRow],
+    "membership.remove-reader": readers::remove_reader [ReaderRemoveInput => ReaderRemoveOutput],
     "membership.export": backup::export [NoParams => Bundle],
     "membership.import": backup::import [ImportInput => backup::MembershipImportOutput],
     "membership.signing-status": signing_status [NoParams => SigningStatusOutput],

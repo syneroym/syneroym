@@ -16,7 +16,7 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    CREDENTIALS, DECISIONS, MEMBERS, REVOCATIONS, SCHEMA_VERSION, SETTINGS, ensure_coll,
+    CREDENTIALS, DECISIONS, MEMBERS, READERS, REVOCATIONS, SCHEMA_VERSION, SETTINGS, ensure_coll,
     owner_did_or_node, status,
 };
 
@@ -25,13 +25,15 @@ pub(crate) const SECTION_MEMBERS: &str = "members";
 pub(crate) const SECTION_CREDENTIALS: &str = "credentials";
 pub(crate) const SECTION_REVOCATIONS: &str = "revocations";
 pub(crate) const SECTION_AUTHORITY_DECISIONS: &str = "authority_decisions";
+pub(crate) const SECTION_READERS: &str = "readers";
 
-const SECTIONS: [(&str, &str); 5] = [
+const SECTIONS: [(&str, &str); 6] = [
     (SECTION_AUTHORITY_SETTINGS, SETTINGS),
     (SECTION_MEMBERS, MEMBERS),
     (SECTION_CREDENTIALS, CREDENTIALS),
     (SECTION_REVOCATIONS, REVOCATIONS),
     (SECTION_AUTHORITY_DECISIONS, DECISIONS),
+    (SECTION_READERS, READERS),
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

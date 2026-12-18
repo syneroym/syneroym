@@ -1,5 +1,7 @@
 {
+  "address": "string",
   "area": [],
+  "authorities": [],
   "categories": [
     "string"
   ],

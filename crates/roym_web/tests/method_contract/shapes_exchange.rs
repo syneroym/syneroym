@@ -165,6 +165,26 @@ async fn publish_with_thumbnail_shape(h: &Harness) {
 }
 
 #[tokio::test]
+async fn reader_shapes() {
+    let h = harness().await;
+    set_membership_authority(&h).await;
+    let empty = rpc(&h, "membership.readers", json!({})).await;
+    assert_shape("membership_readers_empty", &empty);
+    let added = rpc(
+        &h,
+        "membership.add-reader",
+        json!({ "address": "did:key:zReader", "label": "Reader" }),
+    )
+    .await;
+    assert_shape("membership_add_reader", &added);
+    let listed = rpc(&h, "membership.readers", json!({})).await;
+    assert_shape("membership_readers_with_row", &listed);
+    let removed =
+        rpc(&h, "membership.remove-reader", json!({ "address": "did:key:zReader" })).await;
+    assert_shape("membership_remove_reader", &removed);
+}
+
+#[tokio::test]
 async fn credential_shapes() {
     let h = harness().await;
     ensure_synorg(&h).await;

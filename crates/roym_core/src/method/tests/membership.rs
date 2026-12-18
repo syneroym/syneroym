@@ -4,7 +4,10 @@ use crate::{
     area::{Area, MAX_AREAS},
     category::{MAX_CATEGORIES, MAX_CATEGORY_LEN},
     exchange::{MAX_SYNORG_NAME_LEN, SynOrgSettingsError},
-    method::membership::{AuthoritySettings, StatusOutput},
+    method::membership::{
+        AuthoritySettings, ReaderAddInput, ReaderListOutput, ReaderRemoveInput, ReaderRemoveOutput,
+        ReaderRow, StatusOutput,
+    },
 };
 
 fn settings() -> AuthoritySettings {
@@ -65,6 +68,46 @@ fn authority_category_and_area_caps() {
     s.area =
         (0..MAX_AREAS + 1).map(|_| Area::Named { label: "x".to_string(), code: None }).collect();
     assert_eq!(s.validate(), Err(SynOrgSettingsError::TooManyAreas));
+}
+
+#[test]
+fn reader_shapes_round_trip_and_refuse_unknown_local_fields() {
+    let row = ReaderRow {
+        address: "did:key:zReader".to_string(),
+        label: "Guild exchange".to_string(),
+        added_at_secs: 1_700_000_000,
+    };
+    let value = serde_json::to_value(&row).unwrap();
+    assert_eq!(value["address"], "did:key:zReader");
+    assert_eq!(value["label"], "Guild exchange");
+    assert_eq!(value["added_at_secs"], 1_700_000_000);
+    assert_eq!(serde_json::from_value::<ReaderRow>(value).unwrap(), row);
+
+    let listed: ReaderListOutput = serde_json::from_value(json!({ "readers": [row] })).unwrap();
+    assert_eq!(listed.readers.len(), 1);
+    let serialized = serde_json::to_value(&listed).unwrap();
+    assert_eq!(serialized["readers"][0]["address"], "did:key:zReader");
+
+    let add: ReaderAddInput =
+        serde_json::from_value(json!({ "address": "did:key:zReader", "label": "L" })).unwrap();
+    assert_eq!(add.address, "did:key:zReader");
+    let add_unknown = serde_json::from_value::<ReaderAddInput>(
+        json!({ "address": "did:key:zReader", "label": "L", "zz": 1 }),
+    )
+    .unwrap_err();
+    assert!(add_unknown.to_string().contains("unknown field"), "{add_unknown}");
+
+    let remove: ReaderRemoveInput =
+        serde_json::from_value(json!({ "address": "did:key:zReader" })).unwrap();
+    assert_eq!(remove.address, "did:key:zReader");
+    let remove_unknown = serde_json::from_value::<ReaderRemoveInput>(
+        json!({ "address": "did:key:zReader", "zz": 1 }),
+    )
+    .unwrap_err();
+    assert!(remove_unknown.to_string().contains("unknown field"), "{remove_unknown}");
+
+    let removed: ReaderRemoveOutput = serde_json::from_value(json!({ "removed": true })).unwrap();
+    assert!(removed.removed);
 }
 
 #[test]

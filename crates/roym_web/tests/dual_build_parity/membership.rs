@@ -34,6 +34,39 @@ async fn membership_changes_reads_only_from_a_local_caller_parity() {
         .await;
     assert!(lw["result"]["members"].is_array(), "wasm local changes: {lw}");
     assert!(ln["result"]["members"].is_array(), "native local changes: {ln}");
+
+    let reader = owner_did();
+    let (aw, an) = both_rpc(
+        &h,
+        "membership.add-reader",
+        json!({ "address": reader, "label": "Reads the feed" }),
+    )
+    .await;
+    assert_eq!(stripped(&aw), stripped(&an));
+    assert_eq!(aw["result"]["address"], reader, "{aw}");
+    let (rw, rn) = h
+        .wire_invoke_as(
+            services::MEMBERSHIP,
+            &env("membership.changes", json!({ "since_secs": 0 })),
+            caller(),
+        )
+        .await;
+    assert_eq!(stripped(&rw), stripped(&rn));
+    assert!(rw["result"]["members"].is_array(), "wasm reader changes: {rw}");
+    assert!(rn["result"]["members"].is_array(), "native reader changes: {rn}");
+
+    let (dw, dn) = both_rpc(&h, "membership.remove-reader", json!({ "address": reader })).await;
+    assert_eq!(stripped(&dw), stripped(&dn));
+    assert_eq!(dw["result"]["removed"], true, "{dw}");
+    let (w2, n2) = h
+        .wire_invoke_as(
+            services::MEMBERSHIP,
+            &env("membership.changes", json!({ "since_secs": 0 })),
+            caller(),
+        )
+        .await;
+    assert_eq!(w2["error"]["code"], -32013, "wasm removed reader: {w2}");
+    assert_eq!(n2["error"]["code"], -32013, "native removed reader: {n2}");
 }
 
 #[tokio::test]

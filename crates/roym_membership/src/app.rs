@@ -4,6 +4,7 @@ pub mod backup;
 pub mod changes;
 pub mod credential_ops;
 pub mod moderation_ops;
+pub mod readers;
 pub mod status;
 pub mod synorg;
 
@@ -18,7 +19,7 @@ use syneroym_roym_core::{
 
 use crate::api;
 
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 pub const SETTINGS: &str = "settings";
 pub const MEMBERS: &str = "members";
@@ -26,6 +27,7 @@ pub const CREDENTIALS: &str = "credentials";
 pub const REVOCATIONS: &str = "revocations";
 pub const DECISIONS: &str = "moderation_decisions";
 pub const STATUS: &str = "status";
+pub const READERS: &str = "readers";
 
 pub(in crate::app) const SETTINGS_KEY: &str = "synorg";
 
@@ -95,14 +97,15 @@ pub(in crate::app) async fn require_authority<H: AppHost>(host: &H) -> Result<()
 }
 
 pub async fn invoke<H: AppHost>(host: &H, req: Request) -> Response {
-    if let Err(resp) = admit::admit(host, api::WIRE_REACHABLE, &req.method).await {
+    let Request { method, .. } = &req;
+    if let Err(resp) = admit::admit(host, api::WIRE_REACHABLE, method).await {
         return resp;
     }
-    if let Some(resp) = admit::require_internal_method(host, &req, &["membership.changes"]).await {
+    if let Some(resp) = readers::require_reader(host, method).await {
         return resp;
     }
     if let Some(resp) = api::dispatch(host, &req).await {
         return resp;
     }
-    Response::method_not_found(&req.method)
+    Response::method_not_found(method)
 }
