@@ -542,7 +542,7 @@ Reviewed: the round 1 fixes in `0658cc85`, `3dac90a5`, `1e2a7092`, `f38a62bb`, `
 
 *Fix.* `0f97eba8` raises the bound to 8 WASM drives and lets the helper run up to 30 drives. That should pass on CI, but it is not pushed yet. Push it and wait for a full green CI run on the new head. Change the bound as R12 says, if possible in the same push.
 
-*Status:* Open
+*Status:* Fixed (0f97eba8) — pushed, and `04d68c1c` adds the R12 rounds check.
 
 #### R12 — minor — At 8 drives, T35 no longer catches a drive that stops after one round
 
@@ -554,4 +554,4 @@ Reviewed: the round 1 fixes in `0658cc85`, `3dac90a5`, `1e2a7092`, `f38a62bb`, `
 
 *Fix.* Bound the rounds, not the drives. `drive_until_quiet` already records each drive's answer and time. Assert that a WASM drive which answers `again: true` either ran at least 2 rounds or used at least 1 s, because only then can its budget have stopped it. Keep a loose drive bound (8) as a guard against hangs. Then run the one-round mutation again and record the new failure message in the R7 or R12 status. Fix the "24 drives" sentence in the test comment and in the Deviation.
 
-*Status:* Open
+*Status:* Fixed (04d68c1c) — T35 now asserts that a WASM drive which answers `again: true` ran at least two rounds or spent at least one second, keeps the 8-drive hang guard, and the comment and Deviation are corrected. Proof: temporarily setting `MAX_DRIVE_ROUNDS = 1` made the test fail with `wasm drive 1 answered again after 1 round(s) in 851.277917ms`; the mutation was reverted.
