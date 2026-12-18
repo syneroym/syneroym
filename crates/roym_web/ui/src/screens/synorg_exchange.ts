@@ -3,6 +3,7 @@ import { formatUtcDate } from "../i18n/format";
 import { t } from "../i18n/i18n";
 import { call } from "../rpc";
 import { categoryPicker } from "../taxonomy/category_picker";
+import { buildAuthoritiesPanel } from "./synorg_authorities";
 
 export interface AuthorityRef {
   address: string;
@@ -50,6 +51,8 @@ export interface ExchangeState {
   mode: "open" | "members";
   own_authority: boolean;
   authorities: AuthorityRef[];
+  /// The listed authorities of other nodes, kept as they are on every save.
+  remote_authorities: AuthorityRef[];
   friends: FriendRef[];
   publication_limits: { window_secs: number; max_per_window: number };
   status_cache_secs: number;
@@ -110,6 +113,7 @@ export function buildExchangePanel(
   current: ExchangeSettings | null,
   info: MembershipInfo | null,
   limits: { window_secs: number; max_per_window: number },
+  onChanged: () => Promise<void> = async () => undefined,
 ): ExchangePanel {
   const root = document.createElement("section");
   root.className = "synorg-exchange";
@@ -148,40 +152,7 @@ export function buildExchangePanel(
   );
   mode.className = "exchange-policy-mode";
   const existing = current?.policy.authorities ?? [];
-  const own = document.createElement("input");
-  own.type = "checkbox";
-  own.className = "exchange-own-authority";
-  own.checked = existing.length > 0 || (current !== null && current.policy.mode === "members");
-  const ownLabel = document.createElement("label");
-  ownLabel.className = "exchange-own-authority-label";
-  const ownText = info?.issuer_did
-    ? t("synorg-policy-authority-label", { name: info.name })
-    : t("synorg-policy-own-authority");
-  ownLabel.append(own, text("span", ownText));
-  const ownDid = text(
-    "p",
-    info?.issuer_did ? info.issuer_did : "",
-    "exchange-own-authority-did",
-  );
-  const existingHost = document.createElement("div");
-  existingHost.className = "exchange-authorities";
-  existingHost.appendChild(text("h4", t("synorg-policy-authorities-heading")));
-  const rows = existing.length > 0 ? existing : current?.policy.mode === "members" && info?.issuer_did
-    ? [{ address: info.address, issuer_did: info.issuer_did, label: info.name }]
-    : [];
-  for (const authority of rows) {
-    existingHost.appendChild(
-      text(
-        "div",
-        t("synorg-policy-authority-row", {
-          label: authority.label,
-          issuer: authority.issuer_did,
-          address: authority.address,
-        }),
-        "exchange-authority-row",
-      ),
-    );
-  }
+  const authorities = buildAuthoritiesPanel({ current, info, onChanged });
 
   const saveBtn = text(
     "button",
@@ -201,8 +172,9 @@ export function buildExchangePanel(
       dispute_path: dispute.value,
       retention_secs: Number.isInteger(days) && days >= 1 ? days * 86400 : NaN,
       mode: mode.value === "open" ? "open" : "members",
-      own_authority: own.checked,
+      own_authority: authorities.ownChecked(),
       authorities: existing,
+      remote_authorities: authorities.remote(),
       friends: current?.friends ?? [],
       publication_limits: current?.publication_limits ?? limits ?? DEFAULT_LIMITS,
       status_cache_secs: current?.status_cache_secs ?? 900,
@@ -222,9 +194,11 @@ export function buildExchangePanel(
       const ownRef =
         fresh?.issuer_did && fresh.address
           ? [{ address: fresh.address, issuer_did: fresh.issuer_did, label: fresh.name }]
-          : state.authorities;
-      const authorities =
-        state.mode === "members" || state.own_authority ? ownRef : [];
+          : [];
+      const policyAuthorities = [
+        ...(state.mode === "members" || state.own_authority ? ownRef : []),
+        ...state.remote_authorities,
+      ];
       await call("exchange.set-settings", {
         name: state.name,
         rules: state.rules,
@@ -234,7 +208,7 @@ export function buildExchangePanel(
         dispute_path: state.dispute_path,
         retention_secs: state.retention_secs,
         publication_limits: state.publication_limits,
-        policy: { mode: state.mode, authorities },
+        policy: { mode: state.mode, authorities: policyAuthorities },
         status_cache_secs: state.status_cache_secs,
         friends: state.friends,
       });
@@ -256,9 +230,7 @@ export function buildExchangePanel(
     field(t("synorg-label-dispute"), dispute),
     field(t("synorg-label-retention"), retentionDays),
     field(t("synorg-policy-mode-label"), mode),
-    ownLabel,
-    ownDid,
-    existingHost,
+    authorities.root,
     saveBtn,
     saveStatus,
   );

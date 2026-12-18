@@ -1,6 +1,6 @@
 import { HubError } from "./hub-error";
 import { codeWord, lookupText, messageId, t } from "./i18n/i18n";
-import { RpcError } from "./rpc";
+import { RpcError, refusalCode } from "./rpc";
 
 /// A stranger's exchange label, listing text or error string is only ever
 /// a text node -- never markup, never a URL turned into a link.
@@ -52,6 +52,23 @@ const EEP_REFUSALS = new Map<string, string>([
   ["decline-cap", messageId("demand-error-decline-cap")],
 ]);
 
+/// Refusals of `exchange.set-settings` that name a listed authority. The
+/// service gives the word in `data.code`.
+const AUTHORITY_REFUSALS = new Map<string, string>([
+  ["authority-unreachable", messageId("synorg-refusal-authority-unreachable")],
+  ["issuer-mismatch", messageId("synorg-refusal-issuer-mismatch")],
+  ["duplicate-authority", messageId("synorg-refusal-duplicate-authority")],
+  ["not-own-authority", messageId("synorg-refusal-not-own-authority")],
+]);
+
+function dataText(err: RpcError, key: string): string {
+  const data = err.data;
+  if (typeof data === "object" && data !== null && key in data) {
+    return String((data as Record<string, unknown>)[key]);
+  }
+  return "";
+}
+
 function rpcErrorText(err: RpcError): string {
   // Codes go in as strings: a number argument would print as `-32,602`.
   const args = { detail: err.message, code: String(err.code) };
@@ -68,6 +85,15 @@ function rpcErrorText(err: RpcError): string {
     }
     const known = lookupText(EEP_REFUSALS, err.message, args);
     if (known !== undefined) return known;
+    const code = refusalCode(err);
+    if (code !== undefined) {
+      const authority = lookupText(AUTHORITY_REFUSALS, code, {
+        ...args,
+        address: dataText(err, "address"),
+        reason: dataText(err, "reason"),
+      });
+      if (authority !== undefined) return authority;
+    }
   }
   return lookupText(ERROR_MESSAGES, err.code, args) ?? t("error-service", args);
 }
