@@ -69,6 +69,8 @@ mod exchange_find;
 mod exchange_publish;
 #[path = "dual_build_parity/exchange_status.rs"]
 mod exchange_status;
+#[path = "dual_build_parity/exchange_status_publish.rs"]
+mod exchange_status_publish;
 #[path = "dual_build_parity/exchange_status_remote.rs"]
 mod exchange_status_remote;
 #[path = "dual_build_parity/exchange_status_remote_load.rs"]

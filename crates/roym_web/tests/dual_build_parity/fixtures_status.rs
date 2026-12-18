@@ -143,7 +143,7 @@ pub(crate) fn drive_credential(
         key,
         issuer_did,
         member_did,
-        &["gardening"],
+        FIXTURE_CATEGORIES,
         issued_at_secs,
         expires_at_secs,
     )
@@ -703,11 +703,45 @@ pub(crate) async fn age_authority_state(h: &Harness, issuer_did: &str, secs: u64
 
 /// One authority's stored state on a build, or `Null`.
 pub(crate) async fn authority_state_of(h: &Harness, wasm: bool, issuer_did: &str) -> Value {
+    authority_state_at(h, wasm, "exchange", issuer_did).await
+}
+
+/// The same for any exchange instance, such as `exchange2`.
+pub(crate) async fn authority_state_at(
+    h: &Harness,
+    wasm: bool,
+    service: &str,
+    issuer_did: &str,
+) -> Value {
     let (storage, ks) =
         if wasm { (&h.wasm_storage, &h.wasm_ks) } else { (&h.native_storage, &h.native_ks) };
-    let db = storage.open_service_db(&did_for_service("exchange"), ks).await.unwrap();
+    let db = storage.open_service_db(&did_for_service(service), ks).await.unwrap();
     let read = db.get("authority_state", issuer_did, None).await.unwrap();
     read.value.map_or(Value::Null, |stored| serde_json::from_slice(&stored.payload).unwrap())
+}
+
+/// Sets one field of the primary exchange's stored state for an authority,
+/// on both builds.
+pub(crate) async fn set_authority_state_field(
+    h: &Harness,
+    issuer_did: &str,
+    field: &str,
+    value: Value,
+) {
+    for wasm in [true, false] {
+        let (storage, ks) =
+            if wasm { (&h.wasm_storage, &h.wasm_ks) } else { (&h.native_storage, &h.native_ks) };
+        let db = storage.open_service_db(&did_for_service("exchange"), ks).await.unwrap();
+        let read = db.get("authority_state", issuer_did, None).await.unwrap();
+        let stored = read.value.unwrap_or_else(|| panic!("wasm={wasm}: no state for {issuer_did}"));
+        let mut row: Value = serde_json::from_slice(&stored.payload).unwrap();
+        row[field] = value.clone();
+        let write = RecordWriteValue {
+            id: issuer_did.to_string(),
+            payload: serde_json::to_vec(&row).unwrap(),
+        };
+        db.put("authority_state", &write, "seed", None).await.unwrap();
+    }
 }
 
 /// `exchange.search` over the wire; both builds must answer the same.

@@ -1,12 +1,17 @@
 //! The native half of the parity harness: one service row per Roym service
 //! instance, built over the shared `NativeHostFactory` handles.
 
-use std::{collections::HashMap, path::PathBuf, sync::Arc};
+use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 use syneroym_app_host_native::{NativeAppHost, NativeHostFactory};
-use syneroym_core::test_constants;
+use syneroym_app_orchestration::{
+    AppInstanceId, AppRegistry, LogicalServiceName, ServiceId, StaticInventory, TopologyEntry,
+    TopologyEpoch, TopologyKey, TopologyMode,
+};
+use syneroym_core::{local_registry::EndpointRegistry, test_constants};
 use syneroym_roym_catalog::native::NativeCatalog;
 use syneroym_roym_conversation::native::NativeConversation;
+use syneroym_roym_core::services;
 use syneroym_roym_exchange::native::NativeExchange;
 use syneroym_roym_inbox::native::NativeInbox;
 use syneroym_roym_membership::native::NativeMembership;
@@ -18,6 +23,7 @@ use syneroym_roym_web::native::NativeWeb;
 use syneroym_rpc::NativeService;
 
 use super::did_for_service;
+use crate::trust_fixtures;
 
 /// One native service constructor, abstracted over its concrete type.
 pub(crate) trait NativeCtor: NativeService + Sized {
@@ -198,4 +204,59 @@ pub(crate) fn build(factories: &HashMap<&'static str, Arc<NativeHostFactory>>) -
         .collect();
 
     NativeServices { web: web.expect("the service table has a web row"), services, wires }
+}
+
+/// The app instance of the second exchange. Its `membership` is
+/// `membership2` and every other sibling is the primary node's, so it reads
+/// the primary authority as a remote one.
+pub(crate) const SECOND_APP_INSTANCE: &str = "roym2";
+
+fn singleton(service_did: String) -> TopologyEntry {
+    TopologyEntry {
+        mode: TopologyMode::Singleton,
+        members: vec![ServiceId::new(service_did)],
+        sharding_strategy: None,
+        epoch: TopologyEpoch(1),
+        cache_ttl: Duration::from_secs(60),
+        not_after: None,
+    }
+}
+
+/// Registers every sibling of the primary app instance, and the second
+/// instance, whose logical names resolve to the primary services except
+/// `exchange` and `membership`.
+pub(crate) fn populate_inventory(
+    inventory: &StaticInventory,
+    app_instance: &AppInstanceId,
+    skip: Option<&'static str>,
+) {
+    let second = AppInstanceId::new(SECOND_APP_INSTANCE);
+    for svc in services::SIBLINGS {
+        if skip == Some(svc.name) {
+            continue;
+        }
+        let name = LogicalServiceName::new(svc.name);
+        inventory.register(
+            TopologyKey::local(app_instance.clone(), name.clone()),
+            singleton(did_for_service(svc.name)),
+        );
+        let second_did = match svc.name {
+            "exchange" => did_for_service("exchange2"),
+            "membership" => did_for_service("membership2"),
+            other => did_for_service(other),
+        };
+        inventory.register(TopologyKey::local(second.clone(), name), singleton(second_did));
+    }
+}
+
+/// Puts `exchange2` and `membership2` into their own app instance, under the
+/// second exchange's owner.
+pub(crate) async fn register_second_org(reg: &EndpointRegistry) {
+    for (service, logical) in [("exchange2", "exchange"), ("membership2", "membership")] {
+        let id = did_for_service(service);
+        reg.set_app_context(id.clone(), SECOND_APP_INSTANCE.to_string(), logical.to_string())
+            .await
+            .unwrap();
+        reg.set_owner(id, trust_fixtures::dir2_owner_did()).await.unwrap();
+    }
 }

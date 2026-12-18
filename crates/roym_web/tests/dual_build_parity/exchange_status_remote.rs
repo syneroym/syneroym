@@ -258,6 +258,13 @@ async fn a_stale_authority_lists_nothing_and_the_others_stay_until_it_answers_ag
     age_authority_state(&h, stale.issuer_did(), 90_000).await;
     drive_until_quiet(&h, "exchange", 5).await;
     assert_eq!(listed_count(&h).await, 3, "only the other authority's members stay");
+    let (info_w, info_n) = both_rpc(&h, "exchange.info", json!({})).await;
+    assert_eq!(stripped(&info_w), stripped(&info_n));
+    let shown = info_w["result"]["authorities"].as_array().unwrap();
+    let stale_of =
+        |issuer: &str| shown.iter().find(|a| a["issuer_did"] == issuer).unwrap()["stale"].clone();
+    assert_eq!(stale_of(stale.issuer_did()), json!(true), "{info_w}");
+    assert_eq!(stale_of(steady.issuer_did()), json!(false), "{info_w}");
     for wasm in [true, false] {
         let state = authority_state_of(&h, wasm, stale.issuer_did()).await;
         assert_eq!(state["stale"], json!(true), "wasm={wasm}: {state}");
@@ -274,4 +281,32 @@ async fn a_stale_authority_lists_nothing_and_the_others_stay_until_it_answers_ag
     }
     drive_exchange(&h).await;
     assert_eq!(listed_count(&h).await, 6, "the answering authority lists its members again");
+}
+
+#[tokio::test]
+async fn a_refused_feed_from_the_start_goes_stale_a_day_after_the_first_try_parity() {
+    let h = harness().await;
+    let authority = FixtureAuthority::new("t30");
+    let now = clock::now_secs();
+    authority.set_members(vec![valid_member_row(&authority, &owner_did(), now - 200, now - 10)]);
+    authority.set_feed_error(-32013, "not a reader", None);
+    set_policy(&h, policy_of("members", &[&authority])).await;
+    enrol_signing(&h, "catalog").await;
+
+    // The publish-time read does not need the feed, so it admits and lists.
+    publish_offering_to_primary(&h, "hedge-refused-feed", "Hedge trimming").await;
+    assert_eq!(listed_count(&h).await, 1);
+
+    drive_exchange(&h).await;
+    for wasm in [true, false] {
+        let state = authority_state_of(&h, wasm, authority.issuer_did()).await;
+        assert!(state["first_seen_secs"].is_u64(), "wasm={wasm}: {state}");
+        assert_eq!(state["last_error"], json!("not-a-reader"), "wasm={wasm}: {state}");
+        assert_eq!(state["stale"], json!(false), "wasm={wasm}: {state}");
+    }
+    assert_eq!(listed_count(&h).await, 1, "a day has not passed yet");
+
+    age_authority_state(&h, authority.issuer_did(), 90_000).await;
+    drive_until_quiet(&h, "exchange", 5).await;
+    assert_eq!(listed_count(&h).await, 0, "the authority is stale, so it lists nothing");
 }

@@ -18,9 +18,9 @@ use super::{cache_row, test_settings};
 use crate::app::{
     AUTHORITY_STATE, STATUS_CACHE,
     status_cache::{
-        AuthorityState, FeedPage, PageAsk, apply_change_page, batch::CallFailure, cache_key,
-        change_request, ensure_status_cache, feed::check_page_limits, load_state, load_views,
-        put_json,
+        AuthorityState, FeedPage, PageAsk, apply_change_page, apply_initial_page,
+        batch::CallFailure, cache_key, change_request, ensure_status_cache,
+        feed::check_page_limits, load_state, load_views, put_json,
     },
 };
 
@@ -208,4 +208,37 @@ async fn a_page_past_the_row_cap_is_refused() {
         .await
         .unwrap();
     assert_eq!(over, Err("too-many-rows"));
+}
+
+#[tokio::test]
+async fn a_first_page_that_stored_nobody_does_not_skip_its_members() {
+    let fixture = Fixture::new().await;
+    let authority = fixture.settings.policy.authorities[0].clone();
+    let views = load_views(&fixture.host, &fixture.settings, clock::now_secs()).await.unwrap();
+    let mut state = AuthorityState::new(&authority.address, clock::now_secs());
+    let rows = vec![
+        member("did:key:zA", 10, MembershipEvidence::default()),
+        member("did:key:zB", 20, MembershipEvidence::default()),
+    ];
+    let next =
+        MembershipChangesNext { since_secs: 20, after_member: Some("did:key:zB".to_string()) };
+    // The time budget is spent before the first member is stored.
+    let ask = PageAsk { limit: 2, since_secs: 0, after_member: None, deadline_ms: 0 };
+
+    let outcome = apply_initial_page(
+        &fixture.host,
+        &fixture.settings,
+        &views,
+        &authority,
+        &mut state,
+        ask,
+        answer(rows, Some(next)),
+    )
+    .await
+    .unwrap();
+
+    assert!(outcome.more && !outcome.failed);
+    assert_eq!(fixture.cache_rows(), 0);
+    assert!(state.full_read_started_secs.is_some());
+    assert_eq!(state.full_after_member, None, "the full read starts over at the first member");
 }

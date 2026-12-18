@@ -38,10 +38,30 @@ async fn eight_authorities_with_many_members_settle_and_then_make_no_call_parity
     // Eight authorities of three pages each are 24 requests, three rounds
     // of 8. A drive stops starting calls when under 2 s of its 3 s budget
     // is left, so a slow machine needs more drives, never more rounds.
-    let (_drives, slowest) = drive_until_quiet(&h, "exchange", 8).await;
+    // A call that times out on a loaded machine ends that authority's pass
+    // for the drive without more work, so a quiet drive may still leave
+    // rows to read. A later drive finishes them.
+    let mut slowest = Duration::ZERO;
+    for _ in 0..3 {
+        let (_drives, slow) = drive_until_quiet(&h, "exchange", 8).await;
+        slowest = slowest.max(slow);
+        if service_row_count(&h, true, "exchange", "status_cache").await == 2_000
+            && service_row_count(&h, false, "exchange", "status_cache").await == 2_000
+        {
+            break;
+        }
+    }
     assert!(slowest < Duration::from_secs(5), "a wasm drive took {slowest:?}");
     for wasm in [true, false] {
-        assert_eq!(service_row_count(&h, wasm, "exchange", "status_cache").await, 2_000);
+        let rows = service_row_count(&h, wasm, "exchange", "status_cache").await;
+        let mut states = Vec::new();
+        for authority in &set {
+            let filter = json!({ "issuer_did": authority.issuer_did() }).to_string();
+            let count =
+                service_row_count_where(&h, wasm, "exchange", "status_cache", Some(filter)).await;
+            states.push(count);
+        }
+        assert_eq!(rows, 2_000, "wasm={wasm}: {states:?}");
     }
 
     let wasm_before: usize = set.iter().map(|a| h.wasm_proxy.target_invocations(a.address())).sum();

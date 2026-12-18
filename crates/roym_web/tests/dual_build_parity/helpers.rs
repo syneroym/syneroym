@@ -2,7 +2,7 @@ use std::{
     collections::HashMap,
     fs,
     sync::{Arc, Weak, atomic::AtomicUsize},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use serde_json::{Value, json};
@@ -10,10 +10,7 @@ use syneroym_app_host::types::http::{CallerAuth, CallerIdentity, HttpRequest, Ht
 use syneroym_app_host_native::{
     HttpSink, NativeAppHost, NativeHostFactory, NativeHttpAdapter, WebSocketSink,
 };
-use syneroym_app_orchestration::{
-    AppInstanceId, AppRegistry, LogicalResolver, LogicalServiceName, ServiceId, StaticInventory,
-    TopologyEntry, TopologyEpoch, TopologyKey, TopologyMode,
-};
+use syneroym_app_orchestration::{AppInstanceId, LogicalResolver, StaticInventory};
 use syneroym_async_queue::QueueConfig;
 use syneroym_conversation::{ConversationConfig, ConversationService};
 use syneroym_core::{
@@ -693,30 +690,6 @@ pub(crate) async fn harness_with_system_clock() -> Harness {
     Box::pin(harness_with_unbound_offset(None, None)).await
 }
 
-fn populate_inventory(
-    inventory: &StaticInventory,
-    app_instance: &AppInstanceId,
-    skip: Option<&'static str>,
-) {
-    for svc in services::SIBLINGS {
-        if skip == Some(svc.name) {
-            continue;
-        }
-        let svc_did = did_for_service(svc.name);
-        inventory.register(
-            TopologyKey::local(app_instance.clone(), LogicalServiceName::new(svc.name)),
-            TopologyEntry {
-                mode: TopologyMode::Singleton,
-                members: vec![ServiceId::new(svc_did)],
-                sharding_strategy: None,
-                epoch: TopologyEpoch(1),
-                cache_ttl: Duration::from_secs(60),
-                not_after: None,
-            },
-        );
-    }
-}
-
 async fn configure_service_registry(
     reg: &EndpointRegistry,
     app_instance: &str,
@@ -740,22 +713,7 @@ async fn configure_service_registry(
         cert.temporary_did = service_id.clone();
         reg.set_instance_cert(service_id, cert).await.unwrap();
     }
-    reg.set_app_context(
-        did_for_service("exchange2"),
-        app_instance.to_string(),
-        "exchange".to_string(),
-    )
-    .await
-    .unwrap();
-    reg.set_owner(did_for_service("exchange2"), trust_fixtures::dir2_owner_did()).await.unwrap();
-    reg.set_app_context(
-        did_for_service("membership2"),
-        app_instance.to_string(),
-        "membership".to_string(),
-    )
-    .await
-    .unwrap();
-    reg.set_owner(did_for_service("membership2"), trust_fixtures::dir2_owner_did()).await.unwrap();
+    native_wiring::register_second_org(reg).await;
 }
 
 pub(crate) async fn harness_with_unbound(skip: Option<&'static str>) -> Harness {
@@ -817,7 +775,7 @@ async fn harness_with_unbound_offset(
 
     let app_instance = AppInstanceId::new("roym");
     let wasm_inventory = Arc::new(StaticInventory::new());
-    populate_inventory(&wasm_inventory, &app_instance, skip);
+    native_wiring::populate_inventory(&wasm_inventory, &app_instance, skip);
 
     let owner = owner_identity();
     let owner_did = owner_did();
@@ -916,7 +874,7 @@ async fn harness_with_unbound_offset(
     let native_ws_senders = WebSocketSenders::new();
 
     let native_inventory = Arc::new(StaticInventory::new());
-    populate_inventory(&native_inventory, &app_instance, skip);
+    native_wiring::populate_inventory(&native_inventory, &app_instance, skip);
     let native_resolver = Arc::new(LogicalResolver::new(native_inventory.clone()));
     configure_service_registry(&native_reg, app_instance.as_str(), &owner, &owner_did).await;
 

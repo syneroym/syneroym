@@ -308,17 +308,6 @@ pub(in crate::app) async fn apply_initial_page<H: AppHost>(
     state.address = authority.address.clone();
     state.last_ok_secs = Some(now);
     state.last_error = None;
-    state.since_secs = out.answered_at_secs.saturating_sub(60);
-    state.after_member = None;
-    state.full_read_started_secs = Some(now);
-    state.full_after_member = None;
-    if let Some(next) = &out.next {
-        state.full_after_member = next.after_member.clone();
-    } else {
-        state.last_full_secs = Some(now);
-        state.full_read_started_secs = None;
-        state.full_pages = 0;
-    }
     let done = match store_members(
         host,
         settings,
@@ -334,11 +323,24 @@ pub(in crate::app) async fn apply_initial_page<H: AppHost>(
             return fail_page(host, &authority.issuer_did, state, "store-failed".to_string()).await;
         }
     };
-    if done < out.members.len()
-        && let Some((_, member_did)) = page_position(&out.members, done)
-    {
-        state.full_after_member = Some(member_did);
+    state.since_secs = out.answered_at_secs.saturating_sub(60);
+    state.after_member = None;
+    // The full read goes on from the last member stored. A page that stored
+    // nobody starts the full read over from the first member, so no member
+    // is skipped.
+    let finished = done == out.members.len();
+    if finished && out.next.is_none() {
+        state.last_full_secs = Some(now);
+        state.full_read_started_secs = None;
+        state.full_after_member = None;
+        state.full_pages = 0;
+    } else {
         state.full_read_started_secs = Some(now);
+        state.full_after_member = if finished {
+            out.next.as_ref().and_then(|next| next.after_member.clone())
+        } else {
+            page_position(&out.members, done).map(|(_, member_did)| member_did)
+        };
     }
     save_state(host, &authority.issuer_did, state).await?;
     Ok(ApplyOutcome { more: state.full_read_started_secs.is_some(), failed: false })
