@@ -20,6 +20,8 @@ use syneroym_signed_record::{Envelope, RecordDraft};
 
 use super::{feed::read_one_full_page, *};
 
+mod batch;
+
 fn test_settings(open: bool, authorities: &[&str]) -> ExchangeSettings {
     let mode = if open { "open" } else { "members" };
     let authorities: Vec<Value> = authorities
@@ -345,9 +347,10 @@ async fn an_old_cache_row_still_lists_a_valid_member() {
     state.last_ok_secs = Some(now - 60);
     state.last_full_secs = Some(now - 86_300);
     put_json(&host, AUTHORITY_STATE, &issuer, &state).await.unwrap();
+    let handler_issuer = issuer.clone();
     host.on_call("membership", "membership.changes", move |_params: String| {
         let out = MembershipChangesOutput {
-            issuer_did: "did:key:zAuthority".to_string(),
+            issuer_did: handler_issuer.clone(),
             members: Vec::new(),
             next: None,
             reload: false,
@@ -433,7 +436,7 @@ async fn a_failed_full_page_keeps_the_change_page_cursor_and_error() {
     let saved = load_state(&host, &issuer).await.unwrap().unwrap();
     assert_eq!(saved.since_secs, 1_000);
     assert_eq!(saved.after_member.as_deref(), Some("did:key:zB"));
-    assert!(saved.last_error.as_deref().is_some_and(|e| e.contains("full page failed")));
+    assert_eq!(saved.last_error.as_deref(), Some("refused"));
     assert!(saved.last_full_secs.is_some());
 }
 

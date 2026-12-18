@@ -1,19 +1,14 @@
 //! The exchange's membership status cache, its changes-feed reads and
 //! listed-window rules.
 
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 use syneroym_app_host::{
     AppDataLayer, AppHost,
-    types::{
-        data_layer::QueryOptions,
-        proxy::{CallOptions, CallTarget},
-    },
+    types::{data_layer::QueryOptions, proxy::CallTarget},
 };
 use syneroym_roym_core::{
     clock,
-    envelope::Response,
-    exchange::DEFAULT_SOURCE_TIMEOUT_MS,
     membership::{self, CheckInput, IntentRef, MembershipEvidence, MembershipVerdict},
     method::{
         exchange::{AuthorityRef, ExchangeSettings, PolicyMode, PublishingPolicy},
@@ -35,8 +30,11 @@ pub(in crate::app) const OPEN_LISTED_UNTIL_SECS: u64 = (1u64 << 53) - 1;
 const FEED_PAGE_LIMIT: u32 = 100;
 const POLICY_REWRITE_KEY: &str = "policy_rewrite";
 
+mod batch;
 mod feed;
 
+pub(in crate::app) use batch::call_membership;
+use batch::check_issuer;
 pub(in crate::app) use feed::{AuthorityState, read_feed_round};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -247,39 +245,12 @@ pub(in crate::app) async fn rewrite_intent_windows<H: AppHost>(
     Ok(())
 }
 
-async fn call_membership<H: AppHost, O: DeserializeOwned>(
-    host: &H,
-    target: &CallTarget,
-    method: &str,
-    params: Value,
-) -> Result<O, String> {
-    let frame = json!({ "method": method, "params": params }).to_string();
-    let raw = host
-        .call(
-            target.clone(),
-            services::MEMBERSHIP.interface.to_string(),
-            "invoke".to_string(),
-            json!([frame]).to_string(),
-            Some(CallOptions {
-                protocol: None,
-                idempotent: true,
-                timeout_ms: Some(DEFAULT_SOURCE_TIMEOUT_MS),
-                routing_key: None,
-                idempotency_key: None,
-            }),
-        )
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-    if let Some(err) = resp.error {
-        return Err(err.message);
+pub(in crate::app) fn target_for(authority: &AuthorityRef, own_issuer: Option<&str>) -> CallTarget {
+    if own_issuer == Some(authority.issuer_did.as_str()) {
+        CallTarget::Dependency(services::MEMBERSHIP.name.to_string())
+    } else {
+        CallTarget::Service(authority.address.clone())
     }
-    let value = resp.result.unwrap_or(Value::Null);
-    serde_json::from_value(value).map_err(|e| e.to_string())
-}
-
-fn own_membership_target() -> CallTarget {
-    CallTarget::Dependency(services::MEMBERSHIP.name.to_string())
 }
 
 /// Reads one member's membership status at its authority for publish-time
@@ -291,9 +262,10 @@ pub(in crate::app) async fn read_member_status<H: AppHost>(
     member_did: &str,
     now: u64,
 ) -> Result<Option<MembershipEvidence>, String> {
+    let target = target_for(authority, Some(authority.issuer_did.as_str()));
     let out: StatusOutput = match call_membership(
         host,
-        &own_membership_target(),
+        &target,
         "membership.status",
         json!({ "member_did": member_did }),
     )
@@ -308,6 +280,8 @@ pub(in crate::app) async fn read_member_status<H: AppHost>(
             return Err("membership.status failed".to_string());
         }
     };
+    check_issuer(out.issuer_did.as_deref(), &authority.issuer_did)
+        .map_err(|code| code.to_string())?;
     if let Some(mut state) = load_state(host, &authority.issuer_did).await? {
         state.address = authority.address.clone();
         state.last_error = None;
@@ -340,8 +314,9 @@ async fn call_changes<H: AppHost>(
     since_secs: u64,
     after_member: Option<&str>,
     limit: u32,
+    pinned_issuer: &str,
 ) -> Result<MembershipChangesOutput, String> {
-    call_membership(
+    let out: MembershipChangesOutput = call_membership(
         host,
         target,
         "membership.changes",
@@ -351,7 +326,15 @@ async fn call_changes<H: AppHost>(
             "limit": limit,
         }),
     )
-    .await
+    .await?;
+    syneroym_roym_core::exchange::check_feed_page(
+        &out,
+        limit,
+        pinned_issuer,
+        (since_secs, after_member),
+    )
+    .map_err(|code| code.to_string())?;
+    Ok(out)
 }
 
 async fn store_member_row<H: AppHost>(

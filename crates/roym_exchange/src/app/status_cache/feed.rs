@@ -15,8 +15,7 @@ use syneroym_roym_core::{
 
 use super::{
     CacheRow, FEED_PAGE_LIMIT, FULL_READ_INTERVAL_SECS, STATUS_CACHE, call_changes,
-    ensure_status_cache, load_state, own_membership_target, rewrite_listed_windows, save_state,
-    store_members,
+    ensure_status_cache, load_state, rewrite_listed_windows, save_state, store_members, target_for,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -94,16 +93,22 @@ pub(in crate::app) async fn read_one_full_page<H: AppHost>(
         state.full_read_started_secs = Some(now);
         state.full_after_member = None;
     }
-    let target = own_membership_target();
-    let resp =
-        match call_changes(host, &target, 0, state.full_after_member.as_deref(), FEED_PAGE_LIMIT)
-            .await
-        {
-            Ok(resp) => resp,
-            Err(e) => {
-                return Err(record_error(host, &authority.issuer_did, state, e).await?);
-            }
-        };
+    let target = target_for(authority, Some(authority.issuer_did.as_str()));
+    let resp = match call_changes(
+        host,
+        &target,
+        0,
+        state.full_after_member.as_deref(),
+        FEED_PAGE_LIMIT,
+        &authority.issuer_did,
+    )
+    .await
+    {
+        Ok(resp) => resp,
+        Err(e) => {
+            return Err(record_error(host, &authority.issuer_did, state, e).await?);
+        }
+    };
     let done = match store_members(
         host,
         settings,
@@ -189,13 +194,14 @@ async fn read_one_change_page<H: AppHost>(
     if !has_time_for_call(deadline_ms) {
         return Ok(true);
     }
-    let target = own_membership_target();
+    let target = target_for(authority, Some(authority.issuer_did.as_str()));
     let resp = match call_changes(
         host,
         &target,
         state.since_secs,
         state.after_member.as_deref(),
         FEED_PAGE_LIMIT,
+        &authority.issuer_did,
     )
     .await
     {
@@ -262,13 +268,16 @@ pub(in crate::app) async fn read_feed_round<H: AppHost>(
         Some(state) => state,
         None => {
             let mut fresh = AuthorityState::new(&authority.address);
-            let target = own_membership_target();
-            let resp = match call_changes(host, &target, 0, None, FEED_PAGE_LIMIT).await {
-                Ok(resp) => resp,
-                Err(e) => {
-                    return Err(record_error(host, &authority.issuer_did, &mut fresh, e).await?);
-                }
-            };
+            let target = target_for(authority, Some(authority.issuer_did.as_str()));
+            let resp =
+                match call_changes(host, &target, 0, None, FEED_PAGE_LIMIT, &authority.issuer_did)
+                    .await
+                {
+                    Ok(resp) => resp,
+                    Err(e) => {
+                        return Err(record_error(host, &authority.issuer_did, &mut fresh, e).await?);
+                    }
+                };
             fresh.address = authority.address.clone();
             fresh.last_ok_secs = Some(now);
             fresh.since_secs = resp.answered_at_secs.saturating_sub(60);

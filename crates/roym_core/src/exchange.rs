@@ -8,7 +8,9 @@ use crate::{
     area::{Area, MAX_AREAS},
     card::MAX_CARD_BODY_BYTES,
     category::{MAX_CATEGORIES, MAX_CATEGORY_LEN},
-    intent,
+    clock, intent,
+    membership::{MAX_EVIDENCE_CREDENTIALS, MAX_EVIDENCE_DECISIONS, MembershipEvidence},
+    method::membership::MembershipChangesOutput,
 };
 
 pub const MAX_SYNORG_NAME_LEN: usize = 128;
@@ -75,6 +77,84 @@ pub const PUBLISH_READ_WORK_MS: u64 = 4_000;
 pub const MIN_FEED_PAGE_LIMIT: u32 = 10;
 /// Starting feed page limit, and the limit a successful call climbs back to.
 pub const FEED_PAGE_LIMIT: u32 = 100;
+
+/// Checks one page's evidence against the evaluator caps and the envelope
+/// size limit.
+pub fn check_evidence_bounds(evidence: &MembershipEvidence) -> Result<(), &'static str> {
+    if evidence.credentials.len() > MAX_EVIDENCE_CREDENTIALS
+        || evidence.revocations.len() > MAX_EVIDENCE_CREDENTIALS
+        || evidence.decisions.len() > MAX_EVIDENCE_DECISIONS
+    {
+        return Err("bad-answer");
+    }
+    let over = |envelope: &String| envelope.len() > MAX_FEED_ENVELOPE_BYTES;
+    if evidence.credentials.iter().any(over)
+        || evidence.revocations.iter().any(over)
+        || evidence.decisions.iter().any(over)
+    {
+        return Err("bad-answer");
+    }
+    Ok(())
+}
+
+/// Checks one feed page before any of it is stored. Returns a code word.
+pub fn check_feed_page(
+    resp: &MembershipChangesOutput,
+    requested_limit: u32,
+    pinned_issuer: &str,
+    asked_position: (u64, Option<&str>),
+) -> Result<(), &'static str> {
+    if resp.issuer_did != pinned_issuer {
+        return Err("issuer-mismatch");
+    }
+    if resp.members.len() > requested_limit as usize {
+        return Err("bad-answer");
+    }
+    let now = clock::now_secs();
+    let ahead_limit = now.saturating_add(MAX_FEED_CLOCK_AHEAD_SECS);
+    for row in &resp.members {
+        if row.updated_at_secs > ahead_limit {
+            return Err("bad-answer");
+        }
+        check_evidence_bounds(&row.evidence)?;
+    }
+    let Some(next) = &resp.next else {
+        return Ok(());
+    };
+    if next.since_secs > ahead_limit {
+        return Err("bad-answer");
+    }
+    if asked_position.0 == 0 {
+        let Some(next_after) = next.after_member.as_deref() else {
+            return Err("bad-answer");
+        };
+        let advances = match asked_position.1 {
+            None => true,
+            Some(asked) => next_after > asked,
+        };
+        if !advances {
+            return Err("bad-answer");
+        }
+        if let Some(last) = resp.members.last()
+            && next_after != last.member_did
+        {
+            return Err("bad-answer");
+        }
+        return Ok(());
+    }
+    let next_pos = (next.since_secs, next.after_member.as_deref());
+    let asked_pos = (asked_position.0, asked_position.1);
+    if next_pos <= asked_pos {
+        return Err("bad-answer");
+    }
+    if let Some(last) = resp.members.last() {
+        let last_pos = (last.updated_at_secs, Some(last.member_did.as_str()));
+        if next_pos != last_pos {
+            return Err("bad-answer");
+        }
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SynOrgSettingsError {
