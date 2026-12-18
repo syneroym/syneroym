@@ -10,7 +10,7 @@ This is round 1, so there are no earlier items to re-check.
 
 **Change docs.** The prompt lists `roym-exchange-membership` (the "EM doc") and `roym-value-exchange` (the "VX doc"). I read both. [task.md](task.md) also names `roym-intent-matching`, `roym-intents` and `roym-agreements` for M08F as a whole. I searched those three for anything F1b builds (reader list, authority, stale, status cache). They define no criterion for F1b. So no criterion is missing from the plan, and I add no doc to the list.
 
-**Summary:** 0 blockers, 7 major, 12 minor (P1 to P19). All 19 are Open.
+**Summary:** 0 blockers, 7 major, 12 minor (P1 to P19). All 19 fixed in `8bf173c`.
 
 ### What was checked and found correct
 
@@ -45,7 +45,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 *Fix.* (1) Make the publish-time read use no `call_all`. Read the own authority with a plain sibling call, then each remote authority that needs a read with a plain `call`, one after another in policy order, stop at the first `Valid` verdict, and start no call with less than 2 s left. A plain call takes no slot (the plan says so in point 2.2-3). Or, if you want the batch, start at most one publish-time batch each second for the whole exchange, with a conditional write on a `node_state` row as EM-37 does for forwarded searches, and decide from the cache when over the limit. (2) Do not read an authority at publish time when its last drive try failed less than 60 s ago (`last_error` is set): decide from the cached row. (3) In the drive, when `call_all` answers busy, read the remote authorities of this round with plain calls instead of failing every slot. (4) Add the test: a burst of publishes from many verified callers, with one dead authority, leaves a slot free and the drive still reads the live authorities. Put the new limit in the backlog if you choose the one-per-second rule.
 
-*Status:* Open
+*Status:* Fixed (8bf173c)
 
 #### P2 — major — Answers from a remote authority are stored with no bound
 
@@ -57,7 +57,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 *Fix.* Add one function `check_feed_page(resp, requested_limit, pinned_issuer, asked_position)` that runs before any apply, and put the numbers in `roym_core::exchange`: the raw answer at most 768 KiB (use `check_answer_cap`, code word `answer-too-large`); `members.len()` at most the `limit` sent; each member's evidence within `MAX_EVIDENCE_CREDENTIALS`, the same number of revocations, `MAX_EVIDENCE_DECISIONS`, and each envelope string within the record size limit; `next` strictly after the asked position; `updated_at_secs` at most one day in the future; at most `MAX_CACHE_ROWS_PER_AUTHORITY` rows (for example 50 000) and at most a fixed number of pages in one pass. When a check fails, store nothing, write the code word to `last_error`, and do not set `again`. Use the same size and evidence checks on the `membership.status` answer of the publish-time read. Add a hostile-feed test: oversize answer, repeating `next`, too many members, large evidence. Each stores nothing and ends with `again` false.
 
-*Status:* Open
+*Status:* Fixed (8bf173c)
 
 #### P3 — major — A failing remote authority is not defined as harmless: as written, the rotation stops and later authorities starve
 
@@ -69,7 +69,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 *Fix.* Write the rule in D-F1b-3: an authority's failure is recorded by `fail_page` (code word of D-F1b-6) and is not an error of the drive. The apply functions return a value for "more work" and "failed", and the loop goes on to the next authority. The drive returns `Err` only when its own settings, views or rotation row cannot be read or written. The rotation always advances. Change B12 to say this. Extend T19: the first authority in the rotation fails, the second is stored, the rotation advances, and the drive answers `Ok` without `again` for the failed one.
 
-*Status:* Open
+*Status:* Fixed (8bf173c)
 
 #### P4 — major — With 8 remote authorities the full reads never run, and the drive re-wakes every second for ever
 
@@ -81,7 +81,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 *Fix.* Ask for a change page only when the change feed is due (`now + slack ≥ last_ok + status_cache_secs`, or a change pass is open). An authority whose only open work is the full read asks for the full page alone. Then give every authority with open work a slot in turn (round robin by the rotation), not "all change pages first". Add the test: 8 remote authorities with 250 members each; all full reads end within a stated number of drives, then `again` is false and the last drive makes no call.
 
-*Status:* Open
+*Status:* Fixed (8bf173c)
 
 #### P5 — major — The search guard runs on up to 200 offerings, not 50, so the cost estimate and test T18 measure the wrong thing
 
@@ -93,7 +93,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 *Fix.* (1) Size T18 as 200 candidate offerings and 8 authorities, with a row at each authority and a valid one only at the last, and a second case with no valid row. Measure time and instructions on the WASM build. (2) Choose the fix before building, not after the measurement: store on the index row which authority gave its listed window (`listed_by`, the issuer DID, written by `rewrite_listed_windows`), so `listed()` checks that one row; or at least keep a per-call map of loaded rows, so a member with several offerings is read once. (3) Say in section 7.4 which of these the stop value leads to.
 
-*Status:* Open
+*Status:* Fixed (8bf173c)
 
 #### P6 — major — An authority whose first call fails is never stale, so its members cannot be removed
 
@@ -105,7 +105,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 *Fix.* Set `first_seen_secs = now` when the state row is created, by the first try, whatever its result. For example `AuthorityState::new(address, now)`, saved in the same write as `last_error`. In `is_stale`, treat a state with neither time as `first_seen = now` and save it, instead of answering false. Add to T14: the first call fails, the state has `first_seen_secs`, and 24 hours and 1 s later the authority is stale. Add a parity case: `not-a-reader` from the start, a publish-time row, the state aged by 24 hours: the offering is no longer listed.
 
-*Status:* Open
+*Status:* Fixed (8bf173c)
 
 #### P7 — major — The parity harness has one authority, so T15, T18 and T20 cannot be built as written; and the step order contradicts itself
 
@@ -117,7 +117,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 *Fix.* Say how the harness gets more authorities, and add that work to S6. Choose one: (a) add `membership2` (a `SERVICE_ROWS` row, a WASM and a native instance, owner `dir2_owner_did`, a second wire route), make the sibling of `exchange2` resolve to it, and update `ensure_dir2_synorg` to name the primary authority through the wire route; this gives T15 and T20 a real own and a real remote authority; or (b) keep one sibling and seed the extra authorities' `status_cache` and `authority_state` rows directly, with credentials signed by test keys (a helper in `fixtures_status.rs`), and answer their feed calls from canned replies; this is enough for T15 and T18 but not for T20's "own". Then renumber the steps so that the order in the list is the build order (S6 before S4).
 
-*Status:* Open
+*Status:* Fixed (8bf173c)
 
 #### P8 — minor — The publish-time read overwrites the feed's `last_error` and saves the whole state row
 
@@ -129,7 +129,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 *Fix.* The publish-time read never writes `authority_state`; its own comment says it "neither advances nor creates feed state". Remove the two writes (`last_error` and `address`). Add a test: after a publish-time read, the state row is unchanged.
 
-*Status:* Open
+*Status:* Fixed (8bf173c)
 
 #### P9 — minor — The "due" rule leaves no margin on EM-11's bound, and `status_cache_secs` near 24 hours makes every authority flip stale
 
@@ -139,7 +139,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 *Fix.* (a) Make an authority due when `now + 5 ≥ last_ok + status_cache_secs` (name the 5 as a constant), and give T25 150 s. Keep EM-11's words ("plus 60 s"). (b) Make the stale limit `max(STATUS_STALE_SECS, 2 × status_cache_secs)` and write this as part of Deviation 1; or lower the upper limit of `status_cache_secs` for every exchange.
 
-*Status:* Open
+*Status:* Fixed (8bf173c)
 
 #### P10 — minor — A stale flag is cleared one drive late and the window rewrite starts one drive after that; T15 gives too few drives
 
@@ -149,7 +149,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 *Fix.* Run `refresh_staleness` first and again after the reads, so an answer in this drive clears the flag at once. Run `finish_policy_rewrite` last, with the time that is left. When `refresh_staleness` marks a rewrite, set `again`. Change T15 to the number of drives that holds, or assert it after the fix.
 
-*Status:* Open
+*Status:* Fixed (8bf173c)
 
 #### P11 — minor — The list of callers that must take the authority views is incomplete
 
@@ -159,7 +159,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 *Fix.* Add `listed_window_for|rewrite_listed_windows|rewrite_intent_windows|valid_pairs_for|status_cache::listed|cache_needs_read|read_member_status` to the S0 grep. In D-F1b-5 say: the entry point of each guest call loads the views once (at most 8 state reads) and passes them down, also through `store_members`, and list the seven call sites.
 
-*Status:* Open
+*Status:* Fixed (8bf173c)
 
 #### P12 — minor — `TestHost::call_all` as planned cannot show the batch shape that T12, T16 and T19 assert
 
@@ -169,7 +169,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 *Fix.* In S1, give `TestHost` a log of calls with their kind (`Single` or `Batch(n)`) and a way to make the next `call_all` fail as a whole (`fail_call_all(ProxyError)`). Rewrite T1, T12, T16 and T19 to assert on that log. Add one case to the parity or the trust substrate test: a policy with the own authority and a dead remote one, a revocation of an own member, and the offering gone within 5 s.
 
-*Status:* Open
+*Status:* Fixed (8bf173c)
 
 #### P13 — minor — Story 92: the env key already exists, and its last step needs a drive that may be 60 s away
 
@@ -179,7 +179,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 *Fix.* Remove the env step from D-F1b-10 and S10. For (b), either make step 6 wait up to 70 s for the time, or let `exchange.set-settings` run one bounded drive when the policy gains an authority (as `exchange.import` does), which also gives the Hub a read time at once; write the choice in the plan. For (c), name the new helpers and the file they go in (a new `hub-helpers-synorg.ts` keeps `hub-helpers.ts` under 800 lines).
 
-*Status:* Open
+*Status:* Fixed (8bf173c)
 
 #### P14 — minor — "Own or remote" is decided by the issuer, so one owner's authority on another of their own nodes cannot be listed
 
@@ -189,7 +189,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 *Fix.* Decide the rule on purpose. Either (a) keep the issuer rule, say in the plan and the developer guide that the own authority is the one on the same node, and make the `not-own-authority` message say "an authority of your own identity must run on this node"; add a backlog row. Or (b) decide by address: an authority is own when its address equals the address in the sibling's `membership.info` (one sibling call per drive), and anything else is remote even with the same issuer. (b) costs one call and needs the same pin check. Record the choice as a Deviation.
 
-*Status:* Open
+*Status:* Fixed (8bf173c)
 
 #### P15 — minor — `roymctl` cannot make an exchange that has only remote authorities
 
@@ -199,7 +199,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 *Fix.* Let `--authority` alone build mode `members` with those authorities (and no own one). With own authority settings, the own authority comes first. With `--open`, mode `open` with the authorities. Add the case to T28.
 
-*Status:* Open
+*Status:* Fixed (8bf173c)
 
 #### P16 — minor — A feed page has a fixed 2 s limit, so a slow link never gets a page through
 
@@ -209,7 +209,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 *Fix.* Keep a page size in the authority state (`page_limit`, 100 at the start). After a `timed-out` answer, halve it down to 10; after a success, double it back up to 100. The input `limit` already exists. Add a test where the handler times out for 100 and answers for 25.
 
-*Status:* Open
+*Status:* Fixed (8bf173c)
 
 #### P17 — minor — Small gaps in the audit and in the outputs
 
@@ -219,7 +219,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 *Fix.* (a) Define `reading` (a full read or a change pass is open) and write the output types in full. (b) Reword B12 and merge it with the P3 fix. (c) Write: an answer with no issuer, or another one, is a mismatch. (d) Add B16 for `exchange.import`. (e) Give the error a `data.reason` (`unreachable`, `busy`, `too-many`). (f) Use "Meera's guild cannot be reached" and "(the time Bob chose)".
 
-*Status:* Open
+*Status:* Fixed (8bf173c)
 
 #### P18 — minor — Living-docs close-out misses a false sentence in AGENTS.md and the in-place marks in the EM doc
 
@@ -229,7 +229,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 *Fix.* (a) Add the second sentence to the AGENTS.md item in section 9. (b) Add to S11: mark each replaced rule in place, naming those lines, as D-EM-5 to D-EM-7 were marked.
 
-*Status:* Open
+*Status:* Fixed (8bf173c)
 
 #### P19 — minor — Size and helper gaps in the test files
 
@@ -239,7 +239,7 @@ The owner has decided all four. I give a view on each decision. I raise no new o
 
 *Fix.* Put T2, T3 and the reader-type tests in `method/tests/exchange.rs` and `method/tests/membership.rs`. Add a `status_cache_secs` parameter to `serve_exchange` (or a second helper) and list its callers. Add the three files to the size table.
 
-*Status:* Open
+*Status:* Fixed (8bf173c)
 
 ### Also checked, nothing to change
 
