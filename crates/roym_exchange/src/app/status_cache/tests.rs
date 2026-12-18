@@ -9,8 +9,9 @@ use syneroym_identity::Identity;
 use syneroym_roym_core::{
     clock,
     membership::{
-        MEMBERSHIP_CREDENTIAL_VERSION, MembershipCredentialPayload, MembershipEvidence,
-        MembershipScope,
+        self, MEMBERSHIP_CREDENTIAL_VERSION, MODERATION_DECISION_VERSION,
+        MembershipCredentialPayload, MembershipEvidence, MembershipScope, ModerationAction,
+        ModerationDecisionPayload, ModerationScope,
     },
     method::{
         exchange::ExchangeSettings,
@@ -32,6 +33,7 @@ mod batch;
 mod feed;
 mod publish_read;
 mod stale;
+mod windows;
 
 fn test_settings(open: bool, authorities: &[&str]) -> ExchangeSettings {
     let mode = if open { "open" } else { "members" };
@@ -85,12 +87,54 @@ pub(in crate::app) fn member_did(key: &Identity) -> String {
     syneroym_identity::substrate::derive_did_key(&key.public_key())
 }
 
+pub(in crate::app) fn signed_suspension(
+    key: &Identity,
+    issuer_did: &str,
+    member_did: &str,
+    scope: ModerationScope,
+    until_secs: Option<u64>,
+    issued_at_secs: u64,
+) -> String {
+    let payload = ModerationDecisionPayload {
+        action: ModerationAction::Suspend,
+        member_did: member_did.to_string(),
+        scope,
+        rule: "conduct".to_string(),
+        reason: "test".to_string(),
+        until_secs,
+    };
+    let draft = RecordDraft {
+        version: MODERATION_DECISION_VERSION,
+        record_type: record::RECORD_MODERATION_DECISION.to_string(),
+        subject: member_did.to_string(),
+        payload: serde_json::to_value(&payload).unwrap(),
+        expires_at_secs: None,
+        supersedes: None,
+    };
+    let (mut env, bytes) =
+        Envelope::unsigned(draft, issuer_did.to_string(), None, issued_at_secs).unwrap();
+    let sig = z32::encode(&key.sign(&bytes).to_bytes());
+    env.attach_signature(sig).unwrap();
+    env.to_json().unwrap()
+}
+
 fn cache_row(
     issuer_did: &str,
     member_did: &str,
     evidence: MembershipEvidence,
     read_at_secs: u64,
 ) -> CacheRow {
+    cache_row_at(issuer_did, member_did, evidence, read_at_secs, read_at_secs)
+}
+
+fn cache_row_at(
+    issuer_did: &str,
+    member_did: &str,
+    evidence: MembershipEvidence,
+    read_at_secs: u64,
+    summary_at: u64,
+) -> CacheRow {
+    let summary = membership::listed_window_summary(&evidence, issuer_did, member_did, summary_at);
     CacheRow {
         issuer_did: issuer_did.to_string(),
         member_did: member_did.to_string(),
@@ -98,6 +142,9 @@ fn cache_row(
         authority_updated_at_secs: read_at_secs,
         read_at_secs,
         listed_windows_synced: true,
+        valid_from_secs: summary.valid_from_secs,
+        valid_until_secs: summary.valid_until_secs,
+        intent_suspensions: summary.intent_suspensions,
     }
 }
 
@@ -358,7 +405,7 @@ async fn unchanged_evidence_writes_no_new_cache_row_and_no_index_row() {
         evidence: evidence.clone(),
         updated_at_secs: 5_000,
     };
-    store_member_row(&host, &settings, &[], &issuer, &member_row, 6_000).await.unwrap();
+    store_member_row(&host, &settings, &[], &issuer, &member_row, 6_000, &mut None).await.unwrap();
     let rows = host.stored_rows(STATUS_CACHE);
     assert_eq!(rows.len(), 1);
     let stored: CacheRow = serde_json::from_slice(&rows[0].1).unwrap();
@@ -414,7 +461,7 @@ async fn an_old_cache_row_still_lists_a_valid_member() {
     };
     let settings = test_settings(false, &[issuer.as_str()]);
     ensure_status_cache(&host).await.unwrap();
-    let old = cache_row(&issuer, &member, evidence, now - 86_401);
+    let old = cache_row_at(&issuer, &member, evidence, now - 86_401, now);
     put_json(&host, STATUS_CACHE, &cache_key(&issuer, &member), &old).await.unwrap();
     let mut state = AuthorityState::new(&issuer, now);
     state.since_secs = 500;
@@ -463,7 +510,9 @@ async fn an_unsynced_cache_row_repairs_its_index_window() {
     let member_row =
         MemberStatusRow { member_did: member.clone(), evidence, updated_at_secs: 1_500 };
     let views = load_views(&host, &settings, 1_500).await.unwrap();
-    store_member_row(&host, &settings, &views, &issuer, &member_row, 1_600).await.unwrap();
+    store_member_row(&host, &settings, &views, &issuer, &member_row, 1_600, &mut None)
+        .await
+        .unwrap();
     let stored: CacheRow = serde_json::from_slice(&host.stored_rows(STATUS_CACHE)[0].1).unwrap();
     assert!(stored.listed_windows_synced);
     let index: Value = serde_json::from_slice(&host.stored_rows(SEARCH_INDEX)[0].1).unwrap();
@@ -599,7 +648,9 @@ async fn publish_time_read_leaves_windows_unsynced_until_the_feed_rewrites_them(
         updated_at_secs: 5_000,
     };
     let views = load_views(&host, &settings, 6_000).await.unwrap();
-    store_member_row(&host, &settings, &views, &issuer, &member_row, 6_000).await.unwrap();
+    store_member_row(&host, &settings, &views, &issuer, &member_row, 6_000, &mut None)
+        .await
+        .unwrap();
     let stored: CacheRow = serde_json::from_slice(&host.stored_rows(STATUS_CACHE)[0].1).unwrap();
     assert!(stored.listed_windows_synced);
     let index: Value = serde_json::from_slice(&host.stored_rows(SEARCH_INDEX)[0].1).unwrap();

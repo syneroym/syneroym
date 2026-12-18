@@ -1,3 +1,8 @@
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+
 use serde_json::{Value, json};
 use syneroym_app_host::types::{
     proxy::{CallTarget, ProxyError},
@@ -5,10 +10,11 @@ use syneroym_app_host::types::{
 };
 use syneroym_roym_core::{
     clock,
+    exchange::FAILED_AUTHORITY_RETRY_SECS,
     membership::MembershipEvidence,
     method::{
         exchange::ExchangeSettings,
-        membership::{MemberStatusRow, MembershipChangesOutput},
+        membership::{MemberStatusRow, MembershipChangesNext, MembershipChangesOutput},
     },
     testing::{HostCallKind, LoggedHostCall, TestHost},
 };
@@ -171,6 +177,73 @@ async fn the_own_authority_is_called_alone_before_the_remote_batch() {
 }
 
 #[tokio::test]
+async fn a_failed_authority_is_not_called_again_in_the_same_or_the_next_drive() {
+    let settings = settings_for(&[("zAddrA", "zIssuerA"), ("zAddrB", "zIssuerB")]);
+    let host = host_with(&settings).await;
+    failing(&host, "zAddrA");
+    let b_calls = Arc::new(AtomicUsize::new(0));
+    let b_counter = b_calls.clone();
+    host.on_call("zAddrB", "membership.changes", move |_params: String| {
+        let call = b_counter.fetch_add(1, Ordering::SeqCst);
+        let now = clock::now_secs();
+        let out = if call == 0 {
+            MembershipChangesOutput {
+                issuer_did: "zIssuerB".to_string(),
+                members: vec![MemberStatusRow {
+                    member_did: "did:key:zMember".to_string(),
+                    evidence: MembershipEvidence::default(),
+                    updated_at_secs: now,
+                }],
+                next: Some(MembershipChangesNext {
+                    since_secs: now,
+                    after_member: Some("did:key:zMember".to_string()),
+                }),
+                reload: false,
+                answered_at_secs: now,
+            }
+        } else {
+            MembershipChangesOutput {
+                issuer_did: "zIssuerB".to_string(),
+                members: Vec::new(),
+                next: None,
+                reload: false,
+                answered_at_secs: now,
+            }
+        };
+        Ok(serde_json::to_string(&out).unwrap())
+    });
+
+    let out = drive_until(&host, deadline()).await.unwrap();
+    assert!(!out.again, "{out:?}");
+    let calls_to = |service: &str| {
+        host.call_log()
+            .iter()
+            .flat_map(|call| call.calls.iter())
+            .filter(|call| match &call.target {
+                CallTarget::Service(address) | CallTarget::Dependency(address) => {
+                    address == service
+                }
+            })
+            .count()
+    };
+    assert_eq!(calls_to("zAddrA"), 1, "the failed authority is tried once in the drive");
+    assert_eq!(b_calls.load(Ordering::SeqCst), 2, "the working authority still made progress");
+
+    drive_until(&host, deadline()).await.unwrap();
+    assert_eq!(calls_to("zAddrA"), 1, "the next drive right away leaves it alone");
+
+    let mut state = load_state(&host, "zIssuerA").await.unwrap().unwrap();
+    let now = clock::now_secs();
+    state.last_ok_secs = Some(now);
+    state.last_full_secs = Some(now);
+    state.full_read_started_secs = Some(now);
+    state.last_error_secs = Some(now.saturating_sub(FAILED_AUTHORITY_RETRY_SECS + 1));
+    put_json(&host, AUTHORITY_STATE, "zIssuerA", &state).await.unwrap();
+    drive_until(&host, deadline()).await.unwrap();
+    assert_eq!(calls_to("zAddrA"), 2, "after the retry wait it is tried again");
+}
+
+#[tokio::test]
 async fn an_authority_that_left_the_policy_loses_its_rows_and_state() {
     let settings = settings_for(&[("zAddrA", "zIssuerA")]);
     let host = host_with(&settings).await;
@@ -186,6 +259,9 @@ async fn an_authority_that_left_the_policy_loses_its_rows_and_state() {
         authority_updated_at_secs: now,
         read_at_secs: now,
         listed_windows_synced: true,
+        valid_from_secs: 0,
+        valid_until_secs: 0,
+        intent_suspensions: Vec::new(),
     };
     put_json(&host, STATUS_CACHE, &cache_key("zGone", "did:key:zM"), &row).await.unwrap();
 

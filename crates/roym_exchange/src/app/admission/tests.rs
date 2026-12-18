@@ -6,7 +6,7 @@ use syneroym_app_host::types::{
 use syneroym_identity::Identity;
 use syneroym_roym_core::{
     clock,
-    membership::MembershipEvidence,
+    membership::{self, MembershipEvidence},
     method::{exchange::ExchangeSettings, membership::StatusOutput},
     testing::{HostCallKind, TestHost},
 };
@@ -115,6 +115,8 @@ impl Fixture {
     }
 
     async fn cache(&self, issuer: &str, evidence: MembershipEvidence) {
+        let summary =
+            membership::listed_window_summary(&evidence, issuer, &self.publisher, self.now);
         let row = CacheRow {
             issuer_did: issuer.to_string(),
             member_did: self.publisher.clone(),
@@ -122,6 +124,9 @@ impl Fixture {
             authority_updated_at_secs: self.now,
             read_at_secs: self.now,
             listed_windows_synced: true,
+            valid_from_secs: summary.valid_from_secs,
+            valid_until_secs: summary.valid_until_secs,
+            intent_suspensions: summary.intent_suspensions,
         };
         put_json(&self.host, STATUS_CACHE, &cache_key(issuer, &self.publisher), &row)
             .await

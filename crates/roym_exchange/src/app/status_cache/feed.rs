@@ -9,8 +9,8 @@ use syneroym_app_host::{
 use syneroym_roym_core::{
     clock,
     exchange::{
-        DEFAULT_SOURCE_TIMEOUT_MS, FEED_PAGE_LIMIT, MAX_CACHE_ROWS_PER_AUTHORITY,
-        MAX_FEED_ANSWER_BYTES, MAX_FEED_PAGES_PER_PASS, MIN_FEED_PAGE_LIMIT,
+        DEFAULT_SOURCE_TIMEOUT_MS, FAILED_AUTHORITY_RETRY_SECS, FEED_PAGE_LIMIT,
+        MAX_FEED_ANSWER_BYTES, MAX_FEED_MEMBERS_PER_PASS, MIN_FEED_PAGE_LIMIT,
         STATUS_CACHE_DUE_SLACK_SECS, check_feed_page,
     },
     method::{
@@ -21,7 +21,7 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    AuthorityView, CacheRow, FULL_READ_INTERVAL_SECS, STATUS_CACHE,
+    AuthorityView, CacheRow, FULL_READ_INTERVAL_SECS, STATUS_CACHE, StoredMembers,
     batch::{
         CallFailure, answer_error_code, call_failure_code, check_issuer, membership_call,
         parse_membership_answer,
@@ -47,6 +47,8 @@ pub(in crate::app) struct AuthorityState {
     #[serde(default)]
     pub(in crate::app) last_error: Option<String>,
     #[serde(default)]
+    pub(in crate::app) last_error_secs: Option<u64>,
+    #[serde(default)]
     pub(in crate::app) last_full_secs: Option<u64>,
     #[serde(default)]
     pub(in crate::app) pass_started_at: Option<u64>,
@@ -59,9 +61,11 @@ pub(in crate::app) struct AuthorityState {
     #[serde(default = "default_page_limit")]
     pub(in crate::app) page_limit: u32,
     #[serde(default)]
-    pub(in crate::app) change_pages: u32,
+    pub(in crate::app) change_members: u32,
     #[serde(default)]
-    pub(in crate::app) full_pages: u32,
+    pub(in crate::app) full_members: u32,
+    #[serde(default)]
+    pub(in crate::app) rows_counted: Option<u32>,
 }
 
 impl AuthorityState {
@@ -73,14 +77,16 @@ impl AuthorityState {
             full_after_member: None,
             last_ok_secs: None,
             last_error: None,
+            last_error_secs: None,
             last_full_secs: None,
             pass_started_at: None,
             full_read_started_secs: None,
             first_seen_secs: Some(now),
             stale: false,
             page_limit: FEED_PAGE_LIMIT,
-            change_pages: 0,
-            full_pages: 0,
+            change_members: 0,
+            full_members: 0,
+            rows_counted: None,
         }
     }
 }
@@ -121,6 +127,13 @@ pub(in crate::app) fn change_due(state: &AuthorityState, now: u64, status_cache_
 pub(in crate::app) fn full_due(state: &AuthorityState, now: u64) -> bool {
     state.full_read_started_secs.is_some()
         || state.last_full_secs.is_none_or(|at| now.saturating_sub(at) >= FULL_READ_INTERVAL_SECS)
+}
+
+pub(in crate::app) fn in_retry_backoff(state: &AuthorityState, now: u64) -> bool {
+    state.last_error.is_some()
+        && state
+            .last_error_secs
+            .is_some_and(|at| now < at.saturating_add(FAILED_AUTHORITY_RETRY_SECS))
 }
 
 pub(in crate::app) fn initial_request(limit: u32) -> (u64, Option<String>, u32) {
@@ -226,6 +239,40 @@ async fn fail_page<H: AppHost>(
         state.page_limit = (state.page_limit / 2).max(MIN_FEED_PAGE_LIMIT);
     }
     state.last_error = Some(code);
+    state.last_error_secs = Some(clock::now_secs());
+    save_state(host, issuer_did, state).await?;
+    Ok(ApplyOutcome { more: false, failed: true })
+}
+
+/// Ends a pass that reached its bound and defers the next try to its normal
+/// due time, so the authority is not called and refused on every drive.
+async fn finish_limited_pass<H: AppHost>(
+    host: &H,
+    issuer_did: &str,
+    state: &mut AuthorityState,
+    kind: FeedPage,
+    code: &'static str,
+    now: u64,
+) -> Result<ApplyOutcome, String> {
+    state.last_error = Some(code.to_string());
+    state.last_error_secs = Some(now);
+    state.last_ok_secs = Some(now);
+    match kind {
+        FeedPage::Change => {
+            let start = state.pass_started_at.unwrap_or(now).saturating_sub(60);
+            state.since_secs = start;
+            state.after_member = None;
+            state.pass_started_at = None;
+            state.change_members = 0;
+        }
+        FeedPage::Initial | FeedPage::Full => {
+            state.full_read_started_secs = None;
+            state.full_after_member = None;
+            state.last_full_secs = Some(now);
+            state.full_members = 0;
+        }
+    }
+    state.rows_counted = None;
     save_state(host, issuer_did, state).await?;
     Ok(ApplyOutcome { more: false, failed: true })
 }
@@ -238,27 +285,19 @@ pub(in crate::app) async fn check_page_limits<H: AppHost>(
     host: &H,
     issuer_did: &str,
     state: &mut AuthorityState,
-    page_len: usize,
     kind: FeedPage,
 ) -> Result<Result<(), &'static str>, String> {
-    match kind {
-        FeedPage::Change => {
-            if state.change_pages >= MAX_FEED_PAGES_PER_PASS {
-                return Ok(Err("too-many-pages"));
-            }
-            state.change_pages += 1;
-        }
-        FeedPage::Initial | FeedPage::Full => {
-            if state.full_pages >= MAX_FEED_PAGES_PER_PASS {
-                return Ok(Err("too-many-pages"));
-            }
-            state.full_pages += 1;
-        }
+    let over_bound = match kind {
+        FeedPage::Change => state.change_members >= MAX_FEED_MEMBERS_PER_PASS,
+        FeedPage::Initial | FeedPage::Full => state.full_members >= MAX_FEED_MEMBERS_PER_PASS,
+    };
+    if over_bound {
+        return Ok(Err("too-many-pages"));
     }
-    let filter = json!({ "issuer_did": issuer_did }).to_string();
-    let count = paging::count(host, STATUS_CACHE, Some(filter)).await?;
-    if count + page_len > MAX_CACHE_ROWS_PER_AUTHORITY {
-        return Ok(Err("too-many-rows"));
+    if state.rows_counted.is_none() {
+        let filter = json!({ "issuer_did": issuer_did }).to_string();
+        let count = paging::count(host, STATUS_CACHE, Some(filter)).await?;
+        state.rows_counted = Some(count.min(u32::MAX as usize) as u32);
     }
     Ok(Ok(()))
 }
@@ -276,12 +315,96 @@ async fn check_feed_answer<H: AppHost>(
     {
         return Ok(Err(fail_page(host, &authority.issuer_did, state, code.to_string()).await?));
     }
-    match check_page_limits(host, &authority.issuer_did, state, out.members.len(), kind).await? {
+    match check_page_limits(host, &authority.issuer_did, state, kind).await? {
+        Err("too-many-pages") => Ok(Err(finish_limited_pass(
+            host,
+            &authority.issuer_did,
+            state,
+            kind,
+            "too-many-pages",
+            clock::now_secs(),
+        )
+        .await?)),
         Err(code) => {
             Ok(Err(fail_page(host, &authority.issuer_did, state, code.to_string()).await?))
         }
         Ok(()) => Ok(Ok(())),
     }
+}
+
+pub(in crate::app) struct PageWork<'a> {
+    pub(in crate::app) page: FeedPage,
+    pub(in crate::app) ask: PageAsk<'a>,
+    pub(in crate::app) raw: Result<String, CallFailure>,
+}
+
+pub(in crate::app) async fn apply_page<H: AppHost>(
+    host: &H,
+    settings: &ExchangeSettings,
+    views: &[AuthorityView<'_>],
+    authority: &AuthorityRef,
+    state: &mut AuthorityState,
+    work: PageWork<'_>,
+) -> Result<ApplyOutcome, String> {
+    let PageWork { page, ask, raw } = work;
+    match page {
+        FeedPage::Initial => {
+            apply_initial_page(host, settings, views, authority, state, ask, raw).await
+        }
+        FeedPage::Change => {
+            apply_change_page(host, settings, views, authority, state, ask, raw).await
+        }
+        FeedPage::Full => apply_full_page(host, settings, views, authority, state, ask, raw).await,
+    }
+}
+
+struct PageStore<'a> {
+    members: &'a [MemberStatusRow],
+    deadline_ms: u64,
+    kind: FeedPage,
+    now: u64,
+}
+
+/// Stores one page and ends the pass if the authority's row cap is reached.
+async fn store_page<H: AppHost>(
+    host: &H,
+    settings: &ExchangeSettings,
+    views: &[AuthorityView<'_>],
+    authority: &AuthorityRef,
+    state: &mut AuthorityState,
+    page: PageStore<'_>,
+) -> Result<Result<StoredMembers, ApplyOutcome>, String> {
+    let stored = match store_members(
+        host,
+        settings,
+        views,
+        &authority.issuer_did,
+        page.members,
+        page.deadline_ms,
+        state,
+    )
+    .await
+    {
+        Ok(stored) => stored,
+        Err(_) => {
+            let outcome =
+                fail_page(host, &authority.issuer_did, state, "store-failed".to_string()).await?;
+            return Ok(Err(outcome));
+        }
+    };
+    if stored.cap_reached {
+        let outcome = finish_limited_pass(
+            host,
+            &authority.issuer_did,
+            state,
+            page.kind,
+            "too-many-rows",
+            page.now,
+        )
+        .await?;
+        return Ok(Err(outcome));
+    }
+    Ok(Ok(stored))
 }
 
 pub(in crate::app) async fn apply_initial_page<H: AppHost>(
@@ -308,21 +431,26 @@ pub(in crate::app) async fn apply_initial_page<H: AppHost>(
     state.address = authority.address.clone();
     state.last_ok_secs = Some(now);
     state.last_error = None;
-    let done = match store_members(
+    state.last_error_secs = None;
+    let StoredMembers { done, cap_reached: _ } = match store_page(
         host,
         settings,
         views,
-        &authority.issuer_did,
-        &out.members,
-        ask.deadline_ms,
+        authority,
+        state,
+        PageStore {
+            members: &out.members,
+            deadline_ms: ask.deadline_ms,
+            kind: FeedPage::Initial,
+            now,
+        },
     )
-    .await
+    .await?
     {
-        Ok(done) => done,
-        Err(_) => {
-            return fail_page(host, &authority.issuer_did, state, "store-failed".to_string()).await;
-        }
+        Ok(stored) => stored,
+        Err(outcome) => return Ok(outcome),
     };
+    state.full_members = state.full_members.saturating_add(done as u32);
     state.since_secs = out.answered_at_secs.saturating_sub(60);
     state.after_member = None;
     // The full read goes on from the last member stored. A page that stored
@@ -333,7 +461,8 @@ pub(in crate::app) async fn apply_initial_page<H: AppHost>(
         state.last_full_secs = Some(now);
         state.full_read_started_secs = None;
         state.full_after_member = None;
-        state.full_pages = 0;
+        state.full_members = 0;
+        state.rows_counted = None;
     } else {
         state.full_read_started_secs = Some(now);
         state.full_after_member = if finished {
@@ -341,6 +470,17 @@ pub(in crate::app) async fn apply_initial_page<H: AppHost>(
         } else {
             page_position(&out.members, done).map(|(_, member_did)| member_did)
         };
+        if state.full_members >= MAX_FEED_MEMBERS_PER_PASS {
+            return finish_limited_pass(
+                host,
+                &authority.issuer_did,
+                state,
+                FeedPage::Full,
+                "too-many-pages",
+                now,
+            )
+            .await;
+        }
     }
     save_state(host, &authority.issuer_did, state).await?;
     Ok(ApplyOutcome { more: state.full_read_started_secs.is_some(), failed: false })
@@ -377,54 +517,76 @@ pub(in crate::app) async fn apply_change_page<H: AppHost>(
     state.address = authority.address.clone();
     state.last_ok_secs = Some(now);
     state.last_error = None;
+    state.last_error_secs = None;
     if out.reload {
         let start = out.answered_at_secs.saturating_sub(60);
         state.since_secs = start;
         state.after_member = None;
         state.pass_started_at = None;
-        state.change_pages = 0;
+        state.change_members = 0;
         if state.full_read_started_secs.is_none() {
             state.full_read_started_secs = Some(now);
             state.full_after_member = None;
-            state.full_pages = 0;
+            state.full_members = 0;
+            state.rows_counted = None;
         }
-        if store_members(
+        let StoredMembers { done: _, cap_reached: _ } = match store_page(
             host,
             settings,
             views,
-            &authority.issuer_did,
-            &out.members,
-            ask.deadline_ms,
+            authority,
+            state,
+            PageStore {
+                members: &out.members,
+                deadline_ms: ask.deadline_ms,
+                kind: FeedPage::Full,
+                now,
+            },
         )
-        .await
-        .is_err()
+        .await?
         {
-            return fail_page(host, &authority.issuer_did, state, "store-failed".to_string()).await;
-        }
+            Ok(stored) => stored,
+            Err(outcome) => return Ok(outcome),
+        };
         save_state(host, &authority.issuer_did, state).await?;
         return Ok(ApplyOutcome { more: true, failed: false });
     }
     if state.pass_started_at.is_none() {
         state.pass_started_at = Some(out.answered_at_secs);
     }
-    let done = match store_members(
+    let StoredMembers { done, cap_reached: _ } = match store_page(
         host,
         settings,
         views,
-        &authority.issuer_did,
-        &out.members,
-        ask.deadline_ms,
+        authority,
+        state,
+        PageStore {
+            members: &out.members,
+            deadline_ms: ask.deadline_ms,
+            kind: FeedPage::Change,
+            now,
+        },
     )
-    .await
+    .await?
     {
-        Ok(done) => done,
-        Err(_) => {
-            return fail_page(host, &authority.issuer_did, state, "store-failed".to_string()).await;
-        }
+        Ok(stored) => stored,
+        Err(outcome) => return Ok(outcome),
     };
+    state.change_members = state.change_members.saturating_add(done as u32);
     let more = update_pass_after_page(state, &out, done);
     if !more {
-        state.change_pages = 0;
+        state.change_members = 0;
+        state.rows_counted = None;
+    } else if state.change_members >= MAX_FEED_MEMBERS_PER_PASS {
+        return finish_limited_pass(
+            host,
+            &authority.issuer_did,
+            state,
+            FeedPage::Change,
+            "too-many-pages",
+            now,
+        )
+        .await;
     }
     save_state(host, &authority.issuer_did, state).await?;
     Ok(ApplyOutcome { more, failed: false })
@@ -443,7 +605,8 @@ pub(in crate::app) async fn apply_full_page<H: AppHost>(
     if state.full_read_started_secs.is_none() {
         state.full_read_started_secs = Some(now);
         state.full_after_member = None;
-        state.full_pages = 0;
+        state.full_members = 0;
+        state.rows_counted = None;
     }
     let out = match decode_feed_answer(authority, raw) {
         Ok(out) => out,
@@ -466,25 +629,41 @@ pub(in crate::app) async fn apply_full_page<H: AppHost>(
     state.address = authority.address.clone();
     state.last_ok_secs = Some(now);
     state.last_error = None;
-    let done = match store_members(
+    state.last_error_secs = None;
+    let StoredMembers { done, cap_reached: _ } = match store_page(
         host,
         settings,
         views,
-        &authority.issuer_did,
-        &out.members,
-        ask.deadline_ms,
+        authority,
+        state,
+        PageStore {
+            members: &out.members,
+            deadline_ms: ask.deadline_ms,
+            kind: FeedPage::Full,
+            now,
+        },
     )
-    .await
+    .await?
     {
-        Ok(done) => done,
-        Err(_) => {
-            return fail_page(host, &authority.issuer_did, state, "store-failed".to_string()).await;
-        }
+        Ok(stored) => stored,
+        Err(outcome) => return Ok(outcome),
     };
+    state.full_members = state.full_members.saturating_add(done as u32);
     let finished = done == out.members.len();
     if !finished {
         if let Some((_, member_did)) = page_position(&out.members, done) {
             state.full_after_member = Some(member_did);
+        }
+        if state.full_members >= MAX_FEED_MEMBERS_PER_PASS {
+            return finish_limited_pass(
+                host,
+                &authority.issuer_did,
+                state,
+                FeedPage::Full,
+                "too-many-pages",
+                now,
+            )
+            .await;
         }
         save_state(host, &authority.issuer_did, state).await?;
         return Ok(ApplyOutcome { more: true, failed: false });
@@ -492,30 +671,51 @@ pub(in crate::app) async fn apply_full_page<H: AppHost>(
     match &out.next {
         Some(next) => {
             state.full_after_member = next.after_member.clone();
+            if state.full_members >= MAX_FEED_MEMBERS_PER_PASS {
+                return finish_limited_pass(
+                    host,
+                    &authority.issuer_did,
+                    state,
+                    FeedPage::Full,
+                    "too-many-pages",
+                    now,
+                )
+                .await;
+            }
             save_state(host, &authority.issuer_did, state).await?;
             Ok(ApplyOutcome { more: true, failed: false })
         }
-        None => {
-            let started = state.full_read_started_secs.unwrap_or(now);
-            let filter = json!({
-                "issuer_did": authority.issuer_did,
-                "read_at_secs": { "$lt": started },
-            })
-            .to_string();
-            let removed: Vec<CacheRow> =
-                paging::query_all(host, STATUS_CACHE, Some(filter.clone())).await?;
-            AppDataLayer::delete_many(host, STATUS_CACHE.to_string(), filter)
-                .await
-                .map_err(|e| e.to_string())?;
-            for row in removed {
-                rewrite_listed_windows(host, settings, views, &row.member_did, now).await?;
-            }
-            state.full_read_started_secs = None;
-            state.full_after_member = None;
-            state.last_full_secs = Some(now);
-            state.full_pages = 0;
-            save_state(host, &authority.issuer_did, state).await?;
-            Ok(ApplyOutcome { more: false, failed: false })
-        }
+        None => finish_full_pass(host, settings, views, authority, state, now).await,
     }
+}
+
+async fn finish_full_pass<H: AppHost>(
+    host: &H,
+    settings: &ExchangeSettings,
+    views: &[AuthorityView<'_>],
+    authority: &AuthorityRef,
+    state: &mut AuthorityState,
+    now: u64,
+) -> Result<ApplyOutcome, String> {
+    let started = state.full_read_started_secs.unwrap_or(now);
+    let filter = json!({
+        "issuer_did": authority.issuer_did,
+        "read_at_secs": { "$lt": started },
+    })
+    .to_string();
+    let removed: Vec<CacheRow> =
+        paging::query_all(host, STATUS_CACHE, Some(filter.clone())).await?;
+    AppDataLayer::delete_many(host, STATUS_CACHE.to_string(), filter)
+        .await
+        .map_err(|e| e.to_string())?;
+    for row in removed {
+        rewrite_listed_windows(host, settings, views, &row.member_did, now).await?;
+    }
+    state.full_read_started_secs = None;
+    state.full_after_member = None;
+    state.last_full_secs = Some(now);
+    state.full_members = 0;
+    state.rows_counted = None;
+    save_state(host, &authority.issuer_did, state).await?;
+    Ok(ApplyOutcome { more: false, failed: false })
 }

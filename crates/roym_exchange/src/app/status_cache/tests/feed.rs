@@ -4,7 +4,7 @@ use syneroym_roym_core::{
     clock,
     exchange::{
         FEED_PAGE_LIMIT, MAX_CACHE_ROWS_PER_AUTHORITY, MAX_FEED_ANSWER_BYTES,
-        MAX_FEED_PAGES_PER_PASS, MIN_FEED_PAGE_LIMIT,
+        MAX_FEED_MEMBERS_PER_PASS, MIN_FEED_PAGE_LIMIT,
     },
     membership::MembershipEvidence,
     method::{
@@ -18,9 +18,9 @@ use super::{cache_row, test_settings};
 use crate::app::{
     AUTHORITY_STATE, STATUS_CACHE,
     status_cache::{
-        AuthorityState, FeedPage, PageAsk, apply_change_page, apply_initial_page,
-        batch::CallFailure, cache_key, change_request, ensure_status_cache,
-        feed::check_page_limits, load_state, load_views, put_json,
+        AuthorityState, PageAsk, apply_change_page, apply_full_page, apply_initial_page,
+        batch::CallFailure, cache_key, change_due, change_request, ensure_status_cache, load_state,
+        load_views, put_json,
     },
 };
 
@@ -184,30 +184,84 @@ async fn a_hostile_feed_page_is_refused_with_a_code_word_and_stores_nothing() {
 }
 
 #[tokio::test]
-async fn a_pass_with_too_many_pages_is_refused() {
+async fn a_pass_at_its_member_bound_ends_and_starts_over_later() {
     let fixture = Fixture::new().await;
     let mut state = fresh_state();
-    state.change_pages = MAX_FEED_PAGES_PER_PASS;
+    state.change_members = MAX_FEED_MEMBERS_PER_PASS;
+    state.pass_started_at = Some(clock::now_secs() - 100);
+    state.last_ok_secs = Some(clock::now_secs() - 100);
     let rows = vec![member("did:key:zA", 10, MembershipEvidence::default())];
     assert_refused_and_stored_nothing(&fixture, &mut state, answer(rows, None), "too-many-pages")
         .await;
+    let saved = load_state(&fixture.host, ISSUER).await.unwrap().unwrap();
+    assert_eq!(saved.change_members, 0);
+    assert_eq!(saved.pass_started_at, None);
+    assert_eq!(saved.after_member, None);
+    assert!(saved.last_ok_secs.is_some());
+    assert!(
+        !change_due(&saved, clock::now_secs(), 900),
+        "the pass starts over at its next due time"
+    );
 }
 
 #[tokio::test]
-async fn a_page_past_the_row_cap_is_refused() {
+async fn a_page_past_the_row_cap_ends_the_pass_and_keeps_updates_allowed() {
     let fixture = Fixture::new().await;
     let mut state = fresh_state();
+    state.full_read_started_secs = Some(clock::now_secs());
     let now = clock::now_secs();
-    let row = cache_row(ISSUER, "did:key:zOne", MembershipEvidence::default(), now);
-    fixture.host.set_storage_row(STATUS_CACHE, &cache_key(ISSUER, "did:key:zOne"), &row);
-    let room = MAX_CACHE_ROWS_PER_AUTHORITY - 1;
-    let fits =
-        check_page_limits(&fixture.host, ISSUER, &mut state, room, FeedPage::Change).await.unwrap();
-    assert_eq!(fits, Ok(()));
-    let over = check_page_limits(&fixture.host, ISSUER, &mut state, room + 1, FeedPage::Change)
-        .await
-        .unwrap();
-    assert_eq!(over, Err("too-many-rows"));
+    let existing = member("did:key:zExisting", now - 50, MembershipEvidence::default());
+    let row = cache_row(ISSUER, &existing.member_did, existing.evidence.clone(), now);
+    fixture.host.set_storage_row(STATUS_CACHE, &cache_key(ISSUER, &existing.member_did), &row);
+    state.rows_counted = Some(MAX_CACHE_ROWS_PER_AUTHORITY as u32);
+    let authority = fixture.settings.policy.authorities[0].clone();
+    let views = load_views(&fixture.host, &fixture.settings, now).await.unwrap();
+    let ask = PageAsk {
+        limit: 100,
+        since_secs: 0,
+        after_member: None,
+        deadline_ms: clock::now_ms() as u64 + 60_000,
+    };
+    let update = apply_full_page(
+        &fixture.host,
+        &fixture.settings,
+        &views,
+        &authority,
+        &mut state,
+        ask,
+        answer(vec![existing.clone()], None),
+    )
+    .await
+    .unwrap();
+    assert!(!update.failed, "a page that only updates an existing row is stored");
+    assert!(load_state(&fixture.host, ISSUER).await.unwrap().unwrap().last_error.is_none());
+
+    let mut state = fresh_state();
+    state.full_read_started_secs = Some(now);
+    state.rows_counted = Some(MAX_CACHE_ROWS_PER_AUTHORITY as u32);
+    let views = load_views(&fixture.host, &fixture.settings, now).await.unwrap();
+    let outcome = apply_full_page(
+        &fixture.host,
+        &fixture.settings,
+        &views,
+        &authority,
+        &mut state,
+        ask,
+        answer(vec![member("did:key:zNew", now - 50, MembershipEvidence::default())], None),
+    )
+    .await
+    .unwrap();
+    assert!(outcome.failed);
+    let saved = load_state(&fixture.host, ISSUER).await.unwrap().unwrap();
+    assert_eq!(saved.last_error.as_deref(), Some("too-many-rows"));
+    assert_eq!(saved.full_read_started_secs, None);
+    assert_eq!(saved.full_members, 0);
+    assert!(saved.rows_counted.is_none());
+    assert!(
+        fixture.cache_rows() == 1,
+        "the new row past the cap is not stored: {}",
+        fixture.cache_rows()
+    );
 }
 
 #[tokio::test]

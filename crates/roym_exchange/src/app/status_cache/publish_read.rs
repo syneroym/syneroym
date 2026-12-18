@@ -5,7 +5,7 @@ use serde_json::json;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     exchange::check_evidence_bounds,
-    membership::MembershipEvidence,
+    membership::{self, MembershipEvidence},
     method::{exchange::AuthorityRef, membership::StatusOutput},
 };
 
@@ -39,6 +39,8 @@ pub(in crate::app) async fn read_member_status<H: AppHost>(
         return Ok(None);
     }
     let key = cache_key(&authority.issuer_did, member_did);
+    let summary =
+        membership::listed_window_summary(&out.evidence, &authority.issuer_did, member_did, now);
     let row = CacheRow {
         issuer_did: authority.issuer_did.clone(),
         member_did: member_did.to_string(),
@@ -46,6 +48,9 @@ pub(in crate::app) async fn read_member_status<H: AppHost>(
         authority_updated_at_secs: out.answered_at_secs,
         read_at_secs: now,
         listed_windows_synced: false,
+        valid_from_secs: summary.valid_from_secs,
+        valid_until_secs: summary.valid_until_secs,
+        intent_suspensions: summary.intent_suspensions,
     };
     put_json(host, STATUS_CACHE, &key, &row).await?;
     Ok(Some(out.evidence))

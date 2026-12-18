@@ -1,6 +1,6 @@
 //! `exchange.drive`: the exchange's periodic work.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 use syneroym_app_host::AppHost;
@@ -40,7 +40,7 @@ pub(in crate::app) async fn drive_until<H: AppHost>(
         Err(e) => return Err(Response::internal_error(e)),
     };
     let mut again = false;
-    let mut failed_last: HashMap<String, bool> = HashMap::new();
+    let mut failed_this_drive: HashSet<String> = HashSet::new();
     rounds::remove_dropped_authorities(host, &settings).await.map_err(Response::internal_error)?;
     let now = clock::now_secs();
     let marked = status_cache::refresh_staleness(host, &settings, now)
@@ -59,13 +59,16 @@ pub(in crate::app) async fn drive_until<H: AppHost>(
     while rounds_run < MAX_DRIVE_ROUNDS && (clock::now_ms() as u64) < deadline_ms {
         let mut did_work = false;
         if let Some(own_authority) = own
+            && !failed_this_drive.contains(&own_authority.issuer_did)
             && let Some(outcome) =
                 rounds::run_own_round(host, &settings, &views, own_authority, deadline_ms)
                     .await
                     .map_err(Response::internal_error)?
         {
             did_work |= outcome.more && !outcome.failed;
-            failed_last.insert(own_authority.issuer_did.clone(), outcome.failed);
+            if outcome.failed {
+                failed_this_drive.insert(own_authority.issuer_did.clone());
+            }
             own_again = outcome.more && !outcome.failed;
         }
         let works = rounds::plan_remote_works(
@@ -75,6 +78,7 @@ pub(in crate::app) async fn drive_until<H: AppHost>(
             own_issuer.as_deref(),
             clock::now_secs(),
             rounds_run,
+            &failed_this_drive,
         )
         .await
         .map_err(Response::internal_error)?;
@@ -84,7 +88,9 @@ pub(in crate::app) async fn drive_until<H: AppHost>(
         {
             did_work |= result.did_work;
             for (issuer_did, failed) in result.failed {
-                failed_last.insert(issuer_did, failed);
+                if failed {
+                    failed_this_drive.insert(issuer_did);
+                }
             }
         }
         rounds_run += 1;
@@ -107,7 +113,7 @@ pub(in crate::app) async fn drive_until<H: AppHost>(
         host,
         &settings,
         &remote_rotated,
-        &failed_last,
+        &failed_this_drive,
         clock::now_secs(),
     )
     .await

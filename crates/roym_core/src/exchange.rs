@@ -61,10 +61,14 @@ pub const STATUS_CACHE_DUE_SLACK_SECS: u64 = 5;
 /// Calls in one remote feed batch. Must stay at or below the host's default
 /// `call_all_max_concurrency` so one round is one wave.
 pub const MAX_FEED_CALLS_PER_ROUND: usize = 8;
+/// Members one change or full pass may process before it ends and starts
+/// over at its next due time.
+pub const MAX_FEED_MEMBERS_PER_PASS: u32 = MAX_CACHE_ROWS_PER_AUTHORITY as u32;
+/// Seconds a failed authority is left alone before a drive tries it again,
+/// matching the wake interval.
+pub const FAILED_AUTHORITY_RETRY_SECS: u64 = 60;
 /// Raw answer cap for one feed or status call.
 pub const MAX_FEED_ANSWER_BYTES: usize = 768 * 1024;
-/// Page cap for one change or full pass.
-pub const MAX_FEED_PAGES_PER_PASS: u32 = 1_000;
 /// Cached member rows one authority may hold.
 pub const MAX_CACHE_ROWS_PER_AUTHORITY: usize = 50_000;
 /// One envelope string inside a member's evidence.

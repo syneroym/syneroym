@@ -16,11 +16,10 @@ use syneroym_roym_core::{
 use crate::app::{
     AUTHORITY_STATE, NODE_STATE, STATUS_CACHE, ensure_coll, get_json, put_json,
     status_cache::{
-        self, AuthorityState, AuthorityView, FeedPage, PageAsk, apply_change_page, apply_full_page,
-        apply_initial_page,
+        self, AuthorityState, AuthorityView, FeedPage, PageAsk, PageWork, apply_page,
         batch::{CallFailure, call_many},
         change_due, change_request, ensure_status_cache, full_due, full_request, has_time_for_call,
-        initial_request, load_or_create_state, page_call, target_for,
+        in_retry_backoff, initial_request, load_or_create_state, page_call, target_for,
     },
 };
 
@@ -143,14 +142,22 @@ pub(super) async fn run_own_round<H: AppHost>(
         let (since, after, limit) = initial_request(state.page_limit);
         let request = page_call(target.clone(), since, after.as_deref(), limit);
         let raw = single_call(host, request).await;
-        let outcome = apply_initial_page(
+        let outcome = apply_page(
             host,
             settings,
             views,
             authority,
             &mut state,
-            PageAsk { limit, since_secs: since, after_member: after.as_deref(), deadline_ms },
-            raw,
+            PageWork {
+                page: FeedPage::Initial,
+                ask: PageAsk {
+                    limit,
+                    since_secs: since,
+                    after_member: after.as_deref(),
+                    deadline_ms,
+                },
+                raw,
+            },
         )
         .await?;
         if outcome.failed {
@@ -162,14 +169,22 @@ pub(super) async fn run_own_round<H: AppHost>(
         let (since, after, limit) = change_request(&state);
         let request = page_call(target.clone(), since, after.as_deref(), limit);
         let raw = single_call(host, request).await;
-        let outcome = apply_change_page(
+        let outcome = apply_page(
             host,
             settings,
             views,
             authority,
             &mut state,
-            PageAsk { limit, since_secs: since, after_member: after.as_deref(), deadline_ms },
-            raw,
+            PageWork {
+                page: FeedPage::Change,
+                ask: PageAsk {
+                    limit,
+                    since_secs: since,
+                    after_member: after.as_deref(),
+                    deadline_ms,
+                },
+                raw,
+            },
         )
         .await?;
         if outcome.failed {
@@ -181,14 +196,17 @@ pub(super) async fn run_own_round<H: AppHost>(
         let (after, limit) = full_request(&state);
         let request = page_call(target, 0, after.as_deref(), limit);
         let raw = single_call(host, request).await;
-        let outcome = apply_full_page(
+        let outcome = apply_page(
             host,
             settings,
             views,
             authority,
             &mut state,
-            PageAsk { limit, since_secs: 0, after_member: after.as_deref(), deadline_ms },
-            raw,
+            PageWork {
+                page: FeedPage::Full,
+                ask: PageAsk { limit, since_secs: 0, after_member: after.as_deref(), deadline_ms },
+                raw,
+            },
         )
         .await?;
         if outcome.failed {
@@ -245,6 +263,9 @@ async fn pending_for<'a, H: AppHost>(
     if is_new {
         return Ok(Some(PendingWork { authority, state, kinds: vec![FeedPage::Initial] }));
     }
+    if in_retry_backoff(&state, now) {
+        return Ok(None);
+    }
     let change = change_due(&state, now, settings.status_cache_secs);
     let full = full_due(&state, now);
     let kinds = match (change, full) {
@@ -267,9 +288,13 @@ pub(super) async fn plan_remote_works<H: AppHost>(
     own_issuer: Option<&str>,
     now: u64,
     round: u32,
+    failed: &HashSet<String>,
 ) -> Result<Vec<FeedWork>, String> {
     let mut pendings = Vec::new();
     for authority in remote {
+        if failed.contains(&authority.issuer_did) {
+            continue;
+        }
         if let Some(pending) = pending_for(host, settings, authority, now, round).await? {
             pendings.push(pending);
         }
@@ -315,59 +340,24 @@ async fn run_remote_round_with_slots<H: AppHost>(
             Some(state) => state,
             None => AuthorityState::new(&work.authority.address, now),
         };
-        let outcome = match work.page {
-            FeedPage::Initial => {
-                apply_initial_page(
-                    host,
-                    settings,
-                    views,
-                    &work.authority,
-                    &mut state,
-                    PageAsk {
-                        limit: work.limit,
-                        since_secs: work.asked_since,
-                        after_member: work.asked_after.as_deref(),
-                        deadline_ms,
-                    },
-                    raw,
-                )
-                .await?
-            }
-            FeedPage::Change => {
-                apply_change_page(
-                    host,
-                    settings,
-                    views,
-                    &work.authority,
-                    &mut state,
-                    PageAsk {
-                        limit: work.limit,
-                        since_secs: work.asked_since,
-                        after_member: work.asked_after.as_deref(),
-                        deadline_ms,
-                    },
-                    raw,
-                )
-                .await?
-            }
-            FeedPage::Full => {
-                apply_full_page(
-                    host,
-                    settings,
-                    views,
-                    &work.authority,
-                    &mut state,
-                    PageAsk {
-                        limit: work.limit,
-                        since_secs: 0,
-                        after_member: work.asked_after.as_deref(),
-                        deadline_ms,
-                    },
-                    raw,
-                )
-                .await?
-            }
-        };
+        let outcome = apply_page(
+            host,
+            settings,
+            views,
+            &work.authority,
+            &mut state,
+            PageWork {
+                page: work.page,
+                ask: PageAsk {
+                    limit: work.limit,
+                    since_secs: work.asked_since,
+                    after_member: work.asked_after.as_deref(),
+                    deadline_ms,
+                },
+                raw,
+            },
+        )
+        .await?;
         if outcome.failed {
             failed_by_auth.insert(issuer_did, true);
         } else if outcome.more {
@@ -415,16 +405,19 @@ pub(super) async fn any_remote_still_due<H: AppHost>(
     host: &H,
     settings: &ExchangeSettings,
     remote: &[&AuthorityRef],
-    failed_last: &HashMap<String, bool>,
+    failed_last: &HashSet<String>,
     now: u64,
 ) -> Result<bool, String> {
     for authority in remote {
-        if failed_last.get(&authority.issuer_did).copied().unwrap_or(false) {
+        if failed_last.contains(&authority.issuer_did) {
             continue;
         }
         let Some(state) = status_cache::load_state(host, &authority.issuer_did).await? else {
             return Ok(true);
         };
+        if in_retry_backoff(&state, now) {
+            continue;
+        }
         if change_due(&state, now, settings.status_cache_secs) || full_due(&state, now) {
             return Ok(true);
         }
