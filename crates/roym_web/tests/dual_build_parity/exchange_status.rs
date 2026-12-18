@@ -1,19 +1,17 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{Value, json};
-use syneroym_data_db::host_store::{Mutation, QueryOptions, RecordWriteValue};
 use syneroym_identity::{Identity, substrate::derive_did_key};
 use syneroym_roym_core::{
     clock,
     intent::{self, IntentKind},
-    membership::{self, MembershipCredentialPayload, MembershipEvidence, MembershipScope},
+    membership::MembershipEvidence,
     method::exchange::DEFAULT_STATUS_CACHE_SECS,
     record, services,
 };
-use syneroym_rpc::{JsonRpcRequest, NativeInvocation};
 use syneroym_signed_record::{Envelope, RecordDraft};
 
-use super::{fixtures::*, helpers::*, trust_fixtures::*};
+use super::{fixtures::*, fixtures_status::*, helpers::*, trust_fixtures::*};
 
 fn own_policy_json(info: &serde_json::Value, mode: &str) -> serde_json::Value {
     json!({
@@ -314,214 +312,6 @@ async fn mode_open_admits_a_verified_non_member_and_shows_no_pair_parity() {
     );
 }
 
-async fn drive_wasm_timed(h: &Harness) -> (serde_json::Value, Duration) {
-    let env_str = env("exchange.drive", json!({})).to_string();
-    let req = JsonRpcRequest {
-        jsonrpc: "2.0".to_string(),
-        method: "invoke".to_string(),
-        params: json!([env_str]),
-        id: None,
-        idempotency_key: None,
-    };
-    let started = Instant::now();
-    let raw = h
-        .wasm
-        .engine
-        .execute_wasm_json(
-            &did_for_service("exchange"),
-            services::EXCHANGE.interface,
-            &req,
-            Some(caller()),
-        )
-        .await
-        .expect("wasm exchange.drive");
-    (unwrap_payload(raw), started.elapsed())
-}
-
-async fn drive_native_local(h: &Harness) -> serde_json::Value {
-    let env_str = env("exchange.drive", json!({})).to_string();
-    let svc = h.native.services.get("exchange").expect("native exchange");
-    let raw = svc
-        .dispatch(NativeInvocation {
-            interface: services::EXCHANGE.interface.to_string(),
-            method: "invoke".to_string(),
-            params: json!([env_str]),
-            caller: caller(),
-        })
-        .await
-        .expect("native exchange.drive");
-    unwrap_payload(raw.payload)
-}
-
-fn drive_credential(
-    key: &Identity,
-    issuer_did: &str,
-    member_did: &str,
-    issued_at_secs: u64,
-    expires_at_secs: u64,
-) -> String {
-    let payload = MembershipCredentialPayload {
-        synorg_name: "Guild".to_string(),
-        member_did: member_did.to_string(),
-        scope: MembershipScope { categories: vec!["gardening".to_string()], area: Vec::new() },
-    };
-    let draft = RecordDraft {
-        version: membership::MEMBERSHIP_CREDENTIAL_VERSION,
-        record_type: record::RECORD_MEMBERSHIP_CREDENTIAL.to_string(),
-        subject: member_did.to_string(),
-        payload: serde_json::to_value(&payload).unwrap(),
-        expires_at_secs: Some(expires_at_secs),
-        supersedes: None,
-    };
-    let (mut env, bytes) =
-        Envelope::unsigned(draft, issuer_did.to_string(), None, issued_at_secs).unwrap();
-    env.attach_signature(z32::encode(&key.sign(&bytes).to_bytes())).unwrap();
-    env.to_json().unwrap()
-}
-
-fn drive_index_row(member_did: &str, intent_id: &str, record_id: &str, now: u64) -> Value {
-    let issued = now.saturating_sub(100);
-    json!({
-        "intent_id": intent_id,
-        "record_id": record_id,
-        "area_index": 0,
-        "issuer": member_did,
-        "status": "active",
-        "issued_at_secs": issued,
-        "received_at_secs": issued,
-        "text": "drive seed",
-        "listed_from_secs": 0,
-        "listed_until_secs": 0,
-        "browse": {
-            "intent_id": intent_id,
-            "issued_at_secs": issued,
-            "kind": "offer",
-            "status": "active",
-            "categories": ["gardening"],
-            "price": null,
-            "attributes": [],
-            "variants": [],
-            "thumb_hash": null,
-        }
-    })
-}
-
-type SeedRows = Vec<(String, Vec<u8>)>;
-
-fn drive_seed_rows(
-    h: &Harness,
-    issuer_did: &str,
-    count: usize,
-    updated_at_secs: u64,
-    now: u64,
-    expires_at_secs: u64,
-) -> (SeedRows, SeedRows) {
-    let mut status_rows = Vec::with_capacity(count);
-    let mut index_rows = Vec::with_capacity(count);
-    for i in 0..count {
-        let member_did = format!("did:key:zMember{i:04}");
-        let envelope = drive_credential(
-            &h.owner,
-            issuer_did,
-            &member_did,
-            updated_at_secs.saturating_sub(100),
-            expires_at_secs,
-        );
-        let row = json!({
-            "member_did": member_did,
-            "evidence": { "credentials": [envelope], "revocations": [], "decisions": [] },
-            "updated_at_secs": updated_at_secs,
-        });
-        status_rows.push((member_did.clone(), serde_json::to_vec(&row).unwrap()));
-        let intent_id = format!("int_drive_{i:04}");
-        let record_id = format!("rec_drive_{i:04}");
-        let index = drive_index_row(&member_did, &intent_id, &record_id, now);
-        index_rows.push((format!("{intent_id}#0"), serde_json::to_vec(&index).unwrap()));
-    }
-    (status_rows, index_rows)
-}
-
-async fn seed_drive_rows(
-    h: &Harness,
-    wasm: bool,
-    status_rows: &[(String, Vec<u8>)],
-    index_rows: &[(String, Vec<u8>)],
-) {
-    let (storage, ks) =
-        if wasm { (&h.wasm_storage, &h.wasm_ks) } else { (&h.native_storage, &h.native_ks) };
-    let status_db = storage.open_service_db(&did_for_service("membership"), ks).await.unwrap();
-    status_db.delete_many("status", None, None).await.unwrap();
-    let mutations: Vec<Mutation> = status_rows
-        .iter()
-        .map(|(id, payload)| {
-            Mutation::Put(RecordWriteValue { id: id.clone(), payload: payload.clone() })
-        })
-        .collect();
-    for chunk in mutations.chunks(200) {
-        status_db.batch_mutate("status", chunk, "seed", None).await.unwrap();
-    }
-    let dir_db = storage.open_service_db(&did_for_service("exchange"), ks).await.unwrap();
-    dir_db.delete_many("search_index", None, None).await.unwrap();
-    let mutations: Vec<Mutation> = index_rows
-        .iter()
-        .map(|(id, payload)| {
-            Mutation::Put(RecordWriteValue { id: id.clone(), payload: payload.clone() })
-        })
-        .collect();
-    for chunk in mutations.chunks(200) {
-        dir_db.batch_mutate("search_index", chunk, "seed", None).await.unwrap();
-    }
-}
-
-async fn service_row_count(h: &Harness, wasm: bool, service: &str, collection: &str) -> usize {
-    service_row_count_where(h, wasm, service, collection, None).await
-}
-
-async fn service_row_count_where(
-    h: &Harness,
-    wasm: bool,
-    service: &str,
-    collection: &str,
-    filter: Option<String>,
-) -> usize {
-    let (storage, ks) =
-        if wasm { (&h.wasm_storage, &h.wasm_ks) } else { (&h.native_storage, &h.native_ks) };
-    let db = storage.open_service_db(&did_for_service(service), ks).await.unwrap();
-    let mut total = 0usize;
-    let mut cursor = None;
-    loop {
-        let page = db
-            .query(
-                collection,
-                &QueryOptions { filter: filter.clone(), limit: Some(1000), cursor: cursor.clone() },
-                None,
-            )
-            .await
-            .unwrap();
-        total += page.value.records.len();
-        let next = page.value.next_cursor;
-        if next.is_none() || next == cursor {
-            break;
-        }
-        cursor = next;
-    }
-    total
-}
-
-fn drive_cursor(state: &serde_json::Value) -> serde_json::Value {
-    json!({
-        "since_secs": state["since_secs"],
-        "after_member": state["after_member"],
-        "full_after_member": state["full_after_member"],
-        "full_read_started_secs": state["full_read_started_secs"],
-        "last_full_secs": state["last_full_secs"],
-    })
-}
-
-fn full_read_done(state: &serde_json::Value) -> bool {
-    state["full_read_started_secs"].is_null() && !state["last_full_secs"].is_null()
-}
-
 #[tokio::test]
 async fn a_drive_over_three_thousand_members_stays_within_the_time_bound_parity() {
     let h = harness().await;
@@ -535,7 +325,7 @@ async fn a_drive_over_three_thousand_members_stays_within_the_time_bound_parity(
     let (status_rows, index_rows) =
         drive_seed_rows(&h, &issuer_did, 3_000, now - 10_000, now, expires_at_secs);
     for wasm in [true, false] {
-        seed_drive_rows(&h, wasm, &status_rows, &index_rows).await;
+        seed_drive_rows(&h, wasm, "exchange", &status_rows, &index_rows).await;
     }
     let mut wasm_done = false;
     let mut native_done = false;
@@ -548,8 +338,8 @@ async fn a_drive_over_three_thousand_members_stays_within_the_time_bound_parity(
             before_wasm_state.first().map(drive_cursor).unwrap_or(serde_json::Value::Null);
         let before_native_cursor =
             before_native_state.first().map(drive_cursor).unwrap_or(serde_json::Value::Null);
-        let (w, elapsed) = drive_wasm_timed(&h).await;
-        let n = drive_native_local(&h).await;
+        let (w, elapsed) = drive_wasm_timed(&h, "exchange").await;
+        let n = drive_native_local(&h, "exchange").await;
         assert!(w["result"].is_object(), "wasm drive #{call}: {w}");
         assert!(n["result"].is_object(), "native drive #{call}: {n}");
         assert!(elapsed < Duration::from_secs(5), "wasm drive #{call} took {elapsed:?}");

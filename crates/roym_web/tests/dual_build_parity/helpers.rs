@@ -748,6 +748,14 @@ async fn configure_service_registry(
     .await
     .unwrap();
     reg.set_owner(did_for_service("exchange2"), trust_fixtures::dir2_owner_did()).await.unwrap();
+    reg.set_app_context(
+        did_for_service("membership2"),
+        app_instance.to_string(),
+        "membership".to_string(),
+    )
+    .await
+    .unwrap();
+    reg.set_owner(did_for_service("membership2"), trust_fixtures::dir2_owner_did()).await.unwrap();
 }
 
 pub(crate) async fn harness_with_unbound(skip: Option<&'static str>) -> Harness {

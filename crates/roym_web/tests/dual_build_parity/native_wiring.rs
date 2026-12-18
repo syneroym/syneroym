@@ -140,6 +140,12 @@ pub(crate) const SERVICE_ROWS: &[ServiceRow] = &[
         build: via::<NativeInbox<NativeAppHost>>,
     },
     ServiceRow {
+        name: "membership2",
+        base: "membership",
+        wasm_path: test_constants::roym_membership_wasm_path,
+        build: via::<NativeMembership<NativeAppHost>>,
+    },
+    ServiceRow {
         name: "exchange2",
         base: "exchange",
         wasm_path: test_constants::roym_exchange_wasm_path,

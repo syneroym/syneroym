@@ -38,22 +38,43 @@ pub(crate) fn anon_wire_caller() -> CallerContext {
     }
 }
 
-/// Maps a fan-out source DID onto the instance it stands for and whether the
-/// call arrives anonymously. `hForeignWire` / `hForeignAnon` reach this
-/// node's own exchange over a genuine wire round trip; `hForeignWire2`
-/// reaches the second, independently-stored exchange; `hForeignShop` and
+pub(crate) enum ForeignCaller {
+    Searcher,
+    Anonymous,
+    Verified(String),
+}
+
+fn foreign_wire_caller(caller: &ForeignCaller) -> CallerContext {
+    match caller {
+        ForeignCaller::Searcher => foreign_searcher_caller(),
+        ForeignCaller::Anonymous => anon_wire_caller(),
+        ForeignCaller::Verified(did) => custom_caller(did),
+    }
+}
+
+/// Maps a fan-out source DID onto the instance it stands for and the caller
+/// it presents. `hForeignWire` / `hForeignAnon` reach this node's own
+/// exchange over a genuine wire round trip; `hForeignWire2` reaches the
+/// second, independently-stored exchange; `hForeignShop` and
 /// `hForeignShopAnon` reach this node's own `catalog`, as a buyer's node
-/// reaches a shop. `hForeign` is intentionally absent: it keeps its existing
-/// local routing so the earlier client-half scenarios that use it are
-/// unchanged.
-pub(crate) fn foreign_wire_route(target: &str) -> Option<(String, bool)> {
+/// reaches a shop; `hForeignAuthority` reaches the primary `membership`
+/// service as the second exchange. `hForeign` is intentionally absent: it
+/// keeps its existing local routing so the earlier client-half scenarios
+/// that use it are unchanged.
+pub(crate) fn foreign_wire_route(target: &str) -> Option<(String, ForeignCaller)> {
     match target {
-        "did:key:hForeignWire" => Some((did_for_service("exchange"), false)),
-        "did:key:hForeignAnon" => Some((did_for_service("exchange"), true)),
-        "did:key:hForeignWire2" => Some((did_for_service("exchange2"), false)),
-        "did:key:hForeignWire2Anon" => Some((did_for_service("exchange2"), true)),
-        "did:key:hForeignShop" => Some((did_for_service("catalog"), false)),
-        "did:key:hForeignShopAnon" => Some((did_for_service("catalog"), true)),
+        "did:key:hForeignWire" => Some((did_for_service("exchange"), ForeignCaller::Searcher)),
+        "did:key:hForeignAnon" => Some((did_for_service("exchange"), ForeignCaller::Anonymous)),
+        "did:key:hForeignWire2" => Some((did_for_service("exchange2"), ForeignCaller::Searcher)),
+        "did:key:hForeignWire2Anon" => {
+            Some((did_for_service("exchange2"), ForeignCaller::Anonymous))
+        }
+        "did:key:hForeignShop" => Some((did_for_service("catalog"), ForeignCaller::Searcher)),
+        "did:key:hForeignShopAnon" => Some((did_for_service("catalog"), ForeignCaller::Anonymous)),
+        "did:key:hForeignAuthority" => Some((
+            did_for_service("membership"),
+            ForeignCaller::Verified(did_for_service("exchange2")),
+        )),
         _ => None,
     }
 }
@@ -73,9 +94,14 @@ impl ServiceProxy for TestWasmServiceProxy {
         if let Some(canned) = trust_harness::canned_source_response(target, &request.params).await {
             return Ok(canned);
         }
+        if let Some(canned) =
+            crate::fixtures_status::canned_authority_response(target, &request.params)
+        {
+            return Ok(canned);
+        }
 
-        if let Some((service_id, anon)) = foreign_wire_route(target) {
-            let caller = if anon { anon_wire_caller() } else { foreign_searcher_caller() };
+        if let Some((service_id, caller_kind)) = foreign_wire_route(target) {
+            let caller = foreign_wire_caller(&caller_kind);
             let rpc_req = JsonRpcRequest {
                 jsonrpc: "2.0".to_string(),
                 method: request.method,
@@ -157,16 +183,20 @@ impl ServiceProxy for TestNativeServiceProxy {
         if let Some(canned) = trust_harness::canned_source_response(target, &request.params).await {
             return Ok(canned);
         }
+        if let Some(canned) =
+            crate::fixtures_status::canned_authority_response(target, &request.params)
+        {
+            return Ok(canned);
+        }
 
-        if let Some((service_id, anon)) = foreign_wire_route(target) {
-            let svc = if service_id == did_for_service("catalog") {
-                &self.wires["catalog"]
-            } else if service_id == did_for_service("exchange2") {
-                &self.wires["exchange2"]
-            } else {
-                &self.wires["exchange"]
-            };
-            let caller = if anon { anon_wire_caller() } else { foreign_searcher_caller() };
+        if let Some((service_id, caller_kind)) = foreign_wire_route(target) {
+            let svc = self
+                .wires
+                .iter()
+                .find(|(name, _)| did_for_service(name) == service_id)
+                .map(|(_, svc)| svc.clone())
+                .ok_or_else(|| ProxyError::ServiceNotFound(service_id.clone()))?;
+            let caller = foreign_wire_caller(&caller_kind);
             let inv = NativeInvocation {
                 interface: request.interface,
                 method: request.method,

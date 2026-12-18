@@ -168,6 +168,7 @@ pub(crate) fn expected_schema_version(service: &str) -> u32 {
     match service {
         "transaction" => transaction_schema_version(),
         "exchange" => exchange_schema_version(),
+        "membership" => syneroym_roym_membership::app::SCHEMA_VERSION,
         "conversation" => 6,
         "catalog" => catalog_schema_version(),
         "profile" => 4,
