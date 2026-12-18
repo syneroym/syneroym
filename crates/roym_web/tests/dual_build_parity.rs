@@ -10,6 +10,8 @@ pub(crate) mod browse_canned;
 pub(crate) mod deal_fixtures;
 #[path = "dual_build_parity/fixtures.rs"]
 pub(crate) mod fixtures;
+#[path = "dual_build_parity/fixtures_authority_state.rs"]
+pub(crate) mod fixtures_authority_state;
 #[path = "dual_build_parity/fixtures_status.rs"]
 pub(crate) mod fixtures_status;
 #[path = "dual_build_parity/fixtures_variants.rs"]

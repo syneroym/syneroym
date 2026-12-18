@@ -4,7 +4,9 @@
 use serde_json::{Value, json};
 use syneroym_roym_core::clock;
 
-use super::{fixtures::*, fixtures_status::*, helpers::*, trust_fixtures};
+use super::{
+    fixtures::*, fixtures_authority_state::*, fixtures_status::*, helpers::*, trust_fixtures,
+};
 
 /// The second exchange with its own authority and the primary authority,
 /// before any credential exists.

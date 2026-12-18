@@ -5,7 +5,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use syneroym_roym_core::{clock, method::membership::MemberStatusRow};
 
-use super::{fixtures::*, fixtures_status::*, helpers::*};
+use super::{fixtures::*, fixtures_authority_state::*, fixtures_status::*, helpers::*};
 
 fn remote_policy(authority: &FixtureAuthority, issuer_did: &str) -> Value {
     json!({
