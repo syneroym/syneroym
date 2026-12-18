@@ -83,6 +83,13 @@ pub(crate) fn foreign_wire_route(target: &str) -> Option<(String, ForeignCaller)
 pub(crate) struct TestWasmServiceProxy {
     pub(crate) engine: Arc<AppSandboxEngine>,
     pub(crate) invocations: AtomicUsize,
+    pub(crate) targets: std::sync::Mutex<HashMap<String, usize>>,
+}
+
+impl TestWasmServiceProxy {
+    pub(crate) fn target_invocations(&self, target: &str) -> usize {
+        self.targets.lock().unwrap().get(target).copied().unwrap_or(0)
+    }
 }
 
 #[async_trait::async_trait]
@@ -90,6 +97,7 @@ impl ServiceProxy for TestWasmServiceProxy {
     async fn invoke(&self, request: ProxyRequest) -> Result<Value, ProxyError> {
         self.invocations.fetch_add(1, Ordering::SeqCst);
         let target = request.target_service.as_str();
+        *self.targets.lock().unwrap().entry(target.to_string()).or_insert(0) += 1;
 
         if let Some(canned) = trust_harness::canned_source_response(target, &request.params).await {
             return Ok(canned);
@@ -166,6 +174,13 @@ pub(crate) struct TestNativeServiceProxy {
     /// so a fan-out call is a real wire round trip on the native stack too.
     pub(crate) wires: HashMap<&'static str, Arc<dyn NativeService>>,
     pub(crate) invocations: AtomicUsize,
+    pub(crate) targets: std::sync::Mutex<HashMap<String, usize>>,
+}
+
+impl TestNativeServiceProxy {
+    pub(crate) fn target_invocations(&self, target: &str) -> usize {
+        self.targets.lock().unwrap().get(target).copied().unwrap_or(0)
+    }
 }
 
 impl std::fmt::Debug for TestNativeServiceProxy {
@@ -179,6 +194,7 @@ impl ServiceProxy for TestNativeServiceProxy {
     async fn invoke(&self, request: ProxyRequest) -> Result<Value, ProxyError> {
         self.invocations.fetch_add(1, Ordering::SeqCst);
         let target = request.target_service.as_str();
+        *self.targets.lock().unwrap().entry(target.to_string()).or_insert(0) += 1;
 
         if let Some(canned) = trust_harness::canned_source_response(target, &request.params).await {
             return Ok(canned);

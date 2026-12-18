@@ -47,6 +47,7 @@ struct BrowseContext<'a> {
     query: &'a BrowseQuery,
     taxonomy: &'a Taxonomy,
     settings: &'a ExchangeSettings,
+    views: &'a [status_cache::AuthorityView<'a>],
     now: u64,
 }
 
@@ -73,21 +74,31 @@ pub(crate) async fn browse<H: AppHost>(host: &H, input: SearchInput) -> Reply<Br
     };
     let _ = publication_ops::prune_expired_publications(host, settings.retention_secs).await;
 
-    let ctx = BrowseContext { query: &query, taxonomy, settings: &settings, now };
+    let views =
+        status_cache::load_views(host, &settings, now).await.map_err(Response::internal_error)?;
+    let ctx = BrowseContext { query: &query, taxonomy, settings: &settings, views: &views, now };
+    let mut cache_rows = status_cache::CacheRowMap::new();
     let reads = browse::reads(&query, taxonomy);
-    let (matched, sources, results_truncated) = scan_matches(host, &reads.results, &ctx).await?;
+    let (matched, sources, results_truncated) =
+        scan_matches(host, &reads.results, &ctx, &mut cache_rows).await?;
 
-    let (facets, facets_truncated) =
-        compute_facets(host, reads.facets.as_ref(), &ctx, &matched, results_truncated).await?;
+    let (facets, facets_truncated) = compute_facets(
+        host,
+        reads.facets.as_ref(),
+        &ctx,
+        &matched,
+        results_truncated,
+        &mut cache_rows,
+    )
+    .await?;
 
     let skipped_currency = match &reads.other_currency {
-        Some(filter) => count_other_currency(host, filter, &ctx).await?,
+        Some(filter) => count_other_currency(host, filter, &ctx, &mut cache_rows).await?,
         None => SkippedCurrency::default(),
     };
 
     let selection = browse::page(&query, &matched);
-    let paged =
-        page_results(host, &query, &selection, &matched, &sources, ctx.settings, now).await?;
+    let paged = page_results(host, &selection, &matched, &sources, &ctx, &mut cache_rows).await?;
     let output = BrowseOutput {
         results: Vec::new(),
         facets,
@@ -106,6 +117,7 @@ async fn compute_facets<H: AppHost>(
     ctx: &BrowseContext<'_>,
     matched: &[Matched],
     results_truncated: bool,
+    cache_rows: &mut status_cache::CacheRowMap,
 ) -> Result<(browse::Facets, bool), Response> {
     let Some(filter) = facet_filter else {
         let refs: Vec<FacetRow> = matched
@@ -115,7 +127,7 @@ async fn compute_facets<H: AppHost>(
         return Ok((browse::facets(ctx.query, ctx.taxonomy, &refs), results_truncated));
     };
     let (listed_rows, truncated) =
-        read_listed(host, filter, ctx, EXCHANGE_READ_LIMIT, EXCHANGE_PAGE_SIZE).await?;
+        read_listed(host, filter, ctx, EXCHANGE_READ_LIMIT, EXCHANGE_PAGE_SIZE, cache_rows).await?;
     let items: Vec<(BrowseItem, Vec<Area>)> = listed_rows
         .into_iter()
         .map(|(row, _)| (row.browse, row.area.into_iter().collect()))
@@ -143,6 +155,7 @@ async fn read_listed<H: AppHost>(
     ctx: &BrowseContext<'_>,
     ceiling: usize,
     page_size: u32,
+    cache_rows: &mut status_cache::CacheRowMap,
 ) -> Result<(Vec<(BrowseIndexRow, AreaMatch)>, bool), Response> {
     let filter = exchange_filter(query_part, ctx.query, ctx.now);
     let (candidates, truncated) = match search_ops::collect_search_candidates::<H, BrowseIndexRow>(
@@ -164,11 +177,16 @@ async fn read_listed<H: AppHost>(
         let keep = status_cache::listed(
             host,
             ctx.settings,
+            ctx.views,
             &row.issuer,
             &row.intent_id,
-            row.listed_from_secs,
-            row.listed_until_secs,
-            ctx.now,
+            status_cache::ListedGuard {
+                listed_by: row.listed_by.as_deref(),
+                from_secs: row.listed_from_secs,
+                until_secs: row.listed_until_secs,
+                now: ctx.now,
+            },
+            cache_rows,
         )
         .await
         .map_err(Response::internal_error)?;
@@ -183,9 +201,10 @@ async fn scan_matches<H: AppHost>(
     host: &H,
     filter: &Value,
     ctx: &BrowseContext<'_>,
+    cache_rows: &mut status_cache::CacheRowMap,
 ) -> Result<(Vec<Matched>, SourceMap, bool), Response> {
     let (rows, truncated) =
-        read_listed(host, filter, ctx, EXCHANGE_READ_LIMIT, EXCHANGE_PAGE_SIZE).await?;
+        read_listed(host, filter, ctx, EXCHANGE_READ_LIMIT, EXCHANGE_PAGE_SIZE, cache_rows).await?;
     let mut matched = Vec::new();
     let mut sources = HashMap::new();
     for (row, area_match) in rows {
@@ -206,9 +225,17 @@ async fn count_other_currency<H: AppHost>(
     host: &H,
     filter: &Value,
     ctx: &BrowseContext<'_>,
+    cache_rows: &mut status_cache::CacheRowMap,
 ) -> Result<SkippedCurrency, Response> {
-    let (rows, truncated) =
-        read_listed(host, filter, ctx, MAX_SKIPPED_CURRENCY as usize, MAX_SKIPPED_CURRENCY).await?;
+    let (rows, truncated) = read_listed(
+        host,
+        filter,
+        ctx,
+        MAX_SKIPPED_CURRENCY as usize,
+        MAX_SKIPPED_CURRENCY,
+        cache_rows,
+    )
+    .await?;
     let mut without_price = ctx.query.clone();
     without_price.price = None;
     let mut count = 0u32;
@@ -242,13 +269,14 @@ async fn load_publications<H: AppHost>(
 
 async fn page_results<H: AppHost>(
     host: &H,
-    query: &BrowseQuery,
     selection: &browse::PageSelection,
     matched: &[Matched],
     sources: &SourceMap,
-    settings: &ExchangeSettings,
-    now: u64,
+    ctx: &BrowseContext<'_>,
+    cache_rows: &mut status_cache::CacheRowMap,
 ) -> Result<Vec<PagedItem>, Response> {
+    let settings = ctx.settings;
+    let now = ctx.now;
     let record_ids: Vec<String> = selection
         .ids
         .iter()
@@ -274,12 +302,19 @@ async fn page_results<H: AppHost>(
             &matched_row.item,
             &matched_row.verdict,
             area_match.clone(),
-            query.thumbnails,
+            ctx.query.thumbnails,
         )
         .await;
-        let mut pairs = status_cache::valid_pairs_for(host, &settings.policy, issuer, now)
-            .await
-            .map_err(Response::internal_error)?;
+        let mut pairs = status_cache::valid_pairs_for(
+            host,
+            &settings.policy,
+            ctx.views,
+            issuer,
+            now,
+            cache_rows,
+        )
+        .await
+        .map_err(Response::internal_error)?;
         let pair = pairs.drain(..).next().map(|(authority, evidence)| MembershipPair {
             member_did: issuer.clone(),
             issuer_did: authority.issuer_did,

@@ -21,7 +21,7 @@ use crate::app::{
             AnswerError, CallFailure, answer_error_code, call_many, check_issuer, membership_call,
             parse_membership_answer,
         },
-        ensure_status_cache, load_state, read_feed_round,
+        ensure_status_cache, load_state,
     },
 };
 
@@ -152,6 +152,7 @@ async fn another_issuer_stores_no_row_and_writes_the_issuer_word() {
     let issuer = "did:key:zAuthority".to_string();
     let settings = test_settings(false, &[issuer.as_str()]);
     let authority = settings.policy.authorities[0].clone();
+    let views = super::super::load_views(&host, &settings, now).await.unwrap();
     ensure_status_cache(&host).await.unwrap();
     host.on_call("membership", "membership.changes", move |_params: String| {
         let out = MembershipChangesOutput {
@@ -167,8 +168,31 @@ async fn another_issuer_stores_no_row_and_writes_the_issuer_word() {
         };
         Ok(serde_json::to_string(&out).unwrap())
     });
-    let deadline = clock::now_ms() as u64 + 60_000;
-    assert!(read_feed_round(&host, &settings, &authority, deadline).await.is_err());
+    let request = membership_call(
+        CallTarget::Dependency("membership".to_string()),
+        "membership.changes",
+        json!({ "since_secs": 0, "after_member": null, "limit": 100 }),
+    );
+    let mut results = call_many(&host, vec![request]).await;
+    let raw = results.pop().unwrap_or(Err(CallFailure::BatchBusy));
+    let mut state = crate::app::status_cache::AuthorityState::new(&authority.address, now);
+    let outcome = crate::app::status_cache::apply_initial_page(
+        &host,
+        &settings,
+        &views,
+        &authority,
+        &mut state,
+        crate::app::status_cache::PageAsk {
+            limit: 100,
+            since_secs: 0,
+            after_member: None,
+            deadline_ms: clock::now_ms() as u64 + 60_000,
+        },
+        raw,
+    )
+    .await
+    .unwrap();
+    assert!(outcome.failed);
     assert!(host.stored_rows(STATUS_CACHE).is_empty());
     let saved = load_state(&host, &issuer).await.unwrap().expect("state written with the fault");
     assert_eq!(saved.last_error.as_deref(), Some("issuer-mismatch"));

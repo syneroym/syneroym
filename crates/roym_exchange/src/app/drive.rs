@@ -1,5 +1,7 @@
 //! `exchange.drive`: the exchange's periodic work.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
@@ -13,6 +15,8 @@ use super::{
     status_cache::{self, DRIVE_WORK_MS, MAX_DRIVE_ROUNDS},
     synorg,
 };
+
+mod rounds;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct DriveOutput {
@@ -33,30 +37,81 @@ pub(in crate::app) async fn drive_until<H: AppHost>(
         Ok(None) => return Ok(DriveOutput { rounds: 0, again: false }),
         Err(e) => return Err(Response::internal_error(e)),
     };
-    let mut again = status_cache::finish_policy_rewrite(host, &settings, deadline_ms)
+    let mut again = false;
+    let mut failed_last: HashMap<String, bool> = HashMap::new();
+    rounds::remove_dropped_authorities(host, &settings).await.map_err(Response::internal_error)?;
+    let now = clock::now_secs();
+    let marked = status_cache::refresh_staleness(host, &settings, now)
         .await
         .map_err(Response::internal_error)?;
+    again |= marked;
     let own_issuer = issuer_did(host).await;
-    let authority = status_cache::own_authority(&settings, own_issuer.as_deref()).cloned();
-    let Some(authority) = authority else {
-        return Ok(DriveOutput { rounds: 0, again });
-    };
-    let mut rounds = 0u32;
-    while rounds < MAX_DRIVE_ROUNDS && (clock::now_ms() as u64) < deadline_ms {
-        let more = status_cache::read_feed_round(host, &settings, &authority, deadline_ms)
+    let (own, remote) = rounds::split_authorities(&settings, own_issuer.as_deref());
+    let rotation = rounds::load_rotation(host).await.map_err(Response::internal_error)?;
+    let remote_rotated = rounds::rotate(remote, rotation);
+    let views =
+        status_cache::load_views(host, &settings, now).await.map_err(Response::internal_error)?;
+
+    let mut rounds_run = 0u32;
+    let mut own_again = false;
+    while rounds_run < MAX_DRIVE_ROUNDS && (clock::now_ms() as u64) < deadline_ms {
+        let mut did_work = false;
+        if let Some(own_authority) = own
+            && let Some(outcome) =
+                rounds::run_own_round(host, &settings, &views, own_authority, deadline_ms)
+                    .await
+                    .map_err(Response::internal_error)?
+        {
+            did_work |= outcome.more && !outcome.failed;
+            failed_last.insert(own_authority.issuer_did.clone(), outcome.failed);
+            own_again = outcome.more && !outcome.failed;
+        }
+        let works = rounds::plan_remote_works(
+            host,
+            &settings,
+            &remote_rotated,
+            own_issuer.as_deref(),
+            clock::now_secs(),
+            rounds_run,
+        )
+        .await
+        .map_err(Response::internal_error)?;
+        if let Some(result) = rounds::run_remote_round(host, &settings, &views, works, deadline_ms)
             .await
-            .map_err(Response::internal_error)?;
-        rounds += 1;
-        if !more {
-            break;
+            .map_err(Response::internal_error)?
+        {
+            did_work |= result.did_work;
+            for (issuer_did, failed) in result.failed {
+                failed_last.insert(issuer_did, failed);
+            }
         }
-        if (clock::now_ms() as u64) >= deadline_ms {
-            again = true;
+        rounds_run += 1;
+        if !did_work {
             break;
         }
     }
-    if rounds == MAX_DRIVE_ROUNDS && (clock::now_ms() as u64) < deadline_ms {
-        again = true;
-    }
-    Ok(DriveOutput { rounds, again })
+
+    let marked = status_cache::refresh_staleness(host, &settings, clock::now_secs())
+        .await
+        .map_err(Response::internal_error)?;
+    again |= marked;
+    let fresh_views = status_cache::load_views(host, &settings, clock::now_secs())
+        .await
+        .map_err(Response::internal_error)?;
+    again |= status_cache::finish_policy_rewrite(host, &settings, &fresh_views, deadline_ms)
+        .await
+        .map_err(Response::internal_error)?;
+    let still_due = rounds::any_remote_still_due(
+        host,
+        &settings,
+        &remote_rotated,
+        &failed_last,
+        clock::now_secs(),
+    )
+    .await
+    .map_err(Response::internal_error)?;
+    again |= still_due;
+    again |= own_again;
+    rounds::advance_rotation(host, rotation).await.map_err(Response::internal_error)?;
+    Ok(DriveOutput { rounds: rounds_run, again })
 }

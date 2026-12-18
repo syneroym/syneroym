@@ -1,5 +1,6 @@
 //! Exchange settings and public information.
 
+mod authorities;
 #[cfg(test)]
 mod tests;
 
@@ -104,39 +105,32 @@ async fn own_membership_info<H: AppHost>(host: &H) -> Reply<Option<MembershipInf
     }
 }
 
-fn authority_not_supported() -> Response {
-    Response::invalid_params("this authority is not the node's own membership authority")
-        .with_data(json!({ "code": "authority-not-supported" }))
-}
-
 pub(crate) async fn set_settings<H: AppHost>(
     host: &H,
     input: ExchangeSettingsInput,
 ) -> Reply<ExchangeSettings> {
     let settings = input.into_settings();
+    if let Some(issuer_did) = authorities::duplicate_issuer(&settings.policy) {
+        return Err(Response::invalid_params(format!(
+            "authority issuer '{issuer_did}' is listed twice"
+        ))
+        .with_data(json!({ "code": "duplicate-authority" })));
+    }
     if let Err(e) = settings.validate() {
         return Err(Response::invalid_params(e));
-    }
-    if !settings.policy.authorities.is_empty() {
-        let own = match own_membership_info(host).await {
-            Ok(own) => own,
-            Err(resp) => return Err(resp),
-        };
-        for authority in &settings.policy.authorities {
-            let matches = own.as_ref().is_some_and(|info| {
-                info.issuer_did.as_deref() == Some(authority.issuer_did.as_str())
-                    && !info.address.is_empty()
-                    && info.address == authority.address
-            });
-            if !matches {
-                return Err(authority_not_supported());
-            }
-        }
     }
     let existing = match load_settings(host).await {
         Ok(v) => v,
         Err(e) => return Err(Response::internal_error(e)),
     };
+    let own_issuer = issuer_did(host).await;
+    authorities::check_policy_authorities(
+        host,
+        own_issuer.as_deref(),
+        existing.as_ref().map(|old| &old.policy),
+        &settings.policy,
+    )
+    .await?;
     if let Err(e) = put_json(host, SETTINGS, SETTINGS_KEY, &settings).await {
         return Err(Response::internal_error(e));
     }

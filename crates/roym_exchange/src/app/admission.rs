@@ -39,8 +39,15 @@ pub(in crate::app) async fn admit_publish<H: AppHost>(
         categories: Some(&payload.categories),
         areas: Some(&areas),
     };
+    let views =
+        status_cache::load_views(host, settings, now).await.map_err(Response::internal_error)?;
     let mut verdicts: Vec<Value> = Vec::new();
-    for authority in &settings.policy.authorities {
+    for (authority, view) in settings.policy.authorities.iter().zip(views.iter()) {
+        if view.stale {
+            let verdict = MembershipVerdict::Unknown { reason: "authority-stale".to_string() };
+            verdicts.push(json!({ "authority": authority, "verdict": verdict }));
+            continue;
+        }
         let mut row = status_cache::load_cache_row(host, &authority.issuer_did, issuer)
             .await
             .map_err(Response::internal_error)?;

@@ -1,7 +1,10 @@
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
-use syneroym_app_host::types::{invocation::CallerOrigin, proxy::ProxyError};
+use syneroym_app_host::types::{
+    invocation::CallerOrigin,
+    proxy::{CallTarget, ProxyError},
+};
 use syneroym_identity::Identity;
 use syneroym_roym_core::{
     clock,
@@ -18,7 +21,10 @@ use syneroym_roym_core::{
 };
 use syneroym_signed_record::{Envelope, RecordDraft};
 
-use super::{feed::read_one_full_page, *};
+use super::{
+    batch::{CallFailure, call_many},
+    *,
+};
 
 mod batch;
 
@@ -126,38 +132,43 @@ async fn listed_window_for_unions_authority_windows_and_missing_row_is_zero() {
     .await
     .unwrap();
     let settings = test_settings(false, &[issuer_a.as_str(), issuer_b.as_str()]);
+    let views = load_views(&host, &settings, now).await.unwrap();
     assert_eq!(
-        listed_window_for(&host, &settings, &member, "int_1", now).await.unwrap(),
-        (0, now + 300)
+        listed_window_for(&host, &settings, &views, &member, "int_1", now).await.unwrap(),
+        ((0, now + 300), Some(issuer_b.clone()))
     );
     assert_eq!(
-        listed_window_for(&host, &settings, "did:key:zMissing", "int_1", now).await.unwrap(),
-        (0, 0)
+        listed_window_for(&host, &settings, &views, "did:key:zMissing", "int_1", now)
+            .await
+            .unwrap(),
+        ((0, 0), None)
     );
 }
 
-#[tokio::test]
-async fn a_change_pass_restarts_at_pass_start_and_returns_a_same_second_smaller_member() {
-    let host = TestHost::default();
-    host.set_caller_origin(CallerOrigin::Internal);
-    host.set_service_id("did:key:zExchange");
-    host.set_now(clock::now_secs());
-    let issuer = "did:key:zAuthority".to_string();
-    let settings = test_settings(false, &[issuer.as_str()]);
-    let authority = settings.policy.authorities[0].clone();
-    let mut state = AuthorityState::new(&issuer);
-    state.since_secs = 100;
-    state.pass_started_at = Some(1_000);
-    state.last_full_secs = Some(clock::now_secs());
-    ensure_status_cache(&host).await.unwrap();
-    put_json(&host, AUTHORITY_STATE, &issuer, &state).await.unwrap();
+async fn raw_change(
+    host: &TestHost,
+    since_secs: u64,
+    after_member: Option<&str>,
+    limit: u32,
+) -> Result<String, CallFailure> {
+    let request = page_call(
+        CallTarget::Dependency("membership".to_string()),
+        since_secs,
+        after_member,
+        limit,
+    );
+    let mut results = call_many(host, vec![request]).await;
+    results.pop().unwrap_or(Err(CallFailure::BatchBusy))
+}
 
-    let calls: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
-    let seen = calls.clone();
-    let handler_issuer = issuer.clone();
-    host.on_call("membership", "membership.changes", move |params: String| {
+fn change_pass_handler(
+    issuer: String,
+    calls: Arc<Mutex<Vec<Value>>>,
+) -> impl Fn(String) -> Result<String, ProxyError> + Send + Sync + 'static {
+    let handler_issuer = issuer;
+    move |params: String| {
         let params: Value = serde_json::from_str(&params).unwrap();
-        seen.lock().unwrap().push(params.clone());
+        calls.lock().unwrap().push(params.clone());
         let since = params["since_secs"].as_u64().unwrap_or(0);
         let after = params["after_member"].as_str();
         let (members, next, answered_at_secs) = if since == 100 && after.is_none() {
@@ -204,21 +215,66 @@ async fn a_change_pass_restarts_at_pass_start_and_returns_a_same_second_smaller_
             answered_at_secs,
         };
         Ok(serde_json::to_string(&out).unwrap())
-    });
+    }
+}
+
+#[tokio::test]
+async fn a_change_pass_restarts_at_pass_start_and_returns_a_same_second_smaller_member() {
+    let host = TestHost::default();
+    host.set_caller_origin(CallerOrigin::Internal);
+    host.set_service_id("did:key:zExchange");
+    let now = clock::now_secs();
+    host.set_now(now);
+    let issuer = "did:key:zAuthority".to_string();
+    let settings = test_settings(false, &[issuer.as_str()]);
+    let authority = settings.policy.authorities[0].clone();
+    let mut state = AuthorityState::new(&issuer, now);
+    state.since_secs = 100;
+    state.pass_started_at = Some(1_000);
+    state.last_full_secs = Some(now);
+    ensure_status_cache(&host).await.unwrap();
+    put_json(&host, AUTHORITY_STATE, &issuer, &state).await.unwrap();
+    let views = load_views(&host, &settings, now).await.unwrap();
+    let calls: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    host.on_call(
+        "membership",
+        "membership.changes",
+        change_pass_handler(issuer.clone(), calls.clone()),
+    );
     let deadline = clock::now_ms() as u64 + 60_000;
-    assert!(read_feed_round(&host, &settings, &authority, deadline).await.unwrap());
-    assert!(!read_feed_round(&host, &settings, &authority, deadline).await.unwrap());
+    let raw = raw_change(&host, 100, None, state.page_limit).await;
+    let ask = PageAsk { limit: 100, since_secs: 100, after_member: None, deadline_ms: deadline };
+    let first = apply_change_page(&host, &settings, &views, &authority, &mut state, ask, raw)
+        .await
+        .unwrap();
+    assert!(first.more);
+    state = load_state(&host, &issuer).await.unwrap().unwrap();
+    let limit = state.page_limit;
+    let since = state.since_secs;
+    let after = state.after_member.clone();
+    let raw = raw_change(&host, since, after.as_deref(), limit).await;
+    let ask =
+        PageAsk { limit, since_secs: since, after_member: after.as_deref(), deadline_ms: deadline };
+    let second = apply_change_page(&host, &settings, &views, &authority, &mut state, ask, raw)
+        .await
+        .unwrap();
+    assert!(!second.more);
     let saved = load_state(&host, &issuer).await.unwrap().unwrap();
     assert_eq!(saved.since_secs, 940);
     assert_eq!(saved.after_member, None);
     assert_eq!(saved.pass_started_at, None);
-    let _ = read_feed_round(&host, &settings, &authority, deadline).await.unwrap();
-    let cache_present = load_cache_row(&host, &issuer, "did:key:zA").await.unwrap().is_some();
+    let limit = saved.page_limit;
+    let raw = raw_change(&host, 940, None, limit).await;
+    let ask = PageAsk { limit, since_secs: 940, after_member: None, deadline_ms: deadline };
+    let mut state = saved;
+    let _ = apply_change_page(&host, &settings, &views, &authority, &mut state, ask, raw)
+        .await
+        .unwrap();
+    assert!(load_cache_row(&host, &issuer, "did:key:zA").await.unwrap().is_some());
     let calls = calls.lock().unwrap();
     assert_eq!(calls.len(), 3, "three change reads: {calls:?}");
     assert_eq!(calls[2]["since_secs"], 940);
     assert_eq!(calls[2]["after_member"], Value::Null);
-    assert!(cache_present);
 }
 
 #[tokio::test]
@@ -230,6 +286,7 @@ async fn a_full_read_keeps_a_cache_row_written_during_it() {
         "address": issuer, "issuer_did": issuer, "label": "Guild"
     }))
     .unwrap();
+    let views = load_views(&host, &settings, clock::now_secs()).await.unwrap();
     ensure_status_cache(&host).await.unwrap();
     let started = 2_000u64;
     let old = cache_row(&issuer, "did:key:zOld", MembershipEvidence::default(), started - 10);
@@ -246,10 +303,23 @@ async fn a_full_read_keeps_a_cache_row_written_during_it() {
         };
         Ok(serde_json::to_string(&out).unwrap())
     });
-    let mut state = AuthorityState::new(&issuer);
+    let mut state = AuthorityState::new(&issuer, clock::now_secs());
     state.full_read_started_secs = Some(started);
     let deadline = clock::now_ms() as u64 + 60_000;
-    assert!(!read_one_full_page(&host, &settings, &authority, &mut state, deadline).await.unwrap());
+    let limit = state.page_limit;
+    let raw = raw_change(&host, 0, None, limit).await;
+    let outcome = apply_full_page(
+        &host,
+        &settings,
+        &views,
+        &authority,
+        &mut state,
+        PageAsk { limit, since_secs: 0, after_member: None, deadline_ms: deadline },
+        raw,
+    )
+    .await
+    .unwrap();
+    assert!(!outcome.more);
     assert!(load_cache_row(&host, &issuer, "did:key:zOld").await.unwrap().is_none());
     assert!(load_cache_row(&host, &issuer, "did:key:zKept").await.unwrap().is_some());
     assert_eq!(state.full_read_started_secs, None);
@@ -283,7 +353,7 @@ async fn unchanged_evidence_writes_no_new_cache_row_and_no_index_row() {
         evidence: evidence.clone(),
         updated_at_secs: 5_000,
     };
-    store_member_row(&host, &settings, &issuer, &member_row, 6_000).await.unwrap();
+    store_member_row(&host, &settings, &[], &issuer, &member_row, 6_000).await.unwrap();
     let rows = host.stored_rows(STATUS_CACHE);
     assert_eq!(rows.len(), 1);
     let stored: CacheRow = serde_json::from_slice(&rows[0].1).unwrap();
@@ -338,33 +408,34 @@ async fn an_old_cache_row_still_lists_a_valid_member() {
         ..Default::default()
     };
     let settings = test_settings(false, &[issuer.as_str()]);
-    let authority = settings.policy.authorities[0].clone();
     ensure_status_cache(&host).await.unwrap();
     let old = cache_row(&issuer, &member, evidence, now - 86_401);
     put_json(&host, STATUS_CACHE, &cache_key(&issuer, &member), &old).await.unwrap();
-    let mut state = AuthorityState::new(&issuer);
+    let mut state = AuthorityState::new(&issuer, now);
     state.since_secs = 500;
     state.last_ok_secs = Some(now - 60);
     state.last_full_secs = Some(now - 86_300);
     put_json(&host, AUTHORITY_STATE, &issuer, &state).await.unwrap();
-    let handler_issuer = issuer.clone();
-    host.on_call("membership", "membership.changes", move |_params: String| {
-        let out = MembershipChangesOutput {
-            issuer_did: handler_issuer.clone(),
-            members: Vec::new(),
-            next: None,
-            reload: false,
-            answered_at_secs: clock::now_secs(),
-        };
-        Ok(serde_json::to_string(&out).unwrap())
-    });
-    let deadline = clock::now_ms() as u64 + 60_000;
-    assert!(!read_feed_round(&host, &settings, &authority, deadline).await.unwrap());
+    let views = load_views(&host, &settings, now).await.unwrap();
+    let mut cache = CacheRowMap::new();
     assert!(
-        listed(&host, &settings, &member, "int_1", 0, now + 100, now).await.unwrap(),
+        listed(
+            &host,
+            &settings,
+            &views,
+            &member,
+            "int_1",
+            ListedGuard { listed_by: None, from_secs: 0, until_secs: now + 100, now },
+            &mut cache,
+        )
+        .await
+        .unwrap(),
         "a valid member stays listed while the authority is fresh"
     );
-    assert_ne!(listed_window_for(&host, &settings, &member, "int_1", now).await.unwrap(), (0, 0));
+    assert_eq!(
+        listed_window_for(&host, &settings, &views, &member, "int_1", now).await.unwrap(),
+        ((0, now + 100), Some(issuer))
+    );
 }
 
 #[tokio::test]
@@ -386,7 +457,8 @@ async fn an_unsynced_cache_row_repairs_its_index_window() {
     put_json(&host, SEARCH_INDEX, "row-id", &index_row_json(&member)).await.unwrap();
     let member_row =
         MemberStatusRow { member_did: member.clone(), evidence, updated_at_secs: 1_500 };
-    store_member_row(&host, &settings, &issuer, &member_row, 1_600).await.unwrap();
+    let views = load_views(&host, &settings, 1_500).await.unwrap();
+    store_member_row(&host, &settings, &views, &issuer, &member_row, 1_600).await.unwrap();
     let stored: CacheRow = serde_json::from_slice(&host.stored_rows(STATUS_CACHE)[0].1).unwrap();
     assert!(stored.listed_windows_synced);
     let index: Value = serde_json::from_slice(&host.stored_rows(SEARCH_INDEX)[0].1).unwrap();
@@ -404,17 +476,14 @@ async fn a_failed_full_page_keeps_the_change_page_cursor_and_error() {
     let issuer = "did:key:zAuthority".to_string();
     let settings = test_settings(false, &[issuer.as_str()]);
     let authority = settings.policy.authorities[0].clone();
+    let views = load_views(&host, &settings, now).await.unwrap();
     ensure_status_cache(&host).await.unwrap();
-    let mut state = AuthorityState::new(&issuer);
+    let mut state = AuthorityState::new(&issuer, now);
     state.since_secs = 100;
     state.last_ok_secs = Some(now);
     state.last_full_secs = Some(now - 86_401);
     put_json(&host, AUTHORITY_STATE, &issuer, &state).await.unwrap();
-    host.on_call("membership", "membership.changes", move |params: String| {
-        let params: Value = serde_json::from_str(&params).unwrap();
-        if params["since_secs"].as_u64() == Some(0) {
-            return Err(ProxyError::Transport("full page failed".to_string()));
-        }
+    host.on_call("membership", "membership.changes", move |_params: String| {
         let out = MembershipChangesOutput {
             issuer_did: "did:key:zAuthority".to_string(),
             members: vec![MemberStatusRow {
@@ -432,12 +501,41 @@ async fn a_failed_full_page_keeps_the_change_page_cursor_and_error() {
         Ok(serde_json::to_string(&out).unwrap())
     });
     let deadline = clock::now_ms() as u64 + 60_000;
-    assert!(read_feed_round(&host, &settings, &authority, deadline).await.is_err());
+    let raw = raw_change(&host, 100, None, state.page_limit).await;
+    let change = apply_change_page(
+        &host,
+        &settings,
+        &views,
+        &authority,
+        &mut state,
+        PageAsk { limit: 100, since_secs: 100, after_member: None, deadline_ms: deadline },
+        raw,
+    )
+    .await
+    .unwrap();
+    assert!(change.more);
+    state = load_state(&host, &issuer).await.unwrap().unwrap();
+    let raw = Result::<String, CallFailure>::Err(CallFailure::Answer(ProxyError::Transport(
+        "full page failed".to_string(),
+    )));
+    let limit = state.page_limit;
+    let full = apply_full_page(
+        &host,
+        &settings,
+        &views,
+        &authority,
+        &mut state,
+        PageAsk { limit, since_secs: 0, after_member: None, deadline_ms: deadline },
+        raw,
+    )
+    .await
+    .unwrap();
+    assert!(full.failed);
     let saved = load_state(&host, &issuer).await.unwrap().unwrap();
     assert_eq!(saved.since_secs, 1_000);
     assert_eq!(saved.after_member.as_deref(), Some("did:key:zB"));
     assert_eq!(saved.last_error.as_deref(), Some("refused"));
-    assert!(saved.last_full_secs.is_some());
+    assert!(saved.full_read_started_secs.is_some());
 }
 
 #[tokio::test]
@@ -495,7 +593,8 @@ async fn publish_time_read_leaves_windows_unsynced_until_the_feed_rewrites_them(
         evidence: new_evidence,
         updated_at_secs: 5_000,
     };
-    store_member_row(&host, &settings, &issuer, &member_row, 6_000).await.unwrap();
+    let views = load_views(&host, &settings, 6_000).await.unwrap();
+    store_member_row(&host, &settings, &views, &issuer, &member_row, 6_000).await.unwrap();
     let stored: CacheRow = serde_json::from_slice(&host.stored_rows(STATUS_CACHE)[0].1).unwrap();
     assert!(stored.listed_windows_synced);
     let index: Value = serde_json::from_slice(&host.stored_rows(SEARCH_INDEX)[0].1).unwrap();
@@ -512,12 +611,12 @@ async fn a_failed_change_page_store_keeps_state_and_error() {
     let issuer = "did:key:zAuthority".to_string();
     let settings = test_settings(false, &[issuer.as_str()]);
     let authority = settings.policy.authorities[0].clone();
+    let views = load_views(&host, &settings, now).await.unwrap();
     ensure_status_cache(&host).await.unwrap();
-    let mut state = AuthorityState::new(&issuer);
+    let mut state = AuthorityState::new(&issuer, now);
     state.since_secs = 100;
     state.last_full_secs = Some(now);
     put_json(&host, AUTHORITY_STATE, &issuer, &state).await.unwrap();
-    assert!(load_state(&host, &issuer).await.unwrap().is_some());
     host.on_call("membership", "membership.changes", move |_params: String| {
         let out = MembershipChangesOutput {
             issuer_did: "did:key:zAuthority".to_string(),
@@ -535,12 +634,24 @@ async fn a_failed_change_page_store_keeps_state_and_error() {
         };
         Ok(serde_json::to_string(&out).unwrap())
     });
+    let raw = raw_change(&host, 100, None, state.page_limit).await;
     host.fail_write(STATUS_CACHE, "*");
     let deadline = clock::now_ms() as u64 + 60_000;
-    assert!(read_feed_round(&host, &settings, &authority, deadline).await.is_err());
+    let outcome = apply_change_page(
+        &host,
+        &settings,
+        &views,
+        &authority,
+        &mut state,
+        PageAsk { limit: 100, since_secs: 100, after_member: None, deadline_ms: deadline },
+        raw,
+    )
+    .await
+    .unwrap();
+    assert!(outcome.failed);
     let saved = load_state(&host, &issuer).await.unwrap().unwrap();
     assert!(saved.last_ok_secs.is_some());
-    assert!(saved.last_error.as_deref().is_some_and(|e| e.contains("injected write failure")));
+    assert_eq!(saved.last_error.as_deref(), Some("store-failed"));
 }
 
 #[tokio::test]
@@ -553,8 +664,9 @@ async fn a_failed_reload_page_store_keeps_error_and_started_full_read() {
     let issuer = "did:key:zAuthority".to_string();
     let settings = test_settings(false, &[issuer.as_str()]);
     let authority = settings.policy.authorities[0].clone();
+    let views = load_views(&host, &settings, now).await.unwrap();
     ensure_status_cache(&host).await.unwrap();
-    let mut state = AuthorityState::new(&issuer);
+    let mut state = AuthorityState::new(&issuer, now);
     state.since_secs = 100;
     state.last_full_secs = Some(now);
     put_json(&host, AUTHORITY_STATE, &issuer, &state).await.unwrap();
@@ -572,11 +684,23 @@ async fn a_failed_reload_page_store_keeps_error_and_started_full_read() {
         };
         Ok(serde_json::to_string(&out).unwrap())
     });
+    let raw = raw_change(&host, 100, None, state.page_limit).await;
     host.fail_write(STATUS_CACHE, "*");
     let deadline = clock::now_ms() as u64 + 60_000;
-    assert!(read_feed_round(&host, &settings, &authority, deadline).await.is_err());
+    let outcome = apply_change_page(
+        &host,
+        &settings,
+        &views,
+        &authority,
+        &mut state,
+        PageAsk { limit: 100, since_secs: 100, after_member: None, deadline_ms: deadline },
+        raw,
+    )
+    .await
+    .unwrap();
+    assert!(outcome.failed);
     let saved = load_state(&host, &issuer).await.unwrap().unwrap();
     assert_eq!(saved.since_secs, 940);
     assert!(saved.full_read_started_secs.is_some());
-    assert!(saved.last_error.as_deref().is_some_and(|e| e.contains("injected write failure")));
+    assert_eq!(saved.last_error.as_deref(), Some("store-failed"));
 }

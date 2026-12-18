@@ -85,7 +85,7 @@ fn browse_index_row_serializes_its_columns() {
         code: "fabric".to_string(),
         value: AttributeScalar::Text("cotton".into()),
     }];
-    let rows = build_index_rows(&payload, "rec_1", "did:key:zIssuer", 10, 20, None, (5, 50));
+    let rows = build_index_rows(&payload, "rec_1", "did:key:zIssuer", 10, 20, None, (5, 50, None));
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].columns.categories, "|kurta|");
     assert_eq!(rows[0].columns.attr_tokens, "|fabric=cotton|");
@@ -170,7 +170,7 @@ fn measure_largest_index_row() {
         10,
         20,
         Some(&shop_name),
-        (1, 999),
+        (1, 999, None),
     );
     let len = serde_json::to_vec(&rows[0]).unwrap().len();
     eprintln!("largest BrowseIndexRow: {len} bytes (x 800 = {} bytes)", len * 800);
