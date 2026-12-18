@@ -29,7 +29,7 @@ and writes nothing in those three docs. Every criterion, decision and
 deviation in this plan belongs to the EM doc, except the Test cells of VX-30
 and VX-31, which belong to the VX doc.
 
-**Size and PR.** About 45 files change (section 7.4). That fits one PR, which
+**Size and PR.** About 50 files change (section 7.4). That fits one PR, which
 is what the owner prefers. The plan keeps the build in two stages (section 6)
 so that each stage can be built in its own session on the same branch. Tell
 the implementer if you want a PR per stage.
@@ -343,8 +343,10 @@ These need no owner answer. Each one changes what the implementer does.
    judged with the pinned issuer anyway, so a wrong answer gives no valid
    verdict, but it would still overwrite good cache rows with evidence that
    judges as invalid. F1b checks the issuer of every answer first and stores
-   nothing on a mismatch (`last_error = "issuer-mismatch"`). An answer with no
-   issuer (`issuer_did` is `None`) counts as a mismatch too.
+   nothing on a mismatch (`last_error = "issuer-mismatch"`). `MembershipChangesOutput.issuer_did`
+   is a required `String`: an answer with that field missing fails to parse and
+   is `bad-answer`. `StatusOutput.issuer_did` and `MembershipInfoOutput.issuer_did`
+   are optional: an answer with no issuer (`None`) counts as a mismatch.
 8. **`last_error` holds a raw message and nobody shows it.** The feed writes
    the proxy or JSON-RPC message
    ([feed.rs:63-72](../../../../crates/roym_exchange/src/app/status_cache/feed.rs#L63)),
@@ -375,15 +377,19 @@ These need no owner answer. Each one changes what the implementer does.
     ([test_proxies.rs:121](../../../../crates/roym_web/tests/dual_build_parity/test_proxies.rs#L121),
     [:192](../../../../crates/roym_web/tests/dual_build_parity/test_proxies.rs#L192)),
     which skips the reader check. T15, T18 and T20 also need an own authority
-    for `exchange2` and several authorities. S4 adds `membership2` (a
-    `SERVICE_ROWS` row, a WASM and a native instance, owner
-    `dir2_owner_did`), gives `exchange2` app instance `roym2` with logical
-    `membership` mapped to `membership2`, adds the wire route
-    `did:key:hForeignAuthority` to the primary `membership` with a verified
-    caller equal to `exchange2`'s routing id, adds `exchange2` to the primary
-    authority's readers, and makes `ensure_dir2_synorg` name both its own
-    authority and the primary one. Every scenario that uses `exchange2` must
-    pass again after S4.
+    for `exchange2` and several authorities. S4 adds only changes that alter
+    no existing scenario: the wire route `did:key:hForeignAuthority` to the
+    primary `membership` with a verified caller equal to `exchange2`'s
+    routing id, and the new `membership2` row (present but not yet used), plus
+    the moved seed helpers and `fixtures_status.rs` helpers. S6 moves the
+    rewiring, after S5 has taught `set-settings` remote authorities and with
+    the remote publish-time read: it gives `exchange2` app instance `roym2`
+    with logical `membership` mapped to `membership2`, sets up `membership2`
+    as exchange2's own authority, makes `ensure_dir2_synorg` name both its own
+    authority and the primary one through `hForeignAuthority`, and adds
+    `exchange2` to the primary authority's readers. S5's new tests use the
+    seeded rows from `fixtures_status.rs` and do not need `membership2`. The
+    whole parity suite passes at the end of S4 and at the end of S6.
 12. **The drive's `again` flag re-wakes it within one second**
     ([wake.rs:268](../../../../crates/substrate/src/runtime/wake.rs#L268),
     tick at [:98](../../../../crates/substrate/src/runtime/wake.rs#L98)). So
@@ -452,8 +458,10 @@ code. The owner's answers are already D-EM-9 to D-EM-12 under `## Decisions`.
 4. New local method `exchange.authority-states` for the owner, with
    `last_error` as a code word (point 2.2-8).
 5. The status cache row gets no `authority_address` (point 2.2-14).
-6. A feed or status answer whose `issuer_did` is not the pinned one, or is
-   absent, is refused and stored nowhere (point 2.2-7).
+6. A feed or status answer whose `issuer_did` is not the pinned one (or,
+   where that field is optional, is absent) is refused and stored nowhere; a
+   `membership.changes` answer missing the required field is `bad-answer`
+   (point 2.2-7).
 7. One batch holds at most 8 calls, and the own authority is read first in
    its own call (points 2.2-2 and 2.2-4). Remote work is given out round
    robin (D-F1b-3), and a whole-batch busy answer falls back to plain calls.
@@ -467,9 +475,10 @@ code. The owner's answers are already D-EM-9 to D-EM-12 under `## Decisions`.
     the limit.
 11. The publish-time read uses plain calls in policy order, not one `call_all`
     (point 2.2-17; EM-13's text says "one batched call"). It stops at the
-    first `Valid` verdict, skips an authority whose `last_error` is set, starts
-    no call with less than 2 s left of a 4 s publish-time budget, and never
-    writes `authority_state` (D-F1b-13).
+    first `Valid` verdict, skips an authority whose `last_error` is set (giving
+    it the verdict `Unknown { reason: "authority-unreadable" }` when its row
+    needs a read), starts no call with less than 2 s left of a 4 s
+    publish-time budget, and never writes `authority_state` (D-F1b-13).
 12. Feed and status answers are bounded by `check_feed_page` and code words
     (`answer-too-large`, `bad-answer`, `too-many-rows`, `too-many-pages`)
     (point 2.2-16, D-F1b-12).
@@ -528,7 +537,7 @@ Every wire or behaviour change. Everything not listed stays the same.
 | B4 | `exchange.set-settings` accepts authorities of other nodes. A new or changed remote authority is checked with its `membership.info` in one batch: `issuer-mismatch` (with `data.address`) or `authority-unreachable` (with `data.address` and `data.reason` = `unreachable`, `busy` or `too-many`) refuse the save. A policy that names one issuer twice is refused (`-32602`, `data.code = "duplicate-authority"`). The code `authority-not-supported` is gone. The own authority keeps the F1a check (its address and DID must equal the sibling `membership.info`); `not-own-authority` says an authority of your own identity must run on this node | operators |
 | B5 | The drive reads every authority in the policy, in mode `members` and in mode `open`: the own one on every drive (first, by itself), each remote one when it is due (D-F1b-4), in batches of at most 8 calls. Open work gets slots round robin (D-F1b-3); the rotation advances every drive; a failing authority records its code word and does not stop the drive or starve later authorities; a whole-batch busy answer falls back to plain calls under the deadline | every node with an exchange |
 | B6 | A feed or status answer with no issuer, another issuer, over 768 KiB, or a malformed or oversized page is not stored. A feed failure sets `last_error` to one code word of D-F1b-6 (for example `issuer-mismatch`, `answer-too-large`, `bad-answer`); the publish-time status read writes no state | operators |
-| B7 | `exchange.publish` in mode `members`: when no listed authority has a fresh valid row, it reads with plain calls, own first and then the listed remote authorities in policy order, skipping a stale authority and one whose `last_error` is set, stopping at the first `Valid` verdict and starting no call with less than 2 s left of a 4 s publish-time budget. A fresh valid row admits with no call. The F1a refusal shape stays. In `open` mode it makes no call | publishers |
+| B7 | `exchange.publish` in mode `members`: when no listed authority has a fresh valid row, it reads with plain calls, own first and then the listed remote authorities in policy order, skipping a stale authority (`authority-stale`) and one whose `last_error` is set that needs a read (`authority-unreadable`), stopping at the first `Valid` verdict and starting no call with less than 2 s left of a 4 s publish-time budget. A fresh valid row admits with no call. The F1a refusal shape stays. In `open` mode it makes no call | publishers |
 | B8 | A stale authority (Q1) gives no listed window, no `memberships` pair and no admission (`Unknown { reason: "authority-stale" }`). When an authority becomes stale or fresh, the drive starts the window rewrite of every index row (F1a's policy rewrite) | searchers; publishers |
 | B9 | `exchange.info` gains `address` (the exchange's routing id) and `authorities: [{ issuer_did, label, last_ok_secs, stale }]` | other nodes; the Hub's add-exchange probe |
 | B10 | New local owner method `exchange.authority-states` returns `{ authorities: [AuthorityStateView] }`; each row is `{ issuer_did, address, label, last_ok_secs, last_full_secs, first_seen_secs, last_error, stale, reading }`, where `reading` is true when a change pass or a full read is open. `last_error` is one code word (D-F1b-6) | the Hub's Exchange part; `roymctl roym exchange authorities` |
@@ -647,9 +656,11 @@ into a request and an apply part, and keeps every rule of D-EM-6:
   authority. `store_members` errors try `fail_page` with `store-failed`; only
   if the exchange's own state write fails does the drive return `Err`.
 - Before any apply, `check_issuer(resp.issuer_did, authority.issuer_did)`
-  (point 2.2-7): a mismatch, including `None`, goes to `fail_page` with
-  `issuer-mismatch`. Then `check_feed_page` runs (D-F1b-12), and a failure
-  stores nothing and goes to `fail_page` with its code word.
+  (point 2.2-7): a mismatch goes to `fail_page` with `issuer-mismatch`; the
+  optional issuer fields of `membership.status`/`membership.info` treat `None`
+  as a mismatch, while a `membership.changes` answer missing its required
+  field fails to parse as `bad-answer`. Then `check_feed_page` runs (D-F1b-12),
+  and a failure stores nothing and goes to `fail_page` with its code word.
 - `AuthorityState` gains `first_seen_secs: Option<u64>`, `stale: bool`,
   `page_limit: u32` (default 100), `change_pages: u32` and `full_pages: u32`
   (all `#[serde(default)]`).
@@ -691,7 +702,9 @@ for round in 0..MAX_DRIVE_ROUNDS while time is left:
 marked = refresh_staleness(settings, clock::now_secs())         // after reads: an answer clears stale at once
 again |= marked
 again |= finish_policy_rewrite(settings, deadline)              // last, with the time that is left
-again |= any authority still due at the end and not failed_last[authority]
+again |= any remote authority still due at the end and not failed_last[authority]
+// the own authority sets again only when its own apply returned more and its
+// last call did not fail; never merely because "due (always)" is true
 advance "feed_rotation" by one
 ```
 
@@ -800,7 +813,7 @@ exported (EM doc:601).
 | --- | --- |
 | `not-a-reader` | `membership.changes` answered `-32013` |
 | `no-authority` | the answer was `-32602` with `data.code = "no-authority"` |
-| `issuer-mismatch` | the answer's `issuer_did` is missing or is not the pinned one |
+| `issuer-mismatch` | the answer's `issuer_did` is not the pinned one, or is absent where the field is optional (`membership.status`, `membership.info`) |
 | `answer-too-large` | the raw answer is over 768 KiB |
 | `bad-answer` | the answer did not parse, a page or evidence check failed, or another JSON-RPC error |
 | `too-many-rows` | storing the page would exceed `MAX_CACHE_ROWS_PER_AUTHORITY` |
@@ -984,8 +997,10 @@ mode `members`:
 - then, in policy order, each remote authority that needs a read is read
   with a plain `call` (`CallTarget::Service(address)`), one after another.
   An authority whose `last_error` is set (its last drive try failed) is not
-  read; it is judged from its cached row. No call starts with less than 2 s
-  left of `PUBLISH_READ_WORK_MS: u64 = 4_000`;
+  read: when its row needs a read (`cache_needs_read` is true) its verdict is
+  `Unknown { reason: "authority-unreadable" }`; when its row is fresh it is
+  judged from the cached row. No call starts with less than 2 s left of
+  `PUBLISH_READ_WORK_MS: u64 = 4_000`;
 - the loop stops at the first `Valid` verdict; verdicts in a refusal stay in
   policy order;
 - `read_member_status` checks the issuer (an absent or other issuer is
@@ -998,10 +1013,11 @@ mode `members`:
 
 In the drive, a whole-batch `BatchBusy` answer falls back to plain calls in
 rotation order under the deadline (D-F1b-3). Test T12 asserts the call log
-(kinds `Single`, no `Batch`) and that a publish-time read leaves
-`authority_state` unchanged; substrate T31 sends a burst of publishes from many
-verified callers with one dead authority and shows a slot stays free for the
-drive.
+(kinds `Single`, no `Batch`), the `authority-unreadable` verdict and that a
+publish-time read leaves `authority_state` unchanged; substrate T31 sends a
+burst of publishes from many verified callers with one stopped remote
+authority and shows a slot stays free for the drive, plus a publish that waits
+on two stopped remote authorities and ends under 5 s on the WASM build.
 
 ### D-F1b-14. The search guard reads one authority row first
 
@@ -1104,7 +1120,7 @@ T3.
 
 **S2. The reader list.** D-F1b-7: `readers.rs`, the three methods, the
 `require_reader` admission, the router rows (exact names, `Owner`), the backup
-section and schema version 2. Tests T4 to T8.
+section and schema version 2. Tests T4 to T8, T36.
 
 **S3. Batch helper, targets and answer checks.** D-F1b-1, D-F1b-2 and
 D-F1b-12: `batch.rs`, `target_for`, `call_membership` on top of `call_many`,
@@ -1112,27 +1128,22 @@ the issuer check, the answer checks and the error codes (D-F1b-6). No
 behaviour change for the own authority yet: the drive still reads only it.
 Tests T16, T17.
 
-**S4. Parity wiring and harness authorities.** Point 2.2-11 and D-F1b-11:
-add `membership2` to `native_wiring::SERVICE_ROWS` (base `membership`, a WASM
-and a native instance, owner `dir2_owner_did`); give `exchange2` its own app
-instance `roym2` whose logical `membership` resolves to `membership2` (and
-whose `catalog` resolves to the primary catalog); move the `exchange2`
-registry block out of `helpers.rs` into `native_wiring.rs` so `helpers.rs`
-stays at or below its 1 009-line cap; add a local helper for `membership2` in
-`fixtures_exchange.rs`. Add the route `did:key:hForeignAuthority` in
-`foreign_wire_route`, returning the caller kind with the target (verified as
-`did_for_service("exchange2")`), in both proxies. `ensure_dir2_synorg` sets
-up `membership2` as exchange2's own authority and names both its own
-authority and the primary authority through `hForeignAuthority` in its
-policy; the primary authority adds `exchange2`'s routing id to its readers.
+**S4. Parity fixtures and unused harness pieces.** Point 2.2-11 and
+D-F1b-11, only changes that alter no existing scenario: add `membership2` to
+`native_wiring::SERVICE_ROWS` (base `membership`, a WASM and a native
+instance, owner `dir2_owner_did`) but do not use it yet; add the route
+`did:key:hForeignAuthority` in `foreign_wire_route`, returning the caller kind
+with the target (verified as `did_for_service("exchange2")`), in both proxies.
 Move `drive_seed_rows`, `seed_drive_rows`, `drive_wasm_timed` and
 `drive_native_local` from `exchange_status.rs`
 ([:317-475](../../../../crates/roym_web/tests/dual_build_parity/exchange_status.rs#L317))
 into a new `fixtures_status.rs`, with the exchange's service name as a
 parameter, and add helpers there to seed extra authorities' `status_cache`
 and `authority_state` rows with signed test keys and answer their feed calls
-from canned replies (for T18, T15 and T35). New `exchange_status_remote.rs`.
-Run the whole parity suite: every `exchange2` scenario must pass.
+from canned replies (for T13, T15, T18 and T35). New
+`exchange_status_remote.rs` starts here. Do not rewire `exchange2` yet:
+`ensure_dir2_synorg` and the primary readers stay as they are. Run the whole
+parity suite; it passes at the end of S4.
 
 **S5. The drive for remote authorities.** D-F1b-3, D-F1b-4, D-F1b-5,
 D-F1b-8, D-F1b-14 and D-F1b-16: the request/apply split, the round loop, the
@@ -1142,12 +1153,25 @@ the drive cannot be tested with a remote authority before the policy accepts
 one. The parity test of F1a that expects `authority-not-supported`
 ([exchange_status.rs:177-204](../../../../crates/roym_web/tests/dual_build_parity/exchange_status.rs#L177))
 is replaced by T9. Tests T9, T10, T13 to T15, T18, T19, T21, T22, T29, T30,
-T33, T35.
+T33, T35, T37. The new parity tests use the seeded rows from
+`fixtures_status.rs`; `membership2` is not wired into `exchange2` yet. Run the
+whole parity suite; it passes at the end of S5.
 
-**S6. Admission and info.** The plain-call publish-time read (B7, D-F1b-13),
-the status answer checks (D-F1b-12), the stale verdict, `exchange.info`'s
-`address` and `authorities`, `exchange.authority-states` and its router row,
-and the output shapes of D-F1b-15. Tests T11, T12, T20, T23, T24.
+**S6. Admission, info and the `exchange2` rewiring.** First rewire the parity
+harness, now that `set-settings` accepts remote authorities: give `exchange2`
+its own app instance `roym2` whose logical `membership` resolves to
+`membership2` (and whose `catalog` resolves to the primary catalog), moving
+the `exchange2` registry block out of `helpers.rs` into `native_wiring.rs` so
+`helpers.rs` stays at or below its 1 009-line cap; add a local helper for
+`membership2` in `fixtures_exchange.rs`; make `ensure_dir2_synorg` set up
+`membership2` as exchange2's own authority and name both its own authority and
+the primary authority through `hForeignAuthority` in its policy; add
+`exchange2`'s routing id to the primary authority's readers. Then the
+plain-call publish-time read (B7, D-F1b-13), the status answer checks
+(D-F1b-12), the stale verdict, `exchange.info`'s `address` and `authorities`,
+`exchange.authority-states` and its router row, and the output shapes of
+D-F1b-15. Tests T11, T12, T20, T23, T24, T34. Run the whole parity suite:
+every `exchange2` scenario passes at the end of S6.
 
 Stage 1 ends with `mise run verify` passing and one commit per step.
 
@@ -1176,8 +1200,9 @@ in `tests.rs`), because `tests.rs` is 778 lines. Test T28.
 
 **S9. Substrate tests.** New `crates/substrate/tests/roym_membership_remote_e2e.rs`,
 with helpers added to `common/roym_exchange.rs` (not `common/roym.rs`, 778
-lines; add a `status_cache_secs` parameter to `serve_exchange` and update its
-callers in `roym_exchange_e2e.rs`). Tests T25, T31, T32.
+lines; add a second helper for a non-default cache time, for example
+`serve_exchange_with_cache`, so `serve_exchange` and `establish_synorg` and
+their existing callers stay as they are). Tests T25, T31, T32.
 
 **S10. Story 92.** D-F1b-10, with the new helpers in
 `hub-helpers-synorg.ts` and a wait of up to 70 s for the last-read time. No
@@ -1207,15 +1232,15 @@ status.md. `mise run verify` with no `--skip`.
 | T6 | S2 | both builds, `membership.rs` | the F1a scenario `membership_changes_reads_only_from_a_local_caller_parity` extended: a wire caller gets `-32013`; after `add-reader` with that caller's DID, the same call answers a page; after `remove-reader`, `-32013` again |
 | T7 | S2 | both builds, `bundles.rs` | the `membership` bundle carries `readers` and restores it; a version-1 bundle is refused before any write |
 | T8 | S2 | `method_contract` | the three reader methods are local and typed; `membership.changes` stays `VerifiedOnly` |
-| T9 | S5 | both builds, `exchange_status_remote.rs` | `set-settings` with a remote authority: accepted when its `membership.info` names the pinned issuer; `issuer-mismatch` when it names another or none; `authority-unreachable` for a dead address, with `data.reason` `unreachable`/`busy`/`too-many`; a label change makes no call (count proxy invocations); the own authority with a wrong address answers `not-own-authority` |
+| T9 | S5 | both builds, `exchange_status_remote.rs` | `set-settings` with a remote authority: accepted when its `membership.info` names the pinned issuer; `issuer-mismatch` when it names another or none; `authority-unreachable` for a dead address with `data.reason = "unreachable"`; a label change makes no call (count proxy invocations); the own authority with a wrong address answers `not-own-authority` |
 | T10 | S5 | both builds | `exchange2` lists the remote authority (mode `members`); its drive reads the feed over the wire and stores the member's row; the member's offering is listed |
 | T11 | S6 | both builds | a member of the remote authority publishes to `exchange2` with no drive before: the plain-call publish-time read admits it (D-EM-2 across nodes) |
-| T12 | S6 | `admission/tests.rs` (`TestHost`) | two authorities, both rows missing: two `Single` calls in policy order (own first), no `Batch`; one row fresh and valid: no call; a stale authority: no call for it and verdict `authority-stale`; an authority with `last_error` set: no call; open mode: no call (R23 kept); a publish-time read leaves `authority_state` unchanged |
+| T12 | S6 | `admission/tests.rs` (`TestHost`) | two authorities, both rows missing: two `Single` calls in policy order (own first), no `Batch`; one row fresh and valid: no call; a stale authority: no call for it and verdict `authority-stale`; an authority with `last_error` set and a row that needs a read: no call and verdict `Unknown { reason: "authority-unreadable" }`; open mode: no call (R23 kept); a publish-time read leaves `authority_state` unchanged |
 | T13 | S5 | both builds | EM-11 bound: 500 changed members at the remote authority (seeded with `fixtures_status.rs`), all revoked; `exchange2`'s state aged past `status_cache_secs` by a direct store write; the drive is called until `again` is false: every WASM drive ends under 5 s, the cursor moves on each, at most 30 drives are needed (30 s of 1 s re-wakes), and then no offering of those members is listed |
 | T14 | S5 | `status_cache/tests/stale.rs` | `is_stale`: no state → false; `last_ok_secs` 24 h + 1 s old → true; never answered and `first_seen_secs` 24 h + 1 s old → true; the first call fails but the state has `first_seen_secs` and is stale 24 h + 1 s later; a `status_cache_secs` near 24 h uses the longer `2 ×` limit; an answer clears it |
 | T15 | S5 | both builds | an authority whose state is aged past 24 h: after one drive its members are not listed, the page has no pair for it, and `exchange.info` says `stale: true`; another listed authority's members stay listed; after the authority answers again, the same drive clears its stale flag and starts the rewrite, and one more drive finishes it, so they are back (the test asserts this drive count) |
 | T16 | S3 | `status_cache/tests/batch.rs` | `call_many`: 0 calls → no host call; 1 → one `call`; 3 → one `call_all`; a whole-batch error fills every slot with `BatchBusy` or `BatchTooMany` |
-| T17 | S3 | `status_cache/tests/batch.rs` | an answer with another (or no) `issuer_did` stores no row and writes `last_error = "issuer-mismatch"`; `-32013` gives `not-a-reader`; `-32602` with `no-authority` gives `no-authority`; over 768 KiB gives `answer-too-large`; bad JSON gives `bad-answer` |
+| T17 | S3 | `status_cache/tests/batch.rs` | an answer with another `issuer_did` stores no row and writes `last_error = "issuer-mismatch"`; for an optional issuer (`status`/`info`) absence is also `issuer-mismatch`; a changes answer missing the required issuer fails parse as `bad-answer`; `-32013` gives `not-a-reader`; `-32602` with `no-authority` gives `no-authority`; over 768 KiB gives `answer-too-large`; bad JSON gives `bad-answer` |
 | T18 | S5 | both builds | 200 candidate offerings and 8 authorities, with a row at each authority and a valid one only at the last, plus a second case with no valid row: one `exchange.search` page on the WASM build stays under the default instruction limit and under 1 s; a drive with 8 due authorities makes one batch of 8 calls and one call to the own authority; `MAX_FEED_CALLS_PER_ROUND ≤ default call_all_max_concurrency` |
 | T19 | S5 | `drive/tests.rs` (`TestHost`) | rotation: with the deadline cut after one authority's store, three drives store three different authorities first; the first authority in the rotation failing does not stop the second from being stored, the rotation advances, and the drive answers `Ok` with `again` false for the failed one; a whole-batch busy falls back to plain calls; the own authority is called alone before the batch; a removed authority's rows and state are deleted |
 | T20 | S6 | both builds | `exchange2` lists two authorities (the remote one and its own); a member valid only at the remote one is admitted; a non-member's refusal lists both verdicts |
@@ -1223,18 +1248,19 @@ status.md. `mise run verify` with no `--skip`.
 | T22 | S5 | both builds | revocation at the remote authority, state aged, one drive: the offering is gone; a credential again, one more drive: it is back |
 | T23 | S6 | `exchange` unit test | a search with remote authorities in the policy makes no call (`last_call()` is `None`) |
 | T24 | S6 | both builds | `exchange.info` answers `address` equal to `exchange2`'s routing id and `authorities` with `last_ok_secs` and `stale`, never `last_error`; `exchange.authority-states` (local) shows the full state view, `reading` true only when a pass/full read is open, and `last_error` |
-| T25 | S9 | `crates/substrate/tests/roym_membership_remote_e2e.rs` | two real nodes, A (authority only) and B (exchange only, `status_cache_secs: 60`, policy = A's authority): before A adds B as a reader, B's `exchange.authority-states` shows `not-a-reader`; after, A's owner (credential from A) publishes to B and is admitted; B's search lists it; A revokes; within 150 s B's search no longer lists it (Q3 (a)) |
+| T25 | S9 | `crates/substrate/tests/roym_membership_remote_e2e.rs` | two real nodes, A (authority only) and B (exchange only, `status_cache_secs: 60`, policy = A's authority): before A adds B as a reader, B's `exchange.authority-states` shows `not-a-reader`; after adding it, poll `exchange.authority-states` until `last_error` is empty and `last_ok_secs` is set, then A's owner (credential from A) publishes to B and is admitted; B's search lists it; A revokes; within 150 s B's search no longer lists it (Q3 (a)) |
 | T26 | S7 | `screens/synorg_authorities.test.ts`, `synorg_readers.test.ts`, `i18n/catalog.test.ts` | the add form probes, shows name and full DID, sends address and DID; the row shows stale, reading and the error word; the readers list adds and removes; every new id is in both catalogs |
 | T27 | S10 | `demo/92-roym-cross-synorg.spec.ts` | story 92 (D-F1b-10), with the last-read step waiting up to 70 s |
 | T28 | S8 | `apps/roymctl/src/commands/roym/tests/authorities.rs` | `serve --authority a=b` (twice) builds the policy with the own authority first when settings exist, with only those authorities when none exist, and with `--open` keeps them open; a malformed pair is an error; `reader add|list|remove` and `exchange authorities` parse |
 | T29 | S5 | `status_cache/tests/feed.rs` | the handler times out for limit 100 and 50 and answers for 25; `page_limit` halves down to 10 and climbs back on success |
-| T30 | S5 | both builds, `exchange_status_remote.rs` | `not-a-reader` from the start writes `first_seen_secs`; after a publish-time row and the state aged by 24 h, the offering is no longer listed |
-| T31 | S9 | `crates/substrate/tests/roym_membership_remote_e2e.rs` | a burst of publishes from many verified callers with one dead remote authority: publish-time reads take no `call-all` slot, and a concurrent drive still reads the live authority |
-| T32 | S9 | `crates/substrate/tests/roym_trust_e2e.rs` | a policy with the own authority and a dead remote one: a revocation of an own member removes the offering within 5 s (EM-12 still holds) |
+| T30 | S5 | both builds, `exchange_status_remote.rs` | `not-a-reader` from the start writes `first_seen_secs`; publish first (before the first drive), then drive, then age the state by 24 h: the offering is no longer listed |
+| T31 | S9 | `crates/substrate/tests/roym_membership_remote_e2e.rs` | a burst of publishes from many verified callers with one remote authority saved while its node is up and then stopped: publish-time reads take no `call-all` slot, and a concurrent drive still reads the live authority; second case: two remote authorities saved while up and stopped before any drive, a publish waits on both and ends under 5 s on the WASM build |
+| T32 | S9 | `crates/substrate/tests/roym_trust_e2e.rs` | a policy with the own authority and a remote authority saved while the remote node is up, then stopped: a revocation of an own member removes the offering within 5 s (EM-12 still holds) |
 | T33 | S5 | `status_cache/tests/feed.rs` | hostile feed: oversize answer, repeating `next`, too many members, too much evidence, too many rows/pages; each stores nothing, writes the code word, and ends the drive with `again` false |
 | T34 | S6 | `status_cache/tests/batch.rs` | a `membership.status` answer with no issuer, another issuer, oversize, or over-cap evidence stores no row and leaves `authority_state` unchanged |
-| T35 | S5 | both builds, `exchange_status_remote.rs` | 8 remote authorities with 250 members each: every full read ends within a stated number of drives, `again` becomes false, and the last drive makes no call |
+| T35 | S5 | both builds, `exchange_status_remote.rs` | 8 remote authorities with 250 members each: every full read ends within at most 2 drives (8 × 3 pages = 24 requests = 3 rounds of 8), `again` becomes false, and the last drive makes no call |
 | T36 | S2 | `roym_core/src/method/tests/membership.rs` | reader input and output shapes serialize and parse; unknown fields follow their wire/local rules |
+| T37 | S5 | `crates/roym_exchange/src/app/synorg/authorities/tests.rs` (`TestHost`) | `set-settings` with `fail_call_all` whole-batch busy or too-many answers `authority-unreachable` with `data.reason` `busy` or `too-many`, and writes no settings |
 
 ### 7.2 Checks
 
@@ -1269,7 +1295,10 @@ status.md. `mise run verify` with no `--skip`.
 | Full reads starved by change pages (plan review P4) | change and full work are due separately, one slot per authority in turn; T35 |
 | The search guard measured at 50 hits, not 200 (plan review P5) | `listed_by` first, loaded-row map, T18 at 200 offerings |
 | First call failure never becomes stale (plan review P6) | `first_seen_secs` set when the state row is created; T14, T30 |
-| One authority in the parity harness (plan review P7) | `membership2` and a wire route; own and remote authorities; T15, T20, T35 |
+| One authority in the parity harness (plan review P7) | S4 adds the unused `membership2` row, route and seeded fixtures (suite still passes); S6 moves the `exchange2` rewiring beside the remote publish-time read; T15, T20, T35 |
+| Skip rule gaps (plan review P20) | `authority-unreadable` verdict, T25 polls for `last_ok_secs`, T30 publishes before driving, developer guide notes the effect |
+| Dead-authority tests (plan review P21) | T31/T32 save the policy while the node is up then stop it; busy/too-many in T37; T31 second case checks the 4 s budget under 5 s |
+| Pseudo-code and test numbers (plan review P22) | remote-only `again`; T35 at most 2 drives; changes issuer required vs optional; T36/T34 in steps; one file count; `serve_exchange_with_cache`; status.md sentence fixed |
 | Publish-time read overwrites feed state (plan review P8) | `read_member_status` never writes `authority_state`; T12 |
 | Due margin and near-24 h cache time (plan review P9) | 5 s due slack, stale limit `max(86 400, 2 × cache)`; T14, T25 |
 | Stale flag cleared one drive late (plan review P10) | refresh before and after reads, rewrite last; T15 |
@@ -1281,7 +1310,7 @@ status.md. `mise run verify` with no `--skip`.
 | A slow link never gets a feed page through (plan review P16) | adaptive `page_limit`; T29 |
 | Audit and output gaps (plan review P17) | B16, `data.reason`, `reading` defined, output types in full; T9, T24 |
 | Living docs and in-place marks (plan review P18) | S11 and section 9 name both AGENTS.md sentences and each old rule marked in place |
-| Size and helper gaps (plan review P19) | method tests in `method/tests/*.rs`, `serve_exchange` parameter, new helper files |
+| Size and helper gaps (plan review P19) | method tests in `method/tests/*.rs`, `serve_exchange_with_cache` second helper, new helper files |
 | Unwired tests, `::` chains, i18n ids, status.md overwritten (M08E) | `cargo nextest list`; grep added lines; T26; append to status.md |
 
 ### 7.4 Size
@@ -1317,7 +1346,7 @@ about 30 new strings in each catalog.
 | `crates/roym_web/tests/dual_build_parity/fixtures.rs` | 719 | no change; new helpers in `fixtures_status.rs` and `fixtures_exchange.rs` (147) |
 | `crates/roym_web/tests/method_contract/contract.rs` | 755 | only the table count; the rows go in `contract_membership.rs` and `contract_exchange.rs` |
 | `apps/roymctl/src/commands/roym/tests.rs` | 778 | new tests in `tests/authorities.rs` |
-| `crates/substrate/tests/common/roym.rs` | 778 | no change; `serve_exchange` in `common/roym_exchange.rs` (109) gains `status_cache_secs`, and its callers in `roym_exchange_e2e.rs` update |
+| `crates/substrate/tests/common/roym.rs` | 778 | no change; `common/roym_exchange.rs` (109) gains a second helper `serve_exchange_with_cache` so `serve_exchange`, `establish_synorg` and their callers stay as they are |
 | `crates/roym_core/src/method/tests.rs` | 776 | T2, T3 and the reader-type tests go in `method/tests/exchange.rs` (298) and `method/tests/membership.rs` (81) |
 | `crates/substrate/tests/e2e/hub-helpers.ts` | 690 | story 92 helpers go in the new `hub-helpers-synorg.ts` |
 | `crates/roym_exchange/src/app/status_cache.rs` | 594 | new code in `batch.rs` and `stale.rs`; the target function shrinks it |
@@ -1363,7 +1392,9 @@ Rows to add, change or move in
   the reader list, the stale rule (including that an authority which removes
   an exchange from its reader list leaves that exchange blind to revocations
   for up to 24 hours), the own-authority rule (same node and same owner
-  identity), `exchange.authority-states`, `exchange.info.address`.
+  identity), that members of an authority cannot publish to an exchange while
+  that authority refuses the exchange's feed reads (`authority-unreadable`),
+  `exchange.authority-states`, `exchange.info.address`.
 - `docs/system-architecture.md`: the exchange reads authorities on other
   nodes (one batch per round, publish-time reads with plain calls), and the
   authority's reader list; `membership` still calls nobody.
