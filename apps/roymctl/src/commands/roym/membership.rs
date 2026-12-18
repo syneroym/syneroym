@@ -48,6 +48,11 @@ pub enum MembershipCommands {
         #[command(subcommand)]
         command: RevocationCommands,
     },
+    /// The exchanges that may read this authority's changes feed.
+    Reader {
+        #[command(subcommand)]
+        command: ReaderCommands,
+    },
     /// Read one member's signed status from this node's authority.
     Status {
         #[arg(long)]
@@ -159,6 +164,7 @@ pub(super) async fn handle_membership(
         MembershipCommands::Revocation { command } => {
             handle_revocation(command, dir, run_as, ucan_path).await?
         }
+        MembershipCommands::Reader { command } => handle_reader(command, ctx).await?,
         MembershipCommands::Status { member, gateway_url, host } => {
             call_and_print(
                 ctx,
@@ -237,6 +243,39 @@ async fn handle_member(
 }
 
 #[derive(Subcommand, Debug, Clone)]
+pub enum ReaderCommands {
+    /// List the exchanges on the reader list.
+    List {
+        #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
+        gateway_url: String,
+        #[arg(long)]
+        host: Option<String>,
+    },
+    /// Let an exchange read the changes feed. Use the exchange address that
+    /// `roym exchange authorities` or the Hub shows.
+    Add {
+        #[arg(long)]
+        address: String,
+        #[arg(long, default_value = "")]
+        label: String,
+        #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
+        gateway_url: String,
+        #[arg(long)]
+        host: Option<String>,
+    },
+    /// Stop an exchange reading the changes feed. It keeps its cached
+    /// answers and goes blind after a day.
+    Remove {
+        #[arg(long)]
+        address: String,
+        #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
+        gateway_url: String,
+        #[arg(long)]
+        host: Option<String>,
+    },
+}
+
+#[derive(Subcommand, Debug, Clone)]
 pub enum CredentialCommands {
     /// Issue a signed membership credential to a member.
     Issue {
@@ -290,6 +329,34 @@ pub enum RevocationCommands {
         #[arg(long)]
         host: Option<String>,
     },
+}
+
+async fn handle_reader(command: &ReaderCommands, ctx: RpcCtx<'_>) -> Result<()> {
+    match command {
+        ReaderCommands::List { gateway_url, host } => {
+            call_and_print(ctx, gateway_url, host.as_deref(), "membership.readers", json!({})).await
+        }
+        ReaderCommands::Add { address, label, gateway_url, host } => {
+            call_and_print(
+                ctx,
+                gateway_url,
+                host.as_deref(),
+                "membership.add-reader",
+                json!({ "address": address, "label": label }),
+            )
+            .await
+        }
+        ReaderCommands::Remove { address, gateway_url, host } => {
+            call_and_print(
+                ctx,
+                gateway_url,
+                host.as_deref(),
+                "membership.remove-reader",
+                json!({ "address": address }),
+            )
+            .await
+        }
+    }
 }
 
 pub(super) async fn handle_credential(

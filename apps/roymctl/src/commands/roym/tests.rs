@@ -3,6 +3,8 @@
 use clap::Parser;
 use serde_json::json;
 
+mod authorities;
+
 use super::*;
 use crate::commands::roym::{
     exchange::ExchangeCommands,
@@ -773,6 +775,6 @@ fn address_lines_name_both_ids_by_their_fixed_prefix() {
 
 #[test]
 fn exchange_serve_without_open_needs_authority_settings() {
-    let err = super::exchange::exchange_policy_for_info(&json!(null), "Guild").unwrap_err();
+    let err = super::exchange::exchange_policy_for_info(&json!(null), "Guild", &[]).unwrap_err();
     assert!(err.to_string().contains("no membership authority settings"), "{err}");
 }
