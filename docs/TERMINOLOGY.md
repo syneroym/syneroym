@@ -77,7 +77,7 @@ neighbourhood.
 | **Listing owner** | The participant who publishes a listing. A listing exists before any deal, so this is not a deal role. | Quote author (usually the same person, but a different idea). |
 | **Intent** | The signed record that holds either an **offering** or a **want**. Its `kind` is `offer` or `want`, and the kind is part of its `intent_id`, so one person can hold both under one identity. | A listing, a quote or a deal. |
 | **Offering** | An intent of kind `offer`: what a participant gives, its `price`, and what it `accepts` in return. The Hub calls it a **listing** for people. | A quote, which is one answer to an enquiry. |
-| **Want** | An intent of kind `want`: what a participant needs, its approximate `area`, time `window`, close time, what its author `gives` and an optional `budget`. It stays on its owner's node; publishing wants comes later. | An offering, or a public request. |
+| **Want** | An intent of kind `want`: what a participant needs, its approximate `area`, time `window`, close time, what its author `gives` and an optional `budget`. A wanter can publish it to exchanges; it leaves their search at its close time or when withdrawn. | An offering, or a public request. |
 | **In-return terms** | What an intent takes or gives back. An offering lists what it **accepts**; a want lists what its author **gives**. Each entry names one resource kind: currency (with methods and, on an offering, a payee), an EEP, or goods and services by category. | The price, which is the value of what an offering gives. |
 | **Price** | The value of what an offering gives, in one currency as the unit of account: a model, an optional amount, whether tax is included, and optional fees. It is separate from "accepts currency". | A commitment's declared value, which is one side of a deal. |
 | **Agree as listed** | A person's consent to one signed version of a listing's own deal terms, carried in an enquiry. Both nodes build the quote terms from that version. An `instant` listing accepts the matching quote on the counterparty's node with no person at the screen; `confirm-first` waits for the listing owner. | A hand-written quote, which starts from a request, not from a listing. |
@@ -194,7 +194,7 @@ neighbourhood.
   label** is the trusted authority's verdict, `unknown-authority` when the
   page carries only an untrusted issuer, or `no-credential` when it carries
   none. Neither of the last two is ever positive.
-- **Exchange:** the SynOrg role that holds published listings and answers searches. Its server half is the index; its client half is a person's own list of exchanges and trusted authorities. It runs as the `exchange` service on the node. It reads its own membership authority through sibling calls, and an authority on another node through calls to that node. A SynOrg can run an authority, an exchange, or both. One owner runs each.
+- **Exchange:** the SynOrg role that holds published offerings and wants and answers searches. Its server half is the index; its client half is a person's own list of exchanges, trusted authorities and `published_to` rows. It runs as the `exchange` service on the node. It sends want withdrawals from `published_to` on its drive and reads its own membership authority through sibling calls, and an authority on another node through calls to that node. A SynOrg can run an authority, an exchange, or both. One owner runs each.
 - **Membership authority:** the SynOrg role that signs credentials, revocations and membership-wide moderation decisions for its members. It runs as the `membership` service on the node and depends on no other service. A SynOrg can run an authority, an exchange, or both. One owner runs each.
 - **Membership status:** the signed evidence a membership authority holds about one member (credentials, revocations and moderation decisions), and the verdict a node computes from it for one intent or for the member alone. The verdict is `valid`, `expired`, `out-of-scope`, `revoked`, `suspended`, `refused`, `unknown` or `none`; it is not reputation. The `membership.status` method answers it, and a search hit carries its label against the reader's trusted authorities.
 - **Status cache:** the exchange's copy of each member's membership status from each authority in its publishing policy, stored with the time it was read (`status_cache`, keyed `<issuer_did>|<member_did>`). The exchange refreshes it on its drive through each authority's `membership.changes` feed and with a full read; it never calls an authority during a search. A publish may read one missing row with a plain call.
@@ -213,6 +213,22 @@ neighbourhood.
   and `exchange.search` answer it, and the intent matching change reuses it
   as its hard filter. A buyer's node checks one shop's answer with the local
   `exchange.shop-browse` method.
+- **Bid:** a quote whose `answers` is `{ kind: "want", intent_id, record_id }`
+  that answers a published want. The wanter's node takes it only for its own
+  active want before its close time; otherwise it declines it automatically
+  with `deal-decline` code `want-closed` or `want-unknown`. `transaction.bids`
+  lists one row per deal (quote id).
+- **Home exchange (`home_exchange`):** the exchange where the two opinions of
+  a deal are paired. For a bid it is the want's source exchange. For a quote
+  answering an enquiry it is the enquiry's `found_at` exchange, and only when
+  the quote author's node published that offering there; otherwise the field
+  is absent. It must be a `did:key`.
+- **`published_to`:** the client-half record of each exchange an intent was
+  published to: one row per exchange with the published record id, publish
+  time, whether it was withdrawn, and any pending or stopped withdrawal
+  (`record_id`, `tries`, `stopped`). A want withdrawal is sent by the
+  exchange drive up to 5 tries; offering rows stay for the home exchange and
+  are never deleted.
 - **Facet:** a count of the matching offerings for each value of one
   attribute or each sub-category. A browse answer carries facets so a client
   can show filter choices with numbers. Each facet ignores its own filter, so

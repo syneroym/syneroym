@@ -1466,6 +1466,14 @@ roymctl --dir "$S2_DIR" --as owner roym trust add \
 version of this is in `crates/substrate/tests/e2e/tests/roym-trust.spec.ts`. The Hub also
 has **Exchanges** and **SynOrg** tabs that do the same thing.
 
+Story 91 (`crates/substrate/tests/e2e/demo/91-roym-want-bid.spec.ts`) shows wants
+and bids on the same two nodes. Alice's Hub writes a want for basmati rice, then
+publishes it to Bob's exchange. Bob's Hub searches the Want kind, sends two bids
+(5 kg for €500 and 10 kg for €900), then opens Messages and revises his first bid
+to €600 with "Send a new version". Alice's Wants tab shows both bids, accepts the
+revised one, and closes the want. Bob's Messages tab shows the other bid declined
+with "This want is closed".
+
 Story 92 (`crates/substrate/tests/e2e/demo/92-roym-cross-synorg.spec.ts`) shows an
 exchange that accepts members of a guild on another node. It runs after story 90.
 
