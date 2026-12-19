@@ -124,7 +124,7 @@ All seven are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Add limits and write them in section 4 and the backlog: at most N open bids from one bidder DID on one want (for example 3), and at most M open bids on one want (for example 100). Over the limit, refuse the card with `refuse_card` and a reason, and send no reply (a reply to junk is the amplification). For `want-unknown`, hold at most K auto-declines a day for each sender. Sort before the cap in `transaction.bids` (open first), and show `truncated` in the Hub. Add a hostile test: 10 bids from one bidder leave 3 stored.
 
-*Status:* Open (round 2: the want-closed decline path has no limit; see the note in round 2)
+*Status:* Fixed (449fe90a)
 
 #### P8 — major — `close-want` can do an unbounded amount of signing in one call, and it loops on a bid that was accepted at the same time
 
@@ -178,7 +178,7 @@ All seven are open. I give a view on each. I raise no new owner question.
 
 *Fix.* In `store_received_quote`, refuse a version whose `answers` kind or `intent_id` differs from the prior row's (a quote answers one request for all its versions). Make the sender guard a full comparison of the prior answer and the new one. Add both tests.
 
-*Status:* Open (round 2: the receiver and sender guard compares the want's record id; see the note in round 2)
+*Status:* Fixed (449fe90a)
 
 #### P13 — minor — The bidder's own side has no want title to show, and "Answers your want" is the wrong wording there
 
@@ -227,7 +227,7 @@ Checkout: the main checkout, not a git worktree.
 
 **Re-check of round 1.** I read every changed part of the plan against the code. 14 of the 16 fixes are right (P1 to P6, P8 to P11, P13 to P16). Two are wrong or partial and go back to Open: P7 and P12. The plan and the status row name PR #453 as a link, but no such PR exists yet. I accept it, because the prompt names 453, and I changed nothing for P15.
 
-**Summary of round 2:** 0 blockers; 2 earlier items reopened (P7 major, P12 minor); 3 new minor items (P17 to P19). 5 open in all.
+**Summary of round 2:** 0 blockers; 2 earlier items reopened (P7 major, P12 minor); 3 new minor items (P17 to P19). All 5 fixed in `449fe90a`.
 
 ### Round 1 items checked
 
@@ -262,7 +262,7 @@ Items P7 and P12 above are reopened with the notes below. P17 to P19 are new.
 
 *Fix.* Start from `published_to`, not from `catalog`. Give the row `kind` and `closes_at_secs`. Read only live rows of kind want whose close time has not passed (an indexed read, bounded by the wants the person has open or has withdrawn without a delivery), then `intent.get` each one. A row for a want past its close time needs no withdrawal (the want leaves the exchange by itself), so mark it done and never read it again. This also removes the paging and the catalog list. Add a test with 1 000 delivered rows and one old undelivered row.
 
-*Status:* Open
+*Status:* Fixed (449fe90a)
 
 #### P18 — minor — The withdrawal step does not check `stopped`, and an in-process withdrawal has no failure path
 
@@ -274,7 +274,7 @@ Items P7 and P12 above are reopened with the notes below. P17 to P19 are new.
 
 *Fix.* Skip a row with `withdrawal.stopped` at the top of the loop (do not count it as work). Mark an own-exchange row `withdrawn` only when the in-process publish answers success; on an error count a try with the same stop rule. Add both cases to T13.
 
-*Status:* Open
+*Status:* Fixed (449fe90a)
 
 #### P19 — minor — `accepting` must follow the refused-half rule, and the daily counter rows need a prune
 
@@ -284,4 +284,4 @@ Items P7 and P12 above are reopened with the notes below. P17 to P19 are new.
 
 *Fix.* Define `accepting` with `has_unrefused_counterparty_half` (the same helper that `decline` uses), and `not-formed` for a refused half. Add the case to T41. Add a prune of counter rows older than 2 days to `decline_waiting` or the drive, with a test. Also say that `published_to` rows of offerings are never deleted (the withdrawal is not sent), and that this is bounded by 16 for each intent.
 
-*Status:* Open
+*Status:* Fixed (449fe90a)
