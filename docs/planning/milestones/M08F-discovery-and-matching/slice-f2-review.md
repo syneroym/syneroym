@@ -316,7 +316,7 @@ All seven are still open and there is no new owner answer. My views from round 1
 
 *Fix.* Do both: (a) call `intent.get` once for each `intent_id` in a drive and reuse the answer for its other rows; (b) store `checked_at_secs` on the row, order by oldest check first, and set it after each check, so every row is examined within a bounded number of drives. Alternatively, ask `catalog` once for the ids of recently withdrawn wants (a bounded `updated_at` window) and read only those rows. Add to T13: 300 active want rows followed by one withdrawn want still sends within a few drives.
 
-*Status:* Open
+*Status:* Fixed (90469dd2)
 
 #### P21 — minor — A stopped row past its close time is never marked `done`, and a new attempt is not counted as a send
 
@@ -327,6 +327,35 @@ All seven are still open and there is no new owner answer. My views from round 1
 2. In the `Rejected | GivenUp` and `None` branches, a new attempt or a re-enqueue is started, but `sends` is not increased. These calls take the same 2 s probe as the first send, so the limit of 2 sends and the 2.5 s rule can be passed.
 
 *Fix.* Test `closes_at_secs <= now` before the `stopped` skip (mark it `done`). Increase `sends` in every branch that calls `enqueue_tracked`. Add both cases to T13.
+
+*Status:* Fixed (90469dd2)
+
+## Plan review round 4 — Claude Sonnet 5.5 (Claude Code), 2026-12-19
+
+Plan reviewed: [slice-f2-implementation-plan.md](slice-f2-implementation-plan.md) after the fix commit `90469dd2`. Checkout: the main checkout, not a git worktree.
+
+**Summary of round 4:** 0 blockers; P20 and P21 are confirmed fixed; 1 new minor item (P22). 1 open.
+
+### Round 3 items checked
+
+- **P20 fixed.** `catalog intent.get` is called once for each `intent_id` in a drive (`current_by_intent`). Rows are sorted by `checked_at_secs` oldest first, and `checked_at_secs = now` is stored after each check, so every row is reached in a bounded number of drives. The field is a new `published_to` field, left out of the `exchange.published-to` answer, and listed in the S0 confirm step and in T13 (300 active rows and one withdrawn want).
+- **P21 fixed.** The `closes_at_secs <= now` test now comes before the `stopped` skip, so a stopped row of a closed want becomes `done`. `sends` is increased in every branch that calls `enqueue_tracked` (first send, `Rejected`/`GivenUp` retry, `None` re-enqueue).
+
+### Owner questions
+
+All seven are still open and there is no new owner answer. My views from round 1 stand.
+
+### Findings
+
+#### P22 — minor — The withdrawal step has no cap on rows it reads and writes, and it can use the whole drive time before the feed reads
+
+*Where:* D-F2-6 pseudo-code ([plan:828-846](slice-f2-implementation-plan.md#L828)): `for row in rows while deadline allows`, with `row.checked_at_secs = now; store` on every examined row.
+
+*Problem.* The cap `MAX_WITHDRAWALS_PER_DRIVE = 20` counts only rows whose want is withdrawn. Active rows are not counted. The loop reads all live rows, and after the P20 fix it also **writes** each examined row (a new `checked_at_secs`). With many active wants, every drive rewrites hundreds of rows until the deadline. The plan does not say which deadline this is. The step runs before the feed reads (round 1 P1), and the drive has `DRIVE_WORK_MS` = 3 s of its 5 s wake limit. If this step uses that time, the feed reads (and so the membership status work of the exchange) run late or not at all, which is the failure round 1 P1 closed.
+
+*Failure case.* A person has 400 active wants, each on 4 exchanges (1 600 rows). Each drive reads 1 600 rows, makes up to 400 `intent.get` calls and up to 1 600 writes. It stops at the deadline, and `exchange.drive` has no time left for its feed reads.
+
+*Fix.* Give the step its own limits: examine at most N rows a drive (for example 100) and spend at most a fixed share of `DRIVE_WORK_MS` (for example 1 s), with `again = true` when rows remain. Because rows rotate by `checked_at_secs`, a cap is safe. Write a row only when something changed (`done`, a withdrawal field), or write `checked_at_secs` only for rows that were really examined within the cap. Name the constants. Add to T13: 1 600 active rows leave at most N examined and the feed read still runs in the same drive.
 
 *Status:* Open
 
