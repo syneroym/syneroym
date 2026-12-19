@@ -20,8 +20,8 @@ use syneroym_roym_core::{
 
 use super::{
     AUTHORITY_STATE, DECISIONS, HELD_MEMBERSHIPS, PUBLICATION_LOG, PUBLICATIONS, SCHEMA_VERSION,
-    SETTINGS, SOURCES, TRUSTED_AUTHORITIES, drive, ensure_coll, owner_did_or_node, publication_ops,
-    search_ops, status_cache, synorg, thumbnail_ops,
+    SETTINGS, SOURCES, TRUSTED_AUTHORITIES, drive, ensure_coll, owner_did_or_node, search_ops,
+    status_cache, synorg, thumbnail_ops,
 };
 
 pub(crate) const SECTION_EXCHANGE_SETTINGS: &str = "exchange_settings";
@@ -170,9 +170,6 @@ fn prepare_sections(
                         "publication record '{id}' failed verification: {}",
                         verdict.reason.unwrap_or_default()
                     )));
-                }
-                if let Some(payload) = &verdict.payload {
-                    publication_ops::refuse_want(payload)?;
                 }
             }
             let payload_bytes = match serde_json::to_vec(&payload_val) {

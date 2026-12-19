@@ -18,7 +18,7 @@ use syneroym_roym_core::{
     storefront::MAX_SHOP_NAME_LEN,
 };
 
-use super::{build_index_rows, index_text};
+use super::{build_index_rows, index_text, search_index_key};
 
 pub(in crate::app) fn sample_payload() -> IntentPayload {
     IntentPayload {
@@ -175,4 +175,161 @@ fn measure_largest_index_row() {
     let len = serde_json::to_vec(&rows[0]).unwrap().len();
     eprintln!("largest BrowseIndexRow: {len} bytes (x 800 = {} bytes)", len * 800);
     assert!(len > 55_000 && len <= 65_536, "unexpected largest BrowseIndexRow size: {len} bytes");
+}
+
+pub(in crate::app) fn sample_want_payload(intent_id: &str, closes_at_secs: u64) -> IntentPayload {
+    let mut payload = sample_payload();
+    payload.intent_id = intent_id.to_string();
+    payload.kind = IntentKind::Want;
+    payload.slug = format!("want-{intent_id}");
+    payload.title = "Carpenter needed".to_string();
+    payload.summary = "Fix two doors.".to_string();
+    payload.categories = vec!["carpentry".to_string()];
+    payload.price = None;
+    payload.accepts.clear();
+    payload.location = None;
+    payload.want = Some(syneroym_roym_core::intent::WantTerms {
+        description: syneroym_roym_core::deal::LocalText::plain(
+            LangTag::parse("en").unwrap(),
+            "Fix two doors",
+        ),
+        required_attributes: Vec::new(),
+        area: Area::Named { label: "Kothrud".to_string(), code: None },
+        window: syneroym_roym_core::transaction::TimeWindow {
+            earliest_secs: 1_000,
+            latest_secs: closes_at_secs,
+        },
+        closes_at_secs,
+        gives: vec![syneroym_roym_core::intent::GiveEntry::Currency { methods: Vec::new() }],
+        budget: Some(syneroym_roym_core::intent::Budget {
+            currency: "INR".to_string(),
+            max_minor: 50_000,
+        }),
+    });
+    payload
+}
+
+#[test]
+fn a_wants_index_row_holds_its_area_kind_budget_and_close_time() {
+    let want = sample_want_payload("int_want_row", 5_000);
+    let rows = build_index_rows(&want, "rec_want", "did:key:zWanter", 10, 20, None, (0, 500, None));
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(row.columns.kind, IntentKind::Want);
+    assert_eq!(row.closes_at_secs, 5_000);
+    assert_eq!(row.area_label.as_deref(), Some("kothrud"));
+    assert_eq!(row.area, Some(Area::Named { label: "Kothrud".to_string(), code: None }));
+    assert_eq!(row.columns.price_currency.as_deref(), Some("INR"));
+    assert_eq!(row.columns.price_min_minor, Some(50_000));
+    assert_eq!(row.columns.price_max_minor, Some(50_000));
+
+    let offering = sample_payload();
+    let rows =
+        build_index_rows(&offering, "rec_offer", "did:key:zOfferer", 10, 20, None, (0, 500, None));
+    assert_eq!(rows[0].columns.kind, IntentKind::Offer);
+    assert_eq!(rows[0].closes_at_secs, (1u64 << 53) - 1);
+}
+
+fn seed_published_rows(
+    host: &syneroym_roym_core::testing::TestHost,
+    now: u64,
+    wants: usize,
+    offers: usize,
+) {
+    use crate::app::{PUBLICATIONS, SEARCH_INDEX, publication_ops::PublicationRow};
+    let seed = |prefix: &str, count: usize, want: bool| {
+        for i in 0..count {
+            let id = format!("int_{prefix}_{i:05}");
+            let payload = if want {
+                sample_want_payload(&id, now + 86_400)
+            } else {
+                let mut payload = sample_payload();
+                payload.intent_id = id.clone();
+                payload
+            };
+            let record_id = format!("rec_{prefix}_{i:05}");
+            for row in build_index_rows(
+                &payload,
+                &record_id,
+                "did:key:zPublisher",
+                now,
+                now,
+                None,
+                (0, (1u64 << 53) - 1, None),
+            ) {
+                let key = search_index_key(&row.intent_id, row.area_index);
+                host.set_storage_row(SEARCH_INDEX, &key, &row);
+            }
+            host.set_storage_row(
+                PUBLICATIONS,
+                &record_id,
+                &PublicationRow {
+                    envelope: "{}".to_string(),
+                    record_id: record_id.clone(),
+                    intent_id: payload.intent_id.clone(),
+                    issuer: "did:key:zPublisher".to_string(),
+                    published_by: "did:key:zPublisher".to_string(),
+                    issued_at_secs: now,
+                    received_at_secs: now,
+                    shop_name: None,
+                    storefront_issued_at_secs: None,
+                },
+            );
+        }
+    };
+    seed("want", wants, true);
+    seed("offer", offers, false);
+}
+
+#[tokio::test]
+async fn the_kind_filter_keeps_one_kind_from_filling_the_read_limit() {
+    use syneroym_roym_core::{
+        method::exchange::{ExchangeSettings, SearchInput},
+        testing::TestHost,
+    };
+
+    use crate::app::{SETTINGS, SETTINGS_KEY, browse_ops};
+
+    let settings: ExchangeSettings = serde_json::from_value(serde_json::json!({
+        "name": "Guild",
+        "rules": "r",
+        "area": [],
+        "categories": ["gardening", "carpentry"],
+        "support_contact": "s@example.org",
+        "dispute_path": "d",
+        "retention_secs": 2_592_000,
+        "publication_limits": { "window_secs": 86400, "max_per_window": 20 },
+        "policy": { "mode": "open" },
+        "status_cache_secs": 900
+    }))
+    .unwrap();
+    let now = syneroym_roym_core::clock::now_secs();
+
+    let host = TestHost::default();
+    syneroym_roym_core::store::ensure_coll(&host, SETTINGS, &[]).await.unwrap();
+    syneroym_roym_core::store::put_json(&host, SETTINGS, SETTINGS_KEY, &settings).await.unwrap();
+    seed_published_rows(&host, now, 1_500, 20);
+    let out = browse_ops::browse(
+        &host,
+        SearchInput { query: serde_json::from_value(serde_json::json!({})).unwrap() },
+    )
+    .await
+    .unwrap();
+    assert_eq!(out.results.len(), 20, "all 20 offerings are found");
+    assert!(!out.truncated.results, "wants do not crowd out the offering rows");
+
+    let host2 = TestHost::default();
+    syneroym_roym_core::store::ensure_coll(&host2, SETTINGS, &[]).await.unwrap();
+    syneroym_roym_core::store::put_json(&host2, SETTINGS, SETTINGS_KEY, &settings).await.unwrap();
+    seed_published_rows(&host2, now, 20, 1_500);
+    let out = browse_ops::browse(
+        &host2,
+        SearchInput {
+            query: serde_json::from_value(serde_json::json!({ "kind": "want" })).unwrap(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(out.results.len(), 20, "all 20 wants are found");
+    assert!(!out.truncated.results, "offerings do not crowd out the want rows");
 }

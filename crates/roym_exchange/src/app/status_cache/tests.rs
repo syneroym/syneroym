@@ -430,6 +430,7 @@ fn index_row_json(member: &str) -> Value {
         "text": "",
         "listed_from_secs": 0,
         "listed_until_secs": 0,
+        "closes_at_secs": 9007199254740991u64,
         "browse": {
             "intent_id": "int_1",
             "issued_at_secs": 1_000,

@@ -51,6 +51,7 @@ pub const PUBLICATIONS: &str = "publications";
 pub const SEARCH_INDEX: &str = "search_index";
 pub const THUMBNAILS: &str = "thumbnails";
 pub const PUBLICATION_LOG: &str = "publication_log";
+pub const WITHDRAWALS: &str = "withdrawals";
 pub const SOURCES: &str = "sources";
 pub const SEARCH_RUNS: &str = "search_runs";
 pub const RUNS: &str = "runs";

@@ -346,42 +346,38 @@ async fn a_want_closing_after_ninety_days_is_refused_on_save() {
 }
 
 #[tokio::test]
-async fn exchange_import_refuses_a_bundle_with_a_want() {
+async fn exchange_import_takes_a_bundle_with_a_want_and_it_is_searchable() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
     let now = now_secs();
 
-    let (_offering_id, got, _) =
-        set_and_get(&h, full_offering_params("bundle-offering", "Hedge trimming")).await;
-    let offering_env = got["result"]["envelope"].as_str().unwrap().to_string();
-    let (published, _) = publish_signed_offering(&h, &offering_env).await;
-    assert!(published.get("result").is_some(), "the offering is published: {published}");
-
-    let (set, _) = post_rpc(&h, "intent.set", Some(want_params("bundle-want", "Rice", now))).await;
+    let mut params = want_params("bundle-want", "Rice", now);
+    params["categories"] = json!(["gardening"]);
+    let (set, _) = post_rpc(&h, "intent.set", Some(params)).await;
     let want_id = set["result"]["intent_id"].as_str().expect("a saved want").to_string();
     let (got, _) = post_rpc(&h, "intent.get", Some(json!({ "intent_id": want_id }))).await;
     let want_env = got["result"]["envelope"].as_str().unwrap().to_string();
 
+    let (published, _) =
+        post_rpc(&h, "exchange.publish", Some(json!({ "envelope": want_env }))).await;
+    assert!(published["result"]["record_id"].is_string(), "{published}");
+
     let (exported, _) = post_rpc(&h, "exchange.export", Some(json!({}))).await;
-    let mut bundle: Bundle = serde_json::from_value(exported["result"].clone()).expect("a bundle");
-    let schema = bundle.manifest.sections["publications"].schema_version;
-    let digest = {
-        let rows = bundle.sections.get_mut("publications").expect("publications");
-        let row = rows
-            .iter_mut()
-            .find(|row| row["payload"]["envelope"] == json!(offering_env))
-            .expect("the published offering's row");
-        row["payload"]["envelope"] = json!(want_env);
-        Bundle::digest(schema, rows).expect("a digest")
-    };
-    bundle.manifest.sections.insert("publications".to_string(), digest);
-    resign_bundle(&mut bundle, &h.owner, now);
+    let bundle: Bundle = serde_json::from_value(exported["result"].clone()).expect("a bundle");
+    let (unpublished, _) =
+        post_rpc(&h, "exchange.unpublish", Some(json!({ "intent_id": want_id }))).await;
+    assert!(unpublished.get("result").is_some(), "{unpublished}");
+    let (empty, _) =
+        post_rpc(&h, "exchange.search", Some(json!({ "query": json!({ "kind": "want" }) }))).await;
+    assert_eq!(empty["result"]["results"], json!([]), "{empty}");
 
-    let (refused, _) = post_rpc(&h, "exchange.import", Some(json!({ "bundle": bundle }))).await;
-    assert_eq!(code(&refused), "want-not-published", "{refused}");
+    let (imported, _) = post_rpc(&h, "exchange.import", Some(json!({ "bundle": bundle }))).await;
+    assert!(imported.get("result").is_some(), "the import takes a want: {imported}");
 
-    let (found, _) = post_rpc(&h, "exchange.search", Some(json!({ "query": json!({}) }))).await;
+    let (found, _) =
+        post_rpc(&h, "exchange.search", Some(json!({ "query": json!({ "kind": "want" }) }))).await;
     let hits = found["result"]["results"].as_array().expect("results");
-    assert_eq!(hits.len(), 1, "the refused import stores and indexes nothing: {found}");
+    assert_eq!(hits.len(), 1, "the imported want is searchable: {found}");
+    assert_eq!(hits[0]["intent_id"], json!(want_id), "{found}");
 }

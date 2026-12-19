@@ -137,7 +137,7 @@ pub(crate) fn want_params(slug: &str, title: &str, now_secs: u64) -> Value {
         "lang": "en",
         "title": title,
         "summary": "Need a bag of rice.",
-        "categories": ["groceries"],
+        "categories": ["gardening"],
         "conversation_address": "did:key:zListingOwnerConv",
         "want": {
             "description": { "lang": "en", "text": "Need a bag of rice" },

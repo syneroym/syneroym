@@ -21,7 +21,7 @@ use syneroym_roym_core::{
     },
     clock,
     envelope::Response,
-    intent::{self, IntentKind, MAX_SHOP_ADDRESS_LEN},
+    intent::{self, MAX_SHOP_ADDRESS_LEN},
     membership::{IntentRef, MembershipPair},
     method::{
         Reply,
@@ -55,9 +55,6 @@ pub(crate) async fn browse<H: AppHost>(host: &H, input: SearchInput) -> Reply<Br
     let query = input.query;
     query.check().map_err(|error| error.response())?;
     let now = clock::now_secs();
-    if query.kind() == IntentKind::Want {
-        return Ok(empty_page(now));
-    }
     let Some(taxonomy) = taxonomy::base() else {
         return Err(Response::internal_error("the base taxonomy did not load"));
     };
@@ -141,7 +138,7 @@ fn empty_page(now: u64) -> BrowseOutput {
 }
 
 fn exchange_filter(query_part: &Value, query: &BrowseQuery, now: u64) -> Value {
-    let mut clauses = search_ops::listed_clauses(now);
+    let mut clauses = search_ops::listed_clauses(now, query.kind());
     if query_part.as_object().is_some_and(|object| !object.is_empty()) {
         clauses.push(query_part.clone());
     }
@@ -448,7 +445,7 @@ fn check_source_result(
     };
     let mut check =
         browse::check_result(query, taxonomy, &payload, issued_at_secs, result, Some(&issuer), now);
-    let areas = payload.location.as_ref().map(|loc| loc.service_area.clone()).unwrap_or_default();
+    let areas = payload.areas();
     let label = labeler
         .label(
             source,

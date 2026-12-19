@@ -240,12 +240,42 @@ pub(crate) fn matches_filter(payload: &[u8], filter: &serde_json::Value) -> bool
     let Ok(val) = serde_json::from_slice::<serde_json::Value>(payload) else {
         return false;
     };
+    matches_value(&val, filter)
+}
+
+fn matches_value(val: &serde_json::Value, filter: &serde_json::Value) -> bool {
     let Some(filter_obj) = filter.as_object() else {
         return true;
     };
     for (k, expected) in filter_obj {
+        if k == "$and" {
+            let Some(arr) = expected.as_array() else { return false };
+            if !arr.iter().all(|f| matches_value(val, f)) {
+                return false;
+            }
+            continue;
+        }
+        if k == "$or" {
+            let Some(arr) = expected.as_array() else { return false };
+            if !arr.iter().any(|f| matches_value(val, f)) {
+                return false;
+            }
+            continue;
+        }
         let actual = val.get(k);
         if let Some(exp_obj) = expected.as_object() {
+            if let Some(in_vals) = exp_obj.get("$in").and_then(|v| v.as_array()) {
+                if actual.is_none_or(|a| !in_vals.contains(a)) {
+                    return false;
+                }
+                continue;
+            }
+            if let Some(ne_val) = exp_obj.get("$ne") {
+                if actual == Some(ne_val) {
+                    return false;
+                }
+                continue;
+            }
             if let Some(gt_val) = exp_obj.get("$gt").and_then(|v| v.as_f64()) {
                 let actual_num = actual.and_then(|v| v.as_f64());
                 if actual_num.is_none_or(|n| n <= gt_val) {

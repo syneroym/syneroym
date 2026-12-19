@@ -3,24 +3,15 @@
 use serde_json::{Value, json};
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
-    area::Area,
     clock,
     envelope::Response,
     exchange::PUBLISH_READ_WORK_MS,
-    intent::{IntentKind, IntentPayload},
+    intent::IntentPayload,
     membership::{IntentRef, MembershipVerdict},
     method::exchange::{AuthorityRef, ExchangeSettings, PolicyMode},
 };
 
 use super::{issuer_did, status_cache};
-
-fn intent_areas(payload: &IntentPayload) -> Vec<Area> {
-    if payload.kind == IntentKind::Want {
-        payload.want.as_ref().map(|w| vec![w.area.clone()]).unwrap_or_default()
-    } else {
-        payload.location.as_ref().map(|l| l.service_area.clone()).unwrap_or_default()
-    }
-}
 
 /// What every authority's verdict needs besides the authority itself.
 struct Admission<'a> {
@@ -73,7 +64,7 @@ pub(in crate::app) async fn admit_publish<H: AppHost>(
     if settings.policy.mode == PolicyMode::Open {
         return Ok(());
     }
-    let areas = intent_areas(payload);
+    let areas = payload.areas();
     let own_issuer = issuer_did(host).await;
     let admission = Admission {
         settings,

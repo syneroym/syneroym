@@ -80,6 +80,17 @@ async fn boot_pair() -> Pair {
     )
     .await;
 
+    node_z
+        .rpc_ok(
+            "credential.issue",
+            json!({
+                "member_did": node_a.owner_did(),
+                "categories": ["groceries"],
+                "expires_at_secs": now_secs() + 30 * 24 * 3600,
+            }),
+        )
+        .await;
+
     let a_conv_did = node_a.dids["conversation"].clone();
     node_a
         .rpc_ok(
@@ -152,7 +163,7 @@ async fn publish_to_source_refuses_a_want_with_no_network_call() {
 }
 
 #[tokio::test]
-async fn a_directory_refuses_a_signed_want() {
+async fn an_exchange_takes_a_signed_want_and_lists_it_until_its_close_time() {
     let _guard = common::serial_guard().await;
     let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
@@ -168,7 +179,7 @@ async fn a_directory_refuses_a_signed_want() {
     let got = pair.node_a.rpc_ok("intent.get", json!({ "intent_id": want_id })).await;
     let envelope = got["envelope"].as_str().expect("envelope").to_string();
 
-    let refused = stranger_wire_invoke(
+    let published = stranger_wire_invoke(
         &pair.registry_url,
         &z_directory_did,
         EXCHANGE_INTERFACE,
@@ -176,15 +187,28 @@ async fn a_directory_refuses_a_signed_want() {
         json!({ "envelope": envelope }),
     )
     .await;
-    assert_eq!(
-        refused["error"]["data"]["code"], "want-not-published",
-        "a hand-made publish of a want is refused: {refused}"
+    assert!(
+        published.get("error").is_none(),
+        "a hand-made publish of a want is accepted: {published}"
     );
+    assert_eq!(published["result"]["intent_id"], want_id, "{published}");
 
     let z_publications = pair.node_z.rpc_ok("exchange.publications", json!({})).await;
     assert_eq!(
         z_publications["publications"].as_array().map(Vec::len),
+        Some(1),
+        "Z stored the want: {z_publications}"
+    );
+
+    let found = pair.node_z.rpc_ok("exchange.search", json!({ "query": { "kind": "want" } })).await;
+    let results = found["results"].as_array().expect("results");
+    assert_eq!(results.len(), 1, "the want is listed for kind want: {found}");
+    assert_eq!(results[0]["intent_id"], want_id, "{found}");
+
+    let offerings = pair.node_z.rpc_ok("exchange.search", json!({ "query": {} })).await;
+    assert_eq!(
+        offerings["results"].as_array().map(Vec::len),
         Some(0),
-        "Z stored nothing: {z_publications}"
+        "a want is not listed as an offering: {offerings}"
     );
 }

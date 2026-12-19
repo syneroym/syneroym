@@ -257,3 +257,168 @@ fn find_time_fits_the_real_sandbox_defaults() {
         "wave time + headroom must fit inside dispatch epoch"
     );
 }
+
+fn signed_want(slug: &str, issued_at: u64, closes_at_secs: u64, boxed: bool) -> (String, String) {
+    let intent_id = syneroym_roym_core::intent::derive_intent_id(
+        &peer_did(),
+        syneroym_roym_core::intent::IntentKind::Want,
+        slug,
+    )
+    .unwrap();
+    let mut params = want_params(slug, "Rice", issued_at);
+    params["intent_id"] = json!(intent_id);
+    params["kind"] = json!("want");
+    params["status"] = json!("active");
+    params["categories"] = json!(["gardening"]);
+    params["want"]["closes_at_secs"] = json!(closes_at_secs);
+    params["want"]["window"] = json!({ "earliest_secs": issued_at, "latest_secs": issued_at + 60 });
+    if boxed {
+        params["want"]["area"] = json!({
+            "kind": "bbox",
+            "min_lat_e6": 0, "min_lon_e6": 0, "max_lat_e6": 10_000, "max_lon_e6": 10_000
+        });
+    }
+    let envelope = sign_as_peer(
+        syneroym_roym_core::record::RECORD_INTENT,
+        syneroym_roym_core::intent::INTENT_VERSION,
+        &intent_id,
+        params,
+        None,
+        issued_at,
+    );
+    (intent_id, envelope)
+}
+
+fn withdrawn_want(slug: &str, issued_at: u64, closes_at_secs: u64) -> (String, String) {
+    let intent_id = syneroym_roym_core::intent::derive_intent_id(
+        &peer_did(),
+        syneroym_roym_core::intent::IntentKind::Want,
+        slug,
+    )
+    .unwrap();
+    let mut params = want_params(slug, "Rice", issued_at);
+    params["intent_id"] = json!(intent_id);
+    params["kind"] = json!("want");
+    params["status"] = json!("withdrawn");
+    params["categories"] = json!(["gardening"]);
+    params["want"]["closes_at_secs"] = json!(closes_at_secs);
+    params["want"]["window"] = json!({ "earliest_secs": issued_at, "latest_secs": issued_at + 60 });
+    let envelope = sign_as_peer(
+        syneroym_roym_core::record::RECORD_INTENT,
+        syneroym_roym_core::intent::INTENT_VERSION,
+        &intent_id,
+        params,
+        None,
+        issued_at,
+    );
+    (intent_id, envelope)
+}
+
+#[tokio::test]
+async fn a_want_with_a_box_area_is_refused_with_want_area_parity() {
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    let now = wall_now();
+    let (_, envelope) = signed_want("boxed-want", now, now + 86_400, true);
+    let (pw, pn) = publish_signed_offering(&h, &envelope).await;
+    assert_eq!(stripped(&pw), stripped(&pn));
+    assert_eq!(pw["error"]["code"], -32602, "{pw}");
+    assert_eq!(pw["error"]["data"]["code"], "want-area", "{pw}");
+    let (pubs, _) = both_rpc(&h, "exchange.publications", json!({})).await;
+    assert_eq!(pubs["result"]["publications"], json!([]));
+}
+
+#[tokio::test]
+async fn a_want_is_found_by_kind_and_leaves_at_its_close_time_parity() {
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    let now = wall_now();
+    let (want_id, envelope) = signed_want("live-want", now, now + 86_400, false);
+    let (pw, pn) = publish_signed_offering(&h, &envelope).await;
+    assert_eq!(stripped(&pw), stripped(&pn));
+    assert_eq!(pw["result"]["intent_id"], json!(want_id), "{pw}");
+
+    let (sw, sn) = both_rpc(&h, "exchange.search", json!({ "query": { "kind": "want" } })).await;
+    assert_eq!(stripped(&sw), stripped(&sn));
+    let hits = sw["result"]["results"].as_array().expect("results");
+    assert_eq!(hits.len(), 1, "{sw}");
+    assert_eq!(hits[0]["intent_id"], json!(want_id));
+
+    let (ow, on) = both_rpc(&h, "exchange.search", json!({ "query": {} })).await;
+    assert_eq!(stripped(&ow), stripped(&on));
+    assert!(ow["result"]["results"].as_array().is_some_and(Vec::is_empty), "{ow}");
+
+    let (_, past_envelope) = signed_want("past-want", now - 1_000, now - 100, false);
+    let (pw, pn) = publish_signed_offering(&h, &past_envelope).await;
+    assert_eq!(stripped(&pw), stripped(&pn));
+    assert_eq!(pw["error"]["data"]["code"], "want-closed", "{pw}");
+
+    let short = wall_now();
+    let (short_id, short_envelope) = signed_want("short-want", short, short + 4, false);
+    let (pw, pn) = publish_signed_offering(&h, &short_envelope).await;
+    assert_eq!(stripped(&pw), stripped(&pn));
+    assert_eq!(pw["result"]["intent_id"], json!(short_id), "{pw}");
+    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    let (sw, sn) = both_rpc(&h, "exchange.search", json!({ "query": { "kind": "want" } })).await;
+    assert_eq!(stripped(&sw), stripped(&sn));
+    let ids: Vec<&str> = sw["result"]["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|row| row["intent_id"].as_str())
+        .collect();
+    assert!(!ids.contains(&short_id.as_str()), "the past-close want is not listed: {sw}");
+    assert!(ids.contains(&want_id.as_str()), "the live want stays listed: {sw}");
+}
+
+#[tokio::test]
+async fn a_withdrawal_mark_stops_a_replay_and_expires_parity() {
+    use super::fixtures_status::seed_service_rows;
+
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    let now = wall_now();
+    let (want_id, active) = signed_want("withdraw-want", now, now + 86_400, false);
+    let (pw, pn) = publish_signed_offering(&h, &active).await;
+    assert_eq!(stripped(&pw), stripped(&pn));
+    assert!(pw["result"]["record_id"].is_string(), "{pw}");
+
+    let (_, withdrawn) = withdrawn_want("withdraw-want", now + 1, now + 86_400);
+    let (pw, pn) = publish_signed_offering(&h, &withdrawn).await;
+    assert_eq!(stripped(&pw), stripped(&pn));
+    assert_eq!(pw["result"]["withdrawn"], json!(true), "{pw}");
+
+    let (pw, pn) = publish_signed_offering(&h, &active).await;
+    assert_eq!(stripped(&pw), stripped(&pn));
+    assert_eq!(pw["error"]["code"], -32602, "an old active version is stale: {pw}");
+
+    let (_, unknown_withdrawn) = withdrawn_want("unknown-withdraw-want", now + 1, now + 86_400);
+    let (pw, pn) = publish_signed_offering(&h, &unknown_withdrawn).await;
+    assert_eq!(stripped(&pw), stripped(&pn));
+    assert_eq!(pw["result"]["withdrawn"], json!(true), "{pw}");
+    for wasm in [true, false] {
+        assert_eq!(
+            super::fixtures_status::service_row_count(&h, wasm, "exchange", "withdrawals").await,
+            1,
+            "only the held intent gets a withdrawal mark"
+        );
+    }
+
+    let old = json!({
+        "intent_id": want_id,
+        "record_id": "rec_old_withdrawn",
+        "issued_at_secs": now + 1,
+        "received_at_secs": now.saturating_sub(3_000_000u64),
+        "closes_at_secs": now + 86_400
+    });
+    let rows = vec![(want_id.clone(), serde_json::to_vec(&old).unwrap())];
+    for wasm in [true, false] {
+        seed_service_rows(&h, wasm, "exchange", "withdrawals", &rows).await;
+    }
+    let (pw, pn) = publish_signed_offering(&h, &active).await;
+    assert_eq!(stripped(&pw), stripped(&pn));
+    assert!(
+        pw["result"]["record_id"].is_string(),
+        "after retention the old active version is taken: {pw}"
+    );
+}

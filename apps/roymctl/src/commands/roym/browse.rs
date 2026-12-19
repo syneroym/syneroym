@@ -344,6 +344,7 @@ fn print_checked_reply<W: Write>(
                                 issued,
                                 &browse_result,
                                 verdict["issuer"].as_str(),
+                                syneroym_roym_core::clock::now_secs(),
                             ),
                             Err(_) => ResultCheck::unverified(intent_id),
                         }
