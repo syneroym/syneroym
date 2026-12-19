@@ -3,6 +3,7 @@ import { formatUtcDate } from "../i18n/format";
 import { t } from "../i18n/i18n";
 import { call } from "../rpc";
 import { openForwardPicker } from "./forward_picker";
+import { drawWantText } from "../wants/want_text";
 
 /** The content type of a message that forwards a signed Roym record. */
 export const RECORD_FORWARD_CONTENT_TYPE = "application/vnd.roym.record-forward+json";
@@ -188,8 +189,24 @@ function renderVerified(
 ): void {
   switch (type) {
     case "intent":
-      if (isWant(verdict)) {
-        appendWantNotShown(box);
+      if (isWant(verdict) && verdict.payload) {
+        const rendered = document.createElement("div");
+        rendered.className = "record-forward-want";
+        drawWantText(rendered, {
+          intent_id: String(verdict.payload.intent_id ?? ""),
+          lang: String(verdict.payload.lang ?? ""),
+          title: String(verdict.payload.title ?? ""),
+          summary: String(verdict.payload.summary ?? ""),
+          translations: Array.isArray(verdict.payload.translations)
+            ? (verdict.payload.translations as Array<Record<string, unknown>>).map((tr) => ({
+                lang: String(tr.lang ?? ""),
+                title: String(tr.title ?? ""),
+                summary: String(tr.summary ?? ""),
+              }))
+            : [],
+          want: verdict.payload.want as { description?: { lang?: string; text?: string } } | undefined,
+        });
+        box.appendChild(rendered);
         break;
       }
       renderListing(box, verdict.payload);
@@ -235,12 +252,6 @@ function isWant(verdict: Verdict): boolean {
   return verdict.payload?.["kind"] === "want";
 }
 
-function appendWantNotShown(host: HTMLElement): void {
-  host.appendChild(
-    text("p", t("record-forward-want-not-shown"), "record-forward-want-not-shown"),
-  );
-}
-
 async function pickAndForward(
   host: HTMLElement,
   status: HTMLElement,
@@ -284,10 +295,6 @@ export async function openRecordForward(
   }
   if (!verdict.verified) {
     appendNotChecked(status, verdict.reason);
-    return;
-  }
-  if (type === "intent" && isWant(verdict)) {
-    appendWantNotShown(status);
     return;
   }
   if (type === "quote") {

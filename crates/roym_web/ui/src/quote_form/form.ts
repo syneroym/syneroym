@@ -3,6 +3,7 @@ import { currentLanguage, t } from "../i18n/i18n";
 import { textLangSelect } from "../i18n/text_lang";
 import { currencyMinorExponent, CURRENCY_CODES, minorToDecimal, MoneyInputError, toMinorUnits } from "../money";
 import { call } from "../rpc";
+import { openTab } from "../navigation";
 import { attachSizeLine } from "../screens/quote_size";
 import { buildDealTerms, type CommitmentRowFields } from "../screens/quote_terms";
 import { dealTotals, updateDealTotalsElements } from "../deals/deal_totals";
@@ -265,6 +266,14 @@ function buildMoreTermsSection(
   return { moreTerms, timingSelect, cancInput, refInput, dispInput, hoursInput };
 }
 
+export interface QuoteBidInput {
+  envelope: string;
+  homeExchange: string;
+  wantTitle: string;
+  homeExchangeName?: string;
+  conversationAddress?: string;
+}
+
 async function submitQuote(
   form: HTMLElement,
   reqCard: { record_id?: string; card_type?: string; data?: Record<string, unknown> },
@@ -273,6 +282,7 @@ async function submitQuote(
   errP: HTMLElement,
   detachSizeLine: () => void,
   refresh: () => Promise<void>,
+  bid?: QuoteBidInput,
 ) {
   errP.textContent = "";
   const parsed = readQuoteForm(form);
@@ -312,16 +322,34 @@ async function submitQuote(
       (data?.terms as { intent_id?: string } | undefined)?.intent_id;
     if (demandedIntent) (terms as Record<string, unknown>).intent_id = demandedIntent;
 
-    await call("quote.set", {
-      ...(demandRecordId
-        ? { demand: { record_id: demandRecordId } }
-        : { enquiry_record_id: enquiryRecordId }),
-      ...(quoteId ? { quote_id: quoteId } : {}),
-      expires_in_secs,
-      terms,
-    });
+    if (bid) {
+      if (bid.homeExchange) {
+        (terms as Record<string, unknown>).home_exchange = bid.homeExchange;
+      }
+      await call("quote.set", {
+        want: { envelope: bid.envelope },
+        ...(quoteId ? { quote_id: quoteId } : {}),
+        expires_in_secs,
+        terms,
+      });
+    } else {
+      await call("quote.set", {
+        ...(demandRecordId
+          ? { demand: { record_id: demandRecordId } }
+          : { enquiry_record_id: enquiryRecordId }),
+        ...(quoteId ? { quote_id: quoteId } : {}),
+        expires_in_secs,
+        terms,
+      });
+    }
     detachSizeLine();
     form.remove();
+    if (bid?.conversationAddress) {
+      const opened = await call<{ conversation_id: string }>("conversation.open", {
+        address: bid.conversationAddress,
+      });
+      await openTab("messages", { conversationId: opened.conversation_id });
+    }
     await refresh();
   } catch (err) {
     errP.textContent = t("quote-failed", { detail: errText(err) });
@@ -667,6 +695,7 @@ function buildFormActions(
   reqCard: { record_id?: string; card_type?: string; data?: Record<string, unknown> },
   hoursInput: HTMLInputElement,
   refresh: () => Promise<void>,
+  bid?: QuoteBidInput,
 ) {
   const submitBtn = text("button", t("quote-send-button"), "button submit-quote-button") as HTMLButtonElement;
   const cancelBtn = text("button", t("common-cancel"), "button cancel-quote-button") as HTMLButtonElement;
@@ -683,7 +712,7 @@ function buildFormActions(
   };
 
   submitBtn.onclick = () =>
-    submitQuote(form, reqCard, hoursInput, submitBtn, errP, detachSizeLine, refresh);
+    submitQuote(form, reqCard, hoursInput, submitBtn, errP, detachSizeLine, refresh, bid);
 
   return { submitBtn, cancelBtn, errP };
 }
@@ -759,6 +788,7 @@ export function openQuoteForm(
   preFill?: { terms?: Record<string, unknown> },
   myDid?: string,
   peerDid?: string,
+  bid?: QuoteBidInput,
 ): Promise<void> {
   const existing = anchor.querySelector(".quote-form");
   if (existing) {
@@ -818,8 +848,20 @@ export function openQuoteForm(
   void loadEepReturns(rowHandles, eepReturns, otherDid);
 
   const { moreTerms, cancInput, refInput, dispInput, hoursInput } = buildMoreTermsSection(initialValues, quoteLang);
-  const { submitBtn, cancelBtn, errP } = buildFormActions(form, reqCard, hoursInput, refresh);
+  const { submitBtn, cancelBtn, errP } = buildFormActions(form, reqCard, hoursInput, refresh, bid);
 
+  if (bid) {
+    form.appendChild(
+      text(
+        "p",
+        t("quote-bid-on", {
+          want: bid.wantTitle,
+          exchange: bid.homeExchangeName || bid.homeExchange,
+        }),
+        "quote-bid-on",
+      ),
+    );
+  }
   form.append(
     field(t("quote-text-language"), quoteLang),
     scopeInput,

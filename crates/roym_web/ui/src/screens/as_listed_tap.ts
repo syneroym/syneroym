@@ -40,6 +40,7 @@ interface DealTexts {
 export interface AsListedSource {
   loadEnvelope: () => Promise<string | null>;
   conversationAddress: string;
+  foundAt?: string;
 }
 
 /// The three deal texts in the language the reader will see, or the original
@@ -317,6 +318,7 @@ export function renderAsListedTap(
         await call("enquiry.set", {
           conversation: conv.conversation_id,
           as_listed: asListed,
+          ...(source.foundAt ? { found_at: source.foundAt } : {}),
           data_use_notice: t("request-data-use-notice"),
         });
         err.textContent = t("as-listed-sent-waiting");

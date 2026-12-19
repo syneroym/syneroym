@@ -155,10 +155,22 @@ describe("the record-forward body", () => {
     expect(box.querySelector(".record-forward-status-line")?.textContent).toBe("open");
   });
 
-  it("does not show a verified want", async () => {
+  it("draws a verified want with its title, summary and description", async () => {
     stubRpc((method) => {
       if (method === "intent.verify") {
-        return { result: { verified: true, payload: { kind: "want", title: "Need rice" } } };
+        return {
+          result: {
+            verified: true,
+            payload: {
+              intent_id: "int_want_1",
+              kind: "want",
+              lang: "en",
+              title: "Need rice",
+              summary: "A bag for the week",
+              want: { description: { lang: "en", text: "Any local rice" } },
+            },
+          },
+        };
       }
       throw new Error(`unexpected ${method}`);
     });
@@ -168,10 +180,11 @@ describe("the record-forward body", () => {
       envelope: ENVELOPE,
     });
     await vi.waitFor(() =>
-      expect(box.querySelector(".record-forward-want-not-shown")).not.toBeNull(),
+      expect(box.querySelector(".want-text-title")?.textContent).toBe("Need rice"),
     );
-    expect(box.querySelector(".record-forward-title")).toBeNull();
-    expect(box.textContent).toContain("stays on its owner's node");
+    expect(box.querySelector(".want-text-summary")?.textContent).toBe("A bag for the week");
+    expect(box.querySelector(".want-text-description")?.textContent).toBe("Any local rice");
+    expect(box.querySelector(".record-forward-want-not-shown")).toBeNull();
   });
 
   it("draws a received profile from its verdict", async () => {

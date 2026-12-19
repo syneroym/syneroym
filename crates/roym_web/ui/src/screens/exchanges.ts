@@ -30,6 +30,8 @@ import {
   renderTrustedAuthorities,
 } from "./trusted_authorities";
 import { renderAsListedTap } from "./as_listed_tap";
+import { buildKindSwitch, type ExchangeKind } from "../exchanges/kind_switch";
+import { renderWantHit } from "../exchanges/want_hit";
 import { openTab } from "../navigation";
 import { formatMinor } from "../money";
 import { modelWords } from "../shop/price";
@@ -300,6 +302,14 @@ function buildSearch(
   const wrap = document.createElement("div");
   wrap.className = "exchanges-search";
   wrap.appendChild(text("h3", t("exchanges-search-heading")));
+  let kind: ExchangeKind = "offer";
+  const kindSwitch = buildKindSwitch(kind, (next) => {
+    kind = next;
+    if (mode.value !== "") {
+      void startBrowse(mode.value, textInput.value.trim() || undefined);
+    }
+  });
+  wrap.appendChild(kindSwitch.element);
 
   const mode = select([]);
   const fillMode = () => {
@@ -353,6 +363,7 @@ function buildSearch(
     browseSource = source;
     browseView = createExchangeBrowse({
       source,
+      kind,
       panel: browsePanel,
       results: browseResults,
       onBusy: (busy) => {
@@ -409,7 +420,7 @@ function buildSearch(
     progress.textContent = t("exchanges-searching");
     goBtn.disabled = true;
 
-    const query: Record<string, unknown> = {};
+    const query: Record<string, unknown> = { kind };
     if (textInput.value.trim()) query.text = textInput.value.trim();
     const cats = catPicker.codes();
     if (cats.length) query.category = cats[0];
@@ -517,7 +528,12 @@ function renderHits(host: HTMLElement, hits: MergedHit[], truncated: boolean, ru
     return;
   }
   for (const hit of hits) {
-    host.appendChild(renderHitCard(hit, runId));
+    if (hit.kind === "want") {
+      const label = sourceLabels.get(hit.sources[0]?.source ?? "");
+      host.appendChild(renderWantHit(hit, runId, label));
+    } else {
+      host.appendChild(renderHitCard(hit, runId));
+    }
   }
   if (truncated) {
     host.appendChild(text("p", t("exchanges-truncated"), "hits-truncated"));
@@ -682,6 +698,7 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
           listingId: hit.intent_id,
           categories: hit.categories,
           title: hit.title,
+          foundAt: hit.sources[0]?.source,
         });
       } catch (err) {
         engageOut.textContent = t("exchanges-engage-failed", { detail: errText(err) });
@@ -708,6 +725,7 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
           {
             loadEnvelope: () => runEnvelope(runId, hit.record_id),
             conversationAddress: hit.conversation_address,
+            foundAt: hit.sources[0]?.source,
           },
           async (conversationId) => {
             await openTab("messages", { conversationId });

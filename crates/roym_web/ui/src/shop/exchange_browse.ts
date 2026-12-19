@@ -21,6 +21,7 @@ const PAGE_SIZE = 20;
 
 export interface ExchangeBrowseOptions {
   source: string;
+  kind?: "offer" | "want";
   panel: HTMLElement;
   results: HTMLElement;
   onBusy: (busy: boolean) => void;
@@ -51,8 +52,8 @@ function openResult(shown: ShownResult, shopOnly: boolean): void {
 }
 
 export function createExchangeBrowse(options: ExchangeBrowseOptions): ExchangeBrowseView {
-  const { source, panel, results, onBusy, extra } = options;
-  let query: BrowseQuery = { thumbnails: true, page: { size: PAGE_SIZE } };
+  const { source, kind, panel, results, onBusy, extra } = options;
+  let query: BrowseQuery = { kind, thumbnails: true, page: { size: PAGE_SIZE } };
   let page: ShownPage = emptyPage();
 
   const run = async (next: BrowseQuery, append = false): Promise<void> => {
@@ -75,6 +76,7 @@ export function createExchangeBrowse(options: ExchangeBrowseOptions): ExchangeBr
         search: false,
       });
       renderResults(results, page, checked.answer, {
+        foundAt: source,
         onOpen: (entry) => openResult(entry, false),
         onOpenShop: (entry) => openResult(entry, true),
         onMore: nextCursor
