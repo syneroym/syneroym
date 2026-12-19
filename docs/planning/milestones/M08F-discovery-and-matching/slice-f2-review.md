@@ -357,5 +357,5 @@ All seven are still open and there is no new owner answer. My views from round 1
 
 *Fix.* Give the step its own limits: examine at most N rows a drive (for example 100) and spend at most a fixed share of `DRIVE_WORK_MS` (for example 1 s), with `again = true` when rows remain. Because rows rotate by `checked_at_secs`, a cap is safe. Write a row only when something changed (`done`, a withdrawal field), or write `checked_at_secs` only for rows that were really examined within the cap. Name the constants. Add to T13: 1 600 active rows leave at most N examined and the feed read still runs in the same drive.
 
-*Status:* Open
+*Status:* Fixed (08fd7dfd)
 
