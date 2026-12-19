@@ -266,7 +266,7 @@ mod tests {
         let mut out = Vec::new();
         print_find_reply(&mut out, &reply).unwrap();
         let s = String::from_utf8(out).unwrap();
-        assert!(s.contains("- int_1 \"Honey\" by did:key:zIss, age 5s, revocation: none"));
+        assert!(s.contains("- int_1 [offer] \"Honey\" by did:key:zIss, age 5s, revocation: none"));
         assert!(s.contains("source did:key:s1: membership valid"));
     }
 
