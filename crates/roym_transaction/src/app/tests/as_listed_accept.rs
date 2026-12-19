@@ -80,6 +80,7 @@ pub(super) async fn hold_enquiry_with(
             variant: variant.map(str::to_string),
             valid_until_secs,
         }),
+        found_at: None,
         area: None,
         window: None,
         data_use_notice: DEFAULT_DATA_USE_NOTICE.to_string(),

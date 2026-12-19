@@ -108,6 +108,7 @@ fn enquiry(
         categories: Vec::new(),
         description: None,
         as_listed: Some(consent),
+        found_at: None,
         area: None,
         window: None,
         data_use_notice: DEFAULT_DATA_USE_NOTICE.to_string(),

@@ -9,12 +9,14 @@ use crate::{
     extension::{self, ExtensionCheck, Registry},
     intent,
     lang::{LangTag, TranslationError, check_text, check_translation_langs},
-    money,
+    money, person,
     transaction::{DealRole, QuoteLocation, TimeWindow},
 };
 
 pub mod sd;
 pub use sd::{SignedCommitment, SignedTerms};
+pub mod totals;
+pub use totals::{SideTotals, side_totals};
 pub mod transition;
 
 #[cfg(test)]
@@ -254,8 +256,8 @@ pub enum DealError {
     ExtensionUnknown(String),
     #[error("details do not fit their schema: {0}")]
     DetailsInvalid(String),
-    #[error("home exchange not supported")]
-    HomeExchangeNotSupported,
+    #[error("home_exchange is not a valid did:key")]
+    HomeExchangeInvalid,
     #[error(transparent)]
     Text(#[from] TranslationError),
     #[error("all texts must share the same language: expected {expected}, got {actual}")]
@@ -292,7 +294,7 @@ impl DealError {
             Self::SlotDetails(_) => "slot-details",
             Self::ExtensionUnknown(_) => "extension-unknown",
             Self::DetailsInvalid(_) => "details-invalid",
-            Self::HomeExchangeNotSupported => "home-exchange-not-supported",
+            Self::HomeExchangeInvalid => "home-exchange-invalid",
             Self::Text(_) => "text",
             Self::TextLangMismatch { .. } => "text-lang-mismatch",
             Self::TranslationSetMismatch => "translation-set-mismatch",
@@ -373,8 +375,8 @@ impl DealTerms {
         if money::currency_minor_exponent(&self.currency).is_none() {
             return Err(DealError::CurrencyUnknown(self.currency.clone()));
         }
-        if self.home_exchange.is_some() {
-            return Err(DealError::HomeExchangeNotSupported);
+        if self.home_exchange.as_deref().is_some_and(|value| !person::is_did_key(value)) {
+            return Err(DealError::HomeExchangeInvalid);
         }
 
         for (i, c) in self.commitments.iter().enumerate() {

@@ -158,6 +158,10 @@ pub struct EnquiryPayload {
     /// The counterparty's consent to one offering version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub as_listed: Option<AsListed>,
+    /// The first source exchange of the result the person found the offering
+    /// on. Signed by the person sending the enquiry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found_at: Option<String>,
     /// Approximate, deliberately. An exact address is disclosed inside a
     /// quote, when the work needs one, and never here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -287,6 +291,11 @@ impl EnquiryPayload {
         if let Some(as_listed) = &self.as_listed {
             as_listed.validate(self.intent_id.as_deref())?;
         }
+        if let Some(found_at) = &self.found_at
+            && !person::is_did_key(found_at)
+        {
+            return Err(TransactionError::FoundAtInvalid(found_at.clone()));
+        }
         if self.categories.len() > MAX_CATEGORIES {
             return Err(TransactionError::TooManyCategories);
         }
@@ -328,8 +337,13 @@ impl QuotePayload {
                     return Err(TransactionError::InvalidRecordId(record_id.clone()));
                 }
             }
-            Answers::Want { .. } => {
-                return Err(TransactionError::AnswersKindNotSupported);
+            Answers::Want { intent_id, record_id } => {
+                if !intent::is_intent_id(intent_id) {
+                    return Err(TransactionError::InvalidIntentId(intent_id.clone()));
+                }
+                if !record_id.starts_with("rec_") {
+                    return Err(TransactionError::InvalidRecordId(record_id.clone()));
+                }
             }
         }
         if !person::is_did_key(&self.counterparty_did) {

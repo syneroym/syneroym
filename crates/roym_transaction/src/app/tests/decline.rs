@@ -154,6 +154,7 @@ fn make_enquiry_envelope(
             "Need repair",
         )),
         as_listed: None,
+        found_at: None,
         area: None,
         window: None,
         data_use_notice: "notice".to_string(),

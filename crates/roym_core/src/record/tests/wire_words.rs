@@ -251,6 +251,7 @@ fn enquiry() -> EnquiryPayload {
             }],
         }),
         as_listed: None,
+        found_at: None,
         area: Some(Area::Circle { lat_e6: 1, lon_e6: 2, radius_m: 3 }),
         window: Some(TimeWindow { earliest_secs: 1_000, latest_secs: 2_000 }),
         data_use_notice: DEFAULT_DATA_USE_NOTICE.to_string(),

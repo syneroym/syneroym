@@ -2,6 +2,7 @@ use serde_json::json;
 
 mod eep;
 mod extension;
+mod totals;
 
 use crate::{
     deal::{
@@ -420,6 +421,8 @@ fn quote_for_an_enquiry_and_for_a_want_give_equal_receipts() {
         counterparty_did: cp_did.to_string(),
         terms: signed_terms.clone(),
     };
+    assert!(quote_enquiry.validate().is_ok(), "{:?}", quote_enquiry.validate());
+    assert!(quote_want.validate().is_ok(), "{:?}", quote_want.validate());
     assert_ne!(quote_enquiry.answers, quote_want.answers);
     let rec_enquiry_id = "rec_quote_enquiry";
     let rec_want_id = "rec_quote_want";
@@ -470,6 +473,23 @@ fn quote_for_an_enquiry_and_for_a_want_give_equal_receipts() {
     let mut snap_want_matching = snap_want.clone();
     snap_want_matching.agreement = snap_enq.agreement.clone();
     assert_eq!(snap_enq, snap_want_matching);
+}
+
+#[test]
+fn home_exchange_must_be_a_did_key() {
+    let did = "did:key:z6MkuHomeExchange";
+    let mut terms =
+        sample_deal_terms(vec![sample_service_commitment("c1", DealRole::QuoteAuthor, 100)]);
+    terms.home_exchange = Some(did.to_string());
+    assert!(terms.validate().is_ok(), "{:?}", terms.validate());
+    let signed = terms.conceal(&mut sd::seeded_salts(7)).expect("conceal").signed;
+    assert!(signed.validate_visible().is_ok());
+
+    terms.home_exchange = Some("x".to_string());
+    assert_eq!(terms.validate().unwrap_err().code(), "home-exchange-invalid");
+    let mut bad_signed = signed.clone();
+    bad_signed.home_exchange = Some("x".to_string());
+    assert_eq!(bad_signed.validate_visible().unwrap_err().code(), "home-exchange-invalid");
 }
 
 fn sample_eep_return_commitment(id: &str, giver: DealRole, value: i64) -> Commitment {

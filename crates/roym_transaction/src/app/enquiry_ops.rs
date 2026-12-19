@@ -111,6 +111,7 @@ pub(crate) async fn set<H: AppHost>(host: &H, input: EnquirySetInput) -> Reply<E
         categories: input.categories,
         description: input.description,
         as_listed: tap.as_ref().map(|t| t.consent.clone()),
+        found_at: None,
         area: input.area,
         window: input.window,
         data_use_notice: input.data_use_notice,

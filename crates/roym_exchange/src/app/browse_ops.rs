@@ -124,7 +124,7 @@ async fn compute_facets<H: AppHost>(
             .iter()
             .map(|matched| FacetRow { item: &matched.item, areas: &matched.areas })
             .collect();
-        return Ok((browse::facets(ctx.query, ctx.taxonomy, &refs), results_truncated));
+        return Ok((browse::facets(ctx.query, ctx.taxonomy, &refs, ctx.now), results_truncated));
     };
     let (listed_rows, truncated) =
         read_listed(host, filter, ctx, EXCHANGE_READ_LIMIT, EXCHANGE_PAGE_SIZE, cache_rows).await?;
@@ -133,7 +133,7 @@ async fn compute_facets<H: AppHost>(
         .map(|(row, _)| (row.browse, row.area.into_iter().collect()))
         .collect();
     let refs: Vec<FacetRow> = items.iter().map(|(item, areas)| FacetRow { item, areas }).collect();
-    Ok((browse::facets(ctx.query, ctx.taxonomy, &refs), truncated))
+    Ok((browse::facets(ctx.query, ctx.taxonomy, &refs, ctx.now), truncated))
 }
 
 fn empty_page(now: u64) -> BrowseOutput {
@@ -209,7 +209,8 @@ async fn scan_matches<H: AppHost>(
     let mut sources = HashMap::new();
     for (row, area_match) in rows {
         let areas: Vec<Area> = row.area.into_iter().collect();
-        let verdict = browse::evaluate(ctx.query, ctx.taxonomy, &row.browse, &areas, Skip::Nothing);
+        let verdict =
+            browse::evaluate(ctx.query, ctx.taxonomy, &row.browse, &areas, Skip::Nothing, ctx.now);
         if verdict.is_match() {
             sources.insert(
                 row.intent_id.clone(),
@@ -241,8 +242,15 @@ async fn count_other_currency<H: AppHost>(
     let mut count = 0u32;
     for (row, _) in rows {
         let areas: Vec<Area> = row.area.into_iter().collect();
-        if browse::evaluate(&without_price, ctx.taxonomy, &row.browse, &areas, Skip::Nothing)
-            .is_match()
+        if browse::evaluate(
+            &without_price,
+            ctx.taxonomy,
+            &row.browse,
+            &areas,
+            Skip::Nothing,
+            ctx.now,
+        )
+        .is_match()
         {
             count += 1;
         }
@@ -439,7 +447,7 @@ fn check_source_result(
         return ResultCheck::unverified(result.intent_id.clone());
     };
     let mut check =
-        browse::check_result(query, taxonomy, &payload, issued_at_secs, result, Some(&issuer));
+        browse::check_result(query, taxonomy, &payload, issued_at_secs, result, Some(&issuer), now);
     let areas = payload.location.as_ref().map(|loc| loc.service_area.clone()).unwrap_or_default();
     let label = labeler
         .label(

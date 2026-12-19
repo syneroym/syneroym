@@ -36,7 +36,7 @@ fn check_result_takes_fields_from_the_payload() {
     let mut result = result("int_wrapper");
     result.variant_ids = vec!["ghost".to_string()];
     let query = BrowseQuery::default();
-    let check = check_result(&query, base_taxonomy(), &payload, 1_000, &result, None);
+    let check = check_result(&query, base_taxonomy(), &payload, 1_000, &result, None, 1_000);
     assert_eq!(check.intent_id, "int_payload");
     assert_eq!(check.title, "The signed title");
     assert!(check.matches_query);
@@ -48,7 +48,8 @@ fn check_result_takes_fields_from_the_payload() {
 fn check_result_flags_a_result_that_does_not_match() {
     let payload = payload(&["footwear"]);
     let query = BrowseQuery { category: Some("clothing".to_string()), ..BrowseQuery::default() };
-    let check = check_result(&query, base_taxonomy(), &payload, 1_000, &result("int_x"), None);
+    let check =
+        check_result(&query, base_taxonomy(), &payload, 1_000, &result("int_x"), None, 1_000);
     assert!(!check.matches_query);
 }
 
@@ -62,8 +63,15 @@ fn check_result_drops_an_unknown_variant_id() {
     payload.variants = vec![large, medium];
     let mut result = result("int_x");
     result.variant_ids = vec!["l".to_string(), "ghost".to_string()];
-    let check =
-        check_result(&BrowseQuery::default(), base_taxonomy(), &payload, 1_000, &result, None);
+    let check = check_result(
+        &BrowseQuery::default(),
+        base_taxonomy(),
+        &payload,
+        1_000,
+        &result,
+        None,
+        1_000,
+    );
     assert_eq!(check.variant_ids, ["l"]);
 }
 
@@ -88,8 +96,15 @@ fn check_result_flags_a_thumbnail_that_does_not_hash() {
         source: ThumbSource::Exchange,
         data: Some(encode_base64url(b"another picture")),
     });
-    let check =
-        check_result(&BrowseQuery::default(), base_taxonomy(), &payload, 1_000, &result, None);
+    let check = check_result(
+        &BrowseQuery::default(),
+        base_taxonomy(),
+        &payload,
+        1_000,
+        &result,
+        None,
+        1_000,
+    );
     assert!(!check.thumb_ok);
 }
 
@@ -114,8 +129,15 @@ fn check_result_accepts_a_thumbnail_that_hashes() {
         source: ThumbSource::Exchange,
         data: Some(encode_base64url(&good)),
     });
-    let check =
-        check_result(&BrowseQuery::default(), base_taxonomy(), &payload, 1_000, &result, None);
+    let check = check_result(
+        &BrowseQuery::default(),
+        base_taxonomy(),
+        &payload,
+        1_000,
+        &result,
+        None,
+        1_000,
+    );
     assert!(check.thumb_ok);
 }
 
@@ -139,7 +161,8 @@ fn check_result_flags_a_want_a_draft_and_a_withdrawn_version() {
             payload
         },
     ] {
-        let check = check_result(&query, base_taxonomy(), &payload, 1_000, &result("int_x"), None);
+        let check =
+            check_result(&query, base_taxonomy(), &payload, 1_000, &result("int_x"), None, 1_000);
         assert!(!check.matches_query);
     }
 }
@@ -166,7 +189,7 @@ fn check_result_keeps_a_size_filter_out_of_the_variant_list() {
     };
     let mut result = result("int_x");
     result.variant_ids = vec!["l".to_string()];
-    let check = check_result(&query, base_taxonomy(), &payload, 1_000, &result, None);
+    let check = check_result(&query, base_taxonomy(), &payload, 1_000, &result, None, 1_000);
     assert!(!check.matches_query);
     assert!(check.variant_ids.is_empty());
 }
@@ -181,6 +204,7 @@ fn the_check_names_the_issuer() {
         1_000,
         &result("int_x"),
         Some("did:key:zIssuer"),
+        1_000,
     );
     assert_eq!(check.issuer.as_deref(), Some("did:key:zIssuer"));
     assert_eq!(ResultCheck::unverified("int_x").issuer, None);
@@ -206,6 +230,7 @@ fn can_agree_as_listed_follows_the_payload() {
         1_000,
         &result("int_x"),
         None,
+        1_000,
     );
     assert!(check.can_agree_as_listed);
     let mut incomplete = complete.clone();
@@ -217,6 +242,7 @@ fn can_agree_as_listed_follows_the_payload() {
         1_000,
         &result("int_x"),
         None,
+        1_000,
     );
     assert!(!check.can_agree_as_listed);
 }

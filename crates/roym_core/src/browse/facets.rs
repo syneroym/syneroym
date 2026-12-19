@@ -40,9 +40,14 @@ pub struct FacetRow<'a> {
     pub areas: &'a [Area],
 }
 
-pub fn facets(query: &BrowseQuery, taxonomy: &Taxonomy, rows: &[FacetRow<'_>]) -> Facets {
-    let categories = category_facet(query, taxonomy, rows);
-    let attributes = attribute_facets(query, taxonomy, rows);
+pub fn facets(
+    query: &BrowseQuery,
+    taxonomy: &Taxonomy,
+    rows: &[FacetRow<'_>],
+    now_secs: u64,
+) -> Facets {
+    let categories = category_facet(query, taxonomy, rows, now_secs);
+    let attributes = attribute_facets(query, taxonomy, rows, now_secs);
     Facets { categories, attributes }
 }
 
@@ -50,12 +55,13 @@ fn category_facet(
     query: &BrowseQuery,
     taxonomy: &Taxonomy,
     rows: &[FacetRow<'_>],
+    now_secs: u64,
 ) -> Vec<FacetCount> {
     let matches: Vec<bool> = rows
         .iter()
         .map(|row| {
             matches!(
-                evaluate(query, taxonomy, row.item, row.areas, Skip::Category),
+                evaluate(query, taxonomy, row.item, row.areas, Skip::Category, now_secs),
                 Verdict::Match { .. }
             )
         })
@@ -108,13 +114,14 @@ fn attribute_facets(
     query: &BrowseQuery,
     taxonomy: &Taxonomy,
     rows: &[FacetRow<'_>],
+    now_secs: u64,
 ) -> Vec<AttributeFacet> {
     attribute_codes(query, taxonomy, rows)
         .into_iter()
         .take(MAX_FACET_ATTRIBUTES)
         .map(|code| AttributeFacet {
             code: code.clone(),
-            values: attribute_values(query, taxonomy, rows, &code),
+            values: attribute_values(query, taxonomy, rows, &code, now_secs),
         })
         .collect()
 }
@@ -156,6 +163,7 @@ fn attribute_values(
     taxonomy: &Taxonomy,
     rows: &[FacetRow<'_>],
     code: &str,
+    now_secs: u64,
 ) -> Vec<FacetCount> {
     let values = match taxonomy.attribute(code).map(|attribute| &attribute.value) {
         Some(AttributeType::Choice { choices }) => choices.clone(),
@@ -166,9 +174,11 @@ fn attribute_values(
     // evaluation per row is enough for every value of this facet.
     let verdicts: Vec<Option<Vec<String>>> = rows
         .iter()
-        .map(|row| match evaluate(query, taxonomy, row.item, row.areas, Skip::Attribute(code)) {
-            Verdict::Match { variant_ids, .. } => Some(variant_ids),
-            _ => None,
+        .map(|row| {
+            match evaluate(query, taxonomy, row.item, row.areas, Skip::Attribute(code), now_secs) {
+                Verdict::Match { variant_ids, .. } => Some(variant_ids),
+                _ => None,
+            }
         })
         .collect();
     values

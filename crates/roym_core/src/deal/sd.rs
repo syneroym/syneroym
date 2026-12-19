@@ -16,7 +16,7 @@ use crate::{
         MAX_RECORD_DISCLOSURE_BYTES, SdError, TERMS_SET, check_all_used, check_sd_shape,
         conceal_object, reveal_object,
     },
-    extension, money,
+    extension, money, person,
     transaction::DealRole,
 };
 
@@ -245,8 +245,8 @@ impl SignedTerms {
         if money::currency_minor_exponent(&self.currency).is_none() {
             return Err(DealError::CurrencyUnknown(self.currency.clone()));
         }
-        if self.home_exchange.is_some() {
-            return Err(DealError::HomeExchangeNotSupported);
+        if self.home_exchange.as_deref().is_some_and(|value| !person::is_did_key(value)) {
+            return Err(DealError::HomeExchangeInvalid);
         }
 
         validate_sd_list(&self.sd, 5, "terms")?;

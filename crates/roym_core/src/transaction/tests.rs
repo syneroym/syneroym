@@ -86,6 +86,7 @@ pub(super) fn sample_enquiry(issuer: &str) -> EnquiryPayload {
             translations: vec![],
         }),
         as_listed: None,
+        found_at: None,
         area: None,
         window: Some(TimeWindow { earliest_secs: 10000, latest_secs: 20000 }),
         data_use_notice: DEFAULT_DATA_USE_NOTICE.to_string(),

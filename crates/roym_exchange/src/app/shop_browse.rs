@@ -68,5 +68,5 @@ fn check_shop_result(
     else {
         return ResultCheck::unverified(result.intent_id.clone());
     };
-    browse::check_result(query, taxonomy, &payload, issued_at_secs, result, Some(&issuer))
+    browse::check_result(query, taxonomy, &payload, issued_at_secs, result, Some(&issuer), now)
 }

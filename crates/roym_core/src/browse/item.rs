@@ -19,6 +19,9 @@ pub struct BrowseItem {
     pub variants: Vec<ItemVariant>,
     /// `images[0].thumb_hash`.
     pub thumb_hash: Option<String>,
+    /// The close time of a want; `None` for an offering.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closes_at_secs: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,13 +45,24 @@ impl BrowseItem {
             kind: payload.kind,
             status: payload.status,
             categories: payload.categories.clone(),
-            price: payload.price.as_ref().map(|price| ItemPrice {
-                currency: price.currency.clone(),
-                amount_minor: price.amount_minor,
-            }),
+            price: match payload.kind {
+                IntentKind::Want => {
+                    payload.want.as_ref().and_then(|want| want.budget.as_ref()).map(|budget| {
+                        ItemPrice {
+                            currency: budget.currency.clone(),
+                            amount_minor: Some(budget.max_minor),
+                        }
+                    })
+                }
+                IntentKind::Offer => payload.price.as_ref().map(|price| ItemPrice {
+                    currency: price.currency.clone(),
+                    amount_minor: price.amount_minor,
+                }),
+            },
             attributes: payload.attributes.clone(),
             variants: payload.variants.iter().map(ItemVariant::from).collect(),
             thumb_hash: payload.images.first().map(|image| image.thumb_hash.clone()),
+            closes_at_secs: payload.closes_at_secs(),
         }
     }
 }

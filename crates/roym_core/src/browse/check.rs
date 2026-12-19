@@ -10,7 +10,7 @@ use crate::{
         area_match, evaluate,
     },
     image,
-    intent::IntentPayload,
+    intent::{IntentKind, IntentPayload},
     taxonomy::Taxonomy,
 };
 
@@ -23,11 +23,11 @@ pub fn check_result(
     issued_at_secs: u64,
     result: &BrowseResult,
     issuer: Option<&str>,
+    now_secs: u64,
 ) -> ResultCheck {
-    let areas =
-        payload.location.as_ref().map(|location| location.service_area.clone()).unwrap_or_default();
+    let areas = payload.areas();
     let item = BrowseItem::from_payload(payload, issued_at_secs);
-    let verdict = evaluate(query, taxonomy, &item, &areas, Skip::Nothing);
+    let verdict = evaluate(query, taxonomy, &item, &areas, Skip::Nothing, now_secs);
     let matches_query = verdict.is_match();
     let variant_ids = match &verdict {
         Verdict::Match { variant_ids: matched, .. } => result
@@ -38,18 +38,23 @@ pub fn check_result(
             .collect(),
         _ => Vec::new(),
     };
+    let is_want = payload.kind == IntentKind::Want;
     ResultCheck {
         verified: true,
         intent_id: payload.intent_id.clone(),
         issuer: issuer.map(str::to_string),
         title: payload.title.clone(),
-        price: payload.price.as_ref().map(|price| ItemPrice {
-            currency: price.currency.clone(),
-            amount_minor: price.amount_minor,
-        }),
+        price: if is_want {
+            None
+        } else {
+            payload.price.as_ref().map(|price| ItemPrice {
+                currency: price.currency.clone(),
+                amount_minor: price.amount_minor,
+            })
+        },
         area_match: area_match(query.area.as_ref(), &areas).unwrap_or(AreaMatch::NoAreaStated),
-        shop_address: payload.shop_address.clone(),
-        can_agree_as_listed: as_listed_ready(payload).is_ok(),
+        shop_address: if is_want { None } else { payload.shop_address.clone() },
+        can_agree_as_listed: !is_want && as_listed_ready(payload).is_ok(),
         matches_query,
         variant_ids,
         thumb_ok: thumb_ok(payload, result),

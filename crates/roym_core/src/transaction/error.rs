@@ -88,6 +88,12 @@ pub enum TransactionError {
     #[error("record_id '{0}' must start with 'rec_'")]
     InvalidRecordId(String),
 
+    #[error("intent_id '{0}' must start with 'int_'")]
+    InvalidIntentId(String),
+
+    #[error("found_at '{0}' is not a valid did:key")]
+    FoundAtInvalid(String),
+
     #[error("did '{0}' is not a valid did:key")]
     InvalidDid(String),
 
@@ -142,9 +148,6 @@ pub enum TransactionError {
     #[error("viewed_via_mt is true, but viewed_lang is the language of the original terms")]
     ViewedMtOfOriginal,
 
-    #[error("answers kind is not supported")]
-    AnswersKindNotSupported,
-
     #[error("deal terms: {0}")]
     Deal(#[from] crate::deal::DealError),
 
@@ -163,6 +166,7 @@ impl TransactionError {
             Self::AsListedNeedsOffering => Some("as-listed-needs-offering"),
             Self::VariantUnknown => Some("variant-unknown"),
             Self::SlotDiffers => Some("slot-differs"),
+            Self::FoundAtInvalid(_) => Some("found-at-invalid"),
             _ => None,
         }
     }

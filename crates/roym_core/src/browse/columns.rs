@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     exchange::category_tokens,
     intent::{
-        IntentPayload,
+        IntentKind, IntentPayload,
         attributes::{AttributeScalar, AttributeValue, MAX_ATTRIBUTE_VALUE_LEN},
         valid_token,
     },
@@ -19,6 +19,8 @@ use crate::{
 /// them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BrowseColumns {
+    #[serde(default)]
+    pub kind: IntentKind,
     /// `|kurta|scarf|`.
     #[serde(default)]
     pub categories: String,
@@ -59,12 +61,27 @@ impl BrowseColumns {
         }
         amounts.extend(payload.variants.iter().map(|variant| variant.amount_minor));
 
+        let (price_currency, price_min_minor, price_max_minor) = match payload.kind {
+            IntentKind::Want => match payload.want.as_ref().and_then(|want| want.budget.as_ref()) {
+                Some(budget) => {
+                    (Some(budget.currency.clone()), Some(budget.max_minor), Some(budget.max_minor))
+                }
+                None => (None, None, None),
+            },
+            IntentKind::Offer => (
+                payload.price.as_ref().map(|price| price.currency.clone()),
+                amounts.iter().min().copied(),
+                amounts.iter().max().copied(),
+            ),
+        };
+
         Self {
+            kind: payload.kind,
             categories: category_tokens(&payload.categories),
             attr_tokens,
-            price_currency: payload.price.as_ref().map(|price| price.currency.clone()),
-            price_min_minor: amounts.iter().min().copied(),
-            price_max_minor: amounts.iter().max().copied(),
+            price_currency,
+            price_min_minor,
+            price_max_minor,
         }
     }
 }

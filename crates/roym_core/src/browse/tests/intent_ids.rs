@@ -30,10 +30,13 @@ fn only_the_listed_ids_are_read() {
     let query = query(vec![listed.intent_id.clone()]);
     let taxonomy = base_taxonomy();
     assert!(matches!(
-        evaluate(&query, taxonomy, &item(&listed), &[], Skip::Nothing),
+        evaluate(&query, taxonomy, &item(&listed), &[], Skip::Nothing, 1_000),
         Verdict::Match { .. }
     ));
-    assert_eq!(evaluate(&query, taxonomy, &item(&other), &[], Skip::Nothing), Verdict::NoMatch);
+    assert_eq!(
+        evaluate(&query, taxonomy, &item(&other), &[], Skip::Nothing, 1_000),
+        Verdict::NoMatch
+    );
 }
 
 #[test]
@@ -41,7 +44,7 @@ fn an_id_outside_the_list_does_not_match() {
     let other = with_fabric("cotton", &id(2));
     let query = query(vec![id(1)]);
     assert_eq!(
-        evaluate(&query, base_taxonomy(), &item(&other), &[], Skip::Nothing),
+        evaluate(&query, base_taxonomy(), &item(&other), &[], Skip::Nothing, 1_000),
         Verdict::NoMatch
     );
 }
@@ -56,7 +59,7 @@ fn facets_count_only_the_listed_ids() {
     let other_item = item(&other);
     let rows =
         [FacetRow { item: &listed_item, areas: &[] }, FacetRow { item: &other_item, areas: &[] }];
-    let facets = facets(&query, taxonomy, &rows);
+    let facets = facets(&query, taxonomy, &rows, 1_000);
     let fabric =
         facets.attributes.iter().find(|facet| facet.code == "fabric").expect("a fabric facet");
     let count = |code: &str| {
