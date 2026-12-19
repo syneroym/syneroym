@@ -1,3 +1,4 @@
+mod withdrawals;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},

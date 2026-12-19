@@ -82,6 +82,7 @@ syneroym_roym_core::service_methods! {
     // catalog offerings and calls `exchange.publish` on a remote source;
     // `publication_ops::publish` is the inbound side that remote call lands on.
     "exchange.publish-to-source": client_sources::publish_to_source [client_sources::PublishToSourceInput => PublishOutput],
+    "exchange.published-to": app::published_to::published_to [app::published_to::PublishedToInput => app::published_to::PublishedToOutput],
     "trust.list": trust::list [NoParams => TrustListOutput],
     "trust.probe": trust::probe [TrustProbeInput => TrustProbeOutput],
     "trust.add": trust::add [TrustAddInput => TrustAddOutput],

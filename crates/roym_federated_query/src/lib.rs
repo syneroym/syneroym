@@ -11,7 +11,7 @@ mod verify;
 mod tests;
 
 pub use gather::{Source, map_proxy_error};
-pub use merge::{HitPrice, HitSource, MergedHit, RefusedHit};
+pub use merge::{HitPrice, HitSource, MergedHit, MergedWantView, RefusedHit};
 use serde::{Deserialize, Serialize};
 use syneroym_app_host::AppProxy;
 use syneroym_roym_core::{
@@ -95,7 +95,7 @@ pub async fn find<P: AppProxy>(
     }
     let requests = gather::build_requests(remote, &bounded);
     let outcomes = gather::execute_and_parse(proxy, remote, requests).await;
-    Ok(verify::verify_outcomes(local.as_ref(), outcomes, trusted, now_secs))
+    Ok(verify::verify_outcomes(local.as_ref(), outcomes, trusted, query.kind(), now_secs))
 }
 
 fn empty_gathered() -> Gathered {

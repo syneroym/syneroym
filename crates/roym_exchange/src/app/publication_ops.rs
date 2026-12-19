@@ -642,6 +642,7 @@ async fn prune_expired_publications_now<H: AppHost>(
     .await
     .map_err(|e| e.to_string())?;
     thumbnail_ops::prune_expired(host, floor).await?;
+    super::published_to::prune_withdrawn_wants(host, now).await?;
     Ok(())
 }
 

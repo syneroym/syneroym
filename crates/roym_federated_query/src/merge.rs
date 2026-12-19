@@ -4,9 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use syneroym_roym_core::{
+    area::Area,
     browse::{BrowseOutput, BrowseResult},
-    intent::{IntentTranslation, PaymentModel},
+    deal::LocalText,
+    intent::{Budget, GiveEntry, IntentKind, IntentTranslation, PaymentModel},
     membership::MembershipLabel,
+    transaction::TimeWindow,
 };
 
 use crate::LocalPart;
@@ -20,6 +23,17 @@ pub struct HitSource {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MergedWantView {
+    pub description: LocalText,
+    pub area: Area,
+    pub window: TimeWindow,
+    pub closes_at_secs: u64,
+    pub gives: Vec<GiveEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget: Option<Budget>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MergedHit {
     pub intent_id: String,
     pub record_id: String,
@@ -29,6 +43,9 @@ pub struct MergedHit {
     pub categories: Vec<String>,
     pub conversation_address: String,
     pub status: String,
+    pub kind: IntentKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub want: Option<MergedWantView>,
     pub verified: bool,
     pub revocation_status: String,
     pub age_secs: u64,

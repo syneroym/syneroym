@@ -8,7 +8,7 @@ use syneroym_roym_core::{
     clock,
     envelope::Response,
     exchange::MAX_SOURCES,
-    intent::{IntentKind, IntentPayload},
+    intent::IntentPayload,
     method::{
         self, NoParams, Reply, SiblingError, call_sibling,
         catalog::{IntentGetOutput, IntentKeyInput},
@@ -251,10 +251,12 @@ pub(crate) async fn publish_to_source<H: AppHost>(
         }
     };
     let envelope = offering.envelope;
-    if offering.kind == IntentKind::Want {
-        return Err(Response::invalid_params("a want stays on its owner's node")
-            .with_data(json!({ "code": "want-not-published" })));
-    }
+    super::published_to::check_cap(host, &intent_id, &source).await?;
+    let parsed: Option<IntentPayload> = Envelope::from_json(&envelope)
+        .ok()
+        .and_then(|env| serde_json::from_value(env.payload).ok());
+    let kind = parsed.as_ref().map_or(offering.kind, |payload| payload.kind);
+    let closes_at_secs = parsed.as_ref().and_then(|payload| payload.closes_at_secs());
 
     // The shop name travels with each publish. A refusal (a catalog older
     // than this build) or no storefront sends none, so the publish still
@@ -289,7 +291,21 @@ pub(crate) async fn publish_to_source<H: AppHost>(
             return Err(Response::internal_error(format!("exchange.publish at '{source}': {e:?}")));
         }
     };
-    remote_reply::<PublishOutput>(&raw)
+    let reply = remote_reply::<PublishOutput>(&raw)?;
+    let now = clock::now_secs();
+    super::published_to::record_publish(
+        host,
+        &intent_id,
+        &source,
+        kind,
+        closes_at_secs,
+        &offering.record_id,
+        offering.status,
+        now,
+    )
+    .await
+    .map_err(Response::internal_error)?;
+    Ok(reply)
 }
 
 /// Reads the first image's thumbnail from `catalog` if present. A refused or

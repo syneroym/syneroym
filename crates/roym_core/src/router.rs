@@ -101,6 +101,7 @@ pub(crate) const ROUTES: &[(&str, Service, MethodAuth)] = &[
     ("exchange.check-status", EXCHANGE, MethodAuth::Owner),
     ("exchange.memberships", EXCHANGE, MethodAuth::Owner),
     ("exchange.publish-to-source", EXCHANGE, MethodAuth::Owner),
+    ("exchange.published-to", EXCHANGE, MethodAuth::Owner),
     ("exchange.signing-status", EXCHANGE, MethodAuth::Owner),
     ("exchange.install-signing-certificate", EXCHANGE, MethodAuth::Owner),
     ("member.", MEMBERSHIP, MethodAuth::Owner),

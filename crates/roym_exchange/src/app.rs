@@ -19,6 +19,7 @@ pub mod drive;
 pub mod held;
 pub mod hide_ops;
 pub mod publication_ops;
+pub mod published_to;
 mod remote_call;
 pub mod search_ops;
 pub mod shop_browse;
@@ -44,7 +45,7 @@ use crate::api;
 
 /// The exchange bundle schema version. Bump when a stored exchange row changes
 /// meaning, so an older bundle is refused instead of failing row by row.
-pub const SCHEMA_VERSION: u32 = 11;
+pub const SCHEMA_VERSION: u32 = 12;
 
 pub const SETTINGS: &str = "settings";
 pub const PUBLICATIONS: &str = "publications";
@@ -52,6 +53,7 @@ pub const SEARCH_INDEX: &str = "search_index";
 pub const THUMBNAILS: &str = "thumbnails";
 pub const PUBLICATION_LOG: &str = "publication_log";
 pub const WITHDRAWALS: &str = "withdrawals";
+pub const PUBLISHED_TO: &str = "published_to";
 pub const SOURCES: &str = "sources";
 pub const SEARCH_RUNS: &str = "search_runs";
 pub const RUNS: &str = "runs";

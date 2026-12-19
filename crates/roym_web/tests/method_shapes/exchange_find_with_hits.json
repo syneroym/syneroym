@@ -9,6 +9,7 @@
       "conversation_address": "string",
       "intent_id": "string",
       "issuer": "string",
+      "kind": "offer",
       "lang": "string",
       "price": {
         "amount_minor": "number",

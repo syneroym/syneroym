@@ -120,6 +120,7 @@ pub struct TestHostInner {
     pub(crate) deposit_proof_check: Mutex<Option<DepositProofCheckFn>>,
     pub(crate) salt_counter: AtomicU64,
     pub(crate) events: Mutex<Vec<Event>>,
+    pub(crate) enqueue_advance_secs: Mutex<u64>,
     pub(crate) read_events_override: Mutex<Option<Result<ReadResult, EventsError>>>,
 }
 
@@ -248,6 +249,11 @@ impl TestHost {
 
     pub fn set_now(&self, secs: u64) {
         *self.now_secs.lock().unwrap() = secs;
+    }
+
+    /// Advances the test clock by this many seconds on each tracked enqueue.
+    pub fn set_enqueue_advance_secs(&self, secs: u64) {
+        *self.enqueue_advance_secs.lock().unwrap() = secs;
     }
 
     pub fn now(&self) -> u64 {
@@ -445,6 +451,10 @@ impl AppQueued for TestHost {
             options,
             queue,
         });
+        let advance = *self.enqueue_advance_secs.lock().unwrap();
+        if advance > 0 {
+            *self.now_secs.lock().unwrap() += advance;
+        }
         Ok(())
     }
 

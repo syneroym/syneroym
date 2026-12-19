@@ -363,8 +363,10 @@ async fn membership_and_exchange_bundles_carry_their_own_sections_and_restore_pa
             "hide_decisions",
             "publication_log",
             "publications",
+            "published_to",
             "sources",
-            "trusted_authorities"
+            "trusted_authorities",
+            "withdrawals"
         ]
     );
 
@@ -464,5 +466,102 @@ async fn wrong_service_bundles_are_refused_before_writing_parity() {
             .iter()
             .any(|r| r["address"] == "did:key:zOldReader"),
         "{after_readers}"
+    );
+}
+
+#[tokio::test]
+async fn published_to_and_withdrawal_marks_are_backed_up_and_bounded_parity() {
+    use super::fixtures_status::seed_service_rows;
+
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    enrol_signing(&h, "catalog").await;
+    let now = wall_now();
+    let mut params = want_params("published-to-want", "Rice", now);
+    params["categories"] = json!(["gardening"]);
+    let (want_id, _gw, _) = set_and_get(&h, params).await;
+
+    // Publish to one exchange through the client half.
+    let source = "did:key:hForeignWire";
+    let (pw, pn) = both_rpc(
+        &h,
+        "exchange.publish-to-source",
+        json!({ "source": source, "intent_id": want_id }),
+    )
+    .await;
+    assert!(pw["result"]["intent_id"].is_string(), "wasm: {pw}");
+    assert!(pn["result"]["intent_id"].is_string(), "native: {pn}");
+    let (rows_w, rows_n) =
+        both_rpc(&h, "exchange.published-to", json!({ "intent_id": want_id })).await;
+    assert_eq!(stripped(&rows_w), stripped(&rows_n));
+    let rows = rows_w["result"]["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{rows_w}");
+    assert_eq!(rows[0]["address"], json!(source));
+    assert_eq!(rows[0]["withdrawn"], json!(false));
+
+    // Withdraw it: the same publish-to-source sends the withdrawn version and
+    // marks the row withdrawn.
+    both_rpc(&h, "intent.withdraw", json!({ "intent_id": want_id })).await;
+    let (gw, _) = both_rpc(&h, "intent.get", json!({ "intent_id": want_id })).await;
+    assert!(gw["result"]["envelope"].is_string(), "{gw}");
+    let (pw, pn) = both_rpc(
+        &h,
+        "exchange.publish-to-source",
+        json!({ "source": source, "intent_id": want_id }),
+    )
+    .await;
+    assert!(pw.get("error").is_none(), "withdrawn publish wasm: {pw}");
+    assert!(pn.get("error").is_none(), "withdrawn publish native: {pn}");
+    let (rows_w, _) = both_rpc(&h, "exchange.published-to", json!({ "intent_id": want_id })).await;
+    assert_eq!(rows_w["result"]["rows"][0]["withdrawn"], json!(true), "{rows_w}");
+
+    // A 17th new address is refused before the remote call.
+    let (cap_id, _, _) = set_and_get(&h, want_params("cap-want", "Cap", now)).await;
+    let seeded: Vec<(String, Vec<u8>)> = (0..16)
+        .map(|i| {
+            let address = format!("did:key:zCapExchange{i}");
+            let row = json!({
+                "intent_id": cap_id,
+                "address": address,
+                "kind": "want",
+                "closes_at_secs": now + 86_400,
+                "record_id": "rec_cap",
+                "published_at_secs": now,
+                "checked_at_secs": 0,
+                "withdrawn": false,
+                "done": false
+            });
+            (format!("{cap_id}|{address}"), serde_json::to_vec(&row).unwrap())
+        })
+        .collect();
+    for wasm in [true, false] {
+        seed_service_rows(&h, wasm, "exchange", "published_to", &seeded).await;
+    }
+    let (limit_w, limit_n) = both_rpc(
+        &h,
+        "exchange.publish-to-source",
+        json!({ "source": "did:key:zCapNewExchange", "intent_id": cap_id }),
+    )
+    .await;
+    assert_eq!(stripped(&limit_w), stripped(&limit_n));
+    assert_eq!(limit_w["error"]["data"]["code"], "published-to-limit", "{limit_w}");
+
+    // The backup carries both sections and a version-11 bundle is refused.
+    let (dw, _dn) = both_rpc(&h, "exchange.export", json!({})).await;
+    let names = section_names(&dw["result"]);
+    assert!(names.contains(&"published_to".to_string()), "{names:?}");
+    assert!(names.contains(&"withdrawals".to_string()), "{names:?}");
+    let sections: BTreeMap<String, Vec<Value>> =
+        serde_json::from_value(dw["result"]["sections"].clone()).unwrap();
+    let mut old_bundle = Bundle::new(owner_did(), 11, sections).unwrap();
+    resign_bundle(&mut old_bundle, &h.owner, now);
+    let old_value = serde_json::to_value(&old_bundle).unwrap();
+    let (refused_w, refused_n) =
+        both_rpc(&h, "exchange.import", json!({ "bundle": old_value })).await;
+    assert_eq!(stripped(&refused_w), stripped(&refused_n));
+    assert_eq!(refused_w["error"]["code"], -32602, "{refused_w}");
+    assert!(
+        refused_w["error"]["message"].as_str().unwrap().contains("schema version"),
+        "{refused_w}"
     );
 }

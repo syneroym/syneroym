@@ -19,6 +19,7 @@ use super::{
 mod rounds;
 #[cfg(test)]
 mod tests;
+pub(in crate::app) mod withdrawals;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct DriveOutput {
@@ -34,12 +35,12 @@ pub(in crate::app) async fn drive_until<H: AppHost>(
     host: &H,
     deadline_ms: u64,
 ) -> Reply<DriveOutput> {
+    let mut again = withdrawals::run(host, deadline_ms).await.map_err(Response::internal_error)?;
     let settings = match synorg::load_settings(host).await {
         Ok(Some(s)) => s,
-        Ok(None) => return Ok(DriveOutput { rounds: 0, again: false }),
+        Ok(None) => return Ok(DriveOutput { rounds: 0, again }),
         Err(e) => return Err(Response::internal_error(e)),
     };
-    let mut again = false;
     let mut failed_this_drive: HashSet<String> = HashSet::new();
     rounds::remove_dropped_authorities(host, &settings).await.map_err(Response::internal_error)?;
     let now = clock::now_secs();

@@ -77,9 +77,16 @@ pub(crate) fn build_find_query(
     text: Option<&str>,
     category: Option<&str>,
     near: Option<&str>,
+    kind: Option<&str>,
     size: u32,
 ) -> Result<Value> {
     let mut query = json!({ "page": { "size": size } });
+    if let Some(kind) = kind {
+        match kind {
+            "offer" | "want" => query["kind"] = json!(kind),
+            other => anyhow::bail!("--kind expects offer or want, got {other}"),
+        }
+    }
     if let Some(c) = category {
         query["category"] = json!(c);
     }
@@ -113,12 +120,13 @@ pub(crate) fn print_find_reply<W: Write>(mut out: W, reply: &Value) -> Result<()
     for hit in hits {
         let intent_id = hit.get("intent_id").and_then(|v| v.as_str()).unwrap_or("?");
         let title = hit.get("title").and_then(|v| v.as_str()).unwrap_or("");
+        let kind = hit.get("kind").and_then(|v| v.as_str()).unwrap_or("offer");
         let issuer = hit.get("issuer").and_then(|v| v.as_str()).unwrap_or("?");
         let age = hit.get("age_secs").and_then(|v| v.as_u64()).unwrap_or(0);
         let revocation = hit.get("revocation_status").and_then(|v| v.as_str()).unwrap_or("unknown");
         writeln!(
             out,
-            "- {intent_id} \"{title}\" by {issuer}, age {age}s, revocation: {revocation}"
+            "- {intent_id} [{kind}] \"{title}\" by {issuer}, age {age}s, revocation: {revocation}"
         )?;
         let empty_sources = vec![];
         for source in hit.get("sources").and_then(|v| v.as_array()).unwrap_or(&empty_sources) {
@@ -146,6 +154,7 @@ pub(super) struct FindArgs<'a> {
     pub(super) text: Option<&'a str>,
     pub(super) category: Option<&'a str>,
     pub(super) near: Option<&'a str>,
+    pub(super) kind: Option<&'a str>,
     pub(super) size: u32,
 }
 
@@ -155,7 +164,7 @@ pub(super) async fn find(
     host: Option<&str>,
     ctx: super::exchange::RpcCtx<'_>,
 ) -> Result<()> {
-    let query = build_find_query(args.text, args.category, args.near, args.size)?;
+    let query = build_find_query(args.text, args.category, args.near, args.kind, args.size)?;
     let result = session::rpc_call(
         gateway_url,
         host,

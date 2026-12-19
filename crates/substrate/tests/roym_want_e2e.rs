@@ -124,7 +124,7 @@ fn want_params(slug: &str) -> Value {
 }
 
 #[tokio::test]
-async fn publish_to_source_refuses_a_want_with_no_network_call() {
+async fn publish_to_source_publishes_a_want_and_writes_published_to() {
     let _guard = common::serial_guard().await;
     let _ = aws_lc_rs::default_provider().install_default();
     if !roym_artifacts_present() {
@@ -145,21 +145,33 @@ async fn publish_to_source_refuses_a_want_with_no_network_call() {
         )
         .await;
 
-    let refused = pair
+    let published = pair
         .node_a
-        .rpc_err(
+        .rpc_ok(
             "exchange.publish-to-source",
             json!({ "source": z_directory_did, "intent_id": want_id }),
         )
         .await;
-    assert_eq!(refused["data"]["code"], "want-not-published", "{refused}");
+    assert_eq!(published["intent_id"], want_id, "{published}");
 
     let z_publications = pair.node_z.rpc_ok("exchange.publications", json!({})).await;
     assert_eq!(
         z_publications["publications"].as_array().map(Vec::len),
-        Some(0),
-        "nothing reached the directory: {z_publications}"
+        Some(1),
+        "the want reached the exchange: {z_publications}"
     );
+
+    let rows = pair.node_a.rpc_ok("exchange.published-to", json!({ "intent_id": want_id })).await;
+    let list = rows["rows"].as_array().expect("rows");
+    assert_eq!(list.len(), 1, "{rows}");
+    assert_eq!(list[0]["address"], json!(z_directory_did), "{rows}");
+    assert_eq!(list[0]["withdrawn"], json!(false), "{rows}");
+
+    let found = pair.node_a.rpc_ok("exchange.find", json!({ "query": { "kind": "want" } })).await;
+    let hits = found["hits"].as_array().expect("hits");
+    assert_eq!(hits.len(), 1, "the other node finds the want: {found}");
+    assert_eq!(hits[0]["intent_id"], want_id, "{found}");
+    assert_eq!(hits[0]["kind"], "want", "{found}");
 }
 
 #[tokio::test]
