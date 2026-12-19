@@ -17,7 +17,7 @@ pub(super) async fn handle_address(
 ) -> Result<()> {
     let substrate_did = crate::commands::get_substrate_did(substrate_opt, dir)?;
     let mut client = crate::commands::client_for(substrate_did, api_url, dir, run_as, ucan_path)?;
-    client.wait_for_ready(Duration::from_secs(5)).await?;
+    client.wait_for_ready(Duration::from_secs(30)).await?;
 
     let svcs = client.list_svcs().await?;
     let conversation_id = find_roym_service(&svcs, "conversation")?;

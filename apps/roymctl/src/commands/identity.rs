@@ -431,7 +431,7 @@ async fn handle_certify_instance(
     let service_id = substrate::derive_did_key(&master_identity.public_key());
 
     let mut client = super::client_for(substrate_did.to_string(), api_url, dir, run_as, ucan_path)?;
-    client.wait_for_ready(Duration::from_secs(5)).await?;
+    client.wait_for_ready(Duration::from_secs(30)).await?;
 
     let cert =
         deploy::certify_instance(&client, &master_identity, &service_id, expires_hours).await?;
@@ -454,7 +454,7 @@ async fn handle_certify_signing(
     let master_identity = member_identity::resolve_member_master(dir, master)?;
 
     let mut client = super::client_for(substrate_did.to_string(), api_url, dir, run_as, ucan_path)?;
-    client.wait_for_ready(Duration::from_secs(5)).await?;
+    client.wait_for_ready(Duration::from_secs(30)).await?;
 
     let cert =
         deploy::certify_record_signing(&client, &master_identity, service, expires_hours).await?;

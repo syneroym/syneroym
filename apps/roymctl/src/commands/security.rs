@@ -40,7 +40,7 @@ pub async fn handle_kek(
     ucan_path: Option<&Path>,
 ) -> anyhow::Result<()> {
     let mut client = super::client_for(substrate_did, api_url, dir, run_as, ucan_path)?;
-    client.wait_for_ready(Duration::from_secs(5)).await?;
+    client.wait_for_ready(Duration::from_secs(30)).await?;
 
     match command {
         KekCommands::Inject { kek_hex } => {
@@ -64,7 +64,7 @@ pub async fn handle_secret(
     ucan_path: Option<&Path>,
 ) -> anyhow::Result<()> {
     let mut client = super::client_for(substrate_did, api_url, dir, run_as, ucan_path)?;
-    client.wait_for_ready(Duration::from_secs(5)).await?;
+    client.wait_for_ready(Duration::from_secs(30)).await?;
 
     match command {
         SecretCommands::Set { service_id, key } => {

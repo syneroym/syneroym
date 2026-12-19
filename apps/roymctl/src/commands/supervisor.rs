@@ -23,7 +23,7 @@ use syneroym_ucan::CapabilityToken;
 use super::app::resolve_under;
 
 /// Matches `app.rs`'s own preflight budget.
-const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(5);
+const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum SupervisorCommands {

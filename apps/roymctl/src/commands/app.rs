@@ -48,7 +48,7 @@ pub(crate) use crate::commands::member_identity;
 /// How long `deploy` and `health` each wait for a substrate to report ready
 /// before giving up on it -- shared so the two commands agree on one budget
 /// for the same kind of wait.
-pub(super) const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(5);
+pub(super) const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Resolves a possibly-relative path against `dir` (`<roymctl --dir>`),
 /// matching how `client_for` already resolves `identities/<name>.key` --
