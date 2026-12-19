@@ -29,6 +29,7 @@ pub mod statement_ops;
 pub mod step_ops;
 pub mod sync;
 pub mod thread;
+pub mod want_bids;
 
 #[cfg(test)]
 pub mod tests;

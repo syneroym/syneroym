@@ -36,6 +36,9 @@ pub mod step;
 pub mod step_backup;
 pub mod step_filing;
 pub mod time;
+pub mod want_bids;
+pub mod want_fixture;
+pub mod want_intake;
 pub mod want_quote;
 
 use std::sync::Arc;

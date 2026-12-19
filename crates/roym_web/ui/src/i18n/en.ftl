@@ -1078,6 +1078,8 @@ decline-code-consent-expired = The consent to this offering ended before an answ
 decline-code-offering-withdrawn = The offering was withdrawn.
 decline-code-no-such-slot = That slot no longer exists.
 decline-code-slot-not-in-listing = That slot is not in the offering.
+decline-code-want-closed = This want is closed.
+decline-code-want-unknown = This want is not available.
 as-listed-not-complete = This offering cannot be answered as listed. Answer with an offer.
 request-agree-as-listed = Agree as listed: { $id }
 

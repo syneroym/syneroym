@@ -166,6 +166,10 @@ pub enum TransactionCommands {
         #[arg(long)]
         host: Option<String>,
     },
+    /// List the bids on one want.
+    Bids(super::wants::BidsArgs),
+    /// Close a want and decline its open bids.
+    CloseWant(super::wants::CloseWantArgs),
     /// Agreement operations: get, cancel, progress, list.
     Agreement {
         #[command(subcommand)]
@@ -709,6 +713,12 @@ pub(super) async fn handle_transaction(
         TransactionCommands::Thread { conversation, gateway_url, host } => {
             let ctx = RpcCtx { run_as, ucan_path, dir };
             handle_thread(conversation, gateway_url, host.as_deref(), ctx).await?;
+        }
+        TransactionCommands::Bids(args) => {
+            super::wants::handle_bids(args, dir, run_as, ucan_path).await?;
+        }
+        TransactionCommands::CloseWant(args) => {
+            super::wants::handle_close_want(args, dir, run_as, ucan_path).await?;
         }
     }
     Ok(())

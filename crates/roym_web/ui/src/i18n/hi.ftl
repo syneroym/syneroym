@@ -1051,6 +1051,8 @@ decline-code-consent-expired = जवाब से पहले इस पेश
 decline-code-offering-withdrawn = पेशकश वापस ले ली गई।
 decline-code-no-such-slot = वह स्लॉट अब नहीं है।
 decline-code-slot-not-in-listing = वह स्लॉट पेशकश में नहीं है।
+decline-code-want-closed = यह ज़रूरत बंद हो गई है।
+decline-code-want-unknown = यह ज़रूरत उपलब्ध नहीं है।
 as-listed-not-complete = इस पेशकश का सूची के अनुसार जवाब नहीं दिया जा सकता। प्रस्ताव भेजकर जवाब दें।
 request-agree-as-listed = सूची के अनुसार सहमति: { $id }
 

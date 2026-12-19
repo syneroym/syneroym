@@ -21,6 +21,7 @@ pub mod statement;
 pub mod step;
 pub mod transaction;
 pub mod trust;
+pub mod wants;
 pub mod widget;
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! Card filing helpers for enquiry and quote messages.
 
 pub mod demand;
+pub mod want;
 
 use serde_json::Value;
 use syneroym_app_host::AppHost;
@@ -154,7 +155,20 @@ pub(super) async fn file_quote_card<H: AppHost>(
             .await;
         }
         transaction::Answers::Want { .. } => {
-            return refuse_card(host, row, "answers a want, which is not supported").await;
+            return want::file_want_quote(
+                host,
+                want::WantQuoteCard {
+                    row,
+                    envelope,
+                    v: &v,
+                    payload,
+                    effective_disclosures: &effective_disclosures,
+                    already_held,
+                    now,
+                    owner,
+                },
+            )
+            .await;
         }
     }
 

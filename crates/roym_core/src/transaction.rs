@@ -39,6 +39,8 @@ pub const AGREEMENT_RECEIPT_VERSION: u32 = 1;
 
 pub const EVENT_CARD: &str = "transaction.card";
 pub const EVENT_PROGRESS: &str = "transaction.progress";
+/// Event recorded after a want is closed, waking every published exchange.
+pub const EVENT_WANT_CLOSED: &str = "transaction.want-closed";
 
 /// The English text of the notice a counterparty is shown before an enquiry
 /// is signed, and which the enquiry then carries under their own signature.
