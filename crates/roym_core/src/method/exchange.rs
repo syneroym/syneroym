@@ -64,6 +64,55 @@ pub struct ExchangeInfoOutput {
     pub issuer_did: Option<String>,
     #[serde(default)]
     pub signing_did: Option<String>,
+    #[serde(default)]
+    pub address: String,
+    #[serde(default)]
+    pub authorities: Vec<AuthorityStatusView>,
+}
+
+/// One authority in `exchange.info`, with its last successful read and
+/// whether it is stale. `last_error` stays local; a stranger has no need
+/// to learn why an authority does not answer this exchange.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthorityStatusView {
+    #[serde(default)]
+    pub issuer_did: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub last_ok_secs: Option<u64>,
+    #[serde(default)]
+    pub stale: bool,
+}
+
+/// One authority's full state, for the owner's `exchange.authority-states`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthorityStateView {
+    #[serde(default)]
+    pub issuer_did: String,
+    #[serde(default)]
+    pub address: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub last_ok_secs: Option<u64>,
+    #[serde(default)]
+    pub last_full_secs: Option<u64>,
+    #[serde(default)]
+    pub first_seen_secs: Option<u64>,
+    #[serde(default)]
+    pub last_error: Option<String>,
+    #[serde(default)]
+    pub stale: bool,
+    /// True while a change pass or a full read is open.
+    #[serde(default)]
+    pub reading: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthorityStatesOutput {
+    #[serde(default)]
+    pub authorities: Vec<AuthorityStateView>,
 }
 
 pub const MIN_STATUS_CACHE_SECS: u64 = 60;
@@ -111,25 +160,22 @@ impl PublishingPolicy {
             PolicyMode::Open => {}
             PolicyMode::Members => {}
         }
-        for a in &self.authorities {
-            if a.address.is_empty()
-                || a.address.len() > crate::intent::MAX_SHOP_ADDRESS_LEN
-                || !person::is_did_key(&a.address)
-            {
+        for (index, a) in self.authorities.iter().enumerate() {
+            if !person::is_did_key_address(&a.address) {
                 return Err(
                     "authority address must be a did:key within the length limit".to_string()
                 );
             }
-            if a.issuer_did.is_empty()
-                || a.issuer_did.len() > crate::intent::MAX_SHOP_ADDRESS_LEN
-                || !person::is_did_key(&a.issuer_did)
-            {
+            if !person::is_did_key_address(&a.issuer_did) {
                 return Err(
                     "authority issuer_did must be a did:key within the length limit".to_string()
                 );
             }
             if a.label.len() > MAX_POLICY_LABEL_LEN {
                 return Err(format!("authority label is over {MAX_POLICY_LABEL_LEN} bytes"));
+            }
+            if self.authorities[..index].iter().any(|b| b.issuer_did == a.issuer_did) {
+                return Err(format!("authority issuer '{}' is listed twice", a.issuer_did));
             }
         }
         Ok(())

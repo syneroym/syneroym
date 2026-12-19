@@ -98,6 +98,19 @@ pub enum ExchangeCommands {
         /// Publish to anyone, with no membership authority in the policy.
         #[arg(long)]
         open: bool,
+        /// A membership authority on another node, as
+        /// `<address>=<issuer_did>`. Repeat it for more than one. This
+        /// node's own authority, when it has one, stays first.
+        #[arg(long = "authority", value_parser = parse_authority)]
+        authorities: Vec<RemoteAuthority>,
+        #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
+        gateway_url: String,
+        #[arg(long)]
+        host: Option<String>,
+    },
+    /// Show each listed authority: when it was last read, whether it is
+    /// stale, and the last problem.
+    Authorities {
         #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
         gateway_url: String,
         #[arg(long)]
@@ -155,6 +168,28 @@ pub enum ExchangeCommands {
         #[arg(long)]
         host: Option<String>,
     },
+}
+
+/// A membership authority on another node, as given to `serve --authority`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteAuthority {
+    pub address: String,
+    pub issuer_did: String,
+}
+
+/// Reads `<address>=<issuer_did>`. Both parts must be present.
+fn parse_authority(raw: &str) -> Result<RemoteAuthority, String> {
+    match raw.split_once('=') {
+        Some((address, issuer_did))
+            if !address.trim().is_empty() && !issuer_did.trim().is_empty() =>
+        {
+            Ok(RemoteAuthority {
+                address: address.trim().to_owned(),
+                issuer_did: issuer_did.trim().to_owned(),
+            })
+        }
+        _ => Err(format!("`{raw}` must look like <address>=<issuer_did>")),
+    }
 }
 
 /// The identity/gateway parameters shared by every subcommand call within
@@ -238,34 +273,16 @@ pub(super) async fn handle_exchange(
             )
             .await?;
         }
-        ExchangeCommands::Serve {
-            name,
-            rules_file,
-            categories,
-            support,
-            dispute,
-            retention_days,
-            open,
-            gateway_url,
-            host,
-        } => {
-            let rules = fs::read_to_string(rules_file)
-                .with_context(|| format!("reading {}", rules_file.display()))?;
-            let policy = exchange_policy(ctx, gateway_url, host.as_deref(), *open, name).await?;
-            let params = json!({
-                "name": name,
-                "rules": rules,
-                "area": [],
-                "categories": categories,
-                "support_contact": support,
-                "dispute_path": dispute,
-                "retention_secs": retention_days * 24 * 3600,
-                "publication_limits": { "window_secs": 24 * 3600, "max_per_window": 20 },
-                "policy": policy,
-                "status_cache_secs": 900,
-            });
-            call_and_print(ctx, gateway_url, host.as_deref(), "exchange.set-settings", params)
-                .await?;
+        ExchangeCommands::Serve { .. } => serve_exchange(command, ctx).await?,
+        ExchangeCommands::Authorities { gateway_url, host } => {
+            call_and_print(
+                ctx,
+                gateway_url,
+                host.as_deref(),
+                "exchange.authority-states",
+                json!({}),
+            )
+            .await?;
         }
         ExchangeCommands::Hide { .. } | ExchangeCommands::Unhide { .. } => {
             handle_exchange_moderation(command, dir, run_as, ucan_path).await?
@@ -290,15 +307,52 @@ pub(super) async fn handle_exchange(
     Ok(())
 }
 
+/// Writes this installation's exchange settings from the `serve` arguments.
+async fn serve_exchange(command: &ExchangeCommands, ctx: RpcCtx<'_>) -> Result<()> {
+    let ExchangeCommands::Serve {
+        name,
+        rules_file,
+        categories,
+        support,
+        dispute,
+        retention_days,
+        open,
+        authorities,
+        gateway_url,
+        host,
+    } = command
+    else {
+        unreachable!("serve_exchange handles Serve only");
+    };
+    let rules = fs::read_to_string(rules_file)
+        .with_context(|| format!("reading {}", rules_file.display()))?;
+    let policy =
+        exchange_policy(ctx, gateway_url, host.as_deref(), *open, name, authorities).await?;
+    let params = json!({
+        "name": name,
+        "rules": rules,
+        "area": [],
+        "categories": categories,
+        "support_contact": support,
+        "dispute_path": dispute,
+        "retention_secs": retention_days * 24 * 3600,
+        "publication_limits": { "window_secs": 24 * 3600, "max_per_window": 20 },
+        "policy": policy,
+        "status_cache_secs": 900,
+    });
+    call_and_print(ctx, gateway_url, host.as_deref(), "exchange.set-settings", params).await
+}
+
 async fn exchange_policy(
     ctx: RpcCtx<'_>,
     gateway_url: &str,
     host: Option<&str>,
     open: bool,
     name: &str,
+    remote: &[RemoteAuthority],
 ) -> Result<Value> {
     if open {
-        return Ok(json!({ "mode": "open", "authorities": [] }));
+        return Ok(policy_with(OPEN, Vec::new(), remote));
     }
     let info = session::rpc_call(
         gateway_url,
@@ -311,30 +365,46 @@ async fn exchange_policy(
     )
     .await
     .context("reading this node's membership authority")?;
-    exchange_policy_for_info(&info, name)
+    exchange_policy_for_info(&info, name, remote)
 }
 
-/// Builds the own-authority policy from the authority's `membership.info`
-/// answer. A node with no authority settings is an error unless `--open` was
-/// passed.
-pub(super) fn exchange_policy_for_info(info: &Value, name: &str) -> Result<Value> {
+const OPEN: &str = "open";
+const MEMBERS: &str = "members";
+
+/// Builds the policy from the node's `membership.info` answer and the
+/// authorities named on the command line. The own authority comes first. A
+/// node with no authority settings needs at least one `--authority`, unless
+/// `--open` was passed.
+pub(super) fn exchange_policy_for_info(
+    info: &Value,
+    name: &str,
+    remote: &[RemoteAuthority],
+) -> Result<Value> {
     let address = info.get("address").and_then(Value::as_str).unwrap_or_default();
     let issuer_did = info.get("issuer_did").and_then(Value::as_str).unwrap_or_default();
     if address.is_empty() || issuer_did.is_empty() {
-        anyhow::bail!(
-            "this node has no membership authority settings; run `roymctl roym membership serve \
-             ...` first or pass --open"
-        );
+        if remote.is_empty() {
+            anyhow::bail!(
+                "this node has no membership authority settings; run `roymctl roym membership \
+                 serve ...` first, pass --authority <address>=<issuer_did> or pass --open"
+            );
+        }
+        return Ok(policy_with(MEMBERS, Vec::new(), remote));
     }
     let label = info.get("name").and_then(Value::as_str).unwrap_or(name);
-    Ok(json!({
-        "mode": "members",
-        "authorities": [{
-            "address": address,
-            "issuer_did": issuer_did,
-            "label": label,
-        }],
-    }))
+    let own = json!({ "address": address, "issuer_did": issuer_did, "label": label });
+    Ok(policy_with(MEMBERS, vec![own], remote))
+}
+
+/// `own` first, then each authority from the command line. Its label is its
+/// address, because the command line has no name for it.
+fn policy_with(mode: &str, mut authorities: Vec<Value>, remote: &[RemoteAuthority]) -> Value {
+    authorities.extend(
+        remote.iter().map(
+            |a| json!({ "address": a.address, "issuer_did": a.issuer_did, "label": a.address }),
+        ),
+    );
+    json!({ "mode": mode, "authorities": authorities })
 }
 
 async fn handle_exchange_moderation(

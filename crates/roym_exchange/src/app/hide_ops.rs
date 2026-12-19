@@ -174,7 +174,8 @@ async fn rewrite_intent<H: AppHost>(host: &H, intent_id: &str, now: u64) -> Resu
     let Some(settings) = synorg::load_settings(host).await? else {
         return Ok(());
     };
-    status_cache::rewrite_intent_windows(host, &settings, intent_id, now).await
+    let views = status_cache::load_views(host, &settings, now).await?;
+    status_cache::rewrite_intent_windows(host, &settings, &views, intent_id, now).await
 }
 
 pub(crate) async fn hide<H: AppHost>(host: &H, input: HideInput) -> Reply<SignedRecordOutput> {

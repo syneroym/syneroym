@@ -1,10 +1,72 @@
 use serde_json::json;
 use syneroym_app_host::{
-    AppDataLayer,
-    types::data_layer::{QueryOptions, RecordWriteValue},
+    AppDataLayer, AppProxy,
+    types::{
+        data_layer::{QueryOptions, RecordWriteValue},
+        proxy::{CallRequest, CallTarget, ProxyError},
+    },
 };
 
-use super::{TestHost, data_layer::matches_filter};
+use super::{HostCallKind, TestHost, data_layer::matches_filter};
+
+fn request(n: usize) -> CallRequest {
+    CallRequest {
+        target: CallTarget::Dependency("membership".to_string()),
+        interface: "iface".to_string(),
+        method: "invoke".to_string(),
+        params: json!({ "method": format!("membership.m{n}"), "params": {} }).to_string(),
+        options: None,
+    }
+}
+
+#[tokio::test]
+async fn call_all_runs_calls_in_order_and_records_the_batch_shape() {
+    let host = TestHost::default();
+    for n in 0..3usize {
+        host.on_call("membership", &format!("membership.m{n}"), move |_| {
+            Ok(json!({ "result": n }).to_string())
+        });
+    }
+    let results = host.call_all(vec![request(0), request(1), request(2)]).await.unwrap();
+    let vals: Vec<serde_json::Value> = results
+        .into_iter()
+        .map(|r| {
+            let value: serde_json::Value = serde_json::from_str(&r.unwrap()).unwrap();
+            value["result"].clone()
+        })
+        .collect();
+    assert_eq!(vals, vec![json!(0), json!(1), json!(2)]);
+    let log = host.call_log();
+    assert_eq!(log.len(), 1);
+    assert_eq!(log[0].kind, HostCallKind::Batch(3));
+    assert_eq!(log[0].calls.len(), 3);
+    assert_eq!(host.last_call().unwrap().params, request(2).params);
+
+    host.call(
+        CallTarget::Dependency("membership".to_string()),
+        "iface".to_string(),
+        "invoke".to_string(),
+        request(1).params,
+        None,
+    )
+    .await
+    .unwrap();
+    let log = host.call_log();
+    assert_eq!(log.len(), 2);
+    assert_eq!(log[1].kind, HostCallKind::Single);
+}
+
+#[tokio::test]
+async fn fail_call_all_fails_the_next_batch_only() {
+    let host = TestHost::default();
+    host.on_call("membership", "membership.m0", |_| Ok(json!({ "result": 0 }).to_string()));
+    host.fail_call_all(ProxyError::Internal("call-all busy: no wait time left".to_string()));
+    let err = host.call_all(vec![request(0), request(0)]).await.unwrap_err();
+    assert!(matches!(err, ProxyError::Internal(ref s) if s.contains("call-all busy")));
+    let ok = host.call_all(vec![request(0)]).await.unwrap();
+    assert_eq!(ok.len(), 1);
+    assert!(ok[0].is_ok());
+}
 
 #[tokio::test]
 async fn create_refuses_a_row_id_repeated_inside_one_call() {

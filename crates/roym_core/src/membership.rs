@@ -605,6 +605,95 @@ pub fn evaluate(evidence: &MembershipEvidence, input: &CheckInput<'_>) -> Member
     judge(&verified, input)
 }
 
+/// One offering-scoped suspension kept beside the membership window so a
+/// cache row can judge each offering without checking the evidence again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IntentSuspension {
+    pub intent_id: String,
+    pub until_secs: Option<u64>,
+}
+
+/// The listed windows of one authority's evidence, computed once when the
+/// cache row is written. `valid_from_secs`/`valid_until_secs` are the
+/// membership-only window; `intent_suspensions` narrows single offerings.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListedWindowSummary {
+    pub valid_from_secs: u64,
+    pub valid_until_secs: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub intent_suspensions: Vec<IntentSuspension>,
+}
+
+impl ListedWindowSummary {
+    /// The membership-only window, as `valid_from <= now < valid_until`.
+    pub fn membership_window(&self) -> (u64, u64) {
+        if self.valid_from_secs < self.valid_until_secs {
+            (self.valid_from_secs, self.valid_until_secs)
+        } else {
+            (0, 0)
+        }
+    }
+
+    /// The window that applies to one offering of the member.
+    pub fn window_for_intent(&self, intent_id: &str) -> (u64, u64) {
+        let (mut from, until) = self.membership_window();
+        if from >= until {
+            return (0, 0);
+        }
+        for suspension in &self.intent_suspensions {
+            if suspension.intent_id != intent_id {
+                continue;
+            }
+            match suspension.until_secs {
+                None => return (0, 0),
+                Some(u) => from = from.max(u),
+            }
+        }
+        if from >= until { (0, 0) } else { (from, until) }
+    }
+}
+
+/// Checks the evidence once and derives its listed windows for one member.
+pub fn listed_window_summary(
+    evidence: &MembershipEvidence,
+    issuer: &str,
+    member_did: &str,
+    now_secs: u64,
+) -> ListedWindowSummary {
+    let mut good = Vec::new();
+    for env in evidence.credentials.iter().take(MAX_EVIDENCE_CREDENTIALS) {
+        if let Ok(c) = verify_credential(env, issuer, member_did, now_secs) {
+            good.push(c);
+        }
+    }
+    if good.is_empty() {
+        return ListedWindowSummary::default();
+    }
+    let cred = pick_current(good);
+    if find_revocation(evidence, issuer, &cred, member_did, now_secs).is_some() {
+        return ListedWindowSummary::default();
+    }
+    let until = cred.expires_at_secs;
+    let mut from = 0u64;
+    let mut intent_suspensions = Vec::new();
+    for d in suspend_decisions(evidence, issuer, member_did, now_secs) {
+        match d.payload.scope {
+            ModerationScope::Membership => match d.payload.until_secs {
+                None => return ListedWindowSummary::default(),
+                Some(u) => from = from.max(u),
+            },
+            ModerationScope::Intent { intent_id } => {
+                intent_suspensions
+                    .push(IntentSuspension { intent_id, until_secs: d.payload.until_secs });
+            }
+        }
+    }
+    if from >= until {
+        return ListedWindowSummary::default();
+    }
+    ListedWindowSummary { valid_from_secs: from, valid_until_secs: until, intent_suspensions }
+}
+
 /// The time window in which one offering of this member may appear in
 /// this exchange's search, as `(listed_from_secs, listed_until_secs)`.
 /// `(0, 0)` means "not listed". Used only by the exchange on its own
@@ -616,36 +705,7 @@ pub fn listed_window(
     intent_id: &str,
     now_secs: u64,
 ) -> (u64, u64) {
-    let mut good = Vec::new();
-    for env in evidence.credentials.iter().take(MAX_EVIDENCE_CREDENTIALS) {
-        if let Ok(c) = verify_credential(env, issuer, member_did, now_secs) {
-            good.push(c);
-        }
-    }
-    if good.is_empty() {
-        return (0, 0);
-    }
-    let cred = pick_current(good);
-    if find_revocation(evidence, issuer, &cred, member_did, now_secs).is_some() {
-        return (0, 0);
-    }
-
-    let until = cred.expires_at_secs;
-    let offering = IntentRef { intent_id, categories: None, areas: None };
-    let mut from = 0u64;
-    for d in suspend_decisions(evidence, issuer, member_did, now_secs) {
-        if !applies(&d.payload.scope, Some(offering)) {
-            continue;
-        }
-        match d.payload.until_secs {
-            None => return (0, 0),
-            Some(u) => from = from.max(u),
-        }
-    }
-    if from >= until {
-        return (0, 0);
-    }
-    (from, until)
+    listed_window_summary(evidence, issuer, member_did, now_secs).window_for_intent(intent_id)
 }
 
 /// Words for `roymctl` and a Rust-side assertion; the Hub has its own

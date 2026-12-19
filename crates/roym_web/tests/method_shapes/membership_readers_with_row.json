@@ -1,0 +1,9 @@
+{
+  "readers": [
+    {
+      "added_at_secs": "number",
+      "address": "string",
+      "label": "string"
+    }
+  ]
+}

@@ -59,6 +59,9 @@ async fn server_shapes() {
     let info_found = rpc(&h, "exchange.info", json!({})).await;
     assert_shape("exchange_info_with_synorg", &info_found);
 
+    let states = rpc(&h, "exchange.authority-states", json!({})).await;
+    assert_shape("exchange_authority_states", &states);
+
     let mem_empty = rpc(&h, "member.list", json!({})).await;
     assert_shape("member_list_empty", &mem_empty);
 
@@ -162,6 +165,26 @@ async fn publish_with_thumbnail_shape(h: &Harness) {
     )
     .await;
     assert_shape("exchange_publish_with_thumbnail", &pub_thumb);
+}
+
+#[tokio::test]
+async fn reader_shapes() {
+    let h = harness().await;
+    set_membership_authority(&h).await;
+    let empty = rpc(&h, "membership.readers", json!({})).await;
+    assert_shape("membership_readers_empty", &empty);
+    let added = rpc(
+        &h,
+        "membership.add-reader",
+        json!({ "address": "did:key:zReader", "label": "Reader" }),
+    )
+    .await;
+    assert_shape("membership_add_reader", &added);
+    let listed = rpc(&h, "membership.readers", json!({})).await;
+    assert_shape("membership_readers_with_row", &listed);
+    let removed =
+        rpc(&h, "membership.remove-reader", json!({ "address": "did:key:zReader" })).await;
+    assert_shape("membership_remove_reader", &removed);
 }
 
 #[tokio::test]

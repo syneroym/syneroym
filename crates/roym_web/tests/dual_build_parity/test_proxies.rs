@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
@@ -15,6 +15,7 @@ use syneroym_rpc::{
 use syneroym_sandbox_wasm::AppSandboxEngine;
 
 use super::{custom_caller, did_for_service, trust_harness};
+use crate::fixtures_status;
 
 /// The identity a fan-out `find` / `publish-to-source` call presents to a
 /// *foreign* node over the wire -- deliberately not this node's own owner,
@@ -38,22 +39,43 @@ pub(crate) fn anon_wire_caller() -> CallerContext {
     }
 }
 
-/// Maps a fan-out source DID onto the instance it stands for and whether the
-/// call arrives anonymously. `hForeignWire` / `hForeignAnon` reach this
-/// node's own exchange over a genuine wire round trip; `hForeignWire2`
-/// reaches the second, independently-stored exchange; `hForeignShop` and
+pub(crate) enum ForeignCaller {
+    Searcher,
+    Anonymous,
+    Verified(String),
+}
+
+fn foreign_wire_caller(caller: &ForeignCaller) -> CallerContext {
+    match caller {
+        ForeignCaller::Searcher => foreign_searcher_caller(),
+        ForeignCaller::Anonymous => anon_wire_caller(),
+        ForeignCaller::Verified(did) => custom_caller(did),
+    }
+}
+
+/// Maps a fan-out source DID onto the instance it stands for and the caller
+/// it presents. `hForeignWire` / `hForeignAnon` reach this node's own
+/// exchange over a genuine wire round trip; `hForeignWire2` reaches the
+/// second, independently-stored exchange; `hForeignShop` and
 /// `hForeignShopAnon` reach this node's own `catalog`, as a buyer's node
-/// reaches a shop. `hForeign` is intentionally absent: it keeps its existing
-/// local routing so the earlier client-half scenarios that use it are
-/// unchanged.
-pub(crate) fn foreign_wire_route(target: &str) -> Option<(String, bool)> {
+/// reaches a shop; `hForeignAuthority` reaches the primary `membership`
+/// service as the second exchange. `hForeign` is intentionally absent: it
+/// keeps its existing local routing so the earlier client-half scenarios
+/// that use it are unchanged.
+pub(crate) fn foreign_wire_route(target: &str) -> Option<(String, ForeignCaller)> {
     match target {
-        "did:key:hForeignWire" => Some((did_for_service("exchange"), false)),
-        "did:key:hForeignAnon" => Some((did_for_service("exchange"), true)),
-        "did:key:hForeignWire2" => Some((did_for_service("exchange2"), false)),
-        "did:key:hForeignWire2Anon" => Some((did_for_service("exchange2"), true)),
-        "did:key:hForeignShop" => Some((did_for_service("catalog"), false)),
-        "did:key:hForeignShopAnon" => Some((did_for_service("catalog"), true)),
+        "did:key:hForeignWire" => Some((did_for_service("exchange"), ForeignCaller::Searcher)),
+        "did:key:hForeignAnon" => Some((did_for_service("exchange"), ForeignCaller::Anonymous)),
+        "did:key:hForeignWire2" => Some((did_for_service("exchange2"), ForeignCaller::Searcher)),
+        "did:key:hForeignWire2Anon" => {
+            Some((did_for_service("exchange2"), ForeignCaller::Anonymous))
+        }
+        "did:key:hForeignShop" => Some((did_for_service("catalog"), ForeignCaller::Searcher)),
+        "did:key:hForeignShopAnon" => Some((did_for_service("catalog"), ForeignCaller::Anonymous)),
+        "did:key:hForeignAuthority" => Some((
+            did_for_service("membership"),
+            ForeignCaller::Verified(did_for_service("exchange2")),
+        )),
         _ => None,
     }
 }
@@ -62,6 +84,13 @@ pub(crate) fn foreign_wire_route(target: &str) -> Option<(String, bool)> {
 pub(crate) struct TestWasmServiceProxy {
     pub(crate) engine: Arc<AppSandboxEngine>,
     pub(crate) invocations: AtomicUsize,
+    pub(crate) targets: Mutex<HashMap<String, usize>>,
+}
+
+impl TestWasmServiceProxy {
+    pub(crate) fn target_invocations(&self, target: &str) -> usize {
+        self.targets.lock().unwrap().get(target).copied().unwrap_or(0)
+    }
 }
 
 #[async_trait::async_trait]
@@ -69,13 +98,17 @@ impl ServiceProxy for TestWasmServiceProxy {
     async fn invoke(&self, request: ProxyRequest) -> Result<Value, ProxyError> {
         self.invocations.fetch_add(1, Ordering::SeqCst);
         let target = request.target_service.as_str();
+        *self.targets.lock().unwrap().entry(target.to_string()).or_insert(0) += 1;
 
         if let Some(canned) = trust_harness::canned_source_response(target, &request.params).await {
             return Ok(canned);
         }
+        if let Some(canned) = fixtures_status::canned_authority_response(target, &request.params) {
+            return Ok(canned);
+        }
 
-        if let Some((service_id, anon)) = foreign_wire_route(target) {
-            let caller = if anon { anon_wire_caller() } else { foreign_searcher_caller() };
+        if let Some((service_id, caller_kind)) = foreign_wire_route(target) {
+            let caller = foreign_wire_caller(&caller_kind);
             let rpc_req = JsonRpcRequest {
                 jsonrpc: "2.0".to_string(),
                 method: request.method,
@@ -140,6 +173,13 @@ pub(crate) struct TestNativeServiceProxy {
     /// so a fan-out call is a real wire round trip on the native stack too.
     pub(crate) wires: HashMap<&'static str, Arc<dyn NativeService>>,
     pub(crate) invocations: AtomicUsize,
+    pub(crate) targets: Mutex<HashMap<String, usize>>,
+}
+
+impl TestNativeServiceProxy {
+    pub(crate) fn target_invocations(&self, target: &str) -> usize {
+        self.targets.lock().unwrap().get(target).copied().unwrap_or(0)
+    }
 }
 
 impl std::fmt::Debug for TestNativeServiceProxy {
@@ -153,20 +193,23 @@ impl ServiceProxy for TestNativeServiceProxy {
     async fn invoke(&self, request: ProxyRequest) -> Result<Value, ProxyError> {
         self.invocations.fetch_add(1, Ordering::SeqCst);
         let target = request.target_service.as_str();
+        *self.targets.lock().unwrap().entry(target.to_string()).or_insert(0) += 1;
 
         if let Some(canned) = trust_harness::canned_source_response(target, &request.params).await {
             return Ok(canned);
         }
+        if let Some(canned) = fixtures_status::canned_authority_response(target, &request.params) {
+            return Ok(canned);
+        }
 
-        if let Some((service_id, anon)) = foreign_wire_route(target) {
-            let svc = if service_id == did_for_service("catalog") {
-                &self.wires["catalog"]
-            } else if service_id == did_for_service("exchange2") {
-                &self.wires["exchange2"]
-            } else {
-                &self.wires["exchange"]
-            };
-            let caller = if anon { anon_wire_caller() } else { foreign_searcher_caller() };
+        if let Some((service_id, caller_kind)) = foreign_wire_route(target) {
+            let svc = self
+                .wires
+                .iter()
+                .find(|(name, _)| did_for_service(name) == service_id)
+                .map(|(_, svc)| svc.clone())
+                .ok_or_else(|| ProxyError::ServiceNotFound(service_id.clone()))?;
+            let caller = foreign_wire_caller(&caller_kind);
             let inv = NativeInvocation {
                 interface: request.interface,
                 method: request.method,

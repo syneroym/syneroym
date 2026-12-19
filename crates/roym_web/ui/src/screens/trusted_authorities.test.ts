@@ -147,6 +147,7 @@ describe("offering an authority found through an exchange", () => {
       "trust.add": () =>
         new RpcError(-32602, "the authority named another issuer did", "Other", {
           code: "issuer-mismatch",
+          address: "did:key:zElsewhere",
         }),
     });
     const host = document.createElement("div");
@@ -157,7 +158,7 @@ describe("offering an authority found through an exchange", () => {
     tick.dispatchEvent(new Event("change"));
     await vi.waitFor(() =>
       expect(host.querySelector(".trust-offer-status")?.textContent).toContain(
-        "the authority named another issuer did",
+        "The authority at did:key:zElsewhere named another DID than the one you confirmed.",
       ),
     );
     expect(tick.checked).toBe(false);

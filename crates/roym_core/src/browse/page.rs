@@ -78,16 +78,16 @@ pub fn fill_page(
     results: Vec<PagedResult>,
     full_next_cursor: Option<String>,
 ) -> BrowseOutput {
-    let items = results.into_iter().map(|paged| (paged, None)).collect();
+    let items = results.into_iter().map(|paged| (paged, Vec::new())).collect();
     fill_exchange_page(output, items, full_next_cursor)
 }
 
 /// Exchange variant of [`fill_page`]: inserts each kept result's membership
-/// pair once into `output.memberships`, counting new pairs against the byte
+/// pairs once into `output.memberships`, counting new pairs against the byte
 /// cap so dropped results never leave unused evidence behind.
 pub fn fill_exchange_page(
     mut output: BrowseOutput,
-    items: Vec<(PagedResult, Option<MembershipPair>)>,
+    items: Vec<(PagedResult, Vec<MembershipPair>)>,
     full_next_cursor: Option<String>,
 ) -> BrowseOutput {
     let cap = MAX_ANSWER_BYTES.saturating_sub(FRAME_BYTES);
@@ -98,24 +98,25 @@ pub fn fill_exchange_page(
     let mut used = serialized_len(&output);
     let mut next_cursor = full_next_cursor;
     let mut last_cursor: Option<String> = None;
-    for (index, (paged, membership_pair)) in items.into_iter().enumerate() {
+    for (index, (paged, member_pairs)) in items.into_iter().enumerate() {
         let result_len = serialized_len(&paged.result);
-        let new_pair = membership_pair.filter(|pair| {
-            !output.memberships.iter().any(|seen| {
-                seen.member_did == pair.member_did && seen.issuer_did == pair.issuer_did
-            })
-        });
-        let pair_len = new_pair
-            .as_ref()
-            .map(|pair| {
-                let overhead = if output.memberships.is_empty() {
-                    FIRST_MEMBERSHIP_JSON_OVERHEAD
-                } else {
-                    EXTRA_MEMBERSHIP_JSON_OVERHEAD
-                };
-                serialized_len(pair).saturating_add(overhead)
-            })
-            .unwrap_or(0);
+        let mut new_pairs: Vec<MembershipPair> = Vec::new();
+        let mut pair_len = 0usize;
+        for pair in member_pairs {
+            let seen = |other: &MembershipPair| {
+                other.member_did == pair.member_did && other.issuer_did == pair.issuer_did
+            };
+            if output.memberships.iter().any(seen) || new_pairs.iter().any(seen) {
+                continue;
+            }
+            let overhead = if output.memberships.is_empty() && new_pairs.is_empty() {
+                FIRST_MEMBERSHIP_JSON_OVERHEAD
+            } else {
+                EXTRA_MEMBERSHIP_JSON_OVERHEAD
+            };
+            pair_len = pair_len.saturating_add(serialized_len(&pair)).saturating_add(overhead);
+            new_pairs.push(pair);
+        }
         // The comma before every result but the first, and the array's own
         // brackets, are covered by the one byte of slack this adds.
         let add = result_len.saturating_add(pair_len).saturating_add(1);
@@ -124,9 +125,7 @@ pub fn fill_exchange_page(
             break;
         }
         output.results.push(paged.result);
-        if let Some(pair) = new_pair {
-            output.memberships.push(pair);
-        }
+        output.memberships.extend(new_pairs);
         used = used.saturating_add(add);
         last_cursor = Some(paged.cursor);
         if used > cap {

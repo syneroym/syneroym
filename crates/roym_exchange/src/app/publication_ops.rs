@@ -505,8 +505,10 @@ async fn store_publication_and_index<H: AppHost>(
     .map_err(|e| e.to_string())?;
 
     delete_search_index_for(host, &payload.intent_id).await?;
-    let listed_window =
-        status_cache::listed_window_for(host, settings, &issuer, &payload.intent_id, now).await?;
+    let views = status_cache::load_views(host, settings, now).await?;
+    let ((from, until), listed_by) =
+        status_cache::listed_window_for(host, settings, &views, &issuer, &payload.intent_id, now)
+            .await?;
     for row in search_ops::build_index_rows(
         payload,
         &record_id,
@@ -514,7 +516,7 @@ async fn store_publication_and_index<H: AppHost>(
         issued_at_secs,
         now,
         shop.name.as_deref(),
-        listed_window,
+        (from, until, listed_by),
     ) {
         let key = search_ops::search_index_key(&row.intent_id, row.area_index);
         put_json(host, SEARCH_INDEX, &key, &row).await?;

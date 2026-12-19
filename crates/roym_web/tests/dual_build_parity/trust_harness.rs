@@ -364,7 +364,7 @@ fn canned_browse_page(target: &str) -> Value {
 /// The JSON-RPC frame a `exchange.*` proxy call carries: `params` is
 /// `[ "<json>" ]` (possibly still a JSON string of that array), and the
 /// element inside is the JSON-RPC request frame.
-fn inner_frame(params: &Value) -> Option<Value> {
+pub(crate) fn inner_frame(params: &Value) -> Option<Value> {
     let parsed;
     let array = match params {
         Value::String(s) => {

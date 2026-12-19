@@ -1,13 +1,18 @@
 //! Exchange settings and public information.
 
+mod authorities;
+mod authority_views;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use authority_views::authority_states;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use syneroym_app_host::{AppHost, AppSigning};
 use syneroym_roym_core::{
+    admit,
     area::Area,
+    clock,
     envelope::Response,
     method::{
         NoParams, Reply, SiblingError, WireNoParams, call_sibling,
@@ -103,39 +108,32 @@ async fn own_membership_info<H: AppHost>(host: &H) -> Reply<Option<MembershipInf
     }
 }
 
-fn authority_not_supported() -> Response {
-    Response::invalid_params("this authority is not the node's own membership authority")
-        .with_data(json!({ "code": "authority-not-supported" }))
-}
-
 pub(crate) async fn set_settings<H: AppHost>(
     host: &H,
     input: ExchangeSettingsInput,
 ) -> Reply<ExchangeSettings> {
     let settings = input.into_settings();
+    if let Some(issuer_did) = authorities::duplicate_issuer(&settings.policy) {
+        return Err(Response::invalid_params(format!(
+            "authority issuer '{issuer_did}' is listed twice"
+        ))
+        .with_data(json!({ "code": "duplicate-authority" })));
+    }
     if let Err(e) = settings.validate() {
         return Err(Response::invalid_params(e));
-    }
-    if !settings.policy.authorities.is_empty() {
-        let own = match own_membership_info(host).await {
-            Ok(own) => own,
-            Err(resp) => return Err(resp),
-        };
-        for authority in &settings.policy.authorities {
-            let matches = own.as_ref().is_some_and(|info| {
-                info.issuer_did.as_deref() == Some(authority.issuer_did.as_str())
-                    && !info.address.is_empty()
-                    && info.address == authority.address
-            });
-            if !matches {
-                return Err(authority_not_supported());
-            }
-        }
     }
     let existing = match load_settings(host).await {
         Ok(v) => v,
         Err(e) => return Err(Response::internal_error(e)),
     };
+    let own_issuer = issuer_did(host).await;
+    authorities::check_policy_authorities(
+        host,
+        own_issuer.as_deref(),
+        existing.as_ref().map(|old| &old.policy),
+        &settings.policy,
+    )
+    .await?;
     if let Err(e) = put_json(host, SETTINGS, SETTINGS_KEY, &settings).await {
         return Err(Response::internal_error(e));
     }
@@ -166,6 +164,11 @@ pub(crate) async fn info<H: AppHost>(
     let _ = publication_ops::prune_expired_publications(host, settings.retention_secs).await;
     let issuer = issuer_did(host).await;
     let signing_did = AppSigning::signing_identity(host).await.ok().map(|id| id.signing_did);
+    let address = admit::service_id(host).await;
+    let states = match authority_views::load(host, &settings, clock::now_secs()).await {
+        Ok(states) => states,
+        Err(e) => return Err(Response::internal_error(e)),
+    };
     Ok(Some(ExchangeInfoOutput {
         name: settings.name,
         rules: settings.rules,
@@ -178,5 +181,7 @@ pub(crate) async fn info<H: AppHost>(
         status_cache_secs: settings.status_cache_secs,
         issuer_did: issuer,
         signing_did,
+        address,
+        authorities: authority_views::status_views(&states),
     }))
 }

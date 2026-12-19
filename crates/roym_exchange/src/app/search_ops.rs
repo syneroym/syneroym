@@ -24,7 +24,7 @@ use super::{
 };
 
 #[cfg(test)]
-mod tests;
+pub(in crate::app) mod tests;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ReindexOutput {
@@ -59,6 +59,8 @@ pub(in crate::app) struct BrowseIndexRow {
     pub(in crate::app) area: Option<Area>,
     pub(in crate::app) listed_from_secs: u64,
     pub(in crate::app) listed_until_secs: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(in crate::app) listed_by: Option<String>,
     pub(in crate::app) browse: BrowseItem,
 }
 
@@ -123,9 +125,9 @@ pub(in crate::app) fn build_index_rows(
     issued_at_secs: u64,
     received_at_secs: u64,
     shop_name: Option<&str>,
-    listed_window: (u64, u64),
+    listed: (u64, u64, Option<String>),
 ) -> Vec<BrowseIndexRow> {
-    let (listed_from_secs, listed_until_secs) = listed_window;
+    let (listed_from_secs, listed_until_secs, listed_by) = listed;
     let status = match payload.status {
         IntentStatus::Active => "active",
         IntentStatus::Withdrawn => "withdrawn",
@@ -157,6 +159,7 @@ pub(in crate::app) fn build_index_rows(
             area: None,
             listed_from_secs,
             listed_until_secs,
+            listed_by,
             browse,
         }];
     }
@@ -187,6 +190,7 @@ pub(in crate::app) fn build_index_rows(
                 area: Some(a),
                 listed_from_secs,
                 listed_until_secs,
+                listed_by: listed_by.clone(),
                 browse: browse.clone(),
             }
         })
@@ -351,23 +355,29 @@ pub(in crate::app) async fn rebuild_search_index<H: AppHost>(
         .await
         .map_err(|e| e.to_string())?;
     let rows: Vec<PublicationRow> = paging::query_all(host, PUBLICATIONS, None).await?;
+    let now = clock::now_secs();
+    let views = match settings {
+        Some(settings) => Some(status_cache::load_views(host, settings, now).await?),
+        None => None,
+    };
     let mut rebuilt = 0u64;
     for row in rows {
-        let verdict = intent::verify_envelope(&row.envelope, clock::now_secs());
+        let verdict = intent::verify_envelope(&row.envelope, now);
         let Some(payload) = verdict.payload else { continue };
-        let now = clock::now_secs();
-        let listed_window = match settings {
-            Some(settings) => {
-                status_cache::listed_window_for(
+        let (listed_window, listed_by) = match (settings, views.as_deref()) {
+            (Some(settings), Some(views)) => {
+                let ((from, until), by) = status_cache::listed_window_for(
                     host,
                     settings,
+                    views,
                     &row.issuer,
                     &payload.intent_id,
                     now,
                 )
-                .await?
+                .await?;
+                ((from, until), by)
             }
-            None => (0, 0),
+            _ => ((0, 0), None),
         };
         for index_row in build_index_rows(
             &payload,
@@ -376,7 +386,7 @@ pub(in crate::app) async fn rebuild_search_index<H: AppHost>(
             row.issued_at_secs,
             row.received_at_secs,
             row.shop_name.as_deref(),
-            listed_window,
+            (listed_window.0, listed_window.1, listed_by),
         ) {
             let key = search_index_key(&index_row.intent_id, index_row.area_index);
             if put_json(host, SEARCH_INDEX, &key, &index_row).await.is_ok() {

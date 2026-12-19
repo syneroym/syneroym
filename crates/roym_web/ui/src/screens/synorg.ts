@@ -9,6 +9,7 @@ import {
   type MembershipInfo,
 } from "./synorg_exchange";
 import { buildMembersPanel } from "./synorg_members";
+import { buildReadersPanel } from "./synorg_readers";
 
 interface MembershipForm {
   root: HTMLElement;
@@ -104,7 +105,7 @@ export async function renderSynOrg(container: HTMLElement) {
   );
 
   const membership = buildMembershipForm(authority);
-  const exchangePanel = buildExchangePanel(exchange, info, limits);
+  const exchangePanel = buildExchangePanel(exchange, info, limits, () => renderSynOrg(container));
 
   const setupBtn = text(
     "button",
@@ -135,6 +136,7 @@ export async function renderSynOrg(container: HTMLElement) {
   if (authority) {
     membershipSection.appendChild(await buildRoster());
     membershipSection.appendChild(await buildMembersPanel(authority.categories));
+    membershipSection.appendChild(await buildReadersPanel());
   }
   box.appendChild(membershipSection);
 
@@ -188,6 +190,7 @@ export async function renderSynOrg(container: HTMLElement) {
               issuer_did: fresh.issuer_did,
               label: fresh.name,
             },
+            ...state.remote_authorities,
           ],
         },
         status_cache_secs: state.status_cache_secs,

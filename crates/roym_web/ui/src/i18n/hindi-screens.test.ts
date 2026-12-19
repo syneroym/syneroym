@@ -683,6 +683,9 @@ describe("the SynOrg screen, in Hindi", () => {
       }),
       "exchange.limits": () => SETTINGS.publication_limits,
       "exchange.decisions": () => ({ decisions: [] }),
+      "exchange.info": () => ({ address: "Zq-exchange-address" }),
+      "exchange.authority-states": () => ({ authorities: [] }),
+      "membership.readers": () => ({ readers: [] }),
       "member.list": () => ({ members: [{ did: PEER, note: "Zq-note" }] }),
       "exchange.publications": () => ({
         publications: [{ intent_id: "Zq-listing", issuer: PEER, published_by: ME }],

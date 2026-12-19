@@ -332,13 +332,28 @@ async fn membership_and_exchange_bundles_carry_their_own_sections_and_restore_pa
     enrol_signing(&h, "catalog").await;
     publish_offering_to_primary(&h, "hedge-restore-bundle", "Hedge trimming").await;
 
+    let reader = "did:key:zBundleReader";
+    let (add_w, add_n) = both_rpc(
+        &h,
+        "membership.add-reader",
+        json!({ "address": reader, "label": "Bundle reader" }),
+    )
+    .await;
+    assert_eq!(stripped(&add_w), stripped(&add_n));
     let (mw, mn) = both_rpc(&h, "membership.export", json!({})).await;
     let (dw, dn) = both_rpc(&h, "exchange.export", json!({})).await;
     assert_eq!(stripped(&mw), stripped(&mn));
     assert_eq!(stripped(&dw), stripped(&dn));
     assert_eq!(
         section_names(&mw["result"]),
-        ["authority_decisions", "authority_settings", "credentials", "members", "revocations"]
+        [
+            "authority_decisions",
+            "authority_settings",
+            "credentials",
+            "members",
+            "readers",
+            "revocations"
+        ]
     );
     assert_eq!(
         section_names(&dw["result"]),
@@ -357,6 +372,9 @@ async fn membership_and_exchange_bundles_carry_their_own_sections_and_restore_pa
     let (imw, imn) = both_rpc(&h2, "membership.import", json!({ "bundle": mw["result"] })).await;
     assert_eq!(stripped(&imw), stripped(&imn));
     assert!(imw["result"].is_object(), "membership import wasm: {imw}");
+    let (readers_w, readers_n) = both_rpc(&h2, "membership.readers", json!({})).await;
+    assert_eq!(stripped(&readers_w), stripped(&readers_n));
+    assert_eq!(readers_w["result"]["readers"][0]["address"], reader, "{readers_w}");
     let (idw, idn) = both_rpc(&h2, "exchange.import", json!({ "bundle": dw["result"] })).await;
     assert_eq!(stripped(&idw), stripped(&idn));
     assert!(idw["result"]["reindexed"].as_u64().unwrap() >= 1, "{idw}");
@@ -417,4 +435,34 @@ async fn wrong_service_bundles_are_refused_before_writing_parity() {
     let after_exchange = both_rpc(&h, "exchange.settings", json!({})).await.0["result"].clone();
     assert_eq!(after_membership, before_membership);
     assert_eq!(after_exchange, before_exchange);
+
+    // A version-1 membership bundle is refused before any row is written.
+    let (mw, _) = both_rpc(&h, "membership.export", json!({})).await;
+    let membership_sections: BTreeMap<String, Vec<Value>> =
+        serde_json::from_value(mw["result"]["sections"].clone()).unwrap();
+    let mut old_sections = membership_sections;
+    old_sections.insert(
+        "readers".to_string(),
+        vec![json!({
+            "id": "did:key:zOldReader",
+            "payload": { "address": "did:key:zOldReader", "label": "Old", "added_at_secs": 1 }
+        })],
+    );
+    let mut old_bundle = Bundle::new(owner_did(), 1, old_sections).unwrap();
+    resign_bundle(&mut old_bundle, &h.owner, wall_now());
+    let old_value = serde_json::to_value(&old_bundle).unwrap();
+    let (refused_w, refused_n) =
+        both_rpc(&h, "membership.import", json!({ "bundle": old_value })).await;
+    assert_eq!(stripped(&refused_w), stripped(&refused_n));
+    assert_eq!(refused_w["error"]["code"], -32602, "{refused_w}");
+    let (after_readers, _) = both_rpc(&h, "membership.readers", json!({})).await;
+    assert!(after_readers["result"]["readers"].is_array(), "{after_readers}");
+    assert!(
+        !after_readers["result"]["readers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["address"] == "did:key:zOldReader"),
+        "{after_readers}"
+    );
 }

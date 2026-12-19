@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
 use syneroym_roym_core::services;
+use syneroym_rpc::{JsonRpcRequest, NativeInvocation};
 
 use super::{both_rpc, enrol_signing, env, peer_did};
 use crate::{helpers::*, trust_fixtures};
@@ -100,6 +101,11 @@ pub(crate) async fn add_trust(h: &Harness, exchange_address: &str) {
     let (w, n) =
         both_rpc(h, "trust.add", json!({ "address": address, "issuer_did": issuer_did })).await;
     assert_eq!(stripped(&w), stripped(&n));
+    // An exchange that lists an authority already trusted at another
+    // address adds nothing new.
+    if w["error"]["data"]["code"] == "issuer-already-trusted" {
+        return;
+    }
     assert!(
         w["result"]["authority"]["issuer_did"].is_string(),
         "trust.add wasm at {exchange_address}: {w}"
@@ -110,31 +116,106 @@ pub(crate) async fn add_trust(h: &Harness, exchange_address: &str) {
     );
 }
 
-/// `exchange.set-settings` on the second exchange, so its `exchange.info`
-/// probe answers and `exchange.publish` is not refused as "no SynOrg".
-/// Also enrols its signing certificate and issues membership credentials
-/// the same way `ensure_synorg` does for the primary exchange. The
-/// second exchange has its own owner (`trust_fixtures::dir2_owner_did`),
-/// so it issues as a different SynOrg, and this is a local dispatch
-/// through `dir2_local` rather than `both_rpc`.
-pub(crate) async fn ensure_dir2_synorg(h: &Harness) {
+/// Drives one local verb on the second exchange's own `membership` in both
+/// builds, as that exchange's owner.
+pub(crate) async fn dir2_membership_local(
+    h: &Harness,
+    method: &str,
+    params: Value,
+) -> (Value, Value) {
+    let env_str = env(method, params).to_string();
+    let req = JsonRpcRequest {
+        jsonrpc: "2.0".to_string(),
+        method: "invoke".to_string(),
+        params: json!([env_str]),
+        id: None,
+        idempotency_key: None,
+    };
+    let wasm = h
+        .wasm
+        .engine
+        .execute_wasm_json(
+            &did_for_service("membership2"),
+            services::MEMBERSHIP.interface,
+            &req,
+            Some(dir2_owner_caller()),
+        )
+        .await
+        .expect("wasm membership2 local invoke");
+    let native = h.native.services["membership2"]
+        .dispatch(NativeInvocation {
+            interface: services::MEMBERSHIP.interface.to_string(),
+            method: "invoke".to_string(),
+            params: json!([env_str]),
+            caller: dir2_owner_caller(),
+        })
+        .await
+        .expect("native membership2 local invoke");
+    (unwrap_payload(wasm), unwrap_payload(native.payload))
+}
+
+/// The primary membership authority, set up if no test has done it yet.
+pub(crate) async fn ensure_synorg_authority_only(h: &Harness) {
     let (info, _) = both_rpc(h, "membership.info", json!({})).await;
     if info["result"].is_null() {
         set_membership_authority(h).await;
     }
-    let authority = own_authority_ref(h).await;
+}
+
+/// Sets up the second exchange. It has its own `membership` (an authority
+/// of its own owner, on its own app instance) and also lists the primary
+/// authority, which it reaches as a remote one through
+/// `did:key:hForeignAuthority`. The primary authority lists this exchange
+/// as a reader. The second exchange also gets its signing certificate.
+pub(crate) async fn ensure_dir2_synorg_without_credentials(h: &Harness) {
+    ensure_synorg_authority_only(h).await;
+    both_rpc(
+        h,
+        "membership.add-reader",
+        json!({ "address": did_for_service("exchange2"), "label": "Second exchange" }),
+    )
+    .await;
+    let primary = own_authority_ref(h).await;
+    let remote = json!({
+        "address": "did:key:hForeignAuthority",
+        "issuer_did": primary["issuer_did"],
+        "label": primary["label"],
+    });
+    dir2_membership_local(
+        h,
+        "membership.set-settings",
+        json!({
+            "name": "Second Guild", "rules": "r", "area": [],
+            "categories": trust_fixtures::FIXTURE_CATEGORIES,
+            "support_contact": "s@example.org", "dispute_path": "d",
+        }),
+    )
+    .await;
+    let (own_info, _) = dir2_membership_local(h, "membership.info", json!({})).await;
+    let own = json!({
+        "address": own_info["result"]["address"],
+        "issuer_did": own_info["result"]["issuer_did"],
+        "label": own_info["result"]["name"],
+    });
     let settings = json!({
         "name": "Second Guild", "rules": "r", "area": [], "categories": trust_fixtures::FIXTURE_CATEGORIES,
         "support_contact": "s@example.org", "dispute_path": "d",
         "retention_secs": 2_592_000,
         "publication_limits": { "window_secs": 86400, "max_per_window": 50 },
-        "policy": { "mode": "members", "authorities": [authority] },
+        "policy": { "mode": "members", "authorities": [remote, own] },
         "status_cache_secs": 900,
     });
     let (w, n) = h.dir2_local("exchange.set-settings", settings).await;
     assert!(w["result"].is_object(), "dir2 set-settings wasm: {w}");
     assert!(n["result"].is_object(), "dir2 set-settings native: {n}");
     trust_fixtures::dir2_enrol_signing(h).await;
+}
+
+/// The second exchange as `ensure_dir2_synorg_without_credentials` leaves it,
+/// with the membership credentials of the primary exchange's members issued
+/// by the primary authority.
+pub(crate) async fn ensure_dir2_synorg(h: &Harness) {
+    ensure_dir2_synorg_without_credentials(h).await;
     for member in [owner_did(), peer_did()] {
         trust_fixtures::issue_credential(h, &member).await;
     }

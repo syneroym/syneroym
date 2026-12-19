@@ -61,6 +61,37 @@ pub async fn serve_exchange(
     publication_limits: Value,
     policy: Value,
 ) -> Value {
+    serve_exchange_with_cache(
+        node,
+        name,
+        rules,
+        categories,
+        support,
+        dispute,
+        retention_secs,
+        publication_limits,
+        policy,
+        900,
+    )
+    .await
+}
+
+/// Like [`serve_exchange`], with the number of seconds a stored membership
+/// answer stays fresh. A short time lets a test see a remote change within
+/// minutes.
+#[allow(clippy::too_many_arguments)]
+pub async fn serve_exchange_with_cache(
+    node: &RoymNode,
+    name: &str,
+    rules: &str,
+    categories: &[&str],
+    support: &str,
+    dispute: &str,
+    retention_secs: u64,
+    publication_limits: Value,
+    policy: Value,
+    status_cache_secs: u64,
+) -> Value {
     node.rpc_ok(
         "exchange.set-settings",
         json!({
@@ -73,7 +104,7 @@ pub async fn serve_exchange(
             "retention_secs": retention_secs,
             "publication_limits": publication_limits,
             "policy": policy,
-            "status_cache_secs": 900,
+            "status_cache_secs": status_cache_secs,
         }),
     )
     .await

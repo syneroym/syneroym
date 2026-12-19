@@ -55,7 +55,7 @@ async fn probe_authority<H: AppHost>(
 }
 
 fn validate_address(address: &str) -> Result<(), Response> {
-    if address.is_empty() || address.len() > MAX_SHOP_ADDRESS_LEN || !person::is_did_key(address) {
+    if !person::is_did_key_address(address) {
         return Err(Response::invalid_params("address must be a did:key within the length limit"));
     }
     Ok(())

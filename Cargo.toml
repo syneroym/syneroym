@@ -207,11 +207,9 @@ iroh = "1.4"
 iroh-relay = { version = "1.4", features = ["server"] }
 
 # WASM
-# 48.0.0 to 48.0.10 are covered by RUSTSEC-2026-0379, RUSTSEC-2026-0587, and
-# RUSTSEC-2026-0633 through RUSTSEC-2026-0648 (resolved in 48.0.11).
-# patch-pin: RUSTSEC-2026-0379, RUSTSEC-2026-0587, RUSTSEC-2026-0633..0648.
-wasmtime = { version = "48.0.11", features = ["component-model", "cache"] }
-wasmtime-wasi = "48.0.11" # patch-pin: same release as wasmtime.
+# patch-pin: 48.0.11 and older have open RUSTSEC advisories (latest: RUSTSEC-2026-0691..0693, fixed in 48.0.12).
+wasmtime = { version = "48.0.12", features = ["component-model", "cache"] }
+wasmtime-wasi = "48.0.12" # patch-pin: same release as wasmtime.
 wit-bindgen = "0.57"
 wit-parser = "0.251"
 

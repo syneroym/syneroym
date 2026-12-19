@@ -1466,6 +1466,29 @@ roymctl --dir "$S2_DIR" --as owner roym trust add \
 version of this is in `crates/substrate/tests/e2e/tests/roym-trust.spec.ts`. The Hub also
 has **Exchanges** and **SynOrg** tabs that do the same thing.
 
+Story 92 (`crates/substrate/tests/e2e/demo/92-roym-cross-synorg.spec.ts`) shows an
+exchange that accepts members of a guild on another node. It runs after story 90.
+
+1. Bob's Hub: **SynOrg** shows the address of his exchange.
+2. Alice's Hub: she sets up **Membership only** ("Alice's Kitchen Guild", category
+   `cook`) and adds Bob's exchange address to **Readers**. Without this, Bob's exchange
+   gets `not-a-reader` when it reads her guild.
+3. Bob's Hub: in the exchange part he types Alice's guild address and checks it. The Hub
+   shows the guild's name and its whole DID. Bob confirms, and adds `cook` to the exchange
+   categories.
+4. Alice's Hub: she gives herself a `cook` credential and publishes a class to Bob's
+   exchange. It is accepted.
+5. Bob's Hub: the guild's row shows a **last read** time. His exchange reads the feed in its
+   next drive, which runs every 60 s, so this step can take up to 70 s.
+6. Bob's Hub: he trusts Alice's guild, searches `cook`, and sees the class as a member's.
+
+**Say:** "Two groups, two nodes. Bob's exchange accepts Alice's members only because Alice's
+guild chose to let it read, and only for as long as it keeps answering."
+
+**Expect:** the class is found as a valid member's. The guild's row shows its last read time.
+To stop it, Alice removes Bob's exchange from **Readers**. Bob's exchange then gets
+`not-a-reader`, and after a day it marks the guild **stale** and lists none of its members.
+
 ### R6 Group chat
 
 ```bash

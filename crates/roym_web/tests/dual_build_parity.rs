@@ -10,6 +10,10 @@ pub(crate) mod browse_canned;
 pub(crate) mod deal_fixtures;
 #[path = "dual_build_parity/fixtures.rs"]
 pub(crate) mod fixtures;
+#[path = "dual_build_parity/fixtures_authority_state.rs"]
+pub(crate) mod fixtures_authority_state;
+#[path = "dual_build_parity/fixtures_status.rs"]
+pub(crate) mod fixtures_status;
 #[path = "dual_build_parity/fixtures_variants.rs"]
 pub(crate) mod fixtures_variants;
 #[path = "dual_build_parity/helpers.rs"]
@@ -67,6 +71,12 @@ mod exchange_find;
 mod exchange_publish;
 #[path = "dual_build_parity/exchange_status.rs"]
 mod exchange_status;
+#[path = "dual_build_parity/exchange_status_publish.rs"]
+mod exchange_status_publish;
+#[path = "dual_build_parity/exchange_status_remote.rs"]
+mod exchange_status_remote;
+#[path = "dual_build_parity/exchange_status_remote_load.rs"]
+mod exchange_status_remote_load;
 #[path = "dual_build_parity/forward.rs"]
 mod forward;
 #[path = "dual_build_parity/forward_record.rs"]
