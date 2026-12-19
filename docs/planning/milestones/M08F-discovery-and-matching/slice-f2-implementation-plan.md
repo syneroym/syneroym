@@ -4,17 +4,15 @@
 this plan, and the project owner, who answers the questions in section 2.1. You
 do not have the planning conversation. This plan is meant to stand alone.*
 
-**Status: plan written 2026-12-19 by Claude Opus 5.5 (Claude Code). Seven owner
-questions (Q1 to Q7) are open.**
+**Status: plan written 2026-12-19 by Claude Opus 5.5 (Claude Code). Plan
+review round 1 folded in by DeepSeek v4.1 Flash (OpenCode), 2026-12-19.
+Seven owner questions (Q1 to Q7) are still open; no new owner answers
+were given in this round.**
 
-**Base.** Every link was checked on `feat/m08f-f1b-membership-status` at
-`df4ab234`. That is `main` (`98b751c1`, F1a part 3,
-[PR #451](https://github.com/syneroym/syneroym/pull/451)) plus the F1b work of
-[PR #452](https://github.com/syneroym/syneroym/pull/452), which is still open
-on the day this plan is written. F2 builds on the F1b code (for example the
-batch helper `call_many` and story 92), so F2 starts after PR #452 merges. If
-F1b changes before it merges, check the links in sections 5 and 6 again. Code
-links are relative to this folder. "EM doc:N" means line N of
+**Base.** The code links were checked on `dd1a7aa4` (`main`, with F1b
+merged as [PR #452](https://github.com/syneroym/syneroym/pull/452)). The
+branch is `feat/m08f-f2-wants-bids`, [PR #453](https://github.com/syneroym/syneroym/pull/453).
+Code links are relative to this folder. "EM doc:N" means line N of
 [the exchange and membership change doc](../../changes/roym-exchange-membership/change.md),
 "AG doc:N" line N of [the agreements change doc](../../changes/roym-agreements/change.md),
 "IN doc:N" line N of [the intents change doc](../../changes/roym-intents/change.md)
@@ -26,8 +24,8 @@ agreements". [M08D status](../M08D-intents-and-shop/status.md) shows D0 to D5
 "Merged". [M08C status](../M08C-deal-core-and-extensions/status.md) shows C0 to
 C7b "Merged"; C8 (code reviewed, not merged) is the message forwarding slice,
 and F2 does not use it. task.md does not list F1a or F1b as a need of F2, but
-F2 publishes wants to the `exchange` service that F1a built, so in practice F2
-needs F1a (merged) and F1b (PR #452, see Base).
+F2 publishes wants to the `exchange` service that F1a built, and it builds on
+F1b; both are merged on `main` at `dd1a7aa4` ([PR #451](https://github.com/syneroym/syneroym/pull/451), [PR #452](https://github.com/syneroym/syneroym/pull/452)).
 
 **Change docs.** The prompt names five: roym-exchange-membership (EM doc),
 roym-value-exchange (VX doc), roym-intent-matching (IM doc), roym-intents (IN
@@ -201,8 +199,9 @@ EM-24 says `transaction.bids` lists "the latest version from each bidder".
 
 - (a) `transaction.bids` lists one row per quote id (per deal), not per
   bidder, so one bidder may hold two bids, for example two different offers.
-  In story 91 Alice publishes a want and Bob sends two bids (two quote ids).
-  Two bidders on two nodes are proved by a three-node substrate test (T31).
+  In story 91 Alice publishes a want and Bob sends two bids (two offers from
+  one bidder, two quote ids). Two bidders on two nodes are proved by a
+  three-node substrate test (T31).
 - (b) Keep one row per bidder, and add a third demo node (Carol) for story 91.
 - (c) Keep one row per bidder; story 91 shows one bid, a revision and an
   acceptance, and the "two bids" part is only in the substrate test.
@@ -293,8 +292,11 @@ wanter's node declines each.
 - (b) The same, for wants only, kept until the want's close time.
 - (c) Not in F2; a backlog row.
 
-Recommendation: (a). One small rule for both kinds. The mark is one short row
-per withdrawn intent, pruned by the existing prune
+Recommendation: (a). One small rule for both kinds. The mark is written only
+when the exchange already holds a publication for that intent, so a withdrawn
+envelope for an unknown intent writes nothing. With (b), the mark also stops
+at the want's close time. The mark is one short row per withdrawn intent,
+pruned by the existing prune
 ([:534-580](../../../../crates/roym_exchange/src/app/publication_ops.rs#L534)).
 
 **Q6. What does the Hub's want editor let a person set?**
@@ -499,7 +501,17 @@ These need no owner answer. Each one changes what the implementer does.
     [forward_record.rs:178](../../../../crates/roym_web/tests/dual_build_parity/forward_record.rs#L178);
     Hub `record_forward.test.ts:158`) flip in the step that removes each
     refusal. Each flipped test keeps its file and gets a new name that says
-    what is now true.
+    what is now true. The Hub test `record_forward.test.ts:158` flips in
+    S8, when the Hub code changes; in stage 1 the old Hub draws a forwarded
+    want as not shown, which is safe.
+21. **The exchange's own routing id is one address form.** `exchange.info`
+    reports `address` as `admit::service_id`; `exchange.sources` stores the
+    routing id a person gave it, `exchange.find` reports a hit's
+    `sources[].source` as that source address, and `publish-to-source` uses
+    its `source` as the target routing id. All of them are exchange routing
+    ids (`did:key`). The plan and T27 check that a bid's `home_exchange`
+    matches the wanter's `published_to` address when both came from
+    different source rows for the same exchange.
 
 ### 2.3 Deviations the implementer writes
 
@@ -514,27 +526,52 @@ EM doc:
    `data.code = "want-closed"`, and a verify failure carries the record's own
    code in `data.code` (EM-22).
 3. A want's index row takes its area from the want and its price columns from
-   its budget; the row gains `closes_at_secs`, and the search filter cuts at it
-   (D-F2-2).
+   its budget; the row gains `kind` and `closes_at_secs`; the search filter
+   filters by `kind` in SQL and cuts at `closes_at_secs` (D-F2-2).
 4. The library refuses an offering hit for `kind: want` with `not-a-want`
    (point 2.2-2). `MergedHit` gains `kind` and `want`.
 5. No `first_page` in the answer to a published want: it needs the hard
    filters (F3) and is matching (IM-9, F4) (D-F2-17).
 6. Q3: `transaction.want-closed` event and the wake on it (if (a)).
-7. Q5: the withdrawal mark (if (a) or (b)).
+7. Q5: the withdrawal mark is written only when the exchange already holds a
+   publication for that intent; with (b) it stops at the want's close time.
 8. A withdrawal is sent with a queued call, and "delivered" means taken
-   (point 2.2-17).
+   (point 2.2-17). The withdrawal state is stored before the enqueue, a
+   target on this node's own exchange is applied in process, and a row stops
+   after 5 tries with a visible state.
 9. `exchange`'s schema version goes from 11 to 12 (`published_to` and the
-   withdrawal marks).
+   withdrawal marks); `published_to` holds at most 16 rows per intent.
 10. Q2: `transaction` depends on `exchange` (if (a)).
+16. The drive sends withdrawals before the feed reads (the EM doc's order is
+    feed reads, then withdrawals), and it runs the step on a node with no
+    exchange settings; a feed error cannot stop a withdrawal.
+17. Withdrawals are sent for wants only. Withdrawing an offering is not sent
+    to exchanges in F2 (backlog row).
+18. `published_to` holds at most 16 rows for one intent; a 17th new address is
+    refused with `published-to-limit` before the remote call.
+19. A bid card over 3 open bids from one bidder DID on one want, or over 100
+    open bids on one want, is refused with no reply. `want-unknown`
+    auto-declines are capped at 5 a sender a day.
+20. `transaction.close-want` signs at most 10 declines inline and leaves the
+    rest to the drive (`pending_declines`). `transaction.bids` reports the
+    half-accepted state `accepting` and sorts open first before the 200-row
+    cap (`truncated`).
+21. `transaction.bids` shows `accepted` only when both receipt halves are
+    present; one accepted half is `accepting`.
+22. A revision of a quote must answer the same answer kind and referenced
+    request id on the sender and on the receiver.
 
 AG doc:
 
 11. `quote.set` takes `want: { envelope }`; the bidder's node checks the
     want and opens the conversation with the wanter before it signs (D-F2-8).
+    A revision that changes the answer kind or request id is refused on both
+    sides.
 12. `home_exchange` must be a `did:key` (`home-exchange-invalid`). For a quote
     that answers an enquiry the node fills it and refuses an input value
-    (`home-exchange-set-by-node`) (D-F2-13).
+    (`home-exchange-set-by-node`) (D-F2-13). Every exchange address
+    (`sources`, `published_to`, `found_at`, `home_exchange`) is the exchange's
+    routing id as `exchange.info.address` reports it.
 13. The as-listed check allows `home_exchange` absent or equal to the
     enquiry's `found_at` (point 2.2-12).
 14. `DECLINE_CODES` gains `want-closed` and `want-unknown`.
@@ -552,25 +589,25 @@ IN doc (status `done`; record what M08F changed, as task.md asks):
 
 | Id | What F2 builds | Step | Tests (section 7.1) |
 | --- | --- | --- | --- |
-| EM-21 | the six refusals removed (point 2.2-1); a want published, indexed, found with `kind: want`; it leaves search at its close time and when a withdrawn version is published | S1 to S3 | T1, T4, T5, T7 to T12, T30 |
+| EM-21 | the six refusals removed (point 2.2-1); a want published, indexed, found with `kind: want`; it leaves search at its close time and when a withdrawn version is published; kind isolation in reads | S1 to S3 | T1, T4, T5, T7 to T12, T30, T37, T38 |
 | EM-22 | a want with a non-approximate area is refused with `want-area` | S2 | T6 |
-| EM-23 | a bid is a quote with `answers.kind = "want"`; the wanter's node takes it only for its own active want before its close time, else declines with `want-closed` or `want-unknown` with no person action; both codes in `DECLINE_CODES` | S1, S4, S5 | T2, T17 to T22 |
-| EM-24 | `transaction.bids`: the latest version of each deal, its state, both sides' commitments, totals and difference, notices | S5, S6 | T3, T23, T24, T33 |
-| EM-25 | a revised bid replaces the old one in the list | S4, S5 | T16, T24, T30 |
-| EM-26 | accept one or more bids, decline others, `transaction.close-want`; the drive sends the withdrawn version to every exchange in `published_to`; an offline exchange gets it when it comes back | S3, S5 | T13, T14, T25 to T27, T32 |
-| EM-27 | the two-node Want-Bid test with one exchange; receipt and snapshot as in List-Search | S8 | T30 |
-| EM-28 | `home_exchange` on a bid (first source); `found_at` on an enquiry, copied into `home_exchange` when `published_to` shows the offering there | S1, S4 | T15, T28, T29 |
+| EM-23 | a bid is a quote with `answers.kind = "want"`; the wanter's node takes it only for its own active want before its close time, else declines with `want-closed` or `want-unknown` with no person action; both codes in `DECLINE_CODES`; bid limits | S1, S4, S5 | T2, T17 to T22, T40 |
+| EM-24 | `transaction.bids`: the latest version of each deal, its state (including `accepting`), both sides' commitments, totals and difference, notices, sorted open first and capped | S5, S6, S8 | T3, T23, T24, T33, T40 |
+| EM-25 | a revised bid replaces the old one in the list | S4, S5, S6 | T16, T24, T30 |
+| EM-26 | accept one or more bids, decline others, `transaction.close-want` (at most 10 inline declines, rest by drive); the drive sends the withdrawn version to every exchange in `published_to`; an offline exchange gets it when it comes back | S2, S3, S5, S6, S7 | T13, T14, T25 to T27, T32, T39, T41 |
+| EM-27 | the two-node Want-Bid test with one exchange; receipt and snapshot as in List-Search | S7 | T30 |
+| EM-28 | `home_exchange` on a bid (first source); `found_at` on an enquiry, copied into `home_exchange` when `published_to` shows the offering there; addresses are exchange routing ids | S4, S6 | T15, T27, T28, T29 |
 | EM-41 (rest) | story 91 | S9 | T35 |
 
 **Value exchange doc:**
 
 | Id | What F2 adds | Tests |
 | --- | --- | --- |
-| VX-3 | closed: a want is published, found, bid on, compared, revised, accepted or rejected | T30, T31, T35 |
+| VX-3 | closed: a want is published, found, bid on, compared, revised, accepted or rejected | T30, T31, T35, T40 |
 | VX-4 | closed for the public want: an exchange refuses a want whose area is not approximate; the editor warns against an address | T6, T34 |
 | VX-6 | closed: Want-Bid and List-Search end in the same receipt and snapshot | T2, T30 |
-| VX-52 | the record part: `home_exchange` is set from the source exchange (M08G pairs opinions) | T15, T28, T29 |
-| VX-56 | the bid list shows each side's commitments, totals and difference | T23, T33 |
+| VX-52 | the record part: `home_exchange` is set from the source exchange (M08G pairs opinions) | T15, T27, T28, T29 |
+| VX-56 | the bid list shows each side's commitments, totals and difference | T23, T33, T40 |
 
 **Agreements doc:** AG-3: the Want-Bid end-to-end test (T30), and the unit test
 `quote_for_an_enquiry_and_for_a_want_give_equal_receipts`
@@ -590,14 +627,16 @@ now also runs `validate` on both quotes (T2), because it never did.
   ([app.rs:47](../../../../crates/roym_exchange/src/app.rs#L47)): the bundle
   gains a `published_to` section and, with Q5 (a) or (b), a `withdrawals`
   section. Pre-release rule: no migration; a version-11 bundle is refused.
-  The index gains a column, but the index is not exported and import rebuilds
-  it ([search_ops.rs:349](../../../../crates/roym_exchange/src/app/search_ops.rs#L349)).
+  The index gains `kind` and `closes_at_secs` columns, but the index is not
+  exported and import rebuilds it
+  ([search_ops.rs:349](../../../../crates/roym_exchange/src/app/search_ops.rs#L349)).
 - `transaction` `SCHEMA_VERSION` stays 12
   ([app.rs:72](../../../../crates/roym_transaction/src/app.rs#L72)): its
   exported sections do not change. The new pointer field `want_intent_id`
   uses `#[serde(default)]` and is filled again by the import from `answers`
-  (point 2.2-9). S0 checks that the bundle carries no pointer rows as JSON;
-  if it does, the version goes to 13.
+  (point 2.2-9). The answer-kind revision guard reads the prior envelope's
+  `answers`; it adds no field. S0 checks that the bundle carries no pointer
+  rows as JSON; if it does, the version goes to 13.
 - `catalog`: no change.
 
 ## 4. Behaviour-change audit
@@ -606,28 +645,29 @@ Every wire or behaviour change. Everything not listed stays the same.
 
 | # | Change | Who sees it |
 | --- | --- | --- |
-| B1 | `exchange.publish` takes a want. It refuses a want past its close time (`-32602`, `data.code = "want-closed"`). A verify failure carries the record's code in `data.code` when it has one (for example `want-area`) | publishers; other nodes |
-| B2 | `exchange.search` with `kind: want` answers wants; with `kind: offer` (the default) it answers offerings only, as today. A want is listed until its close time. The price filter compares a want's budget | searchers |
+| B1 | `exchange.publish` takes a want. It refuses an active want past its close time (`-32602`, `data.code = "want-closed"`). A verify failure carries the record's code in `data.code` when it has one (for example `want-area`). A withdrawn version of an unknown intent writes no mark | publishers; other nodes |
+| B2 | `exchange.search` with `kind: want` answers wants; with `kind: offer` (the default) it answers offerings only, as today. A want is listed until its close time. The price filter compares a want's budget. A `kind` column in the read filter keeps wants and offerings from sharing the read limit | searchers |
 | B3 | `exchange.import` takes a bundle with wants | operators restoring |
-| B4 | `exchange.publish-to-source` takes a want, and on success writes a `published_to` row (offerings too) | publishers |
-| B5 | New local owner method `exchange.published-to { intent_id }` → `{ rows: [{ address, record_id, published_at_secs, withdrawal }] }` | Hub; `transaction` (Q2 (a)) |
-| B6 | The exchange drive sends a withdrawn version to every `published_to` exchange that holds an older version, with a queued call, after its feed reads and within the same 3 s budget | exchanges the person published to |
+| B4 | `exchange.publish-to-source` takes a want, and on success writes a `published_to` row (offerings too). An intent has at most 16 rows; a new 17th address is refused with `published-to-limit` before the remote call | publishers |
+| B5 | New local owner method `exchange.published-to { intent_id }` → `{ rows: [{ address, record_id, published_at_secs, withdrawn, withdrawal?: { record_id, tries, stopped } }] }`, at most 16 rows | Hub; `transaction` (Q2 (a)) |
+| B6 | The exchange drive sends a withdrawn want version to every live `published_to` exchange: it runs before the feed work and on a node with no exchange settings, examines at most 20 rows that need a send, starts at most 2 queued sends per drive while 2.5 s of the 5 s wake remains, applies an own-exchange withdrawal in process, stores its withdrawal state before the call, and stops a row after 5 tries with a visible state. Offerings are not sent (backlog row) | exchanges the person published to |
 | B7 | (Q3 (a)) The exchange wakes on `transaction.want-closed` too | node |
-| B8 | (Q5 (a)) An exchange keeps a withdrawal mark; an older version of a withdrawn intent is refused as stale | publishers; replayers |
+| B8 | (Q5 (a)) An exchange keeps a withdrawal mark only when it already held the intent; an older version of that withdrawn intent is refused as stale. With Q5 (b), the mark stops at the want's close time | publishers; replayers |
 | B9 | `exchange.find` with `kind: want` returns wants. A want hit for `kind: offer` stays refused (`not-an-offering`); an offering hit for `kind: want` is refused (`not-a-want`). Each hit carries `kind`, and a want hit carries `want` (description, area, window, close time, gives, budget) | searchers' Hub |
 | B10 | A record forward takes a want, on the sender; the receiver's Hub draws it | chat |
 | B11 | `answers.kind = "want"` is valid in a quote, on the sender and the receiver. A node from before F2 refuses such a card (pre-release: no compatibility) | every node |
-| B12 | `home_exchange` is valid when it is a `did:key`; any other value is refused with `home-exchange-invalid` | every node |
-| B13 | `quote.set` takes `want: { envelope }` in place of `enquiry_record_id` or `demand`, and opens (or finds) the direct conversation with the want's `conversation_address`. It refuses: a want that does not verify (`want-not-verified`), not a want (`not-a-want`), not active or past its close time (`want-closed`), the issuer is me (`own-want`). A new version of a bid must answer the same `intent_id` | bidders |
-| B14 | The wanter's node, on a bid card: a bid for a want it does not hold → declined `want-unknown`; withdrawn or past its close time → declined `want-closed`; both with no person action, after the card loop. A bid on an older version is taken with the notice `answers-earlier-version` | bidders (they see the decline card) |
+| B12 | `home_exchange` is valid when it is a `did:key`; any other value is refused with `home-exchange-invalid`. All exchange addresses are routing ids as `exchange.info.address` reports them | every node |
+| B13 | `quote.set` takes `want: { envelope }` in place of `enquiry_record_id` or `demand`, and opens (or finds) the direct conversation with the want's `conversation_address`. It refuses: a want that does not verify (`want-not-verified`), not a want (`not-a-want`), not active or past its close time (`want-closed`), the issuer is me (`own-want`). A new version of a bid must answer the same answer kind and referenced request id; the receiver refuses a version that changes them | bidders |
+| B14 | The wanter's node, on a bid card: a bid for a want it does not hold → declined `want-unknown`; withdrawn or past its close time → declined `want-closed`; both with no person action, after the card loop. A bid on an older version is taken with the notice `answers-earlier-version`. A catalog transport error defers the card up to `MAX_DEFER_SECS`; over the bid limits below, the card is refused with no reply | bidders (they see the decline card) |
 | B15 | `DECLINE_CODES` gains `want-closed` and `want-unknown`; the Hub has a sentence for each | both parties |
-| B16 | New local method `transaction.bids { intent_id }` (see D-F2-10 for the output) | Hub; `roymctl` |
-| B17 | New local method `transaction.close-want { intent_id }` → `{ withdrawn_record_id, declined: [quote_id], already_closed: bool }`; it can be called again safely | Hub; `roymctl` |
+| B16 | New local method `transaction.bids { intent_id }` (see D-F2-10 for the output): all states including `accepting`, totals, notices, sorted open first before the 200-row cap, and `truncated` | Hub; `roymctl` |
+| B17 | New local method `transaction.close-want { intent_id }` → `{ withdrawn_record_id, declined: [quote_id], pending_declines: n, already_closed: bool }`; it writes ledger rows for every open bid, tries at most 10 declines inline, leaves the rest to the drive, and can be called again safely | Hub; `roymctl` |
 | B18 | `EnquiryPayload` gains `found_at` (optional `did:key`); `enquiry.set` and the as-listed tap take it | List-Search parties |
 | B19 | (Q2 (a)) A quote that answers an enquiry gets `home_exchange = found_at` when the author's `published_to` holds a live row for that offering at that address; otherwise it is absent. An input `home_exchange` for such a quote is refused (`home-exchange-set-by-node`). `transaction` depends on `exchange` | List-Search parties |
 | B20 | The as-listed automatic acceptance allows `home_exchange` absent or equal to its own enquiry's `found_at` | as-listed buyers |
-| B21 | Hub: a Wants tab (lazy chunk): list, editor, publish, bids side by side, Accept, Decline, Suggest changes, Close; the Exchanges tab has an Offerings/Wants switch and a want hit with Bid; the quote form has a bid mode; the quote card says which want it answers; the Listings screen asks for offerings only | people |
+| B21 | Hub: a Wants tab (lazy chunk): list, editor, publish, bids side by side (no Decline on `accepting`, a `truncated` notice, `pending_declines` message), Accept, Decline, Suggest changes, Close; the Exchanges tab has an Offerings/Wants switch and a want hit with Bid; the quote form has a bid mode; the quote card says "Your bid on a want" on the bidder's side and "Answers your want: <title>" on the wanter's side; the Listings screen asks for offerings only | people |
 | B22 | `roymctl`: `roym exchange find --kind want`, `roym transaction bids <intent_id>`, `roym transaction close-want <intent_id>`, `roym transaction quote --want <file>` | operators, tests |
+| B23 | Bid limits: at most 3 open bids from one bidder DID on one want, at most 100 open bids on one want; over a limit the card is refused with no reply. At most 5 `want-unknown` automatic declines a sender a day; over the cap no decline is sent | bidders |
 
 Not changed: the wire tables of `exchange`, `transaction` and `catalog` (no new
 wire method; `exchange.published-to`, `transaction.bids` and
@@ -636,7 +676,8 @@ offering share them); the admission rule (EM-9; a want's area is already used,
 point 2.2-4); `shop.*` (refusals 4 and 5 of IN-6 stay); the deal states, the
 agreement receipt, the progress snapshot and acceptance; Suggest changes
 (AG-52); the client's trust labels (EM-16); the 768 KiB page cap; F1b's drive
-rules for authorities.
+rules for authorities; withdrawing an offering is not sent to exchanges (F2
+sends withdrawals for wants only).
 
 ## 5. Decisions this plan makes
 
@@ -664,23 +705,27 @@ impl IntentPayload {
 
 `admission.rs` and `build_index_rows` both call `payload.areas()`.
 `BrowseColumns` ([columns.rs:21-36](../../../../crates/roym_core/src/browse/columns.rs#L21))
-takes a want's budget as `price_currency`, `price_min_minor` and
-`price_max_minor` (all from `budget.max_minor`), so the existing price clauses
+gains `kind: IntentKind` and takes a want's budget as `price_currency`,
+`price_min_minor` and `price_max_minor` (all from `budget.max_minor`), so the
+existing price clauses
 ([reads.rs:116-125](../../../../crates/roym_core/src/browse/reads.rs#L116))
 mean "a budget of at least min and at most max". `BrowseIndexRow`
 ([search_ops.rs:37-65](../../../../crates/roym_exchange/src/app/search_ops.rs#L37))
 gains `closes_at_secs: u64` (`u64::MAX >> 11` for an offering, the same
 `2^53 - 1` as `OPEN_LISTED_UNTIL_SECS`, so it stays an exact JSON number). The
 search filter ([search_ops.rs:209-215](../../../../crates/roym_exchange/src/app/search_ops.rs#L209))
-adds `closes_at_secs > now`. This is a column of its own, not part of the
-listed window, so the F1a and F1b window rewrites need no change.
+takes the query kind and adds `kind` and `closes_at_secs > now` to
+`listed_clauses`. `exchange_filter` passes `ctx.query.kind()`, so results,
+facets and `count_other_currency` all filter by kind in SQL. This is a column
+of its own, not part of the listed window, so the F1a and F1b window rewrites
+need no change.
 
 `BrowseItem` gains `closes_at_secs: Option<u64>`. `evaluate`
 ([eval.rs:76-84](../../../../crates/roym_core/src/browse/eval.rs#L76)) answers
 `NoMatch` when `item.kind != query.kind()`, when the item is not active, or when
-it is a want and `closes_at_secs <= now`. The shop keeps its early return for
-`kind: want`. `reads` stays without a kind clause: the evaluator decides, and
-the exchange's early return at `browse_ops.rs:58` goes.
+it is a want and `closes_at_secs <= now`; it stays as the second line after
+the SQL kind filter. The shop keeps its early return for
+`kind: want`. The exchange's early return at `browse_ops.rs:58` goes.
 
 ### D-F2-3. The library and the hit know the kind
 
@@ -711,62 +756,111 @@ set from `IntentError::code()` where `validate` or `validate_times` fails
 `#[serde(default, skip_serializing_if = "Option::is_none")]`, so the
 `intent.verify` answer only gains a field.
 
+A withdrawal mark is written only when `existing_row` is `Some` (the exchange
+already holds a publication for that intent); a withdrawn envelope for an
+unknown intent writes nothing, as today. The mark is one row per withdrawn
+intent in the new `withdrawals` collection, keyed `intent_id`:
+`WithdrawalMark { intent_id, record_id, issued_at_secs, received_at_secs,
+closes_at_secs? }`. `check_not_stale` reads it like a stored publication, so an
+older active version is refused after the withdrawal. With Q5 (b), a mark is
+enforced only while `closes_at_secs > now`; the prune deletes marks with the
+same retention floor as publications (or past their close time under (b)). The
+new helpers live in `publication_ops/marks.rs`; `publish` only gains one call
+and stays under 100 lines.
+
 ### D-F2-5. `published_to`
 
-A client-half collection in `exchange`, key `<intent_id>|<address>`:
+A client-half collection in `exchange`, key `<intent_id>|<address>`, with an
+index on `intent_id` (the payload carries it) so one intent's rows are read
+without scanning the collection:
 
 ```text
 PublishedToRow {
-  intent_id, address,
+  intent_id, address,   // address is the exchange routing id as exchange.info reports it
   record_id,            // the last version this exchange took
   published_at_secs,
   withdrawn: bool,      // the taken version is a withdrawn one
-  withdrawal: { record_id, key, queued_at_secs, tries }?   // a withdrawal in flight
+  withdrawal: {
+    record_id, key, queued_at_secs, tries: u32, stopped: bool
+  }?                    // a withdrawal in flight or stopped after 5 tries
 }
 ```
 
 `exchange.publish-to-source` writes the row after the remote `exchange.publish`
-answers success, for an offering or a want, active or withdrawn. "Live" means
-`withdrawn == false`. `exchange.published-to { intent_id }` (local, owner)
-lists the rows of one intent, at most 8 (one per source; `MAX_SOURCES`). A row
-stays when its source is removed, because the intent is still published there.
-Rows are exported (section 3.2) and deleted 30 days after `withdrawn` becomes
-true.
+answers success, for an offering or a want, active or withdrawn. A new address
+for an intent already holding 16 rows
+(`MAX_PUBLISHED_TO_PER_INTENT`) is refused with `-32602` and
+`data.code = "published-to-limit"` before the remote call; updating an existing
+address is allowed. "Live" means `withdrawn == false`. `exchange.published-to
+{ intent_id }` (local, owner) lists all rows of one intent (at most 16) with
+their `withdrawn` and `withdrawal` fields. A row stays when its source is
+removed, because the intent is still published there. Rows are exported
+(section 3.2) and deleted 30 days after `withdrawn` becomes true.
 
 ### D-F2-6. Sending a withdrawal
 
-A new drive step in `crates/roym_exchange/src/app/drive/withdrawals.rs`, after
-the feed rounds and `finish_policy_rewrite`, before `advance_rotation`
-([drive.rs](../../../../crates/roym_exchange/src/app/drive.rs)):
+New module `crates/roym_exchange/src/app/drive/withdrawals.rs`. `drive_until`
+runs it in its own function at the start of every drive, before the feed work
+and on both settings paths: when the node has no exchange settings it runs
+this step and returns `rounds: 0, again: <step result>`; when the feed work
+fails, this step has already run. It shares the drive's 3 s deadline and the
+wake's 5 s limit. This changes the EM doc order ("feed reads, then
+withdrawals"). The step sends withdrawals for **wants only**; an offering's
+withdrawal is not sent to exchanges in F2 (backlog row).
 
 ```text
-for row in published_to rows with withdrawn == false, oldest first, at most
-    MAX_WITHDRAWALS_PER_DRIVE (20), while the drive deadline allows:
-  current = catalog intent.get(row.intent_id)            // sibling, local
-  if current is None or current.status != Withdrawn: continue
-  if row.withdrawal is None or row.withdrawal.record_id != current.record_id:
-      key = "withdraw|" + row.address + "|" + current.record_id + "|" + tries
-      enqueue_tracked(Service(row.address), exchange interface, "invoke",
-                      exchange.publish { envelope: current.envelope },
-                      idempotent, idempotency_key = key,
-                      retry_until_secs = now + 30 days)
-      store row.withdrawal = { record_id, key, now, tries }
-  else:
-      match queued_status(row.withdrawal.key):
-        Delivered          -> row.record_id = current.record_id; row.withdrawn = true;
-                              row.withdrawal = None
-        Rejected | GivenUp -> tries += 1; enqueue again with the new key
-                              (at most 5 tries; then keep the row with
-                              withdrawal.tries = 5 and show it in published-to)
-        Pending | Deposited -> nothing
-again |= rows remain past the cap
+MAX_WITHDRAWALS_PER_DRIVE = 20; MAX_SENDS_PER_DRIVE = 2
+pages = catalog intent.list { kind: "want", status: "withdrawn", limit: 100, offset }  // existing input
+for each page while live rows needing work < 20 and deadline allows:
+  rows = published_to rows for page intent ids with withdrawn == false      // indexed query
+  for row in rows (oldest published_at_secs first), at most 20 needing work:
+    current = catalog intent.get(row.intent_id)              // sibling; call only for a row needing a send
+    if current is None or current.status != Withdrawn: continue
+    if row.address == own exchange routing id:
+        apply withdrawal in process with owner as caller; row.record_id = current.record_id;
+        row.withdrawn = true; row.withdrawal = None; store; continue
+    if row.withdrawal is None or row.withdrawal.record_id != current.record_id:
+        if sends_used == 2 or elapsed_wake_ms > 2500 or deadline passed: again = true; break pages
+        key = short digest of (address, current.record_id, tries) <= 256 bytes
+        store row.withdrawal = { record_id, key, queued_at_secs: now, tries: 0, stopped: false }
+        enqueue_tracked(Service(address), exchange interface, "invoke",
+                        exchange.publish { envelope: current.envelope },
+                        idempotent, idempotency_key = key,
+                        retry_until_secs = now + 30 days)
+        sends_used += 1
+        on Err: tries += 1; stopped = tries >= 5; store (no reply)
+    else:
+        match queued_status(row.withdrawal.key):
+          Delivered          -> row.record_id = row.withdrawal.record_id;
+                                row.withdrawn = true; row.withdrawal = None; store
+          Pending | Deposited -> nothing
+          Rejected | GivenUp -> tries += 1; if tries >= 5: stopped = true; store
+                                else start a new attempt with a new key from tries
+          None               -> enqueue again with the SAME key, counting one try
+                                (idempotent); stop at 5 tries with stopped = true
+again |= rows, pages or budget remain
 ```
 
-`exchange` already calls other nodes (EM-3), and the queued call takes no
-`call-all` slot and no drive time while it waits. A want also leaves every
-exchange at its close time with no call (D-F2-2). The step reads one `catalog`
-row per published intent; 20 rows a drive bounds it. A unit test with
-`TestHost` checks the 3 s deadline (T13).
+The step asks `catalog` only for withdrawn wants: active wants and offerings
+are never read, so 100 active rows cannot fill the cap. It counts only rows
+that need a send (already withdrawn rows come from the `withdrawn: false`
+filter and do not count). Each row's `withdrawal` field is stored **before**
+the `enqueue_tracked` call, so a call cut by the guest's time limit keeps the
+fixed key and the next drive polls or retries it. `enqueue_tracked` is
+try-then-queue and its first probe can take up to 2 s, so at most 2 sends start
+in one drive and only while at least 2.5 s of the 5 s wake limit remain
+(elapsed since drive start <= 2.5 s); the check between rows stops before the
+limit. A target equal to this exchange's own routing id is applied in process
+with the owner as caller, so `UnsupportedTarget` for a same-node self-call
+cannot trap a row. Any other `enqueue_tracked` refusal or `Rejected`/`GivenUp`
+counts a try; after 5 tries the row keeps `stopped: true` and `published-to`
+shows it. A `queued_status` of `None` (row aged out or restored without the
+host outbox) re-enqueues with the same key. The key is
+`wd:<tries>:<sha256-hex>` (or another short digest), always <= 256 bytes even
+for a 256-byte address; T13 asserts this. A want also leaves every exchange
+at its close time with no call (D-F2-2). A unit test with `TestHost` checks
+the deadline and the fake 2 s enqueue (T13), using a small time source passed
+to the step so the test advances time without sleeping.
 
 ### D-F2-7. The wanter's checks on a bid card
 
@@ -775,24 +869,50 @@ In the `Answers::Want` arm of `file_quote_card`
 call a new function in `crates/roym_transaction/src/app/sync/cards/want.rs`:
 
 ```text
-fn check_bid(payload, owner, now) -> BidCheck
+fn check_bid(host, row, envelope, payload, owner, issuer, now) -> BidCheck
   if payload.counterparty_did != owner        -> Refuse("bid for another person")
-  want = catalog intent.get(intent_id)        // sibling
-    Err(e)                                    -> Retry   // leave the card unfiled
-    None or kind != Want                      -> Decline("want-unknown")
-    status != Active or closes_at <= now      -> Decline("want-closed")
-    record_id != answers.record_id            -> Take { notice: answers-earlier-version }
-    else                                      -> Take
+  match call_sibling(catalog, "intent.get", { intent_id }) {
+    Err(Refused(e))                           -> Refuse(e.message)
+    Err(Transport | BadReply)                 -> defer_or_refuse(... "catalog unavailable")
+    Ok(None) or kind != Want                  -> if sender's want-unknown declines
+                                                 today >= 5 -> Refuse("auto-decline-limit")
+                                                 else -> Decline("want-unknown")
+    Ok(Some(want)) if status != Active
+      or closes_at <= now                     -> Decline("want-closed")
+    Ok(Some(want))                            -> if open bids from this bidder
+                                                  on this want >= 3 -> Refuse("bidder-limit")
+                                                 if open bids on this want >= 100
+                                                  -> Refuse("want-bid-limit")
+                                                 if want.record_id != answers.record_id
+                                                  -> Take { notice: answers-earlier-version }
+                                                 else -> Take
+  }
 ```
 
-`Refuse` calls `refuse_card` as other arms do. `Retry` leaves the card for the
-next sync, so a `catalog` error never declines a bid. `Decline` files the card
-as for `Take` (so the quote is held) and writes a ledger row
-`want-decline:<quote_record_id>` with the code. After the card loop,
-`sync_at` and `drive` call `want_bids::decline_waiting`, beside
-`as_listed_ops::answer_waiting`, which sends each with `decline_with_code` and
-deletes the row; a failed send keeps the row for the next run. `now` is the
-time the card is filed. The check runs once per quote version.
+`Refuse` calls `refuse_card` as other arms do. A catalog transport error or
+bad reply uses `defer_or_refuse` (as the demand arm does): leaves the card
+unfiled until `MAX_DEFER_SECS` after its issue time and then refuses it; it
+never sends a decline. `Decline` files the card as for `Take` (so the quote is
+held) and writes a ledger row `want-decline:<quote_record_id>` with the code.
+After the card loop, `sync_at` and `drive` call `want_bids::decline_waiting`,
+beside `as_listed_ops::answer_waiting`, which sends each with
+`decline_with_code` and deletes the row; a failed send keeps the row for the
+next run. `now` is the time the card is filed. The check runs once per quote
+version.
+
+Limits, all checked before filing the card and with no reply over a limit:
+
+- At most 3 open bids (`MAX_OPEN_BIDS_PER_BIDDER`) from one bidder DID on one
+  want. Count existing quote pointer rows with `want_intent_id`, `mine: false`
+  and the same `issuer`; a revision with the same `quote_id` is not a new bid.
+- At most 100 open bids (`MAX_OPEN_BIDS_PER_WANT`) on one want.
+- For `want-unknown` (no held want, or not a want), at most 5 automatic
+  declines (`MAX_WANT_UNKNOWN_DECLINES_PER_DAY`) per sender DID per UTC day,
+  counted in a ledger counter row. Over the cap the card is refused with no
+  reply. Closed wants decline as before (bounded by the open-bid cap).
+
+The open-bid counts use the same state helper as D-F2-10. The first values
+are in B23 and section 8.
 
 ### D-F2-8. `quote.set` with a want
 
@@ -816,8 +936,15 @@ function `quote_ops/want.rs::load_verified_want`:
 A new version of a bid opens the same conversation again and gets the same
 id. The conversation id is shared by both nodes; the receiver refuses a card that
 names another ([sync/cards.rs:101-103](../../../../crates/roym_transaction/src/app/sync/cards.rs#L101)).
-The revision guard (point 2.2-10) compares `want_intent_id` for a bid. A bid
-needs no enquiry, so the first quote card is the first message of the
+A quote answers one request for all its versions: in `resolve_quote_sequence`
+on the sender, compare the new target's `answers` kind (`enquiry`, `demand`,
+`want`) and referenced id with the prior pointer row's stored envelope
+`answers`; if either differs, refuse `-32602` ("a new version of a quote
+answers the same request"). In `store_received_quote` on the receiver, compare
+the new payload's `answers` with the prior row's stored envelope `answers`;
+refuse the card when kind or id differs. The revision guard (point 2.2-10)
+uses `want_intent_id` for a bid and now checks the full answer on both sides.
+A bid needs no enquiry, so the first quote card is the first message of the
 conversation; first contact needs the wanter's node online once (EM doc
 question 7 (a)). `terms.intent_id` stays the bidder's own choice (for example
 the bidder's own offering) and is not checked against the want.
@@ -827,42 +954,50 @@ the bidder's own offering) and is not checked against the want.
 `RecordPointerRow` gains `want_intent_id: Option<String>`, set from
 `Answers::Want` in the three builders of point 2.2-9. `QuoteView` and
 `QuoteListItem` gain it too, so the Hub can tell a bid from another quote.
+The answer-kind revision guard in D-F2-8 reads the stored envelope and adds
+no field.
 
 ### D-F2-10. `transaction.bids`
 
-Input `{ intent_id }`, `deny_unknown_fields`. Reads QUOTES with the filter
-`{ "want_intent_id": intent_id, "mine": false }` (a filter without an index, as
+Input `{ intent_id }`, `deny_unknown_fields`. Reads all QUOTES rows with the
+filter `{ "want_intent_id": intent_id, "mine": false }` (read with the state
+helper; a row without an index, as
 [decline_ops.rs:390](../../../../crates/roym_transaction/src/app/decline_ops.rs#L390)
-does), at most 200 rows. For each row, load the held quote with disclosures
-(`disclosures::load_quote`). Output (EM doc:435-446, with Q1 (a)):
+does), computes each row's state, sorts open rows first and then by
+`updated_at_secs` newest first, and keeps at most 200 rows; `truncated` is true
+when rows were left out. For each kept row, load the held quote with
+disclosures (`disclosures::load_quote`). Output (EM doc:435-446, with Q1 (a)):
 
 ```text
 BidsOutput {
   intent_id, latest_record_id,           // latest_record_id from catalog intent.get
   bids: [ BidView {
     conversation, bidder_did, quote_id, quote_record_id, sequence,
-    state: "open" | "accepted" | "declined" | "expired" | "not-formed",
+    state: "open" | "accepting" | "accepted" | "declined" | "expired" | "not-formed",
     decline_code?: string,
     answers_record_id,
     gives: [Commitment], receives: [Commitment],   // from the wanter's side
     totals: { gives_minor, receives_minor, currency }, difference_minor,
     quote_expires_at_secs, home_exchange?,
     notices: [ "kind-not-in-gives" | "answers-earlier-version"
-             | "home-exchange-not-published" ]     // the last one with Q4 (a)
+             | "home-exchange-not-published" | "totals-overflow" ]
   } ],
   truncated: bool
 }
 ```
 
-`state`: `accepted` when an agreement row exists for the quote, `not-formed`
-when the writer refused it, `declined` when `declined_at_secs` is set,
-`expired` when `quote_expires_at_secs <= now`, else `open`. Sort: open first,
-then by `updated_at_secs`, newest first. Totals use a new pure function
+`state` in order: `accepted` when an agreement row exists for the quote with
+both receipt halves; `accepting` when the agreement row has my (counterparty)
+half but no quote-author half; `not-formed` when the writer refused it;
+`declined` when `declined_at_secs` is set; `expired` when
+`quote_expires_at_secs <= now`; else `open`. The Hub does not offer Decline on
+`accepting`. Totals use a new pure function
 `roym_core::deal::side_totals(commitments, me) -> SideTotals`, with the rule of
 `dealTotals` ([deal_totals.ts:24-39](../../../../crates/roym_web/ui/src/deals/deal_totals.ts#L24))
 and `checked_add` (overflow → the field is absent and a notice
 `totals-overflow` is added). `kind-not-in-gives`: a commitment the wanter gives
 whose resource kind is not in the want's `gives` (a notice, not a refusal).
+The Hub shows `truncated` when rows were cut.
 
 ### D-F2-11. `transaction.close-want`
 
@@ -871,13 +1006,22 @@ Input `{ intent_id }`. Steps, each safe to repeat:
 1. `catalog intent.get`; not a want of mine → `-32602 want-unknown`.
 2. If its status is not `Withdrawn`, `catalog intent.withdraw` (sibling). A
    withdrawn want is not withdrawn again (`already_closed: true`).
-3. For each row of `transaction.bids` in state `open`: `decline_with_code(…,
-   "want-closed")`. A failure is collected in `warnings` and the next call or
-   the drive's `decline_waiting` repeats it (the same ledger row as D-F2-7).
+3. For every row of `transaction.bids` in state `open`, write the ledger row
+   `want-decline:<quote_record_id>` with code `want-closed` (one cheap write
+   each; keep an existing row). Then try at most 10 inline
+   `decline_with_code` calls (`MAX_INLINE_CLOSE_DECLINES`), deleting each
+   ledger row that succeeds. A failure keeps its row for
+   `want_bids::decline_waiting`; `pending_declines` is the number of rows
+   still waiting. `declined` lists the quote ids sent inline (at most 10).
+   Bids in `accepting` or `accepted` are not declined.
 4. (Q3 (a)) Record `transaction.want-closed` with subject `intent_id`.
 
-Accepted bids are agreements and are not touched. A bid that arrives later is
-declined by D-F2-7 (`want-closed`).
+Output `{ withdrawn_record_id, declined: [quote_id], pending_declines: n,
+already_closed: bool }`. Accepted bids are agreements and are not touched. A
+bid that arrives later is declined by D-F2-7 (`want-closed`). A second call
+writes no new declines and sends nothing new. In `decline_waiting`, a refusal
+that says a quote is already accepted is final: delete its ledger row instead
+of keeping it for every drive.
 
 ### D-F2-12. Decline codes
 
@@ -909,6 +1053,14 @@ The as-listed answer
 ([as_listed_ops/answer.rs](../../../../crates/roym_transaction/src/app/as_listed_ops/answer.rs))
 sets the field with the same function after `terms_from_offering`.
 
+All exchange addresses are the exchange's routing id as `exchange.info.address`
+reports it: `exchange.sources[].did`, `published_to.address`, `home_exchange`,
+`found_at`, `sources[0].source` and `source_exchange` use that same `did:key`.
+S0 confirms the forms, and T27 checks a wanter publishing with the id from one
+source row and a bidder finding it through another source row for the same
+exchange: the bid's `home_exchange` matches, so no `home-exchange-not-published`
+notice appears.
+
 ### D-F2-14. `found_at` and the as-listed check
 
 `EnquiryPayload` ([transaction.rs:140-170](../../../../crates/roym_core/src/transaction.rs#L140))
@@ -928,7 +1080,7 @@ with `textFields(["title", "summary", "description"])` and the card key
 `want:<intent_id>`, as `drawOfferingText` does
 ([offering_text.ts:37](../../../../crates/roym_web/ui/src/shop/offering_text.ts#L37)).
 It draws every want: the search hit, the Wants list, the bid list header, the
-quote card's "answers your want" line and a forwarded want in chat. Tests: a
+quote card's answer line and a forwarded want in chat. Tests: a
 new `describe("the want display hook point")` in `shop/hook_points.test.ts`
 with the four cases of the offering hook point.
 
@@ -956,7 +1108,11 @@ with the four cases of the offering hook point.
     the version summary, the notices, and Accept (`agreement.accept`), Decline
     (`deal.decline`), Suggest changes (opens the conversation with the prefix,
     as [messages.ts:1085](../../../../crates/roym_web/ui/src/screens/messages.ts#L1085))
-    and Open chat. Close calls `transaction.close-want` after a confirm.
+    and Open chat. Decline is not offered when state is `accepting` or
+    `accepted`. When `truncated` is true the list shows a notice. Close calls
+    `transaction.close-want` after a confirm; if `pending_declines` is above
+    zero the card says "closing, N still to answer". `published-to` rows show
+    a stopped withdrawal.
 - Exchanges tab: new `exchanges/kind_switch.ts` (Offerings / Wants, sent as
   `query.kind`) and `exchanges/want_hit.ts` (the want card: want text, area
   label, window, close time, gives, budget, source exchange, Bid). Bid opens
@@ -966,11 +1122,17 @@ with the four cases of the offering hook point.
   homeExchange, wantTitle }`; on send it puts `want` in place of
   `enquiry_record_id` and `terms.home_exchange`. The form shows "Bid on: <want>
   — found on <exchange name>".
-- Quote card: draws "Answers your want: <title>" for `answers.kind === "want"`.
+- Quote card: for `answers.kind === "want"`, the bidder's side (role
+  `quote-author`) draws "Your bid on a want" with no title, and the wanter's
+  side (role `counterparty`) draws "Answers your want: <title>" from a local
+  `intent.get` lookup of the want (falling back to "Answers your want" when
+  the title is not found). No want envelope is stored with the bid and no new
+  collection is added.
 - Enquiry and as-listed tap from a search hit send `found_at` (the hit's first
   source); from a shop page or a forwarded record, no `found_at`.
 - `record_forward.ts`: a verified want is drawn with `drawWantText`; the
-  `record-forward-want-not-shown` message goes.
+  `record-forward-want-not-shown` message goes. The Hub test flips in S8; in
+  stage 1 the old Hub shows a forwarded want as not shown.
 - Listings screen: `intent.list { kind: "offer" }` (point 2.2-13).
 
 ### D-F2-17. What waits for later slices
@@ -980,19 +1142,21 @@ with the four cases of the offering hook point.
   F1a's `PublishOutput`.
 - `inbox_address` on an intent, match notifications, the Matches list: F4.
 - Forwarded wants to friends: F5.
+- Withdrawing an offering is not sent to exchanges; only wants are sent
+  (backlog row).
 
 ### D-F2-18. Where the new code goes
 
 | Code | File |
 | --- | --- |
-| `areas()`, `closes_at_secs()` | `roym_core/src/intent.rs` (578 lines today in `transaction.rs`; `intent.rs` has room — check S0) |
+| `areas()`, `closes_at_secs()` | `roym_core/src/intent.rs` (607 lines; `roym_core/src/transaction.rs` is 578) |
 | `side_totals` | new `roym_core/src/deal/totals.rs` |
 | `Answers::Want` and `home_exchange` checks | `roym_core/src/transaction.rs`, `deal.rs`, `deal/sd.rs` |
 | `WantView`, kind in the hit | `roym_federated_query/src/merge.rs`, `verify.rs` |
-| want index, close column | `roym_exchange/src/app/search_ops.rs` (398) |
+| want index, kind and close columns | `roym_exchange/src/app/search_ops.rs` (398) |
 | `published_to`, `published-to` | new `roym_exchange/src/app/published_to.rs` |
-| withdrawal sending | new `roym_exchange/src/app/drive/withdrawals.rs` |
-| withdrawal mark (Q5) | `publication_ops.rs` grows by at most 30 lines (656 → 686); the mark rows in new `publication_ops/marks.rs` |
+| withdrawal sending | new `roym_exchange/src/app/drive/withdrawals.rs`; `drive.rs` gains one call |
+| withdrawal mark (Q5) | new `roym_exchange/src/app/publication_ops/marks.rs`; `publication_ops.rs` gains one call |
 | `quote.set` want arm | new `roym_transaction/src/app/quote_ops/want.rs` (`quote_ops.rs` is 728) |
 | `home_exchange_for` | new `roym_transaction/src/app/quote_ops/home.rs` |
 | the bid card check | new `roym_transaction/src/app/sync/cards/want.rs` |
@@ -1020,6 +1184,13 @@ method_contract`. Every step that changes Hub strings changes `en.ftl` and
 - `rg -n 'request_record_id' crates/roym_transaction/src` (every place that
   may need `want_intent_id`);
 - whether the `transaction` bundle carries pointer rows as JSON (section 3.2);
+- `catalog intent.list` already takes `kind`, `status`, `offset` and `limit`
+  and we need no new input; confirm it still does;
+- confirm `exchange.sources`, `exchange.find` (`sources[0].source`),
+  `publish-to-source.source` and `exchange.info.address` all use the
+  exchange's routing id (point 2.2-21);
+- confirm `drive_until` returns early with no settings and every feed step
+  uses `?`, so D-F2-6's placement is needed;
 - `wc -l` of every file in section 7.4's table.
 
 **S1. Core types.** In `roym_core`: `IntentPayload::areas` and
@@ -1027,63 +1198,80 @@ method_contract`. Every step that changes Hub strings changes `en.ftl` and
 accepted in `QuotePayload`'s check; `home_exchange` as a `did:key`
 (D-F2-13); `EnquiryPayload.found_at` (D-F2-14); `DECLINE_CODES` (D-F2-12);
 `side_totals` (D-F2-10); `RecordForwardBody` takes a want (D-F2-1, refusal
-3); `BrowseColumns`, `BrowseItem.closes_at_secs`, `evaluate` and `check_result`
-by kind (D-F2-2, D-F2-3). `sync/cards.rs:156` still refuses a want card, and
-`quote.set` still cannot write one, so no node takes a bid yet. Flip the
-record-forward tests and scenario 297. Tests T1 to T4.
+3); `BrowseColumns` with `kind`, `BrowseItem.closes_at_secs`, `evaluate` and
+`check_result` by kind (D-F2-2, D-F2-3). `sync/cards.rs:156` still refuses a
+want card, and `quote.set` still cannot write one, so no node takes a bid yet.
+Flip the record-forward tests and scenario 297; the Hub's
+`record_forward.test.ts` flip waits for S8 (stage 1's old Hub shows a
+forwarded want as not shown). Tests T1 to T4.
 
 **S2. The exchange takes wants (server half).** Remove refusals 1, 5 and 6;
-the want index row and the close column (D-F2-2); `want-closed` and the code
-(D-F2-4); the withdrawal mark (Q5). Hub: the Listings screen asks for
-offerings (point 2.2-13). Flip `a_directory_refuses_a_signed_want` (becomes
+the want index row with `kind` and close column and the SQL kind filter
+(D-F2-2); `want-closed` and the code (D-F2-4); the withdrawal mark written
+only for a held intent (D-F2-4, Q5). Hub: the Listings screen asks for
+offerings (point 2.2-13). Flip
+`a_directory_refuses_a_signed_want` (becomes
 `an_exchange_takes_a_signed_want_and_lists_it_until_its_close_time`),
 `exchange_import_refuses_a_bundle_with_a_want` and
-`exchange_browse_with_kind_want_answers_an_empty_page`. Tests T5 to T9.
+`exchange_browse_with_kind_want_answers_an_empty_page`. Tests T5 to T9, T37,
+T38, T39.
 
 **S3. The client half and the library.** Remove refusals 2 and 4; the library
-kind rule and the hit fields (D-F2-3); `published_to` and
-`exchange.published-to` (D-F2-5); the withdrawal step (D-F2-6); the backup
-sections and schema version 12; with Q3 (a), the wake's `on_events`. Flip
+kind rule and the hit fields (D-F2-3); `published_to` with its cap and
+`exchange.published-to` (D-F2-5); the withdrawal step before the feed work
+and on both settings paths (D-F2-6); the backup sections and schema version 12;
+with Q3 (a), the wake's `on_events`. Flip
 `publish_to_source_refuses_a_want_with_no_network_call` and
 `a_want_hit_is_refused`. `roymctl roym exchange find --kind`. Tests T10 to
-T14.
+T13 (T14's wake-list manifest assertion may run here).
 
 **S4. The bidder's side.** `quote.set` with `want` (D-F2-8);
-`want_intent_id` (D-F2-9); the revision guard; `home_exchange_for` and
-`found_at` in `enquiry.set` and the as-listed answer and check (D-F2-13,
-D-F2-14); with Q2 (a), `transaction` depends on `exchange` (manifest, the
-native wiring in `crates/substrate/src/runtime/roym.rs`, the parity
-`native_wiring.rs` rows and the dependency test of the manifest). `roymctl
-roym transaction quote --want`. The card intake still refuses a want card, so
-a bid stays on the bidder's node in this step. Tests T15, T16, T28, T29.
+`want_intent_id` (D-F2-9); the full answer-kind revision guard on sender and
+receiver; `home_exchange_for` and `found_at` in `enquiry.set` and the
+as-listed answer and check (D-F2-13, D-F2-14); with Q2 (a), `transaction`
+depends on `exchange` (manifest, the native wiring in
+`crates/substrate/src/runtime/roym.rs`, the parity `native_wiring.rs` rows and
+the dependency test of the manifest). `roymctl roym transaction quote --want`.
+The card intake still refuses a want card, so a bid stays on the bidder's node
+in this step. Tests T15, T16, T28, T29.
 
-**S5. The wanter's side.** The card check and the decline after the loop
-(D-F2-7); `transaction.bids` (D-F2-10); `transaction.close-want` (D-F2-11);
-with Q3 (a), the event. The `answers a want` refusal goes. `roymctl roym
-transaction bids|close-want`. Tests T17 to T27.
+**S5. The wanter's side.** The card check with `call_sibling` and
+`defer_or_refuse` and the decline after the loop (D-F2-7); the bid limits
+and auto-decline cap (D-F2-7); `transaction.bids` with `accepting`, sorting
+before the cap and `truncated` (D-F2-10); `transaction.close-want` with the
+ledger rows, 10 inline declines and `pending_declines` (D-F2-11); with Q3 (a),
+the event. The `answers a want` refusal goes. `roymctl roym transaction
+bids|close-want`. Tests T14 (the close-want case), T17 to T21, T26, T40, T41.
 
 **S6. Parity scenarios.** New `crates/roym_web/tests/dual_build_parity/want_bid.rs`:
 the full flow in both builds on the harness's two parties (T22 to T27 on both
 builds). `helpers.rs` is at its 977-line cap: new helpers go in a new
-`fixtures_want.rs`. Run the whole parity suite.
+`fixtures_want.rs`. Run the whole parity suite. T6, T7, T9 and T12 live in
+existing parity files (`exchange_publish.rs`, `bundles.rs`), so they run from
+their steps.
 
 **S7. Substrate tests.** New `crates/substrate/tests/roym_want_bid_e2e.rs`
 (T30 to T32), with helpers in a new `common/roym_want.rs` (`roym_flow.rs` is
-736 lines). `roym_want_e2e.rs` keeps its file with its flipped tests.
+736 lines). `roym_want_e2e.rs` keeps its file with its flipped tests. T32
+includes a want published to the node's own exchange and withdrawn in
+process.
 
 Stage 1 ends with `mise run verify` passing and one commit per step.
 
 ### Stage 2: the Hub, story 91 and docs
 
-**S8. Hub.** D-F2-15 and D-F2-16. Tests T33, T34 (Vitest), and a new
-Playwright spec `tests/roym-want.spec.ts` with the editor's refusals and the
-bid form (T36).
+**S8. Hub.** D-F2-15 and D-F2-16: the Wants screen, bid states and
+`truncated`/`pending_declines`, quote card wording per side, record-forward
+want drawing (the Hub `record_forward.test.ts` flips here). Tests T33, T34
+(Vitest), and a new Playwright spec `tests/roym-want.spec.ts` with the
+editor's refusals and the bid form (T36).
 
 **S9. Story 91.** `crates/substrate/tests/e2e/demo/91-roym-want-bid.spec.ts`,
 after story 90 and before story 92, on the same two nodes (Q1). Steps: Alice
 writes a want in a category of the base taxonomy (check the id in the code,
 as story 92 had to use `cook` for "cooking", EM doc:918) with a `Named` area; publishes it to Bob's exchange; Bob switches the Exchanges tab
-to Wants, finds it and sends two bids; Alice sees both side by side; Alice
+to Wants, finds it and sends two bids (two offers from Bob, two quote ids,
+under Q1's recommendation (a)); Alice sees both side by side; Alice
 suggests changes on the first; Bob sends a new version; Alice sees the new
 version in place of the old one, accepts it, and closes the want; Bob sees the
 second bid declined with "This want is closed". New helpers go in a new
@@ -1106,39 +1294,43 @@ traceability matrix; status.md. `mise run verify` with no `--skip`.
 | T2 | S1 | `roym_core/src/deal/tests.rs` | the equal-receipts test also calls `validate` on both quotes and passes; `home_exchange` `did:key` passes, `"x"` gives `home-exchange-invalid` on `DealTerms` and on `SignedTerms` |
 | T3 | S1 | `roym_core/src/deal/tests/totals.rs` | `side_totals` on three fixtures (money both ways, goods for money, overflow); the same fixtures in `deal_totals.test.ts` give the same numbers |
 | T4 | S1 | `roym_core/src/browse/tests/eval.rs` | a want item matches a want query only; an offering item matches an offer query only; a want past its close time is `NoMatch`; the budget answers the price filter |
-| T5 | S2 | `roym_exchange` unit, `search_ops/tests.rs` | a want's index row has its one area, its budget as price, and `closes_at_secs`; an offering's row has `2^53 - 1` |
-| T6 | S2 | both builds, `want_bid.rs` | EM-22: a hand-made want with a `Bbox` area is refused by `exchange.publish` with `data.code = "want-area"` |
-| T7 | S2 | both builds | a want published to the exchange answers `exchange.search { kind: "want" }`; `kind: "offer"` does not show it; a want past its close time is refused with `want-closed`; after its close time (clock moved by a seeded row's `closes_at_secs`) it is not listed |
+| T5 | S2 | `roym_exchange` unit, `search_ops/tests.rs` | a want's index row has its one area, its `kind`, its budget as price, and `closes_at_secs`; an offering's row has `2^53 - 1` |
+| T6 | S2 | `dual_build_parity/exchange_publish.rs` | EM-22: a hand-made want with a `Bbox` area is refused by `exchange.publish` with `data.code = "want-area"` |
+| T7 | S2 | `dual_build_parity/exchange_publish.rs` | a want published to the exchange answers `exchange.search { kind: "want" }`; `kind: "offer"` does not show it; a want past its close time is refused with `want-closed`; after its close time (clock moved by a seeded row's `closes_at_secs`) it is not listed |
 | T8 | S2 | `contract_intents.rs` (flipped) | `exchange.import` takes a bundle with a want, and the want is searchable after the import |
-| T9 | S2 | both builds | Q5: after a withdrawal, the old active version is refused as stale; after the mark's retention it is taken |
+| T9 | S2 | `dual_build_parity/exchange_publish.rs` | Q5: after a withdrawal, the old active version is refused as stale; after the mark's retention it is taken; only a held intent gets a mark |
 | T10 | S3 | `roym_federated_query/src/tests/verify.rs` (flipped) | a want hit for `kind: want` is verified and carries `kind` and `want`; for `kind: offer` it is `not-an-offering`; an offering hit for `kind: want` is `not-a-want` |
 | T11 | S3 | `roym_want_e2e.rs` (flipped) | two nodes: `exchange.publish-to-source` publishes a want and writes `published_to`; the other node finds it with `exchange.find { kind: want }` |
-| T12 | S3 | both builds | `exchange.published-to` lists one row per exchange; a withdrawn publish marks the row `withdrawn`; the backup carries `published_to` and a version-11 bundle is refused |
-| T13 | S3 | `drive/tests/withdrawals.rs` (`TestHost`) | a withdrawn want with two live rows: two queued calls with the keys of D-F2-6; `Delivered` marks the row; `GivenUp` enqueues again with `tries` 1; at most 20 rows per drive and `again` set past the cap; no queued call for an active intent |
-| T14 | S3 | both builds | Q3 (a): `transaction.close-want` records `transaction.want-closed`, and the exchange's wake list holds it (manifest test) |
-| T15 | S4 | `roym_transaction` unit, `tests/want_quote.rs` | `quote.set { want }`: each refusal code of B13; a valid bid signs `Answers::Want` and `home_exchange` from the input; a second version for another intent id is refused |
+| T12 | S3 | `dual_build_parity/bundles.rs` | `exchange.published-to` lists one row per exchange; 16 rows are allowed and the 17th new address is refused `published-to-limit`; a withdrawn publish marks the row `withdrawn`; the backup carries `published_to` and `withdrawals`, and a version-11 bundle is refused |
+| T13 | S3 | `drive/tests/withdrawals.rs` (`TestHost`) | a node with no settings row and a withdrawn want with a live row makes one queued call; a failed feed read still sends it; a fake 2 s enqueue starts at most 2 sends per drive and stops before the 5 s limit, with `withdrawal` stored before the call; own-exchange withdrawal is in process with no queued call; an enqueue refusal counts a try and stops at 5 visible in `published-to`; status `None` re-enqueues the same key; keys are <= 256 bytes; 100 active rows and one withdrawn want sends only that want; at most 20 rows per drive and `again` set past the cap; `Delivered` marks the row; `Rejected`/`GivenUp` makes a new key with `tries` 1 |
+| T14 | S3 (wake list), S5 (close-want) | `dual_build_parity/transaction_cards.rs` | Q3 (a): `transaction.close-want` records `transaction.want-closed`, and the exchange's wake list holds it (manifest test in S3) |
+| T15 | S4 | `roym_transaction` unit, `tests/want_quote.rs` | `quote.set { want }`: each refusal code of B13; a valid bid signs `Answers::Want` and `home_exchange` from the input; a second version for another intent id, answer kind or request id is refused on the sender and by `store_received_quote` |
 | T16 | S4 | same | a revision answers a newer version of the same want; `want_intent_id` is on the pointer row and in `quote.list` |
 | T17 | S5 | `roym_transaction` unit, `tests/want_intake.rs` | a bid for my active want is filed with no notice; for an older version with `answers-earlier-version` |
 | T18 | S5 | same | a bid for an unknown intent → declined `want-unknown` after the loop; for a withdrawn want → `want-closed`; for a want past its close time → `want-closed`; no person action; the decline card carries the code |
-| T19 | S5 | same | a `catalog` error leaves the card unfiled and sends no decline; the next sync files it |
+| T19 | S5 | same | a `catalog` transport or bad reply defers the card with no decline; the next sync before `MAX_DEFER_SECS` files it, and one past `MAX_DEFER_SECS` is refused; a `Refused` reply refuses the card (defer rule, not Retry) |
 | T20 | S5 | same | a bid whose counterparty is not me is refused as a card |
 | T21 | S5 | same | a failed decline send keeps the ledger row; the next drive sends it once |
-| T22 | S5, S6 | both builds | EM-23 end to end inside one harness: the bidder party bids; the wanter party takes it; after `intent.withdraw` a second bid is declined `want-closed` |
-| T23 | S5, S6 | both builds | `transaction.bids`: two bids from one bidder are two rows (Q1 (a)); each has gives, receives, totals and difference from the wanter's side; `kind-not-in-gives` on a bid that asks the wanter to give an EEP when its `gives` lists only currency |
-| T24 | S5, S6 | both builds | a revised bid replaces the old row (same `quote_id`, higher `sequence`) |
-| T25 | S5, S6 | both builds | `close-want`: withdraws the want, declines every open bid with `want-closed`, leaves an accepted bid as an agreement; a second call answers `already_closed: true` and sends nothing new |
+| T22 | S6 | both builds, `want_bid.rs` | EM-23 end to end inside one harness: the bidder party bids; the wanter party takes it; after `intent.withdraw` a second bid is declined `want-closed` |
+| T23 | S6 | both builds, `want_bid.rs` | `transaction.bids`: two bids from one bidder are two rows (Q1 (a)); each has gives, receives, totals and difference from the wanter's side; `kind-not-in-gives` on a bid that asks the wanter to give an EEP when its `gives` lists only currency |
+| T24 | S6 | both builds, `want_bid.rs` | a revised bid replaces the old row (same `quote_id`, higher `sequence`) |
+| T25 | S6 | both builds, `want_bid.rs` | `close-want`: withdraws the want, declines every open bid with `want-closed`, leaves an accepted bid as an agreement; a second call answers `already_closed: true` and sends nothing new |
 | T26 | S5 | `roym_transaction` unit | `close-want` on an offering or an unknown id → `want-unknown` |
-| T27 | S5, S6 | both builds | Q4 (a): a bid with no `home_exchange`, or one not in `published_to`, has the notice `home-exchange-not-published` |
+| T27 | S6 | both builds, `want_bid.rs` | Q4 (a): a bid with no `home_exchange`, or one not in `published_to`, has the notice `home-exchange-not-published`; a bid whose `home_exchange` is the same routing id taken from another node's `exchange.sources` row as the wanter published with has no notice (point 2.2-21) |
 | T28 | S4 | `roym_transaction` unit, `tests/home_exchange.rs` | List-Search: an enquiry with `found_at` = an exchange in `published_to` gives a quote with that `home_exchange`; one not in the list, or no `found_at`, gives none; an input `home_exchange` is refused `home-exchange-set-by-node`; a `published-to` error gives none and a warning |
 | T29 | S4 | `tests/as_listed_terms.rs` | the as-listed automatic acceptance passes with `home_exchange` absent or equal to its `found_at`, and fails for any other value; every other field still fails the check |
 | T30 | S7 | `roym_want_bid_e2e.rs` | EM-27: two nodes, one exchange: publish, find, bid, revise, accept; the receipt and the first progress snapshot have the same field set and states as a List-Search deal made in the same test |
 | T31 | S7 | `roym_want_bid_e2e.rs` | three nodes: two bidders on two nodes; the wanter's `transaction.bids` shows both |
-| T32 | S7 | `roym_want_bid_e2e.rs` | EM-26 offline: the want is published to two exchanges on two nodes; one exchange node is stopped; `close-want`; the online exchange drops it at once (Q3 (a)) or within 70 s; the stopped node is started again and drops it within 150 s |
-| T33 | S8 | `wants/*.test.ts` | the Wants list, the editor's refusal messages and the address warning, publish to ticked sources, the bid list with totals and notices, Close with a confirm, the kind switch, the want hit and Bid, the bid-mode quote form sends `want` and `home_exchange` |
-| T34 | S8 | `shop/hook_points.test.ts`, `i18n/catalog.test.ts`, `chat/record_forward.test.ts` | the want display hook point (four cases); every new id in both catalogs; a forwarded want is drawn |
-| T35 | S9 | `demo/91-roym-want-bid.spec.ts` | story 91 |
+| T32 | S7 | `roym_want_bid_e2e.rs` | EM-26 offline: the want is published to two exchanges on two nodes; one exchange node is stopped; `close-want`; the online exchange drops it at once (Q3 (a)) or within 70 s; the stopped node is started again and drops it within 150 s. Also a want published to the node's own exchange is withdrawn in process |
+| T33 | S8 | `wants/*.test.ts` | the Wants list, the editor's refusal messages and the address warning, publish to ticked sources, the bid list with totals, notices, `truncated`, no Decline on `accepting`, Close with a confirm and the `pending_declines` message, a stopped withdrawal shown, the kind switch, the want hit and Bid, the bid-mode quote form sends `want` and `home_exchange`, the quote card says "Your bid on a want" on the bidder side and the want title on the wanter side |
+| T34 | S8 | `shop/hook_points.test.ts`, `i18n/catalog.test.ts`, `chat/record_forward.test.ts` | the want display hook point (four cases); every new id in both catalogs; a forwarded want is drawn (the Hub test flips in S8, not S1) |
+| T35 | S9 | `demo/91-roym-want-bid.spec.ts` | story 91, with Bob's two bids as two offers from one bidder under Q1 (a) |
 | T36 | S8 | `tests/roym-want.spec.ts` | Playwright: the editor refuses a too-small circle with the IN-5 message; a published want is found on the other node and the bid form names the source exchange |
-| T37 | S3 | `contract_browse_exchange_queries.rs` (flipped) | `exchange.search { kind: want }` with a saved want answers it (the old test saved none, backlog row "Some M08D criteria have weaker tests") |
+| T37 | S2 | `contract_browse_exchange_queries.rs` (flipped) | `exchange.search { kind: want }` with a saved want answers it (the old test saved none, backlog row "Some M08D criteria have weaker tests") |
+| T38 | S2 | `roym_exchange` unit, `search_ops/tests.rs` | 1 500 wants and 20 offerings: an offering search returns all 20 with `truncated` false; with 1 500 offerings and 20 wants, a want search returns all 20 with `truncated` false; also re-check `count_other_currency` and the facet read |
+| T39 | S2 | `roym_exchange` unit, `publication_ops/tests/marks.rs` | P5 hostile: 1 000 withdrawn versions with unknown intent ids write no `withdrawals` row; with Q5 (b), a mark past its want's close time is not enforced |
+| T40 | S5 | `roym_transaction` unit, `tests/want_bids.rs` | P7 hostile: 10 bids from one bidder on one want leave 3 stored; a 101st open bid on one want is refused; a sender gets at most 5 `want-unknown` auto-declines a day; over a limit `refuse_card` sends no reply; `transaction.bids` sorts open rows before the 200-row cap and sets `truncated` |
+| T41 | S5 | `roym_transaction` unit, `tests/want_bids.rs` | P8: 50 open bids, one `close-want` call signs at most 10 declines inline and leaves the rest as ledger rows for the drive; a half-accepted bid is state `accepting` (not declined; Hub offers no Decline); `decline_waiting` deletes a ledger row on an already-accepted refusal |
 
 ### 7.2 Checks
 
@@ -1161,12 +1353,16 @@ traceability matrix; status.md. `mise run verify` with no `--skip`.
 | Three want refusals named, six exist (F0 P8) | point 2.2-1 lists all six with code links; D-F2-1; tests flip in their step (point 2.2-20) |
 | Close crosses three services with no owner (F0 P9) | D-F2-11 names the method, the order and the repeat rule; D-F2-6 sends; T25, T32 |
 | `first_page` not checked (F0 P19) | not built in F2 (D-F2-17) |
-| Which source is the home exchange (F0 P20) | the first source in merge order; the bid form names it; T15, T30 |
-| The drive ran past the guest's time limit (F1a P1) | the withdrawal step is capped at 20 rows, checks the deadline, and waits for no remote answer; T13 |
-| An unmetered call path for a stranger (F1a P3, F1b P1) | no new wire method; a bid card's check makes one local sibling read; a stranger's bid costs the wanter one decline card at most per quote version, through the existing conversation path |
+| Which source is the home exchange (F0 P20) | the first source in merge order; the bid form names it; T15, T27, T30 |
+| The drive ran past the guest's time limit (F1a P1) | withdrawals run first and on both settings paths; at most 20 rows needing work and 2 sends per drive, a send starts only with 2.5 s of the 5 s wake left, its state is stored before enqueue, and the 3 s deadline is shared; T13 |
+| The drive stopped before withdrawals with no settings or a failed feed (F2 round 1 P1) | D-F2-6 runs the withdrawal step before the feed work and when there are no exchange settings; a feed error cannot stop it; T13 |
+| The enqueue probe costs 2 s inside the 3 s drive (F2 round 1 P2) | at most 2 sends per drive, started only while at least 2.5 s of the wake limit remain; the withdrawal row is stored before the call; T13 uses a fake 2 s enqueue |
+| A queued call refused or lost (F2 round 1 P3) | own exchange is applied in process; an enqueue refusal counts a try; status `None` re-enqueues the same key; 5 tries stop visibly; keys are short digests <= 256 bytes; T13, T32 |
+| Active rows filled the withdrawal cap (F2 round 1 P4) | D-F2-6 asks `catalog intent.list` for withdrawn wants, reads only their live `published_to` rows, and counts rows that need a send; withdrawals are wants only (backlog row); T13 |
+| An unmetered call path for a stranger (F1a P3, F1b P1) | no new wire method; a bid card's check makes one local sibling read; a withdrawal mark needs a held publication; bid cards have per-bidder and per-want caps, and `want-unknown` auto-declines have a daily cap; over a limit no reply is sent |
 | A rule nobody planned (F1a R16) | every refusal and notice code is in section 4 and has a test |
-| A crash between writes (F1a R19, R30) | `close-want` and the bid decline are repeatable with ledger rows; `published_to` is written after the remote answer |
-| Copied error handling (F1a R32, F1b R9) | one `load_verified_want`, one `decline_waiting`, one `home_exchange_for` |
+| A crash between writes (F1a R19, R30) | `close-want` and the bid decline are repeatable with ledger rows; `published_to` is written after the remote answer and its `withdrawal` field before the queued call |
+| Copied error handling (F1a R32, F1b R9) | one `load_verified_want`, one `decline_waiting`, one `home_exchange_for`, `defer_or_refuse` reused for the card check |
 | A harness that skips the real check (F1b point 2.2-11) | the bid intake runs through the real card path in parity (T22) and on real nodes (T30, T31) |
 | Stop values tripped and work went on (F1b R4) | section 7.4 stop values; stop and tell the owner |
 | CI tests bound to a local measurement (F1b R11, R12) | T32's waits are bounds with margin (70 s for one 60 s drive, 150 s after a restart), not measurements |
@@ -1202,14 +1398,16 @@ measure (`gzip -9` by hand, as before). About 70 new strings in each catalog.
 | `crates/roym_transaction/src/app.rs` | 734 | one pointer field; the new collections' names go in `want_bids.rs` |
 | `crates/roym_transaction/src/app/quote_ops.rs` | 728 | one match arm calling `quote_ops/want.rs`; the guard change |
 | `crates/roym_transaction/src/app/sync.rs` | 665 | one call to `want_bids::decline_waiting` |
-| `crates/roym_exchange/src/app/publication_ops.rs` | 656 | `refuse_want` deleted (−10); `want-closed` (+8); the mark in `publication_ops/marks.rs` |
+| `crates/roym_exchange/src/app/publication_ops.rs` | 656 (`publish` 94) | new code only in `publication_ops/marks.rs`; `refuse_want` deleted (−10); `want-closed` (+8); `publish` gains one call to a helper and stays under 100 lines |
+| `crates/roym_exchange/src/app/drive.rs` | 125 (`drive_until` 93) | new code only in `drive/withdrawals.rs`; `drive_until` gains one call and moves its feed body to a helper if needed to stay under 100 lines |
 | `crates/roym_exchange/src/app/status_cache.rs` | 646 | no change |
 | `crates/roym_core/src/transaction.rs` | 578 | `found_at` (+10) |
 | `crates/roym_web/tests/dual_build_parity/helpers.rs` | 977 (capped) | no change; new `fixtures_want.rs` |
-| `crates/roym_web/tests/dual_build_parity/exchange.rs` | 732 | no change; new scenarios in `want_bid.rs` |
+| `crates/roym_web/tests/dual_build_parity/exchange.rs` | 732 | no change; new scenarios in `exchange_publish.rs` and `want_bid.rs` |
 | `crates/substrate/tests/common/roym_flow.rs` | 736 | no change; new `common/roym_want.rs` |
 | `apps/roymctl/src/commands/roym/tests.rs` | 780 | new tests in `tests/wants.rs` |
 | `apps/roymctl/src/commands/roym/transaction.rs` | 926 (770 code, an in-file test module from :771) | no line added: new subcommands go in a new `roym/wants.rs` |
+| `apps/roymctl/src/commands/roym.rs` | 204 | one `pub mod wants;` line (has room) |
 | `crates/roym_web/ui/src/screens/exchanges.ts` | 785 | the kind switch and want hit in new files; at most 15 lines here |
 | `crates/roym_web/ui/src/quote_form/form.ts` | 849 | the bid mode in a new `quote_form/bid.ts`; at most 20 lines here |
 | `crates/roym_web/ui/src/screens/messages.ts` | 1 269 | no change |
@@ -1238,8 +1436,17 @@ Rows to add, change or move in
   "first contact needs one live `prekey-bundle` call" covers bids; add "bids"
   to its text.
 - New: "A withdrawal that the exchange never takes stops after 5 tries" (D-F2-6);
-  the want still leaves at its close time; an offering stays listed until the
-  exchange's retention ends. Target TBD.
+  the tries include enqueue refusals, `Rejected`, `GivenUp` and `None`, and
+  `exchange.published-to` shows the stopped row; the want still leaves at its
+  close time; an offering stays listed until the exchange's retention ends.
+  Target TBD.
+- New: "Withdrawing an offering is not sent to exchanges" — F2's drive sends
+  withdrawals only for wants (`catalog intent.list { kind: "want", status:
+  "withdrawn" }`); `published_to` still keeps offering rows for the home
+  exchange. Target TBD.
+- New: "Bid limits and auto-decline caps are first values" — 3 open bids per
+  bidder DID per want, 100 open bids per want, 5 `want-unknown` auto-declines
+  per sender a day; tune after use. Target TBD.
 - New (Q4 (a)): "The wanter's node does not refuse a bid that names another
   home exchange; it shows a notice." M08G may need a stronger rule when
   opinions are paired. Target M08G.
@@ -1258,21 +1465,26 @@ Rows to add, change or move in
   switch, the bid form, the bid list, Close; the Records table row for a want
   (it now leaves the node).
 - `docs/developer-guide.md`: the exchange section (wants in the index, the
-  close column, `published_to`, withdrawals), the transaction section
-  (`quote.set { want }`, `transaction.bids`, `transaction.close-want`, the
-  decline codes, `home_exchange` and `found_at`), and the table row at :2048
+  kind and close columns, `published_to` and its 16-row cap, withdrawals for
+  wants only and their retry/stop states), the transaction section
+  (`quote.set { want }`, `transaction.bids` states including `accepting`,
+  `transaction.close-want` and `pending_declines`, the decline codes,
+  `home_exchange` and `found_at`, bid limits), and the table row at :2048
   that names `want-not-published`.
 - `docs/TERMINOLOGY.md`: bid, home exchange, `published_to`.
 - `docs/demo/demo.md`: story 91, before story 92 in "R5 Exchange and SynOrg"
   (:1411).
 - AGENTS.md, the Roym paragraph: `transaction` depends on `exchange` (Q2 (a));
   `exchange.drive` wakes also on `transaction.want-closed` (Q3 (a)) and sends
-  withdrawals.
-- **EM doc:** the Deviations of section 2.3 (1 to 10); the owner's answers as
-  D-EM-13 onwards; the Test cells of EM-21 to EM-28 and EM-41; EM-24's text
-  marked in place for Q1; the F2 Tasks box ticked; the front matter `demo:`
-  already lists story 91. The doc stays `draft` (F5 closes it).
-- **AG doc:** Deviations 11 to 14; AG-3's Test cell; mark in place the
+  withdrawals for wants before its feed reads.
+- **EM doc:** the Deviations of section 2.3 (1 to 10 and 16 to 22); the
+  owner's answers as D-EM-13 onwards; the Test cells of EM-21 to EM-28 and
+  EM-41 (say story 91 shows one bidder's two offers under Q1 (a)); EM-24's
+  text marked in place for Q1 and its `accepting`/truncated states; the F2
+  Tasks box ticked; the front matter `demo:` already lists story 91. The doc
+  stays `draft` (F5 closes it).
+- **AG doc:** Deviations 11 to 14 (including the full answer-kind revision
+  guard and exchange routing ids); AG-3's Test cell; mark in place the
   sentences that say M08F fills `answers.kind = "want"` and `home_exchange`
   (:1038, :1554, :1583) as built.
 - **IN doc:** Deviation 15; IN-6 marked in place (the doc is `done`; add a
@@ -1316,4 +1528,5 @@ Rows to add, change or move in
   List-Search (EM doc:104).
 - No want editor field for `required_attributes` (Q6 (a)).
 - No `roymctl` want editor (there is no `intent` command today).
+- No withdrawal of an offering sent to exchanges (backlog row).
 - No migration of stored data (pre-release rule).
