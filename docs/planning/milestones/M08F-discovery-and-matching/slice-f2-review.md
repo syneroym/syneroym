@@ -10,7 +10,7 @@ This is round 1, so there are no earlier items to re-check.
 
 **Change docs.** The prompt lists five: `roym-exchange-membership` (the "EM doc"), `roym-value-exchange` (VX), `roym-intent-matching` (IM), `roym-intents` (IN) and `roym-agreements` (AG). [task.md](task.md) names the same five for M08F, so no doc is missing from the list. The plan also uses `roym-multilingual` for ML-26. The EM doc names it (EM doc:36, :848), so that is right. Each criterion in section 3.1 sits with the doc that defines it: EM-21 to EM-28 and EM-41 in the EM doc; VX-3, VX-4, VX-6, VX-52, VX-56 in VX; AG-3 in AG; IN-6 in IN. IM defines no row that F2 meets (IM-13 needs matching, which is F4).
 
-**Summary:** 0 blockers, 8 major, 8 minor (P1 to P16). All open.
+**Summary:** 0 blockers, 8 major, 8 minor (P1 to P16). All 16 fixed in `10db79a8`.
 
 ### What was checked and found correct
 
@@ -49,7 +49,7 @@ All seven are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Run the withdrawal step first, or in its own function that `drive_until` calls on both paths: when there are no settings it runs the step and returns; otherwise it runs after the feed work. A failed feed step must not stop it (compare F1b P3): wrap the feed part so that its error is recorded and the withdrawal step still runs, or run the withdrawal step before the feed part and share the deadline. State this in D-F2-6. Add a test: a node with no settings row and a withdrawn want with a live row gets one queued call; a node whose feed read fails still sends it.
 
-*Status:* Open
+*Status:* Fixed (10db79a8)
 
 #### P2 — major — The first send of a queued call is a live call of up to 2 s, inside a 3 s drive budget and a 5 s wake limit
 
@@ -61,7 +61,7 @@ All seven are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Treat a probe as 2 s of the budget. Start an enqueue only when at least 2.5 s of the wake limit is left (for example, only in the first half second of a 3 s budget), and send at most 2 per drive. Set `again` when rows remain, so the wake runs again within a second. Store the row's `withdrawal` field before the call, not after, so a cut call is not lost (the key is fixed, so the repeat is safe). Change the closing paragraph of D-F2-6. Add a test with a `TestHost` whose enqueue takes 2 s of fake time: the drive starts at most one per call and stops before the limit.
 
-*Status:* Open
+*Status:* Fixed (10db79a8)
 
 #### P3 — major — `enqueue_tracked` refuses the person's own exchange, and the plan does not handle a refusal or a lost status
 
@@ -76,7 +76,7 @@ All seven are open. I give a view on each. I raise no new owner question.
 
 *Fix.* In the step: for a target equal to this node's own exchange routing id, apply the withdrawal in process (call the same publish code with the owner as caller), and mark the row. For any other `Err` from `enqueue_tracked`, keep the row, count one try, and stop at 5 tries with a visible state in `exchange.published-to`. Add the `None` rows to the table: if `withdrawal` is set and the status is `None`, enqueue again with the same key (the call is idempotent). Add a test for each of the three cases, and one test whose wanter publishes to its own exchange (T32 should include it).
 
-*Status:* Open
+*Status:* Fixed (10db79a8)
 
 #### P4 — major — The step reads one `catalog` row for every published intent, in an order that lets rows that need nothing use up the cap
 
@@ -88,7 +88,7 @@ All seven are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Ask `catalog` once: `intent.list { status: "withdrawn" }` exists ([intent_ops/input.rs:83](../../../../crates/roym_catalog/src/app/intent_ops/input.rs#L83); add `kind` filter and paging if needed), then look at the `published_to` rows of only those intent ids (the rows are keyed `<intent_id>|<address>`, so use a prefix read). Cap the work by rows that need a send, not by rows read. Decide in the plan whether offerings are in (then say so in section 2.3 and add a test) or not (then filter by kind, and keep the offering backlog row). Add a test with 100 active rows and one withdrawn want.
 
-*Status:* Open
+*Status:* Fixed (10db79a8)
 
 #### P5 — major — The withdrawal mark (Q5 (a)) is a write that any verified caller can repeat without limit
 
@@ -100,7 +100,7 @@ All seven are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Write a mark only when the exchange holds a publication for that `intent_id` (the `existing_row` the function already loads). A withdrawn version for an unknown intent writes nothing, as today. That bounds the marks by the publications that passed the rate limit and the admission check. Keep the mark small and delete it when the publication it replaced would have left the index. With Q5 (b), also stop at the want's `closes_at_secs`. Add a hostile test: 1 000 withdrawn versions of unknown intents leave the collection empty.
 
-*Status:* Open
+*Status:* Fixed (10db79a8)
 
 #### P6 — major — Wants and offerings share one SQL read with no kind clause, so wants use up the read limit of offering searches
 
@@ -112,7 +112,7 @@ All seven are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Add a `kind` column to `BrowseColumns` and the index row, and one clause `{ "kind": <query kind> }` in `listed_clauses` (or a shared helper that all reads use). Keep the evaluator check as the second line. Add a test (T5 or a new one): 1 500 wants and 20 offerings; an offering search returns all 20 with `truncated` false; the same for a want search. Re-check `count_other_currency` and the facet read.
 
-*Status:* Open
+*Status:* Fixed (10db79a8)
 
 #### P7 — major — Any bidder who passes first contact can fill the wanter's store and bid list, and the list is cut at 200 before it is sorted
 
@@ -124,7 +124,7 @@ All seven are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Add limits and write them in section 4 and the backlog: at most N open bids from one bidder DID on one want (for example 3), and at most M open bids on one want (for example 100). Over the limit, refuse the card with `refuse_card` and a reason, and send no reply (a reply to junk is the amplification). For `want-unknown`, hold at most K auto-declines a day for each sender. Sort before the cap in `transaction.bids` (open first), and show `truncated` in the Hub. Add a hostile test: 10 bids from one bidder leave 3 stored.
 
-*Status:* Open
+*Status:* Fixed (10db79a8)
 
 #### P8 — major — `close-want` can do an unbounded amount of signing in one call, and it loops on a bid that was accepted at the same time
 
@@ -138,7 +138,7 @@ All seven are open. I give a view on each. I raise no new owner question.
 
 *Fix.* In `close-want`: write the `want-decline:` ledger rows for all open bids (one cheap write each), try at most 10 inline, and let the drive send the rest; answer `pending_declines: n` so the Hub can say "closing, 3 still to answer". In `decline_waiting`: an "already accepted" refusal is final, so delete the row. In `transaction.bids`: add a state `accepting` (my half accepted, no agreement yet) so the Hub does not offer Decline for it. Add tests: 50 open bids, one call, at most 10 declined inline, the rest by the drive; and the half-accepted case.
 
-*Status:* Open
+*Status:* Fixed (10db79a8)
 
 #### P9 — minor — Step order: T14 cannot pass in S3, and S1 flips a Hub test whose Hub code is in S8
 
@@ -148,7 +148,7 @@ All seven are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Move T14 to S5 (the manifest test of the wake list may stay in S3). Say that the Hub's record-forward test flips in S8, and that in stage 1 a forwarded want is shown by the old Hub as "not shown" (which is safe). Re-check the whole "Step" column of section 7.1 against section 6.
 
-*Status:* Open
+*Status:* Fixed (10db79a8)
 
 #### P10 — minor — `published_to` rows are not bounded by 8: `publish-to-source` accepts any address
 
@@ -158,7 +158,7 @@ All seven are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Either cap the rows for one intent (for example 16, refuse the 17th address with a code), or drop the claim and page `published-to`. Test the cap.
 
-*Status:* Open
+*Status:* Fixed (10db79a8)
 
 #### P11 — minor — The bid card check invents a "Retry" state instead of the existing defer rule
 
@@ -168,7 +168,7 @@ All seven are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Use `call_sibling` and `defer_or_refuse` in `check_bid`, and say so in D-F2-7. T19 then also checks that a card older than `MAX_DEFER_SECS` is refused.
 
-*Status:* Open
+*Status:* Fixed (10db79a8)
 
 #### P12 — minor — A later version of a bid may answer a different want, and the guard works one way only
 
@@ -178,7 +178,7 @@ All seven are open. I give a view on each. I raise no new owner question.
 
 *Fix.* In `store_received_quote`, refuse a version whose `answers` kind or `intent_id` differs from the prior row's (a quote answers one request for all its versions). Make the sender guard a full comparison of the prior answer and the new one. Add both tests.
 
-*Status:* Open
+*Status:* Fixed (10db79a8)
 
 #### P13 — minor — The bidder's own side has no want title to show, and "Answers your want" is the wrong wording there
 
@@ -188,7 +188,7 @@ All seven are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Either keep the verified want envelope with the bid (a small row written by `quote.set { want }`, exported with the bundle, with a size limit) and draw the title from it, or draw "A bid on a want" with no title on the bidder's side and the title on the wanter's side only. Decide and test it (T33).
 
-*Status:* Open
+*Status:* Fixed (10db79a8)
 
 #### P14 — minor — The home exchange of a bid and the `published_to` address may not be the same identifier
 
@@ -198,7 +198,7 @@ All seven are open. I give a view on each. I raise no new owner question.
 
 *Fix.* S0 should check which form `exchange.sources`, `exchange.find` (`sources[0].source`) and `publish-to-source` use, and the plan should say that all three use the exchange's routing id as `exchange.info` reports it. Add a test where the wanter publishes with the id from `exchange.sources`, the bidder finds it through another source row, and the notice is absent.
 
-*Status:* Open
+*Status:* Fixed (10db79a8)
 
 #### P15 — minor — The plan and the status row still say PR #452 is open and name the F1b branch
 
@@ -208,7 +208,7 @@ All seven are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Change the Base paragraph and the status row to say: base `dd1a7aa4` (`main`, F1b merged), links re-checked. State the real branch name and PR when the PR opens.
 
-*Status:* Open
+*Status:* Fixed (10db79a8)
 
 #### P16 — minor — Two functions are close to the length limit, and the size table has errors and gaps
 
@@ -218,4 +218,4 @@ All seven are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Add `drive_until` and `publish` to the "files near the limit" table with the plan "new code only in `drive/withdrawals.rs` and `publication_ops/marks.rs`; the main function gains one call each". Correct the D-F2-18 row.
 
-*Status:* Open
+*Status:* Fixed (10db79a8)
