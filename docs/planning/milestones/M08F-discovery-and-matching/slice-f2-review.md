@@ -124,7 +124,7 @@ All seven are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Add limits and write them in section 4 and the backlog: at most N open bids from one bidder DID on one want (for example 3), and at most M open bids on one want (for example 100). Over the limit, refuse the card with `refuse_card` and a reason, and send no reply (a reply to junk is the amplification). For `want-unknown`, hold at most K auto-declines a day for each sender. Sort before the cap in `transaction.bids` (open first), and show `truncated` in the Hub. Add a hostile test: 10 bids from one bidder leave 3 stored.
 
-*Status:* Fixed (10db79a8)
+*Status:* Open (round 2: the want-closed decline path has no limit; see the note in round 2)
 
 #### P8 — major — `close-want` can do an unbounded amount of signing in one call, and it loops on a bid that was accepted at the same time
 
@@ -178,7 +178,7 @@ All seven are open. I give a view on each. I raise no new owner question.
 
 *Fix.* In `store_received_quote`, refuse a version whose `answers` kind or `intent_id` differs from the prior row's (a quote answers one request for all its versions). Make the sender guard a full comparison of the prior answer and the new one. Add both tests.
 
-*Status:* Fixed (10db79a8)
+*Status:* Open (round 2: the receiver and sender guard compares the want's record id; see the note in round 2)
 
 #### P13 — minor — The bidder's own side has no want title to show, and "Answers your want" is the wrong wording there
 
@@ -219,3 +219,69 @@ All seven are open. I give a view on each. I raise no new owner question.
 *Fix.* Add `drive_until` and `publish` to the "files near the limit" table with the plan "new code only in `drive/withdrawals.rs` and `publication_ops/marks.rs`; the main function gains one call each". Correct the D-F2-18 row.
 
 *Status:* Fixed (10db79a8)
+
+## Plan review round 2 — Claude Sonnet 5.5 (Claude Code), 2026-12-19
+
+Plan reviewed: [slice-f2-implementation-plan.md](slice-f2-implementation-plan.md) after the fix commit `10db79a8` (now 1 532 lines), on branch `feat/m08f-f2-wants-bids`. Code facts are checked on the same code as round 1 (no code change since `dd1a7aa4`).
+Checkout: the main checkout, not a git worktree.
+
+**Re-check of round 1.** I read every changed part of the plan against the code. 14 of the 16 fixes are right (P1 to P6, P8 to P11, P13 to P16). Two are wrong or partial and go back to Open: P7 and P12. The plan and the status row name PR #453 as a link, but no such PR exists yet. I accept it, because the prompt names 453, and I changed nothing for P15.
+
+**Summary of round 2:** 0 blockers; 2 earlier items reopened (P7 major, P12 minor); 3 new minor items (P17 to P19). 5 open in all.
+
+### Round 1 items checked
+
+- **P1 fixed.** D-F2-6 now runs the step first, on both settings paths, and `drive_until` keeps one call. The code facts match: the early return with no settings is at [drive.rs:33-39](../../../../crates/roym_exchange/src/app/drive.rs#L33). T13 tests a node with no settings row and a failed feed read.
+- **P2 fixed.** At most 2 sends a drive, started only while 2.5 s of the 5 s wake limit remain, and the row's `withdrawal` is stored before the call. This matches `ENQUEUE_PROBE_BUDGET` of 2 s ([proxy.rs:97](../../../../crates/router/src/proxy.rs#L97)). Two probes that start at 0 s and 2.4 s end by 4.4 s, so there is 0.6 s of margin on the 5 s limit. That is enough, and T13 uses a fake 2 s enqueue.
+- **P3 fixed, with the gaps in P18.** The own-exchange case is applied in process, an enqueue refusal counts a try, `None` re-enqueues with the same key, and the key is a short digest under 256 bytes.
+- **P4 fixed, with the cost point in P17.** The step now asks `catalog` for withdrawn wants only ([intent_ops/input.rs:83](../../../../crates/roym_catalog/src/app/intent_ops/input.rs#L83) takes `kind`, `status`, `offset`, `limit`), and offerings are out of scope (backlog row).
+- **P5 fixed.** The mark is written only when `existing_row` is `Some`. T39 sends 1 000 withdrawn versions of unknown intents. Under Q5 (b) the mark stops at the close time.
+- **P6 fixed.** `kind` is a column and a clause of `listed_clauses` and `exchange_filter` ([browse_ops.rs:143](../../../../crates/roym_exchange/src/app/browse_ops.rs#L143)), so results, facets and `count_other_currency` all use it. T38 has 1 500 wants and 20 offerings.
+- **P8 fixed, with the small point in P19.** `close-want` writes a ledger row for every open bid, signs at most 10 inline, and reports `pending_declines`. The state `accepting` uses the two receipt halves that `AgreementRow` has ([app.rs:186-210](../../../../crates/roym_transaction/src/app.rs#L186)). An "already accepted" refusal ends the ledger row.
+- **P9, P10, P11, P13, P14, P15, P16 fixed.** T14 is split between S3 and S5, and the Hub test flips in S8. `published_to` is capped at 16 rows with `published-to-limit`. The bid check uses `call_sibling` and `defer_or_refuse` as the demand arm does ([demand.rs:30-50](../../../../crates/roym_transaction/src/app/sync/cards/demand.rs#L30)). The bidder's card says "Your bid on a want". Point 2.2-21 states one address form, and `SourceRow.did`, `exchange.info` and `admit::service_id` agree with it. `drive_until` and `publish` are named in the size table, and the D-F2-18 row is corrected.
+
+### Owner questions
+
+All seven are still open and the plan has no new owner answer. My views from round 1 stand. One addition: Q5 (b) is now simpler to build, because the mark is already bounded by held intents; (a) and (b) differ only in how long a mark lives.
+
+### Findings
+
+Items P7 and P12 above are reopened with the notes below. P17 to P19 are new.
+
+**Note on P7 (reopened).** The plan limits open bids (3 for each bidder and 100 for each want) and caps `want-unknown` auto-declines at 5 a day for each sender. The closed-want path has no limit. In the D-F2-7 pseudo-code `Ok(Some(want)) if status != Active or closes_at <= now -> Decline("want-closed")` comes before the two open-bid checks. The text under it says "Closed wants decline as before (bounded by the open-bid cap)". That is not true: a declined bid is no longer open, so it is not in the count. A bidder who passes first contact can send any number of bids to a closed want. For each one the wanter's node stores the quote and its history, writes a ledger row, signs and sends a decline. *Fix:* count the auto-declines of both codes, `want-unknown` and `want-closed`, in the same per-sender daily counter, and refuse (no reply) over the cap. Or count all stored bids of one sender on one want, not only the open ones. Say which in D-F2-7, and change the sentence "bounded by the open-bid cap". Add the case to T40: 50 bids from one sender to a withdrawn want leave at most 5 declines and no more stored rows.
+
+**Note on P12 (reopened).** D-F2-8 now says both sides compare the "`answers` kind and referenced id" of the new version with the prior row's. For a bid the referenced id in `Answers::Want` is `{ intent_id, record_id }`. A new version of a bid may answer a newer version of the same want (point 2.2-10, T16: "a revision answers a newer version of the same want"). If the guard compares the `record_id`, T16 fails; if it compares the `intent_id`, the text must say so. The sentence "uses `want_intent_id` for a bid and now checks the full answer" does not settle it. *Fix:* write the rule as a table: enquiry and demand compare the `record_id` (as today); want compares the `intent_id` only. Use the same rule in the sender guard and in `store_received_quote`. Add to T15 the case that a new version answering a newer record of the same want passes, on both sides.
+
+#### P17 — minor — The withdrawal step pages through every withdrawn want of the person, on every drive
+
+*Where:* D-F2-6 pseudo-code ([plan:843-846](slice-f2-implementation-plan.md#L843)): "for each page while live rows needing work < 20 and deadline allows"; [intent_ops.rs:559-606](../../../../crates/roym_catalog/src/app/intent_ops.rs#L559) (`intent.list` reads all rows with `query_all`, sorts by `updated_at_secs` newest first, then skips and takes).
+
+*Problem.* The fix removed the cost of active rows, but the cost now grows with the number of closed wants. Each page call reads all the person's withdrawn wants again (the `skip` happens after the read), and the loop goes on while fewer than 20 rows need work. Most closed wants have a delivered row, so no row needs work, and the loop pages to the end of the history on every drive (every 60 s and on each event). With 1 000 closed wants that is 10 `catalog` calls that each read 1 000 rows, plus the `published_to` reads. When the deadline stops the loop, the next drive starts again at page 0, so an undelivered row on an old page is reached only if the first pages are fast enough.
+
+*Failure case.* A wanter who closed 2 000 wants over a year has one old withdrawn want whose exchange was offline for weeks. Each drive reads 2 000 rows 20 times and stops by the deadline before page 20, so that want's withdrawal is never sent.
+
+*Fix.* Start from `published_to`, not from `catalog`. Give the row `kind` and `closes_at_secs`. Read only live rows of kind want whose close time has not passed (an indexed read, bounded by the wants the person has open or has withdrawn without a delivery), then `intent.get` each one. A row for a want past its close time needs no withdrawal (the want leaves the exchange by itself), so mark it done and never read it again. This also removes the paging and the catalog list. Add a test with 1 000 delivered rows and one old undelivered row.
+
+*Status:* Open
+
+#### P18 — minor — The withdrawal step does not check `stopped`, and an in-process withdrawal has no failure path
+
+*Where:* D-F2-6 pseudo-code ([plan:821-860](slice-f2-implementation-plan.md#L821)).
+
+*Problem.* Two gaps in the code that the plan lists step by step.
+1. A row that stopped after 5 tries keeps its `withdrawal` with the same `record_id`, so the test `row.withdrawal.record_id != current.record_id` is false and the row goes to the `else` branch. `queued_status(key)` is `None` (the enqueue never worked), and the branch "None → enqueue again, counting one try" starts again. The row goes past 5 tries for ever, and uses one of the 2 sends of every drive.
+2. For the own exchange, the in-process publish is assumed to succeed, and the row is marked `withdrawn`. The in-process publish can answer an error (for example `no-exchange` when the node has no exchange settings, or a storage error). The pseudo-code then marks a want as withdrawn that is still listed.
+
+*Fix.* Skip a row with `withdrawal.stopped` at the top of the loop (do not count it as work). Mark an own-exchange row `withdrawn` only when the in-process publish answers success; on an error count a try with the same stop rule. Add both cases to T13.
+
+*Status:* Open
+
+#### P19 — minor — `accepting` must follow the refused-half rule, and the daily counter rows need a prune
+
+*Where:* D-F2-10 `state` ([plan:976-985](slice-f2-implementation-plan.md#L976)); D-F2-7 ("counted in a ledger counter row"); [decline_ops.rs:352-371](../../../../crates/roym_transaction/src/app/decline_ops.rs#L352) (`has_unrefused_counterparty_half`).
+
+*Problem.* The plan defines `accepting` as "the agreement row has my (counterparty) half but no quote-author half". But the existing guard that refuses a decline ignores a half that the author refused (a `refused:<record_id>` ledger row, or a snapshot `NotFormed` that is not deal-level). A bid whose half was refused would be shown as `accepting` for ever, with no Decline button, and `close-want` would never decline it. The sender's per-day counter rows (`MAX_WANT_UNKNOWN_DECLINES_PER_DAY`) are one row for each sender and day, and nothing deletes them.
+
+*Fix.* Define `accepting` with `has_unrefused_counterparty_half` (the same helper that `decline` uses), and `not-formed` for a refused half. Add the case to T41. Add a prune of counter rows older than 2 days to `decline_waiting` or the drive, with a test. Also say that `published_to` rows of offerings are never deleted (the withdrawal is not sent), and that this is bounded by 16 for each intent.
+
+*Status:* Open
