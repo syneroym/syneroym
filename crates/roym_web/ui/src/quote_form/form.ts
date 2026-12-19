@@ -9,6 +9,7 @@ import { buildDealTerms, type CommitmentRowFields } from "../screens/quote_terms
 import { dealTotals, updateDealTotalsElements } from "../deals/deal_totals";
 import { fillQuoteForm, type FormValues, type ListingLike, type SavedDefaultsLike } from "./defaults";
 import { createCommitmentRow, type EepReturnOption, type RowHandles } from "./rows";
+import { findWantEnvelope } from "./bid";
 
 const formRowHandles = new WeakMap<HTMLElement, RowHandles[]>();
 
@@ -300,20 +301,37 @@ async function submitQuote(
     let enquiryRecordId = reqCard.record_id ?? "";
     let quoteId: string | undefined;
     let demandRecordId: string | undefined;
+    let wantEnvelope = bid?.envelope;
+    let wantIntentId: string | undefined;
+    let wantHomeExchange = bid?.homeExchange;
     if ((reqCard as Record<string, unknown>).card_type === "demand") {
       demandRecordId = reqCard.record_id;
     }
     if ((reqCard as Record<string, unknown>).card_type === "quote") {
       const data = reqCard.data as Record<string, unknown> | undefined;
       quoteId = data?.quote_id as string | undefined;
-      const answers = data?.answers as { kind?: string; record_id?: string } | undefined;
+      const answers = data?.answers as
+        | { kind?: string; record_id?: string; intent_id?: string }
+        | undefined;
       if (answers?.kind === "demand" && answers.record_id) {
         demandRecordId = answers.record_id;
       } else if (answers?.kind === "enquiry" && answers.record_id) {
         enquiryRecordId = answers.record_id;
+      } else if (answers?.kind === "want") {
+        wantIntentId = answers.intent_id;
+        const priorHome = (data?.terms as { home_exchange?: string } | undefined)?.home_exchange;
+        if (!wantHomeExchange && priorHome) wantHomeExchange = priorHome;
       } else if (data?.request_record_id) {
         enquiryRecordId = data.request_record_id as string;
       }
+    }
+    if (!wantEnvelope && wantIntentId) {
+      wantEnvelope = (await findWantEnvelope(wantIntentId)) ?? undefined;
+    }
+    if (wantIntentId && !wantEnvelope) {
+      errP.textContent = t("quote-want-unavailable");
+      submitBtn.disabled = false;
+      return;
     }
 
     const data = reqCard.data as Record<string, unknown> | undefined;
@@ -322,12 +340,12 @@ async function submitQuote(
       (data?.terms as { intent_id?: string } | undefined)?.intent_id;
     if (demandedIntent) (terms as Record<string, unknown>).intent_id = demandedIntent;
 
-    if (bid) {
-      if (bid.homeExchange) {
-        (terms as Record<string, unknown>).home_exchange = bid.homeExchange;
+    if (wantEnvelope) {
+      if (wantHomeExchange) {
+        (terms as Record<string, unknown>).home_exchange = wantHomeExchange;
       }
       await call("quote.set", {
-        want: { envelope: bid.envelope },
+        want: { envelope: wantEnvelope },
         ...(quoteId ? { quote_id: quoteId } : {}),
         expires_in_secs,
         terms,

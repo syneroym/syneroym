@@ -153,6 +153,7 @@ describe("the bids list", () => {
     quote_id: "quo_1",
     quote_record_id: id,
     sequence: 1,
+    version_count: 1,
     state,
     answers_record_id: "rec_w",
     gives: [],

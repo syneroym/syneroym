@@ -1590,3 +1590,4 @@ quote-bid-on = Bid on: { $want } — found on { $exchange }
 quote-your-bid-on-want = Your bid on a want
 quote-answers-your-want = Answers your want: { $title }
 quote-answers-your-want-no-title = Answers your want
+quote-want-unavailable = This want is no longer available, so the bid cannot be revised.

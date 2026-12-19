@@ -1560,3 +1560,4 @@ quote-bid-on = बोली: { $want } — { $exchange } पर मिला
 quote-your-bid-on-want = एक चाहत पर आपकी बोली
 quote-answers-your-want = आपकी चाहत का जवाब: { $title }
 quote-answers-your-want-no-title = आपकी चाहत का जवाब
+quote-want-unavailable = यह चाहत अब उपलब्ध नहीं है, इसलिए बोली नहीं बदली जा सकती।

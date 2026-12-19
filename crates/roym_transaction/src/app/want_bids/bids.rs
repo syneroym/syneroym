@@ -49,6 +49,7 @@ pub struct BidView {
     pub quote_id: String,
     pub quote_record_id: String,
     pub sequence: u32,
+    pub version_count: u64,
     pub state: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decline_code: Option<String>,
@@ -240,6 +241,7 @@ pub(crate) async fn bids_at<H: AppHost>(host: &H, input: BidsInput, now: u64) ->
             quote_id: pointer.id.clone(),
             quote_record_id: pointer.record_id.clone(),
             sequence: held.signed.sequence,
+            version_count: pointer.version_count,
             state: state.to_string(),
             decline_code,
             answers_record_id: answers_record_id.clone(),

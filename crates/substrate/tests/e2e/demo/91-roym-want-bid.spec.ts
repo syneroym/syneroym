@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { readDemoEnv } from '../demo-nodes';
-import { ensureOwnSynOrg, hubMessage, loginWithDelegatedKey, rpcCall } from '../hub-helpers';
 import {
-  closeWant, openWantBids, publishWant, searchWantHit, sendBidFromHit, writeWant,
+  ensureOwnSynOrg, hubMessage, loginWithDelegatedKey, openConversation, openMessages, rpcCall,
+} from '../hub-helpers';
+import {
+  closeWant, openWantBids, publishWant, reviseBidInChat, searchWantHit, sendBidFromHit, writeWant,
 } from '../hub-helpers-want';
 import { newSession, requireEnv, step } from './steps';
 
@@ -60,21 +62,42 @@ test("Roym want-bid story: Alice publishes a want, Bob bids, and closing decline
       await sendBidFromHit(bobPage, hit, 'Basmati rice 10 kg', '900', bob.addr);
     });
 
-    await step(page, "Alice's screen: see both bids, accept one and close the want", async () => {
+    await step(bobPage, "Bob's screen: revise his first bid to 600", async () => {
+      await bobPage.bringToFront();
+      await reviseBidInChat(bobPage, alice.addr, 'Basmati rice 5 kg', '600');
+    });
+
+    await step(page, "Alice's screen: see both bids with the revised one, accept it and close the want", async () => {
       await page.bringToFront();
+      await expect
+        .poll(
+          async () => {
+            await rpcCall(page, 'transaction.drive', {});
+            const listed = await rpcCall(page, 'transaction.bids', { intent_id: wantId });
+            const rows = (listed.result?.bids ?? []) as Array<{
+              totals?: { gives_minor?: number };
+            }>;
+            return rows.map((row) => row.totals?.gives_minor ?? 0).sort((a, b) => a - b);
+          },
+          { timeout: 60_000 },
+        )
+        .toEqual([60_000, 90_000]);
       const list = await openWantBids(page, wantTitle);
       await expect(list.locator('.want-bid')).toHaveCount(2, { timeout: 20_000 });
-      const first = list.locator('.want-bid').filter({ hasText: '500' }).first();
+      const first = list.locator('.want-bid').filter({ hasText: '600' }).first();
+      await expect(first.locator('.want-bid-version')).toContainText('2', { timeout: 15_000 });
       await first.locator('.want-bid-accept').click();
-      await expect(first).toHaveCount(0, { timeout: 20_000 });
+      await expect(first.locator('.want-bid-state')).toHaveText(/Accepting|Accepted/, {
+        timeout: 20_000,
+      });
       await closeWant(page, wantTitle);
       await expect(page.locator('.want-close-out')).toContainText('closed', { timeout: 15_000 });
     });
 
     await step(bobPage, "Bob's screen: the other bid is declined with the want-closed sentence", async () => {
       await bobPage.bringToFront();
-      await bobPage.getByRole('button', { name: hubMessage('en', 'tab-messages'), exact: true }).click();
-      await expect(bobPage.locator('.messages-screen')).toBeVisible({ timeout: 15_000 });
+      await openMessages(bobPage);
+      await openConversation(bobPage, alice.addr);
       await expect(bobPage.locator('.card-deal-decline').last()).toContainText('This want is closed', {
         timeout: 30_000,
       });

@@ -20,6 +20,7 @@ interface BidView {
   quote_id: string;
   quote_record_id: string;
   sequence: number;
+  version_count: number;
   state: string;
   decline_code?: string;
   gives: unknown[];
@@ -84,6 +85,7 @@ export async function renderWantBids(
   host.appendChild(wrap);
   let out: BidsOutput;
   try {
+    await call("transaction.drive", {}).catch(() => undefined);
     out = await call<BidsOutput>("transaction.bids", { intent_id: intentId });
   } catch (err) {
     wrap.appendChild(text("p", t("want-bids-load-failed", { detail: errText(err) }), "want-bids-error"));
@@ -96,10 +98,14 @@ export async function renderWantBids(
     wrap.appendChild(text("p", t("want-bids-empty"), "want-bids-empty"));
     return;
   }
+  const redraw = async () => {
+    await onChanged?.();
+    await renderWantBids(host, intentId, onChanged);
+  };
   const grid = document.createElement("div");
   grid.className = "want-bid-grid";
   for (const bid of out.bids) {
-    grid.appendChild(bidCard(bid, onChanged));
+    grid.appendChild(bidCard(bid, redraw));
   }
   wrap.appendChild(grid);
 }
@@ -111,7 +117,9 @@ function bidCard(bid: BidView, onChanged?: () => Promise<void>): HTMLElement {
   card.dataset.state = bid.state;
 
   card.appendChild(text("p", t("want-bid-bidder", { bidder: bid.bidder_did }), "want-bid-bidder"));
-  card.appendChild(text("p", t("want-bid-version", { n: String(bid.sequence) }), "want-bid-version"));
+  card.appendChild(
+    text("p", t("want-bid-version", { n: String(bid.version_count) }), "want-bid-version"),
+  );
   card.appendChild(text("p", bidStateWord(bid.state), "want-bid-state"));
 
   const currency = bid.totals?.currency ?? "";

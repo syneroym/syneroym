@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import {
-  exchangeAddedStatus, hubMessage, pickCategory, rpcCall,
+  exchangeAddedStatus, hubMessage, openConversation, openMessages, pickCategory, rpcCall,
 } from './hub-helpers';
 
 export async function openWantTab(page: Page, lang = 'en') {
@@ -34,13 +34,20 @@ export async function writeWant(
 }
 
 export async function publishWant(page: Page, title: string, exchangeDid: string) {
+  const listed = await rpcCall(page, 'exchange.sources', {});
+  const sources = (listed.result?.sources ?? []) as Array<{ did: string }>;
+  if (!sources.some((source) => source.did === exchangeDid)) {
+    await rpcCall(page, 'exchange.add-source', { did: exchangeDid, label: 'Exchange' });
+  }
   const row = page.locator('.want-row', { hasText: title }).first();
   await row.locator('.want-publish-button').click();
   const box = row.locator(`.want-publish-source[value="${exchangeDid}"]`);
   await expect(box).toBeVisible({ timeout: 15_000 });
   await box.check();
   await row.locator('.want-publish-submit').click();
-  await expect(row.locator('.want-publish-status')).toContainText('Published', { timeout: 15_000 });
+  await expect(row.locator(`.want-published-row[data-address="${exchangeDid}"]`)).toHaveCount(1, {
+    timeout: 15_000,
+  });
 }
 
 export async function searchWantHit(
@@ -105,4 +112,24 @@ export async function closeWant(page: Page, title: string, lang = 'en') {
   const row = page.locator('.want-row', { hasText: title }).first();
   await row.locator('.want-close-button').click();
   await expect(page.locator('.want-close-out')).not.toBeEmpty({ timeout: 15_000 });
+}
+
+export async function reviseBidInChat(
+  page: Page,
+  peerAddr: string,
+  oldScope: string,
+  newAmount: string,
+) {
+  await openMessages(page);
+  await openConversation(page, peerAddr);
+  const message = page.locator('.thread-messages .message', {
+    has: page.locator('.card-quote', { hasText: oldScope }),
+  }).last();
+  await expect(message).toBeVisible({ timeout: 20_000 });
+  await message.locator('.quote-new-version-button').click();
+  const form = message.locator('.quote-form');
+  await expect(form).toBeVisible({ timeout: 15_000 });
+  await form.locator('.quote-amount-input').fill(newAmount);
+  await form.locator('.submit-quote-button').click();
+  await expect(form).toHaveCount(0, { timeout: 15_000 });
 }
