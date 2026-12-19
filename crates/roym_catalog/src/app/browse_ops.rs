@@ -42,7 +42,6 @@ const CURRENCY_COUNT_LIMIT: usize = MAX_SKIPPED_CURRENCY as usize;
 pub(crate) struct BrowseRow {
     pub(crate) record_id: String,
     pub(crate) intent_id: String,
-    kind: IntentKind,
     status: IntentStatus,
     /// Used by the data-layer filter, not read here.
     #[serde(flatten)]
@@ -62,7 +61,6 @@ impl BrowseRow {
         Self {
             record_id: record_id.to_string(),
             intent_id: payload.intent_id.clone(),
-            kind: payload.kind,
             status: payload.status,
             columns: BrowseColumns::from_payload(payload),
             item: BrowseItem::from_payload(payload, issued_at_secs),
