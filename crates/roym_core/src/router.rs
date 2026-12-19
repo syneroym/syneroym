@@ -300,6 +300,10 @@ mod tests {
             transaction_deps.contains(&"conversation"),
             "'transaction' must declare a dependency on 'conversation'"
         );
+        assert!(
+            transaction_deps.contains(&"exchange"),
+            "'transaction' must declare a dependency on 'exchange'"
+        );
     }
 
     #[test]

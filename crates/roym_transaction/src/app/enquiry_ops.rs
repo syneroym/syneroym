@@ -44,6 +44,8 @@ pub struct EnquirySetInput {
     #[serde(default)]
     pub as_listed: Option<as_listed::AsListedInput>,
     #[serde(default)]
+    pub found_at: Option<String>,
+    #[serde(default)]
     pub area: Option<Area>,
     #[serde(default)]
     pub window: Option<TimeWindow>,
@@ -111,7 +113,7 @@ pub(crate) async fn set<H: AppHost>(host: &H, input: EnquirySetInput) -> Reply<E
         categories: input.categories,
         description: input.description,
         as_listed: tap.as_ref().map(|t| t.consent.clone()),
-        found_at: None,
+        found_at: input.found_at,
         area: input.area,
         window: input.window,
         data_use_notice: input.data_use_notice,
@@ -269,6 +271,7 @@ fn build_enquiry_pointer(
         version_count: next_count,
         issued_at_secs: now,
         request_record_id: None,
+        want_intent_id: None,
         counterparty_did: None,
         declined_at_secs: None,
         decline_note: None,
@@ -393,6 +396,7 @@ pub(crate) async fn store_received_enquiry<H: AppHost>(
         version_count,
         issued_at_secs: incoming_issued,
         request_record_id: None,
+        want_intent_id: None,
         counterparty_did,
         declined_at_secs: None,
         decline_note: None,

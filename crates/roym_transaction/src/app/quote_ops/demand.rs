@@ -26,6 +26,7 @@ pub(crate) struct QuoteTarget {
     pub(crate) counterparty_did: String,
     pub(crate) answers: Answers,
     pub(crate) demand_record_id: Option<String>,
+    pub(crate) found_at: Option<String>,
 }
 
 pub(crate) struct DemandAnswerMeta {
@@ -92,6 +93,7 @@ pub(crate) async fn load_verified_demand<H: AppHost>(
         counterparty_did: out.holder_did,
         answers: Answers::Demand { record_id: demand_record_id.to_string() },
         demand_record_id: Some(demand_record_id.to_string()),
+        found_at: None,
     })
 }
 
@@ -122,7 +124,7 @@ pub(crate) async fn notify_demand_answered<H: AppHost>(
     .await;
 }
 
-fn map_sibling_error(err: SiblingError) -> Response {
+pub(crate) fn map_sibling_error(err: SiblingError) -> Response {
     match err {
         SiblingError::Refused(e) => {
             let r = Response::invalid_params(e.message);

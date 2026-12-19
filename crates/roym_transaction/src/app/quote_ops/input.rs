@@ -94,3 +94,10 @@ impl DealTermsInput {
         }
     }
 }
+
+/// A signed want envelope that a bid answers.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuoteWantRef {
+    pub envelope: String,
+}

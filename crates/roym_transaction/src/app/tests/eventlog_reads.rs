@@ -86,6 +86,7 @@ async fn quote_and_countersign(
     let quote_out = quote_ops::set_at(
         &author_fix.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enq_rec.to_string()),
             demand: None,
             quote_id: None,

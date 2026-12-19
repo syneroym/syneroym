@@ -263,6 +263,7 @@ async fn seed_initial_agreed_state(f: &super::TestFixture, s: InitialAgreedState
         version_count: 1,
         issued_at_secs: s.now,
         request_record_id: None,
+        want_intent_id: None,
         counterparty_did: Some(s.cp_did.to_string()),
         declined_at_secs: None,
         decline_note: None,

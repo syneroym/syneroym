@@ -83,7 +83,7 @@ visibility = "public"
 # `obligation` is here because an `eep-issue` commitment calls `can-issue`
 # before signing, the issue pass calls `issue` and `receive`, and
 # `statement.export` calls `statement-part`.
-depends_on = ["conversation", "scheduling", "catalog", "obligation"]
+depends_on = ["conversation", "scheduling", "catalog", "obligation", "exchange"]
 
 [services.transaction.health_check.rpc]
 interface = "syneroym-roym:transaction/api@0.1.0"

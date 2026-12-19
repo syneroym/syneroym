@@ -23,7 +23,10 @@ use crate::{DEFAULT_GATEWAY_URL, commands::session};
 #[derive(Args, Debug, Clone)]
 pub struct QuoteArgs {
     #[arg(long)]
-    pub enquiry: String,
+    pub enquiry: Option<String>,
+    /// A file holding the signed want envelope this bid answers.
+    #[arg(long)]
+    pub want: Option<PathBuf>,
     #[arg(long)]
     pub scope: String,
     #[arg(long)]
@@ -579,8 +582,13 @@ async fn handle_thread(
 }
 
 async fn handle_quote_command(args: &QuoteArgs, ctx: RpcCtx<'_>) -> Result<()> {
-    let params = build_quote_params(
-        &args.enquiry,
+    let enquiry = match (&args.enquiry, &args.want) {
+        (Some(enquiry), None) => enquiry.as_str(),
+        (None, Some(_)) => "",
+        _ => anyhow::bail!("give exactly one of --enquiry or --want"),
+    };
+    let mut params = build_quote_params(
+        enquiry,
         &args.scope,
         &args.lang,
         &args.currency,
@@ -600,6 +608,14 @@ async fn handle_quote_command(args: &QuoteArgs, ctx: RpcCtx<'_>) -> Result<()> {
         args.intent_id.as_deref(),
         args.slot.as_deref(),
     )?;
+    if let Some(path) = &args.want {
+        let envelope = fs::read_to_string(path)
+            .with_context(|| format!("reading the want envelope {}", path.display()))?;
+        if let Some(obj) = params.as_object_mut() {
+            obj.remove("enquiry_record_id");
+            obj.insert("want".to_string(), json!({ "envelope": envelope.trim() }));
+        }
+    }
     call_and_print(ctx, &args.gateway_url, args.host.as_deref(), "quote.set", params).await
 }
 

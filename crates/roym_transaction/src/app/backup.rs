@@ -429,6 +429,10 @@ fn verify_imported_quotes(
             transaction::Answers::Want { .. } => None,
         };
         row.request_record_id = request_record_id;
+        row.want_intent_id = match &p.answers {
+            transaction::Answers::Want { intent_id, .. } => Some(intent_id.clone()),
+            _ => None,
+        };
         row.counterparty_did = Some(p.counterparty_did.clone());
 
         quotes_by_record_id.insert(

@@ -37,6 +37,7 @@ async fn a_half_whose_terms_differ_is_not_filed() {
     let quote_res = quote_ops::set_at(
         &author_fix.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enq_rec),
             demand: None,
             quote_id: None,

@@ -67,6 +67,7 @@ fn error_data(err: syneroym_roym_core::envelope::Response) -> serde_json::Value 
 
 fn input(as_listed: Option<AsListedInput>) -> EnquirySetInput {
     EnquirySetInput {
+        found_at: None,
         conversation: CONVERSATION.to_string(),
         enquiry_id: None,
         intent_id: None,

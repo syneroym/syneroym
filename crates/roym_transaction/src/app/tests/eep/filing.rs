@@ -27,6 +27,7 @@ async fn quote_set_refuses_with_the_issue_code_and_signs_nothing() {
     let res = quote_ops::set_at(
         &f.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enq_rec),
             demand: None,
             quote_id: None,
@@ -55,6 +56,7 @@ async fn quote_set_passes_when_can_issue_accepts() {
     quote_ops::set_at(
         &f.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enq_rec),
             demand: None,
             quote_id: None,

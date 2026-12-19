@@ -123,6 +123,21 @@ pub(crate) async fn answer_from_offering_at<H: AppHost>(
     }
 }
 
+async fn apply_home_exchange<H: AppHost>(
+    host: &H,
+    found_at: Option<&str>,
+    terms: &mut DealTerms,
+    warnings: &mut Vec<String>,
+) {
+    terms.home_exchange = super::super::quote_ops::home::home_exchange_for(
+        host,
+        found_at,
+        terms.intent_id.as_deref(),
+        warnings,
+    )
+    .await;
+}
+
 /// Answers one tap. A `Waiting` outcome writes nothing, so the next drive
 /// tries again.
 pub(crate) async fn answer_as_listed<H: AppHost>(
@@ -147,7 +162,16 @@ pub(crate) async fn answer_as_listed<H: AppHost>(
         Start::Done(outcome) => return Ok(outcome),
         Start::Declined => return Ok(Outcome::Declined),
         Start::Resume { answer, current, consent } => {
-            return resume(host, &answer, &counterparty, current, consent, now).await;
+            return resume(
+                host,
+                &answer,
+                &counterparty,
+                current,
+                consent,
+                enquiry.found_at.as_deref(),
+                now,
+            )
+            .await;
         }
         Start::Fresh { current, consent } => (current, consent),
     };
@@ -155,13 +179,15 @@ pub(crate) async fn answer_as_listed<H: AppHost>(
     let verdict =
         evaluate(host, &current.payload, &consent, &current.owner, &counterparty, trigger, now)
             .await?;
-    let (terms, formed_as) = match verdict {
+    let (mut terms, formed_as) = match verdict {
         Verdict::Answer { terms, formed_as } => (*terms, formed_as),
         Verdict::Wait(reason) => return Ok(Outcome::Waiting(reason)),
         Verdict::Decline(code) => {
             return decline(host, enquiry_record_id, intent_id, &conversation, code, now).await;
         }
     };
+    let mut warnings = Vec::new();
+    apply_home_exchange(host, enquiry.found_at.as_deref(), &mut terms, &mut warnings).await;
 
     let sequence = count_mine(host, QUOTES, &conversation, &current.owner)
         .await
@@ -198,7 +224,7 @@ pub(crate) async fn answer_as_listed<H: AppHost>(
 
     let principal = signing::person_principal(host, now).await.map_err(certificate_error)?.0;
     let expires_at_secs = terms.quote_expires_at_secs;
-    let out = issue_quote(
+    let mut out = issue_quote(
         host,
         IssueQuote {
             principal,
@@ -217,6 +243,7 @@ pub(crate) async fn answer_as_listed<H: AppHost>(
         },
     )
     .await?;
+    out.warnings = warnings;
 
     mark_answered(host, &answer, &out.record_id).await?;
     Ok(Outcome::Quoted(out))
@@ -231,16 +258,19 @@ async fn resume<H: AppHost>(
     counterparty: &str,
     current: Box<CurrentOffering>,
     consent: AsListed,
+    found_at: Option<&str>,
     now: u64,
 ) -> Result<Outcome, Response> {
-    let terms =
+    let mut terms =
         match as_listed::terms_from_offering(&current.payload, &current.owner, &consent, now) {
             Ok(terms) => terms,
             Err(reason) => return Ok(Outcome::Waiting(reason.code())),
         };
+    let mut warnings = Vec::new();
+    apply_home_exchange(host, found_at, &mut terms, &mut warnings).await;
     let principal = signing::person_principal(host, now).await.map_err(certificate_error)?.0;
     let expires_at_secs = terms.quote_expires_at_secs;
-    let out = issue_quote(
+    let mut out = issue_quote(
         host,
         IssueQuote {
             principal,
@@ -259,6 +289,7 @@ async fn resume<H: AppHost>(
         },
     )
     .await?;
+    out.warnings = warnings;
     mark_answered(host, answer, &out.record_id).await?;
     Ok(Outcome::Quoted(out))
 }
@@ -640,6 +671,7 @@ async fn resend<H: AppHost>(host: &H, row: &AnswerRow, now: u64) -> Result<Outco
         message_id,
         state,
         send_error: send_error.map(|e| e.to_string()),
+        warnings: Vec::new(),
     }))
 }
 

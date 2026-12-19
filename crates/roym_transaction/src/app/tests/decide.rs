@@ -699,6 +699,7 @@ async fn two_quote_ids_for_one_enquiry_both_form() {
     let first = quote_ops::set_at(
         &f.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enq_rec.clone()),
             demand: None,
             quote_id: None,
@@ -712,6 +713,7 @@ async fn two_quote_ids_for_one_enquiry_both_form() {
     let second = quote_ops::set_at(
         &f.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enq_rec),
             demand: None,
             quote_id: None,

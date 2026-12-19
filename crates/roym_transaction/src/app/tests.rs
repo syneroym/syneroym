@@ -22,6 +22,7 @@ pub mod eep;
 pub mod eventlog;
 pub mod eventlog_reads;
 pub mod extension;
+pub mod home_exchange;
 pub mod hooks;
 pub mod hooks_fake;
 pub mod present;
@@ -35,6 +36,7 @@ pub mod step;
 pub mod step_backup;
 pub mod step_filing;
 pub mod time;
+pub mod want_quote;
 
 use std::sync::Arc;
 

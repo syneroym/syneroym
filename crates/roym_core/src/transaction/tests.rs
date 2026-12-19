@@ -207,6 +207,11 @@ fn enquiry_payload_validate_rules() {
     assert!(matches!(r.validate(), Err(TransactionError::InvalidCategory(_))));
     r.categories = vec!["valid-cat".to_string()];
 
+    r.found_at = Some("not-a-did".to_string());
+    assert_eq!(r.validate(), Err(TransactionError::FoundAtInvalid("not-a-did".to_string())));
+    r.found_at = Some(issuer.clone());
+    assert!(r.validate().is_ok());
+
     r.data_use_notice = "".to_string();
     assert_eq!(r.validate(), Err(TransactionError::DataUseNoticeEmpty));
     r.data_use_notice = "n".repeat(MAX_NOTICE_LEN + 1);

@@ -271,6 +271,7 @@ async fn quote_set_refuses_invalid_demand_targets() {
     let err = quote_ops::set_at(
         &f.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: None,
             demand: None,
             quote_id: None,
@@ -287,6 +288,7 @@ async fn quote_set_refuses_invalid_demand_targets() {
     let err = quote_ops::set_at(
         &f.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some("rec_enq_1".to_string()),
             demand: Some(QuoteDemandRef { record_id: "rec_dmd_1".to_string() }),
             quote_id: None,
@@ -304,6 +306,7 @@ async fn quote_set_refuses_invalid_demand_targets() {
     let err = quote_ops::set_at(
         &f.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: None,
             demand: Some(QuoteDemandRef { record_id: "rec_dmd_1".to_string() }),
             quote_id: None,
@@ -321,6 +324,7 @@ async fn quote_set_refuses_invalid_demand_targets() {
     let err = quote_ops::set_at(
         &f.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: None,
             demand: Some(QuoteDemandRef { record_id: "rec_dmd_1".to_string() }),
             quote_id: None,
@@ -343,6 +347,7 @@ async fn quote_set_answers_a_demand_and_revises_it() {
     let out = quote_ops::set_at(
         &f.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: None,
             demand: Some(QuoteDemandRef { record_id: "rec_dmd_1".to_string() }),
             quote_id: None,
@@ -376,6 +381,7 @@ async fn quote_set_answers_a_demand_and_revises_it() {
     let revised = quote_ops::set_at(
         &f.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: None,
             demand: Some(QuoteDemandRef { record_id: "rec_dmd_1".to_string() }),
             quote_id: Some(out.quote_id.clone()),
@@ -701,6 +707,7 @@ async fn a_refused_demand_quote_card_does_not_answer_the_demand() {
         version_count: 1,
         issued_at_secs: now,
         request_record_id: Some("rec_dmd_1".to_string()),
+        want_intent_id: None,
         counterparty_did: Some(holder_did.clone()),
         declined_at_secs: None,
         decline_note: None,

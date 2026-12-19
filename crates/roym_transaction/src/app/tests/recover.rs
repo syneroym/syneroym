@@ -258,6 +258,7 @@ async fn crash_after_the_fence_is_finished_on_the_next_sync() {
         version_count: 1,
         issued_at_secs: now,
         request_record_id: None,
+        want_intent_id: None,
         counterparty_did: Some(quote.signed.counterparty_did.clone()),
         declined_at_secs: None,
         decline_note: None,

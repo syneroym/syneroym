@@ -590,3 +590,16 @@ pub fn verify_agreement_receipt(
 
 #[cfg(test)]
 mod tests;
+
+impl Answers {
+    /// Whether a new version answers the same request as the prior one.
+    #[must_use]
+    pub fn same_request(&self, new: &Self) -> bool {
+        match (self, new) {
+            (Self::Enquiry { record_id: a }, Self::Enquiry { record_id: b })
+            | (Self::Demand { record_id: a }, Self::Demand { record_id: b }) => a == b,
+            (Self::Want { intent_id: a, .. }, Self::Want { intent_id: b, .. }) => a == b,
+            _ => false,
+        }
+    }
+}

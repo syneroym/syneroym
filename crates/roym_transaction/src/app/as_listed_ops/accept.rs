@@ -68,6 +68,9 @@ pub(crate) async fn auto_accept<H: AppHost>(
         return Ok(AutoAccept::NotWaiting);
     }
 
+    let found_at = held_enquiry(host, enquiry_record_id, now)
+        .await?
+        .and_then(|(enquiry, _issuer)| enquiry.found_at);
     let quote = match disclosures::load_quote(host, quote_record_id, now).await {
         Ok(quote) => quote,
         Err(disclosures::LoadQuoteError::Missing) => {
@@ -105,7 +108,7 @@ pub(crate) async fn auto_accept<H: AppHost>(
         Ok(terms) => terms,
         Err(_) => return Ok(shown(host, &row, "not-complete", now).await),
     };
-    if !same_terms(&built, &quote.terms, issued_at, now) {
+    if !same_terms(&built, &quote.terms, issued_at, now, found_at.as_deref()) {
         return Ok(shown(host, &row, "terms-differ", now).await);
     }
 
@@ -144,14 +147,25 @@ pub(crate) fn same_terms(
     quote: &DealTerms,
     issued_at_secs: u64,
     now: u64,
+    found_at: Option<&str>,
 ) -> bool {
     let expiry = quote.quote_expires_at_secs;
     if expiry <= now || expiry > issued_at_secs.saturating_add(MAX_CONSENT_SECS) {
         return false;
     }
+    let quote_home = quote.home_exchange.clone();
     let mut expected = built.clone();
     expected.quote_expires_at_secs = expiry;
-    expected == *quote
+    expected.home_exchange = None;
+    let mut actual = quote.clone();
+    actual.home_exchange = None;
+    if expected != actual {
+        return false;
+    }
+    match quote_home {
+        None => true,
+        Some(home) => found_at == Some(home.as_str()),
+    }
 }
 
 enum Fence {
