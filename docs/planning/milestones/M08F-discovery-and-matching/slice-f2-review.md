@@ -285,3 +285,48 @@ Items P7 and P12 above are reopened with the notes below. P17 to P19 are new.
 *Fix.* Define `accepting` with `has_unrefused_counterparty_half` (the same helper that `decline` uses), and `not-formed` for a refused half. Add the case to T41. Add a prune of counter rows older than 2 days to `decline_waiting` or the drive, with a test. Also say that `published_to` rows of offerings are never deleted (the withdrawal is not sent), and that this is bounded by 16 for each intent.
 
 *Status:* Fixed (449fe90a)
+
+## Plan review round 3 — Claude Sonnet 5.5 (Claude Code), 2026-12-19
+
+Plan reviewed: [slice-f2-implementation-plan.md](slice-f2-implementation-plan.md) after the fix commit `449fe90a`. Checkout: the main checkout, not a git worktree. Code facts are checked on the branch head; the F2 code commits on the branch (`a8a8cb2e`, `f6f0c693`) do not change the facts used here.
+
+**Summary of round 3:** 0 blockers; the 5 items open after round 2 (P7, P12, P17, P18, P19) are all confirmed fixed; 2 new minor items (P20, P21). 2 open.
+
+### Round 2 items checked
+
+- **P7 fixed.** D-F2-7 now uses one counter, `MAX_AUTO_DECLINES_PER_DAY` = 5 for each sender and UTC day, for both `want-unknown` and `want-closed`, and the card is refused with no reply over the cap. The counter row key and the prune (at most 100 rows older than 2 days, in `decline_waiting`) are stated. T40 has 50 bids to a withdrawn want.
+- **P12 fixed.** The `same_request(prior, new)` table is correct: enquiry and demand compare the `record_id`; a want compares the `intent_id` and allows a newer `record_id`. It is used on the sender and the receiver. T15 has the newer-record case.
+- **P17 fixed in design, with one new cost in P20.** The step now reads indexed live want rows of `published_to` (`kind`, `withdrawn`, `done`). Collections declare indexes through `ensure_coll` ([app.rs:107](../../../../crates/roym_exchange/src/app.rs#L107)), so this is possible; S0 also asks to confirm the filter on these fields. A row past its close time is marked `done`. There is no paging and no `catalog intent.list`.
+- **P18 fixed.** A `stopped` row is skipped at the top; an own-exchange row is marked `withdrawn` only when the in-process publish answers success; an error counts a try.
+- **P19 fixed.** `accepting` and `not-formed` now use `has_unrefused_counterparty_half` ([decline_ops.rs:352](../../../../crates/roym_transaction/src/app/decline_ops.rs#L352)); a refused half is false there, as the plan says. The counter prune is in D-F2-7 and D-F2-11. Offering rows of `published_to` are stated as never deleted and bounded by 16 for each intent.
+
+### Owner questions
+
+All seven are still open and there is no new owner answer. My views from round 1 stand.
+
+### Findings
+
+#### P20 — minor — Active wants are read on every drive, so an old row can starve a later withdrawn want
+
+*Where:* D-F2-6 pseudo-code ([plan:828-840](slice-f2-implementation-plan.md#L828)): `rows = ... oldest published_at_secs first`, `for row in rows while deadline allows`, `current = catalog intent.get(row.intent_id)`, and `work` counts only withdrawn rows.
+
+*Problem.* The new read removes the closed-want history, but it includes every **active** want that is not yet past its close time. Each of those rows costs one `catalog intent.get` sibling call on every drive (every 60 s and on each event). The call is made once for each row, so a want published to 16 exchanges is read 16 times. The rows come in a fixed order (oldest first) and the loop stops at the deadline. Nothing caps the number of wants a person may hold (I found no limit in `catalog`). If the first rows are active wants, rows after the deadline are never reached, and a withdrawn want that sits later in the order is never sent. This is the same failure as round 1 P4, now caused by active wants and not by history.
+
+*Failure case.* A person with 150 active wants, each published to 8 exchanges, withdraws the newest one. Each drive makes 1 200 `intent.get` calls in order, stops by the deadline, and the withdrawal row (the newest) is never examined.
+
+*Fix.* Do both: (a) call `intent.get` once for each `intent_id` in a drive and reuse the answer for its other rows; (b) store `checked_at_secs` on the row, order by oldest check first, and set it after each check, so every row is examined within a bounded number of drives. Alternatively, ask `catalog` once for the ids of recently withdrawn wants (a bounded `updated_at` window) and read only those rows. Add to T13: 300 active want rows followed by one withdrawn want still sends within a few drives.
+
+*Status:* Open
+
+#### P21 — minor — A stopped row past its close time is never marked `done`, and a new attempt is not counted as a send
+
+*Where:* D-F2-6 pseudo-code ([plan:831-875](slice-f2-implementation-plan.md#L831)).
+
+*Problem.* Two small gaps.
+1. The loop skips a `stopped` row first (`continue`), and only afterwards tests `row.closes_at_secs <= now`. A stopped row therefore never becomes `done` when the want passes its close time. It stays in the live read for ever. The 30-day delete only applies to rows with `withdrawn == true`. Such rows are few (5 failed tries each), but the live read grows with them on every drive.
+2. In the `Rejected | GivenUp` and `None` branches, a new attempt or a re-enqueue is started, but `sends` is not increased. These calls take the same 2 s probe as the first send, so the limit of 2 sends and the 2.5 s rule can be passed.
+
+*Fix.* Test `closes_at_secs <= now` before the `stopped` skip (mark it `done`). Increase `sends` in every branch that calls `enqueue_tracked`. Add both cases to T13.
+
+*Status:* Open
+
