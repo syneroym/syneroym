@@ -659,7 +659,7 @@ Every wire or behaviour change. Everything not listed stays the same.
 | B3 | `exchange.import` takes a bundle with wants | operators restoring |
 | B4 | `exchange.publish-to-source` takes a want, and on success writes a `published_to` row (offerings too). An intent has at most 16 rows; a new 17th address is refused with `published-to-limit` before the remote call | publishers |
 | B5 | New local owner method `exchange.published-to { intent_id }` → `{ rows: [{ address, record_id, published_at_secs, withdrawn, withdrawal?: { record_id, tries, stopped } }] }`, at most 16 rows | Hub; `transaction` (Q2 (a)) |
-| B6 | The exchange drive sends a withdrawn want version to every live `published_to` exchange: it starts from the indexed live want rows whose close time has not passed (never from `catalog intent.list`), sorted by `checked_at_secs` oldest first, calls `catalog intent.get` once for each intent id and reuses the answer, marks a past-close row `done` before the `stopped` skip, skips a `stopped` row, rotates rows with `checked_at_secs`, runs before the feed work and on a node with no exchange settings, examines at most 20 rows that need a send, starts at most 2 queued sends per drive (every enqueue branch counts) while 2.5 s of the 5 s wake remains, applies an own-exchange withdrawal in process only on success, stores its withdrawal state before the call, and stops a row after 5 tries with a visible state. Offerings are not sent and their rows are never deleted (backlog row) | exchanges the person published to |
+| B6 | The exchange drive sends a withdrawn want version to every live `published_to` exchange: it starts from the indexed live want rows whose close time has not passed (never from `catalog intent.list`), sorted by `checked_at_secs` oldest first, calls `catalog intent.get` once for each intent id and reuses the answer, marks a past-close row `done` before the `stopped` skip, skips a `stopped` row, rotates rows with `checked_at_secs`, runs before the feed work and on a node with no exchange settings, examines at most 100 rows and spends at most 1 s on examining a drive (`again` while rows remain), sends at most 20 withdrawals, starts at most 2 queued sends per drive (every enqueue branch counts) while 2.5 s of the 5 s wake remains, applies an own-exchange withdrawal in process only on success, stores its withdrawal state before the call, and stops a row after 5 tries with a visible state. Offerings are not sent and their rows are never deleted (backlog row) | exchanges the person published to |
 | B7 | (Q3 (a)) The exchange wakes on `transaction.want-closed` too | node |
 | B8 | (Q5 (a)) An exchange keeps a withdrawal mark only when it already held the intent; an older version of that withdrawn intent is refused as stale. With Q5 (b), the mark stops at the want's close time | publishers; replayers |
 | B9 | `exchange.find` with `kind: want` returns wants. A want hit for `kind: offer` stays refused (`not-an-offering`); an offering hit for `kind: want` is refused (`not-a-want`). Each hit carries `kind`, and a want hit carries `want` (description, area, window, close time, gives, budget) | searchers' Hub |
@@ -827,11 +827,16 @@ withdrawal is not sent to exchanges in F2 (backlog row).
 
 ```text
 MAX_WITHDRAWALS_PER_DRIVE = 20; MAX_SENDS_PER_DRIVE = 2
+MAX_ROWS_EXAMINED_PER_DRIVE = 100; EXAMINE_BUDGET_MS = 1000
 rows = published_to rows with filter { kind: "want", withdrawn: false, done: false }
-       // indexed read; sort by checked_at_secs oldest first, then published_at_secs
+       // indexed read, oldest checked_at_secs first, then published_at_secs, with
+       // limit MAX_ROWS_EXAMINED_PER_DRIVE + 1 (the extra row only says "more remain")
        // no catalog list and no paging; cache catalog intent.get by intent_id this drive
-work = 0; sends = 0; again = false; current_by_intent = {}
-for row in rows while deadline allows:
+work = 0; sends = 0; examined = 0; again = false; current_by_intent = {}
+if len(rows) > MAX_ROWS_EXAMINED_PER_DRIVE: again = true
+for row in rows (the first MAX_ROWS_EXAMINED_PER_DRIVE only):
+  if examine_elapsed_ms > EXAMINE_BUDGET_MS: again = true; break
+  examined += 1
   if row.closes_at_secs <= now:
       row.done = true; row.checked_at_secs = now; store; continue   // even if stopped
   if row.withdrawal is Some and row.withdrawal.stopped:
@@ -889,7 +894,7 @@ for row in rows while deadline allows:
                                 row.checked_at_secs = now; store
                                 enqueue again with the SAME key (idempotent);
                                 sends += 1
-again |= work == MAX_WITHDRAWALS_PER_DRIVE or rows or budget remain
+again |= work == MAX_WITHDRAWALS_PER_DRIVE or budget remain
 ```
 
 The step starts from `published_to`, not from `catalog`: it reads the indexed
@@ -898,7 +903,15 @@ oldest first, then `published_at_secs`. It calls `catalog intent.get` once for
 each `intent_id` in a drive and reuses that answer for the intent's other
 exchange rows; after checking a row, it stores `checked_at_secs = now` so rows
 rotate and a later withdrawn want is reached within a bounded number of drives
-even when many active wants exist. A row past its close time is marked `done`
+even when many active wants exist. One drive examines at most
+`MAX_ROWS_EXAMINED_PER_DRIVE` = 100 rows (the read has that limit plus one) and
+stops looking at rows after `EXAMINE_BUDGET_MS` = 1 000 ms from the start of
+the step (sends are bounded by their own 2.5 s rule below). So a person with
+1 600 active want rows costs at most 100 row reads, 100 `checked_at_secs`
+writes and 100 `intent.get` calls in a drive, and the feed work after the step
+still runs in the same drive when no send was started. Because rows rotate by
+`checked_at_secs`, every row is reached in `rows / 100` drives, and `again`
+asks for the next drive at once while rows remain. A row past its close time is marked `done`
 before the `stopped` skip and is never read again, so 1 000 delivered or
 past-close rows (even a stopped row whose want has now closed) cost nothing on
 later drives. A row with `withdrawal.stopped` is skipped and is not work. The
@@ -1266,8 +1279,10 @@ method_contract`. Every step that changes Hub strings changes `en.ftl` and
 - whether the `transaction` bundle carries pointer rows as JSON (section 3.2);
 - confirm `published_to` rows can store `kind`, `closes_at_secs`, `done` and
   `checked_at_secs` and that the data layer filters on indexed fields `kind`,
-  `withdrawn` and `done` (D-F2-6); `catalog intent.list` is no longer used by
-  the drive;
+  `withdrawn` and `done` (D-F2-6), and filters with an ascending order and a limit (if the data
+  layer cannot order, read the live want rows once and sort them in the guest:
+  one read, no sibling call; the 100-row cap still bounds the writes and
+  `intent.get` calls); `catalog intent.list` is no longer used by the drive;
 - confirm `has_unrefused_counterparty_half` treats a refused counterparty half
   as false (D-F2-10);
 - confirm `exchange.sources`, `exchange.find` (`sources[0].source`),
@@ -1389,7 +1404,7 @@ traceability matrix; status.md. `mise run verify` with no `--skip`.
 | T10 | S3 | `roym_federated_query/src/tests/verify.rs` (flipped) | a want hit for `kind: want` is verified and carries `kind` and `want`; for `kind: offer` it is `not-an-offering`; an offering hit for `kind: want` is `not-a-want` |
 | T11 | S3 | `roym_want_e2e.rs` (flipped) | two nodes: `exchange.publish-to-source` publishes a want and writes `published_to`; the other node finds it with `exchange.find { kind: want }` |
 | T12 | S3 | `dual_build_parity/bundles.rs` | `exchange.published-to` lists one row per exchange; 16 rows are allowed and the 17th new address is refused `published-to-limit`; a withdrawn publish marks the row `withdrawn`; the backup carries `published_to` and `withdrawals`, and a version-11 bundle is refused |
-| T13 | S3 | `drive/tests/withdrawals.rs` (`TestHost`) | a node with no settings row and a withdrawn want with a live row makes one queued call; a failed feed read still sends it; a fake 2 s enqueue starts at most 2 sends per drive across first sends and retries/re-enqueues and stops before the 5 s limit, with `withdrawal` stored before the call; own-exchange success marks the row, an in-process error counts a try and stops at 5 without marking withdrawn; a `stopped` row is skipped and not counted as work, and a stopped row past its close time becomes `done` and leaves the live read; an enqueue refusal counts a try and stops at 5 visible in `published-to`; status `None` re-enqueues the same key as one try and one send; keys are <= 256 bytes; 1 000 delivered rows and one old undelivered withdrawn want send only that want; 300 active want rows followed by one withdrawn want still sends within a few drives (one `intent.get` per intent per drive, `checked_at_secs` rotation); a want past its close time is marked `done` and not read again; at most 20 withdrawn rows per drive and `again` set past the cap; `Delivered` marks the row; `Rejected`/`GivenUp` makes a new key with `tries` 1 |
+| T13 | S3 | `drive/tests/withdrawals.rs` (`TestHost`) | a node with no settings row and a withdrawn want with a live row makes one queued call; a failed feed read still sends it; a fake 2 s enqueue starts at most 2 sends per drive across first sends and retries/re-enqueues and stops before the 5 s limit, with `withdrawal` stored before the call; own-exchange success marks the row, an in-process error counts a try and stops at 5 without marking withdrawn; a `stopped` row is skipped and not counted as work, and a stopped row past its close time becomes `done` and leaves the live read; an enqueue refusal counts a try and stops at 5 visible in `published-to`; status `None` re-enqueues the same key as one try and one send; keys are <= 256 bytes; 1 000 delivered rows and one old undelivered withdrawn want send only that want; 300 active want rows followed by one withdrawn want still sends within a few drives (one `intent.get` per intent per drive, `checked_at_secs` rotation); a want past its close time is marked `done` and not read again; at most 20 withdrawn rows per drive and `again` set past the cap; 1 600 active want rows leave at most 100 examined (and at most 100 writes and `intent.get` calls) in one drive, `again` set, the feed read of the same drive still runs, and every row is examined within 16 drives; a fake slow `intent.get` stops the examining at 1 s; `Delivered` marks the row; `Rejected`/`GivenUp` makes a new key with `tries` 1 |
 | T14 | S3 (wake list), S5 (close-want) | `dual_build_parity/transaction_cards.rs` | Q3 (a): `transaction.close-want` records `transaction.want-closed`, and the exchange's wake list holds it (manifest test in S3) |
 | T15 | S4 | `roym_transaction` unit, `tests/want_quote.rs` | `quote.set { want }`: each refusal code of B13; a valid bid signs `Answers::Want` and `home_exchange` from the input; a second version answering another intent id, answer kind or request id is refused on the sender and by `store_received_quote`; a new version answering a newer record of the same want passes on both sides |
 | T16 | S4 | same | a revision answers a newer version of the same want; `want_intent_id` is on the pointer row and in `quote.list` |
@@ -1448,6 +1463,7 @@ traceability matrix; status.md. `mise run verify` with no `--skip`.
 | Active rows filled the withdrawal cap (F2 round 1 P4) | D-F2-6 reads only live want rows from `published_to` and counts only rows whose catalog version is withdrawn; offerings and active wants are skipped without using the cap; T13 |
 | Live rows grow with closed-want history (F2 round 2 P17) | D-F2-6 reads indexed live want rows from `published_to` (kind, closes, done), marks a past-close row `done` and never reads it again, and never pages `catalog intent.list`; T13 uses 1 000 delivered rows |
 | Active wants starve a later withdrawn row (F2 round 3 P20) | D-F2-6 caches `catalog intent.get` once per intent id a drive, sorts by `checked_at_secs` oldest first and stores `checked_at_secs` after each check so rows rotate; T13 uses 300 active rows and one withdrawn want |
+| The step uses the whole drive on active rows (F2 round 4 P22) | D-F2-6 examines at most 100 rows and 1 s a drive, writes `checked_at_secs` only for those rows, and sets `again` while rows remain; T13 uses 1 600 active rows and checks the feed read still runs |
 | A stopped row past close or an uncounted retry (F2 round 3 P21) | D-F2-6 tests `closes_at_secs <= now` before the `stopped` skip so the row becomes `done`, and increments `sends` in every branch that calls `enqueue_tracked`; T13 |
 | A stopped withdrawal or failed own publish loops (F2 round 2 P18) | D-F2-6 skips `withdrawal.stopped` at the top and marks an own-exchange row only on in-process success; an error counts a try to the same 5 stop rule; T13 |
 | A refused half looks `accepting`, and counter rows grow (F2 round 2 P19) | D-F2-10 defines `accepting` with `has_unrefused_counterparty_half` and `not-formed` for a refused half; `decline_waiting` prunes counter rows older than 2 days; T40, T41 |
