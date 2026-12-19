@@ -16,6 +16,8 @@ pub(crate) mod fixtures_authority_state;
 pub(crate) mod fixtures_status;
 #[path = "dual_build_parity/fixtures_variants.rs"]
 pub(crate) mod fixtures_variants;
+#[path = "dual_build_parity/fixtures_want.rs"]
+pub(crate) mod fixtures_want;
 #[path = "dual_build_parity/helpers.rs"]
 pub(crate) mod helpers;
 #[path = "dual_build_parity/image_fixtures.rs"]
@@ -129,6 +131,8 @@ pub(crate) mod trust_hostile;
 mod trust_sources;
 #[path = "dual_build_parity/variants.rs"]
 mod variants;
+#[path = "dual_build_parity/want_bid.rs"]
+mod want_bid;
 #[path = "dual_build_parity/widget.rs"]
 mod widget;
 #[path = "dual_build_parity/wire_origin.rs"]

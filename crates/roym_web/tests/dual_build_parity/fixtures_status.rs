@@ -164,6 +164,8 @@ pub(crate) fn drive_index_row(
         "status": "active",
         "issued_at_secs": issued,
         "received_at_secs": issued,
+        "kind": "offer",
+        "closes_at_secs": now + 86_400,
         "text": "drive seed",
         "listed_from_secs": 0,
         "listed_until_secs": 0,
