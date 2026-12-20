@@ -590,3 +590,12 @@ CI run 50574878254 failed in Playwright E2E. Lints and Test 1/6 to 6/6 pass, and
 *Status:* Fixed (1a181ba9) — proof: with the card-revision want path reverted to `if (bid)`, the new Vitest test failed (`expected undefined to deeply equal { envelope: 'env_want_1' }`); restored.
 
 **Summary of round 2 after CI:** R1 to R13 are fixed (R10 by the owner). There is 1 new blocker (R14). **1 open.**
+
+### Check of the R14 fix at `71a3da37`
+
+- **R14:** confirmed fixed (`1a181ba9`). `submitQuote` sets `wantRevision` when the card being revised answers a want, and it takes the want path for `bid || wantRevision`. `submitWantQuote` accepts `bid: QuoteBidInput | undefined`. The new Vitest test revises a want-answering quote card with no `bid` input. It checks `want.envelope` from `exchange.find` and `exchange.run-envelope`, the earlier `quote_id`, the kept `home_exchange`, and that no `enquiry_record_id` or `demand` is sent.
+- `0ff60ff5` (not a review item): the full browse-source timing test now holds `serial_guard` and waits until all 50 offerings are listed before the timed call. This does not loosen the timing check.
+- Local runs: Vitest 1113 passed (110 files, `TZ=UTC`). After `mise run build:roym`, the full demo passed 22 of 22, story 91 included.
+- CI run 50585715451 on `71a3da37` passed: lints, Test 1/6 to 6/6, Playwright E2E 86 + 4 + 22, and CLA.
+
+**Final state:** 0 blockers, 0 major, 0 minor. **0 open.**
