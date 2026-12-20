@@ -48,13 +48,12 @@ pub(in crate::app) async fn run_until<H: AppHost>(
     let rows = published_to::live_want_rows(host).await?;
     let mut again = rows.len() > MAX_ROWS_EXAMINED_PER_DRIVE;
     let own_exchange = admit::service_id(host).await;
-    let mut sends = 0usize;
+    let mut budget = SendBudget { deadline_ms, start_ms, now_ms, now, sends: 0 };
     let mut work = 0usize;
     let mut examined = 0usize;
-    let mut examine_ms = 0u64;
     let mut cache: HashMap<String, Option<IntentGetOutput>> = HashMap::new();
     for (_, row) in rows.iter().take(MAX_ROWS_EXAMINED_PER_DRIVE) {
-        if examine_ms > EXAMINE_BUDGET_MS {
+        if now_ms().saturating_sub(start_ms) > EXAMINE_BUDGET_MS {
             again = true;
             break;
         }
@@ -63,11 +62,7 @@ pub(in crate::app) async fn run_until<H: AppHost>(
         if skip_row(host, &mut row, now).await? {
             continue;
         }
-        let (current, over_budget) =
-            current_for(host, &row.intent_id, &mut cache, now_ms, &mut examine_ms).await?;
-        if over_budget {
-            again = true;
-        }
+        let current = current_for(host, &row.intent_id, &mut cache).await?;
         let Some(current) = current.filter(|c| c.status == IntentStatus::Withdrawn) else {
             row.checked_at_secs = now;
             published_to::store_row(host, &row).await?;
@@ -82,8 +77,7 @@ pub(in crate::app) async fn run_until<H: AppHost>(
             apply_own_withdrawal(host, &mut row, &current, now).await?;
             false
         } else {
-            advance_remote(host, &mut row, &current, deadline_ms, start_ms, now_ms, now, &mut sends)
-                .await?
+            advance_remote(host, &mut row, &current, &mut budget).await?
         };
         if stop {
             again = true;
@@ -91,6 +85,7 @@ pub(in crate::app) async fn run_until<H: AppHost>(
         }
     }
     again |= work == MAX_WITHDRAWALS_PER_DRIVE || examined == MAX_ROWS_EXAMINED_PER_DRIVE;
+    again |= now_ms().saturating_sub(start_ms) > EXAMINE_BUDGET_MS;
     Ok(again)
 }
 
@@ -117,30 +112,42 @@ async fn current_for<H: AppHost>(
     host: &H,
     intent_id: &str,
     cache: &mut HashMap<String, Option<IntentGetOutput>>,
-    now_ms: &(dyn Fn() -> u64 + Send + Sync),
-    examine_ms: &mut u64,
-) -> Result<(Option<IntentGetOutput>, bool), String> {
+) -> Result<Option<IntentGetOutput>, String> {
     if let Some(cached) = cache.get(intent_id) {
-        return Ok((cached.clone(), false));
+        return Ok(cached.clone());
     }
-    let started = now_ms();
     let loaded = load_withdrawn_want(host, intent_id).await?;
-    *examine_ms = examine_ms.saturating_add(now_ms().saturating_sub(started));
     cache.insert(intent_id.to_string(), loaded.clone());
-    Ok((loaded, *examine_ms > EXAMINE_BUDGET_MS))
+    Ok(loaded)
 }
 
-#[allow(clippy::too_many_arguments)]
+struct SendBudget<'a> {
+    deadline_ms: u64,
+    start_ms: u64,
+    now_ms: &'a (dyn Fn() -> u64 + Send + Sync),
+    now: u64,
+    sends: usize,
+}
+
+impl SendBudget<'_> {
+    fn can_start(&self) -> bool {
+        self.sends < MAX_SENDS_PER_DRIVE
+            && (self.now_ms)().saturating_sub(self.start_ms) <= SEND_WINDOW_MS
+            && (self.now_ms)() < self.deadline_ms
+    }
+
+    fn start(&mut self) {
+        self.sends += 1;
+    }
+}
+
 async fn advance_remote<H: AppHost>(
     host: &H,
     row: &mut PublishedToRow,
     current: &IntentGetOutput,
-    deadline_ms: u64,
-    start_ms: u64,
-    now_ms: &(dyn Fn() -> u64 + Send + Sync),
-    now: u64,
-    sends: &mut usize,
+    budget: &mut SendBudget<'_>,
 ) -> Result<bool, String> {
+    let now = budget.now;
     let matching = row.withdrawal.as_ref().filter(|w| w.record_id == current.record_id).cloned();
     match matching {
         Some(w) => match poll_status(host, &w.key).await? {
@@ -160,7 +167,7 @@ async fn advance_remote<H: AppHost>(
             }
             Some(QueuedState::Rejected { .. } | QueuedState::GivenUp) => {
                 let tries = w.tries.saturating_add(1);
-                if !can_start_send(start_ms, now_ms(), deadline_ms, *sends) {
+                if !budget.can_start() {
                     return Ok(true);
                 }
                 if tries >= MAX_TRIES {
@@ -170,12 +177,12 @@ async fn advance_remote<H: AppHost>(
                 }
                 let key = withdrawal_key(&row.address, &current.record_id, tries);
                 start_send(host, row, current, &key, tries, now).await?;
-                *sends += 1;
+                budget.start();
                 Ok(false)
             }
             None => {
                 let tries = w.tries.saturating_add(1);
-                if !can_start_send(start_ms, now_ms(), deadline_ms, *sends) {
+                if !budget.can_start() {
                     return Ok(true);
                 }
                 if tries >= MAX_TRIES {
@@ -184,17 +191,17 @@ async fn advance_remote<H: AppHost>(
                     return Ok(false);
                 }
                 reenqueue_same_key(host, row, current, &w, tries, now).await?;
-                *sends += 1;
+                budget.start();
                 Ok(false)
             }
         },
         None => {
-            if !can_start_send(start_ms, now_ms(), deadline_ms, *sends) {
+            if !budget.can_start() {
                 return Ok(true);
             }
             let key = withdrawal_key(&row.address, &current.record_id, 0);
             start_send(host, row, current, &key, 0, now).await?;
-            *sends += 1;
+            budget.start();
             Ok(false)
         }
     }
@@ -230,12 +237,6 @@ async fn reenqueue_same_key<H: AppHost>(
         published_to::store_row(host, row).await?;
     }
     Ok(())
-}
-
-fn can_start_send(start_ms: u64, now_ms: u64, deadline_ms: u64, sends: usize) -> bool {
-    sends < MAX_SENDS_PER_DRIVE
-        && now_ms.saturating_sub(start_ms) <= SEND_WINDOW_MS
-        && now_ms < deadline_ms
 }
 
 fn withdrawal_key(address: &str, record_id: &str, tries: u32) -> String {

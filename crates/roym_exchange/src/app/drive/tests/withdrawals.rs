@@ -1,6 +1,10 @@
 use serde_json::json;
-use syneroym_app_host::types::queued::{CallStatus, QueuedState, ReceiverMailbox, Rejection};
+use syneroym_app_host::types::{
+    proxy::{CallTarget, ProxyError},
+    queued::{CallStatus, QueuedState, ReceiverMailbox, Rejection},
+};
 use syneroym_roym_core::{
+    clock,
     intent::{IntentKind, IntentStatus},
     method::{catalog::IntentGetOutput, exchange::ExchangeSettings},
     testing::TestHost,
@@ -70,11 +74,11 @@ fn now_ms(host: &TestHost) -> u64 {
 #[tokio::test]
 async fn a_node_with_no_settings_still_sends_a_withdrawal() {
     let host = TestHost::default();
-    let real = syneroym_roym_core::clock::now_secs();
+    let real = clock::now_secs();
     host.set_now(real);
     answer_withdrawn(&host);
     put_row(&host, &row("int_w1", "did:key:zExchange", real)).await;
-    let deadline = syneroym_roym_core::clock::now_ms() as u64 + 3_000;
+    let deadline = clock::now_ms() as u64 + 3_000;
     let out = drive_until(&host, deadline).await.unwrap();
     assert_eq!(out.rounds, 0);
     assert_eq!(host.tracked_calls().len(), 1);
@@ -85,7 +89,7 @@ async fn a_node_with_no_settings_still_sends_a_withdrawal() {
 #[tokio::test]
 async fn a_failed_feed_read_does_not_stop_the_withdrawal() {
     let host = TestHost::default();
-    let real = syneroym_roym_core::clock::now_secs();
+    let real = clock::now_secs();
     host.set_now(real);
     let settings = settings_for(&[("zAddr", "zIssuer")]);
     ensure_coll(&host, SETTINGS, &[]).await.unwrap();
@@ -93,13 +97,37 @@ async fn a_failed_feed_read_does_not_stop_the_withdrawal() {
     super::failing(&host, "zAddr");
     answer_withdrawn(&host);
     put_row(&host, &row("int_w2", "did:key:zExchange", real)).await;
-    let deadline = syneroym_roym_core::clock::now_ms() as u64 + 3_000;
+    let deadline = clock::now_ms() as u64 + 3_000;
     let _ = drive_until(&host, deadline).await;
     assert_eq!(host.tracked_calls().len(), 1);
 }
 
 #[tokio::test]
-async fn a_fake_two_second_enqueue_starts_at_most_two_sends_and_stops_before_the_limit() {
+async fn a_failed_withdrawal_step_does_not_stop_the_feed_read() {
+    let host = TestHost::default();
+    let real = clock::now_secs();
+    host.set_now(real);
+    let settings = settings_for(&[("zAddr", "zIssuer")]);
+    ensure_coll(&host, SETTINGS, &[]).await.unwrap();
+    put_json(&host, SETTINGS, SETTINGS_KEY, &settings).await.unwrap();
+    super::answering(&host, "zAddr", "zIssuer", Vec::new());
+    host.on_call("catalog", "intent.get", |_| Err(ProxyError::Internal("bad row".to_string())));
+    put_row(&host, &row("int_w_fail", "did:key:zExchange", real)).await;
+    let deadline = clock::now_ms() as u64 + 3_000;
+    let out = drive_until(&host, deadline).await.unwrap();
+    assert!(out.again, "a failed withdrawal step asks for another drive");
+    let feed_calls = host
+        .call_log()
+        .iter()
+        .filter(|call| {
+            call.calls.iter().any(|c| matches!(&c.target, CallTarget::Service(a) if a == "zAddr"))
+        })
+        .count();
+    assert_eq!(feed_calls, 1, "the feed read still runs in the same drive");
+}
+
+#[tokio::test]
+async fn a_fake_two_second_enqueue_exhausts_the_examine_budget_and_stops_before_the_limit() {
     let host = TestHost::default();
     host.set_now(2_000);
     host.set_enqueue_advance_secs(2);
@@ -109,10 +137,9 @@ async fn a_fake_two_second_enqueue_starts_at_most_two_sends_and_stops_before_the
     }
     let start = now_ms(&host);
     let again = run_until(&host, start + 3_000, &|| now_ms(&host)).await.unwrap();
-    assert_eq!(host.tracked_calls().len(), 2);
+    assert_eq!(host.tracked_calls().len(), 1);
     assert!(again);
-    // The send that started at 2 s advanced the fake clock by 2 s.
-    assert_eq!(host.now(), 2_004);
+    assert_eq!(host.now(), 2_002);
     for call in host.tracked_calls() {
         let key = call.options.as_ref().and_then(|o| o.idempotency_key.as_ref()).unwrap();
         assert!(key.len() <= 256);
@@ -129,6 +156,20 @@ async fn a_fake_two_second_enqueue_starts_at_most_two_sends_and_stops_before_the
     }
     let stored = published_to::rows_for_intent(&host, "int_w0").await.unwrap();
     assert!(stored[0].withdrawal.is_some(), "the withdrawal state is stored before the call");
+}
+
+#[tokio::test]
+async fn at_most_two_sends_start_per_drive() {
+    let host = TestHost::default();
+    host.set_now(2_500);
+    answer_withdrawn(&host);
+    for i in 0..3 {
+        put_row(&host, &row(&format!("int_fast{i}"), &format!("did:key:zFast{i}"), 2_500)).await;
+    }
+    let start = now_ms(&host);
+    let again = run_until(&host, start + 3_000, &|| now_ms(&host)).await.unwrap();
+    assert_eq!(host.tracked_calls().len(), 2);
+    assert!(again);
 }
 
 #[tokio::test]
@@ -287,9 +328,7 @@ async fn a_hundred_active_rows_and_one_withdrawn_want_sends_only_that_want() {
     }
     assert_eq!(host.tracked_calls().len(), 1);
     let call = &host.tracked_calls()[0];
-    assert!(
-        matches!(&call.target, syneroym_app_host::types::proxy::CallTarget::Service(a) if a == "did:key:zExClosed")
-    );
+    assert!(matches!(&call.target, CallTarget::Service(a) if a == "did:key:zExClosed"));
 }
 
 #[tokio::test]
@@ -419,9 +458,7 @@ async fn a_thousand_delivered_rows_leave_one_old_undelivered_want_as_the_only_se
     run_until(&host, deadline, &|| now_ms(&host)).await.unwrap();
     assert_eq!(host.tracked_calls().len(), 1);
     let call = &host.tracked_calls()[0];
-    assert!(
-        matches!(&call.target, syneroym_app_host::types::proxy::CallTarget::Service(a) if a == "did:key:zOldLive")
-    );
+    assert!(matches!(&call.target, CallTarget::Service(a) if a == "did:key:zOldLive"));
 }
 
 #[tokio::test]
@@ -451,7 +488,7 @@ async fn three_hundred_active_rows_still_reach_a_withdrawn_want_within_a_few_dri
 #[tokio::test]
 async fn sixteen_hundred_active_rows_examine_one_hundred_and_let_the_feed_run() {
     let host = TestHost::default();
-    let now = syneroym_roym_core::clock::now_secs();
+    let now = clock::now_secs();
     host.set_now(now);
     let settings = settings_for(&[("zAddr", "zIssuer")]);
     ensure_coll(&host, SETTINGS, &[]).await.unwrap();
@@ -468,9 +505,8 @@ async fn sixteen_hundred_active_rows_examine_one_hundred_and_let_the_feed_run() 
     for (key, r) in rows {
         host.set_storage_row(crate::app::PUBLISHED_TO, &key, &r);
     }
-    let deadline = syneroym_roym_core::clock::now_ms() as u64 + 3_000;
-    let again =
-        run_until(&host, deadline, &|| syneroym_roym_core::clock::now_ms() as u64).await.unwrap();
+    let deadline = clock::now_ms() as u64 + 3_000;
+    let again = run_until(&host, deadline, &|| clock::now_ms() as u64).await.unwrap();
     assert!(again);
     let stored = host.stored_rows(crate::app::PUBLISHED_TO);
     let examined = stored
@@ -483,21 +519,25 @@ async fn sixteen_hundred_active_rows_examine_one_hundred_and_let_the_feed_run() 
         .count();
     assert!(examined <= 100, "examined {examined} rows");
     assert!(examined > 0);
-    let feed_calls = host.call_log().iter().filter(|call| {
-        call.calls.iter().any(|c| {
-            matches!(&c.target, syneroym_app_host::types::proxy::CallTarget::Service(a) if a == "zAddr")
+    let feed_calls = host
+        .call_log()
+        .iter()
+        .filter(|call| {
+            call.calls.iter().any(|c| matches!(&c.target, CallTarget::Service(a) if a == "zAddr"))
         })
-    }).count();
+        .count();
     assert_eq!(feed_calls, 0, "run_until alone does not run feed");
     // The last drive is unnecessary: what matters is that the step itself
     // examined at most 100 rows and released the drive for feed work.
-    let deadline = syneroym_roym_core::clock::now_ms() as u64 + 3_000;
+    let deadline = clock::now_ms() as u64 + 3_000;
     let _ = drive_until(&host, deadline).await.unwrap();
-    let feed_after = host.call_log().iter().filter(|call| {
-        call.calls.iter().any(|c| {
-            matches!(&c.target, syneroym_app_host::types::proxy::CallTarget::Service(a) if a == "zAddr")
+    let feed_after = host
+        .call_log()
+        .iter()
+        .filter(|call| {
+            call.calls.iter().any(|c| matches!(&c.target, CallTarget::Service(a) if a == "zAddr"))
         })
-    }).count();
+        .count();
     assert!(feed_after > 0, "the feed read still runs in the same drive");
 }
 

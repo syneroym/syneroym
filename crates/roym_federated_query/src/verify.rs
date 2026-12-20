@@ -283,6 +283,9 @@ fn check_claims(verdict: IntentVerdict, result: &BrowseResult) -> Result<IntentV
 
 fn verify_candidate(envelope: &str, query_kind: IntentKind, now_secs: u64) -> IntentVerdict {
     let mut verdict = intent::verify_envelope(envelope, now_secs);
+    // A hit must have the kind the query asked for. A hostile or broken
+    // exchange can return an offering for `kind: want` or a want for
+    // `kind: offer`, so refuse it here instead of drawing the wrong kind.
     if verdict.verified
         && let Some(payload) = verdict.payload.as_ref()
     {

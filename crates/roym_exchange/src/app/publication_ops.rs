@@ -182,10 +182,8 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
         return withdraw_publication(
             host,
             &payload.intent_id,
-            &record_id,
-            issued_at_secs,
+            RecordStamp { record_id, issued_at_secs, now },
             payload.closes_at_secs(),
-            now,
             existing_row.is_some(),
         )
         .await;
@@ -223,41 +221,49 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
     finish_publish(
         host,
         envelope,
-        record_id,
         issuer,
-        issued_at_secs,
         &payload,
-        &shop,
-        &published_by,
         validated_thumb,
-        now,
-        &settings,
+        PublishContext {
+            stamp: RecordStamp { record_id, issued_at_secs, now },
+            shop: &shop,
+            published_by: &published_by,
+            settings: &settings,
+        },
     )
     .await
 }
 
-#[allow(clippy::too_many_arguments)]
+struct RecordStamp {
+    record_id: String,
+    issued_at_secs: u64,
+    now: u64,
+}
+
+struct PublishContext<'a> {
+    stamp: RecordStamp,
+    shop: &'a ShopName,
+    published_by: &'a str,
+    settings: &'a ExchangeSettings,
+}
+
 async fn finish_publish<H: AppHost>(
     host: &H,
     envelope: String,
-    record_id: String,
     issuer: String,
-    issued_at_secs: u64,
     payload: &intent::IntentPayload,
-    shop: &ShopName,
-    published_by: &str,
     validated_thumb: Option<(String, String)>,
-    now: u64,
-    settings: &ExchangeSettings,
+    context: PublishContext<'_>,
 ) -> Reply<PublishOutput> {
+    let RecordStamp { record_id, issued_at_secs, now } = context.stamp;
     if let Err(e) = store_publication_and_index(
         host,
         PublishedRecord { envelope, record_id: record_id.clone(), issuer, issued_at_secs },
         payload,
-        shop,
-        published_by,
+        context.shop,
+        context.published_by,
         now,
-        settings,
+        context.settings,
     )
     .await
     {
@@ -396,22 +402,19 @@ fn validate_publishable(payload: &intent::IntentPayload, now: u64) -> Result<(),
 /// budget. Called only when `payload.status` is `Withdrawn`. A withdrawal mark
 /// is written only when this exchange already held a publication for the
 /// intent, so a withdrawn version of an unknown intent writes nothing.
-#[allow(clippy::too_many_arguments)]
 async fn withdraw_publication<H: AppHost>(
     host: &H,
     intent_id: &str,
-    record_id: &str,
-    issued_at_secs: u64,
+    stamp: RecordStamp,
     closes_at_secs: Option<u64>,
-    now: u64,
     held_publication: bool,
 ) -> Reply<PublishOutput> {
     if held_publication {
         let mark = marks::WithdrawalMark {
             intent_id: intent_id.to_string(),
-            record_id: record_id.to_string(),
-            issued_at_secs,
-            received_at_secs: now,
+            record_id: stamp.record_id,
+            issued_at_secs: stamp.issued_at_secs,
+            received_at_secs: stamp.now,
             closes_at_secs,
         };
         if let Err(e) = marks::write(host, &mark).await {

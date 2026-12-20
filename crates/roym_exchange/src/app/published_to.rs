@@ -7,6 +7,7 @@ use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::IndexType};
 use syneroym_roym_core::{
     envelope::Response,
     intent::{IntentKind, IntentStatus},
+    method::Reply,
     paging, store,
 };
 
@@ -118,28 +119,31 @@ pub(crate) async fn check_cap<H: AppHost>(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct PublishedToEntry<'a> {
+    pub(crate) intent_id: &'a str,
+    pub(crate) address: &'a str,
+    pub(crate) kind: IntentKind,
+    pub(crate) closes_at_secs: Option<u64>,
+    pub(crate) record_id: &'a str,
+    pub(crate) status: IntentStatus,
+    pub(crate) now: u64,
+}
+
 pub(crate) async fn record_publish<H: AppHost>(
     host: &H,
-    intent_id: &str,
-    address: &str,
-    kind: IntentKind,
-    closes_at_secs: Option<u64>,
-    record_id: &str,
-    status: IntentStatus,
-    now: u64,
+    entry: PublishedToEntry<'_>,
 ) -> Result<(), String> {
     ensure_collection(host).await?;
-    let key = row_key(intent_id, address);
+    let key = row_key(entry.intent_id, entry.address);
     let existing: Option<PublishedToRow> = store::get_json(host, PUBLISHED_TO, &key).await?;
-    let withdrawn = status == IntentStatus::Withdrawn;
+    let withdrawn = entry.status == IntentStatus::Withdrawn;
     let row = PublishedToRow {
-        intent_id: intent_id.to_string(),
-        address: address.to_string(),
-        kind,
-        closes_at_secs,
-        record_id: record_id.to_string(),
-        published_at_secs: now,
+        intent_id: entry.intent_id.to_string(),
+        address: entry.address.to_string(),
+        kind: entry.kind,
+        closes_at_secs: entry.closes_at_secs,
+        record_id: entry.record_id.to_string(),
+        published_at_secs: entry.now,
         checked_at_secs: existing.as_ref().map_or(0, |row| row.checked_at_secs),
         withdrawn,
         done: false,
@@ -196,7 +200,7 @@ pub(crate) async fn prune_withdrawn_wants<H: AppHost>(host: &H, now: u64) -> Res
 pub(crate) async fn published_to<H: AppHost>(
     host: &H,
     input: PublishedToInput,
-) -> syneroym_roym_core::method::Reply<PublishedToOutput> {
+) -> Reply<PublishedToOutput> {
     let rows = rows_for_intent(host, &input.intent_id).await.map_err(Response::internal_error)?;
     let rows = rows
         .into_iter()

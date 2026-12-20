@@ -35,7 +35,13 @@ pub(in crate::app) async fn drive_until<H: AppHost>(
     host: &H,
     deadline_ms: u64,
 ) -> Reply<DriveOutput> {
-    let mut again = withdrawals::run(host, deadline_ms).await.map_err(Response::internal_error)?;
+    let mut again = match withdrawals::run(host, deadline_ms).await {
+        Ok(more) => more,
+        Err(e) => {
+            eprintln!("exchange.drive withdrawals failed: {e}");
+            true
+        }
+    };
     let settings = match synorg::load_settings(host).await {
         Ok(Some(s)) => s,
         Ok(None) => return Ok(DriveOutput { rounds: 0, again }),

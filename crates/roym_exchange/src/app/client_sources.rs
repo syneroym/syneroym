@@ -21,7 +21,9 @@ use syneroym_roym_core::{
     services,
 };
 
-use super::{SOURCES, ensure_coll, put_json, remote_call};
+use super::{
+    SOURCES, ensure_coll, published_to, published_to::PublishedToEntry, put_json, remote_call,
+};
 use crate::app;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -251,7 +253,7 @@ pub(crate) async fn publish_to_source<H: AppHost>(
         }
     };
     let envelope = offering.envelope;
-    super::published_to::check_cap(host, &intent_id, &source).await?;
+    published_to::check_cap(host, &intent_id, &source).await?;
     let parsed: Option<IntentPayload> = Envelope::from_json(&envelope)
         .ok()
         .and_then(|env| serde_json::from_value(env.payload).ok());
@@ -293,15 +295,17 @@ pub(crate) async fn publish_to_source<H: AppHost>(
     };
     let reply = remote_reply::<PublishOutput>(&raw)?;
     let now = clock::now_secs();
-    super::published_to::record_publish(
+    published_to::record_publish(
         host,
-        &intent_id,
-        &source,
-        kind,
-        closes_at_secs,
-        &offering.record_id,
-        offering.status,
-        now,
+        PublishedToEntry {
+            intent_id: &intent_id,
+            address: &source,
+            kind,
+            closes_at_secs,
+            record_id: &offering.record_id,
+            status: offering.status,
+            now,
+        },
     )
     .await
     .map_err(Response::internal_error)?;

@@ -35,8 +35,14 @@ pub(in crate::app) async fn write<H: AppHost>(
 }
 
 /// Refuses an envelope that is neither strictly newer than, nor a declared
-/// edit of, whatever this exchange holds or held for the intent. A withdrawal
-/// mark reads like a stored publication for this check.
+/// edit of, whatever this exchange holds or held for the intent. Without
+/// this, replaying an old signed envelope -- of any status, withdrawal
+/// included -- silently rewrites or deletes a live listing. Strict
+/// `issued_at_secs` alone is not enough: the signing clock has one-second
+/// resolution, so a legitimate edit issued in the same second as the one it
+/// replaces ties on timestamp; `supersedes` naming the stored `record_id`
+/// is what tells the two cases apart. A withdrawal mark reads like a stored
+/// publication for this check.
 pub(in crate::app) fn check_not_stale(
     existing: Option<&PublicationRow>,
     mark: Option<&WithdrawalMark>,
