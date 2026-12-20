@@ -17,6 +17,7 @@ demo:
   - crates/substrate/tests/e2e/demo/70-roym-shop.spec.ts
   - crates/substrate/tests/e2e/demo/80-roym-eeps.spec.ts
   - crates/substrate/tests/e2e/demo/81-roym-eep-demand.spec.ts
+  - crates/substrate/tests/e2e/demo/91-roym-want-bid.spec.ts
 ---
 # Roym agreements
 
