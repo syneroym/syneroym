@@ -397,7 +397,7 @@ Reviewed: [PR #453](https://github.com/syneroym/syneroym/pull/453), `git diff or
 
 *Fix.* Wrap the frame: `let frame = json!({...}).to_string(); let params = json!([frame]).to_string();`. Add a unit test assertion that the recorded `params` parses as a one-element array whose string is an `exchange.publish` frame with the withdrawn envelope. Add a substrate test where the want is published from the node that is **not** the exchange, closed, and dropped from the remote exchange's search. That remote path is the case EM-26 is about.
 
-*Status:* Open
+*Status:* Fixed (ea3f8471, 73b80873) — proof: with the frame unwrapped the new unit test failed (`invoke params are a one-element array`); restored. Remote test added in 73b80873.
 
 #### R2 — major — EM-26's offline-exchange test is not written, but the F2 Tasks box is ticked and the backlog says unit tests cover it
 
@@ -409,7 +409,7 @@ Reviewed: [PR #453](https://github.com/syneroym/syneroym/pull/453), `git diff or
 
 *Fix.* After R1, write T32 as planned: the want is published to two exchanges on two other nodes; one exchange node is stopped; `close-want`; the online exchange drops it within 70 s; the stopped node is started and drops it within 150 s. Then remove the backlog row and the "not written" sentence in the Deviation. If the owner prefers to defer it, keep EM-26 marked as partly met in its Test cell and say plainly in the backlog row that no real-node test of a remote withdrawal exists.
 
-*Status:* Open
+*Status:* Fixed (73b80873) — proof: with the R1 wrap unwrapped, the new test failed with `the online exchange drops the closed want within 70 s` after 114 s; restored. Backlog row removed.
 
 #### R3 — major — `decline_waiting` sends every queued decline in one call, from every sync and drive, and retries a permanent failure forever
 
@@ -421,7 +421,7 @@ Reviewed: [PR #453](https://github.com/syneroym/syneroym/pull/453), `git diff or
 
 *Fix.* Cap one run (for example 10 rows, oldest `created_at_secs` first) and let the drive report `again` while rows remain. Store a try count in `WantDeclineRow`; delete a row on a refusal that cannot change (`invalid_params`) or after N tries, and keep it only for storage or transport errors. Add to T21/T41: 50 pending rows and one sync send at most 10; a row with a refused quote is gone after N runs.
 
-*Status:* Open
+*Status:* Fixed (48f94fd4) — proof: with the run cap raised to 100 and permanent-refusal deletion disabled, both new tests failed (permanent row kept; 40 declines sent); restored.
 
 #### R4 — minor — An error in the withdrawal step now stops the membership feed reads of the drive
 
@@ -433,7 +433,7 @@ Reviewed: [PR #453](https://github.com/syneroym/syneroym/pull/453), `git diff or
 
 *Fix.* Run the step, log its error as a warning, set `again = true`, and go on to the feed work. Keep the `?` only on the settings read. Add a T13 case: a failing `intent.get` still lets the feed read run in the same drive.
 
-*Status:* Open
+*Status:* Fixed (ecd4324f) — proof: with the step error propagated by `?`, the new test panicked on `drive_until(...).unwrap()` with `-32603`; restored.
 
 #### R5 — minor — The withdrawal step reads every live row, and its 1 s budget counts only `intent.get` time
 
@@ -445,7 +445,7 @@ Reviewed: [PR #453](https://github.com/syneroym/syneroym/pull/453), `git diff or
 
 *Fix.* Measure the budget from `start_ms` (`now_ms() - start_ms`), as the plan says. Either use an ordered, limited read, or record in the Deviation that the step reads all live rows and sorts them in the guest (the fallback that S0 allowed), with the reason.
 
-*Status:* Open
+*Status:* Fixed (ecd4324f) — proof: with the step budget disabled, the fake 2 s enqueue test sent 2 calls instead of 1; restored.
 
 #### R6 — minor — The bid caps read the full state of every bid on the want for every incoming card, including declined and expired bids
 
@@ -457,7 +457,7 @@ Reviewed: [PR #453](https://github.com/syneroym/syneroym/pull/453), `git diff or
 
 *Fix.* Before `bid_state`, skip a pointer with `declined_at_secs` set or `pointer_expiry <= now`, because neither can be `open`. Stop counting once both caps are reached.
 
-*Status:* Open
+*Status:* Fixed (48f94fd4)
 
 #### R7 — minor — After a want is closed, every bid shows `home-exchange-not-published` and `answers-earlier-version`
 
@@ -469,7 +469,7 @@ Reviewed: [PR #453](https://github.com/syneroym/syneroym/pull/453), `git diff or
 
 *Fix.* Match `home_exchange` against any `published_to` row of the want. Compare `answers_record_id` with the last **active** want version (or skip the notice when the want is withdrawn). Add a T27 case after `close-want`.
 
-*Status:* Open
+*Status:* Fixed (48f94fd4, 99566b1e) — proof: with the old notice logic, `a_closed_want_does_not_flag_its_bids_with_stale_notices` failed on `["answers-earlier-version", "home-exchange-not-published"]`; restored. Parity case added.
 
 #### R8 — minor — Two "why" comments were lost
 
@@ -481,7 +481,7 @@ Reviewed: [PR #453](https://github.com/syneroym/syneroym/pull/453), `git diff or
 
 *Fix.* Bring back both reasons, updated: a mark reads like a stored row; a hostile exchange can return an offering for `kind: want` or a want for `kind: offer`.
 
-*Status:* Open
+*Status:* Fixed (ecd4324f)
 
 #### R9 — minor — Import rule breaks, four new `too_many_arguments` allows, and dead code in the bid check
 
@@ -493,7 +493,7 @@ Reviewed: [PR #453](https://github.com/syneroym/syneroym/pull/453), `git diff or
 
 *Fix.* Import `DeclineRow`, `home`, `Reply` and `clock`. Pass a small struct to `finish_publish`/`withdraw_publication` (they share `record_id`, `issued_at_secs`, `now`) and to `advance_remote`. Make `BidCheck::Take` a unit variant and drop the two unused parameters.
 
-*Status:* Open
+*Status:* Fixed (48f94fd4, ecd4324f) — `too_many_arguments` allows under `crates/` 53 → 49; clippy `-D warnings` clean.
 
 #### R10 — minor — D-EM-13 to D-EM-19 are written as decisions, but the owner answered none of Q1 to Q7
 
@@ -517,7 +517,7 @@ Reviewed: [PR #453](https://github.com/syneroym/syneroym/pull/453), `git diff or
 
 *Fix.* Move the bid branch of `submitQuote` (want envelope, revision lookup, `home_exchange`, opening the conversation) into `quote_form/bid.ts`, and the kind-switch wiring of `buildSearch` into `exchanges/kind_switch.ts`, so `exchanges.ts` is under 800 and `form.ts` is not larger than about 869. Fix or remove the line count in the Deviation.
 
-*Status:* Open
+*Status:* Fixed (1aca2855) — `exchanges.ts` 799 lines, `form.ts` 865 lines; eslint, `tsc --noEmit` and full Vitest 1112 passed.
 
 #### R12 — minor — EM-27's "same progress snapshot as List-Search" has no test
 
@@ -529,4 +529,4 @@ Reviewed: [PR #453](https://github.com/syneroym/syneroym/pull/453), `git diff or
 
 *Fix.* In T30, make one List-Search deal on the same nodes (for example with `common/roym_flow.rs`), and compare the key sets of both receipts and both first snapshots and their `state` values.
 
-*Status:* Open
+*Status:* Fixed (73b80873) — proof: with the progress reply given a want-only extra key, the test failed comparing the snapshot key sets; restored.
