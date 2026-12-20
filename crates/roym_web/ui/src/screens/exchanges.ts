@@ -6,7 +6,7 @@ import {
   type SourceOutcome,
 } from "../exchanges/search";
 import { errText, field, refiller, select, text } from "../dom";
-import { codeWord, messageId, t } from "../i18n/i18n";
+import { codeWord, currentLanguage, messageId, t } from "../i18n/i18n";
 import {
   checkedWords,
   labelWords,
@@ -31,6 +31,10 @@ import {
 } from "./trusted_authorities";
 import { renderAsListedTap } from "./as_listed_tap";
 import { buildSearchKindSwitch } from "../exchanges/kind_switch";
+import { buildFindQuery } from "../exchanges/query_builder";
+import { buildSortMenu } from "../exchanges/sort_menu";
+import { loadPersonalSignals, rank } from "../exchanges/personal_rank";
+import { sourceErrorWords } from "../exchanges/source_errors";
 import { renderWantHit } from "../exchanges/want_hit";
 import { openTab } from "../navigation";
 import { formatMinor } from "../money";
@@ -108,21 +112,6 @@ function checkOutcomeWords(res: CheckStatusReply): string {
   return t("exchanges-unreachable", { checked: checkedWords(res.as_of_secs ?? 0) });
 }
 
-function sourceErrorWords(kind: string): string {
-  switch (kind) {
-    case "not-started":
-      return t("exchanges-source-error-not-started");
-    case "timed-out":
-      return t("exchanges-source-error-timed-out");
-    case "not-found":
-      return t("exchanges-source-error-not-found");
-    case "refused":
-      return t("exchanges-source-error-refused");
-    default:
-      return t("exchanges-source-error-unreadable");
-  }
-}
-
 export async function renderExchanges(container: HTMLElement) {
   container.replaceChildren();
   const box = document.createElement("div");
@@ -180,7 +169,7 @@ export async function renderExchanges(container: HTMLElement) {
         line.appendChild(
           text(
             "span",
-            t("exchanges-last-error", { reason: sourceErrorWords(row.last_error.kind) }),
+            t("exchanges-last-error", { reason: sourceErrorWords(row.last_error.kind, row.last_error.message) }),
             "source-last-error",
           ),
         );
@@ -302,6 +291,8 @@ function buildSearch(
   const wrap = document.createElement("div");
   wrap.className = "exchanges-search";
   wrap.appendChild(text("h3", t("exchanges-search-heading")));
+  const signalsPromise = loadPersonalSignals();
+  const sortMenu = buildSortMenu();
   const kindSwitch = buildSearchKindSwitch(() => {
     if (mode.value !== "") void startBrowse(mode.value, textInput.value.trim() || undefined);
   });
@@ -416,10 +407,7 @@ function buildSearch(
     progress.textContent = t("exchanges-searching");
     goBtn.disabled = true;
 
-    const query: Record<string, unknown> = { kind: kindSwitch.kind() };
-    if (textInput.value.trim()) query.text = textInput.value.trim();
-    const cats = catPicker.codes();
-    if (cats.length) query.category = cats[0];
+    const query = buildFindQuery({ kind: kindSwitch.kind(), text: textInput.value.trim() || undefined, categories: catPicker.codes(), sort: sortMenu.sort() });
 
     try {
       const res = await findListings(query);
@@ -439,7 +427,8 @@ function buildSearch(
       for (const outcome of res.outcomes) {
         renderSourceOutcome(errorsHost, outcome);
       }
-      renderHits(results, res.hits, res.hitsTruncated, res.runId);
+      const hits = sortMenu.sort() === "for-you" ? rank(res.hits, await signalsPromise, currentLanguage()) : res.hits;
+      renderHits(results, hits, res.hitsTruncated, res.runId);
       renderRefused(refusedHost, res.refused, res.refusedTruncated);
     } catch (err) {
       progress.textContent =
@@ -454,7 +443,7 @@ function buildSearch(
     }
   };
 
-  wrap.append(textInput, ...searchTranslateControls(textInput));
+  wrap.append(sortMenu.element, textInput, ...searchTranslateControls(textInput));
   wrap.append(catPicker.root, help, goBtn, progress, results, refusedHost, errorsHost);
   wrap.append(browseHost);
   return wrap;
@@ -512,7 +501,7 @@ function renderSourceOutcome(
   const reason =
     outcome.kind === "ok"
       ? t("exchanges-more-than-returned")
-      : sourceErrorWords(outcome.kind);
+      : sourceErrorWords(outcome.kind, outcome.message);
   line.appendChild(text("span", reason, "source-error-reason"));
   host.appendChild(line);
 }
@@ -584,7 +573,7 @@ function shopButtons(hit: MergedHit): HTMLElement[] {
   return [openShop, open];
 }
 
-function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
+export function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
   const card = document.createElement("div");
   card.className = "search-hit";
   card.dataset.verified = String(hit.verified);
@@ -632,6 +621,7 @@ function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
       text("div", t("exchanges-hit-categories", { categories: labels }), "hit-categories"),
     );
   }
+  if (hit.area_match?.kind === "remote") card.appendChild(text("div", t("exchanges-hit-remote"), "hit-remote"));
   const price = hitPriceLine(hit);
   if (price) card.appendChild(price);
   card.appendChild(text("div", t("exchanges-hit-offered-by", { issuer: hit.issuer }), "hit-issuer"));

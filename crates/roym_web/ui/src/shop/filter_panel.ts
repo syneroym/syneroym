@@ -7,6 +7,7 @@ import { t } from "../i18n/i18n";
 import { currencyMinorExponent, minorToDecimal, MoneyInputError, toMinorUnits } from "../money";
 import { attributeByCode, attributeLabel, categoryLabel, choiceLabel } from "../taxonomy/taxonomy";
 import type { AttributeFilter, BrowseAnswer, BrowseQuery, PriceFilter } from "./browse_client";
+import { inReturnSection } from "./in_return_section";
 
 export interface FilterPanelInput {
   answer: BrowseAnswer;
@@ -133,11 +134,21 @@ function priceSection(
       error.textContent = err instanceof MoneyInputError ? err.message : String(err);
     }
   };
+  const unpriced = checkbox(t("shop-filter-include-unpriced"), query.include_unpriced === true);
+  unpriced.box.className = "shop-include-unpriced";
+  unpriced.box.onchange = () => {
+    onQuery({
+      ...query,
+      include_unpriced: unpriced.box.checked || undefined,
+      page: nextPage(query),
+    });
+  };
   section.append(
     field(t("shop-filter-currency"), currency),
     field(t("shop-filter-min"), min),
     field(t("shop-filter-max"), max),
     apply,
+    unpriced.wrap,
     error,
   );
   host.appendChild(section);
@@ -188,6 +199,7 @@ export function renderFilterPanel(host: HTMLElement, panel: FilterPanelInput): v
     });
   };
   host.appendChild(field(t("shop-filter-category"), category));
+  host.appendChild(inReturnSection(query, onQuery));
 
   for (const facet of answer.facets.attributes) {
     attributeSection(host, facet, query, onQuery, answer.truncated.facets);

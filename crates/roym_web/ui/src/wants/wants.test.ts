@@ -288,3 +288,55 @@ describe("the quote card want wording", () => {
     expect(new RpcError(-32602, "x", "Other").code).toBe(-32602);
   });
 });
+
+describe("the want editor's required attributes", () => {
+  it("sends the chosen attribute values as required_attributes", async () => {
+    let sent: Record<string, unknown> | undefined;
+    stubRpc({
+      "intent.set": (params) => {
+        sent = params;
+        return { intent_id: "int_w", record_id: "rec_w", version_count: 1 };
+      },
+    });
+    const editor = buildWantEditor(async () => {});
+    const root = editor.element;
+    root.querySelector<HTMLInputElement>(".want-title-input")!.value = "Kurta";
+    root.querySelector<HTMLInputElement>(".want-summary-input")!.value = "Cotton";
+    root.querySelector<HTMLTextAreaElement>(".want-description-input")!.value = "Size M";
+    root.querySelector<HTMLInputElement>(".want-area-label")!.value = "Near the market";
+    const cats = root.querySelector<HTMLElement>(".want-categories")!;
+    const filter = cats.querySelector<HTMLInputElement>(".picker-filter")!;
+    filter.value = "clothing";
+    filter.dispatchEvent(new Event("input", { bubbles: true }));
+    cats.querySelector<HTMLElement>(".picker-option")!.click();
+    const fabric = root.querySelector<HTMLSelectElement>(".listing-attribute-fabric")!;
+    fabric.value = "cotton";
+    root.querySelector<HTMLButtonElement>(".want-editor-submit")!.click();
+    await vi.waitFor(() => expect(sent).toBeDefined());
+    expect((sent!.want as Record<string, unknown>).required_attributes).toEqual([
+      { code: "fabric", value: "cotton" },
+    ]);
+  });
+});
+
+describe("the want editor's multiple gives", () => {
+  it("sends money and EEPs together", async () => {
+    let sent: Record<string, unknown> | undefined;
+    stubRpc({
+      "intent.set": (params) => {
+        sent = params;
+        return { intent_id: "int_w", record_id: "rec_w", version_count: 1 };
+      },
+    });
+    const editor = buildWantEditor(async () => {});
+    fillEditor(editor.element);
+    const root = editor.element;
+    root.querySelector<HTMLInputElement>(".want-gives-eep")!.checked = true;
+    root.querySelector<HTMLButtonElement>(".want-editor-submit")!.click();
+    await vi.waitFor(() => expect(sent).toBeDefined());
+    expect((sent!.want as Record<string, unknown>).gives).toEqual([
+      { kind: "currency", methods: [] },
+      { kind: "eep" },
+    ]);
+  });
+});
