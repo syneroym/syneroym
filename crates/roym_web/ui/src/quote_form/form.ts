@@ -3,13 +3,12 @@ import { currentLanguage, t } from "../i18n/i18n";
 import { textLangSelect } from "../i18n/text_lang";
 import { currencyMinorExponent, CURRENCY_CODES, minorToDecimal, MoneyInputError, toMinorUnits } from "../money";
 import { call } from "../rpc";
-import { openTab } from "../navigation";
 import { attachSizeLine } from "../screens/quote_size";
 import { buildDealTerms, type CommitmentRowFields } from "../screens/quote_terms";
 import { dealTotals, updateDealTotalsElements } from "../deals/deal_totals";
 import { fillQuoteForm, type FormValues, type ListingLike, type SavedDefaultsLike } from "./defaults";
 import { createCommitmentRow, type EepReturnOption, type RowHandles } from "./rows";
-import { findWantEnvelope } from "./bid";
+import { bidBanner, submitWantQuote, type QuoteBidInput } from "./bid";
 
 const formRowHandles = new WeakMap<HTMLElement, RowHandles[]>();
 
@@ -267,14 +266,6 @@ function buildMoreTermsSection(
   return { moreTerms, timingSelect, cancInput, refInput, dispInput, hoursInput };
 }
 
-export interface QuoteBidInput {
-  envelope: string;
-  homeExchange: string;
-  wantTitle: string;
-  homeExchangeName?: string;
-  conversationAddress?: string;
-}
-
 async function submitQuote(
   form: HTMLElement,
   reqCard: { record_id?: string; card_type?: string; data?: Record<string, unknown> },
@@ -301,9 +292,6 @@ async function submitQuote(
     let enquiryRecordId = reqCard.record_id ?? "";
     let quoteId: string | undefined;
     let demandRecordId: string | undefined;
-    let wantEnvelope = bid?.envelope;
-    let wantIntentId: string | undefined;
-    let wantHomeExchange = bid?.homeExchange;
     if ((reqCard as Record<string, unknown>).card_type === "demand") {
       demandRecordId = reqCard.record_id;
     }
@@ -317,21 +305,9 @@ async function submitQuote(
         demandRecordId = answers.record_id;
       } else if (answers?.kind === "enquiry" && answers.record_id) {
         enquiryRecordId = answers.record_id;
-      } else if (answers?.kind === "want") {
-        wantIntentId = answers.intent_id;
-        const priorHome = (data?.terms as { home_exchange?: string } | undefined)?.home_exchange;
-        if (!wantHomeExchange && priorHome) wantHomeExchange = priorHome;
-      } else if (data?.request_record_id) {
+      } else if (answers?.kind !== "want" && data?.request_record_id) {
         enquiryRecordId = data.request_record_id as string;
       }
-    }
-    if (!wantEnvelope && wantIntentId) {
-      wantEnvelope = (await findWantEnvelope(wantIntentId)) ?? undefined;
-    }
-    if (wantIntentId && !wantEnvelope) {
-      errP.textContent = t("quote-want-unavailable");
-      submitBtn.disabled = false;
-      return;
     }
 
     const data = reqCard.data as Record<string, unknown> | undefined;
@@ -340,16 +316,13 @@ async function submitQuote(
       (data?.terms as { intent_id?: string } | undefined)?.intent_id;
     if (demandedIntent) (terms as Record<string, unknown>).intent_id = demandedIntent;
 
-    if (wantEnvelope) {
-      if (wantHomeExchange) {
-        (terms as Record<string, unknown>).home_exchange = wantHomeExchange;
+    if (bid) {
+      const sent = await submitWantQuote(reqCard, bid, quoteId, expires_in_secs, terms as Record<string, unknown>);
+      if (!sent) {
+        errP.textContent = t("quote-want-unavailable");
+        submitBtn.disabled = false;
+        return;
       }
-      await call("quote.set", {
-        want: { envelope: wantEnvelope },
-        ...(quoteId ? { quote_id: quoteId } : {}),
-        expires_in_secs,
-        terms,
-      });
     } else {
       await call("quote.set", {
         ...(demandRecordId
@@ -362,12 +335,6 @@ async function submitQuote(
     }
     detachSizeLine();
     form.remove();
-    if (bid?.conversationAddress) {
-      const opened = await call<{ conversation_id: string }>("conversation.open", {
-        address: bid.conversationAddress,
-      });
-      await openTab("messages", { conversationId: opened.conversation_id });
-    }
     await refresh();
   } catch (err) {
     errP.textContent = t("quote-failed", { detail: errText(err) });
@@ -868,18 +835,7 @@ export function openQuoteForm(
   const { moreTerms, cancInput, refInput, dispInput, hoursInput } = buildMoreTermsSection(initialValues, quoteLang);
   const { submitBtn, cancelBtn, errP } = buildFormActions(form, reqCard, hoursInput, refresh, bid);
 
-  if (bid) {
-    form.appendChild(
-      text(
-        "p",
-        t("quote-bid-on", {
-          want: bid.wantTitle,
-          exchange: bid.homeExchangeName || bid.homeExchange,
-        }),
-        "quote-bid-on",
-      ),
-    );
-  }
+  if (bid) form.appendChild(bidBanner(bid));
   form.append(
     field(t("quote-text-language"), quoteLang),
     scopeInput,

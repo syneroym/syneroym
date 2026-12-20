@@ -11,6 +11,22 @@ export interface KindSwitch {
   setKind: (kind: ExchangeKind) => void;
 }
 
+export interface SearchKindSwitch {
+  element: HTMLElement;
+  kind: () => ExchangeKind;
+}
+
+export function buildSearchKindSwitch(
+  onChange: (kind: ExchangeKind) => void,
+): SearchKindSwitch {
+  let current: ExchangeKind = "offer";
+  const control = buildKindSwitch(current, (next) => {
+    current = next;
+    onChange(next);
+  });
+  return { element: control.element, kind: () => current };
+}
+
 export function buildKindSwitch(
   initial: ExchangeKind,
   onChange: (kind: ExchangeKind) => void,
