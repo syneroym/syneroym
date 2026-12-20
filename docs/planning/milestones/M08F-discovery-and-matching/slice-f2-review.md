@@ -530,3 +530,40 @@ Reviewed: [PR #453](https://github.com/syneroym/syneroym/pull/453), `git diff or
 *Fix.* In T30, make one List-Search deal on the same nodes (for example with `common/roym_flow.rs`), and compare the key sets of both receipts and both first snapshots and their `state` values.
 
 *Status:* Fixed (73b80873) — proof: with the progress reply given a want-only extra key, the test failed comparing the snapshot key sets; restored.
+
+## Code review round 2 — Claude Opus 5.5 (Claude Code), 2026-12-20
+
+Reviewed `f7117cfa..09f93fec` (fix commits `ea3f8471`, `48f94fd4`, `ecd4324f`, `1aca2855`, `73b80873`, `99566b1e`, `09f93fec`) against R1 to R12, the plan and AGENTS.md. Code was not changed.
+
+**What was checked.**
+
+- **R1:** `enqueue_current` now sends `["<frame>"]`, the same shape as `remote_call.rs` and the obligation outbox. The new unit test parses the recorded params as a one-element array. Confirmed fixed.
+- **R2:** `a_want_published_to_two_remote_exchanges_leaves_both_even_after_one_restarts` publishes to two remote exchange nodes, stops one, closes the want, and checks that each exchange drops it. Run locally after `mise run build:roym`: 4 of 4 `roym_want_bid_e2e` tests passed, 0 skipped; this test took 67 s. The backlog row moved to resolved, and EM-26 names the test. Confirmed fixed.
+- **R3:** `decline_waiting` sends at most 10 rows per run, oldest first. It deletes a row on `-32602` or after 5 tries, and `transaction.drive` reports `again` while rows remain. Every `invalid_params` that `resolve_declined_target` returns is permanent (not the counterparty, already accepted, does not verify). A send failure after the fence row is written does not return `Err`, so a transient transport problem does not use up tries. The Deviations section records this. Confirmed fixed.
+- **R4:** A withdrawal-step error no longer stops the feed reads. Confirmed fixed, but the new `again` on error is a new problem (R13).
+- **R5:** The examine budget is now measured from the start of the step. Deviations explains why all live rows are still read (one indexed filter; the data layer has no payload sort or limit). Confirmed fixed.
+- **R6:** `check_bid` skips declined and expired pointers before `bid_state` and returns as soon as a cap is reached. Confirmed fixed.
+- **R7:** The `answers-earlier-version` notice is skipped for a withdrawn want, and the home-exchange check ignores the `withdrawn` flag. Only `drive/withdrawals.rs` sets that flag, and only for a closed want, so no case is lost. Confirmed fixed.
+- **R8:** Both "why" comments are back (`marks.rs`, `verify.rs`). Confirmed fixed.
+- **R9:** The imports are fixed. `RecordStamp`, `PublishContext`, `PublishedToEntry` and `SendBudget` replace the long argument lists. `allow(clippy::too_many_arguments)` under `crates/` is 49, the same as `main`. `BidCheck::Take` is a unit variant. Confirmed fixed.
+- **R10:** The owner confirmed this (`bd8c34ba`).
+- **R11:** `exchanges.ts` has 799 lines and `form.ts` has 865 (plan limit 869). The new code is in `quote_form/bid.ts` and `exchanges/kind_switch.ts`. Confirmed fixed.
+- **R12:** T30 compares the receipt and first-snapshot key sets and `state` with a List-Search deal on the same nodes. Confirmed fixed.
+- Targeted runs: `cargo nextest run -p syneroym-roym-exchange -p syneroym-roym-transaction` 468 passed; the substrate run above.
+- The F2 row in `status.md` had been overwritten by the fix commit, which dropped the plan, plan-review, build and round 1 evidence. This round restores that text and adds the fix and round 2 evidence after it.
+
+### New findings
+
+#### R13 — minor — A withdrawal-step error makes the exchange drive run again every second, and the error goes to raw stderr
+
+*Where:* [drive.rs:38-44](../../../../crates/roym_exchange/src/app/drive.rs#L38) at `09f93fec`; test `a_failed_withdrawal_step_does_not_stop_the_feed_read` in [drive/tests/withdrawals.rs](../../../../crates/roym_exchange/src/app/drive/tests/withdrawals.rs#L105); EM Deviations bullet "Withdrawals ride the exchange drive".
+
+*Problem.* On a step error the drive sets `again = true`. The wake worker stores this as `has_pending` (`crates/substrate/src/runtime/wake.rs:268`), and on its next 1 s tick (`wake.rs:98`, `:155`) it starts the drive again. An error that does not go away is hit again at once, for example a catalog `intent.get` transport error or a data-layer write error on one row. So the drive, with its own-authority round and staleness and policy work, runs every second instead of every 60 s. The new test asserts `out.again` with an `intent.get` that always fails, so it proves the loop instead of guarding against it. The message goes out through `eprintln!`. That is the only `eprintln!` in Roym production code. Other drive problems go to the reply's `warnings`, which the wake worker logs with `warn!` (`wake.rs:265`). The exchange `DriveOutput` has no `warnings` field.
+
+*Failure case.* The catalog service fails its sibling calls for a while. The exchange drive then runs about 60 times a minute instead of once, and it writes one raw stderr line each time. That line does not go through `tracing`, and in the native build it does not carry the service id.
+
+*Fix.* On a step error, leave `again` unchanged. The 60 s interval and the next `membership.status` or `transaction.want-closed` event retry it. Add `warnings: Vec<String>` to the exchange `DriveOutput` (`#[serde(default, skip_serializing_if = "Vec::is_empty")]`), push the error there, and remove the `eprintln!`. Change the test to assert `!out.again`, that the feed call still happened, and that the warning is present. Update the Deviations bullet.
+
+*Status:* Fixed (15c8bc9f) — proof: with the old error branch (`again = true`, no warning), `a_failed_withdrawal_step_does_not_stop_the_feed_read` failed on `!out.again`; restored.
+
+**Summary of round 2:** R1 to R12 are confirmed fixed (R10 by the owner). There is 1 new minor item (R13). 0 blockers, 0 major, 1 minor. **1 open.**
