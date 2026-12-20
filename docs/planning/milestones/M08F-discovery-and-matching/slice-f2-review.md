@@ -587,6 +587,6 @@ CI run 50574878254 failed in Playwright E2E. Lints and Test 1/6 to 6/6 pass, and
 
 *Fix.* Make the probe the real fix. Take the want path when `bid` is set or when the card being revised answers a want, and accept `bid?: QuoteBidInput` in `submitWantQuote`. Add a Vitest test that revises a want-answering quote card with no `bid` input and checks that `quote.set` is called with `want.envelope` from `findWantEnvelope` and with the earlier `quote_id`.
 
-*Status:* Open
+*Status:* Fixed (1a181ba9) — proof: with the card-revision want path reverted to `if (bid)`, the new Vitest test failed (`expected undefined to deeply equal { envelope: 'env_want_1' }`); restored.
 
 **Summary of round 2 after CI:** R1 to R13 are fixed (R10 by the owner). There is 1 new blocker (R14). **1 open.**
