@@ -4,10 +4,10 @@
 //! design says. The keys are the whole record: a fence row is never deleted
 //! while its EEP lives.
 
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize};
 use syneroym_app_host::{
     AppDataLayer, AppHost,
-    types::data_layer::{CollectionSchema, IndexDefinition, IndexType, RecordWriteValue},
+    types::data_layer::{CollectionSchema, IndexDefinition, IndexType},
 };
 use syneroym_roym_core::{
     eep::{
@@ -235,18 +235,6 @@ pub struct PendingDeclineRow {
     pub answer_by_secs: u64,
     pub code: DeclineCode,
     pub created_at_secs: u64,
-}
-
-/// One limit counter, for one key and one time bucket.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CounterRow {
-    pub n: u64,
-}
-
-/// The node salt the per-caller slot is keyed with.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SaltRow {
-    pub salt_hex: String,
 }
 
 /// One demand received on the issuer's side.
@@ -665,10 +653,6 @@ pub(crate) async fn ensure_settings<H: AppHost>(host: &H) -> Result<(), String> 
     ensure(host, SETTINGS, &[]).await
 }
 
-pub(crate) async fn ensure_counters<H: AppHost>(host: &H) -> Result<(), String> {
-    ensure(host, COUNTERS, &[]).await
-}
-
 pub(crate) async fn ensure_open_claims<H: AppHost>(host: &H) -> Result<(), String> {
     ensure(host, OPEN_CLAIMS, &[]).await
 }
@@ -699,53 +683,6 @@ pub(crate) async fn delete_row<H: AppHost>(
         .map_err(|e| e.to_string())
 }
 
-/// One row as its typed value, or `None` when it does not exist.
-pub(crate) async fn get_row<H: AppHost, T: DeserializeOwned>(
-    host: &H,
-    collection: &str,
-    id: &str,
-) -> Result<Option<T>, String> {
-    let row = AppDataLayer::get(host, collection.to_string(), id.to_string())
-        .await
-        .map_err(|e| e.to_string())?;
-    let Some(row) = row else { return Ok(None) };
-    serde_json::from_slice(&row.payload).map(Some).map_err(|e| e.to_string())
-}
-
-/// Writes rows all-or-nothing. `Ok(Some(id))` is the id of the row that
-/// already exists, so the caller lost a race and stores nothing.
-pub(crate) async fn create_rows<H: AppHost>(
-    host: &H,
-    collection: &str,
-    rows: Vec<(String, Vec<u8>)>,
-) -> Result<Option<String>, String> {
-    let values = rows.into_iter().map(|(id, payload)| RecordWriteValue { id, payload }).collect();
-    AppDataLayer::create(host, collection.to_string(), values).await.map_err(|e| e.to_string())
-}
-
-#[must_use]
-pub fn counter_key(key: &str, bucket: u64) -> String {
-    format!("count:{key}:{bucket}")
-}
-
-/// Overwrites one row.
-pub(crate) async fn put_row<H: AppHost, T: Serialize>(
-    host: &H,
-    collection: &str,
-    id: &str,
-    row: &T,
-) -> Result<(), String> {
-    let payload = serde_json::to_vec(row).map_err(|e| e.to_string())?;
-    AppDataLayer::put(
-        host,
-        collection.to_string(),
-        RecordWriteValue { id: id.to_string(), payload },
-    )
-    .await
-    .map_err(|e| e.to_string())
-}
-
-/// Serialises one row for [`create_rows`].
-pub(crate) fn row_bytes<T: Serialize>(row: &T) -> Result<Vec<u8>, String> {
-    serde_json::to_vec(row).map_err(|e| e.to_string())
-}
+#[cfg(test)]
+pub(crate) use syneroym_roym_core::wire_slot::{CounterRow, counter_key};
+pub(crate) use syneroym_roym_core::wire_slot::{create_rows, get_row, put_row, row_bytes};

@@ -1,0 +1,118 @@
+use syneroym_app_host::{AppDataLayer, types::data_layer::RecordWriteValue};
+
+use crate::{
+    testing::TestHost,
+    wire_slot::{
+        self, CounterRow, HOUR_SECS, SLOT_COUNT, SlotStore, Window, counter_key, create_rows,
+        delete_old_counters, get_row, put_row, row_bytes, slot, take_slot,
+    },
+};
+
+const TEST_STORE: SlotStore =
+    SlotStore { settings: "settings", salt_id: "salt", counters: "counters" };
+
+fn host() -> TestHost {
+    let host = TestHost::default();
+    host.set_now(1_800_000_000);
+    host
+}
+
+#[tokio::test]
+async fn slot_is_stable_for_a_salt_and_bump_refuses_at_the_limit() {
+    let host = host();
+    let now = host.now();
+    let salt = wire_slot::salt(&host, TEST_STORE).await.unwrap();
+    let again = wire_slot::salt(&host, TEST_STORE).await.unwrap();
+    assert_eq!(salt, again);
+    assert_eq!(slot(&salt, "did:key:zA"), slot(&again, "did:key:zA"));
+    assert!(u64::from(slot(&salt, "did:key:zA")) < SLOT_COUNT);
+
+    for _ in 0..3 {
+        take_slot(&host, TEST_STORE, "did:key:zA", 3, now).await.unwrap();
+    }
+    let refused = take_slot(&host, TEST_STORE, "did:key:zA", 3, now).await.unwrap_err();
+    let err = refused.error.unwrap();
+    assert_eq!(err.code, -32602);
+    assert_eq!(err.message, "rate-limited");
+    assert!(err.data.is_none());
+    take_slot(&host, TEST_STORE, "did:key:zA", 3, now + HOUR_SECS).await.unwrap();
+}
+
+#[tokio::test]
+async fn day_counter_refusal_uses_the_shared_shape() {
+    let host = host();
+    let now = host.now();
+    bump_day(&host, now, 2).await;
+    let refused =
+        wire_slot::bump(&host, TEST_STORE, "day:x", now, 1, Window::Day).await.unwrap_err();
+    let err = refused.error.unwrap();
+    assert_eq!(err.code, -32602);
+    assert_eq!(err.message, "rate-limited");
+    assert!(err.data.is_none());
+}
+
+async fn bump_day(host: &TestHost, now: u64, limit: u64) {
+    wire_slot::bump(host, TEST_STORE, "day:x", now, limit, Window::Day).await.unwrap();
+}
+
+#[tokio::test]
+async fn old_buckets_are_deleted_in_bounded_pages() {
+    let host = host();
+    let now = host.now();
+    let old = now / HOUR_SECS - 5;
+    for n in 0..5 {
+        let id = counter_key(&format!("slot:{n}"), old);
+        put_row(&host, TEST_STORE.counters, &id, &CounterRow { n: 1 }).await.unwrap();
+    }
+    let deleted = delete_old_counters(&host, TEST_STORE, now, 3).await.unwrap();
+    assert_eq!(deleted, 3);
+    let left = host
+        .stored_rows(TEST_STORE.counters)
+        .into_iter()
+        .filter(|(id, _)| id.ends_with(&old.to_string()))
+        .count();
+    assert_eq!(left, 2);
+    let deleted = delete_old_counters(&host, TEST_STORE, now, 10).await.unwrap();
+    assert_eq!(deleted, 2);
+}
+
+#[tokio::test]
+async fn a_racing_salt_write_keeps_one_salt() {
+    let host = host();
+    let store = TEST_STORE;
+    wire_slot::salt(&host, store).await.unwrap();
+    let row: Option<SaltRowView> = get_row(&host, store.settings, store.salt_id).await.unwrap();
+    let row = row.expect("salt row exists");
+
+    let candidate = row_bytes(&SaltRowView { salt_hex: "00".repeat(32) }).unwrap();
+    let clash = create_rows(&host, store.settings, vec![(store.salt_id.to_string(), candidate)])
+        .await
+        .unwrap();
+    assert_eq!(clash.as_deref(), Some(store.salt_id));
+    let kept: Option<SaltRowView> = get_row(&host, store.settings, store.salt_id).await.unwrap();
+    assert_eq!(kept.unwrap().salt_hex, row.salt_hex);
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct SaltRowView {
+    salt_hex: String,
+}
+
+#[tokio::test]
+async fn bounded_delete_skips_current_buckets() {
+    let host = host();
+    let now = host.now();
+    let current = now / HOUR_SECS;
+    let id = counter_key("slot:1", current);
+    put_row(&host, TEST_STORE.counters, &id, &CounterRow { n: 4 }).await.unwrap();
+    AppDataLayer::put(
+        &host,
+        TEST_STORE.counters.to_string(),
+        RecordWriteValue { id: id.clone(), payload: br#"{"n":4}"#.to_vec() },
+    )
+    .await
+    .unwrap();
+    assert_eq!(delete_old_counters(&host, TEST_STORE, now, 10).await.unwrap(), 0);
+    let kept: Option<CounterRow> = get_row(&host, TEST_STORE.counters, &id).await.unwrap();
+    assert_eq!(kept.unwrap().n, 4);
+}

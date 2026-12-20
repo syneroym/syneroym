@@ -107,3 +107,13 @@ fn facets_stop_at_their_value_cap() {
     let many = found.attributes.iter().find(|facet| facet.code == "many").unwrap();
     assert_eq!(many.values.len(), 32);
 }
+
+#[test]
+fn no_category_facet_when_categories_is_set() {
+    let item = item(&payload(&["clothing"]));
+    let rows = [FacetRow { item: &item, areas: &[] }];
+    let query =
+        BrowseQuery { categories: Some(vec!["clothing".to_string()]), ..BrowseQuery::default() };
+    let found = facets(&query, base_taxonomy(), &rows, 1_000);
+    assert!(found.categories.is_empty());
+}

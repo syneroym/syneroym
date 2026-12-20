@@ -16,8 +16,9 @@ use crate::{
     deal::MAX_DECLARED_VALUE_MINOR,
     envelope::Response,
     intent::{
-        self, IntentKind, MAX_CATEGORY_LEN,
+        self, GiveEntry, IntentKind, MAX_CATEGORIES, MAX_CATEGORY_LEN,
         attributes::{AttributeScalar, MAX_ATTRIBUTE_CODE_LEN},
+        price::{MAX_ACCEPT_CATEGORIES, MAX_ACCEPT_ENTRIES},
     },
     money,
 };
@@ -26,15 +27,18 @@ mod check;
 mod columns;
 mod eval;
 mod facets;
+mod in_return;
 mod item;
 mod output;
 mod page;
 mod reads;
+mod relevance;
 
 pub use check::check_result;
 pub use columns::BrowseColumns;
-pub use eval::{Skip, Verdict, area_match, evaluate};
+pub use eval::{Skip, Verdict, area_match, evaluate, item_area_match};
 pub use facets::{AttributeFacet, FacetCount, FacetRow, Facets, facets};
+pub use in_return::returns_fit;
 pub use item::{BrowseItem, ItemPrice, ItemVariant, text_contains, text_fields, text_matches};
 pub use output::{
     BrowseOutput, BrowseResult, ResultCheck, ResultThumb, SkippedCurrency, ThumbSource, Truncated,
@@ -44,6 +48,9 @@ pub use page::{
     serialized_len,
 };
 pub use reads::{category_clause_filter, reads};
+pub use relevance::{RelevanceInput, relevance_key};
+
+pub use crate::intent::price::stated_returns;
 
 /// The most attribute filters one query may carry.
 pub const MAX_ATTRIBUTE_FILTERS: usize = 16;
@@ -79,6 +86,7 @@ pub enum AreaMatch {
     NotQueried,
     Geometric { area_index: u32 },
     Named { label: String },
+    Remote,
     NoAreaStated,
 }
 
@@ -131,6 +139,27 @@ pub struct BrowseQuery {
     /// hash and a source.
     #[serde(default)]
     pub thumbnails: bool,
+    /// An offering with no price passes a price filter.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub include_unpriced: bool,
+    /// A remote offering passes an area filter.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub include_remote: bool,
+    /// What the searcher gives (for an offering query) or accepts (for a want
+    /// query), checked against each intent's stated returns.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub in_return: Vec<GiveEntry>,
+    /// Any one of 1 to 8 category codes matches. Refused with `category`.
+    #[serde(default, skip_serializing_if = "categories_empty")]
+    pub categories: Option<Vec<String>>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+fn categories_empty(categories: &Option<Vec<String>>) -> bool {
+    categories.as_ref().is_none_or(Vec::is_empty)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -269,6 +298,8 @@ impl BrowseQuery {
     pub fn check(&self) -> Result<(), BrowseQueryError> {
         self.check_intent_ids()?;
         self.check_category()?;
+        self.check_categories()?;
+        self.check_in_return()?;
         self.check_attributes()?;
         self.check_price()?;
         if let Some(area) = &self.area
@@ -322,6 +353,67 @@ impl BrowseQuery {
                 "category",
                 "category is not a code of [a-z0-9-] that fits its field",
             ));
+        }
+        Ok(())
+    }
+
+    fn check_categories(&self) -> Result<(), BrowseQueryError> {
+        let Some(categories) = &self.categories else { return Ok(()) };
+        if self.category.is_some() {
+            return Err(BrowseQueryError::new(
+                "categories",
+                "a query cannot ask for both category and categories",
+            ));
+        }
+        if categories.is_empty() || categories.len() > MAX_CATEGORIES {
+            return Err(BrowseQueryError::new(
+                "categories",
+                format!("categories needs 1 to {MAX_CATEGORIES} codes"),
+            ));
+        }
+        for category in categories {
+            if !intent::valid_token(category, MAX_CATEGORY_LEN) {
+                return Err(BrowseQueryError::new(
+                    "categories",
+                    "a category is not a code of [a-z0-9-] that fits its field",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn check_in_return(&self) -> Result<(), BrowseQueryError> {
+        if self.in_return.len() > MAX_ACCEPT_ENTRIES {
+            return Err(BrowseQueryError::new(
+                "in-return",
+                format!("more than {MAX_ACCEPT_ENTRIES} in_return entries"),
+            ));
+        }
+        let mut category_count = 0usize;
+        for entry in &self.in_return {
+            if let GiveEntry::GoodsOrService { categories } = entry {
+                if categories.is_empty() {
+                    return Err(BrowseQueryError::new(
+                        "in-return",
+                        "a goods-or-service entry needs at least one category",
+                    ));
+                }
+                category_count = category_count.saturating_add(categories.len());
+                if category_count > MAX_ACCEPT_CATEGORIES {
+                    return Err(BrowseQueryError::new(
+                        "in-return",
+                        "in_return carries more than 8 category codes",
+                    ));
+                }
+                for category in categories {
+                    if !intent::valid_token(category, MAX_CATEGORY_LEN) {
+                        return Err(BrowseQueryError::new(
+                            "in-return",
+                            "a category is not a code of [a-z0-9-] that fits its field",
+                        ));
+                    }
+                }
+            }
         }
         Ok(())
     }

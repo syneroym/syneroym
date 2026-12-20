@@ -97,6 +97,7 @@ pub(crate) const ROUTES: &[(&str, Service, MethodAuth)] = &[
     ("exchange.remove-source", EXCHANGE, MethodAuth::Owner),
     ("exchange.sources", EXCHANGE, MethodAuth::Owner),
     ("exchange.find", EXCHANGE, MethodAuth::Owner),
+    ("exchange.find-for-want", EXCHANGE, MethodAuth::Owner),
     ("exchange.run-envelope", EXCHANGE, MethodAuth::Owner),
     ("exchange.check-status", EXCHANGE, MethodAuth::Owner),
     ("exchange.memberships", EXCHANGE, MethodAuth::Owner),

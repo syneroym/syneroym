@@ -17,6 +17,7 @@ fn matched(id: &str, issued_at_secs: u64, amount: Option<i64>) -> Matched {
         item: BrowseItem::from_payload(&payload, issued_at_secs),
         areas: Vec::new(),
         verdict: Verdict::Match { variant_ids: Vec::new(), sort_amount: amount },
+        relevance: None,
     }
 }
 

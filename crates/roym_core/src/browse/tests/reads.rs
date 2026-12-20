@@ -132,3 +132,42 @@ fn an_in_filter_with_a_free_text_value_stays_in_the_guest() {
     let read = reads(&query, base_taxonomy());
     assert!(!text(&read.results).contains("attr_tokens"));
 }
+
+#[test]
+fn new_fields_appear_in_each_read() {
+    use crate::intent::GiveEntry;
+    let query = BrowseQuery {
+        categories: Some(vec!["clothing".to_string()]),
+        in_return: vec![GiveEntry::GoodsOrService { categories: vec!["clothing".to_string()] }],
+        include_unpriced: true,
+        price: Some(price()),
+        attributes: vec![fabric_filter()],
+        ..BrowseQuery::default()
+    };
+    let read = reads(&query, base_taxonomy());
+    let results = text(&read.results);
+    let facets = text(&read.facets.expect("facet read"));
+    let other = text(&read.other_currency.expect("other currency read"));
+    for body in [&results, &facets, &other] {
+        assert!(body.contains("categories"), "{body}");
+        assert!(body.contains("return_tokens"), "{body}");
+        assert!(body.contains("g:goods"), "offer goods expansion misses group: {body}");
+    }
+    assert!(results.contains("price_min_minor\":null") || results.contains("\"$or\""));
+    assert!(facets.contains("\"$or\""));
+    assert!(!other.contains("null"), "other-currency must not include unpriced: {other}");
+}
+
+#[test]
+fn want_in_return_expands_a_group_to_its_children() {
+    use crate::intent::{GiveEntry, IntentKind};
+    let query = BrowseQuery {
+        kind: Some(IntentKind::Want),
+        in_return: vec![GiveEntry::GoodsOrService { categories: vec!["goods".to_string()] }],
+        ..BrowseQuery::default()
+    };
+    let results = text(&reads(&query, base_taxonomy()).results);
+    assert!(results.contains("g:goods"), "{results}");
+    assert!(results.contains("g:clothing"), "{results}");
+    assert!(results.contains("g:footwear"), "{results}");
+}

@@ -1,10 +1,13 @@
 mod check;
 mod check_result;
+mod columns;
 mod eval;
 mod facets;
+mod in_return;
 mod intent_ids;
 mod page;
 mod reads;
+mod relevance;
 
 use crate::{
     browse::BrowseItem,

@@ -57,6 +57,9 @@ fn category_facet(
     rows: &[FacetRow<'_>],
     now_secs: u64,
 ) -> Vec<FacetCount> {
+    if query.categories.is_some() {
+        return Vec::new();
+    }
     let matches: Vec<bool> = rows
         .iter()
         .map(|row| {

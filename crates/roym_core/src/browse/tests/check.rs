@@ -25,7 +25,8 @@ fn fields(query: &BrowseQuery) -> &'static str {
 fn a_valid_query_passes_with_every_field() {
     let query = BrowseQuery {
         kind: Some(crate::intent::IntentKind::Offer),
-        category: Some("clothing".to_string()),
+        category: None,
+        categories: Some(vec!["clothing".to_string()]),
         attributes: vec![
             AttributeFilter::Eq {
                 code: "fabric".to_string(),
@@ -47,6 +48,9 @@ fn a_valid_query_passes_with_every_field() {
         page: PageRequest { size: Some(20), cursor: Some("price-asc.1000.int_x".to_string()) },
         thumbnails: true,
         intent_ids: vec!["int_1".to_string()],
+        include_unpriced: true,
+        include_remote: true,
+        in_return: vec![crate::intent::GiveEntry::Eep],
     };
     query.check().expect("every bound holds");
 }
@@ -59,6 +63,48 @@ fn a_bad_intent_id_is_named_before_a_bad_category() {
         ..BrowseQuery::default()
     };
     assert_eq!(fields(&query), "intent_ids");
+}
+
+#[test]
+fn categories_refuses_both_category_empty_over_eight_and_bad_codes() {
+    let both = BrowseQuery {
+        category: Some("clothing".to_string()),
+        categories: Some(vec!["clothing".to_string()]),
+        ..BrowseQuery::default()
+    };
+    assert_eq!(fields(&both), "categories");
+    let empty = BrowseQuery { categories: Some(Vec::new()), ..BrowseQuery::default() };
+    assert_eq!(fields(&empty), "categories");
+    let too_many = BrowseQuery {
+        categories: Some((0..=crate::intent::MAX_CATEGORIES).map(|i| format!("c{i}")).collect()),
+        ..BrowseQuery::default()
+    };
+    assert_eq!(fields(&too_many), "categories");
+    let bad =
+        BrowseQuery { categories: Some(vec!["Clothing".to_string()]), ..BrowseQuery::default() };
+    assert_eq!(fields(&bad), "categories");
+}
+
+#[test]
+fn in_return_refuses_over_three_entries_and_over_eight_categories() {
+    use crate::intent::GiveEntry;
+    let too_many = BrowseQuery {
+        in_return: vec![GiveEntry::Eep, GiveEntry::Eep, GiveEntry::Eep, GiveEntry::Eep],
+        ..BrowseQuery::default()
+    };
+    assert_eq!(fields(&too_many), "in-return");
+    let many_categories = BrowseQuery {
+        in_return: vec![GiveEntry::GoodsOrService {
+            categories: (0..9).map(|i| format!("c{i}")).collect(),
+        }],
+        ..BrowseQuery::default()
+    };
+    assert_eq!(fields(&many_categories), "in-return");
+    let bad_code = BrowseQuery {
+        in_return: vec![GiveEntry::GoodsOrService { categories: vec!["Bad".to_string()] }],
+        ..BrowseQuery::default()
+    };
+    assert_eq!(fields(&bad_code), "in-return");
 }
 
 #[test]
