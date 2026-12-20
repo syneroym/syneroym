@@ -1497,6 +1497,13 @@ guild chose to let it read, and only for as long as it keeps answering."
 To stop it, Alice removes Bob's exchange from **Readers**. Bob's exchange then gets
 `not-a-reader`, and after a day it marks the guild **stale** and lists none of its members.
 
+Story 93 (`crates/substrate/tests/e2e/demo/93-roym-find-filters.spec.ts`) shows hard filters,
+**Find offerings** and **For you**. Bob's exchange holds three garden offerings: a remote one
+with a price and no `accepts`, an unpriced one that takes EEPs, and a goods-only one. Alice
+writes a size M kurta want with a budget and money plus EEPs, taps **Find offerings**, sees
+the notice and the remote and unpriced offerings (not the goods-only one), then searches
+`garden` in **Exchanges** with **For you** and sees the better text match first.
+
 ### R6 Group chat
 
 ```bash

@@ -207,12 +207,32 @@ neighbourhood.
   address, so it stays valid when the owner moves to another node. The record
   id is the stable id: an `intent_id`, or `main` for a storefront.
 - **Browse query:** the one query shape that lists offerings at a shop or an
-  exchange: a category with its sub-categories, typed attribute filters, a
-  price range in one currency, an area, text, at most 32 named offering ids
-  (`intent_ids`), a kind, a sort, a page size and a cursor. Both `shop.browse`
-  and `exchange.search` answer it, and the intent matching change reuses it
-  as its hard filter. A buyer's node checks one shop's answer with the local
-  `exchange.shop-browse` method.
+  exchange: a category or 1 to 8 categories any-of with sub-categories, typed
+  attribute filters, a price range in one currency, `include_unpriced`,
+  `include_remote`, `in_return` (what the searcher gives or accepts),
+  `categories`, an area, text, at most 32 named offering ids (`intent_ids`), a
+  kind, a sort, a page size and a cursor. Both `shop.browse` and
+  `exchange.search` answer it, and matching builds the same query for a want.
+  A buyer's node checks one shop's answer with the local `exchange.shop-browse`
+  method.
+- **Ranked text read (`query-ranked`):** the data-layer read that returns rows
+  in FTS5 `bm25` order with a higher-is-better score, at most 1000 rows and no
+  cursor. `exchange.search` uses it for `sort: relevance` with text.
+- **Relevance score:** an exchange's own order for a text search: text score,
+  distance and freshness, with no reputation. Scores are comparable only
+  inside one exchange's answer. In the Hub, **For you** is a separate local
+  order over the merged page, from contacts, past counterparties, language and
+  distance.
+- **Wire slot:** one of 4096 per-hour counters that a service keeps for
+  verified wire callers, keyed by HMAC of the caller DID with a secret node
+  salt. `exchange` gives each verified caller 600 calls an hour across
+  `search`, `info` and `publish`; over it the answer is `-32602` with message
+  `rate-limited` and no `data`. Anonymous and same-node calls take no slot.
+  `obligation` uses the shared code with a limit of 60.
+- **Find offerings:** the action on a want that calls
+  `exchange.find-for-want` to search every exchange source for fitting
+  offerings, after a notice saying it sends the want's category, area, budget
+  and gives to every exchange the person uses.
 - **Bid:** a quote whose `answers` is `{ kind: "want", intent_id, record_id }`
   that answers a published want. The wanter's node takes it only for its own
   active want before its close time; otherwise it declines it automatically

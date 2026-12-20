@@ -684,6 +684,11 @@ Written while building M08F F2 (2026-12-19):
 
 - **IN-6 (deviation 15):** Refusals 1 to 3 of IN-6 and the three M08D want refusals are removed. `exchange.publish` takes a want (refusing only a want past its close time with `want-closed` or one failing verification), `exchange.publish-to-source` sends it, `RecordForwardBody::new` accepts a want, the federated query library accepts a verified want hit for `kind: want` (and refuses an offering hit for `kind: want` with `not-a-want`), `exchange.import` takes a want, and `exchange.search` answers wants for `kind: want` until `closes_at_secs` or withdrawal. Refusals 4 and 5 stay: no wire-reachable `catalog` method returns a want, and `shop.browse` with `kind: want` answers an empty page. `intent.list` still lists offerings unless asked for wants, and saving a want still does not count against the publication limit. See the updated IN-6 row for the tests.
 
+
+Written at the M08F F3 close-out (2026-12-20):
+
+- **IN-4: `accepts` stays optional; matching treats a priced offering with no `accepts` as taking currency.** The intent record does not change. For the hard in-return filter (IM-3 and IM-4), an offering with a price and empty `accepts` counts as taking `currency`; one with neither a price nor `accepts` states nothing and fails the filter. This is the owner answer Q3 (c) to the M08F F3 plan.
+
 ## Close-out
 
 Before merge of D5, update the living docs so they describe the result, then set `status: done` and fill in `living-docs-touched`. Expected changes:

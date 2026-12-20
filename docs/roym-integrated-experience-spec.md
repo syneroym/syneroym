@@ -244,7 +244,7 @@ tests before the next begins.
 | A person can be a participant without running a full install of their own | Device-bound participant key with encrypted backup and import (`[FND-IDT]` Lightweight Participant Identity) | A participant sets up, backs up, then restores on a clean machine | Recovery by an operator; social recovery | **Passed (C4, C5).** Restore on a clean node reproduces identity and history; no operator can impersonate |
 | A listing owner can publish what they offer | Versioned listing schema covering booking, payment, product, service, location, relationship, service-record, and the agree-as-listed terms (acceptance, instant limit, cancellation, refund and dispute texts, quote lifetime) | Listing owner publishes a listing and edits it | Media galleries; stock counting | **Passed (C5).** Listing round-trips through export/import with schema version preserved; the agree-as-listed fields are optional, so a listing that names none signs the same bytes as before |
 | A listing owner can show photos, and a searcher can see them | Up to 8 images on an offering, stored in the owner's encrypted blob store, each named in the signed record by hash, type, size, sides and thumbnail hash; the node refuses a picture that carries metadata, and a reader shows one only when its bytes match the signed hash | Listing owner adds a photo to a listing; a searcher taps "Show photo" on a search result and sees the pictures on the shop and offering pages | Video; a picture from a seller whose node is offline | **Passed 2026-12-02.** A phone photo with a GPS block is redrawn in the browser before the upload, and the stored bytes hold no metadata; an active listing's photo is read from its owner's node through the buyer's own node; a changed byte is never shown. An `active` listing, and its images, can be read by anyone who has the owner's `shop_address`. A search result loads a photo from the seller's node only when the person taps "Show photo"; that node then learns that this node looked. **Passed 2026-12-06:** the shop page and the offering page draw their pictures, each on a tap |
-| A searcher can browse one shop or one exchange with a filter | One shared browse query: a category with its sub-categories, typed attribute filters, a price range in one currency, an area, text, a kind, a sort, a page size and a cursor. A page is at most 768 KiB of JSON, ends before the result that would pass the cap, and carries facets, stored 32 KB thumbnails (at an exchange even when the owner's node is offline), and a cursor | A searcher filters a shop or exchange by category, fabric and price, and sees verified results, thumbnails and standing | Browsing many exchanges at once | **Passed 2026-12-05.** `shop.browse` (through `exchange.shop-call`) and `exchange.search` (through `exchange.browse-source`) answer the query; exchanges store validated JPEG thumbnails from `exchange.publish`; `roymctl roym browse` checks every result, thumbnail hash and membership verdict. **Passed 2026-12-06:** the Hub draws a shop page, an offering page, a filter side panel and a results list from that JSON; the Exchanges tab can browse one source with the same panel |
+| A searcher can browse one shop or one exchange with a filter | One shared browse query: a category or categories any-of with sub-categories, typed attribute filters, a price range in one currency (or unpriced), an area (or remote), in-return terms, text, a kind, a relevance/newest/price sort, a page size and a cursor. A page is at most 768 KiB of JSON, ends before the result that would pass the cap, and carries facets, stored 32 KB thumbnails (at an exchange even when the owner's node is offline), and a cursor | A searcher filters a shop or exchange by category, fabric and price, and sees verified results, thumbnails and standing | Browsing many exchanges at once | **Passed 2026-12-05.** `shop.browse` (through `exchange.shop-call`) and `exchange.search` (through `exchange.browse-source`) answer the query; exchanges store validated JPEG thumbnails from `exchange.publish`; `roymctl roym browse` checks every result, thumbnail hash and membership verdict. **Passed 2026-12-06:** the Hub draws a shop page, an offering page, a filter side panel and a results list from that JSON; the Exchanges tab can browse one source with the same panel |
 | A listing owner can describe their shop | One signed `storefront` record per person: a name in any script, an about text, a language tag, up to 8 images, up to 16 named collections of the owner's active offerings, up to 8 featured offerings, and `shop_address`; the shop name travels with each publish so an exchange search finds the offering in any script | Listing owner names the shop and adds a section; a searcher finds the offering by the shop name | A shop page for a visitor who has no node; video | **Passed 2026-12-04.** The Hub's "Your shop" panel saves the record; the listing editor links to the owner's own offerings; `shop.resolve` serves the storefront or an active offering by record link; the exchange indexes the verified name, so `bob ke kurte` finds the kurta. **Passed 2026-12-06:** a buyer opens the shop page, sees its sections and featured offerings, and the shop's about text and section names have author translation rows in the panel |
 | Two people can talk | 1:1 text with X3DH + Double Ratchet; durable outbox with `pending`/`delivered`/`failed` visible to the user | Searcher messages an offline listing owner; listing owner comes online and sees it | Attachments; voice; video; group chat | **Passed (C5).** Message survives a process restart on both sides and is never shown as delivered while pending |
 | A need becomes an offer | Versioned enquiry → quote → agreement records, each signed | Counterparty describes a need, quote author quotes, counterparty accepts | Negotiation history rendering; templates | **Passed (C7).** Accepting a quote produces a signed agreement receipt containing every field listed in [Records](#records-and-what-each-one-proves) |
@@ -885,7 +885,26 @@ For the first release (D1):
 - **One browse query and one panel.** The person searches across their
   exchanges with a text box and one category; the merged page has no facets,
   no sort across sources and no next page. Browsing one exchange on its own
-  keeps the full filter panel with facets, sort and paging.
+  keeps the full filter panel with facets, sort and paging. The shared query
+  adds `include_unpriced`, `include_remote`, `in_return` and `categories`
+  (1 to 8 any-of), applied in SQL and in the evaluator at the shop, the
+  exchange and the client check. The filter panel gains **What I can give**
+  (money, EEPs, goods categories) and **Include offerings without a price**.
+- **Relevance and For you.** A text search at an exchange orders by text
+  score, distance and freshness; scores from different exchanges are never
+  compared. The Exchanges search has a sort menu: **For you** (default),
+  **Relevance** and **Newest**. **For you** orders only the merged page on the
+  person's own node with contacts, past counterparties, language and distance.
+  A cut relevance search says more results exist and to narrow the search; a
+  source answering `rate-limited` shows that the exchange is busy. An
+  exchange counts every verified wire call from one caller in a slot of 600
+  an hour.
+- **Find offerings.** On a want, **Find offerings** shows a notice that the
+  search sends the want's category, area, budget and gives to every exchange
+  the person uses, then shows fitting offerings (with "Remote" for a remote
+  match) and the cut message when more exist. The want editor has the
+  required-attribute picker and can state money, EEPs and goods or service
+  together.
 
 The M8 Matching Fabric replaces the "which exchanges do I ask" step with
 deterministic placement and shard lookup. It does not change the verification
@@ -894,9 +913,9 @@ rule above, which is why building the exchange first does not create rework.
 ### Wants and bids
 
 A person who needs something writes a **want** on the **Wants** tab: a title, a
-summary, a description, 1 to 8 categories, an approximate area (a named place,
+summary, a description, 1 to 8 categories, optional required attributes, an approximate area (a named place,
 or a circle of at least 1 km), a time window, a close time, what they give in
-return and an optional budget. The editor warns not to type a street address.
+return (money, EEPs, or goods or service, more than one allowed) and an optional budget. The row's **Find offerings** action searches every exchange source for offerings that fit the want. The editor warns not to type a street address.
 The person publishes the want to ticked exchange sources, and the row shows
 each publication, whether it was withdrawn, and a stopped withdrawal after five
 tries. Closing a want asks for confirmation once, then shows how many bids still
