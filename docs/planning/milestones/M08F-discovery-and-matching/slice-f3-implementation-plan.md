@@ -43,12 +43,12 @@ roym-value-exchange (VX doc), roym-intents (IN doc, done) and roym-agreements
 The AG doc owns nothing F3 touches. Section 3.1 says which doc owns each
 criterion.
 
-**Size and PR.** About 70 files change (section 7.4). Q8 is answered (b):
-stage 1 (the data-layer read and its hosts) is its own PR, and stages 2 to 4
-go in a second PR on the same branch name with `-2`. The plan has four
-stages (section 6) either way, so that each stage can be built and checked
-in its own session. P6 is fixed with (a): only the test component
-`data-layer-test` changes, so PR 1 can test the new function on both hosts.
+**Size and PR.** About 70 files change (section 7.4). Q8 is answered (a):
+one branch and one PR. The plan has four stages (section 6), so that each
+stage can be built and checked in its own session, and `mise run verify`
+runs at the end of each stage. P6 is fixed with (a): only the test component
+`data-layer-test` changes, so stage 1 can test the new function on both
+hosts.
 
 **Extra points.** The prompt's field for extra points of this slice was "none".
 
@@ -215,7 +215,7 @@ so it should not pretend to have one; `query` keeps its `id` cursor and its
 meaning. (b) changes a record that every guest of every service uses.
 
 Owner answer: (a), 2026-12-20, with P3 and P6 fixed. Every host runs the
-same ABAC after-step and field masking as `query`; PR 1 tests the function
+same ABAC after-step and field masking as `query`; stage 1 tests the function
 through `data_db`, the sandbox host with `data-layer-test` and the native
 host.
 
@@ -340,13 +340,16 @@ Owner answer: (a), 2026-12-20, with P11. Recorded as D-EM-23.
   merged first; stages 2 to 4 in a second PR on the same branch name with
   `-2`.
 
-Recommendation: (b). Stage 1 changes a platform interface that every
-service links; it is small, it has its own tests, and a reviewer who knows
-`data_db` can check it alone. The Roym stages read only its new function.
+Recommendation: (a). F2 and F1b were larger and went in one PR. The WIT
+change does not break any existing guest. The shape of the ranked read
+(score, limit, `truncated` with no cursor) is settled by the exchange that
+uses it, so one PR lets it change until the end. (b) costs a second
+`verify` run, review round and WASM rebuild, and merges a WIT function with
+no user.
 
-Owner answer: (b), 2026-12-20, once P6 is fixed. P6 is fixed with (a):
-`test-components/data-layer-test` calls `query-ranked` and a sandbox_wasm
-test runs it in PR 1. Recorded as D-EM-24.
+Owner answer: (a), 2026-12-20: one PR. `test-components/data-layer-test`
+calls `query-ranked` and a sandbox_wasm test runs it in stage 1 (P6).
+Recorded as D-EM-24.
 
 ### 2.2 Points found while reading
 
@@ -674,7 +677,7 @@ The other hosts each implement it:
   ([testing/data_layer.rs:65](../../../../crates/roym_core/src/testing/data_layer.rs#L65)),
   which gets a queue `ranked_pages` like `query_pages` and records each call.
 - `test-components/data-layer-test` changes by one call to `query-ranked`
-  (P6). PR 1 tests it through `data_db`, a `sandbox_wasm` test that runs the
+  (P6). Stage 1 tests it through `data_db`, a `sandbox_wasm` test that runs the
   component on the WASM build, and a native host test in `app_host_native`
   over the same filter. No other existing guest changes.
 - `control_plane`'s native `data.*` dispatch does not get it: no native system
@@ -1076,7 +1079,7 @@ tests for each step; run `mise run verify` at the end of each stage.
 - No check of the catalog bundle is needed: `backup.rs:98` already shows it
   holds no browse rows, so `catalog` `SCHEMA_VERSION` stays 11 (P17).
 
-### Stage 1: the ranked text read (PR 1 with Q8 (b))
+### Stage 1: the ranked text read
 
 **S1. `data_db`.** The ranked mode of `compile_search`, `query_ranked.rs`
 with `bm25` in the subquery and `+{collection}.id` ordering, the shared
@@ -1087,7 +1090,7 @@ ABAC after-step and masking (P3), `AppDataLayer` and the guest shim, the
 native host and its conversion, `TestHost`, and one `query-ranked` call in
 `test-components/data-layer-test` (P6). Add the `sandbox_wasm` ABAC/masked
 test and a native host test. Test T3 (both hosts); no parity scenario runs
-in PR 1. Rebuild the Roym WASM components (`mise run build:roym`).
+in stage 1. Rebuild the Roym WASM components (`mise run build:roym`).
 
 ### Stage 2: the rules in `roym_core`
 
