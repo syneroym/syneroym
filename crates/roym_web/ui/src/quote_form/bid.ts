@@ -45,14 +45,14 @@ export function bidBanner(bid: QuoteBidInput): HTMLElement {
 
 export async function submitWantQuote(
   reqCard: BidCard,
-  bid: QuoteBidInput,
+  bid: QuoteBidInput | undefined,
   quoteId: string | undefined,
   expiresInSecs: number,
   terms: Record<string, unknown>,
 ): Promise<boolean> {
-  let wantEnvelope: string | undefined = bid.envelope;
+  let wantEnvelope: string | undefined = bid?.envelope;
   let wantIntentId: string | undefined;
-  let wantHomeExchange: string | undefined = bid.homeExchange;
+  let wantHomeExchange: string | undefined = bid?.homeExchange;
   if (reqCard.card_type === "quote") {
     const data = reqCard.data;
     const answers = data?.answers as
@@ -77,7 +77,7 @@ export async function submitWantQuote(
     expires_in_secs: expiresInSecs,
     terms,
   });
-  if (bid.conversationAddress) {
+  if (bid?.conversationAddress) {
     const opened = await call<{ conversation_id: string }>("conversation.open", {
       address: bid.conversationAddress,
     });

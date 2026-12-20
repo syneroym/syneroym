@@ -292,6 +292,7 @@ async function submitQuote(
     let enquiryRecordId = reqCard.record_id ?? "";
     let quoteId: string | undefined;
     let demandRecordId: string | undefined;
+    let wantRevision = false;
     if ((reqCard as Record<string, unknown>).card_type === "demand") {
       demandRecordId = reqCard.record_id;
     }
@@ -305,7 +306,9 @@ async function submitQuote(
         demandRecordId = answers.record_id;
       } else if (answers?.kind === "enquiry" && answers.record_id) {
         enquiryRecordId = answers.record_id;
-      } else if (answers?.kind !== "want" && data?.request_record_id) {
+      } else if (answers?.kind === "want") {
+        wantRevision = true;
+      } else if (data?.request_record_id) {
         enquiryRecordId = data.request_record_id as string;
       }
     }
@@ -316,7 +319,7 @@ async function submitQuote(
       (data?.terms as { intent_id?: string } | undefined)?.intent_id;
     if (demandedIntent) (terms as Record<string, unknown>).intent_id = demandedIntent;
 
-    if (bid) {
+    if (bid || wantRevision) {
       const sent = await submitWantQuote(reqCard, bid, quoteId, expires_in_secs, terms as Record<string, unknown>);
       if (!sent) {
         errP.textContent = t("quote-want-unavailable");
