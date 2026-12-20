@@ -365,6 +365,7 @@ async fn issue_clothing_credential(dir_node: &RoymNode, member_did: &str) {
 
 #[tokio::test]
 async fn the_directory_answers_with_the_thumbnail_while_the_owner_is_stopped() {
+    let _guard = common::serial_guard().await;
     if !roym_artifacts_present() {
         return;
     }
@@ -447,6 +448,7 @@ async fn the_directory_answers_with_the_thumbnail_while_the_owner_is_stopped() {
 
 #[tokio::test]
 async fn a_full_browse_source_page_from_many_issuers_fits_the_time_and_the_hub_route() {
+    let _guard = common::serial_guard().await;
     if !roym_artifacts_present() {
         return;
     }
@@ -507,16 +509,23 @@ async fn a_full_browse_source_page_from_many_issuers_fits_the_time_and_the_hub_r
         )
         .await;
 
+    let query = json!({
+        "source": node_a.dids["exchange"],
+        "query": { "category": "clothing", "page": { "size": 50 } }
+    });
+    let mut all_listed = false;
+    for _ in 0..100 {
+        let (resp, _, _) = node_b.rpc_sized("exchange.browse-source", query.clone()).await;
+        if resp["result"]["answer"]["results"].as_array().is_some_and(|r| r.len() == 50) {
+            all_listed = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert!(all_listed, "all 50 offerings must be listed before the timed call");
+
     let started = Instant::now();
-    let (resp, _sent, answered) = node_b
-        .rpc_sized(
-            "exchange.browse-source",
-            json!({
-                "source": node_a.dids["exchange"],
-                "query": { "category": "clothing", "page": { "size": 50 } }
-            }),
-        )
-        .await;
+    let (resp, _sent, answered) = node_b.rpc_sized("exchange.browse-source", query).await;
     let elapsed = started.elapsed();
     let reply = &resp["result"];
     eprintln!(
