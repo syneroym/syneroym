@@ -20,6 +20,7 @@ use super::{
         do_delete_many,
     },
     query::{do_aggregate, do_check_access, do_get, do_list_collections, do_query},
+    query_ranked::do_query_ranked,
     query_raw::do_query_raw,
     schema::{VAULT_TABLE, do_create_collection, do_drop_collection, do_execute_ddl},
     sieve::{compile_sieve_for, compile_sieve_for_op, sieve_masked_fields},
@@ -421,6 +422,30 @@ impl ServiceStore for SqliteServiceStore {
         Ok(ReadOutcome { value, masked_fields })
     }
 
+    async fn query_ranked(
+        &self,
+        collection: &str,
+        opts: &host_store::RankedOptions,
+        auth: Option<&QueryAuth<'_>>,
+    ) -> Result<ReadOutcome<Vec<host_store::RankedRecord>>, host_store::DataLayerError> {
+        let sieve = compile_sieve_for(auth, collection, Mode::Filter)?;
+        let masked_fields = sieve_masked_fields(&sieve);
+        let collection = collection.to_string();
+        let opts = opts.clone();
+        let conn = self
+            .reader_pool
+            .get()
+            .await
+            .map_err(|e| host_store::DataLayerError::Internal(format!("reader pool: {e}")))?;
+        let value = conn
+            .interact(move |conn| do_query_ranked(conn, &collection, &opts, sieve.as_ref()))
+            .await
+            .map_err(|e| {
+                host_store::DataLayerError::Internal(format!("reader pool interact: {e}"))
+            })??;
+        Ok(ReadOutcome { value, masked_fields })
+    }
+
     async fn aggregate(
         &self,
         collection: &str,
@@ -676,6 +701,15 @@ impl ServiceStore for Arc<SqliteServiceStore> {
         auth: Option<&QueryAuth<'_>>,
     ) -> Result<ReadOutcome<host_store::QueryResult>, host_store::DataLayerError> {
         self.as_ref().query(collection, opts, auth).await
+    }
+
+    async fn query_ranked(
+        &self,
+        collection: &str,
+        opts: &host_store::RankedOptions,
+        auth: Option<&QueryAuth<'_>>,
+    ) -> Result<ReadOutcome<Vec<host_store::RankedRecord>>, host_store::DataLayerError> {
+        self.as_ref().query_ranked(collection, opts, auth).await
     }
 
     async fn aggregate(

@@ -4,8 +4,8 @@
 use syneroym_app_host::{
     AppDataLayer,
     types::data_layer::{
-        CollectionSchema, DataLayerError, Mutation, QueryOptions, QueryResult, RawQueryResult,
-        RecordReadValue, RecordWriteValue, SqlValue,
+        CollectionSchema, DataLayerError, Mutation, QueryOptions, QueryResult, RankedOptions,
+        RankedRecord, RawQueryResult, RecordReadValue, RecordWriteValue, SqlValue,
     },
 };
 
@@ -116,6 +116,37 @@ impl AppDataLayer for TestHost {
         };
 
         Ok(QueryResult { records: page, next_cursor })
+    }
+
+    async fn query_ranked(
+        &self,
+        collection: String,
+        opts: RankedOptions,
+    ) -> Result<Vec<RankedRecord>, DataLayerError> {
+        self.ranked_queries.lock().unwrap().push((collection.clone(), opts.clone()));
+        if let Some(page) = self.ranked_pages.lock().unwrap().pop_front() {
+            return Ok(page);
+        }
+        let store = self.storage.lock().unwrap();
+        let Some(col) = store.get(&collection) else {
+            return Ok(Vec::new());
+        };
+        let filter_obj = serde_json::from_str::<serde_json::Value>(&opts.filter).ok();
+        let mut matches: Vec<RecordReadValue> = col
+            .iter()
+            .filter(|(_id, payload)| filter_obj.as_ref().is_none_or(|f| matches_filter(payload, f)))
+            .map(|(id, payload)| RecordReadValue {
+                id: id.clone(),
+                payload: payload.clone(),
+                creator_id: String::new(),
+                created_at: 0,
+                updated_at: 0,
+            })
+            .collect();
+        matches.sort_by(|a, b| a.id.cmp(&b.id));
+        let limit = opts.limit.unwrap_or(1000).min(1000) as usize;
+        matches.truncate(limit);
+        Ok(matches.into_iter().map(|record| RankedRecord { record, score: 0.0 }).collect())
     }
 
     async fn aggregate(

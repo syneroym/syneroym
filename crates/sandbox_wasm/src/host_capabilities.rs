@@ -44,8 +44,8 @@ use syneroym_rpc::{
     ConversationError as RpcConversationError, ProxyError as RpcProxyError, ProxyProtocol,
     ProxyRequest, QueuedCall, QueuedState as RpcQueuedState, QueuedStatus as RpcQueuedStatus,
     QueuedTarget, ReceiverMailbox as RpcReceiverMailbox, ResourceUri, RowAuthorizer, SagaBegin,
-    SagaState as RpcSagaState, SagaStepRequest, ServiceProxy, WebSocketSenders, apply_stage4,
-    union_masked_fields,
+    SagaState as RpcSagaState, SagaStepRequest, ServiceProxy, SessionContext, WebSocketSenders,
+    apply_stage4, union_masked_fields,
 };
 use syneroym_wit_interfaces::{
     conversation_host::syneroym::conversation::conversation as wit_conversation,
@@ -56,7 +56,8 @@ use syneroym_wit_interfaces::{
         },
         data_layer::store::{
             self, CollectionSchema, DataLayerError, Mutation, QueryOptions, QueryResult,
-            RawQueryResult, RecordReadValue, RecordWriteValue, SqlValue,
+            RankedOptions, RankedRecord, RawQueryResult, RecordReadValue, RecordWriteValue,
+            SqlValue,
         },
         host::context::Host,
         messaging::host_api::{self, MessagingError},

@@ -43,7 +43,7 @@ impl Guest for AbacTestComponent {
         store::create_collection(&CollectionSchema {
             name: "profiles".to_string(),
             indexes: vec![],
-            text_fields: vec![],
+            text_fields: vec!["title".to_string()],
         })
         .map_err(|e| format!("{e:?}"))?;
         store::create_collection(&CollectionSchema {

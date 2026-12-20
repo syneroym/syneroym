@@ -96,6 +96,14 @@ impl AppDataLayer for GuestHost {
         dl::query(&collection, &opts)
     }
 
+    async fn query_ranked(
+        &self,
+        collection: String,
+        opts: RankedOptions,
+    ) -> Result<Vec<RankedRecord>, DataLayerError> {
+        dl::query_ranked(&collection, &opts)
+    }
+
     async fn aggregate(
         &self,
         collection: String,

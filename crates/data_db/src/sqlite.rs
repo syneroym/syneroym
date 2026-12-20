@@ -1,6 +1,7 @@
 mod mutation;
 mod provider;
 mod query;
+mod query_ranked;
 mod query_raw;
 mod schema;
 mod service_store;

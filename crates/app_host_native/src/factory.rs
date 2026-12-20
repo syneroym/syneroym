@@ -467,7 +467,7 @@ mod tests {
         AppBlobStore, AppDataLayer, AppInvocation, AppMessaging,
         types::{
             blob_store::BlobError,
-            data_layer::{DataLayerError, RecordWriteValue},
+            data_layer::{CollectionSchema, DataLayerError, RankedOptions, RecordWriteValue},
             invocation::CallerOrigin,
             messaging::MessagingError,
         },
@@ -535,6 +535,55 @@ mod tests {
             syneroym_rpc::WebSocketSenders::new(),
             false,
         )
+    }
+
+    #[tokio::test]
+    async fn native_host_ranked_read_orders_by_score_and_refuses_bad_filter() {
+        let dir = tempfile::tempdir().unwrap();
+        let factory = test_factory(dir.path(), "ranked-native-test");
+        let host = factory.host_for(caller());
+        host.create_collection(CollectionSchema {
+            name: "items".to_string(),
+            indexes: vec![],
+            text_fields: vec!["title".to_string()],
+        })
+        .await
+        .unwrap();
+        for (id, title) in [
+            ("best", "plumber plumber plumber"),
+            ("worst", "plumber electrician carpenter mason baker waiter"),
+        ] {
+            host.put(
+                "items".to_string(),
+                RecordWriteValue {
+                    id: id.to_string(),
+                    payload: serde_json::json!({ "title": title }).to_string().into_bytes(),
+                },
+            )
+            .await
+            .unwrap();
+        }
+        let ranked = host
+            .query_ranked(
+                "items".to_string(),
+                RankedOptions {
+                    filter: r#"{"title": {"$search": "plumber"}}"#.to_string(),
+                    limit: None,
+                },
+            )
+            .await
+            .unwrap();
+        let ids: Vec<_> = ranked.iter().map(|r| r.record.id.as_str()).collect();
+        assert_eq!(ids, vec!["best", "worst"]);
+        assert!(ranked[0].score > ranked[1].score);
+        let err = host
+            .query_ranked(
+                "items".to_string(),
+                RankedOptions { filter: r#"{"title": "plumber"}"#.to_string(), limit: None },
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, DataLayerError::SchemaViolation(_)));
     }
 
     /// A local call is `internal` whatever identity it carries, and a wire

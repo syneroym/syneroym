@@ -222,6 +222,16 @@ pub trait ServiceStore: Send + Sync {
         auth: Option<&QueryAuth<'_>>,
     ) -> Result<ReadOutcome<host_store::QueryResult>, host_store::DataLayerError>;
 
+    /// Reads the records matching a filter with exactly one `$search` term, in
+    /// descending text-score order then `id`, at most `limit` (capped at 1000).
+    /// There is no cursor; a short page means fewer rows after host filtering.
+    async fn query_ranked(
+        &self,
+        collection: &str,
+        opts: &host_store::RankedOptions,
+        auth: Option<&QueryAuth<'_>>,
+    ) -> Result<ReadOutcome<Vec<host_store::RankedRecord>>, host_store::DataLayerError>;
+
     /// Runs an aggregation (ADR-0007) over a collection: compiles
     /// the MongoDB-style aggregation document `pipeline` to a parameterized
     /// `GROUP BY`/`HAVING` query and returns the projected columns/rows.

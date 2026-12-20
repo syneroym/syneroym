@@ -19,6 +19,10 @@ interface test-driver {
     /// under an FDAE write-gated policy, since the guest's own `put` runs
     /// as a capability-less caller and denies closed.
     run-query-scenario: func(limit: u32) -> result<string, string>;
+
+    /// Runs a ranked text read over `profiles` and returns the matching
+    /// record ids in ranked order, comma-joined.
+    run-ranked-scenario: func(filter: string, limit: u32) -> result<string, string>;
 }
 
 world data-layer-test {

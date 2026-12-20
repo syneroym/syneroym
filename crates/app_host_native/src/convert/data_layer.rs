@@ -42,6 +42,14 @@ pub(crate) fn query_options_in(v: GuestQueryOptions) -> HostQueryOptions {
     HostQueryOptions { filter: v.filter, limit: v.limit, cursor: v.cursor }
 }
 
+pub(crate) fn ranked_options_in(v: GuestRankedOptions) -> HostRankedOptions {
+    HostRankedOptions { filter: v.filter, limit: v.limit }
+}
+
+pub(crate) fn ranked_record_out(v: HostRankedRecord) -> GuestRankedRecord {
+    GuestRankedRecord { record: record_read_value_out(v.record), score: v.score }
+}
+
 pub(crate) fn sql_value_in(v: GuestSqlValue) -> HostSqlValue {
     match v {
         GuestSqlValue::Text(s) => HostSqlValue::Text(s),
