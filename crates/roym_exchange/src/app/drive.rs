@@ -25,6 +25,8 @@ pub(in crate::app) mod withdrawals;
 pub(crate) struct DriveOutput {
     pub rounds: u32,
     pub again: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 pub(crate) async fn drive<H: AppHost>(host: &H, _input: NoParams) -> Reply<DriveOutput> {
@@ -35,16 +37,17 @@ pub(in crate::app) async fn drive_until<H: AppHost>(
     host: &H,
     deadline_ms: u64,
 ) -> Reply<DriveOutput> {
+    let mut warnings = Vec::new();
     let mut again = match withdrawals::run(host, deadline_ms).await {
         Ok(more) => more,
         Err(e) => {
-            eprintln!("exchange.drive withdrawals failed: {e}");
-            true
+            warnings.push(format!("withdrawals: {e}"));
+            false
         }
     };
     let settings = match synorg::load_settings(host).await {
         Ok(Some(s)) => s,
-        Ok(None) => return Ok(DriveOutput { rounds: 0, again }),
+        Ok(None) => return Ok(DriveOutput { rounds: 0, again, warnings }),
         Err(e) => return Err(Response::internal_error(e)),
     };
     let mut failed_this_drive: HashSet<String> = HashSet::new();
@@ -128,5 +131,5 @@ pub(in crate::app) async fn drive_until<H: AppHost>(
     again |= still_due;
     again |= own_again;
     rounds::advance_rotation(host, rotation).await.map_err(Response::internal_error)?;
-    Ok(DriveOutput { rounds: rounds_run, again })
+    Ok(DriveOutput { rounds: rounds_run, again, warnings })
 }

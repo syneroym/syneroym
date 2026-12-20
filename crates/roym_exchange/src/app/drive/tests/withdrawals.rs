@@ -115,7 +115,12 @@ async fn a_failed_withdrawal_step_does_not_stop_the_feed_read() {
     put_row(&host, &row("int_w_fail", "did:key:zExchange", real)).await;
     let deadline = clock::now_ms() as u64 + 3_000;
     let out = drive_until(&host, deadline).await.unwrap();
-    assert!(out.again, "a failed withdrawal step asks for another drive");
+    assert!(!out.again, "a failed withdrawal step does not ask for another drive");
+    assert!(
+        out.warnings.iter().any(|w| w.contains("bad row")),
+        "the error is reported as a warning: {:?}",
+        out.warnings
+    );
     let feed_calls = host
         .call_log()
         .iter()
