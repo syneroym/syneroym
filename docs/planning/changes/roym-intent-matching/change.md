@@ -178,6 +178,12 @@ Added when the [exchange and membership](../roym-exchange-membership/change.md) 
 - **IM-16: the exchange list is built by the node.** It holds every exchange that the person searches or published to. The person manages nothing.
 - **IM-11 and IM-12: one want-reach policy** at the exchange decides which friends get a want and which offerers are notified. M08F ships only the default policy, which does what IM-11 and IM-12 say.
 
+Added for F3 from the owner's answers to the F3 plan's questions on 2026-12-20 ([slice-f3-implementation-plan.md](../../milestones/M08F-discovery-and-matching/slice-f3-implementation-plan.md), section 2.1, Q3, Q4 and Q6) and the plan review:
+
+- **IM-3: an offering priced in another currency does not match a budget (Q4 (a)).** The budget is compared only with a price in the same currency, as the intents change says (IN doc:283). An exchange counts the other-currency offerings in `skipped_currency`, as the browse answer does.
+- **IM-3 and IM-4: an offering with a price and no `accepts` takes currency (Q3 (c)).** That offering counts as taking `currency` for an in-return filter. An offering with neither a price nor `accepts` fails the filter. Currencies are compared by kind only; payment methods are not compared. This is a difference from the optional `accepts` of IN-4: the record rule does not change.
+- **IM-8: personal ranking runs in the Hub, on by default, and only orders the merged page (Q6 (a)).** The person's node supplies contacts, past counterparties, the Hub language and the hit's distance. It does not search deeper: only the page that `exchange.find` returned is reordered, so a hit an exchange left off the page cannot move up. A party's spoken languages are not a record field, so the languages are read from the hit's own `lang` and translations. A deeper personal search is a backlog row.
+
 ## Close-out
 
 Before merge, update the living docs (requirements `[P2P-DSC]`, integrated spec search section, architecture, terminology) so they describe the result. Then set `status: done` and fill in `living-docs-touched`. Record anything you postponed in [deferred-backlog.md](../../deferred-backlog.md).
