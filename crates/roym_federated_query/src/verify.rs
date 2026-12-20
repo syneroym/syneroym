@@ -4,11 +4,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use syneroym_roym_core::{
+    area::{self, Area},
     as_listed::as_listed_ready,
-    browse::{BrowseOutput, BrowseResult},
+    browse::{self, BrowseOutput, BrowseQuery, BrowseResult, ResultCheck},
     exchange::{MAX_REFUSED_RESULTS, MAX_SEARCH_RESULTS},
     intent::{self, IntentKind, IntentStatus, IntentVerdict},
     membership::{IntentRef, MembershipEvidence},
+    taxonomy::Taxonomy,
 };
 
 use crate::{
@@ -34,11 +36,17 @@ pub struct HeldEvidence {
     pub evidence: MembershipEvidence,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct QueryCheck<'a> {
+    pub query: &'a BrowseQuery,
+    pub taxonomy: &'a Taxonomy,
+}
+
 pub(crate) fn verify_outcomes(
     local: Option<&LocalPart>,
     outcomes: Vec<SourceOutcome>,
     trusted: &[TrustedIssuer],
-    query_kind: IntentKind,
+    query_check: QueryCheck<'_>,
     now_secs: u64,
 ) -> Gathered {
     let Collected { mut reports, report_index, mut pages } = collect_reports_and_pages(outcomes);
@@ -62,7 +70,7 @@ pub(crate) fn verify_outcomes(
             break;
         }
         let GroupAttempt { winner, listed, failed } =
-            try_group(&group, query_kind, now_secs, &mut state.envelope_checks);
+            try_group(&group, query_check, now_secs, &mut state.envelope_checks);
         if !failed.is_empty() {
             let mut sources: Vec<String> = failed.iter().map(|f| f.source.clone()).collect();
             sources.sort();
@@ -77,13 +85,8 @@ pub(crate) fn verify_outcomes(
             }
         }
         if let Some(winner) = winner
-            && let Some((hit, judged_pairs)) = build_verified_hit(
-                winner.occurrence,
-                &listed,
-                winner.verdict,
-                &mut labeler,
-                now_secs,
-            )
+            && let Some((hit, judged_pairs)) =
+                build_verified_hit(&winner, &listed, query_check, &mut labeler, now_secs)
         {
             state
                 .page_envelopes
@@ -209,6 +212,7 @@ struct FailedCopy {
 struct GroupWinner<'a> {
     occurrence: &'a SourceCandidate,
     verdict: IntentVerdict,
+    check: ResultCheck,
 }
 
 struct GroupAttempt<'a> {
@@ -219,7 +223,7 @@ struct GroupAttempt<'a> {
 
 fn try_group<'a>(
     group: &'a CandidateGroup,
-    query_kind: IntentKind,
+    query_check: QueryCheck<'_>,
     now_secs: u64,
     envelope_checks: &mut usize,
 ) -> GroupAttempt<'a> {
@@ -239,7 +243,12 @@ fn try_group<'a>(
                 }
             } else if *envelope_checks < MAX_ENVELOPE_CHECKS {
                 *envelope_checks += 1;
-                let verdict = verify_candidate(&occurrence.result.envelope, query_kind, now_secs);
+                let (verdict, _check) = verify_candidate(
+                    &occurrence.result.envelope,
+                    &occurrence.result,
+                    query_check,
+                    now_secs,
+                );
                 match check_claims(verdict, &occurrence.result) {
                     Ok(_) => listed.push(occurrence),
                     Err(reason) => {
@@ -253,10 +262,17 @@ fn try_group<'a>(
             break;
         }
         *envelope_checks += 1;
-        let verdict = verify_candidate(&occurrence.result.envelope, query_kind, now_secs);
+        let (verdict, check) = verify_candidate(
+            &occurrence.result.envelope,
+            &occurrence.result,
+            query_check,
+            now_secs,
+        );
         match check_claims(verdict, &occurrence.result) {
             Ok(verdict) => {
-                winner = Some(GroupWinner { occurrence, verdict });
+                if let Some(check) = check {
+                    winner = Some(GroupWinner { occurrence, verdict, check });
+                }
                 listed.push(occurrence);
             }
             Err(reason) => failed.push(FailedCopy { source: occurrence.source.clone(), reason }),
@@ -281,7 +297,12 @@ fn check_claims(verdict: IntentVerdict, result: &BrowseResult) -> Result<IntentV
     Ok(verdict)
 }
 
-fn verify_candidate(envelope: &str, query_kind: IntentKind, now_secs: u64) -> IntentVerdict {
+fn verify_candidate(
+    envelope: &str,
+    result: &BrowseResult,
+    query_check: QueryCheck<'_>,
+    now_secs: u64,
+) -> (IntentVerdict, Option<ResultCheck>) {
     let mut verdict = intent::verify_envelope(envelope, now_secs);
     // A hit must have the kind the query asked for. A hostile or broken
     // exchange can return an offering for `kind: want` or a want for
@@ -289,26 +310,51 @@ fn verify_candidate(envelope: &str, query_kind: IntentKind, now_secs: u64) -> In
     if verdict.verified
         && let Some(payload) = verdict.payload.as_ref()
     {
-        let reason = match (payload.kind, query_kind) {
-            (IntentKind::Want, IntentKind::Offer) => Some("not-an-offering"),
-            (IntentKind::Offer, IntentKind::Want) => Some("not-a-want"),
+        let reason = match (payload.kind, query_check.query.kind()) {
+            (
+                syneroym_roym_core::intent::IntentKind::Want,
+                syneroym_roym_core::intent::IntentKind::Offer,
+            ) => Some("not-an-offering"),
+            (
+                syneroym_roym_core::intent::IntentKind::Offer,
+                syneroym_roym_core::intent::IntentKind::Want,
+            ) => Some("not-a-want"),
             _ => None,
         };
         if let Some(reason) = reason {
             verdict.verified = false;
             verdict.reason = Some(reason.to_string());
+            return (verdict, None);
         }
+        let issued_at_secs = verdict.issued_at_secs.unwrap_or(result.issued_at_secs);
+        let issuer = verdict.issuer.as_deref();
+        let check = browse::check_result(
+            query_check.query,
+            query_check.taxonomy,
+            payload,
+            issued_at_secs,
+            result,
+            issuer,
+            now_secs,
+        );
+        if !check.matches_query {
+            verdict.verified = false;
+            verdict.reason = Some("fails-query".to_string());
+            return (verdict, None);
+        }
+        return (verdict, Some(check));
     }
-    verdict
+    (verdict, None)
 }
 
 fn build_verified_hit(
-    winner: &SourceCandidate,
+    winner: &GroupWinner<'_>,
     listed: &[&SourceCandidate],
-    verdict: IntentVerdict,
+    query_check: QueryCheck<'_>,
     labeler: &mut Labeler<'_>,
     now_secs: u64,
 ) -> Option<(MergedHit, Vec<(String, JudgedPair)>)> {
+    let GroupWinner { occurrence: winner, verdict, check } = winner;
     let payload = verdict.payload.as_ref()?;
     let issuer = verdict.issuer.clone().unwrap_or_default();
     let record_id = verdict.record_id.clone().unwrap_or_else(|| winner.result.record_id.clone());
@@ -335,8 +381,14 @@ fn build_verified_hit(
     let distinct_record_ids: BTreeSet<&str> =
         listed.iter().map(|o| o.result.record_id.as_str()).collect();
     let issued_at_secs = verdict.issued_at_secs.unwrap_or(winner.result.issued_at_secs);
+    let distance_m = query_check.query.area.as_ref().and_then(|query_area| {
+        if !matches!(query_area, Area::Circle { .. } | Area::Bbox { .. }) {
+            return None;
+        }
+        areas.iter().filter_map(|area| area::center_distance_m(query_area, area)).min()
+    });
     let hit = MergedHit {
-        intent_id: verdict.intent_id.unwrap_or_else(|| winner.result.intent_id.clone()),
+        intent_id: verdict.intent_id.clone().unwrap_or_else(|| winner.result.intent_id.clone()),
         record_id,
         issuer,
         title: payload.title.clone(),
@@ -344,10 +396,13 @@ fn build_verified_hit(
         kind: payload.kind,
         want: want_view(payload),
         categories: payload.categories.clone(),
-        conversation_address: verdict.conversation_address.unwrap_or_default(),
+        conversation_address: verdict.conversation_address.clone().unwrap_or_default(),
         status: serde_str(&verdict.status.unwrap_or(IntentStatus::Active)),
         verified: true,
-        revocation_status: verdict.revocation_status.unwrap_or_else(|| "unknown".to_string()),
+        revocation_status: verdict
+            .revocation_status
+            .clone()
+            .unwrap_or_else(|| "unknown".to_string()),
         age_secs: now_secs.saturating_sub(issued_at_secs),
         sources,
         versions_differ: distinct_record_ids.len() > 1,
@@ -362,6 +417,8 @@ fn build_verified_hit(
             amount_minor: price.amount_minor,
         }),
         unit: payload.product.as_ref().map(|product| product.unit.clone()),
+        area_match: check.area_match.clone(),
+        distance_m,
     };
     Some((hit, judged_pairs))
 }

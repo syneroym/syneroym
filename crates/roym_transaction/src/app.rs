@@ -4,6 +4,7 @@ pub mod agreement_ops;
 pub mod backup;
 pub(crate) mod cards;
 pub mod close_ops;
+pub mod counterparties;
 pub mod decide;
 pub mod decline_ops;
 pub mod defaults_ops;

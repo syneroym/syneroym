@@ -491,6 +491,8 @@ async fn want_bid_shapes() {
     let intent_id = set["intent_id"].as_str().unwrap().to_string();
     let bids = rpc(&h, "transaction.bids", json!({ "intent_id": intent_id })).await;
     assert_shape("transaction_bids_empty", &bids);
+    let counterparties = rpc(&h, "transaction.counterparties", json!({})).await;
+    assert_shape("transaction_counterparties_empty", &counterparties);
     let closed = rpc(&h, "transaction.close-want", json!({ "intent_id": intent_id })).await;
     assert_shape("transaction_close_want", &closed);
 }

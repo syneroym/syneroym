@@ -28,8 +28,8 @@ use syneroym_roym_core::{
 };
 
 use crate::app::{
-    self, backup, browse_ops, client_find, client_runs, client_sources, drive, held, hide_ops,
-    publication_ops, search_ops, shop_browse, shop_call, synorg, trust,
+    self, backup, browse_ops, client_find, client_find_for_want, client_runs, client_sources,
+    drive, held, hide_ops, publication_ops, search_ops, shop_browse, shop_call, synorg, trust,
 };
 
 /// The wire-reachable exchange methods. `exchange.search` and
@@ -75,6 +75,7 @@ syneroym_roym_core::service_methods! {
     "exchange.remove-source": client_sources::remove_source [app::DidInput => app::RemovedOutput],
     "exchange.sources": client_sources::sources [NoParams => client_sources::SourcesOutput],
     "exchange.find": client_find::find [client_find::FindInput => client_find::FindOutput],
+    "exchange.find-for-want": client_find_for_want::find_for_want [client_find_for_want::FindForWantInput => client_find::FindOutput],
     "exchange.run-envelope": client_runs::run_envelope [client_runs::RunEnvelopeInput => Option<client_runs::RunEnvelopeOutput>],
     "exchange.check-status": held::check_status [held::CheckStatusInput => held::CheckStatusOutput],
     "exchange.memberships": held::memberships [app::MemberFilterInput => held::MembershipsOutput],

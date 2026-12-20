@@ -2,6 +2,9 @@
   "hits": [
     {
       "age_secs": "number",
+      "area_match": {
+        "kind": "not-queried"
+      },
       "can_agree_as_listed": "boolean",
       "categories": [
         "string"

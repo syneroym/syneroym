@@ -14,10 +14,10 @@ use syneroym_roym_core::{
     deal::LocalText,
     image::{ImageRef, MediaType},
     intent::{
-        AcceptEntry, Acceptance, Budget, DEFAULT_INSTANT_CAP, GiveEntry, INTENT_VERSION,
-        IntentKind, IntentPayload, IntentStatus, IntentTranslation, IntentVerdict,
-        OfferingDealTerms, OpenTo, PaymentModel, Price, RelationshipTerms, WantTerms,
-        derive_intent_id, verify_envelope,
+        AcceptEntry, Acceptance, AddressDisclosure, Budget, DEFAULT_INSTANT_CAP, GiveEntry,
+        INTENT_VERSION, IntentKind, IntentPayload, IntentStatus, IntentTranslation, IntentVerdict,
+        LocationTerms, OfferingDealTerms, OpenTo, PaymentModel, Price, RelationshipTerms,
+        ServiceLocation, WantTerms, derive_intent_id, verify_envelope,
     },
     lang::LangTag,
     membership::{
@@ -461,6 +461,28 @@ fn offering_payload(
         links: Vec::new(),
         want: None,
     }
+}
+
+/// A signed offering version with chosen categories and one service area,
+/// so a client check can tell a stale version from a passing one.
+pub fn sign_offering_with_version(
+    key: &Identity,
+    issuer: &str,
+    slug: &str,
+    title: &str,
+    categories: Vec<String>,
+    area: &Area,
+    now: u64,
+) -> (String, String, String) {
+    let mut payload = offering_payload(issuer, slug, title, Vec::new());
+    payload.categories = categories;
+    payload.location = Some(LocationTerms {
+        where_: ServiceLocation::AtGiver,
+        service_area: vec![area.clone()],
+        address_disclosure: AddressDisclosure::OnAgreement,
+    });
+    let intent_id = payload.intent_id.clone();
+    sign_payload(key, issuer, intent_id, payload, now)
 }
 
 pub fn canned_browse_result(

@@ -29,6 +29,12 @@ pub(crate) struct FindOutput {
 }
 
 pub(crate) async fn find<H: AppHost>(host: &H, input: FindInput) -> Reply<FindOutput> {
+    run_find(host, input.query).await
+}
+
+/// Runs one federated find for an already-built query. Shared by
+/// `exchange.find` and `exchange.find-for-want`.
+pub(crate) async fn run_find<H: AppHost>(host: &H, query: BrowseQuery) -> Reply<FindOutput> {
     let (run_id, now) = begin_run(host).await?;
 
     if let Err(e) = super::ensure_coll(host, SOURCES, &[]).await {
@@ -46,21 +52,20 @@ pub(crate) async fn find<H: AppHost>(host: &H, input: FindInput) -> Reply<FindOu
         Ok(v) => v,
         Err(e) => return Err(Response::internal_error(e)),
     };
-    if let Err(error) = input.query.check() {
+    if let Err(error) = query.check() {
         return Err(error.response());
     }
 
-    let gathered =
-        match federated_query::find(host, None, &sources, &input.query, &trusted, now).await {
-            Ok(g) => g,
-            Err(FindError::CursorNotSupported) => {
-                return Err(Response::invalid_params(
-                    "a find across sources does not support a cursor",
-                )
-                .with_data(json!({ "code": "cursor-not-supported" })));
-            }
-            Err(e) => return Err(Response::internal_error(e.to_string())),
-        };
+    let gathered = match federated_query::find(host, None, &sources, &query, &trusted, now).await {
+        Ok(g) => g,
+        Err(FindError::CursorNotSupported) => {
+            return Err(Response::invalid_params(
+                "a find across sources does not support a cursor",
+            )
+            .with_data(json!({ "code": "cursor-not-supported" })));
+        }
+        Err(e) => return Err(Response::internal_error(e.to_string())),
+    };
 
     persist_find_results(
         host,

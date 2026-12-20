@@ -12,12 +12,12 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 use syneroym_app_host::{AppHost, types::data_layer::DataLayerError};
 use syneroym_roym_core::{
-    area::Area,
+    area::{self, Area},
     browse::{
-        self, AreaMatch, BrowseItem, BrowseOutput, BrowseQuery, BrowseResult, EXCHANGE_PAGE_SIZE,
-        EXCHANGE_READ_LIMIT, EXCHANGE_ROW_LIMIT, FacetRow, MAX_SKIPPED_CURRENCY, Matched,
-        PagedResult, ResultCheck, ResultThumb, Skip, SkippedCurrency, ThumbSource, Truncated,
-        Verdict,
+        self, AreaMatch, BrowseItem, BrowseOutput, BrowseQuery, BrowseResult, BrowseSort,
+        EXCHANGE_PAGE_SIZE, EXCHANGE_READ_LIMIT, EXCHANGE_ROW_LIMIT, FacetRow,
+        MAX_SKIPPED_CURRENCY, Matched, PagedResult, RelevanceInput, ResultCheck, ResultThumb, Skip,
+        SkippedCurrency, ThumbSource, Truncated, Verdict, relevance_key,
     },
     clock,
     envelope::Response,
@@ -36,9 +36,11 @@ use super::{
     PUBLICATIONS, checked_page, ensure_coll, ensure_search_index,
     publication_ops::{self, PublicationRow},
     remote_call,
-    search_ops::{self, BrowseIndexRow, CandidateError},
+    search_ops::{self, BrowseIndexRow, CandidateError, ScoredRow},
     status_cache, synorg, thumbnail_ops, trust,
 };
+
+mod ranked;
 
 type SourceMap = HashMap<String, (String, String, AreaMatch, usize)>;
 type PagedItem = (PagedResult, Vec<MembershipPair>);
@@ -76,8 +78,11 @@ pub(crate) async fn browse<H: AppHost>(host: &H, input: SearchInput) -> Reply<Br
     let ctx = BrowseContext { query: &query, taxonomy, settings: &settings, views: &views, now };
     let mut cache_rows = status_cache::CacheRowMap::new();
     let reads = browse::reads(&query, taxonomy);
-    let (matched, sources, results_truncated) =
-        scan_matches(host, &reads.results, &ctx, &mut cache_rows).await?;
+    let (matched, sources, results_truncated) = if ranked_results_query(&query) {
+        ranked::scan_ranked_matches(host, &reads.results, &ctx, &mut cache_rows).await?
+    } else {
+        scan_matches(host, &reads.results, &ctx, &mut cache_rows).await?
+    };
 
     let (facets, facets_truncated) = compute_facets(
         host,
@@ -137,12 +142,17 @@ fn empty_page(now: u64) -> BrowseOutput {
     BrowseOutput { answered_at_secs: now, ..Default::default() }
 }
 
+fn ranked_results_query(query: &BrowseQuery) -> bool {
+    query.sort == BrowseSort::Relevance
+        && query.text.as_deref().is_some_and(|text| !text.trim().is_empty())
+}
+
 fn exchange_filter(query_part: &Value, query: &BrowseQuery, now: u64) -> Value {
     let mut clauses = search_ops::listed_clauses(now, query.kind());
     if query_part.as_object().is_some_and(|object| !object.is_empty()) {
         clauses.push(query_part.clone());
     }
-    clauses.extend(search_ops::area_and_text_clauses(query.area.as_ref(), query.text.as_deref()));
+    clauses.extend(search_ops::area_and_text_clauses(query));
     json!({ "$and": clauses })
 }
 
@@ -168,9 +178,11 @@ async fn read_listed<H: AppHost>(
         Err(CandidateError::Refused(m)) => return Err(Response::invalid_params(m)),
         Err(CandidateError::Host(e)) => return Err(Response::internal_error(e)),
     };
-    let by_offering = search_ops::refine_by_offering(candidates, ctx.query.area.as_ref());
+    let candidates: Vec<ScoredRow<BrowseIndexRow>> =
+        candidates.into_iter().map(|row| ScoredRow { row, score: None }).collect();
+    let by_offering = search_ops::refine_by_offering(candidates, ctx.query);
     let mut listed_rows = Vec::new();
-    for (row, area_match) in by_offering.into_values() {
+    for (row, area_match, _score) in by_offering {
         let keep = status_cache::listed(
             host,
             ctx.settings,
@@ -213,10 +225,53 @@ async fn scan_matches<H: AppHost>(
                 row.intent_id.clone(),
                 (row.record_id, row.issuer, area_match, matched.len()),
             );
-            matched.push(Matched { item: row.browse, areas, verdict });
+            matched.push((Matched { item: row.browse, areas, verdict, relevance: None }, None));
         }
     }
-    Ok((matched, sources, truncated))
+    Ok((finalize_matched(ctx.query, ctx.now, matched), sources, truncated))
+}
+
+/// Computes the relevance key of every matched row for a relevance sort.
+/// Rows without a text score (no text, or a shop) keep the distance and
+/// freshness parts only.
+pub(super) fn finalize_matched(
+    query: &BrowseQuery,
+    now: u64,
+    raw: Vec<(Matched, Option<f64>)>,
+) -> Vec<Matched> {
+    if query.sort != BrowseSort::Relevance {
+        return raw.into_iter().map(|(matched, _)| matched).collect();
+    }
+    let mut best_text_score = 0.0f64;
+    for (_, score) in &raw {
+        if let Some(score) = *score
+            && score > best_text_score
+        {
+            best_text_score = score;
+        }
+    }
+    let radius_m = query.area.as_ref().and_then(area::radius_m).unwrap_or(0);
+    raw.into_iter()
+        .map(|(mut matched, score)| {
+            let distance_m = query.area.as_ref().and_then(|query_area| {
+                matched
+                    .areas
+                    .iter()
+                    .filter_map(|row_area| area::center_distance_m(query_area, row_area))
+                    .min()
+            });
+            let age_secs = now.saturating_sub(matched.item.issued_at_secs);
+            matched.relevance = Some(relevance_key(&RelevanceInput {
+                text_score: score,
+                best_text_score,
+                distance_m,
+                radius_m,
+                age_secs,
+                semantic: None,
+            }));
+            matched
+        })
+        .collect()
 }
 
 async fn count_other_currency<H: AppHost>(
