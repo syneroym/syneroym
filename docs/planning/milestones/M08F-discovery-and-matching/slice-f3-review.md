@@ -51,7 +51,7 @@ All eight are open. I give a view on each. I raise no new owner question, but P1
 
 *Fix.* Give Q3 a third option and recommend it: **(c)** an offering with a `price` and an empty `accepts` counts as taking `currency` (the price names the currency; the methods and payee stay unstated). An offering with no price and no `accepts` fails. Put the rule in one function (the column builder and `returns_fit` both call it), so the SQL token `|currency|` is written for such a row. Record it as an IN doc deviation (IN-4: `accepts` optional). If the owner keeps (a), add a Hub line in the filter's help text and on **Find offerings** ("offerings that do not say what they accept are hidden"), and make story 93 use an offering with a price and no `accepts` on purpose, so the viewer sees the effect.
 
-*Status:* Open
+*Status:* Fixed (381cd40c)
 
 #### P2 — major — T13, T14 and T20 cannot prove that the SQL and the evaluator agree: `TestHost` ignores `$regex`
 
@@ -63,7 +63,7 @@ All eight are open. I give a view on each. I raise no new owner question, but P1
 
 *Fix.* Say which harness runs each of these three tests. The SQL-versus-evaluator test needs the real SQLite data layer: put it in the parity harness (it loads the real store on both builds) or in a `substrate` test with `SubstrateTestContext`. Keep the pure clause-shape asserts in `reads/tests` (they test the JSON, not the result). Do not extend `matches_value` to imitate SQL; a second filter engine is a second place to be wrong. Also move the 30-intent fixture to a shared fixture file so the parity scenario 336 can reuse it.
 
-*Status:* Open
+*Status:* Fixed (381cd40c)
 
 #### P3 — major — A `query_ranked` that "passes through" skips the host's ABAC after-step and field masking
 
@@ -75,7 +75,7 @@ All eight are open. I give a view on each. I raise no new owner question, but P1
 
 *Fix.* In S2, say that `capabilities_store.rs` moves the body of `query` after `store.query(...)` into one shared function (auth, `apply_stage4`, `strip_record`) that `query` and `query_ranked` both call. Add a `sandbox_wasm` test with an ABAC policy and a masked field that runs `query` and `query-ranked` over the same rows and compares the rows. Say what a short ranked page means: no cursor, so the caller sees fewer rows. Write that in the WIT comment.
 
-*Status:* Open
+*Status:* Fixed (381cd40c)
 
 #### P4 — major — The ranked read path leaves out how the score, the order and the 200-offering cut travel
 
@@ -93,7 +93,7 @@ All eight are open. I give a view on each. I raise no new owner question, but P1
 
 *Fix.* Add to D-F3-7: the score is a field of the candidate (a small `Ranked<R>` or a `score: Option<f64>` next to the row) that `refine_by_offering` keeps for the winning row (best area precedence, then best score); the function returns a `Vec` in first-seen order (or sorts by score) instead of a map; the cut at 200 offerings is made after grouping, in score order; `truncated.results` is true when the read returned `limit` rows or when more than 200 offerings were left out; only the results read uses the ranked path. State in T18 that `listed` may leave fewer than 200.
 
-*Status:* Open
+*Status:* Fixed (381cd40c)
 
 #### P5 — major — D-F3-9 puts the `fails-query` check in the wrong function, so "try the next copy" does not happen
 
@@ -105,7 +105,7 @@ All eight are open. I give a view on each. I raise no new owner question, but P1
 
 *Fix.* Move the evaluator call into `verify_candidate` (next to the kind check), pass a small `QueryCheck { query, taxonomy }` from `find` through `verify_outcomes` and `try_group`, and refuse with reason `fails-query` there. The same-envelope branch needs no second check (same payload, same verdict). T21 must have two sources with two versions of one intent: the failing copy first, the passing copy second. Add `area_match` and `distance_m` from the result of the same call in `build_verified_hit`.
 
-*Status:* Open
+*Status:* Fixed (381cd40c)
 
 #### P6 — major — With Q8 (b), PR 1 holds a both-builds test (T3) that no guest can run
 
@@ -117,7 +117,7 @@ All eight are open. I give a view on each. I raise no new owner question, but P1
 
 *Fix.* Either (a) extend `test-components/data-layer-test` with one call to `query-ranked` and a `sandbox_wasm` test that runs it (and fix the Q1 sentence: only `data-layer-test` changes), or (b) say that T3's both-builds half runs in stage 3 (scenario 333 after S8) and that PR 1 is tested through `data_db` and `TestHost` only. I prefer (a): it keeps PR 1 whole.
 
-*Status:* Open
+*Status:* Fixed (381cd40c)
 
 #### P7 — minor — The plan does not say which of the three reads gets each new clause, and what the category facet does with `categories`
 
@@ -129,7 +129,7 @@ All eight are open. I give a view on each. I raise no new owner question, but P1
 
 *Fix.* Add a table to D-F3-5: for each of the three reads, which new clauses it holds (result: all; facets: `include_unpriced` and `categories` widened as the category is today; other-currency: `categories`, `in_return`, `remote`). Say that `Skip::Category` also skips `categories`, or that no category facet is built when `categories` is set and the facet code returns an empty category facet. Add a test row for each read.
 
-*Status:* Open
+*Status:* Fixed (381cd40c)
 
 #### P8 — minor — `screens/exchanges.ts` is at 799 lines; "at most 5 lines" takes it over 800
 
@@ -139,7 +139,7 @@ All eight are open. I give a view on each. I raise no new owner question, but P1
 
 *Fix.* Say that the change in `exchanges.ts` is net zero or negative: move the query-building block at [:419](../../../../crates/roym_web/ui/src/screens/exchanges.ts#L419) into a new file (for example `exchanges/query_builder.ts`, which also takes the `sort` value) and call it with one line. Add the check to the step: `wc -l` on the file before the commit.
 
-*Status:* Open
+*Status:* Fixed (381cd40c)
 
 #### P9 — minor — The new methods need rows the plan does not list
 
@@ -151,7 +151,7 @@ All eight are open. I give a view on each. I raise no new owner question, but P1
 
 *Fix.* Add the four places to S9 and S10 and a test row for each (T28 and T29 add "method_contract shape on both builds").
 
-*Status:* Open
+*Status:* Fixed (381cd40c)
 
 #### P10 — minor — B10's "the local part of a find" does not exist; a source that is the own exchange goes through `call_all`
 
@@ -161,7 +161,7 @@ All eight are open. I give a view on each. I raise no new owner question, but P1
 
 *Fix.* Replace the S0 bullet with a test in T23: this node's own exchange is a source of its own `find`; assert the origin and that no slot row is written. If the origin is `Verified(own DID)`, skip the slot when the caller DID is this node's own DID. Fix B10's wording.
 
-*Status:* Open
+*Status:* Fixed (381cd40c)
 
 #### P11 — minor — **Find offerings** sends a private want's area, budget and `gives` to every exchange the person uses
 
@@ -171,7 +171,7 @@ All eight are open. I give a view on each. I raise no new owner question, but P1
 
 *Fix.* Before the first use (or in the button's help text) the Hub shows "This sends the want's category, area, budget and what you give to the exchanges you use." Consider limiting the first version to the exchanges the want was published to (`exchange.published-to`), with a switch for all. Add a line to the demo and to the user guide.
 
-*Status:* Open
+*Status:* Fixed (381cd40c)
 
 #### P12 — minor — `matching::pair` does not check the want itself
 
@@ -181,7 +181,7 @@ All eight are open. I give a view on each. I raise no new owner question, but P1
 
 *Fix.* `pair` first checks the want: `payload.kind == Want`, `status == Active`, `closes_at_secs > now`. T27 gets those three rows.
 
-*Status:* Open
+*Status:* Fixed (381cd40c)
 
 #### P13 — minor — The relevance formula has edge cases and the cursor can drift on its own
 
@@ -195,7 +195,7 @@ All eight are open. I give a view on each. I raise no new owner question, but P1
 
 *Fix.* Add the four rules to D-F3-7 and T15. For (2) compute freshness in whole days of age (`age_secs / 86_400`), so a key changes once a day, and say the cursor can still repeat or miss a row near midnight of a day step.
 
-*Status:* Open
+*Status:* Fixed (381cd40c)
 
 #### P14 — minor — Relevance with no text still orders only the first 200 rows by id, and "For you" is the default
 
@@ -205,7 +205,7 @@ All eight are open. I give a view on each. I raise no new owner question, but P1
 
 *Fix.* Say it in the plan, and either (a) accept it for F3 and show `truncated.results` in the Hub and `roymctl` ("more results exist; narrow the search"), with a backlog row, or (b) let `query-ranked` take a numeric order field when there is no `$search`. I prefer (a): the hard filters already narrow the read, and the problem is the same as `newest` today. T18 must not claim more than the text case.
 
-*Status:* Open
+*Status:* Fixed (381cd40c)
 
 #### P15 — minor — The slot's refusal shape differs between B10 and B12, and the client side of `rate-limited` is not planned
 
@@ -220,7 +220,7 @@ All eight are open. I give a view on each. I raise no new owner question, but P1
 
 *Fix.* Decide (1), add the client text for (2), and write (3) to (5) as one sentence each in D-F3-11 and the backlog.
 
-*Status:* Open
+*Status:* Fixed (381cd40c)
 
 #### P16 — minor — The shared `wire_slot` module needs row helpers that exist only in `obligation`
 
@@ -230,7 +230,7 @@ All eight are open. I give a view on each. I raise no new owner question, but P1
 
 *Fix.* List in D-F3-11 what moves to `roym_core::wire_slot` (the two row types, `counter_key`, the get/put/create helpers over `AppDataLayer`, `ensure_counters`) and what obligation keeps. T22 must run obligation's existing slot tests against the moved code unchanged.
 
-*Status:* Open
+*Status:* Fixed (381cd40c)
 
 #### P17 — minor — Stale browse rows on a running node: the catalog has no rebuild, and the backlog row names only the exchange
 
@@ -240,7 +240,7 @@ All eight are open. I give a view on each. I raise no new owner question, but P1
 
 *Fix.* Close the S0 question now: `catalog` `SCHEMA_VERSION` stays 11 (the bundle holds no browse rows). Add the catalog to the backlog row and the developer-guide note: "save the offering again, or import a bundle".
 
-*Status:* Open
+*Status:* Fixed (381cd40c)
 
 #### P18 — minor — The SQL sketch in D-F3-1 calls `bm25` where SQLite does not allow it, and omits the planner hint
 
@@ -250,7 +250,7 @@ All eight are open. I give a view on each. I raise no new owner question, but P1
 
 *Fix.* Correct the sketch (bm25 in the subquery, `-s AS score` outside) and say that the ORDER BY and any id test use the `+` form. Add the plan of the query (`EXPLAIN QUERY PLAN`) to the S0 check.
 
-*Status:* Open
+*Status:* Fixed (381cd40c)
 
 #### P19 — minor — Link and doc errors
 
@@ -264,7 +264,7 @@ All eight are open. I give a view on each. I raise no new owner question, but P1
 
 *Fix.* Correct the four places.
 
-*Status:* Open
+*Status:* Fixed (381cd40c)
 
 #### P20 — minor — "For you" can reorder only the merged page that `exchange.find` returns
 
@@ -274,4 +274,4 @@ All eight are open. I give a view on each. I raise no new owner question, but P1
 
 *Fix.* Add to the IM-8 deviation: "personal ranking orders the merged page that the find returned; it does not search deeper". Change the "How this is shown" bullet 2 to match. A deeper personal search (more results per source) is a backlog row.
 
-*Status:* Open
+*Status:* Fixed (381cd40c)
