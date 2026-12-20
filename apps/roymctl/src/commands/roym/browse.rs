@@ -11,6 +11,7 @@ use clap::{Args, ValueEnum};
 use serde_json::{Map, Value, json};
 use syneroym_roym_core::{
     browse::{BrowseQuery, BrowseResult, ResultCheck, check_result},
+    clock,
     intent::{IntentPayload, attributes::AttributeScalar},
     money,
     taxonomy::{self, AttributeType},
@@ -344,6 +345,7 @@ fn print_checked_reply<W: Write>(
                                 issued,
                                 &browse_result,
                                 verdict["issuer"].as_str(),
+                                clock::now_secs(),
                             ),
                             Err(_) => ResultCheck::unverified(intent_id),
                         }

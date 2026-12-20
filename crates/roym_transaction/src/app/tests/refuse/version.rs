@@ -111,6 +111,7 @@ async fn revision_after_acceptance_is_refused() {
     let quote_res = quote_ops::set_at(
         &fix.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enq_rec.clone()),
             demand: None,
             quote_id: None,
@@ -179,6 +180,7 @@ async fn revision_after_acceptance_is_refused() {
     let revise_err = quote_ops::set_at(
         &fix.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enq_rec),
             demand: None,
             quote_id: Some(quote_id),
@@ -210,6 +212,7 @@ async fn revision_after_an_end_is_refused() {
     let quote_res = quote_ops::set_at(
         &fix.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enq_rec.clone()),
             demand: None,
             quote_id: None,
@@ -227,6 +230,7 @@ async fn revision_after_an_end_is_refused() {
     let revise_expired_err = quote_ops::set_at(
         &fix.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enq_rec.clone()),
             demand: None,
             quote_id: Some(quote_id.clone()),
@@ -250,6 +254,7 @@ async fn revision_after_an_end_is_refused() {
     let quote_res2 = quote_ops::set_at(
         &fix.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enq_rec2.clone()),
             demand: None,
             quote_id: None,
@@ -286,6 +291,7 @@ async fn revision_after_an_end_is_refused() {
     let revise_declined_err = quote_ops::set_at(
         &fix.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enq_rec2),
             demand: None,
             quote_id: Some(quote_id2),
@@ -333,6 +339,7 @@ async fn deal_ended(
     let quote = quote_ops::set_at(
         &fix.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enquiring.clone()),
             demand: None,
             quote_id: None,
@@ -417,6 +424,7 @@ async fn new_version_refusal(fix: &TestFixture, enquiry: &str, quote_id: &str, n
     let err = quote_ops::set_at(
         &fix.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enquiry.to_string()),
             demand: None,
             quote_id: Some(quote_id.to_string()),

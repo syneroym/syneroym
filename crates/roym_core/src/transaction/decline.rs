@@ -20,9 +20,15 @@ pub const DEAL_DECLINE_VERSION: u32 = 1;
 pub const MAX_DECLINE_REASON_LEN: usize = 512;
 
 /// The codes a decline may carry. A person's decline has none; the owner's
-/// node sets one when it declines an as-listed enquiry on its own.
-pub const DECLINE_CODES: &[&str] =
-    &["consent-expired", "offering-withdrawn", "no-such-slot", "slot-not-in-offering"];
+/// node or the wanter's node sets one when it declines on its own.
+pub const DECLINE_CODES: &[&str] = &[
+    "consent-expired",
+    "offering-withdrawn",
+    "no-such-slot",
+    "slot-not-in-offering",
+    "want-closed",
+    "want-unknown",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum DeclineError {

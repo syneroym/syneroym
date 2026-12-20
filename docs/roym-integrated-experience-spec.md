@@ -98,12 +98,12 @@ through shared database access.
 | **Web entrypoint** | Every participant's substrate | The UI bundle; nothing else | serves static assets; forwards JSON-RPC to the eight services below |
 | **Conversation** | Every participant's substrate | Conversations, messages, delivery state, outbox, group keys, message bodies, and the search index over them. Changes appear on the host event feed (`/_syneroym/events`, ADR-0027) | `open`, `send`, `history`, `conversations`, `delivery-status`, `outbox`, `retry`, `search`, `delete-message`, `transcript-digest`, `group.*`, `export`/`import` |
 | **Profile & Contacts** | Every participant's substrate | Own profile, contact list, favourites, block list, reports | `profile.get/set`, `contacts.*`, `block.*`, `report.*` |
-| **Catalog** | Listing owner's substrate | Listings, prices, service area | `intent.*` (incl. `verify`, `limits`/`set-limits`), `export`/`import` |
+| **Catalog** | Listing owner's substrate | Offerings and wants, their prices, areas and text | `intent.*` (incl. `verify`, `limits`/`set-limits`), `export`/`import` |
 | **Obligation** | Every participant's substrate | The EEPs this person issued and holds: the signed versions, the acknowledgements, and the queued records that carry them. The only writer of an EEP. | `obligation.issue`, `.receive`, `.can-issue`, `.held-check`, `.claim`, `.claim-confirm`, `.claim-release`, `.resolve-return`, `.drive`, `demand.send`, `.get`, `.list`, `.decline`, `.answered`, `split.request`, `holdings.request`, `eep.get`, `.list`, `.verify`, `.fork-proof`, `evidence.verify`, `limit.set`, `.list`, `.check`, `obligation.outstanding`, `eeplog.list`, `.rebuild`, `obligation.statement-part` (`transaction` only), `.export`, `.import`; five wire methods from another node (`demand`, `split`, `acknowledge`, `holdings`, `deliver`) |
 | **Scheduling** | The substrate of the party that gives a slot | Availability slots and the seat reservations on them. Only `transaction` calls the reservation hooks, and no other node can | `availability.*`, `export`/`import` (the hooks `reservation.prepare`, `.reserve`, `.confirm` and `.release` are local calls with no route from the Hub) |
-| **Transaction** | Quote author's substrate | Enquiries, quotes/offers, agreements, commitments, settlements, event log, statements. Changes appear on the host event feed (`/_syneroym/events`, ADR-0027) | `enquiry.*`, `quote.*`, `agreement.*`, `payment.*`, `fulfilment.*`, `step.*`, `eventlog.*`, `statement.*`, `deal.*` |
+| **Transaction** | Quote author's substrate | Enquiries, bids and quotes, agreements, commitments, settlements, event log, statements. A wanter's node also receives bids on its wants and closes a want. Changes appear on the host event feed (`/_syneroym/events`, ADR-0027) | `enquiry.*`, `quote.*`, `bids`, `close-want`, `agreement.*`, `payment.*`, `fulfilment.*`, `step.*`, `eventlog.*`, `statement.*`, `deal.*` |
 | **Membership** | SynOrg's substrate, on every installation (deployed everywhere the SynApp is) | Member list, signed membership credentials, revocations and membership-wide moderation decisions, and the authority's changes feed | Authority half: `membership.info`, `membership.status`, `membership.changes` (same-node, or an exchange on the reader list), `membership.readers`/`add-reader`/`remove-reader` (the reader list; the Hub's Readers panel), `member.*`, `credential.*`, `revocation.*`. Local authority settings: `membership.settings`/`set-settings`; `export`/`import` |
-| **Exchange** | SynOrg's substrate, on every installation (deployed everywhere the SynApp is; the column names where the server half *matters*, not where the component lives) — and, on a searcher's own node, that person's list of exchanges and trusted authorities | Publishing policy and exchange settings, published listings, search index, stored 32 KB thumbnails, own hides, membership status cache, trusted authorities, client sources and held memberships | Server half: `exchange.search`, `exchange.info`, `exchange.publish`, `exchange.unpublish`, `exchange.hide`/`unhide`/`decisions`, `exchange.drive` (reads the own authority and, in one batch, authorities on other nodes), `exchange.authority-states` (local; the Hub's authority list with its last-read time, stale and problem marks). Client half (local-only, one node's own list of exchanges, trusted authorities and search runs): `exchange.add-source`/`remove-source`/`sources`, `trust.list`/`add`/`remove`, `exchange.find`, `exchange.browse-source`, `exchange.run-envelope`, `exchange.check-status` |
+| **Exchange** | SynOrg's substrate, on every installation (deployed everywhere the SynApp is; the column names where the server half *matters*, not where the component lives) — and, on a searcher's own node, that person's list of exchanges and trusted authorities | Publishing policy and exchange settings, published offerings and wants, search index (with `kind` and `closes_at_secs`), withdrawal marks, stored 32 KB thumbnails, own hides, membership status cache, trusted authorities, client sources, `published_to` rows and held memberships | Server half: `exchange.search`, `exchange.info`, `exchange.publish`, `exchange.unpublish`, `exchange.hide`/`unhide`/`decisions`, `exchange.drive` (sends want withdrawals, then reads the own authority and, in one batch, authorities on other nodes), `exchange.authority-states` (local; the Hub's authority list with its last-read time, stale and problem marks). Client half (local-only, one node's own list of exchanges, trusted authorities, `published_to` and search runs): `exchange.add-source`/`remove-source`/`sources`, `exchange.publish-to-source`, `exchange.published-to`, `trust.list`/`add`/`remove`, `exchange.find`, `exchange.browse-source`, `exchange.run-envelope`, `exchange.check-status` |
 
 Four rules follow from this split:
 
@@ -487,7 +487,7 @@ one.
 | Record | Signed by | Proves | Does **not** prove |
 |---|---|---|---|
 | `profile` | The person | Who published this person's card, and the Conversation address they claim | That the person is who they say they are outside this network |
-| `intent` | Listing owner | Who published this offer, and when | That the offer is honest or the listing owner is competent; a listing's stated payee is not agreed terms until an `agreement-receipt` binds it |
+| `intent` | Listing owner or wanter | Who published this offering or want, its terms, and for a want its approximate area and close time. A published want leaves its owner's node for the chosen exchanges until its close time or withdrawal | That the offer is honest or the owner is competent; a stated payee is not agreed terms until an `agreement-receipt` binds it |
 | `membership-credential` | SynOrg | This SynOrg approved this listing owner, within a scope, until an expiry date | That the SynOrg vetted them well, or that any other group agrees |
 | `revocation` | SynOrg | This SynOrg withdrew a credential at a stated time. A revocation is permanent; a suspension is a `moderation-decision`, and the searcher's check shows either | That every cached copy is gone |
 | `enquiry` | Counterparty | What the counterparty asked for | — |
@@ -890,6 +890,29 @@ For the first release (D1):
 The M8 Matching Fabric replaces the "which exchanges do I ask" step with
 deterministic placement and shard lookup. It does not change the verification
 rule above, which is why building the exchange first does not create rework.
+
+### Wants and bids
+
+A person who needs something writes a **want** on the **Wants** tab: a title, a
+summary, a description, 1 to 8 categories, an approximate area (a named place,
+or a circle of at least 1 km), a time window, a close time, what they give in
+return and an optional budget. The editor warns not to type a street address.
+The person publishes the want to ticked exchange sources, and the row shows
+each publication, whether it was withdrawn, and a stopped withdrawal after five
+tries. Closing a want asks for confirmation once, then shows how many bids still
+have to be answered.
+
+The **Exchanges** tab has an **Offerings / Wants** switch. A want hit shows its
+fields through the want display hook point, its source and its issuer, and a
+**Bid** button opens the quote form with the want's title and source exchange.
+The bid list for one want shows each bid (one row per deal, the latest version)
+with the commitments, totals, difference, state and notices; the wanter can
+accept, decline or open the chat to ask for changes. A declined bid, including
+one declined automatically when the want is closed or unknown, shows its coded
+sentence in the chat. A quote card that answers a want says "Your bid on a want"
+to the bidder and "Answers your want: <title>" to the wanter, and shows the
+`home_exchange` notice when the named exchange is not one the want was published
+to.
 
 ### Languages
 

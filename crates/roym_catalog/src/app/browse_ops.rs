@@ -42,7 +42,6 @@ const CURRENCY_COUNT_LIMIT: usize = MAX_SKIPPED_CURRENCY as usize;
 pub(crate) struct BrowseRow {
     pub(crate) record_id: String,
     pub(crate) intent_id: String,
-    kind: IntentKind,
     status: IntentStatus,
     /// Used by the data-layer filter, not read here.
     #[serde(flatten)]
@@ -62,7 +61,6 @@ impl BrowseRow {
         Self {
             record_id: record_id.to_string(),
             intent_id: payload.intent_id.clone(),
-            kind: payload.kind,
             status: payload.status,
             columns: BrowseColumns::from_payload(payload),
             item: BrowseItem::from_payload(payload, issued_at_secs),
@@ -117,7 +115,7 @@ pub(crate) async fn browse<H: AppHost>(host: &H, query: BrowseQuery) -> Reply<Br
     // version once.
     let mut cache = HashMap::new();
     let (matched, record_ids, results_truncated) =
-        scan_matches(host, &shop_filter(&reads.results), &query, taxonomy, &mut cache).await?;
+        scan_matches(host, &shop_filter(&reads.results), &query, taxonomy, &mut cache, now).await?;
 
     let (facets, facets_truncated) = match &reads.facets {
         Some(filter) => {
@@ -125,21 +123,21 @@ pub(crate) async fn browse<H: AppHost>(host: &H, query: BrowseQuery) -> Reply<Br
                 scan_facets(host, &shop_filter(filter), &query, &mut cache).await?;
             let refs: Vec<FacetRow> =
                 rows.iter().map(|(item, areas)| FacetRow { item, areas }).collect();
-            (browse::facets(&query, taxonomy, &refs), truncated)
+            (browse::facets(&query, taxonomy, &refs, now), truncated)
         }
         None => {
             let refs: Vec<FacetRow> = matched
                 .iter()
                 .map(|matched| FacetRow { item: &matched.item, areas: &matched.areas })
                 .collect();
-            (browse::facets(&query, taxonomy, &refs), results_truncated)
+            (browse::facets(&query, taxonomy, &refs, now), results_truncated)
         }
     };
 
     let skipped_currency = match &reads.other_currency {
         Some(filter) => {
             let (count, at_least) =
-                count_other_currency(host, &shop_filter(filter), &query, taxonomy, &mut cache)
+                count_other_currency(host, &shop_filter(filter), &query, taxonomy, &mut cache, now)
                     .await?;
             SkippedCurrency { count, at_least }
         }
@@ -219,13 +217,20 @@ async fn scan_matches<H: AppHost>(
     query: &BrowseQuery,
     taxonomy: &taxonomy::Taxonomy,
     cache: &mut HashMap<String, (BrowseItem, Vec<Area>)>,
+    now: u64,
 ) -> Result<(Vec<Matched>, HashMap<String, (String, usize)>, bool), Response> {
     let (rows, truncated) = read_rows(host, filter, SHOP_READ_LIMIT).await?;
     let mut matched = Vec::new();
     let mut sources = HashMap::new();
     for candidate in candidates(rows, query, cache) {
-        let verdict =
-            browse::evaluate(query, taxonomy, &candidate.item, &candidate.areas, Skip::Nothing);
+        let verdict = browse::evaluate(
+            query,
+            taxonomy,
+            &candidate.item,
+            &candidate.areas,
+            Skip::Nothing,
+            now,
+        );
         if verdict.is_match() {
             sources.insert(candidate.intent_id, (candidate.record_id, matched.len()));
             matched.push(Matched { item: candidate.item, areas: candidate.areas, verdict });
@@ -256,6 +261,7 @@ async fn count_other_currency<H: AppHost>(
     query: &BrowseQuery,
     taxonomy: &taxonomy::Taxonomy,
     cache: &mut HashMap<String, (BrowseItem, Vec<Area>)>,
+    now: u64,
 ) -> Result<(u32, bool), Response> {
     let (rows, truncated) = read_rows(host, filter, CURRENCY_COUNT_LIMIT).await?;
     // The SQL part cannot test the shop's text and area, so the count applies
@@ -271,6 +277,7 @@ async fn count_other_currency<H: AppHost>(
             &candidate.item,
             &candidate.areas,
             Skip::Nothing,
+            now,
         )
         .is_match()
         {

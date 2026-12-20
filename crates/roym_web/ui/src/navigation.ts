@@ -2,6 +2,7 @@ export interface RequestPreFill {
   listingId?: string;
   categories?: string[];
   description?: string;
+  foundAt?: string;
 }
 
 export interface ShopTabState {
@@ -26,6 +27,7 @@ export interface TabStateMap {
   messages: MessagesInitialState | undefined;
   groups: void;
   listings: void;
+  wants: void;
   exchanges: void;
   shop: ShopTabState;
   memberships: void;

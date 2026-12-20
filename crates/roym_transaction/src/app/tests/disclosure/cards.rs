@@ -55,6 +55,7 @@ async fn quote_card_carries_every_disclosure_and_the_peer_files_plain_terms() {
     let res = quote_ops::set_at(
         &author_fix.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enq_rec.clone()),
             demand: None,
             quote_id: None,
@@ -106,6 +107,7 @@ async fn a_quote_card_missing_a_disclosure_is_refused() {
     let _res = quote_ops::set_at(
         &author_fix.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enq_rec.clone()),
             demand: None,
             quote_id: None,
@@ -152,6 +154,7 @@ async fn a_quote_card_with_a_seventeen_byte_salt_is_refused() {
     let _res = quote_ops::set_at(
         &author_fix.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enq_rec.clone()),
             demand: None,
             quote_id: None,
@@ -202,6 +205,7 @@ async fn each_quote_version_gets_fresh_salts() {
     let q1 = quote_ops::set_at(
         &author_fix.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enq_rec.clone()),
             demand: None,
             quote_id: None,
@@ -219,6 +223,7 @@ async fn each_quote_version_gets_fresh_salts() {
     let q2 = quote_ops::set_at(
         &author_fix.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enq_rec.clone()),
             demand: None,
             quote_id: Some(q1.quote_id.clone()),
@@ -295,6 +300,7 @@ async fn quote_set_refuses_quote_too_large() {
     let err = quote_ops::set_at(
         &author_fix.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enq_rec.clone()),
             demand: None,
             quote_id: None,

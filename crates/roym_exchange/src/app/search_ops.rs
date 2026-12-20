@@ -13,7 +13,7 @@ use syneroym_roym_core::{
     browse::{self, AreaMatch, BrowseColumns, BrowseItem},
     clock,
     envelope::Response,
-    intent::{self, IntentStatus},
+    intent::{self, IntentKind, IntentStatus},
     method::{NoParams, Reply, exchange::ExchangeSettings},
     paging::{self, Pages},
 };
@@ -59,6 +59,7 @@ pub(in crate::app) struct BrowseIndexRow {
     pub(in crate::app) area: Option<Area>,
     pub(in crate::app) listed_from_secs: u64,
     pub(in crate::app) listed_until_secs: u64,
+    pub(in crate::app) closes_at_secs: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(in crate::app) listed_by: Option<String>,
     pub(in crate::app) browse: BrowseItem,
@@ -138,8 +139,8 @@ pub(in crate::app) fn build_index_rows(
     let browse = BrowseItem::from_payload(payload, issued_at_secs);
     let text = index_text(payload, shop_name);
 
-    let areas: Vec<Area> =
-        payload.location.as_ref().map(|l| l.service_area.clone()).unwrap_or_default();
+    let areas = payload.areas();
+    let closes_at_secs = payload.closes_at_secs().unwrap_or(status_cache::OPEN_LISTED_UNTIL_SECS);
     if areas.is_empty() {
         return vec![BrowseIndexRow {
             intent_id: payload.intent_id.clone(),
@@ -159,6 +160,7 @@ pub(in crate::app) fn build_index_rows(
             area: None,
             listed_from_secs,
             listed_until_secs,
+            closes_at_secs,
             listed_by,
             browse,
         }];
@@ -190,6 +192,7 @@ pub(in crate::app) fn build_index_rows(
                 area: Some(a),
                 listed_from_secs,
                 listed_until_secs,
+                closes_at_secs,
                 listed_by: listed_by.clone(),
                 browse: browse.clone(),
             }
@@ -206,11 +209,13 @@ fn area_match_precedence(m: &AreaMatch) -> u8 {
     }
 }
 
-pub(in crate::app) fn listed_clauses(now: u64) -> Vec<Value> {
+pub(in crate::app) fn listed_clauses(now: u64, kind: IntentKind) -> Vec<Value> {
     vec![
         json!({ "status": "active" }),
+        json!({ "kind": kind }),
         json!({ "listed_from_secs": { "$lte": now } }),
         json!({ "listed_until_secs": { "$gt": now } }),
+        json!({ "closes_at_secs": { "$gt": now } }),
     ]
 }
 

@@ -192,6 +192,7 @@ async fn quote_set_fills_the_window_from_the_prepare_hook() {
     let set = quote_ops::set_at(
         &author.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enq_rec),
             demand: None,
             quote_id: None,
@@ -238,6 +239,7 @@ async fn quote_measure_refuses_the_same_codes_as_quote_set() {
         let set = quote_ops::set_at(
             &author.host,
             QuoteSetInput {
+                want: None,
                 enquiry_record_id: Some(enq_rec),
                 demand: None,
                 quote_id: None,

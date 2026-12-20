@@ -13,6 +13,7 @@ import { call } from "../rpc";
 
 interface ListingListRow {
   intent_id: string;
+  kind: string;
   slug: string;
   title: string;
   status: string;
@@ -45,7 +46,9 @@ export async function renderListings(container: HTMLElement, did = "") {
     into.appendChild(text("h3", t("listing-your-heading")));
     let rows: ListingListRow[] = [];
     try {
-      const res = await call<{ intents: ListingListRow[] }>("intent.list");
+      const res = await call<{ intents: ListingListRow[] }>("intent.list", {
+        kind: "offer",
+      });
       rows = res.intents;
     } catch (err) {
       into.appendChild(text("p", t("listing-load-failed", { detail: errText(err) })));

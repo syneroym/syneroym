@@ -8,6 +8,7 @@ import { buildDealTerms, type CommitmentRowFields } from "../screens/quote_terms
 import { dealTotals, updateDealTotalsElements } from "../deals/deal_totals";
 import { fillQuoteForm, type FormValues, type ListingLike, type SavedDefaultsLike } from "./defaults";
 import { createCommitmentRow, type EepReturnOption, type RowHandles } from "./rows";
+import { bidBanner, submitWantQuote, type QuoteBidInput } from "./bid";
 
 const formRowHandles = new WeakMap<HTMLElement, RowHandles[]>();
 
@@ -273,6 +274,7 @@ async function submitQuote(
   errP: HTMLElement,
   detachSizeLine: () => void,
   refresh: () => Promise<void>,
+  bid?: QuoteBidInput,
 ) {
   errP.textContent = "";
   const parsed = readQuoteForm(form);
@@ -290,17 +292,22 @@ async function submitQuote(
     let enquiryRecordId = reqCard.record_id ?? "";
     let quoteId: string | undefined;
     let demandRecordId: string | undefined;
+    let wantRevision = false;
     if ((reqCard as Record<string, unknown>).card_type === "demand") {
       demandRecordId = reqCard.record_id;
     }
     if ((reqCard as Record<string, unknown>).card_type === "quote") {
       const data = reqCard.data as Record<string, unknown> | undefined;
       quoteId = data?.quote_id as string | undefined;
-      const answers = data?.answers as { kind?: string; record_id?: string } | undefined;
+      const answers = data?.answers as
+        | { kind?: string; record_id?: string; intent_id?: string }
+        | undefined;
       if (answers?.kind === "demand" && answers.record_id) {
         demandRecordId = answers.record_id;
       } else if (answers?.kind === "enquiry" && answers.record_id) {
         enquiryRecordId = answers.record_id;
+      } else if (answers?.kind === "want") {
+        wantRevision = true;
       } else if (data?.request_record_id) {
         enquiryRecordId = data.request_record_id as string;
       }
@@ -312,14 +319,23 @@ async function submitQuote(
       (data?.terms as { intent_id?: string } | undefined)?.intent_id;
     if (demandedIntent) (terms as Record<string, unknown>).intent_id = demandedIntent;
 
-    await call("quote.set", {
-      ...(demandRecordId
-        ? { demand: { record_id: demandRecordId } }
-        : { enquiry_record_id: enquiryRecordId }),
-      ...(quoteId ? { quote_id: quoteId } : {}),
-      expires_in_secs,
-      terms,
-    });
+    if (bid || wantRevision) {
+      const sent = await submitWantQuote(reqCard, bid, quoteId, expires_in_secs, terms as Record<string, unknown>);
+      if (!sent) {
+        errP.textContent = t("quote-want-unavailable");
+        submitBtn.disabled = false;
+        return;
+      }
+    } else {
+      await call("quote.set", {
+        ...(demandRecordId
+          ? { demand: { record_id: demandRecordId } }
+          : { enquiry_record_id: enquiryRecordId }),
+        ...(quoteId ? { quote_id: quoteId } : {}),
+        expires_in_secs,
+        terms,
+      });
+    }
     detachSizeLine();
     form.remove();
     await refresh();
@@ -667,6 +683,7 @@ function buildFormActions(
   reqCard: { record_id?: string; card_type?: string; data?: Record<string, unknown> },
   hoursInput: HTMLInputElement,
   refresh: () => Promise<void>,
+  bid?: QuoteBidInput,
 ) {
   const submitBtn = text("button", t("quote-send-button"), "button submit-quote-button") as HTMLButtonElement;
   const cancelBtn = text("button", t("common-cancel"), "button cancel-quote-button") as HTMLButtonElement;
@@ -683,7 +700,7 @@ function buildFormActions(
   };
 
   submitBtn.onclick = () =>
-    submitQuote(form, reqCard, hoursInput, submitBtn, errP, detachSizeLine, refresh);
+    submitQuote(form, reqCard, hoursInput, submitBtn, errP, detachSizeLine, refresh, bid);
 
   return { submitBtn, cancelBtn, errP };
 }
@@ -759,6 +776,7 @@ export function openQuoteForm(
   preFill?: { terms?: Record<string, unknown> },
   myDid?: string,
   peerDid?: string,
+  bid?: QuoteBidInput,
 ): Promise<void> {
   const existing = anchor.querySelector(".quote-form");
   if (existing) {
@@ -818,8 +836,9 @@ export function openQuoteForm(
   void loadEepReturns(rowHandles, eepReturns, otherDid);
 
   const { moreTerms, cancInput, refInput, dispInput, hoursInput } = buildMoreTermsSection(initialValues, quoteLang);
-  const { submitBtn, cancelBtn, errP } = buildFormActions(form, reqCard, hoursInput, refresh);
+  const { submitBtn, cancelBtn, errP } = buildFormActions(form, reqCard, hoursInput, refresh, bid);
 
+  if (bid) form.appendChild(bidBanner(bid));
   form.append(
     field(t("quote-text-language"), quoteLang),
     scopeInput,

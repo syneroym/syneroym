@@ -38,8 +38,6 @@ pub enum RecordForwardError {
     UnsupportedRecordType(String),
     #[error("the envelope's own record type is not the forwarded type")]
     TypeMismatch,
-    #[error("a want stays on its owner's node")]
-    WantNotPublished,
     #[error("record forward body: {0}")]
     Malformed(String),
 }
@@ -106,12 +104,6 @@ impl RecordForwardBody {
                 != Some(self.record_type.as_str())
             {
                 return Err(RecordForwardError::TypeMismatch);
-            }
-            if self.record_type == record::RECORD_INTENT
-                && envelope.get("payload").and_then(|p| p.get("kind")).and_then(Value::as_str)
-                    == Some("want")
-            {
-                return Err(RecordForwardError::WantNotPublished);
             }
         }
         Ok(())

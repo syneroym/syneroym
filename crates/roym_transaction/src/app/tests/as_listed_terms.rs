@@ -360,7 +360,7 @@ fn a_changed_field_anywhere_in_the_terms_fails_the_check() {
     let owner = Identity::generate().expect("owner");
     let tap = tap(&owner, now);
     let base = full_terms(&tap.terms, now);
-    assert!(same_terms(&base, &base, now, now));
+    assert!(same_terms(&base, &base, now, now, Some("RE")));
 
     let mut seen = BTreeSet::new();
     keys(&serde_json::to_value(&base).expect("terms json"), &mut seen);
@@ -370,6 +370,25 @@ fn a_changed_field_anywhere_in_the_terms_fails_the_check() {
     for field in TERM_FIELDS {
         let mut changed = base.clone();
         assert!(change_field(&mut changed, field), "no change for field '{field}'");
-        assert!(!same_terms(&base, &changed, now, now), "field '{field}' must fail the check");
+        assert!(
+            !same_terms(&base, &changed, now, now, Some("RE")),
+            "field '{field}' must fail the check"
+        );
     }
+}
+
+#[test]
+fn home_exchange_passes_only_when_absent_or_the_enquirys_found_at() {
+    let now = 1_700_000_000;
+    let owner = Identity::generate().expect("owner");
+    let tap = tap(&owner, now);
+    let mut built = tap.terms.clone();
+    built.home_exchange = None;
+    let mut quote = built.clone();
+    assert!(same_terms(&built, &quote, now, now, None));
+    let found = "did:key:zEnquiryFoundAt";
+    quote.home_exchange = Some(found.to_string());
+    assert!(same_terms(&built, &quote, now, now, Some(found)));
+    assert!(!same_terms(&built, &quote, now, now, Some("did:key:zOther")));
+    assert!(!same_terms(&built, &quote, now, now, None));
 }

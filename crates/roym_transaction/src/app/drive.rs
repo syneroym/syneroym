@@ -17,6 +17,7 @@ use super::{
     AGREEMENTS, AgreementRow, DRIVE_PENDING, DRIVE_STATE, as_listed_ops, decide, delete_row,
     ensure_collections, get_row, put_row,
     sync::{SyncError, sync_direct},
+    want_bids,
 };
 
 pub const MAX_DRIVE_CONVERSATIONS: usize = 8;
@@ -71,6 +72,8 @@ pub(crate) async fn drive<H: AppHost>(host: &H, input: DriveInput) -> Reply<Driv
     // has returned, so the two chains are not on the stack at the same time.
     as_listed_ops::answer_waiting(host, clock::now_secs(), &mut out.warnings).await;
     as_listed_ops::accept_waiting(host, clock::now_secs(), &mut out.warnings).await;
+    let declines_again = want_bids::decline_waiting(host, clock::now_secs()).await;
+    out.again |= declines_again;
     Ok(out)
 }
 

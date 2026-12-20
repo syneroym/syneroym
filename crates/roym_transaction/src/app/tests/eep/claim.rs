@@ -369,6 +369,7 @@ async fn holder_refuses_to_sign_without_live_eep_and_reserves_nothing() {
     let set_err = quote_ops::set_at(
         &f.host,
         QuoteSetInput {
+            want: None,
             enquiry_record_id: Some(enq_rec),
             demand: None,
             quote_id: None,

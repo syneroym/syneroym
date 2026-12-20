@@ -21,6 +21,8 @@ export interface ResultActions {
   /// Extra lines a caller needs under one card (the exchange's membership
   /// verdict, for example).
   extra?: (shown: ShownResult, card: HTMLElement) => void;
+  /// The exchange this page came from, recorded on an enquiry made here.
+  foundAt?: string;
 }
 
 /// The label of the one variant a filter matched, in the reader's language.
@@ -32,13 +34,14 @@ function oneVariantLabel(shown: ShownResult, payload: Payload): string | undefin
   return variant ? (shownLine(variant.label, currentLanguage())?.text ?? undefined) : undefined;
 }
 
-function ask(payload: Payload, variant?: string): Promise<void> {
+function ask(payload: Payload, variant?: string, foundAt?: string): Promise<void> {
   return askOwner({
     conversationAddress: payload.conversation_address,
     listingId: payload.intent_id,
     categories: payload.categories,
     title: payload.title,
     variant,
+    foundAt,
   });
 }
 
@@ -81,7 +84,7 @@ function resultCard(shown: ShownResult, actions: ResultActions): HTMLElement {
   askButton.onclick = async () => {
     askButton.disabled = true;
     try {
-      await ask(payload, variantLabel);
+      await ask(payload, variantLabel, actions.foundAt);
     } finally {
       askButton.disabled = false;
     }
@@ -108,6 +111,7 @@ function resultCard(shown: ShownResult, actions: ResultActions): HTMLElement {
         {
           loadEnvelope: async () => shown.result.envelope,
           conversationAddress: payload.conversation_address,
+          foundAt: actions.foundAt,
         },
         async (conversationId) => {
           await openTab("messages", { conversationId });

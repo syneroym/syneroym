@@ -109,5 +109,6 @@ pub(crate) async fn issue_quote<H: AppHost>(
         message_id,
         state,
         send_error: send_error.map(|e| e.to_string()),
+        warnings: Vec::new(),
     })
 }

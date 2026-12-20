@@ -19,9 +19,9 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    AUTHORITY_STATE, DECISIONS, HELD_MEMBERSHIPS, PUBLICATION_LOG, PUBLICATIONS, SCHEMA_VERSION,
-    SETTINGS, SOURCES, TRUSTED_AUTHORITIES, drive, ensure_coll, owner_did_or_node, publication_ops,
-    search_ops, status_cache, synorg, thumbnail_ops,
+    AUTHORITY_STATE, DECISIONS, HELD_MEMBERSHIPS, PUBLICATION_LOG, PUBLICATIONS, PUBLISHED_TO,
+    SCHEMA_VERSION, SETTINGS, SOURCES, TRUSTED_AUTHORITIES, WITHDRAWALS, drive, ensure_coll,
+    owner_did_or_node, published_to, search_ops, status_cache, synorg, thumbnail_ops,
 };
 
 pub(crate) const SECTION_EXCHANGE_SETTINGS: &str = "exchange_settings";
@@ -31,6 +31,8 @@ pub(crate) const SECTION_SOURCES: &str = "sources";
 pub(crate) const SECTION_HELD_MEMBERSHIPS: &str = "held_memberships";
 pub(crate) const SECTION_TRUSTED_AUTHORITIES: &str = "trusted_authorities";
 pub(crate) const SECTION_HIDE_DECISIONS: &str = "hide_decisions";
+pub(crate) const SECTION_PUBLISHED_TO: &str = "published_to";
+pub(crate) const SECTION_WITHDRAWALS: &str = "withdrawals";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ExchangeImportOutput {
@@ -42,7 +44,7 @@ pub(crate) struct ExchangeImportOutput {
 /// into. `search_index`, `status_cache`, `authority_state`, `node_state`,
 /// `thumbnails`, `search_runs` and `runs` are derived or transient, so none
 /// is here.
-const SECTIONS: [(&str, &str); 7] = [
+const SECTIONS: [(&str, &str); 9] = [
     (SECTION_EXCHANGE_SETTINGS, SETTINGS),
     (SECTION_PUBLICATIONS, PUBLICATIONS),
     (SECTION_PUBLICATION_LOG, PUBLICATION_LOG),
@@ -50,6 +52,8 @@ const SECTIONS: [(&str, &str); 7] = [
     (SECTION_HELD_MEMBERSHIPS, HELD_MEMBERSHIPS),
     (SECTION_TRUSTED_AUTHORITIES, TRUSTED_AUTHORITIES),
     (SECTION_HIDE_DECISIONS, DECISIONS),
+    (SECTION_PUBLISHED_TO, PUBLISHED_TO),
+    (SECTION_WITHDRAWALS, WITHDRAWALS),
 ];
 
 fn collection_for(section: &str) -> Option<&'static str> {
@@ -63,6 +67,9 @@ pub(crate) async fn export<H: AppHost>(host: &H, _input: NoParams) -> Reply<Bund
         if let Err(e) = ensure_coll(host, collection, &[]).await {
             return Err(Response::internal_error(e));
         }
+    }
+    if let Err(e) = published_to::ensure_collection(host).await {
+        return Err(Response::internal_error(e));
     }
     let sections = match backup::collect_sections(host, &SECTIONS).await {
         Ok(s) => s,
@@ -170,9 +177,6 @@ fn prepare_sections(
                         "publication record '{id}' failed verification: {}",
                         verdict.reason.unwrap_or_default()
                     )));
-                }
-                if let Some(payload) = &verdict.payload {
-                    publication_ops::refuse_want(payload)?;
                 }
             }
             let payload_bytes = match serde_json::to_vec(&payload_val) {

@@ -103,10 +103,10 @@ fn an_offering_can_be_forwarded() {
 }
 
 #[test]
-fn a_want_cannot_be_forwarded() {
+fn a_want_can_be_forwarded() {
     let envelope = envelope_for(record::RECORD_INTENT, json!({ "kind": "want" }));
-    let err = RecordForwardBody::new(record::RECORD_INTENT, &envelope).unwrap_err();
-    assert_eq!(err, RecordForwardError::WantNotPublished);
+    let body = RecordForwardBody::new(record::RECORD_INTENT, &envelope).expect("a want");
+    assert_eq!(body.record_type, record::RECORD_INTENT);
 }
 
 #[test]

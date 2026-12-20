@@ -14,7 +14,7 @@ use syneroym_roym_core::{
     deal::{Commitment, CommitmentKind, ResourceKind, SettlementRole, SignedCommitment},
     envelope::Response,
     fulfilment, payment, progress,
-    transaction::{DealRole, ReceiptHalf},
+    transaction::{DealRole, ReceiptHalf, decline::DECLINE_CODES},
 };
 
 use super::{
@@ -28,6 +28,7 @@ use super::{
         ledger::{FailureRow, LedgerRow},
         put_row,
         step_ops::StepRow,
+        want_bids::waiting::{WantDeclineCountRow, WantDeclineRow, want_decline_count_id},
     },
     ImportedQuote, QuotesByRecordId, as_listed, eep, failure,
     steps::{self, ValidatedSteps},
@@ -52,6 +53,8 @@ pub(crate) enum ValidatedLedgerRow {
     AutoAccept(AutoAcceptRow),
     Refused(RefusedRow),
     Failure(FailureRow),
+    WantDecline(WantDeclineRow),
+    WantDeclineCount(WantDeclineCountRow),
 }
 
 pub(crate) struct ValidatedVerticalSections {
@@ -491,6 +494,50 @@ fn validate_refused_entry(
     Ok(ValidatedLedgerRow::Refused(row))
 }
 
+fn validate_want_decline_entry(
+    id: &str,
+    rest: &str,
+    payload: Value,
+    quotes_by_record_id: &QuotesByRecordId,
+) -> Result<ValidatedLedgerRow, Response> {
+    let row: WantDeclineRow = serde_json::from_value(payload).map_err(|e| {
+        Response::invalid_params(format!("ledger '{id}': invalid want-decline row: {e}"))
+    })?;
+    if row.quote_record_id != rest || row.kind != "want-decline" {
+        return Err(Response::invalid_params(format!("ledger '{id}': want-decline row mismatch")));
+    }
+    if row.intent_id.is_empty() || !DECLINE_CODES.contains(&row.code.as_str()) {
+        return Err(Response::invalid_params(format!(
+            "ledger '{id}': invalid want-decline intent or code"
+        )));
+    }
+    if !quotes_by_record_id.contains_key(rest) {
+        return Err(Response::invalid_params(format!(
+            "ledger '{id}': names unheld quote '{rest}'"
+        )));
+    }
+    Ok(ValidatedLedgerRow::WantDecline(row))
+}
+
+fn validate_want_decline_count_entry(
+    id: &str,
+    payload: Value,
+) -> Result<ValidatedLedgerRow, Response> {
+    let row: WantDeclineCountRow = serde_json::from_value(payload).map_err(|e| {
+        Response::invalid_params(format!("ledger '{id}': invalid want-decline-count row: {e}"))
+    })?;
+    if row.kind != "want-decline-count"
+        || id != want_decline_count_id(&row.sender_did, row.day_start_secs)
+        || row.sender_did.is_empty()
+        || row.count == 0
+    {
+        return Err(Response::invalid_params(format!(
+            "ledger '{id}': want-decline-count row mismatch"
+        )));
+    }
+    Ok(ValidatedLedgerRow::WantDeclineCount(row))
+}
+
 fn validate_ledger_entry(
     id: &str,
     payload: Value,
@@ -569,6 +616,10 @@ fn validate_ledger_entry(
         failure::validate_confirmed_entry(id, rest, payload, quotes_by_record_id).map(Some)
     } else if let Some(rest) = id.strip_prefix("failure:") {
         failure::validate_failure_entry(id, rest, payload, quotes_by_record_id, now).map(Some)
+    } else if let Some(rest) = id.strip_prefix("want-decline:") {
+        validate_want_decline_entry(id, rest, payload, quotes_by_record_id).map(Some)
+    } else if id.starts_with("want-decline-count:") {
+        validate_want_decline_count_entry(id, payload).map(Some)
     } else {
         Err(Response::invalid_params(format!("ledger '{id}': unknown ledger kind")))
     }

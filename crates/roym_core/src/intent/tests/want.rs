@@ -260,3 +260,31 @@ fn a_huge_issue_time_does_not_overflow() {
     let verdict = verify_envelope(&envelope, 0);
     assert!(!verdict.verified);
 }
+
+#[test]
+fn areas_and_close_time_follow_the_kind() {
+    let want = want_payload();
+    let area = want.want.as_ref().expect("want").area.clone();
+    assert_eq!(want.areas(), vec![area.clone()]);
+    assert_eq!(want.closes_at_secs(), Some(want.want.as_ref().expect("want").closes_at_secs));
+
+    let mut offering = core();
+    offering.location = Some(LocationTerms {
+        where_: crate::intent::ServiceLocation::Remote,
+        service_area: vec![area.clone()],
+        address_disclosure: crate::intent::AddressDisclosure::Public,
+    });
+    assert_eq!(offering.areas(), vec![area]);
+    assert_eq!(offering.closes_at_secs(), None);
+}
+
+#[test]
+fn a_verify_failure_carries_the_record_code() {
+    let mut want = want_payload();
+    want.want.as_mut().expect("want").area =
+        Area::Bbox { min_lat_e6: 0, min_lon_e6: 0, max_lat_e6: 10_000, max_lon_e6: 10_000 };
+    let envelope = sign_offering_with_own_issuer(&want, 1_000);
+    let verdict = verify_envelope(&envelope, 1_000);
+    assert!(!verdict.verified);
+    assert_eq!(verdict.code.as_deref(), Some("want-area"));
+}

@@ -265,6 +265,19 @@ fn conversation_declares_no_dependency_on_transaction() {
     );
 }
 
+#[test]
+fn exchange_wake_listens_for_a_closed_want() {
+    let manifest: toml::Value = toml::from_str(&read("app/roym.toml")).unwrap();
+    let events: Vec<&str> = manifest["services"]["exchange"]["wake"]["on_events"]
+        .as_array()
+        .expect("exchange wake on_events")
+        .iter()
+        .filter_map(toml::Value::as_str)
+        .collect();
+    assert!(events.contains(&"membership.status"), "{events:?}");
+    assert!(events.contains(&"transaction.want-closed"), "{events:?}");
+}
+
 // Linked-build wake registration is verified by the substrate unit test
 // the_linked_build_registers_every_wake_of_the_manifest in
 // crates/substrate/src/runtime/tests.rs.

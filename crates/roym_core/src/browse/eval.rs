@@ -73,13 +73,16 @@ pub fn evaluate(
     item: &BrowseItem,
     areas: &[Area],
     skip: Skip<'_>,
+    now_secs: u64,
 ) -> Verdict {
-    // A browse answer holds only current active offerings, whatever the
-    // source says about its row. The signed payload is the authority.
-    if item.kind != IntentKind::Offer || item.status != IntentStatus::Active {
+    // A browse answer holds only current active intents of the asked kind,
+    // whatever the source says about its row. The signed payload is the
+    // authority.
+    if item.kind != query.kind() || item.status != IntentStatus::Active {
         return Verdict::NoMatch;
     }
-    if query.kind() == IntentKind::Want {
+    if item.kind == IntentKind::Want && item.closes_at_secs.is_some_and(|closes| closes <= now_secs)
+    {
         return Verdict::NoMatch;
     }
     if !query.intent_ids.is_empty() && !query.intent_ids.iter().any(|id| id == &item.intent_id) {

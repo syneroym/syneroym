@@ -24,7 +24,7 @@ fn a_facet_ignores_its_own_filter() {
     let items = [item(&large), item(&medium)];
     let rows = rows(&items);
     let query = BrowseQuery { attributes: vec![sized("size", "m")], ..BrowseQuery::default() };
-    let facets = facets(&query, base_taxonomy(), &rows);
+    let facets = facets(&query, base_taxonomy(), &rows, 1_000);
     let size = facets.attributes.iter().find(|facet| facet.code == "size").unwrap();
     let count = |value: &str| {
         size.values.iter().find(|value_count| value_count.code == value).unwrap().count
@@ -42,7 +42,7 @@ fn the_category_facet_counts_children_of_the_group() {
     let items = [item(&clothing), item(&footwear)];
     let rows = rows(&items);
     let query = BrowseQuery { category: Some("goods".to_string()), ..BrowseQuery::default() };
-    let facets = facets(&query, base_taxonomy(), &rows);
+    let facets = facets(&query, base_taxonomy(), &rows, 1_000);
     let count = |code: &str| {
         facets
             .categories
@@ -60,7 +60,7 @@ fn facets_follow_the_taxonomy_order_with_the_parent_rule() {
     let item = item(&payload(&["clothing"]));
     let rows = [FacetRow { item: &item, areas: &[] }];
     let query = BrowseQuery { category: Some("clothing".to_string()), ..BrowseQuery::default() };
-    let facets = facets(&query, base_taxonomy(), &rows);
+    let facets = facets(&query, base_taxonomy(), &rows, 1_000);
     let codes: Vec<&str> = facets.attributes.iter().map(|facet| facet.code.as_str()).collect();
     assert_eq!(codes, ["fabric", "size"]);
 }
@@ -72,7 +72,7 @@ fn number_and_text_attributes_have_no_facet() {
     let taxi_item = item(&taxi);
     let rows = [FacetRow { item: &taxi_item, areas: &[] }];
     let query = BrowseQuery { category: Some("taxi".to_string()), ..BrowseQuery::default() };
-    let found = facets(&query, base_taxonomy(), &rows);
+    let found = facets(&query, base_taxonomy(), &rows, 1_000);
     assert!(!found.attributes.iter().any(|facet| facet.code == "seats"));
 
     let mut shop = payload(&["electronics"]);
@@ -80,7 +80,7 @@ fn number_and_text_attributes_have_no_facet() {
     let shop_item = item(&shop);
     let rows = [FacetRow { item: &shop_item, areas: &[] }];
     let query = BrowseQuery { category: Some("electronics".to_string()), ..BrowseQuery::default() };
-    let found = facets(&query, base_taxonomy(), &rows);
+    let found = facets(&query, base_taxonomy(), &rows, 1_000);
     assert!(!found.attributes.iter().any(|facet| facet.code == "brand"));
 }
 
@@ -103,7 +103,7 @@ fn facets_stop_at_their_value_cap() {
     let browse_item = item(&payload);
     let rows = [FacetRow { item: &browse_item, areas: &[] }];
     let query = BrowseQuery::default();
-    let found = facets(&query, &taxonomy, &rows);
+    let found = facets(&query, &taxonomy, &rows, 1_000);
     let many = found.attributes.iter().find(|facet| facet.code == "many").unwrap();
     assert_eq!(many.values.len(), 32);
 }

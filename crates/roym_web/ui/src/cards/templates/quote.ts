@@ -27,6 +27,7 @@ import {
 import { commitmentDetailsView } from "../details";
 import { renderLink } from "../link";
 import { dealTotals, renderDealTotalsBlock, type Commitment as TotalCommitment } from "../../deals/deal_totals";
+import { call } from "../../rpc";
 
 export interface QuoteTranslationData {
   lang: string;
@@ -68,7 +69,7 @@ export interface QuoteData {
   sequence?: number;
   request_record_id?: string;
   intent_id?: string;
-  answers?: { kind?: string; record_id?: string };
+  answers?: { kind?: string; record_id?: string; intent_id?: string };
   price_check?: {
     kind?: string;
     listed_minor?: number;
@@ -121,6 +122,32 @@ export function renderQuote(data?: QuoteData): HTMLElement {
 
   if (data?.answers?.kind === "demand") {
     card.appendChild(text("p", t("quote-answers-demand"), "quote-answers-demand"));
+  }
+  if (data?.answers?.kind === "want") {
+    const wantP = text(
+      "p",
+      data.role === "quote-author"
+        ? t("quote-your-bid-on-want")
+        : t("quote-answers-your-want-no-title"),
+      "quote-answers-want",
+    );
+    card.appendChild(wantP);
+    if (data.role !== "quote-author" && data.answers.intent_id) {
+      const intentId = data.answers.intent_id;
+      void (async () => {
+        try {
+          const got = await call<{ envelope?: string }>("intent.get", { intent_id: intentId });
+          if (!got?.envelope) return;
+          const parsed = JSON.parse(got.envelope) as { payload?: { title?: string } };
+          const title = parsed.payload?.title;
+          if (title) {
+            wantP.textContent = t("quote-answers-your-want", { title });
+          }
+        } catch {
+          /* keep the generic line */
+        }
+      })();
+    }
   }
 
   if (data?.price_check?.kind === "above") {

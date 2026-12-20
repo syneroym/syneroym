@@ -5,6 +5,7 @@ import { renderShop } from "../screens/shop";
 import { stubRpc } from "../testing/stub-rpc";
 import { setTargetsForTest } from "../translation/translation";
 import { renderResults } from "./results_list";
+import { drawWantText } from "../wants/want_text";
 import {
   answerFor,
   checkFor,
@@ -173,5 +174,65 @@ describe("the storefront display hook point", () => {
     const host = await shopHost();
     const label = host.querySelector(".record-text-translate")?.textContent ?? "";
     expect(label).toContain("अनुवाद");
+  });
+});
+
+describe("the want display hook point", () => {
+  const want = {
+    intent_id: "int_want_1",
+    lang: "en",
+    title: "Rice",
+    summary: "Need a bag of rice.",
+    want: { description: { lang: "en", text: "Any local rice." } },
+  };
+
+  function wantHost(): HTMLElement {
+    const host = document.createElement("div");
+    drawWantText(host, want);
+    return host;
+  }
+
+  it("draws no translate action when the node has no engine", () => {
+    setTargetsForTest([]);
+    const host = wantHost();
+    expect(host.querySelector(".record-text-translate")).toBeNull();
+  });
+
+  it("sends the signed title, summary and description with the exact params", async () => {
+    let sent: unknown;
+    stubRpc({
+      "translation.translate": (params) => {
+        sent = params;
+        return translationReply(["च", "ब", "द"]);
+      },
+    });
+    const host = wantHost();
+    host.querySelector<HTMLButtonElement>(".record-text-translate")!.click();
+    await vi.waitFor(() => expect(sent).toBeDefined());
+    expect(sent).toEqual({
+      texts: ["Rice", "Need a bag of rice.", "Any local rice."],
+      target_lang: "hi",
+      source_lang: "en",
+    });
+  });
+
+  it("keeps the original when the engine answers unavailable", async () => {
+    stubRpc({
+      "translation.translate": () =>
+        new RpcError(-32020, "unavailable", "Other", { kind: "unavailable" }),
+    });
+    const host = wantHost();
+    host.querySelector<HTMLButtonElement>(".record-text-translate")!.click();
+    await vi.waitFor(() =>
+      expect(host.querySelector(".record-text-error")?.textContent).not.toBe(""),
+    );
+    expect(host.textContent).toContain("Rice");
+  });
+
+  it("draws the action label in Hindi", () => {
+    const host = wantHost();
+    const label = host.querySelector(".record-text-translate")?.textContent ?? "";
+    expect(label).toContain("अनुवाद");
+    expect(label).toBe(t("translation-translate-button", { language: "हिन्दी" }));
   });
 });

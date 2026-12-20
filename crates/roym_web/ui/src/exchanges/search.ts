@@ -53,6 +53,17 @@ export interface MergedHit {
   };
   /// The product's unit code, read from the verified payload.
   unit?: string;
+  /// Whether the hit is an offering or a want.
+  kind?: "offer" | "want";
+  /// The signed want view, present on a want hit.
+  want?: {
+    description: { lang: string; text: string };
+    area: unknown;
+    window: { earliest_secs: number; latest_secs: number };
+    closes_at_secs: number;
+    gives: unknown[];
+    budget?: { currency: string; max_minor: number };
+  } | null;
 }
 
 export interface RefusedHit {

@@ -1,0 +1,6 @@
+{
+  "already_closed": "boolean",
+  "declined": [],
+  "pending_declines": "number",
+  "withdrawn_record_id": "string"
+}

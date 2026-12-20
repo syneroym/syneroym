@@ -86,6 +86,7 @@ pub(super) fn sample_enquiry(issuer: &str) -> EnquiryPayload {
             translations: vec![],
         }),
         as_listed: None,
+        found_at: None,
         area: None,
         window: Some(TimeWindow { earliest_secs: 10000, latest_secs: 20000 }),
         data_use_notice: DEFAULT_DATA_USE_NOTICE.to_string(),
@@ -205,6 +206,11 @@ fn enquiry_payload_validate_rules() {
     r.categories = vec!["UPPERCASE".to_string()];
     assert!(matches!(r.validate(), Err(TransactionError::InvalidCategory(_))));
     r.categories = vec!["valid-cat".to_string()];
+
+    r.found_at = Some("not-a-did".to_string());
+    assert_eq!(r.validate(), Err(TransactionError::FoundAtInvalid("not-a-did".to_string())));
+    r.found_at = Some(issuer.clone());
+    assert!(r.validate().is_ok());
 
     r.data_use_notice = "".to_string();
     assert_eq!(r.validate(), Err(TransactionError::DataUseNoticeEmpty));

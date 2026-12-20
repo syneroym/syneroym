@@ -1,0 +1,6 @@
+{
+  "bids": [],
+  "intent_id": "string",
+  "latest_record_id": "string",
+  "truncated": "boolean"
+}

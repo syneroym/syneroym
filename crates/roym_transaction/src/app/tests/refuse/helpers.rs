@@ -178,6 +178,7 @@ pub(crate) fn build_and_sign_enquiry_conv(
             "Need fix",
         )),
         as_listed: None,
+        found_at: None,
         data_use_notice: "Standard notice".to_string(),
         window: None,
         area: None,

@@ -101,6 +101,7 @@ pub(crate) const ROUTES: &[(&str, Service, MethodAuth)] = &[
     ("exchange.check-status", EXCHANGE, MethodAuth::Owner),
     ("exchange.memberships", EXCHANGE, MethodAuth::Owner),
     ("exchange.publish-to-source", EXCHANGE, MethodAuth::Owner),
+    ("exchange.published-to", EXCHANGE, MethodAuth::Owner),
     ("exchange.signing-status", EXCHANGE, MethodAuth::Owner),
     ("exchange.install-signing-certificate", EXCHANGE, MethodAuth::Owner),
     ("member.", MEMBERSHIP, MethodAuth::Owner),
@@ -298,6 +299,10 @@ mod tests {
         assert!(
             transaction_deps.contains(&"conversation"),
             "'transaction' must declare a dependency on 'conversation'"
+        );
+        assert!(
+            transaction_deps.contains(&"exchange"),
+            "'transaction' must declare a dependency on 'exchange'"
         );
     }
 

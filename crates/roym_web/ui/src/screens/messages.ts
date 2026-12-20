@@ -624,6 +624,7 @@ function renderRequestSection(
         },
         categories,
         intent_id: listingInput.value.trim() || undefined,
+        ...(preFill?.foundAt ? { found_at: preFill.foundAt } : {}),
         data_use_notice: dataUseNotice,
       });
       descInput.value = "";

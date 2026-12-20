@@ -55,6 +55,9 @@ pub enum ExchangeCommands {
         /// decimal.
         #[arg(long)]
         near: Option<String>,
+        /// What to search for: `offer` (the default) or `want`.
+        #[arg(long)]
+        kind: Option<String>,
         #[arg(long, default_value_t = 50)]
         size: u32,
         #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
@@ -294,11 +297,12 @@ pub(super) async fn handle_exchange(
             call_and_print(ctx, gateway_url, host.as_deref(), "exchange.publications", json!({}))
                 .await?;
         }
-        ExchangeCommands::Find { text, category, near, size, gateway_url, host } => {
+        ExchangeCommands::Find { text, category, near, kind, size, gateway_url, host } => {
             let args = super::find::FindArgs {
                 text: text.as_deref(),
                 category: category.as_deref(),
                 near: near.as_deref(),
+                kind: kind.as_deref(),
                 size: *size,
             };
             super::find::find(args, gateway_url, host.as_deref(), ctx).await?;

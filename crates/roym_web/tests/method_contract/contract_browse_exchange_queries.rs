@@ -17,6 +17,7 @@ use super::{
     fixtures::{
         both_rpc, drive_exchange, enrol_signing, ensure_synorg, exchange_set_settings,
         full_offering_params, peer_did, set_and_get, set_membership_authority_with, sign_as_peer,
+        wall_now, want_params,
     },
     helpers::{Harness, did_for_service, harness, owner_did},
     trust_fixtures::{
@@ -259,19 +260,28 @@ async fn exchange_browse_leaves_out_a_suspended_member() {
 }
 
 #[tokio::test]
-async fn exchange_browse_with_kind_want_answers_an_empty_page() {
+async fn exchange_browse_with_kind_want_answers_a_saved_want() {
     let h = harness().await;
     ensure_synorg(&h).await;
     enrol_signing(&h, "catalog").await;
     let (_, gw, _) = set_and_get(&h, full_offering_params("not-a-want", "Active Offer")).await;
     publish(&h, gw["result"]["envelope"].as_str().unwrap()).await;
+    let mut params = want_params("a-saved-want", "Rice", wall_now());
+    params["categories"] = json!(["gardening"]);
+    let (_want_id, ww, _) = set_and_get(&h, params).await;
+    publish(&h, ww["result"]["envelope"].as_str().unwrap()).await;
 
     let (bw, bn) =
         both_rpc(&h, "exchange.search", json!({ "query": json!({ "kind": "want" }) })).await;
     assert_eq!(bw, bn);
-    assert_eq!(bw["result"]["results"], json!([]));
-    assert!(bw["result"].get("memberships").is_none(), "{bw}");
+    let results = bw["result"]["results"].as_array().unwrap();
+    assert_eq!(results.len(), 1, "{bw}");
+    assert_eq!(results[0]["intent_id"], json!(_want_id), "{bw}");
     assert_eq!(bw["result"]["truncated"]["results"], false);
+
+    let (ow, on) = both_rpc(&h, "exchange.search", json!({ "query": json!({}) })).await;
+    assert_eq!(ow, on);
+    assert_eq!(ow["result"]["results"].as_array().map(Vec::len), Some(1), "{ow}");
 }
 
 #[tokio::test]

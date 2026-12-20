@@ -4,9 +4,11 @@
     "held_memberships": "number",
     "publication_log": "number",
     "publications": "number",
+    "published_to": "number",
     "settings": "number",
     "sources": "number",
-    "trusted_authorities": "number"
+    "trusted_authorities": "number",
+    "withdrawals": "number"
   },
   "reindexed": "number"
 }

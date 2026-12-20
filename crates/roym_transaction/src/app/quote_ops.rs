@@ -1,15 +1,17 @@
 //! Quote record operations: set, get, list, history, decline, store.
 
 pub mod demand;
+pub mod home;
 pub mod input;
 pub(crate) mod issue;
 #[cfg(test)]
 mod tests;
+pub mod want;
 
 use std::cmp::Reverse;
 
 pub use demand::QuoteDemandRef;
-pub use input::{CommitmentInput, DealTermsInput};
+pub use input::{CommitmentInput, DealTermsInput, QuoteWantRef};
 pub(crate) use issue::{IssueQuote, issue_quote};
 use serde::{Deserialize, Serialize};
 use syneroym_app_host::{
@@ -46,13 +48,15 @@ use super::{
     resolve_principal_and_owner,
 };
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QuoteSetInput {
     #[serde(alias = "request_record_id", default)]
     pub enquiry_record_id: Option<String>,
     #[serde(default)]
     pub demand: Option<QuoteDemandRef>,
+    #[serde(default)]
+    pub want: Option<QuoteWantRef>,
     #[serde(default)]
     pub quote_id: Option<String>,
     pub expires_in_secs: u64,
@@ -69,6 +73,8 @@ pub struct QuoteSetOutput {
     pub state: SendState,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub send_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -110,6 +116,8 @@ pub struct QuoteView {
     pub updated_at_secs: u64,
     pub version_count: u64,
     pub request_record_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub want_intent_id: Option<String>,
     pub counterparty_did: Option<String>,
     pub declined_at_secs: Option<u64>,
     pub decline_note: Option<String>,
@@ -128,6 +136,8 @@ pub struct QuoteListItem {
     pub updated_at_secs: u64,
     pub version_count: u64,
     pub request_record_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub want_intent_id: Option<String>,
     pub counterparty_did: Option<String>,
     pub terms: DealTerms,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -186,8 +196,15 @@ pub(crate) async fn set_at<H: AppHost>(
     let conversation = target.conversation;
     let counterparty_did = target.counterparty_did;
 
+    if matches!(target.answers, Answers::Enquiry { .. }) && input.terms.home_exchange.is_some() {
+        return Err(Response::invalid_params(
+            "this node sets home_exchange for a quote that answers an enquiry",
+        )
+        .with_data(serde_json::json!({ "code": "home-exchange-set-by-node" })));
+    }
+
     let (sequence, supersedes, next_count) =
-        resolve_quote_sequence(host, &input, &conversation, &owner, now).await?;
+        resolve_quote_sequence(host, &input, &target.answers, &conversation, &owner, now).await?;
 
     let expires_at_secs = now + input.expires_in_secs;
     let quote_id = match input.quote_id.take() {
@@ -198,7 +215,23 @@ pub(crate) async fn set_at<H: AppHost>(
         },
     };
 
-    let terms = prepare_terms(host, &input.terms, expires_at_secs).await?;
+    let mut terms = prepare_terms(host, &input.terms, expires_at_secs).await?;
+    let mut warnings = Vec::new();
+    match &target.answers {
+        Answers::Enquiry { .. } => {
+            terms.home_exchange = home::home_exchange_for(
+                host,
+                target.found_at.as_deref(),
+                terms.intent_id.as_deref(),
+                &mut warnings,
+            )
+            .await;
+        }
+        Answers::Demand { .. } => {
+            terms.home_exchange = None;
+        }
+        Answers::Want { .. } => {}
+    }
     Box::pin(eep_issue::require_eep_gates(
         host,
         &terms,
@@ -234,6 +267,8 @@ pub(crate) async fn set_at<H: AppHost>(
     if let (Some(demand_id), Some(meta)) = (target.demand_record_id, demand_meta) {
         notify_demand_answered(host, &demand_id, &out.record_id, &owner, meta).await;
     }
+    let mut out = out;
+    out.warnings = warnings;
     Ok(out)
 }
 
@@ -243,8 +278,8 @@ async fn resolve_quote_target<H: AppHost>(
     now: u64,
     owner: &str,
 ) -> Result<QuoteTarget, Response> {
-    match (&input.enquiry_record_id, &input.demand) {
-        (Some(eid), None) => {
+    match (&input.enquiry_record_id, &input.demand, &input.want) {
+        (Some(eid), None, None) => {
             let (req_payload, counterparty_did) =
                 load_verified_enquiry(host, eid, now, owner).await?;
             Ok(QuoteTarget {
@@ -252,10 +287,14 @@ async fn resolve_quote_target<H: AppHost>(
                 counterparty_did,
                 answers: Answers::Enquiry { record_id: eid.clone() },
                 demand_record_id: None,
+                found_at: req_payload.found_at,
             })
         }
-        (None, Some(demand)) => {
+        (None, Some(demand), None) => {
             load_verified_demand(host, &demand.record_id, input.quote_id.is_some(), owner).await
+        }
+        (None, None, Some(want)) => {
+            want::load_verified_want(host, &want.envelope, now, owner).await
         }
         _ => Err(Response::invalid_params("answers-missing")
             .with_data(serde_json::json!({ "code": "answers-missing" }))),
@@ -387,6 +426,7 @@ async fn load_verified_enquiry<H: AppHost>(
 async fn resolve_quote_sequence<H: AppHost>(
     host: &H,
     params: &QuoteSetInput,
+    new_answers: &Answers,
     conversation: &str,
     owner: &str,
     now: u64,
@@ -403,11 +443,10 @@ async fn resolve_quote_sequence<H: AppHost>(
         if prior.conversation != conversation {
             return Err(Response::invalid_params("quote belongs to another conversation"));
         }
-        let target_record_id = params
-            .enquiry_record_id
-            .as_deref()
-            .or_else(|| params.demand.as_ref().map(|d| d.record_id.as_str()));
-        if prior.request_record_id.as_deref() != target_record_id {
+        let prior_answers = pointer_answers(&prior).ok_or_else(|| {
+            Response::invalid_params("the prior quote version does not read back")
+        })?;
+        if !prior_answers.same_request(new_answers) {
             return Err(Response::invalid_params(
                 "a new version of a quote answers the same request",
             ));
@@ -525,6 +564,21 @@ async fn sign_and_store_quote<H: AppHost>(
     Ok(SignedQuote { record_id, envelope_json })
 }
 
+fn pointer_request_ids(answers: &Answers) -> (Option<String>, Option<String>) {
+    match answers {
+        Answers::Enquiry { record_id } | Answers::Demand { record_id } => {
+            (Some(record_id.clone()), None)
+        }
+        Answers::Want { intent_id, .. } => (None, Some(intent_id.clone())),
+    }
+}
+
+fn pointer_answers(pointer: &RecordPointerRow) -> Option<Answers> {
+    let env = Envelope::from_json(&pointer.envelope).ok()?;
+    let payload: QuotePayload = serde_json::from_value(env.payload).ok()?;
+    Some(payload.answers)
+}
+
 /// Builds the pointer row this node keeps to find the quote again, deriving
 /// the identity fields from `payload` so they can't drift from the record
 /// that was actually signed.
@@ -536,10 +590,7 @@ fn build_quote_pointer(
     now: u64,
     formed_as: Option<FormedAs>,
 ) -> RecordPointerRow {
-    let request_record_id = match &payload.answers {
-        Answers::Enquiry { record_id } | Answers::Demand { record_id } => Some(record_id.clone()),
-        Answers::Want { .. } => None,
-    };
+    let (request_record_id, want_intent_id) = pointer_request_ids(&payload.answers);
     RecordPointerRow {
         formed_as,
         envelope: signed.envelope_json.clone(),
@@ -553,6 +604,7 @@ fn build_quote_pointer(
         version_count: next_count,
         issued_at_secs: now,
         request_record_id,
+        want_intent_id,
         counterparty_did: Some(payload.counterparty_did.clone()),
         declined_at_secs: None,
         decline_note: None,
@@ -596,6 +648,7 @@ pub(crate) async fn get<H: AppHost>(host: &H, input: QuoteKeyInput) -> Reply<Opt
         updated_at_secs: pointer.updated_at_secs,
         version_count: pointer.version_count,
         request_record_id: pointer.request_record_id,
+        want_intent_id: pointer.want_intent_id,
         counterparty_did: pointer.counterparty_did,
         declined_at_secs: pointer.declined_at_secs,
         decline_note: pointer.decline_note,
@@ -629,6 +682,7 @@ pub(crate) async fn list<H: AppHost>(host: &H, input: ListInput) -> Reply<QuoteL
             updated_at_secs: p.updated_at_secs,
             version_count: p.version_count,
             request_record_id: p.request_record_id,
+            want_intent_id: p.want_intent_id,
             counterparty_did: p.counterparty_did,
             terms,
             price_check: p.price_check,
@@ -680,6 +734,13 @@ pub(crate) async fn store_received_quote<H: AppHost>(
 ) -> Result<u64, String> {
     let record_id = v.record_id.as_deref().unwrap_or_default();
     let prior: Option<RecordPointerRow> = get_row(host, QUOTES, &payload.quote_id).await?;
+    if let Some(existing) = &prior {
+        let prior_answers = pointer_answers(existing)
+            .ok_or_else(|| "the prior quote version does not read back".to_string())?;
+        if !prior_answers.same_request(&payload.answers) {
+            return Err("a new version of a quote answers the same request".to_string());
+        }
+    }
     let incoming_issued = v.issued_at_secs.unwrap_or(now);
     if let Some(existing) = &prior
         && existing.record_id != record_id
@@ -700,10 +761,7 @@ pub(crate) async fn store_received_quote<H: AppHost>(
         (1, None, None)
     };
     let mine = !owner.is_empty() && v.issuer.as_deref() == Some(owner);
-    let request_record_id = match &payload.answers {
-        Answers::Enquiry { record_id } | Answers::Demand { record_id } => Some(record_id.clone()),
-        Answers::Want { .. } => None,
-    };
+    let (request_record_id, want_intent_id) = pointer_request_ids(&payload.answers);
     let price_check = prior.as_ref().and_then(|e| e.price_check.clone());
     let pointer = RecordPointerRow {
         envelope: envelope.to_string(),
@@ -718,6 +776,7 @@ pub(crate) async fn store_received_quote<H: AppHost>(
         version_count,
         issued_at_secs: incoming_issued,
         request_record_id,
+        want_intent_id,
         counterparty_did: Some(payload.counterparty_did.clone()),
         declined_at_secs,
         decline_note,

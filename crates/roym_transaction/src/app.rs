@@ -29,6 +29,7 @@ pub mod statement_ops;
 pub mod step_ops;
 pub mod sync;
 pub mod thread;
+pub mod want_bids;
 
 #[cfg(test)]
 pub mod tests;
@@ -69,7 +70,7 @@ use crate::api;
 // stores `intent_id` in enquiries, quotes and as-listed rows. Version 11
 // stores offering versions with the intent record's kind and in-return terms.
 // Version 12 stores the chosen variant of an as-listed tap.
-pub const SCHEMA_VERSION: u32 = 12;
+pub const SCHEMA_VERSION: u32 = 13;
 
 pub(crate) const ENQUIRIES: &str = "enquiries";
 pub(crate) const ENQUIRY_HISTORY: &str = "enquiry_history";
@@ -170,6 +171,8 @@ pub(crate) struct RecordPointerRow {
     pub(crate) issued_at_secs: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) request_record_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) want_intent_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) counterparty_did: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

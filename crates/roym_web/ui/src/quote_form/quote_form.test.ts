@@ -249,6 +249,69 @@ describe("quote form", () => {
     expect(capturedParams!.quote_id).toBe("qid_123");
   });
 
+  it("revises a want bid from its quote card with the fetched want envelope", async () => {
+    let captured: Record<string, unknown> | null = null;
+    const calls = stubRpc({
+      "exchange.find": () => ({
+        run_id: "run_want",
+        outcomes: [],
+        hits: [{ intent_id: "int_want_1", record_id: "rec_want_1", kind: "want" }],
+        hits_truncated: false,
+        refused: [],
+        refused_truncated: false,
+      }),
+      "exchange.run-envelope": () => ({ envelope: "env_want_1" }),
+      "quote.set": (params) => {
+        captured = params as Record<string, unknown>;
+        return { quote_id: "qid_want_new", record_id: "rec_want_new" };
+      },
+    });
+    const anchor = document.createElement("div");
+    const quoteCard = {
+      card_type: "quote",
+      record_id: "rec_quote_want_old",
+      data: {
+        quote_id: "qid_want_old",
+        answers: { kind: "want", intent_id: "int_want_1", record_id: "rec_want_1" },
+        counterparty_did: "did:key:alice",
+        terms: {
+          currency: "INR",
+          home_exchange: "did:key:zPublishedExchange",
+          commitments: [
+            {
+              commitment_id: "c1",
+              giver: "quote-author",
+              kind: "service",
+              declared_value_minor: 50000,
+              description: { lang: "en", text: "Lesson" },
+            },
+            {
+              commitment_id: "c2",
+              giver: "counterparty",
+              kind: "currency",
+              declared_value_minor: 50000,
+              payee: "did:key:bob",
+            },
+          ],
+        },
+      },
+    };
+    openQuoteForm(anchor, quoteCard, "conv1", async () => {}, undefined, "did:key:bob");
+    const form = anchor.querySelector<HTMLElement>(".quote-form")!;
+    form.querySelector<HTMLInputElement>(".quote-scope-input")!.value = "Rice delivery";
+    form.querySelector<HTMLButtonElement>(".submit-quote-button")!.click();
+    await vi.waitFor(() => expect(captured).not.toBeNull());
+
+    expect(captured!.quote_id).toBe("qid_want_old");
+    expect(captured!.want).toEqual({ envelope: "env_want_1" });
+    expect(captured!.enquiry_record_id).toBeUndefined();
+    expect(captured!.demand).toBeUndefined();
+    expect((captured!.terms as { home_exchange?: string }).home_exchange).toBe(
+      "did:key:zPublishedExchange",
+    );
+    expect(calls.some((call) => call.method === "exchange.find")).toBe(true);
+  });
+
   it("revises a demand quote with the demand id, not an enquiry id", async () => {
     let captured: Record<string, unknown> | null = null;
     stubRpc({

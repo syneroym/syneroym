@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 use syneroym_identity::{Identity, substrate};
-use syneroym_roym_core::browse::BrowseQuery;
+use syneroym_roym_core::{browse::BrowseQuery, intent::IntentKind};
 
 use super::helpers::{
     FakeProxy, canned_browse_response, canned_browse_result, sign_offering_with_image,
@@ -99,19 +99,39 @@ async fn a_tampered_envelope_is_refused_evidence_not_a_hit() {
 }
 
 #[tokio::test]
-async fn a_want_hit_is_refused() {
-    let (intent_id, record_id, envelope) = sign_test_want("want-hit", "Rice", 1000);
-    let result = canned_browse_result(&intent_id, &record_id, &envelope, 1000);
-    let resp = canned_browse_response(vec![result], Vec::new(), false);
-    let proxy = FakeProxy::new(Ok(vec![Ok(resp)]));
+async fn a_want_hit_is_checked_against_the_query_kind() {
+    let (want_id, want_record, want_env) = sign_test_want("want-hit", "Rice", 1000);
+    let want = canned_browse_result(&want_id, &want_record, &want_env, 1000);
+    let want_query = BrowseQuery { kind: Some(IntentKind::Want), ..BrowseQuery::default() };
+    let proxy =
+        FakeProxy::new(Ok(vec![Ok(canned_browse_response(vec![want.clone()], Vec::new(), false))]));
+    let res = find(&proxy, None, &[source("did:key:s1")], &want_query, &[], 1000).await.unwrap();
+    assert_eq!(res.page.outcomes[0].verified, 1);
+    assert_eq!(res.page.hits.len(), 1);
+    assert_eq!(res.page.hits[0].kind, IntentKind::Want);
+    let view = res.page.hits[0].want.as_ref().expect("want fields");
+    assert_eq!(view.closes_at_secs, 1000 + 86_400);
+    assert_eq!(
+        view.area,
+        syneroym_roym_core::area::Area::Named { label: "Market".to_string(), code: None }
+    );
+    assert_eq!(view.gives.len(), 1);
+    assert_eq!(view.budget.as_ref().map(|b| b.max_minor), Some(50_000));
 
+    let proxy = FakeProxy::new(Ok(vec![Ok(canned_browse_response(vec![want], Vec::new(), false))]));
     let res = find(&proxy, None, &[source("did:key:s1")], &BrowseQuery::default(), &[], 1000)
         .await
         .unwrap();
-    assert_eq!(res.page.outcomes[0].verified, 0);
-    assert_eq!(res.page.outcomes[0].refused, 1);
     assert!(res.page.hits.is_empty());
     assert_eq!(res.page.refused[0].reason, "not-an-offering");
+
+    let (offer_id, offer_record, offer_env) = sign_test_offering("offer-hit", "Hedge", 1000);
+    let offer = canned_browse_result(&offer_id, &offer_record, &offer_env, 1000);
+    let proxy =
+        FakeProxy::new(Ok(vec![Ok(canned_browse_response(vec![offer], Vec::new(), false))]));
+    let res = find(&proxy, None, &[source("did:key:s1")], &want_query, &[], 1000).await.unwrap();
+    assert!(res.page.hits.is_empty());
+    assert_eq!(res.page.refused[0].reason, "not-a-want");
 }
 
 #[tokio::test]

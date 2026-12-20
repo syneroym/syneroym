@@ -82,7 +82,9 @@ fn a_group_finds_its_children() {
     let mut payload = payload(&["clothing"]);
     payload.intent_id = "int_child".to_string();
     let query = BrowseQuery { category: Some("goods".to_string()), ..BrowseQuery::default() };
-    assert!(evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing).is_match());
+    assert!(
+        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing, 1_000).is_match()
+    );
 }
 
 #[test]
@@ -90,7 +92,7 @@ fn a_child_does_not_find_its_group() {
     let payload = payload(&["goods"]);
     let query = BrowseQuery { category: Some("clothing".to_string()), ..BrowseQuery::default() };
     assert_eq!(
-        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing),
+        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing, 1_000),
         Verdict::NoMatch
     );
 }
@@ -99,9 +101,12 @@ fn a_child_does_not_find_its_group() {
 fn an_unknown_code_matches_exactly() {
     let mut item = item(&payload(&["kurta"]));
     let query = BrowseQuery { category: Some("kurta".to_string()), ..BrowseQuery::default() };
-    assert!(evaluate(&query, base_taxonomy(), &item, &[], Skip::Nothing).is_match());
+    assert!(evaluate(&query, base_taxonomy(), &item, &[], Skip::Nothing, 1_000).is_match());
     item.categories = vec!["other".to_string()];
-    assert_eq!(evaluate(&query, base_taxonomy(), &item, &[], Skip::Nothing), Verdict::NoMatch);
+    assert_eq!(
+        evaluate(&query, base_taxonomy(), &item, &[], Skip::Nothing, 1_000),
+        Verdict::NoMatch
+    );
 }
 
 #[test]
@@ -114,7 +119,7 @@ fn a_variant_must_pass_every_test_at_once() {
         ..BrowseQuery::default()
     };
     assert_eq!(
-        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing),
+        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing, 1_000),
         Verdict::NoMatch
     );
 }
@@ -129,7 +134,7 @@ fn offering_level_attributes_apply_to_every_variant() {
         ..BrowseQuery::default()
     };
     assert_eq!(
-        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing),
+        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing, 1_000),
         Verdict::Match { variant_ids: vec!["m".to_string()], sort_amount: Some(1_000) }
     );
 }
@@ -140,7 +145,7 @@ fn variant_ids_name_every_matching_variant() {
     with_size(&mut payload, &[("l", 400), ("m", 450), ("xl", 900)]);
     let query = BrowseQuery { price: Some(price(None, Some(500))), ..BrowseQuery::default() };
     assert_eq!(
-        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing),
+        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing, 1_000),
         Verdict::Match {
             variant_ids: vec!["l".to_string(), "m".to_string()],
             sort_amount: Some(400)
@@ -160,7 +165,7 @@ fn a_wrongly_typed_value_never_matches() {
         ..BrowseQuery::default()
     };
     assert_eq!(
-        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing),
+        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing, 1_000),
         Verdict::NoMatch
     );
 }
@@ -173,7 +178,7 @@ fn another_currency_is_counted_not_matched() {
         ..BrowseQuery::default()
     };
     assert_eq!(
-        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing),
+        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing, 1_000),
         Verdict::OtherCurrency
     );
 }
@@ -184,7 +189,7 @@ fn an_offering_with_no_amount_never_matches_a_price_filter() {
     payload.price.as_mut().expect("a price").amount_minor = None;
     let query = BrowseQuery { price: Some(price(None, None)), ..BrowseQuery::default() };
     assert_eq!(
-        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing),
+        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing, 1_000),
         Verdict::NoMatch
     );
 }
@@ -201,11 +206,11 @@ fn skipping_one_attribute_leaves_the_others_in_force() {
         ..BrowseQuery::default()
     };
     assert_eq!(
-        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing),
+        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing, 1_000),
         Verdict::NoMatch
     );
     assert!(
-        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Attribute("fabric"))
+        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Attribute("fabric"), 1_000)
             .is_match()
     );
 }
@@ -215,10 +220,12 @@ fn skipping_the_category_leaves_it_out() {
     let payload = payload(&["footwear"]);
     let query = BrowseQuery { category: Some("clothing".to_string()), ..BrowseQuery::default() };
     assert_eq!(
-        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing),
+        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing, 1_000),
         Verdict::NoMatch
     );
-    assert!(evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Category).is_match());
+    assert!(
+        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Category, 1_000).is_match()
+    );
 }
 
 #[test]
@@ -226,7 +233,7 @@ fn a_want_answers_no_match() {
     let payload = payload(&["clothing"]);
     let query = BrowseQuery { kind: Some(IntentKind::Want), ..BrowseQuery::default() };
     assert_eq!(
-        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing),
+        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing, 1_000),
         Verdict::NoMatch
     );
 }
@@ -237,7 +244,7 @@ fn an_area_query_drops_an_offering_with_no_area() {
     let query =
         BrowseQuery { area: Some(circle(13_000_000, 77_500_000, 5_000)), ..BrowseQuery::default() };
     assert_eq!(
-        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing),
+        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing, 1_000),
         Verdict::NoMatch
     );
 }
@@ -259,4 +266,76 @@ fn text_contains_reads_translations_and_ignores_case() {
     assert!(text_contains(&payload, "kurta"));
     assert!(text_contains(&payload, "राम"));
     assert!(!text_contains(&payload, "silk"));
+}
+
+fn want_payload_for_eval(close: u64) -> IntentPayload {
+    let mut payload = payload(&["carpentry"]);
+    payload.kind = IntentKind::Want;
+    payload.price = None;
+    payload.want = Some(crate::intent::WantTerms {
+        description: crate::deal::LocalText::plain(
+            LangTag::parse("en").expect("en"),
+            "Fix two doors",
+        ),
+        required_attributes: Vec::new(),
+        area: Area::Named { label: "Kothrud".to_string(), code: None },
+        window: crate::transaction::TimeWindow { earliest_secs: 0, latest_secs: 5_000 },
+        closes_at_secs: close,
+        gives: vec![crate::intent::GiveEntry::Currency { methods: Vec::new() }],
+        budget: Some(crate::intent::Budget { currency: "INR".to_string(), max_minor: 5_000 }),
+    });
+    payload
+}
+
+#[test]
+fn the_kind_filter_is_symmetric_and_a_want_closes_on_time() {
+    let want = want_payload_for_eval(2_000);
+    let offering = payload(&["carpentry"]);
+    let want_query = BrowseQuery { kind: Some(IntentKind::Want), ..BrowseQuery::default() };
+    let offer_query = BrowseQuery::default();
+
+    assert!(
+        evaluate(&want_query, base_taxonomy(), &item(&want), &want.areas(), Skip::Nothing, 1_000)
+            .is_match()
+    );
+    assert_eq!(
+        evaluate(&offer_query, base_taxonomy(), &item(&want), &want.areas(), Skip::Nothing, 1_000),
+        Verdict::NoMatch
+    );
+    assert!(
+        evaluate(&offer_query, base_taxonomy(), &item(&offering), &[], Skip::Nothing, 1_000)
+            .is_match()
+    );
+    assert_eq!(
+        evaluate(&want_query, base_taxonomy(), &item(&offering), &[], Skip::Nothing, 1_000),
+        Verdict::NoMatch
+    );
+    assert_eq!(
+        evaluate(&want_query, base_taxonomy(), &item(&want), &want.areas(), Skip::Nothing, 2_000),
+        Verdict::NoMatch
+    );
+}
+
+#[test]
+fn a_wants_budget_answers_the_price_filter() {
+    let want = want_payload_for_eval(2_000);
+    let item = item(&want);
+    assert_eq!(item.price.as_ref().map(|p| p.amount_minor), Some(Some(5_000)));
+    let inside = BrowseQuery {
+        kind: Some(IntentKind::Want),
+        price: Some(price(Some(4_000), Some(6_000))),
+        ..BrowseQuery::default()
+    };
+    assert!(
+        evaluate(&inside, base_taxonomy(), &item, &want.areas(), Skip::Nothing, 1_000).is_match()
+    );
+    let outside = BrowseQuery {
+        kind: Some(IntentKind::Want),
+        price: Some(price(Some(6_000), None)),
+        ..BrowseQuery::default()
+    };
+    assert_eq!(
+        evaluate(&outside, base_taxonomy(), &item, &want.areas(), Skip::Nothing, 1_000),
+        Verdict::NoMatch
+    );
 }

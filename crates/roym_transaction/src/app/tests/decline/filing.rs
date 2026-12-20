@@ -26,6 +26,7 @@ async fn setup_quote_for_decline_filing(
         version_count: 1,
         issued_at_secs: now,
         request_record_id: None,
+        want_intent_id: None,
         counterparty_did: Some(cp_did),
         declined_at_secs: None,
         decline_note: None,

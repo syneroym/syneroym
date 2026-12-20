@@ -11,7 +11,7 @@ use super::{
     },
     fixtures::{
         deliver_peer_card, enrol_signing, open_conv, peer_counterparty_receipt, peer_did,
-        peer_identity, peer_signed_request, valid_quote_params, wall_now,
+        peer_identity, peer_signed_request, valid_quote_params, wall_now, want_params,
     },
     helpers::{Harness, harness, owner_did},
     shapes::{assert_shape, enrol_native_signing, rpc, rpc_err},
@@ -480,4 +480,17 @@ async fn sync_backup_shapes() {
     let from_missing =
         rpc_err(&h, "quote.from-offering", json!({ "enquiry_record_id": "req_nonexistent" })).await;
     assert_shape("quote_from_offering_missing", &from_missing);
+}
+
+#[tokio::test]
+async fn want_bid_shapes() {
+    let h = harness().await;
+    enrol_signing(&h, "catalog").await;
+    enrol_signing(&h, "transaction").await;
+    let set = rpc(&h, "intent.set", want_params("bid-shape-want", "Rice", wall_now())).await;
+    let intent_id = set["intent_id"].as_str().unwrap().to_string();
+    let bids = rpc(&h, "transaction.bids", json!({ "intent_id": intent_id })).await;
+    assert_shape("transaction_bids_empty", &bids);
+    let closed = rpc(&h, "transaction.close-want", json!({ "intent_id": intent_id })).await;
+    assert_shape("transaction_close_want", &closed);
 }

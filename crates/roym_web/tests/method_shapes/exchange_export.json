@@ -27,12 +27,22 @@
         "record_count": "number",
         "schema_version": "number"
       },
+      "published_to": {
+        "digest": "string",
+        "record_count": "number",
+        "schema_version": "number"
+      },
       "sources": {
         "digest": "string",
         "record_count": "number",
         "schema_version": "number"
       },
       "trusted_authorities": {
+        "digest": "string",
+        "record_count": "number",
+        "schema_version": "number"
+      },
+      "withdrawals": {
         "digest": "string",
         "record_count": "number",
         "schema_version": "number"
@@ -86,7 +96,9 @@
       }
     ],
     "publications": [],
+    "published_to": [],
     "sources": [],
-    "trusted_authorities": []
+    "trusted_authorities": [],
+    "withdrawals": []
   }
 }

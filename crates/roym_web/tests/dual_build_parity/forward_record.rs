@@ -175,7 +175,7 @@ async fn scenario_292_a_record_forward_body_is_not_indexed_parity() {
 }
 
 #[tokio::test]
-async fn scenario_297_a_want_cannot_be_forwarded_parity() {
+async fn scenario_297_a_want_can_be_forwarded_parity() {
     let h = harness().await;
     enrol_signing(&h, "catalog").await;
     let conv = open_conv(&h, "did:key:zPeer297").await;
@@ -186,10 +186,13 @@ async fn scenario_297_a_want_cannot_be_forwarded_parity() {
     let (got, _) = both_rpc(&h, "intent.get", json!({ "intent_id": intent_id })).await;
     let envelope = got["result"]["envelope"].as_str().expect("envelope").to_string();
 
-    for (label, code) in [("intent", "want-not-published"), ("quote", "record-type-not-supported")]
-    {
-        let (w, n) = forward_record(&h, &conv, label, &envelope).await;
-        assert_eq!(w, n, "{label}: both builds refuse the same way");
-        assert_eq!(w["error"]["data"]["code"], code, "{label}: {w}");
-    }
+    let (w, n) = forward_record(&h, &conv, "intent", &envelope).await;
+    assert!(w["result"]["message_id"].is_string(), "wasm: {w}");
+    assert!(n["result"]["message_id"].is_string(), "native: {n}");
+    let (hw, _) = history(&h, &conv).await;
+    assert_eq!(forward_body_for(&hw, &envelope).record_type, "intent");
+
+    let (w, n) = forward_record(&h, &conv, "quote", &envelope).await;
+    assert_eq!(w, n, "both builds refuse a want under the quote label");
+    assert_eq!(w["error"]["data"]["code"], "record-type-not-supported", "{w}");
 }

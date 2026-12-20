@@ -67,6 +67,7 @@ fn error_data(err: syneroym_roym_core::envelope::Response) -> serde_json::Value 
 
 fn input(as_listed: Option<AsListedInput>) -> EnquirySetInput {
     EnquirySetInput {
+        found_at: None,
         conversation: CONVERSATION.to_string(),
         enquiry_id: None,
         intent_id: None,
@@ -108,6 +109,7 @@ fn enquiry(
         categories: Vec::new(),
         description: None,
         as_listed: Some(consent),
+        found_at: None,
         area: None,
         window: None,
         data_use_notice: DEFAULT_DATA_USE_NOTICE.to_string(),

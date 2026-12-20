@@ -12,6 +12,7 @@ export interface AskInput {
   categories: string[];
   title: string;
   variant?: string;
+  foundAt?: string;
 }
 
 export async function askOwner(input: AskInput): Promise<void> {
@@ -27,6 +28,7 @@ export async function askOwner(input: AskInput): Promise<void> {
       listingId: input.listingId,
       categories: input.categories,
       description,
+      foundAt: input.foundAt,
     },
   });
 }

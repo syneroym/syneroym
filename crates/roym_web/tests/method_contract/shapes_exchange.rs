@@ -397,6 +397,8 @@ async fn client_shapes() {
     )
     .await;
     assert_shape("exchange_publish_to_source_accepted", &pub_src);
+    let published_to = rpc(&h, "exchange.published-to", json!({ "intent_id": intent_id })).await;
+    assert_shape("exchange_published_to", &published_to);
 }
 
 #[tokio::test]

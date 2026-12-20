@@ -15,7 +15,8 @@ use crate::{
     Gathered, LocalPart, Page, SourceReport,
     gather::SourceOutcome,
     merge::{
-        CandidateGroup, HitPrice, HitSource, MergedHit, RefusedHit, SourceCandidate, build_order,
+        CandidateGroup, HitPrice, HitSource, MergedHit, MergedWantView, RefusedHit,
+        SourceCandidate, build_order,
     },
     trust::{JudgedPair, Labeler, TrustedIssuer},
 };
@@ -37,6 +38,7 @@ pub(crate) fn verify_outcomes(
     local: Option<&LocalPart>,
     outcomes: Vec<SourceOutcome>,
     trusted: &[TrustedIssuer],
+    query_kind: IntentKind,
     now_secs: u64,
 ) -> Gathered {
     let Collected { mut reports, report_index, mut pages } = collect_reports_and_pages(outcomes);
@@ -60,7 +62,7 @@ pub(crate) fn verify_outcomes(
             break;
         }
         let GroupAttempt { winner, listed, failed } =
-            try_group(&group, now_secs, &mut state.envelope_checks);
+            try_group(&group, query_kind, now_secs, &mut state.envelope_checks);
         if !failed.is_empty() {
             let mut sources: Vec<String> = failed.iter().map(|f| f.source.clone()).collect();
             sources.sort();
@@ -217,6 +219,7 @@ struct GroupAttempt<'a> {
 
 fn try_group<'a>(
     group: &'a CandidateGroup,
+    query_kind: IntentKind,
     now_secs: u64,
     envelope_checks: &mut usize,
 ) -> GroupAttempt<'a> {
@@ -236,7 +239,7 @@ fn try_group<'a>(
                 }
             } else if *envelope_checks < MAX_ENVELOPE_CHECKS {
                 *envelope_checks += 1;
-                let verdict = verify_candidate(&occurrence.result.envelope, now_secs);
+                let verdict = verify_candidate(&occurrence.result.envelope, query_kind, now_secs);
                 match check_claims(verdict, &occurrence.result) {
                     Ok(_) => listed.push(occurrence),
                     Err(reason) => {
@@ -250,7 +253,7 @@ fn try_group<'a>(
             break;
         }
         *envelope_checks += 1;
-        let verdict = verify_candidate(&occurrence.result.envelope, now_secs);
+        let verdict = verify_candidate(&occurrence.result.envelope, query_kind, now_secs);
         match check_claims(verdict, &occurrence.result) {
             Ok(verdict) => {
                 winner = Some(GroupWinner { occurrence, verdict });
@@ -278,14 +281,23 @@ fn check_claims(verdict: IntentVerdict, result: &BrowseResult) -> Result<IntentV
     Ok(verdict)
 }
 
-fn verify_candidate(envelope: &str, now_secs: u64) -> IntentVerdict {
+fn verify_candidate(envelope: &str, query_kind: IntentKind, now_secs: u64) -> IntentVerdict {
     let mut verdict = intent::verify_envelope(envelope, now_secs);
-    // A hit is an offering by contract. A hostile or broken exchange can
-    // still return a want, so refuse it here instead of drawing it as an
-    // offering with no price.
-    if verdict.verified && verdict.payload.as_ref().is_some_and(|p| p.kind == IntentKind::Want) {
-        verdict.verified = false;
-        verdict.reason = Some("not-an-offering".to_string());
+    // A hit must have the kind the query asked for. A hostile or broken
+    // exchange can return an offering for `kind: want` or a want for
+    // `kind: offer`, so refuse it here instead of drawing the wrong kind.
+    if verdict.verified
+        && let Some(payload) = verdict.payload.as_ref()
+    {
+        let reason = match (payload.kind, query_kind) {
+            (IntentKind::Want, IntentKind::Offer) => Some("not-an-offering"),
+            (IntentKind::Offer, IntentKind::Want) => Some("not-a-want"),
+            _ => None,
+        };
+        if let Some(reason) = reason {
+            verdict.verified = false;
+            verdict.reason = Some(reason.to_string());
+        }
     }
     verdict
 }
@@ -300,7 +312,7 @@ fn build_verified_hit(
     let payload = verdict.payload.as_ref()?;
     let issuer = verdict.issuer.clone().unwrap_or_default();
     let record_id = verdict.record_id.clone().unwrap_or_else(|| winner.result.record_id.clone());
-    let areas = payload.location.as_ref().map(|l| l.service_area.clone()).unwrap_or_default();
+    let areas = payload.areas();
     let intent_ref = IntentRef {
         intent_id: &payload.intent_id,
         categories: Some(&payload.categories),
@@ -329,6 +341,8 @@ fn build_verified_hit(
         issuer,
         title: payload.title.clone(),
         summary: payload.summary.clone(),
+        kind: payload.kind,
+        want: want_view(payload),
         categories: payload.categories.clone(),
         conversation_address: verdict.conversation_address.unwrap_or_default(),
         status: serde_str(&verdict.status.unwrap_or(IntentStatus::Active)),
@@ -350,6 +364,21 @@ fn build_verified_hit(
         unit: payload.product.as_ref().map(|product| product.unit.clone()),
     };
     Some((hit, judged_pairs))
+}
+
+fn want_view(payload: &intent::IntentPayload) -> Option<MergedWantView> {
+    if payload.kind != IntentKind::Want {
+        return None;
+    }
+    let want = payload.want.as_ref()?;
+    Some(MergedWantView {
+        description: want.description.clone(),
+        area: want.area.clone(),
+        window: want.window,
+        closes_at_secs: want.closes_at_secs,
+        gives: want.gives.clone(),
+        budget: want.budget.clone(),
+    })
 }
 
 fn serde_str<T: Serialize>(v: &T) -> String {

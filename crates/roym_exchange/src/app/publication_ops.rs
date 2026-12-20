@@ -18,10 +18,15 @@ use syneroym_roym_core::{
     storefront,
 };
 
+mod marks;
+
+#[cfg(test)]
+mod tests;
+
 use super::{
-    NODE_STATE, PUBLICATION_LOG, PUBLICATIONS, SEARCH_INDEX, SETTINGS, SETTINGS_KEY, admission,
-    ensure_coll, ensure_search_index, get_json, idx, no_exchange, owner_did_or_node, put_json,
-    search_ops, status_cache, synorg, thumbnail_ops,
+    NODE_STATE, PUBLICATION_LOG, PUBLICATIONS, SEARCH_INDEX, SETTINGS, SETTINGS_KEY, WITHDRAWALS,
+    admission, ensure_coll, ensure_search_index, get_json, idx, no_exchange, owner_did_or_node,
+    put_json, search_ops, status_cache, synorg, thumbnail_ops,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -124,9 +129,7 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
     let now = clock::now_secs();
     let verdict: IntentVerdict = intent::verify_envelope(&envelope, now);
     if !verdict.verified {
-        return Err(Response::invalid_params(
-            verdict.reason.unwrap_or_else(|| "not verified".to_string()),
-        ));
+        return Err(verify_refusal(&verdict));
     }
     let (Some(payload), Some(record_id), Some(issuer), Some(issued_at_secs)) =
         (verdict.payload, verdict.record_id, verdict.issuer, verdict.issued_at_secs)
@@ -137,7 +140,7 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
     };
     let supersedes = verdict.supersedes;
 
-    validate_publishable(&payload)?;
+    validate_publishable(&payload, now)?;
 
     // An exchange that has never declared itself (no `settings` row) is
     // not a SynOrg -- `exchange.info` already answers `null` for it, and
@@ -161,10 +164,29 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
         Ok(v) => v,
         Err(e) => return Err(Response::internal_error(e)),
     };
-    check_not_stale(existing_row.as_ref(), &record_id, issued_at_secs, supersedes.as_deref())?;
+    let mark = match marks::load(host, &payload.intent_id).await {
+        Ok(v) => v,
+        Err(e) => return Err(Response::internal_error(e)),
+    };
+    marks::check_not_stale(
+        existing_row.as_ref(),
+        mark.as_ref(),
+        &record_id,
+        issued_at_secs,
+        supersedes.as_deref(),
+        now,
+        settings.retention_secs,
+    )?;
 
     if matches!(payload.status, IntentStatus::Withdrawn) {
-        return withdraw_publication(host, &payload.intent_id).await;
+        return withdraw_publication(
+            host,
+            &payload.intent_id,
+            RecordStamp { record_id, issued_at_secs, now },
+            payload.closes_at_secs(),
+            existing_row.is_some(),
+        )
+        .await;
     }
     super::hide_ops::refuse_if_hidden(host, &payload.intent_id, now).await?;
 
@@ -196,14 +218,52 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
     }
     admission::admit_publish(host, &settings, &issuer, &payload, now).await?;
 
+    finish_publish(
+        host,
+        envelope,
+        issuer,
+        &payload,
+        validated_thumb,
+        PublishContext {
+            stamp: RecordStamp { record_id, issued_at_secs, now },
+            shop: &shop,
+            published_by: &published_by,
+            settings: &settings,
+        },
+    )
+    .await
+}
+
+struct RecordStamp {
+    record_id: String,
+    issued_at_secs: u64,
+    now: u64,
+}
+
+struct PublishContext<'a> {
+    stamp: RecordStamp,
+    shop: &'a ShopName,
+    published_by: &'a str,
+    settings: &'a ExchangeSettings,
+}
+
+async fn finish_publish<H: AppHost>(
+    host: &H,
+    envelope: String,
+    issuer: String,
+    payload: &intent::IntentPayload,
+    validated_thumb: Option<(String, String)>,
+    context: PublishContext<'_>,
+) -> Reply<PublishOutput> {
+    let RecordStamp { record_id, issued_at_secs, now } = context.stamp;
     if let Err(e) = store_publication_and_index(
         host,
         PublishedRecord { envelope, record_id: record_id.clone(), issuer, issued_at_secs },
-        &payload,
-        &shop,
-        &published_by,
+        payload,
+        context.shop,
+        context.published_by,
         now,
-        &settings,
+        context.settings,
     )
     .await
     {
@@ -214,15 +274,18 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
         &payload.intent_id,
         &record_id,
         validated_thumb,
-        &payload,
+        payload,
         now,
     )
     .await
     {
         return Err(Response::internal_error(e));
     }
-
-    Ok(PublishOutput { intent_id: payload.intent_id, record_id: Some(record_id), withdrawn: None })
+    Ok(PublishOutput {
+        intent_id: payload.intent_id.clone(),
+        record_id: Some(record_id),
+        withdrawn: None,
+    })
 }
 
 /// The name an exchange indexes next to an offering. A publish with no
@@ -302,24 +365,30 @@ async fn resolve_published_by<H: AppHost>(caller: Caller, host: &H) -> Result<St
     }
 }
 
-/// A want stays on its owner's node until the exchange takes it. Every path
-/// that writes the store calls this, so no hand-made call or bundle puts one
-/// here or in the search index.
-pub(crate) fn refuse_want(payload: &intent::IntentPayload) -> Result<(), Response> {
-    if payload.kind == intent::IntentKind::Want {
-        return Err(Response::invalid_params("a want stays on its owner's node")
-            .with_data(json!({ "code": "want-not-published" })));
+fn verify_refusal(verdict: &IntentVerdict) -> Response {
+    let response = Response::invalid_params(
+        verdict.reason.clone().unwrap_or_else(|| "not verified".to_string()),
+    );
+    match &verdict.code {
+        Some(code) => response.with_data(json!({ "code": code })),
+        None => response,
     }
-    Ok(())
 }
 
-fn validate_publishable(payload: &intent::IntentPayload) -> Result<(), Response> {
-    refuse_want(payload)?;
+fn validate_publishable(payload: &intent::IntentPayload, now: u64) -> Result<(), Response> {
     match payload.status {
         IntentStatus::Draft => {
             return Err(Response::invalid_params("a draft offering may not be published"));
         }
-        IntentStatus::Active | IntentStatus::Withdrawn => {}
+        IntentStatus::Active => {
+            if let Some(closes_at_secs) = payload.closes_at_secs()
+                && closes_at_secs <= now
+            {
+                return Err(Response::invalid_params("this want is closed")
+                    .with_data(json!({ "code": "want-closed" })));
+            }
+        }
+        IntentStatus::Withdrawn => {}
     }
     if payload.conversation_address.trim().is_empty() {
         return Err(Response::internal_error(
@@ -329,36 +398,29 @@ fn validate_publishable(payload: &intent::IntentPayload) -> Result<(), Response>
     Ok(())
 }
 
-/// Refuses an envelope that is neither strictly newer than, nor a
-/// declared edit of, whatever this exchange already holds for the
-/// offering. Without this, replaying an old signed envelope -- of any
-/// status, withdrawal included -- silently rewrites or deletes a
-/// offering owner's current, live offering. Strict `issued_at_secs` alone is
-/// not enough: the signing clock's resolution is one second, so a
-/// second, legitimate edit issued in the same second as the one it
-/// replaces would tie on timestamp -- `supersedes` naming the stored
-/// `record_id` is what tells the two cases apart.
-fn check_not_stale(
-    existing: Option<&PublicationRow>,
-    record_id: &str,
-    issued_at_secs: u64,
-    supersedes: Option<&str>,
-) -> Result<(), Response> {
-    if let Some(existing) = existing
-        && existing.record_id != record_id
-        && issued_at_secs <= existing.issued_at_secs
-        && supersedes != Some(existing.record_id.as_str())
-    {
-        return Err(Response::invalid_params(
-            "a newer or equal version of this offering is already published here",
-        ));
-    }
-    Ok(())
-}
-
 /// Removes the stored publication and its index rows, consuming no rate
-/// budget. Called only when `payload.status` is `Withdrawn`.
-async fn withdraw_publication<H: AppHost>(host: &H, intent_id: &str) -> Reply<PublishOutput> {
+/// budget. Called only when `payload.status` is `Withdrawn`. A withdrawal mark
+/// is written only when this exchange already held a publication for the
+/// intent, so a withdrawn version of an unknown intent writes nothing.
+async fn withdraw_publication<H: AppHost>(
+    host: &H,
+    intent_id: &str,
+    stamp: RecordStamp,
+    closes_at_secs: Option<u64>,
+    held_publication: bool,
+) -> Reply<PublishOutput> {
+    if held_publication {
+        let mark = marks::WithdrawalMark {
+            intent_id: intent_id.to_string(),
+            record_id: stamp.record_id,
+            issued_at_secs: stamp.issued_at_secs,
+            received_at_secs: stamp.now,
+            closes_at_secs,
+        };
+        if let Err(e) = marks::write(host, &mark).await {
+            return Err(Response::internal_error(e));
+        }
+    }
     if let Err(e) = AppDataLayer::delete_many(
         host,
         PUBLICATIONS.to_string(),
@@ -574,7 +636,16 @@ async fn prune_expired_publications_now<H: AppHost>(
     )
     .await
     .map_err(|e| e.to_string())?;
+    ensure_coll(host, WITHDRAWALS, &[]).await?;
+    AppDataLayer::delete_many(
+        host,
+        WITHDRAWALS.to_string(),
+        json!({ "received_at_secs": { "$lte": floor } }).to_string(),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     thumbnail_ops::prune_expired(host, floor).await?;
+    super::published_to::prune_withdrawn_wants(host, now).await?;
     Ok(())
 }
 

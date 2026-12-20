@@ -636,6 +636,7 @@ async fn decline_of_older_quote_version_in_history_imports_successfully() {
         version_count: 2,
         issued_at_secs: now + 10,
         request_record_id: None,
+        want_intent_id: None,
         counterparty_did: Some(cp_did.clone()),
         declined_at_secs: None,
         decline_note: None,

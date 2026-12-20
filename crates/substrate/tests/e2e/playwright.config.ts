@@ -11,6 +11,7 @@ export default defineConfig({
     '**/roym-trust.spec.ts',
     '**/roym-groups.spec.ts',
     '**/roym-deal.spec.ts',
+    '**/roym-want.spec.ts',
   ],
   fullyParallel: false,
   forbidOnly: !!process.env.CI,

@@ -283,6 +283,29 @@ pub(crate) fn is_intent_id(id: &str) -> bool {
 }
 
 impl IntentPayload {
+    /// The areas an intent is matched and listed by: a want's one area, or
+    /// an offering's service areas.
+    #[must_use]
+    pub fn areas(&self) -> Vec<Area> {
+        match self.kind {
+            IntentKind::Want => {
+                self.want.as_ref().map(|want| vec![want.area.clone()]).unwrap_or_default()
+            }
+            IntentKind::Offer => {
+                self.location.as_ref().map(|loc| loc.service_area.clone()).unwrap_or_default()
+            }
+        }
+    }
+
+    /// The time after which a want takes no bid; `None` for an offering.
+    #[must_use]
+    pub fn closes_at_secs(&self) -> Option<u64> {
+        match self.kind {
+            IntentKind::Want => self.want.as_ref().map(|want| want.closes_at_secs),
+            IntentKind::Offer => None,
+        }
+    }
+
     pub fn validate(&self) -> Result<(), IntentError> {
         self.validate_common()?;
         self.validate_kind()?;
@@ -492,6 +515,9 @@ pub struct IntentVerdict {
     pub verified: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// The stable refusal code, when the failure has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
     /// `"good"` or `"unknown"` -- `crate::record::RevocationStatus` carries
     /// no serde impl of its own, and the wire shape is the word, not the
     /// enum. `Some` only when `verified`.
@@ -525,9 +551,14 @@ pub struct IntentVerdict {
 
 impl IntentVerdict {
     fn refused(reason: impl Into<String>) -> Self {
+        Self::refused_with_code(reason, None)
+    }
+
+    fn refused_with_code(reason: impl Into<String>, code: Option<String>) -> Self {
         Self {
             verified: false,
             reason: Some(reason.into()),
+            code,
             revocation_status: None,
             intent_id: None,
             record_id: None,
@@ -573,10 +604,12 @@ pub fn verify_envelope(envelope: &str, now_secs: u64) -> IntentVerdict {
         Err(e) => return IntentVerdict::refused(format!("payload: {e}")),
     };
     if let Err(e) = payload.validate() {
-        return IntentVerdict::refused(e.to_string());
+        let code = e.code().map(str::to_string);
+        return IntentVerdict::refused_with_code(e.to_string(), code);
     }
     if let Err(e) = payload.validate_times(verified.issued_at_secs) {
-        return IntentVerdict::refused(e.to_string());
+        let code = e.code().map(str::to_string);
+        return IntentVerdict::refused_with_code(e.to_string(), code);
     }
     let expected_id = match derive_intent_id(&verified.issuer, payload.kind, &payload.slug) {
         Ok(id) => id,
@@ -590,6 +623,7 @@ pub fn verify_envelope(envelope: &str, now_secs: u64) -> IntentVerdict {
     IntentVerdict {
         verified: true,
         reason: None,
+        code: None,
         revocation_status: Some(revocation_status_word(verified.revocation_status)),
         intent_id: Some(payload.intent_id.clone()),
         record_id: Some(verified.record_id.clone()),

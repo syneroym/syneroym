@@ -64,6 +64,20 @@ pub(super) async fn hold_enquiry_with(
     now: u64,
     owner_did: &str,
 ) -> String {
+    hold_enquiry_meta(host, peer, tap, (variant, None), valid_until_secs, now, owner_did).await
+}
+
+/// The same, with the chosen variant and the place the person found the
+/// offering recorded.
+pub(super) async fn hold_enquiry_meta(
+    host: &TestHost,
+    peer: &Identity,
+    tap: &Tap,
+    (variant, found_at): (Option<&str>, Option<&str>),
+    valid_until_secs: u64,
+    now: u64,
+    owner_did: &str,
+) -> String {
     let peer_did = substrate::derive_did_key(&peer.public_key());
     let enquiry_id =
         transaction::derive_enquiry_id(CONVERSATION, &peer_did, 1).expect("enquiry id");
@@ -80,6 +94,7 @@ pub(super) async fn hold_enquiry_with(
             variant: variant.map(str::to_string),
             valid_until_secs,
         }),
+        found_at: found_at.map(str::to_string),
         area: None,
         window: None,
         data_use_notice: DEFAULT_DATA_USE_NOTICE.to_string(),
@@ -186,7 +201,7 @@ pub(super) fn variant_tap(owner: &Identity, now: u64) -> Tap {
     Tap { envelope, record_id, terms }
 }
 
-async fn hold_tap(
+pub(super) async fn hold_tap(
     host: &TestHost,
     tap: &Tap,
     enquiry_record: &str,
@@ -270,7 +285,7 @@ async fn a_quote_that_differs_in_any_field_is_shown() {
 
     let mut different = tap.terms.clone();
     different.commitments[1].payee = Some("Someone Else".to_string());
-    assert!(!same_terms(&tap.terms, &different, now, now));
+    assert!(!same_terms(&tap.terms, &different, now, now, None));
 
     let quote_record =
         store_quote(&f.host, &f.master_did, &owner, &enquiry_record, different, now + 3_600, now)
