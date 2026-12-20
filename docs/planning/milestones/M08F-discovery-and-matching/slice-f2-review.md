@@ -567,3 +567,26 @@ Reviewed `f7117cfa..09f93fec` (fix commits `ea3f8471`, `48f94fd4`, `ecd4324f`, `
 *Status:* Fixed (15c8bc9f) — proof: with the old error branch (`again = true`, no warning), `a_failed_withdrawal_step_does_not_stop_the_feed_read` failed on `!out.again`; restored.
 
 **Summary of round 2:** R1 to R12 are confirmed fixed (R10 by the owner). There is 1 new minor item (R13). 0 blockers, 0 major, 1 minor. **1 open.**
+
+### CI on `9138c706` (R13 fix and round close)
+
+R13 is confirmed fixed: the error goes to `DriveOutput.warnings`, which the wake worker logs with `warn!`, and `again` is unchanged. `roym-exchange` 84 passed.
+
+CI run 50574878254 failed in Playwright E2E. Lints and Test 1/6 to 6/6 pass, and the first two Playwright suites pass (86 and 4). The demo suite had 2 failed and 19 passed:
+
+- Story 50 (`50-roym-deal.spec.ts:231`): Bob's Hub did not show the agreement receipt within 60 s. Two full local demo runs passed story 50, so this is a one-time CI failure and not a finding.
+- Story 91 (`91-roym-want-bid.spec.ts:67`, "revise his first bid to 600"): the quote form did not close after submit. The run before the fix commits (`f7117cfa`, run 50569569803) passed, so this is new. It fails the same way locally (21 passed, 1 failed). This is R14.
+
+#### R14 — blocker — Revising a bid from its quote card no longer sends the want, so the revision fails and story 91 is red
+
+*Where:* [form.ts:319-326](../../../../crates/roym_web/ui/src/quote_form/form.ts#L319) at `9138c706`; [bid.ts `submitWantQuote`](../../../../crates/roym_web/ui/src/quote_form/bid.ts#L46); introduced by `1aca2855` (the R11 split).
+
+*Problem.* Before the split, `submitQuote` took the want path whenever it had a want envelope. That included a revision started from the quote card with "New version". There `bid` is `undefined`, and the envelope comes from `findWantEnvelope(answers.intent_id)`. After the split, the want path runs only `if (bid)`. A revision from the card therefore goes to the plain `quote.set` branch with no `want`. The node does not accept it, and the form stays open with an error. No Vitest test covers a revision from the card, so the Hub suite (1112 passed) did not catch it.
+
+*Failure case.* Bob opens his bid's quote card, presses "New version", changes the amount to 600 and submits. The form stays open and no new bid version is sent. Proof: a temporary change to `if (bid || answersWant)`, where `answersWant` is true when `reqCard` is a quote whose `answers.kind` is `"want"`, with `bid` made optional in `submitWantQuote` (`bid?.envelope`, `bid?.homeExchange`, `bid?.conversationAddress`). With it, `tsc --noEmit` passed and the full local demo passed (22 passed). The change was reverted, and the WASM was rebuilt from the branch.
+
+*Fix.* Make the probe the real fix. Take the want path when `bid` is set or when the card being revised answers a want, and accept `bid?: QuoteBidInput` in `submitWantQuote`. Add a Vitest test that revises a want-answering quote card with no `bid` input and checks that `quote.set` is called with `want.envelope` from `findWantEnvelope` and with the earlier `quote_id`.
+
+*Status:* Open
+
+**Summary of round 2 after CI:** R1 to R13 are fixed (R10 by the owner). There is 1 new blocker (R14). **1 open.**
