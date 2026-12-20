@@ -9,7 +9,7 @@ use syneroym_roym_core::{
     clock,
     deal::{Commitment, ResourceKind, SideTotals, side_totals},
     envelope::Response,
-    intent::{self, GiveEntry, IntentKind, IntentPayload},
+    intent::{self, GiveEntry, IntentKind, IntentPayload, IntentStatus},
     method::{
         Reply, SiblingError, call_sibling,
         catalog::{IntentGetOutput, IntentKeyInput},
@@ -291,12 +291,12 @@ fn bid_notices(
     if gives.iter().any(|commitment| !allowed.contains(&commitment.resource_kind)) {
         notices.push("kind-not-in-gives".to_string());
     }
-    if want.record_id != answers_record_id {
+    if want.payload.status != IntentStatus::Withdrawn && want.record_id != answers_record_id {
         notices.push("answers-earlier-version".to_string());
     }
-    let home_published = home_exchange.as_ref().is_some_and(|home| {
-        published.iter().any(|row| !row.withdrawn && row.address == home.as_str())
-    });
+    let home_published = home_exchange
+        .as_ref()
+        .is_some_and(|home| published.iter().any(|row| row.address == home.as_str()));
     if !home_published {
         notices.push("home-exchange-not-published".to_string());
     }
@@ -327,8 +327,6 @@ struct PublishedOutput {
 struct PublishedRow {
     #[serde(default)]
     address: String,
-    #[serde(default)]
-    withdrawn: bool,
 }
 
 async fn load_published_to<H: AppHost>(host: &H, intent_id: &str) -> Vec<PublishedRow> {
@@ -347,14 +345,11 @@ async fn load_published_to<H: AppHost>(host: &H, intent_id: &str) -> Vec<Publish
 }
 
 async fn load_decline_code<H: AppHost>(host: &H, quote_id: &str) -> Option<String> {
-    let row = get_row::<crate::app::decline_ops::DeclineRow, _>(
-        host,
-        LEDGER,
-        &decline_ops::decline_id(quote_id),
-    )
-    .await
-    .ok()
-    .flatten()?;
+    let row =
+        get_row::<decline_ops::DeclineRow, _>(host, LEDGER, &decline_ops::decline_id(quote_id))
+            .await
+            .ok()
+            .flatten()?;
     let env = Envelope::from_json(&row.envelope).ok()?;
     let payload: DealDeclinePayload = serde_json::from_value(env.payload).ok()?;
     payload.code

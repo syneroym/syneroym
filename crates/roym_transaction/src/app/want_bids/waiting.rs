@@ -6,7 +6,8 @@ use syneroym_app_host::AppHost;
 use syneroym_roym_core::{envelope::Response, paging, transaction::decline::DECLINE_CODES};
 
 use super::{
-    COUNTER_RETENTION_SECS, DAY_SECS, MAX_COUNTER_PRUNE, WANT_DECLINE_COUNT_KIND, WANT_DECLINE_KIND,
+    COUNTER_RETENTION_SECS, DAY_SECS, MAX_COUNTER_PRUNE, MAX_WANT_DECLINE_TRIES,
+    MAX_WANT_DECLINES_PER_RUN, WANT_DECLINE_COUNT_KIND, WANT_DECLINE_KIND,
 };
 use crate::app::{LEDGER, decline_ops, delete_row, get_row, put_row};
 
@@ -18,6 +19,8 @@ pub(crate) struct WantDeclineRow {
     pub(crate) code: String,
     #[serde(alias = "at_secs")]
     pub(crate) created_at_secs: u64,
+    #[serde(default)]
+    pub(crate) tries: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -66,6 +69,7 @@ pub(crate) async fn queue_want_decline<H: AppHost>(
         quote_record_id: quote_record_id.to_string(),
         code: code.to_string(),
         created_at_secs: now,
+        tries: 0,
     };
     put_row(host, LEDGER, &id, &row).await?;
     increment_counter(host, sender_did, now).await?;
@@ -98,33 +102,41 @@ pub(crate) async fn auto_decline_count<H: AppHost>(
     Ok(row.map_or(0, |r| r.count))
 }
 
-/// Sends every queued want-decline card once and deletes the row after a
-/// successful send. A failed send keeps the row for the next run.
-pub(crate) async fn decline_waiting<H: AppHost>(host: &H, now: u64) {
+/// Sends up to `MAX_WANT_DECLINES_PER_RUN` queued want-decline cards, oldest
+/// first, and returns true while any row remains for the drive.
+pub(crate) async fn decline_waiting<H: AppHost>(host: &H, now: u64) -> bool {
     prune_counters(host, now).await;
-    let rows = match pending_rows(host).await {
+    let mut rows = match pending_rows(host).await {
         Ok(rows) => rows,
-        Err(_) => return,
+        Err(_) => return false,
     };
-    for (id, row) in rows {
+    rows.sort_by(|a, b| a.1.created_at_secs.cmp(&b.1.created_at_secs).then_with(|| a.0.cmp(&b.0)));
+    let total = rows.len();
+    let mut removed = 0usize;
+    for (id, mut row) in rows.into_iter().take(MAX_WANT_DECLINES_PER_RUN) {
         match decline_ops::decline_with_code(host, &row.quote_record_id, &row.code, now).await {
             Ok(_) => {
-                let _ = delete_row(host, LEDGER, &id).await;
+                if delete_row(host, LEDGER, &id).await.is_ok() {
+                    removed += 1;
+                }
             }
             Err(resp) => {
-                if already_accepted(&resp) {
-                    let _ = delete_row(host, LEDGER, &id).await;
+                if cannot_change(&resp) || row.tries.saturating_add(1) >= MAX_WANT_DECLINE_TRIES {
+                    if delete_row(host, LEDGER, &id).await.is_ok() {
+                        removed += 1;
+                    }
+                } else {
+                    row.tries = row.tries.saturating_add(1);
+                    let _ = put_row(host, LEDGER, &id, &row).await;
                 }
             }
         }
     }
+    removed < total
 }
 
-fn already_accepted(resp: &Response) -> bool {
-    resp.error.as_ref().is_some_and(|err| {
-        err.message.contains("already been accepted")
-            || err.message.contains("with an accepted quote")
-    })
+fn cannot_change(resp: &Response) -> bool {
+    resp.error.as_ref().is_some_and(|err| err.code == -32602)
 }
 
 pub(crate) async fn pending_declines_for<H: AppHost>(

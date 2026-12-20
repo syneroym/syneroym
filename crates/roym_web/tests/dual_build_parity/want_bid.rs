@@ -391,4 +391,32 @@ async fn scenario_bid_home_exchange_notice_uses_the_published_address_parity() {
     assert!(notice(&missing.quote_id).contains(&"home-exchange-not-published".to_string()));
     assert!(notice(&unknown.quote_id).contains(&"home-exchange-not-published".to_string()));
     assert!(!notice(&published.quote_id).contains(&"home-exchange-not-published".to_string()));
+
+    let (cw, cn) = both_rpc(&h, "transaction.close-want", json!({ "intent_id": intent_id })).await;
+    assert_eq!(stripped(&cw), stripped(&cn));
+    assert!(cw["result"]["withdrawn_record_id"].is_string(), "{cw}");
+    let withdrawn_row = json!({
+        "intent_id": intent_id,
+        "address": address,
+        "kind": "want",
+        "closes_at_secs": now + 86_400,
+        "record_id": record_id,
+        "published_at_secs": now,
+        "checked_at_secs": now,
+        "withdrawn": true,
+        "done": false
+    });
+    let rows =
+        vec![(format!("{intent_id}|{address}"), serde_json::to_vec(&withdrawn_row).unwrap())];
+    for wasm in [true, false] {
+        seed_service_rows(&h, wasm, "exchange", "published_to", &rows).await;
+    }
+    let (bw, bn) = bids(&h, &intent_id).await;
+    assert_eq!(stripped(&bw), stripped(&bn));
+    let rows = bw["result"]["bids"].as_array().unwrap();
+    let published_row = rows.iter().find(|b| b["quote_id"] == published.quote_id).unwrap();
+    let published_notices: Vec<&str> =
+        published_row["notices"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert!(!published_notices.contains(&"home-exchange-not-published"));
+    assert!(!published_notices.contains(&"answers-earlier-version"));
 }

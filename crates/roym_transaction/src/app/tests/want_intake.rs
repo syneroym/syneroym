@@ -111,11 +111,8 @@ async fn an_active_want_takes_a_bid_and_an_older_version_takes_it_with_a_notice(
     let spec =
         bid_spec(&bidder, &f.master_did, "conv_want", &qid, &want.intent_id, &want.record_id, now);
     let bid = sign_bid(&spec);
-    let row = card_row("msg_1", "conv_want", now);
     let result = check_bid(
         &f.host,
-        &row,
-        &bid.envelope,
         &bid.payload,
         &f.master_did,
         &substrate::derive_did_key(&bidder.public_key()),
@@ -123,7 +120,7 @@ async fn an_active_want_takes_a_bid_and_an_older_version_takes_it_with_a_notice(
     )
     .await
     .unwrap();
-    assert_eq!(result, BidCheck::Take { notice: None });
+    assert_eq!(result, BidCheck::Take);
 
     let filed = file_bid(&f.host, &f.master_did, &bid, "msg_1", "conv_want", now).await;
     assert!(filed.filed && !filed.refused, "{filed:?}");
@@ -154,11 +151,8 @@ async fn an_active_want_takes_a_bid_and_an_older_version_takes_it_with_a_notice(
     );
     spec2.home_exchange = None;
     let old_bid = sign_bid(&spec2);
-    let row = card_row("msg_old", "conv_old", now);
     let check = check_bid(
         &f.host,
-        &row,
-        &old_bid.envelope,
         &old_bid.payload,
         &f.master_did,
         &substrate::derive_did_key(&bidder.public_key()),
@@ -166,7 +160,7 @@ async fn an_active_want_takes_a_bid_and_an_older_version_takes_it_with_a_notice(
     )
     .await
     .unwrap();
-    assert_eq!(check, BidCheck::Take { notice: Some("answers-earlier-version") });
+    assert_eq!(check, BidCheck::Take);
 
     f.host.on_call("exchange", "exchange.published-to", |_| {
         Ok(json!({"result": {"rows": []}}).to_string())
@@ -176,6 +170,51 @@ async fn an_active_want_takes_a_bid_and_an_older_version_takes_it_with_a_notice(
     assert_eq!(output.latest_record_id, newer);
     assert!(output.bids[0].notices.contains(&"answers-earlier-version".to_string()));
     assert!(output.bids[0].notices.contains(&"home-exchange-not-published".to_string()));
+}
+
+#[tokio::test]
+async fn a_closed_want_does_not_flag_its_bids_with_stale_notices() {
+    let f = fixture();
+    let now = f.host.now();
+    let bidder = Identity::generate().unwrap();
+    let active = active_want(f.master.as_ref(), now);
+    emit_want(&f.host, &active, "active", now);
+    let qid = quote_id("conv_closed", &bidder, 1);
+    let spec = bid_spec(
+        &bidder,
+        &f.master_did,
+        "conv_closed",
+        &qid,
+        &active.intent_id,
+        &active.record_id,
+        now,
+    );
+    let bid = sign_bid(&spec);
+    let filed = file_bid(&f.host, &f.master_did, &bid, "msg_closed", "conv_closed", now).await;
+    assert!(filed.filed && !filed.refused, "{filed:?}");
+
+    let (withdrawn_env, _, withdrawn_record) =
+        signed_want(f.master.as_ref(), now + 3_600, IntentStatus::Withdrawn, now + 1);
+    emit_catalog_get_stub(
+        &f.host,
+        withdrawn_env,
+        withdrawn_record.clone(),
+        active.intent_id.clone(),
+        "withdrawn".to_string(),
+        now + 1,
+    );
+    f.host.on_call("exchange", "exchange.published-to", |_| {
+        Ok(json!({
+            "result": { "rows": [{ "address": "did:key:zExchangeFound", "withdrawn": true }] }
+        })
+        .to_string())
+    });
+    let output =
+        bids_at(&f.host, BidsInput { intent_id: active.intent_id.clone() }, now + 1).await.unwrap();
+    assert_eq!(output.latest_record_id, withdrawn_record);
+    let notices = &output.bids[0].notices;
+    assert!(!notices.contains(&"home-exchange-not-published".to_string()), "{notices:?}");
+    assert!(!notices.contains(&"answers-earlier-version".to_string()), "{notices:?}");
 }
 
 #[tokio::test]
@@ -190,43 +229,24 @@ async fn unknown_withdrawn_and_past_close_wants_are_declined_with_their_codes() 
     let spec =
         bid_spec(&bidder, &f.master_did, "conv_want", &qid, &want.intent_id, &want.record_id, now);
     let bid = sign_bid(&spec);
-    let row = card_row("msg_1", "conv_want", now);
 
     stub_catalog_missing(&f.host);
-    let check =
-        check_bid(&f.host, &row, &bid.envelope, &bid.payload, &f.master_did, &bidder_did, now)
-            .await
-            .unwrap();
+    let check = check_bid(&f.host, &bid.payload, &f.master_did, &bidder_did, now).await.unwrap();
     assert_eq!(check, BidCheck::Decline("want-unknown"));
 
     emit_want(&f.host, &want, "withdrawn", now);
-    let check =
-        check_bid(&f.host, &row, &bid.envelope, &bid.payload, &f.master_did, &bidder_did, now)
-            .await
-            .unwrap();
+    let check = check_bid(&f.host, &bid.payload, &f.master_did, &bidder_did, now).await.unwrap();
     assert_eq!(check, BidCheck::Decline("want-closed"));
 
     emit_want(&f.host, &want, "active", now + 3_601);
-    let check = check_bid(
-        &f.host,
-        &row,
-        &bid.envelope,
-        &bid.payload,
-        &f.master_did,
-        &bidder_did,
-        now + 3_601,
-    )
-    .await
-    .unwrap();
+    let check =
+        check_bid(&f.host, &bid.payload, &f.master_did, &bidder_did, now + 3_601).await.unwrap();
     assert_eq!(check, BidCheck::Decline("want-closed"));
 
     // A card for another person is refused.
     let wrong_spec = BidSpec { owner_did: "did:key:zOtherPerson", ..spec };
     let wrong = sign_bid(&wrong_spec);
-    let check =
-        check_bid(&f.host, &row, &wrong.envelope, &wrong.payload, &f.master_did, &bidder_did, now)
-            .await
-            .unwrap();
+    let check = check_bid(&f.host, &wrong.payload, &f.master_did, &bidder_did, now).await.unwrap();
     assert_eq!(check, BidCheck::Refuse("bid for another person".to_string()));
 }
 
@@ -241,13 +261,10 @@ async fn catalog_errors_defer_or_refuse_and_a_deferred_card_expires() {
     let spec =
         bid_spec(&bidder, &f.master_did, "conv_want", &qid, &want.intent_id, &want.record_id, now);
     let bid = sign_bid(&spec);
-    let row = card_row("msg_defer", "conv_want", now);
 
     stub_catalog_transport_error(&f.host);
     let check = check_bid(
         &f.host,
-        &row,
-        &bid.envelope,
         &bid.payload,
         &f.master_did,
         &substrate::derive_did_key(&bidder.public_key()),
@@ -273,8 +290,6 @@ async fn catalog_errors_defer_or_refuse_and_a_deferred_card_expires() {
     });
     let check = check_bid(
         &f.host,
-        &row,
-        &bid.envelope,
         &bid.payload,
         &f.master_did,
         &substrate::derive_did_key(&bidder.public_key()),

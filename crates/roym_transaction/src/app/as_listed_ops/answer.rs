@@ -28,7 +28,7 @@ use super::{
         is_deal_ended,
         ledger::LedgerKind,
         put_row,
-        quote_ops::{IssueQuote, QuoteSetOutput, issue_quote},
+        quote_ops::{IssueQuote, QuoteSetOutput, home, issue_quote},
         resolve_principal_and_owner, send_card_and_file,
     },
     WAITING_ANSWER_IN_PROGRESS, WAITING_CAP_REACHED, WAITING_CONFIRM_FIRST,
@@ -129,13 +129,8 @@ async fn apply_home_exchange<H: AppHost>(
     terms: &mut DealTerms,
     warnings: &mut Vec<String>,
 ) {
-    terms.home_exchange = super::super::quote_ops::home::home_exchange_for(
-        host,
-        found_at,
-        terms.intent_id.as_deref(),
-        warnings,
-    )
-    .await;
+    terms.home_exchange =
+        home::home_exchange_for(host, found_at, terms.intent_id.as_deref(), warnings).await;
 }
 
 /// Answers one tap. A `Waiting` outcome writes nothing, so the next drive

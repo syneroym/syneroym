@@ -17,7 +17,7 @@ use crate::app::{
     sync::{FileCardResult, receipts::defer_or_refuse, refuse_card},
     want_bids::{
         MAX_AUTO_DECLINES_PER_DAY, MAX_OPEN_BIDS_PER_BIDDER, MAX_OPEN_BIDS_PER_WANT,
-        bids::{bid_state, pointer_rows},
+        bids::{bid_state, pointer_expiry, pointer_rows},
         waiting,
     },
 };
@@ -35,7 +35,7 @@ pub(crate) struct WantQuoteCard<'a> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum BidCheck {
-    Take { notice: Option<&'static str> },
+    Take,
     Decline(&'static str),
     Refuse(String),
     Defer(&'static str),
@@ -56,13 +56,13 @@ pub(crate) async fn file_want_quote<H: AppHost>(
         owner,
     } = card;
     let issuer = v.issuer.as_deref().unwrap_or_default();
-    let decline_code = match check_bid(host, &row, envelope, payload, owner, issuer, now).await? {
+    let decline_code = match check_bid(host, payload, owner, issuer, now).await? {
         BidCheck::Refuse(reason) => return refuse_card(host, row, reason).await,
         BidCheck::Defer(reason) => {
             return defer_or_refuse(host, row, envelope, now, reason).await;
         }
         BidCheck::Decline(code) => Some(code),
-        BidCheck::Take { notice: _ } => None,
+        BidCheck::Take => None,
     };
     let persisted = persist_verified_quote(
         host,
@@ -94,8 +94,6 @@ pub(crate) async fn file_want_quote<H: AppHost>(
 
 pub(crate) async fn check_bid<H: AppHost>(
     host: &H,
-    _row: &CardRow,
-    _envelope: &str,
     payload: &QuotePayload,
     owner: &str,
     issuer: &str,
@@ -104,7 +102,7 @@ pub(crate) async fn check_bid<H: AppHost>(
     if payload.counterparty_did != owner {
         return Ok(BidCheck::Refuse("bid for another person".to_string()));
     }
-    let Answers::Want { intent_id, record_id: answers_record_id } = &payload.answers else {
+    let Answers::Want { intent_id, .. } = &payload.answers else {
         return Ok(BidCheck::Refuse("quote does not answer a want".to_string()));
     };
     let input = IntentKeyInput { intent_id: intent_id.clone() };
@@ -139,7 +137,10 @@ pub(crate) async fn check_bid<H: AppHost>(
     let mut bidder_open = 0usize;
     let mut want_open = 0usize;
     for pointer in pointers {
-        if pointer.id == payload.quote_id {
+        if pointer.id == payload.quote_id || pointer.declined_at_secs.is_some() {
+            continue;
+        }
+        if pointer_expiry(&pointer).is_some_and(|expiry| expiry <= now) {
             continue;
         }
         if bid_state(host, &pointer, now).await? == "open" {
@@ -147,17 +148,15 @@ pub(crate) async fn check_bid<H: AppHost>(
             if pointer.issuer == issuer {
                 bidder_open += 1;
             }
+            if bidder_open >= MAX_OPEN_BIDS_PER_BIDDER {
+                return Ok(BidCheck::Refuse("bidder-limit".to_string()));
+            }
+            if want_open >= MAX_OPEN_BIDS_PER_WANT {
+                return Ok(BidCheck::Refuse("want-bid-limit".to_string()));
+            }
         }
     }
-    if bidder_open >= MAX_OPEN_BIDS_PER_BIDDER {
-        return Ok(BidCheck::Refuse("bidder-limit".to_string()));
-    }
-    if want_open >= MAX_OPEN_BIDS_PER_WANT {
-        return Ok(BidCheck::Refuse("want-bid-limit".to_string()));
-    }
-    let notice =
-        if found.record_id != *answers_record_id { Some("answers-earlier-version") } else { None };
-    Ok(BidCheck::Take { notice })
+    Ok(BidCheck::Take)
 }
 
 async fn capped_decline<H: AppHost>(

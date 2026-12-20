@@ -219,7 +219,7 @@ pub(crate) async fn set_at<H: AppHost>(
     let mut warnings = Vec::new();
     match &target.answers {
         Answers::Enquiry { .. } => {
-            terms.home_exchange = super::quote_ops::home::home_exchange_for(
+            terms.home_exchange = home::home_exchange_for(
                 host,
                 target.found_at.as_deref(),
                 terms.intent_id.as_deref(),

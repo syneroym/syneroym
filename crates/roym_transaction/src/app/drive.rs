@@ -72,7 +72,8 @@ pub(crate) async fn drive<H: AppHost>(host: &H, input: DriveInput) -> Reply<Driv
     // has returned, so the two chains are not on the stack at the same time.
     as_listed_ops::answer_waiting(host, clock::now_secs(), &mut out.warnings).await;
     as_listed_ops::accept_waiting(host, clock::now_secs(), &mut out.warnings).await;
-    want_bids::decline_waiting(host, clock::now_secs()).await;
+    let declines_again = want_bids::decline_waiting(host, clock::now_secs()).await;
+    out.again |= declines_again;
     Ok(out)
 }
 

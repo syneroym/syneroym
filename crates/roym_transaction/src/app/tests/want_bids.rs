@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     deal::DealTerms,
+    intent::IntentStatus,
     paging,
     progress::AgreementState,
     record::RECORD_QUOTE,
@@ -25,12 +26,12 @@ use crate::app::{
     AGREEMENTS, AgreementRow, LEDGER, QUOTES, RecordPointerRow, disclosures, get_row, put_bytes,
     put_row,
     want_bids::{
-        DAY_SECS, MAX_BID_ROWS, WANT_DECLINE_COUNT_KIND,
+        DAY_SECS, MAX_BID_ROWS, MAX_WANT_DECLINE_TRIES, WANT_DECLINE_COUNT_KIND,
         bids::{BidsInput, bids_at},
         close::{CloseWantInput, close_want_at},
         waiting::{
-            WantDeclineCountRow, decline_waiting, queue_want_decline, want_decline_count_id,
-            want_decline_id,
+            WantDeclineCountRow, decline_waiting, pending_declines_for, queue_want_decline,
+            want_decline_count_id, want_decline_id,
         },
     },
 };
@@ -114,12 +115,7 @@ fn agreement(
 async fn a_101st_open_bid_on_one_want_is_refused_with_no_quote() {
     let f = fixture();
     let now = f.host.now();
-    let want = signed_want(
-        f.master.as_ref(),
-        now + 3_600,
-        syneroym_roym_core::intent::IntentStatus::Active,
-        now,
-    );
+    let want = signed_want(f.master.as_ref(), now + 3_600, IntentStatus::Active, now);
     emit_catalog_get_stub(
         &f.host,
         want.0.clone(),
@@ -231,12 +227,7 @@ async fn decline_waiting_prunes_counter_rows_older_than_two_days() {
 async fn bids_sorts_open_rows_before_the_cap_and_sets_truncated() {
     let f = fixture();
     let now = f.host.now();
-    let want = signed_want(
-        f.master.as_ref(),
-        now + 3_600,
-        syneroym_roym_core::intent::IntentStatus::Active,
-        now,
-    );
+    let want = signed_want(f.master.as_ref(), now + 3_600, IntentStatus::Active, now);
     emit_catalog_get_stub(
         &f.host,
         want.0.clone(),
@@ -293,18 +284,8 @@ async fn bids_sorts_open_rows_before_the_cap_and_sets_truncated() {
 async fn close_want_declines_ten_inline_and_leaves_the_rest_pending() {
     let f = fixture();
     let now = f.host.now();
-    let want = signed_want(
-        f.master.as_ref(),
-        now + 3_600,
-        syneroym_roym_core::intent::IntentStatus::Active,
-        now,
-    );
-    let withdrawn = signed_want(
-        f.master.as_ref(),
-        now + 3_600,
-        syneroym_roym_core::intent::IntentStatus::Withdrawn,
-        now + 1,
-    );
+    let want = signed_want(f.master.as_ref(), now + 3_600, IntentStatus::Active, now);
+    let withdrawn = signed_want(f.master.as_ref(), now + 3_600, IntentStatus::Withdrawn, now + 1);
     emit_catalog_get_stub(
         &f.host,
         want.0.clone(),
@@ -361,18 +342,63 @@ async fn close_want_declines_ten_inline_and_leaves_the_rest_pending() {
     assert_eq!(again.pending_declines, 40);
     assert_eq!(f.host.sent_cards().len(), 10);
     assert_eq!(withdraw_calls.load(Ordering::SeqCst), 1);
+
+    let more = decline_waiting(&f.host, now + 1).await;
+    assert!(more, "rows remain after one bounded run");
+    assert_eq!(f.host.sent_cards().len(), 20, "one run sends at most 10");
+    assert_eq!(pending_declines_for(&f.host, &want.1).await.unwrap(), 30);
+}
+
+#[tokio::test]
+async fn decline_waiting_drops_a_refused_quote_and_stops_retrying_a_transport_error() {
+    let f = fixture();
+    let now = f.host.now();
+    assert!(
+        queue_want_decline(&f.host, "int_w", "rec_missing", "did:key:zSender", "want-closed", now)
+            .await
+            .unwrap()
+    );
+    assert!(!decline_waiting(&f.host, now).await);
+    assert!(
+        get_row::<Value, _>(&f.host, LEDGER, &want_decline_id("rec_missing"))
+            .await
+            .unwrap()
+            .is_none(),
+        "a refusal that cannot change deletes its row on the first run"
+    );
+    assert!(f.host.sent_cards().is_empty());
+
+    let want = signed_want(f.master.as_ref(), now + 3_600, IntentStatus::Active, now);
+    let bidder = Identity::generate().unwrap();
+    let qid = quote_id("conv_retry", &bidder, 1);
+    let s = spec(&bidder, &f.master_did, "conv_retry", &qid, 1, &want.1, &want.2, None, now);
+    let bid = sign_bid(&s);
+    seed_bid_pointer(&f.host, &bid, &s, now, None).await;
+    queue_want_decline(&f.host, &want.1, &bid.record_id, "did:key:zSender", "want-closed", now)
+        .await
+        .unwrap();
+    f.host.on_call("conversation", "conversation.send", |_| {
+        Ok(json!({"error": {"code": -32000, "message": "offline"}}).to_string())
+    });
+    for attempt in 1..=MAX_WANT_DECLINE_TRIES {
+        let more = decline_waiting(&f.host, now + attempt as u64).await;
+        let row =
+            get_row::<Value, _>(&f.host, LEDGER, &want_decline_id(&bid.record_id)).await.unwrap();
+        if attempt < MAX_WANT_DECLINE_TRIES {
+            assert!(row.is_some(), "row kept after attempt {attempt}");
+            assert!(more);
+        } else {
+            assert!(row.is_none(), "row deleted after {MAX_WANT_DECLINE_TRIES} attempts");
+            assert!(!more);
+        }
+    }
 }
 
 #[tokio::test]
 async fn bid_states_accepting_and_not_formed_and_close_leaves_them_alone() {
     let f = fixture();
     let now = f.host.now();
-    let want = signed_want(
-        f.master.as_ref(),
-        now + 3_600,
-        syneroym_roym_core::intent::IntentStatus::Active,
-        now,
-    );
+    let want = signed_want(f.master.as_ref(), now + 3_600, IntentStatus::Active, now);
     emit_catalog_get_stub(
         &f.host,
         want.0.clone(),
@@ -475,12 +501,7 @@ async fn bid_states_accepting_and_not_formed_and_close_leaves_them_alone() {
 async fn decline_waiting_drops_a_row_whose_quote_was_already_accepted() {
     let f = fixture();
     let now = f.host.now();
-    let want = signed_want(
-        f.master.as_ref(),
-        now + 3_600,
-        syneroym_roym_core::intent::IntentStatus::Active,
-        now,
-    );
+    let want = signed_want(f.master.as_ref(), now + 3_600, IntentStatus::Active, now);
     let bidder = Identity::generate().unwrap();
     let bidder_did = substrate::derive_did_key(&bidder.public_key());
     let qid = quote_id("conv_acc", &bidder, 1);
