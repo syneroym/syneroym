@@ -359,3 +359,174 @@ All seven are still open and there is no new owner answer. My views from round 1
 
 *Status:* Fixed (08fd7dfd)
 
+
+## Code review round 1 — Claude Opus 5.5 (Claude Code), 2026-12-20
+
+Reviewed: [PR #453](https://github.com/syneroym/syneroym/pull/453), `git diff origin/main...2b858556` (25 commits, base `dd1a7aa4`; 196 files). The code was written by DeepSeek v4.1 Flash. Checkout: the main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktree. `git pull` said "Already up to date". This is the first code review round, so there are no earlier R items to re-check.
+
+**Summary:** 1 blocker, 2 major, 9 minor (R1 to R12). **12 open.**
+
+### What was checked and found correct
+
+- **CI.** `gh pr checks 453` on `2b858556`: Lints, licenses & checks, Test 1/6 to 6/6, Playwright E2E and CLA pass; Benchmarks and Coverage are skipped. I take this as proof that the full suite passes. The Playwright log prints 86 + 4 + 22 passed, which matches status.md. A local Vitest run prints 1 112 tests (status.md: 1 112); 9 of them fail only because my machine is not on UTC, and the two files pass with `TZ=UTC`.
+- **What I ran.** `mise run build:roym`, then one temporary substrate test on two real nodes (R1), run twice: once on the branch and once with a one-line fix. I removed the test and the fix and rebuilt; the tree is clean.
+- **The six refusals (D-F2-1).** `refuse_want` is deleted. `exchange.publish`, `publish-to-source`, the record forward, the library, `exchange.import` and `exchange.search` take a want. `shop.*` still returns no want. `rg 'want-not-published|HomeExchangeNotSupported|AnswersKindNotSupported' crates apps` finds nothing.
+- **Index and search (D-F2-2).** `IntentPayload::areas` and `closes_at_secs` are used by admission, the index, `check_result` and the library. `BrowseColumns.kind` and the budget as price columns; `listed_clauses` adds `kind` and `closes_at_secs > now`; `evaluate` compares the item kind with the query kind and drops a want at its close time. T38's 1 500/20 cases pass in CI.
+- **Library (D-F2-3).** `verify_candidate` is symmetric (`not-an-offering`, `not-a-want`); `MergedHit` has `kind` and a `want` view built from the verified payload, not from the source row.
+- **`exchange.publish` (D-F2-4) and the mark (D-EM-17).** `want-closed` only for an `Active` want; a verify failure carries `data.code`; the mark is written only when a publication row was held, read like a stored row until `retention_secs`, and pruned by the existing prune.
+- **`published_to` (D-F2-5).** The 16-row cap runs before the remote call; the row is written after a good remote answer; `exchange.published-to` is local `Owner`; withdrawn want rows are pruned after 30 days; the backup has both new sections and schema version 12.
+- **The withdrawal step logic (D-F2-6).** Rows past close become `done` before the `stopped` skip; one `intent.get` per intent per drive; at most 100 rows, 20 withdrawals and 2 sends; state stored before each enqueue; every enqueue branch counts a send; 5 tries stop a row; the own exchange is applied in process only on success. The step runs before the feed work and with no settings. But the queued call itself is wrong (R1).
+- **Bid intake (D-F2-7).** `check_bid` refuses a bid for another person, defers on a catalog transport error, declines `want-unknown`/`want-closed` under the 5-a-day cap, and enforces 3 per bidder and 100 per want before filing. A revision with the same `quote_id` is not counted. A decline is queued only after the quote is stored and verified.
+- **`quote.set { want }` (D-F2-8, D-F2-9).** `load_verified_want` gives the four codes of B13 and opens the conversation with the signed `conversation_address`. `Answers::same_request` is used on the sender and in `store_received_quote`; a refused revision on the receiver goes through `refuse_card`. `want_intent_id` is set in all three builders. The transaction schema version goes to 13, which S0 found was needed and the Deviations record.
+- **`transaction.bids` and `close-want` (D-F2-10, D-F2-11).** State order matches the plan (`not-formed`, `accepted`, `accepting`, `declined`, `expired`, `open`); sort before the 200 cap; `truncated`; the issuer of the want must be the owner. `close-want` withdraws, writes one ledger row per open bid, tries at most 10 inline, reports `pending_declines`, records the event, and a second call sends nothing new.
+- **`home_exchange` and `found_at` (D-F2-13, D-F2-14).** `did:key` checks on both term types and on `found_at`; `home-exchange-set-by-node` for an enquiry quote; `home_exchange_for` gives `None` and a warning on a sibling error; the as-listed check compares all other terms and then allows absent or equal to `found_at`.
+- **Wiring.** `transaction` depends on `exchange` in the manifest, the native bindings and the router test; the exchange wake has `transaction.want-closed`; no cycle. AGENTS.md's Roym paragraph says both.
+- **Access.** `transaction.bids`, `transaction.close-want` and `exchange.published-to` are local only. No wire table changed.
+- **Change docs.** D-EM-13 to D-EM-19 sit in the EM doc and match Q1 to Q7 by number and meaning (but see R10). The Deviations cover sections 2.3 1 to 22 of the plan, the transaction schema bump and the `roymctl` wait change. AG, IN, ML and VX cells are filled.
+- **Rules.** No production `.rs` file passes 800 lines; no new `TODO`/`FIXME`; no planning reference in code (`check-planning-refs` passes in CI); the oversized list and the duplication ratchet pass in CI. No `innerHTML` in the new Hub files.
+
+### Findings
+
+#### R1 — blocker — A withdrawal never reaches a remote exchange: the queued call sends the frame without the JSON array
+
+*Where:* [withdrawals.rs:358-387](../../../../crates/roym_exchange/src/app/drive/withdrawals.rs#L358) (`enqueue_current`: `params` is the frame object as a string). Compare [remote_call.rs:28](../../../../crates/roym_exchange/src/app/remote_call.rs#L28) (`json!([frame]).to_string()`), [obligation outbox.rs:134](../../../../crates/roym_obligation/src/app/drive/outbox.rs#L134) and the wake params in [roym.toml:95](../../../../crates/roym_core/app/roym.toml#L95): `invoke` takes a JSON array that holds one frame string.
+
+*Problem.* `enqueue_tracked` is called with `params = {"method":"exchange.publish","params":{...}}`. The callee's `invoke` expects `["<frame>"]`. Every delivery fails, the drive counts a try on each `Rejected`/`GivenUp`, and after 5 tries the row is `stopped`. The remote exchange keeps listing the closed want until its close time, and bidders keep finding it. EM-26 does not work for any exchange on another node. No test saw this: the unit tests record `params` in `RecordedTrackedCall` but never check it ([drive/tests/withdrawals.rs](../../../../crates/roym_exchange/src/app/drive/tests/withdrawals.rs)), and every substrate test publishes to the wanter's **own** exchange ([common/roym_want.rs:73](../../../../crates/substrate/tests/common/roym_want.rs#L73), `exchange_did = wanter.dids["exchange"]`), which takes the in-process path.
+
+*Failure case (proved).* A temporary substrate test on two nodes: node 2 publishes a want to node 1's exchange, then calls `transaction.close-want`. After 150 s node 1's `exchange.search { kind: "want" }` still lists the want, and node 2's `exchange.published-to` shows `"withdrawal": { "tries": 5, "stopped": true }, "withdrawn": false`. With only `let params = json!([frame]).to_string();` changed, the same test passes in 27 s.
+
+*Fix.* Wrap the frame: `let frame = json!({...}).to_string(); let params = json!([frame]).to_string();`. Add a unit test assertion that the recorded `params` parses as a one-element array whose string is an `exchange.publish` frame with the withdrawn envelope. Add a substrate test where the want is published from the node that is **not** the exchange, closed, and dropped from the remote exchange's search. That remote path is the case EM-26 is about.
+
+*Status:* Open
+
+#### R2 — major — EM-26's offline-exchange test is not written, but the F2 Tasks box is ticked and the backlog says unit tests cover it
+
+*Where:* plan T32 ([plan:1426](slice-f2-implementation-plan.md#L1426)); EM doc EM-26 row and the "Hub, story and checks" Deviation ([change.md:946](../../changes/roym-exchange-membership/change.md#L946)); backlog row "Closing a want whose exchange is offline is not tested end to end"; [roym_want_bid_e2e.rs:141](../../../../crates/substrate/tests/roym_want_bid_e2e.rs#L141) (the only close test, own exchange only).
+
+*Problem.* EM-26's own text says "A test closes a want while one of its exchanges is offline: the want leaves that exchange after it comes back". Exit criterion 1 of the plan needs a passing test for every criterion. The Deviation and the backlog row say the "simulated stop/restart and retry paths" in unit tests cover it. R1 shows they do not: they passed while no withdrawal could reach any remote exchange. The F2 Tasks box is ticked with the criterion unmet.
+
+*Failure case.* R1 shipped green. Any later break of the remote send, the retry after a restart, or the 70 s / 150 s bounds also stays green.
+
+*Fix.* After R1, write T32 as planned: the want is published to two exchanges on two other nodes; one exchange node is stopped; `close-want`; the online exchange drops it within 70 s; the stopped node is started and drops it within 150 s. Then remove the backlog row and the "not written" sentence in the Deviation. If the owner prefers to defer it, keep EM-26 marked as partly met in its Test cell and say plainly in the backlog row that no real-node test of a remote withdrawal exists.
+
+*Status:* Open
+
+#### R3 — major — `decline_waiting` sends every queued decline in one call, from every sync and drive, and retries a permanent failure forever
+
+*Where:* [waiting.rs:103-121](../../../../crates/roym_transaction/src/app/want_bids/waiting.rs#L103) (`pending_rows` reads all rows; the loop has no cap; only an "already accepted" refusal deletes a row); callers [sync.rs:94](../../../../crates/roym_transaction/src/app/sync.rs#L94) and [drive.rs:75](../../../../crates/roym_transaction/src/app/drive.rs#L75).
+
+*Problem.* Plan review P8 (major) bounded the signing of `close-want` to 10 inline declines because one call must not sign without limit. The rest now goes to `decline_waiting`, which signs and sends **all** of them in one call. It runs at the end of every `transaction.sync` (the Hub calls it for any open conversation) and every `transaction.drive` (10 s wake limit). Any refusal other than "already accepted" keeps the row, with no try count. Examples of permanent refusals: "the quote does not verify" (for example the bidder's certificate was revoked) and "only the counterparty can decline". Such a row is signed again and refused again on every sync and drive.
+
+*Failure case.* A wanter closes 3 wants with 100 open bids each. `close-want` sends 10 each and leaves 270 rows. The next sync of any conversation tries 270 `decline_with_code` calls in one RPC; the drive does the same and runs past its 10 s wake limit. One bid whose quote no longer verifies is retried on every sync, for ever.
+
+*Fix.* Cap one run (for example 10 rows, oldest `created_at_secs` first) and let the drive report `again` while rows remain. Store a try count in `WantDeclineRow`; delete a row on a refusal that cannot change (`invalid_params`) or after N tries, and keep it only for storage or transport errors. Add to T21/T41: 50 pending rows and one sync send at most 10; a row with a refused quote is gone after N runs.
+
+*Status:* Open
+
+#### R4 — minor — An error in the withdrawal step now stops the membership feed reads of the drive
+
+*Where:* exchange [drive.rs:38](../../../../crates/roym_exchange/src/app/drive.rs#L38) (`withdrawals::run(...).await.map_err(...)?`).
+
+*Problem.* Plan review P1 made sure a feed error cannot stop a withdrawal. The reverse is now true: any error in the withdrawal step (a catalog `intent.get` transport error or bad reply, a `queued_status` error, a `published_to` write error) returns from `drive_until` before `remove_dropped_authorities` and the feed reads. Before F2 the feed reads did not depend on the client half.
+
+*Failure case.* One `catalog` row that does not deserialize as `IntentGetOutput` gives `BadReply` on every drive. The exchange on that node never reads its authorities again; after a day each authority is stale and the exchange admits no one.
+
+*Fix.* Run the step, log its error as a warning, set `again = true`, and go on to the feed work. Keep the `?` only on the settings read. Add a T13 case: a failing `intent.get` still lets the feed read run in the same drive.
+
+*Status:* Open
+
+#### R5 — minor — The withdrawal step reads every live row, and its 1 s budget counts only `intent.get` time
+
+*Where:* [published_to.rs:153-172](../../../../crates/roym_exchange/src/app/published_to.rs#L153) (`live_want_rows`: `query_all_with_ids` with no limit, then sort in the guest); [withdrawals.rs:54-67, 116-131](../../../../crates/roym_exchange/src/app/drive/withdrawals.rs#L54) (`examine_ms` adds only the time of uncached `intent.get` calls).
+
+*Problem.* D-F2-6 says "limit MAX_ROWS_EXAMINED_PER_DRIVE + 1" and "stops looking at rows after `EXAMINE_BUDGET_MS` = 1 000 ms from the start of the step". S0 was to confirm whether the data layer can order and limit; the S0 commit message (`20ee2275`) does not say, and the Deviation still says "reads indexed live want rows". The code reads all live rows on every drive, and the row writes (`store_row` for each examined row) are not counted in the 1 s budget.
+
+*Failure case.* 1 600 live active rows: each drive reads all 1 600 rows and up to 100 writes; slow writes can take the step past 1 s with `examine_ms` still under the budget.
+
+*Fix.* Measure the budget from `start_ms` (`now_ms() - start_ms`), as the plan says. Either use an ordered, limited read, or record in the Deviation that the step reads all live rows and sorts them in the guest (the fallback that S0 allowed), with the reason.
+
+*Status:* Open
+
+#### R6 — minor — The bid caps read the full state of every bid on the want for every incoming card, including declined and expired bids
+
+*Where:* [sync/cards/want.rs:138-151](../../../../crates/roym_transaction/src/app/sync/cards/want.rs#L138).
+
+*Problem.* For each card, `check_bid` calls `bid_state` for every pointer row of the want. `bid_state` makes an `AGREEMENTS` query, `has_unrefused_counterparty_half` and a decision read. Declined and expired rows can never be `open`, but they still cost these reads, and their number has no cap. A card that is then refused (`bidder-limit`) still pays the whole scan.
+
+*Failure case.* A want with 100 open and 400 declined bids: each new card (or each repeat card from a bidder already at 3) costs about 2 000 reads before it is refused.
+
+*Fix.* Before `bid_state`, skip a pointer with `declined_at_secs` set or `pointer_expiry <= now`, because neither can be `open`. Stop counting once both caps are reached.
+
+*Status:* Open
+
+#### R7 — minor — After a want is closed, every bid shows `home-exchange-not-published` and `answers-earlier-version`
+
+*Where:* [bids.rs:294-302](../../../../crates/roym_transaction/src/app/want_bids/bids.rs#L294).
+
+*Problem.* D-EM-16 says the notice is for a `home_exchange` "not an address in the want's `published_to`". The code counts only rows with `withdrawn == false`. When the drive delivers the withdrawal, every row becomes `withdrawn`, so every bid, the accepted one too, gets `home-exchange-not-published`. `latest_record_id` becomes the withdrawn version, so every bid also gets `answers-earlier-version`.
+
+*Failure case.* The wanter opens the bid list of a closed want to look at the accepted bid. It shows two warnings that are false for that bid.
+
+*Fix.* Match `home_exchange` against any `published_to` row of the want. Compare `answers_record_id` with the last **active** want version (or skip the notice when the want is withdrawn). Add a T27 case after `close-want`.
+
+*Status:* Open
+
+#### R8 — minor — Two "why" comments were lost
+
+*Where:* [publication_ops/marks.rs:37-39](../../../../crates/roym_exchange/src/app/publication_ops/marks.rs#L37) (`check_not_stale`); [verify.rs:284](../../../../crates/roym_federated_query/src/verify.rs#L284) (`verify_candidate`).
+
+*Problem.* The old `check_not_stale` comment explained why `supersedes` is needed (the signing clock has one-second resolution, so a real edit can tie on `issued_at_secs`) and that replay of an old envelope rewrites or deletes a live listing. The old `verify_candidate` comment explained that a hostile or broken exchange can return the other kind. Both reasons are gone.
+
+*Failure case.* A later change drops the `supersedes` test as redundant, and a same-second edit is refused as stale.
+
+*Fix.* Bring back both reasons, updated: a mark reads like a stored row; a hostile exchange can return an offering for `kind: want` or a want for `kind: offer`.
+
+*Status:* Open
+
+#### R9 — minor — Import rule breaks, four new `too_many_arguments` allows, and dead code in the bid check
+
+*Where:* [bids.rs:350](../../../../crates/roym_transaction/src/app/want_bids/bids.rs#L350) (`crate::app::decline_ops::DeclineRow` while `decline_ops` is imported); [answer.rs:132](../../../../crates/roym_transaction/src/app/as_listed_ops/answer.rs#L132) (`super::super::quote_ops::home::home_exchange_for`); [quote_ops.rs:222](../../../../crates/roym_transaction/src/app/quote_ops.rs#L222) (`super::quote_ops::home::…` inside `quote_ops` itself; `home::home_exchange_for` is enough); [published_to.rs:199](../../../../crates/roym_exchange/src/app/published_to.rs#L199) (`syneroym_roym_core::method::Reply`); [browse.rs:347](../../../../apps/roymctl/src/commands/roym/browse.rs#L347) (`syneroym_roym_core::clock::now_secs()`). `#[allow(clippy::too_many_arguments)]` on `finish_publish`, `withdraw_publication`, `record_publish` and `advance_remote` (49 → 53 in `crates`). [sync/cards/want.rs:38-42, 65, 97-98](../../../../crates/roym_transaction/src/app/sync/cards/want.rs#L38): `BidCheck::Take { notice }` is never read (`bids.rs` computes the notice again), and `_row`, `_envelope` are unused.
+
+*Problem.* AGENTS.md: types by `use`, functions through their parent module, no inline paths with several `::`. The plan says `publish` "gains one call"; instead `finish_publish` takes 11 arguments.
+
+*Failure case.* Review noise and more allows; a reader thinks the intake notice is stored.
+
+*Fix.* Import `DeclineRow`, `home`, `Reply` and `clock`. Pass a small struct to `finish_publish`/`withdraw_publication` (they share `record_id`, `issued_at_secs`, `now`) and to `advance_remote`. Make `BidCheck::Take` a unit variant and drop the two unused parameters.
+
+*Status:* Open
+
+#### R10 — minor — D-EM-13 to D-EM-19 are written as decisions, but the owner answered none of Q1 to Q7
+
+*Where:* [change.md:880-888](../../changes/roym-exchange-membership/change.md#L880); status.md F2 row ("Questions Q1 to Q7 stayed open").
+
+*Problem.* A `D-EM-n` row is an owner decision. Here the builder took the plan's recommendations, and for Q7 chose against the recommendation (one PR, D-EM-19). The intro line says the owner had not answered, but the rows read as settled, and later slices will cite them.
+
+*Failure case.* F3 or M08G builds on D-EM-17 (a mark for offerings too) or D-EM-16 (notice, not refusal) as if the owner had chosen it.
+
+*Fix.* Ask the owner to confirm Q1 to Q7 before merge. Then either keep D-EM-13 to D-EM-19 with "confirmed by the owner on <date>", or move the unconfirmed ones under Deviations until they are confirmed.
+
+*Status:* Open
+
+#### R11 — minor — Two Hub files grew past the plan's limits, and the change doc gives a wrong line count
+
+*Where:* `crates/roym_web/ui/src/screens/exchanges.ts` 785 → 803 lines (plan section 7.4: "at most 15 lines here"); `crates/roym_web/ui/src/quote_form/form.ts` 849 → 909 (plan: "at most 20 lines here"; the bid mode was to go in `quote_form/bid.ts`, which holds only the envelope lookup); [change.md:946](../../changes/roym-exchange-membership/change.md#L946) says `form.ts` has 891 lines.
+
+*Problem.* AGENTS.md caps a production source file at 800 lines. The xtask check covers only `.rs` files, so review is the only check here. `exchanges.ts` crosses 800 with this change. The Deviation states a wrong number.
+
+*Failure case.* The next change to either file adds to a file that is already over the cap.
+
+*Fix.* Move the bid branch of `submitQuote` (want envelope, revision lookup, `home_exchange`, opening the conversation) into `quote_form/bid.ts`, and the kind-switch wiring of `buildSearch` into `exchanges/kind_switch.ts`, so `exchanges.ts` is under 800 and `form.ts` is not larger than about 869. Fix or remove the line count in the Deviation.
+
+*Status:* Open
+
+#### R12 — minor — EM-27's "same progress snapshot as List-Search" has no test
+
+*Where:* [roym_want_bid_e2e.rs:81-89](../../../../crates/substrate/tests/roym_want_bid_e2e.rs#L81); EM-27 Test cell; plan T30.
+
+*Problem.* T30 says the receipt and the first progress snapshot "have the same field set and states as a List-Search deal made in the same test". The test checks only that `agreement.get` is `agreed` with both halves, and that `agreement.progress` is a JSON object. No List-Search deal is made. The unit test `quote_for_an_enquiry_and_for_a_want_give_equal_receipts` covers the receipt, not the snapshot.
+
+*Failure case.* A Want-Bid deal's progress snapshot differs from a List-Search one (a missing field, another first state), and every test passes.
+
+*Fix.* In T30, make one List-Search deal on the same nodes (for example with `common/roym_flow.rs`), and compare the key sets of both receipts and both first snapshots and their `state` values.
+
+*Status:* Open
