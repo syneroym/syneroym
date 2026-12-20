@@ -364,7 +364,7 @@ All seven are still open and there is no new owner answer. My views from round 1
 
 Reviewed: [PR #453](https://github.com/syneroym/syneroym/pull/453), `git diff origin/main...2b858556` (25 commits, base `dd1a7aa4`; 196 files). The code was written by DeepSeek v4.1 Flash. Checkout: the main checkout `/Users/pari/gitSyneroym/syneroym`, not a git worktree. `git pull` said "Already up to date". This is the first code review round, so there are no earlier R items to re-check.
 
-**Summary:** 1 blocker, 2 major, 9 minor (R1 to R12). **12 open.**
+**Summary:** 1 blocker, 2 major, 9 minor (R1 to R12). **12 open** at the end of the round; R10 was closed the same day by the owner's confirmation, so **11 open**.
 
 ### What was checked and found correct
 
@@ -505,7 +505,7 @@ Reviewed: [PR #453](https://github.com/syneroym/syneroym/pull/453), `git diff or
 
 *Fix.* Ask the owner to confirm Q1 to Q7 before merge. Then either keep D-EM-13 to D-EM-19 with "confirmed by the owner on <date>", or move the unconfirmed ones under Deviations until they are confirmed.
 
-*Status:* Open
+*Status:* Fixed (bd8c34ba) — the owner confirmed D-EM-13 to D-EM-19 as written on 2026-12-20, D-EM-19 included; the EM doc and status.md say so.
 
 #### R11 — minor — Two Hub files grew past the plan's limits, and the change doc gives a wrong line count
 
