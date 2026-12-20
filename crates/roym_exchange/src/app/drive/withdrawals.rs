@@ -362,11 +362,12 @@ async fn enqueue_current<H: AppHost>(
     key: &str,
     now: u64,
 ) -> Result<(), String> {
-    let params = serde_json::json!({
+    let frame = serde_json::json!({
         "method": "exchange.publish",
         "params": { "envelope": current.envelope },
     })
     .to_string();
+    let params = serde_json::json!([frame]).to_string();
     AppQueued::enqueue_tracked(
         host,
         CallTarget::Service(row.address.clone()),

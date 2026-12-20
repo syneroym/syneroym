@@ -118,6 +118,15 @@ async fn a_fake_two_second_enqueue_starts_at_most_two_sends_and_stops_before_the
         assert!(key.len() <= 256);
         assert_eq!(call.queue.retry_until_secs, Some(2_000 + 30 * 86_400));
     }
+    for call in host.tracked_calls() {
+        let params: serde_json::Value = serde_json::from_str(&call.params).unwrap();
+        let frames = params.as_array().expect("invoke params are a one-element array");
+        assert_eq!(frames.len(), 1);
+        let frame: serde_json::Value =
+            serde_json::from_str(frames[0].as_str().expect("a frame string")).unwrap();
+        assert_eq!(frame["method"], "exchange.publish");
+        assert!(frame["params"]["envelope"].as_str().is_some());
+    }
     let stored = published_to::rows_for_intent(&host, "int_w0").await.unwrap();
     assert!(stored[0].withdrawal.is_some(), "the withdrawal state is stored before the call");
 }
