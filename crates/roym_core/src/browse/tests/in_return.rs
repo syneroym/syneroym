@@ -2,9 +2,13 @@ use std::slice;
 
 use super::{base_taxonomy, item, payload};
 use crate::{
+    area::Area,
     browse::{BrowseQuery, Skip, Verdict, evaluate, returns_fit},
-    intent::{AcceptEntry, GiveEntry, IntentKind, IntentPayload},
+    deal::LocalText,
+    intent::{AcceptEntry, GiveEntry, IntentKind, IntentPayload, WantTerms},
+    lang::LangTag,
     taxonomy::Taxonomy,
+    transaction::TimeWindow,
 };
 
 fn grain_taxonomy() -> Taxonomy {
@@ -63,14 +67,11 @@ fn currency_and_eep_fit_both_kinds_and_missing_terms_fail() {
     let mut want = payload(&["clothing"]);
     want.kind = IntentKind::Want;
     want.price = None;
-    want.want = Some(crate::intent::WantTerms {
-        description: crate::deal::LocalText::plain(
-            crate::lang::LangTag::parse("en").unwrap(),
-            "Need",
-        ),
+    want.want = Some(WantTerms {
+        description: LocalText::plain(LangTag::parse("en").unwrap(), "Need"),
         required_attributes: vec![],
-        area: crate::area::Area::Named { label: "Kothrud".to_string(), code: None },
-        window: crate::transaction::TimeWindow { earliest_secs: 0, latest_secs: 10 },
+        area: Area::Named { label: "Kothrud".to_string(), code: None },
+        window: TimeWindow { earliest_secs: 0, latest_secs: 10 },
         closes_at_secs: 5_000,
         gives: vec![GiveEntry::Eep],
         budget: None,

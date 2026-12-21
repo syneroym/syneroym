@@ -1,6 +1,7 @@
-use serde_json::json;
+use serde_json::{Value, json};
 use syneroym_roym_core::{
     clock,
+    envelope::Response,
     intent::{IntentPayload, IntentStatus},
     method::catalog::IntentGetOutput,
     testing::TestHost,
@@ -37,12 +38,12 @@ fn serve_intent(host: &TestHost, payload: IntentPayload) {
     });
 }
 
-fn code(resp: syneroym_roym_core::envelope::Response) -> String {
+fn code(resp: Response) -> String {
     let err = resp.error.expect("refusal");
     err.data
         .as_ref()
         .and_then(|data| data.get("code"))
-        .and_then(serde_json::Value::as_str)
+        .and_then(Value::as_str)
         .unwrap_or(err.message.as_str())
         .to_string()
 }

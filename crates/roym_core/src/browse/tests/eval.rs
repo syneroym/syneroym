@@ -2,11 +2,17 @@ use super::{attribute, base_taxonomy, item, payload, variant};
 use crate::{
     area::Area,
     browse::{
-        AreaMatch, AttributeFilter, BrowseQuery, PriceFilter, Skip, Verdict, area_match, evaluate,
-        item::text_contains,
+        self, AreaMatch, AttributeFilter, BrowseQuery, PriceFilter, Skip, Verdict, area_match,
+        evaluate, item::text_contains,
     },
-    intent::{IntentKind, IntentPayload, IntentTranslation, attributes::AttributeScalar},
+    deal::LocalText,
+    intent::{
+        AddressDisclosure, Budget, GiveEntry, IntentKind, IntentPayload, IntentStatus,
+        IntentTranslation, LocationTerms, PaymentModel, Price, ServiceLocation, WantTerms,
+        attributes::AttributeScalar,
+    },
     lang::LangTag,
+    transaction::TimeWindow,
 };
 
 fn circle(lat_e6: i64, lon_e6: i64, radius_m: u64) -> Area {
@@ -272,17 +278,14 @@ fn want_payload_for_eval(close: u64) -> IntentPayload {
     let mut payload = payload(&["carpentry"]);
     payload.kind = IntentKind::Want;
     payload.price = None;
-    payload.want = Some(crate::intent::WantTerms {
-        description: crate::deal::LocalText::plain(
-            LangTag::parse("en").expect("en"),
-            "Fix two doors",
-        ),
+    payload.want = Some(WantTerms {
+        description: LocalText::plain(LangTag::parse("en").expect("en"), "Fix two doors"),
         required_attributes: Vec::new(),
         area: Area::Named { label: "Kothrud".to_string(), code: None },
-        window: crate::transaction::TimeWindow { earliest_secs: 0, latest_secs: 5_000 },
+        window: TimeWindow { earliest_secs: 0, latest_secs: 5_000 },
         closes_at_secs: close,
-        gives: vec![crate::intent::GiveEntry::Currency { methods: Vec::new() }],
-        budget: Some(crate::intent::Budget { currency: "INR".to_string(), max_minor: 5_000 }),
+        gives: vec![GiveEntry::Currency { methods: Vec::new() }],
+        budget: Some(Budget { currency: "INR".to_string(), max_minor: 5_000 }),
     });
     payload
 }
@@ -355,9 +358,9 @@ fn include_unpriced_lets_an_unpriced_offering_pass_a_price_filter_only_when_on()
         Verdict::Match { variant_ids: Vec::new(), sort_amount: None }
     );
     let mut quote_only = payload.clone();
-    quote_only.price = Some(crate::intent::Price {
+    quote_only.price = Some(Price {
         currency: "INR".to_string(),
-        model: crate::intent::PaymentModel::QuoteOnly,
+        model: PaymentModel::QuoteOnly,
         amount_minor: None,
         tax_included: true,
         fees_minor: None,
@@ -370,10 +373,10 @@ fn include_unpriced_lets_an_unpriced_offering_pass_a_price_filter_only_when_on()
 #[test]
 fn include_remote_lets_a_remote_offering_pass_an_area_query() {
     let mut payload = payload(&["clothing"]);
-    payload.location = Some(crate::intent::LocationTerms {
-        where_: crate::intent::ServiceLocation::Remote,
+    payload.location = Some(LocationTerms {
+        where_: ServiceLocation::Remote,
         service_area: Vec::new(),
-        address_disclosure: crate::intent::AddressDisclosure::OnAgreement,
+        address_disclosure: AddressDisclosure::OnAgreement,
     });
     let area = circle(13_000_000, 77_500_000, 5_000);
     let query = BrowseQuery { area: Some(area.clone()), ..BrowseQuery::default() };
@@ -386,12 +389,12 @@ fn include_remote_lets_a_remote_offering_pass_an_area_query() {
         evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing, 1_000).is_match()
     );
     let remote_item = item(&payload);
-    assert_eq!(crate::browse::item_area_match(&query, &remote_item, &[]), Some(AreaMatch::Remote));
+    assert_eq!(browse::item_area_match(&query, &remote_item, &[]), Some(AreaMatch::Remote));
     let mut area_payload = payload.clone();
     area_payload.location.as_mut().unwrap().service_area = vec![area.clone()];
     let area_item = item(&area_payload);
     assert_eq!(
-        crate::browse::item_area_match(&query, &area_item, &[area]),
+        browse::item_area_match(&query, &area_item, &[area]),
         Some(AreaMatch::Geometric { area_index: 0 })
     );
 }
@@ -425,7 +428,7 @@ fn categories_is_any_of_and_skip_category_skips_it() {
 #[test]
 fn im_21_status_and_close_time_only() {
     let mut paused = payload(&["clothing"]);
-    paused.status = crate::intent::IntentStatus::Draft;
+    paused.status = IntentStatus::Draft;
     let query =
         BrowseQuery { include_remote: true, include_unpriced: true, ..BrowseQuery::default() };
     assert_eq!(

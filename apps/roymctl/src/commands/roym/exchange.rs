@@ -9,6 +9,10 @@ use anyhow::{Context, Result};
 use clap::Subcommand;
 use serde_json::{Value, json};
 
+use super::{
+    find::{self, FindArgs},
+    find_filters::FindFilters,
+};
 use crate::{
     DEFAULT_GATEWAY_URL,
     commands::{self, session},
@@ -343,14 +347,14 @@ async fn handle_exchange_find(command: &ExchangeCommands, ctx: RpcCtx<'_>) -> Re
     else {
         unreachable!("handle_exchange_find handles Find only");
     };
-    let filters = super::find_filters::FindFilters {
+    let filters = FindFilters {
         sort: sort.as_deref(),
         in_return,
         include_unpriced: *include_unpriced,
         include_remote: *include_remote,
         price: price.as_deref(),
     };
-    let args = super::find::FindArgs {
+    let args = FindArgs {
         text: text.as_deref(),
         category: category.as_deref(),
         near: near.as_deref(),
@@ -359,7 +363,7 @@ async fn handle_exchange_find(command: &ExchangeCommands, ctx: RpcCtx<'_>) -> Re
         filters,
         for_want: for_want.as_deref(),
     };
-    super::find::find(args, gateway_url, host.as_deref(), ctx).await?;
+    find::find(args, gateway_url, host.as_deref(), ctx).await?;
     Ok(())
 }
 

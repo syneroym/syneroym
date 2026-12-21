@@ -1,16 +1,18 @@
 use super::payload;
 use crate::{
-    browse::BrowseColumns,
+    area::Area,
+    browse::{BrowseColumns, BrowseItem},
+    deal::LocalText,
     intent::{
-        AcceptEntry, AddressDisclosure, GiveEntry, LocationTerms, ServiceLocation,
-        price::stated_returns,
+        AcceptEntry, AddressDisclosure, GiveEntry, IntentKind, IntentPayload, LocationTerms,
+        ServiceLocation, WantTerms, price::stated_returns,
     },
+    lang::LangTag,
+    transaction::TimeWindow,
 };
 
-fn columns_and_item(
-    payload: &crate::intent::IntentPayload,
-) -> (BrowseColumns, crate::browse::BrowseItem) {
-    (BrowseColumns::from_payload(payload), crate::browse::BrowseItem::from_payload(payload, 1_000))
+fn columns_and_item(payload: &IntentPayload) -> (BrowseColumns, BrowseItem) {
+    (BrowseColumns::from_payload(payload), BrowseItem::from_payload(payload, 1_000))
 }
 
 #[test]
@@ -50,16 +52,13 @@ fn columns_and_item_carry_remote_and_stated_returns() {
     assert!(!columns.remote);
 
     let mut want = payload(&["clothing"]);
-    want.kind = crate::intent::IntentKind::Want;
+    want.kind = IntentKind::Want;
     want.price = None;
-    want.want = Some(crate::intent::WantTerms {
-        description: crate::deal::LocalText::plain(
-            crate::lang::LangTag::parse("en").unwrap(),
-            "Need grain",
-        ),
+    want.want = Some(WantTerms {
+        description: LocalText::plain(LangTag::parse("en").unwrap(), "Need grain"),
         required_attributes: vec![],
-        area: crate::area::Area::Named { label: "Kothrud".to_string(), code: None },
-        window: crate::transaction::TimeWindow { earliest_secs: 0, latest_secs: 10 },
+        area: Area::Named { label: "Kothrud".to_string(), code: None },
+        window: TimeWindow { earliest_secs: 0, latest_secs: 10 },
         closes_at_secs: 100,
         gives: vec![GiveEntry::GoodsOrService { categories: vec!["wheat".to_string()] }],
         budget: None,

@@ -8,7 +8,10 @@ use anyhow::Result;
 use serde_json::{Value, json};
 use syneroym_roym_core::membership::{self, MembershipLabel, MembershipVerdict};
 
-use super::parse_near;
+use super::{
+    find_filters::{self, FindFilters},
+    parse_near,
+};
 use crate::commands::session;
 
 /// The same wording the Hub shows for each `SourceError` kind.
@@ -82,7 +85,7 @@ pub(crate) fn build_find_query(
     near: Option<&str>,
     kind: Option<&str>,
     size: u32,
-    filters: &super::find_filters::FindFilters<'_>,
+    filters: &FindFilters<'_>,
 ) -> Result<Value> {
     let mut query = json!({ "page": { "size": size } });
     if let Some(kind) = kind {
@@ -103,7 +106,7 @@ pub(crate) fn build_find_query(
     let Some(map) = query.as_object_mut() else {
         anyhow::bail!("find query is not an object");
     };
-    super::find_filters::apply_filters(map, filters)?;
+    find_filters::apply_filters(map, filters)?;
     Ok(query)
 }
 
@@ -174,7 +177,7 @@ pub(super) struct FindArgs<'a> {
     pub(super) near: Option<&'a str>,
     pub(super) kind: Option<&'a str>,
     pub(super) size: Option<u32>,
-    pub(super) filters: super::find_filters::FindFilters<'a>,
+    pub(super) filters: FindFilters<'a>,
     pub(super) for_want: Option<&'a str>,
 }
 
