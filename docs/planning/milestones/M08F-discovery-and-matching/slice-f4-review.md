@@ -400,5 +400,5 @@ Plan reviewed: [slice-f4-implementation-plan.md](slice-f4-implementation-plan.md
 
 *Fix.* Say in T19 that the two caps are constants the test can set small (for example `PENDING_CAP` 5 and `FINISHED_CAP` 8 in test builds), or that the test writes 50 000 small rows directly with one `create` call. Keep the check: at the finished cap, one new match is queued and the oldest finished row is evicted (`notifications_evicted` 1); at the pending cap, `notifications_cut` grows and no finished row is evicted.
 
-*Status:* Open
+*Status:* Fixed (eef544a9)
 
