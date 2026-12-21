@@ -1,8 +1,16 @@
 ---
 status: draft
 living-docs-touched:
+  - docs/system-requirements-spec.md
+  - docs/system-architecture.md
+  - docs/roym-integrated-experience-spec.md
+  - docs/developer-guide.md
+  - docs/TERMINOLOGY.md
+  - docs/demo/demo.md
+  - docs/planning/deferred-backlog.md
+  - AGENTS.md
 demo:
-  - none: matching runs in M08F; M08D builds only the record fields that matching will read, and the intents change shows them in story 50.
+  - crates/substrate/tests/e2e/demo/93-roym-find-filters.spec.ts
 ---
 # Roym intent matching
 

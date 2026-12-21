@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use rusqlite::types::Value;
 use serde_json::Map;
 use syneroym_data_keystore::KeyStore;
 use syneroym_fdae::{CompiledSieve, DecisionTrace};
@@ -142,7 +143,7 @@ async fn ranked_read_applies_the_sieve_and_masked_field_check_like_query() {
     };
     let sieve = CompiledSieve {
         where_clause: "creator_id = ?".to_string(),
-        params: vec![rusqlite::types::Value::Text("alice".to_string())],
+        params: vec![Value::Text("alice".to_string())],
         masked_fields: Vec::new(),
         where_caveats: Vec::new(),
         trace: DecisionTrace {

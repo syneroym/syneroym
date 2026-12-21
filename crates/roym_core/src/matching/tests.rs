@@ -9,7 +9,7 @@ use crate::{
     },
     lang::LangTag,
     matching::{pair, query_for_want},
-    taxonomy,
+    taxonomy::{self, Taxonomy},
     transaction::TimeWindow,
 };
 
@@ -103,7 +103,7 @@ fn fitting_offering() -> IntentPayload {
     p
 }
 
-fn check(taxonomy: &taxonomy::Taxonomy, want: &IntentPayload, offering: &IntentPayload) -> bool {
+fn check(taxonomy: &Taxonomy, want: &IntentPayload, offering: &IntentPayload) -> bool {
     pair(taxonomy, want, offering, 1_000, 2_000)
 }
 
@@ -200,8 +200,8 @@ fn priced_no_accepts_takes_currency_and_neither_fails() {
     assert!(check(tax, &want, &with_accepts));
 }
 
-fn grain_taxonomy() -> taxonomy::Taxonomy {
-    taxonomy::Taxonomy::parse(
+fn grain_taxonomy() -> Taxonomy {
+    Taxonomy::parse(
         r#"{
             "categories": [
                 {"code": "grain"},

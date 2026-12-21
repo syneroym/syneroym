@@ -22,6 +22,7 @@ use syneroym_roym_core::{
 use thiserror::Error;
 pub use trust::{JudgedPair, JudgedPairRef, LabelOutcome, Labeler, TrustedIssuer};
 pub use verify::HeldEvidence;
+use verify::QueryCheck;
 
 /// Errors returned by [`find`]: too many sources, or a cursor that a
 /// merged page cannot continue.
@@ -97,7 +98,7 @@ pub async fn find<P: AppProxy>(
         bounded.page.size = Some(size.min(MAX_SEARCH_RESULTS));
     }
     let taxonomy = taxonomy::base().ok_or(FindError::TaxonomyUnavailable)?;
-    let query_check = verify::QueryCheck { query: &bounded, taxonomy };
+    let query_check = QueryCheck { query: &bounded, taxonomy };
     let requests = gather::build_requests(remote, &bounded);
     let outcomes = gather::execute_and_parse(proxy, remote, requests).await;
     Ok(verify::verify_outcomes(local.as_ref(), outcomes, trusted, query_check, now_secs))

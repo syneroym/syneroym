@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use serde_json::Value;
 use syneroym_app_host::{
     AppDataLayer, AppHost,
     types::data_layer::{DataLayerError, RankedOptions},
@@ -23,7 +24,7 @@ use crate::app::SEARCH_INDEX;
 
 pub(super) async fn scan_ranked_matches<H: AppHost>(
     host: &H,
-    query_part: &serde_json::Value,
+    query_part: &Value,
     ctx: &BrowseContext<'_>,
     cache_rows: &mut status_cache::CacheRowMap,
 ) -> Result<(Vec<Matched>, SourceMap, bool), Response> {
