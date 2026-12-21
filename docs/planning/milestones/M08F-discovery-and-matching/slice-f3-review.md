@@ -396,3 +396,25 @@ This is the first code review round. Plan review items P1 to P20 were marked fix
 *Fix.* Fix the three references to match the real paths, names and call path.
 
 *Status:* Fixed (9a7399d1)
+
+
+## Code review round 2 — Gemini 3.8 Flash, 2026-12-21
+
+Branch reviewed: `feat/m08f-f3-filters-relevance` at `9e2ebeaa` (fix commits `8d78fd13`, `f5116408`, `019a2de1`, `ecc789db`, `dbb68797`, `9a7399d1`).
+
+**CI proof (`gh pr checks 454`):** on `9e2ebeaa`, `Enforce CLA Checkbox` passed, `Benchmarks` and `Code Coverage` skipped, and `Lints, licenses & checks`, `Playwright E2E`, and `Test 1/6` to `Test 6/6` were still pending when checked (wait for green before merging). `python3 .github/scripts/check-planning-refs.py` passed locally.
+
+**Summary:** 0 blockers, 0 major, 0 minor. 0 open.
+
+### Round 1 items checked
+
+- **R1 — confirmed fixed (`8d78fd13`).** `wire_slot::delete_old_counters` now tracks `examined` alongside `deleted`, increments it for every inspected row (including skipped current-bucket and non-counter rows), and returns early inside and after the page loop when `examined >= max`. `delete_stops_after_examining_max_rows` seeds 10 current-hour rows with `max = 3` and asserts `deleted == 0`, one query, and `limit == Some(3)`.
+- **R2 — confirmed fixed (`f5116408`).** The duplicate `stage4_and_cls_apply_equally_to_query_and_query_ranked` copy and its unused imports (`json`, `RankedOptions`) were removed from `crates/sandbox_wasm/tests/abac_integration.rs`.
+- **R3 — confirmed fixed (`f5116408`).** Both "why" comments are restored in `project_query_rows` in `crates/sandbox_wasm/src/host_capabilities/capabilities_store.rs`, explaining both `query` and `query_ranked`.
+- **R4 — confirmed fixed (`ecc789db`).** Renamed to `exchange_find_for_want_unknown_parity_on_both_builds` in `crates/roym_web/tests/method_contract/contract_exchange.rs`.
+- **R5 — confirmed fixed (`8d78fd13`).** Extracted `resolve_salt_create` and added `a_lost_salt_create_race_returns_the_winner_salt`, covering both the clash-and-reread branch and the fresh branch.
+- **R6 — confirmed fixed (`dbb68797`).** Removed `notice.hidden` toggling in `crates/roym_web/ui/src/wants/find_offerings.ts` so the privacy notice is visible before clicking; updated `find_offerings.test.ts` and demo story `93-roym-find-filters.spec.ts` to assert visibility before clicking.
+- **R7 — confirmed fixed (`019a2de1`).** Replaced inline multi-segment paths in `crates/roym_exchange/src/app.rs`, `crates/roym_exchange/src/app/drive.rs`, and `crates/roym_federated_query/src/verify.rs` with `use` imports.
+- **R8 — confirmed fixed (`9a7399d1`).** Fixed the native host test path in `docs/planning/deferred-backlog.md:830` (`native_host_ranked_read_orders_by_score_and_refuses_bad_filter` in `crates/app_host_native/src/factory.rs:541`), the full test name in `docs/planning/changes/roym-exchange-membership/change.md:142` (`scenario_337_find_for_want_refusals_and_fitting_result_parity`), and the own-exchange comment in `crates/roym_web/tests/dual_build_parity/exchange_filters.rs:177`.
+
+No new findings were introduced by the fix commits.
