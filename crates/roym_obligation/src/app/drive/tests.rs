@@ -361,14 +361,15 @@ async fn the_drive_deletes_old_counter_rows_and_stops_at_five_hundred() {
     let current =
         put(&host, COUNTERS, &format!("count:slot:1:{}", now() / 3_600), &CounterRow { n: 2 });
 
+    // The current-bucket row is examined and uses one of the 500 slots.
     let first = drive::drive(&host, NoParams {}).await.unwrap();
-    assert_eq!(first.deleted, 500);
+    assert_eq!(first.deleted, 499);
     let left = stored_rows_of(&host, COUNTERS);
-    assert_eq!(left.len(), 21);
+    assert_eq!(left.len(), 22);
     assert!(left.contains(&current));
 
     let second = drive::drive(&host, NoParams {}).await.unwrap();
-    assert_eq!(second.deleted, 20);
+    assert_eq!(second.deleted, 21);
     assert_eq!(stored_rows_of(&host, COUNTERS), vec![current]);
 }
 
