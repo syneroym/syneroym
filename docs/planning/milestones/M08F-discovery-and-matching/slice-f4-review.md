@@ -9,7 +9,7 @@ This is round 1, so there are no earlier items to re-check. The prompt says "PR 
 
 **Change docs.** The prompt lists four: `roym-exchange-membership` (EM doc), `roym-intent-matching` (IM doc), `roym-value-exchange` (VX doc) and `roym-intents` (IN doc). [task.md](task.md) also names `roym-agreements` (AG doc). The plan reads it and says it owns nothing F4 touches. I checked: the AG doc has no row about matching, `inbox` or notifications. The VX doc has no F4 row. It points to the IM doc for "standing wants and match notifications" (VX doc:36), and VX-48 is background only. The IN doc gets one deviation (`inbox_address`), which the plan records. The EM doc owns EM-29 to EM-32 and EM-42, and the IM doc owns IM-9 to IM-18 (IM-15 is the TTL row, see P3). Each criterion in plan section 3.1 sits in the right doc. No doc is missing.
 
-**Summary:** 0 blockers, 8 major, 11 minor (P1 to P19). 19 open.
+**Summary:** 0 blockers, 8 major, 11 minor (P1 to P19). All 19 fixed in `3c505e1b` (checked in round 2).
 
 ### What was checked and found correct
 
@@ -246,3 +246,80 @@ All six are open. I give a view on each. I raise no new owner question.
 *Fix.* Push before the publish call for an address that is not yet in the list (a failed push is still only a warning). With P8's 24-hour stop the damage is also small. Add a test for the order.
 
 *Status:* Fixed (3c505e1b)
+
+## Plan review round 2 — Claude Sonnet 5.5 (Claude Code), 2026-12-21
+
+Plan reviewed: [slice-f4-implementation-plan.md](slice-f4-implementation-plan.md) after `3c505e1b` (1 425 lines). The change docs EM and IM were also changed in that commit, so I read their new rows too. The code is still the code of `main` (the only commits past it are documents). I read the whole plan again, not only the changed parts, and checked each claimed fix against the plan text and the code.
+
+**Summary:** 0 blockers, 1 major, 3 minor (P20 to P23). All 19 round 1 fixes hold. 4 open.
+
+### The round 1 fixes, one by one
+
+| Id | Fixed in the plan | Checked |
+| --- | --- | --- |
+| P1 | `day:notify:<inbox_address>\|<own_issuer>` at the exchange and `day:caller:<caller or internal>` at the inbox (D-F4-7, D-F4-13 step 8); the inbox prunes with `delete_old_counters` on write; T6 and T21 run a prune between two sends | Correct. `delete_old_counters` ([wire_slot.rs:268](../../../../crates/roym_core/src/wire_slot.rs#L268)) takes the bucket from the last `:` part, so a key with colons (`did:key:…`) still parses. The existing prune covers the collection, so the second `SlotStore` is pruned too. |
+| P2 | `own_issuer` from the verified index row; inbox step 2 `not-yours` before any slot; day key per `(inbox_address, own_issuer)`; point 2.2-14; T2, T17; S0 check | Correct. I checked point 2.2-14 in the code: an intent is signed under `signing::owner_did`, and the write is refused when the envelope's issuer differs ([signed_write.rs:85](../../../../crates/roym_catalog/src/app/signed_write.rs#L85)). So the issuer on the index row is the DID `inbox` reads as owner. P22 is only about two unclear sentences. |
+| P3 | `valid_until_secs` in `inbox.notify`; inbox step 5 `expired`; `inbox.list` hides expired rows; point 2.2-5 now says the true router path; IM-15 deviation; T4, T21, T30 test the effect | Correct. The IM doc row says the same. |
+| P4 | `forget` deletes by either side; send-time recheck of both index rows, the publication, `status_cache::listed`, `inbox_address` and `notify`; `dropped_stale` count; T20 | Correct. See P20 for one side effect of the same cleanup. |
+| P5 | `finish_publish` gets `same_version`; `after_publish` does nothing for a replay; `done` rows kept; bound 3 covers `done` and `sent`; T36 | The replay guard is correct. The `done` rows are deleted on a new version of the own side. That brings P5's problem back for an edited want (P20). |
+| P6 | `not_before_secs`, `daily_limited_day`, index, the queue reads only due rows; T21 has the 25 and 5 case | Correct. |
+| P7 | `MATCH_RESERVE_MS`, `work_queues` helper, feed block moved to `drive/feed.rs`, feed errors become warnings, T27 | Correct in design. P21 asks for a precise `has_work` and `again`. |
+| P8 | 24-hour stop (`notify_stops` with `stopped_at_secs`); size checked before queueing on the escaped params; `MAX_NOTIFY_FRAME_BYTES` shared by the exchange and the inbox; backlog row for the mailbox case; T22 has the offline variant | Correct. See P23 for the size value. |
+| P9 | Order: caller, owner issuer, size, repeat, expiry, mute, verify, day slot just before the write; T3 | Correct. P22 notes that the EM-30 row lists the checks in a different order. |
+| P10 | Same-issuer pairs skipped in both jobs and in **First matches** (S13); backlog row for the weekly dedupe | Correct. |
+| P11 | `done` state used; `Ok(None)` marks `done`; `sent` rows deleted after `retry_until_secs` plus one day; `wire_slot::decrement` (new; it does not exist in the code today, and the plan says "new"); queue cap pruned in the run | Correct. |
+| P12 | B2 (re-save keeps state), B17, B18, B19, the shared `register_inbox_address` helper and the file list | Correct. I checked that every file named in D-F4-1 exists. `wants/publish.test.ts` is a new file (T33). |
+| P13 | `inbox.list` stops at 768 KiB and returns `next_after`; T7 | Correct. |
+| P14 | Section 7.4 table and the rule "baseline plus 10 %, never below the old stop"; S0 measures before code | Correct. The baselines are measured in S0, which is the right place. |
+| P15 | About 6 lines, cap 800; section 7.2 now says "at most 800" | Correct. |
+| P16 | `kind` and `notify` added to `search_index_indexes`; indexes declared for the new collections; `match_jobs` capped at 5 000 and 7 days | Correct. |
+| P17 | Signatures of `matching_jobs::run`, `has_work`, `read_listed` and `exchange_filter` (with `extra_clauses`) written | Correct. I checked the callers in [browse_ops.rs](../../../../crates/roym_exchange/src/app/browse_ops.rs): `read_listed` is called at lines 132, 216 and 283 and `exchange_filter` at 167 and in `ranked.rs`; all can pass `&[]`. |
+| P18 | Story 94 names the roles and says it shows the direct path only | Correct. |
+| P19 | Push before the remote call of `publish_to_source` when the address is new; T24 | Correct. |
+
+**Other checks.** The new line links in the plan (`drive.rs:62`, `:71`, `browse_ops.rs:150`, `:159`, `status_cache.rs:298`, `search_ops.rs:403`, `intent.rs:593`, `taxonomy.rs:115`) point at the named code. The EM doc rows EM-29 to EM-32, the new EM decisions D-EM-25 to D-EM-30 and the IM deviations say what the plan says. The six owner answers in section 2.1 match what status.md records. `python3 .github/scripts/check-planning-refs.py` passes and `cargo xtask check-change-docs` says all 17 change docs are valid (an empty `docs/planning/changes/.claude/.cc-writes` folder, made by the tool sandbox, first failed it; I removed it with `rmdir`).
+
+### Findings
+
+#### P20 — major — Editing a want deletes its `done` rows, so the next job sends every old match again and the inbox ignores them
+
+*Where:* D-F4-3 ([plan:668-672](slice-f4-implementation-plan.md#L668)), D-F4-7 last bullet ([plan:810-816](slice-f4-implementation-plan.md#L810)), T36 ([plan:1220](slice-f4-implementation-plan.md#L1220)); the key in D-F4-7 and the repeat check in D-F4-13 step 4.
+
+*Problem.* The queue key is `nt:<sha256(want_id|offering_id|offering_record_id|role)>`, and the inbox stores a notification under the same `(key, role)`. The key has no record id of the person's own intent. A new version of a want has the same `want_id`. The plan deletes the `done` rows of the intent on either side when a new version is stored, "so a new version can notify again". For a want, the old rows have the same keys as the rows the new job will queue. So the exchange sends them again. The inbox finds the stored key and answers `{}` with no new effect (step 4). The person sees nothing new, but each repeat used one of the 20 sends a day at the exchange, and the outbox gets the same idempotency key a second time. This is the failure P5 was meant to stop, now caused by a normal action (editing a want). It also makes T36's last sentence false.
+
+*Failure case.* Asha's want has 30 matches, all `done`. She changes the budget and publishes version 2. The job finds the same 30 offerings (plus 2 new ones), and 32 rows are queued. 20 are sent that day. The inbox ignores the 18 repeats it has stored (the 2 new ones may be in the queue behind them, or blocked until tomorrow by the day limit). For the next day, Asha's real new matches wait behind repeats.
+
+*Fix.* Do not delete `done` or `sent` rows when the own side gets a new version. Delete them only when the intent is withdrawn, or when `inbox_address` changed. Keep the old `queued` rows rule (the send-time recheck drops a queued row whose `own_record_id` is old, and the new job queues it again). Then bound 3 skips the pairs that were already sent, and only really new offerings are queued. Say in the text and in T36: "a new want version does not send an old match again". If the owner wants a re-notice after an edit, the key must carry the own record id, and then the inbox stores a second row for the same offering. Say which one is chosen. I recommend not sending again.
+
+*Status:* Open
+
+#### P21 — minor — `has_work` and `again` are not defined for the new queue, so the feed reserve may stay on for days
+
+*Where:* D-F4-10 ([plan:906-923](slice-f4-implementation-plan.md#L906)), D-F4-8 status bullet ([plan:854-861](slice-f4-implementation-plan.md#L854)), T27.
+
+*Problem.* The feed rounds stop 1 700 ms early when `notify_queue::has_work` is true. The plan does not say which rows count. If a `sent` row counts (a receiver with a mailbox may take days to pull), or a `queued` row that waits for tomorrow, the feed is cut from 3 000 ms to 1 300 ms in every drive for as long as that row lives. A large authority then needs more drives to read, and the status cache goes stale sooner. The text for `again` says "a `sent` row poll remains", which is not clear either: a `Pending` row is polled in each drive and is never "done polling". Also the poll takes "the oldest 50 `sent` rows" each time. If 50 receivers stay offline, the same 50 rows are polled in each drive and a later row's `Rejected` (the stop) is never read.
+
+*Fix.* Define: `has_work` is true for a job, or a `queued` row with `not_before_secs <= now`. `sent` rows never reserve time and never set `again`; they are polled in the time that is left. Order the poll by a `last_polled_secs` field (oldest poll first) so every row is read in turn. Add a T27 case: only a future-dated row and 60 pending `sent` rows exist, the feed keeps its full time and `again` is false.
+
+*Status:* Open
+
+#### P22 — minor — Two sentences cannot be tested as written: "a different issuer" (D-F4-7, T17) and the EM-30 row's check order
+
+*Where:* D-F4-7 second bullet ([plan:774-776](slice-f4-implementation-plan.md#L774)), T17; EM-30 row in [the EM doc](../../changes/roym-exchange-membership/change.md).
+
+*Problem.* (1) The plan says a pair is skipped when the receiver's own row "has a different issuer". Different from what? The exchange cannot know who owns the inbox. It knows only the issuer on the row, so the only check it can make is the inbox's `not-yours`. A developer will not know what to build or what T17 must show. (2) The new EM-30 row lists the checks as "owner issuer, a shared size cap, the idempotency key before the daily limit, expiry, mutes, the daily limit per exchange and the matched intent's signature". The plan checks the signature before the day slot (step 7, then 8) so a bad `matched` does not use a slot. A developer who follows EM-30 spends the slot first.
+
+*Fix.* (1) Replace "different issuer" with the real rule: the row carries `own_issuer` from the index row, and the exchange skips a pair whose own issuer equals the matched issuer (the P10 rule). The `not-yours` case is tested at the inbox only (T2). Change T17 to match. (2) Put the signature check before the daily limit in the EM-30 row, in the same order as D-F4-13.
+
+*Status:* Open
+
+#### P23 — minor — The 48 KiB size cap drops large offerings with no sign to anyone, and shares a count with the 50-row cut
+
+*Where:* D-F4-7 bound 4 and the `MAX_NOTIFY_FRAME_BYTES` bullet ([plan:784-794](slice-f4-implementation-plan.md#L784)), B12, section 8.
+
+*Problem.* An intent record may be up to 64 KiB. The cap is 48 KiB for the whole request, and the check runs on the escaped `["<json>"]` string, so a record of about 40 KiB or more is never notified. It is counted in `notifications_cut`, the same count as "more than 50 matches for one version". An operator who sees the count cannot tell the two apart. The backlog has no row for it.
+
+*Fix.* Count the size drops in their own field (for example `notifications_oversize`) in `MatchingCounts`, or say in B12 that the count has two causes. Add one backlog row: "An offering whose record is over about 40 KiB is not notified; the cap follows the 64 KiB mailbox seal". Note the value (48 KiB) is measured in S0, as a seal of a full frame must fit.
+
+*Status:* Open
+
