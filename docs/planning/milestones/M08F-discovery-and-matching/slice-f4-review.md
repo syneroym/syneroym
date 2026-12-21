@@ -350,5 +350,5 @@ The other plan sections that mention the counts (`notifications_cut` in T19, lin
 
 *Fix.* Keep a `done` row (and a stopped `sent` row) until the earlier of the want's close time and 30 days after it was queued, the same age as the inbox's memory. The 5 000-row cap and its prune already bound the table. Keep `retry_until_secs` for the send only. Add a T36 case: a `done` row of day 8 still blocks a repeat.
 
-*Status:* Open
+*Status:* Fixed (02868d1d)
 
