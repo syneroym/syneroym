@@ -508,3 +508,35 @@ Every row is then examined once in at most `ceil(rows / max)` runs. Add a test w
 *Fix.* Add three wants to the fixture. Their `gives` are `goods-or-service: [wheat]`, `goods-or-service: [grain]` and `[eep]`. Then add `kind: want` queries to scenario 333, with `in_return` set to `goods grain`, `goods wheat`, `eep` and `currency`. Compare the result ids with `evaluate_fixture`, as the offer queries do.
 
 *Status:* Fixed (d7617ce2); proof: changing the want in-return token to `g:wrong-...` made parity scenario 333 fail (`results differ from the evaluator`), then it passed on revert.
+
+## Code review round 4 — Claude Opus 5.5 (Claude Code), 2026-12-21
+
+Branch reviewed: `feat/m08f-f3-filters-relevance` at `3d25087b`. This round checks the round 3 fixes: `3e650310`, `fa022a42`, `d7617ce2`, `5ff136ce`, `8aa1f750` and `3d25087b`.
+
+**CI proof (`gh pr checks 454`) on `3d25087b`: not finished.** `Lints, licenses & checks`, `Playwright E2E` and `Check CLA Agreement` pass. `Test 1/6` to `Test 6/6` are still pending in run 50759732925. Run 50725461009 (on `b99b5d6f`) passed on its second attempt. No full local suite or `mise run verify` was run.
+
+**Local proofs run in this round.** `cargo nextest run -p syneroym-roym-core -p syneroym-roym-obligation -p syneroym-roym-exchange`: 1,196 passed, 0 skipped. A temporary probe test for R14 failed as predicted and was then removed (`git checkout`).
+
+**Summary:** R9 to R13 confirmed fixed. 1 new finding: 0 blockers, 0 major, 1 minor (R14). 1 open.
+
+### Round 3 items
+
+- **R9 — confirmed fixed (`3e650310`).** `delete_old_counters` reads the saved `prune_after` row and starts after that id (`Pages::with_start_cursor`). It saves the last examined id when it stops at the cap, or when the host still has a next page. It deletes the row when the read reaches the end. The SQLite cursor is the last row id of the page (`run_query_page`), so starting after a saved row id is valid, also when that row was deleted. Ids with no number after the last `:` (`salt`, `prune_after`) are skipped, so the resume row is never deleted as a counter in `exchange`, where the settings and counters collection is the same `wire_slots`. The new tests cover the core function and both drives. B11, the EM deviation and D-EM-22 now say "rows examined, continuing from the last examined row". One side effect in `obligation` is new: see R14.
+- **R10 — confirmed fixed (`8aa1f750`).** Run 50725461009 attempt 2 on `b99b5d6f` passed. `Playwright E2E` also passed on `3d25087b`.
+- **R11 — confirmed fixed (`5ff136ce`).** The backlog row is back, narrowed to `newest`, `price-asc` and `price-desc`, and links `scan_matches`.
+- **R12 — confirmed fixed (`fa022a42`).** A grep of the added lines in the listed files finds no chain of two or more `::` outside `use` lines, apart from `paging::Pages::new` (a type's constructor through its module, which the rule allows).
+- **R13 — confirmed fixed (`d7617ce2`).** The fixture adds three wants whose `gives` are `wheat`, `grain` and `eep`. Scenario 333 compares four `kind: want` queries (`grain`, `wheat`, `eep`, `currency`) with the evaluator on real SQLite.
+
+### Findings
+
+#### R14 — minor — The `obligation` prune resume row is exported in the backup bundle
+
+*Where:* [wire_slot.rs](../../../../crates/roym_core/src/wire_slot.rs) (`PRUNE_AFTER_ID`, stored in `store.settings`) and [obligation backup.rs:66-73](../../../../crates/roym_obligation/src/app/backup.rs#L66). The plan's row B12 says that obligation's rows are the same.
+
+*Problem.* The R9 fix keeps the resume row in `store.settings`. For `obligation` that is the general `settings` collection, which `obligation.export` copies into the signed backup bundle. The export skips only `SALT_ID` and `RESTORE_LATEST_ID`. So after a drive stops at the 500-row cap, the bundle holds a node-local prune cursor, and `obligation.import` writes it on the restored node. The test `export_then_import_restores_the_rows_and_records_the_restore` says "The salt never leaves the node", so node-local slot state is meant to stay out of the bundle. B12 ("rows are the same", "who sees it: none") is also no longer exact: there is a new row in `settings`, and the 500 cap now counts examined rows, not deleted rows (the test expects 499).
+
+*Failure case.* A node has more than 500 counter rows of the current hour. The drive saves `prune_after`. The person exports. The bundle's `settings` section holds `{"id": "prune_after", "payload": {"after_id": "count:slot:a0499:499400"}}`. I proved this with a temporary probe test in `backup/tests.rs`: 501 current counter rows, one `drive_at`, then `export`. The section was not empty. The probe was then removed.
+
+*Fix.* Keep the resume row with the counters, not with the settings: store it in `store.counters`. The counters collection is node-local in both services and is never exported, and the prune already skips an id with no number after the last `:`. (The other choice is to add the id to the export's skip list. That needs a service-specific rule for a row that `roym_core` owns, so I prefer the move.) Add a test: after a drive that stops at the cap, `obligation.export` has an empty `settings` section. Update B12 to say that the 500 cap counts examined rows and continues from the last examined row.
+
+*Status:* Open
