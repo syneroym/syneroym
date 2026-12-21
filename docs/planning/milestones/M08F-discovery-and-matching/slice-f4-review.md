@@ -352,3 +352,29 @@ The other plan sections that mention the counts (`notifications_cut` in T19, lin
 
 *Status:* Fixed (02868d1d)
 
+## Plan review round 4 — Claude Sonnet 5.5 (Claude Code), 2026-12-21
+
+Plan reviewed: [slice-f4-implementation-plan.md](slice-f4-implementation-plan.md) after `02868d1d`. I read the diff of that commit (plan, EM doc, IM doc) and searched the plan for every place that names `retry_until_secs`, `keep_until_secs` and the 5 000-row cap.
+
+**Summary:** 0 blockers, 1 major, 0 minor (P25). P24 holds. 1 open.
+
+### The round 3 fix, checked
+
+| Id | Fixed in the plan | Checked |
+| --- | --- | --- |
+| P24 | New row fields `keep_until_secs` (the earlier of the want's close time and 30 days after queueing, the inbox's memory time) and `stopped`; `done` and stopped `sent` rows stay until `keep_until_secs`; `retry_until_secs` bounds sending only; a `Rejected` row is kept as a stopped `sent` row and is not polled again; T22 and T36 (the day 8 case) test it; D-EM-25, D-EM-27, the IM-9 and IM-14 deviations agree | Correct for the repeat problem. The plan has no old "until `retry_until_secs`" text left for `done` rows. A stopped row also blocks a re-send of the same refused key for 30 days. That is fine: the refusal was final for that notification, and new matches have new keys. |
+
+### Findings
+
+#### P25 — major — Memory rows now live 30 days but count toward the 5 000-row cap, so a busy exchange stops sending new notifications
+
+*Where:* D-F4-7 bound 5 and the prune bullet ([plan:803-804](slice-f4-implementation-plan.md#L803), [plan:837-841](slice-f4-implementation-plan.md#L837)), T19.
+
+*Problem.* Bound 5 says "at most 5 000 rows in all; past that, a cut adds to `notifications_cut`". Before P24, a finished row lived at most 7 days. Now every `done` and stopped `sent` row lives up to 30 days. They are only memory (they block a repeat); they send nothing. An exchange that queues about 170 notifications a day fills the 5 000 rows in 30 days. After that every new notification is cut, and the table frees only as old rows reach `keep_until_secs`. The plan does not say that the prune frees finished rows first to make room. T19 says "finished rows are pruned in the queue run", which can mean only the rows past `keep_until_secs`.
+
+*Failure case.* An exchange with a few hundred active members sends 200 notifications a day. On day 26 the table is full. From then on a new match for a person is counted in `notifications_cut` and never sent, until some row from day 1 ends. The service looks healthy, and `exchange.info` shows only a growing count.
+
+*Fix.* Count only `queued` and not-finished `sent` rows against the 5 000 cap. Give the finished rows (`done` and stopped) their own cap, for example 50 000, and when it is full delete the oldest finished rows first (this loses only a little repeat memory, never a pending send). Say it in bound 5 and in the prune bullet, count the finished-row eviction in `exchange.info` or in the node's warnings, and add a T19 case: 5 000 finished rows and one new match: the new match is queued and the oldest finished row is evicted.
+
+*Status:* Open
+
