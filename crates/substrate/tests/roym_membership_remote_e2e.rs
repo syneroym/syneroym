@@ -217,8 +217,8 @@ async fn a_member_of_an_authority_on_another_node_publishes_and_is_removed_on_re
 }
 
 /// Publishes sent at once. The Hub's web service lets 4 requests run at a
-/// time, so a larger burst would test that limit and not the exchange.
-const BURST: usize = 4;
+/// time, so three leaves one slot for the concurrent authority-state read.
+const BURST: usize = 3;
 
 /// How long a publish may take when a listed authority cannot be reached.
 const DEAD_PUBLISH_LIMIT: Duration = Duration::from_secs(5);
