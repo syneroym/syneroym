@@ -470,8 +470,10 @@ Into the **EM doc**, Deviations section (EM doc:900), under a new heading
   `dropped_stale`; the size cap is a shared constant below 64 KiB counted
   after JSON escaping, and size drops count in `notifications_oversize`;
   sent rows are polled oldest-polled first by `last_polled_secs` and never
-  reserve feed time or set `again`; `inbox.list` answers at most 768 KiB
-  with a cursor.
+  reserve feed time or set `again`; the 5 000-row cap counts only pending
+  work (`queued` and unstopped `sent`), while finished rows have their own
+  50 000-row cap and oldest-evicted count `notifications_evicted`;
+  `inbox.list` answers at most 768 KiB with a cursor.
 
 Into the **IM doc**, Deviations section (IM doc:171):
 - **IM-9: the first page is a client search right after the publish**
@@ -566,7 +568,7 @@ Every wire or behaviour change. Everything not listed stays the same.
 | B9 | `exchange.drive`: the allow-list push (client half, every node); match jobs and the notification queue (server half). Feed rounds reserve `MATCH_RESERVE_MS` when work is pending; feed-step errors become warnings; bounded by time and rows (D-F4-10). `DriveOutput` gains no field; `again` is set when work is left | node |
 | B10 | The exchange checks the frame size before queueing or sending, sends `inbox.notify` as queued calls with `deposit_first: true`, frame `["<json>"]`, idempotency key `nt:<sha256>`; a same-node receiver gets a sibling call instead | receivers |
 | B11 | Index rows gain `inbox_address`, `notify` (bool), `want_query` (the stored `query_for_want`) and `members_of` (an offering with `open_to: members`). Search answers do not change | node; operators (`exchange.reindex`) |
-| B12 | `exchange.info` gains `matching: { wants_cut, offerings_cut, notifications_cut, notifications_oversize, dropped_stale, daily_limited, jobs_dropped }`, each a count since the node started, with `#[serde(default)]` | anyone |
+| B12 | `exchange.info` gains `matching: { wants_cut, offerings_cut, notifications_cut, notifications_oversize, notifications_evicted, dropped_stale, daily_limited, jobs_dropped }`, each a count since the node started, with `#[serde(default)]` | anyone |
 | B13 | `exchange.find-for-want` gains `published_only: bool?`; with `true`, the sources are this want's live `published_to` exchanges only; none gives the refusal `not-published` | Hub; `roymctl` |
 | B14 | An offering with `open_to: members` and `member_of` naming one of this exchange's policy authorities is paired with a want only when the wanter has no cached row for that authority or a valid one (question 12) | wanters |
 | B15 | Hub: **Matches** tab (count of unseen, list, mark seen, mute, unmute, hides closed or withdrawn own wants); **Tell me about new offerings** in the want editor (ticked); **Tell me about matching wants** in the offering editor (unticked); **First matches** after a want is published | people |
@@ -800,8 +802,14 @@ function. A unit test pins the default.
      byte length exceeds `MAX_NOTIFY_FRAME_BYTES` (shared constant below
      64 KiB, measured after JSON escaping), skip the row and add to
      `notifications_oversize`. It is never sent (P8, P23);
-  5. at most 5 000 rows in all; past that, a cut adds to
-     `notifications_cut`.
+  5. at most 5 000 **pending** rows in all (`state = queued`, or `state =
+     sent` with `stopped = false`); past that, a cut adds to
+     `notifications_cut`. Finished rows (`done` and stopped `sent`) do not
+     count toward this cap; they have their own cap of 50 000 rows, and
+     when it is full the oldest finished rows (by `keep_until_secs`, then
+     `queued_at_secs`) are evicted first and counted in
+     `notifications_evicted`. Evicting forgets a repeat, never a pending
+     send (P25).
 - `MAX_NOTIFY_FRAME_BYTES` lives in `roym_core::method::inbox` (first value
   48 KiB, measured in S0 as a seal of a full frame must fit below the 64 KiB
   `MAX_SEALED_BYTES`,
@@ -838,7 +846,9 @@ function. A unit test pins the default.
   `retry_until_secs + 1 day` is deleted (P11), except a stopped `sent` row,
   which stays until `keep_until_secs` (P24). The queue run also deletes
   past-`retry_until` queued rows, finished rows past `keep_until_secs`, and
-  enforces the 5 000 cap (P11, P24).
+  enforces the pending cap of 5 000 and the finished cap of 50 000 (evicting
+  the oldest finished rows and adding to `notifications_evicted`; P11, P24,
+  P25). A finished-row eviction is also a drive warning.
 
 ### D-F4-8. Sending
 
@@ -963,10 +973,12 @@ work_queues(host, deadline, Some(&settings))          new helper:
 `ExchangeInfoOutput`
 ([method/exchange.rs:46](../../../../crates/roym_core/src/method/exchange.rs#L46))
 gains `#[serde(default)] matching: MatchingCounts { wants_cut,
-offerings_cut, notifications_cut, notifications_oversize, dropped_stale,
-daily_limited, jobs_dropped }`, read from one `node_state` row the drive
-updates. `notifications_oversize` counts size drops separately from the
-50-row and row-cap cuts in `notifications_cut` (P23). Counts
+offerings_cut, notifications_cut, notifications_oversize,
+notifications_evicted, dropped_stale, daily_limited, jobs_dropped }`, read
+from one `node_state` row the drive updates. `notifications_oversize` counts
+size drops separately from the 50-row and row-cap cuts in
+`notifications_cut` (P23); `notifications_evicted` counts finished memory
+rows evicted at their 50 000-row cap (P25). Counts
 are since the node started counting, not per day. An old answer without
 `matching` reads with every count zero.
 
@@ -1190,13 +1202,14 @@ shared with withdrawals; `day:` exchange key with `own_issuer`, queue row
 states/pruning, `not_before_secs`, pre-send size check, shared size cap,
 send-time recheck, `done` and stopped rows with `keep_until_secs`, `decrement`
 on failed enqueue, 24-hour stops, no re-notice on a new want version,
-`notifications_oversize` and poll ordering (P1 to P6, P8, P11, P20, P21,
-P23, P24). T21, T22, T36.
+`notifications_oversize`, poll ordering and the split pending/finished
+row caps with eviction count (P1 to P6, P8, P11, P20, P21, P23, P24, P25).
+T21, T22, T36.
 
 **S12. The drive and info.** D-F4-10, D-F4-11; `drive/work_queues.rs`,
 feed reserve and feed helper, feed errors as warnings, starvation test,
-precise `has_work`/`again` and poll ordering (P7, P21); oversize count
-(P23). T27, T28.
+precise `has_work`/`again` and poll ordering (P7, P21); oversize and eviction
+counts (P23, P25). T27, T28.
 
 **S13. `find-for-want` `published_only`.** The method accepts
 `published_only: bool?`, limits sources to this want's live `published_to`
@@ -1241,7 +1254,7 @@ direct path) and the close-out (sections 8 and 9).
 | T16 | want job: only offerings with `notify` are queued, as role `offerer`; a pair with the same issuer is skipped | `matching_jobs/tests.rs` | IM-11, question 10, P10 |
 | T17 | an intent without `inbox_address` is never queued; the queue row's `own_issuer` and `inbox_address` come from the verified index row; a pair whose own row lacks `inbox_address` or whose own issuer equals the matched issuer is skipped (`not-yours` is tested at the inbox in T2) | same | EM-31, P2, P10, P22 |
 | T18 | `default_reach` for both job kinds; no friends | `reach/tests.rs` | EM-42 |
-| T19 | 600 matching wants: 500 read, `wants_cut` 1; 60 matches: 50 queued, `notifications_cut` 1; the 5 000-job cap drops the oldest and counts `jobs_dropped`; a job older than 7 days is dropped; the 5 000 queue cap cuts with `notifications_cut` and finished rows are pruned in the queue run | `matching_jobs/tests.rs` | EM-29, P16, P11 |
+| T19 | 600 matching wants: 500 read, `wants_cut` 1; 60 matches: 50 queued, `notifications_cut` 1; the 5 000-job cap drops the oldest and counts `jobs_dropped`; a job older than 7 days is dropped; the 5 000 pending-row cap cuts with `notifications_cut` and finished rows are pruned in the queue run; with 5 000 finished rows and one new match, the new match is queued and the oldest finished row is evicted (`notifications_evicted` 1) | `matching_jobs/tests.rs` | EM-29, P16, P11, P25 |
 | T20 | a withdrawn want deletes its job and its rows on either side in every state (queued, sent, done); hiding the offering, removing `inbox_address` by a new version, or suspending the member after queueing drops the row without sending and counts `dropped_stale` | same | IM-13 (half), B8, P4, P20 |
 | T21 | send: frame is `["<json>"]`, `deposit_first: true`, key `nt:<sha256>` with `own_issuer` and `valid_until_secs`, `retry_until` is the earlier of close time and 7 days; a same-node receiver gets a sibling call; 20 sends to one receiver in a day persist across a counter prune and the 21st waits with `not_before_secs`; 25 rows for one receiver and 5 for another: the first drive sends 20, the next drive marks the 5 for tomorrow and sends the other 5; `daily_limited` counts once per row per day; an oversized row is never sent and counts `notifications_oversize`; a failed enqueue gives the day slot back; a `sent` row older than `retry_until` plus one day is deleted; a past-`retry_until` row is deleted; a notification read after `valid_until_secs` is refused | `drive/notify_queue/tests.rs` (`TestHost::tracked_calls`) | IM-14, IM-15, IM-17, P1, P2, P3, P6, P8, P11, P23 |
 | T22 | status: `Delivered` marks `done` (not deleted), `Rejected` writes a stop, marks the row `stopped` and keeps it in state `sent` (not polled again) and blocks the next job for 24 hours for that receiver and intent version, a new version sends again, an expired stop no longer blocks, `GivenUp` deletes only the row and writes no stop, `Ok(None)` gives up without re-enqueueing; an offline receiver behind a mailbox whose receipt ends `GivenUp` leaves no stop | same (`TestHost::set_queued_status`) | EM-32, Q2, P8, P11, P24 |
@@ -1250,7 +1263,7 @@ direct path) and the close-out (sections 8 and 9).
 | T25 | parity on real SQLite: the reverse sieve (`$regex` codes, `notify`, listed) returns the same set as the evaluator; one offering job and one want job queue the same rows on both builds | parity scenario 341 (`exchange_matching.rs`) | point 2.2-8 |
 | T26 | `open_to: members`: no cached row passes; a valid row passes; an invalid row fails; another authority passes | `open_to/tests.rs` | question 12 |
 | T27 | the drive: allow-list push runs on a node with no settings; a fake feed that uses all its time still lets a reserved job and queue send run; a feed error becomes a warning and the queue still runs; `again` when due work is left and not when a row waits for `not_before_secs`; with only a future-dated queued row and 60 pending `sent` rows the feed keeps its full time and `again` is false; polls rotate by `last_polled_secs` | `drive/tests.rs` | D-F4-10, P7, P21 |
-| T28 | `exchange.info` shows the counts (`wants_cut`, `offerings_cut`, `notifications_cut`, `notifications_oversize`, `dropped_stale`, `daily_limited`, `jobs_dropped`); an old answer without `matching` still reads | `roym_exchange` tests, `method/exchange` tests | B12, P23 |
+| T28 | `exchange.info` shows the counts (`wants_cut`, `offerings_cut`, `notifications_cut`, `notifications_oversize`, `notifications_evicted`, `dropped_stale`, `daily_limited`, `jobs_dropped`); an old answer without `matching` still reads | `roym_exchange` tests, `method/exchange` tests | B12, P23, P25 |
 | T29 | two nodes: B runs an exchange; A (buyer) adds it as a source and publishes a want; C (seller, third node) publishes a matching offering; A's `inbox.list` shows one notification within a few drives; a node not on A's list is refused; A mutes the want, C publishes a new version, A gets nothing new | `crates/substrate/tests/roym_match_notify_e2e.rs` (new, `SubstrateTestContext`, `common/roym_want.rs`) | IM-10, IM-16, EM-32 across nodes |
 | T30 | one node with a mailbox for A: A is offline when B sends; A pulls and stores it; a notification read after `valid_until_secs` is refused; plus a one-node case where the exchange and the wanter share the node (`Internal`) | same file, `common/roym_mailbox.rs` | IM-15, EM-30 (EM doc:522), P3 |
 | T31 | Matches screen: list, mark seen, mute, unmute, the count from `onFeed`, hides a closed or withdrawn own want | `matches/screen.test.ts`, `matches/badge.test.ts` | B15, IM-18, P12 |
@@ -1319,6 +1332,9 @@ direct path) and the close-out (sections 8 and 9).
 - **Plan review round 3**: `done` and stopped `sent` rows stay for the
   inbox's 30-day memory window (`keep_until_secs`), while `retry_until_secs`
   still bounds sending (P24).
+- **Plan review round 4**: the 5 000-row cap counts only pending work; the
+  30-day memory rows have a 50 000-row cap and evict the oldest first with
+  `notifications_evicted` (P25).
 - **Every review: a test for every ticked criterion**: section 3.1 names
   them; the implementer fills the Test cells.
 - **Imports and why-comments**: grep for `::` chains and planning ids before
@@ -1450,7 +1466,7 @@ calls other nodes.
 - Every row of section 3.1 has a test that passes and a filled Test cell.
 - T1 to T36 exist and pass; `cargo nextest list` shows them; the reverse
   sieve is checked on real SQLite (T25).
-- Every plan-review fix (P1 to P23) is built and covered by the test named
+- Every plan-review fix (P1 to P25) is built and covered by the test named
   in its decision.
 - `mise run verify` passes with no `--skip`.
 - `mise run demo` runs story 94.
