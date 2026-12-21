@@ -202,6 +202,7 @@ Added for F4 from the owner's answers to the F4 plan's questions on 2026-12-21 (
 - **IM-13: F4 builds the half at the publishing exchange; F5 the friend half.** A withdrawn version and a closed want stop matching at the exchange that holds the want; forwarding to friends is F5.
 - **IM-15: the time to live is enforced by `valid_until_secs` checked in the inbox (P3).** The mailbox deposit lives up to 7 days whatever `retry_until_secs` says, because `max_wait_secs` comes from the row's age limit. The notification therefore carries `valid_until_secs` (the earlier of the want's close time and 7 days); the inbox refuses `expired` after it and hides it from the list, and `retry_until_secs` still stops needless sends.
 - **IM-17: turning off offerer notifications is a mute or a new version without `inbox_address`.** A muted intent is refused with `muted`; the exchange stops for that receiver and intent version for 24 hours on any final refusal (Q2 (a), P8). Both daily limits are 20 and use `day:` keys; a repeat is checked before the day slot.
+- **IM-14: a new version of a want does not send an old match again (P20).** `done` and `sent` rows keep their key across a new version of the want; they are cleared only on withdrawal, an `inbox_address` change or their time to live. Only a truly new offering is queued, counted apart from an oversized drop (`notifications_oversize`, P23).
 
 ## Close-out
 
