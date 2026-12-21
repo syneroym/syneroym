@@ -140,6 +140,15 @@ pub async fn salt<H: AppHost>(host: &H, store: SlotStore) -> Result<Vec<u8>, Res
     let clash = create_rows(host, store.settings, vec![(store.salt_id.to_string(), payload)])
         .await
         .map_err(Response::internal_error)?;
+    resolve_salt_create(host, store, bytes, clash).await
+}
+
+async fn resolve_salt_create<H: AppHost>(
+    host: &H,
+    store: SlotStore,
+    bytes: Vec<u8>,
+    clash: Option<String>,
+) -> Result<Vec<u8>, Response> {
     if clash.is_none() {
         return Ok(bytes);
     }
@@ -224,12 +233,14 @@ pub async fn delete_old_counters<H: AppHost>(
     }
     let page_size = u32::try_from(max.min(paging::PAGE_SIZE as usize)).unwrap_or(1).max(1);
     let mut pages = paging::Pages::new(host, store.counters, None).with_page_size(page_size);
+    let mut examined = 0usize;
     let mut deleted = 0u32;
     while let Some(rows) = pages.next_page().await.map_err(Response::internal_error)? {
         for row in rows {
-            if deleted as usize >= max {
+            if examined >= max {
                 return Ok(deleted);
             }
+            examined += 1;
             let Some(old_bucket) =
                 row.id.rsplit(':').next().and_then(|bucket| bucket.parse::<u64>().ok())
             else {
@@ -243,6 +254,9 @@ pub async fn delete_old_counters<H: AppHost>(
                 .await
                 .map_err(|e| Response::internal_error(e.to_string()))?;
             deleted += 1;
+        }
+        if examined >= max {
+            return Ok(deleted);
         }
     }
     Ok(deleted)

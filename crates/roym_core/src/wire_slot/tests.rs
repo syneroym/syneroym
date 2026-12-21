@@ -99,6 +99,40 @@ struct SaltRowView {
 }
 
 #[tokio::test]
+async fn a_lost_salt_create_race_returns_the_winner_salt() {
+    let host = host();
+    let store = TEST_STORE;
+    let winner = SaltRowView { salt_hex: "aa".repeat(32) };
+    let payload = row_bytes(&winner).unwrap();
+    let clash = create_rows(&host, store.settings, vec![(store.salt_id.to_string(), payload)])
+        .await
+        .unwrap();
+    assert!(clash.is_none());
+    let kept =
+        super::resolve_salt_create(&host, store, vec![0xbb; 32], Some(store.salt_id.to_string()))
+            .await
+            .unwrap();
+    assert_eq!(kept, vec![0xaa; 32]);
+    let fresh = super::resolve_salt_create(&host, store, vec![0xcc; 32], None).await.unwrap();
+    assert_eq!(fresh, vec![0xcc; 32]);
+}
+
+#[tokio::test]
+async fn delete_stops_after_examining_max_rows() {
+    let host = host();
+    let now = host.now();
+    let current = now / HOUR_SECS;
+    for n in 0..10 {
+        let id = counter_key(&format!("slot:{n}"), current);
+        put_row(&host, TEST_STORE.counters, &id, &CounterRow { n: 1 }).await.unwrap();
+    }
+    let deleted = delete_old_counters(&host, TEST_STORE, now, 3).await.unwrap();
+    assert_eq!(deleted, 0);
+    assert_eq!(host.queries().len(), 1, "one page examines at most max rows");
+    assert_eq!(host.queries()[0].1.limit, Some(3));
+}
+
+#[tokio::test]
 async fn bounded_delete_skips_current_buckets() {
     let host = host();
     let now = host.now();
