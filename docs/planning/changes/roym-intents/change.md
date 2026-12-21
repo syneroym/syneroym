@@ -689,6 +689,10 @@ Written at the M08F F3 close-out (2026-12-20):
 
 - **IN-4: `accepts` stays optional; matching treats a priced offering with no `accepts` as taking currency.** The intent record does not change. For the hard in-return filter (IM-3 and IM-4), an offering with a price and empty `accepts` counts as taking `currency`; one with neither a price nor `accepts` states nothing and fails the filter. This is the owner answer Q3 (c) to the M08F F3 plan.
 
+Written while building M08F F4 (2026-12-21 to 2026-12-22):
+
+- **The intent record gains `inbox_address`.** It is optional on both kinds, sits under the owner's signature, and is at most a `did:key` routing id (256 bytes, the same bound as the other addresses). There is no kind rule in `field_not_for_kind`, because both kinds allow it. An old envelope without it verifies. A want has it by default when saved with notification on; an offering carries it only when its owner opts in. When the field is present, `intent.set` checks its shape and signs it as given.
+
 ## Close-out
 
 Before merge of D5, update the living docs so they describe the result, then set `status: done` and fill in `living-docs-touched`. Expected changes:
