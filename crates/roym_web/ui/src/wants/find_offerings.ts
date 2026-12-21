@@ -1,5 +1,5 @@
-// The "Find offerings" action on one want: shows the privacy notice, calls
-// exchange.find-for-want, and draws the hits with the exchange hit cards.
+// The "Find offerings" action on one want: shows the privacy notice before use,
+// calls exchange.find-for-want, and draws the hits with the exchange hit cards.
 
 import { errText, text } from "../dom";
 import { t } from "../i18n/i18n";
@@ -21,11 +21,9 @@ export function buildFindOfferings(intentId: string): HTMLElement {
   wrap.className = "want-find-offerings";
   const button = text("button", t("want-find-button"), "button want-find-button") as HTMLButtonElement;
   const notice = text("p", t("want-find-notice"), "find-offerings-notice");
-  notice.hidden = true;
   const out = document.createElement("div");
   out.className = "find-offerings-results";
   button.onclick = async () => {
-    notice.hidden = false;
     button.disabled = true;
     out.replaceChildren(text("p", t("exchanges-searching"), "find-offerings-progress"));
     try {

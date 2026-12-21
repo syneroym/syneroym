@@ -158,12 +158,13 @@ test('Roym find-filters story: a want finds fitting offerings and For you orders
 
     await step(page, "Alice's screen: Find offerings shows the notice and the two fitting offerings only", async () => {
       const row = page.locator('.want-row', { hasText: `Size M kurta (${runTag})` }).first();
-      await row.locator('.want-find-button').click();
       const notice = row.locator('.find-offerings-notice');
       await expect(notice).toBeVisible({ timeout: 10_000 });
       await expect(notice).toContainText(
         "This sends the want's category, area, budget and what you give to every exchange you use.",
       );
+      await row.locator('.want-find-button').click();
+      await expect(notice).toBeVisible();
       const results = row.locator('.find-offerings-results');
       const remote = results.locator(`.search-hit[data-listing-id="${remoteId}"]`);
       await expect(remote).toHaveCount(1, { timeout: 30_000 });

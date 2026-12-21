@@ -43,16 +43,14 @@ describe("Find offerings", () => {
     });
     const host = document.createElement("div");
     host.appendChild(buildFindOfferings("int_w"));
-    expect(host.querySelector<HTMLElement>(".find-offerings-notice")!.hidden).toBe(true);
+    const notice = host.querySelector<HTMLElement>(".find-offerings-notice")!;
+    expect(notice.hidden).toBe(false);
+    expect(notice.textContent).toContain("every exchange you use");
     host.querySelector<HTMLButtonElement>(".want-find-button")!.click();
-    expect(host.querySelector<HTMLElement>(".find-offerings-notice")!.hidden).toBe(false);
     await vi.waitFor(() => expect(host.querySelector(".search-hit")).not.toBeNull());
     expect(calls.find((call) => call.method === "exchange.find-for-want")?.params).toEqual({
       intent_id: "int_w",
     });
-    expect(host.querySelector(".find-offerings-notice")?.textContent).toContain(
-      "every exchange you use",
-    );
     expect(host.querySelector(".hit-remote")?.textContent).toBe("Remote");
     expect(host.querySelector(".find-offerings-truncated")?.textContent).toContain(
       "More results exist",
