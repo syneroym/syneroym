@@ -378,3 +378,27 @@ Plan reviewed: [slice-f4-implementation-plan.md](slice-f4-implementation-plan.md
 
 *Status:* Fixed (cea8ee72)
 
+## Plan review round 5 — Claude Sonnet 5.5 (Claude Code), 2026-12-21
+
+Plan reviewed: [slice-f4-implementation-plan.md](slice-f4-implementation-plan.md) after `cea8ee72`. I read the diff of that commit (plan, EM doc, IM doc) and searched the plan for every mention of the row caps.
+
+**Summary:** 0 blockers, 0 major, 1 minor (P26). P25 holds. 1 open.
+
+### The round 4 fix, checked
+
+| Id | Fixed in the plan | Checked |
+| --- | --- | --- |
+| P25 | Bound 5 counts only pending rows (`queued`, or `sent` and not stopped) against 5 000; finished rows (`done` and stopped `sent`) have their own 50 000-row cap and the oldest go first (by `keep_until_secs`, then `queued_at_secs`); new count `notifications_evicted` in B12, D-F4-11, T28 and the EM-29 row; the queue run enforces both caps; an eviction is also a drive warning; D-EM-25 and the IM-14 deviation agree | Correct. A busy exchange keeps sending when memory rows are many, and an eviction loses only a repeat memory, never a pending send. The stored row holds ids and addresses, not the envelope, so 50 000 rows are small. P26 is only about the test. |
+
+### Findings
+
+#### P26 — minor — T19 cannot show the eviction: it uses 5 000 finished rows, but eviction starts at 50 000
+
+*Where:* T19 ([plan:1257](slice-f4-implementation-plan.md#L1257)), D-F4-7 bound 5 ([plan:805-812](slice-f4-implementation-plan.md#L805)).
+
+*Problem.* T19 says: "with 5 000 finished rows and one new match, the new match is queued and the oldest finished row is evicted (`notifications_evicted` 1)". The finished cap is 50 000. With 5 000 finished rows nothing is evicted, so the test as written fails, or it passes only if the developer reads "5 000" as a typing error. A test that writes 50 000 rows is slow.
+
+*Fix.* Say in T19 that the two caps are constants the test can set small (for example `PENDING_CAP` 5 and `FINISHED_CAP` 8 in test builds), or that the test writes 50 000 small rows directly with one `create` call. Keep the check: at the finished cap, one new match is queued and the oldest finished row is evicted (`notifications_evicted` 1); at the pending cap, `notifications_cut` grows and no finished row is evicted.
+
+*Status:* Open
+
