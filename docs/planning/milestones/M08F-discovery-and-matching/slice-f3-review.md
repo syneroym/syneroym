@@ -539,4 +539,4 @@ Branch reviewed: `feat/m08f-f3-filters-relevance` at `3d25087b`. This round chec
 
 *Fix.* Keep the resume row with the counters, not with the settings: store it in `store.counters`. The counters collection is node-local in both services and is never exported, and the prune already skips an id with no number after the last `:`. (The other choice is to add the id to the export's skip list. That needs a service-specific rule for a row that `roym_core` owns, so I prefer the move.) Add a test: after a drive that stops at the cap, `obligation.export` has an empty `settings` section. Update B12 to say that the 500 cap counts examined rows and continues from the last examined row.
 
-*Status:* Open
+*Status:* Fixed (33b0664d); proof: storing the resume row in `settings` again made `export_after_a_pruned_drive_keeps_the_resume_row_out_of_the_bundle` fail, then reverted.
