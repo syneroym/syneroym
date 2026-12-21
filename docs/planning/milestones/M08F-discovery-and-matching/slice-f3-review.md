@@ -540,3 +540,17 @@ Branch reviewed: `feat/m08f-f3-filters-relevance` at `3d25087b`. This round chec
 *Fix.* Keep the resume row with the counters, not with the settings: store it in `store.counters`. The counters collection is node-local in both services and is never exported, and the prune already skips an id with no number after the last `:`. (The other choice is to add the id to the export's skip list. That needs a service-specific rule for a row that `roym_core` owns, so I prefer the move.) Add a test: after a drive that stops at the cap, `obligation.export` has an empty `settings` section. Update B12 to say that the 500 cap counts examined rows and continues from the last examined row.
 
 *Status:* Fixed (33b0664d); proof: storing the resume row in `settings` again made `export_after_a_pruned_drive_keeps_the_resume_row_out_of_the_bundle` fail, then reverted.
+
+## Code review round 5 — Claude Opus 5.5 (Claude Code), 2026-12-21
+
+Branch reviewed: `feat/m08f-f3-filters-relevance` at `b70247fe`. This round checks the R14 fix: `33b0664d` and `b70247fe`.
+
+**CI proof (`gh pr checks 454`) on `b70247fe`: not finished.** `Check CLA Agreement` passes. `Lints, licenses & checks`, `Playwright E2E` and `Test 1/6` to `Test 6/6` are pending in run 50766712012. The run on `3d25087b` (50759732925) was cancelled by the newer push after `Lints`, `Playwright E2E`, `Test 1/6` and `Test 4/6` passed. No full local suite or `mise run verify` was run.
+
+**Local proofs run in this round.** `cargo nextest run -p syneroym-roym-core -p syneroym-roym-obligation -p syneroym-roym-exchange`: 1,197 passed, 0 skipped.
+
+**Summary:** R14 confirmed fixed. No new findings. 0 blockers, 0 major, 0 minor. 0 open.
+
+### Round 4 items
+
+- **R14 — confirmed fixed (`33b0664d`).** `delete_old_counters` reads, writes and deletes `prune_after` in `store.counters`. It creates that collection first (`ensure(host, store.counters)`), so the read does not fail on a node that has no counters yet. `obligation.export` never reads `counters`, and the new test `export_after_a_pruned_drive_keeps_the_resume_row_out_of_the_bundle` checks that the `settings` section stays empty after a capped drive. The prune skips the `prune_after` id because it has no number after a `:`, so the row is never deleted as a counter. It sorts after every `count:` id, so it does not hide old rows. For `exchange`, nothing changes, because its settings and counters are the same `wire_slots` collection. B12 now says that the 500 cap counts examined rows and continues from the last examined row.
