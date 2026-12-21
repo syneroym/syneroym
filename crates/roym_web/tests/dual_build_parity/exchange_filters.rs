@@ -174,8 +174,9 @@ async fn scenario_335_exchange_wire_slot_limit_counts_and_drive_prune_parity() {
     assert_eq!(wire_slots_rows(&h, true).await, 2);
     assert_eq!(wire_slots_rows(&h, false).await, 2);
 
-    // The node's own exchange as a find source runs in process and writes no
-    // slot row.
+    // The node's own exchange as a find source goes through
+    // `CallTarget::Service` and writes no slot row: the caller is `Internal`
+    // or matches the exchange's own DID.
     let (info, _) = both_rpc(&h, "exchange.info", json!({})).await;
     let address = info["result"]["address"].as_str().expect("exchange address").to_string();
     let (aw, an) = both_rpc(&h, "exchange.add-source", json!({ "did": address })).await;
