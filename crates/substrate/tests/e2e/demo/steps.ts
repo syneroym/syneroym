@@ -105,7 +105,8 @@ export function newSession(browser: Browser, testInfo: TestInfo): Promise<Browse
 }
 
 /**
- * How long a story waits for a message to cross from one node to the other. The sender's outbox
- * ticks every second on the demo nodes, so the wait is far longer, for a slow machine.
+ * How long a story waits for a message to cross from one node to the other. Obligation and
+ * exchange drives wake every 60 seconds, so a queued item can wait a full interval; leave room
+ * for one wake plus delivery and a slow machine.
  */
-export const DELIVERY_WAIT_MS = 60_000;
+export const DELIVERY_WAIT_MS = 120_000;
