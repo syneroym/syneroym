@@ -120,9 +120,19 @@ async fn project_query_rows(
             let candidates: Vec<CandidateRow> = rows.iter().map(to_candidate_row).collect();
             match apply_stage4(sieve, session, service_id, collection, authorizer, candidates).await
             {
+                // `kept` already excludes denied rows -- rebuild each
+                // surviving `RecordReadValue` from its candidate rather than
+                // trying to re-align against the original `rows`.
                 Ok(kept) => {
                     kept.into_iter().map(|(row, extra)| (from_candidate_row(row), extra)).collect()
                 }
+                // Fail-closed, but as a distinguishable error, not a silent
+                // empty-and-successful page: for `query`, clearing
+                // `next_cursor` would make `records: []` with
+                // `next_cursor: None` read as "no more pages"; for
+                // `query_ranked`, an empty list would read as zero matches.
+                // Both are the wrong signal for an after-step that could not
+                // run, as opposed to one that ran and denied every row.
                 Err(e) => return Err(map_abac_error(e)),
             }
         }

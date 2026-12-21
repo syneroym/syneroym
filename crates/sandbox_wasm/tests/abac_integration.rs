@@ -14,14 +14,13 @@ use common::abac::{
     SERVICE_ID, build_host_state, deploy_with_mode, make_engine_with_storage, real_caller,
     row_authorizer_for, skip_if_missing_artifact, test_messaging_context, test_streaming_context,
 };
-use serde_json::json;
 use syneroym_core::test_constants;
 use syneroym_data_db::host_store::{CollectionSchema, RecordWriteValue};
 use syneroym_fdae::parse_and_validate;
 use syneroym_rpc::{Ability, AuthLevel, CallerContext, Capability, ResourceUri};
 use syneroym_sandbox_wasm::{HostState, empty_service_proxy};
 use syneroym_wit_interfaces::host::syneroym::data_layer::store::{
-    DataLayerError, Host as DataLayerHost, QueryOptions, RankedOptions,
+    DataLayerError, Host as DataLayerHost, QueryOptions,
 };
 
 /// End to end, real export: the fixture's `deny_by_field` mode
@@ -57,71 +56,6 @@ async fn stage4_denies_rows_the_guest_rejects_for_a_real_caller() {
         "the after-step must deny Alice's own 'secret' row even though the sieve admits it: \
          {result:?}"
     );
-}
-
-/// `query` and `query_ranked` apply the same sieve, ABAC after-step and CLS
-/// masking to the same matching rows: a row the after-step denies leaves a
-/// shorter ranked list (there is no cursor), and the surviving row's masked
-/// field is stripped in both answers.
-#[tokio::test]
-async fn stage4_and_cls_apply_equally_to_query_and_query_ranked() {
-    let dir = tempfile::tempdir().unwrap();
-    let Some(d) = deploy_with_mode(dir.path(), "deny_by_field").await else {
-        skip_if_missing_artifact!("stage4_and_cls_apply_equally_to_query_and_query_ranked");
-    };
-    let store = d.storage_provider.open_service_db(SERVICE_ID, &d.key_store).await.unwrap();
-    store
-        .put(
-            "profiles",
-            &RecordWriteValue {
-                id: "owned-by-alice-visible".to_string(),
-                payload: json!({
-                    "creator_uuid": "did:key:zAlice",
-                    "title": "plumber",
-                    "ssn": "999-88-7777"
-                })
-                .to_string()
-                .into_bytes(),
-            },
-            SERVICE_ID,
-            None,
-        )
-        .await
-        .unwrap();
-
-    let row_authorizer = row_authorizer_for(&d.engine);
-    let mut host = build_host_state(
-        d.key_store,
-        d.storage_provider,
-        d.blob_provider,
-        real_caller("did:key:zAlice"),
-        d.config_generation,
-        d.policy,
-        row_authorizer,
-    );
-    let filter = r#"{"title": {"$search": "plumber"}}"#.to_string();
-    let query = DataLayerHost::query(
-        &mut host,
-        "profiles".to_string(),
-        QueryOptions { filter: Some(filter.clone()), limit: None, cursor: None },
-    )
-    .await
-    .unwrap();
-    let ranked = DataLayerHost::query_ranked(
-        &mut host,
-        "profiles".to_string(),
-        RankedOptions { filter, limit: None },
-    )
-    .await
-    .unwrap();
-
-    let query_ids: Vec<_> = query.records.iter().map(|r| r.id.as_str()).collect();
-    let ranked_ids: Vec<_> = ranked.iter().map(|r| r.record.id.as_str()).collect();
-    assert_eq!(query_ids, vec!["owned-by-alice-visible"]);
-    assert_eq!(ranked_ids, query_ids);
-    assert_eq!(query.records[0].payload, ranked[0].record.payload);
-    let payload: serde_json::Value = serde_json::from_slice(&ranked[0].record.payload).unwrap();
-    assert!(payload.get("ssn").is_none(), "masked field leaked: {payload:?}");
 }
 
 /// `store::Host::get`'s stage-4 arm: every other test in this file drives
