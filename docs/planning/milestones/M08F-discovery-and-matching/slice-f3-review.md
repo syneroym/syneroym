@@ -418,3 +418,93 @@ Branch reviewed: `feat/m08f-f3-filters-relevance` at `9e2ebeaa` (fix commits `8d
 - **R8 — confirmed fixed (`9a7399d1`).** Fixed the native host test path in `docs/planning/deferred-backlog.md:830` (`native_host_ranked_read_orders_by_score_and_refuses_bad_filter` in `crates/app_host_native/src/factory.rs:541`), the full test name in `docs/planning/changes/roym-exchange-membership/change.md:142` (`scenario_337_find_for_want_refusals_and_fitting_result_parity`), and the own-exchange comment in `crates/roym_web/tests/dual_build_parity/exchange_filters.rs:177`.
 
 No new findings were introduced by the fix commits.
+
+
+## Code review round 3 — Claude Opus 5.5 (Claude Code), 2026-12-21
+
+Branch reviewed: `feat/m08f-f3-filters-relevance` at `b99b5d6f` (PR [#454](https://github.com/syneroym/syneroym/pull/454), written by DeepSeek v4.1 Flash). Diff reviewed: `git diff origin/main...HEAD` (135 files). This round checks the commits after round 2 (`f8eeb8c2`, `b99b5d6f`) and is also a full independent review of the whole diff against the plan and `AGENTS.md`.
+
+**Round 2 items.** Round 2 has no item marked Fixed or Rejected, so there is nothing to re-check from it. The two commits after round 2 change only an `obligation` test (`f8eeb8c2`) and `status.md` (`b99b5d6f`). The `obligation` test change is a symptom of R9 below.
+
+**CI proof (`gh pr checks 454`) on `b99b5d6f`: not green.** `Lints, licenses & checks`, `Test 1/6` to `Test 6/6` and `Check CLA Agreement` pass. `Benchmarks` and `Code Coverage` are skipped. `Playwright E2E` fails (so `CI Pipeline` fails): demo story `81-roym-eep-demand.spec.ts` timed out after 60 s while it waited for the received demand on Alice's screen (22 passed, 1 failed). The same Rust and Hub code passed `Playwright E2E` on `67920f83`, and `b99b5d6f` changes only a test file and docs, so this looks like a flaky test, not an F3 bug. See R10. No full local suite or `mise run verify` was run.
+
+**Local proofs run in this round.** `cargo nextest run -p syneroym-roym-obligation`: 127 passed (matches `status.md`). `cargo nextest run -p syneroym-roym-core wire_slot`: 7 passed (matches `status.md`). A temporary probe test for R9 failed as predicted and was then removed (`git checkout`). `python3 .github/scripts/check-planning-refs.py` passed.
+
+**Summary:** 0 blockers, 1 major, 4 minor (R9 to R13). 5 open.
+
+### What was checked and found correct
+
+- **Ranked read (`D-F3-1`).** In `query_ranked.rs`, the parameter order matches the SQL placeholders: rank expression, sieve parameters, filter parameters, then limit. `bm25` is inside the FTS subquery. The order is `score DESC, +{collection}.id ASC`. The limit caps at 1000. In ranked mode, `compile_search` ranks by the trigram index when there is a word of three or more characters, and filters by the word index. It refuses a second `$search`. The filter compiler still refuses `$search` under `$or` and `$not`, and the `$not` branch restores `is_conjunct` before it returns the error. `run_prepared_read` keeps the identifier check, the masked-field refusal, the sieve merge and the watchdog for both `query` and `query_ranked`. The native host calls the same `store::Host` impl as the WASM host, so both builds run one `project_query_rows` (ABAC after-step and masking). The two "why" comments from `main` are kept.
+- **Query fields and the evaluator (`D-F3-2` to `D-F3-4`).** `check()` bounds match B2. A want's `gives` (at most 3 entries, one per kind, at most 8 goods codes) and its required attributes (at most 16) always fit these bounds, so `query_for_want` never builds a query that `check()` refuses. `stated_returns` is the only place that applies Q3 (c); both `BrowseColumns` and `BrowseItem` call it. `returns_fit` and `return_clause` agree in both directions. Offer: an asked `wheat` gets the tokens `g:wheat` and `g:grain`. Want: an asked `grain` gets `g:grain` and its children. `category_matches` is used in the same direction. `evaluate` does not test `text`, so the new client check cannot refuse a hit that the exchange found by FTS (for example a word in a want's description). One small change from `main`: a quote-only offering in another currency was `OtherCurrency` and is now `NoMatch` when `include_unpriced` is false. This matches the SQL: the other-currency read already needs `price_min_minor >= 0`.
+- **Exchange search (`D-F3-5`, `D-F3-7`, `D-F3-8`).** `area_and_text_clauses` keeps `$search` at the top level and puts only the area part under the `include_remote` `$or`. `refine_by_offering` returns first-seen order. It keeps the better area precedence first and then the better score. `scan_ranked_matches` evaluates each row, then runs `status_cache::listed`, then makes the 200 cut. It sets `truncated` by the plan's rule. In `finalize_matched`, `sources` indices stay aligned. Scenario 336 proves score order over id order: the `int_zz_high_*` ids sort after the `int_aa_low_*` ids, but they come first. `index_text` adds the want description and its translations.
+- **Client half (`D-F3-9`, `D-F3-10`, `D-F3-12`).** `verify_candidate` runs `check_result` once per checked copy. It refuses `fails-query` and keeps the `ResultCheck` for the winner. `distance_m` is computed only for circle and bbox queries. `exchange.find-for-want` has an exact `MethodAuth::Owner` route row, an `api.rs` row, and its refusals in the B9 order. `transaction.counterparties` is reached through the owner-only `transaction.` prefix route.
+- **Wire slot (`D-F3-11`), apart from R9.** `invoke` takes the slot after `admit`, only for wire methods and only for `Caller::Verified`. It skips the exchange's own DID. The refusal has the same shape as `obligation`'s old `refused("rate-limited")` (`-32602`, no `data`). Obligation's keys, collections and limit of 60 did not change.
+- **Hub and `roymctl`.** `exchanges.ts` has 789 lines. **Find offerings** shows the notice before any click. The cut message and the busy message are wired in the Hub and in `roymctl`. `--for-want` refuses the other query flags both in clap and in `find`.
+- **Docs.** The decisions D-EM-20 to D-EM-24 and the EM, IM and IN deviations match the plan's section 2.3 and Q1 to Q8 (same numbers and the same meaning), and each sits in the doc that owns its design. The living docs describe the result without over-claims, with one gap (R11).
+
+### Findings
+
+#### R9 — major — The bounded counter prune never reaches old rows that sort after `max` current rows
+
+*Where:* [wire_slot.rs:224-263](../../../../crates/roym_core/src/wire_slot.rs#L224) at `b99b5d6f`. Callers: [exchange drive.rs:47](../../../../crates/roym_exchange/src/app/drive.rs#L47) (`max = 200`) and [obligation drive.rs:90](../../../../crates/roym_obligation/src/app/drive.rs#L90) (`MAX_DELETED = 500`). This comes from the R1 fix (`8d78fd13`).
+
+*Problem.* Every run of `delete_old_counters` starts reading at the first row in id order. It stops after `max` rows have been *examined*. Current-bucket rows are examined but cannot be deleted, so they stay at the front of the collection. When at least `max` current-bucket rows sort before an old row, every run examines only those current rows and stops. The old row is never reached. Row ids are `count:<key>:<bucket>`, so the order mixes keys and buckets (`count:slot:0:…`, `count:slot:1:…`, `count:slot:10:…`, …). This happens on any exchange that sees more than about 200 distinct verified callers in an hour. On `main`, obligation's prune read every id and stopped only after `max` *deletes*. So it always reached old rows. B12 ("obligation: … rows are the same", "who sees it: none") is no longer true: `f8eeb8c2` had to change obligation's test from 500 deleted to 499.
+
+*Failure case.* An exchange gets verified calls from 1,000 caller DIDs every hour, which use about 900 slots. In each hour, the current-hour rows of the first 200 slots in id order fill the 200-row window. The old rows of the other ~700 slots are never examined, so `wire_slots` grows by about 700 rows an hour without limit. I proved this with a temporary probe test in `wire_slot/tests.rs`: 3 current rows (`count:slot:a0..a2:<now>`) and 1 old row (`count:slot:b0:<now-5h>`). Ten runs of `delete_old_counters(…, max = 3)` left the old row in place (`old row was never pruned`). The probe was then removed.
+
+*Fix.* Keep the examined-row cap, but continue where the last run stopped:
+1. Store the last examined id in a resume row in `store.settings` (for example id `prune_after`).
+2. Start the next run's read after that id. `paging::Pages` needs a way to start from a cursor, for example `with_start_cursor`.
+3. When the read reaches the end of the collection, delete the resume row, so the next run starts again from the first row.
+
+Every row is then examined once in at most `ceil(rows / max)` runs. Add a test with the probe's shape: more than `max` current rows sort before an old row, and the old row is deleted within two or three runs. Do this for both services. Check that obligation's `the_drive_deletes_old_counter_rows_and_stops_at_five_hundred` still holds. Update B11, the EM deviation "F3: wire slot" and D-EM-22's prune sentence to say "at most N rows examined per drive, continuing from the last run".
+
+*Status:* Open
+
+#### R10 — minor — CI is red on the head commit (Playwright story 81)
+
+*Where:* CI run [50725461009](https://github.com/syneroym/syneroym/actions/runs/50725461009), job `Playwright E2E`. The test is `crates/substrate/tests/e2e/demo/81-roym-eep-demand.spec.ts:185`.
+
+*Problem.* `Playwright E2E` fails on `b99b5d6f`. Story 81 waits 60 s (`DELIVERY_WAIT_MS`) for `.wallet-demand-received .wallet-demand`, and the wait times out. The same code passed this job on `67920f83`, so this is most likely a flaky test. However, story 81 runs `obligation.demand`, which now takes its slot through the shared `wire_slot` code. So the failure cannot be ignored without a second run.
+
+*Failure case.* The PR cannot merge on a red `CI Pipeline`. The slice row cannot claim a green CI.
+
+*Fix.* Re-run the failed job. If it passes, record the run in `status.md` as a flake. If it fails again, read the node logs in the run's `e2e-logs` artifact for the demand delivery. Check whether the `obligation.demand` wire call was refused (`rate-limited`) or failed while the salt was created.
+
+*Status:* Open
+
+#### R11 — minor — A backlog row that is still true was deleted instead of narrowed
+
+*Where:* [deferred-backlog.md](../../deferred-backlog.md). The row "**An exchange browse reads at most 200 distinct offerings or 800 index rows, whichever comes first, then sorts**" (line 706 on `main`) was deleted. It is not in "Recently resolved".
+
+*Problem.* F3 fixes this only for `sort: relevance` with text. For `newest`, `price-asc` and `price-desc`, `exchange.search` still reads the first 200 offerings in id order and then sorts them ([browse_ops.rs](../../../../crates/roym_exchange/src/app/browse_ops.rs), `scan_matches`). So the newest or cheapest offering past that read can be left out. The new row "Relevance with no text orders only the first two hundred rows in id order" covers only relevance without text. `AGENTS.md` says that a deferral stays recorded until it is resolved.
+
+*Failure case.* A reader of the backlog thinks that `sort: newest` and the price sorts at an exchange are exact. A later slice then does not plan the fix.
+
+*Fix.* Put the row back, narrowed: "With `sort: newest`, `price-asc` or `price-desc`, an exchange browse reads at most 200 distinct offerings or 800 index rows in id order, then sorts them. The ranked read fixes this only for relevance with text." Target `TBD`. Link `browse_ops.rs` `scan_matches`.
+
+*Status:* Open
+
+#### R12 — minor — Inline multi-segment paths remain in added code
+
+*Where:* [find.rs:85,106,177](../../../../apps/roymctl/src/commands/roym/find.rs#L85) and [exchange.rs:346,353,362](../../../../apps/roymctl/src/commands/roym/exchange.rs#L346) (`super::find_filters::FindFilters`, `super::find_filters::apply_filters`, `super::find::FindArgs`, `super::find::find`). New test files: `roym_core/src/browse/tests/columns.rs` (9 lines), `browse/tests/eval.rs` (8), `browse/tests/in_return.rs` (5), `browse/tests/check.rs` (2), `roym_exchange/src/app/search_ops/tests.rs` (6), `roym_web/tests/dual_build_parity/fixtures_filters.rs` (6), `client_find_for_want/tests.rs` (3). Examples: `crate::intent::WantTerms { … }`, `crate::intent::ServiceLocation::Remote`, `crate::browse::item_area_match(…)`.
+
+*Problem.* `AGENTS.md`'s import rule says: import types with `use`, and call functions through their parent module. Lines with two or more `::` must be removed. The R7 fix covered only `verify.rs`, `app.rs` and `drive.rs`.
+
+*Failure case.* Style drift against a mandatory rule. The same finding was raised in the F1a, F1b and F2 reviews.
+
+*Fix.* In `find.rs` and `exchange.rs`, `use super::find_filters::{self, FindFilters};` and `use super::find::{self, FindArgs};`. Then write `FindFilters`, `find_filters::apply_filters`, `FindArgs` and `find::find`. In the test files, import the types (`WantTerms`, `LocationTerms`, `ServiceLocation`, `AddressDisclosure`, `Price`, `PaymentModel`, `IntentKind`, `IntentStatus`, `GiveEntry`, `LocalText`, `LangTag`, `Area`, `TimeWindow`, `BrowseItem`, `IntentPayload`). Call functions through their parent module (`browse::item_area_match`). Then grep the added lines again for `::` chains.
+
+*Status:* Open
+
+#### R13 — minor — No real-SQLite check of `in_return` for `kind: want`
+
+*Where:* [exchange_filters.rs:29-93](../../../../crates/roym_web/tests/dual_build_parity/exchange_filters.rs#L29) (scenario 333) and [fixtures_filters.rs](../../../../crates/roym_web/tests/dual_build_parity/fixtures_filters.rs). The only want-direction test is the pure clause-shape test `want_in_return_expands_a_group_to_its_children` ([tests/reads.rs:162](../../../../crates/roym_core/src/browse/tests/reads.rs#L162)).
+
+*Problem.* T13 and IM-5's Test cell say that the real SQLite store returns the same set as the evaluator "for each new field". The shared fixture holds only offerings, so every scenario 333 query is `kind: offer`. The want direction of `return_clause` is a different code path: a group expands to its children, and the tokens come from `gives`. That path is never run against `$regex` on real SQLite, so a mismatch there would not be seen. `TestHost` ignores `$regex` (plan point 2.2-15), so the pure tests cannot catch it.
+
+*Failure case.* A change to the want-direction expansion (for example, expanding to the group instead of the children) drops matching wants from `exchange.search { kind: want, in_return: [goods grain] }`. Every test still passes.
+
+*Fix.* Add three wants to the fixture. Their `gives` are `goods-or-service: [wheat]`, `goods-or-service: [grain]` and `[eep]`. Then add `kind: want` queries to scenario 333, with `in_return` set to `goods grain`, `goods wheat`, `eep` and `currency`. Compare the result ids with `evaluate_fixture`, as the offer queries do.
+
+*Status:* Open
