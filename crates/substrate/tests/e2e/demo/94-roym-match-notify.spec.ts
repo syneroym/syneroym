@@ -18,7 +18,7 @@ test.describe.configure({ mode: 'serial' });
 test("Roym match-notify story: Alice gets a match, stops matches for her want, and gets nothing new", async ({ browser, page }, testInfo) => {
   const env = readDemoEnv();
   const need = (key: string) => requireEnv(env, key, SCRIPT);
-  const category = 'clothing';
+  const category = 'tailoring';
   const alice = {
     hub: need('ALICE_HUB_URL'), key: need('ALICE_KEY'), did: need('ALICE_DID'), addr: need('ALICE_ADDR'),
   };
