@@ -82,6 +82,15 @@ async fn stops_when_the_host_repeats_the_cursor_it_was_given() {
 }
 
 #[tokio::test]
+async fn walks_from_a_start_cursor() {
+    let host = host_with(vec![page(vec![row("c", b"{}")], None)]);
+    let mut pages = Pages::new(&host, "things", None).with_start_cursor(Some("b".to_string()));
+
+    assert_eq!(pages.next_page().await.unwrap().unwrap()[0].id, "c");
+    assert_eq!(host.queries()[0].1.cursor.as_deref(), Some("b"));
+}
+
+#[tokio::test]
 async fn pages_end_with_none_and_do_not_query_again() {
     let host = host_with(vec![
         page(vec![row("a", b"{}"), row("b", b"{}")], Some("c1")),

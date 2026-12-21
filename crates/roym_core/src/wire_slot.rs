@@ -17,6 +17,7 @@ use crate::{backup, envelope::Response, paging};
 pub const SLOT_COUNT: u64 = 4_096;
 pub const HOUR_SECS: u64 = 3_600;
 pub const DAY_SECS: u64 = 86_400;
+const PRUNE_AFTER_ID: &str = "prune_after";
 
 /// One limit counter, for one key and one time bucket.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,6 +29,11 @@ pub struct CounterRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaltRow {
     pub salt_hex: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct PruneAfterRow {
+    after_id: String,
 }
 
 /// The collection names one service keeps its salt and counters in.
@@ -219,8 +225,9 @@ pub fn is_rate_limited(resp: &Response) -> bool {
 }
 
 /// Deletes counter rows of buckets older than the current one, in bounded
-/// pages, at most `max` rows examined and deleted per run. Answers how many
-/// it deleted.
+/// pages, at most `max` rows examined and deleted per run. A run that stops
+/// at the cap saves its last examined id, so the next run continues from
+/// there instead of rescanning current rows. Answers how many it deleted.
 pub async fn delete_old_counters<H: AppHost>(
     host: &H,
     store: SlotStore,
@@ -231,16 +238,28 @@ pub async fn delete_old_counters<H: AppHost>(
     if max == 0 {
         return Ok(0);
     }
+    ensure(host, store.settings).await.map_err(Response::internal_error)?;
+    let start = get_row::<H, PruneAfterRow>(host, store.settings, PRUNE_AFTER_ID)
+        .await
+        .map_err(Response::internal_error)?
+        .map(|row| row.after_id);
+    let has_resume = start.is_some();
     let page_size = u32::try_from(max.min(paging::PAGE_SIZE as usize)).unwrap_or(1).max(1);
-    let mut pages = paging::Pages::new(host, store.counters, None).with_page_size(page_size);
+    let mut pages = paging::Pages::new(host, store.counters, None)
+        .with_page_size(page_size)
+        .with_start_cursor(start);
     let mut examined = 0usize;
     let mut deleted = 0u32;
+    let mut last_seen = None;
+    let mut more = false;
     while let Some(rows) = pages.next_page().await.map_err(Response::internal_error)? {
-        for row in rows {
-            if examined >= max {
-                return Ok(deleted);
-            }
+        let remaining = max - examined;
+        if rows.len() > remaining {
+            more = true;
+        }
+        for row in rows.into_iter().take(remaining) {
             examined += 1;
+            last_seen = Some(row.id.clone());
             let Some(old_bucket) =
                 row.id.rsplit(':').next().and_then(|bucket| bucket.parse::<u64>().ok())
             else {
@@ -255,9 +274,23 @@ pub async fn delete_old_counters<H: AppHost>(
                 .map_err(|e| Response::internal_error(e.to_string()))?;
             deleted += 1;
         }
-        if examined >= max {
-            return Ok(deleted);
+        if more || examined >= max {
+            if !more && !pages.is_done() {
+                more = true;
+            }
+            break;
         }
+    }
+    if more {
+        if let Some(last) = last_seen {
+            put_row(host, store.settings, PRUNE_AFTER_ID, &PruneAfterRow { after_id: last })
+                .await
+                .map_err(Response::internal_error)?;
+        }
+    } else if has_resume {
+        AppDataLayer::delete(host, store.settings.to_string(), PRUNE_AFTER_ID.to_string())
+            .await
+            .map_err(|e| Response::internal_error(e.to_string()))?;
     }
     Ok(deleted)
 }

@@ -99,6 +99,34 @@ struct SaltRowView {
 }
 
 #[tokio::test]
+async fn prune_resumes_after_the_last_examined_row() {
+    let host = host();
+    let now = host.now();
+    let current = now / HOUR_SECS;
+    for n in 0..3 {
+        let id = counter_key(&format!("slot:a{n}"), current);
+        put_row(&host, TEST_STORE.counters, &id, &CounterRow { n: 1 }).await.unwrap();
+    }
+    let old_id = counter_key("slot:b0", current - 5);
+    put_row(&host, TEST_STORE.counters, &old_id, &CounterRow { n: 1 }).await.unwrap();
+
+    assert_eq!(delete_old_counters(&host, TEST_STORE, now, 3).await.unwrap(), 0);
+    assert!(
+        host.stored_rows(TEST_STORE.counters).iter().any(|(id, _)| id == &old_id),
+        "the first run stops at the current rows"
+    );
+    assert_eq!(delete_old_counters(&host, TEST_STORE, now, 3).await.unwrap(), 1);
+    assert!(
+        !host.stored_rows(TEST_STORE.counters).iter().any(|(id, _)| id == &old_id),
+        "the next run continues after the saved cursor and deletes the old row"
+    );
+    assert!(
+        host.stored_rows(TEST_STORE.settings).is_empty(),
+        "the resume row is removed at the end of the collection"
+    );
+}
+
+#[tokio::test]
 async fn a_lost_salt_create_race_returns_the_winner_salt() {
     let host = host();
     let store = TEST_STORE;

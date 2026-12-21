@@ -43,6 +43,12 @@ impl<'a, H: AppHost> Pages<'a, H> {
         self
     }
 
+    /// The same walk that starts after this row id instead of at the first.
+    pub fn with_start_cursor(mut self, cursor: Option<String>) -> Self {
+        self.cursor = cursor;
+        self
+    }
+
     /// Whether the host answered its last page. A caller that stopped at its
     /// own limit uses this to tell "there is more" from "that was all".
     pub fn is_done(&self) -> bool {
