@@ -308,7 +308,7 @@ This is the first code review round. Plan review items P1 to P20 were marked fix
 
 *Fix.* Track an `examined` counter alongside `deleted`, increment it for every row inspected (including skipped current-bucket rows and `salt`), and return early when `examined >= max` (or accept a separate `max_examined` cap). Expand [wire_slot/tests.rs:59-77](../../../../crates/roym_core/src/wire_slot/tests.rs#L59) with more than `max` current-hour rows to prove the loop stops at `max`.
 
-*Status:* Open
+*Status:* Fixed (8d78fd13); proof: restoring the deleted-only cap made `delete_stops_after_examining_max_rows` fail (`one page examines at most max rows`), then reverted.
 
 #### R2 — minor — Duplicate test function in `sandbox_wasm`
 
@@ -320,7 +320,7 @@ This is the first code review round. Plan review items P1 to P20 were marked fix
 
 *Fix.* Remove one copy (keep `abac_ranked_integration.rs` and delete the duplicate from `abac_integration.rs`, along with the now-unused `RankedOptions` import if unused).
 
-*Status:* Open
+*Status:* Fixed (f5116408)
 
 #### R3 — minor — Lost "why" comments when extracting `project_query_rows`
 
@@ -332,7 +332,7 @@ This is the first code review round. Plan review items P1 to P20 were marked fix
 
 *Fix.* Restore both comments in `project_query_rows`, noting that for `query_ranked` a silent empty list would also look like zero matches.
 
-*Status:* Open
+*Status:* Fixed (f5116408)
 
 #### R4 — minor — Contract test name claims an off-node check it does not run
 
@@ -344,7 +344,7 @@ This is the first code review round. Plan review items P1 to P20 were marked fix
 
 *Fix.* Either add an explicit wire call expecting `-32013`, or rename the test to `exchange_find_for_want_unknown_parity_on_both_builds`.
 
-*Status:* Open
+*Status:* Fixed (ecc789db)
 
 #### R5 — minor — `wire_slot` tests skip the salt race-loser branch
 
@@ -356,7 +356,7 @@ This is the first code review round. Plan review items P1 to P20 were marked fix
 
 *Fix.* Make a test that exercises `wire_slot::salt` losing the `create_rows` race (e.g., via a test host fault/interleaving hook or splitting the helper) and assert it returns the winner's salt.
 
-*Status:* Open
+*Status:* Fixed (8d78fd13); proof: making `resolve_salt_create` return the candidate on a clash made `a_lost_salt_create_race_returns_the_winner_salt` fail, then reverted.
 
 #### R6 — minor — **Find offerings** sends the query before the user can read the notice
 
@@ -368,7 +368,7 @@ This is the first code review round. Plan review items P1 to P20 were marked fix
 
 *Fix.* Keep the notice visible next to the button before clicking (as help text), or make the first click show the notice with a confirm button before sending. Update `find_offerings.test.ts` and story 93 to match.
 
-*Status:* Open
+*Status:* Fixed (dbb68797); proof: setting the notice hidden again made `find_offerings.test.ts` fail (`expected true to be false`), then reverted.
 
 #### R7 — minor — Multi-segment `::` paths in added Rust code
 
@@ -380,7 +380,7 @@ This is the first code review round. Plan review items P1 to P20 were marked fix
 
 *Fix.* Use the already-imported `IntentKind` in `verify.rs`, and add `use` imports for `clock`, `wire_slot`, `SlotStore` and `WIRE_SLOT_STORE` in `roym_exchange/src/app.rs` and `drive.rs`.
 
-*Status:* Open
+*Status:* Fixed (019a2de1)
 
 #### R8 — minor — Minor doc/comment inaccuracies
 
@@ -395,4 +395,4 @@ This is the first code review round. Plan review items P1 to P20 were marked fix
 
 *Fix.* Fix the three references to match the real paths, names and call path.
 
-*Status:* Open
+*Status:* Fixed (9a7399d1)
