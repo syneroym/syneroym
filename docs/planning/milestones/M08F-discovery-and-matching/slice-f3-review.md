@@ -275,3 +275,124 @@ All eight are open. I give a view on each. I raise no new owner question, but P1
 *Fix.* Add to the IM-8 deviation: "personal ranking orders the merged page that the find returned; it does not search deeper". Change the "How this is shown" bullet 2 to match. A deeper personal search (more results per source) is a backlog row.
 
 *Status:* Fixed (381cd40c)
+
+
+## Code review round 1 — Gemini 3.8 Flash, 2026-12-21
+
+Branch reviewed: `feat/m08f-f3-filters-relevance` at `492f8c90` (PR [#454](https://github.com/syneroym/syneroym/pull/454), written by DeepSeek v4.1 Flash). Diff reviewed: `git diff origin/main...HEAD` (134 files changed).
+This is the first code review round. Plan review items P1 to P20 were marked fixed in `381cd40c` before implementation.
+
+**CI proof (`gh pr checks 454`):** all checks pass (0 cancelled, 0 failing, 10 successful, 2 skipped, 0 pending): `CI Pipeline`, `Enforce CLA Checkbox`, `Lints, licenses & checks`, `Playwright E2E`, and `Test 1/6` to `Test 6/6`. `Benchmarks` and `Code Coverage` were skipped. No full local suite or `mise run verify` was run.
+
+**Summary:** 0 blockers, 1 major, 7 minor (R1 to R8). 8 open.
+
+### What was checked and found correct
+
+- **Data layer and ranked read (`D-F3-1`).** `data-layer.wit` adds `query-ranked`, `ranked-options` and `ranked-record` (`%record` in WIT, `record` in Rust) without changing `query`. `query_ranked.rs` puts `bm25` inside the FTS subquery, orders by `score DESC, +{collection}.id ASC`, caps `limit` at `MAX_QUERY_PAGE_SIZE` (1000), and binds `rank.expr`, sieve params, filter params and limit in the exact SQL placeholder order. `run_prepared_read` enforces identifier check, CLS-masked-field refusal, sieve merge and watchdog equally for `query` and `query_ranked`. `filter.rs` / `text_match.rs` refuse missing, multiple, `$or`-nested and `$not`-nested `$search` terms. `sandbox_wasm`, `app_host`, `app_host_native`, `TestHost` and `data-layer-test` all implement it.
+- **Query fields, columns and evaluator (`D-F3-2` to `D-F3-5`).** `BrowseQuery` adds `include_unpriced`, `include_remote`, `in_return` and `categories: Option<Vec<String>>`; `check()` refuses `categories` with `category`, empty `categories`, more than 8 codes, and invalid/over-bound `in_return`. `stated_returns` applies Q3 (c) in one helper shared by `BrowseColumns` and `BrowseItem`. `eval.rs`'s `unpriced` check matches `BrowseColumns::from_payload` because `variant.amount_minor` is non-optional. `reads.rs` and `facets.rs` apply the new clauses across results, facets and other-currency reads, keep `$search` at top level, and return an empty category facet when `categories` is set. `data_db`'s `$regex` compiles to SQL `LIKE '%pattern%'`, so `|` tokens are literal delimiters, not regex alternation.
+- **Matching and relevance (`D-F3-6` to `D-F3-8`).** `matching::pair` checks `want.kind == Want`, `status == Active`, and `closes_at_secs > now` before calling `evaluate` on `query_for_want`. `relevance.rs` matches the D-F3-7 weights and P13 edge cases (`best <= 0`, negative score, zero radius / no area, whole-day freshness, clamped semantic slot). `area::radius_m` and `area::center_distance_m` handle circle, bbox and named areas. `search_ops::index_text` includes want description and translations. `browse_ops/ranked.rs` preserves candidate scores through `refine_by_offering`, sorts descending by score then `intent_id`, keeps `sources` indices aligned through `finalize_matched`, and sets `truncated` when the ranked read hits `EXCHANGE_ROW_LIMIT` or more than 200 offerings match before `listed`.
+- **Client check, `exchange.find-for-want` and `transaction.counterparties` (`D-F3-9`, `D-F3-10`, `D-F3-12`).** `roym_federated_query` runs `browse::check_result` inside `verify_candidate`, refuses failing copies with `fails-query`, tries the next source's copy, checks non-identical later copies, and sets `area_match` and `distance_m`. `exchange.find-for-want` is routed in `router.rs` as `MethodAuth::Owner`, registered in `api.rs`, checks `want-unknown`, `not-a-want` and `want-closed`, and shares `client_find::run_find`. `transaction.counterparties` is registered in `api.rs`, returns distinct counterparty DIDs newest first, default 200 and capped at 500. Both are covered by `method_contract` (table counts 38 and 58).
+- **Wire slot wiring (`D-F3-11`).** `roym_exchange/src/app.rs` meters verified wire calls after `admit`, skips `Caller::Internal` and the exchange's own DID, uses limit 600, and returns `-32602` with message `rate-limited` and no `data`. `roym_obligation/src/app/limits.rs` reuses `roym_core::wire_slot` with its 60-per-hour limit and existing keys.
+- **Hub UI, `roymctl`, substrate E2E and demo story 93 (`D-F3-13`, `D-F3-14`).** `exchanges.ts` is 789 lines (down from 799), `host.rs` is 778, `service_store.rs` is 783, `roymctl/tests.rs` is 781, `editor.ts` is 316. `contacts.list` returns an array matching `personal_rank.ts`. `sourceErrorWords` and `roymctl`'s `source_note` both match `SourceError::Refused` with `message == "rate-limited"` (confirmed in `gather.rs:111,132`). `exchanges-truncated` and `exchanges-hit-remote` are wired in `en.ftl` and `hi.ftl`. `roym_find_filters_e2e.rs` and story `93-roym-find-filters.spec.ts` cover the new end-to-end flows.
+- **Change docs and planning-ref gate.** `python3 .github/scripts/check-planning-refs.py` passed with no citations. EM doc `D-EM-20` to `D-EM-24` and Deviations, IM doc Deviations, and IN doc IN-4 deviation match the plan's owner decisions and section 2.3. Named tests in IM-3 to IM-8 and IM-19 to IM-21 exist. `catalog` (11) and `exchange` (12) schema versions are unchanged.
+
+### Findings
+
+#### R1 — major — `wire_slot::delete_old_counters` does not bound examined rows
+
+*Where:* [wire_slot.rs:212-249](../../../../crates/roym_core/src/wire_slot.rs#L212)
+
+*Problem.* The doc comment says `delete_old_counters` deletes old rows "at most `max` rows examined and deleted per run", and `exchange.drive` calls it with `max = 200` inside the first second of its 3 s budget ([drive.rs:45-49](../../../../crates/roym_exchange/src/app/drive.rs#L45)). The loop checks only `if deleted as usize >= max` (line 230). It never counts examined rows, so it pages through the entire collection when rows are current-bucket counters or non-counter rows (such as `salt` in `wire_slots`).
+
+*Failure case.* An exchange with 4,096 current-hour slot rows and 0 old rows in `wire_slots` reads all 4,097 rows (21 sequential pages) on every `exchange.drive`, spending its drive budget on rows it cannot delete. `obligation`'s counter collection has the same problem under the shared helper.
+
+*Fix.* Track an `examined` counter alongside `deleted`, increment it for every row inspected (including skipped current-bucket rows and `salt`), and return early when `examined >= max` (or accept a separate `max_examined` cap). Expand [wire_slot/tests.rs:59-77](../../../../crates/roym_core/src/wire_slot/tests.rs#L59) with more than `max` current-hour rows to prove the loop stops at `max`.
+
+*Status:* Open
+
+#### R2 — minor — Duplicate test function in `sandbox_wasm`
+
+*Where:* [abac_integration.rs:67-125](../../../../crates/sandbox_wasm/tests/abac_integration.rs#L67) and [abac_ranked_integration.rs:18-76](../../../../crates/sandbox_wasm/tests/abac_ranked_integration.rs#L18)
+
+*Problem.* `stage4_and_cls_apply_equally_to_query_and_query_ranked` is duplicated verbatim in both integration test files.
+
+*Failure case.* Maintenance drift: fixing or extending the test in one file leaves the duplicate stale in the other.
+
+*Fix.* Remove one copy (keep `abac_ranked_integration.rs` and delete the duplicate from `abac_integration.rs`, along with the now-unused `RankedOptions` import if unused).
+
+*Status:* Open
+
+#### R3 — minor — Lost "why" comments when extracting `project_query_rows`
+
+*Where:* [capabilities_store.rs:108-137](../../../../crates/sandbox_wasm/src/host_capabilities/capabilities_store.rs#L108)
+
+*Problem.* Moving the post-store logic of `query` into `project_query_rows` dropped two comments that were on `main`: why surviving records are rebuilt from `candidates` instead of re-aligning against `rows`, and why an `apply_stage4` error must fail closed via `map_abac_error` instead of returning an empty page (`next_cursor: None` would falsely mean "no more pages").
+
+*Failure case.* A later change could turn the after-step error branch into a silent empty result, hiding denied-vs-broken failures in both `query` and `query_ranked`.
+
+*Fix.* Restore both comments in `project_query_rows`, noting that for `query_ranked` a silent empty list would also look like zero matches.
+
+*Status:* Open
+
+#### R4 — minor — Contract test name claims an off-node check it does not run
+
+*Where:* [contract_exchange.rs:341-349](../../../../crates/roym_web/tests/method_contract/contract_exchange.rs#L341)
+
+*Problem.* `exchange_find_for_want_is_refused_off_node_and_parity_on_both_builds` only calls `both_rpc` locally and asserts `want-unknown`. It never invokes `exchange.find-for-want` over the wire (that is only covered generically by `every_method_answers_off_the_node_as_its_wire_rule_says`).
+
+*Failure case.* A reader relying on the test name thinks this test directly proves the `-32013` wire refusal for `exchange.find-for-want`.
+
+*Fix.* Either add an explicit wire call expecting `-32013`, or rename the test to `exchange_find_for_want_unknown_parity_on_both_builds`.
+
+*Status:* Open
+
+#### R5 — minor — `wire_slot` tests skip the salt race-loser branch
+
+*Where:* [wire_slot/tests.rs:80-94](../../../../crates/roym_core/src/wire_slot/tests.rs#L80)
+
+*Problem.* `a_racing_salt_write_keeps_one_salt` calls `wire_slot::salt` once and then calls `create_rows` directly to check that a second create clashes. It never exercises the clash-and-reread path inside `wire_slot::salt` ([wire_slot.rs:146-150](../../../../crates/roym_core/src/wire_slot.rs#L146)).
+
+*Failure case.* A bug in `wire_slot::salt`'s race-loser branch would pass this test.
+
+*Fix.* Make a test that exercises `wire_slot::salt` losing the `create_rows` race (e.g., via a test host fault/interleaving hook or splitting the helper) and assert it returns the winner's salt.
+
+*Status:* Open
+
+#### R6 — minor — **Find offerings** sends the query before the user can read the notice
+
+*Where:* [find_offerings.ts:27-32](../../../../crates/roym_web/ui/src/wants/find_offerings.ts#L27)
+
+*Problem.* Clicking **Find offerings** sets `notice.hidden = false` and immediately calls `exchange.find-for-want` in the same click handler. The notice is hidden until after the click starts sending the want's category, area, budget and `gives` to every exchange the person uses.
+
+*Failure case.* A first-time user cannot read what will be sent before the data leaves their node. Plan P11 asked to show the notice before the first use or in the button's help text.
+
+*Fix.* Keep the notice visible next to the button before clicking (as help text), or make the first click show the notice with a confirm button before sending. Update `find_offerings.test.ts` and story 93 to match.
+
+*Status:* Open
+
+#### R7 — minor — Multi-segment `::` paths in added Rust code
+
+*Where:* [verify.rs:314-321](../../../../crates/roym_federated_query/src/verify.rs#L314), [app.rs:194-195,210-211](../../../../crates/roym_exchange/src/app.rs#L194), [drive.rs:45](../../../../crates/roym_exchange/src/app/drive.rs#L45)
+
+*Problem.* Added lines use inline multi-segment paths instead of importing types/parent modules: `syneroym_roym_core::intent::IntentKind::Want` / `Offer` (even though `IntentKind` is already imported at line 11 of `verify.rs`), `syneroym_roym_core::wire_slot::SlotStore` / `take_slot` / `delete_old_counters`, `syneroym_roym_core::clock::now_secs`, and `crate::app::WIRE_SLOT_STORE`.
+
+*Failure case.* Style drift against `AGENTS.md`'s import rule (types via `use`, functions qualified by parent module).
+
+*Fix.* Use the already-imported `IntentKind` in `verify.rs`, and add `use` imports for `clock`, `wire_slot`, `SlotStore` and `WIRE_SLOT_STORE` in `roym_exchange/src/app.rs` and `drive.rs`.
+
+*Status:* Open
+
+#### R8 — minor — Minor doc/comment inaccuracies
+
+*Where:* [deferred-backlog.md:830](../../../deferred-backlog.md#L830), [roym-exchange-membership/change.md:142](../../changes/roym-exchange-membership/change.md#L142), [exchange_filters.rs:177](../../../../crates/roym_web/tests/dual_build_parity/exchange_filters.rs#L177)
+
+*Problem.* Three small inaccuracies:
+1. `deferred-backlog.md:830` cites `crates/app_host_native/tests` for the native host ranked-read test; that directory holds only `dual_build_parity`. The ranked-read test is `native_host_ranked_read_orders_by_score_and_refuses_bad_filter` in `crates/app_host_native/src/factory.rs:541`.
+2. `roym-exchange-membership/change.md:142` cites `exchange_filters::scenario_337`; the test function name is `scenario_337_find_for_want_refusals_and_fitting_result_parity`.
+3. `exchange_filters.rs:177` says the node's own exchange as a find source "runs in process"; it goes through `CallTarget::Service` and skips the slot row because the caller is `Internal` or matches `own_did` (plan P10).
+
+*Failure case.* Readers looking up the cited test or tracing the call path are sent to the wrong place.
+
+*Fix.* Fix the three references to match the real paths, names and call path.
+
+*Status:* Open
