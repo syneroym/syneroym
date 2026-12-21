@@ -51,7 +51,7 @@ All six are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Use the `day:` prefix in both keys: `day:notify:<inbox_address>` at the exchange and `day:caller:<routing id>` at the inbox. Add a counter prune to the inbox (on write, with a small page, or in a cheap loop in `inbox.notify`). Add a test that sends 20, runs `delete_old_counters`, and checks that the 21st is still refused. Add the same test for the inbox. Do not write the day limit test with a hand-made counter row.
 
-*Status:* Open
+*Status:* Fixed (3c505e1b)
 
 #### P2 — major — `inbox_address` is not proof that the inbox owner agreed: any publisher can name someone else's inbox
 
@@ -63,7 +63,7 @@ All six are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Carry the intent's issuer in the notification (`own_issuer`, from the verified index row at the exchange, never from the request). The inbox compares it with its own owner DID (`signing::owner_did`) before it bumps any slot, and refuses `not-yours` otherwise. Key the exchange's day counter by `(inbox_address, own_issuer)`. S0 must confirm that the issuer of an intent equals the DID that `inbox` reads as owner. Add tests: a notification with another issuer is refused and writes nothing and does not use a slot; the exchange does not queue a row for a pair whose issuer did not publish the address. Record this check as an EM doc deviation.
 
-*Status:* Open
+*Status:* Fixed (3c505e1b)
 
 #### P3 — major — IM-15's time limit is not met: the mailbox deposit ignores `retry_until_secs`
 
@@ -75,7 +75,7 @@ All six are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Add a field `valid_until_secs` to `inbox.notify` (the want's close time, or now + 7 days if that is earlier). The inbox refuses after that time (`expired`, final) and the Hub does not show it. Keep `retry_until_secs` too (it stops needless sends). Change section 2.2 point 5 and S0: S0 should confirm the router path and then show that the option does not set the TTL. Record an IM doc deviation on IM-15. T21 and T30 must test the effect: a notification read after `valid_until_secs` is refused, not only the option value.
 
-*Status:* Open
+*Status:* Fixed (3c505e1b)
 
 #### P4 — major — A queued row is not rechecked when it is sent, and a withdrawal does not remove the rows of its own intent
 
@@ -87,7 +87,7 @@ All six are open. I give a view on each. I raise no new owner question.
 
 *Fix.* At send time, reread the matched publication and both index rows. Drop the row (no send, `notifications_cut` is not used, count `dropped_stale`) unless the stored `record_id` equals `matched_record_id` and `own_record_id`, `status_cache::listed` passes for both, and the want's row still has the same `inbox_address`. In `forget` and when a new version is stored, delete queued rows by either side: `own_intent_id` or `match_intent_id`, and rows whose `own_record_id` or `inbox_address` differ from the new version. Tests: withdraw the want (its own rows go), hide the offering after queueing (not sent), remove the address by a new version (not sent), suspend the member (not sent).
 
-*Status:* Open
+*Status:* Fixed (3c505e1b)
 
 #### P5 — major — A same-version replay of `exchange.publish` queues the job again, and delivered rows are deleted, so notifications repeat
 
@@ -99,7 +99,7 @@ All six are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Queue a job only when the record id changed (compare with `existing_row` / `same_version` in `finish_publish`). Keep a finished row (`done`) until `retry_until_secs` passes or a new version of the want or the offering replaces it, then delete it. Add tests: a replay does not queue a job; after a `Delivered`, a repeated job does not queue the same key again.
 
-*Status:* Open
+*Status:* Fixed (3c505e1b)
 
 #### P6 — major — A day-limited row stays first in the queue and blocks the rows behind it
 
@@ -111,7 +111,7 @@ All six are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Add `not_before_secs` to the row. When the day limit refuses a row, set it to the start of the next day (the bucket's end). The loop reads only `state = queued` and `not_before_secs <= now`, oldest first (declare the indexes, see P16). Count `daily_limited` once per row and per day. Test: 25 rows for one receiver and 5 rows for another; the first drive sends 20 and 5.
 
-*Status:* Open
+*Status:* Fixed (3c505e1b)
 
 #### P7 — major — Matching can be starved by the feed rounds, and a feed error skips the new steps
 
@@ -123,7 +123,7 @@ All six are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Reserve time: when `match_jobs` or `notify_queue` has rows (one cheap count each), the feed rounds stop at `deadline − MATCH_RESERVE_MS` (about 1 700 ms). Or run the queue before the jobs and give each step a floor. Move the new steps (and the allow-list push) into one helper `work_queues(host, deadline, warnings)` so `drive_until` does not grow. Also say which existing early returns stay. Add a starvation test with a fake feed that uses all the time.
 
-*Status:* Open
+*Status:* Fixed (3c505e1b)
 
 #### P8 — major — The Q2 (a) stop rule and the size limit: one large match or a late allow-list stops a want for good
 
@@ -135,7 +135,7 @@ All six are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Keep (a) but change three things. (1) Check the size at the exchange before sending (one shared constant below 64 KiB, with the escape growth counted), drop that row and count it in `notifications_cut`; never send it. (2) End each stop 24 hours after it is written, not after 90 days, so a late allow-list or a mute that was lifted recovers; the cost is one refused send a day per stopped pair. (3) Say in the backlog row that a stop behind a mailbox can come late or never, and add a T22 variant for a receiver that is offline. Set the inbox's `too-large` limit to the same constant.
 
-*Status:* Open
+*Status:* Fixed (3c505e1b)
 
 #### P9 — minor — `inbox.notify` uses a day slot before the repeat check
 
@@ -145,7 +145,7 @@ All six are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Read the stored row (by the idempotency key) first. If it exists, answer the same success and do not bump. Move the bump to just before the write. Record the order as an EM deviation. Add a test: 20 stored plus 1 repeat of the first gives success.
 
-*Status:* Open
+*Status:* Fixed (3c505e1b)
 
 #### P10 — minor — A person is notified of their own offering, and the same offering is notified on every new version
 
@@ -155,7 +155,7 @@ All six are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Skip pairs with the same issuer in the jobs and in **First matches** (one test). For the second, state it in the plan as a known limit and add a backlog row (dedupe per `(want_id, offering_id)` for a week) rather than leave it silent.
 
-*Status:* Open
+*Status:* Fixed (3c505e1b)
 
 #### P11 — minor — `notify_queue` states and error cases have gaps
 
@@ -165,7 +165,7 @@ All six are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Keep `done` rows as P5 says. Treat `Ok(None)` as "give up" and delete after `retry_until_secs`. Delete any `sent` row older than `retry_until_secs + 1 day`. Bump after a successful enqueue, or give the slot back (`decrement`) on failure. Add one test each.
 
-*Status:* Open
+*Status:* Fixed (3c505e1b)
 
 #### P12 — minor — The behaviour-change audit misses what a default-on `notify` does to existing saves
 
@@ -175,7 +175,7 @@ All six are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Add the rows above to the audit. Add a shared test helper that registers the `inbox.address` handler, and list the files that need it. State the re-save rule.
 
-*Status:* Open
+*Status:* Fixed (3c505e1b)
 
 #### P13 — minor — `inbox.list` has no byte limit
 
@@ -185,7 +185,7 @@ All six are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Cap the answer at 768 KiB (return fewer rows and a cursor), or return a summary with the envelope on demand (`inbox.get`). Add a test with 100 large rows.
 
-*Status:* Open
+*Status:* Fixed (3c505e1b)
 
 #### P14 — minor — Section 7.4 gives no size stops for `exchange`, `inbox`, `catalog` or the Hub script
 
@@ -195,7 +195,7 @@ All six are open. I give a view on each. I raise no new owner question.
 
 *Fix.* In S0 measure each size, then write the new stops in 7.4 (exchange, inbox, catalog, Hub main script gzip, and the new lazy chunk). Say that the stops are written in the same PR.
 
-*Status:* Open
+*Status:* Fixed (3c505e1b)
 
 #### P15 — minor — `publication_ops.rs` has little room: the plan budgets about 10 lines, and P4 and P5 need more
 
@@ -205,7 +205,7 @@ All six are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Keep every new line in `matching_jobs` behind two calls: `matching_jobs::after_publish(host, &row, same_version, now)` and `matching_jobs::forget(host, intent_id)`. Keep the check at 800, the real limit, and say how many lines the two calls add.
 
-*Status:* Open
+*Status:* Fixed (3c505e1b)
 
 #### P16 — minor — The index claim in D-F4-2 is wrong, and `match_jobs` has no cap
 
@@ -215,7 +215,7 @@ All six are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Add `kind` and `notify` to `search_index_indexes` (and say `exchange.reindex` is needed). Declare indexes for the new collections where they are created. Cap `match_jobs` (for example 5 000 rows, oldest dropped and counted) and drop a job older than 7 days.
 
-*Status:* Open
+*Status:* Fixed (3c505e1b)
 
 #### P17 — minor — The inputs of `matching_jobs::run` and its reader are not specified
 
@@ -225,7 +225,7 @@ All six are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Write the signature of `run` and the reader's new parameters (ceiling, page size, extra clauses) in D-F4-4, and say which existing callers change.
 
-*Status:* Open
+*Status:* Fixed (3c505e1b)
 
 #### P18 — minor — Story 94 does not say which node plays which role
 
@@ -235,7 +235,7 @@ All six are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Write the roles: for example Alice is the buyer, Bob owns the exchange and the seller's offering. Say that the story shows the direct path and that the mailbox path is covered by T30 only.
 
-*Status:* Open
+*Status:* Fixed (3c505e1b)
 
 #### P19 — minor — The allow-list push comes after `publish_to_source`, so the first notification can race it
 
@@ -245,4 +245,4 @@ All six are open. I give a view on each. I raise no new owner question.
 
 *Fix.* Push before the publish call for an address that is not yet in the list (a failed push is still only a warning). With P8's 24-hour stop the damage is also small. Add a test for the order.
 
-*Status:* Open
+*Status:* Fixed (3c505e1b)
