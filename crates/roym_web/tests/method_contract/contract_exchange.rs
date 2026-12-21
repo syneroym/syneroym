@@ -338,7 +338,7 @@ fn every_exchange_method_has_typed_input_and_output() {
 }
 
 #[tokio::test]
-async fn exchange_find_for_want_is_refused_off_node_and_parity_on_both_builds() {
+async fn exchange_find_for_want_unknown_parity_on_both_builds() {
     let h = harness().await;
     let (aw, an) =
         both_rpc(&h, "exchange.find-for-want", json!({ "intent_id": "int_missing" })).await;
