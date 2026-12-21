@@ -59,6 +59,7 @@ export function blankForm(): ListingForm {
     attributes: [],
     variants: [],
     links: [],
+    notify: false,
     as_listed: {
       acceptance: "confirm-first",
       not_limited: false,
@@ -124,6 +125,7 @@ export interface EditorControls {
   attributes: ReturnType<typeof attributesSection>;
   variants: ReturnType<typeof variantsSection>;
   links: ReturnType<typeof linksSection>;
+  notify: { box: HTMLInputElement };
   asListed: ReturnType<typeof asListedSection>;
   addTranslationRow(initial?: ListingTranslation, deal?: DealTextTranslation): void;
   resetTranslationRows(): void;
@@ -200,6 +202,7 @@ export function fillForm(controls: EditorControls, form: ListingForm, editing: b
   controls.attributes.setValues(form.attributes ?? []);
   controls.variants.set(form.variants ?? []);
   controls.links.set(form.links ?? []);
+  controls.notify.box.checked = form.notify ?? false;
   controls.asListed.set(form.as_listed);
   controls.syncVariantPrice();
 }
@@ -282,6 +285,7 @@ export function readForm(controls: EditorControls): ListingForm {
     },
     attributes: controls.attributes.read(),
     variants: controls.variants.read(),
+    notify: controls.notify.box.checked,
     links: controls.links.read(),
     service_record: {
       enabled: controls.serviceRecord.enabled.checked,

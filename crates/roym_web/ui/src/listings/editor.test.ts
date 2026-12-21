@@ -166,6 +166,7 @@ describe("buildSetListingParams", () => {
       lang: "en",
       categories: [],
       status: "active",
+      notify: false,
       acceptance: "confirm-first",
       not_limited: false,
       instant_cap: 20,

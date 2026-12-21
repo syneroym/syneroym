@@ -28,6 +28,7 @@ export interface TabStateMap {
   groups: void;
   listings: void;
   wants: void;
+  matches: void;
   exchanges: void;
   shop: ShopTabState;
   memberships: void;

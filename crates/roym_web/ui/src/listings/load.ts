@@ -105,6 +105,7 @@ interface PayloadView {
   attributes?: Array<{ code: string; value: string | number | boolean }>;
   variants?: VariantView[];
   links?: LinkView[];
+  inbox_address?: string;
 }
 
 function localText(value: LocalTextView | undefined): string {
@@ -325,6 +326,7 @@ export function listingFormFromPayload(payload: unknown): ListingForm | null {
     attributes: view.attributes ?? [],
     variants: variantsOf(view),
     links: linksOf(view),
+    notify: typeof view.inbox_address === "string" && view.inbox_address.length > 0,
     as_listed: asListedOf(view, languages),
   };
 }

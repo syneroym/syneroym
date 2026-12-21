@@ -287,6 +287,11 @@ export function buildEditor(
   const bookingMode = select(codeOptions(BOOKING_MODE_LABELS, ["enquiry", "slots", "order"]), "enquiry");
   bookingMode.classList.add("listing-mode-select");
 
+  const notify = checkbox(t("listing-field-notify"), false);
+  notify.box.className = "listing-notify";
+  const notifyField = notify.wrap;
+  notifyField.classList.add("listing-notify-field");
+
   root.append(
     field(t("listing-label-title"), title),
     field(t("listing-label-slug"), slug),
@@ -300,6 +305,7 @@ export function buildEditor(
     field(t("listing-label-address"), address),
     shop.element,
     field(t("listing-label-status"), status),
+    notifyField,
     activeNote(),
     field(t("listing-label-mode"), bookingMode),
     images.element,
@@ -515,6 +521,7 @@ export function buildEditor(
     attributes,
     variants,
     links,
+    notify,
     asListed,
     addTranslationRow,
     resetTranslationRows,

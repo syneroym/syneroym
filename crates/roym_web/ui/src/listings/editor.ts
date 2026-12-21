@@ -156,6 +156,8 @@ export interface ListingForm {
   variants?: VariantFormRow[];
   /// Links to the owner's own offerings.
   links?: LinkRow[];
+  /// Ask the exchange to notify about matching wants. Off by default.
+  notify?: boolean;
   as_listed: AsListedFields;
 }
 
@@ -427,6 +429,7 @@ export function buildSetListingParams(form: ListingForm): Record<string, unknown
     status: form.status,
   };
 
+  params.notify = form.notify ?? false;
   params.acceptance = form.as_listed.acceptance;
   params.not_limited = form.as_listed.not_limited;
   params.instant_cap = requireWhole(form.as_listed.instant_cap, t("listing-instant-cap"));

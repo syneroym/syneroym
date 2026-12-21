@@ -135,6 +135,9 @@ export function buildWantEditor(onSaved: () => Promise<void>): WantEditor {
   givesGoods.box.onchange = syncGivesCategories;
   syncGivesCategories();
 
+  const notify = checkbox(t("want-field-notify"), true);
+  notify.box.className = "want-notify";
+
   const budgetEnabled = document.createElement("input");
   budgetEnabled.type = "checkbox";
   budgetEnabled.className = "want-budget-enabled";
@@ -182,6 +185,7 @@ export function buildWantEditor(onSaved: () => Promise<void>): WantEditor {
     budgetEnabled.checked = false;
     budgetCurrency.value = "INR";
     budgetMax.value = "";
+    notify.box.checked = true;
     err.textContent = "";
     fillDefaults();
     syncArea();
@@ -286,6 +290,7 @@ export function buildWantEditor(onSaved: () => Promise<void>): WantEditor {
         summary: summary.value.trim(),
         lang: currentLanguage(),
         categories: chosenCategories,
+        notify: notify.box.checked,
         want,
       });
       reset();
@@ -308,6 +313,7 @@ export function buildWantEditor(onSaved: () => Promise<void>): WantEditor {
     field(t("want-field-window-latest"), windowLatest),
     field(t("want-field-close"), close),
     givesField,
+    notify.wrap,
     budgetBox,
     submit,
     err,

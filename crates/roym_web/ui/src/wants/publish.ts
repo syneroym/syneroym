@@ -5,6 +5,7 @@ import { t } from "../i18n/i18n";
 import { publishRefusalWords } from "../exchanges/membership";
 import { errText } from "../dom";
 import { call } from "../rpc";
+import { renderFirstMatches } from "./find_offerings";
 
 interface SourceRow {
   did: string;
@@ -14,6 +15,7 @@ interface SourceRow {
 export function buildWantPublish(
   intentId: string,
   onPublished?: () => Promise<void>,
+  firstMatchesHost?: HTMLElement,
 ): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "want-publish";
@@ -23,7 +25,10 @@ export function buildWantPublish(
   wrap.appendChild(list);
   const status = text("p", "", "want-publish-status");
   const button = text("button", t("want-publish-submit"), "button want-publish-submit") as HTMLButtonElement;
+  const localFirstMatches = document.createElement("div");
+  localFirstMatches.className = "want-first-matches-local";
   wrap.append(button, status);
+  if (!firstMatchesHost) wrap.appendChild(localFirstMatches);
 
   const boxes: Array<{ box: HTMLInputElement; did: string }> = [];
   void (async () => {
@@ -60,6 +65,8 @@ export function buildWantPublish(
     status.textContent = "";
     let published = 0;
     const failures: string[] = [];
+    const firstHost = firstMatchesHost ?? localFirstMatches;
+    firstHost.replaceChildren();
     for (const entry of chosen) {
       try {
         await call("exchange.publish-to-source", { source: entry.did, intent_id: intentId });
@@ -72,6 +79,9 @@ export function buildWantPublish(
       status.textContent = t("want-published", { count: String(published) });
     } else {
       status.textContent = t("want-publish-failed", { detail: failures.join(" ") });
+    }
+    if (published > 0) {
+      await renderFirstMatches(intentId, firstHost);
     }
     button.disabled = false;
     await onPublished?.();
