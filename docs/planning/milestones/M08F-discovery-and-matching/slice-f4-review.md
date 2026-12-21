@@ -376,5 +376,5 @@ Plan reviewed: [slice-f4-implementation-plan.md](slice-f4-implementation-plan.md
 
 *Fix.* Count only `queued` and not-finished `sent` rows against the 5 000 cap. Give the finished rows (`done` and stopped) their own cap, for example 50 000, and when it is full delete the oldest finished rows first (this loses only a little repeat memory, never a pending send). Say it in bound 5 and in the prune bullet, count the finished-row eviction in `exchange.info` or in the node's warnings, and add a T19 case: 5 000 finished rows and one new match: the new match is queued and the oldest finished row is evicted.
 
-*Status:* Open
+*Status:* Fixed (cea8ee72)
 
