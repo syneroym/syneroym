@@ -208,9 +208,10 @@ the publish, not from the publish answer.
 
 Owner answer: (a), 2026-12-21. Fix P5 first: a same-version replay of
 `exchange.publish` must not queue a job again, and a finished notification
-row is kept as `done` until its time to live ends, the intent is withdrawn,
-or its `inbox_address` changes; a new want version does not send an old match
-again (P20). The first page is the client's `find-for-want { published_only: true }`
+row is kept as `done` until its memory time ends (30 days after queueing or
+the want's close time, whichever is earlier), the intent is withdrawn, or its
+`inbox_address` changes; a new want version does not send an old match again
+(P20, P24). The first page is the client's `find-for-want { published_only: true }`
 search after the publish; recorded as D-EM-25 and in the IM-9 deviation.
 
 **Q2. EM-32: the exchange cannot read the word `muted`.**
@@ -460,14 +461,17 @@ Into the **EM doc**, Deviations section (EM doc:900), under a new heading
   `publish-to-source` pushes the list with a new target before its remote
   call (P19).
 - **The first page of IM-9 comes from the client** (Q1 (a)).
-- **Notification queue states and bounds** (D-F4-7, D-F4-8): `done` rows
-  stay until their time to live, withdrawal or an `inbox_address` change;
-  a new want version does not re-send an old match; `Ok(None)` and `GivenUp`
-  never re-enqueue; a queued row is rechecked at send with `dropped_stale`;
-  the size cap is a shared constant below 64 KiB counted after JSON
-  escaping, and size drops count in `notifications_oversize`; sent rows are
-  polled oldest-polled first by `last_polled_secs` and never reserve feed
-  time or set `again`; `inbox.list` answers at most 768 KiB with a cursor.
+- **Notification queue states and bounds** (D-F4-7, D-F4-8): `done` and
+  stopped `sent` rows stay until their memory time (`keep_until_secs`: the
+  want's close time or 30 days after queueing, whichever is earlier),
+  withdrawal or an `inbox_address` change; `retry_until_secs` is for sending
+  only; a new want version does not re-send an old match; `Ok(None)` and
+  `GivenUp` never re-enqueue; a queued row is rechecked at send with
+  `dropped_stale`; the size cap is a shared constant below 64 KiB counted
+  after JSON escaping, and size drops count in `notifications_oversize`;
+  sent rows are polled oldest-polled first by `last_polled_secs` and never
+  reserve feed time or set `again`; `inbox.list` answers at most 768 KiB
+  with a cursor.
 
 Into the **IM doc**, Deviations section (IM doc:171):
 - **IM-9: the first page is a client search right after the publish**
@@ -772,8 +776,9 @@ function. A unit test pins the default.
 - Collection `notify_queue`, key `nt:<sha256(want_id|offering_id|offering_record_id|role)>`,
   row: `{ key, role, own_intent_id, own_record_id, own_issuer,
   match_intent_id, matched_record_id, inbox_address, source_exchange,
-  retry_until_secs, state: queued|sent|done, tries, queued_at_secs,
-  not_before_secs, daily_limited_day, last_polled_secs }`.
+  retry_until_secs, keep_until_secs, state: queued|sent|done, stopped: bool,
+  tries, queued_at_secs, not_before_secs, daily_limited_day,
+  last_polled_secs }`.
   `source_exchange` is this exchange's own routing id
   (`admit::service_id`). Declare indexes on `state`, `not_before_secs`,
   `own_intent_id`, `match_intent_id`, `queued_at_secs` and
@@ -806,7 +811,11 @@ function. A unit test pins the default.
   the 50-row cut in `notifications_cut` (P23).
 - `retry_until_secs` = the earlier of the want's close time and now plus
   7 days (IM-15). The same value is sent as `valid_until_secs` to the inbox
-  (P3). A row past `retry_until_secs` is deleted without a send.
+  (P3). A queued row past `retry_until_secs` is deleted without a send.
+- `keep_until_secs` = the earlier of the want's close time and `queued_at_secs
+  + 30 days`, the same age as the inbox's notification memory (P24). It
+  controls how long a `done` or stopped `sent` row stays to block a repeat;
+  it does not control sending.
 - The daily count at the exchange (question 11) is taken when a row is
   sent, not when it is queued: `wire_slot::bump(host, NOTIFY_STORE,
   "day:notify:<inbox_address>|<own_issuer>", now, 20, Window::Day)` (P1,
@@ -825,9 +834,11 @@ function. A unit test pins the default.
   new version: a new want version does not send an old match again, and
   bound 3 skips the pairs already sent (P20). Those rows are deleted only
   when the intent is withdrawn (`forget`), when `inbox_address` changed, or
-  when their `retry_until_secs` passes. A `sent` row older than
-  `retry_until_secs + 1 day` is deleted (P11). The queue run also deletes
-  past-`retry_until` rows and enforces the 5 000 cap (P11).
+  when their `keep_until_secs` passes (P24). A `sent` row older than
+  `retry_until_secs + 1 day` is deleted (P11), except a stopped `sent` row,
+  which stays until `keep_until_secs` (P24). The queue run also deletes
+  past-`retry_until` queued rows, finished rows past `keep_until_secs`, and
+  enforces the 5 000 cap (P11, P24).
 
 ### D-F4-8. Sending
 
@@ -871,13 +882,14 @@ function. A unit test pins the default.
   [withdrawals.rs:276](../../../../crates/roym_exchange/src/app/drive/withdrawals.rs#L276)).
   Each polled row's `last_polled_secs` is set to `now`, so the same 50
   offline receivers cannot hide a later row's answer forever (P21).
-  `Delivered` → mark `done` (kept until `retry_until_secs`, withdrawal or
-  an `inbox_address` change; P5, P20). `Rejected` → write the stop and
-  delete the row. `GivenUp` → delete. `Ok(None)` → mark `done` (give up;
-  never re-enqueue), pruned at `retry_until_secs` (P11).
-  `Pending`/`Deposited` → keep. A host error → keep, add a warning. `sent`
-  rows never reserve feed time and never set `again`; they are polled in
-  the time that is left (P21).
+  `Delivered` → mark `done` (kept until `keep_until_secs`, withdrawal or
+  an `inbox_address` change; P5, P20, P24). `Rejected` → write the stop,
+  set `stopped = true`, and keep the row in state `sent` until
+  `keep_until_secs`; a stopped row is not polled again (P24). `GivenUp` →
+  delete. `Ok(None)` → mark `done` (give up; never re-enqueue), pruned at
+  `keep_until_secs` (P11, P24). `Pending`/`Deposited` → keep. A host error →
+  keep, add a warning. `sent` rows (stopped or not) never reserve feed time
+  and never set `again`; they are polled in the time that is left (P21).
 
 ### D-F4-9. The allow-list and the stops
 
@@ -1176,9 +1188,10 @@ real SQLite).
 **S11. The queue.** D-F4-7, D-F4-8, D-F4-9 (stops); `drive/queued.rs`
 shared with withdrawals; `day:` exchange key with `own_issuer`, queue row
 states/pruning, `not_before_secs`, pre-send size check, shared size cap,
-send-time recheck, `done` rows, `decrement` on failed enqueue, 24-hour
-stops, no re-notice on a new want version, `notifications_oversize` and
-poll ordering (P1 to P6, P8, P11, P20, P21, P23). T21, T22, T36.
+send-time recheck, `done` and stopped rows with `keep_until_secs`, `decrement`
+on failed enqueue, 24-hour stops, no re-notice on a new want version,
+`notifications_oversize` and poll ordering (P1 to P6, P8, P11, P20, P21,
+P23, P24). T21, T22, T36.
 
 **S12. The drive and info.** D-F4-10, D-F4-11; `drive/work_queues.rs`,
 feed reserve and feed helper, feed errors as warnings, starvation test,
@@ -1231,7 +1244,7 @@ direct path) and the close-out (sections 8 and 9).
 | T19 | 600 matching wants: 500 read, `wants_cut` 1; 60 matches: 50 queued, `notifications_cut` 1; the 5 000-job cap drops the oldest and counts `jobs_dropped`; a job older than 7 days is dropped; the 5 000 queue cap cuts with `notifications_cut` and finished rows are pruned in the queue run | `matching_jobs/tests.rs` | EM-29, P16, P11 |
 | T20 | a withdrawn want deletes its job and its rows on either side in every state (queued, sent, done); hiding the offering, removing `inbox_address` by a new version, or suspending the member after queueing drops the row without sending and counts `dropped_stale` | same | IM-13 (half), B8, P4, P20 |
 | T21 | send: frame is `["<json>"]`, `deposit_first: true`, key `nt:<sha256>` with `own_issuer` and `valid_until_secs`, `retry_until` is the earlier of close time and 7 days; a same-node receiver gets a sibling call; 20 sends to one receiver in a day persist across a counter prune and the 21st waits with `not_before_secs`; 25 rows for one receiver and 5 for another: the first drive sends 20, the next drive marks the 5 for tomorrow and sends the other 5; `daily_limited` counts once per row per day; an oversized row is never sent and counts `notifications_oversize`; a failed enqueue gives the day slot back; a `sent` row older than `retry_until` plus one day is deleted; a past-`retry_until` row is deleted; a notification read after `valid_until_secs` is refused | `drive/notify_queue/tests.rs` (`TestHost::tracked_calls`) | IM-14, IM-15, IM-17, P1, P2, P3, P6, P8, P11, P23 |
-| T22 | status: `Delivered` marks `done` (not deleted), `Rejected` writes a stop and blocks the next job for 24 hours for that receiver and intent version, a new version sends again, an expired stop no longer blocks, `GivenUp` deletes only the row and writes no stop, `Ok(None)` gives up without re-enqueueing; an offline receiver behind a mailbox whose receipt ends `GivenUp` leaves no stop | same (`TestHost::set_queued_status`) | EM-32, Q2, P8, P11 |
+| T22 | status: `Delivered` marks `done` (not deleted), `Rejected` writes a stop, marks the row `stopped` and keeps it in state `sent` (not polled again) and blocks the next job for 24 hours for that receiver and intent version, a new version sends again, an expired stop no longer blocks, `GivenUp` deletes only the row and writes no stop, `Ok(None)` gives up without re-enqueueing; an offline receiver behind a mailbox whose receipt ends `GivenUp` leaves no stop | same (`TestHost::set_queued_status`) | EM-32, Q2, P8, P11, P24 |
 | T23 | `find-for-want { published_only }` uses only live `published_to` exchanges; none gives `not-published`; a hit whose issuer is the owner is skipped | `client_find_for_want/tests.rs` | IM-9, Q1, P10 |
 | T24 | the allow-list push: sources first, then live `published_to`; 256 cap; pushed on change, after an hour, after add/remove/publish and before a publish to a new address; a failed push is a warning; the pre-publish set-allowed call happens before the remote publish call | `drive/allow_list/tests.rs` | IM-16, P19 |
 | T25 | parity on real SQLite: the reverse sieve (`$regex` codes, `notify`, listed) returns the same set as the evaluator; one offering job and one want job queue the same rows on both builds | parity scenario 341 (`exchange_matching.rs`) | point 2.2-8 |
@@ -1245,7 +1258,7 @@ direct path) and the close-out (sections 8 and 9).
 | T33 | after publish, **First matches** calls `find-for-want` with `published_only` | `wants/publish.test.ts` | IM-9 |
 | T34 | `roymctl roym inbox` parsing and output | `inbox/tests.rs` | B16 |
 | T35 | story 94 | `demo/94-roym-match-notify.spec.ts` | demo |
-| T36 | a same-version publish replay queues no job and records no event; after `Delivered` (row `done`) a repeated job does not queue the same key again; a new want version does not send an old match again (its `done` rows stay, and only a truly new offering is queued); changing `inbox_address` or withdrawing clears the rows so a new address can be notified | `matching_jobs/tests.rs`, `drive/notify_queue/tests.rs` | IM-14, P5, P20 |
+| T36 | a same-version publish replay queues no job and records no event; after `Delivered` (row `done`) a repeated job does not queue the same key again; a new want version does not send an old match again (its `done` rows stay, and only a truly new offering is queued); a `done` row of day 8 still blocks a repeat and is removed after `keep_until_secs`; changing `inbox_address` or withdrawing clears the rows so a new address can be notified | `matching_jobs/tests.rs`, `drive/notify_queue/tests.rs` | IM-14, P5, P20, P24 |
 
 ### 7.2 Checks
 
@@ -1303,6 +1316,9 @@ direct path) and the close-out (sections 8 and 9).
   rotate by `last_polled_secs` (P21); the queue skip uses the same-issuer
   rule and the EM-30 row matches D-F4-13's order (P22); oversize drops have
   their own count (P23).
+- **Plan review round 3**: `done` and stopped `sent` rows stay for the
+  inbox's 30-day memory window (`keep_until_secs`), while `retry_until_secs`
+  still bounds sending (P24).
 - **Every review: a test for every ticked criterion**: section 3.1 names
   them; the implementer fills the Test cells.
 - **Imports and why-comments**: grep for `::` chains and planning ids before
