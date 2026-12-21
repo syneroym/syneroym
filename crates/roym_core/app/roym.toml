@@ -128,7 +128,7 @@ method = "status"
 interface = "syneroym-roym:exchange/api@0.1.0"
 method = "invoke"
 params = '[ "{\"method\":\"exchange.drive\",\"params\":{}}" ]'
-on_events = ["membership.status", "transaction.want-closed"]
+on_events = ["membership.status", "transaction.want-closed", "exchange.job"]
 every_secs = 60
 timeout_ms = 5000
 
